@@ -39,7 +39,8 @@ RUN set -eu; \
 
 RUN useradd --uid 10001 --create-home --shell /bin/bash office \
     && install -d -o office -g office -m 0700 \
-       /home/office/workspace /home/office/.local/share/munder-difflin-rs
+       /home/office/workspace /home/office/.local /home/office/.local/share \
+       /home/office/.local/share/munder-difflin-rs
 
 COPY --from=build /out/md-server /usr/local/bin/md-server
 COPY web /opt/munder-difflin/web

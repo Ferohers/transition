@@ -12,7 +12,7 @@ case "$address" in
   127.0.0.1:*) base="http://$address" ;;
   *) echo "The app port must be on loopback: $address" >&2; exit 1 ;;
 esac
-test -z "$(compose ps -q cloudflared)"
+test "$(compose ps --services --filter status=running)" = app
 curl -fsS "$base/health" >/dev/null
 curl -fsS "$base/" >/dev/null
 
@@ -25,6 +25,7 @@ compose exec -T app sh -eu -c '
   test "$(uname -m)" = x86_64
   test "$(id -u)" = 10001
   test -w "$HOME/workspace"
+  test -w "$HOME/.local/share"
   uv --version
   git --version
   opencode --version

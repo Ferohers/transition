@@ -1,0 +1,27 @@
+services:
+  app:
+    image: ${MD_IMAGE:-ghcr.io/ferohers/transition:amd64}
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+    environment:
+      MD_BIND_ADDR: 0.0.0.0
+      MD_TRUSTED_ORIGIN: ${MD_TRUSTED_ORIGIN:-}
+    ports:
+      - "127.0.0.1:${MD_HOST_PORT:-3110}:3110"
+    volumes:
+      - office-home:/home/office
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.0
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARED_TOKEN:-}
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  office-home:

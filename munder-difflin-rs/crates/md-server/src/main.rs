@@ -13,6 +13,7 @@ mod routes_workbench;
 mod security;
 mod state;
 
+use anyhow::Context;
 use axum::{
     Json, Router,
     extract::{
@@ -46,7 +47,7 @@ use md_pty::{
 use serde::Deserialize;
 use state::{AppState, EndedAgentRecord, IdeState, ServerEvent};
 use std::collections::HashMap;
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
@@ -1321,7 +1322,15 @@ async fn workspace_maintenance_guard(
     next.run(request).await
 }
 
-pub fn build_router(state: AppState) -> Router {
+#[cfg(test)]
+fn build_router(state: AppState) -> Router {
+    build_router_with_origin(state, None)
+}
+
+fn build_router_with_origin(
+    state: AppState,
+    trusted_origin: Option<security::TrustedOrigin>,
+) -> Router {
     let assets_dir = web_root().join("assets");
     Router::new()
         .route("/", get(index_html))
@@ -1374,7 +1383,10 @@ pub fn build_router(state: AppState) -> Router {
             workspace_maintenance_guard,
         ))
         .with_state(state)
-        .layer(axum::middleware::from_fn(security::loopback_origin_guard))
+        .layer(axum::middleware::from_fn_with_state(
+            trusted_origin,
+            security::origin_guard,
+        ))
         .layer(TraceLayer::new_for_http())
 }
 
@@ -1392,6 +1404,16 @@ async fn main() -> anyhow::Result<()> {
         .with(tracing_subscriber::fmt::layer())
         .init();
 
+    let bind_ip: IpAddr = match std::env::var("MD_BIND_ADDR") {
+        Ok(raw) => raw.parse().context("MD_BIND_ADDR must be an IP address")?,
+        Err(std::env::VarError::NotPresent) => Ipv4Addr::LOCALHOST.into(),
+        Err(err) => return Err(err).context("read MD_BIND_ADDR"),
+    };
+    let trusted_origin = match std::env::var("MD_TRUSTED_ORIGIN") {
+        Ok(raw) if !raw.is_empty() => Some(raw.parse::<security::TrustedOrigin>()?),
+        Ok(_) | Err(std::env::VarError::NotPresent) => None,
+        Err(err) => return Err(err).context("read MD_TRUSTED_ORIGIN"),
+    };
     let data_dir = default_data_dir();
     routes_backup::recover_pending_restore(&data_dir)?;
     let mut config = ConfigStore::new(&data_dir);
@@ -1480,10 +1502,10 @@ async fn main() -> anyhow::Result<()> {
 
     let shutdown_pty = state.pty.clone();
     let browser_data_dir = state.data_dir.clone();
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let addr = SocketAddr::new(bind_ip, port);
     tracing::info!("listening on http://{addr}");
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    axum::serve(listener, build_router(state))
+    axum::serve(listener, build_router_with_origin(state, trusted_origin))
         .with_graceful_shutdown(shutdown_signal(shutdown_pty, browser_data_dir))
         .await?;
     Ok(())

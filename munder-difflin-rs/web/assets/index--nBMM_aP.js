@@ -141083,7 +141083,10 @@ function CodeDialogBody({ d, onClose, onOther, onUse, onDelete }) {
   ] });
 }
 const SIM_BTN_CSS = `.cth-simbtn{width:28px;height:28px;box-sizing:border-box;border:1px solid var(--cth-ink-300);border-radius:var(--cth-radius-md,2px);background:var(--cth-paper-100);color:var(--cth-ink-700);display:inline-flex;align-items:center;justify-content:center;padding:0;flex:none;cursor:pointer}
-.cth-simbtn:hover,.cth-simbtn[aria-expanded="true"]{background:var(--cth-cream-200);color:var(--cth-ink-900)}`;
+.cth-simbtn:hover,.cth-simbtn[aria-expanded="true"]{background:var(--cth-cream-200);color:var(--cth-ink-900)}
+[data-home-chat-toggle]{position:relative}
+[data-home-chat-toggle]:focus-visible{outline:2px solid var(--cth-ink-700);outline-offset:2px}
+[data-home-chat-unread]{position:absolute;inset-block-start:4px;inset-inline-end:4px;width:6px;height:6px;border-radius:50%;background:var(--cth-status-thinking);box-shadow:0 0 0 2px var(--cth-paper-100)}`;
 const HOME_CSS = `
 .cth-home{--g:var(--cth-cream-50);--p:var(--cth-cream-100);--i:var(--cth-cream-200);--r:var(--cth-paper-200);--i9:var(--cth-ink-900);--i7:var(--cth-ink-700);--i5:var(--cth-ink-500);--bd:var(--cth-ink-300);--dv:var(--cth-ink-100);--a:var(--cth-accent);--ah:var(--cth-accent-hover);--ai:var(--cth-accent-ink);--at:var(--cth-accent-text);--as:var(--cth-accent-soft);--al:var(--cth-accent-line);--ok:var(--cth-status-success);--mono:var(--cth-font-mono);--shadow:0 8px 24px rgba(26,25,22,.14);--ov:rgba(26,25,22,.34);display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;height:100%;min-height:0;min-width:0;container-type:inline-size;font-size:13px;line-height:18px;color:var(--i9)}
 .cth-home button,.cth-home input,.cth-home textarea,.cth-home select{font:inherit;color:inherit}
@@ -141157,41 +141160,25 @@ ${SIM_BTN_CSS}
 .cth-home .drawlist small{display:block;color:var(--i5);font-size:11px;line-height:14px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .cth-home .chat-dock{
   --chat-width:max(22rem,var(--in-w,90cqw));
-  --chat-seam-gap:22px;
-  --chat-toggle-h:30px;
-  --chat-toggle-rise:calc((var(--chat-toggle-h) - var(--chat-seam-gap)) / 2);
-  --chat-motion:240ms;
+  --chat-motion:320ms;
+  --chat-ease:cubic-bezier(.25,.1,.25,1);
   --chat-line:22px;
   --chat-write-pad:8px;
   --chat-write-height:calc(3 * var(--chat-line) + 2 * var(--chat-write-pad));
   --chat-recipient-height:30px;
   --chat-card-gap:4px;
   position:relative;background:var(--g);min-width:0;
-  padding-block-end:env(safe-area-inset-bottom,0px);
-  transition:padding-block-end var(--chat-motion) cubic-bezier(.2,0,0,1)
+  padding-block-end:env(safe-area-inset-bottom,0px)
 }
-.cth-home .chat-divider{
-  position:absolute;inset-block-start:0;inset-inline:0;z-index:40;
-  display:flex;align-items:center;width:var(--chat-width);
-  max-width:calc(100% - 2 * var(--inpad));margin-inline:auto;pointer-events:none;
-  transform:translateY(calc(-1 * var(--chat-toggle-rise)));
-  transition:transform var(--chat-motion) cubic-bezier(.2,0,0,1)
-}
-.cth-home .chat-divider::before,.cth-home .chat-divider::after{content:"";flex:1;height:1px;background:var(--bd)}
-.cth-home .chat-toggle{position:relative;display:grid;place-items:center;flex:none;box-sizing:border-box;width:54px;height:var(--chat-toggle-h);padding:0;border:1px solid var(--bd);border-radius:999px;background:var(--p);color:var(--i7);pointer-events:auto;transition:background-color 150ms ease,color 150ms ease}
-.cth-home .chat-toggle:hover{background:var(--i);color:var(--i9)}
-.cth-home .chat-toggle:focus-visible{outline:2px solid var(--at);outline-offset:2px}
-.cth-home .chat-unread{position:absolute;top:0;inset-inline-end:2px;width:8px;height:8px;border-radius:50%;background:var(--cth-status-thinking);box-shadow:0 0 0 2px var(--p)}
-.cth-home .chat-body{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr;transition:grid-template-rows var(--chat-motion) cubic-bezier(.2,0,0,1)}
+.cth-home .chat-body{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr;transition:grid-template-rows var(--chat-motion) var(--chat-ease)}
 .cth-home .chat-clip{min-height:0;overflow:visible;transition:overflow 0s var(--chat-motion) allow-discrete}
-.cth-home .inwrap{background:var(--g);padding:var(--chat-seam-gap) var(--inpad) 12px;position:relative;transition:opacity 160ms ease}
-.cth-home .chat-dock[data-home-chat="hidden"]{padding-block-end:calc(env(safe-area-inset-bottom,0px) + var(--chat-toggle-h) / 2 + 8px)}
-.cth-home .chat-dock[data-home-chat="hidden"] .chat-divider{transform:translateY(-50%)}
+.cth-home .inwrap{background:var(--g);padding:6px var(--inpad) 12px;position:relative;transition:opacity var(--chat-motion) var(--chat-ease)}
+.cth-home .chat-dock[data-home-chat="hidden"]{--chat-motion:380ms}
 .cth-home .chat-dock[data-home-chat="hidden"] .chat-body{grid-template-rows:0fr}
 .cth-home .chat-dock[data-home-chat="hidden"] .chat-clip{overflow:clip;transition-delay:0s}
 .cth-home .chat-dock[data-home-chat="hidden"] .inwrap{opacity:0}
-@media (prefers-reduced-motion:reduce){.cth-home .chat-dock{--chat-motion:0s}.cth-home .chat-toggle,.cth-home .inwrap{transition:none}}
-.cth-home .rcptSlot{position:absolute;left:0;right:0;bottom:calc(100% + var(--chat-toggle-rise) + 6px);display:flex;justify-content:center;padding-inline:var(--inpad);pointer-events:none;z-index:50}
+@media (prefers-reduced-motion:reduce){.cth-home .chat-dock[data-home-chat]{--chat-motion:0s}}
+.cth-home .rcptSlot{position:absolute;left:0;right:0;bottom:calc(100% + 6px);display:flex;justify-content:center;padding-inline:var(--inpad);pointer-events:none;z-index:50}
 .cth-home .rcpt{pointer-events:auto;display:flex;align-items:center;gap:8px;width:auto;max-width:min(640px,max(280px,calc(var(--in-w,90cqw) - 24px)),100%);box-sizing:border-box;min-height:36px;padding:4px 8px;padding-inline-start:9px;background:var(--p);border:1px solid var(--bd);border-radius:10px;box-shadow:0 8px 24px rgba(26,25,22,.16),0 2px 6px rgba(26,25,22,.08);min-width:0;animation:cth-home-rcpt-in .18s cubic-bezier(.2,0,0,1);transition:opacity .15s cubic-bezier(.2,0,0,1),transform .15s cubic-bezier(.2,0,0,1),border-color .15s ease,box-shadow .15s ease}
 .cth-home .rcpt.clickable{cursor:pointer}
 .cth-home .rcpt.clickable:hover{transform:translateY(-1px);border-color:var(--i5);box-shadow:0 10px 28px rgba(26,25,22,.20),0 2px 8px rgba(26,25,22,.10)}
@@ -141235,7 +141222,7 @@ ${SIM_BTN_CSS}
 .cth-home .sendb:hover{background:var(--ah);border-color:var(--ah)}
 .cth-home .sendb[disabled]{opacity:.45;cursor:default}
 .cth-home .cloudline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--as);border:1px solid var(--al);border-radius:8px;padding:5px 8px;color:var(--i9);font-size:12px}
-.cth-home .pickerSlot{position:absolute;left:0;right:0;bottom:calc(100% + var(--chat-toggle-rise) + 4px);width:var(--chat-width);max-width:calc(100% - 2 * var(--inpad));margin:auto;pointer-events:none;z-index:90}
+.cth-home .pickerSlot{position:absolute;left:0;right:0;bottom:calc(100% + 4px);width:var(--chat-width);max-width:calc(100% - 2 * var(--inpad));margin:auto;pointer-events:none;z-index:90}
 .cth-home .picker{position:relative;pointer-events:auto;width:330px;max-width:100%;max-height:min(430px,56vh);background:var(--p);border:1px solid var(--bd);border-radius:12px;box-shadow:var(--shadow);z-index:90;display:flex;flex-direction:column;overflow:hidden}
 .cth-home .picker input{border:0;border-bottom:1px solid var(--dv);background:none;padding:9px 12px;outline:none;width:100%}
 .cth-home .picker .lst{overflow:auto;padding:4px 6px 6px}
@@ -142450,9 +142437,8 @@ const OfficeFloor$1 = reactExports.lazy(async () => ({
     return { OfficeFloor: OfficeFloor2 };
   }, true ? __vite__mapDeps([13,1,14,0,2,11,10,4,5,6,7,8,9]) : void 0, import.meta.url)).OfficeFloor
 }));
-function HomeScreen({ config: config2, chat, onToggleChat, onChatReply }) {
+function HomeScreen({ config: config2, chat, chatId, onChatReply }) {
   const { t: t2 } = useTranslation();
-  const chatId = reactExports.useId();
   const agents = useStore((s) => s.agents);
   const godStatus = useStore((s) => s.godStatus);
   const bootSettled2 = useBootSettled();
@@ -142568,23 +142554,9 @@ function HomeScreen({ config: config2, chat, onToggleChat, onChatReply }) {
       ] }) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(HomeThemeUi, { config: config2, agents, hideGear: listOnly, fallback, fallbackNamed })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "chat-dock", "data-home-chat": chat.hidden ? "hidden" : "open", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "chat-divider", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
-        type: "button",
-        className: "chat-toggle",
-        "data-home-chat-toggle": true,
-        "aria-controls": chatId,
-        "aria-expanded": !chat.hidden,
-        "aria-label": t2(chat.hidden ? chat.unread ? "pro.home.input.showChatUnread" : "pro.home.input.showChat" : "pro.home.input.hideChat"),
-        title: t2(chat.hidden ? "pro.home.input.showChat" : "pro.home.input.hideChat"),
-        onClick: onToggleChat,
-        children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: chat.hidden ? "chat" : "chevronDown", size: 17 }),
-          chat.unread && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "chat-unread", "data-home-chat-unread": true, "aria-hidden": true })
-        ]
-      }) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "chat-dock", "data-home-chat": chat.hidden ? "hidden" : "open", children:
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { id: chatId, className: "chat-body", inert: chat.hidden ? "" : void 0, children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "chat-clip", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HomeInput, { agents, onTo: setToId, onSent, hidden: chat.hidden, onReply: onChatReply }) }) })
-    ] })
+    })
   ] });
 }
 function useHomeBox(homeRef, stageRef, kind, theme2) {
@@ -145320,7 +145292,9 @@ function ProShell({
   onToggleTheme,
   appVersion
 }) {
+  const { t: t2 } = useTranslation();
   const [screen, setScreen] = reactExports.useState(PRO_HOME);
+  const chatId = reactExports.useId();
   const [homeChat, setHomeChat] = reactExports.useState({ hidden: false, unread: false });
   const toggleHomeChat = reactExports.useCallback(() => setHomeChat((chat) => ({ hidden: !chat.hidden, unread: false })), []);
   const noteHomeChatReply = reactExports.useCallback(() => setHomeChat((chat) => chat.hidden && !chat.unread ? { hidden: true, unread: true } : chat), []);
@@ -145500,7 +145474,7 @@ function ProShell({
       case "agents":
         return agentsScreen;
       case "home":
-        return /* @__PURE__ */ jsxRuntimeExports.jsx(HomeScreen, { config: config2, chat: homeChat, onToggleChat: toggleHomeChat, onChatReply: noteHomeChatReply });
+        return /* @__PURE__ */ jsxRuntimeExports.jsx(HomeScreen, { config: config2, chat: homeChat, chatId, onChatReply: noteHomeChatReply });
       case "tasks":
         return /* @__PURE__ */ jsxRuntimeExports.jsx(TasksScreen, {});
       case "inbox":
@@ -145526,7 +145500,7 @@ function ProShell({
       case "billing":
         return /* @__PURE__ */ jsxRuntimeExports.jsx(BillingScreen, {});
       case "workbench":
-        return OFFICE_WINDOW.inOffice ? /* @__PURE__ */ jsxRuntimeExports.jsx(HomeScreen, { config: config2, chat: homeChat, onToggleChat: toggleHomeChat, onChatReply: noteHomeChatReply }) : /* @__PURE__ */ jsxRuntimeExports.jsx(WorkbenchScreen, { onHome: goHome });
+        return OFFICE_WINDOW.inOffice ? /* @__PURE__ */ jsxRuntimeExports.jsx(HomeScreen, { config: config2, chat: homeChat, chatId, onChatReply: noteHomeChatReply }) : /* @__PURE__ */ jsxRuntimeExports.jsx(WorkbenchScreen, { onHome: goHome });
     }
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minHeight: 0, display: "flex", gap: 0, position: "relative", background: "var(--cth-cream-50)" }, children: [
@@ -145567,6 +145541,20 @@ function ProShell({
         /* @__PURE__ */ jsxRuntimeExports.jsx(SharingChip, {}),
         /* @__PURE__ */ jsxRuntimeExports.jsx(AppChromeSlot, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProConnectionChip, {}) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(LimitsChip, { skin: "professional" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
+          type: "button",
+          className: "cth-simbtn",
+          "data-home-chat-toggle": true,
+          "aria-controls": chatId,
+          "aria-expanded": !homeChat.hidden,
+          "aria-label": t2(homeChat.hidden ? homeChat.unread ? "pro.home.input.showChatUnread" : "pro.home.input.showChat" : "pro.home.input.hideChat"),
+          title: t2(homeChat.hidden ? "pro.home.input.showChat" : "pro.home.input.hideChat"),
+          onClick: toggleHomeChat,
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "chat", size: 15 }),
+            homeChat.unread && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-home-chat-unread": true, "aria-hidden": true })
+          ]
+        }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-sim-picker-slot": true, style: { display: "contents" } }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(ModeSwitch, {})
       ] }),

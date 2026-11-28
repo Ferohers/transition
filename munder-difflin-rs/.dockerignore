@@ -1,0 +1,15 @@
+*
+!Cargo.toml
+!Cargo.lock
+!crates/
+!crates/**
+!web/
+!web/**
+!resources/
+!resources/**
+**/.DS_Store
+**/.env
+**/.env.*
+**/*.db
+**/*.db-wal
+**/*.db-shm

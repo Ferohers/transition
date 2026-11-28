@@ -805,13 +805,26 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+fn is_executable(path: &Path) -> bool {
+    let Ok(metadata) = path.metadata() else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    metadata.is_file()
+}
+
 pub fn resolve_command(command: &str) -> Option<PathBuf> {
     if command.is_empty() {
         return None;
     }
     if command.contains('/') || command.contains('\\') {
         let p = Path::new(command);
-        return p.exists().then(|| p.to_path_buf());
+        return is_executable(p).then(|| p.to_path_buf());
     }
     if !command
         .chars()
@@ -822,7 +835,7 @@ pub fn resolve_command(command: &str) -> Option<PathBuf> {
     if let Ok(path_var) = std::env::var("PATH") {
         for dir in std::env::split_paths(&path_var) {
             let candidate = dir.join(command);
-            if candidate.is_file() {
+            if is_executable(&candidate) {
                 return Some(candidate);
             }
         }
@@ -843,7 +856,7 @@ pub fn resolve_command(command: &str) -> Option<PathBuf> {
     }
     for dir in extra {
         let candidate = dir.join(command);
-        if candidate.is_file() {
+        if is_executable(&candidate) {
             return Some(candidate);
         }
     }

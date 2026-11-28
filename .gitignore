@@ -1,2 +1,6 @@
 /.DS_Store
 /Munder Difflin.app
+# Local deployment credentials
+.env
+.env.*
+!.env.example

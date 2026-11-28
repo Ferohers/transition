@@ -139927,6 +139927,29 @@ function HomeInput({ agents, onTo, onSent, hidden, onReply }) {
   const [query, setQuery] = reactExports.useState("");
   const [receipt, setReceipt] = reactExports.useState(null);
   const ref = reactExports.useRef(null);
+  const [draftScrolled, setDraftScrolled] = reactExports.useState(false);
+  const draftExpanded = !!to && draftScrolled && !open2 && !recording && !transcribing;
+  const updateDraftScroll = reactExports.useCallback((input) => {
+    if (!input || input.scrollTop <= 1) {
+      setDraftScrolled(false);
+      return;
+    }
+    let expandedHeight = input.clientHeight;
+    if (!input.hasAttribute("data-home-draft-expanded")) {
+      const style = getComputedStyle(input);
+      expandedHeight += parseFloat(style.getPropertyValue("--chat-recipient-height"))
+        + parseFloat(style.getPropertyValue("--chat-card-gap"));
+    }
+    // Keep a scroll range after expansion so the user can scroll back to the recipient.
+    setDraftScrolled(input.scrollHeight > expandedHeight + 1);
+  }, []);
+  reactExports.useLayoutEffect(() => {
+    if (ref.current) ref.current.scrollTop = 0;
+    setDraftScrolled(false);
+  }, [draftKey]);
+  reactExports.useLayoutEffect(() => {
+    updateDraftScroll(ref.current);
+  }, [text2, updateDraftScroll]);
   const sending = reactExports.useRef(false);
   const busy = canSteer(agent?.status);
   const steering = steer && busy;
@@ -140119,7 +140142,7 @@ function HomeInput({ agents, onTo, onSent, hidden, onReply }) {
     ] }) }),
     receipt && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rcptSlot", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ReceiptLine, { receipt, agents, name: receipt.to.kind === "cloud" ? cloudName(receipt.to) : orchestrator, asleep: asleepHere, onChange: setReceipt, hidden, onReply }, receipt.at) }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "card", children: [
-      to && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "torow", children: [
+      to && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "torow", hidden: draftExpanded, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "button",
           {
@@ -140182,7 +140205,9 @@ function HomeInput({ agents, onTo, onSent, hidden, onReply }) {
           placeholder: placeholder2,
           "aria-label": placeholder2,
           "data-home-message": true,
+          "data-home-draft-expanded": draftExpanded || void 0,
           onChange: (e) => setDraft(draftKey, e.target.value),
+          onScroll: (e) => updateDraftScroll(e.currentTarget),
           onKeyDown: onKey,
           onPaste: (e) => {
             void attachmentsFromPaste(e).then((a) => {
@@ -141079,7 +141104,7 @@ const HOME_CSS = `
 ${SIM_BTN_CSS}
 /* M30-260 (founder, 6 Nov): the Theme button opens one plain dropdown: every theme, Create your own, Light or Dark.
    M30-498: it drops from the top bar, so it opens at the top of Home, to its end edge. */
-.cth-home .dd{position:absolute;top:8px;inset-inline-end:var(--pro-home-gutter,16px);width:404px;max-width:calc(100% - 2 * var(--pro-home-gutter,16px));max-height:calc(100% - 16px);box-sizing:border-box;background:var(--p);border:1px solid var(--bd);border-radius:12px;box-shadow:var(--shadow);z-index:64;display:flex;flex-direction:column;min-height:0}
+.cth-home .dd{position:absolute;top:8px;inset-inline-end:var(--pro-home-edge,16px);width:404px;max-width:calc(100% - var(--pro-home-edge,16px) - var(--pro-home-gutter,16px));max-height:calc(100% - 16px);box-sizing:border-box;background:var(--p);border:1px solid var(--bd);border-radius:12px;box-shadow:var(--shadow);z-index:64;display:flex;flex-direction:column;min-height:0}
 .cth-home .dd header{display:flex;align-items:center;gap:10px;padding:10px 12px;padding-inline-start:14px;border-bottom:1px solid var(--dv)}
 .cth-home .dd header .tt{flex:1;min-width:0}
 .cth-home .dd header b{display:block;font-size:14px;line-height:18px;font-weight:600}
@@ -141130,21 +141155,43 @@ ${SIM_BTN_CSS}
 .cth-home .drawlist div{display:flex;gap:8px;align-items:center;border:1px solid var(--bd);border-radius:10px;padding:6px 8px;background:var(--r);min-width:0}
 .cth-home .drawlist span{min-width:0}
 .cth-home .drawlist small{display:block;color:var(--i5);font-size:11px;line-height:14px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.cth-home .chat-dock{--chat-width:max(22rem,var(--in-w,90cqw));--chat-toggle-h:42px;--chat-motion:240ms;--chat-line:22px;--chat-write-pad:8px;--chat-write-height:calc(3 * var(--chat-line) + 2 * var(--chat-write-pad));background:var(--g);min-width:0;padding-block-end:env(safe-area-inset-bottom,0px)}
-.cth-home .chat-divider{display:flex;align-items:center;width:var(--chat-width);max-width:calc(100% - 2 * var(--inpad));height:var(--chat-toggle-h);box-sizing:border-box;margin-inline:auto;padding-block-end:4px}
+.cth-home .chat-dock{
+  --chat-width:max(22rem,var(--in-w,90cqw));
+  --chat-seam-gap:22px;
+  --chat-toggle-h:30px;
+  --chat-toggle-rise:calc((var(--chat-toggle-h) - var(--chat-seam-gap)) / 2);
+  --chat-motion:240ms;
+  --chat-line:22px;
+  --chat-write-pad:8px;
+  --chat-write-height:calc(3 * var(--chat-line) + 2 * var(--chat-write-pad));
+  --chat-recipient-height:30px;
+  --chat-card-gap:4px;
+  position:relative;background:var(--g);min-width:0;
+  padding-block-end:env(safe-area-inset-bottom,0px);
+  transition:padding-block-end var(--chat-motion) cubic-bezier(.2,0,0,1)
+}
+.cth-home .chat-divider{
+  position:absolute;inset-block-start:0;inset-inline:0;z-index:40;
+  display:flex;align-items:center;width:var(--chat-width);
+  max-width:calc(100% - 2 * var(--inpad));margin-inline:auto;pointer-events:none;
+  transform:translateY(calc(-1 * var(--chat-toggle-rise)));
+  transition:transform var(--chat-motion) cubic-bezier(.2,0,0,1)
+}
 .cth-home .chat-divider::before,.cth-home .chat-divider::after{content:"";flex:1;height:1px;background:var(--bd)}
-.cth-home .chat-toggle{position:relative;display:grid;place-items:center;flex:none;width:54px;height:30px;padding:0;border:1px solid var(--bd);border-radius:999px;background:var(--p);color:var(--i7);transition:background-color 150ms ease,color 150ms ease}
+.cth-home .chat-toggle{position:relative;display:grid;place-items:center;flex:none;box-sizing:border-box;width:54px;height:var(--chat-toggle-h);padding:0;border:1px solid var(--bd);border-radius:999px;background:var(--p);color:var(--i7);pointer-events:auto;transition:background-color 150ms ease,color 150ms ease}
 .cth-home .chat-toggle:hover{background:var(--i);color:var(--i9)}
 .cth-home .chat-toggle:focus-visible{outline:2px solid var(--at);outline-offset:2px}
 .cth-home .chat-unread{position:absolute;top:0;inset-inline-end:2px;width:8px;height:8px;border-radius:50%;background:var(--cth-status-thinking);box-shadow:0 0 0 2px var(--p)}
 .cth-home .chat-body{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr;transition:grid-template-rows var(--chat-motion) cubic-bezier(.2,0,0,1)}
 .cth-home .chat-clip{min-height:0;overflow:visible;transition:overflow 0s var(--chat-motion) allow-discrete}
-.cth-home .inwrap{background:var(--g);padding:2px var(--inpad) 12px;position:relative;transition:opacity 160ms ease}
+.cth-home .inwrap{background:var(--g);padding:var(--chat-seam-gap) var(--inpad) 12px;position:relative;transition:opacity 160ms ease}
+.cth-home .chat-dock[data-home-chat="hidden"]{padding-block-end:calc(env(safe-area-inset-bottom,0px) + var(--chat-toggle-h) / 2 + 8px)}
+.cth-home .chat-dock[data-home-chat="hidden"] .chat-divider{transform:translateY(-50%)}
 .cth-home .chat-dock[data-home-chat="hidden"] .chat-body{grid-template-rows:0fr}
 .cth-home .chat-dock[data-home-chat="hidden"] .chat-clip{overflow:clip;transition-delay:0s}
 .cth-home .chat-dock[data-home-chat="hidden"] .inwrap{opacity:0}
 @media (prefers-reduced-motion:reduce){.cth-home .chat-dock{--chat-motion:0s}.cth-home .chat-toggle,.cth-home .inwrap{transition:none}}
-.cth-home .rcptSlot{position:absolute;left:0;right:0;bottom:calc(100% + var(--chat-toggle-h) + 6px);display:flex;justify-content:center;padding-inline:var(--inpad);pointer-events:none;z-index:50}
+.cth-home .rcptSlot{position:absolute;left:0;right:0;bottom:calc(100% + var(--chat-toggle-rise) + 6px);display:flex;justify-content:center;padding-inline:var(--inpad);pointer-events:none;z-index:50}
 .cth-home .rcpt{pointer-events:auto;display:flex;align-items:center;gap:8px;width:auto;max-width:min(640px,max(280px,calc(var(--in-w,90cqw) - 24px)),100%);box-sizing:border-box;min-height:36px;padding:4px 8px;padding-inline-start:9px;background:var(--p);border:1px solid var(--bd);border-radius:10px;box-shadow:0 8px 24px rgba(26,25,22,.16),0 2px 6px rgba(26,25,22,.08);min-width:0;animation:cth-home-rcpt-in .18s cubic-bezier(.2,0,0,1);transition:opacity .15s cubic-bezier(.2,0,0,1),transform .15s cubic-bezier(.2,0,0,1),border-color .15s ease,box-shadow .15s ease}
 .cth-home .rcpt.clickable{cursor:pointer}
 .cth-home .rcpt.clickable:hover{transform:translateY(-1px);border-color:var(--i5);box-shadow:0 10px 28px rgba(26,25,22,.20),0 2px 8px rgba(26,25,22,.10)}
@@ -141153,7 +141200,7 @@ ${SIM_BTN_CSS}
 @keyframes cth-home-rcpt-in{from{opacity:0;transform:translateY(6px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
 .cth-home .rcpt .txt{min-width:0;flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--i7)}
 .cth-home .rcpt .why{min-width:0;flex:0 1 auto;max-width:50%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--i5)}
-.cth-home .card{width:var(--chat-width);max-width:100%;box-sizing:border-box;margin:0 auto;background:var(--p);border:1px solid var(--bd);border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;gap:4px}
+.cth-home .card{width:var(--chat-width);max-width:100%;box-sizing:border-box;margin:0 auto;background:var(--p);border:1px solid var(--bd);border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;gap:var(--chat-card-gap)}
 /* Already paid? Sign in again (M30-353): under the input, at its width. Quiet as the sidebar's link; a notice in the
    accent after a return from checkout. One even 1px border. */
 .cth-home .paidline{width:var(--chat-width);max-width:100%;margin:6px auto 0;display:flex;justify-content:center}
@@ -141164,7 +141211,7 @@ ${SIM_BTN_CSS}
 .cth-home .paidline.back button:hover{background:var(--a);color:var(--ai)}
 .cth-home .card:focus-within{border-color:var(--al);box-shadow:0 0 0 3px color-mix(in srgb,var(--a) 22%,transparent)}
 .cth-home .torow{display:flex;align-items:center;gap:8px;min-width:0}
-.cth-home .topill{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 8px;padding-inline-start:6px;border:1px solid var(--bd);border-radius:8px;background:var(--r);color:var(--i9);flex:none;max-width:100%}
+.cth-home .topill{display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;height:var(--chat-recipient-height);padding:0 8px;padding-inline-start:6px;border:1px solid var(--bd);border-radius:8px;background:var(--r);color:var(--i9);flex:none;max-width:100%}
 .cth-home .topill:hover{background:var(--i)}
 .cth-home .topill small{color:var(--i5);font-size:12px}
 .cth-home .topill b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
@@ -141173,6 +141220,7 @@ ${SIM_BTN_CSS}
 .cth-home .file{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 4px;padding-inline-start:8px;border:1px solid var(--bd);border-radius:6px;background:var(--r);font-size:12px}
 .cth-home .file button{width:18px;height:18px;border:0;background:none;display:inline-flex;align-items:center;justify-content:center;color:var(--i5);padding:0}
 .cth-home textarea.msg{display:block;width:100%;box-sizing:border-box;border:0;background:none;resize:none;outline:none;font-size:15px;line-height:var(--chat-line);padding:var(--chat-write-pad) 2px;height:var(--chat-write-height);overflow-y:auto;scrollbar-gutter:stable}
+.cth-home textarea.msg[data-home-draft-expanded]{height:calc(var(--chat-write-height) + var(--chat-recipient-height) + var(--chat-card-gap))}
 .cth-home textarea.msg::placeholder{color:var(--i5)}
 .cth-home .rec{display:flex;align-items:center;gap:8px;min-height:var(--chat-write-height);box-sizing:border-box;padding:var(--chat-write-pad) 2px;font-size:15px;line-height:var(--chat-line);color:var(--i7)}
 .cth-home .wave{display:inline-flex;align-items:center;gap:2px;height:18px}
@@ -141187,7 +141235,7 @@ ${SIM_BTN_CSS}
 .cth-home .sendb:hover{background:var(--ah);border-color:var(--ah)}
 .cth-home .sendb[disabled]{opacity:.45;cursor:default}
 .cth-home .cloudline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--as);border:1px solid var(--al);border-radius:8px;padding:5px 8px;color:var(--i9);font-size:12px}
-.cth-home .pickerSlot{position:absolute;left:0;right:0;bottom:calc(100% + var(--chat-toggle-h) + 4px);width:var(--chat-width);max-width:calc(100% - 2 * var(--inpad));margin:auto;pointer-events:none;z-index:90}
+.cth-home .pickerSlot{position:absolute;left:0;right:0;bottom:calc(100% + var(--chat-toggle-rise) + 4px);width:var(--chat-width);max-width:calc(100% - 2 * var(--inpad));margin:auto;pointer-events:none;z-index:90}
 .cth-home .picker{position:relative;pointer-events:auto;width:330px;max-width:100%;max-height:min(430px,56vh);background:var(--p);border:1px solid var(--bd);border-radius:12px;box-shadow:var(--shadow);z-index:90;display:flex;flex-direction:column;overflow:hidden}
 .cth-home .picker input{border:0;border-bottom:1px solid var(--dv);background:none;padding:9px 12px;outline:none;width:100%}
 .cth-home .picker .lst{overflow:auto;padding:4px 6px 6px}
@@ -142545,6 +142593,7 @@ function useHomeBox(homeRef, stageRef, kind, theme2) {
     if (!home || !stage2) return void 0;
     const inner = floorInnerAspect(theme2);
     const px = (n) => `${n}px`;
+    const main = home.closest("[data-pro-main]");
     const set2 = () => {
       const b = homeBoxOf({ homeW: home.clientWidth, stageH: stage2.clientHeight, receipt: false, kind, inner });
       const st2 = home.style;
@@ -142553,12 +142602,16 @@ function useHomeBox(homeRef, stageRef, kind, theme2) {
       st2.setProperty("--fb-w", px(b.w));
       st2.setProperty("--fb-h", px(b.h));
       st2.setProperty("--in-w", px(b.inputW));
+      main?.style.setProperty("--pro-floor-inset", px(Math.max(0, home.clientWidth - b.x - b.w)));
     };
     const seen2 = new ResizeObserver(set2);
     seen2.observe(home);
     seen2.observe(stage2);
     set2();
-    return () => seen2.disconnect();
+    return () => {
+      seen2.disconnect();
+      main?.style.removeProperty("--pro-floor-inset");
+    };
   }, [homeRef, stageRef, kind, theme2]);
 }
 const WORKBENCH_ENGINES = {
@@ -145494,7 +145547,7 @@ function ProShell({
         integrationsNeedLook
       }
     ),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-pro-main": true, style: { "--pro-home-gutter": "clamp(12px, 2vw, 18px)", flex: 1, minWidth: 0, minHeight: 0, position: "relative", background: "var(--cth-cream-50)", display: "flex", flexDirection: "column" }, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-pro-main": true, style: { "--pro-home-gutter": "clamp(12px, 2vw, 18px)", "--pro-home-edge": "max(var(--pro-home-gutter), var(--pro-floor-inset, 0px))", flex: 1, minWidth: 0, minHeight: 0, position: "relative", background: "var(--cth-cream-50)", display: "flex", flexDirection: "column" }, children: [
       screen === PRO_HOME && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-pro-topbar": true, style: {
         minHeight: 44,
         boxSizing: "border-box",
@@ -145506,7 +145559,7 @@ function ProShell({
         justifyContent: "flex-end",
         gap: "4px clamp(4px, 1.2vw, 8px)",
         paddingBlock: "6px 4px",
-        paddingInlineEnd: "var(--pro-home-gutter)",
+        paddingInlineEnd: "var(--pro-home-edge)",
         paddingInlineStart: 22,
         background: "var(--cth-cream-50)",
         userSelect: "none"

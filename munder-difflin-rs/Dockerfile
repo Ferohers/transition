@@ -43,8 +43,9 @@ RUN useradd --uid 10001 --create-home --shell /bin/bash office \
        /home/office/.local/share/munder-difflin-rs
 
 COPY --from=build /out/md-server /usr/local/bin/md-server
-COPY --chmod=u=rwX,go=rX web /opt/munder-difflin/web
-COPY --chmod=u=rwX,go=rX resources /opt/munder-difflin/resources
+COPY web /opt/munder-difflin/web
+COPY resources /opt/munder-difflin/resources
+RUN chmod -R a+rX /opt/munder-difflin
 
 ENV HOME=/home/office \
     MD_DATA_DIR=/home/office/.local/share/munder-difflin-rs \

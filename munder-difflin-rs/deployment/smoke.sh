@@ -17,8 +17,11 @@ curl -fsS "$base/health" >/dev/null
 html=$(curl -fsS "$base/")
 bundle=$(printf '%s\n' "$html" | sed -n 's@.*type="module"[^>]*src="\(\./assets/[^\"]*\.js\)".*@\1@p')
 test -n "$bundle"
+printf 'Checking frontend bundle %s\n' "$bundle"
+compose exec -T app sh -eu -c 'test -r "$MD_WEB_DIR/$1" || { ls -ld "$MD_WEB_DIR/assets" "$MD_WEB_DIR/$1"; exit 1; }' sh "$bundle"
 curl -fsS "$base/${bundle#./}" >/dev/null
-curl -fsS "$base/cth-web.js" >/dev/null
+bridge=$(curl -fsS "$base/cth-web.js")
+test -n "$bridge"
 
 bad_host=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: outside.invalid' "$base/health")
 test "$bad_host" = 403

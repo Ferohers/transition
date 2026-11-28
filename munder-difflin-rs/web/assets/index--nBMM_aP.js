@@ -102643,7 +102643,7 @@ function CloudAgentRowView({ officeId, agent, row: row2, active, onSelect, onRem
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0, fontSize: 10.5, color: "var(--cth-ink-500)", minHeight: 22 }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(EngineBadge, { provider: engine.provider, size: 14, title: engine.name }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-cloud-model": agent.model ?? "", title: engine.name, style: { flex: "0 1 auto", minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: officeRowModel(engine.name, agent.model ? modelLabel(engine.provider, agent.model) : null) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-cloud-model": agent.model ?? "", title: engine.name, style: { flex: "0 1 auto", minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: officeRowModel(engine.name, agent.model ? modelLabel(engine.provider, agent.model, catalogProviders()) : null) }),
             agent.held && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-cloud-held-mail": agent.held.reason, title: heldLine(t2, agent.held, agent.name), style: { flexShrink: 0, display: "inline-flex" }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "warn", style: { height: 21, fontSize: 9.5, padding: "0 5px" }, children: t2("pro.cloud.held.chip", { count: agent.held.ids.length }) }) }),
             statusWord2 !== null && // Sleeping: a click on the word wakes it, as Wake in its menu (RC13, agentWake.ts); Waking up from the press.
             /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -102676,7 +102676,7 @@ function CloudAgentRowView({ officeId, agent, row: row2, active, onSelect, onRem
             }
           ),
           live2 && agent.modelRefused && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { "data-cloud-row-line": true, "data-cloud-model-refused": agent.modelRefused.model, style: { marginTop: 4, fontSize: 10.5, lineHeight: 1.35, color: statusColor$1("waiting") }, children: [
-            t2("pro.cloud.row.modelRefused.line", { model: modelLabel(engine.provider, agent.modelRefused.model), default: modelLabel(engine.provider, agent.modelRefused.use) }),
+            t2("pro.cloud.row.modelRefused.line", { model: modelLabel(engine.provider, agent.modelRefused.model, catalogProviders()), default: modelLabel(engine.provider, agent.modelRefused.use, catalogProviders()) }),
             " ",
             /* @__PURE__ */ jsxRuntimeExports.jsx(
               "button",
@@ -116660,7 +116660,7 @@ function CloudAgentFull({ ptyId, officeId, kind, usable, shown: shown2, officeNa
   const acts = useOfficeAgentActs({ officeId, agent: shown2, opens, live: live2, menuShown: menu !== null, open: () => void 0, onRemove: () => setRemoveAsk(true) });
   const quiet = row2 !== null && row2.word === null;
   const word = row2 && row2.word !== null ? t2(shown2.state === "starting" || acts.wake.asked ? "pro.agentSleep.waking" : row2.word) : null;
-  const line2 = [officeRowModel(engine.name, shown2.model ? modelLabel(engine.provider, shown2.model) : null), word, shown2.task && !quiet ? `${shown2.task.id} ${shown2.task.title}` : null].filter(Boolean).join(" · ");
+  const line2 = [officeRowModel(engine.name, shown2.model ? modelLabel(engine.provider, shown2.model, catalogProviders()) : null), word, shown2.task && !quiet ? `${shown2.task.id} ${shown2.task.title}` : null].filter(Boolean).join(" · ");
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-cloud-agent-screen": ptyId, style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", fontFamily: "var(--cth-font-ui)", color: "var(--cth-ink-900)" }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 10, height: 52, padding: "0 18px", borderBottom: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-50)", flexShrink: 0 }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: characterFor(shown2), size: 40, agent: cloudLookSubject(shown2) }),
@@ -140080,7 +140080,7 @@ function HomeInput({ agents, onTo, onSent, hidden, onReply }) {
           /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: a.character, size: 20, agent: a }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("b", { children: a.name }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("small", { children: modelLabel(a.provider, a.model) ?? "" })
+            /* @__PURE__ */ jsxRuntimeExports.jsx("small", { children: modelLabel(a.provider, a.model, catalogProviders()) ?? "" })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(AgentChip, { agent: a, asleep: asleepHere })
         ] }, a.id)),

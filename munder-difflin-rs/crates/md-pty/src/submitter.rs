@@ -534,7 +534,60 @@ pub fn codex_screen_still_loading(lines: &[String]) -> bool {
     })
 }
 
+pub fn strip_ansi(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            if matches!(chars.peek(), Some('[')) {
+                chars.next();
+                for n in chars.by_ref() {
+                    if n.is_ascii_alphabetic() || n == '~' {
+                        break;
+                    }
+                }
+            } else if matches!(chars.peek(), Some(']')) {
+                chars.next();
+                while let Some(n) = chars.next() {
+                    if n == '\x07' {
+                        break;
+                    }
+                    if n == '\x1b' && matches!(chars.peek(), Some('\\')) {
+                        chars.next();
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        if c == '\r' {
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+pub fn codex_hook_review_on_screen(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    (lower.contains("hooks need review")
+        && (lower.contains("trust all and continue")
+            || lower.contains("continue without trusting")))
+        || ((lower.contains("hook needs review before it can run")
+            || lower.contains("hooks need review before they can run"))
+            && (lower.contains("new hook") || lower.contains("review required")))
+}
+
+pub fn codex_hook_review_in_tail(raw: &str) -> bool {
+    let start = raw.ceil_char_boundary(raw.len().saturating_sub(4096));
+    let newest = raw[start..].rsplit("\x1b[2J").next().unwrap_or_default();
+    codex_hook_review_on_screen(&strip_ansi(newest))
+}
+
 pub fn prompt_on_screen(lines: &[String]) -> bool {
+    if codex_hook_review_on_screen(&lines.join("\n")) {
+        return true;
+    }
     let last_rule = lines.iter().rposition(|l| is_box_rule(l));
     let slice = match last_rule {
         Some(idx) if idx + 1 < lines.len() => &lines[idx + 1..],
@@ -763,6 +816,28 @@ impl PtySubmitter {
         };
         let pty_started_at = init_info.started_at;
 
+        if req.source != "human" && codex_hook_review_in_tail(&self.pty.tail(&req.pty_id)) {
+            let still_waiting = match probe {
+                Some(probe) => probe
+                    .probe(&req.pty_id)
+                    .await
+                    .and_then(|reply| reply.lines)
+                    .is_none_or(|lines| codex_hook_review_on_screen(&lines.join("\n"))),
+                None => true,
+            };
+            if still_waiting {
+                return Ok(make_res(
+                    "held",
+                    "none",
+                    0,
+                    Some("hook-review"),
+                    true,
+                    false,
+                    false,
+                ));
+            }
+        }
+
         // Wait for PTY boot settle, active compaction, or open approval prompt.
         let effective_boot_wait_ms = if req.provider == "codex" && self.timings.boot_wait_ms >= 1_000 {
             self.timings.boot_wait_ms.max(12_000)
@@ -927,7 +1002,11 @@ impl PtySubmitter {
                     "held",
                     "none",
                     0,
-                    Some("prompt-on-screen"),
+                    Some(if codex_hook_review_on_screen(&lines.join("\n")) {
+                        "hook-review"
+                    } else {
+                        "prompt-on-screen"
+                    }),
                     true,
                     false,
                     false,
@@ -1333,6 +1412,29 @@ mod tests {
                 }
             })
         }
+    }
+
+    #[test]
+    fn codex_hook_review_dialogs_are_approval_prompts() {
+        let startup = "Hooks need review
+7 hooks are new or changed.
+2. Trust all and continue
+3. Continue without trusting";
+        let details = "PreToolUse hooks
+1 hook needs review before it can run.
+Trust  New hook - review required";
+        for screen in [startup, details] {
+            assert!(prompt_on_screen(
+                &screen.lines().map(str::to_string).collect::<Vec<_>>()
+            ));
+            assert!(codex_hook_review_in_tail(&format!("\x1b[2J{screen}")));
+            assert!(!codex_hook_review_in_tail(&format!(
+                "{screen}\x1b[2J› Ready"
+            )));
+        }
+        assert!(!codex_hook_review_on_screen(
+            "Hooks need review in the project documentation."
+        ));
     }
 
     #[test]

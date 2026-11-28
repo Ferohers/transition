@@ -17,6 +17,7 @@ use md_hive::{
     },
 };
 use md_pty::manager::SpawnOptions;
+use md_pty::submitter::strip_ansi;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -620,6 +621,9 @@ fn deliver_or_enqueue_inner(
             let st_hooks = st_done.clone();
             let st_probe = st_done.clone();
             tokio::spawn(async move {
+                let Ok(_maintenance) = st_done.maintenance.try_read() else {
+                    return;
+                };
                 let probe = AppScreenProbe::new(&st_probe);
                 let hooks = AppSubmitHooks(&st_hooks);
                 if let Ok(res) = sub
@@ -758,9 +762,10 @@ async fn hive_send(
 ) -> Json<Value> {
     state.sync_hive_home();
     let from = req.from.as_deref().unwrap_or("human");
-    let send_res = state.hive.lock().unwrap().send_message(req.msg, from);
+    let send_res = state.hive.lock().unwrap().save_message(req.msg, from);
     match send_res {
-        Ok(saved) => {
+        Ok((saved, false)) => Json(serde_json::json!({ "ok": true, "message": saved })),
+        Ok((saved, true)) => {
             state.emit("hive:message", saved.clone());
             let act = saved.get("act").and_then(|v| v.as_str()).unwrap_or("inform");
             let subject = saved.get("subject").and_then(|v| v.as_str()).unwrap_or("");
@@ -957,36 +962,6 @@ fn provider_default_command(provider: &str, model: Option<&str>) -> (String, Vec
         args.push(m.to_string());
     }
     (bin.to_string(), args)
-}
-
-fn strip_ansi(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let mut chars = raw.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\x1b' {
-            if matches!(chars.peek(), Some('[')) {
-                chars.next();
-                for n in chars.by_ref() {
-                    if n.is_ascii_alphabetic() || n == '~' {
-                        break;
-                    }
-                }
-            } else if matches!(chars.peek(), Some(']')) {
-                chars.next();
-                for n in chars.by_ref() {
-                    if n == '\x07' {
-                        break;
-                    }
-                }
-            }
-            continue;
-        }
-        if c == '\r' {
-            continue;
-        }
-        out.push(c);
-    }
-    out
 }
 
 fn worker_tokens_used(state: &AppState, worker_id: &str, cwd: &str) -> u64 {
@@ -2725,6 +2700,9 @@ fn run_worker_wake_tick(state: &AppState, last_wake_by_agent: &mut HashMap<Strin
         let aid = agent_id.clone();
         let prov_done = provider.clone();
         tokio::spawn(async move {
+            let Ok(_maintenance) = st_clone.maintenance.try_read() else {
+                return;
+            };
             if !probe_terminal_safe(&st_clone, &pty_id).await {
                 st_clone.switch_clear.lock().unwrap().abandon(&aid);
                 return;
@@ -2812,6 +2790,9 @@ pub fn spawn_hive_poller(state: AppState) {
         let mut last_wake_by_agent: HashMap<String, u64> = HashMap::new();
         loop {
             interval.tick().await;
+            let Ok(_maintenance) = state.maintenance.try_read() else {
+                continue;
+            };
             ticks += 1;
             process_outboxes_tick(&state);
             process_spawn_requests(&state);
@@ -2930,8 +2911,19 @@ fn wake_agent_pty(state: &AppState, agent_id: &str, info: &Map<String, Value>) -
         let st_clone = state.clone();
         let aid = agent_id.to_string();
         let prov = provider;
+        let epoch = state.reset_epoch.load(std::sync::atomic::Ordering::SeqCst);
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_millis(2000)).await;
+            let Ok(_maintenance) = st_clone.maintenance.try_read() else {
+                return;
+            };
+            if st_clone
+                .reset_epoch
+                .load(std::sync::atomic::Ordering::SeqCst)
+                != epoch
+            {
+                return;
+            }
             deliver_or_enqueue(&st_clone, &aid, s, Some(&prov));
         });
     }
@@ -3669,6 +3661,7 @@ mod tests {
             hire_runner_ready: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             hire_inflight: std::sync::Arc::new(std::sync::Mutex::new(None)),
             reset_epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            maintenance: std::sync::Arc::new(tokio::sync::RwLock::new(())),
             events_tx,
         };
 

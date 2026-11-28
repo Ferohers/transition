@@ -97,6 +97,11 @@ pub enum PtyEvent {
     Data {
         id: String,
         data: String,
+        #[serde(rename = "streamId")]
+        stream_id: String,
+        offset: u64,
+        #[serde(skip)]
+        generation: u64,
     },
     Exit {
         id: String,
@@ -106,7 +111,21 @@ pub enum PtyEvent {
         tail: String,
         #[serde(rename = "startedAt")]
         started_at: u64,
+        #[serde(rename = "streamId")]
+        stream_id: String,
+        offset: u64,
+        #[serde(skip)]
+        generation: u64,
     },
+}
+
+#[derive(Debug, Clone)]
+pub struct PtyStreamSnapshot {
+    pub generation: u64,
+    pub stream_id: String,
+    pub offset: u64,
+    pub tail: String,
+    pub exit: Option<PtyEvent>,
 }
 
 struct PtySession {
@@ -121,6 +140,8 @@ struct PtySession {
     last_output_at: u64,
     has_output: bool,
     tail: String,
+    stream_id: String,
+    offset: u64,
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
@@ -130,6 +151,7 @@ struct PtySession {
 struct Inner {
     next_gen: u64,
     sessions: HashMap<String, PtySession>,
+    exited: HashMap<String, PtyStreamSnapshot>,
     wanted: HashMap<String, (u16, u16)>,
 }
 
@@ -326,6 +348,7 @@ impl PtyManager {
             }
             guard.next_gen += 1;
             let gen_id = guard.next_gen;
+            guard.exited.remove(&opts.id);
             guard.sessions.insert(
                 opts.id.clone(),
                 PtySession {
@@ -340,6 +363,8 @@ impl PtyManager {
                     last_output_at: now,
                     has_output: false,
                     tail: String::new(),
+                    stream_id: uuid::Uuid::new_v4().simple().to_string(),
+                    offset: 0,
                     master: pair.master,
                     writer,
                     killer,
@@ -375,12 +400,16 @@ impl PtyManager {
                             }
                             sess.has_output = true;
                             sess.last_output_at = now_ms();
+                            sess.offset += chunk.len() as u64;
                             append_tail(&mut sess.tail, &chunk);
+                            let _ = tx_reader.send(PtyEvent::Data {
+                                id: id_reader.clone(),
+                                data: chunk,
+                                stream_id: sess.stream_id.clone(),
+                                offset: sess.offset,
+                                generation,
+                            });
                         }
-                        let _ = tx_reader.send(PtyEvent::Data {
-                            id: id_reader.clone(),
-                            data: chunk,
-                        });
                     }
                 }
             }
@@ -399,21 +428,47 @@ impl PtyManager {
                 ),
                 Err(_) => (1, None),
             };
-            let removed = {
-                let mut guard = inner_waiter.lock().unwrap();
-                match guard.sessions.get(&id_waiter) {
-                    Some(s) if s.generation == generation => guard.sessions.remove(&id_waiter),
-                    _ => None,
-                }
-            };
-            if let Some(sess) = removed {
-                let _ = tx_waiter.send(PtyEvent::Exit {
-                    id: id_waiter,
+            let mut guard = inner_waiter.lock().unwrap();
+            if guard
+                .sessions
+                .get(&id_waiter)
+                .is_some_and(|s| s.generation == generation)
+                && let Some(sess) = guard.sessions.remove(&id_waiter)
+            {
+                let event = PtyEvent::Exit {
+                    id: id_waiter.clone(),
                     exit_code,
                     signal,
-                    tail: sess.tail,
+                    tail: sess.tail.clone(),
                     started_at: sess.started_at,
-                });
+                    stream_id: sess.stream_id.clone(),
+                    offset: sess.offset,
+                    generation,
+                };
+                guard.exited.insert(
+                    id_waiter,
+                    PtyStreamSnapshot {
+                        generation,
+                        stream_id: sess.stream_id,
+                        offset: sess.offset,
+                        // The exit event already carries this buffer.
+                        tail: String::new(),
+                        exit: Some(event.clone()),
+                    },
+                );
+                if guard.exited.len() > 32
+                    && let Some(oldest) = guard
+                        .exited
+                        .iter()
+                        .min_by_key(|(_, snapshot)| match snapshot.exit {
+                            Some(PtyEvent::Exit { started_at, .. }) => started_at,
+                            _ => 0,
+                        })
+                        .map(|(id, _)| id.clone())
+                {
+                    guard.exited.remove(&oldest);
+                }
+                let _ = tx_waiter.send(event);
             }
         });
 
@@ -527,6 +582,7 @@ impl PtyManager {
         let sessions: Vec<_> = {
             let mut guard = self.inner.lock().unwrap();
             guard.wanted.clear();
+            guard.exited.clear();
             guard.sessions.drain().map(|(_, s)| s).collect()
         };
         for session in sessions {
@@ -566,6 +622,23 @@ impl PtyManager {
             started_at: s.started_at,
             command: s.command.clone(),
         })
+    }
+
+    pub fn stream_snapshot(&self, id: &str, include_exit: bool) -> Option<PtyStreamSnapshot> {
+        let guard = self.inner.lock().unwrap();
+        if let Some(session) = guard.sessions.get(id) {
+            Some(PtyStreamSnapshot {
+                generation: session.generation,
+                stream_id: session.stream_id.clone(),
+                offset: session.offset,
+                tail: session.tail.clone(),
+                exit: None,
+            })
+        } else if include_exit {
+            guard.exited.get(id).cloned()
+        } else {
+            None
+        }
     }
 
     pub fn tail(&self, id: &str) -> String {
@@ -829,7 +902,7 @@ mod tests {
                 tokio::time::timeout(std::time::Duration::from_millis(500), rx.recv()).await
             {
                 match ev {
-                    PtyEvent::Data { id, data } if id == "test-sh" => {
+                    PtyEvent::Data { id, data, .. } if id == "test-sh" => {
                         if data.contains("hello_pty") {
                             saw_hello = true;
                         }

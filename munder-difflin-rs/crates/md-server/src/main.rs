@@ -1,12 +1,15 @@
 mod hive_bootstrap;
 mod routes_agent_file;
 mod routes_backup;
+mod routes_browser;
 mod routes_catalog;
 mod routes_fs_git;
 mod routes_hive;
 mod routes_integrations;
 mod routes_silenced;
+mod routes_simulation;
 mod routes_usage_memory_kg;
+mod routes_workbench;
 mod security;
 mod state;
 
@@ -17,7 +20,7 @@ use axum::{
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
     http::StatusCode,
-    response::{Html, IntoResponse},
+    response::{Html, IntoResponse, Response},
     routing::{get, post},
 };
 use md_core::{
@@ -64,12 +67,34 @@ fn spawn_pty_event_forwarder(state: &AppState) {
     let submitter = state.submitter.clone();
     let events_tx = state.events_tx.clone();
     tokio::spawn(async move {
+        let mut hook_review_notified = HashMap::<String, String>::new();
         loop {
             match rx.recv().await {
-                Ok(PtyEvent::Data { .. }) => {
+                Ok(PtyEvent::Data {
+                    id,
+                    data,
+                    stream_id,
+                    ..
+                }) => {
                     // Terminal chunks stream exclusively via dedicated `/ws/pty/{id}` sockets;
                     // forwarding high-frequency TUI redraws into `events_tx` overflows `/ws/events`
                     // and drops critical `hive:hookEvent` (`Stop`) updates.
+                    if hook_review_notified.get(&id) != Some(&stream_id)
+                        && data.contains("review")
+                        && md_pty::submitter::codex_hook_review_in_tail(&pty.tail(&id))
+                    {
+                        hook_review_notified.insert(id.clone(), stream_id);
+                        if hook_review_notified.len() > 256 {
+                            hook_review_notified.retain(|id, _| pty.info(id).is_some());
+                        }
+                        let agent_id = id.strip_prefix("pty-").unwrap_or(&id);
+                        st.emit(
+                            "hive:hookReviewRequired",
+                            serde_json::json!({
+                                "agentId": agent_id, "ptyId": id,
+                            }),
+                        );
+                    }
                 }
                 Ok(PtyEvent::Exit {
                     id,
@@ -77,7 +102,16 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                     signal,
                     tail,
                     started_at,
+                    generation,
+                    ..
                 }) => {
+                    hook_review_notified.remove(&id);
+                    if pty
+                        .stream_snapshot(&id, false)
+                        .is_some_and(|active| active.generation > generation)
+                    {
+                        continue;
+                    }
                     let is_worker = workers.lock().unwrap().iter().any(|w| w.pty_id == id);
                     let agent_id = workers
                         .lock()
@@ -87,6 +121,11 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                         .map(|w| w.worker_id.clone())
                         .unwrap_or_else(|| id.strip_prefix("pty-").unwrap_or(&id).to_string());
                     wake_filing.lock().unwrap().forget(&agent_id);
+                    let browser_data = st.data_dir.clone();
+                    let browser_agent = agent_id.clone();
+                    tokio::spawn(async move {
+                        routes_browser::close_agent(&browser_data, &browser_agent).await;
+                    });
                     switch_clear.lock().unwrap().forget(&agent_id);
                     codex_size.lock().unwrap().forget(&agent_id);
                     asked_compact.lock().unwrap().forget(&agent_id);
@@ -249,6 +288,7 @@ fn clear_floor_runtime(state: &AppState) {
 }
 
 async fn reset_all(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let _maintenance = state.maintenance.write().await;
     let data_dir = state.data_dir.clone();
     let prev_home = state.harness_home();
 
@@ -320,6 +360,7 @@ async fn floor_switch(
     State(state): State<AppState>,
     Json(req): Json<FloorSwitchReq>,
 ) -> Json<serde_json::Value> {
+    let _maintenance = state.maintenance.write().await;
     let raw = req.harness_home.trim();
     if raw.is_empty() {
         return Json(serde_json::json!({ "ok": false, "refusal": "invalid" }));
@@ -980,12 +1021,24 @@ async fn handle_ws_events(mut socket: WebSocket, state: AppState) {
     }
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PtyCursor {
+    stream_id: Option<String>,
+    offset: Option<u64>,
+    #[serde(skip)]
+    exit_sent: bool,
+    #[serde(skip)]
+    generation: u64,
+}
+
 async fn ws_pty(
     Path(id): Path<String>,
+    Query(cursor): Query<PtyCursor>,
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
 ) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_ws_pty(socket, state, id))
+    ws.on_upgrade(move |socket| handle_ws_pty(socket, state, id, cursor))
 }
 
 #[derive(Debug, Deserialize)]
@@ -995,50 +1048,116 @@ enum PtyWsInput {
     Resize { cols: u16, rows: u16 },
 }
 
-async fn handle_ws_pty(mut socket: WebSocket, state: AppState, id: String) {
-    let mut rx = state.pty.subscribe();
-    let tail = state.pty.tail(&id);
-    if !tail.is_empty() {
-        let msg = serde_json::json!({ "kind": "data", "id": id, "data": tail });
-        if socket.send(Message::Text(msg.to_string().into())).await.is_err() {
-            return;
-        }
-    }
+fn pty_replay_offset(tail: &str, offset: u64, previous: u64) -> Option<usize> {
+    let gap = usize::try_from(offset.checked_sub(previous)?).ok()?;
+    // Trimmed tails may start with a synthetic alternate-screen escape.
+    let synthetic_prefix = if offset > tail.len() as u64 { 8 } else { 0 };
+    let start = tail.len().checked_sub(gap)?;
+    (start >= synthetic_prefix.min(tail.len()) && tail.is_char_boundary(start)).then_some(start)
+}
 
+async fn sync_pty_socket(
+    socket: &mut WebSocket,
+    pty: &PtyManager,
+    id: &str,
+    cursor: &mut PtyCursor,
+) -> Result<(), axum::Error> {
+    let Some(snapshot) = pty.stream_snapshot(id, cursor.stream_id.is_some()) else {
+        return Ok(());
+    };
+    let same_stream = cursor.stream_id.as_deref() == Some(&snapshot.stream_id);
+    if snapshot.exit.is_some() && (!same_stream || cursor.exit_sent) {
+        return Ok(());
+    }
+    let tail = match &snapshot.exit {
+        Some(PtyEvent::Exit { tail, .. }) => tail,
+        _ => &snapshot.tail,
+    };
+    let start = cursor
+        .offset
+        .filter(|_| same_stream)
+        .and_then(|previous| pty_replay_offset(tail, snapshot.offset, previous));
+    let reset = cursor.stream_id.is_some() && start.is_none();
+    let replay = &tail[start.unwrap_or(0)..];
+    let msg = serde_json::json!({
+        "kind": "data", "id": id, "data": replay, "reset": reset,
+        "streamId": snapshot.stream_id, "offset": snapshot.offset,
+    });
+    socket.send(Message::Text(msg.to_string().into())).await?;
+    cursor.stream_id = Some(snapshot.stream_id);
+    cursor.offset = Some(snapshot.offset);
+    cursor.exit_sent = snapshot.exit.is_some();
+    cursor.generation = snapshot.generation;
+    if let Some(exit) = snapshot.exit {
+        socket
+            .send(Message::Text(serde_json::to_string(&exit).unwrap().into()))
+            .await?;
+    }
+    Ok(())
+}
+
+async fn handle_ws_pty(mut socket: WebSocket, state: AppState, id: String, mut cursor: PtyCursor) {
+    let mut rx = state.pty.subscribe();
+    if sync_pty_socket(&mut socket, &state.pty, &id, &mut cursor)
+        .await
+        .is_err()
+    {
+        return;
+    }
     loop {
         tokio::select! {
             evt = rx.recv() => {
                 match evt {
-                    Ok(ev) => {
-                        let matches = match &ev {
-                            PtyEvent::Data { id: ev_id, .. } => ev_id == &id,
-                            PtyEvent::Exit { id: ev_id, .. } => ev_id == &id,
-                        };
-                        if matches
-                            && let Ok(text) = serde_json::to_string(&ev)
-                            && socket.send(Message::Text(text.into())).await.is_err()
+                    Ok(PtyEvent::Data { id: ev_id, data, stream_id, offset, generation }) if ev_id == id => {
+                        if generation < cursor.generation
+                            || (cursor.generation == generation && cursor.offset.is_some_and(|previous| offset <= previous))
                         {
+                            continue;
+                        }
+                        let reset = cursor.stream_id.as_deref().is_some_and(|old| old != stream_id)
+                            && !cursor.exit_sent;
+                        let msg = serde_json::json!({
+                            "kind": "data", "id": id, "data": data, "streamId": stream_id,
+                            "offset": offset, "reset": reset,
+                        });
+                        cursor.stream_id = Some(stream_id);
+                        cursor.offset = Some(offset);
+                        cursor.exit_sent = false;
+                        cursor.generation = generation;
+                        if socket.send(Message::Text(msg.to_string().into())).await.is_err() {
                             break;
                         }
                     }
-                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Ok(ref exit @ PtyEvent::Exit { id: ref ev_id, ref stream_id, offset, generation, .. }) if ev_id == &id => {
+                        if generation < cursor.generation || (cursor.generation == generation && cursor.exit_sent) {
+                            continue;
+                        }
+                        if socket.send(Message::Text(serde_json::to_string(exit).unwrap().into())).await.is_err() {
+                            break;
+                        }
+                        cursor.stream_id = Some(stream_id.clone());
+                        cursor.offset = Some(offset);
+                        cursor.exit_sent = true;
+                        cursor.generation = generation;
+                    }
+                    Ok(_) => {}
+                    Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                        tracing::debug!(pty = %id, skipped, "resynchronizing terminal stream");
+                        if sync_pty_socket(&mut socket, &state.pty, &id, &mut cursor).await.is_err() {
+                            break;
+                        }
+                    }
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
             }
             incoming = socket.recv() => {
                 match incoming {
                     Some(Ok(Message::Text(txt))) => {
-                        if let Ok(parsed) = serde_json::from_str::<PtyWsInput>(&txt) {
-                            match parsed {
-                                PtyWsInput::Input { data } => {
-                                    let _ = state.pty.write(&id, &data);
-                                }
-                                PtyWsInput::Resize { cols, rows } => {
-                                    let _ = state.pty.resize(&id, cols, rows);
-                                }
-                            }
-                        } else {
-                            let _ = state.pty.write(&id, &txt);
+                        let Ok(_maintenance) = state.maintenance.try_read() else { continue };
+                        match serde_json::from_str::<PtyWsInput>(&txt) {
+                            Ok(PtyWsInput::Input { data }) => { let _ = state.pty.write(&id, &data); }
+                            Ok(PtyWsInput::Resize { cols, rows }) => { let _ = state.pty.resize(&id, cols, rows); }
+                            Err(_) => { let _ = state.pty.write(&id, &txt); }
                         }
                     }
                     Some(Ok(Message::Ping(bytes))) => {
@@ -1128,6 +1247,39 @@ async fn assets_app_js() -> impl IntoResponse {
     )
 }
 
+async fn workspace_maintenance_guard(
+    State(state): State<AppState>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let path = request.uri().path();
+    if matches!(
+        path,
+        "/api/v1/backups/create"
+            | "/api/v1/backups/restore"
+            | "/api/v1/browser/install"
+            | "/api/v1/browser/open"
+            | "/api/v1/reset"
+            | "/api/v1/floor/switch"
+            | "/api/v1/projects/manage/remove"
+    ) || !matches!(
+        path.split('/').nth(1),
+        Some("api" | "hook" | "webhooks" | "share")
+    ) {
+        return next.run(request).await;
+    }
+    let Ok(_guard) = state.maintenance.try_read() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({
+                "ok": false, "error": "Workspace backup or maintenance is in progress",
+            })),
+        )
+            .into_response();
+    };
+    next.run(request).await
+}
+
 pub fn build_router(state: AppState) -> Router {
     let assets_dir = web_root().join("assets");
     Router::new()
@@ -1171,8 +1323,15 @@ pub fn build_router(state: AppState) -> Router {
         .merge(routes_usage_memory_kg::usage_memory_kg_router())
         .merge(routes_integrations::integrations_router())
         .merge(routes_catalog::catalog_router())
+        .merge(routes_workbench::router())
+        .merge(routes_simulation::router())
         .merge(routes_agent_file::agent_file_router())
         .merge(routes_backup::backup_router())
+        .merge(routes_browser::router())
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            workspace_maintenance_guard,
+        ))
         .with_state(state)
         .layer(axum::middleware::from_fn(security::loopback_origin_guard))
         .layer(TraceLayer::new_for_http())
@@ -1180,6 +1339,10 @@ pub fn build_router(state: AppState) -> Router {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some("browse") {
+        return routes_browser::agent_command(args.collect()).await;
+    }
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -1189,6 +1352,7 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let data_dir = default_data_dir();
+    routes_backup::recover_pending_restore(&data_dir)?;
     let mut config = ConfigStore::new(&data_dir);
     let home = config.read().harness_home.map(PathBuf::from);
     let db = PersistStore::open(data_dir.join("harness.db"))?;
@@ -1249,6 +1413,7 @@ async fn main() -> anyhow::Result<()> {
         hire_runner_ready: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         hire_inflight: Arc::new(Mutex::new(None)),
         reset_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        maintenance: Arc::new(tokio::sync::RwLock::new(())),
         events_tx,
     };
     spawn_pty_event_forwarder(&state);
@@ -1270,18 +1435,20 @@ async fn main() -> anyhow::Result<()> {
         crate::hive_bootstrap::sync_fleet_json(&state);
     }
     routes_hive::spawn_hive_poller(state.clone());
+    routes_simulation::spawn_poller(state.clone());
 
     let shutdown_pty = state.pty.clone();
+    let browser_data_dir = state.data_dir.clone();
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     tracing::info!("listening on http://{addr}");
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, build_router(state))
-        .with_graceful_shutdown(shutdown_signal(shutdown_pty))
+        .with_graceful_shutdown(shutdown_signal(shutdown_pty, browser_data_dir))
         .await?;
     Ok(())
 }
 
-async fn shutdown_signal(pty: PtyManager) {
+async fn shutdown_signal(pty: PtyManager, browser_data_dir: PathBuf) {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;
     };
@@ -1303,6 +1470,7 @@ async fn shutdown_signal(pty: PtyManager) {
     }
     tracing::info!("shutting down; stopping live PTY sessions");
     pty.kill_all();
+    routes_browser::close_all(&browser_data_dir).await;
 }
 
 #[cfg(test)]
@@ -1358,6 +1526,7 @@ mod tests {
             hire_runner_ready: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             hire_inflight: Arc::new(Mutex::new(None)),
             reset_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            maintenance: Arc::new(tokio::sync::RwLock::new(())),
             events_tx,
         }
     }
@@ -1941,6 +2110,9 @@ mod tests {
             signal: None,
             tail: String::new(),
             started_at: 42,
+            stream_id: "stream".into(),
+            offset: 0,
+            generation: 1,
         })
         .unwrap();
         assert_eq!(exit_json["exitCode"], 0);
@@ -3938,6 +4110,100 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn damaged_backup_keeps_live_workspace_and_database() {
+        use std::fs;
+
+        let root = std::env::temp_dir().join(format!("md-damaged-backup-{}", uuid::Uuid::new_v4()));
+        let data = root.join("data");
+        let home = root.join("workspace");
+        let stage = root.join("archive");
+        fs::create_dir_all(data.join("backups")).unwrap();
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(stage.join("data")).unwrap();
+        fs::create_dir_all(stage.join("home")).unwrap();
+        fs::write(home.join("project.txt"), "current project").unwrap();
+        fs::write(stage.join("home/project.txt"), "old project").unwrap();
+        fs::write(stage.join("data/harness.db"), b"damaged database").unwrap();
+        fs::write(
+            stage.join("manifest.json"),
+            serde_json::json!({
+                "version": 1, "app": "duman-office", "createdAt": "", "createdAtMs": 0,
+                "items": ["home/project.txt", "data/harness.db"],
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let name = "damaged.tar.gz";
+        let tar = std::process::Command::new("tar")
+            .arg("-czf")
+            .arg(data.join("backups").join(name))
+            .arg("-C")
+            .arg(&stage)
+            .args(["manifest.json", "data", "home"])
+            .status()
+            .unwrap();
+        assert!(tar.success());
+        let state = test_state(&data);
+        *state.db.lock().unwrap() = PersistStore::open(data.join("harness.db")).unwrap();
+        state
+            .db
+            .lock()
+            .unwrap()
+            .set_kv("keep", &serde_json::json!(true))
+            .unwrap();
+
+        let res = build_router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/backups/restore")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "name": name, "targetHome": home, "cleanDirty": true,
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let reply: serde_json::Value =
+            serde_json::from_slice(&axum::body::to_bytes(res.into_body(), 8192).await.unwrap())
+                .unwrap();
+        assert_eq!(reply["ok"], false, "{reply}");
+        assert!(
+            reply["error"].as_str().unwrap().contains("SQLite"),
+            "{reply}"
+        );
+        assert_eq!(
+            state.reset_epoch.load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
+        assert_eq!(
+            fs::read_to_string(home.join("project.txt")).unwrap(),
+            "current project"
+        );
+        let saved = PersistStore::open(data.join("harness.db")).unwrap();
+        assert_eq!(saved.get_kv("keep").unwrap(), Some(serde_json::json!(true)));
+        drop(saved);
+        drop(state);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn terminal_replay_seeks_by_utf8_bytes_and_rejects_truncated_cursors() {
+        let text = "a界b";
+        assert_eq!(pty_replay_offset(text, 5, 1), Some(1));
+        assert_eq!(pty_replay_offset(text, 5, 2), None);
+        assert_eq!(pty_replay_offset(text, 5, 6), None);
+        let trimmed = "\x1b[?1049hterminal";
+        assert_eq!(pty_replay_offset(trimmed, 50, 41), None);
+        assert_eq!(pty_replay_offset(trimmed, 50, 47), Some(trimmed.len() - 3));
+    }
+
+    #[tokio::test]
     async fn backup_create_inspect_dirty_restore_and_epoch_guard_work() {
         let dir = std::env::temp_dir().join(format!(
             "md-srv-backup-{}",
@@ -4501,7 +4767,7 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        assert_eq!(restore_json["ok"], true);
+        assert_eq!(restore_json["ok"], true, "restore failed: {restore_json}");
         assert!(!fresh_target.join("leftover.txt").exists());
         assert!(fresh_target.join("roster.json").is_file());
         assert!(fresh_target.join("hive/agents/altan.md").is_file());
@@ -4561,6 +4827,89 @@ mod tests {
         assert!(hive_json.is_object());
 
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[tokio::test]
+    async fn project_management_download_and_safe_removal() {
+        use std::fs;
+
+        let root = std::env::temp_dir().join(format!("md-project-management-{}", uuid::Uuid::new_v4()));
+        let data = root.join("data");
+        let home = root.join("workspace");
+        let managed = home.join("hive/projects/example");
+        let external = root.join("external");
+        let protected = root.join("unknown");
+        for folder in [&data, &managed, &external, &protected] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        fs::write(managed.join("source.txt"), "project source").unwrap();
+        fs::write(external.join("README"), "keep").unwrap();
+
+        let state = test_state(&data);
+        state.config.lock().unwrap().update(serde_json::json!({
+            "harnessHome": home,
+            "registeredRepos": [external, root],
+        })).unwrap();
+        let app = build_router(state.clone());
+        let call = |method: &str, uri: &str, body: Option<serde_json::Value>| {
+            let req = Request::builder().method(method).uri(uri);
+            let req = match body {
+                Some(body) => req.header("content-type", "application/json").body(Body::from(body.to_string())).unwrap(),
+                None => req.body(Body::empty()).unwrap(),
+            };
+            app.clone().oneshot(req)
+        };
+        let names = async |response: Response| -> serde_json::Value {
+            let bytes = axum::body::to_bytes(response.into_body(), 128 * 1024).await.unwrap();
+            serde_json::from_slice(&bytes).unwrap()
+        };
+
+        let list = names(call("GET", "/api/v1/projects/manage", None).await.unwrap()).await;
+        let rows = list["projects"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        let code = rows.iter().find(|p| p["name"] == "example").unwrap();
+        let outside = rows.iter().find(|p| p["name"] == "external").unwrap();
+        assert_eq!(code["action"], "trash");
+        assert_eq!(outside["action"], "remove");
+        let key = code["key"].as_str().unwrap();
+        let encoded: String = key.bytes().map(|byte| format!("%{byte:02X}")).collect();
+        let archive = call("GET", &format!("/api/v1/projects/manage/download?key={encoded}"), None).await.unwrap();
+        assert_eq!(archive.status(), StatusCode::OK);
+        assert!(archive.headers()["content-disposition"].to_str().unwrap().contains("example.tar.gz"));
+        let bytes = axum::body::to_bytes(archive.into_body(), 128 * 1024).await.unwrap();
+        let package = root.join("download.tar.gz");
+        fs::write(&package, bytes).unwrap();
+        let stored = std::process::Command::new("tar").arg("-xOzf").arg(&package)
+            .arg("example/source.txt").output().unwrap();
+        assert!(stored.status.success());
+        assert_eq!(stored.stdout, b"project source");
+
+        // An unlisted path cannot be downloaded, and external entries cannot be trashed.
+        let denied: String = protected.to_string_lossy().bytes().map(|byte| format!("%{byte:02X}")).collect();
+        assert_eq!(call("GET", &format!("/api/v1/projects/manage/download?key={denied}"), None)
+            .await.unwrap().status(), StatusCode::NOT_FOUND);
+        let trash = names(call("POST", "/api/v1/projects/manage/remove",
+            Some(serde_json::json!({"key": outside["key"], "action": "trash"}))).await.unwrap()).await;
+        assert_eq!(trash["ok"], false);
+
+        let remove = names(call("POST", "/api/v1/projects/manage/remove",
+            Some(serde_json::json!({"key": outside["key"], "action": "remove"}))).await.unwrap()).await;
+        assert_eq!(remove["ok"], true, "{remove}");
+        assert_eq!(fs::read_to_string(external.join("README")).unwrap(), "keep");
+        let list = names(call("GET", "/api/v1/projects/manage", None).await.unwrap()).await;
+        assert_eq!(list["projects"].as_array().unwrap().len(), 1);
+
+        // The same removal request is refused after another UI assigns the project.
+        let roster = RosterSnapshot {
+            version: 1, saved_at: None, archived: vec![], restorable: vec![], queues: HashMap::new(), selected_id: None,
+            agents: vec![serde_json::json!({"id": "agent-1", "cwd": managed})],
+        };
+        assert!(state.roster.lock().unwrap().write(Some(&home), &roster).ok);
+        let blocked = names(call("POST", "/api/v1/projects/manage/remove",
+            Some(serde_json::json!({"key": key, "action": "trash"}))).await.unwrap()).await;
+        assert_eq!(blocked["ok"], false);
+        assert!(managed.is_dir());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[tokio::test]

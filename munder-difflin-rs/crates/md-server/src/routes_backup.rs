@@ -2,6 +2,7 @@
 //! dirty-folder check & clean restore with safe agent/system shutdown).
 
 use crate::state::AppState;
+use anyhow::Context;
 use axum::{
     Json, Router,
     body::Body,
@@ -15,7 +16,7 @@ use md_core::config::{ConfigStore, expand_tilde};
 use md_db::PersistStore;
 use md_hive::{
     manager::HiveManager,
-    roster::RosterStore,
+    roster::{RosterSnapshot, RosterStore},
     switch_clear::{AskedCompact, CodexSizeClear, SwitchClear},
     wake_filing::WakeFiling,
 };
@@ -66,14 +67,8 @@ const HIVE_EXCLUDED_ROOT_ENTRIES: &[&str] = &[
     "log.jsonl.1",
 ];
 
-const HOME_EXCLUDED_ROOT_ENTRIES: &[&str] = &[
-    "worktrees",
-    "roster-backups",
-    ".DS_Store",
-    ".palace-stage",
-    "roster.json",
-    "hive",
-];
+const HOME_RESTORE_EXCLUDED: &[&str] =
+    &["worktrees", "roster-backups", ".DS_Store", ".palace-stage"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -157,7 +152,7 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn tar_bin() -> &'static str {
+pub(crate) fn tar_bin() -> &'static str {
     if Path::new("/usr/bin/tar").is_file() {
         "/usr/bin/tar"
     } else if Path::new("/bin/tar").is_file() {
@@ -309,81 +304,51 @@ fn inspect_dir_dirty(dir: &Path) -> DirtyReport {
     }
 }
 
-fn should_skip_agent_runtime_entry(in_codex_home: bool, in_agents_tree: bool, name: &str) -> bool {
-    if in_codex_home
-        && (matches!(
-            name,
-            "packages"
-                | "plugins"
-                | "cache"
-                | "tmp"
-                | "shell_snapshots"
-                | "app-server-control"
-                | "app-server-daemon"
-                | "thread-writer-locks"
-                | ".sqlite-maintenance.lock"
-                | "models_cache.json"
-        ) || name.starts_with("logs_"))
-    {
-        return true;
-    }
-    if in_agents_tree && matches!(name, "node_modules" | ".cache") {
-        return true;
-    }
-    false
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BackupTree {
+    Other,
+    Home,
+    Hive,
+    Agents,
+    Agent,
+    ProviderRuntime,
+    CodexHome,
 }
 
-fn copy_dir_filtered_inner(
-    src: &Path,
-    dst: &Path,
-    skip_entry_names: &[&str],
-    skip_broker_files: bool,
-    in_codex_home: bool,
-    in_agents_tree: bool,
-) -> std::io::Result<()> {
-    if !src.is_dir() {
-        return Ok(());
-    }
-    let dir_name = src.file_name().and_then(|s| s.to_str()).unwrap_or("");
-    let next_codex_home = in_codex_home || dir_name == "codex-home";
-    let next_agents_tree = in_agents_tree || dir_name == "agents";
-    fs::create_dir_all(dst)?;
-    for entry in fs::read_dir(src)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let name_str = name.to_string_lossy();
-        if name_str == ".DS_Store" || name_str == ".palace-stage" {
-            continue;
-        }
-        if skip_entry_names.iter().any(|s| *s == name_str.as_ref()) {
-            continue;
-        }
-        if skip_broker_files && name_str == ".broker" {
-            continue;
-        }
-        if should_skip_agent_runtime_entry(next_codex_home, next_agents_tree, name_str.as_ref()) {
-            continue;
-        }
-        let src_path = entry.path();
-        let dst_path = dst.join(&name);
-        let meta = fs::symlink_metadata(&src_path)?;
-        if meta.file_type().is_symlink() {
-            continue;
-        }
-        if meta.is_dir() {
-            copy_dir_filtered_inner(
-                &src_path,
-                &dst_path,
-                &[],
-                skip_broker_files,
-                next_codex_home,
-                next_agents_tree,
-            )?;
-        } else if meta.is_file() {
-            fs::copy(&src_path, &dst_path)?;
+impl BackupTree {
+    fn child(self, name: &str) -> Self {
+        match (self, name) {
+            (Self::Home, "hive") => Self::Hive,
+            (Self::Hive, "agents") => Self::Agents,
+            (Self::Agents, _) => Self::Agent,
+            (Self::Agent, "codex-home") => Self::CodexHome,
+            (Self::Agent, ".claude" | ".opencode" | ".gemini" | ".crush" | "hive-plugin") => {
+                Self::ProviderRuntime
+            }
+            (Self::CodexHome | Self::ProviderRuntime, _) => self,
+            _ => Self::Other,
         }
     }
-    Ok(())
+
+    fn excludes(self, name: &str) -> bool {
+        (matches!(self, Self::Agent | Self::ProviderRuntime | Self::CodexHome)
+            && matches!(name, "node_modules" | ".cache" | ".npm" | "npm-cache"))
+            || (self == Self::CodexHome
+                && (matches!(
+                    name,
+                    "packages"
+                        | "plugins"
+                        | "cache"
+                        | "tmp"
+                        | "shell_snapshots"
+                        | "app-server-control"
+                        | "app-server-daemon"
+                        | "thread-writer-locks"
+                        | ".sqlite-maintenance.lock"
+                        | "models_cache.json"
+                        | "auth.json"
+                ) || name.starts_with("logs_")))
+    }
 }
 
 fn copy_dir_filtered(
@@ -391,24 +356,177 @@ fn copy_dir_filtered(
     dst: &Path,
     skip_entry_names: &[&str],
     skip_broker_files: bool,
+    tree: BackupTree,
 ) -> std::io::Result<()> {
-    copy_dir_filtered_inner(src, dst, skip_entry_names, skip_broker_files, false, false)
-}
-
-fn clean_dir_contents(dir: &Path) -> std::io::Result<()> {
-    if !dir.exists() {
-        return Ok(());
-    }
-    for entry in fs::read_dir(dir)? {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
         let entry = entry?;
-        let p = entry.path();
-        let meta = fs::symlink_metadata(&p)?;
-        if meta.is_dir() && !meta.file_type().is_symlink() {
-            fs::remove_dir_all(&p)?;
-        } else {
-            fs::remove_file(&p)?;
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if matches!(name_str.as_ref(), ".DS_Store" | ".palace-stage")
+            || skip_entry_names.contains(&name_str.as_ref())
+            || (skip_broker_files && name_str == ".broker")
+            || tree.excludes(&name_str)
+        {
+            continue;
+        }
+        let src_path = entry.path();
+        let dst_path = dst.join(&name);
+        let file_type = entry.file_type()?;
+        if file_type.is_dir() {
+            copy_dir_filtered(
+                &src_path,
+                &dst_path,
+                &[],
+                skip_broker_files,
+                tree.child(&name_str),
+            )?;
+        } else if file_type.is_file() {
+            fs::copy(&src_path, &dst_path)?;
         }
     }
+    Ok(())
+}
+
+pub(crate) struct ScratchDir(pub(crate) PathBuf, bool);
+
+impl ScratchDir {
+    pub(crate) fn new(parent: &Path, purpose: &str) -> std::io::Result<Self> {
+        fs::create_dir_all(parent)?;
+        let path = parent.join(format!(".md-{purpose}-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&path)?;
+        Ok(Self(path, false))
+    }
+}
+
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        if !self.1
+            && let Err(err) = fs::remove_dir_all(&self.0)
+        {
+            tracing::warn!(path = %self.0.display(), %err, "could not clean backup staging");
+        }
+    }
+}
+
+fn backup_error(error: impl std::fmt::Display) -> Json<Value> {
+    Json(serde_json::json!({ "ok": false, "error": format!("{error:#}") }))
+}
+
+#[derive(Deserialize, Serialize)]
+struct RestoreSwap {
+    live: PathBuf,
+    saved: PathBuf,
+    incoming: Option<PathBuf>,
+    had_previous: bool,
+}
+
+impl RestoreSwap {
+    fn new(live: PathBuf, saved: PathBuf, candidate: PathBuf) -> std::io::Result<Self> {
+        let had_previous = optional_metadata(&live)?.is_some();
+        let incoming = optional_metadata(&candidate)?.map(|_| candidate);
+        Ok(Self {
+            live,
+            saved,
+            incoming,
+            had_previous,
+        })
+    }
+
+    fn install(&self) -> std::io::Result<()> {
+        if self.had_previous {
+            fs::rename(&self.live, &self.saved)?;
+        }
+        if let Some(ref incoming) = self.incoming {
+            fs::rename(incoming, &self.live)?;
+        }
+        Ok(())
+    }
+
+    fn rollback(&self) -> std::io::Result<()> {
+        let has_saved = optional_metadata(&self.saved)?.is_some();
+        if self.had_previous && !has_saved {
+            return Ok(());
+        }
+        if let Some(meta) = optional_metadata(&self.live)? {
+            if let Some(incoming) = self.incoming.as_ref().filter(|path| !path.exists()) {
+                fs::rename(&self.live, incoming)?;
+            } else if has_saved
+                || self
+                    .live
+                    .file_name()
+                    .is_some_and(|name| name == "harness.db-wal" || name == "harness.db-shm")
+            {
+                if meta.is_dir() {
+                    fs::remove_dir_all(&self.live)?;
+                } else {
+                    fs::remove_file(&self.live)?;
+                }
+            }
+        }
+        if has_saved {
+            fs::rename(&self.saved, &self.live)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+struct RestoreJournal {
+    data_stage: PathBuf,
+    home_stage: Option<PathBuf>,
+    swaps: Vec<RestoreSwap>,
+}
+
+impl RestoreJournal {
+    fn path(data_dir: &Path) -> PathBuf {
+        data_dir.join(".md-restore-journal.json")
+    }
+
+    fn write(&self, data_dir: &Path) -> anyhow::Result<()> {
+        use std::io::Write;
+        let path = Self::path(data_dir);
+        let candidate = self.data_stage.join("journal.json");
+        let mut file = fs::File::create(&candidate)?;
+        file.write_all(&serde_json::to_vec(self)?)?;
+        file.sync_all()?;
+        anyhow::ensure!(!path.exists(), "an earlier restore needs recovery");
+        fs::rename(candidate, path)?;
+        Ok(())
+    }
+
+    fn rollback(&self) -> anyhow::Result<()> {
+        let mut failures = Vec::new();
+        for swap in self.swaps.iter().rev() {
+            if let Err(err) = swap.rollback() {
+                failures.push(format!("{}: {err}", swap.live.display()));
+            }
+        }
+        anyhow::ensure!(
+            failures.is_empty(),
+            "could not roll back {}",
+            failures.join(", ")
+        );
+        Ok(())
+    }
+}
+
+pub(crate) fn recover_pending_restore(data_dir: &Path) -> anyhow::Result<()> {
+    let path = RestoreJournal::path(data_dir);
+    let Some(raw) = optional_json(&path)? else {
+        return Ok(());
+    };
+    let journal: RestoreJournal = serde_json::from_value(raw)?;
+    journal
+        .rollback()
+        .with_context(|| format!("restore recovery journal kept at {}", path.display()))?;
+    fs::remove_file(path)?;
+    for stage in std::iter::once(&journal.data_stage).chain(journal.home_stage.as_ref()) {
+        if let Err(err) = fs::remove_dir_all(stage) {
+            tracing::warn!(path = %stage.display(), %err, "could not clean recovered restore staging");
+        }
+    }
+    tracing::info!("rolled back an interrupted restore");
     Ok(())
 }
 
@@ -612,149 +730,145 @@ async fn backup_create(
     State(state): State<AppState>,
     Json(req): Json<CreateBackupReq>,
 ) -> Json<Value> {
-    let (bdir, is_custom) = backups_dir_with_flag(&state);
+    let guard = state.maintenance.clone().write_owned().await;
+    match tokio::task::spawn_blocking(move || {
+        let mut resume_ptys = Vec::new();
+        let result = backup_create_inner(&state, req, &mut resume_ptys);
+        drop(guard);
+        if !resume_ptys.is_empty() {
+            state.emit("backup:resumed", serde_json::json!({ "ptys": resume_ptys }));
+            state.emit("power:resume", serde_json::json!({ "dead": resume_ptys }));
+        }
+        result.unwrap_or_else(backup_error)
+    })
+    .await
+    {
+        Ok(reply) => reply,
+        Err(err) => backup_error(err),
+    }
+}
+
+fn backup_create_inner(
+    state: &AppState,
+    req: CreateBackupReq,
+    resume_ptys: &mut Vec<String>,
+) -> anyhow::Result<Json<Value>> {
+    let (bdir, is_custom) = backups_dir_with_flag(state);
     let dir_check = check_dir_writable(&bdir, is_custom);
     if !dir_check.writable {
-        return Json(serde_json::json!({
+        return Ok(Json(serde_json::json!({
             "ok": false,
             "notWritable": true,
             "dirCheck": dir_check,
             "error": dir_check.error.clone().unwrap_or_else(|| "Backup folder is not writable".to_string()),
-        }));
+        })));
     }
     let ptys = state.pty.list();
-    let live_workers_len = state.workers.lock().unwrap().len();
-    let running_count = ptys.len().max(live_workers_len);
+    let running_count = ptys.len().max(state.workers.lock().unwrap().len());
     if running_count > 0 && !req.stop_first {
-        let running_ptys: Vec<String> = ptys.iter().map(|p| p.id.clone()).collect();
-        return Json(serde_json::json!({
+        return Ok(Json(serde_json::json!({
             "ok": false,
             "needsStop": true,
             "runningCount": running_count,
-            "runningPtys": running_ptys,
-        }));
+            "runningPtys": ptys.iter().map(|pty| &pty.id).collect::<Vec<_>>(),
+        })));
     }
-
-    let resume_ptys: Vec<String> = if running_count > 0 {
-        ptys.iter()
-            .map(|p| p.id.clone())
-            .filter(|id| !id.starts_with("pty-worker-"))
-            .collect()
-    } else {
-        Vec::new()
-    };
     let stopped_count = if running_count > 0 {
+        resume_ptys.extend(
+            ptys.into_iter()
+                .map(|pty| pty.id)
+                .filter(|id| !id.starts_with("pty-worker-")),
+        );
         if !resume_ptys.is_empty() {
             state.emit("backup:pausing", serde_json::json!({ "ptys": resume_ptys }));
         }
-        let n = stop_all_runtime(&state);
-        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-        n
+        stop_all_runtime(state)
     } else {
         0
     };
-    let resume_paused = |ptys_to_resume: &[String]| {
-        if !ptys_to_resume.is_empty() {
-            state.emit("backup:resumed", serde_json::json!({ "ptys": ptys_to_resume }));
-            state.emit("power:resume", serde_json::json!({ "dead": ptys_to_resume }));
-        }
-    };
 
-    if let Err(err) = state.db.lock().unwrap().checkpoint_truncate() {
-        resume_paused(&resume_ptys);
-        return Json(serde_json::json!({
-            "ok": false,
-            "error": format!("SQLite checkpoint failed: {err}"),
-        }));
-    }
-
-    let bdir = backups_dir(&state);
-    if let Err(err) = fs::create_dir_all(&bdir) {
-        resume_paused(&resume_ptys);
-        return Json(serde_json::json!({ "ok": false, "error": err.to_string() }));
-    }
-
-    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
-    let mut file_name = format!("duman-backup-{stamp}.tar.gz");
-    if bdir.join(&file_name).exists() {
-        let short = &uuid::Uuid::new_v4().to_string()[..6];
-        file_name = format!("duman-backup-{stamp}-{short}.tar.gz");
-    }
-    let stage = std::env::temp_dir().join(format!("md-backup-stage-{}", uuid::Uuid::new_v4()));
-    let stage_data = stage.join("data");
-    let stage_home = stage.join("home");
-    if let Err(err) = fs::create_dir_all(&stage_data) {
-        resume_paused(&resume_ptys);
-        return Json(serde_json::json!({ "ok": false, "error": err.to_string() }));
-    }
-
+    state.db.lock().unwrap().checkpoint_truncate()?;
+    let stage = ScratchDir::new(&std::env::temp_dir(), "backup")?;
+    let stage_data = stage.0.join("data");
+    let stage_home = stage.0.join("home");
+    fs::create_dir(&stage_data)?;
     let mut items = Vec::new();
     for f in DATA_FILES_TO_COPY {
         let src = state.data_dir.join(f);
-        if src.is_file() && fs::copy(&src, stage_data.join(f)).is_ok() {
+        if let Some(meta) = optional_metadata(&src)? {
+            anyhow::ensure!(
+                meta.is_file(),
+                "Backup expected a file at {}",
+                src.display()
+            );
+            fs::copy(&src, stage_data.join(f))
+                .with_context(|| format!("Backing up {}", src.display()))?;
             items.push(format!("data/{f}"));
         }
     }
     for d in DATA_DIRS_TO_COPY {
         let src = state.data_dir.join(d);
-        if src.is_dir() && copy_dir_filtered(&src, &stage_data.join(d), &[], false).is_ok() {
+        if let Some(meta) = optional_metadata(&src)? {
+            anyhow::ensure!(
+                meta.is_dir(),
+                "Backup expected a directory at {}",
+                src.display()
+            );
+            copy_dir_filtered(&src, &stage_data.join(d), &[], false, BackupTree::Other)
+                .with_context(|| format!("Backing up {}", src.display()))?;
             items.push(format!("data/{d}/"));
         }
     }
 
-    let (harness_home_str, god_name) = {
-        let mut cfg = state.config.lock().unwrap();
-        let c = cfg.read();
-        let god = c
-            .extra
-            .get("godName")
-            .and_then(|v| v.as_str())
-            .map(ToString::to_string);
-        (c.harness_home, god)
-    };
+    let cfg = state.config.lock().unwrap().read();
+    let harness_home_str = cfg.harness_home;
+    let god_name = cfg
+        .extra
+        .get("godName")
+        .and_then(Value::as_str)
+        .map(str::to_string);
     if let Some(ref home_raw) = harness_home_str {
-        let home_path = expand_tilde(home_raw);
-        if home_path.is_dir() {
-            let _ = fs::create_dir_all(&stage_home);
-            let roster_src = home_path.join("roster.json");
-            if roster_src.is_file() && fs::copy(&roster_src, stage_home.join("roster.json")).is_ok() {
-                items.push("home/roster.json".to_string());
+        let home = expand_tilde(home_raw);
+        fs::create_dir(&stage_home)?;
+        for entry in
+            fs::read_dir(&home).with_context(|| format!("Backing up {}", home.display()))?
+        {
+            let entry = entry?;
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if HOME_RESTORE_EXCLUDED.contains(&name_str.as_ref()) {
+                continue;
             }
-            let hive_src = home_path.join("hive");
-            if hive_src.is_dir()
-                && copy_dir_filtered(
-                    &hive_src,
-                    &stage_home.join("hive"),
-                    HIVE_EXCLUDED_ROOT_ENTRIES,
-                    true,
-                )
-                .is_ok()
+            let src = entry.path();
+            // A custom backup directory can be inside the workspace.
+            if let Some((src, backup)) = fs::canonicalize(&src)
+                .ok()
+                .zip(fs::canonicalize(&bdir).ok())
             {
-                items.push("home/hive/".to_string());
-            }
-            if let Ok(rd) = fs::read_dir(&home_path) {
-                for ent in rd.flatten() {
-                    let fname = ent.file_name();
-                    let name_str = fname.to_string_lossy();
-                    if HOME_EXCLUDED_ROOT_ENTRIES.contains(&name_str.as_ref()) {
-                        continue;
-                    }
-                    let src_path = ent.path();
-                    let dst_path = stage_home.join(&fname);
-                    let Ok(meta) = fs::symlink_metadata(&src_path) else {
-                        continue;
-                    };
-                    if meta.file_type().is_symlink() {
-                        continue;
-                    }
-                    if meta.is_dir() {
-                        if copy_dir_filtered(&src_path, &dst_path, &[], true).is_ok() {
-                            items.push(format!("home/{name_str}/"));
-                        }
-                    } else if meta.is_file() && fs::copy(&src_path, &dst_path).is_ok() {
-                        items.push(format!("home/{name_str}"));
-                    }
+                if src == backup {
+                    continue;
                 }
+                anyhow::ensure!(
+                    !backup.starts_with(&src),
+                    "Choose a backup folder outside {}",
+                    src.display()
+                );
+            }
+            let dest = stage_home.join(&name);
+            let file_type = entry.file_type()?;
+            if file_type.is_dir() {
+                let tree = BackupTree::Home.child(&name_str);
+                let exclude = if tree == BackupTree::Hive {
+                    HIVE_EXCLUDED_ROOT_ENTRIES
+                } else {
+                    &[]
+                };
+                copy_dir_filtered(&src, &dest, exclude, true, tree)
+                    .with_context(|| format!("Backing up {}", src.display()))?;
+                items.push(format!("home/{name_str}/"));
+            } else if file_type.is_file() {
+                fs::copy(&src, &dest).with_context(|| format!("Backing up {}", src.display()))?;
+                items.push(format!("home/{name_str}"));
             }
         }
     }
@@ -768,59 +882,46 @@ async fn backup_create(
         god_name,
         items,
     };
-    let manifest_json = match serde_json::to_string_pretty(&manifest) {
-        Ok(s) => s,
-        Err(e) => {
-            let _ = fs::remove_dir_all(&stage);
-            resume_paused(&resume_ptys);
-            return Json(serde_json::json!({ "ok": false, "error": e.to_string() }));
-        }
-    };
-    if let Err(err) = fs::write(stage.join("manifest.json"), manifest_json) {
-        let _ = fs::remove_dir_all(&stage);
-        resume_paused(&resume_ptys);
-        return Json(serde_json::json!({ "ok": false, "error": err.to_string() }));
-    }
+    fs::write(
+        stage.0.join("manifest.json"),
+        serde_json::to_vec_pretty(&manifest)?,
+    )?;
 
-    let tmp_archive = bdir.join(format!(".tmp-{file_name}"));
+    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+    let mut file_name = format!("duman-backup-{stamp}.tar.gz");
+    if bdir.join(&file_name).exists() {
+        let short = &uuid::Uuid::new_v4().to_string()[..6];
+        file_name = format!("duman-backup-{stamp}-{short}.tar.gz");
+    }
+    let archive_stage = ScratchDir::new(&bdir, "archive")?;
+    let tmp_archive = archive_stage.0.join(&file_name);
     let final_archive = bdir.join(&file_name);
-    let tar_out = Command::new(tar_bin())
+    let out = Command::new(tar_bin())
         .arg("-czf")
         .arg(&tmp_archive)
         .arg("-C")
-        .arg(&stage)
+        .arg(&stage.0)
         .arg(".")
-        .output();
-    let _ = fs::remove_dir_all(&stage);
-    resume_paused(&resume_ptys);
+        .output()?;
+    anyhow::ensure!(
+        out.status.success(),
+        "tar failed: {}",
+        String::from_utf8_lossy(&out.stderr).trim()
+    );
+    let size_bytes = fs::metadata(&tmp_archive)?.len();
+    fs::rename(&tmp_archive, &final_archive)?;
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "stoppedAgents": stopped_count,
+        "backup": BackupSummary { name: file_name, size_bytes, created_at_ms: manifest.created_at_ms, manifest: Some(manifest) },
+    })))
+}
 
-    match tar_out {
-        Ok(out) if out.status.success() => {
-            if let Err(err) = fs::rename(&tmp_archive, &final_archive) {
-                let _ = fs::remove_file(&tmp_archive);
-                return Json(serde_json::json!({ "ok": false, "error": err.to_string() }));
-            }
-            let size_bytes = fs::metadata(&final_archive).map(|m| m.len()).unwrap_or(0);
-            Json(serde_json::json!({
-                "ok": true,
-                "stoppedAgents": stopped_count,
-                "backup": BackupSummary {
-                    name: file_name,
-                    size_bytes,
-                    created_at_ms: manifest.created_at_ms,
-                    manifest: Some(manifest),
-                }
-            }))
-        }
-        Ok(out) => {
-            let _ = fs::remove_file(&tmp_archive);
-            let err = String::from_utf8_lossy(&out.stderr);
-            Json(serde_json::json!({ "ok": false, "error": format!("tar failed: {}", err.trim()) }))
-        }
-        Err(err) => {
-            let _ = fs::remove_file(&tmp_archive);
-            Json(serde_json::json!({ "ok": false, "error": format!("tar failed: {err}") }))
-        }
+fn optional_metadata(path: &Path) -> std::io::Result<Option<fs::Metadata>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => Ok(Some(meta)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err),
     }
 }
 
@@ -932,7 +1033,7 @@ fn resolve_restore_target(
 }
 
 fn validate_restore_target(state: &AppState, target: &Path) -> Result<(), String> {
-    if target.as_os_str().is_empty() || target == Path::new("/") {
+    if !target.is_absolute() || target.parent().is_none() {
         return Err("Choose a dedicated workspace folder, not filesystem root.".to_string());
     }
     if target
@@ -940,6 +1041,18 @@ fn validate_restore_target(state: &AppState, target: &Path) -> Result<(), String
         .any(|c| matches!(c, std::path::Component::ParentDir))
     {
         return Err("Workspace path cannot contain '..' segments.".to_string());
+    }
+    fn real_path(path: &Path) -> PathBuf {
+        path.ancestors()
+            .find_map(|ancestor| {
+                let canonical = fs::canonicalize(ancestor).ok()?;
+                Some(canonical.join(path.strip_prefix(ancestor).ok()?))
+            })
+            .unwrap_or_else(|| path.to_path_buf())
+    }
+    let canonical = real_path(target);
+    if canonical.parent().is_none() {
+        return Err("Choose a dedicated workspace folder, not filesystem root.".to_string());
     }
     let blocked_roots = [
         "/Users",
@@ -956,23 +1069,28 @@ fn validate_restore_target(state: &AppState, target: &Path) -> Result<(), String
         "/private",
         "/opt",
     ];
-    if blocked_roots.iter().any(|r| target == Path::new(r)) {
+    if blocked_roots.iter().any(|r| canonical == Path::new(r)) {
         return Err("Choose a dedicated workspace folder, not a system directory.".to_string());
     }
     if let Some(home) = dirs::home_dir()
-        && (target == home || home.starts_with(target))
+        && real_path(&home).starts_with(&canonical)
     {
         return Err(
             "Choose a workspace folder inside your home directory, not the home directory itself."
                 .to_string(),
         );
     }
-    if target == state.data_dir || state.data_dir.starts_with(target) {
-        return Err("Cannot restore over or above the app data directory.".to_string());
+    let data_dir = real_path(&state.data_dir);
+    if data_dir.starts_with(&canonical)
+        || DATA_CLEAN_PATHS.iter().any(|name| canonical.starts_with(data_dir.join(name)))
+    {
+        return Err("Destination folder cannot overlap with app data.".to_string());
     }
-    let bdir = backups_dir(state);
-    if target == bdir || bdir.starts_with(target) || target.starts_with(&bdir) {
-        return Err("Destination folder cannot overlap with the active backups directory.".to_string());
+    let bdir = real_path(&backups_dir(state));
+    if bdir.starts_with(&canonical) || canonical.starts_with(&bdir) {
+        return Err(
+            "Destination folder cannot overlap with the active backups directory.".to_string(),
+        );
     }
     if let Ok(meta) = fs::symlink_metadata(target)
         && !meta.is_dir()
@@ -1031,106 +1149,154 @@ fn is_ephemeral_temp_entry(val: &Value, home_dir: &Path) -> bool {
     id.starts_with("worker-") || is_temp || desc == "temp" || in_worktrees
 }
 
-fn reconcile_restored_workspace(home_dir: &Path) {
-    let roster_path = home_dir.join("roster.json");
-    if roster_path.is_file()
-        && let Ok(raw) = fs::read_to_string(&roster_path)
-        && let Ok(mut doc) = serde_json::from_str::<Value>(&raw)
-    {
+fn restore_old_prefixes(old: Option<&str>, new_home: &Path) -> Vec<String> {
+    let new = new_home.to_string_lossy();
+    let Some(old) = old
+        .map(|raw| raw.trim().trim_end_matches(&['/', '\\'][..]))
+        .filter(|s| !s.is_empty())
+    else {
+        return Vec::new();
+    };
+    let expanded = expand_tilde(old).to_string_lossy().into_owned();
+    let mut prefixes = Vec::new();
+    for candidate in [old.to_string(), expanded] {
+        if candidate != new && !prefixes.contains(&candidate) {
+            prefixes.push(candidate);
+        }
+    }
+    prefixes
+}
+
+fn optional_json(path: &Path) -> anyhow::Result<Option<Value>> {
+    match fs::read(path) {
+        Ok(raw) => {
+            Ok(Some(serde_json::from_slice(&raw).with_context(|| {
+                format!("invalid JSON in {}", path.display())
+            })?))
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err).with_context(|| format!("could not read {}", path.display())),
+    }
+}
+
+fn prepare_restored_workspace(
+    staged: &Path,
+    home: &Path,
+    old_home: Option<&str>,
+) -> anyhow::Result<()> {
+    let prefixes = restore_old_prefixes(old_home, home);
+    let new_prefix = home.to_string_lossy();
+    let roster_path = staged.join("roster.json");
+    if let Some(mut doc) = optional_json(&roster_path)? {
+        let roster = doc
+            .as_object_mut()
+            .context("backed-up roster must be an object")?;
+        // Older releases omitted empty roster lists.
+        for list in ["agents", "archived", "restorable"] {
+            roster
+                .entry(list)
+                .or_insert_with(|| Value::Array(Vec::new()));
+        }
+        serde_json::from_value::<RosterSnapshot>(doc.clone())
+            .context("invalid backed-up roster")?;
+        rewrite_path_in_value(&mut doc, &prefixes, &new_prefix);
         let mut removed_ids = Vec::new();
         for key in ["agents", "restorable"] {
-            if let Some(arr) = doc.get_mut(key).and_then(|v| v.as_array_mut()) {
+            if let Some(arr) = doc.get_mut(key).and_then(Value::as_array_mut) {
                 arr.retain(|item| {
-                    if is_ephemeral_temp_entry(item, home_dir) {
-                        if let Some(id) = item.get("id").and_then(|v| v.as_str()) {
-                            removed_ids.push(id.to_string());
-                        }
-                        false
-                    } else {
-                        true
+                    let remove = is_ephemeral_temp_entry(item, home);
+                    if remove && let Some(id) = item["id"].as_str() {
+                        removed_ids.push(id.to_string());
                     }
+                    !remove
                 });
             }
         }
-        if let Some(queues) = doc.get_mut("queues").and_then(|v| v.as_object_mut()) {
+        if let Some(queues) = doc.get_mut("queues").and_then(Value::as_object_mut) {
             for id in &removed_ids {
                 queues.remove(id);
             }
         }
-        if let Some(arr) = doc.get("agents").and_then(|v| v.as_array()) {
-            let worktrees_dir = home_dir.join("worktrees");
-            for item in arr {
-                if item.get("archived").and_then(|v| v.as_bool()) == Some(true) {
+        if let Some(agents) = doc["agents"].as_array() {
+            for item in agents {
+                if item["archived"].as_bool() == Some(true) {
                     continue;
                 }
-                if let Some(cwd_str) = item.get("cwd").and_then(|v| v.as_str()) {
-                    let cwd_path = expand_tilde(cwd_str);
-                    if cwd_path.starts_with(home_dir)
-                        && !cwd_path.starts_with(&worktrees_dir)
-                        && !cwd_path.exists()
+                if let Some(cwd) = item["cwd"].as_str() {
+                    let cwd = expand_tilde(cwd);
+                    if let Ok(rel) = cwd.strip_prefix(home)
+                        && rel
+                            .components()
+                            .all(|part| matches!(part, std::path::Component::Normal(_)))
+                        && !rel.starts_with("worktrees")
                     {
-                        let _ = fs::create_dir_all(&cwd_path);
+                        fs::create_dir_all(staged.join(rel))?;
                     }
                 }
             }
         }
-        if let Ok(out) = serde_json::to_string_pretty(&doc) {
-            let _ = fs::write(&roster_path, out);
-        }
+        fs::write(&roster_path, serde_json::to_vec_pretty(&doc)?)?;
     }
 
-    let reg_path = home_dir.join("hive/registry.json");
-    if reg_path.is_file()
-        && let Ok(raw) = fs::read_to_string(&reg_path)
-        && let Ok(mut reg) = serde_json::from_str::<Value>(&raw)
-    {
-        if let Some(agents) = reg.get_mut("agents").and_then(|v| v.as_object_mut()) {
-            for (_id, info) in agents.iter_mut() {
-                if is_ephemeral_temp_entry(info, home_dir)
-                    && let Some(obj) = info.as_object_mut()
-                {
-                    obj.insert("archived".to_string(), Value::Bool(true));
-                    obj.insert("stopped".to_string(), Value::Bool(true));
+    let registry = staged.join("hive/registry.json");
+    if let Some(mut doc) = optional_json(&registry)? {
+        use md_core::damaged::{JsonShape, shape_problem};
+        if let Some(problem) = shape_problem(&doc, JsonShape::Registry) {
+            anyhow::bail!("invalid backed-up registry: {problem}");
+        }
+        rewrite_path_in_value(&mut doc, &prefixes, &new_prefix);
+        if let Some(agents) = doc.get_mut("agents").and_then(Value::as_object_mut) {
+            for info in agents.values_mut() {
+                if is_ephemeral_temp_entry(info, home) {
+                    info["archived"] = Value::Bool(true);
+                    info["stopped"] = Value::Bool(true);
                 }
             }
         }
-        if let Ok(out) = serde_json::to_string_pretty(&reg) {
-            let _ = fs::write(&reg_path, out);
+        fs::write(&registry, serde_json::to_vec_pretty(&doc)?)?;
+    }
+    let agents = staged.join("hive/agents");
+    if !prefixes.is_empty() && agents.is_dir() {
+        for entry in fs::read_dir(agents)? {
+            let identity = entry?.path().join("identity.md");
+            if !identity.is_file() {
+                continue;
+            }
+            let mut text = fs::read_to_string(&identity)?;
+            for old in &prefixes {
+                text = text.replace(old, &new_prefix);
+            }
+            fs::write(identity, text)?;
         }
     }
-
-    let projects_dir = home_dir.join("hive/projects");
-    if projects_dir.is_dir()
-        && let Ok(rd) = fs::read_dir(&projects_dir)
-    {
-        for ent in rd.flatten() {
-            let proj = ent.path();
-            if proj.join(".git/worktrees").is_dir() {
+    let projects = staged.join("hive/projects");
+    if projects.is_dir() {
+        for entry in fs::read_dir(projects)? {
+            let path = entry?.path();
+            if path.join(".git/worktrees").is_dir() {
                 let _ = Command::new("git")
                     .arg("-C")
-                    .arg(&proj)
-                    .arg("worktree")
-                    .arg("prune")
+                    .arg(path)
+                    .args(["worktree", "prune"])
                     .output();
             }
         }
     }
+    Ok(())
 }
 
-fn relocate_json_paths(path: &Path, old_prefixes: &[String], new_prefix: &str) {
-    if old_prefixes.is_empty() || !path.is_file() {
-        return;
+fn relocate_json_paths(
+    path: &Path,
+    old_prefixes: &[String],
+    new_prefix: &str,
+) -> anyhow::Result<()> {
+    if !old_prefixes.is_empty()
+        && let Some(mut doc) = optional_json(path)?
+    {
+        rewrite_path_in_value(&mut doc, old_prefixes, new_prefix);
+        fs::write(path, serde_json::to_vec_pretty(&doc)?)?;
     }
-    let Ok(raw) = fs::read_to_string(path) else {
-        return;
-    };
-    let Ok(mut doc) = serde_json::from_str::<Value>(&raw) else {
-        return;
-    };
-    rewrite_path_in_value(&mut doc, old_prefixes, new_prefix);
-    if let Ok(out) = serde_json::to_string_pretty(&doc) {
-        let _ = fs::write(path, out);
-    }
+    Ok(())
 }
 
 async fn backup_inspect(
@@ -1180,24 +1346,32 @@ async fn backup_restore(
     State(state): State<AppState>,
     Json(req): Json<RestoreBackupReq>,
 ) -> Json<Value> {
-    if !is_safe_backup_name(&req.name) {
-        return Json(serde_json::json!({ "ok": false, "error": "invalid backup name" }));
+    let guard = state.maintenance.clone().write_owned().await;
+    match tokio::task::spawn_blocking(move || backup_restore_inner(&state, req, guard)).await {
+        Ok(reply) => reply.unwrap_or_else(backup_error),
+        Err(err) => backup_error(err),
     }
-    let archive = backups_dir(&state).join(&req.name);
-    if !archive.is_file() {
-        return Json(serde_json::json!({ "ok": false, "error": "backup not found" }));
-    }
-    if let Err(err) = verify_tar_safe(&archive) {
-        return Json(serde_json::json!({ "ok": false, "error": err }));
-    }
-    let manifest = read_manifest_from_archive(&archive);
-    let target = resolve_restore_target(&state, req.target_home.as_deref(), manifest.as_ref());
-    if let Some(ref p) = target
-        && let Err(err) = validate_restore_target(&state, p)
-    {
-        return Json(serde_json::json!({ "ok": false, "error": err }));
-    }
+}
 
+fn backup_restore_inner(
+    state: &AppState,
+    req: RestoreBackupReq,
+    guard: tokio::sync::OwnedRwLockWriteGuard<()>,
+) -> anyhow::Result<Json<Value>> {
+    anyhow::ensure!(is_safe_backup_name(&req.name), "invalid backup name");
+    let archive = backups_dir(state).join(&req.name);
+    anyhow::ensure!(archive.is_file(), "backup not found");
+    verify_tar_safe(&archive).map_err(anyhow::Error::msg)?;
+    let manifest = read_manifest_from_archive(&archive).context("invalid backup manifest")?;
+    anyhow::ensure!(
+        manifest.version == 1,
+        "unsupported backup version {}",
+        manifest.version
+    );
+    let target = resolve_restore_target(state, req.target_home.as_deref(), Some(&manifest));
+    if let Some(ref path) = target {
+        validate_restore_target(state, path).map_err(anyhow::Error::msg)?;
+    }
     let running_count = state
         .pty
         .list()
@@ -1212,45 +1386,203 @@ async fn backup_restore(
             total_count: 0,
         });
     if (running_count > 0 || target_dirty.dirty) && !req.clean_dirty {
-        return Json(serde_json::json!({
+        return Ok(Json(serde_json::json!({
             "ok": false,
             "needsClean": true,
             "runningCount": running_count,
             "targetHome": target.map(|p| p.to_string_lossy().into_owned()),
             "targetDirty": target_dirty,
-        }));
+        })));
     }
 
-    // Capture local machine backupDir BEFORE overwriting data_dir/config.json so restores preserve local backup storage.
-    let preserved_backup_dir = backups_dir_with_flag(&state);
-
-    // 1. Extract into verified temp staging directory before touching live disk state.
-    let stage = std::env::temp_dir().join(format!("md-restore-stage-{}", uuid::Uuid::new_v4()));
-    if let Err(err) = fs::create_dir_all(&stage) {
-        return Json(serde_json::json!({ "ok": false, "error": err.to_string() }));
-    }
-    let tar_out = Command::new(tar_bin())
+    let stage = ScratchDir::new(&std::env::temp_dir(), "restore-extract")?;
+    let out = Command::new(tar_bin())
         .arg("-xzf")
         .arg(&archive)
         .arg("-C")
-        .arg(&stage)
-        .output();
-    match tar_out {
-        Ok(out) if out.status.success() => {}
-        Ok(out) => {
-            let _ = fs::remove_dir_all(&stage);
-            let err = String::from_utf8_lossy(&out.stderr);
-            return Json(serde_json::json!({ "ok": false, "error": format!("tar extract failed: {}", err.trim()) }));
+        .arg(&stage.0)
+        .output()?;
+    anyhow::ensure!(
+        out.status.success(),
+        "tar extract failed: {}",
+        String::from_utf8_lossy(&out.stderr).trim()
+    );
+    for item in &manifest.items {
+        let entry = Path::new(item);
+        anyhow::ensure!(
+            entry
+                .components()
+                .all(|part| matches!(part, std::path::Component::Normal(_)))
+                && (entry.starts_with("home") || entry.starts_with("data"))
+                && stage.0.join(entry).exists(),
+            "missing or invalid backup item {item}",
+        );
+    }
+
+    // Prepare candidates beside their live locations, so installing them uses
+    // same-volume renames even when the archive is on an external drive.
+    let mut data_swap = ScratchDir::new(&state.data_dir, "restore-data")?;
+    let next_data = data_swap.0.join("next");
+    let old_data = data_swap.0.join("previous");
+    fs::create_dir(&next_data)?;
+    fs::create_dir(&old_data)?;
+    for file in DATA_FILES_TO_COPY {
+        let src = stage.0.join("data").join(file);
+        if let Some(meta) = optional_metadata(&src)? {
+            anyhow::ensure!(meta.is_file(), "invalid backup data file {file}");
+            fs::copy(src, next_data.join(file))?;
         }
-        Err(err) => {
-            let _ = fs::remove_dir_all(&stage);
-            return Json(serde_json::json!({ "ok": false, "error": format!("tar extract failed: {err}") }));
+    }
+    for dir in DATA_DIRS_TO_COPY {
+        let src = stage.0.join("data").join(dir);
+        if let Some(meta) = optional_metadata(&src)? {
+            anyhow::ensure!(meta.is_dir(), "invalid backup data directory {dir}");
+            copy_dir_filtered(&src, &next_data.join(dir), &[], false, BackupTree::Other)?;
         }
     }
 
-    // 2. Safely stop all live agents & reset in-memory runtime state.
-    let _ = stop_all_runtime(&state);
-    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    let archived_home = stage.0.join("home");
+    let mut home_swap = if let Some(ref home) = target {
+        if archived_home.is_dir() {
+            let scratch = ScratchDir::new(
+                home.parent().context("workspace has no parent")?,
+                "restore-home",
+            )?;
+            let next_home = scratch.0.join("next");
+            copy_dir_filtered(
+                &archived_home,
+                &next_home,
+                HOME_RESTORE_EXCLUDED,
+                true,
+                BackupTree::Home,
+            )?;
+            prepare_restored_workspace(&next_home, home, manifest.harness_home.as_deref())?;
+            Some(scratch)
+        } else {
+            anyhow::ensure!(
+                manifest.harness_home.is_none(),
+                "backup is missing workspace data"
+            );
+            None
+        }
+    } else {
+        anyhow::ensure!(
+            !archived_home.is_dir(),
+            "choose a destination for the backed-up workspace"
+        );
+        None
+    };
+
+    let preserved_backup_dir = backups_dir_with_flag(state);
+    let config_path = next_data.join("config.json");
+    if let Some(raw) = optional_json(&config_path)? {
+        serde_json::from_value::<md_core::config::HarnessConfig>(raw)
+            .context("invalid backed-up config")?;
+    }
+    if let Some(ref home) = target {
+        let prefixes = restore_old_prefixes(manifest.harness_home.as_deref(), home);
+        relocate_json_paths(&config_path, &prefixes, &home.to_string_lossy())?;
+    }
+    let mut config_patch = serde_json::json!({
+        "backupDir": preserved_backup_dir.1.then(|| preserved_backup_dir.0.to_string_lossy().into_owned()),
+    });
+    if let Some(ref home) = target {
+        config_patch["harnessHome"] = serde_json::json!(home);
+        config_patch["onboardingComplete"] = Value::Bool(true);
+    }
+    let restored_cfg = ConfigStore::new(&next_data).update(config_patch)?;
+
+    anyhow::ensure!(
+        !manifest.items.is_empty(),
+        "backup manifest contains no files to restore",
+    );
+    let staged_db = next_data.join("harness.db");
+    if staged_db.is_file() {
+        let db = rusqlite::Connection::open_with_flags(
+            &staged_db,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .context("could not open backed-up SQLite database")?;
+        let check: String = db
+            .query_row("PRAGMA quick_check", [], |row| row.get(0))
+            .context("could not validate backed-up SQLite database")?;
+        anyhow::ensure!(
+            check == "ok",
+            "backed-up SQLite database failed validation: {check}"
+        );
+    }
+    // Also validate the schema and migrations used by the running app.
+    drop(PersistStore::open(&staged_db).context("could not load backed-up SQLite database")?);
+
+    let temporary_db = PersistStore::open_in_memory()?;
+    stop_all_runtime(state);
+    let mut live_db = state.db.lock().unwrap();
+    *live_db = temporary_db;
+    let install = (|| -> anyhow::Result<PersistStore> {
+        let mut swaps = Vec::new();
+        for name in DATA_CLEAN_PATHS {
+            swaps.push(RestoreSwap::new(
+                state.data_dir.join(name),
+                old_data.join(name),
+                next_data.join(name),
+            )?);
+        }
+        if let (Some(home), Some(scratch)) = (&target, &home_swap) {
+            swaps.push(RestoreSwap::new(
+                home.clone(),
+                scratch.0.join("previous"),
+                scratch.0.join("next"),
+            )?);
+        }
+        let journal = RestoreJournal {
+            data_stage: data_swap.0.clone(),
+            home_stage: home_swap.as_ref().map(|scratch| scratch.0.clone()),
+            swaps,
+        };
+        journal.write(&state.data_dir)?;
+        data_swap.1 = true;
+        if let Some(scratch) = home_swap.as_mut() {
+            scratch.1 = true;
+        }
+        let result = (|| -> anyhow::Result<PersistStore> {
+            for swap in &journal.swaps {
+                swap.install()
+                    .with_context(|| format!("could not install {}", swap.live.display()))?;
+            }
+            let restored = PersistStore::open(state.data_dir.join("harness.db"))
+                .context("could not reopen restored SQLite database")?;
+            fs::remove_file(RestoreJournal::path(&state.data_dir))?;
+            Ok(restored)
+        })();
+        if let Err(ref err) = result {
+            journal.rollback().with_context(|| {
+                format!(
+                    "restore failed: {err:#}. Recovery journal kept at {}",
+                    RestoreJournal::path(&state.data_dir).display()
+                )
+            })?;
+            fs::remove_file(RestoreJournal::path(&state.data_dir))?;
+        }
+        data_swap.1 = false;
+        if let Some(scratch) = home_swap.as_mut() {
+            scratch.1 = false;
+        }
+        result
+    })();
+    match install {
+        Ok(reopened) => *live_db = reopened,
+        Err(err) => {
+            if !RestoreJournal::path(&state.data_dir).exists() {
+                *live_db =
+                    PersistStore::open(state.data_dir.join("harness.db")).with_context(|| {
+                        format!("restore failed: {err:#}. Could not reopen previous database")
+                    })?;
+            }
+            return Err(err);
+        }
+    }
+    drop(live_db);
+
     state.workers_history.lock().unwrap().clear();
     state.ended_agents.lock().unwrap().clear();
     state.integrations_activity.lock().unwrap().clear();
@@ -1261,171 +1593,13 @@ async fn backup_restore(
     *state.switch_clear.lock().unwrap() = SwitchClear::new();
     *state.codex_size.lock().unwrap() = CodexSizeClear::new();
     *state.asked_compact.lock().unwrap() = AskedCompact::new();
-    state
-        .hire_runner_ready
-        .store(false, Ordering::Relaxed);
+    state.hire_runner_ready.store(false, Ordering::Relaxed);
     {
         let mut ide = state.ide.lock().unwrap();
         ide.unsaved_count = 0;
         ide.open_files.clear();
     }
-
-    // 3. Close live SQLite connection temporarily so WAL/SHM swap has no open handles.
-    if let Ok(mem_db) = PersistStore::open_in_memory() {
-        *state.db.lock().unwrap() = mem_db;
-    }
-
-    // 4. Clean non-secret files in data_dir while keeping backups/, broker-master.key, integration-secrets.json.
-    for rel in DATA_CLEAN_PATHS {
-        let p = state.data_dir.join(rel);
-        if p.is_dir() {
-            let _ = fs::remove_dir_all(&p);
-        } else if p.exists() {
-            let _ = fs::remove_file(&p);
-        }
-    }
-
-    let stage_data = stage.join("data");
-    if stage_data.is_dir() {
-        for f in DATA_FILES_TO_COPY {
-            let src = stage_data.join(f);
-            if src.is_file() {
-                let _ = fs::copy(&src, state.data_dir.join(f));
-            }
-        }
-        for d in DATA_DIRS_TO_COPY {
-            let src = stage_data.join(d);
-            if src.is_dir() {
-                let _ = copy_dir_filtered(&src, &state.data_dir.join(d), &[], false);
-            }
-        }
-    }
-
-    // 5. Clean leftover files in target workspace folder and restore home/ contents.
-    if let Some(ref home_dir) = target {
-        if let Err(err) = fs::create_dir_all(home_dir) {
-            let _ = fs::remove_dir_all(&stage);
-            return Json(serde_json::json!({ "ok": false, "error": err.to_string() }));
-        }
-        if let Err(err) = clean_dir_contents(home_dir) {
-            let _ = fs::remove_dir_all(&stage);
-            return Json(serde_json::json!({ "ok": false, "error": format!("failed cleaning folder: {err}") }));
-        }
-        let stage_home = stage.join("home");
-        if stage_home.is_dir() {
-            let roster_src = stage_home.join("roster.json");
-            if roster_src.is_file() {
-                let _ = fs::copy(&roster_src, home_dir.join("roster.json"));
-            }
-            let hive_src = stage_home.join("hive");
-            if hive_src.is_dir() {
-                let _ = copy_dir_filtered(&hive_src, &home_dir.join("hive"), &[], true);
-            }
-            if let Ok(rd) = fs::read_dir(&stage_home) {
-                for ent in rd.flatten() {
-                    let fname = ent.file_name();
-                    let name_str = fname.to_string_lossy();
-                    if matches!(
-                        name_str.as_ref(),
-                        "roster.json" | "hive" | "worktrees" | "roster-backups" | ".DS_Store" | ".palace-stage"
-                    ) {
-                        continue;
-                    }
-                    let src_path = ent.path();
-                    let dst_path = home_dir.join(&fname);
-                    let Ok(meta) = fs::symlink_metadata(&src_path) else {
-                        continue;
-                    };
-                    if meta.file_type().is_symlink() {
-                        continue;
-                    }
-                    if meta.is_dir() {
-                        let _ = copy_dir_filtered(&src_path, &dst_path, &[], true);
-                    } else if meta.is_file() {
-                        let _ = fs::copy(&src_path, &dst_path);
-                    }
-                }
-            }
-        }
-        let new_prefix = home_dir
-            .to_string_lossy()
-            .trim_end_matches(&['/', '\\'][..])
-            .to_string();
-        let mut old_prefixes = Vec::new();
-        if let Some(raw_old) = manifest
-            .as_ref()
-            .and_then(|m| m.harness_home.as_deref())
-            .map(|s| s.trim().trim_end_matches(&['/', '\\'][..]))
-            .filter(|s| !s.is_empty())
-        {
-            let expanded_old = expand_tilde(raw_old)
-                .to_string_lossy()
-                .trim_end_matches(&['/', '\\'][..])
-                .to_string();
-            if expanded_old != new_prefix && !expanded_old.is_empty() {
-                old_prefixes.push(expanded_old);
-            }
-            if raw_old != new_prefix && !old_prefixes.iter().any(|p| p == raw_old) {
-                old_prefixes.push(raw_old.to_string());
-            }
-        }
-        if !old_prefixes.is_empty() {
-            relocate_json_paths(&home_dir.join("roster.json"), &old_prefixes, &new_prefix);
-            relocate_json_paths(&home_dir.join("hive/registry.json"), &old_prefixes, &new_prefix);
-            relocate_json_paths(&state.data_dir.join("config.json"), &old_prefixes, &new_prefix);
-            let agents_dir = home_dir.join("hive/agents");
-            if let Ok(rd) = fs::read_dir(&agents_dir) {
-                for ent in rd.flatten() {
-                    let id_path = ent.path().join("identity.md");
-                    if id_path.is_file()
-                        && let Ok(mut text) = fs::read_to_string(&id_path)
-                    {
-                        let mut changed = false;
-                        for old in &old_prefixes {
-                            if !old.is_empty() && old != &new_prefix && text.contains(old.as_str()) {
-                                text = text.replace(old.as_str(), &new_prefix);
-                                changed = true;
-                            }
-                        }
-                        if changed {
-                            let _ = fs::write(&id_path, text);
-                        }
-                    }
-                }
-            }
-        }
-        reconcile_restored_workspace(home_dir);
-    }
-    let _ = fs::remove_dir_all(&stage);
-
-    // 6. Reload all persisted stores & sync restored roster/fleet.
-    let restored_cfg = {
-        let mut store = state.config.lock().unwrap();
-        *store = ConfigStore::new(&state.data_dir);
-        let mut cfg_patch = serde_json::Map::new();
-        if let Some(ref home_dir) = target {
-            cfg_patch.insert(
-                "harnessHome".to_string(),
-                Value::String(home_dir.to_string_lossy().into_owned()),
-            );
-            cfg_patch.insert("onboardingComplete".to_string(), Value::Bool(true));
-        }
-        if preserved_backup_dir.1 {
-            cfg_patch.insert(
-                "backupDir".to_string(),
-                Value::String(preserved_backup_dir.0.to_string_lossy().into_owned()),
-            );
-        } else {
-            cfg_patch.insert("backupDir".to_string(), Value::Null);
-        }
-        if !cfg_patch.is_empty() {
-            let _ = store.update(Value::Object(cfg_patch));
-        }
-        store.read()
-    };
-    if let Ok(reopened_db) = PersistStore::open(state.data_dir.join("harness.db")) {
-        *state.db.lock().unwrap() = reopened_db;
-    }
+    *state.config.lock().unwrap() = ConfigStore::new(&state.data_dir);
     *state.webhooks.lock().unwrap() =
         md_integrations::webhooks::WebhookRegistry::open(Some(&state.data_dir));
     *state.broker.lock().unwrap() =
@@ -1449,20 +1623,24 @@ async fn backup_restore(
             .lock()
             .unwrap()
             .sync_roster(&snap.agents, &snap.archived);
-        crate::hive_bootstrap::sync_fleet_json(&state);
+        crate::hive_bootstrap::sync_fleet_json(state);
     }
 
     let epoch = state.reset_epoch.fetch_add(1, Ordering::SeqCst) + 1;
     if let Ok(val) = serde_json::to_value(&restored_cfg) {
         state.emit("config:changed", val);
     }
-    state.emit("app:reset", serde_json::json!({ "epoch": epoch, "restored": true }));
+    drop(guard);
+    state.emit(
+        "app:reset",
+        serde_json::json!({ "epoch": epoch, "restored": true }),
+    );
 
-    Json(serde_json::json!({
+    Ok(Json(serde_json::json!({
         "ok": true,
         "epoch": epoch,
         "targetHome": target.map(|p| p.to_string_lossy().into_owned()),
-    }))
+    })))
 }
 
 pub fn backup_router() -> Router<AppState> {
@@ -1485,8 +1663,65 @@ pub fn backup_router() -> Router<AppState> {
 
 #[cfg(test)]
 mod tests {
-    use super::copy_dir_filtered;
+    use super::{
+        BackupTree, RestoreJournal, RestoreSwap, copy_dir_filtered, recover_pending_restore,
+    };
     use std::fs;
+
+    #[test]
+    fn recovers_an_interrupted_restore_on_startup() {
+        let root =
+            std::env::temp_dir().join(format!("md-restore-recovery-{}", uuid::Uuid::new_v4()));
+        let data = root.join("data");
+        let stage = data.join(".md-restore-data-test");
+        let workspace = root.join("workspace");
+        let home_stage = root.join(".md-restore-home-test");
+        fs::create_dir_all(stage.join("previous")).unwrap();
+        fs::create_dir_all(stage.join("next")).unwrap();
+        fs::create_dir_all(&workspace).unwrap();
+        fs::create_dir_all(home_stage.join("next")).unwrap();
+        fs::write(data.join("config.json"), "old config").unwrap();
+        fs::write(stage.join("next/config.json"), "new config").unwrap();
+        fs::write(workspace.join("item.txt"), "old workspace").unwrap();
+        fs::write(home_stage.join("next/item.txt"), "new workspace").unwrap();
+
+        let journal = RestoreJournal {
+            data_stage: stage.clone(),
+            home_stage: Some(home_stage.clone()),
+            swaps: vec![
+                RestoreSwap::new(
+                    data.join("config.json"),
+                    stage.join("previous/config.json"),
+                    stage.join("next/config.json"),
+                )
+                .unwrap(),
+                RestoreSwap::new(
+                    workspace.clone(),
+                    home_stage.join("previous"),
+                    home_stage.join("next"),
+                )
+                .unwrap(),
+            ],
+        };
+        journal.write(&data).unwrap();
+        journal.swaps[0].install().unwrap();
+        // Simulate a process exit after stashing the workspace, before installing it.
+        fs::rename(&workspace, home_stage.join("previous")).unwrap();
+        recover_pending_restore(&data).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(data.join("config.json")).unwrap(),
+            "old config"
+        );
+        assert_eq!(
+            fs::read_to_string(workspace.join("item.txt")).unwrap(),
+            "old workspace"
+        );
+        assert!(!RestoreJournal::path(&data).exists());
+        assert!(!stage.exists());
+        assert!(!home_stage.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn copy_dir_filtered_skips_codex_runtime_bloat_but_keeps_project_files() {
@@ -1498,24 +1733,47 @@ mod tests {
         fs::create_dir_all(codex_home.join("cache")).unwrap();
         fs::create_dir_all(codex_home.join("skills/s1")).unwrap();
         fs::create_dir_all(hive.join("projects/site/packages")).unwrap();
+        fs::create_dir_all(hive.join("projects/site/agents/node_modules")).unwrap();
+        fs::create_dir_all(hive.join("agents/designer-1/.opencode/npm-cache")).unwrap();
 
         fs::write(codex_home.join("packages/app-server-daemon/bin"), b"big").unwrap();
         fs::write(codex_home.join("plugins/cache/item"), b"big").unwrap();
         fs::write(codex_home.join("cache/tmp"), b"big").unwrap();
         fs::write(codex_home.join("logs_2.sqlite-wal"), b"log").unwrap();
+        fs::write(codex_home.join("auth.json"), b"test credential").unwrap();
+        fs::write(
+            hive.join("projects/site/agents/node_modules/fixture"),
+            b"project data",
+        )
+        .unwrap();
         fs::write(codex_home.join("config.toml"), b"model = \"gpt\"").unwrap();
         fs::write(codex_home.join("skills/s1/SKILL.md"), b"skill").unwrap();
         fs::write(hive.join("projects/site/packages/kept.txt"), b"ok").unwrap();
 
         let dst = root.join("dst");
-        copy_dir_filtered(&hive, &dst, &[], true).unwrap();
+        copy_dir_filtered(&hive, &dst, &[], true, BackupTree::Hive).unwrap();
 
         assert!(!dst.join("agents/designer-1/codex-home/packages").exists());
         assert!(!dst.join("agents/designer-1/codex-home/plugins").exists());
         assert!(!dst.join("agents/designer-1/codex-home/cache").exists());
-        assert!(!dst.join("agents/designer-1/codex-home/logs_2.sqlite-wal").exists());
-        assert!(dst.join("agents/designer-1/codex-home/config.toml").is_file());
-        assert!(dst.join("agents/designer-1/codex-home/skills/s1/SKILL.md").is_file());
+        assert!(
+            !dst.join("agents/designer-1/codex-home/logs_2.sqlite-wal")
+                .exists()
+        );
+        assert!(!dst.join("agents/designer-1/codex-home/auth.json").exists());
+        assert!(!dst.join("agents/designer-1/.opencode/npm-cache").exists());
+        assert!(
+            dst.join("projects/site/agents/node_modules/fixture")
+                .is_file()
+        );
+        assert!(
+            dst.join("agents/designer-1/codex-home/config.toml")
+                .is_file()
+        );
+        assert!(
+            dst.join("agents/designer-1/codex-home/skills/s1/SKILL.md")
+                .is_file()
+        );
         assert!(dst.join("projects/site/packages/kept.txt").is_file());
 
         let _ = fs::remove_dir_all(&root);

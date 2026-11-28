@@ -13491,6 +13491,9 @@ const pro$a = {
     input: {
       placeholder: "Message {{name}}. Enter sends, Shift Enter for a new line.",
       steerPlaceholder: "Steer {{name}}. Lands on the next turn.",
+      hideChat: "Hide chat",
+      showChat: "Show chat",
+      showChatUnread: "Show chat, new reply",
       attach: "Attach files",
       dictate: "Dictate",
       recording: "Recording. Let go of Option to stop.",
@@ -23875,6 +23878,9 @@ const pro$9 = {
     input: {
       placeholder: "给 {{name}} 发消息。Enter 发送，Shift Enter 换行。",
       steerPlaceholder: "引导 {{name}}。在下一轮生效。",
+      hideChat: "隐藏聊天",
+      showChat: "显示聊天",
+      showChatUnread: "显示聊天，有新回复",
       attach: "附加文件",
       dictate: "听写",
       recording: "正在录音。松开 Option 停止。",
@@ -34270,6 +34276,9 @@ const pro$8 = {
     input: {
       placeholder: "راسل {{name}}. Enter للإرسال، Shift Enter لسطر جديد.",
       steerPlaceholder: "وجّه {{name}}. يصل في الدور التالي.",
+      hideChat: "إخفاء المحادثة",
+      showChat: "إظهار المحادثة",
+      showChatUnread: "إظهار المحادثة، يوجد رد جديد",
       attach: "إرفاق ملفات",
       dictate: "إملاء",
       recording: "جارٍ التسجيل. اترك Option للإيقاف.",
@@ -44709,6 +44718,9 @@ const pro$7 = {
     input: {
       placeholder: "Escribe a {{name}}. Enter envía, Shift Enter para una línea nueva.",
       steerPlaceholder: "Orienta a {{name}}. Se aplica en el siguiente turno.",
+      hideChat: "Ocultar chat",
+      showChat: "Mostrar chat",
+      showChatUnread: "Mostrar chat, hay una respuesta nueva",
       attach: "Adjuntar archivos",
       dictate: "Dictar",
       recording: "Grabando. Suelta Option para detener.",
@@ -55118,6 +55130,9 @@ const pro$6 = {
     input: {
       placeholder: "Mensagem para {{name}}. Enter envia, Shift Enter para nova linha.",
       steerPlaceholder: "Direcione {{name}}. Vale a partir do próximo turno.",
+      hideChat: "Ocultar conversa",
+      showChat: "Mostrar conversa",
+      showChatUnread: "Mostrar conversa, há uma nova resposta",
       attach: "Anexar arquivos",
       dictate: "Ditar",
       recording: "Gravando. Solte Option para parar.",
@@ -65511,6 +65526,9 @@ const pro$5 = {
     input: {
       placeholder: "Nachricht an {{name}}. Enter sendet, Shift Enter für eine neue Zeile.",
       steerPlaceholder: "{{name}} lenken. Kommt in der nächsten Runde an.",
+      hideChat: "Chat ausblenden",
+      showChat: "Chat einblenden",
+      showChatUnread: "Chat einblenden, neue Antwort",
       attach: "Dateien anhängen",
       dictate: "Diktieren",
       recording: "Aufnahme läuft. Lass Option los, um zu stoppen.",
@@ -75910,6 +75928,9 @@ const pro$4 = {
     input: {
       placeholder: "Message à {{name}}. Enter pour envoyer, Shift Enter pour un retour à la ligne.",
       steerPlaceholder: "Réorienter {{name}}. Pris en compte au prochain tour.",
+      hideChat: "Masquer la discussion",
+      showChat: "Afficher la discussion",
+      showChatUnread: "Afficher la discussion, nouvelle réponse",
       attach: "Joindre des fichiers",
       dictate: "Dicter",
       recording: "Enregistrement. Relâchez Option pour arrêter.",
@@ -86328,6 +86349,9 @@ const pro$3 = {
     input: {
       placeholder: "Scrivi a {{name}}. Enter invia, Shift Enter per andare a capo.",
       steerPlaceholder: "Indirizza {{name}}. Arriva al turno successivo.",
+      hideChat: "Nascondi chat",
+      showChat: "Mostra chat",
+      showChatUnread: "Mostra chat, nuova risposta",
       attach: "Allega file",
       dictate: "Detta",
       recording: "Registrazione. Rilascia Option per fermare.",
@@ -96721,6 +96745,9 @@ const pro$2 = {
     input: {
       placeholder: "{{name}}にメッセージ。Enter で送信、Shift Enter で改行。",
       steerPlaceholder: "{{name}}を軌道修正。次のターンで反映されます。",
+      hideChat: "チャットを隠す",
+      showChat: "チャットを表示",
+      showChatUnread: "チャットを表示、新しい返信があります",
       attach: "ファイルを添付",
       dictate: "音声入力",
       recording: "録音中。Option キーを離すと停止します。",
@@ -107104,6 +107131,9 @@ const pro$1 = {
     input: {
       placeholder: "{{name}}에게 메시지 보내기. Enter로 전송, Shift Enter로 줄바꿈.",
       steerPlaceholder: "{{name}}의 방향 조정. 다음 턴에 반영됩니다.",
+      hideChat: "채팅 숨기기",
+      showChat: "채팅 표시",
+      showChatUnread: "채팅 표시, 새 답장이 있습니다",
       attach: "파일 첨부",
       dictate: "받아쓰기",
       recording: "녹음 중. 멈추려면 Option 키에서 손을 떼세요.",
@@ -117498,6 +117528,9 @@ const pro = {
     input: {
       placeholder: "{{name}} adlı ajana mesaj yazın. Enter gönderir, yeni satır için Shift Enter.",
       steerPlaceholder: "{{name}} adlı ajanı yönlendirin. Sonraki turda ulaşır.",
+      hideChat: "Sohbeti gizle",
+      showChat: "Sohbeti göster",
+      showChatUnread: "Sohbeti göster, yeni yanıt var",
       attach: "Dosya ekle",
       dictate: "Dikte et",
       recording: "Kaydediliyor. Durdurmak için Option tuşunu bırakın.",

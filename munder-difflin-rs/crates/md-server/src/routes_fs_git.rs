@@ -12,7 +12,7 @@ use md_core::repo_fs::{
     SearchOptions, create_file_in, is_safe_id, list_dir, make_dir_in, read_file_binary,
     read_file_text, rename_in, search_in_root, trash_in, write_file_text,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -725,6 +725,336 @@ async fn projects_list(State(state): State<AppState>) -> Json<Value> {
     Json(build_projects_payload(&state))
 }
 
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum ProjectAction {
+    Trash,
+    Remove,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ManagedProject {
+    key: String,
+    name: String,
+    path: PathBuf,
+    git: bool,
+    action: Option<ProjectAction>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    blocked_reason: Option<&'static str>,
+}
+
+fn resolve_project_path(raw: &str) -> Option<PathBuf> {
+    let folder = md_core::config::expand_tilde(raw);
+    if !folder.is_dir() {
+        return None;
+    }
+    std::fs::canonicalize(md_git::main_repo_sync(&folder).unwrap_or(folder)).ok()
+}
+
+fn managed_projects(state: &AppState) -> Vec<ManagedProject> {
+    let (home, paths) = collect_real_project_paths(state, false);
+    let cfg = state.config.lock().unwrap().read();
+    let registered: Vec<PathBuf> = cfg
+        .registered_repos
+        .iter()
+        .filter_map(|path| resolve_project_path(path))
+        .collect();
+
+    let agents = state.roster.lock().unwrap().read(home.as_deref());
+    let mut used_by_agents = Vec::new();
+    if let Some(agents) = agents {
+        used_by_agents.extend(
+            agents
+                .agents
+                .iter()
+                .chain(&agents.restorable)
+                .filter_map(|agent| agent["cwd"].as_str())
+                .filter_map(resolve_project_path),
+        );
+    }
+    used_by_agents.extend(
+        state
+            .pty
+            .list()
+            .iter()
+            .filter_map(|pty| resolve_project_path(&pty.cwd)),
+    );
+    // Worker records can exist before or after their terminal is visible.
+    let worker_cwds: Vec<String> = state
+        .workers
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|worker| worker.cwd.clone())
+        .collect();
+    used_by_agents.extend(
+        worker_cwds
+            .iter()
+            .filter_map(|path| resolve_project_path(path)),
+    );
+
+    let canonical_home = home
+        .as_deref()
+        .and_then(|path| std::fs::canonicalize(path).ok());
+    let mut protected: Vec<PathBuf> = cfg
+        .recent_hives
+        .iter()
+        .map(|path| md_core::config::expand_tilde(path))
+        .collect();
+    protected.extend(dirs::home_dir());
+    protected.extend(home);
+    protected.push(state.data_dir.clone());
+    let has_unsaved_edits = state.ide.lock().unwrap().unsaved_count > 0;
+    let mut seen = std::collections::HashSet::new();
+    let mut projects = Vec::new();
+    for candidate in paths {
+        let Ok(path) = std::fs::canonicalize(candidate) else {
+            continue;
+        };
+        // An enclosing folder could also contain app state or a different floor.
+        if !seen.insert(path.clone())
+            || protected
+                .iter()
+                .any(|root| same_or_inside_path(root, &path))
+            || !path.is_dir()
+        {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let Some(key) = path.to_str().map(str::to_owned) else {
+            continue;
+        };
+        let managed = canonical_home.as_ref().is_some_and(|home| {
+            path.parent().is_some_and(|parent| {
+                parent == home.join("projects") || parent == home.join("hive/projects")
+            })
+        });
+        let registered_here = registered.contains(&path);
+        let conflicts = |other: &Path| other.starts_with(&path);
+        let (action, blocked_reason) = if used_by_agents.iter().any(|other| conflicts(other)) {
+            (
+                None,
+                Some("This project is assigned to an agent or has a running terminal."),
+            )
+        } else if managed
+            && registered
+                .iter()
+                .any(|other| other != &path && other.starts_with(&path))
+        {
+            (
+                None,
+                Some("Remove the registered projects inside this folder first."),
+            )
+        } else if managed && has_unsaved_edits {
+            (
+                None,
+                Some("Save your open editor changes before moving a project to Trash."),
+            )
+        } else if managed {
+            (Some(ProjectAction::Trash), None)
+        } else if registered_here {
+            (Some(ProjectAction::Remove), None)
+        } else {
+            (
+                None,
+                Some("Only managed folders and registered projects can be removed here."),
+            )
+        };
+        projects.push(ManagedProject {
+            key,
+            name: name.to_string(),
+            git: md_git::is_repo_sync(&path),
+            path,
+            action,
+            blocked_reason,
+        });
+    }
+    projects.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then(a.key.cmp(&b.key))
+    });
+    projects
+}
+
+fn find_managed_project(state: &AppState, key: &str) -> Option<ManagedProject> {
+    managed_projects(state)
+        .into_iter()
+        .find(|project| project.key == key)
+}
+
+async fn project_management_list(State(state): State<AppState>) -> Json<Value> {
+    match tokio::task::spawn_blocking(move || managed_projects(&state)).await {
+        Ok(projects) => Json(json!({ "ok": true, "projects": projects })),
+        Err(err) => {
+            tracing::error!(%err, "could not list managed projects");
+            Json(json!({ "ok": false, "error": "Could not load projects." }))
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct ProjectKey {
+    key: String,
+}
+
+#[derive(Deserialize)]
+struct RemoveProjectReq {
+    key: String,
+    action: ProjectAction,
+}
+
+async fn project_management_remove(
+    State(state): State<AppState>,
+    Json(req): Json<RemoveProjectReq>,
+) -> Json<Value> {
+    let guard = state.maintenance.clone().write_owned().await;
+    let result = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let project =
+            find_managed_project(&state, &req.key).ok_or("Project is no longer in the list.")?;
+        if project.action != Some(req.action) {
+            return Err(project
+                .blocked_reason
+                .unwrap_or("This action is unavailable for this project.")
+                .into());
+        }
+        match req.action {
+            ProjectAction::Trash => {
+                let parent = project
+                    .path
+                    .parent()
+                    .ok_or("Project has no parent folder.")?;
+                let folder = project
+                    .path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .ok_or("Invalid project name.")?;
+                trash_in(&parent.to_string_lossy(), folder)?;
+            }
+            ProjectAction::Remove => {
+                let mut config = state.config.lock().unwrap();
+                let mut registered = config.read().registered_repos;
+                registered
+                    .retain(|path| resolve_project_path(path).as_ref() != Some(&project.path));
+                config
+                    .update(json!({ "registeredRepos": registered }))
+                    .map_err(|err| err.to_string())?;
+            }
+        }
+        let projects = build_projects_payload(&state);
+        drop(guard);
+        state.emit("projects:changed", projects);
+        Ok(())
+    })
+    .await;
+    match result {
+        Ok(Ok(())) => Json(json!({ "ok": true })),
+        Ok(Err(error)) => Json(json!({ "ok": false, "error": error })),
+        Err(err) => {
+            tracing::error!(%err, "could not remove project");
+            Json(json!({ "ok": false, "error": "Could not remove the project." }))
+        }
+    }
+}
+
+struct ProjectArchive {
+    reader: tokio::fs::File,
+    _stage: crate::routes_backup::ScratchDir,
+}
+
+impl tokio::io::AsyncRead for ProjectArchive {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buffer: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.reader).poll_read(cx, buffer)
+    }
+}
+
+async fn project_management_download(
+    State(state): State<AppState>,
+    Query(query): Query<ProjectKey>,
+) -> Response {
+    let lookup = state.clone();
+    let key = query.key.clone();
+    let project =
+        match tokio::task::spawn_blocking(move || find_managed_project(&lookup, &key)).await {
+            Ok(Some(project)) => project,
+            _ => {
+                let error = "Project is no longer in the list. Refresh and try again.";
+                state.emit(
+                    "projects:downloadError",
+                    json!({ "key": query.key, "error": error }),
+                );
+                return (StatusCode::NOT_FOUND, error).into_response();
+            }
+        };
+    let result = async {
+        let stage =
+            crate::routes_backup::ScratchDir::new(&std::env::temp_dir(), "project-download")?;
+        let output = stage.0.join("project.tar.gz");
+        let parent = project
+            .path
+            .parent()
+            .ok_or_else(|| std::io::Error::other("project has no parent folder"))?;
+        let status = tokio::process::Command::new(crate::routes_backup::tar_bin())
+            .arg("-czf")
+            .arg(&output)
+            .arg("-C")
+            .arg(parent)
+            .arg("--")
+            .arg(&project.name)
+            .kill_on_drop(true)
+            .stderr(std::process::Stdio::null())
+            .status()
+            .await?;
+        if !status.success() {
+            return Err(std::io::Error::other("could not archive the project"));
+        }
+        let reader = tokio::fs::File::open(output).await?;
+        let size = reader.metadata().await?.len();
+        Ok((reader, stage, size))
+    }
+    .await;
+    let (reader, stage, size) = match result {
+        Ok(result) => result,
+        Err(err) => {
+            tracing::warn!(%err, project = %project.key, "project download failed");
+            let error = "Could not prepare the project download. Try again.";
+            state.emit(
+                "projects:downloadError",
+                json!({ "key": project.key, "error": error }),
+            );
+            return (StatusCode::INTERNAL_SERVER_ERROR, error).into_response();
+        }
+    };
+    let safe_name: String = project
+        .name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let encoded_name: String = project.name.bytes().map(|b| format!("%{b:02X}")).collect();
+    (
+        [
+            (header::CONTENT_TYPE, "application/gzip".to_string()),
+            (header::CONTENT_LENGTH, size.to_string()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{safe_name}.tar.gz\"; filename*=UTF-8''{encoded_name}.tar.gz")),
+        ],
+        Body::from_stream(tokio_util::io::ReaderStream::new(ProjectArchive { reader, _stage: stage })),
+    ).into_response()
+}
+
 async fn workspaces_ensure(
     State(state): State<AppState>,
     Json(req): Json<PathReq>,
@@ -1249,6 +1579,9 @@ pub fn fs_git_router() -> Router<AppState> {
         .route("/api/v1/workspaces/browse", get(workspaces_browse))
         .route("/api/v1/workspaces/ensure", post(workspaces_ensure))
         .route("/api/v1/projects/list", get(projects_list))
+        .route("/api/v1/projects/manage", get(project_management_list))
+        .route("/api/v1/projects/manage/download", get(project_management_download))
+        .route("/api/v1/projects/manage/remove", post(project_management_remove))
         .route("/api/v1/fs/folder-state", post(fs_folder_state))
         .route(
             "/api/v1/fs/upload",

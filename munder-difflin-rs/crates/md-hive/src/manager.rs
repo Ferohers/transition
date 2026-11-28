@@ -538,7 +538,12 @@ impl HiveManager {
         moved
     }
 
-    pub fn send_message(&mut self, mut msg: Value, from: &str) -> Result<Value, CoreError> {
+    pub fn send_message(&mut self, msg: Value, from: &str) -> Result<Value, CoreError> {
+        self.save_message(msg, from).map(|(message, _)| message)
+    }
+
+    /// Returns the saved message and whether it was newly delivered.
+    pub fn save_message(&mut self, mut msg: Value, from: &str) -> Result<(Value, bool), CoreError> {
         let root = self.ensure_hive()?;
         let Some(obj) = msg.as_object_mut() else {
             return Err(CoreError::InvalidPath("message must be a JSON object".to_string()));
@@ -554,11 +559,9 @@ impl HiveManager {
             .and_then(|v| v.as_str())
             .filter(|s| is_safe_id(s))
             .map(ToString::to_string)
-            .unwrap_or_else(|| format!("msg-{}", chrono::Utc::now().timestamp_millis()));
-        let ts = obj
-            .get("ts")
-            .and_then(|v| v.as_i64())
-            .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+            .unwrap_or_else(|| format!("msg-{}", uuid::Uuid::new_v4().simple()));
+        let supplied_ts = obj.get("ts").and_then(Value::as_i64);
+        let ts = supplied_ts.unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
         let conversation = obj
             .get("conversation")
             .and_then(|v| v.as_str())
@@ -587,8 +590,29 @@ impl HiveManager {
         );
 
         let inbox_dir = root.join("agents").join(&to).join("inbox");
-        fs::create_dir_all(&inbox_dir)?;
-        atomic_write_json(&inbox_dir.join(format!("{id}.json")), &Value::Object(obj.clone()))?;
+        let filename = format!("{id}.json");
+        let path = inbox_dir.join(&filename);
+        for existing in [&path, &inbox_dir.join(".done").join(&filename)] {
+            match fs::read(existing) {
+                Ok(raw) => {
+                    let saved: Value = serde_json::from_slice(&raw)?;
+                    if supplied_ts.is_none()
+                        && let Some(ts) = saved.get("ts")
+                    {
+                        obj.insert("ts".to_string(), ts.clone());
+                    }
+                    if saved.as_object() == Some(obj) {
+                        return Ok((saved, false));
+                    }
+                    return Err(CoreError::InvalidPath(format!(
+                        "message ID {id} already exists"
+                    )));
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => return Err(err.into()),
+            }
+        }
+        atomic_write_json(&path, &Value::Object(obj.clone()))?;
 
         self.append_log(&serde_json::json!({
             "kind": "message",
@@ -599,7 +623,7 @@ impl HiveManager {
             "subject": subject,
             "ts": ts,
         }));
-        Ok(Value::Object(obj.clone()))
+        Ok((Value::Object(obj.clone()), true))
     }
 
     /// Drain all `agents/<id>/outbox/*.json` files into recipient inboxes and
@@ -634,6 +658,7 @@ impl HiveManager {
                 continue;
             };
             let sent_dir = outbox.join(".sent");
+            let pending_dir = outbox.join(".pending");
             let mut json_files: Vec<PathBuf> = files
                 .flatten()
                 .map(|e| e.path())
@@ -642,115 +667,121 @@ impl HiveManager {
             json_files.sort();
 
             for path in json_files {
-                let fname = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "msg.json".to_string());
-                let raw = match fs::read_to_string(&path) {
-                    Ok(s) => s,
-                    Err(_) => continue,
+                let Ok(raw) = fs::read_to_string(&path) else {
+                    continue;
+                };
+                let Some(fname) = path.file_name() else {
+                    continue;
                 };
                 let Ok(mut val) = serde_json::from_str::<Value>(&raw) else {
                     let _ = fs::create_dir_all(&sent_dir);
-                    let _ = fs::rename(&path, sent_dir.join(format!("bad-{fname}")));
+                    let _ = fs::rename(
+                        &path,
+                        sent_dir.join(format!("bad-{}", fname.to_string_lossy())),
+                    );
                     continue;
                 };
                 let Some(obj) = val.as_object_mut() else {
                     let _ = fs::create_dir_all(&sent_dir);
-                    let _ = fs::rename(&path, sent_dir.join(format!("bad-{fname}")));
+                    let _ = fs::rename(
+                        &path,
+                        sent_dir.join(format!("bad-{}", fname.to_string_lossy())),
+                    );
                     continue;
                 };
-                let to_raw = obj
+                let to = obj
                     .get("to")
-                    .and_then(|v| v.as_str())
+                    .and_then(Value::as_str)
                     .unwrap_or("")
                     .trim()
                     .to_string();
-                let targets: Vec<String> = if to_raw == "broadcast" {
-                    active_ids
+                let targets: Vec<String> = match to.as_str() {
+                    "broadcast" => active_ids
                         .iter()
-                        .filter(|id| *id != &from_id)
+                        .filter(|id| **id != from_id)
                         .cloned()
-                        .collect()
-                } else if to_raw == "human" {
-                    obj.entry("needsHuman".to_string())
-                        .or_insert(Value::Bool(true));
-                    if from_id == "god" {
-                        Vec::new()
-                    } else {
-                        vec!["god".to_string()]
+                        .collect(),
+                    "human" => {
+                        obj.entry("needsHuman").or_insert(Value::Bool(true));
+                        if from_id == "god" {
+                            Vec::new()
+                        } else {
+                            vec!["god".to_string()]
+                        }
                     }
-                } else if is_safe_id(&to_raw) {
-                    if to_raw == from_id {
-                        Vec::new()
-                    } else {
-                        vec![to_raw.clone()]
+                    id if is_safe_id(id) && id != from_id => vec![to.clone()],
+                    _ => {
+                        let _ = fs::create_dir_all(&sent_dir);
+                        let _ = fs::rename(
+                            &path,
+                            sent_dir.join(format!("bad-{}", fname.to_string_lossy())),
+                        );
+                        continue;
                     }
-                } else {
-                    Vec::new()
                 };
-
-                if targets.is_empty() && !matches!(to_raw.as_str(), "broadcast" | "human") {
-                    let _ = fs::create_dir_all(&sent_dir);
-                    let _ = fs::rename(&path, sent_dir.join(format!("bad-{fname}")));
-                    continue;
-                }
-
-                let id = format!(
-                    "out-{}-{}",
-                    chrono::Utc::now().timestamp_millis(),
-                    fname.trim_end_matches(".json")
-                );
-                let ts = chrono::Utc::now().timestamp_millis();
-                let act = obj
-                    .get("act")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("inform")
-                    .to_string();
-                let subject = obj
-                    .get("subject")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
+                let id = format!("out-{}", uuid::Uuid::new_v4().simple());
                 let conversation = obj
                     .get("conversation")
-                    .and_then(|v| v.as_str())
-                    .map(ToString::to_string)
-                    .unwrap_or_else(|| id.clone());
-
-                obj.insert("id".to_string(), Value::String(id.clone()));
-                obj.insert("from".to_string(), Value::String(from_id.clone()));
-                obj.insert("to".to_string(), Value::String(to_raw.clone()));
-                obj.insert("ts".to_string(), Value::from(ts));
-                obj.insert("act".to_string(), Value::String(act.clone()));
-                obj.insert("conversation".to_string(), Value::String(conversation));
-                obj.insert(
-                    "targets".to_string(),
-                    Value::Array(targets.iter().map(|t| Value::String(t.clone())).collect()),
+                    .and_then(Value::as_str)
+                    .unwrap_or(&id)
+                    .to_string();
+                let act = obj
+                    .get("act")
+                    .and_then(Value::as_str)
+                    .unwrap_or("inform")
+                    .to_string();
+                obj.extend(
+                    serde_json::json!({
+                        "id": id,
+                        "from": from_id,
+                        "to": to,
+                        "ts": chrono::Utc::now().timestamp_millis(),
+                        "act": act,
+                        "conversation": conversation,
+                        "targets": targets,
+                    })
+                    .as_object()
+                    .unwrap()
+                    .clone(),
                 );
 
-                let _ = fs::create_dir_all(&sent_dir);
-                if fs::rename(&path, sent_dir.join(&fname)).is_err() {
-                    continue;
+                // Persist a stable delivery plan before claiming the source file. A
+                // plan without a claimed source has never been eligible for delivery.
+                let job = pending_dir.join(&id);
+                let claim = (|| -> Result<(), CoreError> {
+                    fs::create_dir_all(job.join("source"))?;
+                    atomic_write_json(&job.join("delivery.json"), &val)?;
+                    fs::rename(&path, job.join("source").join(fname))?;
+                    Ok(())
+                })();
+                if let Err(err) = claim {
+                    let _ = fs::remove_dir_all(&job);
+                    eprintln!("Could not queue hive message {id}: {err}");
                 }
+            }
 
-                for target in &targets {
-                    let inbox_dir = agents_dir.join(target).join("inbox");
-                    if fs::create_dir_all(&inbox_dir).is_ok() {
-                        let _ = atomic_write_json(&inbox_dir.join(format!("{id}.json")), &val);
+            let Ok(jobs) = fs::read_dir(&pending_dir) else {
+                continue;
+            };
+            for job in jobs.flatten() {
+                let job = job.path();
+                match finish_outbox_delivery(&job, &sent_dir, &agents_dir) {
+                    Ok(Some(val)) => {
+                        self.append_log(&serde_json::json!({
+                            "kind": "message",
+                            "id": val["id"],
+                            "from": val["from"],
+                            "to": val["to"],
+                            "targets": val["targets"],
+                            "act": val["act"],
+                            "subject": val.get("subject").and_then(Value::as_str).unwrap_or(""),
+                            "ts": val["ts"],
+                        }));
+                        delivered.push(val);
                     }
+                    Ok(None) => {}
+                    Err(err) => eprintln!("Hive delivery pending at {}: {err}", job.display()),
                 }
-                self.append_log(&serde_json::json!({
-                    "kind": "message",
-                    "id": id,
-                    "from": from_id,
-                    "to": to_raw,
-                    "targets": targets,
-                    "act": act,
-                    "subject": subject,
-                    "ts": ts,
-                }));
-                delivered.push(val);
             }
         }
         delivered
@@ -927,6 +958,56 @@ fn ensure_tasks_array(ledger: &mut Value) -> &mut Vec<Value> {
     obj.get_mut("tasks").unwrap().as_array_mut().unwrap()
 }
 
+fn finish_outbox_delivery(
+    job: &Path,
+    sent_dir: &Path,
+    agents_dir: &Path,
+) -> Result<Option<Value>, CoreError> {
+    let source_dir = job.join("source");
+    let Some(source) = fs::read_dir(source_dir)?.next().transpose()? else {
+        // Covers interruptions before claiming and after archiving.
+        fs::remove_dir_all(job)?;
+        return Ok(None);
+    };
+    let val: Value = serde_json::from_slice(&fs::read(job.join("delivery.json"))?)?;
+    let id = val["id"]
+        .as_str()
+        .filter(|id| is_safe_id(id))
+        .ok_or_else(|| CoreError::InvalidPath("invalid pending message ID".into()))?;
+    let targets = val["targets"]
+        .as_array()
+        .ok_or_else(|| CoreError::InvalidPath("invalid pending recipients".into()))?;
+    let filename = format!("{id}.json");
+    let receipts = job.join("receipts");
+    fs::create_dir_all(&receipts)?;
+    for target in targets {
+        let target = target
+            .as_str()
+            .filter(|id| is_safe_id(id))
+            .ok_or_else(|| CoreError::InvalidPath("invalid pending recipient".into()))?;
+        let receipt = receipts.join(target);
+        if receipt.is_file() {
+            continue;
+        }
+        let inbox = agents_dir.join(target).join("inbox");
+        let path = inbox.join(&filename);
+        // A recipient may have read and filed the message before another
+        // recipient succeeded. Both locations prove delivery on retry.
+        if !path.is_file() && !inbox.join(".done").join(&filename).is_file() {
+            atomic_write_json(&path, &val)?;
+        }
+        fs::File::create(receipt)?;
+    }
+    fs::create_dir_all(sent_dir)?;
+    let mut archive = sent_dir.join(source.file_name());
+    if archive.exists() {
+        archive = sent_dir.join(filename);
+    }
+    fs::rename(source.path(), archive)?;
+    let _ = fs::remove_dir_all(job);
+    Ok(Some(val))
+}
+
 fn atomic_write_json(path: &Path, val: &Value) -> Result<(), CoreError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -1093,6 +1174,75 @@ pub fn project_folder_name(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rapid_mail_and_explicit_id_retries_keep_each_message() {
+        let dir = std::env::temp_dir().join(format!("md-hive-unique-{}", uuid::Uuid::new_v4()));
+        let mut hive = HiveManager::new(Some(dir.clone()));
+        let inbox = dir.join("hive/agents/god/inbox");
+        for n in 0..100 {
+            hive.send_message(serde_json::json!({ "to": "god", "body": n }), "human")
+                .unwrap();
+        }
+        assert_eq!(std::fs::read_dir(&inbox).unwrap().count(), 100);
+        let msg = serde_json::json!({ "to": "god", "id": "retry-1", "body": "once" });
+        let first = hive.send_message(msg.clone(), "human").unwrap();
+        assert_eq!(hive.file_inbox_messages("god", &["retry-1".into()]), 1);
+        assert_eq!(hive.send_message(msg, "human").unwrap(), first);
+        assert!(!inbox.join("retry-1.json").exists());
+        assert!(
+            hive.send_message(
+                serde_json::json!({
+                    "to": "god", "id": "retry-1", "body": "different",
+                }),
+                "human"
+            )
+            .is_err()
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn outbox_retries_partial_broadcast_after_restart_without_redelivery() {
+        let dir = std::env::temp_dir().join(format!("md-hive-retry-{}", uuid::Uuid::new_v4()));
+        let mut hive = HiveManager::new(Some(dir.clone()));
+        hive.ensure_hive().unwrap();
+        hive.write_registry(&serde_json::json!({
+            "agents": { "first": {}, "second": {} },
+        }))
+        .unwrap();
+        let agents = dir.join("hive/agents");
+        let outbox = agents.join("sender/outbox");
+        let blocked = agents.join("second/inbox");
+        std::fs::create_dir_all(blocked.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(&outbox).unwrap();
+        std::fs::write(&blocked, "block inbox creation").unwrap();
+        std::fs::write(
+            outbox.join("work.json"),
+            r#"{"to":"broadcast","body":"hello"}"#,
+        )
+        .unwrap();
+        assert!(hive.drain_outboxes().is_empty());
+        assert!(!outbox.join(".sent/work.json").exists());
+        let first = hive.inbox("first");
+        assert_eq!(first.len(), 1);
+        let id = first[0]["id"].as_str().unwrap().to_string();
+        assert_eq!(
+            hive.file_inbox_messages("first", std::slice::from_ref(&id)),
+            1
+        );
+
+        std::fs::remove_file(blocked).unwrap();
+        let mut hive = HiveManager::new(Some(dir.clone()));
+        let delivered = hive.drain_outboxes();
+        assert_eq!(delivered.len(), 1);
+        assert_eq!(delivered[0]["id"], id);
+        assert_eq!(hive.inbox("second").len(), 1);
+        assert!(hive.inbox("first").is_empty());
+        assert!(outbox.join(".sent/work.json").is_file());
+        assert!(hive.drain_outboxes().is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn tasks_add_patch_delete_and_search_work() {

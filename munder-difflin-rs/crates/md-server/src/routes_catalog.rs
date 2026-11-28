@@ -4,7 +4,7 @@
 use crate::state::AppState;
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     routing::{get, post},
 };
 use serde::Deserialize;
@@ -628,20 +628,28 @@ async fn agent_settings_set(
             json!({ "agentCodexMemoryOn": arr })
         }
         "browser" => {
-            let mut map = cfg
-                .extra
-                .get("agentBrowser")
-                .and_then(|v| v.as_object())
-                .cloned()
-                .unwrap_or_default();
-            map.insert(aid.to_string(), req.value);
-            json!({ "agentBrowser": map })
+            let Some(on) = req.value.as_bool().filter(|_| md_core::repo_fs::is_safe_id(aid)) else {
+                return Json(json!({ "ok": false, "error": "Invalid browser setting" }));
+            };
+            let mut off = cfg.extra.get("agentBrowserOff").and_then(Value::as_array).cloned().unwrap_or_default();
+            off.retain(|id| id.as_str() != Some(aid));
+            if !on {
+                off.push(json!(aid));
+            }
+            let mut legacy = cfg.extra.get("agentBrowser").and_then(Value::as_object).cloned().unwrap_or_default();
+            legacy.remove(aid);
+            json!({ "agentBrowserOff": off, "agentBrowser": legacy })
         }
         _ => return Json(json!({ "ok": false, "error": "unknown setting kind" })),
     };
 
     match store.update(patch) {
         Ok(next) => {
+            if req.kind == "browser" && !crate::routes_browser::enabled(&next, aid) {
+                let data_dir = state.data_dir.clone();
+                let agent_id = aid.to_string();
+                tokio::spawn(async move { crate::routes_browser::close_agent(&data_dir, &agent_id).await; });
+            }
             let val = serde_json::to_value(&next).unwrap_or(Value::Null);
             state.emit("config:changed", val.clone());
             Json(val)
@@ -837,15 +845,19 @@ async fn office_themes_list(State(state): State<AppState>) -> Json<Value> {
     if let Ok(rd) = std::fs::read_dir(&dir) {
         for entry in rd.flatten() {
             let p = entry.path();
-            if p.is_dir() {
-                let id = entry.file_name().to_string_lossy().into_owned();
-                let label = std::fs::read_to_string(p.join("theme.json"))
-                    .ok()
-                    .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-                    .and_then(|v| v.get("label").and_then(|l| l.as_str()).map(ToString::to_string))
-                    .unwrap_or_else(|| id.clone());
-                themes.push(json!({ "id": id, "label": label }));
+            let id = entry.file_name().to_string_lossy().into_owned();
+            if !md_core::repo_fs::is_safe_id(&id) || !entry.file_type().is_ok_and(|ty| ty.is_dir()) {
+                continue;
             }
+            let info = std::fs::read_to_string(p.join("theme.json"))
+                .ok()
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok());
+            if let Some(info) = info.as_ref().filter(|info| info["id"] == format!("custom:own:{id}")) {
+                themes.push(info.clone());
+                continue;
+            }
+            let label = info.as_ref().and_then(|info| info["label"].as_str()).unwrap_or(&id);
+            themes.push(json!({ "id": id, "label": label }));
         }
     }
     Json(json!({ "themes": themes, "bad": bad }))
@@ -855,14 +867,9 @@ async fn office_themes_read(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Json<Value> {
-    let p = state.data_dir.join("office-themes").join(&id).join("theme.json");
-    match std::fs::read_to_string(&p)
-        .ok()
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-    {
-        Some(v) => Json(v),
-        None => Json(Value::Null),
-    }
+    Json(crate::routes_simulation::read_office(&state.data_dir, &id).unwrap_or_else(|| {
+        json!({"ok":false,"refusal":"missing","detail":"The office kit is missing or could not be read."})
+    }))
 }
 
 async fn code_themes_list(State(state): State<AppState>) -> Json<Value> {
@@ -870,6 +877,9 @@ async fn code_themes_list(State(state): State<AppState>) -> Json<Value> {
     let mut out = Vec::new();
     if let Ok(rd) = std::fs::read_dir(&dir) {
         for entry in rd.flatten() {
+            if entry.path().extension().and_then(|ext| ext.to_str()) != Some("json") {
+                continue;
+            }
             if let Ok(raw) = std::fs::read_to_string(entry.path())
                 && let Ok(val) = serde_json::from_str::<Value>(&raw)
             {
@@ -880,12 +890,93 @@ async fn code_themes_list(State(state): State<AppState>) -> Json<Value> {
     Json(Value::Array(out))
 }
 
+#[derive(Deserialize)]
+struct ModelCatalogQuery {
+    #[serde(default)]
+    refresh: bool,
+}
+
+fn codex_picker_catalog(catalog: Value) -> Option<Value> {
+    let models = catalog["models"].as_array()?;
+    let mut visible = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for model in models {
+        if model["visibility"].as_str() != Some("list") {
+            continue;
+        }
+        let Some(id) = model["slug"].as_str().filter(|id| {
+            md_core::repo_fs::is_safe_id(id) || id.split('.').all(md_core::repo_fs::is_safe_id)
+        }) else {
+            continue;
+        };
+        if id.len() > 128 || !seen.insert(id) {
+            continue;
+        }
+        let efforts: Vec<&str> = model["supported_reasoning_levels"].as_array().into_iter()
+            .flatten().filter_map(|entry| entry["effort"].as_str()).collect();
+        visible.push(json!({
+            "id": id,
+            "label": model["display_name"].as_str().filter(|name| !name.trim().is_empty()).unwrap_or(id),
+            "efforts": efforts,
+            "defaultEffort": model["default_reasoning_level"].as_str(),
+        }));
+    }
+    if visible.is_empty() {
+        return None;
+    }
+    visible.insert(0, json!({ "label": "CLI default" }));
+    Some(json!({ "providers": { "codex": visible } }))
+}
+
+async fn codex_model_catalog(Query(q): Query<ModelCatalogQuery>) -> Json<Value> {
+    let codex_home = std::env::var_os("CODEX_HOME")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|home| home.join(".codex")));
+    let cache_file = codex_home.map(|home| home.join("models_cache.json"));
+    let (cached, fresh) = match cache_file {
+        Some(path) => {
+            let fresh = tokio::fs::metadata(&path).await.ok()
+                .and_then(|meta| meta.modified().ok())
+                .and_then(|time| time.elapsed().ok())
+                .is_some_and(|age| age < std::time::Duration::from_secs(1800));
+            let catalog = tokio::fs::read(path).await.ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .and_then(codex_picker_catalog);
+            (catalog, fresh)
+        }
+        None => (None, false),
+    };
+    if !q.refresh && fresh && cached.is_some() {
+        return Json(json!({ "catalog": cached }));
+    }
+    static REFRESH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let Ok(_refresh) = REFRESH.try_lock() else {
+        return Json(json!({ "catalog": cached }));
+    };
+
+    let Some(codex) = md_pty::manager::resolve_command("codex") else {
+        return Json(json!({ "catalog": cached }));
+    };
+    let mut command = tokio::process::Command::new(codex);
+    command.args(["debug", "models"]).kill_on_drop(true);
+    let refreshed = tokio::time::timeout(std::time::Duration::from_secs(5), command.output())
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .filter(|output| output.status.success())
+        .and_then(|output| serde_json::from_slice(&output.stdout).ok())
+        .and_then(codex_picker_catalog);
+    Json(json!({ "catalog": refreshed.or(cached) }))
+}
+
 pub fn catalog_router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/templates", get(templates_list))
         .route("/api/v1/templates/pro", get(templates_pro_list))
         .route("/api/v1/templates/pro/{id}", get(templates_pro_read))
         .route("/api/v1/catalog/capabilities", get(capabilities_catalog))
+        .route("/api/v1/catalog/models", get(codex_model_catalog))
         .route(
             "/api/v1/catalog/capabilities/installed",
             post(capabilities_installed),
@@ -910,4 +1001,31 @@ pub fn catalog_router() -> Router<AppState> {
             "/api/v1/context-trigger",
             get(context_trigger_get).post(context_trigger_set),
         )
+}
+
+#[cfg(test)]
+mod model_catalog_tests {
+    use super::*;
+
+    #[test]
+    fn uses_installed_codex_catalog_without_hard_coding_model_versions() {
+        let catalog = codex_picker_catalog(json!({
+            "models": [
+                {"slug": "gpt-6.2-astra", "display_name": "GPT-6.2 Astra", "visibility": "list",
+                    "supported_reasoning_levels": [{"effort": "low"}, {"effort": "xhigh"}],
+                    "default_reasoning_level": "low"},
+                {"slug": "internal-reviewer", "visibility": "hide"},
+                {"slug": "future-model", "display_name": "Future model", "visibility": "list"},
+                {"slug": "future-model", "visibility": "list"}
+            ]
+        }))
+        .unwrap();
+        let codex = catalog["providers"]["codex"].as_array().unwrap();
+        assert_eq!(codex.len(), 3);
+        assert_eq!(codex[0], json!({"label": "CLI default"}));
+        assert_eq!(codex[1]["id"], "gpt-6.2-astra");
+        assert_eq!(codex[1]["efforts"], json!(["low", "xhigh"]));
+        assert_eq!(codex[1]["defaultEffort"], "low");
+        assert_eq!(codex[2]["id"], "future-model");
+    }
 }

@@ -834,12 +834,8 @@ const AGENT_PROVIDER_PRESETS = [
     canReceiveInbox: true,
     initialPromptFlag: void 0,
     positionalInitialPrompt: true,
-    // `model/list` under a ChatGPT login reports this as Codex's default
-    // (verified 2026-08-25, #330). gpt-5-codex made a Codex god fail its first
-    // message there. gpt-6-astra leads the picker but needs codex 0.153.1 or
-    // later, so an older CLI would reject it. Must stay an id in the codex list
-    // of modelCatalog.json (provider-config.test.cjs checks it).
-    recommendedOrchestratorModel: "gpt-5.6-sol",
+    // The installed Codex CLI chooses its default when no model is pinned.
+    recommendedOrchestratorModel: void 0,
     // Codex resumes via a SUBCOMMAND, not a flag: `codex resume [OPTIONS]
     // [SESSION_ID]`. A `--resume <id>` flag does not exist, which is why restarts
     // used to silently start a brand-new session instead of continuing.
@@ -1966,17 +1962,23 @@ function ideAgentsOf(agents) {
   const list2 = cleanIdeAgents(agents.map((a) => ({ id: a.id, name: a.name, cwd: a.cwd ?? "", character: a.character, isGod: a.isGod, appearanceByTheme: a.appearanceByTheme, worktreePath: a.worktreePath })));
   return { list: list2, key: JSON.stringify(list2) };
 }
+function idePathKey(path) {
+  const normalized = path.replace(/\\/g, "/").replace(/\/+$/, "") || "/";
+  return /^(?:[A-Za-z]:\/|\/\/)/.test(normalized) ? normalized.toLowerCase() : normalized;
+}
 function ownerOfPath(agents, abs) {
-  const key = (p) => {
-    const normalized = p.replace(/\\/g, "/").replace(/\/+$/, "") || "/";
-    return /^(?:[A-Za-z]:\/|\/\/)/.test(normalized) ? normalized.toLowerCase() : normalized;
-  };
-  const path = key(abs);
-  return agents.find((a) => {
-    if (!a.cwd) return false;
-    const root = key(a.cwd);
-    return path === root || path.startsWith(root.endsWith("/") ? root : `${root}/`);
-  }) ?? null;
+  const path = idePathKey(abs);
+  let owner = null;
+  let depth = 0;
+  for (const agent of agents) {
+    if (!agent.cwd) continue;
+    const root = idePathKey(agent.cwd);
+    if (root.length > depth && (path === root || path.startsWith(root.endsWith("/") ? root : `${root}/`))) {
+      owner = agent;
+      depth = root.length;
+    }
+  }
+  return owner;
 }
 function planIdeOpen(opts) {
   const { root, anyDirty, agents, req } = opts;
@@ -2092,6 +2094,7 @@ function isBuiltinCharacter(name) {
   return Object.prototype.hasOwnProperty.call(CAST_BY_NAME, name);
 }
 function castMemberFor(name) {
+  if (typeof name !== "string") return void 0;
   if (isBuiltinCharacter(name)) return CAST_BY_NAME[name];
   if (isCustomAvatarId(name)) {
     const a = getCustomAvatar(name.slice(CUSTOM_PREFIX.length));
@@ -3950,8 +3953,10 @@ function newQueuedId() {
 }
 function projectHolding(file, root) {
   if (!root) return null;
-  return file.startsWith(root.endsWith("/") ? root : `${root}/`) ? root : null;
+  const prefix = idePathKey(root);
+  return idePathKey(file).startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`) ? root : null;
 }
+let ideRequest = 0;
 function routeToIdeWindow(req, fallback) {
   let sent;
   try {
@@ -4386,18 +4391,32 @@ const useStore = create((set2, get) => ({
     const id = restoreFocus(s.prefersFocusMode, s.fullscreenAgentId, s.agents, s.selectedId);
     return id === s.fullscreenAgentId ? s : { fullscreenAgentId: id };
   }),
-  openFileInIde: (path, location, root) => {
+  openFileInIde: async (path, location, root) => {
     const absPath = windowPathOf(OFFICE_WINDOW.office, path);
     if (!absPath) return;
+    const request = ++ideRequest;
+    let project = projectHolding(absPath, root ? windowPathOf(OFFICE_WINDOW.office, root) : null);
+    if (!project && !looksLikeCloudPath(absPath) && !OFFICE_WINDOW.inOffice) {
+      const snapshot = await window.cth.projectsList?.().catch(() => null);
+      for (const entry of snapshot?.projects ?? []) {
+        const candidate = projectHolding(absPath, entry.local?.path);
+        if (candidate && (!project || idePathKey(candidate).length > idePathKey(project).length)) project = candidate;
+      }
+    }
+    if (request !== ideRequest) return;
     const s = get();
     const owner = ownerOfPath(s.agents, absPath);
-    const project = owner ? null : projectHolding(absPath, root ? windowPathOf(OFFICE_WINDOW.office, root) : null);
-    const local = () => set2((x) => ({ ideInitialFile: absPath, ideInitialLocation: location ?? null, ideOpen: true, ideAgentId: owner?.id ?? null, ideProjectRoot: project, ideOpenNonce: x.ideOpenNonce + 1 }));
+    const agentId = project ? null : owner?.id ?? null;
+    const local = () => {
+      if (request !== ideRequest) return;
+      set2((x) => ({ ideInitialFile: absPath, ideInitialLocation: location ?? null, ideOpen: true, ideAgentId: agentId, ideProjectRoot: project, ideOpenNonce: x.ideOpenNonce + 1 }));
+    };
     if (IS_IDE_WINDOW || !s.ideDetached) {
       local();
       return;
     }
-    routeToIdeWindow({ path: absPath, agentId: owner?.id ?? null, ...project ? { root: project } : {}, ...location ? { location } : {} }, () => {
+    routeToIdeWindow({ path: absPath, agentId, ...project ? { root: project } : {}, ...location ? { location } : {} }, () => {
+      if (request !== ideRequest) return;
       set2({ ideDetached: false });
       local();
     });
@@ -4406,6 +4425,7 @@ const useStore = create((set2, get) => ({
   // one left behind would silently win over the selection on the next open from
   // a caller that passes nothing.
   setIdeOpen: (open, agentId) => {
+    ideRequest++;
     const local = () => set2((x) => ({ ideOpen: open, ideAgentId: open ? agentId ?? null : null, ideProjectRoot: open && !agentId ? x.ideProjectRoot : null, ideOpenNonce: open ? x.ideOpenNonce + 1 : x.ideOpenNonce }));
     if (!open || IS_IDE_WINDOW || !get().ideDetached) {
       local();
@@ -4419,6 +4439,7 @@ const useStore = create((set2, get) => ({
   openProjectInIde: (root) => {
     const absRoot = root ? windowPathOf(OFFICE_WINDOW.office, root) : null;
     if (!absRoot) return;
+    ideRequest++;
     const local = () => set2((x) => ({ ideOpen: true, ideAgentId: null, ideInitialFile: null, ideProjectRoot: absRoot, ideOpenNonce: x.ideOpenNonce + 1 }));
     if (IS_IDE_WINDOW || !get().ideDetached) {
       local();
@@ -6076,6 +6097,7 @@ const PATHS = {
   home: "M3 11l9-8 9 8M5 9.5V20h5v-6h4v6h5V9.5",
   tasks: "M4 5h16a1 1 0 011 1v12a1 1 0 01-1 1H4a1 1 0 01-1-1V6a1 1 0 011-1zM9 5v14M15 5v14",
   inbox: "M3 13l3-8h12l3 8v6H3zM3 13h5l2 3h4l2-3h5",
+  chat: "M5 4h14a2 2 0 012 2v10a2 2 0 01-2 2h-7l-5 3v-3H5a2 2 0 01-2-2V6a2 2 0 012-2zM7 9h10M7 13h7",
   automations: "M13 2L4 14h7l-1 8 9-12h-7z",
   memory: "M6 6m-2.5 0a2.5 2.5 0 105 0a2.5 2.5 0 10-5 0M18 8m-2.5 0a2.5 2.5 0 105 0a2.5 2.5 0 10-5 0M9 18m-2.5 0a2.5 2.5 0 105 0a2.5 2.5 0 10-5 0M17 17m-2.5 0a2.5 2.5 0 105 0a2.5 2.5 0 10-5 0M8 7.5l7.5 1M7.5 8l1 7.5M11.5 18h3M16 10l1 4.5",
   capabilities: "M12 3l2 3h3l1 3 3 2-1 3 1 3-3 2-1 3h-3l-2 3-2-3H7l-1-3-3-2 1-3-1-3 3-2 1-3h3zM12 12m-3 0a3 3 0 106 0a3 3 0 10-6 0",

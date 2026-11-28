@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-fn atomic_write_string(path: &Path, content: &str) -> std::io::Result<()> {
+pub(crate) fn atomic_write_string(path: &Path, content: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -1223,6 +1223,53 @@ fn sanitize_codex_config_toml(raw: &str) -> String {
     joined
 }
 
+fn preserve_codex_hook_state(generated: &str, previous: &str) -> Option<String> {
+    use toml_edit::{DocumentMut, Item, Table};
+
+    let mut generated = generated.parse::<DocumentMut>().ok()?;
+    let local_state = previous
+        .parse::<DocumentMut>()
+        .ok()
+        .and_then(|doc| doc.get("hooks")?.get("state").cloned());
+    if let Some(hooks) = generated.get_mut("hooks").and_then(Item::as_table_like_mut) {
+        hooks.remove("state");
+    }
+    if let Some(local_state) = local_state {
+        if !generated.contains_key("hooks") {
+            generated.insert("hooks", Item::Table(Table::new()));
+        }
+        generated
+            .get_mut("hooks")?
+            .as_table_like_mut()?
+            .insert("state", local_state);
+    }
+    Some(generated.to_string())
+}
+
+fn write_codex_file_if_changed(path: &Path, content: &str) -> std::io::Result<()> {
+    use std::io::Write;
+
+    if fs::read_to_string(path).as_deref().ok() == Some(content) {
+        return Ok(());
+    }
+    let tmp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4().simple()));
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(&tmp)?;
+    let result = file.write_all(content.as_bytes());
+    drop(file);
+    let result = result.and_then(|_| fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    result
+}
+
 fn install_codex_home(
     home: &Path,
     hive_root: &Path,
@@ -1290,7 +1337,15 @@ fn install_codex_home(
                 }
             }
         }
-        let _ = atomic_write_string(&codex_dir.join("config.toml"), &cfg_text);
+        let config_path = codex_dir.join("config.toml");
+        let previous = fs::read_to_string(&config_path).unwrap_or_default();
+        if let Some(cfg_text) = preserve_codex_hook_state(&cfg_text, &previous) {
+            if let Err(err) = write_codex_file_if_changed(&config_path, &cfg_text) {
+                tracing::warn!(%err, "could not update agent Codex config");
+            }
+        } else {
+            tracing::warn!("could not merge agent Codex hook settings");
+        }
     }
     let hook_cmd = "curl -sS -m 5 -X POST \"$MD_HOOK_URL\" -H \"Authorization: Bearer $MD_HOOK_TOKEN\" -H \"Content-Type: application/json\" --data-binary @- || true";
     let hooks_doc = json!({
@@ -1304,8 +1359,10 @@ fn install_codex_home(
             "Stop": [{ "hooks": [{ "type": "command", "command": hook_cmd }] }],
         }
     });
-    if let Ok(text) = serde_json::to_string_pretty(&hooks_doc) {
-        let _ = atomic_write_string(&codex_dir.join("hooks.json"), &text);
+    if let Ok(text) = serde_json::to_string_pretty(&hooks_doc)
+        && let Err(err) = write_codex_file_if_changed(&codex_dir.join("hooks.json"), &text)
+    {
+        tracing::warn!(%err, "could not update agent Codex hooks");
     }
     Some(codex_dir)
 }
@@ -1852,15 +1909,20 @@ pub fn prepare_agent_spawn(
         );
     }
 
+    let browser_enabled = crate::routes_browser::add_agent_environment(state, &home, agent_id, opts);
     sync_fleet_json(state);
-    Some(build_seed_prompt(
+    let mut seed = build_seed_prompt(
         &hive_root,
         agent_id,
         name,
         is_god,
         role,
         &opts.cwd,
-    ))
+    );
+    if browser_enabled {
+        seed.push_str("\n- Browser automation: run `\"$MD_BROWSER_CLI\" browse help` for the managed browser commands. Open a URL, snapshot the page for element refs, and use those refs to click or fill. Run from your project folder to keep the session scoped to that project. Keep screenshots in your project.");
+    }
+    Some(seed)
 }
 
 pub fn build_hook_context_for_agent(
@@ -1993,6 +2055,34 @@ mod tests {
     use serde_json::{Map, Value, json};
     use std::collections::{HashMap, HashSet};
     use std::fs;
+
+    #[test]
+    fn retains_only_hook_trust_from_the_same_agent_config() {
+        let shared = r#"
+model = "current"
+[hooks.state."file:/shared/hooks.json:stop:0:0"]
+trusted_hash = "sha256:shared"
+"#;
+        let agent = r#"
+[hooks.state."file:/agent/hooks.json:stop:0:0"]
+trusted_hash = "sha256:reviewed"
+enabled = true
+"#;
+        let merged = super::preserve_codex_hook_state(shared, agent).unwrap();
+        let parsed = merged.parse::<toml_edit::DocumentMut>().unwrap();
+        assert_eq!(parsed["model"].as_str(), Some("current"));
+        let hooks = parsed["hooks"]["state"].as_table_like().unwrap();
+        assert!(!hooks.contains_key("file:/shared/hooks.json:stop:0:0"));
+        assert_eq!(
+            hooks.get("file:/agent/hooks.json:stop:0:0").unwrap()["trusted_hash"].as_str(),
+            Some("sha256:reviewed")
+        );
+        assert!(
+            !super::preserve_codex_hook_state(shared, "")
+                .unwrap()
+                .contains("sha256:shared")
+        );
+    }
 
     #[test]
     fn sanitize_codex_config_strips_desktop_plugins_and_node_repl() {

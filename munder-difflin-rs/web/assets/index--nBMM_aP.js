@@ -1628,7 +1628,7 @@ function applyRemoteModelCatalog(remote) {
   const providers = { ...BAKED.providers };
   if (remote) {
     for (const [name2, list2] of Object.entries(remote.providers)) {
-      providers[name2] = mergeCatalogModels(BAKED.providers[name2] ?? [], list2);
+      providers[name2] = name2 === "codex" && list2.length ? list2 : mergeCatalogModels(BAKED.providers[name2] ?? [], list2);
     }
   }
   const next = remote ? { version: BAKED.version, providers } : BAKED;
@@ -1642,6 +1642,7 @@ async function refreshModelCatalog(force = false) {
     const bridge2 = globalThis.cth;
     if (!bridge2?.modelCatalog) return false;
     const { catalog } = await bridge2.modelCatalog(force);
+    if (!catalog) return false;
     const changed2 = applyRemoteModelCatalog(catalog);
     if (changed2 && typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent(MODEL_CATALOG_EVENT));
@@ -1651,7 +1652,10 @@ async function refreshModelCatalog(force = false) {
     return false;
   }
 }
-if (typeof window !== "undefined") void refreshModelCatalog();
+if (typeof window !== "undefined") {
+  void refreshModelCatalog();
+  window.addEventListener("focus", () => { void refreshModelCatalog(); });
+}
 function runningAppVersion() {
   return "0.5.10";
 }
@@ -104837,37 +104841,36 @@ function ProSidebar({
     {
       id: "agents",
       label: label2("agents"),
+      labelPeer: label2("temps"),
       icon: ICON_FOR.agents,
       active: isOn("agents"),
       collapsed: collapsed2,
       onClick: () => onSelect("agents"),
-      trailing: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { marginInlineStart: "auto", display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { display: "inline-flex", alignItems: "center", minWidth: 74, justifyContent: "flex-start" }, children: !onOffice && /* @__PURE__ */ jsxRuntimeExports.jsx(Live, { n: live2, word: t2("pro.live"), style: { marginInlineStart: 0 } }) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "span",
-          {
-            role: "button",
-            tabIndex: 0,
-            "data-agent-list-toggle": true,
-            "aria-expanded": agentsOpen,
-            "aria-label": agentsOpen ? t2("pro.sidebar.collapseAgents") : t2("pro.sidebar.expandAgents"),
-            title: agentsOpen ? t2("pro.sidebar.collapseAgents") : t2("pro.sidebar.expandAgents"),
-            onClick: (e) => {
+      inlineStatus: !onOffice && /* @__PURE__ */ jsxRuntimeExports.jsx(Live, { n: live2, word: t2("pro.live"), style: { marginInlineStart: 0 } }),
+      trailing: /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "span",
+        {
+          role: "button",
+          tabIndex: 0,
+          "data-agent-list-toggle": true,
+          "aria-expanded": agentsOpen,
+          "aria-label": agentsOpen ? t2("pro.sidebar.collapseAgents") : t2("pro.sidebar.expandAgents"),
+          title: agentsOpen ? t2("pro.sidebar.collapseAgents") : t2("pro.sidebar.expandAgents"),
+          onClick: (e) => {
+            e.stopPropagation();
+            setAgentsOpen(!agentsOpen);
+          },
+          onKeyDown: (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
               e.stopPropagation();
               setAgentsOpen(!agentsOpen);
-            },
-            onKeyDown: (e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                e.stopPropagation();
-                setAgentsOpen(!agentsOpen);
-              }
-            },
-            style: { display: "inline-grid", placeItems: "center", width: 18, height: 18, borderRadius: 5, color: "var(--cth-ink-500)", flexShrink: 0, transform: agentsOpen ? "rotate(90deg)" : "none", transition: "transform 120ms" },
-            children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "chevronRight", size: 11 })
-          }
-        )
-      ] })
+            }
+          },
+          style: { display: "inline-grid", placeItems: "center", width: 18, height: 18, borderRadius: 5, color: "var(--cth-ink-500)", flexShrink: 0, transform: agentsOpen ? "rotate(90deg)" : "none", transition: "transform 120ms" },
+          children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "chevronRight", size: 11 })
+        }
+      )
     }
   );
   const tempsRow = /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -104875,14 +104878,12 @@ function ProSidebar({
     {
       id: "temps",
       label: label2("temps"),
+      labelPeer: label2("agents"),
       icon: ICON_FOR.temps,
       active: isOn("temps"),
       collapsed: collapsed2,
       onClick: () => onSelect("temps"),
-      trailing: running > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { marginInlineStart: "auto", display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { display: "inline-flex", alignItems: "center", minWidth: 74, justifyContent: "flex-start" }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Live, { n: running, word: t2("pro.running"), style: { marginInlineStart: 0 } }) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: { width: 18, height: 18, flexShrink: 0 } })
-      ] }) : null
+      inlineStatus: /* @__PURE__ */ jsxRuntimeExports.jsx(Live, { n: running, word: t2("pro.running"), style: { marginInlineStart: 0 } })
     }
   );
   const localList = /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-agent-list": true, style: { display: "flex", flexDirection: "column", gap: 1, paddingTop: 2, paddingBottom: 4, paddingInlineStart: 10 }, children: [
@@ -105405,7 +105406,9 @@ function MainOfficeDrop({ children }) {
     if (key) openRunIn({ agentId, officeId: from.officeId, office: t2(key), way: "back" });
   }, children });
 }
-function NavRow({ id, label: label2, icon, active, collapsed: collapsed2, onClick, trailing }) {
+function NavRow({ id, label: label2, labelPeer, icon, active, collapsed: collapsed2, onClick, inlineStatus, trailing }) {
+  const labelStyle = { minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
+  const pairedLabelStyle = { ...labelStyle, gridArea: "1 / 1" };
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "button",
     {
@@ -105434,7 +105437,13 @@ function NavRow({ id, label: label2, icon, active, collapsed: collapsed2, onClic
       children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: icon, style: { opacity: 0.85 } }),
         !collapsed2 && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: label2 }),
+          labelPeer ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "grid", gridTemplateColumns: "minmax(0, max-content)", minWidth: 0 }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: pairedLabelStyle, children: label2 }),
+              [label2, labelPeer].map((label, index) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: { ...pairedLabelStyle, visibility: "hidden", fontWeight: 500 }, children: label }, index))
+            ] }),
+            inlineStatus
+          ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1, ...labelStyle }, children: label2 }),
           trailing
         ] })
       ]
@@ -128646,7 +128655,7 @@ function clearLocalState() {
   }
 }
 const DEV_BUILD = false;
-const NAV_SECTIONS = settingsNavFor(["General", "Theme", "Prerequisites", "Agents & Models", ...[], "Autonomy & Budgets", "Integrations", "Voice", "Dictation & Meetings", "Memory & Knowledge", "Backup Management", "Developer"], DEV_BUILD);
+const NAV_SECTIONS = settingsNavFor(["General", "Theme", "Prerequisites", "Agents & Models", ...[], "Autonomy & Budgets", "Integrations", "Voice", "Dictation & Meetings", "Memory & Knowledge", "Project Management", "Backup Management", "Developer"], DEV_BUILD);
 const navSectionsFor = (chrome2) => NAV_SECTIONS.filter((s) => s !== "Integrations" || chrome2 === "modal");
 const NAV_SECTION_KEYS = {
   "General": "settings.nav.general",
@@ -128660,9 +128669,143 @@ const NAV_SECTION_KEYS = {
   "Voice": "settings.nav.voice",
   "Dictation & Meetings": "settings.nav.dictation",
   "Memory & Knowledge": "settings.nav.memoryKnowledge",
+  "Project Management": "settings.nav.projectManagement",
   "Backup Management": "settings.nav.backupManagement",
   "Developer": "settings.nav.developer"
 };
+function ProjectManagementSection({ chrome: chrome2, onOpen }) {
+  const { t: t2 } = useTranslation();
+  const { sectionHeadFlush, panel, card: card2, errorText } = settingsChrome(chrome2);
+  const [projects, setProjects] = reactExports.useState(null);
+  const [loading, setLoading] = reactExports.useState(true);
+  const [loadError, setLoadError] = reactExports.useState("");
+  const [confirmation, setConfirmation] = reactExports.useState(null);
+  const [actionError, setActionError] = reactExports.useState("");
+  const [downloadError, setDownloadError] = reactExports.useState("");
+  const [busy, setBusy] = reactExports.useState(false);
+  const [note, setNote] = reactExports.useState("");
+  const downloadKey = reactExports.useRef(null);
+  const headingRef = reactExports.useRef(null);
+  const confirmButtonRef = reactExports.useRef(null);
+  const listRequest = reactExports.useRef(0);
+  const headingId = reactExports.useId();
+  const confirmationId = reactExports.useId();
+  const load = reactExports.useCallback(async (background = false) => {
+    const request = ++listRequest.current;
+    if (!background) {
+      setLoading(true);
+      setLoadError("");
+    }
+    try {
+      const res = await window.cth.projectManagementList?.();
+      if (!res?.ok || !Array.isArray(res.projects)) throw new Error(res?.error || "Could not load projects.");
+      if (request === listRequest.current) {
+        setProjects(res.projects);
+        setLoadError("");
+      }
+    } catch (e) {
+      if (!background && request === listRequest.current) setLoadError(errText$1(e));
+    } finally {
+      if (request === listRequest.current) setLoading(false);
+    }
+  }, []);
+  reactExports.useEffect(() => {
+    void load();
+    return window.cth.onProjectsChanged?.(() => void load(true));
+  }, [load]);
+  reactExports.useEffect(() => {
+    if (actionError) confirmButtonRef.current?.focus();
+  }, [actionError]);
+  reactExports.useEffect(() => window.cth.onProjectsDownloadError?.(({ key, error }) => {
+    if (key === downloadKey.current) setDownloadError(error);
+  }), []);
+  const cancelRemoval = () => {
+    setConfirmation(null);
+    setActionError("");
+    confirmation?.trigger.focus();
+  };
+  const download = (key) => {
+    downloadKey.current = key;
+    setDownloadError("");
+    const link = document.createElement("a");
+    link.href = window.cth.projectManagementDownloadUrl(key);
+    link.download = "";
+    document.body.append(link);
+    link.click();
+    link.remove();
+  };
+  const remove = async (project) => {
+    setBusy(true);
+    setActionError("");
+    setNote("");
+    try {
+      const res = await window.cth.projectManagementRemove?.(project.key, project.action);
+      if (!res?.ok) throw new Error(res?.error || "Could not remove the project.");
+      setProjects((rows) => rows.filter((row) => row.key !== project.key));
+      setConfirmation(null);
+      setNote(project.action === "trash" ? `Moved ${project.name} to Trash.` : `Removed ${project.name} from the list.`);
+      headingRef.current?.focus();
+      await load();
+    } catch (e) {
+      setActionError(errText$1(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const muted = { fontSize: 12, lineHeight: "18px", color: "var(--cth-ink-500)", overflowWrap: "anywhere" };
+  const actions = { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" };
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-labelledby": headingId, "data-project-management": true, style: { display: "flex", flexDirection: "column", gap: 12 }, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: headingId, ref: headingRef, tabIndex: -1, style: { margin: 0, ...sectionHeadFlush }, children: t2("settings.nav.projectManagement", "Project Management") }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: busy || loading || !!confirmation, onClick: () => void load(), children: loadError ? "Retry" : "Refresh" })
+    ] }),
+    loading && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", style: muted, children: "Loading projects…" }),
+    loadError && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", style: { ...errorText, overflowWrap: "anywhere" }, children: loadError }),
+    downloadError && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", style: { ...errorText, overflowWrap: "anywhere" }, children: downloadError }),
+    note && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", style: { ...muted, color: "var(--cth-ink-700)" }, children: note }),
+    !loading && !loadError && projects?.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...panel, ...muted }, children: "No projects in this workspace yet." }),
+    !!projects?.length && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { role: "list", style: { listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 8 }, children: projects.map((project) => {
+      const asking = confirmation?.key === project.key;
+      const trash = project.action === "trash";
+      const actionLabel = trash ? "Move to Trash" : "Remove from list";
+      return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { "data-project-management-row": true, style: { ...card2(asking), minWidth: 0 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flex: "1 1 220px", minWidth: 0, flexDirection: "column", gap: 2 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 13, lineHeight: "20px", fontWeight: 600, color: "var(--cth-ink-900)", overflowWrap: "anywhere" }, children: project.name }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { dir: "ltr", style: { ...muted, textAlign: "start", fontFamily: "var(--cth-font-mono)" }, children: project.path }),
+            project.git && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: muted, children: "Git repository" })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: actions, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", disabled: busy, onClick: () => onOpen(project.path), dataAttrs: { "aria-label": `Open ${project.name} in the editor` }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "folder", size: 14 }),
+              "Open"
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", disabled: busy, onClick: () => download(project.key), dataAttrs: { "aria-label": `Download ${project.name}` }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "download", size: 14 }),
+              "Download"
+            ] }),
+            project.action && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "danger", size: "sm", disabled: busy || loading, dataAttrs: { "aria-label": `${actionLabel} (${project.name})`, "aria-expanded": asking, "aria-controls": asking ? confirmationId : void 0 }, onClick: (event) => {
+              if (asking) cancelRemoval();
+              else {
+                setActionError("");
+                setConfirmation({ key: project.key, trigger: event.currentTarget });
+              }
+            }, children: actionLabel })
+          ] })
+        ] }),
+        project.blockedReason && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: muted, children: project.blockedReason }),
+        asking && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { id: confirmationId, role: "group", "aria-labelledby": `${confirmationId}-message`, style: { display: "flex", flexDirection: "column", gap: 8, paddingTop: 8, borderTop: "1px solid var(--cth-ink-300)" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { id: `${confirmationId}-message`, style: { ...muted, color: "var(--cth-ink-900)" }, children: trash ? `Move ${project.name} and its files to Trash?` : `Remove ${project.name} from this workspace’s project list? The folder and its files stay where they are.` }),
+          actionError && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...errorText, overflowWrap: "anywhere" }, role: "alert", children: actionError }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: actions, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: busy, onClick: cancelRemoval, dataAttrs: { autoFocus: true }, children: t2("common.cancel", "Cancel") }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "danger", size: "sm", disabled: busy, onClick: () => void remove(project), dataAttrs: { ref: confirmButtonRef }, children: busy ? trash ? "Moving to Trash…" : "Removing…" : actionLabel })
+          ] })
+        ] })
+      ] }, project.key);
+    }) })
+  ] });
+}
 function formatBytesShort(bytes) {
   if (!Number.isFinite(bytes) || bytes < 1024) return `${bytes || 0} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -129193,12 +129336,19 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
       setSaveBusy(false);
     }
   };
-  const requestClose = () => {
+  const closeSettings = (afterClose) => {
     guardedLeave(() => {
       if (dirty && !window.confirm(t2("settings.unsavedWarning"))) return;
       draft.reset();
       onClose();
+      afterClose?.();
     });
+  };
+  const requestClose = () => closeSettings();
+  const openManagedProject = (path) => {
+    const openProject = () => useStore.getState().openProjectInIde(path);
+    if (chrome2 === "modal") closeSettings(openProject);
+    else openProject();
   };
   const ticketPrefixField = /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", flexDirection: "column", gap: 4, ...slackLabelStyle }, children: [
     t2("settings.autonomy.ticketPrefix"),
@@ -129434,7 +129584,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
     ] })
   ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flex: 1, overflow: "hidden", minHeight: 0 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { "aria-label": t2("settings.title"), style: navColumn, children: navSectionsFor(chrome2).filter((s) => s !== "Cloud Office" || cloudOfficePage).map((section) => {
+      /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { "aria-label": t2("settings.title"), style: { ...navColumn, overflowY: "auto" }, children: navSectionsFor(chrome2).filter((s) => s !== "Cloud Office" || cloudOfficePage).map((section) => {
         const active = activeSection === section;
         return /* @__PURE__ */ jsxRuntimeExports.jsx(
           "button",
@@ -129838,6 +129988,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
             ] })
           ] })
         ] }),
+        activeSection === "Project Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(ProjectManagementSection, { chrome: chrome2, onOpen: openManagedProject }),
         activeSection === "Backup Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(BackupManagementSection, { chrome: chrome2 }),
         activeSection === "Integrations" && /* @__PURE__ */ jsxRuntimeExports.jsx(IntegrationsScreen, { config: config2, framed: "settings" }),
         activeSection === "Developer" && DEV_BUILD,
@@ -129901,7 +130052,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
       saveNote && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: saveBad ? "var(--cth-coral)" : "var(--cth-mint)" }, "data-save-note": saveBad ? "bad" : "ok", children: saveNote }),
       settingsPaused ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-700)" }, "data-save-blocked": true, children: t2("integrity.saveBlocked") }) : dirty && !saveNote && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: t2("settings.unsavedChanges") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { onClick: requestClose, children: t2("settings.close") }),
-      activeSection !== "Integrations" && activeSection !== "Backup Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", onClick: () => void saveAll(), disabled: saveBusy || !dirty || settingsPaused, children: saveBusy ? t2("settings.saving") : t2("settings.save") })
+      activeSection !== "Integrations" && activeSection !== "Project Management" && activeSection !== "Backup Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", onClick: () => void saveAll(), disabled: saveBusy || !dirty || settingsPaused, children: saveBusy ? t2("settings.saving") : t2("settings.save") })
     ] })
   ] }) });
   if (chrome2 === "inline") {
@@ -132298,7 +132449,7 @@ function readInstalledPayload(raw2) {
   }
   return { plugins, servers, tools };
 }
-const AGENT_BROWSER_VERSION = "0.41.2";
+const AGENT_BROWSER_VERSION = "0.45.0";
 const BROWSER_NAME = "Munder Difflin Browser";
 const BROWSER_ENTRY_ID = "agent-browser";
 function browserOffList(off) {
@@ -132343,7 +132494,7 @@ const OWN_ROWS = [
     maker: "Vercel Labs (agent-browser)",
     tier: "vendor",
     source: "https://github.com/vercel-labs/agent-browser",
-    what: "One visible Chrome window on this computer, on its own profile, that you and your agents share. Each agent drives its own tab with agent-browser: it opens pages, reads them, clicks, types and takes screenshots.",
+    what: "Open a separate Chrome window or let agents read pages, click, fill forms, and take screenshots in project-scoped browser sessions.",
     wave: 2,
     worksWith: ["any"],
     licence: "Apache-2.0",
@@ -132352,11 +132503,11 @@ const OWN_ROWS = [
     canChecked: true,
     ships: "binary",
     pinned: `v${AGENT_BROWSER_VERSION}`,
-    riskNote: "It acts in its own window only, never your own Chrome or its sign ins. Agents stop and ask before a download, a payment or a sign in page.",
+    riskNote: "Managed sessions keep browser data in separate profiles. Use the per-agent switch to control access to the managed browser.",
     install: {
       door: "none",
       manual: [
-        "It ships with the app and every agent on this computer has it. The first use downloads it and Chrome for Testing, about 215 MB, each checked against a pinned hash.",
+        "Install the verified native agent-browser CLI here. The Rust server launches Chrome or Chromium already available on the machine.",
         "Turn it off for one agent with that agent's switch on this page."
       ]
     }
@@ -133187,7 +133338,7 @@ function CapabilityDetail({ entry, purposes, config: config2, agents, skills, pr
           /* @__PURE__ */ jsxRuntimeExports.jsx("b", { style: { fontSize: 12.5, fontWeight: 600, color: "var(--cth-ink-900)" }, children: t2("pro.catalog.notReviewed") }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-700)", lineHeight: 1.45 }, children: t2("pro.catalog.notReviewedLead") })
         ] }),
-        where && officeCaps && /* @__PURE__ */ jsxRuntimeExports.jsx(
+        where && officeCaps && entry.id !== BROWSER_ENTRY_ID && /* @__PURE__ */ jsxRuntimeExports.jsx(
           CapabilityWhere,
           {
             entry,
@@ -133453,12 +133604,14 @@ function BrowserPanel({ config: config2, agents }) {
   const officeName = windowOffice.name || t2(officeNameKey("cloud") ?? "");
   const [status, setStatus] = reactExports.useState(null);
   const [busy, setBusy] = reactExports.useState(null);
+  const [error, setError] = reactExports.useState("");
+  const [opened, setOpened] = reactExports.useState(false);
   reactExports.useEffect(() => {
     if (inOffice) return void 0;
     let alive = true;
     const read2 = () => {
       Promise.resolve().then(() => window.cth.browserStatus()).then((s) => {
-        if (alive) setStatus(s);
+        if (alive && s) setStatus(s);
       }, () => void 0);
     };
     read2();
@@ -133470,25 +133623,35 @@ function BrowserPanel({ config: config2, agents }) {
   }, [inOffice]);
   const act2 = (which) => {
     setBusy(which);
-    Promise.resolve().then(() => which === "install" ? window.cth.browserInstall() : window.cth.browserOpen()).then((s) => setStatus(s), () => void 0).finally(() => setBusy(null));
+    setError("");
+    Promise.resolve().then(() => which === "install" ? window.cth.browserInstall() : window.cth.browserOpen()).then((s) => {
+      if (!s || s.state === "failed") throw new Error(s?.message || t2("pro.browser.requestFailed", "The browser request failed. Try again."));
+      setStatus(s);
+      setOpened(s.state === "ready");
+    }).catch((err) => {
+      setError(err instanceof Error ? err.message : String(err));
+      setOpened(false);
+    }).finally(() => setBusy(null));
   };
   const setAgent = (agentId, on) => {
     setBusy(agentId);
-    Promise.resolve().then(() => window.cth.setAgentBrowser(agentId, on)).catch(() => void 0).finally(() => setBusy(null));
+    setError("");
+    Promise.resolve().then(() => window.cth.setAgentBrowser(agentId, on)).then((result) => {
+      if (!result || result.ok === false) throw new Error(result?.error || t2("pro.browser.settingFailed", "Could not change browser access."));
+    }).catch((err) => setError(err instanceof Error ? err.message : String(err))).finally(() => setBusy(null));
   };
-  const state2 = status?.state;
+  const state2 = busy === "install" ? "installing" : busy === "open" ? "opening" : error ? "failed" : opened && status?.state === "installed" ? "ready" : status?.state;
   const mb = (n) => Math.round(n / 1e6);
-  const chip2 = !status ? null : state2 === "installing" ? { tone: "muted", words: status.progress ? t2("pro.browser.state.installingMb", { done: mb(status.progress.done), total: mb(status.progress.total) }) : t2("pro.browser.state.installing") } : state2 === "installed" ? { tone: "ok", words: t2("pro.browser.state.installed") } : state2 === "ready" ? { tone: "ok", words: t2("pro.browser.state.ready") } : state2 === "opening" ? { tone: "muted", words: t2("pro.browser.state.opening") } : state2 === "failed" ? { tone: "warn", words: t2("pro.browser.state.failed") } : state2 === "unsupported" ? { tone: "muted", words: t2("pro.browser.state.unsupported") } : { tone: "muted", words: t2("pro.browser.state.notInstalled") };
+  const chip2 = !status ? null : state2 === "installing" ? { tone: "muted", words: status.progress ? t2("pro.browser.state.installingMb", { done: mb(status.progress.done), total: mb(status.progress.total) }) : t2("pro.browser.state.installing") } : state2 === "installed" ? { tone: "ok", words: t2("pro.browser.state.installed") } : state2 === "ready" ? { tone: "ok", words: t2("pro.browser.state.checked", "Ready") } : state2 === "opening" ? { tone: "muted", words: t2("pro.browser.state.opening") } : state2 === "failed" ? { tone: "warn", words: t2("pro.browser.state.failed") } : state2 === "unsupported" ? { tone: "muted", words: t2("pro.browser.state.unsupported") } : { tone: "muted", words: t2("pro.browser.state.notInstalled") };
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-browser-panel": state2 ?? (inOffice ? "office" : "reading"), style: { display: "flex", flexDirection: "column", gap: 10 }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { right: chip2 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: chip2.tone, children: chip2.words }) : void 0, children: t2("pro.browser.heading") }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Note$4, { children: t2("pro.browser.lead") }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Note$4, { children: t2("pro.browser.guard") }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(Note$4, { children: t2("pro.browser.managedLead", "Open a dedicated browser window. Agents use separate profiles for each project.") }),
     inOffice && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-browser-office": true, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Note$4, { children: t2("pro.browser.notInOffice", { office: officeName }) }) }),
-    !inOffice && (state2 === "notInstalled" || state2 === "failed" || state2 === "installing") && /* @__PURE__ */ jsxRuntimeExports.jsx(Note$4, { children: t2("pro.browser.firstUse") }),
-    !inOffice && state2 === "failed" && status?.message && /* @__PURE__ */ jsxRuntimeExports.jsx(Problem$2, { dataAttrs: { "data-browser-failed": "1" }, children: status.message }),
+    !inOffice && status?.message && /* @__PURE__ */ jsxRuntimeExports.jsx(Note$4, { children: status.message }),
+    !inOffice && error && /* @__PURE__ */ jsxRuntimeExports.jsx(Problem$2, { dataAttrs: { "data-browser-failed": "1" }, children: error }),
     !inOffice && status && state2 !== "unsupported" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }, children: [
-      (state2 === "notInstalled" || state2 === "failed" || state2 === "installing") && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", disabled: state2 === "installing" || busy === "install", onClick: () => act2("install"), dataAttrs: { "data-browser-install": "1" }, children: state2 === "installing" ? t2("pro.browser.state.installing") : t2("pro.browser.install") }),
-      (state2 === "installed" || state2 === "ready" || state2 === "opening") && /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { kind: "primary", disabled: state2 === "opening" || busy === "open", onClick: () => act2("open"), dataAttrs: { "data-browser-open": "1" }, children: [
+      status.driverInstalled === false && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", disabled: state2 === "installing", onClick: () => act2("install"), dataAttrs: { "data-browser-install": "1" }, children: state2 === "installing" ? t2("pro.browser.state.installing") : t2("pro.browser.install") }),
+      status.driverInstalled && status.chromiumAvailable && /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { kind: "primary", disabled: state2 === "opening", onClick: () => act2("open"), dataAttrs: { "data-browser-open": "1" }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "external", size: 13 }),
         t2("pro.browser.open")
       ] })
@@ -133497,7 +133660,7 @@ function BrowserPanel({ config: config2, agents }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.catalog.whoHeading") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Note$4, { children: t2("pro.browser.switchNote") }),
       agents.map((a) => {
-        const on = browserOnFor(config2?.agentBrowserOff, a.id);
+        const on = browserOnFor(config2?.agentBrowserOff, a.id) && config2?.agentBrowser?.[a.id] !== false;
         return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-browser-agent": a.id, style: { display: "flex", alignItems: "center", gap: 10, minHeight: 32 }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(Portrait, { agent: a, size: 26 }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }, children: [
@@ -134559,7 +134722,7 @@ const EntryCard = reactExports.memo(function EntryCard2({ entry, on, here, found
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-700)", lineHeight: "17px", height: 34, overflowWrap: "anywhere", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }, children: entry.what }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0, marginTop: "auto" }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11.5, color: "var(--cth-ink-500)", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: entry.maker }),
-          builtIn && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "ok", children: t2("pro.catalog.builtIn.chip") }),
+          builtIn && entry.id !== BROWSER_ENTRY_ID && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "ok", children: t2("pro.catalog.builtIn.chip") }),
           placed && placed !== "off" && /* @__PURE__ */ jsxRuntimeExports.jsx(PlaceChip, { place: placed }),
           !placed && !builtIn && on && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "ok", children: t2("pro.market.on") }),
           !placed && !builtIn && (here || found) && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "ok", children: t2("pro.market.installed") })
@@ -139701,7 +139864,7 @@ const withFiles = (text2, files) => files.length ? (text2.trim() ? `${text2}
 
 Attached files:
 ` : "Attached files:\n") + files.map((f) => `- ${f.path} (${f.name})`).join("\n") : text2;
-function HomeInput({ agents, onTo, onSent }) {
+function HomeInput({ agents, onTo, onSent, hidden, onReply }) {
   const { t: t2 } = useTranslation();
   const god = agents.find((a) => a.isGod);
   const orchestrator = t2("pro.inbox.office.orchestrator");
@@ -139736,7 +139899,10 @@ function HomeInput({ agents, onTo, onSent }) {
   const [steer, setSteer] = reactExports.useState(false);
   const [files, setFiles] = useDraftFiles(draftKey);
   const [open2, setOpen] = reactExports.useState(false);
-  useBoxCover(open2);
+  useBoxCover(open2 && !hidden);
+  reactExports.useEffect(() => {
+    if (hidden) setOpen(false);
+  }, [hidden]);
   const [query, setQuery] = reactExports.useState("");
   const [receipt, setReceipt] = reactExports.useState(null);
   const ref = reactExports.useRef(null);
@@ -139888,7 +140054,7 @@ function HomeInput({ agents, onTo, onSent }) {
   const cloudRows2 = clouds.flatMap((s) => s.agents.filter((a) => !a.isGod && found(a.name)).map((a) => ({ s, a })));
   const godListed = !!god && found(god.name);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inwrap", "data-home-input": true, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(DropZone, { onFiles: addFiles }),
+    !hidden && /* @__PURE__ */ jsxRuntimeExports.jsx(DropZone, { onFiles: addFiles }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "pickerSlot", children: open2 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "picker", role: "listbox", "aria-label": t2("pro.home.to.label"), onClick: (e) => e.stopPropagation(), "data-home-picker": true, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("input", { autoFocus: true, value: query, placeholder: t2("pro.home.to.search"), "aria-label": t2("pro.home.to.search"), onChange: (e) => setQuery(e.target.value) }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "lst", children: [
@@ -139929,7 +140095,7 @@ function HomeInput({ agents, onTo, onSent }) {
         !godListed && orchRows.length === 0 && others.length === 0 && cloudRows2.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "small", style: { padding: "10px 6px", margin: 0 }, children: t2("pro.home.to.none") })
       ] })
     ] }) }),
-    receipt && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rcptSlot", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ReceiptLine, { receipt, agents, name: receipt.to.kind === "cloud" ? cloudName(receipt.to) : orchestrator, asleep: asleepHere, onChange: setReceipt }, receipt.at) }),
+    receipt && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rcptSlot", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ReceiptLine, { receipt, agents, name: receipt.to.kind === "cloud" ? cloudName(receipt.to) : orchestrator, asleep: asleepHere, onChange: setReceipt, hidden, onReply }, receipt.at) }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "card", children: [
       to && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "torow", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -140041,7 +140207,7 @@ function CloudFace({ section, agentId }) {
 const RECEIPT_AUTOHIDE_MS = 7e3;
 const RECEIPT_EXIT_MS = 150;
 const RECEIPT_AUTO_STATES = /* @__PURE__ */ new Set(["done", "replied", "cloud"]);
-function ReceiptLine({ receipt: r6, agents, name: name2, asleep, onChange }) {
+function ReceiptLine({ receipt: r6, agents, name: name2, asleep, onChange, hidden, onReply }) {
   const { t: t2 } = useTranslation();
   const nav2 = usePaneNav();
   const agent = r6.to.kind === "agent" ? agents.find((a) => a.id === r6.to.id) : void 0;
@@ -140085,10 +140251,10 @@ function ReceiptLine({ receipt: r6, agents, name: name2, asleep, onChange }) {
     return () => clearTimeout(timer2);
   }, [leaving, onChange]);
   reactExports.useEffect(() => {
-    if (!RECEIPT_AUTO_STATES.has(r6.state) || hovered || leaving) return void 0;
+    if (hidden || !RECEIPT_AUTO_STATES.has(r6.state) || hovered || leaving) return void 0;
     const timer2 = setTimeout(dismissSmooth, RECEIPT_AUTOHIDE_MS);
     return () => clearTimeout(timer2);
-  }, [r6.state, hovered, leaving, dismissSmooth]);
+  }, [r6.state, hidden, hovered, leaving, dismissSmooth]);
   reactExports.useEffect(() => {
     if (r6.state !== "working" || busy) {
       setQuiet(false);
@@ -140099,8 +140265,11 @@ function ReceiptLine({ receipt: r6, agents, name: name2, asleep, onChange }) {
   }, [r6.state, busy]);
   reactExports.useEffect(() => {
     const next = nextReceipt(r6.state, inQueue, agent?.status, settled, answered, behind, draft, typing, quiet);
-    if (next !== r6.state) onChange({ ...r6, state: next });
-  }, [r6, inQueue, agent?.status, settled, answered, behind, draft, typing, quiet, onChange]);
+    if (next !== r6.state) {
+      onChange({ ...r6, state: next });
+      if (next === "replied") onReply();
+    }
+  }, [r6, inQueue, agent?.status, settled, answered, behind, draft, typing, quiet, onChange, onReply]);
   const open2 = () => {
     if (agent) nav2.go(`agent:${agent.id}`);
     else if (r6.to.kind === "cloud") openInOffice(r6.to.officeId, r6.to.agentId ? `agent:${r6.to.agentId}` : "agents");
@@ -140373,7 +140542,10 @@ function HomeThemeUi({ agents, hideGear, fallback, fallbackNamed }) {
     void refreshSavedThemes();
   }, []);
   reactExports.useEffect(() => {
-    if (open2) readSaved();
+    if (open2) {
+      readSaved();
+      return window.cth.onSimulationAdded?.(readSaved);
+    }
   }, [open2, readSaved]);
   const [making, setMaking] = reactExports.useState(false);
   reactExports.useEffect(() => {
@@ -140936,8 +141108,21 @@ ${SIM_BTN_CSS}
 .cth-home .drawlist div{display:flex;gap:8px;align-items:center;border:1px solid var(--bd);border-radius:10px;padding:6px 8px;background:var(--r);min-width:0}
 .cth-home .drawlist span{min-width:0}
 .cth-home .drawlist small{display:block;color:var(--i5);font-size:11px;line-height:14px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.cth-home .inwrap{border-top:1px solid var(--bd);background:var(--g);padding:10px var(--inpad) 12px;position:relative}
-.cth-home .rcptSlot{position:absolute;left:0;right:0;bottom:calc(100% + 6px);display:flex;justify-content:center;padding-inline:var(--inpad);pointer-events:none;z-index:50}
+.cth-home .chat-dock{--chat-toggle-h:34px;--chat-motion:240ms;background:var(--g);min-width:0}
+.cth-home .chat-divider{display:flex;align-items:center;height:var(--chat-toggle-h);padding-inline:var(--inpad)}
+.cth-home .chat-divider::before,.cth-home .chat-divider::after{content:"";flex:1;height:1px;background:var(--bd)}
+.cth-home .chat-toggle{position:relative;display:grid;place-items:center;flex:none;width:68px;height:28px;padding:0;border:1px solid var(--bd);border-radius:999px;background:var(--p);color:var(--i7);transition:background-color 150ms ease,color 150ms ease}
+.cth-home .chat-toggle:hover{background:var(--i);color:var(--i9)}
+.cth-home .chat-toggle:focus-visible{outline:2px solid var(--at);outline-offset:2px}
+.cth-home .chat-unread{position:absolute;top:0;inset-inline-end:2px;width:8px;height:8px;border-radius:50%;background:var(--cth-status-thinking);box-shadow:0 0 0 2px var(--p)}
+.cth-home .chat-body{display:grid;grid-template-rows:1fr;transition:grid-template-rows var(--chat-motion) cubic-bezier(.2,0,0,1)}
+.cth-home .chat-clip{min-height:0;overflow:visible;transition:overflow 0s var(--chat-motion) allow-discrete}
+.cth-home .inwrap{background:var(--g);padding:2px var(--inpad) 12px;position:relative;transition:opacity 160ms ease}
+.cth-home .chat-dock[data-home-chat="hidden"] .chat-body{grid-template-rows:0fr}
+.cth-home .chat-dock[data-home-chat="hidden"] .chat-clip{overflow:clip;transition-delay:0s}
+.cth-home .chat-dock[data-home-chat="hidden"] .inwrap{opacity:0}
+@media (prefers-reduced-motion:reduce){.cth-home .chat-dock{--chat-motion:0s}.cth-home .chat-toggle,.cth-home .inwrap{transition:none}}
+.cth-home .rcptSlot{position:absolute;left:0;right:0;bottom:calc(100% + var(--chat-toggle-h) + 6px);display:flex;justify-content:center;padding-inline:var(--inpad);pointer-events:none;z-index:50}
 .cth-home .rcpt{pointer-events:auto;display:flex;align-items:center;gap:8px;width:auto;max-width:min(640px,max(280px,calc(var(--in-w,90cqw) - 24px)),100%);box-sizing:border-box;min-height:36px;padding:4px 8px;padding-inline-start:9px;background:var(--p);border:1px solid var(--bd);border-radius:10px;box-shadow:0 8px 24px rgba(26,25,22,.16),0 2px 6px rgba(26,25,22,.08);min-width:0;animation:cth-home-rcpt-in .18s cubic-bezier(.2,0,0,1);transition:opacity .15s cubic-bezier(.2,0,0,1),transform .15s cubic-bezier(.2,0,0,1),border-color .15s ease,box-shadow .15s ease}
 .cth-home .rcpt.clickable{cursor:pointer}
 .cth-home .rcpt.clickable:hover{transform:translateY(-1px);border-color:var(--i5);box-shadow:0 10px 28px rgba(26,25,22,.20),0 2px 8px rgba(26,25,22,.10)}
@@ -140980,7 +141165,7 @@ ${SIM_BTN_CSS}
 .cth-home .sendb:hover{background:var(--ah);border-color:var(--ah)}
 .cth-home .sendb[disabled]{opacity:.45;cursor:default}
 .cth-home .cloudline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--as);border:1px solid var(--al);border-radius:8px;padding:5px 8px;color:var(--i9);font-size:12px}
-.cth-home .pickerSlot{position:absolute;left:0;right:0;bottom:calc(100% + 4px);width:var(--in-w,90cqw);max-width:calc(100% - 2 * var(--inpad));margin:auto;pointer-events:none;z-index:90}
+.cth-home .pickerSlot{position:absolute;left:0;right:0;bottom:calc(100% + var(--chat-toggle-h) + 4px);width:var(--in-w,90cqw);max-width:calc(100% - 2 * var(--inpad));margin:auto;pointer-events:none;z-index:90}
 .cth-home .picker{position:relative;pointer-events:auto;width:330px;max-width:100%;max-height:min(430px,56vh);background:var(--p);border:1px solid var(--bd);border-radius:12px;box-shadow:var(--shadow);z-index:90;display:flex;flex-direction:column;overflow:hidden}
 .cth-home .picker input{border:0;border-bottom:1px solid var(--dv);background:none;padding:9px 12px;outline:none;width:100%}
 .cth-home .picker .lst{overflow:auto;padding:4px 6px 6px}
@@ -141944,6 +142129,14 @@ function CodeThemeAskSheet({ sheet, onSettle }) {
   );
 }
 const sameRect = (a, b) => a === b || !!a && !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+function BrowserCodeTheme({ url, revision }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("iframe", {
+    title: "Code theme preview",
+    src: revision == null ? url : `${url}?revision=${revision}`,
+    sandbox: "",
+    style: { display: "block", width: "100%", height: "100%", border: 0, pointerEvents: "none" }
+  });
+}
 function CodeThemeSlot({ themeId, again, onEnded }) {
   const { t: t2 } = useTranslation();
   const ref = reactExports.useRef(null);
@@ -142011,6 +142204,7 @@ function CodeThemeSlot({ themeId, again, onEnded }) {
   }, []);
   const still = box2.state === "running" || box2.state === "paused" ? box2.still : null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref, style: { position: "relative", width: "100%", height: "100%" }, "data-home-code-theme": box2.state, children: [
+    box2.previewUrl && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserCodeTheme, { url: box2.previewUrl }),
     still && /* @__PURE__ */ jsxRuntimeExports.jsx("img", { src: still, alt: "", style: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "fill", pointerEvents: "none" }, "data-home-code-still": true }),
     box2.state === "paused" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overlaymsg", "data-home-code-paused": true, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "box", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { marginTop: 0 }, children: t2("pro.codeTheme.paused") }),
@@ -142181,8 +142375,9 @@ const OfficeFloor$1 = reactExports.lazy(async () => ({
     return { OfficeFloor: OfficeFloor2 };
   }, true ? __vite__mapDeps([13,1,14,0,2,11,10,4,5,6,7,8,9]) : void 0, import.meta.url)).OfficeFloor
 }));
-function HomeScreen({ config: config2 }) {
+function HomeScreen({ config: config2, chat, onToggleChat, onChatReply }) {
   const { t: t2 } = useTranslation();
+  const chatId = reactExports.useId();
   const agents = useStore((s) => s.agents);
   const godStatus = useStore((s) => s.godStatus);
   const bootSettled2 = useBootSettled();
@@ -142298,7 +142493,23 @@ function HomeScreen({ config: config2 }) {
       ] }) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(HomeThemeUi, { config: config2, agents, hideGear: listOnly, fallback, fallbackNamed })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(HomeInput, { agents, onTo: setToId, onSent })
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "chat-dock", "data-home-chat": chat.hidden ? "hidden" : "open", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "chat-divider", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
+        type: "button",
+        className: "chat-toggle",
+        "data-home-chat-toggle": true,
+        "aria-controls": chatId,
+        "aria-expanded": !chat.hidden,
+        "aria-label": t2(chat.hidden ? chat.unread ? "pro.home.input.showChatUnread" : "pro.home.input.showChat" : "pro.home.input.hideChat"),
+        title: t2(chat.hidden ? "pro.home.input.showChat" : "pro.home.input.hideChat"),
+        onClick: onToggleChat,
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: chat.hidden ? "chat" : "chevronDown", size: 17 }),
+          chat.unread && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "chat-unread", "data-home-chat-unread": true, "aria-hidden": true })
+        ]
+      }) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { id: chatId, className: "chat-body", inert: chat.hidden ? "" : void 0, children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "chat-clip", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HomeInput, { agents, onTo: setToId, onSent, hidden: chat.hidden, onReply: onChatReply }) }) })
+    ] })
   ] });
 }
 function useHomeBox(homeRef, stageRef, kind, theme2) {
@@ -142332,9 +142543,9 @@ function useHomeBox(homeRef, stageRef, kind, theme2) {
   }, [homeRef, stageRef, kind, theme2]);
 }
 const WORKBENCH_ENGINES = {
-  claude: { model: "claude-opus-5-5", efforts: ["low", "medium", "high", "xhigh", "max"], effort: "max" },
-  // Codex's picker shows `xhigh` as "Extra high". Its `max` is left out: the founder asked for extra high.
-  codex: { model: "gpt-6-astra", efforts: ["low", "medium", "high", "xhigh"], effort: "xhigh" }
+  claude: { efforts: ["low", "medium", "high", "xhigh", "max"], effort: "max" },
+  // Keep Extra high as the workbench recommendation when the model supports it.
+  codex: { efforts: ["low", "medium", "high", "xhigh"], effort: "xhigh" }
 };
 const WORKBENCH_WORDS_MAX = 4e3;
 const WORKBENCH_ATTACH_TYPES = {
@@ -142451,14 +142662,51 @@ function nextFadeAt(lines, now2) {
   });
   return next;
 }
-const PROVIDERS = ["claude", "codex"];
-const RECOMMENDED = PROVIDERS.map((provider) => ({ provider, effort: WORKBENCH_ENGINES[provider].effort }));
-const OTHER_EFFORTS = PROVIDERS.flatMap((provider) => WORKBENCH_ENGINES[provider].efforts.filter((effort) => effort !== WORKBENCH_ENGINES[provider].effort).map((effort) => ({ provider, effort })));
-const sameBuilder = (a, b) => a.provider === b.provider && a.effort === b.effort;
+const CLAUDE_BUILDER = { provider: "claude", effort: WORKBENCH_ENGINES.claude.effort };
+const sameBuilder = (a, b) => a.provider === b.provider && a.model === b.model && a.effort === b.effort;
 const PROVIDER_NAME = { claude: "Claude Code", codex: "Codex" };
-const MODEL_NAME = { "claude-opus-5-5": "Opus 5.5", "gpt-6-astra": "GPT-6 Astra" };
-const modelName = (provider) => MODEL_NAME[WORKBENCH_ENGINES[provider].model] ?? WORKBENCH_ENGINES[provider].model;
 const effortKey = (effort) => `pro.workbench.effort.${effort}`;
+function subscribeWorkbenchModels(listener) {
+  window.addEventListener(MODEL_CATALOG_EVENT, listener);
+  return () => window.removeEventListener(MODEL_CATALOG_EVENT, listener);
+}
+function workbenchCodexModels() {
+  const models = catalogProviders().codex;
+  // The built-in catalog predates the installed CLI's available models.
+  return models === BAKED.providers.codex ? null : models ?? null;
+}
+function compareWorkbenchModelVersions(a, b) {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const difference = (a[i] ?? 0) - (b[i] ?? 0);
+    if (difference) return difference;
+  }
+  return 0;
+}
+function workbenchCodexBuilders(catalog) {
+  const models = (catalog ?? []).filter((model) => offeredAtVersion(model, runningAppVersion()));
+  if (!models.some((model) => !model.id)) models.unshift({});
+  const astra = models.map((model) => ({
+    model,
+    version: model.id?.match(/^gpt-(\d+(?:\.\d+)*)-astra(?:-|$)/i)?.[1].split(".").map(Number)
+  })).filter(({ version }) => version)
+    .sort((a, b) => compareWorkbenchModelVersions(b.version, a.version))[0]?.model;
+  const recommended = astra ?? models.find((model) => model.id) ?? models[0];
+  const codexEngine = WORKBENCH_ENGINES.codex;
+  const builders = models.map((model) => {
+    const efforts = model.efforts ?? codexEngine.efforts;
+    const preferences = model === recommended ? [codexEngine.effort, model.defaultEffort] : [model.defaultEffort, codexEngine.effort];
+    const effort = preferences.find((value) => efforts.includes(value)) ?? efforts[0];
+    return { provider: "codex", model: model.id || void 0, effort, efforts };
+  });
+  return { builders, recommended: builders[models.indexOf(recommended)] };
+}
+function availableWorkbenchBuilder(selection, codex) {
+  if (!selection || selection.provider === "claude") return selection ?? CLAUDE_BUILDER;
+  const model = codex.builders.find((builder) => builder.model === selection.model);
+  if (!model) return codex.recommended;
+  if (model.efforts.includes(selection.effort)) return selection;
+  return model;
+}
 function tokenShort(n) {
   if (!Number.isFinite(n) || n < 0) return "0";
   if (n < 1e3) return String(Math.round(n));
@@ -142581,6 +142829,7 @@ const WB_CSS = `
 .cth-wb .menu .it{display:flex;align-items:center;gap:8px;width:100%;padding:7px 8px;border:0;border-radius:7px;background:none;font-size:12.5px;text-align:start}
 .cth-wb .menu .it:hover{background:var(--i)}
 .cth-wb .menu .it.on{background:var(--as)}
+.cth-wb .menu .it:focus-visible{outline:2px solid var(--a);outline-offset:-2px}
 .cth-wb .menu .it.sub{padding-inline-start:18px}
 .cth-wb .menu .sep{height:1px;background:var(--dv);margin:4px 2px}
 .cth-wb .rec{display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:9px;font-size:11px;font-weight:600;background:var(--as);border:1px solid var(--al);color:var(--at)}
@@ -142953,7 +143202,7 @@ function RealLine() {
   const line2 = useCodeThemeLine();
   return line2.sheet ? /* @__PURE__ */ jsxRuntimeExports.jsx(CodeThemeAskSheet, { sheet: line2.sheet, onSettle: line2.settle }) : null;
 }
-function CodeRun({ jobId, sample, onEnded }) {
+function CodeRun({ jobId, revision, sample, onEnded }) {
   const { t: t2 } = useTranslation();
   const ref = reactExports.useRef(null);
   const [box2, setBox] = reactExports.useState({ state: "off" });
@@ -143018,6 +143267,7 @@ function CodeRun({ jobId, sample, onEnded }) {
   }, []);
   const still = box2.state === "running" || box2.state === "paused" ? box2.still : null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref, className: "codepane", "data-wb-code": box2.state, "data-wb-line": sample ? "sample" : "real", children: [
+    box2.previewUrl && /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserCodeTheme, { url: box2.previewUrl, revision }),
     still && /* @__PURE__ */ jsxRuntimeExports.jsx("img", { src: still, alt: "", className: "still", "data-wb-code-still": true }),
     box2.state === "paused" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "paused", "data-wb-code-paused": true, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: t2("pro.codeTheme.paused") }),
@@ -143028,19 +143278,141 @@ function CodeRun({ jobId, sample, onEnded }) {
     sample ? /* @__PURE__ */ jsxRuntimeExports.jsx(SampleLine, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(RealLine, {})
   ] });
 }
-function WorkbenchCodePreview({ jobId, sample, onEnded }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(CodeRun, { jobId, sample, onEnded }, sample ? "sample" : "real");
+function WorkbenchCodePreview({ jobId, revision, sample, onEnded }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(CodeRun, { jobId, revision, sample, onEnded }, sample ? "sample" : "real");
 }
 const WorkbenchPreview = reactExports.lazy(() => __vitePreload(() => import("./WorkbenchPreview-BIS60-au.js"), true ? __vite__mapDeps([15,1,14,0,2,11,10,5,6,7,8,9,4]) : void 0, import.meta.url));
 function BuilderName({ b, t: t2 }) {
+  const name = b.model ? modelWord(b.provider, b.model) : b.provider === "claude" ? "Opus 5.5" : t2("pro.sheet.modelDefault");
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("b", { children: PROVIDER_NAME[b.provider] }),
     " ",
-    modelName(b.provider),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "eff", children: [
+    name,
+    b.effort && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "eff", children: [
       " · ",
-      t2(effortKey(b.effort))
+      t2(effortKey(b.effort), { defaultValue: b.effort })
     ] })
+  ] });
+}
+function WorkbenchBuilderPicker({ builder, codex, job, onPick, codeOnly, t: t2 }) {
+  const [open, setOpen] = reactExports.useState(false);
+  const [disclosure, setDisclosure] = reactExports.useState(null);
+  const trigger = reactExports.useRef(null);
+  const menu = reactExports.useRef(null);
+  const last = reactExports.useRef(false);
+  useBoxCover(open && !job);
+  const menuItems = () => Array.from(menu.current?.querySelectorAll("button") ?? []);
+  const focusEdge = () => menuItems().at(last.current ? -1 : 0)?.focus();
+  const close = (restoreFocus) => {
+    setOpen(false);
+    setDisclosure(null);
+    if (restoreFocus) trigger.current?.focus();
+  };
+  reactExports.useEffect(() => {
+    if (!open) return;
+    const away = (event) => {
+      if (!menu.current?.contains(event.target) && !trigger.current?.contains(event.target)) close(false);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open]);
+  reactExports.useLayoutEffect(() => {
+    if (open && !job && !menu.current?.contains(document.activeElement)) focusEdge();
+  }, [open, codex, job]);
+  const onMenuKey = (event) => {
+    if (event.key === "Tab") {
+      close(true);
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      close(true);
+      return;
+    }
+    const items = menuItems();
+    const index = items.indexOf(document.activeElement);
+    const next = {
+      ArrowDown: (index + 1) % items.length,
+      ArrowUp: (index + items.length - 1) % items.length,
+      Home: 0,
+      End: items.length - 1
+    }[event.key];
+    if (next === void 0) return;
+    event.preventDefault();
+    items[next]?.focus();
+  };
+  const recommended = codeOnly ? [codex.recommended] : [CLAUDE_BUILDER, codex.recommended];
+  const selectedCodex = builder.provider === "codex" ? codex.builders.find((b) => b.model === builder.model) : codex.recommended;
+  const otherEfforts = [
+    ...(codeOnly ? [] : WORKBENCH_ENGINES.claude.efforts.filter((effort) => effort !== CLAUDE_BUILDER.effort).map((effort) => ({ ...CLAUDE_BUILDER, effort }))),
+    ...selectedCodex.efforts.map((effort) => ({ ...selectedCodex, effort })).filter((b) => !sameBuilder(b, codex.recommended))
+  ];
+  const otherModels = codex.builders.filter((b) => b.model !== codex.recommended.model)
+    .map((b) => builder.provider === "codex" && builder.model === b.model ? builder : b);
+  const option = (b, isRecommended) => {
+    const checked = sameBuilder(b, builder);
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
+      type: "button", role: "menuitemradio", tabIndex: -1, "aria-checked": checked,
+      className: `it${isRecommended ? "" : " sub"}${checked ? " on" : ""}`,
+      onClick: () => {
+        onPick(b);
+        close(true);
+      },
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(BuilderName, { b, t: t2 }),
+        isRecommended && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sp" }),
+        isRecommended && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "rec", children: t2("pro.workbench.recommended") })
+      ]
+    }, `${b.provider}:${b.model ?? ""}:${b.effort ?? ""}`);
+  };
+  const disclosureButton = (section, label) => /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
+    type: "button", role: "menuitem", tabIndex: -1, className: "it", "aria-expanded": disclosure === section,
+    onClick: () => setDisclosure(disclosure === section ? null : section),
+    children: [
+      label,
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sp" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: disclosure === section ? "chevronUp" : "chevronDown", size: 12 })
+    ]
+  });
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
+      ref: trigger, type: "button", className: "pick", disabled: !!job,
+      "aria-haspopup": "menu", "aria-expanded": open && !job, title: t2("pro.workbench.who"),
+      onClick: () => {
+        if (open) close(false);
+        else {
+          last.current = false;
+          setOpen(true);
+        }
+      },
+      onKeyDown: (event) => {
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        event.preventDefault();
+        last.current = event.key === "ArrowUp";
+        if (open) focusEdge();
+        else setOpen(true);
+      },
+      "data-wb-pick": true,
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(BuilderName, { b: job ?? builder, t: t2 }),
+        !job && /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "chevronDown", size: 12 })
+      ]
+    }),
+    open && !job && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", {
+      ref: menu, className: "menu", role: "menu", "aria-label": t2("pro.workbench.who"), "data-wb-menu": true,
+      onKeyDown: onMenuKey,
+      onBlur: (event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger.current) close(false);
+      },
+      children: [
+        recommended.map((b) => option(b, true)),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "sep", role: "separator" }),
+        disclosureButton("effort", t2("pro.workbench.otherEffort")),
+        disclosure === "effort" && otherEfforts.map((b) => option(b, false)),
+        otherModels.length > 0 && disclosureButton("model", t2("pro.sheet.model")),
+        disclosure === "model" && otherModels.map((b) => option(b, false))
+      ]
+    })
   ] });
 }
 const partWord = (t2, p) => p ? t2(`pro.workbench.part.${p}`) : t2("pro.workbench.part.none");
@@ -143065,16 +143437,95 @@ let lineSeq = 0;
 const lineId = () => `l${++lineSeq}`;
 const ATTACH_ACCEPT = Object.keys(WORKBENCH_ATTACH_TYPES).map((x) => `.${x}`).join(",");
 const hasFiles = (e) => Array.from(e.dataTransfer.types).includes("Files");
+function OfficeSimulationWorkbench({ intent, onHome }) {
+  const { t: t2 } = useTranslation();
+  const name = useStore((state) => state.agents.find((agent) => agent.id === intent.agent)?.name) || intent.agent;
+  const setFloor = useStore((state) => state.setOfficeTheme);
+  const [kit, setKit] = reactExports.useState(null);
+  const [error, setError] = reactExports.useState("");
+  const [busy, setBusy] = reactExports.useState(false);
+  reactExports.useEffect(() => {
+    let live = true;
+    let checking = false;
+    let installed = false;
+    const refresh = async () => {
+      if (checking || installed) return;
+      checking = true;
+      try {
+        const saved = await window.cth.officeThemesList();
+        const result = saved.themes.find((theme) => theme.requestId === intent.requestId && theme.agent === intent.agent);
+        if (!live || !result) return;
+        const { pack, diagnostics } = await loadStationPack(result.id);
+        if (!live) return;
+        setKit(pack ? result : null);
+        setError(pack ? "" : diagnostics.find((item) => item.level === "error")?.message || "The office couldn't be rendered.");
+        installed = Boolean(pack);
+        if (installed) clearInterval(timer);
+      } catch (err) {
+        if (live) setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        checking = false;
+      }
+    };
+    const timer = setInterval(() => void refresh(), 3000);
+    const unsubscribe = window.cth.onSimulationAdded?.(() => void refresh());
+    const removeFailure = window.cth.onSimulationFailed?.((event) => {
+      if (!installed && event.requestId === intent.requestId && event.agent === intent.agent) setError(event.message);
+    });
+    void refresh();
+    return () => {
+      live = false;
+      clearInterval(timer);
+      unsubscribe?.();
+      removeFailure?.();
+    };
+  }, [intent]);
+  const useKit = async () => {
+    setBusy(true);
+    try {
+      const result = await window.cth.setHiveTheme(null, kit.id);
+      if (!result?.ok) throw new Error(t2("pro.workbench.officeApplyError", "The app couldn't apply this office."));
+      await refreshSavedThemes();
+      setFloor(kit.id);
+      onHome();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "data-workbench": true, "data-office-simulation-workbench": true, style: { height: "100%", overflow: "auto", padding: "20px 24px", color: "var(--cth-ink-900)", background: "var(--cth-paper-100)" }, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "ghost", size: "sm", onClick: onHome, children: t2("pro.nav.home") }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { style: { fontSize: 18, margin: "16px 0 8px" }, children: kit?.label || t2("pro.workbench.officeRequest", "Office simulation") }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { dir: "auto", style: { maxWidth: 640, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }, children: intent.idea }),
+    !kit && !error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", style: { color: "var(--cth-ink-500)" }, children: t2("pro.workbench.officeWaiting", { name, defaultValue: "Waiting for {{name}} to submit the finished office." }) }),
+    error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", style: { color: "var(--cth-status-blocked)" }, children: error }),
+    kit && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "grid", gap: 12, justifyItems: "start" }, children: [
+      kit.cover && /* @__PURE__ */ jsxRuntimeExports.jsx("img", { src: kit.cover, alt: kit.label, style: { maxWidth: "100%", width: 480, borderRadius: 8, border: "1px solid var(--cth-ink-300)" } }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", disabled: busy, onClick: useKit, children: t2("pro.workbench.officeUse", "Use simulation") })
+    ] })
+  ] });
+}
 function WorkbenchScreen({ onHome }) {
+  const [intent] = reactExports.useState(takeWorkbenchIntent);
+  return intent?.kind === "office"
+    ? /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeSimulationWorkbench, { intent, onHome })
+    : /* @__PURE__ */ jsxRuntimeExports.jsx(CodeWorkbenchScreen, { intent, onHome });
+}
+function CodeWorkbenchScreen({ intent, onHome }) {
   const { t: t2 } = useTranslation();
   const setFloor = useStore((s) => s.setOfficeTheme);
   const [job, setJob] = reactExports.useState(null);
   const [rev, setRev] = reactExports.useState(0);
   const [lines, setLines] = reactExports.useState([]);
-  const [builder, setBuilder] = reactExports.useState(RECOMMENDED[0]);
-  const [menu, setMenu] = reactExports.useState(false);
-  const [others, setOthers] = reactExports.useState(false);
-  const [intent] = reactExports.useState(() => takeWorkbenchIntent());
+  const [selection, setSelection] = reactExports.useState(null);
+  const catalog = reactExports.useSyncExternalStore(subscribeWorkbenchModels, workbenchCodexModels, workbenchCodexModels);
+  const codex = reactExports.useMemo(() => workbenchCodexBuilders(catalog), [catalog]);
+  const codeOnly = window.cth.workbenchCodeOnly === true;
+  const builder = availableWorkbenchBuilder(selection ?? (codeOnly ? codex.recommended : null), codex);
+  reactExports.useEffect(() => {
+    if (selection && !sameBuilder(selection, builder)) setSelection(builder);
+  }, [selection, builder]);
   const [text2, setText] = reactExports.useState(() => intent?.idea ?? "");
   const [busy, setBusy] = reactExports.useState(false);
   const [all, setAll] = reactExports.useState(false);
@@ -143163,6 +143614,22 @@ function WorkbenchScreen({ onHome }) {
       if (open2 && closesOnLeave(open2)) void window.cth.themeWorkbenchClose(open2.jobId);
     };
   }, []);
+  reactExports.useEffect(() => {
+    if (job?.run !== "starting") return;
+    let active = true;
+    const check = async () => {
+      const next = await window.cth.themeWorkbenchState(job.jobId).catch(() => null);
+      if (!active || next?.jobId !== job.jobId || next.run === "starting") return;
+      setJob(next);
+      setRev((value) => value + 1);
+      if (next.latestLine) {
+        const line = next.latestLine;
+        say2({ from: "agent", text: line.text, at: line.at }, line.n);
+      }
+    };
+    const timer = setInterval(check, 1500);
+    return () => { active = false; clearInterval(timer); };
+  }, [job?.jobId, job?.run]);
   const [now2, setNow] = reactExports.useState(() => Date.now());
   reactExports.useEffect(() => {
     setNow(Date.now());
@@ -143176,7 +143643,6 @@ function WorkbenchScreen({ onHome }) {
   const notes2 = notesOnScreen(lines, now2);
   const earlier = earlierThanNotes(lines, notes2);
   const fold = foldLines(lines, earlierOpen);
-  useBoxCover(menu);
   useBoxCover(all);
   useBoxCover(!!naming);
   reactExports.useEffect(() => {
@@ -143202,13 +143668,17 @@ function WorkbenchScreen({ onHome }) {
     el2.style.height = `${Math.min(el2.scrollHeight, 96)}px`;
   }, [text2]);
   const refused2 = (r6) => {
-    const words2 = r6.missing?.length ? t2("pro.workbench.missing", { parts: r6.missing.map((p) => partWord(t2, p)).join(t2("pro.workbench.listJoin")) }) : t2(refusalKey(r6.refusal), { file: t2("pro.home.ref.thisFile") });
+    const words2 = r6.reason || (r6.missing?.length ? t2("pro.workbench.missing", { parts: r6.missing.map((p) => partWord(t2, p)).join(t2("pro.workbench.listJoin")) }) : t2(refusalKey(r6.refusal), { file: t2("pro.home.ref.thisFile") }));
     proToast(words2, { tone: "bad", wrap: true });
   };
   const addPics = (files) => {
     if (!files?.length) return;
     const added = [];
     for (const file2 of Array.from(files)) {
+      if (codeOnly && !/\.(?:png|jpe?g|webp)$/i.test(file2.name)) {
+        proToast(t2("pro.workbench.attach.codexType", "Choose a PNG, JPEG, or WebP image."), { tone: "bad", wrap: true });
+        continue;
+      }
       const why = attachProblem(file2.name, file2.size, pics.length + added.length);
       if (why) {
         proToast(t2(`pro.workbench.attach.${why}`, { name: file2.name, mb: WORKBENCH_ATTACH_MAX_BYTES / 1024 / 1024, n: WORKBENCH_ATTACH_MAX }), { tone: "bad", wrap: true });
@@ -143223,16 +143693,24 @@ function WorkbenchScreen({ onHome }) {
     if (!words2 || busy) return;
     setBusy(true);
     setAll(false);
-    setMenu(false);
     try {
       const attachments = await Promise.all(pics.map(async (p) => ({ name: p.file.name, bytes: new Uint8Array(await p.file.arrayBuffer()) })));
       const given = attachments.length ? { attachments } : {};
       if (!job) {
-        const r6 = await window.cth.themeWorkbenchStart({ kind: intent?.kind ?? kind, from: intent?.from ?? "new", words: words2, provider: builder.provider, effort: builder.effort, ...given });
+        const r6 = await window.cth.themeWorkbenchStart({
+          kind: codeOnly ? "code" : intent?.kind ?? kind,
+          from: intent?.from ?? "new",
+          words: words2,
+          provider: builder.provider,
+          model: builder.model,
+          effort: builder.effort,
+          ...given
+        });
         if (!r6.ok) {
           refused2(r6);
           return;
         }
+        jobRef.current = r6.state;
         setJob(r6.state);
         setRev((n) => n + 1);
       } else {
@@ -143241,6 +143719,7 @@ function WorkbenchScreen({ onHome }) {
           refused2(r6);
           return;
         }
+        if (r6.state) setJob(r6.state);
       }
       const names2 = pics.map((p) => p.file.name);
       say2({ from: "me", text: words2, at: Date.now(), ...names2.length ? { attached: names2 } : {} });
@@ -143306,15 +143785,10 @@ function WorkbenchScreen({ onHome }) {
   const turnOpen = turnOpenOf(marks2, Date.now());
   const working = workingOf(job, agentStatus, turnOpen);
   const status = statusOf(job, agentStatus, turnOpen);
-  const pick2 = (b) => {
-    setBuilder(b);
-    setMenu(false);
-    setOthers(false);
-  };
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "cth-wb", "data-workbench": true, "data-wb-stage": stage2, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("style", { children: WB_CSS }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "stage", "data-wb-preview": true, children: [
-      job?.kind === "code" && codeRuns && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "floor", children: /* @__PURE__ */ jsxRuntimeExports.jsx(WorkbenchCodePreview, { jobId: job.jobId, sample, onEnded: codeEnded }) }),
+      job?.kind === "code" && codeRuns && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "floor", children: /* @__PURE__ */ jsxRuntimeExports.jsx(WorkbenchCodePreview, { jobId: job.jobId, revision: rev, sample, onEnded: codeEnded }) }),
       job && job.kind !== "code" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "floor", style: { visibility: stage2 === "drawn" ? "visible" : "hidden" }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: null, children: /* @__PURE__ */ jsxRuntimeExports.jsx(WorkbenchPreview, { jobId: job.jobId, rev, onDrawn }) }) }),
       stage2 !== "drawn" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "empty", "data-wb-empty": true, children: job ? /* @__PURE__ */ jsxRuntimeExports.jsx(WorkbenchLoading, { idea: lines.find((l) => l.from === "me")?.text ?? intent?.idea ?? "", working }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: t2("pro.workbench.empty") }) })
     ] }),
@@ -143365,34 +143839,17 @@ function WorkbenchScreen({ onHome }) {
               addPics(e.dataTransfer.files);
             },
             children: [
-              menu && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "menu", role: "menu", "data-wb-menu": true, children: [
-                RECOMMENDED.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", role: "menuitemradio", "aria-checked": sameBuilder(b, builder), className: `it${sameBuilder(b, builder) ? " on" : ""}`, onClick: () => pick2(b), children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(BuilderName, { b, t: t2 }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sp" }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "rec", children: t2("pro.workbench.recommended") })
-                ] }, b.provider)),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "sep" }),
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "it", "aria-expanded": others, onClick: () => setOthers(!others), children: [
-                  t2("pro.workbench.otherEffort"),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sp" }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: others ? "chevronUp" : "chevronDown", size: 12 })
-                ] }),
-                others && OTHER_EFFORTS.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", role: "menuitemradio", "aria-checked": sameBuilder(b, builder), className: `it sub${sameBuilder(b, builder) ? " on" : ""}`, onClick: () => pick2(b), children: /* @__PURE__ */ jsxRuntimeExports.jsx(BuilderName, { b, t: t2 }) }, `${b.provider}:${b.effort}`))
-              ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "line1", children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "pick", disabled: !!job, "aria-haspopup": "menu", "aria-expanded": menu, title: t2("pro.workbench.who"), onClick: () => setMenu(!menu), "data-wb-pick": true, children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(BuilderName, { b: job ? { provider: job.provider, effort: job.effort } : builder, t: t2 }),
-                  !job && /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "chevronDown", size: 12 })
-                ] }),
-                kindChoiceShown(job, intent?.kind) && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "kinds", role: "radiogroup", "aria-label": t2("pro.workbench.kind.label"), "data-wb-kinds": true, children: ["code", "own"].map((k2) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", role: "radio", "aria-checked": kind === k2, title: t2(`pro.workbench.kind.${k2}Hint`), onClick: () => setKind(k2), "data-wb-kind": k2, children: t2(`pro.workbench.kind.${k2}`) }, k2)) }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(WorkbenchBuilderPicker, { builder, codex, job, onPick: setSelection, codeOnly, t: t2 }),
+                !codeOnly && kindChoiceShown(job, intent?.kind) && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "kinds", role: "radiogroup", "aria-label": t2("pro.workbench.kind.label"), "data-wb-kinds": true, children: ["code", "own"].map((k2) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", role: "radio", "aria-checked": kind === k2, title: t2(`pro.workbench.kind.${k2}Hint`), onClick: () => setKind(k2), "data-wb-kind": k2, children: t2(`pro.workbench.kind.${k2}`) }, k2)) }),
                 status === "working" && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "chip run", "data-wb-status": "working", children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "spin" }),
                   t2("pro.workbench.status.working")
                 ] }),
                 status && status !== "working" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `chip ${status === "save" || status === "more" ? "ok" : "off"}`, "data-wb-status": status, children: t2(`pro.workbench.status.${status}`) }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sp" }),
-                job && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "tok", "data-wb-tokens": true, title: t2("pro.workbench.cacheRead", { n: tokenShort(job.tokens.cacheRead) }), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Trans, { i18nKey: "pro.workbench.tokens", values: { n: tokenShort(job.tokens.work) }, components: { b: /* @__PURE__ */ jsxRuntimeExports.jsx("b", {}) } }) }),
-                codeRuns && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "link", "aria-pressed": !sample, title: t2(sample ? "pro.workbench.lineSampleHint" : "pro.workbench.lineRealHint"), onClick: () => setSample(!sample), "data-wb-line-switch": sample ? "sample" : "real", children: t2(sample ? "pro.workbench.lineSample" : "pro.workbench.lineReal") }),
+                !codeOnly && job && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "tok", "data-wb-tokens": true, title: t2("pro.workbench.cacheRead", { n: tokenShort(job.tokens.cacheRead) }), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Trans, { i18nKey: "pro.workbench.tokens", values: { n: tokenShort(job.tokens.work) }, components: { b: /* @__PURE__ */ jsxRuntimeExports.jsx("b", {}) } }) }),
+                !codeOnly && codeRuns && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "link", "aria-pressed": !sample, title: t2(sample ? "pro.workbench.lineSampleHint" : "pro.workbench.lineRealHint"), onClick: () => setSample(!sample), "data-wb-line-switch": sample ? "sample" : "real", children: t2(sample ? "pro.workbench.lineSample" : "pro.workbench.lineReal") }),
                 lines.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "link", "aria-pressed": all, onClick: () => {
                   setAll(!all);
                   setEarlierOpen(false);
@@ -143409,7 +143866,7 @@ function WorkbenchScreen({ onHome }) {
               ] }, p.id)) }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inrow", children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "clipbtn", disabled: busy || pics.length >= WORKBENCH_ATTACH_MAX, "aria-label": t2("pro.workbench.attach.add"), title: t2("pro.workbench.attach.hint", { mb: WORKBENCH_ATTACH_MAX_BYTES / 1024 / 1024 }), onClick: () => picker.current?.click(), "data-wb-attach": true, children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "clip", size: 15 }) }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("input", { ref: picker, type: "file", multiple: true, hidden: true, accept: ATTACH_ACCEPT, onChange: (e) => {
+                /* @__PURE__ */ jsxRuntimeExports.jsx("input", { ref: picker, type: "file", multiple: true, hidden: true, accept: codeOnly ? ".png,.jpg,.jpeg,.webp" : ATTACH_ACCEPT, onChange: (e) => {
                   addPics(e.currentTarget.files);
                   e.currentTarget.value = "";
                 }, "data-wb-attach-input": true }),
@@ -144792,6 +145249,15 @@ function ProShell({
   appVersion
 }) {
   const [screen, setScreen] = reactExports.useState(PRO_HOME);
+  const [homeChat, setHomeChat] = reactExports.useState({ hidden: false, unread: false });
+  const toggleHomeChat = reactExports.useCallback(() => setHomeChat((chat) => ({ hidden: !chat.hidden, unread: false })), []);
+  const noteHomeChatReply = reactExports.useCallback(() => setHomeChat((chat) => chat.hidden && !chat.unread ? { hidden: true, unread: true } : chat), []);
+  reactExports.useEffect(() => {
+    if (!homeChat.hidden) return;
+    return window.cth.onHiveMessage?.((message) => {
+      if (isPersonAddress(message.to) && useStore.getState().agents.some((agent) => agent.id === message.from)) noteHomeChatReply();
+    });
+  }, [homeChat.hidden, noteHomeChatReply]);
   reactExports.useEffect(() => {
     const kept2 = takeScreenAfterSwitch();
     if (kept2 && isProScreen(kept2)) setScreen(kept2);
@@ -144847,6 +145313,42 @@ function ProShell({
     if (OFFICE_WINDOW.inOffice) return void 0;
     return window.cth.onSimulationOpened?.(() => go("workbench"));
   }, [go]);
+  reactExports.useEffect(() => {
+    if (OFFICE_WINDOW.inOffice || screen === "workbench") return;
+    let live = true;
+    let reading = false;
+    const readRequest = async () => {
+      if (reading || document.hidden || guard || screenRef.current === "workbench") return;
+      reading = true;
+      try {
+        const request = await window.cth.simulationPending?.();
+        if (!live || !request) return;
+        const existing = await window.cth.themeWorkbenchState?.();
+        if (!live || guard || (existing && runs(existing)) || screenRef.current === "workbench") return;
+        const result = await window.cth.simulationSeen(request.id);
+        if (!live || !result?.ok) return;
+        setWorkbenchIntent({ kind: request.kind, from: "new", idea: request.words, requestId: request.id, agent: request.agent });
+        setSettingsSection(void 0);
+        setScreen("workbench");
+      } catch {
+      } finally {
+        reading = false;
+      }
+    };
+    const refresh = () => void readRequest();
+    const remove = window.cth.onSimulationPending?.(refresh);
+    const removeChanged = window.cth.onThemeWorkbenchChanged?.(refresh);
+    const timer = setInterval(refresh, 5000);
+    document.addEventListener("visibilitychange", refresh);
+    refresh();
+    return () => {
+      live = false;
+      remove?.();
+      removeChanged?.();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [screen]);
   reactExports.useEffect(() => {
     const onOpen = (e) => guardedLeave(() => {
       if (e.detail?.section === "Integrations") {
@@ -144926,7 +145428,7 @@ function ProShell({
       case "agents":
         return agentsScreen;
       case "home":
-        return /* @__PURE__ */ jsxRuntimeExports.jsx(HomeScreen, { config: config2 });
+        return /* @__PURE__ */ jsxRuntimeExports.jsx(HomeScreen, { config: config2, chat: homeChat, onToggleChat: toggleHomeChat, onChatReply: noteHomeChatReply });
       case "tasks":
         return /* @__PURE__ */ jsxRuntimeExports.jsx(TasksScreen, {});
       case "inbox":
@@ -144952,7 +145454,7 @@ function ProShell({
       case "billing":
         return /* @__PURE__ */ jsxRuntimeExports.jsx(BillingScreen, {});
       case "workbench":
-        return OFFICE_WINDOW.inOffice ? /* @__PURE__ */ jsxRuntimeExports.jsx(HomeScreen, { config: config2 }) : /* @__PURE__ */ jsxRuntimeExports.jsx(WorkbenchScreen, { onHome: goHome });
+        return OFFICE_WINDOW.inOffice ? /* @__PURE__ */ jsxRuntimeExports.jsx(HomeScreen, { config: config2, chat: homeChat, onToggleChat: toggleHomeChat, onChatReply: noteHomeChatReply }) : /* @__PURE__ */ jsxRuntimeExports.jsx(WorkbenchScreen, { onHome: goHome });
     }
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minHeight: 0, display: "flex", gap: 0, position: "relative", background: "var(--cth-cream-50)" }, children: [

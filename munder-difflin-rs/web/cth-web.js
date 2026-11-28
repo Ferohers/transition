@@ -97,6 +97,44 @@
     return ct.includes('application/json') ? res.json() : res.text();
   }
 
+  const projectsChannel = 'projects:changed';
+  let projectsSnapshot = { projects: [] };
+  let projectsSignature = '[]';
+  let projectsRevision = 0;
+  let projectsRequest = null;
+
+  function publishProjects(snapshot) {
+    if (!Array.isArray(snapshot?.projects)) return;
+    const signature = JSON.stringify(snapshot.projects);
+    if (signature === projectsSignature) return;
+    projectsSnapshot = snapshot;
+    projectsSignature = signature;
+    emitLocal(projectsChannel, snapshot);
+  }
+
+  function refreshProjects() {
+    if (projectsRequest) return projectsRequest;
+    const revision = projectsRevision;
+    projectsRequest = req('/api/v1/projects/list', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
+      .then((snapshot) => {
+        if (revision === projectsRevision) publishProjects(snapshot);
+        return projectsSnapshot;
+      })
+      .finally(() => { projectsRequest = null; });
+    return projectsRequest;
+  }
+
+  function refreshVisibleProjects() {
+    if (!document.hidden && listeners.get(projectsChannel)?.size) {
+      void refreshProjects().catch(() => {});
+    }
+  }
+
+  // Agents can create folders through their CLIs without an app API event.
+  setInterval(refreshVisibleProjects, 5000);
+  window.addEventListener('focus', refreshVisibleProjects);
+  document.addEventListener('visibilitychange', refreshVisibleProjects);
+
   function syncGetJson(url, fallback) {
     try {
       const xhr = new XMLHttpRequest();
@@ -196,6 +234,10 @@
       const who = await resolveAgentName(payload.from, payload.fromName);
       title = `Message from ${who || 'agent'}`;
       body = payload.subject || payload.body || 'Needs your input';
+    } else if (channel === 'hive:hookReviewRequired') {
+      const who = await resolveAgentName(payload.agentId, payload.agentName);
+      title = `Codex hooks need review (${who || 'agent'})`;
+      body = 'Open the agent Terminal to review its Codex hooks.';
     } else if (channel === 'control:approvalRequest') {
       const who = await resolveAgentName(payload.agentId, payload.agentName);
       title = `Approval needed (${who || 'agent'})`;
@@ -250,6 +292,11 @@
             clearLocalStorageAndReload();
             return;
           }
+          if (msg.channel === projectsChannel) {
+            projectsRevision++;
+            publishProjects(msg.payload);
+            return;
+          }
           void dispatchUserNotification(msg.channel, msg.payload);
           // PTY data/exit events are delivered exclusively by the ordered per-PTY
           // socket (/ws/pty/:id) so chunks are never written to xterm.js twice.
@@ -277,22 +324,68 @@
   req('/api/v1/config').then(refreshNotificationSetting).catch(() => {});
   void refreshAgentNames();
 
-  function ensurePtySocket(id) {
-    if (!id || ptySockets.has(id)) return;
+  function connectPtySocket(id, subscription) {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${proto}//${location.host}/ws/pty/${encodeURIComponent(id)}`);
+    const cursor = subscription.streamId
+      ? '?' + new URLSearchParams({ streamId: subscription.streamId, offset: String(subscription.offset) })
+      : '';
+    const ws = new WebSocket(`${proto}//${location.host}/ws/pty/${encodeURIComponent(id)}${cursor}`);
+    subscription.socket = ws;
+    ws.onopen = () => { subscription.backoff = 500; };
     ws.onmessage = (ev) => {
+      if (ptySockets.get(id) !== subscription) return;
+      let msg;
       try {
-        const msg = JSON.parse(ev.data);
-        const kind = msg.kind || msg.type;
-        if (kind === 'data') emitLocal(`pty:data:${id}`, msg.data);
-        else if (kind === 'exit') emitLocal(`pty:exit:${id}`, msg);
+        msg = JSON.parse(ev.data);
       } catch {
         emitLocal(`pty:data:${id}`, ev.data);
+        return;
+      }
+      const kind = msg.kind || msg.type;
+      if (kind === 'data') {
+        if (msg.streamId && Number.isSafeInteger(msg.offset)) {
+          subscription.streamId = msg.streamId;
+          subscription.offset = msg.offset;
+        }
+        if (msg.reset || msg.data) {
+          emitLocal(`pty:data:${id}`, (msg.reset ? '\x1bc' : '') + (msg.data || ''));
+        }
+      } else if (kind === 'exit') {
+        subscription.streamId = null;
+        subscription.offset = 0;
+        emitLocal(`pty:exit:${id}`, msg);
       }
     };
-    ws.onclose = () => ptySockets.delete(id);
-    ptySockets.set(id, ws);
+    ws.onclose = () => {
+      if (ptySockets.get(id) !== subscription) return;
+      subscription.timer = setTimeout(() => {
+        if (ptySockets.get(id) === subscription) connectPtySocket(id, subscription);
+      }, subscription.backoff);
+      subscription.backoff = Math.min(10000, subscription.backoff * 2);
+    };
+  }
+
+  function onPtyEvent(kind, id, fn) {
+    if (!id || typeof fn !== 'function') return () => {};
+    const remove = addListener(`pty:${kind}:${id}`, fn);
+    let subscription = ptySockets.get(id);
+    if (!subscription) {
+      subscription = { listeners: 0, socket: null, timer: null, backoff: 500, streamId: null, offset: 0 };
+      ptySockets.set(id, subscription);
+      connectPtySocket(id, subscription);
+    }
+    subscription.listeners++;
+    let active = true;
+    return () => {
+      if (!active) return;
+      active = false;
+      remove();
+      if (--subscription.listeners === 0) {
+        ptySockets.delete(id);
+        clearTimeout(subscription.timer);
+        subscription.socket?.close();
+      }
+    };
   }
 
   function buildTranscribeStatus(cfg) {
@@ -406,6 +499,21 @@
       bin += String.fromCharCode(...arr.subarray(i, i + chunk));
     }
     return btoa(bin);
+  }
+
+  async function workbenchPost(path, input = {}) {
+    const { attachments, ...data } = input;
+    if (attachments?.length) {
+      data.attachments = attachments.map(({ name, bytes }) => ({ name, base64: arrayBufferToBase64(bytes) }));
+    }
+    return await req('/api/v1/themes/workbench/jobs' + path, {
+      method: 'POST', body: JSON.stringify(data),
+    }) || { ok: false, reason: 'The theme workbench is unavailable. Try again.' };
+  }
+
+  async function browserThemePreview(themeId, previewUrl) {
+    const res = await fetch(previewUrl, { method: 'HEAD' });
+    return res.ok ? { ok: true, state: { state: 'running', themeId, previewUrl } } : { ok: false, why: 'missing' };
   }
 
   function triggerDownload(filename, text) {
@@ -606,8 +714,8 @@
       const reply = { id: probeReq.id, ...(out || { lines: null, safe: false, pooled: true }) };
       void req('/api/v1/terminal/probe-reply', { method: 'POST', body: JSON.stringify(reply) }).catch(() => {});
     }),
-    onPtyData: (id, fn) => { ensurePtySocket(id); return addListener(`pty:data:${id}`, fn); },
-    onPtyExit: (id, fn) => { ensurePtySocket(id); return addListener(`pty:exit:${id}`, fn); },
+    onPtyData: (id, fn) => onPtyEvent('data', id, fn),
+    onPtyExit: (id, fn) => onPtyEvent('exit', id, fn),
     codexAllowedFolders: () => req('/api/v1/codex/allowed-folders').then((r) => (Array.isArray(r) ? r : [])),
     codexAllowFolder: (folder) => req('/api/v1/codex/allow-folder', { method: 'POST', body: JSON.stringify({ folder }) }).then((r) => (
       Array.isArray(r) ? { ok: true, codexFolders: r } : (r || { ok: false, error: 'request failed' })
@@ -1192,8 +1300,13 @@
     kgGet: (id) => req(`/api/v1/kg/docs/${encodeURIComponent(id)}`),
     kgRemove: (id) => req(`/api/v1/kg/docs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     agentTemplates: () => req('/api/v1/templates/pro').then((r) => (Array.isArray(r) ? r : [])),
-    projectsList: () => req('/api/v1/projects/list').then((r) => (r && Array.isArray(r.projects) ? r : { projects: [] })),
-    onProjectsChanged: (fn) => addListener('projects:changed', fn),
+    projectManagementList: () => req('/api/v1/projects/manage', { cache: 'no-store' }).then((r) => r || { ok: false, error: 'Could not load projects.' }),
+    projectManagementDownloadUrl: (key) => `/api/v1/projects/manage/download?key=${encodeURIComponent(key)}`,
+    projectManagementRemove: (key, action) => req('/api/v1/projects/manage/remove', {
+      method: 'POST', body: JSON.stringify({ key, action }),
+    }).then((r) => r || { ok: false, error: 'Could not remove the project.' }),
+    projectsList: refreshProjects,
+    onProjectsChanged: (fn) => addListener(projectsChannel, fn),
     agentTemplateRead: (id) => req(`/api/v1/templates/pro/${encodeURIComponent(id)}`).then((r) => r || { ok: false, error: 'not found' }),
     agentFilePlan: (arg1, arg2) => {
       const payload = (arg1 && typeof arg1 === 'object' && 'file' in arg1 && arg2 === undefined)
@@ -1483,6 +1596,39 @@
     integrationsKeyCheckAnswer: () => Promise.resolve({ ok: true }),
     officeThemesList: () => req('/api/v1/themes/office').then((r) => r || { themes: [], bad: [] }),
     officeThemesRead: (id) => req(`/api/v1/themes/office/${encodeURIComponent(id)}`),
+    simulationPending: () => req('/api/v1/simulations/pending', { cache: 'no-store' }),
+    simulationSeen: (id) => req(`/api/v1/simulations/pending/${encodeURIComponent(id)}/seen`, { method: 'POST' }),
+    modelCatalog: (refresh = false) => req(`/api/v1/catalog/models?refresh=${Boolean(refresh)}`)
+      .then((result) => result || { catalog: null }),
+    workbenchCodeOnly: true,
+    themeWorkbenchStart: (input) => workbenchPost('', input),
+    themeWorkbenchState: () => req('/api/v1/themes/workbench/jobs'),
+    themeWorkbenchLines: (id) => req(`/api/v1/themes/workbench/jobs/${encodeURIComponent(id)}/lines`),
+    themeWorkbenchSend: (id, words, attachments) => workbenchPost(`/${encodeURIComponent(id)}/send`, { words, attachments }),
+    themeWorkbenchStop: (id) => workbenchPost(`/${encodeURIComponent(id)}/stop`),
+    themeWorkbenchClose: (id) => workbenchPost(`/${encodeURIComponent(id)}/close`),
+    themeWorkbenchSave: (id, opts) => workbenchPost(`/${encodeURIComponent(id)}/save`, opts),
+    themeWorkbenchSaveAndUse: async (id, _office, opts) => {
+      const saved = await baseApi.themeWorkbenchSave(id, opts);
+      if (!saved.ok) return saved;
+      const used = await baseApi.setHiveTheme(null, saved.id);
+      return used.ok ? saved : { ok: false, reason: 'The theme was saved, but it could not be applied.' };
+    },
+    themeWorkbenchCodePreview: (id) => browserThemePreview(`work:${id}`,
+      `/api/v1/themes/workbench/jobs/${encodeURIComponent(id)}/preview`),
+    codeThemeRun: (id) => browserThemePreview(id,
+      `/api/v1/themes/code/${encodeURIComponent(String(id).replace(/^code:/, ''))}/preview`),
+    codeThemeExport: async (id) => {
+      const res = await fetch(`/api/v1/themes/code/${encodeURIComponent(String(id).replace(/^code:/, ''))}/export`);
+      if (!res.ok) return { ok: false, why: 'missing' };
+      const url = URL.createObjectURL(await res.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'theme.zip';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return { ok: true, path: 'theme.zip' };
+    },
     codeThemeList: () => req('/api/v1/themes/code').then((r) => (Array.isArray(r) ? r : [])),
     capabilitiesCatalog: () => req('/api/v1/catalog/capabilities').then((r) => r || { version: 1, entries: [], purposes: [] }),
     capabilitiesCatalogLook: () => req('/api/v1/catalog/capabilities').then((r) => r || { version: 1, entries: [], purposes: [] }),
@@ -1495,6 +1641,9 @@
     skillsOffAtLaunch: () => req('/api/v1/config').then((c) => c?.agentSkillsOff || {}).catch(() => ({})),
     setAgentCodexMemory: (agentId, on) => req('/api/v1/agents/settings', { method: 'POST', body: JSON.stringify({ agentId, kind: 'codexMemory', value: !!on }) }),
     setAgentBrowser: (agentId, value) => req('/api/v1/agents/settings', { method: 'POST', body: JSON.stringify({ agentId, kind: 'browser', value }) }),
+    browserStatus: () => req('/api/v1/browser/status', { cache: 'no-store' }),
+    browserInstall: () => req('/api/v1/browser/install', { method: 'POST' }),
+    browserOpen: () => req('/api/v1/browser/open', { method: 'POST' }),
     setAgentConnection: () => Promise.resolve({ ok: true }),
     skillsCatalog: () => req('/api/v1/skills').then((r) => {
       if (r && Array.isArray(r.skills)) return r;

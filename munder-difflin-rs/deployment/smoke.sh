@@ -14,7 +14,11 @@ case "$address" in
 esac
 test "$(compose ps --services --filter status=running)" = app
 curl -fsS "$base/health" >/dev/null
-curl -fsS "$base/" >/dev/null
+html=$(curl -fsS "$base/")
+bundle=$(printf '%s\n' "$html" | sed -n 's@.*type="module"[^>]*src="\(\./assets/[^\"]*\.js\)".*@\1@p')
+test -n "$bundle"
+curl -fsS "$base/${bundle#./}" >/dev/null
+curl -fsS "$base/cth-web.js" >/dev/null
 
 bad_host=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: outside.invalid' "$base/health")
 test "$bad_host" = 403
@@ -26,6 +30,7 @@ compose exec -T app sh -eu -c '
   test "$(id -u)" = 10001
   test -w "$HOME/workspace"
   test -w "$HOME/.local/share"
+  test -x "$MD_RESOURCES_DIR/simulation-presets"
   uv --version
   git --version
   opencode --version

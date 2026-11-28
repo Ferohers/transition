@@ -568,6 +568,47 @@ pub fn strip_ansi(raw: &str) -> String {
     out
 }
 
+// Fold typographic quotes/apostrophes to ASCII, lowercase, and collapse
+// whitespace. Tolerant of ANSI splits and smart quotes in TUI redraws.
+fn normalize_match_text(text: &str) -> String {
+    let lowered = text.to_lowercase();
+    let mut folded = String::with_capacity(lowered.len());
+    for c in lowered.chars() {
+        match c {
+            '\u{2018}' | '\u{2019}' | '\u{201b}' | '\u{02bc}' | '\u{00b4}' => folded.push('\''),
+            '\u{201c}' | '\u{201d}' | '\u{201e}' => folded.push('"'),
+            c if c.is_whitespace() => folded.push(' '),
+            c => folded.push(c),
+        }
+    }
+    folded.split_whitespace().collect::<Vec<&str>>().join(" ")
+}
+
+/// Detect opencode's "You've used today's free messages. They reset at 3:45 AM."
+/// notice in the newest PTY screen. Returns the reset time exactly as printed by
+/// the CLI (never hard-coded), or an empty string if the notice matched without a
+/// readable time. Mirrors `codex_hook_review_in_tail`: only the newest screen is
+/// inspected, so a cleared/redrawn TUI does not re-trigger the signal.
+pub fn credit_exhausted_in_tail(raw: &str) -> Option<String> {
+    let start = raw.ceil_char_boundary(raw.len().saturating_sub(8192));
+    let newest = raw[start..].rsplit("\x1b[2J").next().unwrap_or_default();
+    let norm = normalize_match_text(&strip_ansi(newest));
+    let exhausted = norm.contains("free messages")
+        && (norm.contains("used today") || norm.contains("used all") || norm.contains("out of free"));
+    let reset = norm.split_once("reset at").map(|(_, rest)| {
+        rest.trim_start()
+            .split(|c: char| c == '.' || c == '\n' || c == '\r')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    });
+    if !exhausted || !reset.as_ref().is_some_and(|s| s.chars().any(|c| c.is_ascii_digit())) {
+        return None;
+    }
+    Some(reset.unwrap_or_default())
+}
+
 pub fn codex_hook_review_on_screen(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     (lower.contains("hooks need review")
@@ -1773,5 +1814,14 @@ Trust  New hook - review required";
         submitter.forget_pty("pty-a4");
         assert!(submitter.recent_submits.lock().unwrap().is_empty());
         let _ = mgr.kill("pty-a4");
+    }
+
+    #[test]
+    fn credit_exhausted_in_tail_matches_opencode_wording() {
+        let plain = "older screen\x1b[2JYou've used today's free messages. They reset at 3:45 AM.";
+        assert_eq!(credit_exhausted_in_tail(plain).as_deref(), Some("3:45 am"));
+        let smart = "\x1b[2JYou\u{2019}ve used today\u{2019}s free  messages.\r\nThey reset at 7:05 PM.";
+        assert_eq!(credit_exhausted_in_tail(smart).as_deref(), Some("7:05 pm"));
+        assert_eq!(credit_exhausted_in_tail("nothing about credits here"), None);
     }
 }

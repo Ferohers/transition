@@ -68,6 +68,9 @@ fn spawn_pty_event_forwarder(state: &AppState) {
     let events_tx = state.events_tx.clone();
     tokio::spawn(async move {
         let mut hook_review_notified = HashMap::<String, String>::new();
+        // ptyId -> stream id for the one-shot free-message signal. Re-armed when
+        // the newest screen no longer shows the notice (new prompt / reset passed).
+        let mut credit_notified = HashMap::<String, String>::new();
         loop {
             match rx.recv().await {
                 Ok(PtyEvent::Data {
@@ -76,6 +79,9 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                     stream_id,
                     ..
                 }) => {
+                    // The hook-review branch below moves `stream_id`; keep a clone
+                    // for the independent free-message dedupe key.
+                    let credit_stream = stream_id.clone();
                     // Terminal chunks stream exclusively via dedicated `/ws/pty/{id}` sockets;
                     // forwarding high-frequency TUI redraws into `events_tx` overflows `/ws/events`
                     // and drops critical `hive:hookEvent` (`Stop`) updates.
@@ -95,6 +101,40 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                             }),
                         );
                     }
+
+                    // Derived, one-shot free-message signal. Raw PtyEvent::Data is
+                    // deliberately never forwarded to /ws/events (see above).
+                    let lower_chunk = data.to_ascii_lowercase();
+                    let maybe_credit = lower_chunk.contains("free")
+                        || lower_chunk.contains("reset")
+                        || lower_chunk.contains("message")
+                        || credit_notified.contains_key(&id);
+                    if maybe_credit {
+                        match md_pty::submitter::credit_exhausted_in_tail(&pty.tail(&id)) {
+                            Some(reset_at) => {
+                                if credit_notified.get(&id) != Some(&credit_stream) {
+                                    credit_notified.insert(id.clone(), credit_stream);
+                                    if credit_notified.len() > 256 {
+                                        credit_notified.retain(|id, _| pty.info(id).is_some());
+                                    }
+                                    let agent_id = id.strip_prefix("pty-").unwrap_or(&id);
+                                    st.emit(
+                                        "provider:freeMessagesExhausted",
+                                        serde_json::json!({
+                                            "agentId": agent_id,
+                                            "ptyId": id,
+                                            "message": "Used today's free messages",
+                                            "resetAt": reset_at,
+                                        }),
+                                    );
+                                }
+                            }
+                            None => {
+                                // Screen changed (new prompt or reset passed): re-arm.
+                                credit_notified.remove(&id);
+                            }
+                        }
+                    }
                 }
                 Ok(PtyEvent::Exit {
                     id,
@@ -106,6 +146,7 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                     ..
                 }) => {
                     hook_review_notified.remove(&id);
+                    credit_notified.remove(&id);
                     if pty
                         .stream_snapshot(&id, false)
                         .is_some_and(|active| active.generation > generation)

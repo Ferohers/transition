@@ -238,6 +238,10 @@
       const who = await resolveAgentName(payload.agentId, payload.agentName);
       title = `Codex hooks need review (${who || 'agent'})`;
       body = 'Open the agent Terminal to review its Codex hooks.';
+    } else if (channel === 'provider:freeMessagesExhausted') {
+      const who = await resolveAgentName(payload.agentId, payload.agentName);
+      title = `Out of free messages (${who || 'agent'})`;
+      body = payload.resetAt ? `They reset at ${payload.resetAt}.` : 'Open the app to see the reset time.';
     } else if (channel === 'control:approvalRequest') {
       const who = await resolveAgentName(payload.agentId, payload.agentName);
       title = `Approval needed (${who || 'agent'})`;
@@ -1307,6 +1311,10 @@
     }).then((r) => r || { ok: false, error: 'Could not remove the project.' }),
     projectsList: refreshProjects,
     onProjectsChanged: (fn) => addListener(projectsChannel, fn),
+    // Derived one-shot event from the backend credit detector. The channel
+    // `provider:freeMessagesExhausted` normalizes to `providerFreeMessagesExhausted`,
+    // which is what emitLocal dispatches; explicit here for discoverability.
+    onProviderFreeMessagesExhausted: (fn) => addListener('providerFreeMessagesExhausted', fn),
     agentTemplateRead: (id) => req(`/api/v1/templates/pro/${encodeURIComponent(id)}`).then((r) => r || { ok: false, error: 'not found' }),
     agentFilePlan: (arg1, arg2) => {
       const payload = (arg1 && typeof arg1 === 'object' && 'file' in arg1 && arg2 === undefined)

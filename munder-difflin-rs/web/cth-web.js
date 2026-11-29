@@ -2,6 +2,7 @@
   const listeners = new Map();
   const ptySockets = new Map();
   const recentEnqueues = new Map();
+  let usageLimitsRequest = null;
 
   // Scrub any stale/duplicated unread-inbox wake spam persisted in `cth.messageQueues`.
   try {
@@ -638,6 +639,7 @@
   }
 
   const baseApi = {
+    isWeb: true,
     platform: bootInfo?.platform || (/Linux/i.test(navigator.platform || navigator.userAgent) ? 'linux' : /Win/i.test(navigator.platform || '') ? 'win32' : 'darwin'),
     arch: bootInfo?.arch || (/x86_64|Win64|x64|amd64/i.test(navigator.userAgent || navigator.platform || '') ? 'x64' : 'arm64'),
     version: bootInfo?.version || '0.5.10',
@@ -836,7 +838,8 @@
       const data = await req('/api/v1/workspaces/list').catch(() => null);
       const folders = mode === 'workspace' && Array.isArray(data?.folders) ? data.folders : [];
       const home = data?.harnessHome || '~/HarnessAgents';
-      const suggestedRoot = data?.suggestedRoot || '~';
+      const projectRoot = mode === 'workspace' ? data?.projectRoot : null;
+      const suggestedRoot = projectRoot || (mode === 'floor' ? data?.mountedHome : null) || data?.suggestedRoot || '~';
       const parentOf = (p) => {
         const clean = String(p || '').replace(/[\\/]+$/, '');
         const idx = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
@@ -913,7 +916,9 @@
           ? `Enter a folder path or new floor name outside ${home} (e.g. ~/Floor2 or /path/to/floor2):`
           : mode === 'dir'
             ? 'Enter an existing writable folder path or a new folder path (e.g. ~/duman-backups):'
-            : 'Pick a detected project folder, browse your computer, or enter a path / new project name:';
+            : projectRoot
+              ? `Choose or create a project under ${projectRoot}.`
+              : 'Pick a detected project folder, browse your computer, or enter a path / new project name:';
         hint.style.cssText = 'font-size:12px;opacity:0.78;line-height:1.4;';
         card.appendChild(hint);
 
@@ -1032,7 +1037,8 @@
           loading.textContent = 'Reading folders…';
           loading.style.cssText = 'font-size:12px;opacity:0.65;padding:6px 0;';
           listBox.appendChild(loading);
-          const res = await req(`/api/v1/workspaces/browse?path=${encodeURIComponent(browseDir)}`).catch(() => null);
+          const query = new URLSearchParams({ path: browseDir, project: String(!!projectRoot) });
+          const res = await req(`/api/v1/workspaces/browse?${query}`).catch(() => null);
           if (seq !== browseSeq || viewMode !== 'browse') return;
           listBox.innerHTML = '';
           if (!res?.ok) {
@@ -1538,21 +1544,18 @@
     telemetrySpans: () => req('/api/v1/telemetry/spans').then((r) => (Array.isArray(r) ? r : [])).catch(() => []),
     trackMessageSent: () => Promise.resolve(),
     trackFunnel: () => Promise.resolve(),
-    usageLimits: () => req('/api/v1/usage/limits').then((r) => {
-      const engines = Array.isArray(r?.engines) ? r.engines : [];
-      return {
-        engines: engines.map((e) => ({
-          ...e,
-          engine: e?.engine || e?.id || 'claude',
-          state: e?.state || 'not-available',
-          plan: e?.plan ?? null,
-          failed: !!e?.failed,
-          asOf: e?.asOf ?? null,
-          source: e?.source || 'local',
-          windows: Array.isArray(e?.windows) ? e.windows : [],
-        })),
-      };
-    }),
+    usageLimits: () => {
+      if (!usageLimitsRequest) {
+        usageLimitsRequest = req('/api/v1/usage/limits', {
+          cache: 'no-store',
+          signal: AbortSignal.timeout(8000),
+        }).then((snapshot) => {
+          if (!Array.isArray(snapshot?.engines)) throw new Error('Could not read usage limits.');
+          return snapshot;
+        }).finally(() => { usageLimitsRequest = null; });
+      }
+      return usageLimitsRequest;
+    },
     tokenLimitsView: (agentIds) => req('/api/v1/token-limits/view', { method: 'POST', body: JSON.stringify({ agentIds: Array.isArray(agentIds) ? agentIds : [] }) }).then((r) => r || { office: { limit: null, period: 'day', used: 0, resetsAt: Date.now() }, agents: {} }),
     listWorkers: () => req('/api/v1/workers').then((r) => (r && Array.isArray(r.live) ? r : { live: [], preserved: [], maxWorkers: 4 })),
     workersHistory: () => req('/api/v1/workers/history').then((r) => (

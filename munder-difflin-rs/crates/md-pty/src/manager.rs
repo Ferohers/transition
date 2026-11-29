@@ -658,20 +658,21 @@ impl Default for PtyManager {
 }
 
 fn kill_session_tree(mut session: PtySession) -> Result<(), PtyError> {
-    let pid = session.pid;
     let res = session
         .killer
         .kill()
         .map_err(|e| PtyError::Pty(e.to_string()));
     #[cfg(unix)]
-    if let Some(p) = pid
-        && p > 1
+    if let Some(group) = session.pid.and_then(|pid| libc::pid_t::try_from(pid).ok())
+        && group > 1
     {
-        let _ = std::process::Command::new("/bin/kill")
-            .args(["-9", &format!("-{p}")])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
+        // portable-pty starts each Unix child in its own session. Signal that
+        // group directly and guard the server's own group.
+        unsafe {
+            if group != libc::getpgrp() {
+                libc::killpg(group, libc::SIGKILL);
+            }
+        }
     }
     res
 }

@@ -1138,65 +1138,44 @@ async fn usage_resolve_session(Query(q): Query<ResolveSessionQuery>) -> Json<Val
 async fn usage_limits(State(state): State<AppState>) -> Json<Value> {
     let contexts = state.hooks.context_by_id.lock().unwrap().clone();
     let home = state.harness_home();
-    let mut claude_used = 0u64;
-    let mut codex_used = 0u64;
-    let mut opencode_used = 0u64;
+    let mut used = std::collections::HashMap::<String, u64>::new();
     if let Some(snap) = state.roster.lock().unwrap().read(home.as_deref()) {
         for a in snap.agents {
             let Some(id) = a.get("id").and_then(|v| v.as_str()) else {
                 continue;
             };
             let tokens = contexts.get(id).map(|c| c.tokens).unwrap_or(0);
-            match a.get("provider").and_then(|v| v.as_str()).unwrap_or("claude") {
-                "codex" => codex_used = codex_used.saturating_add(tokens),
-                "opencode" => opencode_used = opencode_used.saturating_add(tokens),
-                _ => claude_used = claude_used.saturating_add(tokens),
-            }
+            let provider = a.get("provider").and_then(Value::as_str).unwrap_or("claude");
+            let total = used.entry(provider.to_owned()).or_default();
+            *total = total.saturating_add(tokens);
         }
     }
-    Json(json!({
-        "engines": [
-            {
-                "engine": "claude",
-                "id": "claude",
-                "name": "Claude Code",
-                "state": "not-available",
-                "plan": Value::Null,
-                "failed": false,
-                "asOf": Value::Null,
-                "source": "local",
-                "used": claude_used,
-                "limit": Value::Null,
-                "windows": [],
-            },
-            {
-                "engine": "codex",
-                "id": "codex",
-                "name": "Codex",
-                "state": "not-available",
-                "plan": Value::Null,
-                "failed": false,
-                "asOf": Value::Null,
-                "source": "local",
-                "used": codex_used,
-                "limit": Value::Null,
-                "windows": [],
-            },
-            {
-                "engine": "opencode",
-                "id": "opencode",
-                "name": "OpenCode",
-                "state": "not-available",
-                "plan": Value::Null,
-                "failed": false,
-                "asOf": Value::Null,
-                "source": "local",
-                "used": opencode_used,
-                "limit": Value::Null,
-                "windows": [],
-            },
-        ]
-    }))
+    let engines: Vec<Value> = [
+        ("claude", "claude", "Claude Code"),
+        ("codex", "codex", "Codex"),
+        ("antigravity", "agy", "Antigravity"),
+        ("grok", "grok", "Grok Build"),
+        ("opencode", "opencode", "OpenCode"),
+    ]
+    .into_iter()
+    .map(|(engine, command, name)| {
+        let installed = md_pty::manager::resolve_command(command).is_some();
+        json!({
+            "engine": engine,
+            "id": engine,
+            "name": name,
+            "state": if installed { "not-available" } else { "not-installed" },
+            "plan": Value::Null,
+            "failed": false,
+            "asOf": Value::Null,
+            "source": "local",
+            "used": used.get(engine).copied().unwrap_or_default(),
+            "limit": Value::Null,
+            "windows": [],
+        })
+    })
+    .collect();
+    Json(json!({ "engines": engines }))
 }
 
 async fn kg_upload(State(state): State<AppState>, Json(req): Json<KgUploadReq>) -> Json<Value> {

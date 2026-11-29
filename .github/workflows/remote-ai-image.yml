@@ -24,9 +24,25 @@ jobs:
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --tag "$MD_IMAGE" munder-difflin-rs
       - name: Test image and prerequisites
-        run: sh munder-difflin-rs/deployment/smoke.sh
+        env:
+          MD_OFFICE_HOME: ${{ runner.temp }}/office-home
+        run: |
+          sudo install -d -m 0700 -o 10001 -g 10001 "$MD_OFFICE_HOME" "$MD_OFFICE_HOME/workspace"
+          sh munder-difflin-rs/deployment/smoke.sh
+          docker compose -f munder-difflin-rs/deployment/compose.yaml exec -T app sh -eu \
+            < munder-difflin-rs/deployment/browser-smoke.sh
+          sudo install -m 0644 "$MD_OFFICE_HOME/workspace/hive/projects/browser-smoke-test/browser-proof.png" \
+            "$RUNNER_TEMP/browser-proof.png"
+      - name: Upload managed browser screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-proof
+          path: ${{ runner.temp }}/browser-proof.png
+          if-no-files-found: error
       - name: Report container logs on failures
         if: failure()
+        env:
+          MD_OFFICE_HOME: ${{ runner.temp }}/office-home
         run: docker compose -f munder-difflin-rs/deployment/compose.yaml logs app
       - name: Publish image to GitHub Container Registry
         env:

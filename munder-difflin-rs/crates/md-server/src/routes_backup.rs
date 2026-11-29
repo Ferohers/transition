@@ -1029,10 +1029,21 @@ fn resolve_restore_target(
     }
     manifest
         .and_then(|m| m.harness_home.as_deref())
-        .map(expand_tilde)
+        .map(|home| {
+            let path = expand_tilde(home);
+            if state.mounted_floor_path(&path).is_ok() {
+                path
+            } else {
+                state
+                    .mounted_home
+                    .as_ref()
+                    .map_or(path, |root| root.join("workspace"))
+            }
+        })
 }
 
 fn validate_restore_target(state: &AppState, target: &Path) -> Result<(), String> {
+    state.mounted_floor_path(target)?;
     if !target.is_absolute() || target.parent().is_none() {
         return Err("Choose a dedicated workspace folder, not filesystem root.".to_string());
     }

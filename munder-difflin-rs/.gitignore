@@ -1,4 +1,5 @@
 /target/
+/deployment/office-home/
 **/*.rs.bk
 *.db
 *.db-wal

@@ -7,10 +7,15 @@ services:
     environment:
       MD_BIND_ADDR: 0.0.0.0
       MD_TRUSTED_ORIGIN: ${MD_TRUSTED_ORIGIN:-}
+      MD_MOUNTED_HOME: /home/office
     ports:
       - "127.0.0.1:${MD_HOST_PORT:-3110}:3110"
     volumes:
-      - office-home:/home/office
+      - type: bind
+        source: ${MD_OFFICE_HOME:-./office-home}
+        target: /home/office
+        bind:
+          create_host_path: false
 
   cloudflared:
     image: cloudflare/cloudflared:2026.11.0
@@ -22,6 +27,3 @@ services:
     depends_on:
       app:
         condition: service_healthy
-
-volumes:
-  office-home:

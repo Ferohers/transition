@@ -13,7 +13,7 @@ FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
 FROM debian:bookworm-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-       bash ca-certificates curl git libstdc++6 openssh-client unzip \
+       bash ca-certificates chromium curl git libstdc++6 openssh-client unzip \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=uv /uv /uvx /usr/local/bin/
@@ -22,6 +22,17 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/uv/python \
     UV_TOOL_BIN_DIR=/usr/local/bin \
     UV_NO_CACHE=1
 RUN uv tool install mempalace==3.3.5 --python 3.10
+
+# Keep this in sync with the pinned release in routes_browser.rs.
+RUN set -eu; \
+    temp="$(mktemp -d)"; \
+    curl -fsSL --retry 3 \
+      https://github.com/vercel-labs/agent-browser/releases/download/v0.45.0/agent-browser-linux-x64 \
+      -o "$temp/agent-browser"; \
+    echo "5eff2baaabb337ec728e4571ccfb228ad1fb6babce529fcaf7a6062fcdec6087  $temp/agent-browser" | sha256sum -c -; \
+    install "$temp/agent-browser" /usr/local/bin/agent-browser; \
+    agent-browser --version; \
+    rm -rf "$temp"
 
 # The v1 engine matches the app's OpenCode hook and session integration.
 RUN set -eu; \
@@ -48,9 +59,13 @@ COPY resources /opt/munder-difflin/resources
 RUN chmod -R a+rX /opt/munder-difflin
 
 ENV HOME=/home/office \
+    LANG=C.UTF-8 \
+    LC_CTYPE=C.UTF-8 \
     MD_DATA_DIR=/home/office/.local/share/munder-difflin-rs \
     MD_WEB_DIR=/opt/munder-difflin/web \
     MD_RESOURCES_DIR=/opt/munder-difflin/resources \
+    MD_AGENT_BROWSER=/usr/local/bin/agent-browser \
+    MD_CHROMIUM=/usr/bin/chromium \
     MD_PORT=3110 \
     PATH=/home/office/.local/bin:/usr/local/bin:/usr/bin:/bin
 WORKDIR /home/office

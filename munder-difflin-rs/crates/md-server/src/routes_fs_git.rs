@@ -540,10 +540,20 @@ fn collect_real_project_paths(
         .map(md_core::config::expand_tilde)
         .filter(|p| !p.as_os_str().is_empty());
 
+    let projects_root = if include_machine_discovery {
+        home.as_ref()
+            .filter(|_| state.mounted_home.is_some())
+            .map(|h| h.join("hive/projects"))
+    } else {
+        None
+    };
     let mut paths: Vec<PathBuf> = Vec::new();
     let mut push_unique = |p: PathBuf| {
         if p.is_dir()
             && !is_app_or_floor_dir(&p, &cfg, &state.data_dir)
+            && projects_root
+                .as_ref()
+                .is_none_or(|root| state.mounted_project_path(root, &p).is_ok())
             && !paths.contains(&p)
         {
             paths.push(p);
@@ -594,7 +604,7 @@ fn collect_real_project_paths(
         }
     }
 
-    if include_machine_discovery {
+    if include_machine_discovery && state.mounted_home.is_none() {
         discover_machine_projects(&cfg, &state.data_dir, &mut push_unique);
     }
 
@@ -603,6 +613,7 @@ fn collect_real_project_paths(
 
 async fn workspaces_list(State(state): State<AppState>) -> Json<Value> {
     let (home, paths) = collect_real_project_paths(&state, true);
+    let project_root = state.mounted_projects_root();
     let folders: Vec<String> = paths
         .into_iter()
         .map(|p| p.to_string_lossy().into_owned())
@@ -611,7 +622,9 @@ async fn workspaces_list(State(state): State<AppState>) -> Json<Value> {
     Json(json!({
         "ok": true,
         "harnessHome": home.map(|p| p.to_string_lossy().into_owned()),
-        "suggestedRoot": suggested_project_root().map(|p| p.to_string_lossy().into_owned()),
+        "suggestedRoot": suggested_project_root(),
+        "projectRoot": project_root,
+        "mountedHome": state.mounted_home,
         "folders": folders,
     }))
 }
@@ -620,6 +633,7 @@ async fn workspaces_list(State(state): State<AppState>) -> Json<Value> {
 #[serde(rename_all = "camelCase")]
 struct BrowseQuery {
     path: Option<String>,
+    project: Option<bool>,
 }
 
 async fn workspaces_browse(
@@ -627,14 +641,36 @@ async fn workspaces_browse(
     Query(q): Query<BrowseQuery>,
 ) -> Json<Value> {
     let cfg = state.config.lock().unwrap().read();
+    let projects_root = if q.project == Some(true) {
+        state.mounted_projects_root()
+    } else {
+        None
+    };
     let target = q
         .path
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(md_core::config::expand_tilde)
+        .or_else(|| projects_root.clone())
         .or_else(suggested_project_root)
         .unwrap_or_else(|| PathBuf::from("/"));
+
+    let target = if let Some(root) = &projects_root {
+        if target == *root && state.mounted_floor_path(root).ok().as_ref() == Some(root) {
+            if !root.exists() {
+                return Json(json!({ "ok": true, "path": root, "parent": null, "dirs": [] }));
+            }
+            target
+        } else {
+            match state.mounted_project_path(root, &target) {
+                Ok(path) => path,
+                Err(error) => return Json(json!({ "ok": false, "error": error })),
+            }
+        }
+    } else {
+        target
+    };
 
     if !target.is_dir() {
         return Json(json!({
@@ -665,6 +701,9 @@ async fn workspaces_browse(
                 && !name.starts_with('.')
                 && !(at_user_home && matches!(name, "Library" | "Applications"))
                 && !is_app_or_floor_dir(p, &cfg, &state.data_dir)
+                && projects_root
+                    .as_ref()
+                    .is_none_or(|root| state.mounted_project_path(root, p).is_ok())
         })
         .collect();
     entries.sort();
@@ -687,7 +726,10 @@ async fn workspaces_browse(
         })
         .collect();
 
-    let parent = target.parent().map(|p| p.to_string_lossy().into_owned());
+    let parent = target
+        .parent()
+        .filter(|p| projects_root.as_ref().is_none_or(|root| p.starts_with(root)))
+        .map(|p| p.to_string_lossy().into_owned());
     Json(json!({
         "ok": true,
         "path": target.to_string_lossy(),
@@ -1064,10 +1106,23 @@ async fn workspaces_ensure(
         return Json(json!({ "ok": false, "error": "folder path cannot be empty" }));
     }
     let home = state.harness_home();
-    let resolved = if !raw.starts_with('/')
+    let is_relative = !raw.starts_with('/')
         && !raw.starts_with('~')
-        && !(raw.len() >= 2 && raw.as_bytes()[1] == b':')
-    {
+        && !(raw.len() >= 2 && raw.as_bytes()[1] == b':');
+    let projects_root = state.mounted_projects_root();
+    let resolved = if let Some(root) = &projects_root {
+        let path = if is_relative {
+            root.join(raw)
+        } else {
+            md_core::config::expand_tilde(raw)
+        };
+        match state.mounted_project_path(root, &path) {
+            Ok(path) => path,
+            Err(error) => return Json(json!({ "ok": false, "error": error })),
+        }
+    } else if state.mounted_home.is_some() {
+        return Json(json!({ "ok": false, "error": "Set up a workspace before creating a project." }));
+    } else if is_relative {
         let Some(ref h) = home else {
             return Json(json!({ "ok": false, "error": "no harnessHome configured for relative path" }));
         };
@@ -1088,10 +1143,11 @@ async fn workspaces_ensure(
         }));
     }
 
-    let allowed_to_create = home.as_ref().is_some_and(|h| {
-        let canon_h = std::fs::canonicalize(h).unwrap_or_else(|_| h.clone());
-        resolved.starts_with(h) || resolved.starts_with(&canon_h)
-    });
+    let allowed_to_create = projects_root.is_some()
+        || home.as_ref().is_some_and(|h| {
+            let canon_h = std::fs::canonicalize(h).unwrap_or_else(|_| h.clone());
+            resolved.starts_with(h) || resolved.starts_with(&canon_h)
+        });
     if !allowed_to_create {
         return Json(json!({
             "ok": false,

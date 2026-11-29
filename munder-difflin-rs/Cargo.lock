@@ -1011,6 +1011,7 @@ name = "md-pty"
 version = "0.5.10-rs.0"
 dependencies = [
  "dirs",
+ "libc",
  "md-core",
  "portable-pty",
  "serde",

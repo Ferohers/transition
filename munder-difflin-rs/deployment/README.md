@@ -1,8 +1,9 @@
 # Remote AI on amd64
 
 The app runs directly as a Rust server in Debian, as UID 10001. The image includes
-OpenCode 1.19.6, Antigravity CLI, Git, uv, and MemPalace 3.3.5 with uv-managed
-Python 3.10. Node.js is optional in Settings and omitted from this image.
+OpenCode 1.19.6, Antigravity CLI, Chromium, the pinned managed browser driver,
+Git, uv, and MemPalace 3.3.5 with uv-managed Python 3.10. Node.js is optional
+in Settings and omitted from this image.
 OpenCode stays on v1 for compatibility with the app's hook and session integration.
 The Google installer supplies the current Antigravity CLI at build time.
 
@@ -18,11 +19,14 @@ the same public source commit and use its local tag.
 
 Put `compose.yaml` and `.env.example` in `~/remote-ai` on the Docker host.
 Create `.env` with mode 600 and set `MD_IMAGE` to your available image tag.
+Set `MD_OFFICE_HOME` to an existing directory on the Docker host if using
+a location other than `./office-home`. The app runs as UID and GID 10001.
 
 ```sh
 cd ~/remote-ai
 umask 077
 test -e .env || cp .env.example .env
+sudo install -d -m 0700 -o 10001 -g 10001 ./office-home ./office-home/workspace
 docker compose config --quiet
 docker compose up -d --wait --pull never app
 ```
@@ -36,11 +40,30 @@ ssh -NT -o BatchMode=yes -o ExitOnForwardFailure=yes \
 ```
 
 The host only listens for the app on loopback. The `tunnel` Compose profile stays
-off in Stages 1 and 2. Use `/home/office/workspace` as the workspace root.
-The named volume holds the Linux home directory, including app data, projects,
-and provider login state. Existing macOS paths and login caches may need a new
-Linux path or fresh sign-in. Back up before changing image tags and preserve the
-named volume when recreating the service.
+off in Stages 1 and 2. Use `/home/office/workspace` as the primary workspace.
+With the default bind mount, projects are visible on the host under
+`./office-home/workspace/hive/projects`. The project picker and project
+creation API use the active workspace's `hive/projects` directory. The
+mount also holds app data and provider logins. Mounting the parent allows
+the backup restore operation to replace workspace directories atomically.
+
+### Move an existing installation from the named volume
+
+With the old Compose file still in place, stop the app and copy its home into
+an empty bind directory. Substitute your chosen bind directory in both commands.
+
+```sh
+docker compose stop app
+sudo install -d -m 0700 -o 10001 -g 10001 ./office-home
+sudo docker compose cp -a app:/home/office/. ./office-home/
+```
+
+Confirm the workspace files and `./office-home/.local/share/munder-difflin-rs`
+copied successfully. Install the new Compose file, set `MD_OFFICE_HOME` and the
+new image tag in `.env`, and start the service with the same tunnel profile
+as before. Preserve the old named volume for rollback. Project paths inside
+the container stay the same when the workspace was already under
+`/home/office`.
 
 ## Stage 2 · Verify the Linux deployment
 
@@ -49,6 +72,9 @@ named volume when recreating the service.
    installed before it indexes its first workspace.
 2. Check Home, Settings, and IDE over SSH. Verify file links, live terminal
    output, WebSocket reconnect after a restart, and persistent app and project data.
+   Run `docker compose exec -T app sh -eu < browser-smoke.sh` to exercise the
+   managed browser and save `browser-proof.png` under
+   `workspace/hive/projects/browser-smoke-test` in the bind mount.
 3. In the volume, sign in to OpenCode's chosen provider and to Antigravity using
    its documented CLI flow. Confirm one real response from each through the app,
    then restart and verify both logins still work.

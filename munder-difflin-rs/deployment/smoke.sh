@@ -15,13 +15,21 @@ esac
 test "$(compose ps --services --filter status=running)" = app
 curl -fsS "$base/health" >/dev/null
 html=$(curl -fsS "$base/")
-bundle=$(printf '%s\n' "$html" | sed -n 's@.*type="module"[^>]*src="\(\./assets/[^\"]*\.js\)".*@\1@p')
-test -n "$bundle"
+bundle=$(printf '%s\n' "$html" | sed -n 's@.*type="module"[^>]*src="\(\./assets[^/"]*/[^"]*\)".*@\1@p')
+case "$bundle" in
+  *\?*|*\#*|'') echo "Invalid frontend module URL: $bundle" >&2; exit 1 ;;
+esac
 printf 'Checking frontend bundle %s\n' "$bundle"
-compose exec -T app sh -eu -c 'test -r "$MD_WEB_DIR/$1" || { ls -ld "$MD_WEB_DIR/assets" "$MD_WEB_DIR/$1"; exit 1; }' sh "$bundle"
+bundle_file=${bundle##*/}
+compose exec -T app sh -eu -c 'test -r "$MD_WEB_DIR/assets/$1" || { ls -ld "$MD_WEB_DIR/assets" "$MD_WEB_DIR/assets/$1"; exit 1; }' sh "$bundle_file"
 curl -fsS "$base/${bundle#./}" >/dev/null
-bridge=$(curl -fsS "$base/cth-web.js")
+bridge=$(printf '%s\n' "$html" | sed -n 's@.*src="\(/cth-web[^"]*\.js\)".*@\1@p')
 test -n "$bridge"
+for path in / "$bridge"; do
+  headers=$(curl -fsSI "$base$path")
+  printf '%s\n' "$headers" | grep -qi '^cache-control: no-store'
+done
+test -n "$(curl -fsS "$base$bridge")"
 
 bad_host=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: outside.invalid' "$base/health")
 test "$bad_host" = 403
@@ -38,6 +46,8 @@ compose exec -T app sh -eu -c '
   git --version
   opencode --version
   agy --version
+  agent-browser --version
+  chromium --version
   mempalace --help >/dev/null
   test ! "$(command -v node)"
   uv tool list | grep -F "mempalace v3.3.5"
@@ -51,3 +61,47 @@ for tool in ("git", "uv", "mempalace", "engine:opencode", "engine:antigravity"):
     print(tool, rows[tool]["path"])
 assert not rows["node"]["found"] and not rows["node"]["essential"]
 '
+
+python3 - "$base" <<'PY'
+import json
+import sys
+import time
+from urllib.request import Request, urlopen
+
+base = sys.argv[1]
+pty = "pty-linux-smoke"
+
+def request(path, body=None):
+    req = Request(base + "/api/v1/" + path,
+                  data=None if body is None else json.dumps(body).encode(),
+                  headers={"Content-Type": "application/json", "Origin": base})
+    with urlopen(req, timeout=5) as response:
+        return json.load(response)
+
+def expect_tail(*markers):
+    end = time.monotonic() + 5
+    while time.monotonic() < end:
+        tail = request(f"pty/{pty}/tail")["tail"]
+        if all(marker in tail for marker in markers):
+            return
+        time.sleep(0.1)
+    raise AssertionError((markers, tail))
+
+def success(result):
+    assert result["ok"], result
+
+success(request("pty/spawn", {
+    "id": pty, "cwd": "/home/office/workspace", "command": "bash", "provider": "test",
+    "args": ["--noprofile", "--norc", "-c",
+             """stty -echo; printf 'ready\n'; IFS= read -r line; printf 'received:<%s>\n' "$line"; stty size; sleep 5"""],
+}))
+try:
+    expect_tail("ready")
+    success(request("pty/resize", {"id": pty, "cols": 137, "rows": 42}))
+    success(request("pty/write", {"id": pty, "data": "typed on Linux\r"}))
+    expect_tail("received:<typed on Linux>", "42 137")
+finally:
+    success(request("pty/kill", {"id": pty}))
+assert all(row["id"] != pty for row in request("pty/list"))
+print("Linux PTY input, resize, and cleanup passed")
+PY

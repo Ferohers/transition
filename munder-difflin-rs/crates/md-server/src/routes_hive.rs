@@ -938,7 +938,6 @@ fn provider_default_command(provider: &str, model: Option<&str>) -> (String, Vec
         "codex" => "codex",
         "gemini" => "gemini",
         "opencode" => {
-            args.push("--standalone".to_string());
             args.push("--auto".to_string());
             "opencode"
         }
@@ -1652,6 +1651,12 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
                 continue;
             };
             if in_hive_projects(&hive_root, &base_cwd) {
+                if state.mounted_home.is_some()
+                    && let Err(error) = state.mounted_project_path(&projects_root, &base_cwd)
+                {
+                    fail_file(&error);
+                    continue;
+                }
                 if !base_cwd.exists() && std::fs::create_dir_all(&base_cwd).is_err() {
                     fail_file(&format!("could not create project folder: {}", base_cwd.display()));
                     continue;
@@ -3351,7 +3356,11 @@ pub(crate) fn process_hire_requests(state: &AppState) {
     {
         let expanded = expand_tilde(cwd_str);
         let allowed_registered = registered_repos.iter().any(|r| expand_tilde(r) == expanded);
-        let allowed_project = in_hive_projects(&hive_root, &expanded);
+        let allowed_project = if state.mounted_home.is_some() {
+            state.mounted_project_path(&hive_root.join("projects"), &expanded).is_ok()
+        } else {
+            in_hive_projects(&hive_root, &expanded)
+        };
         if !allowed_registered && !allowed_project {
             let err = format!(
                 "the folder {cwd_str} is not in registeredRepos nor under hive/projects"
@@ -3374,7 +3383,17 @@ pub(crate) fn process_hire_requests(state: &AppState) {
         }
         folder = Some(expanded.to_string_lossy().into_owned());
     } else if registered_repos.is_empty() {
-        let default_dir = hive_root.join("projects").join(&agent_id);
+        let projects = hive_root.join("projects");
+        let default_dir = projects.join(&agent_id);
+        if state.mounted_home.is_some()
+            && let Err(error) = state.mounted_project_path(&projects, &default_dir)
+        {
+            file_hire_result(
+                &dir, &file, ".failed", &fname, &serde_json::json!({ "error": error, "request": raw_val }),
+            );
+            inform_god_hire(state, &format!("Hire request {req_id} rejected"), &error);
+            return;
+        }
         let _ = std::fs::create_dir_all(&default_dir);
         let _ = md_git::init_repo_sync(&default_dir, Some("Project folder made by Munder Difflin"));
         folder = Some(default_dir.to_string_lossy().into_owned());
@@ -3575,7 +3594,7 @@ mod tests {
         assert_eq!(bin, "opencode");
         assert!(!args.iter().any(|a| a == "--model" || a.starts_with("--model=")));
         assert!(args.iter().any(|a| a == "--auto"));
-        assert!(args.iter().any(|a| a == "--standalone"));
+        assert_eq!(args, ["--auto"]);
     }
 
     #[test]
@@ -3630,6 +3649,8 @@ mod tests {
         let hooks = md_hive::hooks::HookEngine::new(control.clone(), breaker.clone(), "tok".into());
         let (events_tx, _) = tokio::sync::broadcast::channel(32);
         let state = AppState {
+            opencode_ui_flag: None,
+            mounted_home: None,
             port: 3110,
             data_dir: data_dir.clone(),
             config: std::sync::Arc::new(std::sync::Mutex::new(config)),

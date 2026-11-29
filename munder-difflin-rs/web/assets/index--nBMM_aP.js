@@ -18842,8 +18842,13 @@ function crashReloadAtBoot() {
   boot = null;
   try {
     const s = window.sessionStorage;
-    if (s.getItem(ALIVE)) boot = { at: Date.now() };
-    s.setItem(ALIVE, "1");
+    if (window.cth?.isWeb === true) {
+      // Restored and duplicated browser tabs can inherit this marker.
+      s.removeItem(ALIVE);
+    } else {
+      if (s.getItem(ALIVE)) boot = { at: Date.now() };
+      s.setItem(ALIVE, "1");
+    }
     s.removeItem(HIVE_OPEN);
     window.addEventListener("pagehide", () => {
       try {
@@ -141083,7 +141088,7 @@ function CodeDialogBody({ d, onClose, onOther, onUse, onDelete }) {
   ] });
 }
 const SIM_BTN_CSS = `.cth-simbtn{width:28px;height:28px;box-sizing:border-box;border:1px solid var(--cth-ink-300);border-radius:var(--cth-radius-md,2px);background:var(--cth-paper-100);color:var(--cth-ink-700);display:inline-flex;align-items:center;justify-content:center;padding:0;flex:none;cursor:pointer}
-.cth-simbtn:hover,.cth-simbtn[aria-expanded="true"]{background:var(--cth-cream-200);color:var(--cth-ink-900)}
+.cth-simbtn:hover,.cth-simbtn[aria-haspopup="dialog"][aria-expanded="true"]{background:var(--cth-cream-200);color:var(--cth-ink-900)}
 [data-home-chat-toggle]{position:relative}
 [data-home-chat-toggle]:focus-visible{outline:2px solid var(--cth-ink-700);outline-offset:2px}
 [data-home-chat-unread]{position:absolute;inset-block-start:4px;inset-inline-end:4px;width:6px;height:6px;border-radius:50%;background:var(--cth-status-thinking);box-shadow:0 0 0 2px var(--cth-paper-100)}`;
@@ -145551,7 +145556,20 @@ function ProShell({
           title: t2(homeChat.hidden ? "pro.home.input.showChat" : "pro.home.input.hideChat"),
           onClick: toggleHomeChat,
           children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "chat", size: 15 }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("svg", {
+              width: 15,
+              height: 15,
+              viewBox: "0 0 24 24",
+              fill: "none",
+              stroke: "currentColor",
+              strokeWidth: 1.7,
+              strokeLinecap: "round",
+              strokeLinejoin: "round",
+              "aria-hidden": true,
+              children: /* @__PURE__ */ jsxRuntimeExports.jsx("path", {
+                d: homeChat.hidden ? "M20 4L14 10m0-5v5h5M4 20l6-6m-5 0h5v5" : "M14 10l6-6m-6 0h6v6M10 14l-6 6m0-6v6h6"
+              })
+            }),
             homeChat.unread && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-home-chat-unread": true, "aria-hidden": true })
           ]
         }),
@@ -146194,7 +146212,7 @@ function LimitsChip({ skin }) {
     return () => window.clearInterval(id);
   }, [own2, cloud]);
   reactExports.useEffect(() => {
-    if (open2) void read2(true, hasCloud);
+    if (open2) void read2(false, hasCloud);
   }, [open2, hasCloud, read2]);
   reactExports.useEffect(() => () => window.clearTimeout(turnTimer.current), []);
   const toggleOpen = () => {
@@ -146281,7 +146299,7 @@ function LimitsChip({ skin }) {
   const shown2 = [...ownPicked, ...cloudPicked];
   const closest = closestEngine(shown2, now2);
   const firstRead = showOwn && own2 === null || showCloud && cloud === null;
-  const chipLoading = (firstRead || checking && !closest) && prefs.engines.length > 0;
+  const chipLoading = firstRead && prefs.engines.length > 0;
   const gauge = (hot = false) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `cth-lim-gauge${hot ? " hot" : ""}`, children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "gauge", size: 15 }) });
   const chipBody = (look) => /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     allowance && /* @__PURE__ */ jsxRuntimeExports.jsx(MdCell, { a: allowance }),
@@ -146432,8 +146450,7 @@ function LimitsChip({ skin }) {
         side === "not-read" && (office2 ? /* @__PURE__ */ jsxRuntimeExports.jsx(ReadFailed, { icon: "cloud", name: office2, why: `${t2("pro.limits.officeNotRead", { office: office2 })} ${t2("pro.limits.officeNotReadWhy")}` }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ReadFailed, { icon: "gauge", name: t2("pro.limits.title"), why: `${t2("pro.limits.readFailed")} ${t2("pro.limits.failedRetry")}` })),
         side === null && LOADING_ENGINES.map((e) => /* @__PURE__ */ jsxRuntimeExports.jsx(LoadingRow, { engine: e }, e)),
         active.map((e) => /* @__PURE__ */ jsxRuntimeExports.jsx(EngineRow, { e, selected: selected === e.engine, onToggle: () => setSelected(selected === e.engine ? null : e.engine), cloudTab: onCloudTab, officeId: onCloudTab ? cloudId : null, now: now2 }, e.engine)),
-        rest.map((e) => asking2(e) ? /* @__PURE__ */ jsxRuntimeExports.jsx(LoadingRow, { engine: e.engine }, e.engine) : /* @__PURE__ */ jsxRuntimeExports.jsx(QuietRow, { e, office: office2 }, e.engine)),
-        list2.length > 0 && active.length === 0 && !loading && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "cth-lim-foot", children: t2("pro.limits.foot") })
+        rest.map((e) => asking2(e) ? /* @__PURE__ */ jsxRuntimeExports.jsx(LoadingRow, { engine: e.engine }, e.engine) : /* @__PURE__ */ jsxRuntimeExports.jsx(QuietRow, { e, office: office2 }, e.engine))
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Fold, { prefs, setPrefs, cloud: hasCloud })
     ] })
@@ -146562,7 +146579,6 @@ button.cth-lim-row:hover{background:color-mix(in srgb,var(--cth-ink-500) 9%,tran
 .cth-lim-quiet{display:block;padding:10px 14px;border-top:1px solid var(--cth-ink-100)}
 .cth-lim-quiet.first{border-top:0}
 .cth-lim-quiet.first .cth-lim-mk{color:var(--cth-ink-500)}
-.cth-lim-foot{padding:8px 14px;font-size:11px;line-height:1.45;color:var(--cth-ink-500);border-top:1px solid var(--cth-ink-100)}
 .cth-lim-fold{border-top:1px solid var(--cth-ink-300);background:var(--cth-cream-50);flex:none}
 .cth-lim-fb{display:flex;align-items:center;gap:8px;width:100%;height:36px;padding:0 14px;border:0;background:transparent;font:600 11.5px var(--cth-font-ui);color:var(--cth-ink-700);cursor:pointer;text-align:start}
 .cth-lim-fb:focus-visible{outline:2px solid var(--cth-ink-900);outline-offset:-2px}

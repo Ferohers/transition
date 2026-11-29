@@ -20,7 +20,7 @@ use md_pty::{
 };
 use serde::Serialize;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
@@ -82,6 +82,8 @@ pub struct WorkerRecord {
 
 #[derive(Clone)]
 pub struct AppState {
+    pub opencode_ui_flag: Option<&'static str>,
+    pub mounted_home: Option<PathBuf>,
     pub port: u16,
     pub data_dir: PathBuf,
     pub config: Arc<Mutex<ConfigStore>>,
@@ -125,6 +127,37 @@ impl AppState {
     pub fn harness_home(&self) -> Option<PathBuf> {
         let mut store = self.config.lock().unwrap();
         store.read().harness_home.map(PathBuf::from)
+    }
+
+    pub fn mounted_floor_path(&self, path: &Path) -> Result<PathBuf, String> {
+        let Some(root) = &self.mounted_home else {
+            return Ok(path.to_path_buf());
+        };
+        let resolved = md_core::repo_fs::safe_resolve(&root.to_string_lossy(), &path.to_string_lossy())
+            .filter(|path| {
+                path.strip_prefix(root)
+                    .ok()
+                    .and_then(|rel| rel.components().next())
+                    .is_some_and(|part| !part.as_os_str().to_string_lossy().starts_with('.'))
+            })
+            .filter(|path| !path.starts_with(&self.data_dir));
+        resolved.ok_or_else(|| format!("Choose a workspace folder inside {}.", root.display()))
+    }
+
+    pub fn mounted_projects_root(&self) -> Option<PathBuf> {
+        self.mounted_home.as_ref()?;
+        Some(self.harness_home()?.join("hive/projects"))
+    }
+
+    pub fn mounted_project_path(&self, root: &Path, path: &Path) -> Result<PathBuf, String> {
+        let error = || format!("Choose a project folder inside {}.", root.display());
+        if self.mounted_floor_path(root).ok().as_deref() != Some(root) {
+            return Err(error());
+        }
+        self.mounted_floor_path(path)
+            .ok()
+            .filter(|path| path != root && path.starts_with(root))
+            .ok_or_else(error)
     }
 
     pub fn sync_hive_home(&self) {

@@ -417,6 +417,14 @@ async fn floor_switch(
     if same_data {
         return Json(serde_json::json!({ "ok": false, "refusal": "same-data-dir" }));
     }
+    let expanded = match state.mounted_floor_path(&expanded) {
+        Ok(path) => path,
+        Err(error) => {
+            return Json(serde_json::json!({
+                "ok": false, "refusal": "invalid-path", "detail": error,
+            }));
+        }
+    };
     let prev_path = state.harness_home();
     let prev_home = prev_path
         .as_ref()
@@ -557,8 +565,21 @@ async fn config_get(State(state): State<AppState>) -> Json<HarnessConfig> {
 
 async fn config_update(
     State(state): State<AppState>,
-    Json(patch): Json<serde_json::Value>,
+    Json(mut patch): Json<serde_json::Value>,
 ) -> Result<Json<HarnessConfig>, (StatusCode, Json<serde_json::Value>)> {
+    if state.mounted_home.is_some()
+        && let Some(raw) = patch.get("harnessHome").and_then(serde_json::Value::as_str)
+    {
+        let path = state
+            .mounted_floor_path(&md_core::config::expand_tilde(raw))
+            .map_err(|error| {
+                (
+                    StatusCode::CONFLICT,
+                    Json(serde_json::json!({ "ok": false, "error": error })),
+                )
+            })?;
+        patch["harnessHome"] = serde_json::json!(path);
+    }
     let next = {
         let mut store = state.config.lock().unwrap();
         store.update(patch)
@@ -585,8 +606,17 @@ async fn config_ensure_home(
     State(state): State<AppState>,
     Json(req): Json<EnsureHomeReq>,
 ) -> Json<serde_json::Value> {
+    let path = match state.mounted_floor_path(&md_core::config::expand_tilde(&req.path)) {
+        Ok(path) => path,
+        Err(error) => return Json(serde_json::json!({ "ok": false, "error": error })),
+    };
     let store = state.config.lock().unwrap();
-    match store.ensure_harness_home(&req.path) {
+    let raw = if state.mounted_home.is_some() {
+        path.to_string_lossy()
+    } else {
+        std::borrow::Cow::Borrowed(req.path.as_str())
+    };
+    match store.ensure_harness_home(&raw) {
         Ok(path) => Json(serde_json::json!({ "ok": true, "path": path })),
         Err(e) => Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
     }
@@ -739,8 +769,16 @@ async fn pty_spawn(
         let hive_root = home.join("hive");
         let cwd_path = md_core::config::expand_tilde(&opts.cwd);
         let canon_h = std::fs::canonicalize(&home).unwrap_or_else(|_| home.clone());
-        if !cwd_path.is_dir() && (cwd_path.starts_with(&home) || cwd_path.starts_with(&canon_h)) {
-            let _ = std::fs::create_dir_all(&cwd_path);
+        if !cwd_path.is_dir() {
+            let new_path = if let Some(projects) = state.mounted_projects_root() {
+                state.mounted_project_path(&projects, &cwd_path).ok()
+            } else {
+                (cwd_path.starts_with(&home) || cwd_path.starts_with(&canon_h))
+                    .then(|| cwd_path.clone())
+            };
+            if let Some(path) = new_path {
+                let _ = std::fs::create_dir_all(path);
+            }
         }
         if md_hive::manager::in_hive_projects(&hive_root, &cwd_path)
             && let Some(top) = md_hive::manager::hive_project_top_of(&hive_root, &cwd_path)
@@ -1244,12 +1282,12 @@ fn web_root() -> PathBuf {
     cwd_web
 }
 
-async fn index_html() -> Html<String> {
+async fn index_html() -> impl IntoResponse {
     let p = web_root().join("index.html");
-    match tokio::fs::read_to_string(&p).await {
-        Ok(html) => Html(html),
-        Err(_) => Html(include_str!("../static/index.html").to_string()),
-    }
+    let html = tokio::fs::read_to_string(&p)
+        .await
+        .unwrap_or_else(|_| include_str!("../static/index.html").to_string());
+    ([(axum::http::header::CACHE_CONTROL, "no-store")], Html(html))
 }
 
 async fn ide_html() -> Html<String> {
@@ -1264,10 +1302,10 @@ async fn cth_web_js() -> impl IntoResponse {
     let p = web_root().join("cth-web.js");
     let body = tokio::fs::read_to_string(&p).await.unwrap_or_default();
     (
-        [(
-            axum::http::header::CONTENT_TYPE,
-            "application/javascript; charset=utf-8",
-        )],
+        [
+            (axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8"),
+            (axum::http::header::CACHE_CONTROL, "no-store"),
+        ],
         body,
     )
 }
@@ -1337,8 +1375,10 @@ fn build_router_with_origin(
         .route("/ide", get(ide_html))
         .route("/ide.html", get(ide_html))
         .route("/cth-web.js", get(cth_web_js))
+        .route("/cth-web-20261129-2.js", get(cth_web_js))
         .route("/static/styles.css", get(assets_styles))
         .route("/static/app.js", get(assets_app_js))
+        .nest_service("/assets-20261129-2", ServeDir::new(&assets_dir))
         .nest_service("/assets", ServeDir::new(assets_dir))
         .route("/health", get(health))
         .route("/ws/events", get(ws_events))
@@ -1415,6 +1455,10 @@ async fn main() -> anyhow::Result<()> {
         Err(err) => return Err(err).context("read MD_TRUSTED_ORIGIN"),
     };
     let data_dir = default_data_dir();
+    let mounted_home = std::env::var_os("MD_MOUNTED_HOME")
+        .map(|path| std::fs::canonicalize(PathBuf::from(path)))
+        .transpose()
+        .context("open MD_MOUNTED_HOME")?;
     routes_backup::recover_pending_restore(&data_dir)?;
     let mut config = ConfigStore::new(&data_dir);
     let home = config.read().harness_home.map(PathBuf::from);
@@ -1445,6 +1489,8 @@ async fn main() -> anyhow::Result<()> {
         .and_then(|s| s.parse().ok())
         .unwrap_or(3110);
     let state = AppState {
+        opencode_ui_flag: hive_bootstrap::detect_opencode_ui_flag().await,
+        mounted_home,
         port,
         data_dir: data_dir.clone(),
         config: Arc::new(Mutex::new(config)),
@@ -1479,6 +1525,9 @@ async fn main() -> anyhow::Result<()> {
         maintenance: Arc::new(tokio::sync::RwLock::new(())),
         events_tx,
     };
+    if let Some(floor) = state.harness_home() {
+        state.mounted_floor_path(&floor).map_err(anyhow::Error::msg)?;
+    }
     spawn_pty_event_forwarder(&state);
     {
         let init_cfg = state.config.lock().unwrap().read();
@@ -1558,6 +1607,8 @@ mod tests {
         let hooks = HookEngine::new(control.clone(), breaker.clone(), "test-hook-token".into());
         let (events_tx, _) = broadcast::channel(32);
         AppState {
+            opencode_ui_flag: Some("--mini"),
+            mounted_home: None,
             port: 3110,
             data_dir: dir.to_path_buf(),
             config: Arc::new(Mutex::new(ConfigStore::new(dir))),
@@ -2739,7 +2790,7 @@ mod tests {
         let limits_json: serde_json::Value =
             serde_json::from_slice(&axum::body::to_bytes(limits_res.into_body(), usize::MAX).await.unwrap())
                 .unwrap();
-        assert_eq!(limits_json["engines"].as_array().unwrap().len(), 3);
+        assert_eq!(limits_json["engines"].as_array().unwrap().len(), 5);
         assert!(limits_json["engines"][0]["windows"].is_array());
         assert_eq!(limits_json["engines"][0]["engine"], "claude");
 
@@ -3327,7 +3378,7 @@ mod tests {
             id: "pty-god".to_string(),
             cwd: dir.join("Projects").to_string_lossy().into_owned(),
             command: "opencode".to_string(),
-            args: vec!["--auto".to_string()],
+            args: vec!["--auto".to_string(), "--standalone".to_string()],
             cols: None,
             rows: None,
             env: std::collections::HashMap::new(),
@@ -3365,7 +3416,7 @@ mod tests {
         assert_eq!(oc_cli_cfg["tabs"]["enabled"], false);
         assert!(hive_root.join("agents/god/hive-plugin/package.json").is_file());
         assert!(hive_root.join("agents/god/hive-plugin/index.mjs").is_file());
-        assert!(oc_opts.args.iter().any(|a| a == "--standalone"));
+        assert_eq!(oc_opts.args, ["--auto", "--mini"]);
 
         // 7. context-trigger defaults + webhook inbound auto-dispatch into god inbox
         let ct_res = app
@@ -5114,5 +5165,66 @@ mod tests {
         assert!(dir_names.contains(&"agent-real-repo"));
 
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[tokio::test]
+    async fn mounted_project_creation_stays_in_hive_projects() {
+        use std::fs;
+
+        let scratch =
+            crate::routes_backup::ScratchDir::new(&std::env::temp_dir(), "mounted-projects")
+                .unwrap();
+        let root = scratch.0.canonicalize().unwrap();
+        let mounted = root.join("office");
+        let home = mounted.join("workspace");
+        let projects = home.join("hive/projects");
+        fs::create_dir_all(&projects).unwrap();
+        let elsewhere = mounted.join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&elsewhere, projects.join("escape")).unwrap();
+
+        let mut state = test_state(&root.join("state"));
+        state.mounted_home = Some(mounted);
+        state
+            .config
+            .lock()
+            .unwrap()
+            .update(serde_json::json!({ "harnessHome": home }))
+            .unwrap();
+        let app = build_router(state);
+        let ensure = |path: &str| {
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/workspaces/ensure")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({ "path": path }).to_string()))
+                .unwrap()
+        };
+        let res = app.clone().oneshot(ensure("demo/nested")).await.unwrap();
+        let created: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            created["path"],
+            serde_json::json!(projects.join("demo/nested"))
+        );
+        assert!(projects.join("demo/nested").is_dir());
+
+        for path in ["../outside", elsewhere.to_str().unwrap(), "escape/child"] {
+            // On Unix, "escape" links to an existing folder outside the projects root.
+            if path == "escape/child" && cfg!(not(unix)) {
+                continue;
+            }
+            let res = app.clone().oneshot(ensure(path)).await.unwrap();
+            let rejected: serde_json::Value = serde_json::from_slice(
+                &axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap(),
+            )
+            .unwrap();
+            assert_eq!(rejected["ok"], false, "{path}: {rejected}");
+        }
+        assert!(!elsewhere.join("child").exists());
+        assert!(!home.join("hive/outside").exists());
     }
 }

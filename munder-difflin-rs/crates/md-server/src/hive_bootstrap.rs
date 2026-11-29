@@ -10,6 +10,30 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+fn opencode_ui_flag(help: &str) -> Option<&'static str> {
+    ["--mini", "--standalone"].into_iter().find(|flag| {
+        help.lines()
+            .any(|line| line.split_ascii_whitespace().next() == Some(*flag))
+    })
+}
+
+pub(crate) async fn detect_opencode_ui_flag() -> Option<&'static str> {
+    let binary = md_pty::manager::resolve_command("opencode")?;
+    let mut command = tokio::process::Command::new(binary);
+    command.arg("--help").kill_on_drop(true);
+    // A cold OpenCode startup can take more than two seconds in the Linux image.
+    let output = tokio::time::timeout(Duration::from_secs(6), command.output())
+        .await
+        .ok()?
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    opencode_ui_flag(&String::from_utf8_lossy(&output.stdout))
+        .or_else(|| opencode_ui_flag(&String::from_utf8_lossy(&output.stderr)))
+}
 
 pub(crate) fn atomic_write_string(path: &Path, content: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
@@ -908,6 +932,16 @@ export const HiveBridge = async (ctx) => {
     lastCompactAt = now;
     return postHook({ hook_event_name: "PostCompact", session_id: sessionId });
   };
+  const promptSubmitted = async (sessionId, text) => {
+    clearStopTimer();
+    lastStopAt = 0;
+    if (typeof text !== "string" || !text.trim()) return;
+    await postHook({
+      hook_event_name: "UserPromptSubmit",
+      session_id: sessionId,
+      prompt: text.slice(-4096),
+    });
+  };
 
   void postHook({ hook_event_name: "SessionStart" });
 
@@ -922,16 +956,7 @@ export const HiveBridge = async (ctx) => {
       if (t === "session.inbox.enqueued") {
         const item = d?.item;
         if (item?.type === "user") {
-          clearStopTimer();
-          lastStopAt = 0;
-          const text = item?.payload?.text;
-          if (typeof text === "string" && text.trim()) {
-            await postHook({
-              hook_event_name: "UserPromptSubmit",
-              session_id: sid,
-              prompt: text.slice(-4096),
-            });
-          }
+          await promptSubmitted(sid, item?.payload?.text);
         }
       } else if (t === "session.step.started") {
         clearStopTimer();
@@ -1054,40 +1079,40 @@ export const HiveBridge = async (ctx) => {
     })();
   }
 
+  const reportTool = async (eventName, input, args) => {
+    clearStopTimer();
+    if (eventName === "PreToolUse") lastStopAt = 0;
+    await postHook({
+      hook_event_name: eventName,
+      session_id: sidOf(input),
+      tool_name: input?.tool || input?.info?.name || input?.name || "tool",
+      tool_input: args ?? input?.args ?? input?.input ?? {},
+    });
+  };
+
   try {
-    ctx?.tool?.hook?.("execute.before", async (input) => {
-      clearStopTimer();
-      lastStopAt = 0;
-      try {
-        await postHook({
-          hook_event_name: "PreToolUse",
-          session_id: sidOf(input),
-          tool_name: input?.tool || input?.info?.name || input?.name || "tool",
-          tool_input: input?.args || input?.input || {},
-        });
-      } catch {}
-    });
-    ctx?.tool?.hook?.("execute.after", async (input) => {
-      clearStopTimer();
-      try {
-        await postHook({
-          hook_event_name: "PostToolUse",
-          session_id: sidOf(input),
-          tool_name: input?.tool || input?.info?.name || input?.name || "tool",
-          tool_input: input?.args || input?.input || {},
-        });
-      } catch {}
-    });
+    await ctx?.tool?.hook?.("execute.before", (input) => reportTool("PreToolUse", input));
+    await ctx?.tool?.hook?.("execute.after", (input) => reportTool("PostToolUse", input));
   } catch {}
 
   return {
     event: async (input) => handleEvent(input?.event ?? input),
+    "chat.message": async (input, output) => {
+      const text = output.parts
+        .filter((part) => part.type === "text" && !part.synthetic)
+        .map((part) => part.text)
+        .join("\n");
+      await promptSubmitted(sidOf(input), text);
+    },
+    "tool.execute.before": (input, output) => reportTool("PreToolUse", input, output.args),
+    "tool.execute.after": (input) => reportTool("PostToolUse", input),
   };
 };
 
 export default {
   id: "munder-difflin-hive",
-  setup: HiveBridge,
+  server: HiveBridge,
+  setup: async (ctx) => { await HiveBridge(ctx); },
 };
 "#;
     let _ = atomic_write_string(&pkg_json_path, pkg_src);
@@ -1839,14 +1864,14 @@ pub fn prepare_agent_spawn(
                         skip_next = true;
                         continue;
                     }
-                    if arg.starts_with("--model=") {
+                    if arg.starts_with("--model=") || matches!(arg.as_str(), "--mini" | "--standalone") {
                         continue;
                     }
                     cleaned.push(arg);
                 }
                 opts.args = cleaned;
-                if !opts.args.iter().any(|a| a == "--standalone") {
-                    opts.args.push("--standalone".to_string());
+                if let Some(flag) = state.opencode_ui_flag {
+                    opts.args.push(flag.to_string());
                 }
                 if !opts.env.contains_key("OPENCODE_CONFIG_CONTENT")
                     && let Some(content) = install_opencode_config_content(
@@ -2048,6 +2073,14 @@ pub fn ensure_extra_path_entries(existing: Option<String>) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn selects_the_open_code_interface_advertised_by_the_cli() {
+        use super::opencode_ui_flag;
+
+        assert_eq!(opencode_ui_flag("  --standalone  legacy\n  --mini  current"), Some("--mini"));
+        assert_eq!(opencode_ui_flag("  --standalone  legacy"), Some("--standalone"));
+        assert_eq!(opencode_ui_flag("  --miniature  unrelated"), None);
+    }
     use super::{
         install_claude_hooks_settings, install_opencode_config_content, resolve_agent_mcp_servers,
         resolve_agent_skill_prefs, sanitize_codex_config_toml,

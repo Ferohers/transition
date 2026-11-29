@@ -186648,6 +186648,12 @@ function IdePanel() {
     caret: caretRef.current,
     project: targetRef.current.project
   }), []);
+  reactExports.useEffect(() => {
+    if (!IS_IDE_WINDOW || !window.cth.ideSaveDetachedHandoff) return;
+    const remember = () => window.cth.ideSaveDetachedHandoff(handoffNow());
+    window.addEventListener("pagehide", remember);
+    return () => window.removeEventListener("pagehide", remember);
+  }, [handoffNow]);
   const detach = reactExports.useCallback(async () => {
     setNotice(null);
     window.cth.ideAgents?.(ideAgentsOf(useStore.getState().agents).list);

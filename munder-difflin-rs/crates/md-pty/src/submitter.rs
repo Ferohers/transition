@@ -1009,7 +1009,7 @@ impl PtySubmitter {
                     && let Some(ref lines) = reply.lines
                     && submit_still_pending(lines, &prev.tail) == Some(true)
                 {
-                    let _ = self.pty.write(&req.pty_id, encoding.key);
+                    let _ = self.pty.write(&req.pty_id, encoding.key).await;
                     tokio::time::sleep(Duration::from_millis(self.timings.clear_settle_ms)).await;
                     if let Some(reply2) = p.probe(&req.pty_id).await
                         && let Some(ref lines2) = reply2.lines
@@ -1070,7 +1070,7 @@ impl PtySubmitter {
         on_began(req);
 
         if !req.press_only && !encoding.payload.is_empty() {
-            self.pty.write(&req.pty_id, &encoding.payload)?;
+            self.pty.write(&req.pty_id, &encoding.payload).await?;
             tokio::time::sleep(Duration::from_millis(self.timings.submit_delay_ms)).await;
         }
 
@@ -1365,7 +1365,7 @@ impl PtySubmitter {
         {
             return Ok(false);
         }
-        self.pty.write(&req.pty_id, submit_key)?;
+        self.pty.write(&req.pty_id, submit_key).await?;
         Ok(true)
     }
 }

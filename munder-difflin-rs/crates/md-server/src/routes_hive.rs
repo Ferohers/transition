@@ -916,13 +916,32 @@ async fn hive_directory(State(state): State<AppState>) -> Json<Value> {
     Json(serde_json::json!({ "godId": god_id, "agents": rows }))
 }
 
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum HumanMailCursor {
+    Milliseconds(i64),
+    Rfc3339(String),
+}
+
 async fn hive_human_mail_since(
     State(state): State<AppState>,
-    Json(since): Json<HashMap<String, i64>>,
-) -> Json<Value> {
+    Json(since): Json<HashMap<String, HumanMailCursor>>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let since = since
+        .into_iter()
+        .map(|(agent, cursor)| {
+            let timestamp = match cursor {
+                HumanMailCursor::Milliseconds(ms) => ms,
+                HumanMailCursor::Rfc3339(value) => chrono::DateTime::parse_from_rfc3339(&value)
+                    .map_err(|_| (StatusCode::UNPROCESSABLE_ENTITY, "Invalid mail timestamp".to_owned()))?
+                    .timestamp_millis(),
+            };
+            Ok((agent, timestamp))
+        })
+        .collect::<Result<HashMap<_, _>, _>>()?;
     state.sync_hive_home();
     let res = state.hive.lock().unwrap().human_mail_since(&since);
-    Json(res)
+    Ok(Json(res))
 }
 
 fn now_ms() -> u64 {

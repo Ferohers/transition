@@ -5,14 +5,107 @@ use md_core::config::expand_tilde;
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
+#[cfg(unix)]
+use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
 use thiserror::Error;
-use tokio::sync::broadcast;
+use tokio::sync::{Mutex as AsyncMutex, broadcast};
 
 const TAIL_MAX: usize = 262_144;
 const REDRAW_STEP_MS: u64 = 80;
+
+struct PtyIo {
+    closed: AtomicBool,
+    #[cfg(unix)]
+    descriptor: Option<OwnedFd>,
+}
+
+impl PtyIo {
+    fn new(_master: &dyn MasterPty) -> io::Result<Self> {
+        #[cfg(unix)]
+        let descriptor = _master
+            .as_raw_fd()
+            .map(|fd| {
+                // The master is borrowed for the duration of the descriptor clone.
+                let descriptor = unsafe { BorrowedFd::borrow_raw(fd) }.try_clone_to_owned()?;
+                let fd = descriptor.as_raw_fd();
+                // Reader and writer clones share the master file status flags.
+                let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+                if flags == -1
+                    || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } == -1
+                {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok::<_, io::Error>(descriptor)
+            })
+            .transpose()?;
+        Ok(Self {
+            closed: AtomicBool::new(false),
+            #[cfg(unix)]
+            descriptor,
+        })
+    }
+
+    fn close(&self) {
+        self.closed.store(true, Ordering::Relaxed);
+    }
+
+    #[cfg(unix)]
+    fn wait(&self, descriptor: &OwnedFd, events: libc::c_short) -> io::Result<()> {
+        let mut polling = libc::pollfd {
+            fd: descriptor.as_raw_fd(),
+            events,
+            revents: 0,
+        };
+        // Bound the wait so a stopped session releases its pending I/O.
+        let result = unsafe { libc::poll(&mut polling, 1, 100) };
+        if result < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
+    fn read(&self, reader: &mut dyn Read, buffer: &mut [u8]) -> io::Result<usize> {
+        while !self.closed.load(Ordering::Relaxed) {
+            match reader.read(buffer) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                #[cfg(unix)]
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    let Some(descriptor) = &self.descriptor else { return Err(error) };
+                    self.wait(descriptor, libc::POLLIN)?;
+                }
+                result => return result,
+            }
+        }
+        Ok(0)
+    }
+
+    fn write(&self, writer: &mut dyn Write, mut data: &[u8]) -> io::Result<()> {
+        while !data.is_empty() {
+            if self.closed.load(Ordering::Relaxed) {
+                return Err(io::Error::new(io::ErrorKind::BrokenPipe, "PTY closed"));
+            }
+            match writer.write(data) {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(written) => data = &data[written..],
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                #[cfg(unix)]
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    let Some(descriptor) = &self.descriptor else { return Err(error) };
+                    self.wait(descriptor, libc::POLLOUT)?;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        writer.flush()
+    }
+}
 
 #[derive(Debug, Error)]
 pub enum PtyError {
@@ -143,7 +236,8 @@ struct PtySession {
     stream_id: String,
     offset: u64,
     master: Box<dyn MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
+    writer: Arc<AsyncMutex<Box<dyn Write + Send>>>,
+    io: Arc<PtyIo>,
     killer: Box<dyn ChildKiller + Send + Sync>,
 }
 
@@ -240,6 +334,20 @@ impl PtyManager {
                     cwd: None,
                     cli_missing: None,
                     error: Some(e.to_string()),
+                    seed_prompt: None,
+                    resumed: None,
+                    resume_not_found: None,
+                };
+            }
+        };
+        let io = match PtyIo::new(pair.master.as_ref()) {
+            Ok(io) => Arc::new(io),
+            Err(error) => {
+                return SpawnResult {
+                    ok: false,
+                    cwd: None,
+                    cli_missing: None,
+                    error: Some(error.to_string()),
                     seed_prompt: None,
                     resumed: None,
                     resume_not_found: None,
@@ -366,7 +474,8 @@ impl PtyManager {
                     stream_id: uuid::Uuid::new_v4().simple().to_string(),
                     offset: 0,
                     master: pair.master,
-                    writer,
+                    writer: Arc::new(AsyncMutex::new(writer)),
+                    io: Arc::clone(&io),
                     killer,
                 },
             );
@@ -382,7 +491,7 @@ impl PtyManager {
             let mut buf = [0u8; 4096];
             let mut pending: Vec<u8> = Vec::new();
             loop {
-                match reader.read(&mut buf) {
+                match io.read(reader.as_mut(), &mut buf) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
                         pending.extend_from_slice(&buf[..n]);
@@ -435,6 +544,7 @@ impl PtyManager {
                 .is_some_and(|s| s.generation == generation)
                 && let Some(sess) = guard.sessions.remove(&id_waiter)
             {
+                sess.io.close();
                 let event = PtyEvent::Exit {
                     id: id_waiter.clone(),
                     exit_code,
@@ -483,16 +593,25 @@ impl PtyManager {
         }
     }
 
-    pub fn write(&self, id: &str, data: &str) -> Result<(), PtyError> {
-        let mut guard = self.inner.lock().unwrap();
-        let sess = guard
+    pub async fn write(&self, id: &str, data: &str) -> Result<(), PtyError> {
+        let (writer, io) = self
+            .inner
+            .lock()
+            .unwrap()
             .sessions
-            .get_mut(id)
+            .get(id)
+            .map(|session| (Arc::clone(&session.writer), Arc::clone(&session.io)))
             .ok_or_else(|| PtyError::NotFound(id.to_string()))?;
-        sess.writer
-            .write_all(data.as_bytes())
-            .and_then(|_| sess.writer.flush())
-            .map_err(|e| PtyError::Pty(e.to_string()))
+        // A child that stops reading can block writes to its terminal. Keep
+        // that I/O off the async runtime and out of the session registry lock.
+        let mut writer = writer.lock_owned().await;
+        let data = data.as_bytes().to_vec();
+        tokio::task::spawn_blocking(move || {
+            io.write(writer.as_mut(), &data)
+                .map_err(|error| PtyError::Pty(error.to_string()))
+        })
+        .await
+        .map_err(|error| PtyError::Pty(error.to_string()))?
     }
 
     pub fn resize(&self, id: &str, cols: u16, rows: u16) -> Result<bool, PtyError> {
@@ -658,6 +777,7 @@ impl Default for PtyManager {
 }
 
 fn kill_session_tree(mut session: PtySession) -> Result<(), PtyError> {
+    session.io.close();
     let res = session
         .killer
         .kill()
@@ -867,6 +987,64 @@ pub fn resolve_command(command: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn blocked_write_leaves_terminal_registry_accessible() {
+        struct PausedWriter {
+            started: Option<tokio::sync::oneshot::Sender<()>>,
+            release: std::sync::mpsc::Receiver<()>,
+        }
+
+        impl Write for PausedWriter {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                if let Some(started) = self.started.take() {
+                    let _ = started.send(());
+                }
+                self.release
+                    .recv_timeout(std::time::Duration::from_secs(3))
+                    .map_err(std::io::Error::other)?;
+                Ok(bytes.len())
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let manager = PtyManager::new();
+        let process = manager.spawn(SpawnOptions {
+            id: "blocked-writer".into(),
+            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            command: "/bin/sh".into(),
+            args: vec!["-c".into(), "sleep 4".into()],
+            cols: None,
+            rows: None,
+            env: HashMap::new(),
+            shell_script: None,
+            provider: None,
+            resume: None,
+            hive: None,
+        });
+        assert!(process.ok, "spawn failed: {:?}", process.error);
+        let (started, writing) = tokio::sync::oneshot::channel();
+        let (release, resume) = std::sync::mpsc::channel();
+        manager.inner.lock().unwrap().sessions.get_mut("blocked-writer").unwrap().writer =
+            Arc::new(AsyncMutex::new(Box::new(PausedWriter {
+                started: Some(started),
+                release: resume,
+            })));
+        let writing_manager = manager.clone();
+        let write = tokio::spawn(async move { writing_manager.write("blocked-writer", "input").await });
+        tokio::time::timeout(std::time::Duration::from_secs(3), writing)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(manager.list()[0].id, "blocked-writer");
+        assert!(!write.is_finished());
+        release.send(()).unwrap();
+        write.await.unwrap().unwrap();
+        manager.kill("blocked-writer").unwrap();
+    }
 
     #[test]
     fn append_tail_never_leaks_partial_sgr_or_loses_alt_screen() {

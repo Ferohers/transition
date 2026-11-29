@@ -108053,7 +108053,9 @@ function FileChip({ path }) {
     "button",
     {
       type: "button",
-      onClick: greyed ? void 0 : () => openFileInIde(path),
+      onClick: greyed ? void 0 : async () => {
+        if (await openFileInIde(path, void 0, void 0, true) === false) pathLinkFailed();
+      },
       title: there ? t2("pro.cloud.agent.ideOff", { office: there.name }) : greyed ? t2("pro.office.notYet.sentence") : path,
       "aria-disabled": greyed || void 0,
       "data-greyed": greyed || void 0,

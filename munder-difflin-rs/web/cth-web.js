@@ -442,7 +442,7 @@
   }
 
   function isDetachedIdeAlive() {
-    if (detachedIdeWin && !detachedIdeWin.closed) return true;
+    if (detachedIdeWin) return !detachedIdeWin.closed;
     try {
       const st = readIdeStoredState();
       if (!st?.detached) return false;
@@ -472,9 +472,14 @@
         if (isIdeWindowPage) emitLocal('ide:collect', null);
       } else if (msg.type === 'ide:closed') {
         if (!isIdeWindowPage) {
-          detachedIdeWin = null;
-          writeIdeStoredState({ detached: false, handoff: null, at: Date.now() });
-          emitLocal('ide:attached', null);
+          // A reload also sends pagehide. Keep the handoff while the window
+          // exists or its new document has resumed the heartbeat.
+          setTimeout(() => {
+            if (isDetachedIdeAlive() || !readIdeStoredState()?.detached) return;
+            detachedIdeWin = null;
+            writeIdeStoredState({ detached: false, handoff: null, at: Date.now() });
+            emitLocal('ide:attached', null);
+          }, detachedIdeWin ? 500 : 10000);
         }
       }
     };
@@ -488,11 +493,9 @@
     setInterval(touchAlive, 2000);
     window.addEventListener('pagehide', () => {
       if (closingViaAttach) return;
-      try {
-        window.localStorage.removeItem(IDE_ALIVE_KEY);
-        writeIdeStoredState({ detached: false, handoff: null, at: Date.now() });
+      if (readIdeStoredState()?.detached) {
         ideChannel?.postMessage({ type: 'ide:closed' });
-      } catch {}
+      }
     });
   }
 
@@ -1713,6 +1716,11 @@
       } catch {
         return Promise.resolve({ ok: false, reason: 'open-failed' });
       }
+    },
+    ideSaveDetachedHandoff: (handoff) => {
+      if (!isIdeWindowPage || closingViaAttach) return;
+      const state = readIdeStoredState();
+      if (state?.detached) writeIdeStoredState({ ...state, handoff });
     },
     ideWindowState: () => {
       const st = readIdeStoredState();

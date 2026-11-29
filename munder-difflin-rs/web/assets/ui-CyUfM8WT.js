@@ -1409,12 +1409,12 @@ function filePathsIn(text) {
   if (!text) return [];
   const out = [];
   const seen = /* @__PURE__ */ new Set();
-  const re = /(?:\/[A-Za-z0-9._~@%+][A-Za-z0-9._~@%+-]*)+\.[A-Za-z0-9]{1,8}/g;
+  const re = /`((?:(?:\.\/)?hive\/projects\/|~?\/)[^`\r\n]+\.[A-Za-z0-9]{1,8})`|(?:\.\/)?hive\/projects\/(?:[A-Za-z0-9._~@%+-]+\/)*[A-Za-z0-9._~@%+-]+\.[A-Za-z0-9]{1,8}|~?(?:\/[A-Za-z0-9._~@%+][A-Za-z0-9._~@%+-]*)+\.[A-Za-z0-9]{1,8}/g;
   let m;
   while ((m = re.exec(text)) !== null) {
     const before = m.index > 0 ? text[m.index - 1] : "";
-    if (before === "/" || before === ":") continue;
-    const path = m[0].replace(/[.,;:)\]}'"`]+$/, "");
+    if (/[\w./:~@%+-]/.test(before)) continue;
+    const path = (m[1] ?? m[0]).replace(/^\.\//, "");
     if (path.length < 4 || seen.has(path)) continue;
     seen.add(path);
     out.push(path);
@@ -4391,10 +4391,28 @@ const useStore = create((set2, get) => ({
     const id = restoreFocus(s.prefersFocusMode, s.fullscreenAgentId, s.agents, s.selectedId);
     return id === s.fullscreenAgentId ? s : { fullscreenAgentId: id };
   }),
-  openFileInIde: async (path, location, root) => {
-    const absPath = windowPathOf(OFFICE_WINDOW.office, path);
+  openFileInIde: async (path, location, root, checkFile = false) => {
+    let absPath = windowPathOf(OFFICE_WINDOW.office, path);
     if (!absPath) return;
     const request = ++ideRequest;
+    if (checkFile) {
+      const relativeProjectPath = absPath.startsWith("hive/projects/");
+      try {
+        if (relativeProjectPath) {
+          if (absPath.split("/").some((part) => part === "." || part === "..")) return false;
+          const home = (await window.cth.getConfig())?.harnessHome;
+          if (!home) return request === ideRequest ? false : void 0;
+          absPath = home.replace(/\/+$/, "") + "/" + absPath;
+        }
+        if (request !== ideRequest) return;
+        const hit = await window.cth.statAbs(absPath);
+        if (request !== ideRequest) return;
+        if (!hit?.isFile) return false;
+        absPath = hit.path;
+      } catch {
+        return request === ideRequest ? false : void 0;
+      }
+    }
     let project = projectHolding(absPath, root ? windowPathOf(OFFICE_WINDOW.office, root) : null);
     if (!project && !looksLikeCloudPath(absPath) && !OFFICE_WINDOW.inOffice) {
       const snapshot = await window.cth.projectsList?.().catch(() => null);
@@ -4406,6 +4424,7 @@ const useStore = create((set2, get) => ({
     if (request !== ideRequest) return;
     const s = get();
     const owner = ownerOfPath(s.agents, absPath);
+    if (checkFile && !project && !owner) return false;
     const agentId = project ? null : owner?.id ?? null;
     const local = () => {
       if (request !== ideRequest) return;

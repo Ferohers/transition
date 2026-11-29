@@ -816,7 +816,7 @@ async fn pty_write(
     State(state): State<AppState>,
     Json(req): Json<PtyWriteReq>,
 ) -> Json<serde_json::Value> {
-    match state.pty.write(&req.id, &req.data) {
+    match state.pty.write(&req.id, &req.data).await {
         Ok(()) => Json(serde_json::json!({ "ok": true })),
         Err(e) => Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
     }
@@ -1235,9 +1235,9 @@ async fn handle_ws_pty(mut socket: WebSocket, state: AppState, id: String, mut c
                     Some(Ok(Message::Text(txt))) => {
                         let Ok(_maintenance) = state.maintenance.try_read() else { continue };
                         match serde_json::from_str::<PtyWsInput>(&txt) {
-                            Ok(PtyWsInput::Input { data }) => { let _ = state.pty.write(&id, &data); }
+                            Ok(PtyWsInput::Input { data }) => { let _ = state.pty.write(&id, &data).await; }
                             Ok(PtyWsInput::Resize { cols, rows }) => { let _ = state.pty.resize(&id, cols, rows); }
-                            Err(_) => { let _ = state.pty.write(&id, &txt); }
+                            Err(_) => { let _ = state.pty.write(&id, &txt).await; }
                         }
                     }
                     Some(Ok(Message::Ping(bytes))) => {
@@ -1290,12 +1290,12 @@ async fn index_html() -> impl IntoResponse {
     ([(axum::http::header::CACHE_CONTROL, "no-store")], Html(html))
 }
 
-async fn ide_html() -> Html<String> {
+async fn ide_html() -> impl IntoResponse {
     let p = web_root().join("ide.html");
-    match tokio::fs::read_to_string(&p).await {
-        Ok(html) => Html(html),
-        Err(_) => Html("<!doctype html><body>IDE bundle missing</body>".to_string()),
-    }
+    let html = tokio::fs::read_to_string(&p)
+        .await
+        .unwrap_or_else(|_| "<!doctype html><body>IDE bundle missing</body>".to_string());
+    ([(axum::http::header::CACHE_CONTROL, "no-store")], Html(html))
 }
 
 async fn cth_web_js() -> impl IntoResponse {
@@ -1375,9 +1375,11 @@ fn build_router_with_origin(
         .route("/ide", get(ide_html))
         .route("/ide.html", get(ide_html))
         .route("/cth-web.js", get(cth_web_js))
+        .route("/cth-web-20261129-3.js", get(cth_web_js))
         .route("/cth-web-20261129-2.js", get(cth_web_js))
         .route("/static/styles.css", get(assets_styles))
         .route("/static/app.js", get(assets_app_js))
+        .nest_service("/assets-20261129-3", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261129-2", ServeDir::new(&assets_dir))
         .nest_service("/assets", ServeDir::new(assets_dir))
         .route("/health", get(health))
@@ -2417,6 +2419,29 @@ mod tests {
             serde_json::from_slice(&axum::body::to_bytes(mail_res.into_body(), usize::MAX).await.unwrap())
                 .unwrap();
         assert_eq!(mail_json["god"]["count"], 1);
+        for (cursor, expect_unread) in [
+            (serde_json::json!(0), true),
+            (serde_json::json!("1970-01-01T00:00:00Z"), true),
+            (serde_json::json!("9999-01-01T00:00:00Z"), false),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/api/v1/hive/human-mail-since")
+                        .header("content-type", "application/json")
+                        .body(Body::from(serde_json::json!({ "god": cursor }).to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let payload: serde_json::Value =
+                serde_json::from_slice(&axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                    .unwrap();
+            assert_eq!(payload["god"]["count"].as_u64().unwrap_or(0), u64::from(expect_unread));
+        }
 
         // 8. tools/status includes opencode.
         let tools_res = app

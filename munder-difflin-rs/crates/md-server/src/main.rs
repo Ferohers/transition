@@ -1069,10 +1069,23 @@ async fn ws_events(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl 
     ws.on_upgrade(move |socket| handle_ws_events(socket, state))
 }
 
+fn websocket_heartbeat() -> tokio::time::Interval {
+    let period = std::time::Duration::from_secs(20);
+    let mut heartbeat = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    heartbeat
+}
+
 async fn handle_ws_events(mut socket: WebSocket, state: AppState) {
     let mut rx = state.events_tx.subscribe();
+    let mut heartbeat = websocket_heartbeat();
     loop {
         tokio::select! {
+            _ = heartbeat.tick() => {
+                if socket.send(Message::Ping(Vec::new().into())).await.is_err() {
+                    break;
+                }
+            }
             evt = rx.recv() => {
                 match evt {
                     Ok(ev) => {
@@ -1184,8 +1197,14 @@ async fn handle_ws_pty(mut socket: WebSocket, state: AppState, id: String, mut c
     {
         return;
     }
+    let mut heartbeat = websocket_heartbeat();
     loop {
         tokio::select! {
+            _ = heartbeat.tick() => {
+                if socket.send(Message::Ping(Vec::new().into())).await.is_err() {
+                    break;
+                }
+            }
             evt = rx.recv() => {
                 match evt {
                     Ok(PtyEvent::Data { id: ev_id, data, stream_id, offset, generation }) if ev_id == id => {
@@ -1375,10 +1394,12 @@ fn build_router_with_origin(
         .route("/ide", get(ide_html))
         .route("/ide.html", get(ide_html))
         .route("/cth-web.js", get(cth_web_js))
+        .route("/cth-web-20261129-4.js", get(cth_web_js))
         .route("/cth-web-20261129-3.js", get(cth_web_js))
         .route("/cth-web-20261129-2.js", get(cth_web_js))
         .route("/static/styles.css", get(assets_styles))
         .route("/static/app.js", get(assets_app_js))
+        .nest_service("/assets-20261129-5", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261129-4", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261129-3", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261129-2", ServeDir::new(&assets_dir))

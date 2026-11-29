@@ -276,9 +276,19 @@
     }
   }
 
+  function reconnectDelay(retry, openedAt, initialDelay) {
+    if (openedAt !== null && performance.now() - openedAt >= 15000) retry.backoff = initialDelay;
+    const delay = retry.backoff;
+    retry.backoff = Math.min(15000, delay * 2);
+    return delay + Math.random() * delay / 4;
+  }
+
+  const eventsRetry = { backoff: 1000 };
   function connectEventsWs() {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${proto}//${location.host}/ws/events`);
+    let openedAt = null;
+    ws.onopen = () => { openedAt = performance.now(); };
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);
@@ -323,7 +333,7 @@
         }
       } catch {}
     };
-    ws.onclose = () => setTimeout(connectEventsWs, 1500);
+    ws.onclose = () => setTimeout(connectEventsWs, reconnectDelay(eventsRetry, openedAt, 1000));
   }
   connectEventsWs();
   req('/api/v1/config').then(refreshNotificationSetting).catch(() => {});
@@ -336,7 +346,8 @@
       : '';
     const ws = new WebSocket(`${proto}//${location.host}/ws/pty/${encodeURIComponent(id)}${cursor}`);
     subscription.socket = ws;
-    ws.onopen = () => { subscription.backoff = 500; };
+    let openedAt = null;
+    ws.onopen = () => { openedAt = performance.now(); };
     ws.onmessage = (ev) => {
       if (ptySockets.get(id) !== subscription) return;
       let msg;
@@ -365,8 +376,7 @@
       if (ptySockets.get(id) !== subscription) return;
       subscription.timer = setTimeout(() => {
         if (ptySockets.get(id) === subscription) connectPtySocket(id, subscription);
-      }, subscription.backoff);
-      subscription.backoff = Math.min(10000, subscription.backoff * 2);
+      }, reconnectDelay(subscription, openedAt, 500));
     };
   }
 

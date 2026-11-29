@@ -16428,7 +16428,14 @@ function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen
       }).catch(() => {
       });
     }
-    const ro = new ResizeObserver(() => tryFit(initialFitDone ? false : firstPlace));
+    let fitFrame = 0;
+    const ro = new ResizeObserver(() => {
+      if (fitFrame) return;
+      fitFrame = requestAnimationFrame(() => {
+        fitFrame = 0;
+        tryFit(initialFitDone ? false : firstPlace);
+      });
+    });
     ro.observe(container);
     const onWinResize = () => tryFit(false);
     window.addEventListener("resize", onWinResize);
@@ -16440,6 +16447,7 @@ function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen
     window.addEventListener("focus", onWake);
     return () => {
       retries.forEach(clearTimeout);
+      cancelAnimationFrame(fitFrame);
       resizeCoalescers.get(ptyId)?.flush();
       resizeCoalescers.delete(ptyId);
       ro.disconnect();
@@ -146338,10 +146346,18 @@ function LimitsChip({ skin }) {
   reactExports.useLayoutEffect(fitNow);
   reactExports.useEffect(() => {
     const bar = root2.current?.closest("[data-pro-topbar]");
-    const observer = bar ? new ResizeObserver(fitNow) : null;
+    let fitFrame = 0;
+    const observer = bar ? new ResizeObserver(() => {
+      if (fitFrame) return;
+      fitFrame = requestAnimationFrame(() => {
+        fitFrame = 0;
+        fitNow();
+      });
+    }) : null;
     observer?.observe(bar);
     window.addEventListener("resize", fitNow);
     return () => {
+      cancelAnimationFrame(fitFrame);
       observer?.disconnect();
       window.removeEventListener("resize", fitNow);
     };

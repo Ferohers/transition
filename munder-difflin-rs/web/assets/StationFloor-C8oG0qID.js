@@ -27066,6 +27066,14 @@ class Camera {
     this.nudgeElapsed = 0;
     this.nudgeDuration = duration / 1e3;
   }
+  snapToTarget() {
+    this.currentX = this.targetX;
+    this.currentY = this.targetY;
+    this.currentZoom = this.targetZoom;
+    this.nudgeDuration = 0;
+    this.nudgeOffsetX = 0;
+    this.nudgeOffsetY = 0;
+  }
   update(dt) {
     if (this.settle) {
       this.settleStep(dt);
@@ -29804,7 +29812,7 @@ function bindHiveBubbles(app, bubbles) {
 function bubbleThoughts(agents, words, officeAsleep) {
   return agents.map((agent) => ({ id: agent.id, thought: activityThought(agent, words, officeAsleep) }));
 }
-function StationFloor({ pack, onSpots, dataFeed }) {
+function StationFloor({ pack, onPage, onSpots, dataFeed }) {
   const { t: t2, i18n } = useTranslation();
   const spotsRef = reactExports.useRef(onSpots);
   spotsRef.current = onSpots;
@@ -30221,6 +30229,7 @@ function StationFloor({ pack, onSpots, dataFeed }) {
       camera.setFrame(frame0);
       camera.setViewSize(app.screen.width, app.screen.height);
       camera.fitToScreen();
+      if (onPage) camera.snapToTarget();
       const cd = pack.manifest.coffee?.cooldown;
       const exchanges = pack.exchanges ?? ownTalks(pack.ownExchanges, i18n.language);
       const ownPlan = pack.ownPlan, stopKind = /* @__PURE__ */ new Map();
@@ -30723,6 +30732,10 @@ function StationFloor({ pack, onSpots, dataFeed }) {
           if (width === 0 || height === 0) continue;
           app.renderer?.resize(width, height);
           camera.setViewSize(width, height);
+          if (onPage && !camera.manualOverride) {
+            camera.snapToTarget();
+            camera.update(0);
+          }
           drawOnceWhilePaused(app.ticker, pausedRef.current);
         }
       });

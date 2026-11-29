@@ -3085,7 +3085,7 @@ function OfficeFloor({ onPage, onCannotDraw, onFallback, onSpots } = {}) {
     onFallback?.(name, named);
   }, [name, named, onFallback]);
   if (wantsPack && (!state || state.id !== officeTheme)) return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: "100%", height: "100%", background: hex(colors.ink[900]) } });
-  if (state?.pack) return /* @__PURE__ */ jsxRuntimeExports.jsx(StationFloor, { pack: state.pack, onSpots, dataFeed: openFloorDataFeed });
+  if (state?.pack) return /* @__PURE__ */ jsxRuntimeExports.jsx(StationFloor, { pack: state.pack, onPage, onSpots, dataFeed: openFloorDataFeed });
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "relative", width: "100%", height: "100%" }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeScene, { onPage, onCannotDraw, onSpots, onThemeFailed: setSceneFailed }),
     name && !onFallback && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", style: { position: "absolute", left: 8, bottom: 8, right: 8, padding: "6px 10px", background: "rgba(20,16,24,0.85)", color: "#ffd0b5", fontFamily: "monospace", fontSize: 12, pointerEvents: "none" }, children: t("stationFloor.packFailed", { name }) })
@@ -3246,6 +3246,7 @@ function OfficeScene({ onPage, onCannotDraw, onSpots, onThemeFailed }) {
       }
       camera.setViewSize(app.screen.width, app.screen.height);
       camera.fitToScreen();
+      if (onPage) camera.snapToTarget();
       const calTs = mapRenderer.tileSize;
       const calG = new Graphics();
       calG.eventMode = "static";
@@ -4540,6 +4541,10 @@ function OfficeScene({ onPage, onCannotDraw, onSpots, onThemeFailed }) {
           if (width === 0 || height === 0) continue;
           app.renderer?.resize(width, height);
           camera.setViewSize(width, height);
+          if (onPage && !camera.manualOverride) {
+            camera.snapToTarget();
+            camera.update(0);
+          }
           drawSettledWhilePaused(app.ticker, camera, pausedRef.current);
         }
       });

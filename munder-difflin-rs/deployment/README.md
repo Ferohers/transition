@@ -47,6 +47,27 @@ creation API use the active workspace's `hive/projects` directory. The
 mount also holds app data and provider logins. Mounting the parent allows
 the backup restore operation to replace workspace directories atomically.
 
+### Authorize an OpenCode MCP server from your Mac
+
+After adding the MCP server to the remote OpenCode configuration, run this from
+the repository on your Mac with Python 3 and your existing SSH access to
+`tr.iz.ci`.
+
+```sh
+python3 munder-difflin-rs/deployment/mcp-auth.py canva
+```
+
+Replace `canva` with the configured name of the MCP server. Open the printed
+approval link in a browser on the same Mac while the command is still running.
+OpenCode allows five minutes to approve. The command relays the callback over SSH
+directly to `remote-ai-app-1`, checks that OpenCode reports the server connected,
+and closes the local listener. Keep the callback URL in the browser because it
+contains a one-time authorization code.
+
+This helper uses the default OpenCode v1 callback at
+`127.0.0.1:19876/mcp/oauth/callback`. If a previous sign-in is still using the
+port, finish it or let it expire before starting a new one.
+
 ### Move an existing installation from the named volume
 
 With the old Compose file still in place, stop the app and copy its home into

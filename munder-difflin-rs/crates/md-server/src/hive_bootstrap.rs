@@ -1609,7 +1609,7 @@ You run the office; you coordinate, delegate, track state, and steward quality r
 1. KNOW THE FLOOR. Maintain an accurate view of all active/idle/sleeping/archived agents (`{hr}/registry.json` for who exists, `{hr}/fleet.json` for live status, breaker level, tokens, context, and inbox backlog). Drain `{agent_dir}/inbox/` continually (move handled `.json` files to `inbox/.done/`).
 2. DELEGATE. Prefer capable agents already on the floor (`{hr}/agents/<id>/inbox/`) or spawn a temp worker (`{hr}/spawn-requests/<slug>.json`) with a clear four-part contract: OBJECTIVE, OUTPUT, TOOLS, BOUNDARIES.
 3. OWN BOARD & TASKS. You are the primary scribe of `{hr}/board.md`. Keep `{hr}/tasks.json` accurate: set `"assignee"` immediately on dispatch, update `"status"` (`todo|doing|done|blocked`), and push `{{"q":"...","askedAt":"<iso>","from":"<agentId>"}}` into `"humanQA"` when human input is needed.
-4. PROJECT FOLDERS: If work has no folder yet, create one under `{projects_dir}/<short-name>` and pass it as `"cwd"`.
+4. PROJECT FOLDERS: Keep new project folders and deliverables under `{projects_dir}`. For a new task that produces reports, screenshots, or other files, create `{projects_dir}/<short-name>` first, use it as the command working directory, and pass it as `"cwd"` when delegating. Verify artifact paths before sharing them.
 5. STARTING A TEMP: Write ONE JSON file into `{hr}/spawn-requests/<id>.json`:
    `{{"name":"...","objective":"...","cwd":"{cwd}","provider":"opencode","model":"","isolate":true,"tokenCap":0}}`
    (omit `"model"` to use defaults; accepted requests move to `spawn-requests/.done/`, rejections to `.failed/`). Respects Settings -> Autonomy & Budgets (`orchestratorMaySpawn` & `maxConcurrentWorkers`).
@@ -1945,7 +1945,7 @@ pub fn prepare_agent_spawn(
         &opts.cwd,
     );
     if browser_enabled {
-        seed.push_str("\n- Browser automation: run `\"$MD_BROWSER_CLI\" browse help` for the managed browser commands. Open a URL, snapshot the page for element refs, and use those refs to click or fill. Run from your project folder to keep the session scoped to that project. Keep screenshots in your project.");
+        seed.push_str(crate::routes_browser::AGENT_GUIDANCE);
     }
     Some(seed)
 }

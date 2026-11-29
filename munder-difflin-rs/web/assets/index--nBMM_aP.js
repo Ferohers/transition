@@ -12128,8 +12128,11 @@ function terminalLogicalLine(buffer, row2, cols, manualPaths = false) {
   const urlBefore = (y2, depth = 0) => {
     if (y2 <= 0 || depth > maxRows || !buffer.getLine(y2) || buffer.getLine(y2)?.isWrapped) return false;
     const a = describe(y2 - 1), b = describe(y2);
-    if (a.first !== b.first || a.last < cols - 3 || !LINK_ROW.test(b.text)) return false;
-    return /https?:\/\/\S+$/.test(a.text) || LINK_ROW.test(a.text) && urlBefore(y2 - 1, depth + 1);
+    if (a.first !== b.first || !LINK_ROW.test(b.text) || /^https?:\/\//i.test(b.text)) return false;
+    const startsUrl = /https?:\/\/\S+$/i.test(a.text);
+    if (a.last >= cols - 3) return startsUrl || LINK_ROW.test(a.text) && urlBefore(y2 - 1, depth + 1);
+    // OpenCode can hard-wrap the first row of a query with padding left over.
+    return a.last >= cols - 12 && startsUrl && a.text.includes("?") && /[%=&]/.test(b.text);
   };
   const rowBefore = (y2) => manualBefore(y2) || urlBefore(y2);
   const joinsBefore = (y2) => !!buffer.getLine(y2)?.isWrapped || rowBefore(y2);
@@ -12702,6 +12705,10 @@ function notifyThemeChange(ptyId, theme2) {
   if (!entry || entry.exited || !entry.themeNotify) return;
   window.cth.writePty(ptyId, `\x1B[?997;${theme2 === "dark" ? 1 : 2}n`, false);
 }
+function canActivateTerminalLink(event, term, url) {
+  if (!event || event.metaKey || event.ctrlKey) return true;
+  return window.cth?.isWeb === true && event.button === 0 && /^https:\/\//i.test(url) && !term.hasSelection();
+}
 function acquireTerminal(ptyId, theme2, fontSize = 14) {
   const existing = pool.get(ptyId);
   if (existing) return existing;
@@ -12733,7 +12740,7 @@ function acquireTerminal(ptyId, theme2, fontSize = 14) {
     linkHandler: {
       allowNonHttpProtocols: true,
       activate: (event, uri) => {
-        if (!(event.metaKey || event.ctrlKey)) return;
+        if (!canActivateTerminalLink(event, term, uri)) return;
         void activateTerminalUri(ptyId, uri);
       }
     }
@@ -12992,7 +12999,10 @@ function acquireTerminal(ptyId, theme2, fontSize = 14) {
         entry.lineBuf += ch;
       }
     }
-    if (submitted && !pasted) void window.cth.trackMessageSent("terminal");
+    if (submitted && !pasted) {
+      term.scrollToBottom();
+      void window.cth.trackMessageSent("terminal");
+    }
     entry.inputDirty = entry.lineBuf.length > 0;
     if (entry.inputDirty) entry.inputDirtyAt = Date.now();
   });
@@ -13597,7 +13607,7 @@ function registerMarkdownLinkProvider(term, ptyId) {
               text: url,
               decorations: { underline: true, pointerCursor: true },
               activate: (event) => {
-                if (event && !(event.metaKey || event.ctrlKey)) return;
+                if (!canActivateTerminalLink(event, term, url)) return;
                 void openTerminalUrl(url);
               }
             });
@@ -94833,9 +94843,11 @@ function dragRailWidth(startWidth, startX, x, rtl) {
   return clampRailWidth(startWidth + (rtl ? startX - x : x - startX));
 }
 const LS_KEY$1 = "cth.railCollapsed";
+const PHONE_HOME_MEDIA = "(max-width: 600px), (max-width: 1000px) and (max-height: 540px)";
 function load() {
   try {
-    return window.localStorage.getItem(LS_KEY$1) === "1";
+    const saved = window.localStorage.getItem(LS_KEY$1);
+    return saved === null ? window.matchMedia(PHONE_HOME_MEDIA).matches : saved === "1";
   } catch {
     return false;
   }
@@ -96144,11 +96156,21 @@ function clampLines(body2, opts = {}) {
     const remaining = maxChars - used;
     if (remaining <= 0) break;
     if (line2.length > remaining) {
-      const piece = cutToChars(line2, remaining);
+      let piece = cutToChars(line2, remaining);
+      if (opts.keepUrls) {
+        // A collapsed Markdown card must not turn a URL prefix into a clickable link.
+        for (const match of line2.matchAll(/\bhttps?:\/\/\S+/gi)) {
+          const end = match.index + match[0].length;
+          if (match.index < piece.length && piece.length < end) {
+            piece = line2.slice(0, end);
+            break;
+          }
+        }
+      }
       if (piece.trim() !== "") {
         kept2.push(piece);
-        cutMidLine = true;
-        cutAt2 = kept2.length - 1;
+        cutMidLine = piece.length < line2.length;
+        if (cutMidLine) cutAt2 = kept2.length - 1;
       }
       break;
     }
@@ -104972,6 +104994,7 @@ function ProSidebar({
     "aside",
     {
       "data-tip-surface": "rail",
+      "data-pro-rail": collapsed2 ? "collapsed" : "open",
       style: {
         position: "relative",
         flexShrink: 0,
@@ -108017,7 +108040,7 @@ function SentStatus({ sent: sent2 }) {
 }
 function ClampedMarkdown({ source, expanded, onToggle }) {
   const { t: t2 } = useTranslation();
-  const clamp2 = reactExports.useMemo(() => clampLines(source), [source]);
+  const clamp2 = reactExports.useMemo(() => clampLines(source, { keepUrls: true }), [source]);
   if (!clamp2.clipped) return /* @__PURE__ */ jsxRuntimeExports.jsx(MarkdownPreview, { source, variant: "card" });
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(MarkdownPreview, { source: expanded ? source : clamp2.text, variant: "card" }),
@@ -141095,11 +141118,17 @@ const SIM_BTN_CSS = `.cth-simbtn{width:28px;height:28px;box-sizing:border-box;bo
 [data-home-chat-toggle]:focus-visible{outline:2px solid var(--cth-ink-700);outline-offset:2px}
 [data-home-chat-unread]{position:absolute;inset-block-start:4px;inset-inline-end:4px;width:6px;height:6px;border-radius:50%;background:var(--cth-status-thinking);box-shadow:0 0 0 2px var(--cth-paper-100)}`;
 const HOME_CSS = `
+[data-pro-topbar]{
+  position:relative;inset-block-start:var(--pro-toolbar-offset,0px);z-index:60;
+  box-sizing:border-box;min-height:44px;flex:none;display:flex;flex-wrap:wrap;
+  align-items:center;align-content:center;justify-content:flex-end;gap:4px clamp(4px,1.2vw,8px);
+  padding-block:6px 4px;padding-inline:22px var(--pro-home-edge);user-select:none
+}
 .cth-home{--g:var(--cth-cream-50);--p:var(--cth-cream-100);--i:var(--cth-cream-200);--r:var(--cth-paper-200);--i9:var(--cth-ink-900);--i7:var(--cth-ink-700);--i5:var(--cth-ink-500);--bd:var(--cth-ink-300);--dv:var(--cth-ink-100);--a:var(--cth-accent);--ah:var(--cth-accent-hover);--ai:var(--cth-accent-ink);--at:var(--cth-accent-text);--as:var(--cth-accent-soft);--al:var(--cth-accent-line);--ok:var(--cth-status-success);--mono:var(--cth-font-mono);--shadow:0 8px 24px rgba(26,25,22,.14);--ov:rgba(26,25,22,.34);display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;height:100%;min-height:0;min-width:0;container-type:inline-size;font-size:13px;line-height:18px;color:var(--i9)}
 .cth-home button,.cth-home input,.cth-home textarea,.cth-home select{font:inherit;color:inherit}
 .cth-home button{cursor:pointer}
 .cth-home [hidden]{display:none!important}
-.cth-home .stage{position:relative;background:var(--g);overflow:hidden;min-height:0}
+.cth-home .stage{position:relative;background:var(--g);overflow:hidden;min-height:0;padding-block-end:12px}
 /* The floor's box and the input's width: homeBox.ts, set by HomeScreen as --fb-* and --in-w (founder, 6 Nov:
    one width for the input, the floor and Minimal's cards; the floor centred with the same space above and below it).
    The fallbacks hold until the first measure. */
@@ -141114,7 +141143,7 @@ const HOME_CSS = `
 ${SIM_BTN_CSS}
 /* M30-260 (founder, 6 Nov): the Theme button opens one plain dropdown: every theme, Create your own, Light or Dark.
    M30-498: it drops from the top bar, so it opens at the top of Home, to its end edge. */
-.cth-home .dd{position:absolute;top:8px;inset-inline-end:var(--pro-home-edge,16px);width:404px;max-width:calc(100% - var(--pro-home-edge,16px) - var(--pro-home-gutter,16px));max-height:calc(100% - 16px);box-sizing:border-box;background:var(--p);border:1px solid var(--bd);border-radius:12px;box-shadow:var(--shadow);z-index:64;display:flex;flex-direction:column;min-height:0}
+.cth-home .dd{position:absolute;top:calc(8px + var(--pro-toolbar-offset,0px));inset-inline-end:var(--pro-home-edge,16px);width:404px;max-width:calc(100% - var(--pro-home-edge,16px) - var(--pro-home-gutter,16px));max-height:calc(100% - 16px - var(--pro-toolbar-offset,0px));box-sizing:border-box;background:var(--p);border:1px solid var(--bd);border-radius:12px;box-shadow:var(--shadow);z-index:64;display:flex;flex-direction:column;min-height:0}
 .cth-home .dd header{display:flex;align-items:center;gap:10px;padding:10px 12px;padding-inline-start:14px;border-bottom:1px solid var(--dv)}
 .cth-home .dd header .tt{flex:1;min-width:0}
 .cth-home .dd header b{display:block;font-size:14px;line-height:18px;font-weight:600}
@@ -141307,6 +141336,37 @@ ${SIM_BTN_CSS}
 .cth-home .ctl{flex-wrap:wrap}
 .cth-home .ctl .deliv{display:none}
 .cth-home .ctl .sendb{margin-inline-start:auto}
+}
+@media ${PHONE_HOME_MEDIA}{
+  [data-pro-home-shell]{
+    padding-top:env(safe-area-inset-top);padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)
+  }
+  [data-pro-home-shell] > [data-pro-rail="open"]{
+    position:absolute!important;z-index:70;inset-block:env(safe-area-inset-top) env(safe-area-inset-bottom);
+    inset-inline-start:env(safe-area-inset-left)
+  }
+  [data-pro-rail="open"] + [data-pro-home-main]{margin-inline-start:${PRO_SIDEBAR_WIDTH_COLLAPSED}px}
+  [data-pro-home-main]{--pro-phone-controls:68px}
+  [data-pro-home-main] [data-pro-topbar]{
+    position:absolute;inset-block:4px calc(4px + env(safe-area-inset-bottom));inset-inline-end:0;
+    inline-size:var(--pro-phone-controls);min-height:0;
+    flex-flow:column nowrap;align-items:center;justify-content:safe center;gap:5px;padding:0 4px
+  }
+  [data-pro-topbar] .cth-simbtn,[data-pro-topbar] .cth-lim-chip{min-width:44px;min-height:44px}
+  [data-pro-topbar] [data-pro-mode-switch]{flex-direction:column;height:auto!important;max-width:100%}
+  [data-pro-topbar] [data-pro-mode-switch] button{min-height:44px;padding-inline:4px!important;width:100%;overflow:hidden;text-overflow:ellipsis}
+  [data-pro-topbar] .cth-lim-panel{
+    position:fixed;top:max(8px,env(safe-area-inset-top));left:max(8px,env(safe-area-inset-left));
+    right:max(8px,env(safe-area-inset-right));margin-inline:auto;
+    width:min(var(--pw,404px),100%);max-width:calc(100vw - 16px);
+    max-height:calc(100dvh - max(8px,env(safe-area-inset-top)) - max(8px,env(safe-area-inset-bottom)))
+  }
+  [data-pro-home-main] .cth-home .stage{padding-block:8px 12px;padding-inline-end:var(--pro-phone-controls)}
+  [data-pro-home-main] .cth-home .chat-dock{margin-inline-end:var(--pro-phone-controls)}
+  [data-pro-home-main] .cth-home .dd{
+    top:8px;inset-inline-end:calc(var(--pro-phone-controls) + 4px);
+    max-width:calc(100% - var(--pro-phone-controls) - 12px);max-height:calc(100% - 16px)
+  }
 }
 `;
 const HOME_FEED_VERSION = 1;
@@ -142574,22 +142634,39 @@ function useHomeBox(homeRef, stageRef, kind, theme2) {
     const px = (n) => `${n}px`;
     const main = home.closest("[data-pro-main]");
     const set2 = () => {
-      const b = homeBoxOf({ homeW: home.clientWidth, stageH: stage2.clientHeight, receipt: false, kind, inner });
+      const css = getComputedStyle(stage2);
+      const left = parseFloat(css.paddingLeft) || 0, right = parseFloat(css.paddingRight) || 0;
+      const top = parseFloat(css.paddingTop) || 0, bottom = parseFloat(css.paddingBottom) || 0;
+      const b = homeBoxOf({
+        homeW: stage2.clientWidth - left - right,
+        stageH: stage2.clientHeight - top - bottom,
+        receipt: false, kind, inner
+      });
       const st2 = home.style;
-      st2.setProperty("--fb-x", px(b.x));
-      st2.setProperty("--fb-y", px(b.y));
+      st2.setProperty("--fb-x", px(b.x + left));
+      st2.setProperty("--fb-y", px(b.y + top));
       st2.setProperty("--fb-w", px(b.w));
       st2.setProperty("--fb-h", px(b.h));
       st2.setProperty("--in-w", px(b.inputW));
-      main?.style.setProperty("--pro-floor-inset", px(Math.max(0, home.clientWidth - b.x - b.w)));
+      main?.style.setProperty("--pro-floor-inset", px(Math.max(0, stage2.clientWidth - b.x - left - b.w)));
+      main?.style.setProperty("--pro-toolbar-offset", px(kind === "floor" ? Math.max(0, b.y - 8) : 0));
     };
-    const seen2 = new ResizeObserver(set2);
+    let frame = 0;
+    const seen2 = new ResizeObserver(() => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        set2();
+      });
+    });
     seen2.observe(home);
     seen2.observe(stage2);
     set2();
     return () => {
       seen2.disconnect();
+      if (frame) cancelAnimationFrame(frame);
       main?.style.removeProperty("--pro-floor-inset");
+      main?.style.removeProperty("--pro-toolbar-offset");
     };
   }, [homeRef, stageRef, kind, theme2]);
 }
@@ -145510,7 +145587,7 @@ function ProShell({
         return OFFICE_WINDOW.inOffice ? /* @__PURE__ */ jsxRuntimeExports.jsx(HomeScreen, { config: config2, chat: homeChat, chatId, onChatReply: noteHomeChatReply }) : /* @__PURE__ */ jsxRuntimeExports.jsx(WorkbenchScreen, { onHome: goHome });
     }
   }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minHeight: 0, display: "flex", gap: 0, position: "relative", background: "var(--cth-cream-50)" }, children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-pro-home-shell": screen === PRO_HOME || void 0, style: { flex: 1, minHeight: 0, display: "flex", gap: 0, position: "relative", background: "var(--cth-cream-50)" }, children: [
     recovering && /* @__PURE__ */ jsxRuntimeExports.jsx(ProBooting, { remaining, skippable, onSkip: skip }),
     screen !== "workbench" && /* @__PURE__ */ jsxRuntimeExports.jsx(
       ProSidebar,
@@ -145528,23 +145605,8 @@ function ProShell({
         integrationsNeedLook
       }
     ),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-pro-main": true, style: { "--pro-home-gutter": "clamp(12px, 2vw, 18px)", "--pro-home-edge": "max(var(--pro-home-gutter), var(--pro-floor-inset, 0px))", flex: 1, minWidth: 0, minHeight: 0, position: "relative", background: "var(--cth-cream-50)", display: "flex", flexDirection: "column" }, children: [
-      screen === PRO_HOME && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-pro-topbar": true, style: {
-        minHeight: 44,
-        boxSizing: "border-box",
-        flexShrink: 0,
-        display: "flex",
-        flexWrap: "wrap",
-        alignItems: "center",
-        alignContent: "center",
-        justifyContent: "flex-end",
-        gap: "4px clamp(4px, 1.2vw, 8px)",
-        paddingBlock: "6px 4px",
-        paddingInlineEnd: "var(--pro-home-edge)",
-        paddingInlineStart: 22,
-        background: "var(--cth-cream-50)",
-        userSelect: "none"
-      }, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-pro-main": true, "data-pro-home-main": screen === PRO_HOME || void 0, style: { "--pro-home-gutter": "clamp(12px, 2vw, 18px)", "--pro-home-edge": "max(var(--pro-home-gutter), var(--pro-floor-inset, 0px))", flex: 1, minWidth: 0, minHeight: 0, position: "relative", background: "var(--cth-cream-50)", display: "flex", flexDirection: "column" }, children: [
+      screen === PRO_HOME && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-pro-topbar": true, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(SharingChip, {}),
         /* @__PURE__ */ jsxRuntimeExports.jsx(AppChromeSlot, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProConnectionChip, {}) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(LimitsChip, { skin: "professional" }),
@@ -145614,6 +145676,7 @@ function ModeSwitch() {
     {
       role: "radiogroup",
       "aria-label": t2("mode.label"),
+      "data-pro-mode-switch": true,
       className: "cth-titlebar-nodrag",
       style: {
         position: "relative",
@@ -146260,6 +146323,11 @@ function LimitsChip({ skin }) {
     (panel.current?.querySelector("[data-row]") ?? panel.current?.querySelector(".cth-lim-btn"))?.focus();
   }, [open2]);
   const fitNow = reactExports.useCallback(() => {
+    const topbar = root2.current?.closest("[data-pro-topbar]");
+    if (topbar && getComputedStyle(topbar).flexDirection === "column") {
+      setFit("icon");
+      return;
+    }
     const free2 = root2.current && chip2.current ? freeInBar(root2.current) : null;
     if (free2 === null || !chip2.current) return;
     const room = free2 + chip2.current.getBoundingClientRect().width;
@@ -149297,7 +149365,7 @@ function App() {
     display: "flex",
     flexDirection: "column",
     width: "100vw",
-    height: "100vh",
+    height: window.cth?.isWeb ? "100dvh" : "100vh",
     overflow: "hidden"
   }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(BootClock, {}),

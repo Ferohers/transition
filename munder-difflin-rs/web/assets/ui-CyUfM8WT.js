@@ -4396,8 +4396,9 @@ const useStore = create((set2, get) => ({
     if (!absPath) return;
     const request = ++ideRequest;
     if (checkFile) {
-      const relativeProjectPath = absPath.startsWith("hive/projects/");
       try {
+        if (window.cth.isWeb && absPath.startsWith("/projects/")) absPath = "hive" + absPath;
+        const relativeProjectPath = absPath.startsWith("hive/projects/");
         if (relativeProjectPath) {
           if (absPath.split("/").some((part) => part === "." || part === "..")) return false;
           const home = (await window.cth.getConfig())?.harnessHome;

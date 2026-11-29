@@ -46,7 +46,8 @@ const START_HTML: &str = r#"<!doctype html>
 </main>
 </html>"#;
 const USER_SESSION: &str = "operator";
-const CLI_ENV: &str = "MD_BROWSER_CLI";
+pub(crate) const CLI_ENV: &str = "MD_BROWSER_CLI";
+pub(crate) const AGENT_GUIDANCE: &str = "\n- Browser automation: run `\"$MD_BROWSER_CLI\" browse help` for the managed browser commands. Open a URL, snapshot the page for element refs, and use those refs to click or fill. Run from your project folder to keep the session scoped to that project. Keep screenshots in your project.";
 const AGENT_ENV: &str = "MD_BROWSER_AGENT";
 const FLOOR_ENV: &str = "MD_BROWSER_FLOOR";
 const DATA_ENV: &str = "MD_BROWSER_DATA";

@@ -1784,6 +1784,13 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
                 false,
                 Some("temp"),
             );
+            let browser_guidance = if spawn_opts.env.contains_key(crate::routes_browser::CLI_ENV)
+                && crate::routes_browser::enabled(&state.config.lock().unwrap().read(), &worker_id)
+            {
+                crate::routes_browser::AGENT_GUIDANCE
+            } else {
+                ""
+            };
             let spawn_res = state.pty.spawn(spawn_opts);
             if !spawn_res.ok {
                 if let Some(ref wt) = created_worktree {
@@ -1838,7 +1845,7 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
             let memory_ctx_line = format!(
                 "[CONTEXT] Before you start, read `{hr_str}/memory-index.md` and read the `memory.md` of any sibling whose role touches your task (read-only; write only your own).\n"
             );
-            let full_objective = format!("{clone_line}{memory_ctx_line}{objective}");
+            let full_objective = format!("{clone_line}{memory_ctx_line}{objective}{browser_guidance}");
 
             {
                 let mut hive = state.hive.lock().unwrap();
@@ -1909,7 +1916,7 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
                 }),
             );
             let job_prompt = format!(
-                "{clone_line}{memory_ctx_line}[TEMP JOB from {requester}] {objective}\nYour workspace: `{cwd_disp}`\nYour AGENT_ID is `{worker_id}`. Read `{hr_str}/COMMANDS.md` if needed.\nWhen finished, write ONE JSON file to `{hr_str}/agents/{worker_id}/outbox/done-{worker_id}.json` containing:\n{{\"to\":\"{requester}\",\"act\":\"done\",\"subject\":\"Result\",\"body\":\"<concise summary of your findings/files written>\"}}"
+                "{clone_line}{memory_ctx_line}[TEMP JOB from {requester}] {objective}\nYour workspace: `{cwd_disp}`\nYour AGENT_ID is `{worker_id}`. Read `{hr_str}/COMMANDS.md` if needed.{browser_guidance}\nWhen finished, write ONE JSON file to `{hr_str}/agents/{worker_id}/outbox/done-{worker_id}.json` containing:\n{{\"to\":\"{requester}\",\"act\":\"done\",\"subject\":\"Result\",\"body\":\"<concise summary of your findings/files written>\"}}"
             );
             let st_delayed = state.clone();
             let tid_delayed = worker_id.clone();

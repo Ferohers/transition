@@ -1379,6 +1379,7 @@ fn build_router_with_origin(
         .route("/cth-web-20261129-2.js", get(cth_web_js))
         .route("/static/styles.css", get(assets_styles))
         .route("/static/app.js", get(assets_app_js))
+        .nest_service("/assets-20261129-4", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261129-3", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261129-2", ServeDir::new(&assets_dir))
         .nest_service("/assets", ServeDir::new(assets_dir))
@@ -3104,6 +3105,13 @@ mod tests {
         .unwrap();
         routes_hive::process_spawn_requests(&state);
         assert!(hive_root.join("agents/worker-test-worker/outbox").is_dir());
+        let worker_inbox = state.hive.lock().unwrap().inbox("worker-test-worker");
+        assert!(worker_inbox.iter().any(|message| {
+            message["body"].as_str().is_some_and(|body| {
+                body.contains("Write report and reply")
+                    && body.contains("`\"$MD_BROWSER_CLI\" browse help`")
+            })
+        }));
 
         // Write a message from temp's outbox -> drain_outboxes -> arrives in god's inbox
         let out_file = hive_root.join("agents/worker-test-worker/outbox/done-1.json");

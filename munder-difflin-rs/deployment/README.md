@@ -68,6 +68,24 @@ This helper uses the default OpenCode v1 callback at
 `127.0.0.1:19876/mcp/oauth/callback`. If a previous sign-in is still using the
 port, finish it or let it expire before starting a new one.
 
+### Authorize Antigravity CLI from your Mac
+
+The image includes `agy`. Start its interactive login in the app container so
+the credential is stored for the same Linux user that runs office agents.
+
+```sh
+ssh -t tr.iz.ci 'docker exec -it -w /home/office/workspace remote-ai-app-1 agy acp --login'
+```
+
+Open the URL it prints, approve the Google sign-in, and paste the code or browser
+return URL into that terminal prompt. The CLI uses the app's mounted home for
+its saved sign-in. Verify it with `agy models` in the same container. Open an
+interactive `agy` session and enter `/usage` to see your Google model quotas.
+The web Limits panel also reads these quotas from `agy` 1.5.20 or newer and
+shows the percentage used. It shares one successful reading across tabs for
+five minutes. If the backend cannot retrieve quota data, the panel directs you
+to `/usage` in the agent's terminal.
+
 ### Move an existing installation from the named volume
 
 With the old Compose file still in place, stop the app and copy its home into

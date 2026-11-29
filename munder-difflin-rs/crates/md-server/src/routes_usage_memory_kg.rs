@@ -2,7 +2,7 @@
 
 use crate::state::AppState;
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, Query, State},
     routing::{get, post},
 };
@@ -16,9 +16,9 @@ use md_hive::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::Mutex;
-use std::time::SystemTime;
+use std::path::{Path as FsPath, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 type OcLimitsEntry = (PathBuf, Option<SystemTime>, HashMap<String, u64>);
 
@@ -1135,7 +1135,96 @@ async fn usage_resolve_session(Query(q): Query<ResolveSessionQuery>) -> Json<Val
     }
 }
 
-async fn usage_limits(State(state): State<AppState>) -> Json<Value> {
+#[derive(Clone, Default)]
+struct AntigravityLimitsCache(Arc<tokio::sync::Mutex<Option<AntigravityLimits>>>);
+
+struct AntigravityLimits {
+    executable: PathBuf,
+    read_at: Instant,
+    as_of: Option<i64>,
+    windows: Vec<Value>,
+}
+
+fn antigravity_quota_windows(stdout: &[u8]) -> Vec<Value> {
+    let Ok(result) = serde_json::from_slice::<Value>(stdout) else {
+        return Vec::new();
+    };
+    if result["status"] != "SUCCESS" || result["command"]["name"] != "usage" {
+        return Vec::new();
+    }
+    let mut windows = Vec::new();
+    let Some(groups) = result["command"]["data"]["groups"].as_array() else {
+        return windows;
+    };
+    for group in groups {
+        let (Some(name), Some(buckets)) = (group["name"].as_str(), group["buckets"].as_array()) else {
+            continue;
+        };
+        for bucket in buckets {
+            let (Some(kind @ ("weekly" | "5h")), Some(remaining)) = (
+                bucket["window"].as_str(),
+                bucket["remaining_fraction"]
+                    .as_f64()
+                    .filter(|n| (0.0..=1.0).contains(n)),
+            ) else {
+                continue;
+            };
+            let resets_at = bucket["reset_time"]
+                .as_str()
+                .and_then(|time| chrono::DateTime::parse_from_rfc3339(time).ok())
+                .map(|time| time.timestamp_millis());
+            windows.push(json!({
+                "kind": kind,
+                "group": name,
+                "usedPercent": (1.0 - remaining) * 100.0,
+                "resetsAt": resets_at,
+            }));
+        }
+    }
+    windows
+}
+
+async fn read_antigravity_limits(exe: &FsPath, cwd: &FsPath) -> Option<Vec<Value>> {
+    let mut command = tokio::process::Command::new(exe);
+    command
+        .current_dir(cwd)
+        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+        .kill_on_drop(true);
+    let version = command.arg("--version").output().await.ok()?;
+    if !version.status.success() {
+        return None;
+    }
+    let version = std::str::from_utf8(&version.stdout)
+        .ok()?
+        .trim()
+        .trim_start_matches('v');
+    let mut parts = version.split('.');
+    let version = (
+        parts.next()?.parse::<u32>().ok()?,
+        parts.next()?.parse::<u32>().ok()?,
+        parts.next()?.parse::<u32>().ok()?,
+    );
+    // Use a version known to handle /usage as a command without starting a model turn.
+    if version < (1, 5, 20) {
+        return None;
+    }
+    let output = tokio::process::Command::new(exe)
+        .current_dir(cwd)
+        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+        .kill_on_drop(true)
+        .args([
+            "-p", "/usage", "--output-format", "json", "--settings", r#"{"useG1Credits":false}"#,
+        ])
+        .output()
+        .await
+        .ok()?;
+    output.status.success().then(|| antigravity_quota_windows(&output.stdout))
+}
+
+async fn usage_limits(
+    State(state): State<AppState>,
+    Extension(antigravity_cache): Extension<AntigravityLimitsCache>,
+) -> Json<Value> {
     let contexts = state.hooks.context_by_id.lock().unwrap().clone();
     let home = state.harness_home();
     let mut used = std::collections::HashMap::<String, u64>::new();
@@ -1150,6 +1239,30 @@ async fn usage_limits(State(state): State<AppState>) -> Json<Value> {
             *total = total.saturating_add(tokens);
         }
     }
+    let agy = md_pty::manager::resolve_command("agy");
+    let (as_of, agy_windows) = if let (Some(exe), Some(cwd)) = (&agy, &home) {
+        let mut cache = antigravity_cache.0.lock().await;
+        if !cache.as_ref().is_some_and(|entry| {
+            let validity = if entry.windows.is_empty() { 60 } else { 300 };
+            entry.executable == *exe && entry.read_at.elapsed() < Duration::from_secs(validity)
+        }) {
+            let windows = tokio::time::timeout(Duration::from_secs(5), read_antigravity_limits(exe, cwd))
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            let as_of = (!windows.is_empty()).then(|| chrono::Utc::now().timestamp_millis());
+            *cache = Some(AntigravityLimits {
+                executable: exe.clone(),
+                read_at: Instant::now(),
+                as_of,
+                windows,
+            });
+        }
+        cache.as_ref().map(|entry| (entry.as_of, entry.windows.clone())).unwrap_or_default()
+    } else {
+        (None, Vec::new())
+    };
     let engines: Vec<Value> = [
         ("claude", "claude", "Claude Code"),
         ("codex", "codex", "Codex"),
@@ -1159,19 +1272,25 @@ async fn usage_limits(State(state): State<AppState>) -> Json<Value> {
     ]
     .into_iter()
     .map(|(engine, command, name)| {
-        let installed = md_pty::manager::resolve_command(command).is_some();
+        let is_agy = engine == "antigravity";
+        let installed = if is_agy {
+            agy.is_some()
+        } else {
+            md_pty::manager::resolve_command(command).is_some()
+        };
+        let has_quota = is_agy && !agy_windows.is_empty();
         json!({
             "engine": engine,
             "id": engine,
             "name": name,
-            "state": if installed { "not-available" } else { "not-installed" },
+            "state": if has_quota { "ok" } else if installed { "not-available" } else { "not-installed" },
             "plan": Value::Null,
             "failed": false,
-            "asOf": Value::Null,
-            "source": "local",
+            "asOf": if has_quota { as_of } else { None },
+            "source": if has_quota { "agy-usage" } else { "local" },
             "used": used.get(engine).copied().unwrap_or_default(),
             "limit": Value::Null,
-            "windows": [],
+            "windows": if has_quota { agy_windows.as_slice() } else { &[] },
         })
     })
     .collect();
@@ -1252,7 +1371,10 @@ pub fn usage_memory_kg_router() -> Router<AppState> {
         .route("/api/v1/usage/agent", get(usage_agent))
         .route("/api/v1/usage/context", get(usage_context))
         .route("/api/v1/usage/resolve-session", get(usage_resolve_session))
-        .route("/api/v1/usage/limits", get(usage_limits))
+        .route(
+            "/api/v1/usage/limits",
+            get(usage_limits).layer(Extension(AntigravityLimitsCache::default())),
+        )
         .route("/api/v1/telemetry/snapshot", get(telemetry_snapshot))
         .route("/api/v1/telemetry/usage", get(telemetry_usage))
         .route("/api/v1/telemetry/spans", get(telemetry_spans))
@@ -1279,6 +1401,35 @@ pub fn usage_memory_kg_router() -> Router<AppState> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn antigravity_quota_converts_tagged_windows_and_rejects_invalid_data() {
+        let result = json!({
+            "status": "SUCCESS",
+            "command": { "name": "usage", "data": { "groups": [
+                { "name": "Gemini Models", "buckets": [
+                    { "window": "weekly", "remaining_fraction": 0.55, "reset_time": "2026-12-03T11:47:38Z" },
+                    { "window": "5h", "remaining_fraction": 0.0 },
+                    { "window": "5h", "remaining_fraction": 1.25 },
+                    { "window": "credits", "remaining_fraction": 0.2 },
+                ] },
+                { "name": "Claude and GPT models", "buckets": [
+                    { "window": "5h", "remaining_fraction": 1.0 },
+                ] },
+            ] } },
+        });
+        let windows = antigravity_quota_windows(&result.to_string().into_bytes());
+        assert_eq!(windows.len(), 3);
+        assert_eq!(windows[0]["group"], "Gemini Models");
+        assert_eq!(windows[0]["kind"], "weekly");
+        assert!((windows[0]["usedPercent"].as_f64().unwrap() - 45.0).abs() < 0.001);
+        assert_eq!(windows[0]["resetsAt"], 1796298458000_i64);
+        assert_eq!(windows[1]["usedPercent"], 100.0);
+        assert!(windows[1]["resetsAt"].is_null());
+        assert_eq!(windows[2]["group"], "Claude and GPT models");
+        assert_eq!(windows[2]["usedPercent"], 0.0);
+        assert!(antigravity_quota_windows(b"{\"status\":\"SUCCESS\",\"response\":\"response text\"}").is_empty());
+    }
 
     #[test]
     fn opencode_usage_respects_min_updated_ms_and_session_id() {

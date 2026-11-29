@@ -146067,9 +146067,10 @@ function LoadingRow({ engine }) {
 }
 function QuietRow({ e, office: office2 }) {
   const { t: t2 } = useTranslation();
-  const why = whyNone(t2, e, office2);
+  const quotaInTerminal = window.cth?.isWeb && !office2 && e.engine === "antigravity" && e.state === "not-available" && !e.apiKey;
+  const why = quotaInTerminal ? t2("pro.limits.whyAntigravityTerminal") : whyNone(t2, e, office2);
   const failed2 = e.state === "no-reading" && e.failed;
-  const word = failed2 ? t2("pro.limits.notUpdated") : why === null ? t2("pro.limits.checking") : e.state === "not-installed" ? t2("pro.limits.notInstalled") : e.state === "no-reading" ? t2("pro.limits.noReading") : t2("pro.limits.notAvailable");
+  const word = quotaInTerminal ? t2("pro.limits.inTerminal") : failed2 ? t2("pro.limits.notUpdated") : why === null ? t2("pro.limits.checking") : e.state === "not-installed" ? t2("pro.limits.notInstalled") : e.state === "no-reading" ? t2("pro.limits.noReading") : t2("pro.limits.notAvailable");
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "cth-lim-quiet", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(RowHead, { engine: e.engine, plan: planWord(t2, e), tag: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `cth-lim-tag ${failed2 ? "warn" : "muted"}`, children: word }) }),
     why && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "cth-lim-why", children: why })

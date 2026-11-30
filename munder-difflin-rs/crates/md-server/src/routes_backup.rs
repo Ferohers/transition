@@ -643,6 +643,7 @@ fn stop_all_runtime(state: &AppState) -> usize {
         count
     };
     *state.hire_inflight.lock().unwrap() = None;
+    state.codex_waiting.lock().unwrap().clear();
     state.pty.kill_all();
     for p in &ptys {
         let agent_id = p.id.strip_prefix("pty-").unwrap_or(&p.id);

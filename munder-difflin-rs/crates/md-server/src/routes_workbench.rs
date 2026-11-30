@@ -6,7 +6,7 @@ use axum::{
     extract::{DefaultBodyLimit, Path, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use base64::Engine as _;
 use serde::Deserialize;
@@ -22,6 +22,8 @@ use tokio::process::Command;
 use uuid::Uuid;
 
 const HTML_LIMIT: u64 = 512 * 1024;
+const THEME_ZIP_LIMIT: usize = 600 * 1024;
+const THEME_METADATA_LIMIT: u64 = 4096;
 const BODY_LIMIT: usize = 112 * 1024 * 1024;
 const THEME_CSP: &str = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
 
@@ -59,6 +61,11 @@ struct SaveRequest {
 struct Theme {
     name: String,
     html: String,
+}
+
+#[derive(Deserialize)]
+struct ThemeImport {
+    base64: String,
 }
 
 struct Draft {
@@ -476,25 +483,28 @@ async fn save(
         .saved_id
         .clone()
         .unwrap_or_else(|| Uuid::new_v4().simple().to_string());
-    let dir = state.data_dir.join("code-themes");
     let metadata = json!({ "id": saved, "name": name });
-    let result = (|| -> std::io::Result<()> {
-        crate::hive_bootstrap::atomic_write_string(
-            &dir.join(format!("{saved}.html")),
-            &theme.html,
-        )?;
-        crate::hive_bootstrap::atomic_write_string(
-            &dir.join(format!("{saved}.json")),
-            &metadata.to_string(),
-        )
-    })();
-    if let Err(err) = result {
+    if let Err(err) = write_saved_theme(&state, &saved, &metadata, &theme.html) {
         tracing::warn!(%err, "could not save browser code theme");
         return failure("Could not save the theme.");
     }
     job.saved_id = Some(saved.clone());
     job.saved_name = Some(name);
     Json(json!({"ok": true, "id": format!("code:{saved}"), "state": job.snapshot()}))
+}
+
+fn write_saved_theme(
+    state: &AppState,
+    id: &str,
+    metadata: &Value,
+    html: &str,
+) -> std::io::Result<()> {
+    let dir = state.data_dir.join("code-themes");
+    crate::hive_bootstrap::atomic_write_string(&dir.join(format!("{id}.html")), html)?;
+    crate::hive_bootstrap::atomic_write_string(
+        &dir.join(format!("{id}.json")),
+        &metadata.to_string(),
+    )
 }
 
 fn saved_code_id(id: &str) -> bool {
@@ -505,16 +515,185 @@ async fn saved_preview(State(state): State<AppState>, Path(id): Path<String>) ->
     if !saved_code_id(&id) {
         return StatusCode::NOT_FOUND.into_response();
     }
+    let dir = state.data_dir.join("code-themes");
+    if !tokio::fs::try_exists(dir.join(format!("{id}.json")))
+        .await
+        .unwrap_or(false)
+    {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     preview_html(
-        tokio::fs::read_to_string(
+        tokio::fs::read_to_string(dir.join(format!("{id}.html")))
+            .await
+            .ok(),
+    )
+}
+
+// List and read the exact members we support. The archive never extracts paths.
+async fn unzip_theme_output(args: &[&str], limit: u64) -> std::io::Result<String> {
+    let mut child = Command::new("unzip")
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()?;
+    let stdout = child.stdout.take().expect("piped unzip stdout");
+    let mut output = Vec::new();
+    stdout.take(limit + 1).read_to_end(&mut output).await?;
+    if output.len() as u64 > limit || !child.wait().await?.success() {
+        return Err(std::io::Error::other(
+            "invalid or oversized theme ZIP member",
+        ));
+    }
+    String::from_utf8(output).map_err(std::io::Error::other)
+}
+
+async fn import_theme(
+    State(state): State<AppState>,
+    Extension(workbench): Extension<Workbench>,
+    Json(req): Json<ThemeImport>,
+) -> Json<Value> {
+    let fail = |why| Json(json!({ "ok": false, "why": why }));
+    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(req.base64) else {
+        return fail("not-zip");
+    };
+    if !bytes.starts_with(b"PK\x03\x04") {
+        return fail("not-zip");
+    }
+    if bytes.len() > THEME_ZIP_LIMIT {
+        return fail("big");
+    }
+    let Ok(stage) = crate::routes_backup::ScratchDir::new(&std::env::temp_dir(), "theme-import")
+    else {
+        return fail("broken");
+    };
+    let zip = stage.0.join("theme.zip");
+    if tokio::fs::write(&zip, bytes).await.is_err() {
+        return fail("broken");
+    }
+    let Some(zip) = zip.to_str() else {
+        return fail("broken");
+    };
+    let parsed = tokio::time::timeout(Duration::from_secs(10), async {
+        let listing = unzip_theme_output(&["-Z", "-1", zip], THEME_METADATA_LIMIT)
+            .await
+            .map_err(|_| "broken")?;
+        let mut members: Vec<_> = listing.lines().collect();
+        members.sort_unstable();
+        if members != ["index.html", "theme.json"] {
+            return Err("unsupported-web-bundle");
+        }
+        let metadata = unzip_theme_output(&["-p", zip, "theme.json"], THEME_METADATA_LIMIT)
+            .await
+            .map_err(|_| "no-manifest")?;
+        let metadata: Value = serde_json::from_str(&metadata).map_err(|_| "no-manifest")?;
+        if metadata["kind"] != "code" {
+            return Err("not-code");
+        }
+        let name = metadata["name"]
+            .as_str()
+            .map(str::trim)
+            .filter(|name| !name.is_empty() && name.chars().count() <= 60)
+            .ok_or("no-manifest")?;
+        let html = unzip_theme_output(&["-p", zip, "index.html"], HTML_LIMIT)
+            .await
+            .map_err(|_| "broken")?;
+        if !html.to_ascii_lowercase().contains("<html") {
+            return Err("no-index");
+        }
+        Ok(Theme {
+            name: name.to_string(),
+            html,
+        })
+    })
+    .await;
+    let theme = match parsed {
+        Ok(Ok(theme)) => theme,
+        Ok(Err(why)) => return fail(why),
+        Err(_) => return fail("broken"),
+    };
+    let id = Uuid::new_v4().simple().to_string();
+    let metadata = json!({ "id": id, "name": theme.name, "fromFile": true });
+    let _slot = workbench.lock().unwrap();
+    if let Err(err) = write_saved_theme(&state, &id, &metadata, &theme.html) {
+        tracing::warn!(%err, "could not import browser theme");
+        let _ = std::fs::remove_file(
             state
                 .data_dir
                 .join("code-themes")
                 .join(format!("{id}.html")),
-        )
-        .await
-        .ok(),
-    )
+        );
+        return fail("broken");
+    }
+    Json(json!({ "ok": true, "theme": metadata, "files": 2, "bytes": theme.html.len() }))
+}
+
+async fn remove_theme(
+    State(state): State<AppState>,
+    Extension(workbench): Extension<Workbench>,
+    Path(id): Path<String>,
+) -> Json<Value> {
+    let fail = |why| Json(json!({ "ok": false, "why": why }));
+    if !saved_code_id(&id) {
+        return fail("missing");
+    }
+    let mut slot = workbench.lock().unwrap();
+    // Unpublish before removing the preview. Restore the manifest if config cannot be saved.
+    let dir = state.data_dir.join("code-themes");
+    let manifest = dir.join(format!("{id}.json"));
+    let removed = dir.join(format!("{id}.removed"));
+    if let Err(err) = std::fs::rename(&manifest, &removed) {
+        if err.kind() != std::io::ErrorKind::NotFound {
+            return fail("broken");
+        }
+    }
+    let theme = format!("code:{id}");
+    let mut config = state.config.lock().unwrap();
+    let current_config = config.read();
+    let mut patch = json!({});
+    if current_config.office_theme.as_deref() == Some(&theme) {
+        patch["officeTheme"] = json!("office");
+    }
+    if let Some(mut by_floor) = current_config
+        .extra
+        .get("officeThemeByHive")
+        .and_then(Value::as_object)
+        .cloned()
+        && by_floor.values().any(|value| value == &theme)
+    {
+        for value in by_floor.values_mut().filter(|value| **value == theme) {
+            *value = json!("office");
+        }
+        patch["officeThemeByHive"] = json!(by_floor);
+    }
+    if patch.as_object().is_some_and(|patch| !patch.is_empty()) {
+        match config.update(patch) {
+            Ok(config) => state.emit(
+                "config:changed",
+                json!(crate::with_merged_context_trigger(config)),
+            ),
+            Err(err) => {
+                tracing::warn!(%err, "could not reset the deleted code theme selection");
+                let _ = std::fs::rename(&removed, &manifest);
+                return fail("broken");
+            }
+        }
+    }
+    if let Some(draft) = current(&mut slot, &state)
+        && draft.saved_id.as_deref() == Some(&id)
+    {
+        draft.saved_id = None;
+        draft.saved_name = None;
+    }
+    for path in [dir.join(format!("{id}.html")), removed] {
+        if let Err(err) = std::fs::remove_file(path)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(%err, "could not clean up deleted code theme file");
+        }
+    }
+    Json(json!({ "ok": true }))
 }
 
 async fn export(State(state): State<AppState>, Path(id): Path<String>) -> Response {
@@ -593,6 +772,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/themes/workbench/jobs/{id}/preview", get(preview))
         .route("/api/v1/themes/code/{id}/preview", get(saved_preview))
         .route("/api/v1/themes/code/{id}/export", get(export))
+        .route("/api/v1/themes/code/{id}", delete(remove_theme))
+        .route("/api/v1/themes/code/import", post(import_theme).layer(DefaultBodyLimit::max(THEME_ZIP_LIMIT.div_ceil(3) * 4 + 128)))
         .layer(Extension(Workbench::default()))
 }
 

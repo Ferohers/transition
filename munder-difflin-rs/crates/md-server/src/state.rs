@@ -95,6 +95,7 @@ pub struct AppState {
     pub wake_filing: Arc<Mutex<WakeFiling>>,
     pub switch_clear: Arc<Mutex<SwitchClear>>,
     pub codex_size: Arc<Mutex<CodexSizeClear>>,
+    pub codex_waiting: Arc<Mutex<HashMap<String, crate::codex_folders::WaitingFolder>>>,
     pub asked_compact: Arc<Mutex<AskedCompact>>,
     pub hooks: HookEngine,
     pub pty: PtyManager,

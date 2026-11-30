@@ -1,6 +1,7 @@
 (() => {
   const listeners = new Map();
   const ptySockets = new Map();
+  const missingCliByPty = new Map();
   const recentEnqueues = new Map();
   let usageLimitsRequest = null;
 
@@ -98,6 +99,12 @@
     return ct.includes('application/json') ? res.json() : res.text();
   }
 
+  async function changeAvatar(url, opts) {
+    const config = await req(url, opts);
+    if (!config || config.error) throw new Error(config?.error || 'Could not save custom avatars');
+    return config;
+  }
+
   const projectsChannel = 'projects:changed';
   let projectsSnapshot = { projects: [] };
   let projectsSignature = '[]';
@@ -152,6 +159,23 @@
   const agentNames = new Map();
   const backupPausedIds = new Set();
   let agentNamesRefresh = null;
+  const rosterLookFields = ['character', 'accent', 'appearanceByTheme'];
+  let rosterLooks = null;
+  let rosterWriteSeq = 0;
+  let savedRosterSeq = 0;
+
+  function agentLooks(snapshot) {
+    const looks = new Map();
+    for (const list of [snapshot?.agents, snapshot?.archived, snapshot?.restorable]) {
+      if (!Array.isArray(list)) continue;
+      for (const agent of list) {
+        if (typeof agent?.id === 'string') {
+          looks.set(agent.id, rosterLookFields.map(field => JSON.stringify(agent[field])));
+        }
+      }
+    }
+    return looks;
+  }
 
   function recordAgentEntry(entry) {
     if (!entry || typeof entry !== 'object') return;
@@ -549,7 +573,7 @@
     }, 200);
   }
 
-  function pickLocalFiles({ accept = '*/*', multiple = false, directory = false, readAs = 'text' } = {}) {
+  function pickLocalFiles({ accept = '*/*', multiple = false, directory = false, readAs = 'text', maxBytes = Infinity } = {}) {
     return new Promise((resolve) => {
       const input = document.createElement('input');
       input.type = 'file';
@@ -599,7 +623,9 @@
           const out = [];
           for (const f of list) {
             const name = f.webkitRelativePath || f.name;
-            if (readAs === 'text') {
+            if (f.size > maxBytes) {
+              out.push({ name, size: f.size });
+            } else if (readAs === 'text') {
               out.push({ name, size: f.size, text: await f.text() });
             } else {
               const buf = new Uint8Array(await f.arrayBuffer());
@@ -669,6 +695,8 @@
     windowOfficeSync: () => null,
     harnessHomeSync: () => syncGetJson('/api/v1/config', {})?.harnessHome ?? null,
     getConfig: () => req('/api/v1/config'),
+    saveAvatar: (avatar) => changeAvatar('/api/v1/avatars', { method: 'POST', body: JSON.stringify(avatar) }),
+    deleteAvatar: (id) => changeAvatar(`/api/v1/avatars/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     updateConfig: (patch) => req('/api/v1/config', { method: 'PATCH', body: JSON.stringify(patch || {}) }).then((c) => {
       if (c && !c.error) {
         refreshNotificationSetting(c);
@@ -678,24 +706,39 @@
     }),
     ensureHarnessHome: (path) => req('/api/v1/config/ensure-home', { method: 'POST', body: JSON.stringify({ path }) }).then((r) => r || { ok: false, error: 'request failed' }),
     integrityIssues: () => req('/api/v1/integrity/issues').then((r) => (Array.isArray(r) ? r : [])),
-    rosterReadSync: () => syncGetJson('/api/v1/roster', null),
+    rosterReadSync: () => {
+      const snapshot = syncGetJson('/api/v1/roster', null);
+      rosterLooks ??= agentLooks(snapshot);
+      return snapshot;
+    },
     rosterWrite: async (snap) => {
       if (resettingLocally) return { ok: false, error: 'resetting' };
       recordAgentSnapshot(snap);
       const headers = { 'content-type': 'application/json' };
       if (resetEpoch !== null) headers['x-md-epoch'] = String(resetEpoch);
+      const seq = ++rosterWriteSeq;
+      const newLooks = agentLooks(snap);
+      const lookChanges = Object.fromEntries(Array.from(newLooks, ([id, parts]) => {
+        const before = rosterLooks?.get(id);
+        return [id, rosterLookFields.filter((_, index) => parts[index] !== before?.[index])];
+      }).filter(([, fields]) => fields.length));
       try {
         const res = await fetch('/api/v1/roster', {
           method: 'PUT',
           headers,
-          body: JSON.stringify(snap),
+          body: JSON.stringify({ ...snap, lookChanges }),
         });
         if (res.status === 409) {
           clearLocalStorageAndReload();
           return { ok: false, error: 'stale-session' };
         }
         if (!res.ok) return { ok: false, error: 'request failed' };
-        return await res.json();
+        const result = await res.json();
+        if (result.ok && seq > savedRosterSeq) {
+          savedRosterSeq = seq;
+          rosterLooks = newLooks;
+        }
+        return result;
       } catch {
         return { ok: false, error: 'request failed' };
       }
@@ -708,6 +751,17 @@
     spawnPty: async (opts) => {
       if (opts?.hive) recordAgentEntry(opts.hive);
       const res = await req('/api/v1/pty/spawn', { method: 'POST', body: JSON.stringify(opts) });
+      if (res?.cliMissing && typeof opts?.id === 'string' && typeof opts.command === 'string') {
+        const missing = { bin: opts.command, provider: opts.provider || opts.hive?.provider || 'custom', rung: 'manual' };
+        missingCliByPty.delete(opts.id);
+        missingCliByPty.set(opts.id, missing);
+        if (missingCliByPty.size > 100) missingCliByPty.delete(missingCliByPty.keys().next().value);
+        emitLocal(`pty:cliMissing:${opts.id}`, missing);
+        return { ...res, error: `The app server could not find ${opts.command}. Install it on the server or choose an installed engine, then try again. For Docker, the CLI must be available inside the app container.` };
+      }
+      if (res?.ok && missingCliByPty.delete(opts?.id)) {
+        emitLocal(`pty:cliMissing:${opts.id}`, null);
+      }
       return res || { ok: false, error: 'spawn failed' };
     },
     sleepScreen: (id) => req(`/api/v1/pty/${encodeURIComponent(id)}/sleep-screen`).then((r) => (typeof r === 'string' ? r : (r?.screen ?? ''))),
@@ -735,12 +789,18 @@
     }),
     onPtyData: (id, fn) => onPtyEvent('data', id, fn),
     onPtyExit: (id, fn) => onPtyEvent('exit', id, fn),
+    onPtyCliMissing: (id, fn) => addListener(`pty:cliMissing:${id}`, fn),
     codexAllowedFolders: () => req('/api/v1/codex/allowed-folders').then((r) => (Array.isArray(r) ? r : [])),
+    codexWaitingFolders: () => req('/api/v1/codex/waiting-folders').then((r) => (Array.isArray(r) ? r : [])),
     codexAllowFolder: (folder) => req('/api/v1/codex/allow-folder', { method: 'POST', body: JSON.stringify({ folder }) }).then((r) => (
       Array.isArray(r) ? { ok: true, codexFolders: r } : (r || { ok: false, error: 'request failed' })
     )),
-    codexWithdrawFolder: (folder) => req('/api/v1/codex/withdraw-folder', { method: 'POST', body: JSON.stringify({ folder }) }).then((r) => (Array.isArray(r) ? r : [])),
-    codexAllowWaitingFolder: () => Promise.resolve({ ok: false, error: 'not-waiting' }),
+    codexWithdrawFolder: async (folder) => {
+      const allowed = await req('/api/v1/codex/withdraw-folder', { method: 'POST', body: JSON.stringify({ folder }) });
+      if (!Array.isArray(allowed)) throw new Error('Could not withdraw Codex folder approval');
+      return allowed;
+    },
+    codexAllowWaitingFolder: (folder) => baseApi.codexAllowFolder(folder),
 
     // Hive & Controls
     hiveRegistry: () => req('/api/v1/hive/registry'),
@@ -1189,14 +1249,13 @@
     hiveRenameAgent: (id, value) => req('/api/v1/hive/agent/rename', { method: 'POST', body: JSON.stringify({ id, value }) }).then((r) => r || { ok: false }),
     hivePatchAgentRole: (id, value) => req('/api/v1/hive/agent/role', { method: 'POST', body: JSON.stringify({ id, value }) }).then((r) => r || { ok: false }),
     hivePatchAgentGoal: (id, value) => req('/api/v1/hive/agent/goal', { method: 'POST', body: JSON.stringify({ id, value }) }).then((r) => r || { ok: false }),
-    hivePatchAgentLook: () => Promise.resolve({ ok: true }),
+    hivePatchAgentLook: (id, look) => req('/api/v1/hive/agent/look', { method: 'POST', body: JSON.stringify({ id, look }) }).then((r) => r || { ok: false }),
     hiveSetAgentHold: (id, value) => req('/api/v1/hive/agent/hold', { method: 'POST', body: JSON.stringify({ id, value: !!value }) }).then((r) => r || { ok: false }),
     hiveSetArchived: (id, value) => req('/api/v1/hive/agent/archived', { method: 'POST', body: JSON.stringify({ id, value: !!value }) }).then((r) => r || { ok: false }),
     reportFloorState: () => Promise.resolve({ ok: true }),
-    cliMissingState: () => Promise.resolve(null),
+    cliMissingState: (id) => Promise.resolve(missingCliByPty.get(id) ?? null),
     cliSetupState: () => Promise.resolve(null),
     codexHeldFolders: () => Promise.resolve(null),
-    codexWaitingFolders: () => Promise.resolve([]),
     gitIsRepo: (cwd) => req(`/api/v1/git/is-repo?cwd=${encodeURIComponent(cwd)}`),
     gitMainRepo: (cwd) => req(`/api/v1/git/main-repo?cwd=${encodeURIComponent(cwd)}`),
     gitBranch: (cwd) => req(`/api/v1/git/branch?cwd=${encodeURIComponent(cwd)}`),
@@ -1212,6 +1271,7 @@
     gitShowFile: (cwd, rev, relPath) => req(`/api/v1/git/show-file?cwd=${encodeURIComponent(cwd)}&rev=${encodeURIComponent(rev)}&relPath=${encodeURIComponent(relPath)}`).then((r) => r || { ok: false, error: 'request failed' }),
     gitCompareRefs: (cwd, base, head, mode = 'three') => req(`/api/v1/git/compare-refs?cwd=${encodeURIComponent(cwd)}&base=${encodeURIComponent(base)}&head=${encodeURIComponent(head)}&mode=${encodeURIComponent(mode)}`).then((r) => r || { error: 'request failed' }),
     listOwnedWorktrees: () => req('/api/v1/worktrees/list').then((r) => (Array.isArray(r) ? r : [])),
+    worktreeSize: (path) => req('/api/v1/worktrees/size', { method: 'POST', body: JSON.stringify({ path }) }),
     removeOwnedWorktree: (path, confirmed = false) => req('/api/v1/worktrees/remove', { method: 'POST', body: JSON.stringify({ path, confirmed: !!confirmed }) }).then((r) => r || { ok: false, error: 'request failed' }),
     worktreeWork: (path, baseBranch) => req('/api/v1/worktrees/work', { method: 'POST', body: JSON.stringify({ path, baseBranch }) }).then((r) => r || { known: false, uncommitted: 0, unmerged: 0, base: baseBranch || 'main' }),
     folderState: (path) => req('/api/v1/fs/folder-state', { method: 'POST', body: JSON.stringify({ path }) }).then((r) => r || { exists: false, empty: true, path }),
@@ -1601,6 +1661,10 @@
     deleteWebhook: (id) => req(`/api/v1/webhooks/endpoints/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(() => req('/api/v1/webhooks/endpoints')),
     telegramSetWebhook: (webhookUrl, token) => req('/api/v1/webhooks/telegram-set', { method: 'POST', body: JSON.stringify({ webhookUrl, token }) }).then((r) => r || { ok: false }),
     listTriggerHistory: () => req('/api/v1/triggers/history').then((r) => (Array.isArray(r) ? r : [])),
+    clearTriggerHistory: async (source) => {
+      const result = await req('/api/v1/triggers/history', { method: 'DELETE', body: JSON.stringify({ source }) });
+      if (!result?.ok) throw new Error('Could not clear trigger history');
+    },
     decideTriggerHistory: ({ id, decision, taskId }) => req(`/api/v1/triggers/history/${encodeURIComponent(id)}/decide`, { method: 'POST', body: JSON.stringify({ decision, taskId }) }).then((r) => r?.entry ?? null),
     providerKeyHas: (backend) => req('/api/v1/secrets').then((list) => Array.isArray(list) && list.some((s) => s.keyRef === `apikey:${backend}`)),
     providerKeySet: ({ backend, key }) => req('/api/v1/secrets', { method: 'POST', body: JSON.stringify({ keyRef: `apikey:${backend}`, kind: 'provider', value: key }) }).then((r) => r || { ok: false }),
@@ -1642,6 +1706,14 @@
       `/api/v1/themes/workbench/jobs/${encodeURIComponent(id)}/preview`),
     codeThemeRun: (id) => browserThemePreview(id,
       `/api/v1/themes/code/${encodeURIComponent(String(id).replace(/^code:/, ''))}/preview`),
+    codeThemeImport: async () => {
+      const [file] = await pickLocalFiles({ accept: '.zip,application/zip', readAs: 'base64', maxBytes: 600 * 1024 }) || [];
+      if (!file) return null;
+      const answer = file.base64 === undefined ? { ok: false, why: 'web-size-limit' } :
+        await req('/api/v1/themes/code/import', { method: 'POST', body: JSON.stringify({ base64: file.base64 }) });
+      return { kind: 'code', answer: answer || { ok: false, why: 'broken' } };
+    },
+    codeThemeRemove: (id) => req(`/api/v1/themes/code/${encodeURIComponent(String(id).replace(/^code:/, ''))}`, { method: 'DELETE' }),
     codeThemeExport: async (id) => {
       const res = await fetch(`/api/v1/themes/code/${encodeURIComponent(String(id).replace(/^code:/, ''))}/export`);
       if (!res.ok) return { ok: false, why: 'missing' };
@@ -1657,8 +1729,11 @@
     capabilitiesCatalog: () => req('/api/v1/catalog/capabilities').then((r) => r || { version: 1, entries: [], purposes: [] }),
     capabilitiesCatalogLook: () => req('/api/v1/catalog/capabilities').then((r) => r || { version: 1, entries: [], purposes: [] }),
     capabilitiesInstalled: (body) => req('/api/v1/catalog/capabilities/installed', { method: 'POST', body: JSON.stringify(body || {}) }).then((r) => r || { plugins: [], servers: [], tools: [] }),
-    capabilitiesInstall: (entryId, _officeId) => req('/api/v1/capabilities/install', { method: 'POST', body: JSON.stringify({ entryId }) }).then((r) => r || { ok: false, lines: [] }),
+    capabilitiesInstall: (entryId, _officeId) => req('/api/v1/capabilities/install', { method: 'POST', body: JSON.stringify({ entryId }) }).then((r) => (
+      { ...(r || { ok: false, lines: [] }), output: r?.output ?? r?.lines ?? [] }
+    )),
     onCapabilitiesInstallLine: (fn) => addListener('capabilities:installLine', fn),
+    onCapabilitiesInstallOutput: (fn) => addListener('capabilities:installLine', fn),
     capabilitiesUnavailable: () => Promise.resolve([]),
     setAgentMcp: (agentId, serverId, value) => req('/api/v1/agents/settings', { method: 'POST', body: JSON.stringify({ agentId, kind: 'mcp', key: serverId, value }) }),
     setAgentSkillOff: (agentId, folder, off) => req('/api/v1/agents/settings', { method: 'POST', body: JSON.stringify({ agentId, kind: 'skillOff', key: folder, value: !!off }) }),

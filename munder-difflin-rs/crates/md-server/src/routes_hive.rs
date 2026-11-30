@@ -1775,7 +1775,7 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
                 resume: Some(false),
                 hive: None,
             };
-            let _ = crate::hive_bootstrap::prepare_agent_spawn(
+            let prepared = crate::hive_bootstrap::prepare_agent_spawn(
                 state,
                 &mut spawn_opts,
                 &worker_id,
@@ -1791,15 +1791,18 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
             } else {
                 ""
             };
-            let spawn_res = state.pty.spawn(spawn_opts);
-            if !spawn_res.ok {
+            let started = prepared.and_then(|_| {
+                let res = state.pty.spawn(spawn_opts);
+                res.ok.then_some(()).ok_or_else(|| res.error.unwrap_or_else(|| "spawn failed".to_string()))
+            });
+            if let Err(error) = started {
                 if let Some(ref wt) = created_worktree {
                     md_git::remove_worktree_sync(&base_cwd, wt);
                 }
                 if let Some(ref cf) = clone_folder {
                     let _ = std::fs::remove_dir_all(cf);
                 }
-                fail_file(spawn_res.error.as_deref().unwrap_or("spawn failed"));
+                fail_file(&error);
                 continue;
             }
 
@@ -2912,7 +2915,7 @@ fn wake_agent_pty(state: &AppState, agent_id: &str, info: &Map<String, Value>) -
         .and_then(|v| v.as_bool())
         .unwrap_or(false)
         || agent_id == "god";
-    let seed = crate::hive_bootstrap::prepare_agent_spawn(
+    let Ok(seed) = crate::hive_bootstrap::prepare_agent_spawn(
         state,
         &mut spawn_opts,
         agent_id,
@@ -2920,7 +2923,9 @@ fn wake_agent_pty(state: &AppState, agent_id: &str, info: &Map<String, Value>) -
         &provider,
         is_god,
         role,
-    );
+    ) else {
+        return false;
+    };
     let res = state.pty.spawn(spawn_opts);
     if !res.ok {
         return false;
@@ -3688,6 +3693,7 @@ mod tests {
             wake_filing: std::sync::Arc::new(std::sync::Mutex::new(md_hive::wake_filing::WakeFiling::new())),
             switch_clear: std::sync::Arc::new(std::sync::Mutex::new(md_hive::switch_clear::SwitchClear::new())),
             codex_size: std::sync::Arc::new(std::sync::Mutex::new(md_hive::switch_clear::CodexSizeClear::new())),
+            codex_waiting: Default::default(),
             asked_compact: std::sync::Arc::new(std::sync::Mutex::new(md_hive::switch_clear::AskedCompact::new())),
             hooks,
             pty,

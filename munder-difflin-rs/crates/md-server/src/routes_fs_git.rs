@@ -329,12 +329,22 @@ async fn worktrees_list(State(state): State<AppState>) -> Json<Value> {
     Json(Value::Array(rows))
 }
 
-async fn worktrees_size(Json(req): Json<PathReq>) -> Json<Value> {
-    let p = Path::new(&req.path);
-    if !p.is_dir() {
-        return Json(Value::Null);
-    }
-    Json(serde_json::json!(md_git::directory_size_bytes(p)))
+async fn worktrees_size(State(state): State<AppState>, Json(req): Json<PathReq>) -> Json<Option<u64>> {
+    let Some(home) = state.harness_home() else {
+        return Json(None);
+    };
+    let bytes = tokio::task::spawn_blocking(move || {
+        let root = home.canonicalize().ok()?.join("worktrees");
+        let path = Path::new(&req.path).canonicalize().ok()?;
+        if path.parent() != Some(root.as_path()) || !path.is_dir() {
+            return None;
+        }
+        Some(md_git::directory_size_bytes(&path))
+    })
+    .await
+    .ok()
+    .flatten();
+    Json(bytes)
 }
 
 async fn fs_stat_abs(Json(req): Json<PathReq>) -> Json<Value> {

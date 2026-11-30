@@ -121,7 +121,10 @@ impl HiveManager {
                 if let Some(existing) = agents_map.get_mut(id).and_then(|v| v.as_object_mut()) {
                     // Preserve backend hook-driven `status` once present so lagged UI roster saves
                     // cannot clobber `Stop` -> `idle` transitions back to `working`.
-                    for k in ["name", "provider", "cwd", "isGod", "sleeping", "onHold"] {
+                    for k in [
+                        "name", "provider", "cwd", "isGod", "sleeping", "onHold",
+                        "character", "accent", "appearanceByTheme",
+                    ] {
                         if let Some(v) = obj.get(k).cloned()
                             && existing.get(k) != Some(&v)
                         {
@@ -168,7 +171,10 @@ impl HiveManager {
                 {
                     entry.insert("role".to_string(), role);
                 }
-                for k in ["provider", "cwd", "isGod", "sleeping", "status"] {
+                for k in [
+                    "provider", "cwd", "isGod", "sleeping", "status", "character", "accent",
+                    "appearanceByTheme",
+                ] {
                     if let Some(v) = obj.get(k).cloned() {
                         entry.insert(k.to_string(), v);
                     }
@@ -217,6 +223,21 @@ impl HiveManager {
         key: &str,
         value: Option<Value>,
     ) -> Result<bool, CoreError> {
+        self.patch_agent(id, |agent| match value {
+            Some(v) => {
+                agent.insert(key.to_string(), v);
+            }
+            None => {
+                agent.remove(key);
+            }
+        })
+    }
+
+    pub fn patch_agent(
+        &mut self,
+        id: &str,
+        patch: impl FnOnce(&mut Map<String, Value>),
+    ) -> Result<bool, CoreError> {
         let mut reg = self.registry();
         let Some(agents) = reg.get_mut("agents").and_then(|v| v.as_object_mut()) else {
             return Ok(false);
@@ -224,14 +245,7 @@ impl HiveManager {
         let Some(agent) = agents.get_mut(id).and_then(|v| v.as_object_mut()) else {
             return Ok(false);
         };
-        match value {
-            Some(v) => {
-                agent.insert(key.to_string(), v);
-            }
-            None => {
-                agent.remove(key);
-            }
-        }
+        patch(agent);
         self.write_registry(&reg)?;
         Ok(true)
     }
@@ -1384,10 +1398,18 @@ mod tests {
             "name": "Michael",
             "isGod": true,
             "provider": "opencode",
-            "status": "working"
+            "status": "working",
+            "character": "custom:abcd",
+            "accent": "lilac",
+            "appearanceByTheme": { "classic": { "bodyId": "captain" } }
         })];
         mgr.sync_roster(&stale_roster, &[]).unwrap();
-        assert_eq!(mgr.registry()["agents"]["god"]["status"], "idle");
+        let updated = mgr.registry();
+        let god = &updated["agents"]["god"];
+        assert_eq!(god["status"], "idle");
+        assert_eq!(god["character"], "custom:abcd");
+        assert_eq!(god["accent"], "lilac");
+        assert_eq!(god["appearanceByTheme"]["classic"]["bodyId"], "captain");
 
         fs::remove_dir_all(&dir).ok();
     }

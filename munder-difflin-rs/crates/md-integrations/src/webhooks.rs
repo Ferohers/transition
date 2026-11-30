@@ -7,7 +7,7 @@ use crate::secrets::constant_time_eq;
 use md_core::repo_fs::is_safe_id;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::fs;
+use std::{fs, io::Write};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
@@ -217,7 +217,7 @@ impl WebhookRegistry {
         self.endpoints.clear();
         self.history.clear();
         self.persist_endpoints();
-        self.persist_history();
+        let _ = self.persist_history(&self.history);
     }
 
     fn persist_endpoints(&self) {
@@ -282,7 +282,7 @@ impl WebhookRegistry {
         };
         self.history.insert(0, entry.clone());
         self.history.truncate(TRIGGER_HISTORY_LIMIT);
-        self.persist_history();
+        let _ = self.persist_history(&self.history);
         Ok(entry)
     }
 
@@ -296,6 +296,16 @@ impl WebhookRegistry {
         &self.history
     }
 
+    pub fn clear_history(&mut self, source: &str) -> Result<(), md_core::CoreError> {
+        let retained = self.history.iter()
+            .filter(|entry| entry.source != source)
+            .cloned()
+            .collect::<Vec<_>>();
+        self.persist_history(&retained)?;
+        self.history = retained;
+        Ok(())
+    }
+
     pub fn decide(&mut self, entry_id: &str, decision: &str, task_id: Option<String>) -> Option<TriggerHistoryEntry> {
         let entry = self.history.iter_mut().find(|e| e.id == entry_id)?;
         entry.decision = decision.to_string();
@@ -303,20 +313,34 @@ impl WebhookRegistry {
             entry.task_id = task_id;
         }
         let cloned = entry.clone();
-        self.persist_history();
+        let _ = self.persist_history(&self.history);
         Some(cloned)
     }
 
-    fn persist_history(&self) {
+    fn persist_history(&self, history: &[TriggerHistoryEntry]) -> Result<(), md_core::CoreError> {
         let Some(ref p) = self.history_path else {
-            return;
+            return Ok(());
         };
+        let json = serde_json::to_vec_pretty(history)?;
         if let Some(parent) = p.parent() {
-            let _ = fs::create_dir_all(parent);
+            fs::create_dir_all(parent)?;
         }
-        if let Ok(json) = serde_json::to_string_pretty(&self.history) {
-            let _ = fs::write(p, json);
+        let tmp = p.with_extension(format!("{}.tmp", Uuid::new_v4().simple()));
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
         }
+        let mut file = options.open(&tmp)?;
+        let written = file.write_all(&json);
+        drop(file);
+        let saved = written.and_then(|()| fs::rename(&tmp, p));
+        if saved.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+        saved.map_err(Into::into)
     }
 }
 

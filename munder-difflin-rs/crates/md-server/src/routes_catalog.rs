@@ -9,7 +9,14 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::{
+    path::{Path as FsPath, PathBuf},
+    process::{ExitStatus, Stdio},
+};
+use tokio::{
+    io::{AsyncBufReadExt, BufReader},
+    process::Command,
+};
 
 pub(crate) fn resources_root() -> Option<PathBuf> {
     if let Ok(explicit) = std::env::var("MD_RESOURCES_DIR") {
@@ -726,6 +733,39 @@ async fn skills_uninstall(
     }
 }
 
+async fn stream_install_step(
+    program: &FsPath,
+    args: &[String],
+    path_env: &str,
+    mut emit_line: impl FnMut(String),
+) -> std::io::Result<ExitStatus> {
+    let mut child = Command::new(program)
+        .args(args)
+        .env("PATH", path_env)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    let mut stdout = BufReader::new(child.stdout.take().expect("piped stdout"));
+    let mut stderr = BufReader::new(child.stderr.take().expect("piped stderr"));
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let (mut stdout_open, mut stderr_open) = (true, true);
+    while stdout_open || stderr_open {
+        let (read, line, open) = tokio::select! {
+            result = stdout.read_until(b'\n', &mut out), if stdout_open => (result, &mut out, &mut stdout_open),
+            result = stderr.read_until(b'\n', &mut err), if stderr_open => (result, &mut err, &mut stderr_open),
+        };
+        *open = read? > 0;
+        let text = String::from_utf8_lossy(line);
+        let trimmed = text.trim_end();
+        if !trimmed.is_empty() {
+            emit_line(trimmed.to_string());
+        }
+        line.clear();
+    }
+    child.wait().await
+}
+
 async fn capabilities_install(
     State(state): State<AppState>,
     Json(req): Json<CapabilityInstallReq>,
@@ -785,36 +825,17 @@ async fn capabilities_install(
             emit_line(msg.clone(), &mut lines);
             return Json(json!({ "ok": false, "lines": lines, "error": msg }));
         };
-        let out = tokio::process::Command::new(resolved)
-            .args(args)
-            .env("PATH", &path_env)
-            .output()
-            .await;
-        match out {
-            Ok(o) => {
-                for chunk in [
-                    String::from_utf8_lossy(&o.stdout),
-                    String::from_utf8_lossy(&o.stderr),
-                ] {
-                    for l in chunk.lines() {
-                        let trimmed = l.trim_end();
-                        if !trimmed.is_empty() {
-                            emit_line(trimmed.to_string(), &mut lines);
-                        }
-                    }
-                }
-                if !o.status.success() {
-                    let msg = format!("{bin} exited with status {}", o.status);
-                    emit_line(msg.clone(), &mut lines);
-                    return Json(json!({ "ok": false, "lines": lines, "error": msg }));
-                }
-            }
-            Err(e) => {
-                let msg = format!("Failed to run {bin}: {e}");
-                emit_line(msg.clone(), &mut lines);
-                return Json(json!({ "ok": false, "lines": lines, "error": msg }));
-            }
-        }
+        let error = match stream_install_step(&resolved, args, &path_env, |line| {
+            emit_line(line, &mut lines);
+        })
+        .await
+        {
+            Ok(status) if status.success() => continue,
+            Ok(status) => format!("{bin} exited with status {status}"),
+            Err(e) => format!("Failed to run {bin}: {e}"),
+        };
+        emit_line(error.clone(), &mut lines);
+        return Json(json!({ "ok": false, "lines": lines, "error": error }));
     }
 
     if lines.is_empty() {

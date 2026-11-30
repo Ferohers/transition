@@ -13,7 +13,7 @@ FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
 FROM debian:bookworm-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-       bash ca-certificates chromium curl git libstdc++6 openssh-client unzip \
+       bash ca-certificates chromium curl git libstdc++6 openssh-client unzip zip \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=uv /uv /uvx /usr/local/bin/

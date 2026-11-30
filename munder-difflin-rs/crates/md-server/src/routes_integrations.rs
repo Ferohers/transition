@@ -85,6 +85,11 @@ struct DecideTriggerReq {
 }
 
 #[derive(Debug, Deserialize)]
+struct ClearTriggerHistoryReq {
+    source: String,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SharePasswordQuery {
     password: Option<String>,
@@ -755,6 +760,21 @@ async fn triggers_history(State(state): State<AppState>) -> Json<Value> {
     Json(serde_json::to_value(wh.list_history()).unwrap_or(Value::Null))
 }
 
+async fn triggers_clear_history(
+    State(state): State<AppState>,
+    Json(req): Json<ClearTriggerHistoryReq>,
+) -> Result<Json<Value>, StatusCode> {
+    if !matches!(req.source.as_str(), "webhook" | "org") {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    state.webhooks.lock().unwrap().clear_history(&req.source).map_err(|error| {
+        tracing::warn!(%error, "could not clear trigger history");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+    state.emit("triggers:updated", json!({ "source": req.source }));
+    Ok(Json(json!({ "ok": true })))
+}
+
 async fn triggers_decide(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -996,7 +1016,7 @@ pub fn integrations_router() -> Router<AppState> {
         .route("/api/v1/webhooks/telegram-set", post(webhooks_telegram_set))
         .route("/api/v1/webhooks/endpoints/{id}", delete(webhooks_delete))
         .route("/webhooks/{id}", post(webhooks_inbound).get(webhooks_poll))
-        .route("/api/v1/triggers/history", get(triggers_history))
+        .route("/api/v1/triggers/history", get(triggers_history).delete(triggers_clear_history))
         .route("/api/v1/triggers/history/{id}/decide", post(triggers_decide))
         .route("/api/v1/share", get(share_list).post(share_create))
         .route("/api/v1/share/inspect", post(share_inspect))

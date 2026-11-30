@@ -1248,8 +1248,8 @@ fn sanitize_codex_config_toml(raw: &str) -> String {
     joined
 }
 
-fn preserve_codex_hook_state(generated: &str, previous: &str) -> Option<String> {
-    use toml_edit::{DocumentMut, Item, Table};
+fn merge_codex_config(generated: &str, previous: &str, trusted_dirs: &[PathBuf]) -> Option<String> {
+    use toml_edit::{DocumentMut, Item, Table, value};
 
     let mut generated = generated.parse::<DocumentMut>().ok()?;
     let local_state = previous
@@ -1267,6 +1267,35 @@ fn preserve_codex_hook_state(generated: &str, previous: &str) -> Option<String> 
             .get_mut("hooks")?
             .as_table_like_mut()?
             .insert("state", local_state);
+    }
+    if !trusted_dirs.is_empty() {
+        if !generated.contains_key("projects") {
+            generated.insert("projects", Item::Table(Table::new()));
+        }
+        let projects = generated.get_mut("projects")?.as_table_like_mut()?;
+        let untrusted: Vec<_> = projects
+            .iter()
+            .filter_map(|(path, config)| {
+                if config.get("trust_level").and_then(Item::as_str) != Some("untrusted") {
+                    return None;
+                }
+                let path = PathBuf::from(path);
+                Some(path.canonicalize().unwrap_or(path))
+            })
+            .collect();
+        for dir in trusted_dirs {
+            if untrusted.iter().any(|path| dir.starts_with(path)) {
+                continue;
+            }
+            let key = dir.to_str()?;
+            if !projects.contains_key(key) {
+                projects.insert(key, Item::Table(Table::new()));
+            }
+            let project = projects.get_mut(key)?.as_table_like_mut()?;
+            if !project.contains_key("trust_level") {
+                project.insert("trust_level", value("trusted"));
+            }
+        }
     }
     Some(generated.to_string())
 }
@@ -1299,14 +1328,12 @@ fn install_codex_home(
     home: &Path,
     hive_root: &Path,
     agent_dir: &Path,
-    cwd: &Path,
     mcp_servers: &[ResolvedMcpServer],
-) -> Option<PathBuf> {
+    trusted_dirs: &[PathBuf],
+) -> std::io::Result<PathBuf> {
     let codex_dir = agent_dir.join("codex-home");
     kill_orphan_codex_daemons_under(&codex_dir);
-    if fs::create_dir_all(&codex_dir).is_err() {
-        return None;
-    }
+    fs::create_dir_all(&codex_dir)?;
     if let Some(user_home) = dirs::home_dir() {
         let global_codex = user_home.join(".codex");
         let auth_src = global_codex.join("auth.json");
@@ -1325,13 +1352,6 @@ fn install_codex_home(
         let raw_cfg = fs::read_to_string(&cfg_src).unwrap_or_default();
         let mut cfg_text = sanitize_codex_config_toml(&raw_cfg);
         let esc = |p: &str| p.replace('\\', "\\\\").replace('"', "\\\"");
-        for root in [home, cwd] {
-            let root_esc = esc(&root.to_string_lossy());
-            let header = format!("[projects.\"{root_esc}\"]");
-            if !cfg_text.contains(&header) {
-                cfg_text.push_str(&format!("\n{header}\ntrust_level = \"trusted\"\n"));
-            }
-        }
         if !cfg_text.contains("[sandbox_workspace_write]") {
             let h_str = esc(&home.to_string_lossy());
             let hr_str = esc(&hive_root.to_string_lossy());
@@ -1364,13 +1384,9 @@ fn install_codex_home(
         }
         let config_path = codex_dir.join("config.toml");
         let previous = fs::read_to_string(&config_path).unwrap_or_default();
-        if let Some(cfg_text) = preserve_codex_hook_state(&cfg_text, &previous) {
-            if let Err(err) = write_codex_file_if_changed(&config_path, &cfg_text) {
-                tracing::warn!(%err, "could not update agent Codex config");
-            }
-        } else {
-            tracing::warn!("could not merge agent Codex hook settings");
-        }
+        let cfg_text = merge_codex_config(&cfg_text, &previous, trusted_dirs)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid Codex configuration"))?;
+        write_codex_file_if_changed(&config_path, &cfg_text)?;
     }
     let hook_cmd = "curl -sS -m 5 -X POST \"$MD_HOOK_URL\" -H \"Authorization: Bearer $MD_HOOK_TOKEN\" -H \"Content-Type: application/json\" --data-binary @- || true";
     let hooks_doc = json!({
@@ -1389,7 +1405,7 @@ fn install_codex_home(
     {
         tracing::warn!(%err, "could not update agent Codex hooks");
     }
-    Some(codex_dir)
+    Ok(codex_dir)
 }
 
 fn install_gemini_hooks(
@@ -1645,8 +1661,18 @@ pub fn prepare_agent_spawn(
     provider: &str,
     is_god: bool,
     role: Option<&str>,
-) -> Option<String> {
-    let home = state.harness_home()?;
+) -> Result<Option<String>, String> {
+    let Some(home) = state.harness_home() else {
+        return Ok(None);
+    };
+    let codex_trusted_dirs = if provider == "codex"
+        && is_safe_id(agent_id)
+        && !opts.env.contains_key("CODEX_HOME")
+    {
+        crate::codex_folders::trusted_directories(state, opts)?
+    } else {
+        Vec::new()
+    };
     state.sync_hive_home();
     let hive_root = home.join("hive");
     let _ = fs::create_dir_all(hive_root.join("projects"));
@@ -1832,22 +1858,22 @@ pub fn prepare_agent_spawn(
                 }
             }
             "codex" => {
-                if !opts.env.contains_key("CODEX_HOME")
-                    && let Some(codex_home) = install_codex_home(
+                if let Some(ch) = opts.env.get("CODEX_HOME") {
+                    codex_dir_for_skills = Some(PathBuf::from(ch));
+                } else {
+                    let codex_home = install_codex_home(
                         &home,
                         &hive_root,
                         &agent_dir,
-                        &cwd_expanded,
                         &mcp_servers,
+                        &codex_trusted_dirs,
                     )
-                {
+                    .map_err(|error| format!("Could not prepare the Codex configuration: {error}"))?;
                     opts.env.insert(
                         "CODEX_HOME".to_string(),
                         codex_home.to_string_lossy().into_owned(),
                     );
                     codex_dir_for_skills = Some(codex_home);
-                } else if let Some(ch) = opts.env.get("CODEX_HOME") {
-                    codex_dir_for_skills = Some(PathBuf::from(ch));
                 }
             }
             "opencode" => {
@@ -1947,7 +1973,7 @@ pub fn prepare_agent_spawn(
     if browser_enabled {
         seed.push_str(crate::routes_browser::AGENT_GUIDANCE);
     }
-    Some(seed)
+    Ok(Some(seed))
 }
 
 pub fn build_hook_context_for_agent(
@@ -2101,7 +2127,7 @@ trusted_hash = "sha256:shared"
 trusted_hash = "sha256:reviewed"
 enabled = true
 "#;
-        let merged = super::preserve_codex_hook_state(shared, agent).unwrap();
+        let merged = super::merge_codex_config(shared, agent, &[]).unwrap();
         let parsed = merged.parse::<toml_edit::DocumentMut>().unwrap();
         assert_eq!(parsed["model"].as_str(), Some("current"));
         let hooks = parsed["hooks"]["state"].as_table_like().unwrap();
@@ -2111,10 +2137,27 @@ enabled = true
             Some("sha256:reviewed")
         );
         assert!(
-            !super::preserve_codex_hook_state(shared, "")
+            !super::merge_codex_config(shared, "", &[])
                 .unwrap()
                 .contains("sha256:shared")
         );
+    }
+
+    #[test]
+    fn web_codex_approval_preserves_explicit_account_denials() {
+        let base = r#"[projects."/fixture/blocked"]
+trust_level = "untrusted"
+"#;
+        let output = super::merge_codex_config(
+            base,
+            "",
+            &["/fixture/blocked/nested".into(), "/fixture/allowed".into()],
+        ).unwrap();
+        let parsed = output.parse::<toml_edit::DocumentMut>().unwrap();
+        let projects = &parsed["projects"];
+        assert!(projects.get("/fixture/blocked/nested").is_none());
+        assert_eq!(projects["/fixture/blocked"]["trust_level"].as_str(), Some("untrusted"));
+        assert_eq!(projects["/fixture/allowed"]["trust_level"].as_str(), Some("trusted"));
     }
 
     #[test]

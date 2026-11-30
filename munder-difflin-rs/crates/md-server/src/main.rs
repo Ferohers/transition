@@ -1,5 +1,7 @@
+mod codex_folders;
 mod hive_bootstrap;
 mod routes_agent_file;
+mod routes_avatars;
 mod routes_backup;
 mod routes_browser;
 mod routes_catalog;
@@ -292,12 +294,6 @@ struct PtyWithdrawReq {
     ref_id: String,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CodexFolderReq {
-    folder: String,
-}
-
 async fn health() -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "ok": true,
@@ -311,6 +307,7 @@ fn clear_floor_runtime(state: &AppState) {
     state.workers_history.lock().unwrap().clear();
     state.ended_agents.lock().unwrap().clear();
     state.integrations_activity.lock().unwrap().clear();
+    state.codex_waiting.lock().unwrap().clear();
     state.control.lock().unwrap().clear_all();
     state.breaker.lock().unwrap().clear_all();
     state.hooks.clear_all();
@@ -635,10 +632,18 @@ async fn roster_get(State(state): State<AppState>) -> Json<Option<RosterSnapshot
     Json(store.read(home.as_deref()))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RosterWriteRequest {
+    #[serde(flatten)]
+    snapshot: RosterSnapshot,
+    look_changes: Option<HashMap<String, Vec<String>>>,
+}
+
 async fn roster_put(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
-    Json(mut snap): Json<RosterSnapshot>,
+    Json(RosterWriteRequest { snapshot: mut snap, look_changes }): Json<RosterWriteRequest>,
 ) -> axum::response::Response {
     if let Some(raw_epoch) = headers.get("x-md-epoch").and_then(|v| v.to_str().ok())
         && let Ok(client_epoch) = raw_epoch.trim().parse::<u64>()
@@ -662,6 +667,33 @@ async fn roster_put(
     let res = {
         let mut store = state.roster.lock().unwrap();
         if let Some(existing) = store.read(home.as_deref()) {
+            // A queued or before-unload roster save can carry an old portrait
+            // even when the browser only changed the inbox or selected agent.
+            let previous_agents: HashMap<_, _> = existing.agents.iter()
+                .chain(&existing.archived)
+                .chain(&existing.restorable)
+                .filter_map(|agent| Some((agent.get("id")?.as_str()?, agent)))
+                .collect();
+            for agent in snap.agents.iter_mut().chain(&mut snap.archived).chain(&mut snap.restorable) {
+                let Some(row) = agent.as_object_mut() else { continue };
+                let Some(id) = row.get("id").and_then(serde_json::Value::as_str) else { continue };
+                let Some(previous) = previous_agents.get(id) else { continue };
+                let changes = look_changes.as_ref().and_then(|changes| changes.get(id));
+                for field in ["character", "accent", "appearanceByTheme"] {
+                    let edited = if look_changes.is_some() {
+                        changes.is_some_and(|changes| changes.iter().any(|key| key == field))
+                    } else {
+                        row.contains_key(field)
+                    };
+                    if !edited {
+                        if let Some(value) = previous.get(field) {
+                            row.insert(field.to_string(), value.clone());
+                        } else {
+                            row.remove(field);
+                        }
+                    }
+                }
+            }
             let mut prev_models: std::collections::HashMap<String, (Option<String>, serde_json::Value)> =
                 std::collections::HashMap::new();
             for a in existing.agents.iter().chain(existing.archived.iter()) {
@@ -686,15 +718,15 @@ async fn roster_put(
                 }
             }
         }
-        store.write(home.as_deref(), &snap)
+        let res = store.write(home.as_deref(), &snap);
+        if res.ok {
+            let mut hive = state.hive.lock().unwrap();
+            hive.set_home(home.clone());
+            let _ = hive.sync_roster(&snap.agents, &snap.archived);
+        }
+        res
     };
     if res.ok {
-        state.sync_hive_home();
-        let _ = state
-            .hive
-            .lock()
-            .unwrap()
-            .sync_roster(&snap.agents, &snap.archived);
         crate::hive_bootstrap::sync_fleet_json(&state);
         state.emit(
             "roster:updated",
@@ -787,7 +819,7 @@ async fn pty_spawn(
         }
     }
 
-    let seed_prompt = crate::hive_bootstrap::prepare_agent_spawn(
+    let seed_prompt = match crate::hive_bootstrap::prepare_agent_spawn(
         &state,
         &mut opts,
         &agent_id,
@@ -795,7 +827,18 @@ async fn pty_spawn(
         &provider,
         is_god,
         role.as_deref(),
-    );
+    ) {
+        Ok(seed) => seed,
+        Err(error) => return Json(SpawnResult {
+            ok: false,
+            cwd: None,
+            cli_missing: None,
+            error: Some(error),
+            seed_prompt: None,
+            resumed: None,
+            resume_not_found: None,
+        }),
+    };
     let mut res = state.pty.spawn(opts);
     if res.ok {
         let now = std::time::SystemTime::now()
@@ -995,74 +1038,6 @@ async fn terminal_probe_reply(
     Json(reply): Json<TerminalProbeReply>,
 ) -> Json<serde_json::Value> {
     Json(serde_json::json!({ "ok": state.probes.resolve(reply) }))
-}
-
-async fn codex_allowed_folders(State(state): State<AppState>) -> Json<Vec<String>> {
-    let mut store = state.config.lock().unwrap();
-    let cfg = store.read();
-    let folders = cfg
-        .extra
-        .get("codexLayerOptIns")
-        .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|item| item.as_str().map(ToString::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
-    Json(folders)
-}
-
-async fn codex_allow_folder(
-    State(state): State<AppState>,
-    Json(req): Json<CodexFolderReq>,
-) -> Result<Json<Vec<String>>, StatusCode> {
-    let mut folders = {
-        let mut store = state.config.lock().unwrap();
-        let cfg = store.read();
-        cfg.extra
-            .get("codexLayerOptIns")
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|item| item.as_str().map(ToString::to_string))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default()
-    };
-    if !req.folder.trim().is_empty() && !folders.contains(&req.folder) {
-        folders.push(req.folder);
-        let mut store = state.config.lock().unwrap();
-        store
-            .update(serde_json::json!({ "codexLayerOptIns": folders }))
-            .map_err(|_| StatusCode::CONFLICT)?;
-    }
-    Ok(Json(folders))
-}
-
-async fn codex_withdraw_folder(
-    State(state): State<AppState>,
-    Json(req): Json<CodexFolderReq>,
-) -> Result<Json<Vec<String>>, StatusCode> {
-    let mut folders = {
-        let mut store = state.config.lock().unwrap();
-        let cfg = store.read();
-        cfg.extra
-            .get("codexLayerOptIns")
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|item| item.as_str().map(ToString::to_string))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default()
-    };
-    folders.retain(|f| f != &req.folder);
-    let mut store = state.config.lock().unwrap();
-    store
-        .update(serde_json::json!({ "codexLayerOptIns": folders }))
-        .map_err(|_| StatusCode::CONFLICT)?;
-    Ok(Json(folders))
 }
 
 async fn ws_events(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl IntoResponse {
@@ -1399,6 +1374,10 @@ fn build_router_with_origin(
         .route("/cth-web-20261129-2.js", get(cth_web_js))
         .route("/static/styles.css", get(assets_styles))
         .route("/static/app.js", get(assets_app_js))
+        .nest_service("/assets-20261130-4", ServeDir::new(&assets_dir))
+        .nest_service("/assets-20261130-3", ServeDir::new(&assets_dir))
+        .nest_service("/assets-20261130-2", ServeDir::new(&assets_dir))
+        .nest_service("/assets-20261130-1", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261129-6", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261129-5", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261129-4", ServeDir::new(&assets_dir))
@@ -1429,9 +1408,8 @@ fn build_router_with_origin(
         .route("/api/v1/pty/withdraw", post(pty_withdraw))
         .route("/api/v1/terminal/probe", post(terminal_probe))
         .route("/api/v1/terminal/probe-reply", post(terminal_probe_reply))
-        .route("/api/v1/codex/allowed-folders", get(codex_allowed_folders))
-        .route("/api/v1/codex/allow-folder", post(codex_allow_folder))
-        .route("/api/v1/codex/withdraw-folder", post(codex_withdraw_folder))
+        .merge(codex_folders::router())
+        .merge(routes_avatars::router())
         .merge(routes_hive::hive_router())
         .merge(routes_fs_git::fs_git_router())
         .merge(routes_silenced::silenced_router())
@@ -1527,6 +1505,7 @@ async fn main() -> anyhow::Result<()> {
         wake_filing,
         switch_clear,
         codex_size,
+        codex_waiting: Arc::new(Mutex::new(HashMap::new())),
         asked_compact,
         hooks,
         pty,
@@ -1645,6 +1624,7 @@ mod tests {
             wake_filing,
             switch_clear,
             codex_size,
+            codex_waiting: Arc::new(Mutex::new(HashMap::new())),
             asked_compact,
             hooks,
             pty,
@@ -1668,6 +1648,96 @@ mod tests {
             maintenance: Arc::new(tokio::sync::RwLock::new(())),
             events_tx,
         }
+    }
+
+    #[tokio::test]
+    async fn stale_browser_roster_preserves_new_looks_but_accepts_a_deliberate_edit() {
+        let dir = std::env::temp_dir().join(format!("md-roster-look-{}", uuid::Uuid::new_v4()));
+        let state = test_state(&dir);
+        state.config.lock().unwrap().update(serde_json::json!({ "harnessHome": dir.join("office") })).unwrap();
+        let app = build_router(state.clone());
+        let stale = serde_json::json!({
+            "agents": [{ "id": "agent", "character": "jim", "accent": "mint" }],
+            "archived": [], "restorable": [], "lookChanges": {}
+        });
+        for body in [stale.clone(), serde_json::json!({ "id": "agent", "look": {
+            "character": "custom:abcd", "appearanceByTheme": { "classic": { "bodyId": "body" } }
+        }}), stale.clone()] {
+            let path = if body.get("look").is_some() { "/api/v1/hive/agent/look" } else { "/api/v1/roster" };
+            let method = if path.ends_with("look") { "POST" } else { "PUT" };
+            let response = app.clone().oneshot(Request::builder().method(method).uri(path)
+                .header("content-type", "application/json").body(Body::from(body.to_string())).unwrap()).await.unwrap();
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            assert_eq!(serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["ok"], true);
+        }
+        let mut edited = stale;
+        edited["agents"][0]["accent"] = serde_json::json!("lilac");
+        edited["lookChanges"]["agent"] = serde_json::json!(["accent"]);
+        let response = app.oneshot(Request::builder().method("PUT").uri("/api/v1/roster")
+            .header("content-type", "application/json").body(Body::from(edited.to_string())).unwrap()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let snapshot = state.roster.lock().unwrap().read(state.harness_home().as_deref()).unwrap();
+        assert_eq!(snapshot.agents[0]["character"], "custom:abcd");
+        assert_eq!(snapshot.agents[0]["appearanceByTheme"]["classic"]["bodyId"], "body");
+        assert_eq!(snapshot.agents[0]["accent"], "lilac");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn codex_settings_wait_for_web_approval_and_withdrawal_blocks_restart() {
+        let dir = std::env::temp_dir().join(format!("md-codex-consent-{}", uuid::Uuid::new_v4()));
+        let cwd = dir.join("workspace/project");
+        let dot_codex = cwd.join(".codex");
+        std::fs::create_dir_all(&dot_codex).unwrap();
+        std::fs::write(dot_codex.join("config.toml"), "model = 'fixture'").unwrap();
+        let state = test_state(&dir);
+        state.config.lock().unwrap().update(serde_json::json!({ "harnessHome": dir.join("workspace") })).unwrap();
+        let app = build_router(state.clone());
+        let request = |path: &'static str, body: Option<serde_json::Value>| {
+            let app = app.clone();
+            async move {
+                let method = if body.is_some() { "POST" } else { "GET" };
+                let response = app.oneshot(Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header("content-type", "application/json")
+                    .body(body.map_or_else(Body::empty, |value| Body::from(value.to_string())))
+                    .unwrap()).await.unwrap();
+                let status = response.status();
+                let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                let value = serde_json::from_slice::<serde_json::Value>(&bytes).unwrap_or_default();
+                (status, value)
+            }
+        };
+        let spawn = serde_json::json!({ "id": "pty-consent", "cwd": cwd, "provider": "codex", "command": "/bin/sh", "args": ["-c", "true"] });
+        let folder = serde_json::json!({ "folder": dot_codex.canonicalize().unwrap() });
+        let allow = "/api/v1/codex/allow-folder";
+        assert_eq!(request(allow, Some(folder.clone())).await.0, StatusCode::NOT_FOUND);
+        let (_, held) = request("/api/v1/pty/spawn", Some(spawn.clone())).await;
+        assert_eq!(held["ok"], false);
+        assert!(held["error"].as_str().unwrap().contains("Codex folders"));
+        assert!(state.pty.info("pty-consent").is_none());
+
+        let (_, waiting) = request("/api/v1/codex/waiting-folders", None).await;
+        assert_eq!(waiting[0]["folder"], folder["folder"]);
+        assert_eq!(waiting[0]["loads"][0]["files"], serde_json::json!(["config.toml"]));
+        assert_eq!(request(allow, Some(folder.clone())).await.0, StatusCode::OK);
+        let (_, saved) = request("/api/v1/codex/allowed-folders", None).await;
+        assert_eq!(saved, serde_json::json!([folder["folder"]]));
+        let (_, started) = request("/api/v1/pty/spawn", Some(spawn.clone())).await;
+        assert_eq!(started["ok"], true, "{started}");
+        if dirs::home_dir().is_some() {
+            let raw = std::fs::read_to_string(dir.join("workspace/hive/agents/consent/codex-home/config.toml")).unwrap();
+            let config = raw.parse::<toml_edit::DocumentMut>().unwrap();
+            let key = cwd.canonicalize().unwrap();
+            assert_eq!(config["projects"][key.to_str().unwrap()]["trust_level"].as_str(), Some("trusted"));
+        }
+        assert_eq!(request("/api/v1/codex/withdraw-folder", Some(folder)).await.0, StatusCode::OK);
+        let (_, restart) = request("/api/v1/pty/spawn", Some(spawn)).await;
+        assert_eq!(restart["ok"], false);
+        assert!(restart["error"].as_str().unwrap().contains("Codex folders"));
+        state.pty.kill_all();
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]
@@ -2009,7 +2079,9 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("report.txt"), "hello-share").unwrap();
-        let app = build_router(test_state(&dir));
+        let state = test_state(&dir);
+        *state.webhooks.lock().unwrap() = md_integrations::webhooks::WebhookRegistry::open(Some(&dir));
+        let app = build_router(state);
 
         let set_secret = app
             .clone()
@@ -2069,6 +2141,24 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(wh_post.status(), StatusCode::ACCEPTED);
+        let reopened = md_integrations::webhooks::WebhookRegistry::open(Some(&dir));
+        assert_eq!(reopened.list_history().len(), 1);
+
+        let clear = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/api/v1/triggers/history")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"source":"webhook"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(clear.status(), StatusCode::OK);
+        let reopened = md_integrations::webhooks::WebhookRegistry::open(Some(&dir));
+        assert!(reopened.list_history().is_empty());
 
         let share_res = app
             .clone()
@@ -3731,6 +3821,23 @@ mod tests {
         let expected_wt = home_dir.join("worktrees/worker-anvil-research");
         assert!(expected_wt.is_dir());
         assert!(md_git::is_repo_sync(&expected_wt));
+        for (path, can_measure) in [(&expected_wt, true), (&default_proj, false)] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/api/v1/worktrees/size")
+                        .header("content-type", "application/json")
+                        .body(Body::from(serde_json::json!({ "path": path }).to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let bytes: Option<u64> = serde_json::from_slice(&body).unwrap();
+            assert_eq!(bytes.is_some(), can_measure);
+        }
         let hive_gi = std::fs::read_to_string(home_dir.join("hive/.gitignore")).unwrap();
         assert!(hive_gi.contains("/projects/"));
 
@@ -3860,7 +3967,7 @@ mod tests {
             "gemini",
             false,
             None,
-        );
+        ).unwrap();
         assert!(gemini_opts.env.contains_key("GEMINI_CLI_SYSTEM_SETTINGS_PATH"));
         assert!(home_dir
             .join("hive/agents/gem1/.gemini-hive/system-settings.json")
@@ -3877,7 +3984,7 @@ mod tests {
             "pi",
             false,
             None,
-        );
+        ).unwrap();
         assert!(pi_opts.env.contains_key("PI_CODING_AGENT_DIR"));
         assert!(home_dir
             .join("hive/agents/pi1/.pi-agent/extensions/hive-bridge.js")

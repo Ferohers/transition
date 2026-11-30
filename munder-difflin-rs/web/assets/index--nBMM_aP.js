@@ -15860,6 +15860,7 @@ function CliMissingCard({ ptyId, state: state2 }) {
   const [busy, setBusy] = reactExports.useState(false);
   const [refused2, setRefused] = reactExports.useState(null);
   const action = cliMissingAction(state2);
+  const web = window.cth.isWeb;
   const custom = state2.provider === "custom";
   const press2 = async (fn2 = installMissingCli) => {
     if (busy) return;
@@ -15882,8 +15883,8 @@ function CliMissingCard({ ptyId, state: state2 }) {
   const shown2 = state2.command ?? state2.manualCommand;
   const canGoManual = !custom && !!shown2 && (!!state2.failed || state2.rung === "manual");
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: overlay$1, "data-cli-missing": state2.provider, "data-cli-missing-rung": state2.rung, "data-cli-missing-failed": state2.failed ? "true" : void 0, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: box$3, role: "status", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 14, fontWeight: 600, color: "var(--cth-ink-900)" }, children: custom ? t2("terminal.cliMissing.customTitle", { bin: state2.bin }) : t2("terminal.cliMissing.title", { label: state2.label }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, lineHeight: 1.45 }, children: what }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 14, fontWeight: 600, color: "var(--cth-ink-900)" }, children: web ? `The app server could not find ${state2.bin}` : custom ? t2("terminal.cliMissing.customTitle", { bin: state2.bin }) : t2("terminal.cliMissing.title", { label: state2.label }) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, lineHeight: 1.45 }, children: web ? "Install the CLI on the server or choose an installed engine in Configuration, then restart the agent. For Docker, the CLI must be available inside the app container." : what }),
     shown2 && /* @__PURE__ */ jsxRuntimeExports.jsx(CodeBox, { style: { fontSize: 12 }, dataAttrs: { "data-cli-missing-command": "true" }, children: shown2 }),
     state2.failed && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 4 }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12 }, children: t2("terminal.cliMissing.failed", { code: state2.failed.exitCode }) }),
@@ -15891,10 +15892,12 @@ function CliMissingCard({ ptyId, state: state2 }) {
     ] }),
     refused2 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12 }, children: t2("terminal.cliMissing.refused", { error: refused2 }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", size: "sm", disabled: busy, onClick: () => {
+      web ? /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", size: "sm", onClick: () => {
+        window.dispatchEvent(new CustomEvent("cth:open-settings", { detail: { section: "Prerequisites" } }));
+      }, children: t2("settings.nav.prerequisites") }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", size: "sm", disabled: busy, onClick: () => {
         void press2();
       }, dataAttrs: { "data-cli-missing-action": action }, children: busy ? t2("terminal.cliMissing.working") : action === "install" ? t2("terminal.cliMissing.install") : action === "retry" ? t2("terminal.cliMissing.retry") : t2("terminal.cliMissing.check") }),
-      canGoManual && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "ghost", size: "sm", disabled: busy, onClick: () => {
+      !web && canGoManual && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "ghost", size: "sm", disabled: busy, onClick: () => {
         void press2(openManualSetup);
       }, dataAttrs: { "data-cli-manual-setup": "install" }, children: t2("terminal.cliSetup.manual") }),
       state2.docsUrl && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "ghost", size: "sm", onClick: () => {
@@ -16607,7 +16610,7 @@ function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen
         lineHeight: "18px",
         color: "var(--cth-ink-500)"
       }, children: t2("terminal.starting", { name: heldAgentName }) }),
-      cliMissing && /* @__PURE__ */ jsxRuntimeExports.jsx(CliMissingCard, { ptyId, state: cliMissing }),
+      cliMissing && (!window.cth.isWeb || shown2) && /* @__PURE__ */ jsxRuntimeExports.jsx(CliMissingCard, { ptyId, state: cliMissing }),
       !cliMissing && codexCard.state && /* @__PURE__ */ jsxRuntimeExports.jsx(CodexFolderCard, { ptyId, agentName: heldAgentName, state: codexCard.state, onAllow: codexCard.keep, onStarted: codexCard.drop, onNotNow: codexCard.drop }),
       !cliMissing && login && /* @__PURE__ */ jsxRuntimeExports.jsx(CliLoginModal, { ptyId, prompt: login })
     ] })
@@ -19452,29 +19455,19 @@ function CharacterPicker({ value, onPick, accent, scale = 2, avatars: avatarsPro
       return;
     }
     const before = new Set(avatars.map((a) => a.id));
-    let cfg;
-    try {
-      cfg = editing.mode === "edit" ? await api2.saveAvatar({ id: editing.avatar.id, name: name2, recipe }) : await api2.saveAvatar({ name: name2, recipe });
-    } catch (e) {
-      console.warn("[avatars] not saved:", e instanceof Error ? e.message : e);
-      return;
-    }
+    const cfg = editing.mode === "edit" ? await api2.saveAvatar({ id: editing.avatar.id, name: name2, recipe }) : await api2.saveAvatar({ name: name2, recipe });
     const list2 = cfg.avatars ?? [];
     setAvatars(list2);
-    const saved = editing.mode === "edit" ? list2.find((a) => a.id === editing.avatar.id) : list2.find((a) => !before.has(a.id));
+    const savedId = cfg.savedAvatarId ?? (editing.mode === "edit" ? editing.avatar.id : null);
+    const saved = savedId ? list2.find((a) => a.id === savedId) : list2.find((a) => !before.has(a.id));
     if (saved) onPick(customAvatarId(saved.id), saved.name);
     setEditing(null);
   };
   const remove2 = async () => {
     if (!editing || editing.mode !== "edit") return;
     if (api2?.deleteAvatar) {
-      try {
-        const cfg = await api2.deleteAvatar(editing.avatar.id);
-        setAvatars(cfg.avatars ?? []);
-      } catch (e) {
-        console.warn("[avatars] not deleted:", e instanceof Error ? e.message : e);
-        return;
-      }
+      const cfg = await api2.deleteAvatar(editing.avatar.id);
+      setAvatars(cfg.avatars ?? []);
     }
     if (value === customAvatarId(editing.avatar.id)) onPick(DEFAULT_CHARACTER, CAST_BY_NAME[DEFAULT_CHARACTER].displayName);
     setEditing(null);
@@ -112458,7 +112451,7 @@ function AgentScreen({ agent, config: config2 }) {
         }, ariaLabel: t2("pro.room.tabsLabel"), dataAttrs: { "data-agent-tabs": "" }, tabs: [{ value: "inbox", label: t2("pro.room.tabs.inbox") }, { value: "tasks", label: t2("pro.room.tabs.tasks"), count: myTasks?.length ?? 0 }, { value: "terminal", label: t2("pro.room.tabs.terminal") }, { value: "history", label: t2("pro.room.tabs.history") }] }),
         askMe.open && /* @__PURE__ */ jsxRuntimeExports.jsx(AskMeList, { agent, onClose: askMe.close }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minHeight: 0, position: "relative" }, children: [
-          (agent.sleeping || agent.waking) && tab === "terminal" && /* @__PURE__ */ jsxRuntimeExports.jsx(AgentSleepPanel, { waking: agent.waking, onWake: canWake(agent) ? wakeNow : void 0 }),
+          (agent.sleeping || agent.waking) && tab === "terminal" && (!window.cth.isWeb || !cliMissing) && /* @__PURE__ */ jsxRuntimeExports.jsx(AgentSleepPanel, { waking: agent.waking, onWake: canWake(agent) ? wakeNow : void 0 }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(Pane$2, { show: tab === "inbox", children: /* @__PURE__ */ jsxRuntimeExports.jsx(AgentInbox, { agent }) }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(Pane$2, { show: tab === "tasks", children: /* @__PURE__ */ jsxRuntimeExports.jsx(AgentTasks, { agent, tasks: myTasks }) }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(Pane$2, { show: tab === "terminal" && !agent.sleeping && !agent.waking, children: agent.ptyId ? (
@@ -112486,7 +112479,7 @@ function AgentScreen({ agent, config: config2 }) {
             ] })
           ) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { flex: 1, display: "grid", placeItems: "center", color: "var(--cth-ink-500)", fontSize: 13, padding: 24, textAlign: "center" }, children: t2("pro.room.noSession", { name: agent.name }) }) }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(Pane$2, { show: tab === "history", children: tab === "history" && /* @__PURE__ */ jsxRuntimeExports.jsx(ErrorBoundary, { where: t2("where.history"), recover: "remount", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HistoryView, { agentId: agent.id, look: "pro" }) }, agent.id) }),
-          tab === "inbox" && cliMissing && agent.ptyId && /* @__PURE__ */ jsxRuntimeExports.jsx(CliMissingCard, { ptyId: agent.ptyId, state: cliMissing }),
+          (tab === "inbox" || window.cth.isWeb && tab === "terminal" && (agent.sleeping || agent.waking)) && cliMissing && agent.ptyId && /* @__PURE__ */ jsxRuntimeExports.jsx(CliMissingCard, { ptyId: agent.ptyId, state: cliMissing }),
           tab === "inbox" && !cliMissing && codexCard.state && agent.ptyId && /* @__PURE__ */ jsxRuntimeExports.jsx(CodexFolderCard, { ptyId: agent.ptyId, agentName: agent.name, state: codexCard.state, onAllow: codexCard.keep, onStarted: codexCard.drop, onNotNow: codexCard.drop })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -121206,7 +121199,7 @@ function CodexFoldersSection() {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-codex-folders": true, style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
     waiting2.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-codex-waiting": true, style: { display: "flex", flexDirection: "column", gap: 6, marginBottom: 10 }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: heading, children: t2("settings.codexFolders.waitingTitle") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: desc, children: t2("settings.codexFolders.waitingDesc") }),
+      !window.cth.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: desc, children: t2("settings.codexFolders.waitingDesc") }),
       waiting2.map((w2) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { ...row, alignItems: "flex-start" }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { dir: "ltr", style: mono, children: w2.folder }),
@@ -130528,16 +130521,10 @@ function AvatarGallery({ value, accent, onPick, customOnly = false }) {
       return;
     }
     const before = new Set(avatars.map((a) => a.id));
-    let cfg;
-    try {
-      cfg = await api2.saveAvatar({ name: name2, recipe });
-    } catch (e) {
-      console.warn("[avatars] not saved:", e instanceof Error ? e.message : e);
-      return;
-    }
+    const cfg = await api2.saveAvatar({ name: name2, recipe });
     const list2 = cfg.avatars ?? [];
     setAvatars(list2);
-    const saved = list2.find((a) => !before.has(a.id));
+    const saved = cfg.savedAvatarId ? list2.find((a) => a.id === cfg.savedAvatarId) : list2.find((a) => !before.has(a.id));
     if (saved) onPick(customAvatarId(saved.id), saved.name);
     setCreating(false);
   };
@@ -140792,7 +140779,7 @@ function HomeThemeUi({ agents, hideGear, fallback, fallbackNamed }) {
         /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "m", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("b", { dir: "auto", children: name2 }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("small", { dir: "auto", children: small2 }),
-          c.fromFile && /* @__PURE__ */ jsxRuntimeExports.jsx("small", { children: t2("pro.codeTheme.runsCode") })
+          c.fromFile && !window.cth.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsx("small", { children: t2("pro.codeTheme.runsCode") })
         ] })
       ] }),
       inUse && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "inuse", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "accent", children: t2("pro.home.theme.inUse") }) }),
@@ -140907,7 +140894,7 @@ function HomeThemeUi({ agents, hideGear, fallback, fallbackNamed }) {
           void startImport();
         }, "data-home-import": true, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "download", size: 13 }),
-          t2("pro.home.share.import")
+          window.cth.isWeb ? "Import code theme ZIP" : t2("pro.home.share.import")
         ] }) })
       ] })
     ] }),
@@ -140961,10 +140948,16 @@ function HomeThemeUi({ agents, hideGear, fallback, fallbackNamed }) {
             void pickCode(codeIdOf(theme2));
           },
           onCodeDelete: (theme2) => {
-            void window.cth.codeThemeRemove(codeIdOf(theme2)).then(async () => {
+            void window.cth.codeThemeRemove(codeIdOf(theme2)).then(async (result) => {
+              if (window.cth.isWeb && !result?.ok) {
+                proToast("Could not delete the theme. Try again.", { tone: "bad" });
+                return;
+              }
               setDialog(null);
               if (floor === codeIdOf(theme2)) await applyTheme("office");
               readSaved();
+            }, () => {
+              proToast("Could not delete the theme. Try again.", { tone: "bad" });
             });
           }
         }
@@ -141075,7 +141068,7 @@ function CodeDialogBody({ d, onClose, onOther, onUse, onDelete }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { dir: "auto", children: t2("pro.codeTheme.imp.title", { name: d.theme.name }) }),
       line2(t2("pro.codeTheme.imp.files", { n: d.files })),
       line2(t2("pro.home.imp.ok3", { size: sizeWord(d.bytes) })),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: t2("pro.codeTheme.imp.body") }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: window.cth.isWeb ? "The browser previews this theme as a sandboxed backdrop." : t2("pro.codeTheme.imp.body") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "small", dir: "auto", children: d.theme.author ? t2("pro.codeTheme.fromFile", { name: d.theme.author }) : t2("pro.codeTheme.fromFileNoName") }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "foot", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn", onClick: onClose, children: t2("pro.home.theme.close") }),
@@ -141087,9 +141080,9 @@ function CodeDialogBody({ d, onClose, onOther, onUse, onDelete }) {
     const file2 = d.path.split(/[\\/]/).pop() ?? d.path;
     return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { children: t2("pro.home.share.saved", { file: file2 }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "small", children: t2("pro.codeTheme.exp.note") }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "small", children: window.cth.isWeb ? "Find the ZIP in your browser’s downloads." : t2("pro.codeTheme.exp.note") }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "foot", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn", onClick: () => {
+        !window.cth.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn", onClick: () => {
           void window.cth.revealPath(d.path);
         }, children: t2("pro.home.share.showFile") }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn pri", onClick: onClose, children: t2("pro.home.theme.close") })
@@ -141111,7 +141104,7 @@ function CodeDialogBody({ d, onClose, onOther, onUse, onDelete }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "accent", children: t2("pro.home.ref.chip") }),
       t2(d.out ? "pro.codeTheme.ref.outTitle" : "pro.home.ref.title")
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: t2(`pro.codeTheme.ref.${d.why.why}`) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: d.why.why === "unsupported-web-bundle" ? "Choose a code theme ZIP exported by the web app." : d.why.why === "web-size-limit" ? "Choose a code theme ZIP of 600 KB or less." : t2(`pro.codeTheme.ref.${d.why.why}`) }),
     d.why.file && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "inner", children: /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { dir: "ltr", children: d.why.file }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: t2(d.out ? "pro.codeTheme.ref.outNothing" : "pro.home.ref.nothing") }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "foot", children: [

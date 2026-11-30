@@ -147,6 +147,7 @@ struct MemoryWriteReq {
 struct SearchQuery {
     q: String,
     limit: Option<usize>,
+    wing: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -980,7 +981,13 @@ async fn memory_status(State(state): State<AppState>) -> Json<Value> {
         .get("embeddingModel")
         .or_else(|| cfg.extra.get("memoryModel"))
         .and_then(|v| v.as_str());
-    let st = memory::memory_status(home.as_deref(), enabled, model);
+    let mut st = memory::memory_status(home.as_deref(), enabled, model);
+    st.available = md_pty::manager::resolve_command("mempalace").is_some();
+    st.initialized = home.as_ref().is_some_and(|home| home.join("palace/chroma.sqlite3").is_file());
+    st.active = st.available && st.enabled && st.initialized;
+    if st.active && model.is_none() {
+        st.model = "minilm".into();
+    }
     Json(serde_json::to_value(st).unwrap_or(Value::Null))
 }
 
@@ -988,7 +995,7 @@ async fn memory_search(State(state): State<AppState>, Query(q): Query<SearchQuer
     let Some(home) = state.harness_home() else {
         return Json(json!([]));
     };
-    let hits = memory::search_memory(&home, &q.q, q.limit.unwrap_or(20));
+    let hits = memory::search_memory_scoped(&home, &q.q, q.limit.unwrap_or(20), q.wing.as_deref());
     Json(serde_json::to_value(hits).unwrap_or(Value::Null))
 }
 
@@ -1023,6 +1030,7 @@ async fn memory_put_agent(
     let Some(home) = state.harness_home() else {
         return Json(json!({ "ok": false, "error": "harnessHome is not set" }));
     };
+    let _documents = state.memory.documents.lock().unwrap();
     match memory::write_agent_memory(&home, &agent_id, &req.content) {
         Ok(path) => Json(json!({ "ok": true, "path": path })),
         Err(error) => Json(json!({ "ok": false, "error": error })),
@@ -1136,7 +1144,13 @@ async fn usage_resolve_session(Query(q): Query<ResolveSessionQuery>) -> Json<Val
 }
 
 #[derive(Clone, Default)]
-struct AntigravityLimitsCache(Arc<tokio::sync::Mutex<Option<AntigravityLimits>>>);
+pub(crate) struct AntigravityLimitsCache(Arc<tokio::sync::Mutex<Option<AntigravityLimits>>>);
+
+impl AntigravityLimitsCache {
+    pub(crate) async fn clear(&self) {
+        *self.0.lock().await = None;
+    }
+}
 
 struct AntigravityLimits {
     executable: PathBuf,
@@ -1373,7 +1387,7 @@ pub fn usage_memory_kg_router() -> Router<AppState> {
         .route("/api/v1/usage/resolve-session", get(usage_resolve_session))
         .route(
             "/api/v1/usage/limits",
-            get(usage_limits).layer(Extension(AntigravityLimitsCache::default())),
+            get(usage_limits),
         )
         .route("/api/v1/telemetry/snapshot", get(telemetry_snapshot))
         .route("/api/v1/telemetry/usage", get(telemetry_usage))

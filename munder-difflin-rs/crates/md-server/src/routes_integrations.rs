@@ -3,15 +3,15 @@
 
 use crate::state::AppState;
 use axum::{
-    Json, Router,
+    Form, Json, Router,
     body::{Body, Bytes},
     extract::{Path, Query, RawQuery, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
-    response::{IntoResponse, Response},
+    response::{Html, IntoResponse, Response},
     routing::{any, delete, get, post},
 };
 use md_integrations::{
-    file_share::ShareCreateReq,
+    file_share::{MAX_SHARE_BYTES, ShareCreateReq, SharedUpload},
     secrets::{
         BrokerForwardRequest, IntegrationBroker, IntegrationRecord, is_valid_custom_secret_name,
     },
@@ -802,11 +802,128 @@ async fn share_list(State(state): State<AppState>) -> Json<Value> {
     Json(serde_json::to_value(list).unwrap_or(Value::Null))
 }
 
-async fn share_create(State(state): State<AppState>, Json(req): Json<ShareCreateReq>) -> Json<Value> {
+async fn share_create(
+    State(state): State<AppState>,
+    Json(req): Json<ShareCreateReq>,
+) -> Json<Value> {
+    let allowed = state.harness_home().and_then(|home| {
+        let projects = home.join("hive/projects");
+        let path = md_core::repo_fs::safe_resolve(&req.root, &req.rel)?;
+        md_core::repo_fs::safe_resolve(&projects.to_string_lossy(), &path.to_string_lossy())
+    });
+    let Some(path) = allowed.filter(|p| p.is_file()) else {
+        return Json(json!({"ok":false, "error":"Choose a file inside hive/projects."}));
+    };
+    let req = ShareCreateReq {
+        root: path.parent().unwrap().to_string_lossy().into_owned(),
+        rel: path.file_name().unwrap().to_string_lossy().into_owned(),
+        password: req.password,
+    };
     match state.file_share.lock().unwrap().create_share(&req) {
         Ok(entry) => Json(json!({ "ok": true, "share": entry })),
         Err(error) => Json(json!({ "ok": false, "error": error })),
     }
+}
+
+#[derive(Deserialize)]
+struct UploadName {
+    name: String,
+}
+
+async fn share_upload(
+    State(state): State<AppState>,
+    Query(query): Query<UploadName>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    use futures_util::StreamExt;
+    use tokio::io::AsyncWriteExt;
+    static UPLOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+    let Ok(_slot) = UPLOADS.try_acquire() else {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    };
+    if headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|h| h.to_str().ok())
+        != Some("application/octet-stream")
+    {
+        return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
+    }
+    let name = query.name.trim();
+    if name.is_empty()
+        || name.len() > 255
+        || name == "."
+        || name == ".."
+        || name
+            .chars()
+            .any(|ch| ch.is_control() || matches!(ch, '/' | '\\'))
+    {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let path = std::env::temp_dir().join(format!("md-share-{}", uuid::Uuid::new_v4()));
+    let mut options = tokio::fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let Ok(mut file) = options.open(&path).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let upload = SharedUpload(path);
+    let receive = async {
+        let mut size = 0;
+        let mut stream = body.into_data_stream();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|_| StatusCode::BAD_REQUEST)?;
+            size += chunk.len() as u64;
+            if size > MAX_SHARE_BYTES {
+                return Err(StatusCode::PAYLOAD_TOO_LARGE);
+            }
+            file.write_all(&chunk)
+                .await
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        }
+        file.flush()
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        Ok(size)
+    };
+    let size = match tokio::time::timeout(std::time::Duration::from_secs(180), receive).await {
+        Ok(Ok(size)) => size,
+        Ok(Err(status)) => return status.into_response(),
+        Err(_) => return StatusCode::REQUEST_TIMEOUT.into_response(),
+    };
+    drop(file);
+    // Match the share-code format used by the attachment renderer.
+    const ALPHABET: &[u8] = b"23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+    let mut bits = uuid::Uuid::new_v4().as_u128() & ((1 << 60) - 1);
+    let mut password = String::with_capacity(12);
+    for _ in 0..12 {
+        password.push(ALPHABET[(bits % ALPHABET.len() as u128) as usize] as char);
+        bits /= ALPHABET.len() as u128;
+    }
+    match state
+        .file_share
+        .lock()
+        .unwrap()
+        .create_upload(upload, name.to_owned(), size, &password)
+    {
+        Ok(share) => (
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(json!({"ok":true, "share":share, "password":password})),
+        )
+            .into_response(),
+        Err(error) => Json(json!({"ok":false, "error":error})).into_response(),
+    }
+}
+
+pub fn spawn_share_cleanup(state: AppState) {
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
+        loop {
+            interval.tick().await;
+            state.file_share.lock().unwrap().prune_expired();
+        }
+    });
 }
 
 async fn share_stop(State(state): State<AppState>, Path(id): Path<String>) -> Json<Value> {
@@ -829,22 +946,101 @@ async fn share_download(
         .get("x-md-share-password")
         .and_then(|v| v.to_str().ok())
         .or(q.password.as_deref());
-    let (abs_path, file_name) = {
-        let reg = state.file_share.lock().unwrap();
-        match reg.authorize(&id, pass) {
-            Ok(entry) => (entry.abs_path.clone(), entry.file_name.clone()),
-            Err("unauthorized") => return StatusCode::UNAUTHORIZED.into_response(),
-            Err(_) => return StatusCode::NOT_FOUND.into_response(),
+    let html = headers
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.contains("text/html"));
+    download(&state, &id, pass, html).await
+}
+
+async fn share_download_form(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Form(input): Form<SharePasswordQuery>,
+) -> Response {
+    download(&state, &id, input.password.as_deref(), true).await
+}
+
+async fn download(state: &AppState, id: &str, password: Option<&str>, html: bool) -> Response {
+    let share = state
+        .file_share
+        .lock()
+        .unwrap()
+        .authorize(id, password)
+        .cloned();
+    let share = match share {
+        Ok(share) => share,
+        Err("unauthorized") if html => {
+            let attempted = password.is_some();
+            let error = if attempted { "<p role=alert>Incorrect password.</p>" } else { "" };
+            let page = format!(r#"<!doctype html><html lang=en><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1"><title>Shared file</title>
+<body style="font:1rem system-ui;max-width:32rem;margin:3rem auto;padding:0 1rem">
+<main><h1>Shared file</h1>{error}
+<form method=post><label>Share password <input name=password type=password required maxlength=256></label>
+<button type=submit>Download</button></form></main></body></html>"#);
+            return share_page(if attempted { StatusCode::UNAUTHORIZED } else { StatusCode::OK }, page);
         }
+        Err("unauthorized") => return StatusCode::UNAUTHORIZED.into_response(),
+        Err(_) if html => return share_page(StatusCode::NOT_FOUND, r#"<!doctype html><html lang=en><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1"><title>Shared file unavailable</title>
+<body style="font:1rem system-ui;max-width:32rem;margin:3rem auto;padding:0 1rem">
+<main><h1>Shared file unavailable</h1><p>This link may have expired or been revoked.</p></main></body></html>"#.to_owned()),
+        Err(_) => return StatusCode::NOT_FOUND.into_response(),
     };
-    let Ok(bytes) = tokio::fs::read(&abs_path).await else {
+    if !share.is_upload()
+        && !state.harness_home().is_some_and(|home| {
+            md_core::repo_fs::safe_resolve(
+                &home.join("hive/projects").to_string_lossy(),
+                &share.abs_path.to_string_lossy(),
+            )
+            .as_ref()
+                == Some(&share.abs_path)
+        })
+    {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let Ok(file) = md_core::repo_fs::open_nofollow_read(&share.abs_path) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let mut resp = Response::new(Body::from(bytes));
-    if let Ok(val) = HeaderValue::from_str(&format!("attachment; filename=\"{file_name}\"")) {
-        resp.headers_mut().insert(header::CONTENT_DISPOSITION, val);
+    let Ok(meta) = file.metadata() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if meta.len() > MAX_SHARE_BYTES {
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     }
+    let escaped = url::form_urlencoded::byte_serialize(share.file_name.as_bytes())
+        .collect::<String>()
+        .replace('+', "%20");
+    let disposition =
+        HeaderValue::from_str(&format!("attachment; filename*=UTF-8''{escaped}")).unwrap();
+    let mut resp = Response::new(Body::from_stream(tokio_util::io::ReaderStream::new(
+        tokio::fs::File::from_std(file),
+    )));
+    let headers = resp.headers_mut();
+    headers.insert(header::CONTENT_DISPOSITION, disposition);
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/octet-stream"),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     resp
+}
+
+fn share_page(status: StatusCode, page: String) -> Response {
+    (
+        status,
+        [
+            (header::CACHE_CONTROL, "no-store"),
+            (header::CONTENT_SECURITY_POLICY, "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"),
+            (header::REFERRER_POLICY, "no-referrer"),
+        ],
+        Html(page),
+    ).into_response()
 }
 
 async fn realtime_has_key(State(state): State<AppState>) -> Json<Value> {
@@ -1019,11 +1215,12 @@ pub fn integrations_router() -> Router<AppState> {
         .route("/api/v1/triggers/history", get(triggers_history).delete(triggers_clear_history))
         .route("/api/v1/triggers/history/{id}/decide", post(triggers_decide))
         .route("/api/v1/share", get(share_list).post(share_create))
+        .route("/api/v1/share/upload", post(share_upload))
         .route("/api/v1/share/inspect", post(share_inspect))
         .route("/api/v1/share/status", post(share_status).get(share_status))
         .route("/api/v1/share/stop-all", post(share_stop_all))
         .route("/api/v1/share/{id}", delete(share_stop))
-        .route("/share/{id}", get(share_download))
+        .route("/share/{id}", get(share_download).post(share_download_form))
         .route("/api/v1/realtime/has-key", get(realtime_has_key))
         .route("/api/v1/realtime/mint-token", post(realtime_mint_token))
 }

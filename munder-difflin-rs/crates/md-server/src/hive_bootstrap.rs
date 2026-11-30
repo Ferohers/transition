@@ -878,21 +878,30 @@ function contextLimitOf(providerId, modelId) {
   return /1m/i.test(mid) ? 1000000 : 200000;
 }
 
-async function postHook(payload) {
+async function postHook(payload, decisionRequired = false) {
+  const url = process.env.MD_HOOK_URL;
+  const tok = process.env.MD_HOOK_TOKEN;
+  if (!url || !tok) return;
+  payload.agent_id = payload.agent_id || process.env.AGENT_ID || undefined;
   try {
-    const url = process.env.MD_HOOK_URL;
-    const tok = process.env.MD_HOOK_TOKEN;
-    if (!url || !tok) return;
-    payload.agent_id = payload.agent_id || process.env.AGENT_ID || undefined;
-    await fetch(url, {
+    const response = await fetch(url, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         "authorization": `Bearer ${tok}`,
       },
       body: JSON.stringify(payload),
-    }).catch(() => {});
-  } catch {}
+      signal: AbortSignal.timeout(5000),
+    });
+    if (decisionRequired) {
+      if (!response.ok) throw new Error("Hook request failed");
+      const answer = await response.json();
+      if (!answer || typeof answer !== "object" || Array.isArray(answer)) throw new Error("Invalid hook reply");
+      return answer;
+    }
+  } catch {
+    if (decisionRequired) throw new Error("Could not check office tool controls. Retry when the office reconnects.");
+  }
 }
 
 export const HiveBridge = async (ctx) => {
@@ -1081,19 +1090,29 @@ export const HiveBridge = async (ctx) => {
 
   const reportTool = async (eventName, input, args) => {
     clearStopTimer();
-    if (eventName === "PreToolUse") lastStopAt = 0;
-    await postHook({
+    const preTool = eventName === "PreToolUse";
+    if (preTool) lastStopAt = 0;
+    const answer = await postHook({
       hook_event_name: eventName,
       session_id: sidOf(input),
       tool_name: input?.tool || input?.info?.name || input?.name || "tool",
       tool_input: args ?? input?.args ?? input?.input ?? {},
-    });
+    }, preTool);
+    if (!preTool || !answer) return;
+    const decision = answer.hookSpecificOutput;
+    if (decision?.permissionDecision === "deny") {
+      throw new Error(decision.permissionDecisionReason || "Tool blocked by the office.");
+    }
+    if (answer.continue === false) {
+      throw new Error(answer.stopReason || "Tool blocked by the office.");
+    }
   };
 
-  try {
-    await ctx?.tool?.hook?.("execute.before", (input) => reportTool("PreToolUse", input));
-    await ctx?.tool?.hook?.("execute.after", (input) => reportTool("PostToolUse", input));
-  } catch {}
+  if (ctx?.tool?.hook) {
+    await ctx.tool.hook("execute.before", (input) => reportTool("PreToolUse", input));
+    await ctx.tool.hook("execute.after", (input) => reportTool("PostToolUse", input));
+  }
+  await postHook({ hook_event_name: "ToolControlsReady" });
 
   return {
     event: async (input) => handleEvent(input?.event ?? input),
@@ -1104,7 +1123,7 @@ export const HiveBridge = async (ctx) => {
         .join("\n");
       await promptSubmitted(sidOf(input), text);
     },
-    "tool.execute.before": (input, output) => reportTool("PreToolUse", input, output.args),
+    "tool.execute.before": (input, output) => reportTool("PreToolUse", input, output?.args),
     "tool.execute.after": (input) => reportTool("PostToolUse", input),
   };
 };

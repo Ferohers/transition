@@ -363,7 +363,7 @@ fn copy_dir_filtered(
         let entry = entry?;
         let name = entry.file_name();
         let name_str = name.to_string_lossy();
-        if matches!(name_str.as_ref(), ".DS_Store" | ".palace-stage")
+        if matches!(name_str.as_ref(), ".DS_Store" | ".palace-stage" | ".md-office-memory")
             || skip_entry_names.contains(&name_str.as_ref())
             || (skip_broker_files && name_str == ".broker")
             || tree.excludes(&name_str)

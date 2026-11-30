@@ -6,7 +6,21 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use uuid::Uuid;
+
+pub const MAX_SHARE_BYTES: u64 = 100 * 1024 * 1024;
+const SHARE_LIFETIME_MS: i64 = 24 * 60 * 60 * 1000;
+pub const MAX_ACTIVE_SHARES: usize = 20;
+
+#[derive(Debug)]
+pub struct SharedUpload(pub PathBuf);
+
+impl Drop for SharedUpload {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,6 +34,15 @@ pub struct SharedFileEntry {
     #[serde(skip_serializing)]
     password_hash: Option<[u8; 32]>,
     pub created_at: i64,
+    pub expires_at: i64,
+    #[serde(skip_serializing)]
+    upload: Option<Arc<SharedUpload>>,
+}
+
+impl SharedFileEntry {
+    pub fn is_upload(&self) -> bool {
+        self.upload.is_some()
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -41,7 +64,8 @@ impl FileShareRegistry {
     }
 
     pub fn create_share(&mut self, req: &ShareCreateReq) -> Result<SharedFileEntry, String> {
-        let abs = safe_resolve(&req.root, &req.rel).ok_or_else(|| "path escapes root".to_string())?;
+        let abs =
+            safe_resolve(&req.root, &req.rel).ok_or_else(|| "path escapes root".to_string())?;
         let meta = std::fs::metadata(&abs).map_err(|e| e.to_string())?;
         if !meta.is_file() {
             return Err("only regular files can be shared".to_string());
@@ -50,31 +74,73 @@ impl FileShareRegistry {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "file".to_string());
-        let id = Uuid::new_v4().simple().to_string()[..16].to_string();
-        let password_hash = req
-            .password
-            .as_deref()
+        if meta.len() > MAX_SHARE_BYTES {
+            return Err("file exceeds 100 MiB".to_string());
+        }
+        self.insert(abs, file_name, meta.len(), req.password.as_deref(), None)
+    }
+
+    pub fn create_upload(
+        &mut self,
+        upload: SharedUpload,
+        file_name: String,
+        bytes: u64,
+        password: &str,
+    ) -> Result<SharedFileEntry, String> {
+        self.insert(
+            upload.0.clone(),
+            file_name,
+            bytes,
+            Some(password),
+            Some(Arc::new(upload)),
+        )
+    }
+
+    fn insert(
+        &mut self,
+        abs_path: PathBuf,
+        file_name: String,
+        bytes: u64,
+        password: Option<&str>,
+        upload: Option<Arc<SharedUpload>>,
+    ) -> Result<SharedFileEntry, String> {
+        self.prune_expired();
+        if self.shares.len() >= MAX_ACTIVE_SHARES {
+            return Err("Revoke an existing share before creating another.".into());
+        }
+        let id = Uuid::new_v4().simple().to_string();
+        let password_hash = password
             .filter(|p| !p.is_empty())
-            .map(|p| {
-                let mut h = [0u8; 32];
-                h.copy_from_slice(&Sha256::digest(p.as_bytes()));
-                h
-            });
+            .map(|p| Sha256::digest(p.as_bytes()).into());
+        let created_at = chrono::Utc::now().timestamp_millis();
         let entry = SharedFileEntry {
             id: id.clone(),
             file_name,
-            abs_path: abs,
-            bytes: meta.len(),
+            abs_path,
+            bytes,
             password_protected: password_hash.is_some(),
             password_hash,
-            created_at: chrono::Utc::now().timestamp_millis(),
+            created_at,
+            expires_at: created_at + SHARE_LIFETIME_MS,
+            upload,
         };
         self.shares.insert(id, entry.clone());
         Ok(entry)
     }
 
+    pub fn prune_expired(&mut self) {
+        let now = chrono::Utc::now().timestamp_millis();
+        self.shares.retain(|_, entry| entry.expires_at > now);
+    }
+
     pub fn list_shares(&self) -> Vec<SharedFileEntry> {
-        let mut out: Vec<_> = self.shares.values().cloned().collect();
+        let now = chrono::Utc::now().timestamp_millis();
+        let mut out: Vec<_> = self
+            .shares
+            .values()
+            .filter(|entry| entry.expires_at > now)
+            .cloned()
+            .collect();
         out.sort_by_key(|a| std::cmp::Reverse(a.created_at));
         out
     }
@@ -90,13 +156,23 @@ impl FileShareRegistry {
     }
 
     pub fn get_share(&self, id: &str) -> Option<&SharedFileEntry> {
-        self.shares.get(id)
+        self.shares
+            .get(id)
+            .filter(|entry| entry.expires_at > chrono::Utc::now().timestamp_millis())
     }
 
-    pub fn authorize(&self, id: &str, password: Option<&str>) -> Result<&SharedFileEntry, &'static str> {
-        let entry = self.shares.get(id).ok_or("not_found")?;
+    pub fn authorize(
+        &self,
+        id: &str,
+        password: Option<&str>,
+    ) -> Result<&SharedFileEntry, &'static str> {
+        let entry = self.get_share(id).ok_or("not_found")?;
         if let Some(expected) = entry.password_hash {
-            let provided = password.unwrap_or("");
+            let mut provided = password.unwrap_or("").to_owned();
+            if entry.upload.is_some() {
+                provided.retain(|ch| !ch.is_ascii_whitespace() && ch != '-');
+                provided.make_ascii_uppercase();
+            }
             let got = Sha256::digest(provided.as_bytes());
             if !constant_time_eq(&expected, &got) {
                 return Err("unauthorized");

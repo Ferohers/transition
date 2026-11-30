@@ -66,6 +66,8 @@ python3 - "$base" <<'PY'
 import json
 import sys
 import time
+from urllib.error import HTTPError
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 base = sys.argv[1]
@@ -104,4 +106,52 @@ finally:
     success(request("pty/kill", {"id": pty}))
 assert all(row["id"] != pty for row in request("pty/list"))
 print("Linux PTY input, resize, and cleanup passed")
+
+
+def fetch(path, *, data=None, method=None, headers=None):
+    req = Request(base + path, data=data, method=method, headers=headers or {})
+    try:
+        response = urlopen(req, timeout=5)
+    except HTTPError as exc:
+        response = exc
+    with response:
+        return response.status, response.headers, response.read()
+
+
+proof = b"Linux share proof\n"
+status, headers, body = fetch(
+    "/api/v1/share/upload?" + urlencode({"name": "linux-smoke.txt"}),
+    data=proof,
+    headers={"Content-Type": "application/octet-stream", "Origin": base},
+)
+assert status == 200, (status, body)
+share = json.loads(body)
+success(share)
+assert headers.get("Cache-Control") == "no-store"
+share_id = share["share"]["id"]
+download_path = "/share/" + share_id
+try:
+    assert fetch(download_path)[0] == 401
+    form = {"Content-Type": "application/x-www-form-urlencoded"}
+    status, _, body = fetch(download_path, data=b"password=incorrect", headers=form)
+    assert status == 401 and b"Incorrect password" in body
+    status, headers, body = fetch(
+        download_path, data=urlencode({"password": share["password"]}).encode(), headers=form,
+    )
+    assert status == 200 and body == proof
+    assert headers.get("Content-Disposition", "").startswith("attachment;")
+finally:
+    status, _, body = fetch("/api/v1/share/" + share_id, method="DELETE")
+    assert status == 200
+    success(json.loads(body))
+assert fetch(download_path, headers={"Accept": "text/html"})[0] == 404
+print("Linux password-protected sharing and revocation passed")
+
+status, headers, body = fetch(
+    "/api/v1/sign-in/antigravity/00000000-0000-4000-8000-000000000000",
+)
+assert status == 200 and json.loads(body)["phase"] == "expired"
+assert headers.get("Cache-Control") == "no-store"
+assert not request("control/gate-tool", {"agentId": "linux-smoke", "tool": "shell", "on": True})["ok"]
+print("Linux sign-in expiry and tool-control readiness passed")
 PY

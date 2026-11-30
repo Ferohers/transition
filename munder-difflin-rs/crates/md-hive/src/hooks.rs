@@ -121,6 +121,10 @@ impl HookEngine {
                 .and_then(|v| v.as_str())
                 .unwrap_or("Unknown"),
         );
+        if event == "ToolControlsReady" {
+            self.control.lock().unwrap().enable_tool_controls(agent_id);
+            return (serde_json::json!({}), side);
+        }
         let prompt = payload.get("prompt").and_then(|v| v.as_str());
         let source = payload.get("source").and_then(|v| v.as_str());
         let notification_type = payload.get("notification_type").and_then(|v| v.as_str());
@@ -266,6 +270,9 @@ impl HookEngine {
                 let reason = decision
                     .reason
                     .unwrap_or_else(|| "Denied by operator.".to_string());
+                self.control.lock().unwrap().record_tool_block(
+                    agent_id, tool_name.unwrap_or("Unknown tool"), &reason, now,
+                );
                 side.events.push((
                     "control:approvalRequest".to_string(),
                     serde_json::json!({
@@ -389,6 +396,9 @@ mod tests {
             .events
             .iter()
             .any(|(ch, _)| ch == "control:approvalRequest"));
+        let blocked = ctl.lock().unwrap().snapshot("jim").last_tool_block.unwrap();
+        assert_eq!(blocked.tool, "Bash");
+        assert!(blocked.at > 0);
 
         ctl.lock().unwrap().resume("jim");
         ctl.lock().unwrap().steer("jim", "use cargo test");

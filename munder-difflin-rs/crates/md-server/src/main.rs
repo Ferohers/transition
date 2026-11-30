@@ -1,5 +1,6 @@
 mod codex_folders;
 mod hive_bootstrap;
+mod memory_automation;
 mod routes_agent_file;
 mod routes_avatars;
 mod routes_backup;
@@ -8,6 +9,7 @@ mod routes_catalog;
 mod routes_fs_git;
 mod routes_hive;
 mod routes_integrations;
+mod routes_sign_in;
 mod routes_silenced;
 mod routes_simulation;
 mod routes_usage_memory_kg;
@@ -17,7 +19,7 @@ mod state;
 
 use anyhow::Context;
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{
         Path, Query, State,
         ws::{Message, WebSocket, WebSocketUpgrade},
@@ -1364,16 +1366,21 @@ fn build_router_with_origin(
     trusted_origin: Option<security::TrustedOrigin>,
 ) -> Router {
     let assets_dir = web_root().join("assets");
+    let antigravity_limits = routes_usage_memory_kg::AntigravityLimitsCache::default();
     Router::new()
         .route("/", get(index_html))
         .route("/ide", get(ide_html))
         .route("/ide.html", get(ide_html))
         .route("/cth-web.js", get(cth_web_js))
+        .route("/cth-web-20261130-6.js", get(cth_web_js))
+        .route("/cth-web-20261130-5.js", get(cth_web_js))
         .route("/cth-web-20261129-4.js", get(cth_web_js))
         .route("/cth-web-20261129-3.js", get(cth_web_js))
         .route("/cth-web-20261129-2.js", get(cth_web_js))
         .route("/static/styles.css", get(assets_styles))
         .route("/static/app.js", get(assets_app_js))
+        .nest_service("/assets-20261130-6", ServeDir::new(&assets_dir))
+        .nest_service("/assets-20261130-5", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261130-4", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261130-3", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261130-2", ServeDir::new(&assets_dir))
@@ -1413,7 +1420,13 @@ fn build_router_with_origin(
         .merge(routes_hive::hive_router())
         .merge(routes_fs_git::fs_git_router())
         .merge(routes_silenced::silenced_router())
-        .merge(routes_usage_memory_kg::usage_memory_kg_router())
+        .merge(
+            routes_usage_memory_kg::usage_memory_kg_router()
+                .layer(Extension(antigravity_limits.clone())),
+        )
+        .merge(routes_sign_in::router().layer(Extension(antigravity_limits)))
+        .merge(memory_automation::router())
+
         .merge(routes_integrations::integrations_router())
         .merge(routes_catalog::catalog_router())
         .merge(routes_workbench::router())
@@ -1527,6 +1540,7 @@ async fn main() -> anyhow::Result<()> {
         hire_inflight: Arc::new(Mutex::new(None)),
         reset_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         maintenance: Arc::new(tokio::sync::RwLock::new(())),
+        memory: memory_automation::Automation::default(),
         events_tx,
     };
     if let Some(floor) = state.harness_home() {
@@ -1551,6 +1565,8 @@ async fn main() -> anyhow::Result<()> {
         crate::hive_bootstrap::sync_fleet_json(&state);
     }
     routes_hive::spawn_hive_poller(state.clone());
+    routes_integrations::spawn_share_cleanup(state.clone());
+    memory_automation::spawn_poller(state.clone());
     routes_simulation::spawn_poller(state.clone());
 
     let shutdown_pty = state.pty.clone();
@@ -1646,6 +1662,7 @@ mod tests {
             hire_inflight: Arc::new(Mutex::new(None)),
             reset_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             maintenance: Arc::new(tokio::sync::RwLock::new(())),
+            memory: memory_automation::Automation::default(),
             events_tx,
         }
     }
@@ -2078,8 +2095,12 @@ mod tests {
                 .as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("report.txt"), "hello-share").unwrap();
+        std::fs::create_dir_all(dir.join("hive/projects")).unwrap();
+        std::fs::write(dir.join("hive/projects/report.txt"), "hello-share").unwrap();
         let state = test_state(&dir);
+        state.config.lock().unwrap()
+            .update(serde_json::json!({"harnessHome": dir}))
+            .unwrap();
         *state.webhooks.lock().unwrap() = md_integrations::webhooks::WebhookRegistry::open(Some(&dir));
         let app = build_router(state);
 
@@ -2170,7 +2191,7 @@ mod tests {
                     .body(Body::from(
                         serde_json::json!({
                             "root": dir.to_string_lossy(),
-                            "rel": "report.txt"
+                            "rel": "hive/projects/report.txt"
                         })
                         .to_string(),
                     ))

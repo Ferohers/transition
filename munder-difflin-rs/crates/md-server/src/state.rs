@@ -114,6 +114,7 @@ pub struct AppState {
     pub hire_inflight: Arc<Mutex<Option<HireInflight>>>,
     pub reset_epoch: Arc<AtomicU64>,
     pub maintenance: Arc<tokio::sync::RwLock<()>>,
+    pub memory: crate::memory_automation::Automation,
     pub events_tx: broadcast::Sender<ServerEvent>,
 }
 

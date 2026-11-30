@@ -390,9 +390,18 @@ async fn control_resume(State(state): State<AppState>, Json(req): Json<AgentIdRe
 }
 
 async fn control_gate_tool(State(state): State<AppState>, Json(req): Json<GateToolReq>) -> Json<Value> {
+    let tool = req.tool.trim().to_ascii_lowercase();
+    if !md_core::repo_fs::is_safe_id(&req.agent_id) || !md_core::repo_fs::is_safe_id(&tool) {
+        return Json(serde_json::json!({ "ok": false, "error": "Invalid agent or tool." }));
+    }
     let snap = {
         let mut ctl = state.control.lock().unwrap();
-        ctl.gate_tool(&req.agent_id, &req.tool, req.on);
+        if matches!(tool.as_str(), "shell" | "file-edits") && !ctl.snapshot(&req.agent_id).tool_controls_ready {
+            return Json(serde_json::json!({
+                "ok": false, "error": "Start this agent with the office tool-control hook first."
+            }));
+        }
+        ctl.gate_tool(&req.agent_id, &tool, req.on);
         ctl.snapshot(&req.agent_id)
     };
     Json(serde_json::json!({ "ok": true, "snapshot": snap }))
@@ -3714,6 +3723,7 @@ mod tests {
             hire_runner_ready: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             hire_inflight: std::sync::Arc::new(std::sync::Mutex::new(None)),
             reset_epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            memory: crate::memory_automation::Automation::default(),
             maintenance: std::sync::Arc::new(tokio::sync::RwLock::new(())),
             events_tx,
         };

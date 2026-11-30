@@ -99,6 +99,13 @@
     return ct.includes('application/json') ? res.json() : res.text();
   }
 
+  function webShare(share) {
+    return {
+      id: share.id, name: share.fileName, size: share.bytes, expiresAt: share.expiresAt,
+      kind: 'file', url: new URL('/share/' + encodeURIComponent(share.id), window.location.origin).href,
+    };
+  }
+
   async function changeAvatar(url, opts) {
     const config = await req(url, opts);
     if (!config || config.error) throw new Error(config?.error || 'Could not save custom avatars');
@@ -269,8 +276,8 @@
       body = payload.resetAt ? `They reset at ${payload.resetAt}.` : 'Open the app to see the reset time.';
     } else if (channel === 'control:approvalRequest') {
       const who = await resolveAgentName(payload.agentId, payload.agentName);
-      title = `Approval needed (${who || 'agent'})`;
-      body = payload.reason || payload.tool || 'Tool execution requires attention';
+      title = `Tool blocked (${who || 'agent'})`;
+      body = payload.reason || payload.tool || 'Tool execution was blocked';
     } else if (channel === 'control:breakerState' && (payload.level === 'constrained' || payload.level === 'stopped')) {
       const who = await resolveAgentName(payload.agentId, payload.agentName);
       title = `Circuit breaker ${payload.level}: ${who || 'agent'}`;
@@ -859,6 +866,9 @@
       };
     }),
     controlSnapshot: (agentId) => req(`/api/v1/control/${encodeURIComponent(agentId || 'god')}/snapshot`),
+    controlGateTool: (agentId, tool, on) => req('/api/v1/control/gate-tool', {
+      method: 'POST', body: JSON.stringify({ agentId, tool, on: !!on }),
+    }),
     controlPause: (agentId, on = true) => req('/api/v1/control/pause', { method: 'POST', body: JSON.stringify({ agentId, on: typeof on === 'boolean' ? on : true }) }).then((r) => r?.snapshot ?? null),
     controlAutoDelivery: (agentId, paused = true) => req('/api/v1/control/auto-delivery', { method: 'POST', body: JSON.stringify({ agentId, on: !!paused }) }).then((r) => r?.snapshot ?? null),
     controlResume: (agentId) => req('/api/v1/control/resume', { method: 'POST', body: JSON.stringify({ agentId }) }).then((r) => r?.snapshot ?? null),
@@ -1359,12 +1369,26 @@
     setTokenLimit: (agentId, limit) => req('/api/v1/config/token-limit', { method: 'POST', body: JSON.stringify({ agentId, limit }) }),
     memoryStatus: () => req('/api/v1/memory/status'),
     hiveMemory: (agentId) => req(`/api/v1/memory/${encodeURIComponent(agentId)}`).then((r) => r?.content ?? ''),
-    searchMemory: (q, limit) => req(`/api/v1/memory/search?q=${encodeURIComponent(q)}${limit ? `&limit=${limit}` : ''}`).then((r) => {
-      if (r && typeof r.ok === 'boolean') return r;
-      if (!Array.isArray(r)) return { ok: false, output: '', error: 'memory search failed' };
-      const output = r.map((h) => `[${h.agentId || 'memory'}:${h.line ?? 0}] ${h.snippet || ''}`).join('\n');
-      return { ok: true, output, hits: r };
-    }),
+    memoryAutomation: () => req('/api/v1/memory/automation'),
+    memoryReflectNow: () => req('/api/v1/memory/reflect', { method: 'POST', body: '{}' }),
+    memoryMineNow: () => req('/api/v1/memory/mine', { method: 'POST', body: '{}' }),
+    memoryWakeUp: (wing) => req('/api/v1/memory/wake-up' + (wing ? '?' + new URLSearchParams({ wing }) : '')),
+    searchMemory: async (q, scope) => {
+      const query = new URLSearchParams({ q });
+      if (typeof scope === 'number') query.set('limit', scope);
+      if (typeof scope === 'string' && scope.startsWith('cloud:')) return { ok: false, output: '', error: 'Memory search is unavailable for this office.' };
+      if (typeof scope === 'string') query.set('wing', scope);
+      const semantic = await req('/api/v1/memory/meaning?' + query).catch(() => null);
+      if (semantic?.ok && semantic.output.trim()) return semantic;
+      const hits = await req('/api/v1/memory/search?' + query);
+      if (!Array.isArray(hits)) return { ok: false, output: '', error: 'Memory search failed.' };
+      const output = hits.map((hit) => `[${hit.agentId || 'memory'}:${hit.line ?? 0}] ${hit.snippet || ''}`).join('\n');
+      return { ok: true, output, hits };
+    },
+    antigravitySignInStart: () => req('/api/v1/sign-in/antigravity', { method: 'POST', body: '{}' }),
+    antigravitySignInStatus: (id) => req('/api/v1/sign-in/antigravity/' + encodeURIComponent(id)),
+    antigravitySignInSubmit: (id, code) => req('/api/v1/sign-in/antigravity/' + encodeURIComponent(id), { method: 'POST', body: JSON.stringify({ code }) }),
+    antigravitySignInCancel: (id) => req('/api/v1/sign-in/antigravity/' + encodeURIComponent(id), { method: 'DELETE' }),
     hiveAnswerQuestion: async (taskId, ref, change) => {
       const ledger = await baseApi.hiveTasks();
       const tasks = Array.isArray(ledger?.tasks) ? ledger.tasks : [];
@@ -1764,7 +1788,25 @@
       void baseApi.copyToClipboard(String(path ?? ''));
       return Promise.resolve({ ok: true, copied: true, path });
     },
-    fileShareList: () => req('/api/v1/share').then((r) => (Array.isArray(r) ? r : [])),
+    fileShareCreate: async (file) => {
+      const res = await fetch('/api/v1/share/upload?' + new URLSearchParams({ name: file.name }), {
+        method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file,
+      });
+      if (!res.ok) {
+        const error = {
+          400: 'Choose a file with a valid filename.',
+          408: 'The upload timed out. Try again.',
+          413: 'Choose a file up to 100 MB.',
+          429: 'Other uploads are in progress. Try again in a moment.',
+          503: 'Workspace maintenance is in progress. Try again shortly.',
+        }[res.status];
+        return { ok: false, error: error || 'The file could not be shared.' };
+      }
+      const result = await res.json();
+      if (!result.ok) return result;
+      return { ok: true, share: { ...webShare(result.share), password: result.password } };
+    },
+    fileShareList: () => req('/api/v1/share').then((r) => (Array.isArray(r) ? r.map(webShare) : [])),
     fileShareRevoke: (id) => req(`/api/v1/share/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     fileShareStopAll: () => req('/api/v1/share/stop-all', { method: 'POST', body: '{}' }).then((r) => r || { ok: false }),
     fileShareInspect: (paths) => req('/api/v1/share/inspect', { method: 'POST', body: JSON.stringify({ paths: Array.isArray(paths) ? paths : [] }) }).then((r) => (Array.isArray(r) ? r : [])),

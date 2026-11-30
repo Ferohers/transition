@@ -146,6 +146,10 @@ pub fn write_memory_index(home: &Path) -> Result<String, String> {
 }
 
 pub fn search_memory(home: &Path, query: &str, limit: usize) -> Vec<MemorySearchHit> {
+    search_memory_scoped(home, query, limit, None)
+}
+
+pub fn search_memory_scoped(home: &Path, query: &str, limit: usize, wing: Option<&str>) -> Vec<MemorySearchHit> {
     let q = query.trim().to_ascii_lowercase();
     if q.is_empty() {
         return Vec::new();
@@ -153,6 +157,9 @@ pub fn search_memory(home: &Path, query: &str, limit: usize) -> Vec<MemorySearch
     let cap = limit.clamp(1, 200);
     let mut hits = Vec::new();
     for row in list_memory_rows(home) {
+        if wing.is_some_and(|id| id != row.id) {
+            continue;
+        }
         let Ok(body) = fs::read_to_string(&row.path) else {
             continue;
         };

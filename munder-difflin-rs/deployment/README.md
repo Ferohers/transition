@@ -70,8 +70,13 @@ port, finish it or let it expire before starting a new one.
 
 ### Authorize Antigravity CLI from your Mac
 
-The image includes `agy`. Start its interactive login in the app container so
-the credential is stored for the same Linux user that runs office agents.
+The image includes `agy`. In the web app, open **Settings → Prerequisites →
+Antigravity sign-in**. Start a sign-in, open the Google approval link, then paste
+the authorization code or browser return URL into the form. The office checks
+the result with `agy models`. The CLI stores the credential in the mounted home
+of the Linux user that runs your office agents.
+
+The SSH fallback starts the same interactive login inside the app container.
 
 ```sh
 ssh -t tr.iz.ci 'docker exec -it -w /home/office/workspace remote-ai-app-1 agy acp --login'
@@ -144,3 +149,28 @@ the container stay the same when the workspace was already under
 4. Verify a signed-out browser is redirected to Access, a denied account is
    blocked, and an allowed account can use the app, terminal, and WebSocket.
    Keep the host port on loopback for SSH maintenance.
+
+
+### Memory automation and file sharing
+
+**Settings → Memory & Knowledge** shows the last automation run. It archives
+older sections of oversized notes and refreshes the local MemPalace index every
+ten minutes. The panel also offers manual runs and the MemPalace wake-up digest.
+Use the per-agent Codex Memory switch to include that agent's Codex memories.
+The first semantic run may download the selected local embedding model.
+
+**Settings → File sharing** uploads a selected browser file and creates a
+password-protected link for up to 24 hours. Copy the password when the link is
+created. The server retains its hash and shows only the link on later visits.
+Recipients need access through the existing office sign-in. Revoking a link or
+restarting the office ends the share. The app accepts files up to 100 MiB,
+subject to the reverse proxy's upload limit.
+
+### Control OpenCode tools
+
+Open **Budget & breaker** on the orchestrator, or **Details** on another
+OpenCode agent, to block shell commands or built-in file edit tools. Start or
+restart the agent after upgrading so its hook connects. The panel shows the
+last blocked tool and its reason. After unblocking, ask the agent to retry.
+Tool blocks reset when the office server restarts. Shell commands can also
+write files, so block both groups when both routes need to be stopped.

@@ -21,6 +21,9 @@ rusqlite.workspace = true
 dirs.workspace = true
 toml_edit = "0.25"
 sha2 = "0.10"
+url = "2"
+regex.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 png = "0.18"
 md-core = { path = "../md-core" }
 md-db = { path = "../md-db" }

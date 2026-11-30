@@ -112553,7 +112553,8 @@ function Controls({ agent }) {
     }, title: snap2?.halted ? t2("pro.room.stopAfterArmedTitle") : t2("pro.room.stopAfterTitle"), children: snap2?.halted ? t2("pro.room.stopAfterArmed") : t2("pro.room.stopAfter") }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(Ctl, { disabled: resting, on: held2, onClick: () => {
       void hold();
-    }, title: t2("pro.room.oneOnOneTitle", { name: agent.name, god: godName }), children: t2("pro.room.oneOnOne") })
+    }, title: t2("pro.room.oneOnOneTitle", { name: agent.name, god: godName }), children: t2("pro.room.oneOnOne") }),
+    window.cth?.isWeb && agent.provider === "opencode" && !cloudPtyOf(agent.ptyId ?? "") && jsxRuntimeExports.jsx(AgentToolControls, { agentId: agent.id }, agent.id)
   ] });
 }
 function Ctl({ on, onClick, title, disabled, children }) {
@@ -113783,6 +113784,60 @@ function RoutingTab({ messages }) {
   ] }) });
 }
 const LEVEL_TONE = { healthy: "ok", steering: "warn", constrained: "warn", stopped: "bad" };
+const operatorToolGroups = [
+  { id: "shell", name: "Shell commands" },
+  { id: "file-edits", name: "File edit tools" }
+];
+function AgentToolControls({ agentId }) {
+  const [snapshot, setSnapshot] = reactExports.useState(null);
+  const [pending, setPending] = reactExports.useState(false);
+  const [error, setError] = reactExports.useState("");
+  const generation = reactExports.useRef(0);
+  reactExports.useEffect(() => {
+    let live = true;
+    const sync = async () => {
+      const request = generation.current;
+      const response = await window.cth.controlSnapshot(agentId).catch(() => null);
+      if (live && generation.current === request && response) setSnapshot(response);
+    };
+    void sync();
+    const timer = window.setInterval(sync, 3000);
+    return () => { live = false; window.clearInterval(timer); };
+  }, [agentId]);
+  const change = async (tool, on) => {
+    ++generation.current;
+    setPending(true);
+    setError("");
+    const result = await window.cth.controlGateTool(agentId, tool, on).catch(() => null);
+    ++generation.current;
+    if (result?.ok) setSnapshot(result.snapshot);
+    else setError(result?.error || "Could not update the tool block.");
+    setPending(false);
+  };
+  const ready = snapshot?.toolControlsReady;
+  const last = snapshot?.lastToolBlock;
+  return jsxRuntimeExports.jsx(Panel, { title: "Tool controls", children:
+    jsxRuntimeExports.jsxs("div", { style: { display: "grid", gap: 8 }, children: [
+      jsxRuntimeExports.jsx("p", { style: officeSettingsText, children: ready
+        ? "Blocks apply to new OpenCode tool calls until you unblock them or the office restarts."
+        : snapshot ? "Start or restart this OpenCode agent to connect tool controls." : "Checking tool controls…" }),
+      ready && operatorToolGroups.map(({ id, name }) => {
+        const blocked = snapshot.gatedTools?.includes(id);
+        return jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }, children: [
+          jsxRuntimeExports.jsx("span", { children: name }),
+          jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: pending, onClick: () => change(id, !blocked),
+            dataAttrs: { "aria-label": `${blocked ? "Unblock" : "Block"} ${name.toLowerCase()}` },
+            children: blocked ? "Unblock" : "Block"
+          })
+        ] }, id);
+      }),
+      last && jsxRuntimeExports.jsx("p", { role: "status", style: officeSettingsText,
+        children: `Last blocked tool ${last.tool} at ${new Date(last.at).toLocaleTimeString()}. ${last.reason}`
+      }),
+      error && jsxRuntimeExports.jsx("p", { role: "alert", style: officeSettingsText, children: error })
+    ] })
+  });
+}
 function BudgetTab({ agent, config: localConfig }) {
   const { t: t2, i18n } = useTranslation();
   const technical = useTechnical();
@@ -113817,6 +113872,7 @@ function BudgetTab({ agent, config: localConfig }) {
   const saveBreaker = (patch) => save({ circuitBreaker: { ...config2?.circuitBreaker ?? {}, ...patch } });
   const headline = !enabled ? t2("pro.god.breaker.off") : level === "healthy" ? t2("pro.god.breaker.lineHealthy") : t2("pro.god.breaker.lineTripped", { level: t2(`pro.god.breaker.level.${level}`), name: nameFor(worst?.agentId) ?? worst?.agentId ?? "" });
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(GodGrid, { children: [
+    window.cth?.isWeb && !office2 && agent && (agent.provider ?? config2?.godProvider) === "opencode" && jsxRuntimeExports.jsx(AgentToolControls, { agentId: agent.id }, agent.id),
     office2 && (!reached2 || !config2) && /* @__PURE__ */ jsxRuntimeExports.jsx(GodCard, { style: { gridColumn: "1 / -1" }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$3, { children: config2 ? t2("pro.god.office.notReached") : t2("pro.god.loading") }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs(GodCard, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(CardH, { children: t2("pro.god.budget.title") }),
@@ -118221,7 +118277,7 @@ function ShareFileButton({ style: style2, onShared } = {}) {
     e.target.value = "";
     if (!file2) return;
     setError(null);
-    const path = api2?.pathForFile ? api2.pathForFile(file2) : "";
+    const path = api2?.isWeb ? file2 : api2?.pathForFile?.(file2);
     if (!path) {
       setError("notAbsolute");
       return;
@@ -118248,20 +118304,28 @@ function ShareFileButton({ style: style2, onShared } = {}) {
       onShared?.(res.share);
     }).catch(() => {
       setBusy(false);
-      setError("noServer");
+      setError(api2?.isWeb ? "The upload failed. Try again." : "noServer");
     });
   };
   const revoke = (id) => {
     if (!api2?.fileShareRevoke) return;
-    void api2.fileShareRevoke(id).then(() => {
+    void api2.fileShareRevoke(id).then((result) => {
+      if (api2.isWeb && !result?.ok) {
+        setError("The share could not be revoked. Refresh the list and try again.");
+        return;
+      }
       setShares((list2) => list2.filter((s) => s.id !== id));
       proToast(t2("team.fileShare.revoked"));
-    });
+    }).catch(() => setError(api2?.isWeb ? "The share could not be revoked." : "noServer"));
   };
   const copy2 = (share) => {
-    void navigator.clipboard.writeText(`${share.url}
-${t2("team.fileShare.password", { password: groupPassword(share.password) })}`);
-    proToast(t2("team.fileShare.copied"));
+    const details = share.password
+      ? `${share.url}\n${t2("team.fileShare.password", { password: groupPassword(share.password) })}`
+      : share.url;
+    void navigator.clipboard.writeText(details).then(
+      () => proToast(share.password ? t2("team.fileShare.copied") : "Link copied"),
+      () => setError(api2?.isWeb ? "Clipboard unavailable. Select the link and password to copy them." : "noServer")
+    );
   };
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     Panel,
@@ -118283,9 +118347,9 @@ ${t2("team.fileShare.password", { password: groupPassword(share.password) })}`);
           fontSize: 12,
           lineHeight: 1.45,
           marginBottom: 10
-        }, children: t2(`team.fileShare.error.${error}`) }),
+        }, children: t2(`team.fileShare.error.${error}`, { defaultValue: error }) }),
         shares.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, fontSize: 12.5, color: "var(--cth-ink-500)" }, children: t2("team.fileShare.empty") }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: "0 0 10px", fontSize: 12, color: "var(--cth-ink-500)" }, children: t2("team.fileShare.warning") }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: "0 0 10px", fontSize: 12, color: "var(--cth-ink-500)" }, children: api2?.isWeb ? "Recipients need access to this office and the share password. Copy the password before leaving this page." : t2("team.fileShare.warning") }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { style: { margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 8 }, children: shares.map((share) => /* @__PURE__ */ jsxRuntimeExports.jsx(ShareRow, { share, onCopy: copy2, onRevoke: revoke }, share.id)) })
         ] }),
         pending2 && /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -118293,7 +118357,7 @@ ${t2("team.fileShare.password", { password: groupPassword(share.password) })}`);
           {
             danger: true,
             title: t2("team.fileShare.confirmTitle"),
-            body: t2("team.fileShare.confirmBody", {
+            body: api2?.isWeb ? `Create a password-protected link for ${pending2.name} (${describeBytes(pending2.size)}) for 24 hours?` : t2("team.fileShare.confirmBody", {
               name: pending2.name,
               size: describeBytes(pending2.size)
             }),
@@ -118342,12 +118406,12 @@ function ShareRow({ share, onCopy, onRevoke }) {
         overflowWrap: "anywhere"
       }, children: [
         share.url,
-        /* @__PURE__ */ jsxRuntimeExports.jsx("br", {}),
-        t2("team.fileShare.password", { password: groupPassword(share.password) })
+        share.password && /* @__PURE__ */ jsxRuntimeExports.jsx("br", {}),
+        share.password && t2("team.fileShare.password", { password: groupPassword(share.password) })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", onClick: () => onCopy(share), children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "copy", size: 13 }),
-        t2("team.fileShare.copy")
+        share.password ? t2("team.fileShare.copy") : "Copy link"
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "danger", onClick: () => onRevoke(share.id), children: t2("team.fileShare.revoke") })
     ] })
@@ -120561,6 +120625,150 @@ function ToolRow$1({ tool: tool2 }) {
     ] })
   ] });
 }
+const officeSettingsText = { margin: 0, color: "var(--cth-ink-700)", fontSize: 12, lineHeight: 1.5 };
+const officeSettingsActions = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 };
+const activeSignInPhases = ["starting", "approval", "verifying", "cancelling"];
+
+function AntigravitySignIn() {
+  const api = window.cth;
+  const [id, setId] = reactExports.useState(() => window.sessionStorage.getItem("md-agy-sign-in"));
+  const [attempt, setAttempt] = reactExports.useState(null);
+  const [code, setCode] = reactExports.useState("");
+  const [pending, setPending] = reactExports.useState(false);
+  const [error, setError] = reactExports.useState("");
+  const phase = attempt?.phase;
+  const active = !!id && (!phase || activeSignInPhases.includes(phase));
+  const messages = {
+    starting: "Starting Antigravity CLI…",
+    verifying: "Checking sign-in with Antigravity CLI…",
+    connected: "Antigravity is connected. Open Limits and refresh to read your Google quotas.",
+    unverified: "Antigravity saved the sign-in. The model list could not be verified.",
+    expired: "The sign-in expired. Start again to get a fresh link.",
+    failedToStart: "Antigravity CLI could not start sign-in. Check the installation in Capabilities.",
+    failed: "Antigravity did not accept the code. Start again and use the latest approval link.",
+    cancelled: "Sign-in cancelled.",
+    cancelling: "Cancelling sign-in…"
+  };
+  reactExports.useEffect(() => {
+    if (!active) return;
+    let stopped = false;
+    let timer;
+    const refresh = async () => {
+      const result = await api.antigravitySignInStatus(id).catch(() => null);
+      if (stopped) return;
+      if (result) setAttempt(result);
+      if (result && !activeSignInPhases.includes(result.phase)) {
+        window.sessionStorage.removeItem("md-agy-sign-in");
+      } else {
+        timer = window.setTimeout(refresh, 1000);
+      }
+    };
+    void refresh();
+    return () => { stopped = true; window.clearTimeout(timer); };
+  }, [active, id]);
+  const start = async () => {
+    setPending(true);
+    setError("");
+    const result = await api.antigravitySignInStart().catch(() => null);
+    setPending(false);
+    if (!result?.id) {
+      setError(result?.error || "Could not start Antigravity sign-in.");
+      return;
+    }
+    window.sessionStorage.setItem("md-agy-sign-in", result.id);
+    setAttempt(result);
+    setId(result.id);
+  };
+  const submit = async (event) => {
+    event.preventDefault();
+    if (!code.trim() || pending) return;
+    setPending(true);
+    setError("");
+    const result = await api.antigravitySignInSubmit(id, code).catch(() => null);
+    setCode("");
+    setPending(false);
+    if (!result || result.phase === "invalidCode") {
+      setError(result ? "Paste the complete code or return URL on one line." : "Could not send the code. Try again.");
+      return;
+    }
+    setAttempt(result);
+  };
+  const cancel = async () => {
+    setCode("");
+    setError("");
+    setPending(true);
+    const result = await api.antigravitySignInCancel(id).catch(() => null);
+    setPending(false);
+    if (result) setAttempt(result);
+    else setError("Could not cancel sign-in. Try again.");
+  };
+  return jsxRuntimeExports.jsx(Panel, { title: "Antigravity sign-in", children:
+    jsxRuntimeExports.jsxs("div", { style: { display: "grid", gap: 8 }, children: [
+      jsxRuntimeExports.jsx("p", { style: officeSettingsText, children: "Approve with your Google account. This office saves the sign-in for Antigravity agents." }),
+      messages[phase] && jsxRuntimeExports.jsx("p", { role: "status", style: officeSettingsText, children: messages[phase] }),
+      error && jsxRuntimeExports.jsx("p", { role: "alert", style: officeSettingsText, children: error }),
+      phase === "approval" && attempt.approvalUrl && jsxRuntimeExports.jsxs("form", { onSubmit: submit, style: { display: "grid", gap: 8 }, children: [
+        jsxRuntimeExports.jsx("a", { href: attempt.approvalUrl, target: "_blank", rel: "noopener noreferrer", children: "Open Google sign-in" }),
+        jsxRuntimeExports.jsx("label", { htmlFor: "md-agy-code", style: officeSettingsText, children: "Paste the authorization code or the return URL from your browser." }),
+        jsxRuntimeExports.jsx("input", { id: "md-agy-code", type: "password", autoComplete: "off", spellCheck: false, maxLength: 4096, value: code, onChange: (event) => setCode(event.target.value), style: { ...settingsChrome("inline").input, maxWidth: "100%" } }),
+        jsxRuntimeExports.jsx("div", { style: officeSettingsActions, children: jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", type: "submit", disabled: pending || !code.trim(), children: "Verify sign-in" }) })
+      ] }),
+      jsxRuntimeExports.jsx("div", { style: officeSettingsActions, children: active
+        ? jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: cancel, disabled: pending || phase === "cancelling", children: "Cancel sign-in" })
+        : jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: start, disabled: pending, children: "Sign in to Antigravity" })
+      })
+    ] })
+  });
+}
+
+function OfficeMemoryAutomation() {
+  const api = window.cth;
+  const [status, setStatus] = reactExports.useState(null);
+  const [pending, setPending] = reactExports.useState(false);
+  const [error, setError] = reactExports.useState("");
+  const [digest, setDigest] = reactExports.useState(null);
+  const refresh = reactExports.useCallback(async () => {
+    const result = await api.memoryAutomation().catch(() => null);
+    if (result) setStatus(result);
+    return result;
+  }, [api]);
+  reactExports.useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(refresh, 3000);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
+  const run = async (action) => {
+    setPending(true);
+    setError("");
+    setDigest(null);
+    const result = await action().catch(() => null);
+    if (!result?.ok) setError(result?.error || "The memory operation could not be started.");
+    if (result?.output) setDigest(result.output);
+    await refresh();
+    setPending(false);
+  };
+  const busy = pending || status?.busy;
+  const last = status?.last;
+  return jsxRuntimeExports.jsx(Panel, { title: "Memory automation", children:
+    jsxRuntimeExports.jsxs("div", { style: { display: "grid", gap: 8 }, children: [
+      jsxRuntimeExports.jsx("p", { style: officeSettingsText, children: "The office archives older notes and refreshes the local search index every ten minutes." }),
+      jsxRuntimeExports.jsxs("div", { style: officeSettingsActions, children: [
+        jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => run(async () => {
+          const config = await api.updateConfig({ reflectEnabled: !status.reflectEnabled });
+          return { ok: config?.reflectEnabled === !status.reflectEnabled };
+        }), disabled: !status || busy, children: status?.reflectEnabled === false ? "Enable archiving" : "Pause archiving" }),
+        jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => run(api.memoryReflectNow), disabled: !status?.reflectEnabled || busy, children: "Archive now" }),
+        jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => run(api.memoryMineNow), disabled: !status?.semanticEnabled || !status?.mempalaceInstalled || busy, children: "Index now" }),
+        jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => run(() => api.memoryWakeUp()), disabled: !status?.semanticEnabled || !status?.mempalaceInstalled || busy, children: "View wake-up digest" })
+      ] }),
+      jsxRuntimeExports.jsx("p", { role: "status", style: officeSettingsText, children: status?.busy ? "Memory automation is running…" : last
+        ? `Last run ${new Date(last.completedAt).toLocaleString()} · ${last.archived} archived · ${last.codexUpdated} Codex updates · ${last.indexed} indexed`
+        : !status ? "Checking memory automation…" : !status.mempalaceInstalled ? "Install MemPalace from Capabilities to enable semantic search." : "Waiting for the first run." }),
+      (error || last?.errors?.length > 0) && jsxRuntimeExports.jsx("p", { role: "alert", style: officeSettingsText, children: error || last.errors.join(" ") }),
+      digest && jsxRuntimeExports.jsx("pre", { style: { ...officeSettingsText, whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 320, overflowY: "auto" }, children: digest })
+    ] })
+  });
+}
 function SetupPanel({ onDone } = {}) {
   const { t: t2 } = useTranslation();
   const [tools, setTools] = reactExports.useState(null);
@@ -120615,6 +120823,7 @@ function SetupPanel({ onDone } = {}) {
         t2("setupPanel.askMichael")
       ] }) })
     ] }),
+    window.cth?.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsx(AntigravitySignIn, {}),
     SECTIONS.map((section) => {
       const rows = (tools ?? []).filter((t22) => t22.kind === section.kind);
       if (rows.length === 0) return null;
@@ -120661,6 +120870,7 @@ function PrerequisitesCheck() {
   if (inOffice && !office2.known) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 12 }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: head, children: t2("pro.prereq.title") }),
+    window.cth?.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsx(AntigravitySignIn, {}),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1, minWidth: 220, fontSize: 12, lineHeight: "16px", color: "var(--cth-ink-700)" }, children: inOffice ? t2("pro.prereq.office.confirm", where) : t2("pro.prereq.confirm") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: busy, onClick: () => {
@@ -128709,8 +128919,10 @@ function clearLocalState() {
   }
 }
 const DEV_BUILD = false;
-const NAV_SECTIONS = settingsNavFor(["General", "Theme", "Prerequisites", "Agents & Models", ...[], "Autonomy & Budgets", "Integrations", "Voice", "Dictation & Meetings", "Memory & Knowledge", "Project Management", "Backup Management", "Developer"], DEV_BUILD);
-const navSectionsFor = (chrome2) => NAV_SECTIONS.filter((s) => s !== "Integrations" || chrome2 === "modal");
+const NAV_SECTIONS = settingsNavFor(["General", "Theme", "Prerequisites", "Agents & Models", ...[], "Autonomy & Budgets", "Integrations", "Voice", "Dictation & Meetings", "Memory & Knowledge", "File sharing", "Project Management", "Backup Management", "Developer"], DEV_BUILD);
+const navSectionsFor = (chrome2) => NAV_SECTIONS.filter((s) =>
+  (s !== "Integrations" || chrome2 === "modal") && (s !== "File sharing" || window.cth?.isWeb)
+);
 const NAV_SECTION_KEYS = {
   "General": "settings.nav.general",
   "Theme": "settings.nav.theme",
@@ -128723,6 +128935,7 @@ const NAV_SECTION_KEYS = {
   "Voice": "settings.nav.voice",
   "Dictation & Meetings": "settings.nav.dictation",
   "Memory & Knowledge": "settings.nav.memoryKnowledge",
+  "File sharing": "settings.nav.fileSharing",
   "Project Management": "settings.nav.projectManagement",
   "Backup Management": "settings.nav.backupManagement",
   "Developer": "settings.nav.developer"
@@ -129970,6 +130183,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
           /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", onClick: openDictationSettings, children: t2("settings.transcribe.openStapler") })
         ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ClassicDictationSettings, { config: config2 })),
         activeSection === "Memory & Knowledge" && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          window.cth?.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeMemoryAutomation, {}),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHead2, children: t2("settings.memory.semanticMemory") }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }, children: [
@@ -130042,6 +130256,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
             ] })
           ] })
         ] }),
+        activeSection === "File sharing" && window.cth?.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsx(ShareFileButton, {}),
         activeSection === "Project Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(ProjectManagementSection, { chrome: chrome2, onOpen: openManagedProject }),
         activeSection === "Backup Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(BackupManagementSection, { chrome: chrome2 }),
         activeSection === "Integrations" && /* @__PURE__ */ jsxRuntimeExports.jsx(IntegrationsScreen, { config: config2, framed: "settings" }),

@@ -2,6 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
+use uuid::Uuid;
+
+const TOOL_APPROVAL_TTL_MS: u64 = 120_000;
+const MAX_TOOL_APPROVALS: usize = 8;
 
 const MAX_PENDING_STEERS: usize = 20;
 const MAX_STEER_CHARS: usize = 10_000;
@@ -16,6 +20,9 @@ pub struct AgentControlSnapshot {
     pub pending_steers: usize,
     pub tool_controls_ready: bool,
     pub last_tool_block: Option<ToolBlock>,
+    pub tool_approvals_ready: bool,
+    pub asked_tools: Vec<String>,
+    pub tool_approvals: Vec<ToolApproval>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -33,6 +40,35 @@ pub struct ToolDecision {
     pub reason: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolApproval {
+    pub id: Uuid,
+    pub tool: String,
+    pub detail: String,
+    pub expires_at: u64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ApprovalDecision {
+    Once,
+    Reject,
+}
+
+struct HeldTool {
+    approval: ToolApproval,
+    decision: Option<ApprovalDecision>,
+}
+
+fn tool_group(tool: &str) -> Option<&'static str> {
+    match tool {
+        "bash" | "shell" => Some("shell"),
+        "edit" | "write" | "multiedit" | "patch" | "apply_patch" => Some("file-edits"),
+        _ => None,
+    }
+}
+
 #[derive(Default)]
 struct AgentControl {
     paused: bool,
@@ -40,6 +76,9 @@ struct AgentControl {
     auto_delivery_paused: bool,
     gated_tools: HashSet<String>,
     tool_controls_ready: bool,
+    tool_approvals_ready: bool,
+    asked_tools: HashSet<String>,
+    held_tools: Vec<HeldTool>,
     last_tool_block: Option<ToolBlock>,
     steer_queue: VecDeque<String>,
 }
@@ -86,6 +125,114 @@ impl ControlRegistry {
 
     pub fn enable_tool_controls(&mut self, id: &str) {
         self.ensure(id).tool_controls_ready = true;
+    }
+
+    pub fn enable_tool_approvals(&mut self, id: &str) {
+        self.ensure(id).tool_approvals_ready = true;
+    }
+
+    pub fn tool_mode(&mut self, id: &str, group: &str, mode: &str) -> bool {
+        let c = self.ensure(id);
+        if !c.tool_controls_ready || (mode == "ask" && !c.tool_approvals_ready) {
+            return false;
+        }
+        c.gated_tools.remove(group);
+        c.asked_tools.remove(group);
+        match mode {
+            "block" => {
+                c.gated_tools.insert(group.to_owned());
+            }
+            "ask" => {
+                c.asked_tools.insert(group.to_owned());
+            }
+            _ => {}
+        }
+        true
+    }
+
+    pub fn asks_for_tool(&self, id: &str, tool: &str) -> bool {
+        let group = tool_group(&tool.to_ascii_lowercase());
+        self.map
+            .get(id)
+            .is_some_and(|c| group.is_some_and(|group| c.asked_tools.contains(group)))
+    }
+
+    pub fn hold_tool(
+        &mut self,
+        id: &str,
+        tool: &str,
+        detail: String,
+        now: u64,
+    ) -> Option<ToolApproval> {
+        let held = &mut self.ensure(id).held_tools;
+        held.retain(|item| item.approval.expires_at > now);
+        if held.len() >= MAX_TOOL_APPROVALS {
+            return None;
+        }
+        let approval = ToolApproval {
+            id: Uuid::new_v4(),
+            tool: tool.to_owned(),
+            detail,
+            expires_at: now.saturating_add(TOOL_APPROVAL_TTL_MS),
+        };
+        held.push(HeldTool {
+            approval: approval.clone(),
+            decision: None,
+        });
+        Some(approval)
+    }
+
+    pub fn decide_tool(
+        &mut self,
+        agent: &str,
+        id: Uuid,
+        decision: ApprovalDecision,
+        now: u64,
+    ) -> Result<(), &'static str> {
+        let tool = self
+            .map
+            .get(agent)
+            .and_then(|c| c.held_tools.iter().find(|item| item.approval.id == id))
+            .filter(|item| item.approval.expires_at > now && item.decision.is_none())
+            .ok_or("This approval request has already closed.")?;
+        if decision == ApprovalDecision::Once
+            && (self.should_halt(agent) || self.tool_decision(agent, &tool.approval.tool).deny)
+        {
+            return Err("This tool is currently blocked or the agent is paused.");
+        }
+        if let Some(item) = self
+            .map
+            .get_mut(agent)
+            .and_then(|c| c.held_tools.iter_mut().find(|item| item.approval.id == id))
+        {
+            item.decision = Some(decision);
+        }
+        Ok(())
+    }
+
+    // The hook consumes the decision for exactly this waiting invocation.
+    pub fn poll_tool(&mut self, agent: &str, id: Uuid, now: u64) -> &'static str {
+        let Some((index, item)) = self.map.get(agent).and_then(|c| {
+            c.held_tools
+                .iter()
+                .enumerate()
+                .find(|(_, item)| item.approval.id == id)
+        }) else {
+            return "closed";
+        };
+        let result = if item.approval.expires_at <= now {
+            "closed"
+        } else if self.should_halt(agent) || self.tool_decision(agent, &item.approval.tool).deny {
+            "reject"
+        } else {
+            match item.decision {
+                Some(ApprovalDecision::Once) => "once",
+                Some(ApprovalDecision::Reject) => "reject",
+                None => return "pending",
+            }
+        };
+        self.map.get_mut(agent).unwrap().held_tools.remove(index);
+        result
     }
 
     pub fn record_tool_block(&mut self, id: &str, tool: &str, reason: &str, at: u64) {
@@ -161,11 +308,7 @@ impl ControlRegistry {
             };
         }
         let key = tool.to_ascii_lowercase();
-        let group = match key.as_str() {
-            "bash" | "shell" => Some("shell"),
-            "edit" | "write" | "multiedit" | "patch" | "apply_patch" => Some("file-edits"),
-            _ => None,
-        };
+        let group = tool_group(&key);
         if !key.is_empty()
             && (c.gated_tools.contains(&key)
                 || group.is_some_and(|group| c.gated_tools.contains(group)))
@@ -197,6 +340,9 @@ impl ControlRegistry {
             Some(c) => {
                 let mut gated: Vec<String> = c.gated_tools.iter().cloned().collect();
                 gated.sort();
+                let mut asked: Vec<String> = c.asked_tools.iter().cloned().collect();
+                asked.sort();
+                let now = chrono::Utc::now().timestamp_millis().max(0) as u64;
                 AgentControlSnapshot {
                     paused: c.paused,
                     halted: c.halted,
@@ -205,6 +351,14 @@ impl ControlRegistry {
                     pending_steers: c.steer_queue.len(),
                     tool_controls_ready: c.tool_controls_ready,
                     last_tool_block: c.last_tool_block.clone(),
+                    tool_approvals_ready: c.tool_approvals_ready,
+                    asked_tools: asked,
+                    tool_approvals: c
+                        .held_tools
+                        .iter()
+                        .filter(|item| item.decision.is_none() && item.approval.expires_at > now)
+                        .map(|item| item.approval.clone())
+                        .collect(),
                 }
             }
             None => AgentControlSnapshot {
@@ -215,6 +369,9 @@ impl ControlRegistry {
                 pending_steers: 0,
                 tool_controls_ready: false,
                 last_tool_block: None,
+                tool_approvals_ready: false,
+                asked_tools: Vec::new(),
+                tool_approvals: Vec::new(),
             },
         }
     }
@@ -223,6 +380,26 @@ impl ControlRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expiration_cannot_release_a_previously_approved_call() {
+        let mut control = ControlRegistry::new();
+        let start = 123;
+        let item = control
+            .hold_tool("god", "bash", "date".into(), start)
+            .unwrap();
+        assert!(
+            control
+                .decide_tool("god", item.id, ApprovalDecision::Once, start + 1)
+                .is_ok()
+        );
+        assert_eq!(control.poll_tool("god", item.id, item.expires_at), "closed");
+        assert!(
+            control
+                .decide_tool("god", item.id, ApprovalDecision::Once, item.expires_at)
+                .is_err()
+        );
+    }
 
     #[test]
     fn pause_gate_steer_and_halt_work() {

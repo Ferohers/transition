@@ -12,6 +12,7 @@ mod routes_integrations;
 mod routes_sign_in;
 mod routes_silenced;
 mod routes_simulation;
+mod routes_tool_approvals;
 mod routes_usage_memory_kg;
 mod routes_workbench;
 mod security;
@@ -1372,6 +1373,7 @@ fn build_router_with_origin(
         .route("/ide", get(ide_html))
         .route("/ide.html", get(ide_html))
         .route("/cth-web.js", get(cth_web_js))
+        .route("/cth-web-20261130-7.js", get(cth_web_js))
         .route("/cth-web-20261130-6.js", get(cth_web_js))
         .route("/cth-web-20261130-5.js", get(cth_web_js))
         .route("/cth-web-20261129-4.js", get(cth_web_js))
@@ -1379,6 +1381,7 @@ fn build_router_with_origin(
         .route("/cth-web-20261129-2.js", get(cth_web_js))
         .route("/static/styles.css", get(assets_styles))
         .route("/static/app.js", get(assets_app_js))
+        .nest_service("/assets-20261130-7", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261130-6", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261130-5", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261130-4", ServeDir::new(&assets_dir))
@@ -1418,6 +1421,7 @@ fn build_router_with_origin(
         .merge(codex_folders::router())
         .merge(routes_avatars::router())
         .merge(routes_hive::hive_router())
+        .merge(routes_tool_approvals::router())
         .merge(routes_fs_git::fs_git_router())
         .merge(routes_silenced::silenced_router())
         .merge(
@@ -1755,6 +1759,111 @@ mod tests {
         assert!(restart["error"].as_str().unwrap().contains("Codex folders"));
         state.pty.kill_all();
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn open_code_approval_releases_only_the_held_call() {
+        let dir = std::env::temp_dir().join(format!("md-approval-test-{}", uuid::Uuid::new_v4()));
+        let app = build_router(test_state(&dir));
+        let call = |path: String, body: Option<serde_json::Value>, authenticated: bool| {
+            let app = app.clone();
+            async move {
+                let mut req = Request::builder().uri(path);
+                if authenticated {
+                    req = req.header("Authorization", "Bearer test-hook-token");
+                }
+                let body = match body {
+                    Some(body) => {
+                        req = req
+                            .method("POST")
+                            .header("content-type", "application/json");
+                        Body::from(body.to_string())
+                    }
+                    None => Body::empty(),
+                };
+                let response = app.oneshot(req.body(body).unwrap()).await.unwrap();
+                let status = response.status();
+                let bytes = axum::body::to_bytes(response.into_body(), 128 * 1024)
+                    .await
+                    .unwrap();
+                let json = serde_json::from_slice::<serde_json::Value>(&bytes).unwrap_or_default();
+                (status, json)
+            }
+        };
+        let post =
+            |path: &str, body, authenticated| call(path.to_owned(), Some(body), authenticated);
+        let mode = |mode| serde_json::json!({"agentId":"god", "tool":"shell", "mode":mode});
+        let tool = |command| {
+            serde_json::json!({
+                "hook_event_name": "PreToolUse", "tool_name":"bash",
+                "tool_approval_version":1, "tool_input":{"command":command}
+            })
+        };
+        let (_, old) = post("/api/v1/control/tool-mode", mode("ask"), false).await;
+        assert_eq!(old["ok"], false);
+        let (_, _) = post(
+            "/hook/god",
+            serde_json::json!({"hook_event_name":"ToolControlsReady","tool_approval_version":1}),
+            true,
+        )
+        .await;
+        let (_, chosen) = post("/api/v1/control/tool-mode", mode("ask"), false).await;
+        assert_eq!(chosen["ok"], true);
+        let (_, first) = post("/hook/god", tool("printf first"), true).await;
+        let (_, second) = post("/hook/god", tool("printf second"), true).await;
+        let first = first["officeToolApproval"]["id"].as_str().unwrap();
+        let second = second["officeToolApproval"]["id"].as_str().unwrap();
+        assert_ne!(first, second);
+        let (_, delegated) = post("/hook/local-session", serde_json::json!({
+            "agent_id":"god", "hook_event_name":"PreToolUse",
+            "tool_approval_version":1, "tool_name":"bash", "tool_input":{"command":"printf delegated"},
+        }), true).await;
+        let delegated_path = delegated["officeToolApproval"]["path"].as_str().unwrap();
+        assert!(delegated_path.starts_with("/hook/god/tool-approvals/"));
+        let (_, delegated_pending) = call(delegated_path.to_owned(), None, true).await;
+        assert_eq!(delegated_pending["state"], "pending");
+        let hook = |agent: &str, id: &str| format!("/hook/{agent}/tool-approvals/{id}");
+        let decide = |agent: &str, id: &str, decision| {
+            call(
+                format!("/api/v1/control/{agent}/approvals/{id}"),
+                Some(serde_json::json!({"decision":decision})),
+                false,
+            )
+        };
+        let (unauthorized, _) = call(hook("god", first), None, false).await;
+        assert_eq!(unauthorized, StatusCode::UNAUTHORIZED);
+        let (_, pending) = call(hook("god", first), None, true).await;
+        assert_eq!(pending["state"], "pending");
+        let (_, wrong_agent) = decide("jim", first, "once").await;
+        assert_eq!(wrong_agent["ok"], false);
+        let (_, approved) = decide("god", first, "once").await;
+        assert_eq!(approved["ok"], true);
+        assert!(
+            approved["snapshot"]["toolApprovals"][0]["detail"]
+                .as_str()
+                .unwrap()
+                .contains("printf second")
+        );
+        let (_, duplicate) = decide("god", first, "once").await;
+        assert_eq!(duplicate["ok"], false);
+        let (_, granted) = call(hook("god", first), None, true).await;
+        assert_eq!(granted["state"], "once");
+        let (_, replay) = call(hook("god", first), None, true).await;
+        assert_eq!(replay["state"], "closed");
+        let (_, pending) = call(hook("god", second), None, true).await;
+        assert_eq!(pending["state"], "pending");
+        let (_, _) = decide("god", second, "reject").await;
+        let (_, rejected) = call(hook("god", second), None, true).await;
+        assert_eq!(rejected["state"], "reject");
+        let (_, third) = post("/hook/god", tool("printf third"), true).await;
+        let third = third["officeToolApproval"]["id"].as_str().unwrap();
+        let (_, _) = decide("god", third, "once").await;
+        let (_, blocked) = post("/api/v1/control/tool-mode", mode("block"), false).await;
+        assert_eq!(blocked["ok"], true);
+        let (_, blocked) = call(hook("god", third), None, true).await;
+        assert_eq!(blocked["state"], "reject");
+
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]

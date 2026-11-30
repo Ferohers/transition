@@ -168,9 +168,13 @@ subject to the reverse proxy's upload limit.
 
 ### Control OpenCode tools
 
-Open **Budget & breaker** on the orchestrator, or **Details** on another
-OpenCode agent, to block shell commands or built-in file edit tools. Start or
-restart the agent after upgrading so its hook connects. The panel shows the
-last blocked tool and its reason. After unblocking, ask the agent to retry.
-Tool blocks reset when the office server restarts. Shell commands can also
-write files, so block both groups when both routes need to be stopped.
+Open **Budget & breaker** on the orchestrator or **Details** on another
+OpenCode agent. Set **Shell commands** or **File edit tools** to **Ask** to
+review each new call in Tool controls. **Approve once** releases the waiting
+call. **Reject** and the two-minute timeout stop it. Later calls still ask.
+
+Start or restart the agent after upgrading so its hook connects. **Block**
+stops calls in that tool group. **Allow** leaves the engine's own permission
+rules in effect. Tool settings reset when the office server restarts. Shell
+commands can also write files, so configure both groups when both routes need
+review.

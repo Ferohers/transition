@@ -274,6 +274,10 @@
       const who = await resolveAgentName(payload.agentId, payload.agentName);
       title = `Out of free messages (${who || 'agent'})`;
       body = payload.resetAt ? `They reset at ${payload.resetAt}.` : 'Open the app to see the reset time.';
+    } else if (channel === 'control:toolApprovalPending') {
+      const who = await resolveAgentName(payload.agentId, payload.agentName);
+      title = `Tool approval needed (${who || 'agent'})`;
+      body = 'Review the waiting call in Tool controls.';
     } else if (channel === 'control:approvalRequest') {
       const who = await resolveAgentName(payload.agentId, payload.agentName);
       title = `Tool blocked (${who || 'agent'})`;
@@ -869,6 +873,13 @@
     controlGateTool: (agentId, tool, on) => req('/api/v1/control/gate-tool', {
       method: 'POST', body: JSON.stringify({ agentId, tool, on: !!on }),
     }),
+    controlToolMode: (agentId, tool, mode) => req('/api/v1/control/tool-mode', {
+      method: 'POST', body: JSON.stringify({ agentId, tool, mode }),
+    }),
+    controlToolDecision: (agentId, id, decision) => req(
+      `/api/v1/control/${encodeURIComponent(agentId)}/approvals/${encodeURIComponent(id)}`,
+      { method: 'POST', body: JSON.stringify({ decision }) },
+    ),
     controlPause: (agentId, on = true) => req('/api/v1/control/pause', { method: 'POST', body: JSON.stringify({ agentId, on: typeof on === 'boolean' ? on : true }) }).then((r) => r?.snapshot ?? null),
     controlAutoDelivery: (agentId, paused = true) => req('/api/v1/control/auto-delivery', { method: 'POST', body: JSON.stringify({ agentId, on: !!paused }) }).then((r) => r?.snapshot ?? null),
     controlResume: (agentId) => req('/api/v1/control/resume', { method: 'POST', body: JSON.stringify({ agentId }) }).then((r) => r?.snapshot ?? null),

@@ -112553,8 +112553,7 @@ function Controls({ agent }) {
     }, title: snap2?.halted ? t2("pro.room.stopAfterArmedTitle") : t2("pro.room.stopAfterTitle"), children: snap2?.halted ? t2("pro.room.stopAfterArmed") : t2("pro.room.stopAfter") }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(Ctl, { disabled: resting, on: held2, onClick: () => {
       void hold();
-    }, title: t2("pro.room.oneOnOneTitle", { name: agent.name, god: godName }), children: t2("pro.room.oneOnOne") }),
-    window.cth?.isWeb && agent.provider === "opencode" && !cloudPtyOf(agent.ptyId ?? "") && jsxRuntimeExports.jsx(AgentToolControls, { agentId: agent.id }, agent.id)
+    }, title: t2("pro.room.oneOnOneTitle", { name: agent.name, god: godName }), children: t2("pro.room.oneOnOne") })
   ] });
 }
 function Ctl({ on, onClick, title, disabled, children }) {
@@ -112650,7 +112649,8 @@ function DetailsPanel({ agent, config: config2 }) {
     const r6 = await window.cth.openTerminalAt(agent.cwd).catch(() => ({ ok: false }));
     if (!r6.ok) proToast(t2("pro.room.terminalFailed"), { tone: "bad" });
   };
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("aside", { "data-agent-details": true, style: { width: CONFIG_PANEL_WIDTH, flexShrink: 0, borderLeft: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 8, fontSize: 12.5 }, children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("aside", { "data-agent-details": true, style: { width: CONFIG_PANEL_WIDTH, maxWidth: "100%", boxSizing: "border-box", flexShrink: 0, borderLeft: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 8, fontSize: 12.5 }, children: [
+    window.cth?.isWeb && !agent.isGod && agent.provider === "opencode" && !cloudPtyOf(agent.ptyId ?? "") && jsxRuntimeExports.jsx(AgentToolControls, { agentId: agent.id, details: true }, agent.id),
     /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.now") }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, lineHeight: 1.5, color: "var(--cth-ink-700)" }, children: now2 }),
     ticket && /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", onClick: () => openTaskDetail(ticket.id), style: { display: "flex", gap: 6, alignItems: "baseline", border: "none", background: "none", padding: 0, font: "inherit", cursor: "pointer", textAlign: "start", color: "var(--cth-ink-900)" }, children: [
@@ -113788,7 +113788,12 @@ const operatorToolGroups = [
   { id: "shell", name: "Shell commands" },
   { id: "file-edits", name: "File edit tools" }
 ];
-function AgentToolControls({ agentId }) {
+const operatorToolModes = [
+  { value: "allow", label: "Allow" },
+  { value: "ask", label: "Ask" },
+  { value: "block", label: "Block" }
+];
+function AgentToolControls({ agentId, details = false }) {
   const [snapshot, setSnapshot] = reactExports.useState(null);
   const [pending, setPending] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
@@ -113801,41 +113806,76 @@ function AgentToolControls({ agentId }) {
       if (live && generation.current === request && response) setSnapshot(response);
     };
     void sync();
-    const timer = window.setInterval(sync, 3000);
+    const timer = window.setInterval(sync, 2000);
     return () => { live = false; window.clearInterval(timer); };
   }, [agentId]);
-  const change = async (tool, on) => {
+  const change = async (action, failure) => {
+    if (pending) return;
     ++generation.current;
     setPending(true);
     setError("");
-    const result = await window.cth.controlGateTool(agentId, tool, on).catch(() => null);
+    const result = await action().catch(() => null);
     ++generation.current;
-    if (result?.ok) setSnapshot(result.snapshot);
-    else setError(result?.error || "Could not update the tool block.");
+    if (result?.snapshot) setSnapshot(result.snapshot);
+    if (!result?.ok) setError(result?.error || failure);
     setPending(false);
   };
   const ready = snapshot?.toolControlsReady;
   const last = snapshot?.lastToolBlock;
-  return jsxRuntimeExports.jsx(Panel, { title: "Tool controls", children:
-    jsxRuntimeExports.jsxs("div", { style: { display: "grid", gap: 8 }, children: [
-      jsxRuntimeExports.jsx("p", { style: officeSettingsText, children: ready
-        ? "Blocks apply to new OpenCode tool calls until you unblock them or the office restarts."
-        : snapshot ? "Start or restart this OpenCode agent to connect tool controls." : "Checking tool controls…" }),
-      ready && operatorToolGroups.map(({ id, name }) => {
-        const blocked = snapshot.gatedTools?.includes(id);
-        return jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }, children: [
-          jsxRuntimeExports.jsx("span", { children: name }),
-          jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: pending, onClick: () => change(id, !blocked),
-            dataAttrs: { "aria-label": `${blocked ? "Unblock" : "Block"} ${name.toLowerCase()}` },
-            children: blocked ? "Unblock" : "Block"
-          })
-        ] }, id);
-      }),
-      last && jsxRuntimeExports.jsx("p", { role: "status", style: officeSettingsText,
-        children: `Last blocked tool ${last.tool} at ${new Date(last.at).toLocaleTimeString()}. ${last.reason}`
-      }),
-      error && jsxRuntimeExports.jsx("p", { role: "alert", style: officeSettingsText, children: error })
-    ] })
+  const approvals = snapshot?.toolApprovals ?? [];
+  const contents = [
+    !ready && jsxRuntimeExports.jsx(Muted$3, { children: snapshot
+      ? "Start this OpenCode agent to connect tool controls."
+      : "Checking tool controls…" }, "status"),
+    ready && !snapshot.toolApprovalsReady && jsxRuntimeExports.jsx(Muted$3, {
+      children: "Restart this OpenCode agent to enable Ask."
+    }, "upgrade"),
+    ready && operatorToolGroups.map(({ id, name }) => {
+      const mode = snapshot.gatedTools?.includes(id) ? "block" : snapshot.askedTools?.includes(id) ? "ask" : "allow";
+      const options = snapshot.toolApprovalsReady ? operatorToolModes : operatorToolModes.filter((option) => option.value !== "ask");
+      return jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "6px 12px", minWidth: 0 }, children: [
+        jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5 }, children: name }),
+        jsxRuntimeExports.jsx("fieldset", { disabled: pending, style: { border: 0, margin: 0, padding: 0, minWidth: 0 }, children:
+          jsxRuntimeExports.jsx(Seg$1, { value: mode, options, ariaLabel: name, onChange: (next) => {
+            if (next !== mode) void change(() => window.cth.controlToolMode(agentId, id, next), "Could not update the tool setting.");
+          } })
+        })
+      ] }, id);
+    }),
+    ready && snapshot.toolApprovalsReady && jsxRuntimeExports.jsx(Muted$3, {
+      children: "Ask holds each new call for up to two minutes. Tool settings reset when the office restarts."
+    }, "hint"),
+    approvals.map((approval) => jsxRuntimeExports.jsxs("section", {
+      "data-tool-approval": approval.id,
+      style: { display: "grid", gap: 8, minWidth: 0, borderTop: "1px solid var(--cth-ink-300)", paddingTop: 10 },
+      children: [
+        jsxRuntimeExports.jsx(CardH, { children: `Waiting for approval · ${approval.tool}` }),
+        jsxRuntimeExports.jsx(CodeBox, {
+          style: { margin: 0, minWidth: 0, maxHeight: 188, overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
+          children: approval.detail
+        }),
+        jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexWrap: "wrap", gap: 8 }, children: [
+          jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: pending, onClick: () => void change(
+            () => window.cth.controlToolDecision(agentId, approval.id, "reject"), "Could not reject the tool."
+          ), children: "Reject" }),
+          jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", disabled: pending, onClick: () => void change(
+            () => window.cth.controlToolDecision(agentId, approval.id, "once"), "Could not approve the tool."
+          ), children: "Approve once" })
+        ] })
+      ]
+    }, approval.id)),
+    last && jsxRuntimeExports.jsx(Muted$3, { children: `Last blocked tool ${last.tool}. ${last.reason}` }, "last"),
+    error && jsxRuntimeExports.jsx("p", { role: "alert", style: { ...officeSettingsText, color: "var(--cth-status-blocked)" }, children: error }, "error")
+  ];
+  if (details) {
+    return jsxRuntimeExports.jsxs("section", { "data-agent-tool-controls": "details",
+      style: { display: "grid", gap: 8, minWidth: 0 },
+      children: [jsxRuntimeExports.jsx(SectionH, { children: "Tool controls" }, "heading"), ...contents] });
+  }
+  return jsxRuntimeExports.jsx(GodCard, { style: { gridColumn: "1 / -1", alignSelf: "start", minWidth: 0 }, children:
+    jsxRuntimeExports.jsxs("section", { "data-agent-tool-controls": "budget",
+      style: { display: "grid", gap: 8, minWidth: 0 },
+      children: [jsxRuntimeExports.jsx(CardH, { children: "Tool controls" }, "heading"), ...contents] })
   });
 }
 function BudgetTab({ agent, config: localConfig }) {

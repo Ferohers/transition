@@ -122,7 +122,11 @@ impl HookEngine {
                 .unwrap_or("Unknown"),
         );
         if event == "ToolControlsReady" {
-            self.control.lock().unwrap().enable_tool_controls(agent_id);
+            let mut control = self.control.lock().unwrap();
+            control.enable_tool_controls(agent_id);
+            if payload["tool_approval_version"].as_u64() == Some(1) {
+                control.enable_tool_approvals(agent_id);
+            }
             return (serde_json::json!({}), side);
         }
         let prompt = payload.get("prompt").and_then(|v| v.as_str());

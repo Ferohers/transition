@@ -175,6 +175,10 @@ async fn handle_hook(
         roster_ctx.as_deref(),
     );
 
+    if event_name == "PreToolUse" {
+        crate::routes_tool_approvals::hold_if_asked(&state, &eff_agent_id, &payload, &mut reply);
+    }
+
     let now = now_ms();
     state.switch_clear.lock().unwrap().note_hook(&HookFacts {
         agent_id: eff_agent_id.clone(),
@@ -434,9 +438,12 @@ async fn control_unhalt(State(state): State<AppState>, Json(req): Json<AgentIdRe
     Json(serde_json::json!({ "ok": true, "snapshot": snap }))
 }
 
-async fn control_snapshot(Path(id): Path<String>, State(state): State<AppState>) -> Json<Value> {
+async fn control_snapshot(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+) -> impl axum::response::IntoResponse {
     let snap = state.control.lock().unwrap().snapshot(&id);
-    Json(serde_json::to_value(snap).unwrap_or(Value::Null))
+    ([(axum::http::header::CACHE_CONTROL, "no-store")], Json(snap))
 }
 
 async fn breaker_snapshot(State(state): State<AppState>) -> Json<Vec<BreakerState>> {

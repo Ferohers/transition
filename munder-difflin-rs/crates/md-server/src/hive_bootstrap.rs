@@ -904,6 +904,25 @@ async function postHook(payload, decisionRequired = false) {
   }
 }
 
+async function waitForOfficeToolApproval(approval) {
+  const url = new URL(process.env.MD_HOOK_URL);
+  url.pathname = approval.path;
+  url.search = "";
+  while (Date.now() < approval.expiresAt) {
+    const response = await fetch(url, {
+      headers: { "authorization": `Bearer ${process.env.MD_HOOK_TOKEN}` },
+      signal: AbortSignal.timeout(4000),
+    }).catch(() => null);
+    if (!response?.ok) throw new Error("Could not confirm the office approval. Retry the tool if still needed.");
+    const result = await response.json();
+    if (result.state === "once") return;
+    if (result.state === "reject") throw new Error("Tool rejected by the office.");
+    if (result.state !== "pending") break;
+    await new Promise((resolve) => setTimeout(resolve, 750));
+  }
+  throw new Error("The office approval expired. Retry the tool if still needed.");
+}
+
 export const HiveBridge = async (ctx) => {
   let stopTimer = null;
   let lastStopAt = 0;
@@ -1092,11 +1111,14 @@ export const HiveBridge = async (ctx) => {
     clearStopTimer();
     const preTool = eventName === "PreToolUse";
     if (preTool) lastStopAt = 0;
+    const toolArgs = args ?? input?.args ?? input?.input ?? {};
     const answer = await postHook({
       hook_event_name: eventName,
       session_id: sidOf(input),
       tool_name: input?.tool || input?.info?.name || input?.name || "tool",
-      tool_input: args ?? input?.args ?? input?.input ?? {},
+      tool_input: toolArgs,
+      tool_cwd: toolArgs.workdir ?? input?.directory ?? ctx.directory ?? process.cwd(),
+      ...(preTool ? { tool_approval_version: 1 } : {}),
     }, preTool);
     if (!preTool || !answer) return;
     const decision = answer.hookSpecificOutput;
@@ -1106,13 +1128,14 @@ export const HiveBridge = async (ctx) => {
     if (answer.continue === false) {
       throw new Error(answer.stopReason || "Tool blocked by the office.");
     }
+    if (answer.officeToolApproval) await waitForOfficeToolApproval(answer.officeToolApproval);
   };
 
   if (ctx?.tool?.hook) {
     await ctx.tool.hook("execute.before", (input) => reportTool("PreToolUse", input));
     await ctx.tool.hook("execute.after", (input) => reportTool("PostToolUse", input));
   }
-  await postHook({ hook_event_name: "ToolControlsReady" });
+  await postHook({ hook_event_name: "ToolControlsReady", tool_approval_version: 1 });
 
   return {
     event: async (input) => handleEvent(input?.event ?? input),

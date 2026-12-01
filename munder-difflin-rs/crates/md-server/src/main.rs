@@ -1373,6 +1373,7 @@ fn build_router_with_origin(
         .route("/ide", get(ide_html))
         .route("/ide.html", get(ide_html))
         .route("/cth-web.js", get(cth_web_js))
+        .route("/cth-web-20261201-1.js", get(cth_web_js))
         .route("/cth-web-20261130-7.js", get(cth_web_js))
         .route("/cth-web-20261130-6.js", get(cth_web_js))
         .route("/cth-web-20261130-5.js", get(cth_web_js))
@@ -1381,6 +1382,7 @@ fn build_router_with_origin(
         .route("/cth-web-20261129-2.js", get(cth_web_js))
         .route("/static/styles.css", get(assets_styles))
         .route("/static/app.js", get(assets_app_js))
+        .nest_service("/assets-20261201-1", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261130-7", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261130-6", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261130-5", ServeDir::new(&assets_dir))
@@ -5315,6 +5317,262 @@ mod tests {
             Some(serde_json::json!({"key": key, "action": "trash"}))).await.unwrap()).await;
         assert_eq!(blocked["ok"], false);
         assert!(managed.is_dir());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn project_zip_and_ide_file_sharing_with_styled_page() {
+        use std::fs;
+
+        let root = std::env::temp_dir().join(format!("md-share-zip-{}", uuid::Uuid::new_v4()));
+        let data = root.join("data");
+        let home = root.join("workspace");
+        let managed = home.join("hive/projects/example");
+        let external = root.join("external");
+        let secret = root.join("secret.txt");
+        for folder in [&data, &managed, &external] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        fs::write(managed.join("source.txt"), "project source").unwrap();
+        fs::write(external.join("notes.md"), "# External Note").unwrap();
+        fs::write(&secret, "top secret").unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&secret, managed.join("escape-link.txt")).unwrap();
+            std::os::unix::fs::symlink(&secret, external.join("escape-file.txt")).unwrap();
+        }
+
+        let state = test_state(&data);
+        state
+            .config
+            .lock()
+            .unwrap()
+            .update(serde_json::json!({
+                "harnessHome": home,
+                "registeredRepos": [external],
+            }))
+            .unwrap();
+        let app = build_router(state);
+
+        let list_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/projects/manage")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let list_json: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(list_res.into_body(), 128 * 1024)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let key = list_json["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == "example")
+            .unwrap()["key"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let encoded: String = key.bytes().map(|b| format!("%{b:02X}")).collect();
+
+        // 1. Download ?format=zip skips symlinks and returns a valid zip.
+        let zip_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/projects/manage/download?format=zip&key={encoded}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(zip_res.status(), StatusCode::OK);
+        assert_eq!(zip_res.headers()["content-type"], "application/zip");
+        assert!(
+            zip_res.headers()["content-disposition"]
+                .to_str()
+                .unwrap()
+                .contains("example.zip")
+        );
+        let zip_bytes = axum::body::to_bytes(zip_res.into_body(), 256 * 1024)
+            .await
+            .unwrap();
+        let zip_file = root.join("dl.zip");
+        fs::write(&zip_file, &zip_bytes).unwrap();
+        let unzip_list = std::process::Command::new("unzip")
+            .args(["-Z", "-1"])
+            .arg(&zip_file)
+            .output()
+            .unwrap();
+        assert!(unzip_list.status.success());
+        let entries = String::from_utf8_lossy(&unzip_list.stdout);
+        assert!(entries.contains("example/source.txt"), "{entries}");
+        assert!(!entries.contains("escape-link.txt"), "{entries}");
+
+        // 2. Share project zip -> creates password-protected share listed via /api/v1/share.
+        let share_proj_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/share/project")
+                    .header("content-type", "application/json")
+                    .body(Body::from(serde_json::json!({ "key": key }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(share_proj_res.status(), StatusCode::OK);
+        let share_proj_json: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(share_proj_res.into_body(), 128 * 1024)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(share_proj_json["ok"], true);
+        let share_id = share_proj_json["share"]["id"].as_str().unwrap().to_string();
+        let share_pw = share_proj_json["password"].as_str().unwrap().to_string();
+        assert_eq!(share_proj_json["share"]["fileName"], "example.zip");
+
+        // Styled HTML password prompt & wrong-password alert.
+        let html_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/share/{share_id}"))
+                    .header("accept", "text/html")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(html_res.status(), StatusCode::OK);
+        let html_body = String::from_utf8(
+            axum::body::to_bytes(html_res.into_body(), 128 * 1024)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(html_body.contains("example.zip"));
+        assert!(html_body.contains("Download shared file"));
+        assert!(html_body.contains("--cth-cream-100"));
+
+        let bad_form = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/share/{share_id}"))
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .body(Body::from("password=WRONG"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_form.status(), StatusCode::UNAUTHORIZED);
+
+        // Correct password (with hyphens / lowercase) downloads zip bytes safely.
+        let grouped_pw = format!("{}-{}-{}", &share_pw[0..4], &share_pw[4..8], &share_pw[8..12]).to_lowercase();
+        let good_form = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/share/{share_id}"))
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .body(Body::from(format!("password={grouped_pw}")))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(good_form.status(), StatusCode::OK);
+        let shared_zip_bytes = axum::body::to_bytes(good_form.into_body(), 256 * 1024)
+            .await
+            .unwrap();
+        assert_eq!(shared_zip_bytes.as_ref().get(0..2), Some(b"PK".as_slice()));
+
+        // 3. IDE single file share inside a registered project works; symlink is refused.
+        let ide_share_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/share")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "root": external.to_string_lossy(),
+                            "rel": "notes.md",
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ide_share_res.status(), StatusCode::OK);
+        let ide_json: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(ide_share_res.into_body(), 128 * 1024)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(ide_json["ok"], true);
+        let ide_id = ide_json["share"]["id"].as_str().unwrap();
+        let ide_pw = ide_json["password"].as_str().unwrap();
+        let dl_ide = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/share/{ide_id}"))
+                    .header("x-md-share-password", ide_pw)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(dl_ide.status(), StatusCode::OK);
+        let dl_bytes = axum::body::to_bytes(dl_ide.into_body(), 128 * 1024)
+            .await
+            .unwrap();
+        assert_eq!(dl_bytes.as_ref(), b"# External Note");
+
+        #[cfg(unix)]
+        {
+            let sym_share = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/api/v1/share")
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            serde_json::json!({
+                                "root": external.to_string_lossy(),
+                                "rel": "escape-file.txt",
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let sym_json: serde_json::Value = serde_json::from_slice(
+                &axum::body::to_bytes(sym_share.into_body(), 128 * 1024)
+                    .await
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(sym_json["ok"], false);
+        }
+
         fs::remove_dir_all(root).unwrap();
     }
 

@@ -2,6 +2,7 @@
   const listeners = new Map();
   const ptySockets = new Map();
   const missingCliByPty = new Map();
+  const sharePasswordsById = new Map();
   const recentEnqueues = new Map();
   let usageLimitsRequest = null;
 
@@ -100,10 +101,25 @@
   }
 
   function webShare(share) {
+    const password = share.password ?? sharePasswordsById.get(share.id);
     return {
-      id: share.id, name: share.fileName, size: share.bytes, expiresAt: share.expiresAt,
-      kind: 'file', url: new URL('/share/' + encodeURIComponent(share.id), window.location.origin).href,
+      id: share.id,
+      name: share.fileName,
+      size: share.bytes,
+      expiresAt: share.expiresAt,
+      kind: 'file',
+      url: new URL('/share/' + encodeURIComponent(share.id), window.location.origin).href,
+      ...(password ? { password } : {}),
     };
+  }
+
+  function rememberSharePassword(share, password) {
+    if (share?.id && password) {
+      sharePasswordsById.set(share.id, password);
+      if (sharePasswordsById.size > 100) {
+        sharePasswordsById.delete(sharePasswordsById.keys().next().value);
+      }
+    }
   }
 
   async function changeAvatar(url, opts) {
@@ -1419,7 +1435,7 @@
     kgRemove: (id) => req(`/api/v1/kg/docs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     agentTemplates: () => req('/api/v1/templates/pro').then((r) => (Array.isArray(r) ? r : [])),
     projectManagementList: () => req('/api/v1/projects/manage', { cache: 'no-store' }).then((r) => r || { ok: false, error: 'Could not load projects.' }),
-    projectManagementDownloadUrl: (key) => `/api/v1/projects/manage/download?key=${encodeURIComponent(key)}`,
+    projectManagementDownloadUrl: (key) => `/api/v1/projects/manage/download?format=zip&key=${encodeURIComponent(key)}`,
     projectManagementRemove: (key, action) => req('/api/v1/projects/manage/remove', {
       method: 'POST', body: JSON.stringify({ key, action }),
     }).then((r) => r || { ok: false, error: 'Could not remove the project.' }),
@@ -1815,11 +1831,49 @@
       }
       const result = await res.json();
       if (!result.ok) return result;
-      return { ok: true, share: { ...webShare(result.share), password: result.password } };
+      rememberSharePassword(result.share, result.password);
+      const share = webShare({ ...result.share, password: result.password });
+      emitLocal('share:changed', share);
+      return { ok: true, share };
+    },
+    fileShareFromPath: async (root, rel) => {
+      const result = await req('/api/v1/share', {
+        method: 'POST',
+        body: JSON.stringify({ root, rel }),
+      });
+      if (!result?.ok) return result || { ok: false, error: 'The file could not be shared.' };
+      rememberSharePassword(result.share, result.password);
+      const share = webShare({ ...result.share, password: result.password });
+      emitLocal('share:changed', share);
+      return { ok: true, share };
+    },
+    fileShareProject: async (key) => {
+      const result = await req('/api/v1/share/project', {
+        method: 'POST',
+        body: JSON.stringify({ key }),
+      });
+      if (!result?.ok) return result || { ok: false, error: 'The project could not be shared.' };
+      rememberSharePassword(result.share, result.password);
+      const share = webShare({ ...result.share, password: result.password });
+      emitLocal('share:changed', share);
+      return { ok: true, share };
     },
     fileShareList: () => req('/api/v1/share').then((r) => (Array.isArray(r) ? r.map(webShare) : [])),
-    fileShareRevoke: (id) => req(`/api/v1/share/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-    fileShareStopAll: () => req('/api/v1/share/stop-all', { method: 'POST', body: '{}' }).then((r) => r || { ok: false }),
+    fileShareRevoke: (id) => req(`/api/v1/share/${encodeURIComponent(id)}`, { method: 'DELETE' }).then((r) => {
+      if (r?.ok) {
+        sharePasswordsById.delete(id);
+        emitLocal('share:changed', { revoked: id });
+      }
+      return r;
+    }),
+    fileShareStopAll: () => req('/api/v1/share/stop-all', { method: 'POST', body: '{}' }).then((r) => {
+      if (r?.ok) {
+        sharePasswordsById.clear();
+        emitLocal('share:changed', { cleared: true });
+      }
+      return r || { ok: false };
+    }),
+    onShareChanged: (fn) => addListener('share:changed', fn),
     fileShareInspect: (paths) => req('/api/v1/share/inspect', { method: 'POST', body: JSON.stringify({ paths: Array.isArray(paths) ? paths : [] }) }).then((r) => (Array.isArray(r) ? r : [])),
     fileShareStatus: () => req('/api/v1/share/status', { method: 'POST', body: '{}' }).then((r) => (Array.isArray(r) ? r : [])),
     wakeAgent: (agentId) => req('/api/v1/hive/wake', { method: 'POST', body: JSON.stringify({ agentId }) }).then((r) => r || { ok: false }),

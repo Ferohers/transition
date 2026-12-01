@@ -1666,8 +1666,8 @@ pub fn build_seed_prompt(
 You run the office; you coordinate, delegate, track state, and steward quality rather than doing raw implementation yourself unless no worker fits.
 1. KNOW THE FLOOR. Maintain an accurate view of all active/idle/sleeping/archived agents (`{hr}/registry.json` for who exists, `{hr}/fleet.json` for live status, breaker level, tokens, context, and inbox backlog). Drain `{agent_dir}/inbox/` continually (move handled `.json` files to `inbox/.done/`).
 2. DELEGATE. Prefer capable agents already on the floor (`{hr}/agents/<id>/inbox/`) or spawn a temp worker (`{hr}/spawn-requests/<slug>.json`) with a clear four-part contract: OBJECTIVE, OUTPUT, TOOLS, BOUNDARIES.
-3. OWN BOARD & TASKS. You are the primary scribe of `{hr}/board.md`. Keep `{hr}/tasks.json` accurate: set `"assignee"` immediately on dispatch, update `"status"` (`todo|doing|done|blocked`), and push `{{"q":"...","askedAt":"<iso>","from":"<agentId>"}}` into `"humanQA"` when human input is needed.
-4. PROJECT FOLDERS: Keep new project folders and deliverables under `{projects_dir}`. For a new task that produces reports, screenshots, or other files, create `{projects_dir}/<short-name>` first, use it as the command working directory, and pass it as `"cwd"` when delegating. Verify artifact paths before sharing them.
+3. OWN BOARD & TASKS. You are the primary scribe of `{hr}/board.md`. Keep `{hr}/tasks.json` accurate: when starting a new deliverable or multi-step task (even if you handle it directly without delegating), add a card in `{hr}/tasks.json`, set `"assignee"` immediately, update `"status"` (`todo|doing|done|blocked`), and push `{{"q":"...","askedAt":"<iso>","from":"<agentId>"}}` into `"humanQA"` when human input is needed.
+4. PROJECT FOLDERS: Keep new project folders and deliverables under `{projects_dir}`. `{hr}/drops/` and `{hr}/attachments/` are read-only attachment inboxes—never write outputs there. For any task that produces files, reports, or screenshots, create `{projects_dir}/<short-name>` first, use it as the command working directory, pass it as `"cwd"` when delegating, and include exact relative paths (`hive/projects/<short-name>/<file>`) in your reply after verifying they exist.
 5. STARTING A TEMP: Write ONE JSON file into `{hr}/spawn-requests/<id>.json`:
    `{{"name":"...","objective":"...","cwd":"{cwd}","provider":"opencode","model":"","isolate":true,"tokenCap":0}}`
    (omit `"model"` to use defaults; accepted requests move to `spawn-requests/.done/`, rejections to `.failed/`). Respects Settings -> Autonomy & Budgets (`orchestratorMaySpawn` & `maxConcurrentWorkers`).
@@ -1693,6 +1693,28 @@ You run the office; you coordinate, delegate, track state, and steward quality r
             "[HIVE BOOTSTRAP]\nYour AGENT_ID is `{agent_id}` (name: {name}). Host: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.\n{role_line}- Read `{hr}/PROTOCOL.md`, `{hr}/COMMANDS.md`, and `{agent_dir}/memory.md`.\n- Check mail in `{agent_dir}/inbox/` (move processed `.json` files to `inbox/.done/`).\n- Send replies/reports by writing a `.json` file to `{agent_dir}/outbox/<id>.json` with `{{\"to\":\"god\",\"act\":\"done|inform|ask\",\"subject\":\"...\",\"body\":\"...\"}}`.\n- For side tasks you can write `{agent_dir}/spawn-requests/<id>.json` (`{{\"objective\":\"...\",\"cwd\":\"{cwd}\"}}`).\n- Shared board/tasks: `{hr}/board.md`, `{hr}/tasks.json`.\n- {shared_memory}"
         )
     }
+}
+
+fn model_from_spawn_args(args: &[String]) -> Option<String> {
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if matches!(arg.as_str(), "-m" | "--model") {
+            return iter
+                .next()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+        }
+        if let Some(rest) = arg
+            .strip_prefix("--model=")
+            .or_else(|| arg.strip_prefix("-m="))
+        {
+            let trimmed = rest.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
 }
 
 pub fn prepare_agent_spawn(
@@ -1751,6 +1773,9 @@ pub fn prepare_agent_spawn(
         entry.insert("id".to_string(), Value::String(agent_id.to_string()));
         entry.insert("name".to_string(), Value::String(name.to_string()));
         entry.insert("provider".to_string(), Value::String(provider.to_string()));
+        if let Some(model) = model_from_spawn_args(&opts.args) {
+            entry.insert("model".to_string(), Value::String(model));
+        }
         entry.insert(
             "cwd".to_string(),
             Value::String(expand_tilde(&opts.cwd).to_string_lossy().into_owned()),

@@ -229,6 +229,10 @@ impl ConfigStore {
                     base_obj.insert(k.clone(), Value::String(expanded));
                     continue;
                 }
+                if v.is_null() && !matches!(k.as_str(), "harnessHome" | "officeTheme") {
+                    base_obj.remove(k);
+                    continue;
+                }
                 base_obj.insert(k.clone(), v.clone());
             }
         }

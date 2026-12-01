@@ -986,14 +986,17 @@ fn provider_default_command(provider: &str, model: Option<&str>) -> (String, Vec
         "copilot" => "copilot",
         _ => "claude",
     };
-    if let Some(m) = model.map(str::trim).filter(|s| !s.is_empty())
-        && matches!(
+    if let Some(m) = model.map(str::trim).filter(|s| !s.is_empty()) {
+        if provider == "opencode" {
+            args.push("-m".to_string());
+            args.push(m.to_string());
+        } else if matches!(
             provider,
             "claude" | "codex" | "gemini" | "cursor" | "grok" | "kimi" | "antigravity" | "qwen" | "crush" | "pi" | "copilot"
-        )
-    {
-        args.push("--model".to_string());
-        args.push(m.to_string());
+        ) {
+            args.push("--model".to_string());
+            args.push(m.to_string());
+        }
     }
     (bin.to_string(), args)
 }
@@ -3636,12 +3639,11 @@ mod tests {
     }
 
     #[test]
-    fn provider_default_command_omits_cli_model_for_opencode() {
-        let (bin, args) = provider_default_command("opencode", Some("hy4-flash-free"));
+    fn provider_default_command_uses_short_model_flag_for_opencode() {
+        let (bin, args) = provider_default_command("opencode", Some("opencode/deepseek-v4.1-flash-free"));
         assert_eq!(bin, "opencode");
         assert!(!args.iter().any(|a| a == "--model" || a.starts_with("--model=")));
-        assert!(args.iter().any(|a| a == "--auto"));
-        assert_eq!(args, ["--auto"]);
+        assert_eq!(args, ["--auto", "-m", "opencode/deepseek-v4.1-flash-free"]);
     }
 
     #[test]

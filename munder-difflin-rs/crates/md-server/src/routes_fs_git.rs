@@ -779,21 +779,21 @@ async fn projects_list(State(state): State<AppState>) -> Json<Value> {
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
-enum ProjectAction {
+pub(crate) enum ProjectAction {
     Trash,
     Remove,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ManagedProject {
-    key: String,
-    name: String,
-    path: PathBuf,
-    git: bool,
-    action: Option<ProjectAction>,
+pub(crate) struct ManagedProject {
+    pub key: String,
+    pub name: String,
+    pub path: PathBuf,
+    pub git: bool,
+    pub action: Option<ProjectAction>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    blocked_reason: Option<&'static str>,
+    pub blocked_reason: Option<&'static str>,
 }
 
 fn resolve_project_path(raw: &str) -> Option<PathBuf> {
@@ -933,10 +933,130 @@ fn managed_projects(state: &AppState) -> Vec<ManagedProject> {
     projects
 }
 
-fn find_managed_project(state: &AppState, key: &str) -> Option<ManagedProject> {
+pub(crate) fn find_managed_project(state: &AppState, key: &str) -> Option<ManagedProject> {
     managed_projects(state)
         .into_iter()
         .find(|project| project.key == key)
+}
+
+pub(crate) fn allowed_share_roots(state: &AppState) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = managed_projects(state)
+        .into_iter()
+        .map(|project| project.path)
+        .collect();
+    if let Some(home) = state.harness_home() {
+        for rel in ["hive/projects", "projects"] {
+            let p = home.join(rel);
+            if p.is_dir() {
+                let resolved = std::fs::canonicalize(&p).unwrap_or(p);
+                if !roots.contains(&resolved) {
+                    roots.push(resolved);
+                }
+            }
+        }
+    }
+    roots
+}
+
+fn collect_safe_project_entries(
+    base: &Path,
+    rel_prefix: &str,
+    out: &mut Vec<String>,
+) -> std::io::Result<()> {
+    let mut stack = vec![(base.to_path_buf(), rel_prefix.to_string())];
+    while let Some((dir, prefix)) = stack.pop() {
+        let mut entries: Vec<_> = std::fs::read_dir(&dir)?.flatten().collect();
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_symlink() {
+                continue;
+            }
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if name_str.is_empty() {
+                continue;
+            }
+            let rel = format!("{prefix}/{name_str}");
+            let path = entry.path();
+            if ft.is_dir() {
+                stack.push((path, rel));
+            } else if ft.is_file() {
+                out.push(rel);
+            }
+        }
+    }
+    out.sort();
+    Ok(())
+}
+
+pub(crate) async fn create_safe_project_zip(
+    project: &ManagedProject,
+    output_zip: &Path,
+) -> std::io::Result<u64> {
+    use tokio::io::AsyncWriteExt;
+
+    let parent = project
+        .path
+        .parent()
+        .ok_or_else(|| std::io::Error::other("project has no parent folder"))?
+        .to_path_buf();
+    let project_path = project.path.clone();
+    let project_name = project.name.clone();
+    let files = tokio::task::spawn_blocking(move || {
+        let mut entries = Vec::new();
+        collect_safe_project_entries(&project_path, &project_name, &mut entries)?;
+        Ok::<_, std::io::Error>(entries)
+    })
+    .await
+    .map_err(std::io::Error::other)??;
+
+    // Remove pre-created empty target file if caller allocated a placeholder path.
+    let _ = tokio::fs::remove_file(output_zip).await;
+
+    if files.is_empty() {
+        let status = tokio::process::Command::new("zip")
+            .arg("-q")
+            .arg(output_zip)
+            .arg(&project.name)
+            .current_dir(&parent)
+            .kill_on_drop(true)
+            .stderr(std::process::Stdio::null())
+            .status()
+            .await?;
+        if !status.success() {
+            return Err(std::io::Error::other("could not archive the project"));
+        }
+    } else {
+        let mut child = tokio::process::Command::new("zip")
+            .arg("-q")
+            .arg("-@")
+            .arg(output_zip)
+            .current_dir(&parent)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .spawn()?;
+        if let Some(mut stdin) = child.stdin.take() {
+            let payload = files.join("\n") + "\n";
+            stdin.write_all(payload.as_bytes()).await?;
+            stdin.shutdown().await?;
+        }
+        let status = child.wait().await?;
+        if !status.success() {
+            return Err(std::io::Error::other("could not archive the project"));
+        }
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(output_zip, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(tokio::fs::metadata(output_zip).await?.len())
 }
 
 async fn project_management_list(State(state): State<AppState>) -> Json<Value> {
@@ -952,6 +1072,7 @@ async fn project_management_list(State(state): State<AppState>) -> Json<Value> {
 #[derive(Deserialize)]
 struct ProjectKey {
     key: String,
+    format: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1046,31 +1167,39 @@ async fn project_management_download(
                 return (StatusCode::NOT_FOUND, error).into_response();
             }
         };
+    let use_zip = query
+        .format
+        .as_deref()
+        .is_some_and(|fmt| fmt.eq_ignore_ascii_case("zip"));
     let result = async {
         let stage =
             crate::routes_backup::ScratchDir::new(&std::env::temp_dir(), "project-download")?;
-        let output = stage.0.join("project.tar.gz");
-        let parent = project
-            .path
-            .parent()
-            .ok_or_else(|| std::io::Error::other("project has no parent folder"))?;
-        let status = tokio::process::Command::new(crate::routes_backup::tar_bin())
-            .arg("-czf")
-            .arg(&output)
-            .arg("-C")
-            .arg(parent)
-            .arg("--")
-            .arg(&project.name)
-            .kill_on_drop(true)
-            .stderr(std::process::Stdio::null())
-            .status()
-            .await?;
-        if !status.success() {
-            return Err(std::io::Error::other("could not archive the project"));
-        }
+        let output = stage.0.join(if use_zip { "project.zip" } else { "project.tar.gz" });
+        let size = if use_zip {
+            create_safe_project_zip(&project, &output).await?
+        } else {
+            let parent = project
+                .path
+                .parent()
+                .ok_or_else(|| std::io::Error::other("project has no parent folder"))?;
+            let status = tokio::process::Command::new(crate::routes_backup::tar_bin())
+                .arg("-czf")
+                .arg(&output)
+                .arg("-C")
+                .arg(parent)
+                .arg("--")
+                .arg(&project.name)
+                .kill_on_drop(true)
+                .stderr(std::process::Stdio::null())
+                .status()
+                .await?;
+            if !status.success() {
+                return Err(std::io::Error::other("could not archive the project"));
+            }
+            tokio::fs::metadata(&output).await?.len()
+        };
         let reader = tokio::fs::File::open(output).await?;
-        let size = reader.metadata().await?.len();
-        Ok((reader, stage, size))
+        Ok::<_, std::io::Error>((reader, stage, size))
     }
     .await;
     let (reader, stage, size) = match result {
@@ -1097,11 +1226,17 @@ async fn project_management_download(
         })
         .collect();
     let encoded_name: String = project.name.bytes().map(|b| format!("%{b:02X}")).collect();
+    let ext = if use_zip { "zip" } else { "tar.gz" };
+    let content_type = if use_zip {
+        "application/zip"
+    } else {
+        "application/gzip"
+    };
     (
         [
-            (header::CONTENT_TYPE, "application/gzip".to_string()),
+            (header::CONTENT_TYPE, content_type.to_string()),
             (header::CONTENT_LENGTH, size.to_string()),
-            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{safe_name}.tar.gz\"; filename*=UTF-8''{encoded_name}.tar.gz")),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{safe_name}.{ext}\"; filename*=UTF-8''{encoded_name}.{ext}")),
         ],
         Body::from_stream(tokio_util::io::ReaderStream::new(ProjectArchive { reader, _stage: stage })),
     ).into_response()

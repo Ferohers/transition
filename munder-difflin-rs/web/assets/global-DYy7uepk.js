@@ -185324,7 +185324,7 @@ const btn$1 = {
   cursor: "pointer"
 };
 const folderName = (p) => p.replace(/\\/g, "/").replace(/\/$/, "").split("/").pop() ?? p;
-function ProjectAgentsPanel({ project, root: root2, onOpenFiles, onCompareFile, onCards }) {
+function ProjectAgentsPanel({ project, root: root2, activeFileRel, onOpenFiles, onCompareFile, onCards }) {
   const { t } = useTranslation();
   const godName = useResolvedGodName();
   const agents = useStore((s) => s.agents);
@@ -185336,6 +185336,43 @@ function ProjectAgentsPanel({ project, root: root2, onOpenFiles, onCompareFile, 
   const [compare2, setCompare] = reactExports.useState({});
   const [asked2, setAsked] = reactExports.useState(false);
   const [nonce, setNonce] = reactExports.useState(0);
+  const [shareBusy, setShareBusy] = reactExports.useState(false);
+  const [shareState, setShareState] = reactExports.useState(null);
+  const [shareError, setShareError] = reactExports.useState("");
+  const [shareCopied, setShareCopied] = reactExports.useState(false);
+  reactExports.useEffect(() => {
+    setShareState(null);
+    setShareError("");
+    setShareCopied(false);
+  }, [root2, activeFileRel]);
+  const shareCurrentFile = reactExports.useCallback(async () => {
+    if (!root2 || !activeFileRel || shareBusy || !window.cth?.fileShareFromPath) return;
+    setShareBusy(true);
+    setShareError("");
+    setShareCopied(false);
+    try {
+      const res = await window.cth.fileShareFromPath(root2, activeFileRel);
+      if (!res?.ok || !res.share) {
+        setShareError(res?.error || "Could not share this file.");
+        return;
+      }
+      setShareState(res.share);
+    } catch (err) {
+      setShareError(err instanceof Error ? err.message : "Could not share this file.");
+    } finally {
+      setShareBusy(false);
+    }
+  }, [root2, activeFileRel, shareBusy]);
+  const copyShareInfo = reactExports.useCallback(() => {
+    if (!shareState?.url) return;
+    const passLine = shareState.password
+      ? `\nPassword: ${String(shareState.password).replace(/(.{4})(?=.)/g, "$1-")}`
+      : "";
+    void navigator.clipboard.writeText(`${shareState.url}${passLine}`).then(
+      () => setShareCopied(true),
+      () => setShareError("Clipboard unavailable. Select and copy manually.")
+    );
+  }, [shareState]);
   const cloud = looksLikeCloudPath(project);
   const officeId = cloud ? parseCloudPath(project)?.officeId ?? null : null;
   const officeRows = useProjectOffice(officeId)?.agents;
@@ -185449,6 +185486,32 @@ function ProjectAgentsPanel({ project, root: root2, onOpenFiles, onCompareFile, 
       !IS_IDE_WINDOW && !cloud && godThere ? asked2 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: t("projectIde.askedGit", { name: godName }) }) : /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", "data-project-ask-git": true, onClick: askForGit, style: btn$1, children: t("projectIde.askGit", { name: godName }) }) : null
     ] }) : null,
     cards.length === 0 && isRepo !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: "0 12px", fontSize: 11.5, color: "var(--cth-ink-500)" }, children: t("projectIde.noAgents") }) : null,
+    window.cth?.isWeb && !cloud ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "data-ide-share-file": true, style: { margin: "10px 10px 8px", padding: 10, border: LINE$2, borderRadius: 8, background: "transparent", display: "flex", flexDirection: "column", gap: 6 }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(IdeIcon, { name: "link", size: 13, style: { color: "var(--cth-ink-500)" } }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontWeight: 600, fontSize: 12, color: "var(--cth-ink-900)" }, children: "Share this file" })
+      ] }),
+      activeFileRel && root2 ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { title: activeFileRel, style: { fontFamily: "var(--cth-font-mono)", fontSize: 11, color: "var(--cth-ink-700)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: folderName(activeFileRel) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", "data-ide-share-btn": true, disabled: shareBusy, onClick: () => { void shareCurrentFile(); }, style: { ...btn$1, opacity: shareBusy ? 0.6 : 1 }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(IdeIcon, { name: "link", size: 12 }),
+          shareBusy ? "Sharing…" : "Share this file"
+        ] }) }),
+        shareError ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", style: { fontSize: 11, color: "var(--cth-coral)", lineHeight: 1.4, overflowWrap: "anywhere" }, children: shareError }) : null,
+        shareState ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 5, paddingTop: 6, borderTop: LINE$2 }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11, color: "var(--cth-ink-500)" }, children: "Listed in Settings → File sharing" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontFamily: "var(--cth-font-mono)", fontSize: 10.5, color: "var(--cth-ink-700)", overflowWrap: "anywhere", lineHeight: 1.4 }, children: shareState.url }),
+          shareState.password ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { fontFamily: "var(--cth-font-mono)", fontSize: 11, color: "var(--cth-ink-900)" }, children: [
+            "Password: ",
+            String(shareState.password).replace(/(.{4})(?=.)/g, "$1-")
+          ] }) : null,
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", alignItems: "center", gap: 6 }, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", onClick: copyShareInfo, style: btn$1, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(IdeIcon, { name: "copy", size: 12 }),
+            shareCopied ? "Copied" : "Copy link & password"
+          ] }) })
+        ] }) : null
+      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, fontSize: 11.5, color: "var(--cth-ink-500)", lineHeight: 1.4 }, children: "Open a file in the editor to share it." })
+    ] }) : null,
     cards.map((c) => {
       const w = c.ownWorktree ? work[c.path] : void 0;
       const agent = c.agentId ? agents.find((a) => a.id === c.agentId) ?? null : null;
@@ -187448,6 +187511,7 @@ function IdePanel() {
         {
           project: target.project,
           root: root2,
+          activeFileRel: activeEditRel,
           onOpenFiles: (next) => switchTo({ agent: next.agent, cwd: next.cwd, project: target.project }),
           onCompareFile: openCompare,
           onCards: setProjectCards

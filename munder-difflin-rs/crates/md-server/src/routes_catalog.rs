@@ -949,6 +949,144 @@ fn codex_picker_catalog(catalog: Value) -> Option<Value> {
     Some(json!({ "providers": { "codex": visible } }))
 }
 
+fn strip_jsonc_comments(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+    while i < bytes.len() {
+        let ch = bytes[i];
+        if in_string {
+            out.push(ch as char);
+            if escaped {
+                escaped = false;
+            } else if ch == b'\\' {
+                escaped = true;
+            } else if ch == b'"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        if ch == b'"' {
+            in_string = true;
+            out.push('"');
+            i += 1;
+            continue;
+        }
+        if ch == b'/' && i + 1 < bytes.len() {
+            if bytes[i + 1] == b'/' {
+                i += 2;
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            if bytes[i + 1] == b'*' {
+                i += 2;
+                while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(bytes.len());
+                continue;
+            }
+        }
+        out.push(ch as char);
+        i += 1;
+    }
+    out
+}
+
+fn read_opencode_default_model() -> Option<String> {
+    let home = std::env::var_os("HOME")
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .or_else(dirs::home_dir)?;
+    let candidates = [
+        home.join(".config").join("opencode").join("opencode.jsonc"),
+        home.join(".config").join("opencode").join("opencode.json"),
+        home.join(".opencode").join("opencode.jsonc"),
+        home.join(".opencode").join("opencode.json"),
+    ];
+    for path in candidates {
+        let Ok(raw) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let cleaned = strip_jsonc_comments(&raw);
+        let Ok(val) = serde_json::from_str::<Value>(&cleaned) else {
+            continue;
+        };
+        if let Some(model) = val
+            .get("model")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return Some(model.to_string());
+        }
+    }
+    None
+}
+
+fn opencode_picker_list(stdout: &str, default_model: Option<&str>) -> Option<Vec<Value>> {
+    let mut visible = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for line in stdout.lines() {
+        let id = line.trim();
+        if id.is_empty()
+            || !id.contains('/')
+            || id.len() > 200
+            || id.chars().any(char::is_whitespace)
+            || !seen.insert(id.to_string())
+        {
+            continue;
+        }
+        visible.push(json!({
+            "id": id,
+            "label": id,
+        }));
+    }
+    if visible.is_empty() {
+        return None;
+    }
+    let default_label = match default_model {
+        Some(m) if !m.trim().is_empty() => format!("CLI default ({})", m.trim()),
+        _ => "CLI default".to_string(),
+    };
+    visible.insert(0, json!({ "label": default_label }));
+    Some(visible)
+}
+
+async fn opencode_model_list(refresh: bool) -> Option<Vec<Value>> {
+    static CACHE: std::sync::OnceLock<tokio::sync::Mutex<Option<(std::time::Instant, Vec<Value>)>>> =
+        std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(|| tokio::sync::Mutex::new(None));
+    if !refresh {
+        let guard = cache.lock().await;
+        if let Some((fetched_at, list)) = guard.as_ref()
+            && fetched_at.elapsed() < std::time::Duration::from_secs(300)
+        {
+            return Some(list.clone());
+        }
+    }
+    let opencode = md_pty::manager::resolve_command("opencode")?;
+    let mut command = tokio::process::Command::new(opencode);
+    command.arg("models").kill_on_drop(true);
+    let output = tokio::time::timeout(std::time::Duration::from_secs(5), command.output())
+        .await
+        .ok()?
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let default_model = read_opencode_default_model();
+    let list = opencode_picker_list(&stdout, default_model.as_deref())?;
+    *cache.lock().await = Some((std::time::Instant::now(), list.clone()));
+    Some(list)
+}
+
 async fn codex_model_catalog(Query(q): Query<ModelCatalogQuery>) -> Json<Value> {
     let codex_home = std::env::var_os("CODEX_HOME")
         .filter(|dir| !dir.is_empty())
@@ -968,27 +1106,47 @@ async fn codex_model_catalog(Query(q): Query<ModelCatalogQuery>) -> Json<Value> 
         }
         None => (None, false),
     };
-    if !q.refresh && fresh && cached.is_some() {
-        return Json(json!({ "catalog": cached }));
+    let codex_list = if !q.refresh && fresh && cached.is_some() {
+        cached
+            .as_ref()
+            .and_then(|c| c["providers"]["codex"].as_array().cloned())
+    } else {
+        static REFRESH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let refreshed = if let Ok(_refresh) = REFRESH.try_lock() {
+            if let Some(codex) = md_pty::manager::resolve_command("codex") {
+                let mut command = tokio::process::Command::new(codex);
+                command.args(["debug", "models"]).kill_on_drop(true);
+                tokio::time::timeout(std::time::Duration::from_secs(5), command.output())
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .filter(|output| output.status.success())
+                    .and_then(|output| serde_json::from_slice(&output.stdout).ok())
+                    .and_then(codex_picker_catalog)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        refreshed
+            .or(cached)
+            .and_then(|c| c["providers"]["codex"].as_array().cloned())
+    };
+    let opencode_list = opencode_model_list(q.refresh).await;
+    let mut providers = serde_json::Map::new();
+    if let Some(codex) = codex_list
+        && !codex.is_empty()
+    {
+        providers.insert("codex".to_string(), Value::Array(codex));
     }
-    static REFRESH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let Ok(_refresh) = REFRESH.try_lock() else {
-        return Json(json!({ "catalog": cached }));
-    };
-
-    let Some(codex) = md_pty::manager::resolve_command("codex") else {
-        return Json(json!({ "catalog": cached }));
-    };
-    let mut command = tokio::process::Command::new(codex);
-    command.args(["debug", "models"]).kill_on_drop(true);
-    let refreshed = tokio::time::timeout(std::time::Duration::from_secs(5), command.output())
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .filter(|output| output.status.success())
-        .and_then(|output| serde_json::from_slice(&output.stdout).ok())
-        .and_then(codex_picker_catalog);
-    Json(json!({ "catalog": refreshed.or(cached) }))
+    if let Some(opencode) = opencode_list
+        && !opencode.is_empty()
+    {
+        providers.insert("opencode".to_string(), Value::Array(opencode));
+    }
+    let catalog = (!providers.is_empty()).then_some(json!({ "providers": providers }));
+    Json(json!({ "catalog": catalog }))
 }
 
 pub fn catalog_router() -> Router<AppState> {
@@ -1048,5 +1206,31 @@ mod model_catalog_tests {
         assert_eq!(codex[1]["efforts"], json!(["low", "xhigh"]));
         assert_eq!(codex[1]["defaultEffort"], "low");
         assert_eq!(codex[2]["id"], "future-model");
+    }
+
+    #[test]
+    fn parses_opencode_models_and_jsonc_default_model() {
+        let jsonc = r#"{
+            // configured local model
+            "model": "omlx/Inkling-2-Mini-oQ4e-mtp"
+        }"#;
+        let parsed: Value = serde_json::from_str(&strip_jsonc_comments(jsonc)).unwrap();
+        assert_eq!(parsed["model"], "omlx/Inkling-2-Mini-oQ4e-mtp");
+
+        let list = opencode_picker_list(
+            "opencode/beam-free\nopencode/deepseek-v4.1-flash-free\nopencode/deepseek-v4.1-flash-free\nomlx/Inkling-2-Mini-oQ4e-mtp\n",
+            Some("omlx/Inkling-2-Mini-oQ4e-mtp"),
+        )
+        .unwrap();
+        assert_eq!(list.len(), 4);
+        assert_eq!(
+            list[0],
+            json!({"label": "CLI default (omlx/Inkling-2-Mini-oQ4e-mtp)"})
+        );
+        assert_eq!(list[1], json!({"id": "opencode/beam-free", "label": "opencode/beam-free"}));
+        assert_eq!(
+            list[2],
+            json!({"id": "opencode/deepseek-v4.1-flash-free", "label": "opencode/deepseek-v4.1-flash-free"})
+        );
     }
 }

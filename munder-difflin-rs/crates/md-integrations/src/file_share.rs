@@ -36,6 +36,8 @@ pub struct SharedFileEntry {
     pub created_at: i64,
     pub expires_at: i64,
     #[serde(skip_serializing)]
+    normalize_code: bool,
+    #[serde(skip_serializing)]
     upload: Option<Arc<SharedUpload>>,
 }
 
@@ -77,7 +79,17 @@ impl FileShareRegistry {
         if meta.len() > MAX_SHARE_BYTES {
             return Err("file exceeds 100 MiB".to_string());
         }
-        self.insert(abs, file_name, meta.len(), req.password.as_deref(), None)
+        self.insert(abs, file_name, meta.len(), req.password.as_deref(), false, None)
+    }
+
+    pub fn create_generated_share(
+        &mut self,
+        abs_path: PathBuf,
+        file_name: String,
+        bytes: u64,
+        password: &str,
+    ) -> Result<SharedFileEntry, String> {
+        self.insert(abs_path, file_name, bytes, Some(password), true, None)
     }
 
     pub fn create_upload(
@@ -92,6 +104,7 @@ impl FileShareRegistry {
             file_name,
             bytes,
             Some(password),
+            true,
             Some(Arc::new(upload)),
         )
     }
@@ -102,6 +115,7 @@ impl FileShareRegistry {
         file_name: String,
         bytes: u64,
         password: Option<&str>,
+        normalize_code: bool,
         upload: Option<Arc<SharedUpload>>,
     ) -> Result<SharedFileEntry, String> {
         self.prune_expired();
@@ -122,6 +136,7 @@ impl FileShareRegistry {
             password_hash,
             created_at,
             expires_at: created_at + SHARE_LIFETIME_MS,
+            normalize_code,
             upload,
         };
         self.shares.insert(id, entry.clone());
@@ -169,7 +184,7 @@ impl FileShareRegistry {
         let entry = self.get_share(id).ok_or("not_found")?;
         if let Some(expected) = entry.password_hash {
             let mut provided = password.unwrap_or("").to_owned();
-            if entry.upload.is_some() {
+            if entry.normalize_code {
                 provided.retain(|ch| !ch.is_ascii_whitespace() && ch != '-');
                 provided.make_ascii_uppercase();
             }

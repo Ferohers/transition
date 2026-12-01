@@ -1628,7 +1628,7 @@ function applyRemoteModelCatalog(remote) {
   const providers = { ...BAKED.providers };
   if (remote) {
     for (const [name2, list2] of Object.entries(remote.providers)) {
-      providers[name2] = name2 === "codex" && list2.length ? list2 : mergeCatalogModels(BAKED.providers[name2] ?? [], list2);
+      providers[name2] = (name2 === "codex" || name2 === "opencode") && list2.length ? list2 : mergeCatalogModels(BAKED.providers[name2] ?? [], list2);
     }
   }
   const next = remote ? { version: BAKED.version, providers } : BAKED;
@@ -1637,6 +1637,20 @@ function applyRemoteModelCatalog(remote) {
   return true;
 }
 const MODEL_CATALOG_EVENT = "cth:model-catalog";
+function useModelCatalogVersion() {
+  return reactExports.useSyncExternalStore(
+    (listener) => {
+      if (typeof window === "undefined") return () => {};
+      window.addEventListener(MODEL_CATALOG_EVENT, listener);
+      return () => window.removeEventListener(MODEL_CATALOG_EVENT, listener);
+    },
+    () => CATALOG$1,
+    () => BAKED
+  );
+}
+function hasLiveModelCatalog(provider) {
+  return CATALOG$1.providers[provider] !== BAKED.providers[provider];
+}
 async function refreshModelCatalog(force = false) {
   try {
     const bridge2 = globalThis.cth;
@@ -93815,6 +93829,7 @@ function BossNameField({ initial: initial2, onSaved, autoFocus, hideSave, onDraf
   ] });
 }
 function OrchestratorStep({ step: step2, theme: theme2, draft, onChange, engines, probing, onProbe, godName, onNamed, nameDraft, onNameDraft, error, onBack, onContinue }) {
+  useModelCatalogVersion();
   const { t: t2 } = useTranslation();
   const [openedOn] = reactExports.useState(nameDraft?.trim() ? nameDraft : null);
   const [name2, setName] = reactExports.useState(openedOn ?? godName);
@@ -112745,6 +112760,10 @@ function DetailsPanel({ agent, config: config2 }) {
   ] });
 }
 function EngineEditor({ agent, config: config2, office: office2 }) {
+  useModelCatalogVersion();
+  reactExports.useEffect(() => {
+    void refreshModelCatalog();
+  }, []);
   const { t: t2 } = useTranslation();
   const moving = useAgentMoving(agent.id);
   const failedWords = (error) => isAgentMoving(error) ? t2(AGENT_MOVING_LINE, { name: agent.name }) : t2("pro.agents.crashedFailed", { name: agent.name, error: error instanceof Error ? error.message : String(error) });
@@ -116229,12 +116248,16 @@ function TerminalTab({ agent }) {
 }
 function ConfigTab({ agent, config: config2 }) {
   const { t: t2 } = useTranslation();
+  useModelCatalogVersion();
+  reactExports.useEffect(() => {
+    void refreshModelCatalog();
+  }, []);
   const technical = useTechnical();
   const nav2 = usePaneNav();
   const renameAgent = useStore((s) => s.renameAgent);
   const updateAgent = useStore((s) => s.updateAgent);
   const cfgProvider = config2?.godProvider ?? agent.provider ?? "claude";
-  const cfgModel = config2?.godModel ?? agent.model;
+  const cfgModel = (config2?.godCommand ? modelInCommand(config2.godCommand, cfgProvider) : void 0) ?? (config2?.godModel || void 0) ?? agent.model;
   const [provider, setProvider] = reactExports.useState(cfgProvider);
   const [model, setModel] = reactExports.useState(cfgModel);
   reactExports.useEffect(() => {
@@ -116260,7 +116283,7 @@ function ConfigTab({ agent, config: config2 }) {
     const office2 = windowOfficeActions();
     if (office2) {
       try {
-        if (engineDirty) await window.cth.updateConfig({ godProvider: provider, godModel: model });
+        if (engineDirty) await window.cth.updateConfig({ godProvider: provider, godModel: model || null });
         const done = await restartOfficeAgent(agent, office2, engineDirty ? { provider, model: model ?? null } : {});
         if (!done.ok) throw new Error(done.error);
         if (done.resumeNotFound) proToast(t2("pro.room.restartedFresh", { name: agent.name }), { tone: "bad" });
@@ -116275,10 +116298,12 @@ function ConfigTab({ agent, config: config2 }) {
     }
     try {
       await assertRestartOnThisComputer();
-      if (engineDirty || commandDirty) await window.cth.updateConfig({ godProvider: provider, godModel: model, godCommand: godCommandToStore(commandDraft, restartCommand) });
+      const nextModel = modelInCommand(commandDraft, provider) ?? model;
+      if (engineDirty || commandDirty) await window.cth.updateConfig({ godProvider: provider, godModel: nextModel || null, godCommand: godCommandToStore(commandDraft, restartCommand) ?? null });
       const cfg = await window.cth.getConfig();
       const nextProvider = cfg.godProvider ?? "claude";
       const command2 = effectiveGodCommand(cfg.godCommand, buildSpawnCommand(cfg, cfg.godModel, nextProvider), nextProvider);
+      const effectiveM = (cfg.godCommand ? modelInCommand(cfg.godCommand, nextProvider) : void 0) ?? (cfg.godModel || void 0);
       const resume = nextProvider === (agent.spawnedProvider ?? agent.provider ?? "claude");
       const entry = acquireTerminal(agent.ptyId);
       const cols = entry.term.cols || 100;
@@ -116299,7 +116324,7 @@ function ConfigTab({ agent, config: config2 }) {
         resume
       });
       if (!res.ok) throw new Error(res.error ?? "restart failed");
-      updateAgent(agent.id, { provider: nextProvider, spawnedProvider: nextProvider, model: cfg.godModel, command: command2.trim(), status: "idle", action: resume && res.resumed ? "continuing…" : "restarting…" });
+      updateAgent(agent.id, { provider: nextProvider, spawnedProvider: nextProvider, model: effectiveM, command: command2.trim(), status: "idle", action: resume && res.resumed ? "continuing…" : "restarting…" });
       if (res.resumeNotFound) proToast(t2("pro.room.restartedFresh", { name: agent.name }), { tone: "bad" });
       else proToast(t2("pro.room.restartedToast", { name: agent.name }));
     } catch (error) {
@@ -116351,8 +116376,13 @@ function ConfigTab({ agent, config: config2 }) {
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 10 }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: engineDirty || commandDirty ? "primary" : "default", disabled: !engineDirty && !commandDirty || !!conflict, onClick: () => {
-          void window.cth.updateConfig({ godProvider: provider, godModel: model, godCommand: godCommandToStore(commandDraft, restartCommand) }).then(() => {
-            updateAgent(agent.id, { provider, model });
+          const nextModel = modelInCommand(commandDraft, provider) ?? model;
+          void window.cth.updateConfig({
+            godProvider: provider,
+            godModel: nextModel || null,
+            godCommand: godCommandToStore(commandDraft, restartCommand) ?? null
+          }).then(() => {
+            updateAgent(agent.id, { provider, model: nextModel || void 0 });
             ok();
           }).catch(bad);
         }, children: t2("pro.god.config.apply") }),
@@ -118303,7 +118333,8 @@ function ShareFileButton({ style: style2, onShared } = {}) {
   }, [api2]);
   reactExports.useEffect(() => {
     refresh();
-  }, [refresh]);
+    return api2?.onShareChanged?.(refresh);
+  }, [refresh, api2]);
   reactExports.useEffect(() => {
     if (shares.length === 0) return void 0;
     const id = window.setInterval(() => {
@@ -128982,20 +129013,21 @@ const NAV_SECTION_KEYS = {
 };
 function ProjectManagementSection({ chrome: chrome2, onOpen }) {
   const { t: t2 } = useTranslation();
-  const { sectionHeadFlush, panel, card: card2, errorText } = settingsChrome(chrome2);
+  const { card: card2, errorText } = settingsChrome(chrome2);
   const [projects, setProjects] = reactExports.useState(null);
   const [loading, setLoading] = reactExports.useState(true);
   const [loadError, setLoadError] = reactExports.useState("");
   const [confirmation, setConfirmation] = reactExports.useState(null);
   const [actionError, setActionError] = reactExports.useState("");
   const [downloadError, setDownloadError] = reactExports.useState("");
+  const [sharingKey, setSharingKey] = reactExports.useState(null);
+  const [sharedProject, setSharedProject] = reactExports.useState(null);
   const [busy, setBusy] = reactExports.useState(false);
   const [note, setNote] = reactExports.useState("");
   const downloadKey = reactExports.useRef(null);
   const headingRef = reactExports.useRef(null);
   const confirmButtonRef = reactExports.useRef(null);
   const listRequest = reactExports.useRef(0);
-  const headingId = reactExports.useId();
   const confirmationId = reactExports.useId();
   const load = reactExports.useCallback(async (background = false) => {
     const request = ++listRequest.current;
@@ -129041,6 +129073,31 @@ function ProjectManagementSection({ chrome: chrome2, onOpen }) {
     link.click();
     link.remove();
   };
+  const shareProject = async (project) => {
+    if (!window.cth.fileShareProject || sharingKey) return;
+    setSharingKey(project.key);
+    setDownloadError("");
+    setNote("");
+    try {
+      const res = await window.cth.fileShareProject(project.key);
+      if (!res?.ok || !res.share) throw new Error(res?.error || "Could not share the project.");
+      setSharedProject(res.share);
+      proToast(`Shared ${res.share.name} in File sharing`, { tone: "ok" });
+    } catch (e) {
+      setDownloadError(errText$1(e));
+    } finally {
+      setSharingKey(null);
+    }
+  };
+  const copySharedProject = (share) => {
+    const details = share.password
+      ? `${share.url}\n${t2("team.fileShare.password", { password: groupPassword(share.password) })}`
+      : share.url;
+    void navigator.clipboard.writeText(details).then(
+      () => proToast(share.password ? t2("team.fileShare.copied") : "Link copied", { tone: "ok" }),
+      () => setDownloadError("Clipboard unavailable. Select the link and password to copy them.")
+    );
+  };
   const remove = async (project) => {
     setBusy(true);
     setActionError("");
@@ -129060,58 +129117,80 @@ function ProjectManagementSection({ chrome: chrome2, onOpen }) {
     }
   };
   const muted = { fontSize: 12, lineHeight: "18px", color: "var(--cth-ink-500)", overflowWrap: "anywhere" };
-  const actions = { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" };
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-labelledby": headingId, "data-project-management": true, style: { display: "flex", flexDirection: "column", gap: 12 }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: headingId, ref: headingRef, tabIndex: -1, style: { margin: 0, ...sectionHeadFlush }, children: t2("settings.nav.projectManagement", "Project Management") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: busy || loading || !!confirmation, onClick: () => void load(), children: loadError ? "Retry" : "Refresh" })
-    ] }),
-    loading && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", style: muted, children: "Loading projects…" }),
-    loadError && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", style: { ...errorText, overflowWrap: "anywhere" }, children: loadError }),
-    downloadError && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", style: { ...errorText, overflowWrap: "anywhere" }, children: downloadError }),
-    note && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", style: { ...muted, color: "var(--cth-ink-700)" }, children: note }),
-    !loading && !loadError && projects?.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...panel, ...muted }, children: "No projects in this workspace yet." }),
-    !!projects?.length && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { role: "list", style: { listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 8 }, children: projects.map((project) => {
-      const asking = confirmation?.key === project.key;
-      const trash = project.action === "trash";
-      const actionLabel = trash ? "Move to Trash" : "Remove from list";
-      return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { "data-project-management-row": true, style: { ...card2(asking), minWidth: 0 }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flex: "1 1 220px", minWidth: 0, flexDirection: "column", gap: 2 }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 13, lineHeight: "20px", fontWeight: 600, color: "var(--cth-ink-900)", overflowWrap: "anywhere" }, children: project.name }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { dir: "ltr", style: { ...muted, textAlign: "start", fontFamily: "var(--cth-font-mono)" }, children: project.path }),
-            project.git && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: muted, children: "Git repository" })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: actions, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", disabled: busy, onClick: () => onOpen(project.path), dataAttrs: { "aria-label": `Open ${project.name} in the editor` }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "folder", size: 14 }),
-              "Open"
-            ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", disabled: busy, onClick: () => download(project.key), dataAttrs: { "aria-label": `Download ${project.name}` }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "download", size: 14 }),
-              "Download"
-            ] }),
-            project.action && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "danger", size: "sm", disabled: busy || loading, dataAttrs: { "aria-label": `${actionLabel} (${project.name})`, "aria-expanded": asking, "aria-controls": asking ? confirmationId : void 0 }, onClick: (event) => {
-              if (asking) cancelRemoval();
-              else {
-                setActionError("");
-                setConfirmation({ key: project.key, trigger: event.currentTarget });
-              }
-            }, children: actionLabel })
-          ] })
+  const actions = { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" };
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("section", { "data-project-management": true, children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Panel, {
+    title: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { ref: headingRef, tabIndex: -1, children: t2("settings.nav.projectManagement", "Project Management") }),
+    right: /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: busy || loading || !!confirmation || !!sharingKey, onClick: () => void load(), children: loadError ? "Retry" : "Refresh" }),
+    children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 10 }, children: [
+      loading && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", style: muted, children: "Loading projects…" }),
+      loadError && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", style: { ...errorText, overflowWrap: "anywhere" }, children: loadError }),
+      downloadError && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", style: { ...errorText, overflowWrap: "anywhere" }, children: downloadError }),
+      note && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", style: { ...muted, color: "var(--cth-ink-700)" }, children: note }),
+      sharedProject && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", style: { ...card2(true), gap: 6 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, fontWeight: 600, color: "var(--cth-ink-900)" }, children: `Shared ${sharedProject.name}` }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: muted, children: "Added to Settings → File sharing" })
         ] }),
-        project.blockedReason && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: muted, children: project.blockedReason }),
-        asking && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { id: confirmationId, role: "group", "aria-labelledby": `${confirmationId}-message`, style: { display: "flex", flexDirection: "column", gap: 8, paddingTop: 8, borderTop: "1px solid var(--cth-ink-300)" }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { id: `${confirmationId}-message`, style: { ...muted, color: "var(--cth-ink-900)" }, children: trash ? `Move ${project.name} and its files to Trash?` : `Remove ${project.name} from this workspace’s project list? The folder and its files stay where they are.` }),
-          actionError && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...errorText, overflowWrap: "anywhere" }, role: "alert", children: actionError }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: actions, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: busy, onClick: cancelRemoval, dataAttrs: { autoFocus: true }, children: t2("common.cancel", "Cancel") }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "danger", size: "sm", disabled: busy, onClick: () => void remove(project), dataAttrs: { ref: confirmButtonRef }, children: busy ? trash ? "Moving to Trash…" : "Removing…" : actionLabel })
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--cth-font-mono)", fontSize: 11, color: "var(--cth-ink-700)", overflowWrap: "anywhere" }, children: [
+            sharedProject.url,
+            sharedProject.password && /* @__PURE__ */ jsxRuntimeExports.jsx("br", {}),
+            sharedProject.password && t2("team.fileShare.password", { password: groupPassword(sharedProject.password) })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", onClick: () => copySharedProject(sharedProject), children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "copy", size: 13 }),
+            sharedProject.password ? t2("team.fileShare.copy") : "Copy link"
           ] })
         ] })
-      ] }, project.key);
-    }) })
-  ] });
+      ] }),
+      !loading && !loadError && projects?.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, ...muted }, children: "No projects in this workspace yet." }),
+      !!projects?.length && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { role: "list", style: { listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 8 }, children: projects.map((project) => {
+        const asking = confirmation?.key === project.key;
+        const trash = project.action === "trash";
+        const actionLabel = trash ? "Move to Trash" : "Remove from list";
+        const sharingThis = sharingKey === project.key;
+        return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { "data-project-management-row": true, style: { ...card2(asking), minWidth: 0 }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flex: "1 1 220px", minWidth: 0, flexDirection: "column", gap: 2 }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 13, lineHeight: "20px", fontWeight: 600, color: "var(--cth-ink-900)", overflowWrap: "anywhere" }, children: project.name }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { dir: "ltr", style: { ...muted, textAlign: "start", fontFamily: "var(--cth-font-mono)" }, children: project.path }),
+              project.git && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: muted, children: "Git repository" })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: actions, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", disabled: busy, onClick: () => onOpen(project.path), dataAttrs: { "aria-label": `Open ${project.name} in the editor` }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "folder", size: 14 }),
+                "Open"
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", disabled: busy, onClick: () => download(project.key), dataAttrs: { "aria-label": `Download ${project.name} zip` }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "download", size: 14 }),
+                "Download"
+              ] }),
+              window.cth?.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", disabled: busy || !!sharingKey, onClick: () => void shareProject(project), dataAttrs: { "aria-label": `Share ${project.name} zip` }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "share", size: 14 }),
+                sharingThis ? "Sharing…" : "Share"
+              ] }),
+              project.action && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "danger", size: "sm", disabled: busy || loading, dataAttrs: { "aria-label": `${actionLabel} (${project.name})`, "aria-expanded": asking, "aria-controls": asking ? confirmationId : void 0 }, onClick: (event) => {
+                if (asking) cancelRemoval();
+                else {
+                  setActionError("");
+                  setConfirmation({ key: project.key, trigger: event.currentTarget });
+                }
+              }, children: actionLabel })
+            ] })
+          ] }),
+          project.blockedReason && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: muted, children: project.blockedReason }),
+          asking && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { id: confirmationId, role: "group", "aria-labelledby": `${confirmationId}-message`, style: { display: "flex", flexDirection: "column", gap: 8, paddingTop: 8, borderTop: "1px solid var(--cth-ink-300)" }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { id: `${confirmationId}-message`, style: { ...muted, color: "var(--cth-ink-900)" }, children: trash ? `Move ${project.name} and its files to Trash?` : `Remove ${project.name} from this workspace’s project list? The folder and its files stay where they are.` }),
+            actionError && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...errorText, overflowWrap: "anywhere" }, role: "alert", children: actionError }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: actions, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: busy, onClick: cancelRemoval, dataAttrs: { autoFocus: true }, children: t2("common.cancel", "Cancel") }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "danger", size: "sm", disabled: busy, onClick: () => void remove(project), dataAttrs: { ref: confirmButtonRef }, children: busy ? trash ? "Moving to Trash…" : "Removing…" : actionLabel })
+            ] })
+          ] })
+        ] }, project.key);
+      }) })
+    ] })
+  }) });
 }
 function formatBytesShort(bytes) {
   if (!Number.isFinite(bytes) || bytes < 1024) return `${bytes || 0} B`;
@@ -131912,6 +131991,10 @@ function OfficeAgentSheet({ config: config2, officeId, onAdded }) {
 }
 function AgentSheet({ config: config2, agent, templateId, office: office2, editOffice }) {
   const { t: t2, i18n } = useTranslation();
+  useModelCatalogVersion();
+  reactExports.useEffect(() => {
+    void refreshModelCatalog();
+  }, []);
   const technical = useTechnical();
   const edit = agent !== void 0;
   const [startTemplate, setStartTemplate] = reactExports.useState(templateId);
@@ -132340,7 +132423,7 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
   const providerOptions = (OFFICE_WINDOW.inOffice || editOffice ? OFFICE_PROVIDER_PRESETS : AGENT_PROVIDER_PRESETS).map((p) => ({ value: p.id, label: p.label }));
   const modelOptions = (() => {
     const known2 = modelsForProvider(provider).map((m) => ({ value: m.id ?? "", label: m.label }));
-    if (hasOssQuickPicks(provider)) {
+    if (hasOssQuickPicks(provider) && !(provider === "opencode" && hasLiveModelCatalog("opencode"))) {
       for (const p of OSS_LOCAL_PICKS) known2.push({ value: localSlugFor(provider, p.tag), label: t2("pro.sheet.ossLocal", { label: p.label, ram: p.minRam }) });
       for (const p of OSS_PROVIDER_PICKS) known2.push({ value: p.slug, label: t2("pro.sheet.ossKey", { label: p.label }) });
     }
@@ -149425,9 +149508,9 @@ function App() {
       if (cancelled) return;
       setConfig(c);
       const god = useStore.getState().agents.find((a) => a.isGod);
-      if (god && (c.godProvider || c.godModel !== void 0)) {
+      if (god && (c.godProvider || c.godModel !== void 0 || c.godCommand !== void 0)) {
         const nextP = c.godProvider ?? god.provider;
-        const nextM = c.godModel;
+        const nextM = (c.godCommand ? modelInCommand(c.godCommand, nextP) : void 0) ?? (c.godModel || void 0);
         if (god.provider !== nextP || (god.model ?? void 0) !== (nextM ?? void 0)) {
           useStore.getState().updateAgent(god.id, { provider: nextP, model: nextM });
         }

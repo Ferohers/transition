@@ -97,53 +97,24 @@ const NO_CONTEXT_COMMANDS: ProviderContextCommands = ProviderContextCommands {
 };
 
 pub fn context_commands_for_provider(provider: &str) -> ProviderContextCommands {
-    match provider {
-        "claude" => ProviderContextCommands {
-            compact: Some("/compact"),
-            clear: Some("/clear"),
-            compact_takes_focus: true,
-        },
-        "codex" => ProviderContextCommands {
-            compact: Some("/compact"),
-            clear: Some("/clear"),
-            compact_takes_focus: false,
-        },
-        "grok" => ProviderContextCommands {
-            compact: Some("/compact"),
-            clear: Some("/new"),
-            compact_takes_focus: false,
-        },
-        "kimi" => ProviderContextCommands {
-            compact: Some("/compact"),
-            clear: Some("/clear"),
-            compact_takes_focus: true,
-        },
-        "antigravity" => ProviderContextCommands {
-            compact: None,
-            clear: Some("/clear"),
-            compact_takes_focus: false,
-        },
-        "gemini" => ProviderContextCommands {
-            compact: Some("/compress"),
-            clear: Some("/clear"),
-            compact_takes_focus: false,
-        },
-        "qwen" => ProviderContextCommands {
-            compact: Some("/compress"),
-            clear: Some("/clear"),
-            compact_takes_focus: true,
-        },
-        "opencode" => ProviderContextCommands {
-            compact: Some("/compact"),
-            clear: Some("/new"),
-            compact_takes_focus: false,
-        },
-        "pi" => ProviderContextCommands {
-            compact: Some("/compact"),
-            clear: Some("/new"),
-            compact_takes_focus: true,
-        },
-        _ => NO_CONTEXT_COMMANDS,
+    let caps = md_providers::capabilities_for(provider, None);
+    let compact: Option<&'static str> = match caps.compact_command.as_deref() {
+        Some("/compact") => Some("/compact"),
+        Some("/compress") => Some("/compress"),
+        _ => None,
+    };
+    let clear: Option<&'static str> = match caps.clear_command.as_deref() {
+        Some("/clear") => Some("/clear"),
+        Some("/new") => Some("/new"),
+        _ => None,
+    };
+    if compact.is_none() && clear.is_none() {
+        return NO_CONTEXT_COMMANDS;
+    }
+    ProviderContextCommands {
+        compact,
+        clear,
+        compact_takes_focus: caps.compact_takes_focus,
     }
 }
 

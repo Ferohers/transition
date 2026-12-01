@@ -1,0 +1,38 @@
+# AGENTS.md — Canonical Engineering Contract for Munder Difflin (`munder-difflin-rs`)
+
+**STOP AND READ BEFORE EDITING ANY FILE.**
+
+This repository coordinates multi-provider AI offices (`opencode`, `codex`, `antigravity`/`agy`, `claude`). Past ad-hoc patches across independent files caused recurring regressions ("fix 1 thing, break 2 others"). Every human and AI agent modifying this repo MUST follow the shared canonical rules below.
+
+---
+
+## Mandatory Pre-Edit Reading
+1. **[ARCHITECTURE_ROADMAP.md](./ARCHITECTURE_ROADMAP.md)** — Overall system architecture, orchestrator safeguards, Rust quality rules, and current phase status.
+2. **[docs/architecture/SYSTEM_MAP.md](./docs/architecture/SYSTEM_MAP.md)** — Exact crate/module ownership and "Do Not Duplicate" boundaries.
+3. **[docs/architecture/INVARIANTS.md](./docs/architecture/INVARIANTS.md)** — Hard invariants that must never be violated.
+4. **[docs/architecture/RUNBOOK.md](./docs/architecture/RUNBOOK.md)** — Symptom → root component → diagnostic & fix guide.
+5. **[docs/providers/PROVIDER_FACTS.md](./docs/providers/PROVIDER_FACTS.md)** — Verified CLI flags, env vars, hook schemas, MCP schemas, and storage paths (**zero guessing** about CLIs).
+
+---
+
+## Non-Negotiable Coding Rules
+1. **No Provider Logic Outside the Adapter Layer:** Never add new `if provider == ...` or hardcoded CLI flag / hook / MCP / DB branches in random `routes_*.rs`, `hive_bootstrap.rs`, or frontend JS files. Consolidate provider differences in the canonical provider layer (`md-core::domain` + Phase 1 `ProviderAdapter`).
+2. **Never Silently Fall Back to `"claude"`:** Always resolve provider from active config/agent metadata or fail explicitly with a typed error.
+3. **Reuse Shared Primitives in `md-core`:**
+   - Time: `md_core::time::now_ms()`
+   - Atomic FS & Safe IDs: `md_core::repo_fs::{is_safe_id, atomic_write_string, atomic_write_json, read_json_dir}`
+   - Domain enums: `md_core::domain::{ProviderKind, AgentFsmState, TaskStatus, FlowHealthLevel, FlowNodeHealth, FlowTrace}`
+   - Do **not** define local copies of `now_ms()`, `is_safe_id()`, or `atomic_write_*()`.
+4. **Preserve Single Queue & Orchestrator Authority:** Rust owns queues, turn-boundary compaction/clear control, `humanQA` blocking, and task DAG gates. Never re-implement wake/compaction timers inside frontend JS.
+5. **Typed Structs & Error Handling:** Prefer `serde::{Serialize, Deserialize}` structs over giant untyped `serde_json::json!()` blobs and avoid adding `.unwrap()` / `.expect()` in production paths.
+6. **Every Bug Fix Requires:** Naming the **Root Component**, the **Broken Invariant**, checking **Blast Radius** via `SYSTEM_MAP.md`, and adding a **Regression Test**.
+
+---
+
+## Baseline Build & Test Commands
+Run from `/Users/altan/Documents/transition/munder-difflin-rs`:
+```bash
+cargo test --workspace
+cargo build -p md-server
+```
+Never report checks as passing unless you ran them after your final edit and observed zero failures.

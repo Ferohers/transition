@@ -1,0 +1,53 @@
+# Diagnostic Runbook — Symptom → Root Component → Fix
+
+Use this lookup guide when an office agent stalls, queues stack up, MCPs fail, or token/quota errors fire. (Target **Advance Tab** nodes will expose these exact checks live in the UI.)
+
+---
+
+## 1. Agent / Orchestrator Shows `QUEUED` Items Stuck (e.g. `YOU ARE THE ORCHESTRATOR...` + `/compact`)
+- **Likely Root Components:** Browser `useHive` (`web/assets/index--nBMM_aP.js` queue vs `hive:compactAsked`) + `crates/md-server/src/routes_hive.rs` (`run_context_trigger_tick`, `deliver_or_enqueue`) + `crates/md-pty/src/submitter.rs`.
+- **Check:**
+  1. Look at `/api/v1/control/<agentId>/snapshot` — is `paused`, `halted`, or `autoDeliveryPaused` true?
+  2. Look at PTY screen tail (`/api/v1/pty/list` / terminal view) — is Codex showing `"hooks need review"` (`codex_hook_review_in_tail`), OpenCode not at prompt (`ask anything`), or an unsent draft in the prompt box (`terminalAutomationBlock`)?
+  3. Check why `god` or worker did not finish its turn: check `hive/agents/<id>/inbox/` and whether `Stop` hook fired (`/hook/:id`).
+- **Immediate Recovery:** Clear stale stuck draft / answer prompt / click **Send now** or use `/compact` manually if idle; verify no duplicate `initPrompt` vs `seedPrompt` fired at boot.
+
+## 2. "Out of Free Messages / Insufficient Balance / Quota Reached" When Model Actually Has Quota (or Real Quota Block)
+- **Likely Root Components:** `routes_hive.rs` (`run_opencode_quota_tick`, `parse_opencode_quota_error_line`), `~/.local/share/opencode/log/opencode.log`, `submitter.rs` (`credit_exhausted_in_tail`).
+- **Check:**
+  1. Inspect tail of `$XDG_DATA_HOME/opencode/log/opencode.log` (or `~/.local/share/opencode/log/opencode.log`).
+  2. Distinguish background `small=true agent=title` helper errors (e.g. `gpt-5.4-nano` failing cleanly while main model runs — intentionally filtered in `parse_opencode_quota_error_line`) from real session stream errors (`Free usage limit reached` / `Insufficient balance` matching active `session.id`).
+  3. Notice once `opencode_quota_notified` fires for `(agent_id, session_id)`, `run_worker_wake_tick` skips waking that session until reset/switch.
+- **Recovery:** Switch model or top up provider credits, or respawn/restart session so `session_id` refreshes (Phase 2 adds one-click **Switch Model & Resume**).
+
+## 3. MCP Unavailable vs Broker Returning `{"integrations":[]}` (e.g. Canva Missing)
+- **Likely Root Components:** Disconnected planes — `crates/md-server/src/routes_integrations.rs` (`$MD_BROKER_URL/integrations` = REST secret broker) vs Provider MCP config (`~/.config/opencode/opencode.json`, `$CODEX_HOME/config.toml`, `~/.gemini/config/mcp_config.json`).
+- **Check:**
+  1. REST broker status: `GET /api/v1/broker/integrations` (requires integration added in Settings -> Integrations).
+  2. Provider-native MCP status: run `opencode mcp list`, inspect `codex mcp list` / `$CODEX_HOME/config.toml` `[mcp_servers]`, or check `~/.gemini/config/mcp_config.json` & `<workspace>/.agents/mcp_config.json`.
+  3. Verify tool calls aren't timing out or awaiting OAuth (`opencode mcp auth <name>`, `codex mcp login <name>`).
+- **Recovery:** Authenticate or enable the MCP server in the active provider config (or add credentials in Settings -> Integrations if REST-backed) **before** dispatching dependent worker cards.
+
+## 4. Worker Hung Mid-Run (Working Forever, No Tool Progress)
+- **Likely Root Components:** `PtyManager` (`md-pty/src/manager.rs`), `HookEngine` (`md-hive/src/hooks.rs`), or hung MCP tool call / shell child.
+- **Check:**
+  1. Check last PTY output timestamp (`ptys.last_output_at`), last hook event timestamp (`/api/v1/hive/log`), and active child processes under the worker PID.
+  2. For Codex: verify `--dangerously-bypass-hook-trust` or hook trust state wasn't dropped, causing an interactive trust modal in PTY.
+  3. For Antigravity (`agy`): confirm hooks were written to `~/.gemini/config/hooks.json` or `.agents/hooks.json` (not `~/.gemini/antigravity-cli/settings.json`).
+- **Recovery:** Halt/kill stuck temp, preserve or inspect partial workspace/worktree, and re-dispatch cleanly.
+
+## 5. Bloated `opencode.log` (100k+ lines) or Huge Provider DB (`>500 MB`)
+- **Likely Root Components:** Global unisolated `XDG_DATA_HOME` (`~/.local/share/opencode/log/opencode.log` + `opencode.db`), Codex `~/.codex/logs_2.sqlite`, Antigravity `~/.gemini/antigravity-cli/conversation_summaries.db`.
+- **Check:**
+  ```bash
+  wc -l ~/.local/share/opencode/log/opencode.log
+  ls -lh ~/.local/share/opencode/opencode.db ~/.codex/logs_2.sqlite ~/.gemini/antigravity-cli/conversation_summaries.db
+  ```
+- **Recovery:** Truncate/rotate oversized `.log` files safely (keep last N lines) and run provider compaction/cleanup (`agy conversations clean`) — automated by Phase 1 Log Hygiene + Advance Tab **Prune Logs**.
+
+## 6. Work Missing After Temp Worker Reports `done`
+- **Likely Root Components:** `routes_hive.rs` (`finalize_worker_worktree`, `preserved_worktrees`, `gc_preserved_worktrees`) & `md-hive/src/manager.rs` (`drain_outboxes`).
+- **Check:**
+  1. Check `hive/agents/god/inbox/` for `[worker worktree preserved]` notice (meaning unmerged commits exist on branch in worker worktree).
+  2. Inspect `/api/v1/worktrees/list` and git branches (`git branch --list`, `git status`).
+- **Recovery:** Integrate/merge the preserved branch into the base branch; `gc_preserved_worktrees` reclaims the worktree once merged.

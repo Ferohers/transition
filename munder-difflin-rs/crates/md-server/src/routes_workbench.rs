@@ -1,6 +1,7 @@
 //! Browser workbench for self-contained code themes built by the installed Codex CLI.
 
 use crate::state::AppState;
+use parking_lot::Mutex;
 use axum::{
     Extension, Json, Router,
     extract::{DefaultBodyLimit, Path, State},
@@ -14,7 +15,7 @@ use serde_json::{Value, json};
 use std::{
     path::PathBuf,
     process::Stdio,
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::Duration,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -272,7 +273,7 @@ fn launch(
     job.task = Some(tokio::spawn(async move {
         let result = tokio::time::timeout(Duration::from_secs(300),
             generate(codex, model, effort, old_html, input)).await;
-        let mut slot = workbench.lock().unwrap();
+        let mut slot = workbench.lock();
         let Some(job) = current(&mut slot, &state).filter(|job| {
             job.id == id && job.revision == revision && job.run == "starting"
         })
@@ -326,7 +327,7 @@ async fn start(
     let Some(codex) = md_pty::manager::resolve_command("codex") else {
         return failure("Install the Codex CLI to build a code theme.");
     };
-    let mut slot = workbench.lock().unwrap();
+    let mut slot = workbench.lock();
     if current(&mut slot, &state).is_some_and(|job| job.task.is_some()) {
         return failure("A theme is already being built.");
     }
@@ -354,7 +355,7 @@ async fn workbench_state(
     Extension(workbench): Extension<Workbench>,
 ) -> Json<Value> {
     Json(
-        current(&mut workbench.lock().unwrap(), &state)
+        current(&mut workbench.lock(), &state)
             .map(|job| job.snapshot())
             .unwrap_or(Value::Null),
     )
@@ -366,7 +367,7 @@ async fn lines(
     Path(id): Path<String>,
 ) -> Json<Value> {
     Json(
-        current(&mut workbench.lock().unwrap(), &state)
+        current(&mut workbench.lock(), &state)
             .filter(|job| job.id == id)
             .map(|job| json!(job.lines))
             .unwrap_or_else(|| json!([])),
@@ -385,7 +386,7 @@ async fn followup(
     let Some(codex) = md_pty::manager::resolve_command("codex") else {
         return failure("Install the Codex CLI to continue building.");
     };
-    let mut slot = workbench.lock().unwrap();
+    let mut slot = workbench.lock();
     let Some(job) = current(&mut slot, &state).filter(|job| job.id == id) else {
         return failure("This theme draft is no longer open.");
     };
@@ -403,7 +404,7 @@ async fn stop(
     Extension(workbench): Extension<Workbench>,
     Path(id): Path<String>,
 ) -> Json<Value> {
-    let mut slot = workbench.lock().unwrap();
+    let mut slot = workbench.lock();
     let Some(job) = current(&mut slot, &state).filter(|job| job.id == id) else {
         return failure("This theme draft is no longer open.");
     };
@@ -421,7 +422,7 @@ async fn close(
     Extension(workbench): Extension<Workbench>,
     Path(id): Path<String>,
 ) -> Json<Value> {
-    let mut slot = workbench.lock().unwrap();
+    let mut slot = workbench.lock();
     if current(&mut slot, &state).is_some_and(|job| job.id == id) {
         *slot = None;
     }
@@ -449,7 +450,7 @@ async fn preview(
     Path(id): Path<String>,
 ) -> Response {
     preview_html(
-        current(&mut workbench.lock().unwrap(), &state)
+        current(&mut workbench.lock(), &state)
             .filter(|job| job.id == id)
             .and_then(|job| job.theme.as_ref().map(|theme| theme.html.clone())),
     )
@@ -461,7 +462,7 @@ async fn save(
     Path(id): Path<String>,
     Json(req): Json<SaveRequest>,
 ) -> Json<Value> {
-    let mut slot = workbench.lock().unwrap();
+    let mut slot = workbench.lock();
     let Some(job) = current(&mut slot, &state).filter(|job| job.id == id && job.task.is_none())
     else {
         return failure("Wait for the theme to finish before saving.");
@@ -615,7 +616,7 @@ async fn import_theme(
     };
     let id = Uuid::new_v4().simple().to_string();
     let metadata = json!({ "id": id, "name": theme.name, "fromFile": true });
-    let _slot = workbench.lock().unwrap();
+    let _slot = workbench.lock();
     if let Err(err) = write_saved_theme(&state, &id, &metadata, &theme.html) {
         tracing::warn!(%err, "could not import browser theme");
         let _ = std::fs::remove_file(
@@ -638,18 +639,18 @@ async fn remove_theme(
     if !saved_code_id(&id) {
         return fail("missing");
     }
-    let mut slot = workbench.lock().unwrap();
+    let mut slot = workbench.lock();
     // Unpublish before removing the preview. Restore the manifest if config cannot be saved.
     let dir = state.data_dir.join("code-themes");
     let manifest = dir.join(format!("{id}.json"));
     let removed = dir.join(format!("{id}.removed"));
-    if let Err(err) = std::fs::rename(&manifest, &removed) {
-        if err.kind() != std::io::ErrorKind::NotFound {
-            return fail("broken");
-        }
+    if let Err(err) = std::fs::rename(&manifest, &removed)
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        return fail("broken");
     }
     let theme = format!("code:{id}");
-    let mut config = state.config.lock().unwrap();
+    let mut config = state.config.lock();
     let current_config = config.read();
     let mut patch = json!({});
     if current_config.office_theme.as_deref() == Some(&theme) {

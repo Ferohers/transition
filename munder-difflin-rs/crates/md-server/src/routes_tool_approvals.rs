@@ -26,7 +26,7 @@ pub fn hold_if_asked(state: &AppState, agent: &str, payload: &Value, reply: &mut
     let Some(tool) = payload["tool_name"].as_str() else {
         return;
     };
-    if !state.control.lock().unwrap().asks_for_tool(agent, tool) {
+    if !state.control.lock().asks_for_tool(agent, tool) {
         return;
     }
     // Older plugins ignore the handoff. The OpenCode bridge declares this
@@ -48,9 +48,9 @@ pub fn hold_if_asked(state: &AppState, agent: &str, payload: &Value, reply: &mut
             denial("The tool arguments are too large for approval. Retry with a smaller call.");
         return;
     }
-    let detail = state.secrets.lock().unwrap().redact_text(&detail);
+    let detail = state.secrets.lock().redact_text(&detail);
     let approval = {
-        let mut control = state.control.lock().unwrap();
+        let mut control = state.control.lock();
         if control.should_halt(agent) || control.tool_decision(agent, tool).deny {
             *reply = denial("The tool is blocked by the office.");
             return;
@@ -100,7 +100,7 @@ async fn tool_mode(State(state): State<AppState>, Json(input): Json<ToolMode>) -
     {
         return Json(json!({ "ok": false, "error": "Invalid agent or tool setting." }));
     }
-    let mut control = state.control.lock().unwrap();
+    let mut control = state.control.lock();
     if !control.tool_mode(&input.agent_id, &input.tool, &input.mode) {
         return Json(
             json!({ "ok": false, "error": "Restart this OpenCode agent to connect its tool controls." }),
@@ -119,7 +119,7 @@ async fn decide(
     Path((agent, id)): Path<(String, Uuid)>,
     Json(input): Json<Decision>,
 ) -> Json<Value> {
-    let mut control = state.control.lock().unwrap();
+    let mut control = state.control.lock();
     match control.decide_tool(&agent, id, input.decision, now()) {
         Ok(()) => Json(json!({ "ok": true, "snapshot": control.snapshot(&agent) })),
         Err(error) => {
@@ -140,7 +140,7 @@ async fn poll(
     ) {
         return Err(StatusCode::UNAUTHORIZED);
     }
-    let status = state.control.lock().unwrap().poll_tool(&agent, id, now());
+    let status = state.control.lock().poll_tool(&agent, id, now());
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(json!({ "state": status })),

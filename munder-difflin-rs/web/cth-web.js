@@ -1883,6 +1883,14 @@
     hiveSwitchClearGate: (id) => req(`/api/v1/hive/switch-clear-gate/${encodeURIComponent(id)}`).catch(() => 'drop'),
     hiveCodexSizeClearText: (id) => req(`/api/v1/hive/codex-size-clear-text/${encodeURIComponent(id)}`).catch(() => null),
     hiveEndedAgents: () => req('/api/v1/hive/ended-agents').then((r) => (Array.isArray(r) ? r : [])).catch(() => []),
+    diagnosticsFlow: () => req('/api/v1/diagnostics/flow', { cache: 'no-store' }),
+    providersList: () => req('/api/v1/providers', { cache: 'no-store' }),
+    recoverAgent: (agentId, payload) => req(`/api/v1/agents/${encodeURIComponent(agentId)}/recover`, {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    }),
+    pruneLogs: () => req('/api/v1/diagnostics/prune-logs', { method: 'POST', body: '{}' }),
+    onFlowHealth: (fn) => addListener('system:flowHealth', fn),
     voiceTerminal: (ptyId, _rows, lines = 40) => req('/api/v1/pty/screen-lines', { method: 'POST', body: JSON.stringify({ ptyId, lines }) }).then((r) => r || { ok: false, lines: [] }),
     ideAttach: (handoff) => {
       try {

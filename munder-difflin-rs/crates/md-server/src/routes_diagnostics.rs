@@ -1,0 +1,872 @@
+//! Diagnostics & Advance Tab endpoints (`/api/v1/diagnostics/flow`, `prune-logs`, `/api/v1/agents/{id}/recover`).
+
+use axum::{
+    Json, Router,
+    extract::{Path, State},
+    routing::{get, post},
+};
+use md_core::domain::{
+    AgentFsmState, FlowHealthLevel, FlowNodeHealth, FlowTrace,
+};
+use md_core::repo_fs::is_safe_id;
+use md_core::time::now_ms;
+use md_hive::supervisor::{
+    AgentRuntimeState, DEFAULT_MCP_WARN_MS, PolicyActionRecord,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::HashSet;
+
+use crate::state::AppState;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowHealthSnapshot {
+    pub ok: bool,
+    pub generated_at_ms: u64,
+    pub overall: FlowHealthLevel,
+    pub god_healthy: bool,
+    pub nodes: Vec<FlowNodeHealth>,
+    pub agents: Vec<AgentRuntimeState>,
+    pub traces: Vec<FlowTrace>,
+    pub policy_actions: Vec<PolicyActionRecord>,
+}
+
+fn worse(a: FlowHealthLevel, b: FlowHealthLevel) -> FlowHealthLevel {
+    match (a, b) {
+        (FlowHealthLevel::Red, _) | (_, FlowHealthLevel::Red) => FlowHealthLevel::Red,
+        (FlowHealthLevel::Yellow, _) | (_, FlowHealthLevel::Yellow) => FlowHealthLevel::Yellow,
+        _ => FlowHealthLevel::Green,
+    }
+}
+
+pub(crate) fn collect_configured_mcp_ids(cfg_extra: &serde_json::Map<String, Value>) -> Vec<String> {
+    let mut ids = HashSet::new();
+    if let Some(defs) = cfg_extra.get("mcpDefaults").and_then(Value::as_object) {
+        for (name, v) in defs {
+            let enabled = v.as_bool().or_else(|| v.get("enabled").and_then(Value::as_bool));
+            if enabled == Some(true) {
+                ids.insert(name.clone());
+            }
+        }
+    }
+    if let Some(agent_mcp) = cfg_extra.get("agentMcp").and_then(Value::as_object) {
+        for (_, per_agent) in agent_mcp {
+            if let Some(map) = per_agent.as_object() {
+                for (name, v) in map {
+                    let enabled = v
+                        .as_bool()
+                        .or_else(|| v.get("enabled").and_then(Value::as_bool));
+                    if enabled == Some(true) {
+                        ids.insert(name.clone());
+                    }
+                }
+            }
+        }
+    }
+    let mut out: Vec<String> = ids.into_iter().collect();
+    out.sort();
+    out
+}
+
+/// Builds a full 8-node health + trace snapshot for the Advance Tab and `system:flowHealth` pushes.
+pub fn build_flow_health_snapshot(state: &AppState) -> FlowHealthSnapshot {
+    let user_home = dirs::home_dir();
+    build_flow_health_snapshot_for(state, user_home.as_deref())
+}
+
+pub fn build_flow_health_snapshot_for(
+    state: &AppState,
+    user_home: Option<&std::path::Path>,
+) -> FlowHealthSnapshot {
+    let now = now_ms();
+    let home = state.harness_home();
+    let cfg = {
+        let mut store = state.config.lock();
+        store.read()
+    };
+
+    state.sync_hive_home();
+    let (reg, tasks_val, unread_total) = {
+        let mut hive = state.hive.lock();
+        let reg = hive.registry();
+        let tasks = hive.tasks();
+        let mut unread = 0usize;
+        if let Some(agents) = reg.get("agents").and_then(Value::as_object) {
+            for id in agents.keys() {
+                unread += hive.inbox(id).len();
+            }
+        }
+        (reg, tasks, unread)
+    };
+
+    let tasks = tasks_val
+        .get("tasks")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut doing_count = 0usize;
+    let mut blocked_count = 0usize;
+    let mut open_human_qa = 0usize;
+    for t in &tasks {
+        match t.get("status").and_then(Value::as_str) {
+            Some("doing") => doing_count += 1,
+            Some("blocked") => blocked_count += 1,
+            _ => {}
+        }
+        if let Some(qa) = t.get("humanQA").and_then(Value::as_array) {
+            open_human_qa += qa
+                .iter()
+                .filter(|q| q.get("a").is_none() && q.get("dismissedAt").is_none())
+                .count();
+        }
+    }
+
+    let ptys = state.pty.list();
+    let (sup_agents, traces, policy_actions, god_degraded, stalled_mcp) = {
+        let sup = state.supervisor.lock();
+        let mcp_stalls: Vec<(String, String, u64)> = sup
+            .active_mcp_stalls(now, DEFAULT_MCP_WARN_MS)
+            .into_iter()
+            .filter_map(|(st, elapsed)| {
+                st.active_tool
+                    .as_ref()
+                    .map(|t| (st.agent_id.clone(), t.tool_name.clone(), elapsed))
+            })
+            .collect();
+        (
+            sup.agent_states(),
+            sup.traces(),
+            sup.policy_actions(),
+            sup.god_degraded_reason().map(ToString::to_string),
+            mcp_stalls,
+        )
+    };
+
+    let broker_enabled: Vec<String> = {
+        let broker = state.broker.lock();
+        broker
+            .list_records()
+            .into_iter()
+            .filter(|r| r.enabled)
+            .map(|r| r.id.clone())
+            .collect()
+    };
+    let configured_mcp = collect_configured_mcp_ids(&cfg.extra);
+
+    let log_health = md_providers::collect_log_health(
+        home.as_deref(),
+        user_home,
+        md_providers::DEFAULT_MAX_LOG_BYTES,
+    );
+
+    // 1. Server & Storage
+    let server_node = FlowNodeHealth {
+        id: "server_storage".to_string(),
+        label: "Server & Storage".to_string(),
+        level: if home.is_some() {
+            FlowHealthLevel::Green
+        } else {
+            FlowHealthLevel::Yellow
+        },
+        reason: if let Some(ref h) = home {
+            format!("Office mounted at {}", h.display())
+        } else {
+            "No office folder selected yet".to_string()
+        },
+        updated_at_ms: now,
+        metrics: Some(json!({ "harnessHome": home })),
+    };
+
+    // 2. Provider CLI & Version Probe
+    let reg_agents = reg.get("agents").and_then(Value::as_object);
+    let office_provider = md_providers::configured_office_provider(&cfg.extra, reg_agents)
+        .or_else(|| state.provider_registry.first_installed().map(ToString::to_string));
+    let probed = state.provider_registry.all_capabilities();
+    let installed_count = probed.iter().filter(|c| c.detected_version.is_some()).count();
+    let cli_node = match office_provider.as_deref() {
+        Some(p) => {
+            let caps = state.provider_registry.capabilities(p);
+            if let Some(ref ver) = caps.detected_version {
+                FlowNodeHealth {
+                    id: "provider_cli".to_string(),
+                    label: "Provider CLI".to_string(),
+                    level: FlowHealthLevel::Green,
+                    reason: format!("{} v{}.{}.{} active", caps.display_name, ver.major, ver.minor, ver.patch),
+                    updated_at_ms: now,
+                    metrics: Some(json!({ "active": p, "installedCount": installed_count })),
+                }
+            } else {
+                FlowNodeHealth {
+                    id: "provider_cli".to_string(),
+                    label: "Provider CLI".to_string(),
+                    level: FlowHealthLevel::Yellow,
+                    reason: format!("Active provider '{p}' did not report --version ({installed_count} other CLIs detected)"),
+                    updated_at_ms: now,
+                    metrics: Some(json!({ "active": p, "installedCount": installed_count })),
+                }
+            }
+        }
+        None => FlowNodeHealth {
+            id: "provider_cli".to_string(),
+            label: "Provider CLI".to_string(),
+            level: if installed_count > 0 {
+                FlowHealthLevel::Yellow
+            } else {
+                FlowHealthLevel::Red
+            },
+            reason: if installed_count > 0 {
+                "godProvider not set in config".to_string()
+            } else {
+                "No supported agent CLI detected on PATH".to_string()
+            },
+            updated_at_ms: now,
+            metrics: Some(json!({ "installedCount": installed_count })),
+        },
+    };
+
+    // 3. Queue & Task DAG Router
+    let queue_node = {
+        let (level, reason) = if open_human_qa > 0 {
+            (
+                FlowHealthLevel::Yellow,
+                format!("Waiting on {open_human_qa} humanQA question(s) · {blocked_count} blocked"),
+            )
+        } else if blocked_count > 0 {
+            (
+                FlowHealthLevel::Yellow,
+                format!("{blocked_count} blocked task(s) · {doing_count} doing · {unread_total} unread mail"),
+            )
+        } else {
+            (
+                FlowHealthLevel::Green,
+                format!("{doing_count} active · {unread_total} unread mail · {blocked_count} blocked"),
+            )
+        };
+        FlowNodeHealth {
+            id: "queue_dag".to_string(),
+            label: "Queue & Task DAG".to_string(),
+            level,
+            reason,
+            updated_at_ms: now,
+            metrics: Some(json!({
+                "doing": doing_count,
+                "blocked": blocked_count,
+                "openHumanQA": open_human_qa,
+                "unreadMail": unread_total,
+            })),
+        }
+    };
+
+    // 4. Runner / PTY Submitter
+    let crashed_agents: Vec<&str> = sup_agents
+        .iter()
+        .filter(|a| a.fsm == AgentFsmState::Crashed)
+        .map(|a| a.agent_id.as_str())
+        .collect();
+    let runner_node = if let Some(ref reason) = god_degraded {
+        FlowNodeHealth {
+            id: "runner_pty".to_string(),
+            label: "Runner & PTY".to_string(),
+            level: FlowHealthLevel::Red,
+            reason: format!("Orchestrator degraded: {reason}"),
+            updated_at_ms: now,
+            metrics: Some(json!({ "livePtys": ptys.len(), "crashed": crashed_agents })),
+        }
+    } else if !crashed_agents.is_empty() {
+        FlowNodeHealth {
+            id: "runner_pty".to_string(),
+            label: "Runner & PTY".to_string(),
+            level: FlowHealthLevel::Yellow,
+            reason: format!("Crashed agent(s): {}", crashed_agents.join(", ")),
+            updated_at_ms: now,
+            metrics: Some(json!({ "livePtys": ptys.len(), "crashed": crashed_agents })),
+        }
+    } else {
+        FlowNodeHealth {
+            id: "runner_pty".to_string(),
+            label: "Runner & PTY".to_string(),
+            level: FlowHealthLevel::Green,
+            reason: format!("{} live PTY session(s) healthy", ptys.len()),
+            updated_at_ms: now,
+            metrics: Some(json!({ "livePtys": ptys.len() })),
+        }
+    };
+
+    // 5. Hook Bridge
+    let recent_hook_age = sup_agents
+        .iter()
+        .map(|a| a.last_hook_at_ms)
+        .max()
+        .unwrap_or(0);
+    let hook_node = FlowNodeHealth {
+        id: "hook_bridge".to_string(),
+        label: "Hook Bridge".to_string(),
+        level: if recent_hook_age > 0 || ptys.is_empty() {
+            FlowHealthLevel::Green
+        } else {
+            FlowHealthLevel::Yellow
+        },
+        reason: if recent_hook_age > 0 {
+            format!("Last hook event {}s ago", now.saturating_sub(recent_hook_age) / 1000)
+        } else if ptys.is_empty() {
+            "Ready (no running agents yet)".to_string()
+        } else {
+            "Agents spawned; waiting for first hook callback".to_string()
+        },
+        updated_at_ms: now,
+        metrics: Some(json!({ "lastHookAtMs": recent_hook_age })),
+    };
+
+    // 6. MCP & Integration Broker
+    let mcp_node = if !stalled_mcp.is_empty() {
+        let any_red = stalled_mcp.iter().any(|(_, _, ms)| *ms >= 120_000);
+        let details: Vec<String> = stalled_mcp
+            .iter()
+            .map(|(aid, tool, ms)| format!("{aid}:{tool} ({}s)", ms / 1000))
+            .collect();
+        FlowNodeHealth {
+            id: "mcp_broker".to_string(),
+            label: "MCP & Broker".to_string(),
+            level: if any_red {
+                FlowHealthLevel::Red
+            } else {
+                FlowHealthLevel::Yellow
+            },
+            reason: format!("Stalled MCP call(s): {}", details.join(", ")),
+            updated_at_ms: now,
+            metrics: Some(json!({
+                "brokerEnabled": broker_enabled,
+                "configuredMcp": configured_mcp,
+                "stalled": stalled_mcp,
+            })),
+        }
+    } else {
+        FlowNodeHealth {
+            id: "mcp_broker".to_string(),
+            label: "MCP & Broker".to_string(),
+            level: FlowHealthLevel::Green,
+            reason: format!(
+                "{} broker integration(s) · {} office MCP(s) configured",
+                broker_enabled.len(),
+                configured_mcp.len()
+            ),
+            updated_at_ms: now,
+            metrics: Some(json!({
+                "brokerEnabled": broker_enabled,
+                "configuredMcp": configured_mcp,
+            })),
+        }
+    };
+
+    // 7. LLM Stream & Quota Guard
+    let quota_paused: Vec<&AgentRuntimeState> = sup_agents
+        .iter()
+        .filter(|a| a.fsm == AgentFsmState::QuotaPaused)
+        .collect();
+    let breaker_halted: Vec<&AgentRuntimeState> = sup_agents
+        .iter()
+        .filter(|a| a.fsm == AgentFsmState::BreakerHalted)
+        .collect();
+    let quota_node = if !quota_paused.is_empty() || !breaker_halted.is_empty() {
+        let mut reasons = Vec::new();
+        for q in &quota_paused {
+            reasons.push(format!(
+                "{} quota paused ({})",
+                q.agent_id,
+                q.quota_reason.as_deref().unwrap_or("limit reached")
+            ));
+        }
+        for b in &breaker_halted {
+            reasons.push(format!(
+                "{} breaker halted ({})",
+                b.agent_id,
+                b.breaker_reason.as_deref().unwrap_or("cap hit")
+            ));
+        }
+        FlowNodeHealth {
+            id: "llm_quota".to_string(),
+            label: "LLM Quota & Breaker".to_string(),
+            level: FlowHealthLevel::Red,
+            reason: reasons.join(" · "),
+            updated_at_ms: now,
+            metrics: Some(json!({
+                "quotaPausedCount": quota_paused.len(),
+                "breakerHaltedCount": breaker_halted.len(),
+            })),
+        }
+    } else {
+        FlowNodeHealth {
+            id: "llm_quota".to_string(),
+            label: "LLM Quota & Breaker".to_string(),
+            level: FlowHealthLevel::Green,
+            reason: "All active sessions within quota & token caps".to_string(),
+            updated_at_ms: now,
+            metrics: Some(json!({ "quotaPausedCount": 0, "breakerHaltedCount": 0 })),
+        }
+    };
+
+    // 8. Log Hygiene
+    let bloated: Vec<String> = log_health
+        .files
+        .iter()
+        .filter(|f| f.needs_rotation)
+        .map(|f| format!("{} ({:.1} MB)", f.name, (f.bytes as f64) / (1024.0 * 1024.0)))
+        .collect();
+    let log_node = FlowNodeHealth {
+        id: "log_hygiene".to_string(),
+        label: "Log Hygiene".to_string(),
+        level: if bloated.is_empty() {
+            FlowHealthLevel::Green
+        } else {
+            FlowHealthLevel::Yellow
+        },
+        reason: if bloated.is_empty() {
+            format!(
+                "Logs bounded ({:.1} MB total · {} crash dump(s))",
+                (log_health.total_bytes as f64) / (1024.0 * 1024.0),
+                log_health.crash_count
+            )
+        } else {
+            format!("Oversized logs need rotation: {}", bloated.join(", "))
+        },
+        updated_at_ms: now,
+        metrics: serde_json::to_value(&log_health).ok(),
+    };
+
+    let nodes = vec![
+        server_node,
+        cli_node,
+        queue_node,
+        runner_node,
+        hook_node,
+        mcp_node,
+        quota_node,
+        log_node,
+    ];
+    let overall = nodes
+        .iter()
+        .fold(FlowHealthLevel::Green, |acc, n| worse(acc, n.level));
+
+    FlowHealthSnapshot {
+        ok: true,
+        generated_at_ms: now,
+        overall,
+        god_healthy: god_degraded.is_none(),
+        nodes,
+        agents: sup_agents,
+        traces,
+        policy_actions,
+    }
+}
+
+pub fn emit_flow_health(state: &AppState) {
+    let snap = build_flow_health_snapshot(state);
+    if let Ok(val) = serde_json::to_value(&snap) {
+        state.emit("system:flowHealth", val);
+    }
+}
+
+async fn get_flow_diagnostics(State(state): State<AppState>) -> Json<Value> {
+    let snap = build_flow_health_snapshot(&state);
+    Json(serde_json::to_value(snap).unwrap_or_else(|_| json!({ "ok": false })))
+}
+
+pub fn prune_logs_for(state: &AppState, user_home: Option<&std::path::Path>) -> Value {
+    let home = state.harness_home();
+    let oc_log = md_providers::opencode_log_path_for(home.as_deref(), user_home);
+    let oc_rotated = md_providers::rotate_log_if_needed(
+        &oc_log,
+        md_providers::DEFAULT_MAX_LOG_BYTES,
+        md_providers::DEFAULT_KEEP_ROTATIONS,
+    )
+    .ok();
+
+    let global_oc_rotated = user_home.and_then(|u| {
+        let global_path = u.join(".local/share/opencode/log/opencode.log");
+        if global_path == oc_log {
+            return None;
+        }
+        md_providers::rotate_log_if_needed(
+            &global_path,
+            md_providers::DEFAULT_MAX_LOG_BYTES,
+            md_providers::DEFAULT_KEEP_ROTATIONS,
+        )
+        .ok()
+    });
+
+    let (hive_rotated, crashes_removed) = if let Some(ref h) = home {
+        let hive_rot = md_providers::rotate_log_if_needed(
+            &h.join("hive/log.jsonl"),
+            md_providers::DEFAULT_MAX_LOG_BYTES,
+            md_providers::DEFAULT_KEEP_ROTATIONS,
+        )
+        .ok();
+        let pruned = md_providers::prune_crashes_dir(
+            &h.join("hive/crashes"),
+            md_providers::DEFAULT_KEEP_CRASH_LOGS,
+        );
+        (hive_rot, pruned)
+    } else {
+        (None, 0)
+    };
+
+    emit_flow_health(state);
+    json!({
+        "ok": true,
+        "opencodeLog": oc_rotated,
+        "globalOpencodeLog": global_oc_rotated,
+        "hiveLog": hive_rotated,
+        "crashesPruned": crashes_removed,
+    })
+}
+
+async fn post_prune_logs(State(state): State<AppState>) -> Json<Value> {
+    let user_home = dirs::home_dir();
+    Json(prune_logs_for(&state, user_home.as_deref()))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RecoverAgentReq {
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    note: Option<String>,
+}
+
+async fn post_recover_agent(
+    Path(agent_id): Path<String>,
+    State(state): State<AppState>,
+    payload: Option<Json<RecoverAgentReq>>,
+) -> Json<Value> {
+    if !is_safe_id(&agent_id) {
+        return Json(json!({ "ok": false, "error": "Invalid agent ID." }));
+    }
+    let req = payload.map(|Json(v)| v).unwrap_or(RecoverAgentReq {
+        model: None,
+        note: None,
+    });
+    let new_model = req
+        .model
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    let note = req.note.unwrap_or_else(|| {
+        if let Some(ref m) = new_model {
+            format!("Recovered agent with switched model `{m}`")
+        } else {
+            "Cleared pause/quota latches and resumed agent".to_string()
+        }
+    });
+
+    // Clear quota & wake latches for this agent so polling/wakes resume cleanly.
+    state
+        .quota_paused_sessions
+        .lock()
+        .retain(|(aid, _)| aid != &agent_id);
+    state.wake_failures.lock().remove(&agent_id);
+    {
+        let mut ctl = state.control.lock();
+        ctl.unhalt(&agent_id);
+        ctl.pause(&agent_id, false);
+    }
+    state
+        .supervisor
+        .lock()
+        .recover_agent(&agent_id, &note, now_ms());
+
+    // Update model in registry/roster if switched, and unblock any tasks blocked by quota/breaker.
+    state.sync_hive_home();
+    let home = state.harness_home();
+    {
+        let mut hive = state.hive.lock();
+        if let Some(ref m) = new_model {
+            let _ = hive.patch_agent_field(&agent_id, "model", Some(Value::String(m.clone())));
+        }
+        let _ = hive.patch_agent_field(&agent_id, "status", Some(Value::String("idle".to_string())));
+        let _ = hive.patch_agent_field(&agent_id, "stopped", Some(Value::Bool(false)));
+
+        let tasks_val = hive.tasks();
+        let todo_patch: serde_json::Map<String, Value> =
+            [("status".to_string(), Value::String("todo".to_string()))]
+                .into_iter()
+                .collect();
+        if let Some(arr) = tasks_val.get("tasks").and_then(Value::as_array) {
+            for t in arr {
+                let assigned = t.get("assignee").and_then(Value::as_str) == Some(agent_id.as_str());
+                let is_blocked = t.get("status").and_then(Value::as_str) == Some("blocked");
+                let has_open_qa = t
+                    .get("humanQA")
+                    .and_then(Value::as_array)
+                    .is_some_and(|qa| {
+                        qa.iter()
+                            .any(|q| q.get("a").is_none() && q.get("dismissedAt").is_none())
+                    });
+                if assigned
+                    && is_blocked
+                    && !has_open_qa
+                    && let Some(tid) = t.get("id").and_then(Value::as_str)
+                {
+                    let _ = hive.patch_task(tid, &todo_patch);
+                }
+            }
+        }
+        hive.append_log(&json!({
+            "kind": "agent-recovered",
+            "agentId": agent_id,
+            "model": new_model,
+            "note": note,
+        }));
+    }
+
+    if let Some(ref h) = home {
+        let mut store = state.roster.lock();
+        if let Some(mut snap) = store.read(Some(h)) {
+            let mut changed = false;
+            for item in &mut snap.agents {
+                if item.get("id").and_then(Value::as_str) == Some(agent_id.as_str())
+                    && let Some(obj) = item.as_object_mut()
+                {
+                    obj.insert("status".to_string(), Value::String("idle".to_string()));
+                    obj.insert("action".to_string(), Value::String("recovered".to_string()));
+                    if let Some(ref m) = new_model {
+                        obj.insert("model".to_string(), Value::String(m.clone()));
+                    }
+                    changed = true;
+                }
+            }
+            if changed {
+                let _ = store.write(Some(h), &snap);
+            }
+        }
+    }
+
+    emit_flow_health(&state);
+    Json(json!({
+        "ok": true,
+        "agentId": agent_id,
+        "model": new_model,
+        "note": note,
+    }))
+}
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/v1/diagnostics/flow", get(get_flow_diagnostics))
+        .route("/api/v1/diagnostics/prune-logs", post(post_prune_logs))
+        .route("/api/v1/agents/{id}/recover", post(post_recover_agent))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::Request;
+    use std::collections::{HashMap, HashSet};
+    use parking_lot::Mutex;
+    use std::sync::Arc;
+    use tokio::sync::broadcast;
+    use tower::ServiceExt;
+
+    fn temp_home(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "md-diag-{tag}-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn diag_test_state(home: &std::path::Path) -> AppState {
+        let data_dir = home.join(".data");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let pty = md_pty::manager::PtyManager::new();
+        let submitter = md_pty::submitter::PtySubmitter::with_timings(
+            pty.clone(),
+            md_pty::submitter::SubmitTimings::fast_for_test(),
+        );
+        let control = Arc::new(Mutex::new(md_hive::control::ControlRegistry::new()));
+        let breaker = Arc::new(Mutex::new(md_hive::breaker::CircuitBreaker::new()));
+        let hooks = md_hive::hooks::HookEngine::new(control.clone(), breaker.clone(), "tok".into());
+        let (events_tx, _) = broadcast::channel(32);
+        let mut cfg = md_core::config::ConfigStore::new(&data_dir);
+        cfg.update(json!({
+            "harnessHome": home.to_string_lossy(),
+            "onboardingComplete": true,
+        }))
+        .unwrap();
+
+        AppState {
+            opencode_ui_flag: None,
+            provider_registry: Arc::new(md_providers::ProviderRegistry::default()),
+            mounted_home: Some(home.to_path_buf()),
+            port: 3110,
+            data_dir: data_dir.clone(),
+            config: Arc::new(Mutex::new(cfg)),
+            db: Arc::new(Mutex::new(md_db::PersistStore::open(data_dir.join("harness.db")).unwrap())),
+            roster: Arc::new(Mutex::new(md_hive::roster::RosterStore::new())),
+            hive: Arc::new(Mutex::new(md_hive::manager::HiveManager::new(Some(
+                home.to_path_buf(),
+            )))),
+            control,
+            breaker,
+            wake_filing: Arc::new(Mutex::new(md_hive::wake_filing::WakeFiling::new())),
+            switch_clear: Arc::new(Mutex::new(md_hive::switch_clear::SwitchClear::new())),
+            codex_size: Arc::new(Mutex::new(md_hive::switch_clear::CodexSizeClear::new())),
+            codex_waiting: Arc::new(Mutex::new(HashMap::new())),
+            asked_compact: Arc::new(Mutex::new(md_hive::switch_clear::AskedCompact::new())),
+            supervisor: Arc::new(Mutex::new(md_hive::supervisor::AgentSupervisor::new())),
+            quota_paused_sessions: Arc::new(Mutex::new(HashSet::new())),
+            wake_failures: Arc::new(Mutex::new(HashMap::new())),
+            hooks,
+            pty,
+            submitter,
+            probes: md_pty::submitter::TerminalProbes::new(),
+            ide: Arc::new(Mutex::new(crate::state::IdeState {
+                unsaved_count: 0,
+                open_files: Vec::new(),
+            })),
+            secrets: Arc::new(Mutex::new(md_integrations::secrets::SecretStore::open(&data_dir).unwrap())),
+            broker: Arc::new(Mutex::new(md_integrations::secrets::IntegrationBroker::open(&data_dir))),
+            webhooks: Arc::new(Mutex::new(md_integrations::webhooks::WebhookRegistry::open(Some(&data_dir)))),
+            file_share: Arc::new(Mutex::new(md_integrations::file_share::FileShareRegistry::new())),
+            workers: Arc::new(Mutex::new(Vec::new())),
+            workers_history: Arc::new(Mutex::new(Vec::new())),
+            preserved_worktrees: Arc::new(Mutex::new(HashMap::new())),
+            waiting_spawn_notices: Arc::new(Mutex::new(HashSet::new())),
+            ended_agents: Arc::new(Mutex::new(HashMap::new())),
+            integrations_activity: Arc::new(Mutex::new(Vec::new())),
+            hire_runner_ready: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            hire_inflight: Arc::new(Mutex::new(None)),
+            reset_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            memory: crate::memory_automation::Automation::default(),
+            maintenance: Arc::new(tokio::sync::RwLock::new(())),
+            events_tx,
+        }
+    }
+
+    #[tokio::test]
+    async fn hung_mcp_turns_red_and_recover_clears_blocked_tasks_to_green() {
+        let tmp = temp_home("mcp");
+        let state = diag_test_state(&tmp);
+        {
+            let mut hive = state.hive.lock();
+            hive.ensure_hive().unwrap();
+            hive.add_task(json!({
+                "id": "card-1",
+                "title": "Export poster",
+                "status": "blocked",
+                "assignee": "designer"
+            }))
+            .unwrap();
+        }
+        let now = now_ms();
+        {
+            let mut sup = state.supervisor.lock();
+            sup.note_spawn("designer", Some("opencode"), now.saturating_sub(140_000));
+            sup.note_hook(
+                "designer",
+                "PreToolUse",
+                Some("mcp__canva_export"),
+                false,
+                now.saturating_sub(130_000),
+            );
+            let alerts = sup.evaluate_watchdog(
+                now,
+                md_hive::supervisor::DEFAULT_MCP_WARN_MS,
+                md_hive::supervisor::DEFAULT_MCP_HANG_MS,
+                md_hive::supervisor::DEFAULT_TOOL_WARN_MS,
+            );
+            assert_eq!(alerts.len(), 1);
+        }
+
+        let snap = build_flow_health_snapshot(&state);
+        let mcp_node = snap.nodes.iter().find(|n| n.id == "mcp_broker").unwrap();
+        assert_eq!(mcp_node.level, FlowHealthLevel::Red);
+
+        let app = router().with_state(state.clone());
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/agents/designer/recover")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"model":"gpt-5.4"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), axum::http::StatusCode::OK);
+
+        let snap_after = build_flow_health_snapshot(&state);
+        let mcp_after = snap_after.nodes.iter().find(|n| n.id == "mcp_broker").unwrap();
+        assert_eq!(mcp_after.level, FlowHealthLevel::Green);
+        let tasks = state.hive.lock().tasks();
+        assert_eq!(tasks["tasks"][0]["status"], "todo");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn god_crash_alerts_human_pauses_dispatch_and_recover_restores_health() {
+        let tmp = temp_home("god");
+        let state = diag_test_state(&tmp);
+        state.hive.lock().ensure_hive().unwrap();
+
+        crate::routes_hive::handle_agent_pty_exit(&state, "god", 1, None, "fatal runtime error");
+        assert!(state.supervisor.lock().is_dispatch_paused_by_god());
+        assert_eq!(state.hive.lock().inbox("human").len(), 1);
+
+        let snap = build_flow_health_snapshot(&state);
+        assert!(!snap.god_healthy);
+        let runner = snap.nodes.iter().find(|n| n.id == "runner_pty").unwrap();
+        assert_eq!(runner.level, FlowHealthLevel::Red);
+
+        let app = router().with_state(state.clone());
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/agents/god/recover")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), axum::http::StatusCode::OK);
+
+        let snap_after = build_flow_health_snapshot(&state);
+        assert!(snap_after.god_healthy);
+        assert!(!state.supervisor.lock().is_dispatch_paused_by_god());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn oversized_isolated_log_reports_yellow_then_prune_restores_green() {
+        let tmp = temp_home("logs");
+        let fake_user_home = tmp.join("fake-user");
+        std::fs::create_dir_all(&fake_user_home).unwrap();
+        let state = diag_test_state(&tmp);
+        let oc_dir = tmp.join(".runtime/opencode/data/opencode/log");
+        std::fs::create_dir_all(&oc_dir).unwrap();
+        let oc_log = oc_dir.join("opencode.log");
+        std::fs::write(&oc_log, vec![b'x'; 6 * 1024 * 1024]).unwrap();
+
+        let snap = build_flow_health_snapshot_for(&state, Some(&fake_user_home));
+        let log_node = snap.nodes.iter().find(|n| n.id == "log_hygiene").unwrap();
+        assert_eq!(log_node.level, FlowHealthLevel::Yellow);
+
+        let outcome = prune_logs_for(&state, Some(&fake_user_home));
+        assert_eq!(outcome["opencodeLog"]["rotated"], true);
+
+        let snap_after = build_flow_health_snapshot_for(&state, Some(&fake_user_home));
+        let log_after = snap_after.nodes.iter().find(|n| n.id == "log_hygiene").unwrap();
+        assert_eq!(log_after.level, FlowHealthLevel::Green);
+        assert_eq!(std::fs::metadata(&oc_log).unwrap().len(), 0);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}

@@ -543,7 +543,7 @@ fn collect_real_project_paths(
     state: &AppState,
     include_machine_discovery: bool,
 ) -> (Option<PathBuf>, Vec<PathBuf>) {
-    let cfg = state.config.lock().unwrap().read();
+    let cfg = state.config.lock().read();
     let home = cfg
         .harness_home
         .as_deref()
@@ -576,7 +576,7 @@ fn collect_real_project_paths(
         push_unique(resolved);
     }
 
-    if let Some(snap) = state.roster.lock().unwrap().read(home.as_deref()) {
+    if let Some(snap) = state.roster.lock().read(home.as_deref()) {
         for agent in snap.agents {
             let raw = agent
                 .get("cwd")
@@ -650,7 +650,7 @@ async fn workspaces_browse(
     State(state): State<AppState>,
     Query(q): Query<BrowseQuery>,
 ) -> Json<Value> {
-    let cfg = state.config.lock().unwrap().read();
+    let cfg = state.config.lock().read();
     let projects_root = if q.project == Some(true) {
         state.mounted_projects_root()
     } else {
@@ -806,14 +806,14 @@ fn resolve_project_path(raw: &str) -> Option<PathBuf> {
 
 fn managed_projects(state: &AppState) -> Vec<ManagedProject> {
     let (home, paths) = collect_real_project_paths(state, false);
-    let cfg = state.config.lock().unwrap().read();
+    let cfg = state.config.lock().read();
     let registered: Vec<PathBuf> = cfg
         .registered_repos
         .iter()
         .filter_map(|path| resolve_project_path(path))
         .collect();
 
-    let agents = state.roster.lock().unwrap().read(home.as_deref());
+    let agents = state.roster.lock().read(home.as_deref());
     let mut used_by_agents = Vec::new();
     if let Some(agents) = agents {
         used_by_agents.extend(
@@ -836,7 +836,6 @@ fn managed_projects(state: &AppState) -> Vec<ManagedProject> {
     let worker_cwds: Vec<String> = state
         .workers
         .lock()
-        .unwrap()
         .iter()
         .map(|worker| worker.cwd.clone())
         .collect();
@@ -857,7 +856,7 @@ fn managed_projects(state: &AppState) -> Vec<ManagedProject> {
     protected.extend(dirs::home_dir());
     protected.extend(home);
     protected.push(state.data_dir.clone());
-    let has_unsaved_edits = state.ide.lock().unwrap().unsaved_count > 0;
+    let has_unsaved_edits = state.ide.lock().unsaved_count > 0;
     let mut seen = std::collections::HashSet::new();
     let mut projects = Vec::new();
     for candidate in paths {
@@ -1109,7 +1108,7 @@ async fn project_management_remove(
                 trash_in(&parent.to_string_lossy(), folder)?;
             }
             ProjectAction::Remove => {
-                let mut config = state.config.lock().unwrap();
+                let mut config = state.config.lock();
                 let mut registered = config.read().registered_repos;
                 registered
                     .retain(|path| resolve_project_path(path).as_ref() != Some(&project.path));
@@ -1450,12 +1449,12 @@ async fn tools_status(State(state): State<AppState>) -> Json<Value> {
 }
 
 async fn ide_state(State(state): State<AppState>) -> Json<IdeState> {
-    Json(state.ide.lock().unwrap().clone())
+    Json(state.ide.lock().clone())
 }
 
 async fn ide_dirty(State(state): State<AppState>, Json(req): Json<IdeDirtyReq>) -> Json<Value> {
     {
-        let mut ide = state.ide.lock().unwrap();
+        let mut ide = state.ide.lock();
         ide.unsaved_count = req.unsaved;
         ide.open_files = req.open_files.clone();
     }
@@ -1519,7 +1518,7 @@ fn allowed_fs_roots(state: &AppState) -> Vec<PathBuf> {
         roots.push(h);
     }
     roots.push(state.data_dir.clone());
-    let cfg = state.config.lock().unwrap().read();
+    let cfg = state.config.lock().read();
     for r in &cfg.registered_repos {
         roots.push(md_core::config::expand_tilde(r));
     }

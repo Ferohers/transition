@@ -1,8 +1,9 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use parking_lot::Mutex;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex as AsyncMutex, oneshot};
@@ -151,7 +152,7 @@ impl TerminalProbes {
     ) -> (TerminalProbeRequest, oneshot::Receiver<TerminalProbeReply>) {
         let id = Uuid::new_v4().to_string();
         let (tx, rx) = oneshot::channel();
-        self.pending.lock().unwrap().insert(id.clone(), tx);
+        self.pending.lock().insert(id.clone(), tx);
         let req = TerminalProbeRequest {
             id,
             pty_id: pty_id.to_string(),
@@ -162,7 +163,7 @@ impl TerminalProbes {
     }
 
     pub fn resolve(&self, reply: TerminalProbeReply) -> bool {
-        if let Some(tx) = self.pending.lock().unwrap().remove(&reply.id) {
+        if let Some(tx) = self.pending.lock().remove(&reply.id) {
             tx.send(reply).is_ok()
         } else {
             false
@@ -177,7 +178,7 @@ impl TerminalProbes {
         match tokio::time::timeout(Duration::from_millis(300), rx).await {
             Ok(Ok(reply)) => Some(reply),
             _ => {
-                self.pending.lock().unwrap().remove(id);
+                self.pending.lock().remove(id);
                 None
             }
         }
@@ -229,12 +230,7 @@ pub trait ScreenProbe: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = Option<TerminalProbeReply>> + Send + 'a>>;
 }
 
-fn unix_now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
+use md_core::time::now_ms as unix_now_ms;
 
 fn strip_pasted_content_tags(input: &str) -> String {
     let bytes = input.as_bytes();
@@ -605,15 +601,13 @@ pub fn credit_exhausted_in_tail(raw: &str) -> Option<String> {
     let norm = normalize_match_text(&strip_ansi(newest));
     let reset = norm.split_once("reset at").map(|(_, rest)| {
         rest.trim_start()
-            .split(|c: char| c == '.' || c == '\n' || c == '\r')
+            .split(['.', '\n', '\r'])
             .next()
             .unwrap_or("")
             .trim()
             .to_string()
     });
-    if norm.contains("free usage limit reached")
-        || (norm.contains("free") && norm.contains("usage limit"))
-    {
+    if norm.contains("free usage limit reached") || norm.contains("free usage limit") {
         return Some(
             reset
                 .filter(|s| s.chars().any(|c| c.is_ascii_digit()))
@@ -724,28 +718,28 @@ impl PtySubmitter {
     }
 
     pub fn forget_pty(&self, pty_id: &str) {
-        self.pty_locks.lock().unwrap().remove(pty_id);
-        self.unproved.lock().unwrap().remove(pty_id);
-        self.recent_submits.lock().unwrap().remove(pty_id);
+        self.pty_locks.lock().remove(pty_id);
+        self.unproved.lock().remove(pty_id);
+        self.recent_submits.lock().remove(pty_id);
     }
 
     fn pty_lock(&self, pty_id: &str) -> Arc<AsyncMutex<()>> {
-        let mut map = self.pty_locks.lock().unwrap();
+        let mut map = self.pty_locks.lock();
         map.entry(pty_id.to_string())
             .or_insert_with(|| Arc::new(AsyncMutex::new(())))
             .clone()
     }
 
     fn is_withdrawn(&self, ref_id: Option<&str>) -> bool {
-        ref_id.is_some_and(|r| self.withdrawn_refs.lock().unwrap().contains(r))
+        ref_id.is_some_and(|r| self.withdrawn_refs.lock().contains(r))
     }
 
     pub fn withdraw(&self, ref_id: &str) -> bool {
         if ref_id.is_empty() {
             return false;
         }
-        let active = self.active_refs.lock().unwrap().contains(ref_id);
-        let mut withdrawn = self.withdrawn_refs.lock().unwrap();
+        let active = self.active_refs.lock().contains(ref_id);
+        let mut withdrawn = self.withdrawn_refs.lock();
         if withdrawn.len() >= MAX_WITHDRAWN_REFS {
             withdrawn.clear();
         }
@@ -774,7 +768,7 @@ impl PtySubmitter {
         let chars = req.text.chars().count();
         let ref_id = req.ref_id.clone();
         if let Some(ref r) = ref_id {
-            if self.withdrawn_refs.lock().unwrap().contains(r) {
+            if self.withdrawn_refs.lock().contains(r) {
                 return Ok(SubmitResult {
                     ok: false,
                     outcome: "held".into(),
@@ -788,7 +782,7 @@ impl PtySubmitter {
                     left: false,
                 });
             }
-            self.active_refs.lock().unwrap().insert(r.clone());
+            self.active_refs.lock().insert(r.clone());
         }
 
         let pty_lock = self.pty_lock(&req.pty_id);
@@ -805,7 +799,7 @@ impl PtySubmitter {
         {
             let tail = prompt_tail(&req.text);
             if !tail.is_empty() {
-                self.recent_submits.lock().unwrap().insert(
+                self.recent_submits.lock().insert(
                     req.pty_id.clone(),
                     RecentSubmit {
                         tail,
@@ -817,8 +811,8 @@ impl PtySubmitter {
         }
 
         if let Some(ref r) = ref_id {
-            self.active_refs.lock().unwrap().remove(r);
-            self.withdrawn_refs.lock().unwrap().remove(r);
+            self.active_refs.lock().remove(r);
+            self.withdrawn_refs.lock().remove(r);
         }
         res
     }
@@ -1004,7 +998,7 @@ impl PtySubmitter {
             let now_check = unix_now_ms();
             let tail_check = prompt_tail(&req.text);
             if req.source != "human" && !tail_check.is_empty() {
-                let duplicate = self.recent_submits.lock().unwrap().get(&req.pty_id).is_some_and(
+                let duplicate = self.recent_submits.lock().get(&req.pty_id).is_some_and(
                     |prev| {
                         prev.chars == chars
                             && prev.tail == tail_check
@@ -1038,14 +1032,14 @@ impl PtySubmitter {
 
         // Check earlier unproved send on this PTY before typing new content.
         if !req.press_only {
-            let prev_unproved = self.unproved.lock().unwrap().get(&req.pty_id).cloned();
+            let prev_unproved = self.unproved.lock().get(&req.pty_id).cloned();
             if let Some(prev) = prev_unproved {
                 let proved_since = eff_agent.is_some_and(|a| {
                     hooks.prompt_seen(a, prev.at_ms, &prev.tail)
                         || hooks.activity_seen(a, prev.at_ms)
                 });
                 if proved_since {
-                    self.unproved.lock().unwrap().remove(&req.pty_id);
+                    self.unproved.lock().remove(&req.pty_id);
                 } else if let Some(p) = probe
                     && let Some(reply) = p.probe(&req.pty_id).await
                     && let Some(ref lines) = reply.lines
@@ -1067,9 +1061,9 @@ impl PtySubmitter {
                             false,
                         ));
                     }
-                    self.unproved.lock().unwrap().remove(&req.pty_id);
+                    self.unproved.lock().remove(&req.pty_id);
                 } else {
-                    self.unproved.lock().unwrap().remove(&req.pty_id);
+                    self.unproved.lock().remove(&req.pty_id);
                 }
             }
         }
@@ -1373,7 +1367,7 @@ impl PtySubmitter {
         }
 
         if !tail.is_empty() && !req.press_only {
-            self.unproved.lock().unwrap().insert(
+            self.unproved.lock().insert(
                 req.pty_id.clone(),
                 UnprovedSend {
                     tail,
@@ -1442,29 +1436,28 @@ mod tests {
         fn prompt_seen(&self, _agent_id: &str, since_ms: u64, tail: &str) -> bool {
             self.prompts
                 .lock()
-                .unwrap()
                 .iter()
                 .any(|(at, t)| *at >= since_ms && tail_matches(t, tail))
         }
         fn activity_seen(&self, _agent_id: &str, since_ms: u64) -> bool {
-            let at = *self.activity_at.lock().unwrap();
+            let at = *self.activity_at.lock();
             at > 0 && at >= since_ms
         }
         fn event_seen(&self, _agent_id: &str, since_ms: u64, events: &[&str]) -> bool {
             if events.contains(&"UserPromptSubmit") {
-                self.prompts.lock().unwrap().iter().any(|(at, _)| *at >= since_ms)
+                self.prompts.lock().iter().any(|(at, _)| *at >= since_ms)
             } else {
                 false
             }
         }
         fn ask_open(&self, _agent_id: &str) -> bool {
-            *self.ask.lock().unwrap()
+            *self.ask.lock()
         }
         fn compact_running_since(&self, _: &str, _: u64, _: u64, _: u64) -> u64 {
-            *self.compacting_since.lock().unwrap()
+            *self.compacting_since.lock()
         }
         fn turn_open(&self, _agent_id: &str, _now_ms: u64) -> bool {
-            *self.turn_open_flag.lock().unwrap()
+            *self.turn_open_flag.lock()
         }
     }
 
@@ -1489,7 +1482,7 @@ mod tests {
         ) -> Pin<Box<dyn Future<Output = Option<TerminalProbeReply>> + Send + 'a>> {
             Box::pin(async move {
                 let idx = self.calls.fetch_add(1, Ordering::SeqCst);
-                let guard = self.replies.lock().unwrap();
+                let guard = self.replies.lock();
                 if guard.is_empty() {
                     None
                 } else {
@@ -1576,9 +1569,8 @@ Trust  New hook - review required";
                     hooks_clone
                         .prompts
                         .lock()
-                        .unwrap()
                         .push((at, prompt_tail("run cargo test now")));
-                    *hooks_clone.activity_at.lock().unwrap() = at;
+                    *hooks_clone.activity_at.lock() = at;
                 },
             )
             .await
@@ -1710,7 +1702,7 @@ Trust  New hook - review required";
         });
         let submitter = PtySubmitter::with_timings(mgr.clone(), SubmitTimings::fast_for_test());
         let hooks = MockHooks::new();
-        *hooks.activity_at.lock().unwrap() = u64::MAX;
+        *hooks.activity_at.lock() = u64::MAX;
         let res = submitter
             .submit_with_context(
                 PtySubmitRequest {
@@ -1791,7 +1783,6 @@ Trust  New hook - review required";
         hooks
             .prompts
             .lock()
-            .unwrap()
             .push((u64::MAX, prompt_tail("do work")));
         let first = submitter
             .submit_with_context(
@@ -1836,7 +1827,7 @@ Trust  New hook - review required";
         assert_eq!(dup.outcome, "held");
         assert_eq!(dup.reason.as_deref(), Some("duplicate-recent"));
 
-        *hooks.turn_open_flag.lock().unwrap() = true;
+        *hooks.turn_open_flag.lock() = true;
         let open_turn = submitter
             .submit_with_context(
                 PtySubmitRequest {
@@ -1861,7 +1852,7 @@ Trust  New hook - review required";
         assert_eq!(open_turn.reason.as_deref(), Some("turn-open"));
 
         submitter.forget_pty("pty-a4");
-        assert!(submitter.recent_submits.lock().unwrap().is_empty());
+        assert!(submitter.recent_submits.lock().is_empty());
         let _ = mgr.kill("pty-a4");
     }
 
@@ -1873,6 +1864,8 @@ Trust  New hook - review required";
         assert_eq!(credit_exhausted_in_tail(smart).as_deref(), Some("7:05 pm"));
         let limit_reached = "\x1b[2JAI_APICallError: Free usage limit reached. Free models work in OpenCode.";
         assert_eq!(credit_exhausted_in_tail(limit_reached).as_deref(), Some(""));
+        let md_limits_false_pos = "\x1b[2J$ md-limits\nusage limit: 0/100\nBeam Free · ctrl+p cmd";
+        assert_eq!(credit_exhausted_in_tail(md_limits_false_pos), None);
         assert_eq!(credit_exhausted_in_tail("nothing about credits here"), None);
     }
 
@@ -1904,7 +1897,7 @@ Trust  New hook - review required";
 
         let submitter = PtySubmitter::with_timings(mgr.clone(), SubmitTimings::fast_for_test());
         let hooks = MockHooks::new();
-        *hooks.compacting_since.lock().unwrap() = 1;
+        *hooks.compacting_since.lock() = 1;
 
         let res = submitter
             .submit_with_context(

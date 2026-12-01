@@ -7,6 +7,7 @@ members = [
     "crates/md-hive",
     "crates/md-git",
     "crates/md-integrations",
+    "crates/md-providers",
     "crates/md-server",
 ]
 
@@ -35,5 +36,6 @@ trash = "5"
 regex = "1"
 base64 = "0.22"
 chacha20poly1305 = "0.10"
+parking_lot = "0.12"
 sha2 = "0.10"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

@@ -105,7 +105,7 @@ fn file_parts(file: &Value) -> HashSet<String> {
 
 fn find_agent_card(state: &AppState, agent_id: &str) -> Option<Map<String, Value>> {
     let home = state.harness_home();
-    if let Some(snap) = state.roster.lock().unwrap().read(home.as_deref()) {
+    if let Some(snap) = state.roster.lock().read(home.as_deref()) {
         for a in snap.agents.iter().chain(snap.archived.iter()) {
             if a.get("id").and_then(|v| v.as_str()) == Some(agent_id)
                 && let Some(obj) = a.as_object()
@@ -115,7 +115,7 @@ fn find_agent_card(state: &AppState, agent_id: &str) -> Option<Map<String, Value
         }
     }
     state.sync_hive_home();
-    let reg = state.hive.lock().unwrap().registry();
+    let reg = state.hive.lock().registry();
     reg.get("agents")
         .and_then(|a| a.get(agent_id))
         .and_then(|v| v.as_object())
@@ -167,7 +167,7 @@ pub(crate) fn plan_agent_file_changes(
 ) -> Vec<Value> {
     let parts = file_parts(file);
     let existing = agent_id.and_then(|id| find_agent_card(state, id));
-    let cfg = state.config.lock().unwrap().read();
+    let cfg = state.config.lock().read();
     let agent_id_str = agent_id.unwrap_or("");
 
     let mut changes = Vec::new();
@@ -499,7 +499,7 @@ pub(crate) fn collect_template_accept_ids(state: &AppState, file: &Value) -> Vec
 }
 
 pub(crate) fn forget_template_temp_rows(state: &AppState, agent_id: &str) {
-    let mut cfg_store = state.config.lock().unwrap();
+    let mut cfg_store = state.config.lock();
     let cur = cfg_store.read();
     let mut patch = Map::new();
     for key in ["agentMcp", "agentCustomMcp", "agentSkills", "agentSkillsOff", "tokenLimits"] {
@@ -571,7 +571,7 @@ pub(crate) fn apply_agent_file_sync(
         if accepted.contains("configs:tokenLimit")
             && let Some(tl) = c.get("tokenLimit").cloned()
         {
-            let mut cfg_store = state.config.lock().unwrap();
+            let mut cfg_store = state.config.lock();
             let cur = cfg_store.read();
             let mut limits = cur
                 .extra
@@ -614,7 +614,7 @@ pub(crate) fn apply_agent_file_sync(
         .cloned()
         .collect();
     if !mcp_ids.is_empty() {
-        let mut cfg_store = state.config.lock().unwrap();
+        let mut cfg_store = state.config.lock();
         let cur = cfg_store.read();
         let mut all_mcp = cur
             .extra
@@ -648,7 +648,7 @@ pub(crate) fn apply_agent_file_sync(
         .cloned()
         .collect();
     if !skill_ids.is_empty() {
-        let mut cfg_store = state.config.lock().unwrap();
+        let mut cfg_store = state.config.lock();
         let cur = cfg_store.read();
         let mut all_skills = cur
             .extra
@@ -701,7 +701,7 @@ pub(crate) fn apply_agent_file_sync(
             }
         }
         if !to_add.is_empty() {
-            let mut cfg_store = state.config.lock().unwrap();
+            let mut cfg_store = state.config.lock();
             let cur = cfg_store.read();
             let mut missions = cur
                 .extra
@@ -718,7 +718,7 @@ pub(crate) fn apply_agent_file_sync(
         }
     }
 
-    if let Ok(val) = serde_json::to_value(state.config.lock().unwrap().read()) {
+    if let Ok(val) = serde_json::to_value(state.config.lock().read()) {
         state.emit("config:changed", val);
     }
 
@@ -743,7 +743,7 @@ async fn agent_file_export(
         .and_then(|v| v.as_str())
         .unwrap_or(&req.agent_id)
         .to_string();
-    let cfg = state.config.lock().unwrap().read();
+    let cfg = state.config.lock().read();
     let parts: Vec<String> = if req.parts.is_empty() {
         vec!["configs".to_string(), "mcpServers".to_string(), "skills".to_string()]
     } else {
@@ -848,7 +848,7 @@ async fn agent_file_skill_choices(
     State(state): State<AppState>,
 ) -> Json<Value> {
     let mut out = Vec::new();
-    let cfg = state.config.lock().unwrap().read();
+    let cfg = state.config.lock().read();
     if let Some(custom) = cfg.extra.get("installedSkills").and_then(|v| v.as_array()) {
         for s in custom {
             if let Some(name) = s.get("name").and_then(|v| v.as_str()) {

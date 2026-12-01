@@ -162,7 +162,7 @@ fn update_avatars(
     state: &AppState,
     update: impl FnOnce(&mut Vec<Value>) -> Result<Option<String>, &'static str>,
 ) -> Result<Value, String> {
-    let mut store = state.config.lock().unwrap();
+    let mut store = state.config.lock();
     let cfg = store.read();
     let mut avatars = cfg
         .extra
@@ -325,8 +325,8 @@ async fn patch_look(State(state): State<AppState>, Json(req): Json<LookInput>) -
         return Json(json!({ "ok": false, "error": "invalid look" }));
     };
     let home = state.harness_home();
-    let mut roster = state.roster.lock().unwrap();
-    let mut hive = state.hive.lock().unwrap();
+    let mut roster = state.roster.lock();
+    let mut hive = state.hive.lock();
     hive.set_home(home.clone());
     if let Some(mut snapshot) = roster.read(home.as_deref())
         && let Some(agent) = snapshot

@@ -3,6 +3,7 @@
 
 use md_core::CoreError;
 use md_core::damaged::{DamagedFiles, IntegrityIssue, JsonShape, ReadOutcome};
+use md_core::repo_fs::{atomic_write_json, is_safe_id, read_json_dir};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -1024,41 +1025,6 @@ fn finish_outbox_delivery(
     fs::rename(source.path(), archive)?;
     let _ = fs::remove_dir_all(job);
     Ok(Some(val))
-}
-
-fn atomic_write_json(path: &Path, val: &Value) -> Result<(), CoreError> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_string_pretty(val)?)?;
-    fs::rename(&tmp, path)?;
-    Ok(())
-}
-
-fn read_json_dir(dir: &Path) -> Vec<Value> {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut files: Vec<_> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("json"))
-        .collect();
-    files.sort();
-    files
-        .into_iter()
-        .filter_map(|p| fs::read_to_string(p).ok())
-        .filter_map(|raw| serde_json::from_str::<Value>(&raw).ok())
-        .collect()
-}
-
-fn is_safe_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 80
-        && id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
 }
 
 pub const HIVE_IGNORE_LINES: &[&str] = &[

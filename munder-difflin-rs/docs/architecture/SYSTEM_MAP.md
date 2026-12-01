@@ -1,0 +1,39 @@
+# System Map — Crate & Module Ownership
+
+> **Rule:** Every concern has **one** home. Before creating a helper or modifying behavior, check who owns it below so we never duplicate timers, queues, provider rules, or state files across crates or frontend JS.
+
+---
+
+## Workspace Crates (`Cargo.toml`)
+
+| Crate / Path | Single Responsibility | Owned Primitives / Data | "Do Not Duplicate Here" Boundaries |
+|---|---|---|---|
+| `crates/md-core` | Pure workspace primitives & shared domain types (`config`, `repo_fs`, `floor_box`, `damaged`, `time`, `domain`) | `CoreError`, `AppConfig`, `now_ms()`, `is_safe_id()`, `atomic_write_*()`, `read_json_dir()`, `ProviderKind`, `AgentFsmState`, `TaskStatus`, `FlowNodeHealth`, `FlowTrace` | No HTTP/Axum handlers, no PTY process spawning, no CLI-specific flags |
+| `crates/md-db` | SQLite persistence for `harness.db` (and target home for provider DB readers) | `PersistStore`, `DbError`, `CommandHistoryEntry` | Do not scatter raw `rusqlite::Connection` calls in `md-server` HTTP handlers |
+| `crates/md-git` | Async/sync Git repo inspection, status, commits, branch comparison, worktree creation & strict cleanup | `GitBranchInfo`, `GitStatus`, `add_worktree_sync`, `try_remove_worktree_strict_sync` | Do not shell out to `git` ad-hoc from unrelated modules |
+| `crates/md-hive` | Multi-agent domain logic: registry, inbox/outbox routing, task DAG (`dag.rs`), supervisor FSM & watchdog (`supervisor.rs`), hooks (`hooks.rs`), circuit breaker, switch/clear, wake filing, agent control, memory & KG | `HiveManager`, `HookEngine`, `AgentSupervisor`, `evaluate_dispatch_preflight`, `CircuitBreaker`, `AgentControlState`, `WakeFiling`, `SwitchClear`, `AskedCompact` | No direct PTY byte injection or HTTP routes; keep pure "Functional Core" |
+| `crates/md-providers` | Single source of truth for CLI versions, isolation, capabilities, log hygiene, quota parsing, and structured NDJSON runners (`adapter.rs`, `isolation.rs`, `log_hygiene.rs`, `quota.rs`, `runner.rs`) | `ProviderRegistry`, `ProviderCapabilities`, `plan_*_isolation`, `rotate_log_if_needed`, `collect_log_health`, `build_structured_command`, `parse_structured_event_line` | All CLI flag, hook schema, MCP format, and quota wording differences belong here |
+| `crates/md-integrations` | Write-only secrets store, REST integration broker, webhooks, local file share, voice (`puck`) | `SecretStore`, `IntegrationBroker`, webhook/file-share managers | Note: **Broker REST integrations (`state.broker`) != Provider MCP servers** (`opencode.json` / `config.toml` / `mcp_config.json`) |
+| `crates/md-pty` | Cross-platform PTY lifecycle, output tailing, prompt box/screen probing, safe prompt submission (`manager.rs`, `submitter.rs`) | `PtyManager`, `PtySubmitter`, `SubmitTimings`, screen/encoding helpers | Provider specifics delegate through `md-providers`; uses non-poisoning `parking_lot::Mutex` |
+| `crates/md-server` | HTTP (`axum`) API (`src/lib.rs`, tiny 4-line `src/main.rs`, `src/error.rs`), `/ws/events` & `/ws/pty/:id`, hive routes & background pollers (`routes_hive.rs`, `hive_poller.rs`), diagnostics (`routes_diagnostics.rs`), structured runner (`worker_runner.rs`), office bootstrap (`hive_bootstrap.rs`), integration tests (`tests/server_integration.rs`) | `AppState` (`parking_lot::Mutex`), `ApiError`, `spawn_hive_poller`, `/api/v1/diagnostics/*`, `/api/v1/providers`, `/api/v1/agents/{id}/recover`, `/hook/:id` | Keep business logic in `md-hive` / `md-providers` / `md-core` / `md-db`; route files stay thin shells |
+| `web/` | Browser UI, `window.cth` bridge (`cth-web.js`), and modular named ES modules (`web/src/{api-client,diagnostics-store,queue-guard,advance-flow,app}.js`) | Advance Tab 8-node health graph, Hop traces, two-way recovery controls, PixiJS office floor (`assets/*`) | Must NOT independently schedule wakes, queue `/compact` behind user prompts, or hardcode provider feature lists |
+| `/Users/altan/Documents/transition/Munder Difflin.app` | Historical Electron binary (`0.5.10`) containing `app.asar` (`9,431` compiled files, `0` `.ts`/`.map` sources) | Reference resources/sprites only | Do not treat as source repo; UI contract lives in `web/cth-web.js` |
+
+---
+
+## Core Runtime Files Inside an Active Office (`$HIVE_ROOT`)
+- `hive/registry.json` — Durable roster metadata for all agents (`id`, `name`, `role`, `provider`, `cwd`, `archived`, `stopped`).
+- `hive/fleet.json` — Live operational snapshot (status, breaker level, tokens, context, inbox count).
+- `hive/tasks.json` — Structured Kanban/DAG task ledger (`id`, `title`, `status`, `assignee`, `humanQA`, target `dependsOn` / `requiresMcp`).
+- `hive/board.md` — Human-readable board owned by `god`.
+- `hive/agents/<id>/{inbox, inbox/.done, outbox, outbox/.sent, spawn-requests, memory.md}` — File-backed inter-agent messaging.
+- `hive/spawn-requests/` & `hive/hire-requests/` — Ephemeral worker & persistent specialist request queues.
+- `hive/log.jsonl` & `hive/crashes/` — Structured hive audit events & abnormal exit dumps (subject to rotation/retention).
+
+---
+
+## Refactoring Migration Targets (Roadmapped)
+1. **Phase 1:** Introduce `ProviderAdapter` (new `crates/md-providers` or `md-core`+`md-pty` adapter module) to remove provider scatter across the 12 current Rust files + JS.
+2. **Phase 2:** Move queue/wake/compaction control out of `web/assets/index--nBMM_aP.js` into a single Rust Supervisor (`md-hive`) + expose `/api/v1/diagnostics/flow` & `system:flowHealth` WS events.
+3. **Phase 3:** Add Rust-enforced `dependsOn` / `requiresMcp` / `humanQA` blocking, headless `hire-requests/`, `isolate` worktree/cwd locking, and structured JSON runners (`opencode run --format json`, `codex exec --json`, `agy --output-format stream-json`).
+4. **Phase 4:** Replace hashed `web/assets/index--nBMM_aP.js` monolith with clean named JS modules (`app.js`, `advance-flow.js`, etc.) built over `web/cth-web.js`.

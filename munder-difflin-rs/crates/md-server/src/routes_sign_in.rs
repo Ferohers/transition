@@ -1,6 +1,7 @@
 //! Browser-guided authentication using Antigravity's native terminal login.
 
 use crate::{routes_usage_memory_kg::AntigravityLimitsCache, state::AppState};
+use parking_lot::Mutex;
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
@@ -13,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     path::{Path as FsPath, PathBuf},
     process::Stdio,
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::Duration,
 };
 use tokio::{
@@ -57,7 +58,7 @@ enum Command {
 
 impl SignIn {
     fn update(&self, id: Uuid, status: Status) {
-        if let Some(attempt) = self.0.lock().unwrap().as_mut().filter(|a| a.id == id) {
+        if let Some(attempt) = self.0.lock().as_mut().filter(|a| a.id == id) {
             attempt.status = status;
         }
     }
@@ -181,7 +182,7 @@ async fn start(
     let Some(cwd) = state.harness_home().filter(|p| p.is_dir()) else {
         return Json(serde_json::json!({"error":"Set up the office workspace first."}));
     };
-    let mut active = sign_in.0.lock().unwrap();
+    let mut active = sign_in.0.lock();
     if active.as_ref().is_some_and(|a| !a.commands.is_closed()) {
         return Json(
             serde_json::json!({"error":"Another Antigravity sign-in is running. Finish it or wait for it to expire."}),
@@ -208,7 +209,7 @@ async fn start(
 }
 
 async fn status(Extension(sign_in): Extension<SignIn>, Path(id): Path<Uuid>) -> Json<Status> {
-    let active = sign_in.0.lock().unwrap();
+    let active = sign_in.0.lock();
     Json(
         active
             .as_ref()
@@ -228,7 +229,7 @@ async fn submit(
     Path(id): Path<Uuid>,
     Json(input): Json<Code>,
 ) -> Json<Status> {
-    let mut active = sign_in.0.lock().unwrap();
+    let mut active = sign_in.0.lock();
     let Some(attempt) = active.as_mut().filter(|a| a.id == id) else {
         return Json(Status::new("expired"));
     };
@@ -250,7 +251,7 @@ async fn submit(
 }
 
 async fn cancel(Extension(sign_in): Extension<SignIn>, Path(id): Path<Uuid>) -> Json<Status> {
-    let mut active = sign_in.0.lock().unwrap();
+    let mut active = sign_in.0.lock();
     let Some(attempt) = active.as_mut().filter(|a| a.id == id) else {
         return Json(Status::new("expired"));
     };
@@ -316,7 +317,7 @@ mod tests {
         let sign_in = SignIn::default();
         let id = Uuid::new_v4();
         let (tx, rx) = mpsc::channel(2);
-        *sign_in.0.lock().unwrap() = Some(Attempt {
+        *sign_in.0.lock() = Some(Attempt {
             id,
             status: Status::new("starting"),
             commands: tx.clone(),
@@ -324,7 +325,7 @@ mod tests {
         let task = tokio::spawn(run_login(script, dir.clone(), sign_in.clone(), id, rx));
         tokio::time::timeout(Duration::from_secs(3), async {
             loop {
-                if sign_in.0.lock().unwrap().as_ref().unwrap().status.phase == "approval" {
+                if sign_in.0.lock().as_ref().unwrap().status.phase == "approval" {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;

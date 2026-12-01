@@ -112,7 +112,7 @@ async fn pending(State(state): State<AppState>) -> Json<Option<Pending>> {
 
 async fn acknowledge(State(state): State<AppState>, Path(id): Path<String>) -> Json<Value> {
     let result = state.harness_home().is_some_and(|home| {
-        let _hive = state.hive.lock().unwrap();
+        let _hive = state.hive.lock();
         let location = requests(&home).join(".workbench.json");
         decode::<Pending>(&location, REQUEST_LIMIT).is_ok_and(|item| item.id == id)
             && fs::remove_file(location).is_ok()
@@ -165,7 +165,7 @@ fn patch_open_request(state: &AppState, path: &FsPath, id: &str, req: &Request) 
     };
     let location = path.join(".workbench.json");
     {
-        let _hive = state.hive.lock().unwrap();
+        let _hive = state.hive.lock();
         if location.exists() {
             let current: Pending = decode(&location, REQUEST_LIMIT)?;
             ensure!(
@@ -397,7 +397,7 @@ fn validate_office(files: &BTreeMap<String, Vec<u8>>) -> Result<Value> {
         let iw = u32::from_be_bytes(image[16..20].try_into()?) as u64;
         let ih = u32::from_be_bytes(image[20..24].try_into()?) as u64;
         ensure!(
-            iw % cell == 0 && ih % cell == 0,
+            iw.is_multiple_of(cell) && ih.is_multiple_of(cell),
             "Tile sheets must contain whole cells."
         );
         tile_count += iw / cell * (ih / cell);
@@ -669,7 +669,7 @@ fn finish(state: &AppState, directory: &FsPath, source: &FsPath, result: Receipt
         write_json(&archive, &result)?;
     }
     if let Some(agent) = &result.agent {
-        let (message, fresh) = state.hive.lock().unwrap().save_message(
+        let (message, fresh) = state.hive.lock().save_message(
             json!({
                 "id":format!("simulation-{}",result.id), "to":agent, "act":"inform",
                 "subject":result.subject, "body":result.message

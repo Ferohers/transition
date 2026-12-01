@@ -145,12 +145,7 @@ pub struct DirWriteCheck {
     pub error: Option<String>,
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
+use md_core::time::now_ms;
 
 pub(crate) fn tar_bin() -> &'static str {
     if Path::new("/usr/bin/tar").is_file() {
@@ -168,7 +163,7 @@ fn default_backups_dir(state: &AppState) -> PathBuf {
 
 fn backups_dir_with_flag(state: &AppState) -> (PathBuf, bool) {
     let custom = {
-        let mut store = state.config.lock().unwrap();
+        let mut store = state.config.lock();
         store
             .read()
             .extra
@@ -388,10 +383,10 @@ fn copy_dir_filtered(
     Ok(())
 }
 
-pub(crate) struct ScratchDir(pub(crate) PathBuf, bool);
+pub struct ScratchDir(pub PathBuf, bool);
 
 impl ScratchDir {
-    pub(crate) fn new(parent: &Path, purpose: &str) -> std::io::Result<Self> {
+    pub fn new(parent: &Path, purpose: &str) -> std::io::Result<Self> {
         fs::create_dir_all(parent)?;
         let path = parent.join(format!(".md-{purpose}-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&path)?;
@@ -422,7 +417,7 @@ struct RestoreSwap {
 }
 
 impl RestoreSwap {
-    fn new(live: PathBuf, saved: PathBuf, candidate: PathBuf) -> std::io::Result<Self> {
+    pub fn new(live: PathBuf, saved: PathBuf, candidate: PathBuf) -> std::io::Result<Self> {
         let had_previous = optional_metadata(&live)?.is_some();
         let incoming = optional_metadata(&candidate)?.map(|_| candidate);
         Ok(Self {
@@ -637,13 +632,13 @@ fn list_backups_on_disk(dir: &Path) -> Vec<BackupSummary> {
 fn stop_all_runtime(state: &AppState) -> usize {
     let ptys = state.pty.list();
     let live_workers = {
-        let mut workers = state.workers.lock().unwrap();
+        let mut workers = state.workers.lock();
         let count = workers.len();
         workers.clear();
         count
     };
-    *state.hire_inflight.lock().unwrap() = None;
-    state.codex_waiting.lock().unwrap().clear();
+    *state.hire_inflight.lock() = None;
+    state.codex_waiting.lock().clear();
     state.pty.kill_all();
     for p in &ptys {
         let agent_id = p.id.strip_prefix("pty-").unwrap_or(&p.id);
@@ -667,7 +662,7 @@ async fn backup_status(State(state): State<AppState>) -> Json<Value> {
     let default_dir = default_backups_dir(&state);
     let dir_check = check_dir_writable(&bdir, is_custom);
     let ptys = state.pty.list();
-    let workers = state.workers.lock().unwrap().clone();
+    let workers = state.workers.lock().clone();
     let running_ptys: Vec<String> = ptys.iter().map(|p| p.id.clone()).collect();
     let running_count = running_ptys.len().max(workers.len());
     let home = state.harness_home();
@@ -713,7 +708,7 @@ async fn backup_set_dir(
         }));
     }
     {
-        let mut store = state.config.lock().unwrap();
+        let mut store = state.config.lock();
         if let Err(err) = store.update(serde_json::json!({ "backupDir": stored_val })) {
             return Json(serde_json::json!({ "ok": false, "error": err.to_string() }));
         }
@@ -765,7 +760,7 @@ fn backup_create_inner(
         })));
     }
     let ptys = state.pty.list();
-    let running_count = ptys.len().max(state.workers.lock().unwrap().len());
+    let running_count = ptys.len().max(state.workers.lock().len());
     if running_count > 0 && !req.stop_first {
         return Ok(Json(serde_json::json!({
             "ok": false,
@@ -788,7 +783,7 @@ fn backup_create_inner(
         0
     };
 
-    state.db.lock().unwrap().checkpoint_truncate()?;
+    state.db.lock().checkpoint_truncate()?;
     let stage = ScratchDir::new(&std::env::temp_dir(), "backup")?;
     let stage_data = stage.0.join("data");
     let stage_home = stage.0.join("home");
@@ -821,7 +816,7 @@ fn backup_create_inner(
         }
     }
 
-    let cfg = state.config.lock().unwrap().read();
+    let cfg = state.config.lock().read();
     let harness_home_str = cfg.harness_home;
     let god_name = cfg
         .extra
@@ -1344,7 +1339,7 @@ async fn backup_inspect(
         .pty
         .list()
         .len()
-        .max(state.workers.lock().unwrap().len());
+        .max(state.workers.lock().len());
     Json(serde_json::json!({
         "ok": true,
         "manifest": manifest,
@@ -1388,7 +1383,7 @@ fn backup_restore_inner(
         .pty
         .list()
         .len()
-        .max(state.workers.lock().unwrap().len());
+        .max(state.workers.lock().len());
     let target_dirty = target
         .as_deref()
         .map(inspect_dir_dirty)
@@ -1528,7 +1523,7 @@ fn backup_restore_inner(
 
     let temporary_db = PersistStore::open_in_memory()?;
     stop_all_runtime(state);
-    let mut live_db = state.db.lock().unwrap();
+    let mut live_db = state.db.lock();
     *live_db = temporary_db;
     let install = (|| -> anyhow::Result<PersistStore> {
         let mut swaps = Vec::new();
@@ -1595,45 +1590,44 @@ fn backup_restore_inner(
     }
     drop(live_db);
 
-    state.workers_history.lock().unwrap().clear();
-    state.ended_agents.lock().unwrap().clear();
-    state.integrations_activity.lock().unwrap().clear();
-    state.control.lock().unwrap().clear_all();
-    state.breaker.lock().unwrap().clear_all();
+    state.workers_history.lock().clear();
+    state.ended_agents.lock().clear();
+    state.integrations_activity.lock().clear();
+    state.control.lock().clear_all();
+    state.breaker.lock().clear_all();
     state.hooks.clear_all();
-    *state.wake_filing.lock().unwrap() = WakeFiling::new();
-    *state.switch_clear.lock().unwrap() = SwitchClear::new();
-    *state.codex_size.lock().unwrap() = CodexSizeClear::new();
-    *state.asked_compact.lock().unwrap() = AskedCompact::new();
+    *state.wake_filing.lock() = WakeFiling::new();
+    *state.switch_clear.lock() = SwitchClear::new();
+    *state.codex_size.lock() = CodexSizeClear::new();
+    *state.asked_compact.lock() = AskedCompact::new();
     state.hire_runner_ready.store(false, Ordering::Relaxed);
     {
-        let mut ide = state.ide.lock().unwrap();
+        let mut ide = state.ide.lock();
         ide.unsaved_count = 0;
         ide.open_files.clear();
     }
-    *state.config.lock().unwrap() = ConfigStore::new(&state.data_dir);
-    *state.webhooks.lock().unwrap() =
+    *state.config.lock() = ConfigStore::new(&state.data_dir);
+    *state.webhooks.lock() =
         md_integrations::webhooks::WebhookRegistry::open(Some(&state.data_dir));
-    *state.broker.lock().unwrap() =
+    *state.broker.lock() =
         md_integrations::secrets::IntegrationBroker::open(&state.data_dir);
     let workers_hist: Vec<Value> = fs::read_to_string(state.data_dir.join("workers-history.json"))
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
-    *state.workers_history.lock().unwrap() = workers_hist;
+    *state.workers_history.lock() = workers_hist;
 
     state.sync_config_runtime(&restored_cfg);
-    *state.roster.lock().unwrap() = RosterStore::new();
-    *state.hive.lock().unwrap() = HiveManager::new(None);
+    *state.roster.lock() = RosterStore::new();
+    *state.hive.lock() = HiveManager::new(None);
     state.sync_hive_home();
     if let Some(snap) = state
         .harness_home()
-        .and_then(|h| state.roster.lock().unwrap().read(Some(&h)))
+        .and_then(|h| state.roster.lock().read(Some(&h)))
     {
         let _ = state
             .hive
             .lock()
-            .unwrap()
             .sync_roster(&snap.agents, &snap.archived);
         crate::hive_bootstrap::sync_fleet_json(state);
     }

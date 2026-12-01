@@ -1,0 +1,186 @@
+//! Per-office environment & filesystem isolation plans grounded in verified CLI rules.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Computed environment variables, CLI flags, directories, and auth seed copies for one agent launch.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IsolationPlan {
+    pub env_vars: Vec<(String, String)>,
+    pub extra_args: Vec<String>,
+    pub dirs_to_create: Vec<PathBuf>,
+    pub seed_copies: Vec<(PathBuf, PathBuf)>,
+}
+
+/// Returns the user's global OpenCode SQLite database path (`~/.local/share/opencode/opencode.db`).
+pub fn global_opencode_db_path(user_home: Option<&Path>) -> Option<PathBuf> {
+    user_home.map(|h| h.join(".local/share/opencode/opencode.db"))
+}
+
+/// Returns the isolated per-office `opencode.log` path when `harness_home` is set,
+/// or falls back to `$XDG_DATA_HOME/opencode/log/opencode.log` / `~/.local/share/...`.
+pub fn opencode_log_path_for(harness_home: Option<&Path>, user_home: Option<&Path>) -> PathBuf {
+    if let Some(home) = harness_home {
+        return home.join(".runtime/opencode/data/opencode/log/opencode.log");
+    }
+    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|s| !s.is_empty()) {
+        return PathBuf::from(xdg).join("opencode/log/opencode.log");
+    }
+    if let Some(h) = user_home {
+        return h.join(".local/share/opencode/log/opencode.log");
+    }
+    PathBuf::from("opencode/log/opencode.log")
+}
+
+/// Plans per-agent `XDG_CONFIG_HOME` plus per-office `XDG_DATA_HOME` / `XDG_STATE_HOME` / `XDG_CACHE_HOME`
+/// isolation for OpenCode while preserving credentials via `OPENCODE_DB` and `mcp-auth.json`.
+pub fn plan_opencode_isolation(
+    harness_home: &Path,
+    agent_dir: &Path,
+    user_home: Option<&Path>,
+) -> IsolationPlan {
+    let runtime_root = harness_home.join(".runtime/opencode");
+    let data_home = runtime_root.join("data");
+    let state_home = runtime_root.join("state");
+    let cache_home = runtime_root.join("cache");
+    let xdg_config = agent_dir.join(".xdg-config");
+
+    let mut env_vars = vec![
+        (
+            "XDG_CONFIG_HOME".to_string(),
+            xdg_config.to_string_lossy().into_owned(),
+        ),
+        (
+            "XDG_DATA_HOME".to_string(),
+            data_home.to_string_lossy().into_owned(),
+        ),
+        (
+            "XDG_STATE_HOME".to_string(),
+            state_home.to_string_lossy().into_owned(),
+        ),
+        (
+            "XDG_CACHE_HOME".to_string(),
+            cache_home.to_string_lossy().into_owned(),
+        ),
+    ];
+
+    let mut seed_copies = Vec::new();
+    if let Some(global_db) = global_opencode_db_path(user_home) {
+        // Keep shared credential/account DB unless caller explicitly set OPENCODE_DB,
+        // while keeping logs, snapshots, repos, and tool-output strictly per-office under XDG_DATA_HOME.
+        env_vars.push((
+            "OPENCODE_DB".to_string(),
+            global_db.to_string_lossy().into_owned(),
+        ));
+    }
+    if let Some(h) = user_home {
+        let src_mcp_auth = h.join(".local/share/opencode/mcp-auth.json");
+        let dst_mcp_auth = data_home.join("opencode/mcp-auth.json");
+        if src_mcp_auth.is_file() && !dst_mcp_auth.exists() {
+            seed_copies.push((src_mcp_auth, dst_mcp_auth));
+        }
+    }
+
+    IsolationPlan {
+        env_vars,
+        extra_args: Vec::new(),
+        dirs_to_create: vec![
+            xdg_config.join("opencode"),
+            data_home.join("opencode/log"),
+            state_home.join("opencode"),
+            cache_home.join("opencode"),
+        ],
+        seed_copies,
+    }
+}
+
+/// Plans Codex isolation (`CODEX_HOME`, `CODEX_SQLITE_HOME`, and `--dangerously-bypass-hook-trust` when unattended).
+pub fn plan_codex_isolation(codex_home: &Path, bypass_hook_trust: bool) -> IsolationPlan {
+    let codex_str = codex_home.to_string_lossy().into_owned();
+    let mut extra_args = Vec::new();
+    if bypass_hook_trust {
+        extra_args.push("--dangerously-bypass-hook-trust".to_string());
+    }
+    IsolationPlan {
+        env_vars: vec![
+            ("CODEX_HOME".to_string(), codex_str.clone()),
+            ("CODEX_SQLITE_HOME".to_string(), codex_str),
+        ],
+        extra_args,
+        dirs_to_create: vec![codex_home.to_path_buf()],
+        seed_copies: Vec::new(),
+    }
+}
+
+/// Plans Antigravity (`agy`) per-office log file isolation via `--log-file`.
+pub fn plan_antigravity_isolation(harness_home: &Path, agent_id: &str) -> IsolationPlan {
+    let log_dir = harness_home.join(".runtime/antigravity/log");
+    let log_file = log_dir.join(format!("{agent_id}.log"));
+    IsolationPlan {
+        env_vars: Vec::new(),
+        extra_args: vec![
+            "--log-file".to_string(),
+            log_file.to_string_lossy().into_owned(),
+        ],
+        dirs_to_create: vec![log_dir],
+        seed_copies: Vec::new(),
+    }
+}
+
+/// Materializes directories and one-time credential/auth seed copies without overwriting caller overrides.
+pub fn apply_isolation_plan(
+    plan: &IsolationPlan,
+    env: &mut std::collections::HashMap<String, String>,
+    args: &mut Vec<String>,
+) {
+    for dir in &plan.dirs_to_create {
+        let _ = fs::create_dir_all(dir);
+    }
+    for (src, dst) in &plan.seed_copies {
+        if src.is_file() && !dst.exists() {
+            if let Some(parent) = dst.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let _ = fs::copy(src, dst);
+        }
+    }
+    for (k, v) in &plan.env_vars {
+        env.entry(k.clone()).or_insert_with(|| v.clone());
+    }
+    for flag in &plan.extra_args {
+        if !args.contains(flag) {
+            args.push(flag.clone());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opencode_isolation_keeps_logs_in_office_while_preserving_db() {
+        let home = PathBuf::from("/tmp/office-a");
+        let agent = home.join("hive/agents/god");
+        let user = PathBuf::from("/Users/tester");
+        let plan = plan_opencode_isolation(&home, &agent, Some(&user));
+
+        assert!(plan.env_vars.iter().any(|(k, v)| {
+            k == "XDG_DATA_HOME" && v == "/tmp/office-a/.runtime/opencode/data"
+        }));
+        assert!(plan.env_vars.iter().any(|(k, v)| {
+            k == "OPENCODE_DB" && v == "/Users/tester/.local/share/opencode/opencode.db"
+        }));
+        assert_eq!(
+            opencode_log_path_for(Some(&home), Some(&user)),
+            PathBuf::from("/tmp/office-a/.runtime/opencode/data/opencode/log/opencode.log")
+        );
+    }
+
+    #[test]
+    fn codex_isolation_precreates_home_and_adds_hook_trust_bypass() {
+        let plan = plan_codex_isolation(Path::new("/tmp/codex-w1"), true);
+        assert!(plan.dirs_to_create.contains(&PathBuf::from("/tmp/codex-w1")));
+        assert!(plan.extra_args.contains(&"--dangerously-bypass-hook-trust".to_string()));
+    }
+}

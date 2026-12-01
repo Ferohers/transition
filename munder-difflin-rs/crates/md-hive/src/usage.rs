@@ -154,12 +154,7 @@ fn as_u64(v: Option<&Value>) -> u64 {
     .unwrap_or(0)
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
+use md_core::time::now_ms;
 
 fn accumulate_line(line: &str, all: &mut AgentUsage, per_session: &mut HashMap<String, AgentUsage>) {
     if !line.contains("\"usage\"") {

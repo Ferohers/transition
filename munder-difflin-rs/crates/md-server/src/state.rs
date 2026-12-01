@@ -22,7 +22,8 @@ use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64};
-use std::sync::{Arc, Mutex};
+use parking_lot::Mutex;
+use std::sync::Arc;
 use tokio::sync::broadcast;
 
 #[derive(Debug, Clone, Serialize)]
@@ -101,6 +102,7 @@ pub struct WorkerRecord {
 #[derive(Clone)]
 pub struct AppState {
     pub opencode_ui_flag: Option<&'static str>,
+    pub provider_registry: Arc<md_providers::ProviderRegistry>,
     pub mounted_home: Option<PathBuf>,
     pub port: u16,
     pub data_dir: PathBuf,
@@ -115,6 +117,9 @@ pub struct AppState {
     pub codex_size: Arc<Mutex<CodexSizeClear>>,
     pub codex_waiting: Arc<Mutex<HashMap<String, crate::codex_folders::WaitingFolder>>>,
     pub asked_compact: Arc<Mutex<AskedCompact>>,
+    pub supervisor: Arc<Mutex<md_hive::supervisor::AgentSupervisor>>,
+    pub quota_paused_sessions: Arc<Mutex<HashSet<(String, String)>>>,
+    pub wake_failures: Arc<Mutex<HashMap<String, (u64, u32)>>>,
     pub hooks: HookEngine,
     pub pty: PtyManager,
     pub submitter: PtySubmitter,
@@ -147,7 +152,7 @@ impl AppState {
     }
 
     pub fn harness_home(&self) -> Option<PathBuf> {
-        let mut store = self.config.lock().unwrap();
+        let mut store = self.config.lock();
         store.read().harness_home.map(PathBuf::from)
     }
 
@@ -184,11 +189,24 @@ impl AppState {
 
     pub fn sync_hive_home(&self) {
         let home = self.harness_home();
-        self.hive.lock().unwrap().set_home(home);
+        self.hive.lock().set_home(home);
+    }
+
+    /// Resolves an agent's active provider via explicit metadata chain without
+    /// silently defaulting to `"claude"` unless `"claude"` is what is configured/installed.
+    pub fn resolve_agent_provider(&self, explicit_hint: Option<&str>, agent_id: &str) -> Option<String> {
+        let reg = self.hive.lock().registry();
+        let reg_agents = reg.get("agents").and_then(|v| v.as_object());
+        let cfg_extra = {
+            let mut store = self.config.lock();
+            store.read().extra
+        };
+        md_providers::resolve_provider_chain(explicit_hint, agent_id, reg_agents, Some(&cfg_extra))
+            .or_else(|| self.provider_registry.first_installed().map(ToString::to_string))
     }
 
     pub fn sync_config_runtime(&self, cfg: &md_core::config::HarnessConfig) {
-        self.breaker.lock().unwrap().configure_from_harness(cfg);
+        self.breaker.lock().configure_from_harness(cfg);
         let paused_ids: Vec<String> = match cfg.extra.get("autoDeliveryPausedAgents") {
             Some(serde_json::Value::Object(map)) => map
                 .iter()
@@ -202,7 +220,6 @@ impl AppState {
         };
         self.control
             .lock()
-            .unwrap()
             .replace_auto_delivery_pauses(&paused_ids);
     }
 }

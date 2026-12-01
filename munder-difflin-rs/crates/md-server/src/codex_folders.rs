@@ -18,7 +18,7 @@ use std::{
 const SETTINGS: [&str; 5] = ["config.toml", "hooks.json", "rules", "agents", "hooks"];
 
 #[derive(Clone, Serialize)]
-pub(crate) struct WaitingFolder {
+pub struct WaitingFolder {
     folder: String,
     loads: [FolderContents; 1],
 }
@@ -120,9 +120,9 @@ pub(crate) fn trusted_directories(
         .canonicalize()
         .map_err(|error| format!("Could not open the Codex working directory: {error}"))?;
     let folders = project_folders(&cwd)?;
-    let mut config = state.config.lock().unwrap();
+    let mut config = state.config.lock();
     let allowed = approved_folders(&config.read());
-    let mut waiting = state.codex_waiting.lock().unwrap();
+    let mut waiting = state.codex_waiting.lock();
     let mut needs_approval = false;
     for folder in &folders {
         if !allowed.contains(&folder.folder) {
@@ -140,12 +140,12 @@ pub(crate) fn trusted_directories(
 }
 
 async fn allowed(State(state): State<AppState>) -> Json<Vec<String>> {
-    Json(approved_folders(&state.config.lock().unwrap().read()))
+    Json(approved_folders(&state.config.lock().read()))
 }
 
 async fn waiting(State(state): State<AppState>) -> Json<Vec<WaitingFolder>> {
-    let allowed = approved_folders(&state.config.lock().unwrap().read());
-    let waiting = state.codex_waiting.lock().unwrap();
+    let allowed = approved_folders(&state.config.lock().read());
+    let waiting = state.codex_waiting.lock();
     let mut folders: Vec<_> = waiting
         .values()
         .filter(|entry| !allowed.contains(&entry.folder))
@@ -159,12 +159,12 @@ async fn allow(
     State(state): State<AppState>,
     Json(req): Json<FolderRequest>,
 ) -> Result<Json<Vec<String>>, StatusCode> {
-    let mut config = state.config.lock().unwrap();
+    let mut config = state.config.lock();
     let mut allowed = approved_folders(&config.read());
     if allowed.contains(&req.folder) {
         return Ok(Json(allowed));
     }
-    let mut waiting = state.codex_waiting.lock().unwrap();
+    let mut waiting = state.codex_waiting.lock();
     if !waiting.contains_key(&req.folder) {
         return Err(StatusCode::NOT_FOUND);
     }
@@ -180,7 +180,7 @@ async fn withdraw(
     State(state): State<AppState>,
     Json(req): Json<FolderRequest>,
 ) -> Result<Json<Vec<String>>, StatusCode> {
-    let mut config = state.config.lock().unwrap();
+    let mut config = state.config.lock();
     let mut allowed = approved_folders(&config.read());
     allowed.retain(|folder| folder != &req.folder);
     config

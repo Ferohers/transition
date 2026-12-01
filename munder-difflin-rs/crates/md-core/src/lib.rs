@@ -1,7 +1,9 @@
 pub mod config;
 pub mod damaged;
+pub mod domain;
 pub mod floor_box;
 pub mod repo_fs;
+pub mod time;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;

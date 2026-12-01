@@ -1,0 +1,24 @@
+# System Invariants — Rules That Must Never Break
+
+Every invariant below protects against a failure class already observed in this codebase. Breaking any invariant requires an explicit ADR update in `ARCHITECTURE_ROADMAP.md`.
+
+1. **Single Provider Truth (`No Scattered Match Branches`):**
+   - CLI flags, hook file generation, hook payload parsing, MCP config schemas, PTY readiness markers, compaction commands, and quota log parsers belong exclusively in the canonical `ProviderAdapter` contract defined from [docs/providers/PROVIDER_FACTS.md](../providers/PROVIDER_FACTS.md).
+2. **No Silent `"claude"` Fallback:**
+   - Resolving an agent or office provider must never silently default `.unwrap_or("claude")`. Always use `config.godProvider` / agent record / registry default, or return an explicit error/warning.
+3. **Single Queue & Compaction Authority:**
+   - Rust owns inbox routing, wake eligibility, and context compaction/clear scheduling. Pre-turn maintenance (`/compact`, `/clear`) runs on a control lane and must **never** stack inside the same UI `QUEUED` list behind boot prompts (`YOU ARE THE ORCHESTRATOR...`) or human messages.
+4. **Respect `humanQA` & Sequential Stage Gates (`dependsOn` / `requiresMcp`):**
+   - When a card is blocked waiting on `humanQA` or missing a required MCP/integration, downstream dependent work MUST NOT launch. Answering or dismissing `humanQA` updates `tasks.json` and immediately wakes the owning orchestrator/agent.
+5. **Per-Office Isolation & Bounded Log Growth:**
+   - Providers supporting data/config isolation (`XDG_DATA_HOME` / `OPENCODE_DB`, `CODEX_HOME` / `CODEX_SQLITE_HOME`, `agy --settings` + `--log-file`, `CLAUDE_CONFIG_DIR`) must keep logs and session DBs isolated per office, with rotation/size caps so global logs (`opencode.log`, `hive/log.jsonl`) never grow past 100k lines unchecked.
+6. **Fail-Safe Worktree & CWD Concurrency (`isolate`):**
+   - When `isolate: true` targets a non-Git workspace directory, concurrent active workers must be serialized or explicitly warned on conflicting `cwd`; for Git repos, downstream dependent tasks wait until unmerged worktree branches integrate or resolve.
+7. **Quota & Circuit-Breaker Recovery Is Two-Way:**
+   - Hitting provider quota (`Free usage limit reached`) or a token breaker (`BreakerAction::Stop`) must block affected tasks cleanly, notify `god`/`human` with actionable options, and clear its pause latch once the user/orchestrator switches model or retries—never remain a silent permanent dead-end.
+8. **`god` Self-Health Is Never Ignored:**
+   - Abnormal exit, hang, or quota halt on `god` must pause new downstream temp dispatches and surface a direct alert in the `human` Inbox + Advance Tab.
+9. **No Duplicated Core Utilities or `.unwrap()` Sprawl in New Code:**
+   - Use `md_core::time::now_ms()`, `md_core::repo_fs::{is_safe_id, atomic_write_string, atomic_write_json, read_json_dir}`, and typed `Result` error propagation (`thiserror` / `IntoResponse`) in all new/refactored modules.
+10. **Facts Before Code, Verification Before Done:**
+    - Never assume CLI flags or hook formats; verify against [PROVIDER_FACTS.md](../providers/PROVIDER_FACTS.md) and pass all relevant Tier 1–3 checks in [ARCHITECTURE_ROADMAP.md](../../ARCHITECTURE_ROADMAP.md) Section 7.

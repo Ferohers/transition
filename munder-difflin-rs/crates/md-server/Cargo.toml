@@ -14,6 +14,7 @@ serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 anyhow.workspace = true
+parking_lot.workspace = true
 uuid.workspace = true
 base64.workspace = true
 chrono.workspace = true
@@ -30,6 +31,7 @@ md-db = { path = "../md-db" }
 md-git = { path = "../md-git" }
 md-hive = { path = "../md-hive" }
 md-integrations = { path = "../md-integrations" }
+md-providers = { path = "../md-providers" }
 md-pty = { path = "../md-pty" }
 
 [dev-dependencies]

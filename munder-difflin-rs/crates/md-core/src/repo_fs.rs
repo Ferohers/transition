@@ -541,6 +541,42 @@ fn walk_search(
     }
 }
 
+/// Atomically writes UTF-8 text to `path` via a sibling `.tmp` file + rename.
+pub fn atomic_write_string(path: &Path, content: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = PathBuf::from(format!("{}.tmp", path.display()));
+    fs::write(&tmp, content)?;
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+/// Atomically writes pretty-formatted JSON to `path` via a sibling `.tmp` file + rename.
+pub fn atomic_write_json(path: &Path, val: &serde_json::Value) -> Result<(), crate::CoreError> {
+    let text = serde_json::to_string_pretty(val)?;
+    atomic_write_string(path, &text)?;
+    Ok(())
+}
+
+/// Reads and parses all `.json` files in `dir` sorted by filename.
+pub fn read_json_dir(dir: &Path) -> Vec<serde_json::Value> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<_> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("json"))
+        .collect();
+    files.sort();
+    files
+        .into_iter()
+        .filter_map(|p| fs::read_to_string(p).ok())
+        .filter_map(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .collect()
+}
+
 fn mime_for_path(path: &Path) -> &'static str {
     match path
         .extension()

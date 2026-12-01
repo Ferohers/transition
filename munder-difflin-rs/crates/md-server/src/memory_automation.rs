@@ -1,6 +1,7 @@
 //! Office memory housekeeping. MemPalace receives only staged memory documents.
 
 use crate::state::AppState;
+use parking_lot::Mutex;
 use axum::{
     Json, Router,
     extract::{Query, State},
@@ -19,7 +20,7 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     process::Stdio,
-    sync::{Arc, LazyLock, Mutex},
+    sync::{Arc, LazyLock},
     time::{Duration, SystemTime},
 };
 
@@ -303,7 +304,7 @@ fn scrub(state: &AppState, text: &str) -> String {
         r#"(?i)(?:sk-(?:proj-|ant-)?[a-z0-9_-]{16,}|gh[pousr]_[a-z0-9]{20,}|AIza[a-z0-9_-]{30,}|(?:access[_-]?token|api[_-]?key|password|client[_-]?secret)\s*[:=]\s*["']?[^\s"']{8,})"#
     ).unwrap()
     });
-    let known = state.secrets.lock().unwrap().redact_text(text);
+    let known = state.secrets.lock().redact_text(text);
     TOKENS.replace_all(&known, "[REDACTED]").into_owned()
 }
 
@@ -538,7 +539,7 @@ async fn run(job: Job, state: &AppState, home: &Path, cfg: HarnessConfig) -> Run
         let dir = entry.path();
         scoped_dirs.insert(id.clone());
         if reflect_enabled {
-            let _documents = state.memory.documents.lock().unwrap();
+            let _documents = state.memory.documents.lock();
             match reflect(&dir) {
                 Ok(true) => report.archived += 1,
                 Ok(false) => (),
@@ -693,7 +694,7 @@ fn enqueue(state: AppState, job: Job) -> Result<(), &'static str> {
     let Ok(maintenance) = state.maintenance.clone().try_read_owned() else {
         return Err("Workspace maintenance is in progress.");
     };
-    let cfg = state.config.lock().unwrap().read();
+    let cfg = state.config.lock().read();
     let Some(home) = cfg
         .harness_home
         .as_deref()
@@ -706,7 +707,7 @@ fn enqueue(state: AppState, job: Job) -> Result<(), &'static str> {
         let (_gate, _maintenance) = (gate, maintenance);
         let mut report = run(job, &state, &home, cfg).await;
         report.completed_at = chrono::Utc::now().timestamp_millis();
-        *state.memory.last.lock().unwrap() = Some((home, report));
+        *state.memory.last.lock() = Some((home, report));
     });
     Ok(())
 }
@@ -724,8 +725,8 @@ pub fn spawn_poller(state: AppState) {
 }
 
 async fn status(State(state): State<AppState>) -> Json<Value> {
-    let cfg = state.config.lock().unwrap().read();
-    let last = state.memory.last.lock().unwrap();
+    let cfg = state.config.lock().read();
+    let last = state.memory.last.lock();
     let last = last
         .as_ref()
         .filter(|(home, _)| {
@@ -821,7 +822,7 @@ fn exact_live_notes(
 }
 
 async fn recall(state: AppState, query: Recall) -> Json<Value> {
-    let cfg = state.config.lock().unwrap().read();
+    let cfg = state.config.lock().read();
     let home = cfg
         .harness_home
         .as_deref()

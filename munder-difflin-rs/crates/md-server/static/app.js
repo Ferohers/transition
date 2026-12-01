@@ -51,7 +51,7 @@ async function refreshAgents() {
   const reg = await api('/api/v1/hive/registry');
   const agents = Array.isArray(reg?.agents) ? reg.agents : [];
   agentListEl.innerHTML = agents.length
-    ? agents.map((a) => `<div class="pro-row"><span>${a.name || a.id}</span><span class="pro-chip">${a.engine || 'claude'}</span></div>`).join('')
+    ? agents.map((a) => `<div class="pro-row"><span>${a.name || a.id}</span><span class="pro-chip">${a.provider || a.engine || 'unknown'}</span></div>`).join('')
     : '<div class="pro-chip">No agents yet</div>';
   floorDesks.innerHTML = agents.length
     ? agents.map((a) => `<div class="desk-card"><strong>${a.name || a.id}</strong><div class="pro-chip">${a.role || 'agent'}</div></div>`).join('')

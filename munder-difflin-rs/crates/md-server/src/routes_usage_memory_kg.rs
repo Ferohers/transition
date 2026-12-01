@@ -17,8 +17,9 @@ use md_hive::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use parking_lot::Mutex;
 use std::path::{Path as FsPath, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 type OcLimitsEntry = (PathBuf, Option<SystemTime>, HashMap<String, u64>);
@@ -58,7 +59,7 @@ pub(crate) fn opencode_model_context_limit_from_path(
     model_id: &str,
 ) -> u64 {
     let mtime = std::fs::metadata(models_path).and_then(|m| m.modified()).ok();
-    let mut cache = OC_LIMITS_CACHE.lock().unwrap();
+    let mut cache = OC_LIMITS_CACHE.lock();
     let stale = match cache.as_ref() {
         Some((p, t, _)) => p != models_path || *t != mtime,
         None => true,
@@ -347,7 +348,7 @@ async fn history_page(
     let (cwd, provider) = {
         let mut found_cwd = None;
         let mut found_prov = None;
-        if let Some(snap) = state.roster.lock().unwrap().read(home.as_deref()) {
+        if let Some(snap) = state.roster.lock().read(home.as_deref()) {
             for a in snap.agents.iter().chain(snap.archived.iter()) {
                 if a.get("id").and_then(|v| v.as_str()) == Some(agent_id) {
                     found_cwd = a.get("cwd").and_then(|v| v.as_str()).map(ToString::to_string);
@@ -371,7 +372,6 @@ async fn history_page(
         let rows = state
             .db
             .lock()
-            .unwrap()
             .list_history(
                 if agent_id.is_empty() { None } else { Some(agent_id) },
                 md_db::COMMAND_HISTORY_LIMIT,
@@ -422,7 +422,7 @@ async fn history_page(
 
 fn resolve_kg_root(state: &AppState) -> (PathBuf, bool) {
     let cfg = {
-        let mut cfg_store = state.config.lock().unwrap();
+        let mut cfg_store = state.config.lock();
         cfg_store.read()
     };
     let kg_obj = cfg.extra.get("knowledgeGraph").and_then(|v| v.as_object());
@@ -682,8 +682,8 @@ async fn usage_agent(State(state): State<AppState>, Query(q): Query<UsageQuery>)
     let root = default_projects_root();
     let expanded_cwd = expand_tilde(&q.cwd).to_string_lossy().into_owned();
     let (hook_sid, started_at): (Option<String>, Option<u64>) = {
-        let reg = state.hive.lock().unwrap().registry();
-        let sessions = state.hooks.session_by_id.lock().unwrap().clone();
+        let reg = state.hive.lock().registry();
+        let sessions = state.hooks.session_by_id.lock().clone();
         let mut matched = (None, None);
         if let Some(agents) = reg.get("agents").and_then(|v| v.as_object()) {
             for (aid, info) in agents {
@@ -726,9 +726,9 @@ pub(crate) fn collect_agent_usage_rows(
 ) -> Vec<(String, md_hive::usage::AgentUsage)> {
     let home = state.harness_home();
     let root = default_projects_root();
-    let snap = state.roster.lock().unwrap().read(home.as_deref());
-    let reg = state.hive.lock().unwrap().registry();
-    let hook_sessions = state.hooks.session_by_id.lock().unwrap().clone();
+    let snap = state.roster.lock().read(home.as_deref());
+    let reg = state.hive.lock().registry();
+    let hook_sessions = state.hooks.session_by_id.lock().clone();
     let mut rows = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut claimed_sids: std::collections::HashSet<String> = hook_sessions
@@ -848,7 +848,7 @@ async fn config_set_token_limit(
     State(state): State<AppState>,
     Json(req): Json<TokenLimitReq>,
 ) -> Json<Value> {
-    let mut cfg_store = state.config.lock().unwrap();
+    let mut cfg_store = state.config.lock();
     let current = cfg_store.read();
     let mut limits = current
         .extra
@@ -893,14 +893,14 @@ async fn token_limits_view(
     State(state): State<AppState>,
     Json(req): Json<TokenLimitsViewReq>,
 ) -> Json<Value> {
-    let cfg = state.config.lock().unwrap().read();
+    let cfg = state.config.lock().read();
     let limits_map = cfg
         .extra
         .get("tokenLimits")
         .and_then(|v| v.as_object())
         .cloned()
         .unwrap_or_default();
-    let contexts = state.hooks.context_by_id.lock().unwrap().clone();
+    let contexts = state.hooks.context_by_id.lock().clone();
     let usage_totals: HashMap<String, u64> = collect_agent_usage_rows(&state)
         .into_iter()
         .map(|(id, u)| {
@@ -970,7 +970,7 @@ async fn token_limits_view(
 
 async fn memory_status(State(state): State<AppState>) -> Json<Value> {
     let home = state.harness_home();
-    let cfg = state.config.lock().unwrap().read();
+    let cfg = state.config.lock().read();
     let enabled = cfg
         .extra
         .get("semanticMemory")
@@ -1031,7 +1031,7 @@ async fn memory_put_agent(
     let Some(home) = state.harness_home() else {
         return Json(json!({ "ok": false, "error": "harnessHome is not set" }));
     };
-    let _documents = state.memory.documents.lock().unwrap();
+    let _documents = state.memory.documents.lock();
     match memory::write_agent_memory(&home, &agent_id, &req.content) {
         Ok(path) => Json(json!({ "ok": true, "path": path })),
         Err(error) => Json(json!({ "ok": false, "error": error })),
@@ -1279,16 +1279,26 @@ async fn usage_limits(
     Extension(antigravity_cache): Extension<AntigravityLimitsCache>,
     Query(q): Query<UsageLimitsQuery>,
 ) -> Response {
-    let contexts = state.hooks.context_by_id.lock().unwrap().clone();
+    let contexts = state.hooks.context_by_id.lock().clone();
     let home = state.harness_home();
     let mut used = std::collections::HashMap::<String, u64>::new();
-    if let Some(snap) = state.roster.lock().unwrap().read(home.as_deref()) {
+    if let Some(snap) = state.roster.lock().read(home.as_deref()) {
         for a in snap.agents {
             let Some(id) = a.get("id").and_then(|v| v.as_str()) else {
                 continue;
             };
             let tokens = contexts.get(id).map(|c| c.tokens).unwrap_or(0);
-            let provider = a.get("provider").and_then(Value::as_str).unwrap_or("claude");
+            let provider = a
+                .get("provider")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    a.get("command")
+                        .and_then(Value::as_str)
+                        .and_then(md_providers::infer_provider_from_command)
+                })
+                .unwrap_or("unknown");
             let total = used.entry(provider.to_owned()).or_default();
             *total = total.saturating_add(tokens);
         }

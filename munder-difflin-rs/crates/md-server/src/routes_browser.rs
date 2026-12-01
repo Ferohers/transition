@@ -492,7 +492,7 @@ pub fn add_agent_environment(
     ] {
         opts.env.insert(key.to_string(), value.into_owned());
     }
-    enabled(&state.config.lock().unwrap().read(), agent)
+    enabled(&state.config.lock().read(), agent)
 }
 
 fn validate_args(args: &[String]) -> Result<()> {

@@ -984,6 +984,8 @@ dependencies = [
  "chrono",
  "dirs",
  "md-core",
+ "md-providers",
+ "parking_lot",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -1007,12 +1009,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "md-providers"
+version = "0.5.10-rs.0"
+dependencies = [
+ "dirs",
+ "md-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "md-pty"
 version = "0.5.10-rs.0"
 dependencies = [
  "dirs",
  "libc",
  "md-core",
+ "parking_lot",
  "portable-pty",
  "serde",
  "serde_json",
@@ -1036,7 +1050,9 @@ dependencies = [
  "md-git",
  "md-hive",
  "md-integrations",
+ "md-providers",
  "md-pty",
+ "parking_lot",
  "png",
  "regex",
  "rusqlite",

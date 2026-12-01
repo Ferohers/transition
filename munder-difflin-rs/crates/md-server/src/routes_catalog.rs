@@ -115,7 +115,7 @@ struct ThemeUpdateReq {
 }
 
 async fn theme_workbench_get(State(state): State<AppState>) -> Json<Value> {
-    let cfg = state.config.lock().unwrap().read();
+    let cfg = state.config.lock().read();
     Json(json!({
         "theme": cfg.theme,
         "skin": cfg.skin,
@@ -138,7 +138,7 @@ async fn theme_workbench_set(
     if let Some(o) = req.office_theme {
         patch.insert("officeTheme".to_string(), json!(o));
     }
-    match state.config.lock().unwrap().update(Value::Object(patch)) {
+    match state.config.lock().update(Value::Object(patch)) {
         Ok(cfg) => {
             if let Ok(val) = serde_json::to_value(&cfg) {
                 state.emit("config:changed", val);
@@ -158,14 +158,18 @@ struct ExportAgentReq {
     engine: Option<String>,
 }
 
-async fn agent_export(Json(req): Json<ExportAgentReq>) -> Json<Value> {
+async fn agent_export(State(state): State<AppState>, Json(req): Json<ExportAgentReq>) -> Json<Value> {
+    let engine = state
+        .resolve_agent_provider(req.engine.as_deref(), &req.id)
+        .or_else(|| state.provider_registry.first_installed().map(ToString::to_string))
+        .unwrap_or_else(|| "unknown".to_string());
     Json(json!({
         "format": "munder-difflin.agent.v1",
         "agent": {
             "id": req.id,
             "name": req.name,
             "role": req.role.unwrap_or_else(|| "engineer".to_string()),
-            "engine": req.engine.unwrap_or_else(|| "claude".to_string())
+            "engine": engine
         }
     }))
 }
@@ -290,83 +294,92 @@ async fn capabilities_catalog() -> Json<Value> {
     Json(json!({ "version": 1, "entries": [], "purposes": [] }))
 }
 
-async fn capabilities_installed() -> Json<Value> {
+async fn capabilities_installed(State(state): State<AppState>) -> Json<Value> {
     let home = std::env::var("HOME").ok().map(PathBuf::from);
     let mut plugins = Vec::new();
     let mut servers = Vec::new();
+    let include_claude = state.provider_registry.version("claude").is_some();
 
     if let Some(ref home_dir) = home {
         let claude_dir = home_dir.join(".claude");
-        let enabled_map: std::collections::HashMap<String, bool> =
-            std::fs::read_to_string(claude_dir.join("settings.json"))
-                .ok()
-                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-                .and_then(|v| v.get("enabledPlugins").and_then(|e| e.as_object()).cloned())
-                .map(|obj| {
-                    obj.into_iter()
-                        .filter_map(|(k, v)| v.as_bool().map(|b| (k, b)))
-                        .collect()
-                })
-                .unwrap_or_default();
+        if include_claude {
+            let enabled_map: std::collections::HashMap<String, bool> =
+                std::fs::read_to_string(claude_dir.join("settings.json"))
+                    .ok()
+                    .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                    .and_then(|v| v.get("enabledPlugins").and_then(|e| e.as_object()).cloned())
+                    .map(|obj| {
+                        obj.into_iter()
+                            .filter_map(|(k, v)| v.as_bool().map(|b| (k, b)))
+                            .collect()
+                    })
+                    .unwrap_or_default();
 
-        if let Ok(raw) = std::fs::read_to_string(claude_dir.join("plugins").join("installed_plugins.json"))
-            && let Ok(val) = serde_json::from_str::<Value>(&raw)
-            && let Some(plug_obj) = val.get("plugins").and_then(|p| p.as_object())
-        {
-            for (plugin_id, installs) in plug_obj {
-                let Some(arr) = installs.as_array() else {
-                    continue;
-                };
-                for inst in arr {
-                    let scope = inst
-                        .get("scope")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("user");
-                    let where_path = inst
-                        .get("installPath")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("");
-                    let (name, marketplace) = match plugin_id.split_once('@') {
-                        Some((n, m)) => (n, Some(m)),
-                        None => (plugin_id.as_str(), None),
+            if let Ok(raw) =
+                std::fs::read_to_string(claude_dir.join("plugins").join("installed_plugins.json"))
+                && let Ok(val) = serde_json::from_str::<Value>(&raw)
+                && let Some(plug_obj) = val.get("plugins").and_then(|p| p.as_object())
+            {
+                for (plugin_id, installs) in plug_obj {
+                    let Some(arr) = installs.as_array() else {
+                        continue;
                     };
-                    let enabled = enabled_map.get(plugin_id).copied();
-                    let installed_at = inst
-                        .get("installedAt")
-                        .and_then(|v| v.as_str())
-                        .and_then(|s| s.get(..10));
-                    let mut entry = json!({
-                        "key": format!("claude:{plugin_id}:{scope}"),
-                        "id": plugin_id,
-                        "name": name,
-                        "engine": "claude",
-                        "scope": scope,
-                        "where": where_path,
-                        "skills": [],
-                        "servers": [],
-                    });
-                    if let Some(m) = marketplace {
-                        entry["marketplace"] = json!(m);
+                    for inst in arr {
+                        let scope = inst
+                            .get("scope")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("user");
+                        let where_path = inst
+                            .get("installPath")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("");
+                        let (name, marketplace) = match plugin_id.split_once('@') {
+                            Some((n, m)) => (n, Some(m)),
+                            None => (plugin_id.as_str(), None),
+                        };
+                        let enabled = enabled_map.get(plugin_id).copied();
+                        let installed_at = inst
+                            .get("installedAt")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| s.get(..10));
+                        let mut entry = json!({
+                            "key": format!("claude:{plugin_id}:{scope}"),
+                            "id": plugin_id,
+                            "name": name,
+                            "engine": "claude",
+                            "scope": scope,
+                            "where": where_path,
+                            "skills": [],
+                            "servers": [],
+                        });
+                        if let Some(m) = marketplace {
+                            entry["marketplace"] = json!(m);
+                        }
+                        if let Some(b) = enabled {
+                            entry["enabled"] = json!(b);
+                        }
+                        if let Some(v) = inst.get("version").and_then(|v| v.as_str()) {
+                            entry["version"] = json!(v);
+                        }
+                        if let Some(d) = installed_at {
+                            entry["installedAt"] = json!(d);
+                        }
+                        plugins.push(entry);
                     }
-                    if let Some(b) = enabled {
-                        entry["enabled"] = json!(b);
-                    }
-                    if let Some(v) = inst.get("version").and_then(|v| v.as_str()) {
-                        entry["version"] = json!(v);
-                    }
-                    if let Some(d) = installed_at {
-                        entry["installedAt"] = json!(d);
-                    }
-                    plugins.push(entry);
                 }
             }
         }
 
         // Scan MCP servers from ~/.claude/settings.json, ~/.gemini/settings.json,
-        // ~/.codex/settings.json, and ~/.config/opencode/opencode.json
+        // ~/.gemini/antigravity/mcp_config.json, ~/.codex/settings.json, and opencode.json
         for (engine, settings_path, key) in [
             ("claude", claude_dir.join("settings.json"), "mcpServers"),
             ("gemini", home_dir.join(".gemini").join("settings.json"), "mcpServers"),
+            (
+                "antigravity",
+                home_dir.join(".gemini").join("antigravity").join("mcp_config.json"),
+                "mcpServers",
+            ),
             ("codex", home_dir.join(".codex").join("settings.json"), "mcpServers"),
             (
                 "opencode",
@@ -386,6 +399,7 @@ async fn capabilities_installed() -> Json<Value> {
                 for (name, cfg) in mcp {
                     let transport = if cfg.get("url").is_some()
                         || cfg.get("httpUrl").is_some()
+                        || cfg.get("serverUrl").is_some()
                         || cfg.get("type").and_then(|t| t.as_str()) == Some("remote")
                     {
                         "http"
@@ -411,7 +425,7 @@ async fn capabilities_installed() -> Json<Value> {
         ("codex", "codex"),
         ("gemini", "gemini"),
         ("opencode", "opencode"),
-        ("antigravity", "antigravity"),
+        ("antigravity", "agy"),
         ("qwen", "qwen"),
         ("cursor", "agent"),
         ("git", "git"),
@@ -442,7 +456,7 @@ async fn capabilities_installed() -> Json<Value> {
 }
 
 async fn missions_list(State(state): State<AppState>) -> Json<Value> {
-    let cfg = state.config.lock().unwrap().read();
+    let cfg = state.config.lock().read();
     let list = cfg
         .extra
         .get("missions")
@@ -459,7 +473,6 @@ async fn missions_save(
     match state
         .config
         .lock()
-        .unwrap()
         .update(json!({ "missions": missions }))
     {
         Ok(_) => {
@@ -515,7 +528,7 @@ pub(crate) fn merged_context_trigger(raw: Option<&Value>) -> Value {
 }
 
 async fn context_trigger_get(State(state): State<AppState>) -> Json<Value> {
-    let cfg = state.config.lock().unwrap().read();
+    let cfg = state.config.lock().read();
     Json(merged_context_trigger(cfg.extra.get("contextTrigger")))
 }
 
@@ -537,7 +550,7 @@ async fn context_trigger_set(
         }
     }
     let stored = {
-        let cfg = state.config.lock().unwrap().read();
+        let cfg = state.config.lock().read();
         cfg.extra.get("contextTrigger").cloned()
     };
     let next = if let Some(mut base) = stored.and_then(|v| v.as_object().cloned()) {
@@ -553,7 +566,6 @@ async fn context_trigger_set(
     match state
         .config
         .lock()
-        .unwrap()
         .update(json!({ "contextTrigger": next }))
     {
         Ok(mut cfg) => {
@@ -583,7 +595,7 @@ async fn agent_settings_set(
     State(state): State<AppState>,
     Json(req): Json<AgentSettingPatchReq>,
 ) -> Json<Value> {
-    let mut store = state.config.lock().unwrap();
+    let mut store = state.config.lock();
     let cfg = store.read();
     let aid = req.agent_id.as_deref().unwrap_or("");
     let patch = match req.kind.as_str() {
@@ -699,7 +711,7 @@ async fn skills_install(
     State(state): State<AppState>,
     Json(req): Json<SkillInstallReq>,
 ) -> Json<Value> {
-    let mut store = state.config.lock().unwrap();
+    let mut store = state.config.lock();
     let cfg = store.read();
     let mut installed = cfg
         .extra
@@ -729,7 +741,7 @@ async fn skills_uninstall(
     State(state): State<AppState>,
     Json(req): Json<SkillUninstallReq>,
 ) -> Json<Value> {
-    let mut store = state.config.lock().unwrap();
+    let mut store = state.config.lock();
     let cfg = store.read();
     let mut installed = cfg
         .extra
@@ -853,7 +865,7 @@ async fn capabilities_install(
         emit_line("Registered in local configuration".to_string(), &mut lines);
     }
 
-    let mut store = state.config.lock().unwrap();
+    let mut store = state.config.lock();
     let cfg = store.read();
     let mut caps = cfg
         .extra
@@ -1069,9 +1081,10 @@ fn opencode_picker_list(stdout: &str, default_model: Option<&str>) -> Option<Vec
     Some(visible)
 }
 
+type OpenCodeModelCache = tokio::sync::Mutex<Option<(std::time::Instant, Vec<Value>)>>;
+
 async fn opencode_model_list(refresh: bool) -> Option<Vec<Value>> {
-    static CACHE: std::sync::OnceLock<tokio::sync::Mutex<Option<(std::time::Instant, Vec<Value>)>>> =
-        std::sync::OnceLock::new();
+    static CACHE: std::sync::OnceLock<OpenCodeModelCache> = std::sync::OnceLock::new();
     let cache = CACHE.get_or_init(|| tokio::sync::Mutex::new(None));
     if !refresh {
         let guard = cache.lock().await;
@@ -1179,14 +1192,15 @@ async fn models_summary(
         .cloned()
         .unwrap_or_default();
     let (default_provider, default_model, sub_model) = {
-        let mut cfg = state.config.lock().unwrap();
+        let mut cfg = state.config.lock();
         let c = cfg.read();
+        let reg = state.hive.lock().registry();
+        let reg_agents = reg.get("agents").and_then(Value::as_object);
+        let resolved_prov = md_providers::configured_office_provider(&c.extra, reg_agents)
+            .or_else(|| state.provider_registry.first_installed().map(ToString::to_string))
+            .unwrap_or_else(|| "unconfigured".to_string());
         (
-            c.extra
-                .get("godProvider")
-                .and_then(|v| v.as_str())
-                .unwrap_or("claude")
-                .to_string(),
+            resolved_prov,
             c.extra
                 .get("defaultModel")
                 .and_then(|v| v.as_str())
@@ -1260,12 +1274,40 @@ async fn models_summary(
         "defaultModel": default_model,
         "subAgentDefaultModel": sub_model,
         "engines": engines,
+        "capabilities": state.provider_registry.all_capabilities(),
     }))
     .into_response()
 }
 
+async fn providers_overview(State(state): State<AppState>) -> Json<Value> {
+    let home = state.harness_home();
+    let (default_provider, cfg_extra) = {
+        let mut cfg = state.config.lock();
+        let c = cfg.read();
+        let reg = state.hive.lock().registry();
+        let reg_agents = reg.get("agents").and_then(Value::as_object);
+        let prov = md_providers::configured_office_provider(&c.extra, reg_agents)
+            .or_else(|| state.provider_registry.first_installed().map(ToString::to_string));
+        (prov, c.extra)
+    };
+    let _ = cfg_extra;
+    let user_home = dirs::home_dir();
+    let log_health = md_providers::collect_log_health(
+        home.as_deref(),
+        user_home.as_deref(),
+        md_providers::DEFAULT_MAX_LOG_BYTES,
+    );
+    Json(json!({
+        "ok": true,
+        "defaultProvider": default_provider,
+        "capabilities": state.provider_registry.all_capabilities(),
+        "logHealth": log_health,
+    }))
+}
+
 pub fn catalog_router() -> Router<AppState> {
     Router::new()
+        .route("/api/v1/providers", get(providers_overview))
         .route("/api/v1/templates", get(templates_list))
         .route("/api/v1/templates/pro", get(templates_pro_list))
         .route("/api/v1/templates/pro/{id}", get(templates_pro_read))

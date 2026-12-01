@@ -35,15 +35,7 @@ pub(crate) async fn detect_opencode_ui_flag() -> Option<&'static str> {
         .or_else(|| opencode_ui_flag(&String::from_utf8_lossy(&output.stderr)))
 }
 
-pub(crate) fn atomic_write_string(path: &Path, content: &str) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, content)?;
-    fs::rename(&tmp, path)?;
-    Ok(())
-}
+pub(crate) use md_core::repo_fs::atomic_write_string;
 
 pub fn write_commands_md(hive_root: &Path) {
     let root_str = hive_root.to_string_lossy();
@@ -190,7 +182,9 @@ struct ResolvedMcpServer {
 const BUILTIN_REMOTE_MCP_CATALOG: &[(&str, &str, bool)] =
     &[("canva", "https://mcp.canva.com/mcp", false)];
 
-const BUILTIN_MCP_CATALOG: &[(&str, &str, &[&str], &[&str], bool)] = &[
+type BuiltinMcpEntry<'a> = (&'a str, &'a str, &'a [&'a str], &'a [&'a str], bool);
+
+const BUILTIN_MCP_CATALOG: &[BuiltinMcpEntry<'_>] = &[
     (
         "sequential-thinking",
         "npx",
@@ -562,10 +556,12 @@ fn sync_agent_skills(
     let bundled_root = crate::routes_catalog::resources_root()
         .map(|r| r.join("skills"))
         .filter(|p| p.is_dir());
-    let mut targets = vec![agent_dir.join(".claude").join("skills")];
+    let mut targets: Vec<PathBuf> = Vec::new();
     match provider {
+        "claude" => targets.push(agent_dir.join(".claude").join("skills")),
         "opencode" => targets.push(agent_dir.join(".opencode").join("skills")),
         "gemini" => targets.push(agent_dir.join(".gemini-hive").join("skills")),
+        "antigravity" => targets.push(agent_dir.join(".agents").join("skills")),
         "codex" => {
             if let Some(cd) = codex_dir {
                 targets.push(cd.join("skills"));
@@ -846,12 +842,12 @@ pub fn sync_fleet_json(state: &AppState) {
     }
     write_commands_md(&hive_root);
 
-    let reg = state.hive.lock().unwrap().registry();
-    let contexts = state.hooks.context_by_id.lock().unwrap().clone();
-    let models = state.hooks.model_by_id.lock().unwrap().clone();
-    let sessions = state.hooks.session_by_id.lock().unwrap().clone();
-    let last_active_map = state.hooks.last_active_ts_by_id.lock().unwrap().clone();
-    let breakers = state.breaker.lock().unwrap();
+    let reg = state.hive.lock().registry();
+    let contexts = state.hooks.context_by_id.lock().clone();
+    let models = state.hooks.model_by_id.lock().clone();
+    let sessions = state.hooks.session_by_id.lock().clone();
+    let last_active_map = state.hooks.last_active_ts_by_id.lock().clone();
+    let breakers = state.breaker.lock();
     let ptys = state.pty.list();
     let usage_by_id: std::collections::HashMap<String, md_hive::usage::AgentUsage> =
         crate::routes_usage_memory_kg::collect_agent_usage_rows(state)
@@ -887,7 +883,12 @@ pub fn sync_fleet_json(state: &AppState) {
             if archived || stopped {
                 continue;
             }
-            let provider = info.get("provider").and_then(|v| v.as_str()).unwrap_or("claude");
+            let provider = info
+                .get("provider")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("unknown");
             let cwd_str = info.get("cwd").and_then(|v| v.as_str()).unwrap_or("");
             let hook_sid = sessions.get(id).map(String::as_str);
             let started_at = info.get("startedAt").and_then(|v| v.as_u64());
@@ -949,7 +950,7 @@ pub fn sync_fleet_json(state: &AppState) {
                     None
                 }
             });
-            let inbox_backlog = state.hive.lock().unwrap().inbox(id).len();
+            let inbox_backlog = state.hive.lock().inbox(id).len();
             let last_ts = match (u.as_ref().map(|x| x.as_of).filter(|&t| t > 0), last_active_map.get(id).copied()) {
                 (Some(a), Some(b)) => Some(a.max(b)),
                 (Some(a), None) => Some(a),
@@ -1012,7 +1013,7 @@ fn install_claude_hooks_settings(
     skills_off: &HashSet<String>,
 ) -> Option<PathBuf> {
     let settings_path = agent_dir.join("claude-settings.json");
-    let hook_cmd = "curl -sS -m 5 -X POST \"$MD_HOOK_URL\" -H \"Authorization: Bearer $MD_HOOK_TOKEN\" -H \"Content-Type: application/json\" --data-binary @- || true";
+    let hook_cmd = LOOPBACK_CURL_HOOK;
     let hook_entry = |matcher: Option<&str>| -> Value {
         let mut obj = Map::new();
         if let Some(m) = matcher {
@@ -1128,6 +1129,7 @@ fn install_opencode_config_content(
 }
 "#;
     let plugin_src = r#"import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 
@@ -1177,20 +1179,61 @@ function contextLimitOf(providerId, modelId) {
   return /1m/i.test(mid) ? 1000000 : 200000;
 }
 
+async function loopbackJsonFetch(targetUrl, { method = "GET", headers = {}, body, timeoutMs = 5000 } = {}) {
+  const parsed = new URL(targetUrl);
+  if (parsed.protocol !== "http:" || (parsed.hostname !== "127.0.0.1" && parsed.hostname !== "localhost" && parsed.hostname !== "::1")) {
+    return fetch(targetUrl, {
+      method,
+      headers,
+      body,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  }
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: parsed.hostname,
+        port: parsed.port || 80,
+        path: `${parsed.pathname}${parsed.search}`,
+        method,
+        headers,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          resolve({
+            ok: res.statusCode >= 200 && res.statusCode < 300,
+            status: res.statusCode || 0,
+            json: async () => JSON.parse(text || "{}"),
+          });
+        });
+      },
+    );
+    req.setTimeout(timeoutMs, () => {
+      req.destroy(new Error("Hook request timed out"));
+    });
+    req.on("error", reject);
+    if (body !== undefined) req.write(body);
+    req.end();
+  });
+}
+
 async function postHook(payload, decisionRequired = false) {
   const url = process.env.MD_HOOK_URL;
   const tok = process.env.MD_HOOK_TOKEN;
   if (!url || !tok) return;
   payload.agent_id = payload.agent_id || process.env.AGENT_ID || undefined;
   try {
-    const response = await fetch(url, {
+    const response = await loopbackJsonFetch(url, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         "authorization": `Bearer ${tok}`,
       },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(5000),
+      timeoutMs: 5000,
     });
     if (decisionRequired) {
       if (!response.ok) throw new Error("Hook request failed");
@@ -1208,9 +1251,10 @@ async function waitForOfficeToolApproval(approval) {
   url.pathname = approval.path;
   url.search = "";
   while (Date.now() < approval.expiresAt) {
-    const response = await fetch(url, {
+    const response = await loopbackJsonFetch(url.toString(), {
+      method: "GET",
       headers: { "authorization": `Bearer ${process.env.MD_HOOK_TOKEN}` },
-      signal: AbortSignal.timeout(4000),
+      timeoutMs: 4000,
     }).catch(() => null);
     if (!response?.ok) throw new Error("Could not confirm the office approval. Retry the tool if still needed.");
     const result = await response.json();
@@ -1595,12 +1639,12 @@ pub fn kill_orphan_codex_daemons_under(scope_dir: &Path) {
             let Some((pid_str, args)) = trimmed.split_once(char::is_whitespace) else {
                 continue;
             };
-            if args.contains(needle.as_ref()) && args.contains("codex app-server") {
-                if let Ok(pid) = pid_str.trim().parse::<u32>()
-                    && pid > 1
-                {
-                    pids.push(pid.to_string());
-                }
+            if args.contains(needle.as_ref())
+                && args.contains("codex app-server")
+                && let Ok(pid) = pid_str.trim().parse::<u32>()
+                && pid > 1
+            {
+                pids.push(pid.to_string());
             }
         }
         if !pids.is_empty() {
@@ -1790,7 +1834,7 @@ fn install_codex_home(
             .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid Codex configuration"))?;
         write_codex_file_if_changed(&config_path, &cfg_text)?;
     }
-    let hook_cmd = "curl -sS -m 5 -X POST \"$MD_HOOK_URL\" -H \"Authorization: Bearer $MD_HOOK_TOKEN\" -H \"Content-Type: application/json\" --data-binary @- || true";
+    let hook_cmd = LOOPBACK_CURL_HOOK;
     let hooks_doc = json!({
         "hooks": {
             "SessionStart": [{ "hooks": [{ "type": "command", "command": hook_cmd }] }],
@@ -1816,7 +1860,7 @@ fn install_gemini_hooks(
 ) -> Option<PathBuf> {
     let gemini_dir = agent_dir.join(".gemini-hive");
     let settings_path = gemini_dir.join("system-settings.json");
-    let hook_cmd = "curl -sS -m 5 -X POST \"$MD_HOOK_URL\" -H \"Authorization: Bearer $MD_HOOK_TOKEN\" -H \"Content-Type: application/json\" --data-binary @- || true";
+    let hook_cmd = LOOPBACK_CURL_HOOK;
     let hook_entry = |name: &str, matcher: Option<&str>| -> Value {
         let mut obj = Map::new();
         if let Some(m) = matcher {
@@ -1911,7 +1955,8 @@ export default function (pi) {
     Some(pi_dir)
 }
 
-const GUARDED_CURL_HOOK: &str = "if [ -n \"$MD_HOOK_URL\" ] && [ -n \"$MD_HOOK_TOKEN\" ]; then curl -sS -m 5 -X POST \"$MD_HOOK_URL\" -H \"Authorization: Bearer $MD_HOOK_TOKEN\" -H \"Content-Type: application/json\" --data-binary @- || true; fi";
+const LOOPBACK_CURL_HOOK: &str = "curl --noproxy '127.0.0.1,localhost,::1' -sS -m 5 -X POST \"$MD_HOOK_URL\" -H \"Authorization: Bearer $MD_HOOK_TOKEN\" -H \"Content-Type: application/json\" --data-binary @- || true";
+const GUARDED_CURL_HOOK: &str = "if [ -n \"$MD_HOOK_URL\" ] && [ -n \"$MD_HOOK_TOKEN\" ]; then curl --noproxy '127.0.0.1,localhost,::1' -sS -m 5 -X POST \"$MD_HOOK_URL\" -H \"Authorization: Bearer $MD_HOOK_TOKEN\" -H \"Content-Type: application/json\" --data-binary @- || true; fi";
 
 fn command_references_stale_electron(s: &str) -> bool {
     s.contains("munder-difflin/shared/bin") || s.contains("Munder Difflin.app")
@@ -1974,7 +2019,7 @@ pub fn sanitize_stale_electron_hooks() {
     {
         let agy_hook_entry = |ev: &str, matcher: Option<&str>| -> Value {
             let cmd = format!(
-                "if [ -n \"$MD_HOOK_URL\" ] && [ -n \"$MD_HOOK_TOKEN\" ]; then curl -sS -m 5 -X POST \"${{MD_HOOK_URL}}?event={ev}\" -H \"Authorization: Bearer $MD_HOOK_TOKEN\" -H \"Content-Type: application/json\" --data-binary @- >/dev/null || true; fi"
+                "if [ -n \"$MD_HOOK_URL\" ] && [ -n \"$MD_HOOK_TOKEN\" ]; then curl --noproxy '127.0.0.1,localhost,::1' -sS -m 5 -X POST \"${{MD_HOOK_URL}}?event={ev}\" -H \"Authorization: Bearer $MD_HOOK_TOKEN\" -H \"Content-Type: application/json\" --data-binary @- >/dev/null || true; fi"
             );
             let mut m = Map::new();
             if let Some(pat) = matcher {
@@ -2080,6 +2125,30 @@ fn model_from_spawn_args(args: &[String]) -> Option<String> {
     None
 }
 
+fn ensure_loopback_no_proxy(env: &mut HashMap<String, String>) {
+    let raw = env
+        .get("NO_PROXY")
+        .or_else(|| env.get("no_proxy"))
+        .cloned()
+        .or_else(|| std::env::var("NO_PROXY").ok())
+        .or_else(|| std::env::var("no_proxy").ok())
+        .unwrap_or_default();
+    let mut parts: Vec<String> = raw
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .collect();
+    for host in ["127.0.0.1", "localhost", "::1"] {
+        if !parts.iter().any(|p| p.eq_ignore_ascii_case(host)) {
+            parts.push(host.to_string());
+        }
+    }
+    let joined = parts.join(",");
+    env.insert("NO_PROXY".to_string(), joined.clone());
+    env.insert("no_proxy".to_string(), joined);
+}
+
 pub fn prepare_agent_spawn(
     state: &AppState,
     opts: &mut SpawnOptions,
@@ -2103,7 +2172,7 @@ pub fn prepare_agent_spawn(
     state.sync_hive_home();
     let hive_root = home.join("hive");
     let _ = fs::create_dir_all(hive_root.join("projects"));
-    let _ = state.hive.lock().unwrap().ensure_hive();
+    let _ = state.hive.lock().ensure_hive();
     write_commands_md(&hive_root);
     ensure_agent_hive_dirs(&hive_root, agent_id, name);
 
@@ -2164,7 +2233,7 @@ pub fn prepare_agent_spawn(
         if let Some(r) = effective_role {
             entry.insert("role".to_string(), Value::String(r.to_string()));
         }
-        let _ = state.hive.lock().unwrap().register_worker(agent_id, entry);
+        let _ = state.hive.lock().register_worker(agent_id, entry);
     }
 
     let _ = md_hive::memory::write_memory_index(&home);
@@ -2197,7 +2266,7 @@ pub fn prepare_agent_spawn(
 
     let broker_url = format!("http://127.0.0.1:{port}/broker");
     let broker_tok = {
-        let mut broker = state.broker.lock().unwrap();
+        let mut broker = state.broker.lock();
         let allowed_ids: Vec<String> = broker
             .list_records()
             .into_iter()
@@ -2212,6 +2281,7 @@ pub fn prepare_agent_spawn(
     opts.env
         .entry("MD_BROKER_TOKEN".to_string())
         .or_insert_with(|| broker_tok.clone());
+    ensure_loopback_no_proxy(&mut opts.env);
     let broker_file = agent_dir_path.join(".broker");
     if let Ok(payload) = serde_json::to_string(&serde_json::json!({
         "url": broker_url,
@@ -2224,7 +2294,7 @@ pub fn prepare_agent_spawn(
             let _ = fs::set_permissions(&broker_file, fs::Permissions::from_mode(0o600));
         }
     }
-    let custom_env = state.secrets.lock().unwrap().custom_secret_env(&opts.env);
+    let custom_env = state.secrets.lock().custom_secret_env(&opts.env);
     for (k, v) in custom_env {
         opts.env.entry(k).or_insert(v);
     }
@@ -2243,7 +2313,7 @@ pub fn prepare_agent_spawn(
 
     // Apply `maxTurns`, per-agent MCP servers, skills, and provider config/hook bridges.
     let (max_turns, auto_mode, cfg_extra, registered_repos) = {
-        let mut store = state.config.lock().unwrap();
+        let mut store = state.config.lock();
         let cfg = store.read();
         let mt = cfg
             .extra
@@ -2301,10 +2371,8 @@ pub fn prepare_agent_spawn(
                         &codex_trusted_dirs,
                     )
                     .map_err(|error| format!("Could not prepare the Codex configuration: {error}"))?;
-                    opts.env.insert(
-                        "CODEX_HOME".to_string(),
-                        codex_home.to_string_lossy().into_owned(),
-                    );
+                    let codex_plan = md_providers::plan_codex_isolation(&codex_home, false);
+                    md_providers::apply_isolation_plan(&codex_plan, &mut opts.env, &mut opts.args);
                     codex_dir_for_skills = Some(codex_home);
                 }
             }
@@ -2337,16 +2405,15 @@ pub fn prepare_agent_spawn(
                         opts.args.push(flag.to_string());
                     }
                 }
-                // Isolate XDG_CONFIG_HOME so Hive OpenCode agents do not inherit
-                // personal global MCP servers (e.g. rea, open-computer-use) from ~/.config/opencode.
-                if !opts.env.contains_key("XDG_CONFIG_HOME") {
-                    let xdg_dir = agent_dir.join(".xdg-config");
-                    let _ = fs::create_dir_all(xdg_dir.join("opencode"));
-                    opts.env.insert(
-                        "XDG_CONFIG_HOME".to_string(),
-                        xdg_dir.to_string_lossy().into_owned(),
-                    );
-                }
+                // Isolate XDG_CONFIG_HOME + XDG_DATA_HOME/STATE/CACHE per office so Hive
+                // OpenCode agents do not inherit personal MCPs or bloat global opencode.log,
+                // while preserving signed-in auth via OPENCODE_DB and mcp-auth.json.
+                let oc_plan = md_providers::plan_opencode_isolation(
+                    &home,
+                    &agent_dir,
+                    dirs::home_dir().as_deref(),
+                );
+                md_providers::apply_isolation_plan(&oc_plan, &mut opts.env, &mut opts.args);
                 let mut allowed_external_dirs = vec![
                     home.clone(),
                     hive_root.clone(),
@@ -2409,6 +2476,10 @@ pub fn prepare_agent_spawn(
             }
             "antigravity" => {
                 sanitize_stale_electron_hooks();
+                if !opts.args.iter().any(|a| a == "--log-file") {
+                    let agy_plan = md_providers::plan_antigravity_isolation(&home, agent_id);
+                    md_providers::apply_isolation_plan(&agy_plan, &mut opts.env, &mut opts.args);
+                }
             }
             _ => {}
         }
@@ -2526,13 +2597,13 @@ pub fn build_hook_context_for_agent(
     agent_id: &str,
 ) -> (Option<String>, Option<String>, Option<String>, Option<String>) {
     state.sync_hive_home();
-    let cfg = state.config.lock().unwrap().read();
+    let cfg = state.config.lock().read();
     let response_style = cfg
         .extra
         .get("responseStyle")
         .and_then(|v| v.as_str())
         .map(ToString::to_string);
-    let reg = state.hive.lock().unwrap().registry();
+    let reg = state.hive.lock().registry();
     let agents = reg.get("agents").and_then(|v| v.as_object());
     let agent = agents.and_then(|m| m.get(agent_id)).and_then(|v| v.as_object());
     let standing_goal = agent
@@ -2563,7 +2634,7 @@ pub fn build_hook_context_for_agent(
         ))
     };
     let roster_ctx = if is_god {
-        let contexts = state.hooks.context_by_id.lock().unwrap().clone();
+        let contexts = state.hooks.context_by_id.lock().clone();
         let fleet_file = state
             .harness_home()
             .map(|h| h.join("hive").join("fleet.json"));
@@ -2938,5 +3009,15 @@ screen_reader_detection_done = true
         let mut shell_args = Vec::new();
         super::apply_auto_mode_flags("claude", "/bin/sh", &mut shell_args, true);
         assert!(shell_args.is_empty());
+    }
+
+    #[test]
+    fn ensure_loopback_no_proxy_merges_loopback_hosts() {
+        let mut env = std::collections::HashMap::new();
+        env.insert("NO_PROXY".to_string(), "corp.internal,127.0.0.1".to_string());
+        super::ensure_loopback_no_proxy(&mut env);
+        let val = env.get("NO_PROXY").unwrap();
+        assert_eq!(val, "corp.internal,127.0.0.1,localhost,::1");
+        assert_eq!(env.get("no_proxy").unwrap(), val);
     }
 }

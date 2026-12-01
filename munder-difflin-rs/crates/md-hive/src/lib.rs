@@ -1,11 +1,13 @@
 pub mod breaker;
 pub mod control;
+pub mod dag;
 pub mod hook_proof;
 pub mod hooks;
 pub mod kg;
 pub mod manager;
 pub mod memory;
 pub mod roster;
+pub mod supervisor;
 pub mod switch_clear;
 pub mod usage;
 pub mod wake_filing;

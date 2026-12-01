@@ -113,7 +113,7 @@ fn extract_broker_token(headers: &HeaderMap) -> Option<&str> {
 }
 
 async fn secrets_list(State(state): State<AppState>) -> Json<Value> {
-    let list = state.secrets.lock().unwrap().list_metadata();
+    let list = state.secrets.lock().list_metadata();
     Json(serde_json::to_value(list).unwrap_or(Value::Null))
 }
 
@@ -121,7 +121,6 @@ async fn secrets_set(State(state): State<AppState>, Json(req): Json<SetSecretReq
     match state
         .secrets
         .lock()
-        .unwrap()
         .set_secret(&req.key_ref, &req.kind, &req.value)
     {
         Ok(()) => Json(json!({ "ok": true, "keyRef": req.key_ref })),
@@ -130,7 +129,7 @@ async fn secrets_set(State(state): State<AppState>, Json(req): Json<SetSecretReq
 }
 
 async fn secrets_delete(State(state): State<AppState>, Path(key_ref): Path<String>) -> Json<Value> {
-    match state.secrets.lock().unwrap().delete_secret(&key_ref) {
+    match state.secrets.lock().delete_secret(&key_ref) {
         Ok(removed) => Json(json!({ "ok": removed })),
         Err(error) => Json(json!({ "ok": false, "error": error })),
     }
@@ -140,7 +139,7 @@ async fn secrets_apply(
     State(state): State<AppState>,
     Json(req): Json<ApplySecretsReq>,
 ) -> Json<Value> {
-    let mut secrets = state.secrets.lock().unwrap();
+    let mut secrets = state.secrets.lock();
     for item in req.set {
         if !is_valid_custom_secret_name(&item.name) {
             return Json(json!({
@@ -164,10 +163,10 @@ async fn secrets_apply(
 
 async fn broker_integrations_list(State(state): State<AppState>) -> Json<Value> {
     let records: Vec<IntegrationRecord> = {
-        let broker = state.broker.lock().unwrap();
+        let broker = state.broker.lock();
         broker.list_records().into_iter().cloned().collect()
     };
-    let secrets = state.secrets.lock().unwrap();
+    let secrets = state.secrets.lock();
     let enriched: Vec<Value> = records
         .into_iter()
         .map(|rec| {
@@ -191,7 +190,7 @@ async fn broker_integrations_upsert(
     Json(rec): Json<IntegrationRecord>,
 ) -> Json<Value> {
     let id = rec.id.clone();
-    match state.broker.lock().unwrap().upsert_record(rec) {
+    match state.broker.lock().upsert_record(rec) {
         Ok(()) => {
             push_activity(&state, "integration:upsert", &id, json!({ "ok": true }));
             Json(json!({ "ok": true, "id": id }))
@@ -217,14 +216,13 @@ async fn broker_integrations_save(
         .secret_ref
         .clone()
         .unwrap_or_else(|| format!("int:{id}"));
-    if let Err(error) = state.broker.lock().unwrap().upsert_record(req.record) {
+    if let Err(error) = state.broker.lock().upsert_record(req.record) {
         return Json(json!({ "ok": false, "error": error }));
     }
     if let Some(secret) = req.secret.filter(|s| !s.is_empty())
         && let Err(error) = state
             .secrets
             .lock()
-            .unwrap()
             .set_secret(&secret_ref, "integration", &secret)
     {
         return Json(json!({ "ok": false, "error": error }));
@@ -238,7 +236,7 @@ async fn broker_integrations_remove(
     Path(id): Path<String>,
 ) -> Json<Value> {
     let (removed, secret_ref) = {
-        let mut broker = state.broker.lock().unwrap();
+        let mut broker = state.broker.lock();
         let sr = broker
             .get_record(&id)
             .and_then(|r| r.secret_ref.clone())
@@ -248,7 +246,7 @@ async fn broker_integrations_remove(
             Err(error) => return Json(json!({ "ok": false, "error": error })),
         }
     };
-    let _ = state.secrets.lock().unwrap().delete_secret(&secret_ref);
+    let _ = state.secrets.lock().delete_secret(&secret_ref);
     if removed {
         push_activity(&state, "integration:remove", &id, json!({ "ok": true }));
     }
@@ -272,12 +270,12 @@ async fn broker_integrations_test(
             draft
                 .secret_ref
                 .as_deref()
-                .and_then(|r| state.secrets.lock().unwrap().reveal_for_broker(r))
+                .and_then(|r| state.secrets.lock().reveal_for_broker(r))
         });
         (draft, sec)
     } else if let Some(id) = req.id {
         let rec = {
-            let broker = state.broker.lock().unwrap();
+            let broker = state.broker.lock();
             broker.get_record(&id).cloned()
         };
         let Some(rec) = rec else {
@@ -289,7 +287,7 @@ async fn broker_integrations_test(
         let sec = rec
             .secret_ref
             .as_deref()
-            .and_then(|r| state.secrets.lock().unwrap().reveal_for_broker(r));
+            .and_then(|r| state.secrets.lock().reveal_for_broker(r));
         (rec, sec)
     } else {
         return Json(json!({ "ok": false, "error": "missing integration id or draft" }));
@@ -313,7 +311,7 @@ async fn broker_grant_cap(
     State(state): State<AppState>,
     Json(req): Json<GrantCapReq>,
 ) -> Json<Value> {
-    let tok = state.broker.lock().unwrap().grant_capability(
+    let tok = state.broker.lock().grant_capability(
         &req.worker_id,
         req.allowed_ids,
         req.allow_secrets_read,
@@ -329,12 +327,12 @@ async fn broker_secrets_list(
         return Err(StatusCode::UNAUTHORIZED);
     };
     {
-        let broker = state.broker.lock().unwrap();
+        let broker = state.broker.lock();
         if broker.validate_token(tok).is_none() {
             return Err(StatusCode::UNAUTHORIZED);
         }
     }
-    let meta = state.secrets.lock().unwrap().list_metadata();
+    let meta = state.secrets.lock().list_metadata();
     Ok(Json(serde_json::to_value(meta).unwrap_or(Value::Null)))
 }
 
@@ -347,7 +345,7 @@ async fn broker_secrets_read(
         return Err(StatusCode::UNAUTHORIZED);
     };
     {
-        let broker = state.broker.lock().unwrap();
+        let broker = state.broker.lock();
         let Some(cap) = broker.validate_token(tok) else {
             return Err(StatusCode::UNAUTHORIZED);
         };
@@ -355,7 +353,7 @@ async fn broker_secrets_read(
             return Err(StatusCode::FORBIDDEN);
         }
     }
-    let value = state.secrets.lock().unwrap().reveal_for_broker(&req.key_ref);
+    let value = state.secrets.lock().reveal_for_broker(&req.key_ref);
     Ok(Json(json!({ "ok": value.is_some(), "value": value })))
 }
 
@@ -366,7 +364,7 @@ async fn broker_list_ids(
     let Some(tok) = extract_broker_token(&headers) else {
         return Err(StatusCode::UNAUTHORIZED);
     };
-    let broker = state.broker.lock().unwrap();
+    let broker = state.broker.lock();
     let Some(cap) = broker.validate_token(tok).cloned() else {
         return Err(StatusCode::UNAUTHORIZED);
     };
@@ -386,7 +384,7 @@ async fn broker_list_integrations(
     let Some(tok) = extract_broker_token(&headers) else {
         return Err(StatusCode::UNAUTHORIZED);
     };
-    let broker = state.broker.lock().unwrap();
+    let broker = state.broker.lock();
     let Some(cap) = broker.validate_token(tok).cloned() else {
         return Err(StatusCode::UNAUTHORIZED);
     };
@@ -449,7 +447,7 @@ async fn broker_call_inner(
         return json_err(StatusCode::UNAUTHORIZED, "unauthorized", "missing broker token");
     };
     let (worker_id, record) = {
-        let broker = state.broker.lock().unwrap();
+        let broker = state.broker.lock();
         let Some(cap) = broker.validate_token(tok).cloned() else {
             return json_err(StatusCode::UNAUTHORIZED, "unauthorized", "invalid broker token");
         };
@@ -475,7 +473,7 @@ async fn broker_call_inner(
         record
             .secret_ref
             .as_deref()
-            .and_then(|r| state.secrets.lock().unwrap().reveal_for_broker(r))
+            .and_then(|r| state.secrets.lock().reveal_for_broker(r))
     };
 
     let fwd_headers = headers
@@ -537,7 +535,7 @@ async fn broker_call_inner(
 }
 
 async fn webhooks_list(State(state): State<AppState>) -> Json<Value> {
-    let list = state.webhooks.lock().unwrap().list_endpoints();
+    let list = state.webhooks.lock().list_endpoints();
     Json(serde_json::to_value(list).unwrap_or(Value::Null))
 }
 
@@ -545,7 +543,7 @@ async fn webhooks_upsert(
     State(state): State<AppState>,
     Json(req): Json<WebhookEndpointInput>,
 ) -> Json<Value> {
-    match state.webhooks.lock().unwrap().upsert_endpoint(req) {
+    match state.webhooks.lock().upsert_endpoint(req) {
         Ok(ep) => {
             state.emit("webhooks:changed", json!({ "id": ep.id }));
             Json(json!({ "ok": true, "endpoint": ep }))
@@ -558,7 +556,7 @@ async fn webhooks_save(
     State(state): State<AppState>,
     Json(list): Json<Vec<WebhookEndpointInput>>,
 ) -> Json<Value> {
-    let saved = state.webhooks.lock().unwrap().replace_endpoints(list);
+    let saved = state.webhooks.lock().replace_endpoints(list);
     state.emit("webhooks:changed", json!({ "count": saved.len() }));
     Json(serde_json::to_value(saved).unwrap_or(Value::Array(Vec::new())))
 }
@@ -569,7 +567,7 @@ async fn webhooks_status(State(state): State<AppState>) -> Json<Value> {
         .and_then(|s| s.parse().ok())
         .unwrap_or(3110);
     let base_url = format!("http://127.0.0.1:{port}");
-    let list = state.webhooks.lock().unwrap().list_endpoints();
+    let list = state.webhooks.lock().list_endpoints();
     let endpoints: Vec<Value> = list
         .iter()
         .map(|ep| json!({ "id": ep.id, "url": format!("{base_url}/webhooks/{}", ep.id) }))
@@ -597,7 +595,7 @@ async fn webhooks_retry() -> Json<Value> {
 }
 
 async fn webhooks_delete(State(state): State<AppState>, Path(id): Path<String>) -> Json<Value> {
-    let removed = state.webhooks.lock().unwrap().delete_endpoint(&id);
+    let removed = state.webhooks.lock().delete_endpoint(&id);
     if removed {
         state.emit("webhooks:changed", json!({ "id": id, "deleted": true }));
     }
@@ -609,7 +607,7 @@ fn dispatch_webhook_entry(
     entry: &md_integrations::webhooks::TriggerHistoryEntry,
 ) {
     let target = {
-        let wh = state.webhooks.lock().unwrap();
+        let wh = state.webhooks.lock();
         wh.list_endpoints()
             .into_iter()
             .find(|e| e.id == entry.source_id)
@@ -666,7 +664,7 @@ fn dispatch_webhook_entry(
         "subject": format!("Webhook: {title}"),
         "body": body,
     });
-    if let Ok(saved) = state.hive.lock().unwrap().send_message(msg, "webhook") {
+    if let Ok(saved) = state.hive.lock().send_message(msg, "webhook") {
         state.emit("hive:message", saved);
         crate::routes_hive::deliver_or_enqueue(state, &target, body, None);
         push_activity(
@@ -691,7 +689,6 @@ async fn webhooks_inbound(
     let res = state
         .webhooks
         .lock()
-        .unwrap()
         .accept_inbound(&id, secret, payload);
     match res {
         Ok(entry) => {
@@ -740,7 +737,7 @@ async fn webhooks_poll(
         .and_then(|v| v.to_str().ok())
         .or(q.token.as_deref())
         .unwrap_or("");
-    let wh = state.webhooks.lock().unwrap();
+    let wh = state.webhooks.lock();
     match wh.lookup_by_token(&id, tok) {
         Some(entry) => (
             StatusCode::OK,
@@ -756,7 +753,7 @@ async fn webhooks_poll(
 }
 
 async fn triggers_history(State(state): State<AppState>) -> Json<Value> {
-    let wh = state.webhooks.lock().unwrap();
+    let wh = state.webhooks.lock();
     Json(serde_json::to_value(wh.list_history()).unwrap_or(Value::Null))
 }
 
@@ -767,7 +764,7 @@ async fn triggers_clear_history(
     if !matches!(req.source.as_str(), "webhook" | "org") {
         return Err(StatusCode::BAD_REQUEST);
     }
-    state.webhooks.lock().unwrap().clear_history(&req.source).map_err(|error| {
+    state.webhooks.lock().clear_history(&req.source).map_err(|error| {
         tracing::warn!(%error, "could not clear trigger history");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
@@ -783,7 +780,6 @@ async fn triggers_decide(
     let updated = state
         .webhooks
         .lock()
-        .unwrap()
         .decide(&id, &req.decision, req.task_id);
     match updated {
         Some(entry) => {
@@ -830,7 +826,7 @@ fn resolve_allowed_share_file(
 }
 
 async fn share_list(State(state): State<AppState>) -> Json<Value> {
-    let list = state.file_share.lock().unwrap().list_shares();
+    let list = state.file_share.lock().list_shares();
     Json(serde_json::to_value(list).unwrap_or(Value::Null))
 }
 
@@ -868,7 +864,7 @@ async fn share_create(
             rel: file_name,
             password: Some(password.clone()),
         };
-        return match state.file_share.lock().unwrap().create_share(&req) {
+        return match state.file_share.lock().create_share(&req) {
             Ok(entry) => (
                 [(header::CACHE_CONTROL, "no-store")],
                 Json(json!({ "ok": true, "share": entry, "password": password })),
@@ -881,7 +877,6 @@ async fn share_create(
     match state
         .file_share
         .lock()
-        .unwrap()
         .create_generated_share(path, file_name, meta.len(), &password)
     {
         Ok(entry) => (
@@ -965,7 +960,6 @@ async fn share_project(
     match state
         .file_share
         .lock()
-        .unwrap()
         .create_upload(upload, zip_name, size, &password)
     {
         Ok(share) => (
@@ -1049,7 +1043,6 @@ async fn share_upload(
     match state
         .file_share
         .lock()
-        .unwrap()
         .create_upload(upload, name.to_owned(), size, &password)
     {
         Ok(share) => (
@@ -1066,18 +1059,18 @@ pub fn spawn_share_cleanup(state: AppState) {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
         loop {
             interval.tick().await;
-            state.file_share.lock().unwrap().prune_expired();
+            state.file_share.lock().prune_expired();
         }
     });
 }
 
 async fn share_stop(State(state): State<AppState>, Path(id): Path<String>) -> Json<Value> {
-    let stopped = state.file_share.lock().unwrap().stop_share(&id);
+    let stopped = state.file_share.lock().stop_share(&id);
     Json(json!({ "ok": stopped }))
 }
 
 async fn share_stop_all(State(state): State<AppState>) -> Json<Value> {
-    let stopped = state.file_share.lock().unwrap().stop_all();
+    let stopped = state.file_share.lock().stop_all();
     Json(json!({ "ok": true, "stopped": stopped }))
 }
 
@@ -1341,7 +1334,7 @@ button[type="submit"]:focus-visible {
 
 async fn download(state: &AppState, id: &str, password: Option<&str>, html: bool) -> Response {
     let meta_preview = {
-        let reg = state.file_share.lock().unwrap();
+        let reg = state.file_share.lock();
         reg.get_share(id).map(|entry| {
             (
                 entry.file_name.clone(),
@@ -1353,7 +1346,6 @@ async fn download(state: &AppState, id: &str, password: Option<&str>, html: bool
     let share = state
         .file_share
         .lock()
-        .unwrap()
         .authorize(id, password)
         .cloned();
     let share = match share {
@@ -1476,7 +1468,7 @@ fn share_page(status: StatusCode, page: String) -> Response {
 }
 
 async fn realtime_has_key(State(state): State<AppState>) -> Json<Value> {
-    let has = has_openai_key(&state.secrets.lock().unwrap());
+    let has = has_openai_key(&state.secrets.lock());
     Json(json!({ "hasKey": has }))
 }
 
@@ -1487,7 +1479,6 @@ async fn realtime_mint_token(
     let key = state
         .secrets
         .lock()
-        .unwrap()
         .reveal_for_broker("apikey:openai");
     let res = mint_realtime_token(key, req.model.as_deref()).await;
     Json(serde_json::to_value(res).unwrap_or(Value::Null))
@@ -1506,7 +1497,7 @@ fn push_activity(state: &AppState, kind: &str, id: &str, detail: Value) {
         "detail": detail,
     });
     {
-        let mut act = state.integrations_activity.lock().unwrap();
+        let mut act = state.integrations_activity.lock();
         act.insert(0, entry.clone());
         if act.len() > 100 {
             act.truncate(100);
@@ -1531,7 +1522,7 @@ struct TelegramSetWebhookReq {
 }
 
 async fn integrations_activity(State(state): State<AppState>) -> Json<Value> {
-    let items = state.integrations_activity.lock().unwrap().clone();
+    let items = state.integrations_activity.lock().clone();
     Json(Value::Array(items))
 }
 
@@ -1569,7 +1560,7 @@ async fn share_inspect(Json(req): Json<ShareInspectReq>) -> Json<Value> {
 }
 
 async fn share_status(State(state): State<AppState>) -> Json<Value> {
-    let list = state.file_share.lock().unwrap().list_shares();
+    let list = state.file_share.lock().list_shares();
     let out: Vec<Value> = list
         .into_iter()
         .map(|e| {
@@ -1591,7 +1582,6 @@ async fn webhooks_telegram_set(
         && let Err(e) = state
             .secrets
             .lock()
-            .unwrap()
             .set_secret("apikey:telegram", "provider", tok)
     {
         return Json(json!({ "ok": false, "error": e }));

@@ -9,7 +9,8 @@ use std::io::{self, Read, Write};
 #[cfg(unix)]
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use parking_lot::Mutex;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use thiserror::Error;
 use tokio::sync::{Mutex as AsyncMutex, broadcast};
@@ -302,7 +303,7 @@ impl PtyManager {
         };
 
         let (cols, rows) = {
-            let guard = self.inner.lock().unwrap();
+            let guard = self.inner.lock();
             if guard.sessions.contains_key(&opts.id) {
                 return SpawnResult {
                     ok: false,
@@ -442,7 +443,7 @@ impl PtyManager {
         let now = now_ms();
         let cwd_str = cwd_path.to_string_lossy().into_owned();
         let generation = {
-            let mut guard = self.inner.lock().unwrap();
+            let mut guard = self.inner.lock();
             if guard.sessions.contains_key(&opts.id) {
                 return SpawnResult {
                     ok: false,
@@ -500,7 +501,7 @@ impl PtyManager {
                             continue;
                         }
                         {
-                            let mut guard = inner_reader.lock().unwrap();
+                            let mut guard = inner_reader.lock();
                             let Some(sess) = guard.sessions.get_mut(&id_reader) else {
                                 break;
                             };
@@ -537,7 +538,7 @@ impl PtyManager {
                 ),
                 Err(_) => (1, None),
             };
-            let mut guard = inner_waiter.lock().unwrap();
+            let mut guard = inner_waiter.lock();
             if guard
                 .sessions
                 .get(&id_waiter)
@@ -597,7 +598,6 @@ impl PtyManager {
         let (writer, io) = self
             .inner
             .lock()
-            .unwrap()
             .sessions
             .get(id)
             .map(|session| (Arc::clone(&session.writer), Arc::clone(&session.io)))
@@ -618,7 +618,7 @@ impl PtyManager {
         if cols == 0 || rows == 0 {
             return Err(PtyError::BadGrid(cols, rows));
         }
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self.inner.lock();
         guard.wanted.insert(id.to_string(), (cols, rows));
         let Some(sess) = guard.sessions.get_mut(id) else {
             return Ok(true); // pending until spawn
@@ -641,7 +641,7 @@ impl PtyManager {
 
     pub async fn redraw(&self, id: &str) -> Result<(), PtyError> {
         let (cols, rows, gen_id) = {
-            let mut guard = self.inner.lock().unwrap();
+            let mut guard = self.inner.lock();
             let sess = guard
                 .sessions
                 .get_mut(id)
@@ -663,7 +663,7 @@ impl PtyManager {
 
         tokio::time::sleep(std::time::Duration::from_millis(REDRAW_STEP_MS)).await;
 
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self.inner.lock();
         let Some(sess) = guard.sessions.get_mut(id) else {
             return Err(PtyError::NotFound(id.to_string()));
         };
@@ -688,7 +688,7 @@ impl PtyManager {
 
     pub fn kill(&self, id: &str) -> Result<(), PtyError> {
         let removed = {
-            let mut guard = self.inner.lock().unwrap();
+            let mut guard = self.inner.lock();
             guard
                 .sessions
                 .remove(id)
@@ -699,7 +699,7 @@ impl PtyManager {
 
     pub fn kill_all(&self) {
         let sessions: Vec<_> = {
-            let mut guard = self.inner.lock().unwrap();
+            let mut guard = self.inner.lock();
             guard.wanted.clear();
             guard.exited.clear();
             guard.sessions.drain().map(|(_, s)| s).collect()
@@ -710,11 +710,11 @@ impl PtyManager {
     }
 
     pub fn forget_pty(&self, id: &str) {
-        self.inner.lock().unwrap().wanted.remove(id);
+        self.inner.lock().wanted.remove(id);
     }
 
     pub fn list(&self) -> Vec<PtyListEntry> {
-        let guard = self.inner.lock().unwrap();
+        let guard = self.inner.lock();
         guard
             .sessions
             .values()
@@ -732,7 +732,7 @@ impl PtyManager {
     }
 
     pub fn info(&self, id: &str) -> Option<PtyInfo> {
-        let guard = self.inner.lock().unwrap();
+        let guard = self.inner.lock();
         guard.sessions.get(id).map(|s| PtyInfo {
             pid: s.pid,
             cols: s.cols,
@@ -744,7 +744,7 @@ impl PtyManager {
     }
 
     pub fn stream_snapshot(&self, id: &str, include_exit: bool) -> Option<PtyStreamSnapshot> {
-        let guard = self.inner.lock().unwrap();
+        let guard = self.inner.lock();
         if let Some(session) = guard.sessions.get(id) {
             Some(PtyStreamSnapshot {
                 generation: session.generation,
@@ -761,7 +761,7 @@ impl PtyManager {
     }
 
     pub fn tail(&self, id: &str) -> String {
-        let guard = self.inner.lock().unwrap();
+        let guard = self.inner.lock();
         guard
             .sessions
             .get(id)
@@ -919,12 +919,7 @@ fn append_tail(tail: &mut String, chunk: &str) {
     }
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
+use md_core::time::now_ms;
 
 fn is_executable(path: &Path) -> bool {
     let Ok(metadata) = path.metadata() else {
@@ -1028,7 +1023,7 @@ mod tests {
         assert!(process.ok, "spawn failed: {:?}", process.error);
         let (started, writing) = tokio::sync::oneshot::channel();
         let (release, resume) = std::sync::mpsc::channel();
-        manager.inner.lock().unwrap().sessions.get_mut("blocked-writer").unwrap().writer =
+        manager.inner.lock().sessions.get_mut("blocked-writer").unwrap().writer =
             Arc::new(AsyncMutex::new(Box::new(PausedWriter {
                 started: Some(started),
                 release: resume,

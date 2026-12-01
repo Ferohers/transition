@@ -1,0 +1,28 @@
+//! Version-aware provider capabilities, CLI probes, isolation plans,
+//! log hygiene, and quota error parsing grounded in `docs/providers/PROVIDER_FACTS.md`.
+
+pub mod adapter;
+pub mod isolation;
+pub mod log_hygiene;
+pub mod quota;
+pub mod runner;
+
+pub use adapter::{
+    CliCommandSpec, ProviderCapabilities, ProviderRegistry, ProviderVersion,
+    blocking_stop_supported, capabilities_for, configured_office_provider, default_cli_command,
+    infer_provider_from_command, parse_version_output, resolve_provider_chain,
+};
+pub use isolation::{
+    IsolationPlan, apply_isolation_plan, global_opencode_db_path, opencode_log_path_for,
+    plan_antigravity_isolation, plan_codex_isolation, plan_opencode_isolation,
+};
+pub use log_hygiene::{
+    DEFAULT_KEEP_CRASH_LOGS, DEFAULT_KEEP_ROTATIONS, DEFAULT_MAX_LOG_BYTES, LogFileReport,
+    LogHygieneReport, LogRotationOutcome, collect_log_health, prune_crashes_dir,
+    rotate_log_if_needed,
+};
+pub use quota::{QuotaAlert, parse_opencode_quota_error_line};
+pub use runner::{
+    StructuredRunSpec, StructuredStreamEvent, build_structured_command,
+    parse_structured_event_line,
+};

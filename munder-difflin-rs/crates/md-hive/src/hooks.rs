@@ -6,7 +6,8 @@ use crate::hook_proof::HookProofRecord;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use parking_lot::Mutex;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,6 +24,8 @@ pub struct HookSideEffects {
     pub events: Vec<(String, Value)>,
 }
 
+pub type DeliveredGoalMap = HashMap<String, (Option<String>, Option<String>)>;
+
 #[derive(Clone)]
 pub struct HookEngine {
     pub proof: Arc<Mutex<HookProofRecord>>,
@@ -34,7 +37,7 @@ pub struct HookEngine {
     pub transcript_paths: Arc<Mutex<HashMap<String, String>>>,
     pub last_active_ts_by_id: Arc<Mutex<HashMap<String, u64>>>,
     /// Maps `agent_id -> (session_id, last_delivered_standing_goal)` for SessionStart/UserPromptSubmit dedup.
-    pub delivered_goal_by_agent: Arc<Mutex<HashMap<String, (Option<String>, Option<String>)>>>,
+    pub delivered_goal_by_agent: Arc<Mutex<DeliveredGoalMap>>,
     pub http_token: String,
 }
 
@@ -80,25 +83,25 @@ impl HookEngine {
     }
 
     pub fn clear_all(&self) {
-        *self.proof.lock().unwrap() = HookProofRecord::new();
-        self.context_by_id.lock().unwrap().clear();
-        self.model_by_id.lock().unwrap().clear();
-        self.session_by_id.lock().unwrap().clear();
-        self.transcript_paths.lock().unwrap().clear();
-        self.last_active_ts_by_id.lock().unwrap().clear();
-        self.delivered_goal_by_agent.lock().unwrap().clear();
+        *self.proof.lock() = HookProofRecord::new();
+        self.context_by_id.lock().clear();
+        self.model_by_id.lock().clear();
+        self.session_by_id.lock().clear();
+        self.transcript_paths.lock().clear();
+        self.last_active_ts_by_id.lock().clear();
+        self.delivered_goal_by_agent.lock().clear();
     }
 
     pub fn forget_agent(&self, agent_id: &str) {
-        self.proof.lock().unwrap().forget(agent_id);
-        self.control.lock().unwrap().forget(agent_id);
-        self.breaker.lock().unwrap().forget(agent_id);
-        self.context_by_id.lock().unwrap().remove(agent_id);
-        self.model_by_id.lock().unwrap().remove(agent_id);
-        self.session_by_id.lock().unwrap().remove(agent_id);
-        self.transcript_paths.lock().unwrap().remove(agent_id);
-        self.last_active_ts_by_id.lock().unwrap().remove(agent_id);
-        self.delivered_goal_by_agent.lock().unwrap().remove(agent_id);
+        self.proof.lock().forget(agent_id);
+        self.control.lock().forget(agent_id);
+        self.breaker.lock().forget(agent_id);
+        self.context_by_id.lock().remove(agent_id);
+        self.model_by_id.lock().remove(agent_id);
+        self.session_by_id.lock().remove(agent_id);
+        self.transcript_paths.lock().remove(agent_id);
+        self.last_active_ts_by_id.lock().remove(agent_id);
+        self.delivered_goal_by_agent.lock().remove(agent_id);
     }
 
     pub fn token_valid(&self, auth_header: Option<&str>) -> bool {
@@ -131,7 +134,7 @@ impl HookEngine {
                 .unwrap_or("Unknown"),
         );
         if event == "ToolControlsReady" {
-            let mut control = self.control.lock().unwrap();
+            let mut control = self.control.lock();
             control.enable_tool_controls(agent_id);
             if payload["tool_approval_version"].as_u64() == Some(1) {
                 control.enable_tool_approvals(agent_id);
@@ -147,14 +150,13 @@ impl HookEngine {
         let now = now_ms();
 
         {
-            let mut proof = self.proof.lock().unwrap();
+            let mut proof = self.proof.lock();
             proof.note(Some(agent_id), event, prompt, message, tool_name, now);
         }
 
         if event != "SessionEnd" {
             self.last_active_ts_by_id
                 .lock()
-                .unwrap()
                 .insert(agent_id.to_string(), now);
         }
 
@@ -163,7 +165,6 @@ impl HookEngine {
         {
             self.transcript_paths
                 .lock()
-                .unwrap()
                 .insert(agent_id.to_string(), tp.to_string());
         }
         if let Some(sid) = payload.get("session_id").and_then(|v| v.as_str())
@@ -171,14 +172,13 @@ impl HookEngine {
         {
             self.session_by_id
                 .lock()
-                .unwrap()
                 .insert(agent_id.to_string(), sid.to_string());
         }
 
         if let Some(model) = payload.get("model").and_then(|v| v.as_str())
             && !model.is_empty()
         {
-            let mut models = self.model_by_id.lock().unwrap();
+            let mut models = self.model_by_id.lock();
             if models.get(agent_id).map(|m| m.as_str()) != Some(model) {
                 models.insert(agent_id.to_string(), model.to_string());
                 side.events.push((
@@ -204,7 +204,6 @@ impl HookEngine {
                 };
                 self.context_by_id
                     .lock()
-                    .unwrap()
                     .insert(agent_id.to_string(), snap);
                 side.events.push((
                     "hive:contextUpdate".to_string(),
@@ -235,7 +234,7 @@ impl HookEngine {
         side.events.push(("hive:hookEvent".to_string(), hook_ev));
 
         {
-            let ctl = self.control.lock().unwrap();
+            let ctl = self.control.lock();
             if ctl.should_halt(agent_id) {
                 return (
                     serde_json::json!({
@@ -249,7 +248,7 @@ impl HookEngine {
 
         // Feed CircuitBreaker
         let breaker_update: Option<BreakerState> = {
-            let mut br = self.breaker.lock().unwrap();
+            let mut br = self.breaker.lock();
             match event {
                 "PostToolUse" => {
                     br.clear_error_streak(agent_id);
@@ -283,14 +282,14 @@ impl HookEngine {
 
         if event == "PreToolUse" {
             let decision = {
-                let ctl = self.control.lock().unwrap();
+                let ctl = self.control.lock();
                 ctl.tool_decision(agent_id, tool_name.unwrap_or(""))
             };
             if decision.deny {
                 let reason = decision
                     .reason
                     .unwrap_or_else(|| "Denied by operator.".to_string());
-                self.control.lock().unwrap().record_tool_block(
+                self.control.lock().record_tool_block(
                     agent_id, tool_name.unwrap_or("Unknown tool"), &reason, now,
                 );
                 side.events.push((
@@ -315,7 +314,7 @@ impl HookEngine {
         }
 
         let steer = if matches!(event, "UserPromptSubmit" | "PostToolUse") {
-            let mut ctl = self.control.lock().unwrap();
+            let mut ctl = self.control.lock();
             let s = ctl.take_steer(agent_id);
             if let Some(ref txt) = s {
                 side.events.push((
@@ -338,7 +337,7 @@ impl HookEngine {
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
             .map(ToString::to_string)
-            .or_else(|| self.session_by_id.lock().unwrap().get(agent_id).cloned());
+            .or_else(|| self.session_by_id.lock().get(agent_id).cloned());
         let exact_goal = standing_goal
             .map(str::trim)
             .filter(|s| !s.is_empty());
@@ -350,7 +349,7 @@ impl HookEngine {
                 .to_string()
         });
         let dedup_goal: Option<String> = if matches!(event, "SessionStart" | "UserPromptSubmit") {
-            let mut delivered = self.delivered_goal_by_agent.lock().unwrap();
+            let mut delivered = self.delivered_goal_by_agent.lock();
             let prev = delivered.get(agent_id).cloned();
             let new_session = prev
                 .as_ref()
@@ -427,12 +426,7 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
+use md_core::time::now_ms;
 
 #[cfg(test)]
 mod tests {
@@ -447,7 +441,7 @@ mod tests {
         assert!(eng.token_valid(Some("Bearer secret-token")));
         assert!(!eng.token_valid(Some("Bearer wrong")));
 
-        ctl.lock().unwrap().pause("jim", true);
+        ctl.lock().pause("jim", true);
         let (reply, side) = eng.handle_hook(
             "jim",
             &serde_json::json!({ "hook_event_name": "PreToolUse", "tool_name": "Bash" }),
@@ -464,12 +458,12 @@ mod tests {
             .events
             .iter()
             .any(|(ch, _)| ch == "control:approvalRequest"));
-        let blocked = ctl.lock().unwrap().snapshot("jim").last_tool_block.unwrap();
+        let blocked = ctl.lock().snapshot("jim").last_tool_block.unwrap();
         assert_eq!(blocked.tool, "Bash");
         assert!(blocked.at > 0);
 
-        ctl.lock().unwrap().resume("jim");
-        ctl.lock().unwrap().steer("jim", "use cargo test");
+        ctl.lock().resume("jim");
+        ctl.lock().steer("jim", "use cargo test");
         let (reply2, side2) = eng.handle_hook(
             "jim",
             &serde_json::json!({ "hook_event_name": "UserPromptSubmit", "prompt": "hello world" }),

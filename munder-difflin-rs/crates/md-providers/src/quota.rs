@@ -1,0 +1,80 @@
+//! Provider quota & rate-limit log parsers.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaAlert {
+    pub session_id: String,
+    pub reset_at: String,
+}
+
+fn extract_reset_hint(line: &str) -> String {
+    let lower = line.to_ascii_lowercase();
+    lower
+        .split_once("reset at")
+        .map(|(_, rest)| {
+            rest.trim_start()
+                .split(['.', '\n', '\r', '"'])
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_string()
+        })
+        .filter(|s| s.chars().any(|c| c.is_ascii_digit()))
+        .unwrap_or_default()
+}
+
+/// Parses one `opencode.log` line for primary-session quota exhaustion.
+/// Ignores benign background title-generator errors (`small=true` / `agent=title`).
+pub fn parse_opencode_quota_error_line(line: &str) -> Option<QuotaAlert> {
+    if !line.contains("level=ERROR") || !line.contains("stream error") {
+        return None;
+    }
+    if line.contains("small=true") || line.contains("agent=title") {
+        return None;
+    }
+    let lower = line.to_ascii_lowercase();
+    let is_quota = lower.contains("free usage limit reached")
+        || lower.contains("insufficient balance")
+        || lower.contains("out of free messages")
+        || lower.contains("credit balance")
+        || lower.contains("has been deprecated");
+    if !is_quota {
+        return None;
+    }
+    let sid_raw = line.split("session.id=").nth(1)?;
+    let session_id = sid_raw
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim_matches('"')
+        .to_string();
+    if session_id.is_empty() {
+        return None;
+    }
+    Some(QuotaAlert {
+        session_id,
+        reset_at: extract_reset_hint(line),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_primary_session_quota_and_ignores_title_agent() {
+        let real = r#"ERROR 2026-12-01T14:42:59 service=session.processor level=ERROR session.id=ses_abc123 small=false agent=build error="AI_APICallError: Free usage limit reached. They reset at 3:45 AM." stream error"#;
+        let parsed = parse_opencode_quota_error_line(real).unwrap();
+        assert_eq!(parsed.session_id, "ses_abc123");
+        assert_eq!(parsed.reset_at, "3:45 am");
+
+        let title = r#"ERROR 2026-12-01T14:42:59 level=ERROR session.id=ses_abc123 small=true agent=title error="Insufficient balance" stream error"#;
+        assert_eq!(parse_opencode_quota_error_line(title), None);
+
+        let deprecated = r#"timestamp=2026-12-01T19:26:46.131Z level=ERROR run=4b3d7aa4 message="stream error" providerID=opencode modelID=beam-free session.id=ses_dccf61d9d small=false agent=build mode=primary error.error="AI_APICallError: Model beam-free has been deprecated.""#;
+        let dep_parsed = parse_opencode_quota_error_line(deprecated).unwrap();
+        assert_eq!(dep_parsed.session_id, "ses_dccf61d9d");
+    }
+}

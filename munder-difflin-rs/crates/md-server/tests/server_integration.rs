@@ -4702,6 +4702,30 @@ async fn tier2_live_provider_cli_isolation_and_mcp_smoke() {
     assert!(proj.join(".agents/hooks.json").is_file());
     assert!(proj.join(".agents/skills").is_dir());
 
+    // 4. Structured-runner CLI flag presence checks against installed binaries.
+    for (bin, args, expected_flags) in [
+        ("codex", &["exec", "--help"][..], &["--json", "--dangerously-bypass-hook-trust"][..]),
+        ("opencode", &["run", "--help"][..], &["--format", "--auto"][..]),
+        ("agy", &["--help"][..], &["--output-format", "--mode"][..]),
+    ] {
+        if let Some(exe) = md_pty::manager::resolve_command(bin) {
+            let out = tokio::process::Command::new(&exe)
+                .args(args)
+                .output()
+                .await
+                .unwrap();
+            assert!(out.status.success(), "{bin} {args:?} failed");
+            let txt = format!(
+                "{}\n{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            for flag in expected_flags {
+                assert!(txt.contains(flag), "{bin} {args:?} missing expected flag {flag}");
+            }
+        }
+    }
+
     state.pty.kill_all();
     std::fs::remove_dir_all(&root).ok();
 }

@@ -7,6 +7,80 @@ import { lookColumn, paintPackPortrait } from "./lookArt-BobBg7Xf.js";
 import { E as normalizePuckConfig, p as PUCK_SWATCHES, A as normalizeHex, k as PUCK_SEED_MAX, m as PUCK_SHAPES, e as PUCK_EXPRESSIONS, X as traitsFor, S as STAPLER_TRAITS, T as TRAIT_TOP, x as hashedTrait, v as clampTrait, D as DEFAULT_PUCK_STATE, a as HISTORY_KEEP_DEFAULT, b as HISTORY_MAX_ENTRIES, B as normalizeHistoryKeep, H as HISTORY_KEEP_CHOICES, w as groupHistoryByDay, o as PUCK_SIZE, j as PUCK_OPACITY, c as PUCK_CORNERS, P as PUCK_ACTIONS, l as PUCK_SEGMENT_MINUTES, z as meetingEditable, g as PUCK_MEETING_DESCRIPTION_MAX, y as isHistoryKeep } from "./puck-ac2UtXrw.js";
 import { d as bundledOwnCover, e as bundledOwnTheme, D as setSavedThemeReader, F as setSavedThemes, m as listThemes, n as loadStationPack, t as packInboxThinking } from "./themeCatalog-CVKmJPh3.js";
 import "./portraitArt-B3eZ2mvW.js";
+import {
+  MODEL_CATALOG_EVENT,
+  SHORT_MODEL_FLAG,
+  parseVersion,
+  isNewer,
+  mergeCatalogModels,
+  offeredAtVersion,
+  encodeProviderModel,
+  decodeProviderModel as decodeProviderModelBase,
+  createModelCatalogStore,
+  sizeClearReady,
+  createProviderCommandHelpers,
+} from "../src/provider-commands.js";
+import {
+  ANSWER_INSTRUCTIONS_MAX,
+  TEMP_FILE_PREFIX,
+  TEMPLATE_ID,
+  AGENT_OR_CLONE,
+  TEMP_RECEIVER,
+  MAX_TEMPS_PER_AGENT_MAX,
+  tempFileValue,
+  templateOfReceiver,
+  isAnswerBy,
+  normalizeAnswer,
+  answeredBy,
+  isTempReceiver,
+  resolveResponder,
+  tempReceiverValue,
+  resolveReceiver,
+  resolveWebhookReceiver,
+  cloneableIdsOf,
+  RESPONSE_STYLE_TAG,
+  DEFAULT_RESPONSE_STYLE,
+  RESPONSE_STYLE_MAX,
+  normalizeResponseStyle,
+  renderResponseStyle,
+  isDefaultStyle,
+} from "../src/receiver-routing.js";
+import {
+  STUCK_MAX_AUTO_PRESSES,
+  FORCE_COMPACT_AFTER_MS,
+  FORCE_COMPACT_CARRY_ON,
+  HUMAN_QUESTION_TOOLS,
+  GOD_ID as GOD_ID$1,
+  SPAWN_ACCENTS,
+  GOD_PTY,
+  REMOTE_CONTROL_SETTLE_MS,
+  QUIESCE_IDLE_MS,
+  QUIESCE_POLL_MS,
+  BOOT_GRACE_MS,
+  SEED_BOOT_MS,
+  officeWakeFor,
+  officeOfTerminal,
+  provedByAgent,
+  sentBeforeFailing,
+  deliverWithAcknowledgement,
+  stuckHeadAction,
+  statusAfterDelivery,
+  statusWhenBreakerClears,
+  checkPrecondition,
+  takesInputMidTurn,
+  canSendNowMidTurn,
+  forceCompactDue,
+  promptSeenSince,
+  stuckHeadsReleasedBy,
+  isHumanQuestionTool,
+  questionEffect,
+  OpenQuestionTracker,
+  forgetExitedTerminals,
+  terminalWorkOrderPrompt,
+  initialGodPrompt,
+  TOOL_STATION,
+  stationForTool,
+} from "../src/hive-policy.js";
 let shown$2 = false;
 let returned = false;
 let started$8 = false;
@@ -1377,19 +1451,6 @@ function manualDownloadUrl(status, platform2, arch) {
   if (status.state === "available-manual" && status.downloadUrl) return status.downloadUrl;
   return installerUrl(status.version, platform2);
 }
-function parseVersion(v2) {
-  const m = String(v2 ?? "").trim().replace(/^v/, "").match(/^(\d+)\.(\d+)\.(\d+)/);
-  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
-}
-function isNewer(candidate, current2) {
-  const a = parseVersion(candidate);
-  const b = parseVersion(current2);
-  if (!a || !b) return false;
-  for (let i8 = 0; i8 < 3; i8++) {
-    if (a[i8] !== b[i8]) return a[i8] > b[i8];
-  }
-  return false;
-}
 function shouldShowReleaseDrop(previous, current2) {
   if (previous === current2) return false;
   if (previous === null) return true;
@@ -1612,31 +1673,16 @@ function manualInstallSteps(platform2) {
     ]
   };
 }
-function mergeCatalogModels(baked, remote) {
-  const key = (m) => m.id ?? "";
-  const named = new Set(remote.map(key));
-  return [...remote, ...baked.filter((m) => !named.has(key(m)))];
+function runningAppVersion() {
+  return "0.5.10";
 }
-function offeredAtVersion(model, appVersion) {
-  if (model.minAppVersion && isNewer(model.minAppVersion, appVersion)) return false;
-  if (model.maxAppVersion && isNewer(appVersion, model.maxAppVersion)) return false;
-  return true;
-}
-const BAKED = modelCatalog;
-let CATALOG$1 = BAKED;
-function applyRemoteModelCatalog(remote) {
-  const providers = { ...BAKED.providers };
-  if (remote) {
-    for (const [name2, list2] of Object.entries(remote.providers)) {
-      providers[name2] = (name2 === "codex" || name2 === "opencode") && list2.length ? list2 : mergeCatalogModels(BAKED.providers[name2] ?? [], list2);
-    }
-  }
-  const next = remote ? { version: BAKED.version, providers } : BAKED;
-  if (JSON.stringify(next) === JSON.stringify(CATALOG$1)) return false;
-  CATALOG$1 = next;
-  return true;
-}
-const MODEL_CATALOG_EVENT = "cth:model-catalog";
+const modelCatalogStore = createModelCatalogStore(modelCatalog, runningAppVersion());
+const applyRemoteModelCatalog = (remote) => modelCatalogStore.applyRemote(remote);
+const hasLiveModelCatalog = (provider) => modelCatalogStore.hasLive(provider);
+const refreshModelCatalog = (force = false) => modelCatalogStore.refresh(force);
+const modelsForProviderAtVersion = (provider, appVersion, providers) => modelCatalogStore.modelsForProviderAtVersion(provider, appVersion, providers);
+const catalogProviders = () => modelCatalogStore.catalogProviders();
+const modelsForProvider = (provider) => modelCatalogStore.modelsForProvider(provider);
 function useModelCatalogVersion() {
   return reactExports.useSyncExternalStore(
     (listener) => {
@@ -1644,50 +1690,20 @@ function useModelCatalogVersion() {
       window.addEventListener(MODEL_CATALOG_EVENT, listener);
       return () => window.removeEventListener(MODEL_CATALOG_EVENT, listener);
     },
-    () => CATALOG$1,
-    () => BAKED
+    () => modelCatalogStore.getCatalog(),
+    () => modelCatalog
   );
-}
-function hasLiveModelCatalog(provider) {
-  return CATALOG$1.providers[provider] !== BAKED.providers[provider];
-}
-async function refreshModelCatalog(force = false) {
-  try {
-    const bridge2 = globalThis.cth;
-    if (!bridge2?.modelCatalog) return false;
-    const { catalog } = await bridge2.modelCatalog(force);
-    if (!catalog) return false;
-    const changed2 = applyRemoteModelCatalog(catalog);
-    if (changed2 && typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent(MODEL_CATALOG_EVENT));
-    }
-    return changed2;
-  } catch {
-    return false;
-  }
 }
 if (typeof window !== "undefined") {
   void refreshModelCatalog();
   window.addEventListener("focus", () => { void refreshModelCatalog(); });
 }
-function runningAppVersion() {
-  return "0.5.10";
-}
-function modelsForProviderAtVersion(provider, appVersion, providers = CATALOG$1.providers) {
-  const entries = providers[provider] ?? providers.claude ?? [];
-  return entries.filter((model) => offeredAtVersion(model, appVersion)).map((model) => model.id === void 0 ? { label: model.label } : { id: model.id, label: model.label });
-}
-function catalogProviders() {
-  return CATALOG$1.providers;
-}
 function modelWord(provider, model) {
   return modelLabel(provider, model, catalogProviders());
 }
-function modelsForProvider(provider) {
-  return modelsForProviderAtVersion(provider, runningAppVersion());
-}
-function agentModels() {
-  return modelsForProvider("claude");
+function agentModels(provider) {
+  const resolved = provider && provider !== "custom" ? provider : Object.keys(catalogProviders())[0] || "";
+  return modelsForProvider(resolved);
 }
 const OFFICE_PROVIDER_PRESETS = AGENT_PROVIDER_PRESETS.filter((preset) => isVmEngine(preset.id));
 function modelProvidersForAgent(isGod = false) {
@@ -1695,267 +1711,22 @@ function modelProvidersForAgent(isGod = false) {
     (preset) => preset.supportsModel && (!isGod || preset.canReceiveInbox)
   );
 }
-function encodeProviderModel(provider, model) {
-  return `${provider}:${encodeURIComponent(model ?? "")}`;
-}
-function decodeProviderModel(value) {
-  const split2 = value.indexOf(":");
-  if (split2 < 1) return null;
-  const provider = value.slice(0, split2);
-  if (!AGENT_PROVIDER_PRESETS.some((preset) => preset.id === provider)) return null;
-  try {
-    const model = decodeURIComponent(value.slice(split2 + 1));
-    return { provider, model: model || void 0 };
-  } catch {
-    return null;
-  }
-}
-function buildSpawnCommand(config2, model, provider = inferAgentProvider(config2.defaultCommand)) {
-  const preset = providerPreset(provider);
-  const base2 = provider === "claude" ? configuredCommandServes("claude", config2.defaultCommand) ? (config2.defaultCommand ?? "").trim() : preset.defaultCommand : provider === "custom" ? config2.defaultCommand || "" : preset.defaultCommand;
-  let cmd2 = base2;
-  if (preset.supportsModel && model && preset.modelFlag) {
-    const m = /\s/.test(model) ? `"${model}"` : model;
-    cmd2 = `${cmd2} ${preset.modelFlag} ${m}`;
-  }
-  if (config2.autoMode && preset.autoFlag) cmd2 = `${cmd2} ${preset.autoFlag}`;
-  return cmd2;
-}
-function sizeClearReady(f) {
-  return (f.provider === "codex" || f.asked === true) && f.idle && f.queued === 0;
-}
-function quote(token) {
-  if (token === "") return '""';
-  const dq = token.includes('"');
-  const sq = token.includes("'");
-  if (dq && sq) return null;
-  if (dq) return `'${token}'`;
-  if (sq || /\s/.test(token)) return `"${token}"`;
-  return token;
-}
-function wordsOf(line2) {
-  const out = [];
-  const re2 = /"([^"]*)"|'([^']*)'|(\S+)/g;
-  let m;
-  while ((m = re2.exec(line2)) !== null) {
-    out.push({ value: m[1] ?? m[2] ?? m[3], start: m.index, end: m.index + m[0].length, quoted: m[3] === void 0 });
-  }
-  return out;
-}
-const SHORT_MODEL_FLAG = { codex: "-m", kimi: "-m" };
-const sameWords$1 = (a, b) => a.length === b.length && a.every((w2, i8) => w2 === b[i8]);
-function modelInCommand(command2, provider) {
-  const preset = providerPreset(provider);
-  if (!command2 || !preset.supportsModel || !preset.modelFlag) return void 0;
-  const flag = preset.modelFlag;
-  const short = SHORT_MODEL_FLAG[provider];
-  const words2 = wordsOf(command2.trim());
-  for (let i8 = 1; i8 < words2.length; i8++) {
-    const w2 = words2[i8];
-    if (w2.quoted) continue;
-    if (w2.value === "--") return void 0;
-    if (w2.value === flag || short !== void 0 && w2.value === short) {
-      const next = words2[i8 + 1];
-      return next !== void 0 && (next.quoted || !next.value.startsWith("-")) ? next.value : void 0;
-    }
-    if (w2.value.startsWith(`${flag}=`)) return w2.value.slice(flag.length + 1) || void 0;
-  }
-  return void 0;
-}
-function commandWithModel(command2, model, provider) {
-  const line2 = (command2 ?? "").trim();
-  const preset = providerPreset(provider);
-  const want = model?.trim();
-  if (!line2 || !want || !preset.supportsModel || !preset.modelFlag) return line2;
-  const flag = preset.modelFlag;
-  const short = SHORT_MODEL_FLAG[provider];
-  const quoted2 = quote(want);
-  if (quoted2 === null) return line2;
-  let written2;
-  if (want.startsWith("-")) {
-    if (quoted2 !== want) return line2;
-    written2 = `${flag}=${want}`;
-  } else {
-    written2 = `${flag} ${quoted2}`;
-  }
-  const words2 = wordsOf(line2);
-  const spans = [];
-  let positionalsFrom = words2.length;
-  for (let i8 = 1; i8 < words2.length; i8++) {
-    const w2 = words2[i8];
-    if (w2.quoted) continue;
-    if (w2.value === "--") {
-      positionalsFrom = i8;
-      break;
-    }
-    if (w2.value === flag || short !== void 0 && w2.value === short) {
-      const next = words2[i8 + 1];
-      const takes2 = next !== void 0 && (next.quoted || !next.value.startsWith("-"));
-      spans.push({ start: w2.start, end: takes2 ? next.end : w2.end, first: i8, last: takes2 ? i8 + 1 : i8 });
-      if (takes2) i8++;
-    } else if (w2.value.startsWith(`${flag}=`)) {
-      spans.push({ start: w2.start, end: w2.end, first: i8, last: i8 });
-    }
-  }
-  let result;
-  const expected = [];
-  const writtenWords = tokenizeCommand(written2);
-  if (spans.length === 0) {
-    if (positionalsFrom < words2.length) {
-      const at2 = words2[positionalsFrom].start;
-      result = `${line2.slice(0, at2)}${written2} ${line2.slice(at2)}`;
-      words2.forEach((w2, i8) => {
-        if (i8 === positionalsFrom) expected.push(...writtenWords);
-        expected.push(w2.value);
-      });
-    } else {
-      result = `${line2} ${written2}`;
-      expected.push(...words2.map((w2) => w2.value), ...writtenWords);
-    }
-  } else {
-    let text2 = "";
-    let cursor2 = 0;
-    spans.forEach((sp, n) => {
-      if (n === 0) {
-        text2 += line2.slice(cursor2, sp.start) + written2;
-      } else {
-        text2 += line2.slice(cursor2, sp.start).replace(/\s+$/, "");
-      }
-      cursor2 = sp.end;
-    });
-    result = (text2 + line2.slice(cursor2)).trim();
-    const inSpan2 = (i8) => spans.findIndex((sp) => i8 >= sp.first && i8 <= sp.last);
-    words2.forEach((w2, i8) => {
-      const n = inSpan2(i8);
-      if (n === -1) expected.push(w2.value);
-      else if (n === 0 && i8 === spans[0].first) expected.push(...writtenWords);
-    });
-  }
-  return sameWords$1(tokenizeCommand(result), expected) ? result : line2;
-}
-function effectiveGodCommand(override2, resolved, godProvider) {
-  const line2 = (override2 ?? "").trim();
-  if (!line2) return resolved;
-  if (commandEngineConflict(line2, godProvider)) return resolved;
-  return line2;
-}
-function commandEngineConflict(line2, provider) {
-  const trimmed = line2.trim();
-  if (!trimmed || provider === "custom") return null;
-  const of = inferAgentProvider(trimmed, void 0);
-  return of !== "custom" && of !== provider ? of : null;
-}
-function godCommandToStore(draft, resolved) {
-  const line2 = draft.trim();
-  return !line2 || line2 === resolved.trim() ? void 0 : line2;
-}
-function godRunning(listing, godPty) {
-  if (!listing.answered) return "unknown";
-  return listing.ids.includes(godPty) ? "yes" : "no";
-}
-function refusedBecauseAlive(error) {
-  return /\balready exists\b/i.test(error ?? "");
-}
-const ANSWER_INSTRUCTIONS_MAX = 4e3;
-const TEMP_FILE_PREFIX = "temp:file:";
-const TEMPLATE_ID = /^[A-Za-z0-9._-]{1,80}$/;
-const AGENT_OR_CLONE = /^(temp:)?[A-Za-z0-9._-]{1,80}$/;
-function tempFileValue(templateId) {
-  return `${TEMP_FILE_PREFIX}${templateId.trim()}`;
-}
-function templateOfReceiver(value) {
-  if (typeof value !== "string") return null;
-  const v2 = value.trim();
-  if (!v2.startsWith(TEMP_FILE_PREFIX)) return null;
-  const id = v2.slice(TEMP_FILE_PREFIX.length);
-  return TEMPLATE_ID.test(id) ? id : null;
-}
-function isAnswerBy(value) {
-  if (typeof value !== "string") return false;
-  const v2 = value.trim();
-  return v2 === "" || templateOfReceiver(v2) !== null || AGENT_OR_CLONE.test(v2);
-}
-function normalizeAnswer(raw2) {
-  if (!raw2 || typeof raw2 !== "object" || Array.isArray(raw2)) return null;
-  const o = raw2;
-  const instructions = typeof o.instructions === "string" ? o.instructions.trim().slice(0, ANSWER_INSTRUCTIONS_MAX) : "";
-  const own2 = o.follow === false && isAnswerBy(o.by);
-  if (!own2 && !instructions) return null;
-  return {
-    ...own2 ? { follow: false, by: o.by.trim() } : {},
-    ...instructions ? { instructions } : {}
-  };
-}
-function answeredBy(answer2, officeResponder) {
-  return answer2 && answer2.follow === false && isAnswerBy(answer2.by) ? answer2.by.trim() : officeResponder;
-}
-function resolveResponder(configured, activeIds, godId) {
-  if (typeof configured !== "string") return godId;
-  const id = configured.trim();
-  if (!id || isTempReceiver(id) || !activeIds.includes(id)) return godId;
-  return id;
-}
-const TEMP_RECEIVER = "temp";
-function isTempReceiver(v2) {
-  if (typeof v2 !== "string") return false;
-  const s = v2.trim();
-  return s === TEMP_RECEIVER || s.startsWith(`${TEMP_RECEIVER}:`);
-}
-function tempReceiverValue(cloneOf) {
-  const id = typeof cloneOf === "string" ? cloneOf.trim() : "";
-  return id ? `${TEMP_RECEIVER}:${id}` : TEMP_RECEIVER;
-}
-function resolveReceiver(configured, activeIds, cloneableIds, godId, templateIds = []) {
-  if (isTempReceiver(configured)) {
-    const template = templateOfReceiver(configured);
-    if (template !== null && templateIds.includes(template)) return { kind: "temp", template };
-    const cloneOf = configured.trim().slice(TEMP_RECEIVER.length + 1).trim();
-    return cloneOf && cloneableIds.includes(cloneOf) ? { kind: "temp", cloneOf } : { kind: "temp" };
-  }
-  return { kind: "agent", id: resolveResponder(configured, activeIds, godId) };
-}
-function resolveWebhookReceiver(endpointTo, webhookDefault, activeIds, cloneableIds, godId) {
-  const own2 = typeof endpointTo === "string" && endpointTo.trim() ? endpointTo : webhookDefault;
-  return resolveReceiver(own2, activeIds, cloneableIds, godId);
-}
-const MAX_TEMPS_PER_AGENT_MAX = 4;
-function cloneableIdsOf(agents) {
-  return agents.filter((a) => !a.archived && !a.isGod && !a.isAssistant && a.role !== "temp" && !a.id.startsWith("worker-")).map((a) => a.id);
-}
-const RESPONSE_STYLE_TAG = "response_style";
-const DEFAULT_RESPONSE_STYLE = [
-  "Answer in the house style, on every message:",
-  "Stay on the subject you were asked about, and answer the question that was actually asked.",
-  "Be factual. Say what you checked and what you found. If you do not know, say that you do not know.",
-  "Be short and crisp. Lead with the answer, then add only the detail that changes it.",
-  "Use plain language anyone on the team can read. Spell a term out the first time you use it.",
-  "Cut filler. No preamble, no flattery, no repeating the question back.",
-  "When something is genuinely long, break it into short labelled parts instead of one block."
-].join("\n");
-const RESPONSE_STYLE_MAX = 1200;
-const TAG_PATTERN = new RegExp(`</?\\s*${RESPONSE_STYLE_TAG}\\s*/?>`, "gi");
-function stripControls(value) {
-  let out = "";
-  for (const ch of value) {
-    const code = ch.codePointAt(0) ?? 0;
-    if (code === 9 || code === 10 || code >= 32 && code !== 127) out += ch;
-  }
-  return out;
-}
-function normalizeResponseStyle(value) {
-  if (typeof value !== "string") return DEFAULT_RESPONSE_STYLE;
-  const cleaned = stripControls(value.replace(/\r\n?/g, "\n").replace(TAG_PATTERN, "")).trim();
-  if (!cleaned) return DEFAULT_RESPONSE_STYLE;
-  return cleaned.length > RESPONSE_STYLE_MAX ? cleaned.slice(0, RESPONSE_STYLE_MAX).trim() : cleaned;
-}
-function renderResponseStyle(value) {
-  return `<${RESPONSE_STYLE_TAG}>
-${normalizeResponseStyle(value)}
-</${RESPONSE_STYLE_TAG}>`;
-}
-function isDefaultStyle(value) {
-  return normalizeResponseStyle(value) === DEFAULT_RESPONSE_STYLE;
-}
+const decodeProviderModel = (value) => decodeProviderModelBase(value, AGENT_PROVIDER_PRESETS);
+const {
+  buildSpawnCommand,
+  modelInCommand,
+  commandWithModel,
+  commandEngineConflict,
+  effectiveGodCommand,
+  godCommandToStore,
+  godRunning,
+  refusedBecauseAlive,
+} = createProviderCommandHelpers({
+  providerPreset,
+  configuredCommandServes,
+  inferAgentProvider,
+  tokenizeCommand,
+});
 function isTerminalReport(data) {
   return /^(?:\x1b\[(?:[?>=]?[0-9;:]*[cn]|[0-9]+;[0-9]+R|\?[0-9;]*u|[IO])|\x1b\](?:4|10|11);[^\x07]*(?:\x07|\x1b\\))$/.test(data);
 }
@@ -13890,163 +13661,9 @@ function newWebhook(secret, index2) {
     guardrails: true
   };
 }
-async function deliverWithAcknowledgement(send, acknowledge) {
-  try {
-    const result = await send();
-    const outcome = result?.outcome;
-    if (outcome === "held" && result.behind === true) return "behind";
-    if (outcome === "unconfirmed" && result.moved === true) return "moved";
-    if (outcome === "held" || outcome === "stuck" || outcome === "gone") return outcome;
-    acknowledge(provedByAgent(result));
-    return true;
-  } catch (e) {
-    return sentBeforeFailing(e) ? "stuck" : false;
-  }
-}
-function officeWakeFor(person2, machine) {
-  return person2 && machine === "asleep";
-}
-function officeOfTerminal(ptyId) {
-  return /^cloud:([^/]+)\/./.exec(ptyId)?.[1] ?? null;
-}
-function provedByAgent(result) {
-  const proof = result?.proof;
-  return proof === "hook" || proof === "activity";
-}
-function sentBeforeFailing(e) {
-  return typeof e === "object" && e !== null && e.sent === true;
-}
-const STUCK_MAX_AUTO_PRESSES = 3;
-function stuckHeadAction(stuck, sinceLastTryMs, cooldownMs) {
-  if (stuck.pressNow) return "press";
-  if (stuck.presses >= STUCK_MAX_AUTO_PRESSES) return "wait";
-  return sinceLastTryMs >= cooldownMs ? "press" : "wait";
-}
-function statusAfterDelivery(text2, breakerArmed, exited = false) {
-  const typed = text2.trim();
-  if (!typed || typed.startsWith("/") || breakerArmed || exited) return null;
-  return { status: "working", action: "reading a new message" };
-}
-function statusWhenBreakerClears(status, exited = false) {
-  return status === "looping" && !exited ? { status: "working", action: "breaker cleared" } : null;
-}
-async function checkPrecondition(message, readInbox) {
-  if (message.precondition !== "inbox-nonempty") return "send";
-  try {
-    return (await readInbox()).length > 0 ? "send" : "drop";
-  } catch {
-    return "send";
-  }
-}
-const MID_TURN_INPUT_PROVIDERS = ["claude"];
-function takesInputMidTurn(provider) {
-  return MID_TURN_INPUT_PROVIDERS.includes(provider);
-}
-function canSendNowMidTurn(status, provider, questionOpen = false) {
-  if (questionOpen || !takesInputMidTurn(provider)) return false;
-  return status === "idle" || status === "working" || status === "thinking" || status === "looping";
-}
-const FORCE_COMPACT_AFTER_MS = 6e4;
-const FORCE_COMPACT_PROVIDERS = ["claude"];
-const FORCE_COMPACT_CARRY_ON = "The app stopped your last turn to compact your context (Force compact is on). Carry on with the work you were doing.";
-function forceCompactDue(o) {
-  const h = o.head;
-  if (!o.force || !h || o.pressed || !o.isCompact || h.compactUsed === void 0) return false;
-  if (h.editing || h.stuck || o.questionOpen || !FORCE_COMPACT_PROVIDERS.includes(o.provider)) return false;
-  if (o.status !== "working" && o.status !== "thinking") return false;
-  return o.now - h.ts >= FORCE_COMPACT_AFTER_MS;
-}
-function promptSeenSince(seen2, ourTail, since, matches2) {
-  return seen2.findIndex((p) => p.at >= since && matches2(p.tail, ourTail));
-}
-function stuckHeadsReleasedBy(queues, fromAgent, tail2, now2, matches2) {
-  if (!fromAgent) return [];
-  const out = [];
-  for (const [queueId, q] of Object.entries(queues)) {
-    const stuck = q[0]?.stuck;
-    if (!stuck || stuck.agentId !== fromAgent || now2 < stuck.typedAt) continue;
-    if (matches2(tail2, stuck.tail)) out.push({ queueId, messageId: q[0].id });
-  }
-  return out;
-}
-const HUMAN_QUESTION_TOOLS = ["AskUserQuestion", "ExitPlanMode"];
-function isHumanQuestionTool(tool2) {
-  return !!tool2 && HUMAN_QUESTION_TOOLS.includes(tool2);
-}
-function questionEffect(event, tool2) {
-  if (event === "PreToolUse") return isHumanQuestionTool(tool2) ? "open" : null;
-  if (event === "PostToolUse") return isHumanQuestionTool(tool2) ? "close" : null;
-  if (event === "Stop" || event === "UserPromptSubmit" || event === "SessionStart") return "close";
-  return null;
-}
-class OpenQuestionTracker {
-  /** agentId to the question tool that is open. */
-  open = /* @__PURE__ */ new Map();
-  /** Told on every open and close, so a screen can say what a queue waits on (M30-241, O62). */
-  heard = /* @__PURE__ */ new Set();
-  subscribe(fn2) {
-    this.heard.add(fn2);
-    return () => {
-      this.heard.delete(fn2);
-    };
-  }
-  told() {
-    for (const fn2 of [...this.heard]) {
-      try {
-        fn2();
-      } catch {
-      }
-    }
-  }
-  /** Feed every hook event. Returns the effect so a caller can react to the edge. */
-  note(agentId, event, tool2) {
-    if (!agentId) return null;
-    const effect = questionEffect(event, tool2);
-    const was = this.open.has(agentId);
-    if (effect === "open") this.open.set(agentId, tool2);
-    else if (effect === "close") this.open.delete(agentId);
-    if (this.open.has(agentId) !== was) this.told();
-    return effect;
-  }
-  isOpen(agentId) {
-    return !!agentId && this.open.has(agentId);
-  }
-  /** The agent's terminal is gone, and its menu with it. */
-  forget(agentId) {
-    if (this.open.delete(agentId)) this.told();
-  }
-}
-function forgetExitedTerminals(tracker, agents, listing) {
-  if (!listing.listed) return [];
-  const forgotten2 = [];
-  for (const a of agents) {
-    if (a.ptyId && !listing.liveIds.has(a.ptyId) && tracker.isOpen(a.id)) {
-      tracker.forget(a.id);
-      forgotten2.push(a.id);
-    }
-  }
-  return forgotten2;
-}
 const openQuestions = new OpenQuestionTracker();
 function useQuestionOpen(agentId) {
   return reactExports.useSyncExternalStore((fn2) => openQuestions.subscribe(fn2), () => openQuestions.isOpen(agentId), () => false);
-}
-function terminalWorkOrderPrompt(msg) {
-  return [
-    "WORK ORDER FROM HIVE",
-    `Message: ${msg.id}`,
-    `From: ${msg.from}`,
-    `Subject: ${msg.subject}`,
-    `Act: ${msg.act}${msg.requiresReply ? " (reply expected)" : ""}`,
-    `Issued: ${msg.createdAt}`,
-    "",
-    msg.body,
-    "",
-    "Notes:",
-    "- This arrived through your terminal because this provider does not support hive inbox.",
-    "- Work in your current cwd.",
-    "- When done, report changes, validation, blockers, and next step in this terminal."
-  ].join("\n");
 }
 const EMPTY$3 = [];
 const marks$2 = /* @__PURE__ */ new Map();
@@ -14064,14 +13681,6 @@ const subscribe$A = (l) => {
 function useTurnMarks(agentId) {
   return reactExports.useSyncExternalStore(subscribe$A, () => agentId ? marks$2.get(agentId) ?? EMPTY$3 : EMPTY$3);
 }
-const GOD_ID$1 = "god";
-const SPAWN_ACCENTS = ["coral", "mint", "sky", "lemon", "lilac", "peach"];
-const GOD_PTY = `pty-${GOD_ID$1}`;
-const REMOTE_CONTROL_SETTLE_MS = 1500;
-const QUIESCE_IDLE_MS = 12e3;
-const QUIESCE_POLL_MS = 4e3;
-const BOOT_GRACE_MS = 35e3;
-const SEED_BOOT_MS = 12e3;
 function usesHookStandingGoal(agent) {
   const provider = inferAgentProvider(agent.command, agent.provider);
   const preset = providerPreset(provider);
@@ -14098,17 +13707,6 @@ ${text2}`;
 function withStandingContext(agent, text2, style2) {
   if (inferAgentProvider(agent.command, agent.provider) === "custom") return text2;
   return withResponseStyle(agent, withStandingGoal(agent, text2), style2);
-}
-function initialGodPrompt(godName = DEFAULT_GOD_NAME) {
-  const who = (godName || "").trim() || DEFAULT_GOD_NAME;
-  return [
-    `You're online as ${who}, the orchestrator of the hive. Get oriented, then start running the floor:`,
-    "1. Read your memory.md and drain every message in your inbox.",
-    "2. Review board.md + tasks.json and the current roster of agents (active vs archived).",
-    "3. Check fleet health: read fleet.json in the hive root for every agent's live tokens, cost, status, breaker level, and inbox backlog (`claude agents` will NOT show your hive's agents). Flag anyone stalled, over-budget, or breaker-armed.",
-    "4. Skim COMMANDS.md (hive root) for the hive commands you can use.",
-    "Then begin orchestrating: triage requests, delegate work to the team, and keep everyone unblocked. You are fully autonomous — there is no approval queue, so handle tool-permission prompts in this session yourself (the human can approve them remotely from their phone)."
-  ].join("\n");
 }
 async function submitToPty(ptyId, text2, provider, opts) {
   const res = await window.cth.submitToPty({ ptyId, text: text2, provider, ...opts, settleMs: opts.settleMs ?? 250 });
@@ -14177,29 +13775,6 @@ function proveLate(fromAgent, tail2) {
   if (left.length) unproved.set(fromAgent, left);
   else unproved.delete(fromAgent);
   return left.length < rows.length;
-}
-const TOOL_STATION = {
-  Read: { station: "shelf", carry: "Read" },
-  Edit: { station: "desk", carry: "Edit" },
-  Write: { station: "desk", carry: "Write" },
-  Bash: { station: "terminal", carry: "Bash" },
-  Grep: { station: "shelf", carry: "Grep" },
-  Glob: { station: "shelf", carry: "Glob" },
-  WebFetch: { station: "web", carry: "WebFetch" },
-  WebSearch: { station: "web", carry: "WebSearch" },
-  TodoWrite: { station: "board", carry: "TodoWrite" },
-  // #5A — delegating to a sub-agent reads as "handing off at the outbox".
-  Task: { station: "mailbox", carry: "TodoWrite" }
-};
-function stationForTool(tool2) {
-  if (TOOL_STATION[tool2]) return TOOL_STATION[tool2];
-  if (tool2.startsWith("mcp__")) return { station: "mcp", carry: "MCP" };
-  const t2 = tool2.toLowerCase();
-  if (/command|bash|shell|exec|terminal|run_/.test(t2)) return { station: "terminal", carry: "Bash" };
-  if (/web|fetch|browser|http|url/.test(t2)) return { station: "web", carry: "WebFetch" };
-  if (/write|edit|create|patch|replace|apply/.test(t2)) return { station: "desk", carry: "Write" };
-  if (/read|list|view|dir|glob|grep|search|find|file|cat|\bls\b/.test(t2)) return { station: "shelf", carry: "Read" };
-  return { station: "desk" };
 }
 function useHive(config2) {
   const nudged = reactExports.useRef({});
@@ -130189,7 +129764,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
             /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHead2, children: t2("settings.agentsModels.defaultModel") }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "16px", color: "var(--cth-ink-500)" }, children: t2("settings.agentsModels.defaultModelDesc", { godName }) }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: agentModels().map((m) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: agentModels(inferAgentProvider(config2?.defaultCommand)).map((m) => /* @__PURE__ */ jsxRuntimeExports.jsx(
                 "button",
                 {
                   type: "button",

@@ -346,7 +346,33 @@ async fn templates_pro_read(
     .await
 }
 
-fn collect_codex_mcp_servers(path: &FsPath, servers: &mut Vec<Value>) {
+fn push_mcp_server_entry(
+    engine: &str,
+    name: &str,
+    transport: &str,
+    where_path: &FsPath,
+    seen_keys: &mut std::collections::HashSet<String>,
+    servers: &mut Vec<Value>,
+) {
+    let key = format!("{engine}:mcp:{name}");
+    if !seen_keys.insert(key.clone()) {
+        return;
+    }
+    servers.push(json!({
+        "key": key,
+        "name": name,
+        "engine": engine,
+        "scope": "user",
+        "transport": transport,
+        "where": where_path.display().to_string(),
+    }));
+}
+
+fn collect_codex_mcp_servers(
+    path: &FsPath,
+    seen_keys: &mut std::collections::HashSet<String>,
+    servers: &mut Vec<Value>,
+) {
     let Ok(raw) = std::fs::read_to_string(path) else {
         return;
     };
@@ -361,14 +387,74 @@ fn collect_codex_mcp_servers(path: &FsPath, servers: &mut Vec<Value>) {
             continue;
         };
         let transport = if sub.contains_key("url") { "http" } else { "stdio" };
-        servers.push(json!({
-            "key": format!("codex:mcp:{name}"),
-            "name": name,
-            "engine": "codex",
-            "scope": "user",
-            "transport": transport,
-            "where": path.display().to_string(),
-        }));
+        push_mcp_server_entry("codex", name, transport, path, seen_keys, servers);
+    }
+}
+
+fn json_mcp_transport(cfg: &Value) -> &'static str {
+    if cfg.get("url").is_some()
+        || cfg.get("httpUrl").is_some()
+        || cfg.get("serverUrl").is_some()
+        || cfg.get("type").and_then(|t| t.as_str()) == Some("remote")
+    {
+        "http"
+    } else {
+        "stdio"
+    }
+}
+
+fn collect_json_mcp_servers(
+    engine: &str,
+    settings_path: &FsPath,
+    key: &str,
+    seen_keys: &mut std::collections::HashSet<String>,
+    servers: &mut Vec<Value>,
+) {
+    let Ok(raw) = std::fs::read_to_string(settings_path) else {
+        return;
+    };
+    let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+        return;
+    };
+    let Some(mcp) = val.get(key).and_then(|m| m.as_object()) else {
+        return;
+    };
+    if engine == "opencode"
+        && key == "mcp"
+        && let Some(v2_servers) = mcp.get("servers").and_then(|s| s.as_object())
+    {
+        for (name, cfg) in v2_servers {
+            if cfg.is_object() {
+                push_mcp_server_entry(
+                    engine,
+                    name,
+                    json_mcp_transport(cfg),
+                    settings_path,
+                    seen_keys,
+                    servers,
+                );
+            }
+        }
+    }
+    for (name, cfg) in mcp {
+        if engine == "opencode"
+            && key == "mcp"
+            && name == "servers"
+            && cfg.get("command").is_none()
+            && cfg.get("url").is_none()
+        {
+            continue;
+        }
+        if cfg.is_object() {
+            push_mcp_server_entry(
+                engine,
+                name,
+                json_mcp_transport(cfg),
+                settings_path,
+                seen_keys,
+                servers,
+            );
+        }
     }
 }
 
@@ -396,6 +482,26 @@ fn capabilities_installed_inner(state: &AppState) -> Json<Value> {
     let mut plugins = Vec::new();
     let mut servers = Vec::new();
     let include_claude = state.provider_registry.version("claude").is_some();
+    let mut seen_server_keys = std::collections::HashSet::new();
+    let codex_home_override = std::env::var_os("CODEX_HOME")
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from);
+    let xdg_config_home = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from);
+
+    if let Some(ref ch) = codex_home_override {
+        collect_codex_mcp_servers(&ch.join("config.toml"), &mut seen_server_keys, &mut servers);
+    }
+    if let Some(ref xdg) = xdg_config_home {
+        collect_json_mcp_servers(
+            "opencode",
+            &xdg.join("opencode").join("opencode.json"),
+            "mcp",
+            &mut seen_server_keys,
+            &mut servers,
+        );
+    }
 
     if let Some(ref home_dir) = home {
         let claude_dir = home_dir.join(".claude");
@@ -468,11 +574,21 @@ fn capabilities_installed_inner(state: &AppState) -> Json<Value> {
         }
 
         // Scan MCP servers from ~/.claude/settings.json, ~/.gemini/settings.json,
-        // ~/.gemini/antigravity/mcp_config.json, ~/.codex/config.toml, and opencode.json
-        collect_codex_mcp_servers(&home_dir.join(".codex").join("config.toml"), &mut servers);
+        // ~/.gemini/config/mcp_config.json (plus legacy ~/.gemini/antigravity/mcp_config.json),
+        // $CODEX_HOME/config.toml (or ~/.codex/config.toml), and opencode.json
+        collect_codex_mcp_servers(
+            &home_dir.join(".codex").join("config.toml"),
+            &mut seen_server_keys,
+            &mut servers,
+        );
         for (engine, settings_path, key) in [
             ("claude", claude_dir.join("settings.json"), "mcpServers"),
             ("gemini", home_dir.join(".gemini").join("settings.json"), "mcpServers"),
+            (
+                "antigravity",
+                home_dir.join(".gemini").join("config").join("mcp_config.json"),
+                "mcpServers",
+            ),
             (
                 "antigravity",
                 home_dir.join(".gemini").join("antigravity").join("mcp_config.json"),
@@ -489,30 +605,13 @@ fn capabilities_installed_inner(state: &AppState) -> Json<Value> {
                 "mcp",
             ),
         ] {
-            if let Ok(raw) = std::fs::read_to_string(&settings_path)
-                && let Ok(val) = serde_json::from_str::<Value>(&raw)
-                && let Some(mcp) = val.get(key).and_then(|m| m.as_object())
-            {
-                for (name, cfg) in mcp {
-                    let transport = if cfg.get("url").is_some()
-                        || cfg.get("httpUrl").is_some()
-                        || cfg.get("serverUrl").is_some()
-                        || cfg.get("type").and_then(|t| t.as_str()) == Some("remote")
-                    {
-                        "http"
-                    } else {
-                        "stdio"
-                    };
-                    servers.push(json!({
-                        "key": format!("{engine}:mcp:{name}"),
-                        "name": name,
-                        "engine": engine,
-                        "scope": "user",
-                        "transport": transport,
-                        "where": settings_path.display().to_string(),
-                    }));
-                }
-            }
+            collect_json_mcp_servers(
+                engine,
+                &settings_path,
+                key,
+                &mut seen_server_keys,
+                &mut servers,
+            );
         }
     }
 
@@ -1612,14 +1711,55 @@ args = ["mcp"]
         )
         .unwrap();
 
+        let mut seen = std::collections::HashSet::new();
         let mut servers = Vec::new();
-        collect_codex_mcp_servers(&cfg_path, &mut servers);
+        collect_codex_mcp_servers(&cfg_path, &mut seen, &mut servers);
         assert_eq!(servers.len(), 2);
         let canva = servers.iter().find(|s| s["name"] == "canva").unwrap();
         assert_eq!(canva["engine"], "codex");
         assert_eq!(canva["transport"], "http");
         let rust = servers.iter().find(|s| s["name"] == "rust-anything").unwrap();
         assert_eq!(rust["transport"], "stdio");
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn collect_json_mcp_servers_handles_v1_v2_and_dedups() {
+        let tmp = std::env::temp_dir().join(format!("md-json-mcp-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let agy_primary = tmp.join("config_mcp.json");
+        let agy_legacy = tmp.join("legacy_mcp.json");
+        let oc_cfg = tmp.join("opencode.json");
+        std::fs::write(
+            &agy_primary,
+            r#"{"mcpServers":{"figma":{"serverUrl":"https://mcp.figma.com/mcp"},"linear":{"command":"npx"}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            &agy_legacy,
+            r#"{"mcpServers":{"figma":{"url":"https://old.example/mcp"},"github":{"command":"gh"}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            &oc_cfg,
+            r#"{"mcp":{"servers":{"v2http":{"type":"remote","url":"https://v2.example"}},"v1stdio":{"command":"uvx"}}}"#,
+        )
+        .unwrap();
+
+        let mut seen = std::collections::HashSet::new();
+        let mut servers = Vec::new();
+        collect_json_mcp_servers("antigravity", &agy_primary, "mcpServers", &mut seen, &mut servers);
+        collect_json_mcp_servers("antigravity", &agy_legacy, "mcpServers", &mut seen, &mut servers);
+        collect_json_mcp_servers("opencode", &oc_cfg, "mcp", &mut seen, &mut servers);
+
+        assert_eq!(servers.len(), 5);
+        assert!(servers.iter().any(|s| s["key"] == "antigravity:mcp:figma"
+            && s["transport"] == "http"
+            && s["where"].as_str().unwrap().ends_with("config_mcp.json")));
+        assert!(servers.iter().any(|s| s["key"] == "antigravity:mcp:github" && s["transport"] == "stdio"));
+        assert!(servers.iter().any(|s| s["key"] == "opencode:mcp:v2http" && s["transport"] == "http"));
+        assert!(servers.iter().any(|s| s["key"] == "opencode:mcp:v1stdio" && s["transport"] == "stdio"));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

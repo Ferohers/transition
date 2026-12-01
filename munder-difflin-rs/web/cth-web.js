@@ -1806,7 +1806,7 @@
     skillsLocal: () => req('/api/v1/skills').then((r) => {
       const list = Array.isArray(r) ? r : [];
       return list.map((s) => (typeof s === 'string'
-        ? { name: s, description: '', provider: 'claude', scope: 'bundled', path: `skills/${s}` }
+        ? { name: s, description: '', provider: 'shared', scope: 'bundled', path: `skills/${s}` }
         : s));
     }),
     skillsInstall: (url, name) => req('/api/v1/skills/install', { method: 'POST', body: JSON.stringify({ url, name }) }).then((r) => r || { ok: false }),

@@ -19872,6 +19872,7 @@ function ProviderLogo({ provider, size = 18, color = "currentColor" }) {
 }
 const ACCENTS$3 = ["coral", "mint", "sky", "lemon", "lilac", "peach"];
 function EditAgentModal({ agent, onClose }) {
+  useModelCatalogVersion();
   const updateAgent = useStore((s) => s.updateAgent);
   const [config2, setConfig] = reactExports.useState(null);
   const [name2, setName] = reactExports.useState(agent.name);
@@ -52020,6 +52021,7 @@ function CommandCenterPanel({ agent, fullscreen = false }) {
 }
 function FloorTab({ seed: seed2 }) {
   const { t: t2 } = useTranslation();
+  useModelCatalogVersion();
   const rtl = useRtl();
   const agents = useStore((s) => s.agents);
   const godName = agents.find((a) => a.isGod)?.name ?? "the orchestrator";
@@ -52047,14 +52049,17 @@ function FloorTab({ seed: seed2 }) {
   const [issuesLoading, setIssuesLoading] = reactExports.useState(false);
   const [issuesError, setIssuesError] = reactExports.useState(null);
   reactExports.useEffect(() => {
-    window.cth.getConfig().then((c) => {
+    const syncConfig = (c) => {
       setFloorConfig(c);
       setRepos(c.registeredRepos ?? []);
-      setEngineProvider(c.godProvider ?? "claude");
-      setEngineModel(c.godModel);
+      const nextP = c.godProvider ?? "claude";
+      setEngineProvider(nextP);
+      setEngineModel((c.godCommand ? modelInCommand(c.godCommand, nextP) : void 0) ?? (c.godModel || void 0));
       setDefaultModel(c.defaultModel);
-    }).catch(() => {
+    };
+    window.cth.getConfig().then(syncConfig).catch(() => {
     });
+    return window.cth.onConfigChanged?.(syncConfig);
   }, []);
   reactExports.useEffect(() => {
     if (seed2.seq > 0) setDispatchText(seed2.text);
@@ -52502,7 +52507,7 @@ URL: ${issue2.url}`);
                     setRestartErrors((errors) => ({ ...errors, [a.id]: error instanceof Error ? error.message : String(error) }));
                     return;
                   }
-                  await window.cth.updateConfig({ godProvider: engineProvider, godModel: engineModel });
+                  await window.cth.updateConfig({ godProvider: engineProvider, godModel: engineModel ?? null, godCommand: null });
                   await restartWithModel(a, engineModel, { provider: engineProvider, resume: false });
                 },
                 children: restarting === a.id ? t2("common.restarting") : t2("commandCenter.apply")
@@ -86586,6 +86591,7 @@ function filterRealRepos(list, home) {
 }
 function AddAgentModal({ onClose, config: config2, onConfigChange }) {
   const { t: tr2 } = useTranslation();
+  useModelCatalogVersion();
   const rtl = useRtl();
   const kit = useKitOn();
   const addAgent = useStore((s) => s.addAgent);
@@ -116283,7 +116289,7 @@ function ConfigTab({ agent, config: config2 }) {
     const office2 = windowOfficeActions();
     if (office2) {
       try {
-        if (engineDirty) await window.cth.updateConfig({ godProvider: provider, godModel: model || null });
+        if (engineDirty) await window.cth.updateConfig({ godProvider: provider, godModel: model || null, godCommand: null });
         const done = await restartOfficeAgent(agent, office2, engineDirty ? { provider, model: model ?? null } : {});
         if (!done.ok) throw new Error(done.error);
         if (done.resumeNotFound) proToast(t2("pro.room.restartedFresh", { name: agent.name }), { tone: "bad" });
@@ -149540,9 +149546,9 @@ function App() {
     void refreshCanDictate();
     setConfig(c);
     const god = useStore.getState().agents.find((a) => a.isGod);
-    if (god && (c.godProvider || c.godModel !== void 0)) {
+    if (god && (c.godProvider || c.godModel !== void 0 || c.godCommand !== void 0)) {
       const nextP = c.godProvider ?? god.provider;
-      const nextM = c.godModel;
+      const nextM = (c.godCommand ? modelInCommand(c.godCommand, nextP) : void 0) ?? (c.godModel || void 0);
       if (god.provider !== nextP || (god.model ?? void 0) !== (nextM ?? void 0)) {
         useStore.getState().updateAgent(god.id, { provider: nextP, model: nextM });
       }

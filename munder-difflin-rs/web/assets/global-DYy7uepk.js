@@ -13557,7 +13557,9 @@ const PATHS = {
   more: "M5 12h.01M12 12h.01M19 12h.01",
   // Track D: out to a window of its own, and back in.
   detach: "M14 4h6v6M20 4l-8 8M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4",
-  attach: "M20 4l-8 8M12 6v6h6M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"
+  attach: "M20 4l-8 8M12 6v6h6M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4",
+  share: "M12 15V4M8 8l4-4 4 4M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5",
+  link: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"
 };
 function IdeIcon({ name: name2, size: size2 = 15, style, title }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -185488,13 +185490,13 @@ function ProjectAgentsPanel({ project, root: root2, activeFileRel, onOpenFiles, 
     cards.length === 0 && isRepo !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: "0 12px", fontSize: 11.5, color: "var(--cth-ink-500)" }, children: t("projectIde.noAgents") }) : null,
     window.cth?.isWeb && !cloud ? /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "data-ide-share-file": true, style: { margin: "10px 10px 8px", padding: 10, border: LINE$2, borderRadius: 8, background: "transparent", display: "flex", flexDirection: "column", gap: 6 }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6 }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(IdeIcon, { name: "link", size: 13, style: { color: "var(--cth-ink-500)" } }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(IdeIcon, { name: "share", size: 13, style: { color: "var(--cth-ink-500)" } }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontWeight: 600, fontSize: 12, color: "var(--cth-ink-900)" }, children: "Share this file" })
       ] }),
       activeFileRel && root2 ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { title: activeFileRel, style: { fontFamily: "var(--cth-font-mono)", fontSize: 11, color: "var(--cth-ink-700)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: folderName(activeFileRel) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", "data-ide-share-btn": true, disabled: shareBusy, onClick: () => { void shareCurrentFile(); }, style: { ...btn$1, opacity: shareBusy ? 0.6 : 1 }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(IdeIcon, { name: "link", size: 12 }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(IdeIcon, { name: "share", size: 12 }),
           shareBusy ? "Sharing…" : "Share this file"
         ] }) }),
         shareError ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", style: { fontSize: 11, color: "var(--cth-coral)", lineHeight: 1.4, overflowWrap: "anywhere" }, children: shareError }) : null,

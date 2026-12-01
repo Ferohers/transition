@@ -303,43 +303,49 @@ async fn git_compare_refs(Query(q): Query<GitCompareRefsQuery>) -> Json<Value> {
 }
 
 async fn fs_folder_state(Json(req): Json<PathReq>) -> Json<Value> {
-    let p = md_core::config::expand_tilde(&req.path);
-    if !p.is_dir() {
-        return Json(serde_json::json!({
-            "exists": false,
-            "empty": true,
-            "path": p.to_string_lossy()
-        }));
-    }
-    let empty = std::fs::read_dir(&p)
-        .map(|mut rd| rd.next().is_none())
-        .unwrap_or(true);
-    Json(serde_json::json!({
-        "exists": true,
-        "empty": empty,
-        "path": p.to_string_lossy()
-    }))
-}
-
-async fn worktrees_list(State(state): State<AppState>) -> Json<Value> {
-    let Some(home) = state.harness_home() else {
-        return Json(serde_json::json!([]));
-    };
-    let wt_root = home.join("worktrees");
-    let Ok(rd) = std::fs::read_dir(&wt_root) else {
-        return Json(serde_json::json!([]));
-    };
-    let mut rows = Vec::new();
-    for entry in rd.flatten() {
-        let p = entry.path();
-        if p.is_dir() {
-            rows.push(serde_json::json!({
-                "name": entry.file_name().to_string_lossy(),
+    run_blocking_json(move || {
+        let p = md_core::config::expand_tilde(&req.path);
+        if !p.is_dir() {
+            return Json(serde_json::json!({
+                "exists": false,
+                "empty": true,
                 "path": p.to_string_lossy()
             }));
         }
-    }
-    Json(Value::Array(rows))
+        let empty = std::fs::read_dir(&p)
+            .map(|mut rd| rd.next().is_none())
+            .unwrap_or(true);
+        Json(serde_json::json!({
+            "exists": true,
+            "empty": empty,
+            "path": p.to_string_lossy()
+        }))
+    })
+    .await
+}
+
+async fn worktrees_list(State(state): State<AppState>) -> Json<Value> {
+    run_blocking_json(move || {
+        let Some(home) = state.harness_home() else {
+            return Json(serde_json::json!([]));
+        };
+        let wt_root = home.join("worktrees");
+        let Ok(rd) = std::fs::read_dir(&wt_root) else {
+            return Json(serde_json::json!([]));
+        };
+        let mut rows = Vec::new();
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                rows.push(serde_json::json!({
+                    "name": entry.file_name().to_string_lossy(),
+                    "path": p.to_string_lossy()
+                }));
+            }
+        }
+        Json(Value::Array(rows))
+    })
+    .await
 }
 
 async fn worktrees_size(State(state): State<AppState>, Json(req): Json<PathReq>) -> Json<Option<u64>> {
@@ -361,21 +367,24 @@ async fn worktrees_size(State(state): State<AppState>, Json(req): Json<PathReq>)
 }
 
 async fn fs_stat_abs(Json(req): Json<PathReq>) -> Json<Value> {
-    let p = md_core::config::expand_tilde(&req.path);
-    match std::fs::metadata(&p) {
-        Ok(m) => Json(serde_json::json!({
-            "exists": true,
-            "isFile": m.is_file(),
-            "isDir": m.is_dir(),
-            "path": p.to_string_lossy()
-        })),
-        Err(_) => Json(serde_json::json!({
-            "exists": false,
-            "isFile": false,
-            "isDir": false,
-            "path": p.to_string_lossy()
-        })),
-    }
+    run_blocking_json(move || {
+        let p = md_core::config::expand_tilde(&req.path);
+        match std::fs::metadata(&p) {
+            Ok(m) => Json(serde_json::json!({
+                "exists": true,
+                "isFile": m.is_file(),
+                "isDir": m.is_dir(),
+                "path": p.to_string_lossy()
+            })),
+            Err(_) => Json(serde_json::json!({
+                "exists": false,
+                "isFile": false,
+                "isDir": false,
+                "path": p.to_string_lossy()
+            })),
+        }
+    })
+    .await
 }
 
 fn same_or_inside_path(candidate: &Path, root: &Path) -> bool {
@@ -1265,6 +1274,10 @@ async fn workspaces_ensure(
     State(state): State<AppState>,
     Json(req): Json<PathReq>,
 ) -> Json<Value> {
+    run_blocking_json(move || workspaces_ensure_inner(&state, &req)).await
+}
+
+fn workspaces_ensure_inner(state: &AppState, req: &PathReq) -> Json<Value> {
     let raw = req.path.trim();
     if raw.is_empty() {
         return Json(json!({ "ok": false, "error": "folder path cannot be empty" }));
@@ -1328,7 +1341,7 @@ async fn workspaces_ensure(
                     let _ = md_git::init_repo_sync(&top, Some("Project folder made by Munder Difflin"));
                 }
             }
-            state.emit("projects:changed", build_projects_payload(&state));
+            state.emit("projects:changed", build_projects_payload(state));
             Json(json!({
                 "ok": true,
                 "path": resolved.to_string_lossy(),
@@ -1649,6 +1662,10 @@ async fn worktrees_remove(
 }
 
 async fn fs_upload(State(state): State<AppState>, Json(req): Json<FsUploadReq>) -> Json<Value> {
+    run_blocking_json(move || fs_upload_inner(&state, req)).await
+}
+
+fn fs_upload_inner(state: &AppState, req: FsUploadReq) -> Json<Value> {
     const MAX_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
     let b64 = req
         .base64

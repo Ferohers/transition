@@ -468,8 +468,11 @@ pub fn emit_flow_health(state: &AppState) {
 }
 
 async fn get_flow_diagnostics(State(state): State<AppState>) -> Json<Value> {
-    let snap = build_flow_health_snapshot(&state);
-    Json(serde_json::to_value(snap).unwrap_or_else(|_| json!({ "ok": false })))
+    crate::error::run_blocking_json(move || {
+        let snap = build_flow_health_snapshot(&state);
+        Json(serde_json::to_value(snap).unwrap_or_else(|_| json!({ "ok": false })))
+    })
+    .await
 }
 
 pub fn prune_logs_for(state: &AppState, user_home: Option<&std::path::Path>) -> Value {
@@ -522,8 +525,11 @@ pub fn prune_logs_for(state: &AppState, user_home: Option<&std::path::Path>) -> 
 }
 
 async fn post_prune_logs(State(state): State<AppState>) -> Json<Value> {
-    let user_home = dirs::home_dir();
-    Json(prune_logs_for(&state, user_home.as_deref()))
+    crate::error::run_blocking_json(move || {
+        let user_home = dirs::home_dir();
+        Json(prune_logs_for(&state, user_home.as_deref()))
+    })
+    .await
 }
 
 #[derive(Debug, Deserialize)]

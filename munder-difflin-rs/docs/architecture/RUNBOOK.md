@@ -5,20 +5,21 @@ Use this lookup guide when an office agent stalls, queues stack up, MCPs fail, o
 ---
 
 ## 1. Agent / Orchestrator Shows `QUEUED` Items Stuck (e.g. `YOU ARE THE ORCHESTRATOR...` + `/compact`)
-- **Likely Root Components:** Browser `useHive` (`web/assets/index--nBMM_aP.js` queue vs `hive:compactAsked`) + `crates/md-server/src/routes_hive.rs` (`run_context_trigger_tick`, `deliver_or_enqueue`) + `crates/md-pty/src/submitter.rs`.
+- **Likely Root Components:** Browser queue guard (`web/src/queue-guard.js`) vs `crates/md-server/src/hive_poller.rs` (`run_context_trigger_tick`) + `crates/md-server/src/routes_hive.rs` (`deliver_or_enqueue`) + `crates/md-pty/src/submitter.rs`.
 - **Check:**
-  1. Look at `/api/v1/control/<agentId>/snapshot` — is `paused`, `halted`, or `autoDeliveryPaused` true?
-  2. Look at PTY screen tail (`/api/v1/pty/list` / terminal view) — is Codex showing `"hooks need review"` (`codex_hook_review_in_tail`), OpenCode not at prompt (`ask anything`), or an unsent draft in the prompt box (`terminalAutomationBlock`)?
-  3. Check why `god` or worker did not finish its turn: check `hive/agents/<id>/inbox/` and whether `Stop` hook fired (`/hook/:id`).
-- **Immediate Recovery:** Clear stale stuck draft / answer prompt / click **Send now** or use `/compact` manually if idle; verify no duplicate `initPrompt` vs `seedPrompt` fired at boot.
+  1. Open the **Advance** drawer (top-right pill or `/api/v1/diagnostics/flow`) and inspect `queue_dag`, `runner_pty`, and `hook_bridge` nodes plus recent hop traces.
+  2. Look at `/api/v1/control/<agentId>/snapshot` — is `paused`, `halted`, or `autoDeliveryPaused` true?
+  3. Look at PTY screen tail (`/api/v1/pty/list` / terminal view) — is Codex showing `"hooks need review"` (`codex_hook_review_in_tail`), OpenCode not at prompt (`ask anything`), or an unsent draft in the prompt box (`terminalAutomationBlock`)?
+  4. Check why `god` or worker did not finish its turn: check `hive/agents/<id>/inbox/` and whether `Stop` hook fired (`/hook/:id`).
+- **Immediate Recovery:** Clear stale stuck draft / answer prompt / click **Send now** or **Recover Agent** in Advance Tab, or use `/compact` manually if idle; verify no duplicate `initPrompt` vs `seedPrompt` fired at boot.
 
 ## 2. "Out of Free Messages / Insufficient Balance / Quota Reached" When Model Actually Has Quota (or Real Quota Block)
-- **Likely Root Components:** `routes_hive.rs` (`run_opencode_quota_tick`, `parse_opencode_quota_error_line`), `~/.local/share/opencode/log/opencode.log`, `submitter.rs` (`credit_exhausted_in_tail`).
+- **Likely Root Components:** `crates/md-server/src/hive_poller.rs` (`run_opencode_quota_tick`), `crates/md-providers/src/quota.rs` (`parse_opencode_quota_error_line`, `credit_exhausted_in_normalized_text`), `$XDG_DATA_HOME/opencode/log/opencode.log`, `crates/md-pty/src/submitter.rs` (`credit_exhausted_in_tail`).
 - **Check:**
   1. Inspect tail of `$XDG_DATA_HOME/opencode/log/opencode.log` (or `~/.local/share/opencode/log/opencode.log`).
   2. Distinguish background `small=true agent=title` helper errors (e.g. `gpt-5.4-nano` failing cleanly while main model runs — intentionally filtered in `parse_opencode_quota_error_line`) from real session stream errors (`Free usage limit reached` / `Insufficient balance` matching active `session.id`).
-  3. Notice once `opencode_quota_notified` fires for `(agent_id, session_id)`, `run_worker_wake_tick` skips waking that session until reset/switch.
-- **Recovery:** Switch model or top up provider credits, or respawn/restart session so `session_id` refreshes (Phase 2 adds one-click **Switch Model & Resume**).
+  3. Notice once `quota_paused_sessions` fires for `(agent_id, session_id)`, `run_worker_wake_tick` skips waking that session until reset/switch.
+- **Recovery:** Use **Switch Model & Recover** in the Advance Tab (or `POST /api/v1/agents/{id}/recover` with a new `model`), or top up provider credits and respawn/restart the session so `session_id` refreshes.
 
 ## 3. MCP Unavailable vs Broker Returning `{"integrations":[]}` (e.g. Canva Missing)
 - **Likely Root Components:** Disconnected planes — `crates/md-server/src/routes_integrations.rs` (`$MD_BROKER_URL/integrations` = REST secret broker) vs Provider MCP config (`~/.config/opencode/opencode.json`, `$CODEX_HOME/config.toml`, `~/.gemini/config/mcp_config.json`).
@@ -46,7 +47,7 @@ Use this lookup guide when an office agent stalls, queues stack up, MCPs fail, o
 - **Recovery:** Truncate/rotate oversized `.log` files safely (keep last N lines) and run provider compaction/cleanup (`agy conversations clean`) — automated by Phase 1 Log Hygiene + Advance Tab **Prune Logs**.
 
 ## 6. Work Missing After Temp Worker Reports `done`
-- **Likely Root Components:** `routes_hive.rs` (`finalize_worker_worktree`, `preserved_worktrees`, `gc_preserved_worktrees`) & `md-hive/src/manager.rs` (`drain_outboxes`).
+- **Likely Root Components:** `crates/md-server/src/worker_lifecycle.rs` (`finalize_worker_worktree`, `gc_preserved_worktrees`), `crates/md-server/src/hive_poller.rs` (`process_outboxes_tick`), and `md-hive/src/manager.rs` (`drain_outboxes`).
 - **Check:**
   1. Check `hive/agents/god/inbox/` for `[worker worktree preserved]` notice (meaning unmerged commits exist on branch in worker worktree).
   2. Inspect `/api/v1/worktrees/list` and git branches (`git branch --list`, `git status`).

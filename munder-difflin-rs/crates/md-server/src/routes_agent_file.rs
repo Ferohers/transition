@@ -44,12 +44,12 @@ struct ApplyRoleReq {
     provider: Option<String>,
 }
 
-/// Normalize provider aliases (`agy` -> `antigravity`) to canonical `.agent.json` profile keys.
+/// Normalize provider aliases (`agy` -> `antigravity`, `claude-code` -> `claude`)
+/// via `md_core::domain::ProviderKind` for `.agent.json` profile keys.
 pub(crate) fn normalize_profile_provider(raw: &str) -> String {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "agy" | "antigravity" => "antigravity".to_string(),
-        other => other.to_string(),
-    }
+    md_core::domain::ProviderKind::parse(raw)
+        .map(|k| k.as_str().to_string())
+        .unwrap_or_else(|| raw.trim().to_ascii_lowercase())
 }
 
 fn catalog_ids_disallowed_for_provider(norm_provider: &str) -> HashSet<String> {
@@ -258,26 +258,29 @@ async fn agent_file_plan(
     State(state): State<AppState>,
     Json(req): Json<AgentFilePlanReq>,
 ) -> Json<Value> {
-    if !req.file.is_object() {
-        return Json(json!({ "ok": false, "error": "invalid agent file" }));
-    }
-    let resolved;
-    let file_ref = if let Some(ref prov) = req.provider {
-        resolved = resolve_agent_file_for_provider(&req.file, prov);
-        &resolved
-    } else if let Some(prov) = req
-        .agent_id
-        .as_deref()
-        .and_then(|id| find_agent_card(&state, id))
-        .and_then(|c| c.get("provider").and_then(|v| v.as_str()).map(ToString::to_string))
-    {
-        resolved = resolve_agent_file_for_provider(&req.file, &prov);
-        &resolved
-    } else {
-        &req.file
-    };
-    let changes = plan_agent_file_changes(&state, req.agent_id.as_deref(), file_ref);
-    Json(json!({ "ok": true, "changes": changes }))
+    crate::error::run_blocking_json(move || {
+        if !req.file.is_object() {
+            return Json(json!({ "ok": false, "error": "invalid agent file" }));
+        }
+        let resolved;
+        let file_ref = if let Some(ref prov) = req.provider {
+            resolved = resolve_agent_file_for_provider(&req.file, prov);
+            &resolved
+        } else if let Some(prov) = req
+            .agent_id
+            .as_deref()
+            .and_then(|id| find_agent_card(&state, id))
+            .and_then(|c| c.get("provider").and_then(|v| v.as_str()).map(ToString::to_string))
+        {
+            resolved = resolve_agent_file_for_provider(&req.file, &prov);
+            &resolved
+        } else {
+            &req.file
+        };
+        let changes = plan_agent_file_changes(&state, req.agent_id.as_deref(), file_ref);
+        Json(json!({ "ok": true, "changes": changes }))
+    })
+    .await
 }
 
 pub(crate) fn plan_agent_file_changes(
@@ -638,10 +641,13 @@ async fn agent_file_apply(
     State(state): State<AppState>,
     Json(req): Json<AgentFileApplyReq>,
 ) -> Json<Value> {
-    if !is_safe_id(&req.agent_id) {
-        return Json(json!({ "ok": false, "error": "invalid agentId" }));
-    }
-    Json(apply_agent_file_sync(&state, &req.agent_id, &req.file, &req.accept))
+    crate::error::run_blocking_json(move || {
+        if !is_safe_id(&req.agent_id) {
+            return Json(json!({ "ok": false, "error": "invalid agentId" }));
+        }
+        Json(apply_agent_file_sync(&state, &req.agent_id, &req.file, &req.accept))
+    })
+    .await
 }
 
 pub(crate) fn apply_agent_file_sync(
@@ -875,7 +881,11 @@ async fn agent_file_export(
     State(state): State<AppState>,
     Json(req): Json<AgentFileExportReq>,
 ) -> Json<Value> {
-    let Some(agent) = find_agent_card(&state, &req.agent_id) else {
+    crate::error::run_blocking_json(move || agent_file_export_inner(&state, req)).await
+}
+
+fn agent_file_export_inner(state: &AppState, req: AgentFileExportReq) -> Json<Value> {
+    let Some(agent) = find_agent_card(state, &req.agent_id) else {
         return Json(json!({ "ok": false, "error": "agent not found" }));
     };
     let name = agent
@@ -1007,57 +1017,63 @@ async fn template_save(
     State(state): State<AppState>,
     Json(req): Json<TemplateSaveReq>,
 ) -> Json<Value> {
-    let name = req.name.trim();
-    if name.is_empty() {
-        return Json(json!({ "ok": false, "error": "template name is required" }));
-    }
-    let dir = user_templates_dir(&state);
-    if let Err(e) = std::fs::create_dir_all(&dir) {
-        return Json(json!({ "ok": false, "error": e.to_string() }));
-    }
-    let mut file = req.file;
-    if let Some(obj) = file.as_object_mut() {
-        obj.insert("name".to_string(), Value::String(name.to_string()));
-        if let Some(desc) = req.description.as_deref().filter(|s| !s.trim().is_empty()) {
-            obj.insert("description".to_string(), Value::String(desc.to_string()));
+    crate::error::run_blocking_json(move || {
+        let name = req.name.trim();
+        if name.is_empty() {
+            return Json(json!({ "ok": false, "error": "template name is required" }));
         }
-        let _ = req.accepted;
-    }
-    let id = slugify(name);
-    let path = dir.join(format!("{id}.agent.json"));
-    let Ok(text) = serde_json::to_string_pretty(&file) else {
-        return Json(json!({ "ok": false, "error": "serialization failed" }));
-    };
-    if let Err(e) = std::fs::write(&path, text) {
-        return Json(json!({ "ok": false, "error": e.to_string() }));
-    }
-    state.emit("agent:templates", json!({ "id": id }));
-    Json(json!({ "ok": true, "id": id }))
+        let dir = user_templates_dir(&state);
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            return Json(json!({ "ok": false, "error": e.to_string() }));
+        }
+        let mut file = req.file;
+        if let Some(obj) = file.as_object_mut() {
+            obj.insert("name".to_string(), Value::String(name.to_string()));
+            if let Some(desc) = req.description.as_deref().filter(|s| !s.trim().is_empty()) {
+                obj.insert("description".to_string(), Value::String(desc.to_string()));
+            }
+            let _ = req.accepted;
+        }
+        let id = slugify(name);
+        let path = dir.join(format!("{id}.agent.json"));
+        let Ok(text) = serde_json::to_string_pretty(&file) else {
+            return Json(json!({ "ok": false, "error": "serialization failed" }));
+        };
+        if let Err(e) = std::fs::write(&path, text) {
+            return Json(json!({ "ok": false, "error": e.to_string() }));
+        }
+        state.emit("agent:templates", json!({ "id": id }));
+        Json(json!({ "ok": true, "id": id }))
+    })
+    .await
 }
 
 async fn template_remove(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Json<Value> {
-    if !is_safe_id(&id) {
-        return Json(json!({ "ok": false, "error": "invalid template id" }));
-    }
-    let dir = user_templates_dir(&state);
-    for cand in [
-        dir.join(format!("{id}.agent.json")),
-        dir.join(format!("{id}.json")),
-    ] {
-        if cand.is_file() {
-            return match std::fs::remove_file(&cand) {
-                Ok(()) => {
-                    state.emit("agent:templates", json!({ "id": id, "removed": true }));
-                    Json(json!({ "ok": true }))
-                }
-                Err(e) => Json(json!({ "ok": false, "error": e.to_string() })),
-            };
+    crate::error::run_blocking_json(move || {
+        if !is_safe_id(&id) {
+            return Json(json!({ "ok": false, "error": "invalid template id" }));
         }
-    }
-    Json(json!({ "ok": false, "error": "template not found or built-in" }))
+        let dir = user_templates_dir(&state);
+        for cand in [
+            dir.join(format!("{id}.agent.json")),
+            dir.join(format!("{id}.json")),
+        ] {
+            if cand.is_file() {
+                return match std::fs::remove_file(&cand) {
+                    Ok(()) => {
+                        state.emit("agent:templates", json!({ "id": id, "removed": true }));
+                        Json(json!({ "ok": true }))
+                    }
+                    Err(e) => Json(json!({ "ok": false, "error": e.to_string() })),
+                };
+            }
+        }
+        Json(json!({ "ok": false, "error": "template not found or built-in" }))
+    })
+    .await
 }
 
 /// Resolve a predefined role template for `agent_id`'s engine (`opencode`, `codex`, `antigravity`,
@@ -1143,21 +1159,24 @@ async fn agent_apply_role(
     State(state): State<AppState>,
     Json(req): Json<ApplyRoleReq>,
 ) -> Json<Value> {
-    if !is_safe_id(&req.agent_id) {
-        return Json(json!({ "ok": false, "error": "invalid agentId" }));
-    }
-    let tid = req.template_id.trim();
-    if tid.is_empty() || tid.contains('/') || tid.contains('\\') || tid.contains("..") {
-        return Json(json!({ "ok": false, "error": "invalid templateId" }));
-    }
-    let Some(tpl) = crate::routes_catalog::read_template_file(&state, tid) else {
-        return Json(json!({ "ok": false, "error": "template not found" }));
-    };
-    let mut out = apply_role_to_agent_sync(&state, &req.agent_id, &tpl, req.provider.as_deref());
-    if let Some(obj) = out.as_object_mut() {
-        obj.insert("templateId".to_string(), json!(tid));
-    }
-    Json(out)
+    crate::error::run_blocking_json(move || {
+        if !is_safe_id(&req.agent_id) {
+            return Json(json!({ "ok": false, "error": "invalid agentId" }));
+        }
+        let tid = req.template_id.trim();
+        if tid.is_empty() || tid.contains('/') || tid.contains('\\') || tid.contains("..") {
+            return Json(json!({ "ok": false, "error": "invalid templateId" }));
+        }
+        let Some(tpl) = crate::routes_catalog::read_template_file(&state, tid) else {
+            return Json(json!({ "ok": false, "error": "template not found" }));
+        };
+        let mut out = apply_role_to_agent_sync(&state, &req.agent_id, &tpl, req.provider.as_deref());
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("templateId".to_string(), json!(tid));
+        }
+        Json(out)
+    })
+    .await
 }
 
 pub fn agent_file_router() -> Router<AppState> {

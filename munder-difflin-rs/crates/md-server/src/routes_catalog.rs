@@ -74,32 +74,39 @@ fn list_dir_names(subdir: &str, only_dirs: bool) -> Vec<String> {
 }
 
 async fn templates_list() -> Json<Value> {
-    let Some(root) = resources_root() else {
-        return Json(json!([]));
-    };
-    let dir = root.join("agent-templates");
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return Json(json!([]));
-    };
-    let mut out = Vec::new();
-    for entry in rd.flatten() {
-        let p = entry.path();
-        if p.extension().and_then(|s| s.to_str()) != Some("json") {
-            continue;
+    crate::error::run_blocking_json(|| {
+        let Some(root) = resources_root() else {
+            return Json(json!([]));
+        };
+        let dir = root.join("agent-templates");
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return Json(json!([]));
+        };
+        let mut out = Vec::new();
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if p.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let file = entry.file_name().to_string_lossy().into_owned();
+            if let Ok(raw) = std::fs::read_to_string(&p)
+                && let Ok(val) = serde_json::from_str::<Value>(&raw)
+            {
+                out.push(json!({ "file": file, "template": val }));
+            }
         }
-        let file = entry.file_name().to_string_lossy().into_owned();
-        if let Ok(raw) = std::fs::read_to_string(&p)
-            && let Ok(val) = serde_json::from_str::<Value>(&raw)
-        {
-            out.push(json!({ "file": file, "template": val }));
-        }
-    }
-    out.sort_by(|a, b| a["file"].as_str().cmp(&b["file"].as_str()));
-    Json(Value::Array(out))
+        out.sort_by(|a, b| a["file"].as_str().cmp(&b["file"].as_str()));
+        Json(Value::Array(out))
+    })
+    .await
 }
 
 async fn presets_list() -> Json<Vec<String>> {
-    Json(list_dir_names("simulation-presets", true))
+    Json(
+        tokio::task::spawn_blocking(|| list_dir_names("simulation-presets", true))
+            .await
+            .unwrap_or_default(),
+    )
 }
 
 fn collect_skill_dirs(dir: &FsPath, out: &mut std::collections::BTreeSet<String>) {
@@ -119,17 +126,22 @@ fn collect_skill_dirs(dir: &FsPath, out: &mut std::collections::BTreeSet<String>
 }
 
 async fn skills_list() -> Json<Vec<String>> {
-    let mut names = std::collections::BTreeSet::new();
-    if let Some(root) = resources_root() {
-        collect_skill_dirs(&root.join("skills"), &mut names);
-        collect_skill_dirs(&root.join("role-skills"), &mut names);
-    }
-    if let Some(home) = std::env::var("HOME").ok().map(PathBuf::from) {
-        for dir in md_providers::all_user_skill_dirs(&home) {
-            collect_skill_dirs(&dir, &mut names);
+    let list = tokio::task::spawn_blocking(|| {
+        let mut names = std::collections::BTreeSet::new();
+        if let Some(root) = resources_root() {
+            collect_skill_dirs(&root.join("skills"), &mut names);
+            collect_skill_dirs(&root.join("role-skills"), &mut names);
         }
-    }
-    Json(names.into_iter().collect())
+        if let Some(home) = std::env::var("HOME").ok().map(PathBuf::from) {
+            for dir in md_providers::all_user_skill_dirs(&home) {
+                collect_skill_dirs(&dir, &mut names);
+            }
+        }
+        names.into_iter().collect::<Vec<String>>()
+    })
+    .await
+    .unwrap_or_default();
+    Json(list)
 }
 
 #[derive(Debug, Deserialize)]
@@ -265,14 +277,17 @@ fn collect_templates_from(dir: &std::path::Path, built_in: bool, out: &mut Vec<V
 }
 
 async fn templates_pro_list(State(state): State<AppState>) -> Json<Value> {
-    let mut out = Vec::new();
-    let user_dir = crate::routes_agent_file::user_templates_dir(&state);
-    collect_templates_from(&user_dir, false, &mut out);
-    if let Some(root) = resources_root() {
-        collect_templates_from(&root.join("agent-templates"), true, &mut out);
-    }
-    out.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
-    Json(Value::Array(out))
+    crate::error::run_blocking_json(move || {
+        let mut out = Vec::new();
+        let user_dir = crate::routes_agent_file::user_templates_dir(&state);
+        collect_templates_from(&user_dir, false, &mut out);
+        if let Some(root) = resources_root() {
+            collect_templates_from(&root.join("agent-templates"), true, &mut out);
+        }
+        out.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+        Json(Value::Array(out))
+    })
+    .await
 }
 
 pub(crate) fn read_template_file(state: &AppState, id: &str) -> Option<Value> {
@@ -312,20 +327,23 @@ async fn templates_pro_read(
     Path(id): Path<String>,
     Query(q): Query<TemplateReadQuery>,
 ) -> Json<Value> {
-    if id.contains('/') || id.contains('\\') || id.contains("..") {
-        return Json(json!({ "ok": false, "error": "invalid template id" }));
-    }
-    if let Some(val) = read_template_file(&state, &id) {
-        let out = if let Some(ref prov) = q.provider
-            && !prov.trim().is_empty()
-        {
-            crate::routes_agent_file::resolve_agent_file_for_provider(&val, prov)
-        } else {
-            val
-        };
-        return Json(json!({ "ok": true, "file": out }));
-    }
-    Json(json!({ "ok": false, "error": "template not found" }))
+    crate::error::run_blocking_json(move || {
+        if id.contains('/') || id.contains('\\') || id.contains("..") {
+            return Json(json!({ "ok": false, "error": "invalid template id" }));
+        }
+        if let Some(val) = read_template_file(&state, &id) {
+            let out = if let Some(ref prov) = q.provider
+                && !prov.trim().is_empty()
+            {
+                crate::routes_agent_file::resolve_agent_file_for_provider(&val, prov)
+            } else {
+                val
+            };
+            return Json(json!({ "ok": true, "file": out }));
+        }
+        Json(json!({ "ok": false, "error": "template not found" }))
+    })
+    .await
 }
 
 fn collect_codex_mcp_servers(path: &FsPath, servers: &mut Vec<Value>) {
@@ -355,18 +373,25 @@ fn collect_codex_mcp_servers(path: &FsPath, servers: &mut Vec<Value>) {
 }
 
 async fn capabilities_catalog() -> Json<Value> {
-    if let Some(root) = resources_root() {
-        let p = root.join("capabilities").join("catalog.json");
-        if let Ok(raw) = std::fs::read_to_string(&p)
-            && let Ok(val) = serde_json::from_str::<Value>(&raw)
-        {
-            return Json(val);
+    crate::error::run_blocking_json(|| {
+        if let Some(root) = resources_root() {
+            let p = root.join("capabilities").join("catalog.json");
+            if let Ok(raw) = std::fs::read_to_string(&p)
+                && let Ok(val) = serde_json::from_str::<Value>(&raw)
+            {
+                return Json(val);
+            }
         }
-    }
-    Json(json!({ "version": 1, "entries": [], "purposes": [] }))
+        Json(json!({ "version": 1, "entries": [], "purposes": [] }))
+    })
+    .await
 }
 
 async fn capabilities_installed(State(state): State<AppState>) -> Json<Value> {
+    crate::error::run_blocking_json(move || capabilities_installed_inner(&state)).await
+}
+
+fn capabilities_installed_inner(state: &AppState) -> Json<Value> {
     let home = std::env::var("HOME").ok().map(PathBuf::from);
     let mut plugins = Vec::new();
     let mut servers = Vec::new();
@@ -1032,55 +1057,66 @@ async fn capabilities_install(
 }
 
 async fn office_themes_list(State(state): State<AppState>) -> Json<Value> {
-    let dir = state.data_dir.join("office-themes");
-    let mut themes = Vec::new();
-    let bad: Vec<Value> = Vec::new();
-    if let Ok(rd) = std::fs::read_dir(&dir) {
-        for entry in rd.flatten() {
-            let p = entry.path();
-            let id = entry.file_name().to_string_lossy().into_owned();
-            if !md_core::repo_fs::is_safe_id(&id) || !entry.file_type().is_ok_and(|ty| ty.is_dir()) {
-                continue;
+    crate::error::run_blocking_json(move || {
+        let dir = state.data_dir.join("office-themes");
+        let mut themes = Vec::new();
+        let bad: Vec<Value> = Vec::new();
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for entry in rd.flatten() {
+                let p = entry.path();
+                let id = entry.file_name().to_string_lossy().into_owned();
+                if !md_core::repo_fs::is_safe_id(&id)
+                    || !entry.file_type().is_ok_and(|ty| ty.is_dir())
+                {
+                    continue;
+                }
+                let info = std::fs::read_to_string(p.join("theme.json"))
+                    .ok()
+                    .and_then(|s| serde_json::from_str::<Value>(&s).ok());
+                if let Some(info) = info.as_ref().filter(|info| info["id"] == format!("custom:own:{id}")) {
+                    themes.push(info.clone());
+                    continue;
+                }
+                let label = info.as_ref().and_then(|info| info["label"].as_str()).unwrap_or(&id);
+                themes.push(json!({ "id": id, "label": label }));
             }
-            let info = std::fs::read_to_string(p.join("theme.json"))
-                .ok()
-                .and_then(|s| serde_json::from_str::<Value>(&s).ok());
-            if let Some(info) = info.as_ref().filter(|info| info["id"] == format!("custom:own:{id}")) {
-                themes.push(info.clone());
-                continue;
-            }
-            let label = info.as_ref().and_then(|info| info["label"].as_str()).unwrap_or(&id);
-            themes.push(json!({ "id": id, "label": label }));
         }
-    }
-    Json(json!({ "themes": themes, "bad": bad }))
+        Json(json!({ "themes": themes, "bad": bad }))
+    })
+    .await
 }
 
 async fn office_themes_read(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Json<Value> {
-    Json(crate::routes_simulation::read_office(&state.data_dir, &id).unwrap_or_else(|| {
-        json!({"ok":false,"refusal":"missing","detail":"The office kit is missing or could not be read."})
-    }))
+    crate::error::run_blocking_json(move || {
+        Json(crate::routes_simulation::read_office(&state.data_dir, &id).unwrap_or_else(|| {
+            json!({"ok":false,"refusal":"missing","detail":"The office kit is missing or could not be read."})
+        }))
+    })
+    .await
 }
 
 async fn code_themes_list(State(state): State<AppState>) -> Json<Value> {
-    let dir = state.data_dir.join("code-themes");
-    let mut out = Vec::new();
-    if let Ok(rd) = std::fs::read_dir(&dir) {
-        for entry in rd.flatten() {
-            if entry.path().extension().and_then(|ext| ext.to_str()) != Some("json") {
-                continue;
-            }
-            if let Ok(raw) = std::fs::read_to_string(entry.path())
-                && let Ok(val) = serde_json::from_str::<Value>(&raw)
-            {
-                out.push(val);
+    crate::error::run_blocking_json(move || {
+        let dir = state.data_dir.join("code-themes");
+        let mut out = Vec::new();
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for entry in rd.flatten() {
+                if entry.path().extension().and_then(|ext| ext.to_str()) != Some("json") {
+                    continue;
+                }
+                if let Ok(raw) = std::fs::read_to_string(entry.path())
+                    && let Ok(val) = serde_json::from_str::<Value>(&raw)
+                {
+                    out.push(val);
+                }
             }
         }
-    }
-    Json(Value::Array(out))
+        Json(Value::Array(out))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -1429,29 +1465,30 @@ async fn models_summary(
 }
 
 async fn providers_overview(State(state): State<AppState>) -> Json<Value> {
-    let home = state.harness_home();
-    let (default_provider, cfg_extra) = {
-        let mut cfg = state.config.lock();
-        let c = cfg.read();
-        let reg = state.hive.lock().registry();
-        let reg_agents = reg.get("agents").and_then(Value::as_object);
-        let prov = md_providers::configured_office_provider(&c.extra, reg_agents)
-            .or_else(|| state.provider_registry.first_installed().map(ToString::to_string));
-        (prov, c.extra)
-    };
-    let _ = cfg_extra;
-    let user_home = dirs::home_dir();
-    let log_health = md_providers::collect_log_health(
-        home.as_deref(),
-        user_home.as_deref(),
-        md_providers::DEFAULT_MAX_LOG_BYTES,
-    );
-    Json(json!({
-        "ok": true,
-        "defaultProvider": default_provider,
-        "capabilities": state.provider_registry.all_capabilities(),
-        "logHealth": log_health,
-    }))
+    crate::error::run_blocking_json(move || {
+        let home = state.harness_home();
+        let default_provider = {
+            let mut cfg = state.config.lock();
+            let c = cfg.read();
+            let reg = state.hive.lock().registry();
+            let reg_agents = reg.get("agents").and_then(Value::as_object);
+            md_providers::configured_office_provider(&c.extra, reg_agents)
+                .or_else(|| state.provider_registry.first_installed().map(ToString::to_string))
+        };
+        let user_home = dirs::home_dir();
+        let log_health = md_providers::collect_log_health(
+            home.as_deref(),
+            user_home.as_deref(),
+            md_providers::DEFAULT_MAX_LOG_BYTES,
+        );
+        Json(json!({
+            "ok": true,
+            "defaultProvider": default_provider,
+            "capabilities": state.provider_registry.all_capabilities(),
+            "logHealth": log_health,
+        }))
+    })
+    .await
 }
 
 async fn mcp_builtins_list() -> Json<Value> {

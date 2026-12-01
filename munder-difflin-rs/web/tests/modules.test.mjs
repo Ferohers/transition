@@ -68,6 +68,23 @@ import {
   placedKey,
   placedTasks,
 } from '../src/task-board.js';
+import { scrubPersistedQueues, scrubWakeSpamQueues } from '../src/queue-guard.js';
+import { createNewWebhook, createSettingsIntegrationsClient, localSecret } from '../src/settings-integrations.js';
+import {
+  findTeammate,
+  isProScreen,
+  knownTeammate,
+  officeAgentsOf,
+  officeAgentsScreen,
+  officeProjectsScreen,
+  officeTempsScreen,
+  projectOf,
+  projectScreen,
+  rememberTeammates,
+  requestTeammateTab,
+  takeTeammateTab,
+  teamListRows,
+} from '../src/pro-screens.js';
 
 test('provider-capabilities drives mid-turn and force-compact from backend list', () => {
   resetProviderCapabilitiesForTests();
@@ -325,4 +342,100 @@ test('task-board projects placed tasks and office queue rows cleanly', () => {
   assert.equal(sender('human', [], () => null, 'You'), 'You');
   assert.equal(sender('laptop:a1', [], (id) => `Local-${id}`, 'You'), 'Local-a1');
 });
+
+test('queue-guard scrubs both compact/boot prompts and unread wake spam', () => {
+  const store = new Map([
+    [
+      'cth.messageQueues',
+      JSON.stringify({
+        god: [
+          { text: 'You have 2 unread hive message(s) in hive/agents/god/inbox/.done' },
+          { text: 'You have new hive inbox message(s)\nmsg-1 (Build failed)' },
+          { text: '[HIVE task] Build failed\nfull body' },
+          { text: '/compact trim' },
+          { text: 'You are the orchestrator of the hive' },
+          { text: 'Real user follow-up' },
+        ],
+      }),
+    ],
+  ]);
+  const storage = {
+    get length() { return store.size; },
+    key: (i) => Array.from(store.keys())[i] ?? null,
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, String(v)),
+  };
+  assert.equal(scrubWakeSpamQueues(storage), true);
+  scrubPersistedQueues(storage);
+  const remaining = JSON.parse(store.get('cth.messageQueues')).god.map((m) => m.text);
+  assert.deepEqual(remaining, [
+    'You have new hive inbox message(s)\nmsg-1 (Build failed)',
+    'Real user follow-up',
+  ]);
+});
+
+test('settings-integrations guards unread context triggers and creates webhooks cleanly', async () => {
+  const secret = localSecret();
+  assert.equal(secret.length, 64);
+  const wh = createNewWebhook(secret, 1, 'queue', 'generic', () => 1000, () => 0.123456);
+  assert.equal(wh.name, 'inbound 2');
+  assert.equal(wh.guardrails, true);
+
+  let failRead = true;
+  const client = createSettingsIntegrationsClient({
+    getBridge: () => ({
+      cloudSelectedOffice: async () => (failRead ? 'office-1' : null),
+      getContextTrigger: async () => {
+        if (failRead) throw new Error('offline');
+        return { compact: { enabled: true }, clear: {}, switchClear: {} };
+      },
+      setContextTrigger: async () => true,
+      generateWebhookSecret: async () => null,
+    }),
+    defaultContextTrigger: { compact: { enabled: false }, clear: { enabled: false }, switchClear: { enabled: false } },
+    fillRule: (p, f) => ({ ...f, ...p }),
+    sanitizeSwitchClear: (p, f) => ({ ...f, ...p }),
+    defaultTriggerMode: 'queue',
+    defaultWebhookSchema: 'generic',
+    logger: { warn: () => {} },
+  });
+
+  await client.getContextTrigger();
+  assert.equal(client.contextTriggerUnread(), true);
+  assert.equal(await client.setContextTrigger({ compact: {} }), false);
+  await assert.rejects(() => client.assertRestartOnThisComputer(), /cloud office/);
+
+  failRead = false;
+  await client.getContextTrigger();
+  assert.equal(client.contextTriggerUnread(), false);
+  assert.equal(await client.setContextTrigger({ compact: {} }), true);
+  await client.assertRestartOnThisComputer();
+  assert.equal((await client.generateWebhookSecret()).length, 64);
+});
+
+test('pro-screens parses routes, office screen helpers, and teammate sidebar state', () => {
+  const pScreen = projectScreen('cloud', 'proj-1');
+  assert.deepEqual(projectOf(pScreen), { side: 'cloud', key: 'proj-1' });
+  assert.equal(isProScreen(pScreen), true);
+  assert.equal(isProScreen(officeTempsScreen('off1')), true);
+  assert.equal(officeAgentsOf(officeAgentsScreen('off2')), 'off2');
+  assert.equal(isProScreen(officeProjectsScreen('off3')), true);
+
+  rememberTeammates([{ id: 'm1', name: 'Sam', presence: 'online', isSelf: false }]);
+  assert.equal(knownTeammate('m1')?.name, 'Sam');
+  assert.deepEqual(findTeammate('m1', { teammates: [], loading: true, error: false }, knownTeammate('m1')), {
+    state: 'ready',
+    mate: { id: 'm1', name: 'Sam', presence: 'online', isSelf: false },
+  });
+  const rows = teamListRows([{ id: 'team', label: 'Team' }, { id: 'billing', label: 'Billing', count: 2 }], [
+    { id: 'm1', name: 'Sam', presence: 'online', isSelf: false },
+  ], { m1: 3 });
+  assert.equal(rows.length, 3);
+  assert.equal(rows[1].unread, 3);
+
+  requestTeammateTab('m1', 'activity');
+  assert.equal(takeTeammateTab('m1'), 'activity');
+  assert.equal(takeTeammateTab('m1'), null);
+});
+
 

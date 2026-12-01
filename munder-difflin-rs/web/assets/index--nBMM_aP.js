@@ -135,6 +135,40 @@ import {
   officeQueueRows,
   createOfficeQueueSender,
 } from "../src/task-board.js";
+import { createSettingsIntegrationsClient, localSecret } from "../src/settings-integrations.js";
+import {
+  TEAMMATE_PREFIX,
+  PRO_HOME,
+  PRO_NAVIGATE_EVENT,
+  PRO_SCREENS,
+  PRO_PAGES,
+  PRO_FULL_SCREENS,
+  projectScreen,
+  projectOf as projectOf$1,
+  hereRows,
+  cloudRows,
+  whenShort as whenShort$1,
+  cloudPtyOf,
+  officeTempsScreen,
+  officeTempsOf,
+  officeAgentsScreen,
+  officeAgentsOf,
+  officeProjectsScreen,
+  officeProjectsOf,
+  teammateScreen,
+  teammateIdOf,
+  isProScreen,
+  teamListRows,
+  teamRowsUnderFold,
+  teamUnreadUnderFold,
+  teamFoldHolds,
+  rememberTeammates,
+  knownTeammate,
+  findTeammate,
+  requestTeammateTab,
+  takeTeammateTab,
+  proNavigate,
+} from "../src/pro-screens.js";
 let shown$2 = false;
 let returned = false;
 let started$8 = false;
@@ -12130,138 +12164,11 @@ function soloProPrice(now2, offer = SOLO_PRO_OFFER) {
   const yearly = live2 ? offer.offerYearly : offer.listYearly;
   return { live: live2, yearly, monthly: monthlyOf(yearly), listYearly: offer.listYearly, saving: live2 ? offer.listYearly - offer.offerYearly : 0, thirtyDays: offer.thirtyDays };
 }
-const PREFIX = "project:";
-const projectScreen = (side, key) => `project:${side}:${key}`;
-function projectOf$1(screen) {
-  if (!screen.startsWith(PREFIX)) return null;
-  const rest = screen.slice(PREFIX.length);
-  const side = rest.startsWith("here:") ? "here" : rest.startsWith("cloud:") ? "cloud" : null;
-  if (!side) return null;
-  const key = rest.slice(side.length + 1);
-  return key ? { side, key } : null;
-}
-const hereRows = (rows) => rows.filter((r6) => r6.local !== null);
-const cloudRows = (rows, officeId) => rows.filter((r6) => r6.cloud?.officeId === officeId);
-function whenShort$1(ms2, lang, now2 = Date.now()) {
-  const loc = lang === "en" ? "en-GB" : lang;
-  const d = new Date(ms2);
-  try {
-    if (d.toDateString() === new Date(now2).toDateString()) return d.toLocaleTimeString(loc, { hour: "2-digit", minute: "2-digit" });
-    return d.toLocaleString(loc, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  } catch {
-    return d.toISOString().slice(0, 16).replace("T", " ");
-  }
-}
-const PRO_SCREENS = [
-  "home",
-  "tasks",
-  "inbox",
-  "automations",
-  "memory",
-  "capabilities",
-  "integrations",
-  "puck",
-  "agents",
-  "temps"
-];
-const PRO_PAGES = ["profile", "settings", "updates", "billing"];
-const PRO_FULL_SCREENS = ["workbench"];
-function cloudPtyOf(screen) {
-  return /^cloud:[^/\s]+\/[^/\s]+$/.test(screen) ? screen : null;
-}
-function officeTempsScreen(officeId) {
-  return `cloud:temps:${officeId}`;
-}
-function officeTempsOf(screen) {
-  return /^cloud:temps:[^/\s]+$/.test(screen) ? screen.slice("cloud:temps:".length) : null;
-}
-function officeAgentsScreen(officeId) {
-  return `cloud:agents:${officeId}`;
-}
-function officeAgentsOf(screen) {
-  return /^cloud:agents:[^/\s]+$/.test(screen) ? screen.slice("cloud:agents:".length) : null;
-}
-function officeProjectsScreen(officeId) {
-  return `cloud:projects:${officeId}`;
-}
-function officeProjectsOf(screen) {
-  return /^cloud:projects:[^/\s]+$/.test(screen) ? screen.slice("cloud:projects:".length) : null;
-}
-function isProScreen(id) {
-  return id.startsWith("agent:") || teammateIdOf(id) !== null || cloudPtyOf(id) !== null || officeTempsOf(id) !== null || officeAgentsOf(id) !== null || officeProjectsOf(id) !== null || projectOf$1(id) !== null || PRO_SCREENS.includes(id) || PRO_PAGES.includes(id) || PRO_FULL_SCREENS.includes(id);
-}
-const TEAMMATE_PREFIX = "teammate:";
-function teammateScreen(memberId) {
-  return `teammate:${memberId}`;
-}
-function teammateIdOf(screen) {
-  if (!screen.startsWith(TEAMMATE_PREFIX)) return null;
-  return screen.slice(TEAMMATE_PREFIX.length) || null;
-}
-const whole = (n) => typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
-function teamListRows(seamRows, mates, unread) {
-  const out = [];
-  const team = seamRows.find((r6) => r6.id === TEAM_ROW);
-  if (team) {
-    out.push({ kind: "team", id: team.id, label: team.label });
-    const seen2 = /* @__PURE__ */ new Set();
-    for (const m of mates) {
-      if (!m.id || m.isSelf || seen2.has(m.id)) continue;
-      seen2.add(m.id);
-      out.push({ kind: "mate", id: teammateScreen(m.id), memberId: m.id, name: m.name, presence: m.presence, unread: whole(unread[m.id]) });
-    }
-  }
-  for (const r6 of seamRows) {
-    if (r6.id !== TEAM_ROW) out.push({ kind: "seam", id: r6.id, label: r6.label, count: whole(r6.count) });
-  }
-  return out;
-}
-function teamRowsUnderFold(rows) {
-  return rows.filter((r6) => r6.kind === "mate");
-}
-function teamUnreadUnderFold(rows) {
-  let n = 0;
-  for (const r6 of rows) if (r6.kind === "mate") n += r6.unread;
-  return n;
-}
-function teamFoldHolds(rows, current2) {
-  return teamRowsUnderFold(rows).some((r6) => r6.id === current2);
-}
-const knownMates = /* @__PURE__ */ new Map();
-function rememberTeammates(mates) {
-  knownMates.clear();
-  for (const m of mates) if (m.id && !m.isSelf) knownMates.set(m.id, m);
-}
-function knownTeammate(memberId) {
-  return knownMates.get(memberId) ?? null;
-}
-function findTeammate(memberId, roster, known2) {
-  const fresh = roster.teammates.find((m) => m.id === memberId && !m.isSelf);
-  if (fresh) return { state: "ready", mate: fresh };
-  if (!roster.loading && !roster.error) return { state: "gone" };
-  if (known2 && known2.id === memberId && !known2.isSelf) return { state: "ready", mate: known2 };
-  return roster.loading ? { state: "waiting" } : { state: "gone" };
-}
-let wantedTab = null;
-function requestTeammateTab(memberId, tab) {
-  wantedTab = { memberId, tab };
-}
-function takeTeammateTab(memberId) {
-  if (!wantedTab || wantedTab.memberId !== memberId) return null;
-  const tab = wantedTab.tab;
-  wantedTab = null;
-  return tab;
-}
-const PRO_HOME = "home";
 function proCompanyRows(standing, rows) {
   return keepCompanyRows(standing, rows);
 }
 function proDestinations(standing) {
   return navFor(standing);
-}
-const PRO_NAVIGATE_EVENT = "cth:pro-navigate";
-function proNavigate(screen) {
-  window.dispatchEvent(new CustomEvent(PRO_NAVIGATE_EVENT, { detail: { screen } }));
 }
 function terminalPathOffice(ptyId, windowOffice) {
   const own2 = /^cloud:([^/\s]+)\/[^/\s]+$/.exec(ptyId)?.[1] ?? null;
@@ -13298,123 +13205,25 @@ const decideContextTrigger = createContextTriggerDecider({
   clearCommandForProvider,
   compactionCommandForProvider,
 });
-let contextReadFailed = false;
-let contextSaving = false;
-let contextWaiting = null;
-function contextTriggerUnread() {
-  return contextReadFailed;
-}
-async function windowCloudOffice() {
-  try {
-    return await window.cth.cloudSelectedOffice() ?? null;
-  } catch (e) {
-    console.warn("[triggers] the office of this window could not be asked; read as this computer's:", e instanceof Error ? e.message : e);
-    return null;
-  }
-}
-async function assertRestartOnThisComputer() {
-  let office2;
-  try {
-    office2 = await window.cth.cloudSelectedOffice();
-  } catch (e) {
-    throw new Error(`not restarted: the office of this window could not be asked (${e instanceof Error ? e.message : String(e)}), so the agent was left running`);
-  }
-  if (office2) throw new Error("not restarted: this window is on a cloud office, and this agent runs on this computer");
-}
-async function getContextTrigger() {
-  try {
-    const cfg = await window.cth.getContextTrigger();
-    contextReadFailed = false;
-    return {
-      compact: fillRule(cfg?.compact, DEFAULT_CONTEXT_TRIGGER.compact),
-      clear: fillRule(cfg?.clear, DEFAULT_CONTEXT_TRIGGER.clear),
-      switchClear: sanitizeSwitchClear(cfg?.switchClear, DEFAULT_CONTEXT_TRIGGER.switchClear)
-    };
-  } catch (e) {
-    contextReadFailed = true;
-    console.warn("[triggers] the context trigger could not be read; showing the defaults:", e instanceof Error ? e.message : e);
-    return DEFAULT_CONTEXT_TRIGGER;
-  }
-}
-function setContextTrigger(cfg) {
-  if (contextReadFailed) {
-    console.warn("[triggers] not saved: the context trigger was not read, so this change would overwrite the stored one");
-    return Promise.resolve(false);
-  }
-  if (contextSaving) {
-    return new Promise((resolve) => {
-      contextWaiting = { cfg, answer: [...contextWaiting?.answer ?? [], resolve] };
-    });
-  }
-  contextSaving = true;
-  return window.cth.setContextTrigger(cfg).then(() => true).catch((e) => {
-    contextReadFailed = true;
-    console.warn("[triggers] the context trigger was not saved:", e instanceof Error ? e.message : e);
-    return false;
-  }).then((saved) => {
-    contextSaving = false;
-    const next = contextWaiting;
-    contextWaiting = null;
-    if (next) void setContextTrigger(next.cfg).then((s) => next.answer.forEach((a) => a(s)));
-    return saved;
-  });
-}
-async function listWebhooks() {
-  try {
-    return await window.cth.listWebhooks() ?? null;
-  } catch {
-    return null;
-  }
-}
-async function saveWebhooks(list2) {
-  try {
-    return await window.cth.saveWebhooks(list2) ?? null;
-  } catch {
-    return null;
-  }
-}
-async function deleteWebhook(id) {
-  try {
-    return await window.cth.deleteWebhook(id) ?? null;
-  } catch {
-    return null;
-  }
-}
-async function webhooksStatus() {
-  try {
-    return await window.cth.webhooksStatus();
-  } catch {
-    return { running: false, endpoints: [] };
-  }
-}
-function localSecret() {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-async function generateWebhookSecret() {
-  try {
-    const secret = await window.cth.generateWebhookSecret();
-    if (secret) return secret;
-  } catch {
-  }
-  return localSecret();
-}
-function newWebhook(secret, index2) {
-  return {
-    id: `wh-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-    name: index2 === 0 ? "inbound" : `inbound ${index2 + 1}`,
-    secret,
-    enabled: false,
-    mode: DEFAULT_TRIGGER_MODE,
-    schema: DEFAULT_WEBHOOK_SCHEMA,
-    createdAt: Date.now(),
-    // ON for a NEW endpoint, and left alone on every endpoint that already
-    // exists: a caller nobody has vetted yet is the one to hold at arm's
-    // length, and quietly changing what a live endpoint sends is not ours to do.
-    guardrails: true
-  };
-}
+const {
+  contextTriggerUnread,
+  windowCloudOffice,
+  assertRestartOnThisComputer,
+  getContextTrigger,
+  setContextTrigger,
+  listWebhooks,
+  saveWebhooks,
+  deleteWebhook,
+  webhooksStatus,
+  generateWebhookSecret,
+  newWebhook,
+} = createSettingsIntegrationsClient({
+  defaultContextTrigger: DEFAULT_CONTEXT_TRIGGER,
+  fillRule,
+  sanitizeSwitchClear,
+  defaultTriggerMode: DEFAULT_TRIGGER_MODE,
+  defaultWebhookSchema: DEFAULT_WEBHOOK_SCHEMA,
+});
 const openQuestions = new OpenQuestionTracker();
 function useQuestionOpen(agentId) {
   return reactExports.useSyncExternalStore((fn2) => openQuestions.subscribe(fn2), () => openQuestions.isOpen(agentId), () => false);

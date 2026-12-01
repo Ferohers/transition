@@ -17,12 +17,75 @@ const STALE_QUEUE_PATTERNS = [
   'you are the orchestrator',
 ];
 
-function scrubPersistedQueues() {
+/**
+ * Removes stale or duplicated unread-inbox wake spam persisted in
+ * `localStorage['cth.messageQueues']` before the React store mounts.
+ */
+export function scrubWakeSpamQueues(storage = globalThis?.localStorage) {
+  if (!storage || typeof storage.getItem !== 'function') return false;
   try {
-    for (let i = 0; i < window.localStorage.length; i += 1) {
-      const k = window.localStorage.key(i);
+    const rawQueues = storage.getItem('cth.messageQueues');
+    if (!rawQueues) return false;
+    const parsed = JSON.parse(rawQueues);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+    let changed = false;
+    for (const [aid, list] of Object.entries(parsed)) {
+      if (!Array.isArray(list)) continue;
+      const isWakeSpam = (txt) =>
+        typeof txt === 'string' &&
+        txt.startsWith('You have ') &&
+        txt.includes('unread hive message(s) in ') &&
+        txt.includes('inbox/.done');
+      const structuredWakes = list
+        .filter(
+          (item) =>
+            typeof item?.text === 'string' &&
+            item.text.startsWith('You have new hive inbox message(s)'),
+        )
+        .map((item) => item.text);
+      const hasStructuredWake = structuredWakes.length > 0;
+      let keptOneWake = false;
+      const cleaned = list.filter((item) => {
+        const txt = item?.text;
+        if (isWakeSpam(txt)) {
+          changed = true;
+          if (!keptOneWake && list.length <= 5) {
+            keptOneWake = true;
+            return true;
+          }
+          return false;
+        }
+        if (hasStructuredWake && typeof txt === 'string' && txt.startsWith('[HIVE ')) {
+          const line = txt.split('\n')[0] || '';
+          const subj = line.replace(/^\[HIVE [^\]]+\]\s*/, '').trim();
+          if (subj && structuredWakes.some((wt) => wt.includes(subj))) {
+            changed = true;
+            return false;
+          }
+        }
+        return true;
+      });
+      if (cleaned.length !== list.length) {
+        parsed[aid] = cleaned;
+        changed = true;
+      }
+    }
+    if (changed) {
+      storage.setItem('cth.messageQueues', JSON.stringify(parsed));
+    }
+    return changed;
+  } catch {
+    return false;
+  }
+}
+
+export function scrubPersistedQueues(storage = globalThis?.localStorage) {
+  if (!storage || typeof storage.key !== 'function') return;
+  try {
+    for (let i = 0; i < storage.length; i += 1) {
+      const k = storage.key(i);
       if (!k || !k.toLowerCase().includes('queue')) continue;
-      const raw = window.localStorage.getItem(k);
+      const raw = storage.getItem(k);
       if (!raw || (!raw.startsWith('{') && !raw.startsWith('['))) continue;
       const parsed = JSON.parse(raw);
       let changed = false;
@@ -34,12 +97,12 @@ function scrubPersistedQueues() {
       });
       if (Array.isArray(parsed)) {
         const next = filterList(parsed);
-        if (changed) window.localStorage.setItem(k, JSON.stringify(next));
+        if (changed) storage.setItem(k, JSON.stringify(next));
       } else if (parsed && typeof parsed === 'object') {
         for (const [aid, list] of Object.entries(parsed)) {
           if (Array.isArray(list)) parsed[aid] = filterList(list);
         }
-        if (changed) window.localStorage.setItem(k, JSON.stringify(parsed));
+        if (changed) storage.setItem(k, JSON.stringify(parsed));
       }
     }
   } catch {}

@@ -1,3 +1,4 @@
+import { scrubWakeSpamQueues } from './src/queue-guard.js';
 import { createWsClient } from './src/ws-client.js';
 
 const missingCliByPty = new Map();
@@ -5,58 +6,7 @@ const sharePasswordsById = new Map();
 const recentEnqueues = new Map();
 let usageLimitsRequest = null;
 
-  // Scrub any stale/duplicated unread-inbox wake spam persisted in `cth.messageQueues`.
-  try {
-    const rawQueues = window.localStorage.getItem('cth.messageQueues');
-    if (rawQueues) {
-      const parsed = JSON.parse(rawQueues);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        let changed = false;
-        for (const [aid, list] of Object.entries(parsed)) {
-          if (!Array.isArray(list)) continue;
-          const isWakeSpam = (txt) =>
-            typeof txt === 'string' &&
-            txt.startsWith('You have ') &&
-            txt.includes('unread hive message(s) in ') &&
-            txt.includes('inbox/.done');
-          const hasStructuredWake = list.some(
-            (item) => typeof item?.text === 'string' && item.text.startsWith('You have new hive inbox message(s)')
-          );
-          const wakeTexts = list
-            .filter((item) => typeof item?.text === 'string' && item.text.startsWith('You have new hive inbox message(s)'))
-            .map((item) => item.text);
-          let keptOneWake = false;
-          const cleaned = list.filter((item) => {
-            const txt = item?.text;
-            if (isWakeSpam(txt)) {
-              changed = true;
-              if (!keptOneWake && list.length <= 5) {
-                keptOneWake = true;
-                return true;
-              }
-              return false;
-            }
-            if (hasStructuredWake && typeof txt === 'string' && txt.startsWith('[HIVE ')) {
-              const firstLine = txt.split('\n')[0] || '';
-              const subj = firstLine.replace(/^\[HIVE [^\]]+\]\s*/, '').trim();
-              if (subj && wakeTexts.some((wt) => wt.includes(subj))) {
-                changed = true;
-                return false;
-              }
-            }
-            return true;
-          });
-          if (cleaned.length !== list.length) {
-            parsed[aid] = cleaned;
-            changed = true;
-          }
-        }
-        if (changed) {
-          window.localStorage.setItem('cth.messageQueues', JSON.stringify(parsed));
-        }
-      }
-    }
-  } catch {}
+scrubWakeSpamQueues();
 
   const wsClient = createWsClient({
     onEventMessage: (channel, payload) => {

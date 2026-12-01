@@ -1,10 +1,9 @@
-(() => {
-  const listeners = new Map();
-  const ptySockets = new Map();
-  const missingCliByPty = new Map();
-  const sharePasswordsById = new Map();
-  const recentEnqueues = new Map();
-  let usageLimitsRequest = null;
+import { createWsClient } from './src/ws-client.js';
+
+const missingCliByPty = new Map();
+const sharePasswordsById = new Map();
+const recentEnqueues = new Map();
+let usageLimitsRequest = null;
 
   // Scrub any stale/duplicated unread-inbox wake spam persisted in `cth.messageQueues`.
   try {
@@ -59,36 +58,47 @@
     }
   } catch {}
 
-  function addListener(channel, fn) {
-    if (typeof fn !== 'function') return () => {};
-    if (!listeners.has(channel)) listeners.set(channel, new Set());
-    listeners.get(channel).add(fn);
-    return () => listeners.get(channel)?.delete(fn);
-  }
-
-  function normalizeEventChannel(channel) {
-    if (channel === 'control:breakerState') return 'breakerState';
-    if (channel === 'triggers:inbound' || channel === 'triggers:updated') return 'triggerHistoryUpdated';
-    if (channel === 'hive:agentHold') return 'agentHold';
-    const idx = channel.indexOf(':');
-    if (idx <= 0) return channel;
-    const prefix = channel.slice(0, idx);
-    const rest = channel.slice(idx + 1);
-    return prefix + rest.slice(0, 1).toUpperCase() + rest.slice(1);
-  }
-
-  function emitLocal(channel, payload) {
-    const targets = [channel];
-    const norm = normalizeEventChannel(channel);
-    if (norm !== channel) targets.push(norm);
-    for (const ch of targets) {
-      const set = listeners.get(ch);
-      if (!set) continue;
-      for (const fn of set) {
-        try { fn(payload); } catch (e) { console.error('[cth-web listener]', ch, e); }
+  const wsClient = createWsClient({
+    onEventMessage: (channel, payload) => {
+      if (channel === 'config:changed') refreshNotificationSetting(payload);
+      if (channel === 'backup:pausing' && Array.isArray(payload?.ptys)) {
+        for (const p of payload.ptys) {
+          const aid = String(p || '').replace(/^pty-/, '');
+          if (aid) backupPausedIds.add(aid);
+        }
+      } else if (channel === 'backup:resumed' && Array.isArray(payload?.ptys)) {
+        const ids = payload.ptys.map((p) => String(p || '').replace(/^pty-/, '')).filter(Boolean);
+        setTimeout(() => { for (const aid of ids) backupPausedIds.delete(aid); }, 3000);
       }
-    }
-  }
+      if (channel === 'app:reset' && !resettingLocally) {
+        clearLocalStorageAndReload();
+        return false;
+      }
+      if (channel === projectsChannel) {
+        projectsRevision++;
+        publishProjects(payload);
+        return false;
+      }
+      void dispatchUserNotification(channel, payload);
+      if (channel === 'hive:enqueue' && payload) {
+        if (payload.fromInbox) return false;
+        const key = `${payload.targetId || ''}:${payload.text || ''}`;
+        const now = Date.now();
+        const prev = recentEnqueues.get(key) || 0;
+        if (now - prev < 5000) return false;
+        recentEnqueues.set(key, now);
+        if (recentEnqueues.size > 200) {
+          for (const [k, t] of recentEnqueues) {
+            if (now - t > 10000) recentEnqueues.delete(k);
+          }
+        }
+      }
+      return true;
+    },
+  });
+  const addListener = wsClient.addListener;
+  const emitLocal = wsClient.emitLocal;
+  const onPtyEvent = wsClient.onPtyEvent;
 
   async function req(url, opts = {}) {
     const res = await fetch(url, {
@@ -156,7 +166,7 @@
   }
 
   function refreshVisibleProjects() {
-    if (!document.hidden && listeners.get(projectsChannel)?.size) {
+    if (!document.hidden && wsClient.hasListeners(projectsChannel)) {
       void refreshProjects().catch(() => {});
     }
   }
@@ -327,132 +337,9 @@
     }
   }
 
-  function reconnectDelay(retry, openedAt, initialDelay) {
-    if (openedAt !== null && performance.now() - openedAt >= 15000) retry.backoff = initialDelay;
-    const delay = retry.backoff;
-    retry.backoff = Math.min(15000, delay * 2);
-    return delay + Math.random() * delay / 4;
-  }
-
-  const eventsRetry = { backoff: 1000 };
-  function connectEventsWs() {
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${proto}//${location.host}/ws/events`);
-    let openedAt = null;
-    ws.onopen = () => { openedAt = performance.now(); };
-    ws.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data);
-        if (msg && msg.channel) {
-          if (msg.channel === 'config:changed') refreshNotificationSetting(msg.payload);
-          if (msg.channel === 'backup:pausing' && Array.isArray(msg.payload?.ptys)) {
-            for (const p of msg.payload.ptys) {
-              const aid = String(p || '').replace(/^pty-/, '');
-              if (aid) backupPausedIds.add(aid);
-            }
-          } else if (msg.channel === 'backup:resumed' && Array.isArray(msg.payload?.ptys)) {
-            const ids = msg.payload.ptys.map((p) => String(p || '').replace(/^pty-/, '')).filter(Boolean);
-            setTimeout(() => { for (const aid of ids) backupPausedIds.delete(aid); }, 3000);
-          }
-          if (msg.channel === 'app:reset' && !resettingLocally) {
-            clearLocalStorageAndReload();
-            return;
-          }
-          if (msg.channel === projectsChannel) {
-            projectsRevision++;
-            publishProjects(msg.payload);
-            return;
-          }
-          void dispatchUserNotification(msg.channel, msg.payload);
-          // PTY data/exit events are delivered exclusively by the ordered per-PTY
-          // socket (/ws/pty/:id) so chunks are never written to xterm.js twice.
-          if (msg.channel.startsWith('pty:data:') || msg.channel.startsWith('pty:exit:')) return;
-          if (msg.channel === 'hive:enqueue' && msg.payload) {
-            if (msg.payload.fromInbox) return;
-            const key = `${msg.payload.targetId || ''}:${msg.payload.text || ''}`;
-            const now = Date.now();
-            const prev = recentEnqueues.get(key) || 0;
-            if (now - prev < 5000) return;
-            recentEnqueues.set(key, now);
-            if (recentEnqueues.size > 200) {
-              for (const [k, t] of recentEnqueues) {
-                if (now - t > 10000) recentEnqueues.delete(k);
-              }
-            }
-          }
-          emitLocal(msg.channel, msg.payload);
-        }
-      } catch {}
-    };
-    ws.onclose = () => setTimeout(connectEventsWs, reconnectDelay(eventsRetry, openedAt, 1000));
-  }
-  connectEventsWs();
+  wsClient.connectEventsWs();
   req('/api/v1/config').then(refreshNotificationSetting).catch(() => {});
   void refreshAgentNames();
-
-  function connectPtySocket(id, subscription) {
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const cursor = subscription.streamId
-      ? '?' + new URLSearchParams({ streamId: subscription.streamId, offset: String(subscription.offset) })
-      : '';
-    const ws = new WebSocket(`${proto}//${location.host}/ws/pty/${encodeURIComponent(id)}${cursor}`);
-    subscription.socket = ws;
-    let openedAt = null;
-    ws.onopen = () => { openedAt = performance.now(); };
-    ws.onmessage = (ev) => {
-      if (ptySockets.get(id) !== subscription) return;
-      let msg;
-      try {
-        msg = JSON.parse(ev.data);
-      } catch {
-        emitLocal(`pty:data:${id}`, ev.data);
-        return;
-      }
-      const kind = msg.kind || msg.type;
-      if (kind === 'data') {
-        if (msg.streamId && Number.isSafeInteger(msg.offset)) {
-          subscription.streamId = msg.streamId;
-          subscription.offset = msg.offset;
-        }
-        if (msg.reset || msg.data) {
-          emitLocal(`pty:data:${id}`, (msg.reset ? '\x1bc' : '') + (msg.data || ''));
-        }
-      } else if (kind === 'exit') {
-        subscription.streamId = null;
-        subscription.offset = 0;
-        emitLocal(`pty:exit:${id}`, msg);
-      }
-    };
-    ws.onclose = () => {
-      if (ptySockets.get(id) !== subscription) return;
-      subscription.timer = setTimeout(() => {
-        if (ptySockets.get(id) === subscription) connectPtySocket(id, subscription);
-      }, reconnectDelay(subscription, openedAt, 500));
-    };
-  }
-
-  function onPtyEvent(kind, id, fn) {
-    if (!id || typeof fn !== 'function') return () => {};
-    const remove = addListener(`pty:${kind}:${id}`, fn);
-    let subscription = ptySockets.get(id);
-    if (!subscription) {
-      subscription = { listeners: 0, socket: null, timer: null, backoff: 500, streamId: null, offset: 0 };
-      ptySockets.set(id, subscription);
-      connectPtySocket(id, subscription);
-    }
-    subscription.listeners++;
-    let active = true;
-    return () => {
-      if (!active) return;
-      active = false;
-      remove();
-      if (--subscription.listeners === 0) {
-        ptySockets.delete(id);
-        clearTimeout(subscription.timer);
-        subscription.socket?.close();
-      }
-    };
-  }
 
   function buildTranscribeStatus(cfg) {
     const t = cfg && typeof cfg === 'object' ? cfg : {};
@@ -1998,7 +1885,6 @@
         const ch = name.slice(2, 3).toLowerCase() + name.slice(3);
         return (fn) => addListener(ch, fn);
       }
-      return async () => null;
-    },
-  });
-})();
+    return async () => null;
+  },
+});

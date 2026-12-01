@@ -81,6 +81,60 @@ import {
   TOOL_STATION,
   stationForTool,
 } from "../src/hive-policy.js";
+import {
+  INTERACTIVE_COMMANDS,
+  STALE_PICKER_MS,
+  NEWLINE_SEQUENCE,
+  terminalLogicalLine,
+  confirmedTerminalLine,
+  rangesOverlap,
+  createTerminalMouseLinkGate,
+  createTerminalRecoveryState,
+  terminalInstanceKey,
+  normalizePtyChunk,
+  requestInitialPtyRedraw,
+  scheduleWebglRecovery,
+  opensInteractiveTerminalUi,
+  shouldFollowTerminalOutput,
+  settleDraft,
+  isStaleTerminalPicker,
+  terminalAutomationBlock,
+  canAutomateTerminal,
+  stripLeadingRail,
+  sanitizeTerminalSelection,
+  terminalKeySequence,
+} from "../src/terminal-policy.js";
+import {
+  SMALL_WINDOW_TOKENS,
+  LARGE_WINDOW_TOKENS,
+  LARGE_CONTEXT_WINDOW,
+  COMPACT_AWAIT_MAX_MS,
+  TURN_END_READING_MS,
+  windowTokens,
+  barPctForWindow,
+  pctToTokens,
+  ruleBarTokens,
+  barTokens,
+  hasTokenReading,
+  compactsAtTurnEnd,
+  atOrOverBar,
+  canDeliverToAgent,
+  contextFillPct,
+  passesContextPressure,
+  compactAwaited,
+  fillRule,
+  createContextTriggerDecider,
+} from "../src/context-trigger.js";
+import {
+  TASK_STATUSES as STATUSES$2,
+  TASK_STATUS_TONE as STATUS_TONE,
+  TASK_STATUS_LINE as STATUS_LINE,
+  placedTasks,
+  placedKey,
+  firstLine,
+  officeQueueRows,
+  createOfficeQueueSender,
+} from "../src/task-board.js";
 let shown$2 = false;
 let returned = false;
 let started$8 = false;
@@ -11882,216 +11936,6 @@ function classifyPathToken(token) {
   if (EDIT_EXTS.has(ext)) return "edit";
   return "reveal";
 }
-const LINK_ROW = /^[A-Za-z0-9%&=._~:/?#@!$'()*+,;-]+$/;
-function terminalLogicalLine(buffer, row2, cols, manualPaths = false) {
-  const maxRows = 32;
-  const info = /* @__PURE__ */ new Map();
-  const describe = (y2) => {
-    let hit = info.get(y2);
-    if (hit) return hit;
-    const line2 = buffer.getLine(y2);
-    let text22 = "", first22 = cols, last2 = -1;
-    for (let x = 0; line2 && x < Math.min(cols, line2.length); x++) {
-      const cell2 = line2.getCell(x);
-      if (!cell2 || cell2.getWidth() === 0) continue;
-      const chars = cell2.getChars() || " ";
-      text22 += chars;
-      if (/\S/.test(chars)) {
-        first22 = Math.min(first22, x);
-        last2 = x + Math.max(1, cell2.getWidth()) - 1;
-      }
-    }
-    hit = { text: text22.trim(), first: first22, last: last2 };
-    info.set(y2, hit);
-    return hit;
-  };
-  const manualBefore = (y2) => {
-    if (!manualPaths || y2 <= 0 || !buffer.getLine(y2) || buffer.getLine(y2)?.isWrapped) return false;
-    const a = describe(y2 - 1), b = describe(y2);
-    return a.first === b.first && a.first <= 8 && a.last >= cols - 17 && /^(?:\/|~\/|[A-Za-z]:[\\/])/.test(a.text) && /[\\/]$/.test(a.text) && /^[\p{L}\p{N}_@.[\]+-][^\s<>"'`|]*$/u.test(b.text) && /(?:\.[\p{L}][\p{L}\p{N}_-]*(?::\d+(?::\d+)?)?|[\\/])$/u.test(b.text);
-  };
-  const urlBefore = (y2, depth = 0) => {
-    if (y2 <= 0 || depth > maxRows || !buffer.getLine(y2) || buffer.getLine(y2)?.isWrapped) return false;
-    const a = describe(y2 - 1), b = describe(y2);
-    if (a.first !== b.first || !LINK_ROW.test(b.text) || /^https?:\/\//i.test(b.text)) return false;
-    const startsUrl = /https?:\/\/\S+$/i.test(a.text);
-    if (a.last >= cols - 3) return startsUrl || LINK_ROW.test(a.text) && urlBefore(y2 - 1, depth + 1);
-    // OpenCode can hard-wrap the first row of a query with padding left over.
-    return a.last >= cols - 12 && startsUrl && a.text.includes("?") && /[%=&]/.test(b.text);
-  };
-  const rowBefore = (y2) => manualBefore(y2) || urlBefore(y2);
-  const joinsBefore = (y2) => !!buffer.getLine(y2)?.isWrapped || rowBefore(y2);
-  let first2 = row2, last = row2;
-  while (first2 > 0 && row2 - first2 < maxRows && joinsBefore(first2)) first2--;
-  while (last + 1 < buffer.length && last - first2 < maxRows && joinsBefore(last + 1)) last++;
-  const empty2 = { text: "", manual: false, range: (_start, _end) => null };
-  if (joinsBefore(first2) || joinsBefore(last + 1)) return empty2;
-  const starts = [], ends = [];
-  let text2 = "", manual = false;
-  for (let y2 = first2; y2 <= last; y2++) {
-    const line2 = buffer.getLine(y2);
-    if (!line2) continue;
-    const continuingManual = y2 > first2 && rowBefore(y2);
-    const followedManual = y2 < last && rowBefore(y2 + 1);
-    manual ||= y2 > first2 && manualBefore(y2) || y2 < last && manualBefore(y2 + 1);
-    const from = continuingManual ? describe(y2).first : 0;
-    const to = followedManual ? describe(y2).last + 1 : Math.min(cols, line2.length);
-    for (let x = from; x < to; x++) {
-      const cell2 = line2.getCell(x);
-      if (!cell2 || cell2.getWidth() === 0) continue;
-      const chars = cell2.getChars();
-      if (!chars && x === cols - 1 && y2 < last && buffer.getLine(y2 + 1)?.getCell(0)?.getWidth() === 2) continue;
-      const value = chars || " ";
-      for (let i8 = 0; i8 < value.length; i8++) {
-        starts.push({ x: x + 1, y: y2 + 1 });
-        ends.push({ x: Math.min(cols, x + Math.max(1, cell2.getWidth())), y: y2 + 1 });
-      }
-      text2 += value;
-    }
-  }
-  text2 = text2.trimEnd();
-  return {
-    text: text2,
-    manual,
-    range(start2, end) {
-      return start2 >= 0 && end > start2 && end <= text2.length ? { start: starts[start2], end: ends[end - 1] } : null;
-    }
-  };
-}
-async function confirmedTerminalLine(buffer, row2, cols, exists) {
-  const candidate = terminalLogicalLine(buffer, row2, cols, true);
-  if (!candidate.manual) return candidate;
-  try {
-    if (await exists(candidate.text.trim())) return candidate;
-  } catch {
-  }
-  return terminalLogicalLine(buffer, row2, cols);
-}
-function rangesOverlap(a, b) {
-  const before = (x, y2) => x.y < y2.y || x.y === y2.y && x.x < y2.x;
-  return !before(a.end, b.start) && !before(b.end, a.start);
-}
-function createTerminalMouseLinkGate(defer = (run) => setTimeout(run, 0)) {
-  let modified = false, generation = 0;
-  return {
-    observe(event) {
-      modified = event.metaKey || event.ctrlKey;
-      const current2 = ++generation;
-      defer(() => {
-        if (generation === current2) modified = false;
-      });
-    },
-    forward(data) {
-      return !modified || !/^(?:\x1b\[<\d+;\d+;\d+[mM]|\x1b\[\d+;\d+;\d+M|\x1b\[M[\s\S]{3})$/.test(data);
-    }
-  };
-}
-function createTerminalRecoveryState() {
-  return { initialRedrawRequested: false, webglRecoveryPending: false };
-}
-function terminalInstanceKey(ptyId, generation = 0) {
-  return `${ptyId}:${generation}`;
-}
-function normalizePtyChunk(value) {
-  if (typeof value === "string") return value;
-  if (value && typeof value === "object" && "data" in value) {
-    const data = value.data;
-    if (typeof data === "string") return data;
-  }
-  return "";
-}
-function requestInitialPtyRedraw(state2, requestRedraw) {
-  if (state2.initialRedrawRequested) return false;
-  state2.initialRedrawRequested = true;
-  try {
-    const result = requestRedraw();
-    if (result && typeof result.then === "function") {
-      void result.then((answer2) => {
-        if (answer2 && typeof answer2 === "object" && "ok" in answer2 && answer2.ok === false) {
-          state2.initialRedrawRequested = false;
-        }
-      }).catch(() => {
-        state2.initialRedrawRequested = false;
-      });
-    }
-  } catch {
-    state2.initialRedrawRequested = false;
-  }
-  return true;
-}
-function scheduleWebglRecovery(state2, requestFrame, recover) {
-  if (state2.webglRecoveryPending) return false;
-  state2.webglRecoveryPending = true;
-  requestFrame(() => requestFrame(() => {
-    state2.webglRecoveryPending = false;
-    recover();
-  }));
-  return true;
-}
-const INTERACTIVE_COMMANDS = /* @__PURE__ */ new Set([
-  "/model",
-  "/reasoning",
-  "/permissions",
-  "/permission",
-  "/provider",
-  "/settings",
-  "/config",
-  "/experimental",
-  "/experiments",
-  "/hooks",
-  "/mcp",
-  "/apps",
-  "/plugins",
-  "/resume",
-  "/sessions"
-]);
-function opensInteractiveTerminalUi(input) {
-  const trimmed = input.trim().toLowerCase();
-  if (/\s/.test(trimmed)) return false;
-  return INTERACTIVE_COMMANDS.has(trimmed);
-}
-function shouldFollowTerminalOutput(viewportY, baseY) {
-  return baseY - viewportY <= 1;
-}
-const STALE_PICKER_MS = 18e5;
-function settleDraft(entry, lineHasText) {
-  if (entry.inputDirty && lineHasText === false) {
-    entry.lineBuf = "";
-    entry.inputDirty = false;
-  }
-  return entry.inputDirty;
-}
-function isStaleTerminalPicker(state2, now2 = Date.now()) {
-  return state2.pickerOpen && state2.pickerOpenedAt !== void 0 && now2 - state2.pickerOpenedAt >= STALE_PICKER_MS;
-}
-function terminalAutomationBlock(state2, now2 = Date.now()) {
-  if (state2.exited) return "exited";
-  if (state2.pickerOpen && !isStaleTerminalPicker(state2, now2)) return "picker";
-  if (state2.inputDirty) return "draft";
-  if (now2 < state2.settleUntil) return "settling";
-  return null;
-}
-function canAutomateTerminal(state2, now2 = Date.now()) {
-  return terminalAutomationBlock(state2, now2) === null;
-}
-const RAIL_CHARS = "▌▍▎▏▐▕";
-const LEADING_RAIL = new RegExp(`^([ \\t]*)(?:[${RAIL_CHARS}](?: |(?=\\r?$)))+`);
-const ANY_RAIL = new RegExp(`[${RAIL_CHARS}]`);
-function stripLeadingRail(line2) {
-  return line2.replace(LEADING_RAIL, "$1");
-}
-function sanitizeTerminalSelection(text2) {
-  if (!text2 || !ANY_RAIL.test(text2)) return text2;
-  return text2.split("\n").map(stripLeadingRail).join("\n");
-}
-const NEWLINE_SEQUENCE = "\x1B\r";
-function terminalKeySequence(ev) {
-  if (ev.type !== "keydown") return null;
-  if (ev.key !== "Enter") return null;
-  if (!ev.shiftKey) return null;
-  if (ev.ctrlKey || ev.metaKey || ev.altKey) return null;
-  return NEWLINE_SEQUENCE;
-}
 const NETWORK_PERMS = [
   "team.invite",
   "team.permissions",
@@ -13449,101 +13293,11 @@ function registerMarkdownLinkProvider(term, ptyId) {
     console.warn("[terminal] file links unavailable", error);
   }
 }
-const SMALL_WINDOW_TOKENS = 2e5;
-const LARGE_WINDOW_TOKENS = 1e6;
-const LARGE_CONTEXT_WINDOW = 5e5;
-function windowTokens(a) {
-  if (typeof a.contextLimit === "number" && Number.isFinite(a.contextLimit) && a.contextLimit > 0) return a.contextLimit;
-  return /1m/i.test(a.model ?? "") ? LARGE_WINDOW_TOKENS : SMALL_WINDOW_TOKENS;
-}
-function barPctForWindow(windowSize, rule) {
-  return windowSize >= LARGE_CONTEXT_WINDOW ? rule.minContextPctLargeWindow : rule.minContextPct;
-}
-function pctToTokens(pct, windowSize) {
-  if (!(pct > 0) || !(windowSize > 0)) return 0;
-  return Math.round(pct * windowSize / 100);
-}
-function ruleBarTokens(rule) {
-  return {
-    small: pctToTokens(rule.minContextPct, SMALL_WINDOW_TOKENS),
-    large: pctToTokens(rule.minContextPctLargeWindow, LARGE_WINDOW_TOKENS)
-  };
-}
-function barTokens(a, rule) {
-  const size = windowTokens(a);
-  return pctToTokens(barPctForWindow(size, rule), size);
-}
-function hasTokenReading(a) {
-  return typeof a.contextTokens === "number" && Number.isFinite(a.contextTokens);
-}
-function compactsAtTurnEnd(a, rule) {
-  return hasTokenReading(a) && barTokens(a, rule) > 0;
-}
-function atOrOverBar(a, rule) {
-  const bar = barTokens(a, rule);
-  return bar > 0 && hasTokenReading(a) && a.contextTokens >= bar;
-}
-function canDeliverToAgent(status, ptyQuietMs, quiesceMs, questionOpen = false, exited = false) {
-  if (questionOpen) return false;
-  if (exited) return false;
-  if (status === "idle" || status === "sleeping") return true;
-  if (status !== "looping" && status !== "compacting") return false;
-  return ptyQuietMs !== null && ptyQuietMs >= quiesceMs;
-}
-function contextFillPct(a) {
-  if (a.contextTokens === void 0 || !Number.isFinite(a.contextTokens)) return null;
-  return a.contextTokens / windowTokens(a) * 100;
-}
-function passesContextPressure(a, rule) {
-  const large = (a.contextLimit ?? 0) >= LARGE_CONTEXT_WINDOW;
-  const bar = large ? rule.minContextPctLargeWindow : rule.minContextPct;
-  if (!(bar > 0)) return true;
-  const pct = contextFillPct(a);
-  if (pct === null) return true;
-  return pct >= bar;
-}
-const COMPACT_AWAIT_MAX_MS = 30 * 6e4;
-function compactAwaited(typedAt, now2) {
-  return typeof typedAt === "number" && typedAt > 0 && now2 - typedAt < COMPACT_AWAIT_MAX_MS;
-}
-const TURN_END_READING_MS = 1e4;
-function decideContextTrigger(input) {
-  const { action, rule, agents, only: only2, asked: asked2 = false } = input;
-  const out = [];
-  if (input.windowOnCloudOffice) return out;
-  for (const a of agents) {
-    if (!a.ptyId) continue;
-    if (a.sleeping || a.status === "sleeping") continue;
-    if (only2 !== void 0 && a.id !== only2) continue;
-    if (action === "compact" && input.holdCompact?.(a.id)) continue;
-    if (action === "compact" && input.compactPending?.(a.id)) continue;
-    if (only2 === void 0 && action === "compact" && compactsAtTurnEnd(a, rule)) continue;
-    if (action === "compact" && a.status !== "idle") continue;
-    if (!canDeliverToAgent(a.status, input.quietMs(a.ptyId), input.quiesceMs, input.questionOpen(a.id))) continue;
-    const provider = inferAgentProvider(a.command, a.provider);
-    const command2 = action === "clear" ? clearCommandForProvider(provider, rule.message) : compactionCommandForProvider(provider, rule.message);
-    if (!command2) continue;
-    if (!asked2 && (only2 !== void 0 ? !atOrOverBar(a, rule) : !passesContextPressure(a, rule))) continue;
-    const verb = command2.trimStart().split(/\s+/)[0];
-    const queued = input.queued(a.id);
-    if (queued.some((text2) => text2.trimStart().startsWith(verb))) continue;
-    const used = a.contextTokens ?? 0;
-    if (action === "compact" && input.lastCompactUsed[a.id] === used) continue;
-    out.push(action === "compact" ? { agentId: a.id, command: command2, compactUsed: used, ...rule.force === true ? { front: true } : {} } : { agentId: a.id, command: command2 });
-  }
-  return out;
-}
-function fillRule(partial2, fallback) {
-  const force = typeof partial2?.force === "boolean" ? partial2.force : fallback.force === true;
-  return {
-    enabled: partial2?.enabled ?? fallback.enabled,
-    everyMs: typeof partial2?.everyMs === "number" ? partial2.everyMs : fallback.everyMs,
-    minContextPct: typeof partial2?.minContextPct === "number" ? partial2.minContextPct : fallback.minContextPct,
-    minContextPctLargeWindow: typeof partial2?.minContextPctLargeWindow === "number" ? partial2.minContextPctLargeWindow : fallback.minContextPctLargeWindow,
-    message: typeof partial2?.message === "string" ? partial2.message : fallback.message,
-    ...force ? { force: true } : {}
-  };
-}
+const decideContextTrigger = createContextTriggerDecider({
+  inferAgentProvider,
+  clearCommandForProvider,
+  compactionCommandForProvider,
+});
 let contextReadFailed = false;
 let contextSaving = false;
 let contextWaiting = null;
@@ -106096,14 +105850,6 @@ function useOfficeLedgers(offices) {
     return { officeId, tasks: k2?.tasks ?? null, at: k2?.at ?? null, failed: k2?.failed ?? false, awake: isAwake };
   }), [plan, version2]);
 }
-function placedTasks(local, ledgers) {
-  const out = [...local];
-  for (const l of ledgers) for (const x of l.tasks ?? []) out.push({ ...x, officeId: l.officeId });
-  return out;
-}
-function placedKey(x) {
-  return x.officeId ? `${x.officeId}/${x.id}` : x.id;
-}
 const VIEW_KEY = "cth.tasksView";
 const VIEWS = ["board", "list", "cards"];
 function readView() {
@@ -106123,14 +105869,6 @@ function readWindow() {
     return "all";
   }
 }
-const STATUSES$2 = ["todo", "doing", "blocked", "done"];
-const STATUS_TONE = { todo: "outline", doing: "ok", blocked: "bad", done: "muted" };
-const STATUS_LINE = {
-  todo: "var(--cth-status-thinking)",
-  doing: "var(--cth-status-working)",
-  blocked: "var(--cth-status-blocked)",
-  done: "var(--cth-ink-300)"
-};
 function TasksScreen() {
   const { t: t2 } = useTranslation();
   const nav2 = usePaneNav();
@@ -106979,28 +106717,10 @@ function HeldSendAnyway({ officeId, agent, held: held2 }) {
     }
   );
 }
-const firstLine = (s) => typeof s === "string" ? s.split("\n").map((l) => l.trim()).find((l) => l.length > 0) ?? "" : "";
-function officeQueueRows(mail2, agentId, held2) {
-  if (!held2 || held2.ids.length === 0) return [];
-  const mine = /* @__PURE__ */ new Map();
-  for (const m of mail2) if (m && typeof m.id === "string" && m.owner === agentId && m.direction === "inbox" && !mine.has(m.id)) mine.set(m.id, m);
-  const rows = [];
-  for (const id of new Set(held2.ids)) {
-    const m = mine.get(id);
-    if (!m) continue;
-    const at2 = Date.parse(m.created_at);
-    rows.push({ id, from: typeof m.from === "string" ? m.from : "", text: firstLine(m.subject) || firstLine(m.body), at: Number.isFinite(at2) ? at2 : 0 });
-  }
-  return rows;
-}
-function officeQueueSender(from, officeAgents, localName, you) {
-  if (isPersonAddress(from)) return you;
-  const row2 = officeAgents.find((a) => a.id === from);
-  if (row2) return row2.name;
-  const cross = parseCrossOfficeAddress(from);
-  if (cross?.kind === "laptop") return localName(cross.agentId) ?? cross.agentId;
-  return from;
-}
+const officeQueueSender = createOfficeQueueSender({
+  isPersonAddress,
+  parseCrossOfficeAddress,
+});
 const listed = /* @__PURE__ */ new Map();
 const listeners$2 = /* @__PURE__ */ new Set();
 const NONE$2 = [];

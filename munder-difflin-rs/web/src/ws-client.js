@@ -1,0 +1,217 @@
+/**
+ * Ordered WebSocket event & per-PTY stream client for Munder Difflin.
+ * Extracted from legacy `cth-web.js` for standalone testing and clean ESM boundaries.
+ */
+
+export function normalizeEventChannel(channel) {
+  if (channel === 'control:breakerState') return 'breakerState';
+  if (channel === 'triggers:inbound' || channel === 'triggers:updated') {
+    return 'triggerHistoryUpdated';
+  }
+  if (channel === 'hive:agentHold') return 'agentHold';
+  const idx = String(channel ?? '').indexOf(':');
+  if (idx <= 0) return channel;
+  const prefix = channel.slice(0, idx);
+  const rest = channel.slice(idx + 1);
+  return prefix + rest.slice(0, 1).toUpperCase() + rest.slice(1);
+}
+
+export function reconnectDelay(retry, openedAt, initialDelay, nowFn = () => performance.now(), randFn = Math.random) {
+  if (openedAt !== null && nowFn() - openedAt >= 15_000) {
+    retry.backoff = initialDelay;
+  }
+  const delay = retry.backoff;
+  retry.backoff = Math.min(15_000, delay * 2);
+  return delay + (randFn() * delay) / 4;
+}
+
+export function createWsClient({
+  WebSocketImpl = globalThis.WebSocket,
+  locationObj = globalThis.location,
+  performanceImpl = globalThis.performance,
+  setTimeoutImpl = globalThis.setTimeout,
+  clearTimeoutImpl = globalThis.clearTimeout,
+  onEventMessage,
+  onListenerError = (ch, err) => console.error('[cth-web listener]', ch, err),
+} = {}) {
+  const listeners = new Map();
+  const ptySockets = new Map();
+  const eventsRetry = { backoff: 1000 };
+  let eventsSocket = null;
+  let eventsTimer = null;
+  let closed = false;
+
+  function wsOrigin() {
+    const proto = locationObj?.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${proto}//${locationObj?.host || '127.0.0.1:3111'}`;
+  }
+
+  function addListener(channel, fn) {
+    if (typeof fn !== 'function') return () => {};
+    if (!listeners.has(channel)) listeners.set(channel, new Set());
+    listeners.get(channel).add(fn);
+    return () => listeners.get(channel)?.delete(fn);
+  }
+
+  function emitLocal(channel, payload) {
+    const targets = [channel];
+    const norm = normalizeEventChannel(channel);
+    if (norm !== channel) targets.push(norm);
+    for (const ch of targets) {
+      const set = listeners.get(ch);
+      if (!set) continue;
+      for (const fn of set) {
+        try {
+          fn(payload);
+        } catch (err) {
+          onListenerError(ch, err);
+        }
+      }
+    }
+  }
+
+  function connectEventsWs() {
+    if (closed || typeof WebSocketImpl !== 'function') return null;
+    const ws = new WebSocketImpl(`${wsOrigin()}/ws/events`);
+    eventsSocket = ws;
+    let openedAt = null;
+    ws.onopen = () => {
+      openedAt = performanceImpl ? performanceImpl.now() : Date.now();
+    };
+    ws.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (!msg || !msg.channel) return;
+        if (typeof onEventMessage === 'function') {
+          const handled = onEventMessage(msg.channel, msg.payload, { emitLocal });
+          if (handled === false) return;
+        }
+        if (msg.channel.startsWith('pty:data:') || msg.channel.startsWith('pty:exit:')) {
+          return;
+        }
+        emitLocal(msg.channel, msg.payload);
+      } catch {}
+    };
+    ws.onclose = () => {
+      if (closed) return;
+      const wait = reconnectDelay(
+        eventsRetry,
+        openedAt,
+        1000,
+        () => (performanceImpl ? performanceImpl.now() : Date.now()),
+      );
+      eventsTimer = setTimeoutImpl(connectEventsWs, wait);
+    };
+    return ws;
+  }
+
+  function connectPtySocket(id, subscription) {
+    if (closed || typeof WebSocketImpl !== 'function') return null;
+    const cursor = subscription.streamId
+      ? `?${new URLSearchParams({
+          streamId: subscription.streamId,
+          offset: String(subscription.offset),
+        })}`
+      : '';
+    const ws = new WebSocketImpl(`${wsOrigin()}/ws/pty/${encodeURIComponent(id)}${cursor}`);
+    subscription.socket = ws;
+    let openedAt = null;
+    ws.onopen = () => {
+      openedAt = performanceImpl ? performanceImpl.now() : Date.now();
+    };
+    ws.onmessage = (ev) => {
+      if (ptySockets.get(id) !== subscription) return;
+      let msg;
+      try {
+        msg = JSON.parse(ev.data);
+      } catch {
+        emitLocal(`pty:data:${id}`, ev.data);
+        return;
+      }
+      const kind = msg.kind || msg.type;
+      if (kind === 'data') {
+        if (msg.streamId && Number.isSafeInteger(msg.offset)) {
+          subscription.streamId = msg.streamId;
+          subscription.offset = msg.offset;
+        }
+        if (msg.reset || msg.data) {
+          emitLocal(`pty:data:${id}`, (msg.reset ? '\x1bc' : '') + (msg.data || ''));
+        }
+      } else if (kind === 'exit') {
+        subscription.streamId = null;
+        subscription.offset = 0;
+        emitLocal(`pty:exit:${id}`, msg);
+      }
+    };
+    ws.onclose = () => {
+      if (closed || ptySockets.get(id) !== subscription) return;
+      const wait = reconnectDelay(
+        subscription,
+        openedAt,
+        500,
+        () => (performanceImpl ? performanceImpl.now() : Date.now()),
+      );
+      subscription.timer = setTimeoutImpl(() => {
+        if (!closed && ptySockets.get(id) === subscription) {
+          connectPtySocket(id, subscription);
+        }
+      }, wait);
+    };
+    return ws;
+  }
+
+  function onPtyEvent(kind, id, fn) {
+    if (!id || typeof fn !== 'function') return () => {};
+    const remove = addListener(`pty:${kind}:${id}`, fn);
+    let subscription = ptySockets.get(id);
+    if (!subscription) {
+      subscription = {
+        listeners: 0,
+        socket: null,
+        timer: null,
+        backoff: 500,
+        streamId: null,
+        offset: 0,
+      };
+      ptySockets.set(id, subscription);
+      connectPtySocket(id, subscription);
+    }
+    subscription.listeners += 1;
+    let active = true;
+    return () => {
+      if (!active) return;
+      active = false;
+      remove();
+      if (--subscription.listeners === 0) {
+        ptySockets.delete(id);
+        clearTimeoutImpl(subscription.timer);
+        subscription.socket?.close?.();
+      }
+    };
+  }
+
+  function close() {
+    closed = true;
+    clearTimeoutImpl(eventsTimer);
+    eventsSocket?.close?.();
+    for (const sub of ptySockets.values()) {
+      clearTimeoutImpl(sub.timer);
+      sub.socket?.close?.();
+    }
+    ptySockets.clear();
+  }
+
+  function hasListeners(channel) {
+    return (listeners.get(channel)?.size ?? 0) > 0;
+  }
+
+  return {
+    addListener,
+    hasListeners,
+    emitLocal,
+    connectEventsWs,
+    connectPtySocket,
+    onPtyEvent,
+    close,
+  };
+}

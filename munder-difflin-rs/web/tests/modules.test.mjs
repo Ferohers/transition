@@ -38,6 +38,36 @@ import {
   statusAfterDelivery,
   stuckHeadAction,
 } from '../src/hive-policy.js';
+import { createWsClient, normalizeEventChannel, reconnectDelay } from '../src/ws-client.js';
+import {
+  canAutomateTerminal,
+  createTerminalMouseLinkGate,
+  createTerminalRecoveryState,
+  isStaleTerminalPicker,
+  opensInteractiveTerminalUi,
+  requestInitialPtyRedraw,
+  sanitizeTerminalSelection,
+  shouldFollowTerminalOutput,
+  terminalAutomationBlock,
+  terminalKeySequence,
+} from '../src/terminal-policy.js';
+import {
+  barTokens,
+  canDeliverToAgent,
+  compactAwaited,
+  createContextTriggerDecider,
+  fillRule,
+  passesContextPressure,
+  pctToTokens,
+} from '../src/context-trigger.js';
+import {
+  TASK_STATUSES,
+  createOfficeQueueSender,
+  firstLine,
+  officeQueueRows,
+  placedKey,
+  placedTasks,
+} from '../src/task-board.js';
 
 test('provider-capabilities drives mid-turn and force-compact from backend list', () => {
   resetProviderCapabilitiesForTests();
@@ -172,3 +202,127 @@ test('hive-policy question tracker, delivery ack, tool station, and neutral god 
   assert.ok(prompt.includes('Mina'));
   assert.equal(prompt.includes('claude agents'), false);
 });
+
+test('ws-client normalizes channels, tracks backoff, and multiplexes PTY streams', () => {
+  assert.equal(normalizeEventChannel('control:breakerState'), 'breakerState');
+  assert.equal(normalizeEventChannel('triggers:updated'), 'triggerHistoryUpdated');
+  assert.equal(normalizeEventChannel('system:flowHealth'), 'systemFlowHealth');
+
+  const retry = { backoff: 500 };
+  const d1 = reconnectDelay(retry, null, 500, () => 20_000, () => 0);
+  assert.equal(d1, 500);
+  assert.equal(retry.backoff, 1000);
+  const d2 = reconnectDelay(retry, 1000, 500, () => 20_000, () => 0);
+  assert.equal(d2, 500);
+
+  const sockets = [];
+  class FakeWebSocket {
+    constructor(url) {
+      this.url = url;
+      sockets.push(this);
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const client = createWsClient({
+    WebSocketImpl: FakeWebSocket,
+    locationObj: { protocol: 'http:', host: '127.0.0.1:3120' },
+    performanceImpl: { now: () => 1000 },
+    setTimeoutImpl: () => 1,
+    clearTimeoutImpl: () => {},
+  });
+
+  const gotData = [];
+  const off = client.onPtyEvent('data', 'pty-worker', (d) => gotData.push(d));
+  assert.equal(client.hasListeners('pty:data:pty-worker'), true);
+  assert.equal(sockets.length, 1);
+  assert.equal(sockets[0].url, 'ws://127.0.0.1:3120/ws/pty/pty-worker');
+
+  sockets[0].onmessage({ data: JSON.stringify({ kind: 'data', streamId: 's1', offset: 5, data: 'hello' }) });
+  assert.deepEqual(gotData, ['hello']);
+  off();
+  assert.equal(sockets[0].closed, true);
+  client.close();
+});
+
+test('terminal-policy handles link gate, recovery, automation blocking, rail strip, and key sequence', () => {
+  const gate = createTerminalMouseLinkGate(() => {});
+  gate.observe({ metaKey: true });
+  assert.equal(gate.forward('\x1b[<0;10;20M'), false);
+  assert.equal(gate.forward('abc'), true);
+
+  const st = createTerminalRecoveryState();
+  assert.equal(requestInitialPtyRedraw(st, () => true), true);
+  assert.equal(requestInitialPtyRedraw(st, () => true), false);
+
+  assert.equal(opensInteractiveTerminalUi('/model'), true);
+  assert.equal(opensInteractiveTerminalUi('/model gpt-5'), false);
+  assert.equal(shouldFollowTerminalOutput(9, 10), true);
+  assert.equal(isStaleTerminalPicker({ pickerOpen: true, pickerOpenedAt: 0 }, 2_000_000), true);
+  assert.equal(terminalAutomationBlock({ exited: false, pickerOpen: false, inputDirty: true, settleUntil: 0 }, 10), 'draft');
+  assert.equal(canAutomateTerminal({ exited: false, pickerOpen: false, inputDirty: false, settleUntil: 0 }, 10), true);
+  assert.equal(sanitizeTerminalSelection('▌ line one\n  ▍ line two'), 'line one\n  line two');
+  assert.equal(terminalKeySequence({ type: 'keydown', key: 'Enter', shiftKey: true }), '\x1b\r');
+  assert.equal(terminalKeySequence({ type: 'keydown', key: 'Enter', shiftKey: false }), null);
+});
+
+test('context-trigger computes token bars, readiness, and compact decisions cleanly', () => {
+  const rule = fillRule({ minContextPct: 50, force: true }, {
+    enabled: true,
+    everyMs: 60_000,
+    minContextPct: 60,
+    minContextPctLargeWindow: 30,
+    message: 'trim',
+  });
+  assert.equal(pctToTokens(50, 200_000), 100_000);
+  assert.equal(barTokens({ contextLimit: 200_000 }, rule), 100_000);
+  assert.equal(passesContextPressure({ contextLimit: 200_000, contextTokens: 120_000 }, rule), true);
+  assert.equal(canDeliverToAgent('idle', 0, 12_000, false, false), true);
+  assert.equal(compactAwaited(1000, 2000), true);
+
+  const decide = createContextTriggerDecider({
+    inferAgentProvider: () => 'opencode',
+    clearCommandForProvider: () => '/new',
+    compactionCommandForProvider: (_p, msg) => `/compact ${msg}`.trim(),
+  });
+  const actions = decide({
+    action: 'compact',
+    rule,
+    agents: [{ id: 'a1', ptyId: 'pty-a1', status: 'idle', contextLimit: 200_000, contextTokens: 120_000 }],
+    only: 'a1',
+    quietMs: () => 5000,
+    quiesceMs: 12_000,
+    questionOpen: () => false,
+    queued: () => [],
+    lastCompactUsed: {},
+  });
+  assert.deepEqual(actions, [{ agentId: 'a1', command: '/compact trim', compactUsed: 120_000, front: true }]);
+});
+
+test('task-board projects placed tasks and office queue rows cleanly', () => {
+  assert.deepEqual(TASK_STATUSES, ['todo', 'doing', 'blocked', 'done']);
+  const tasks = placedTasks([{ id: 't1', title: 'local' }], [
+    { officeId: 'off-1', tasks: [{ id: 't2', title: 'remote' }] },
+  ]);
+  assert.equal(tasks.length, 2);
+  assert.equal(placedKey(tasks[0]), 't1');
+  assert.equal(placedKey(tasks[1]), 'off-1/t2');
+  assert.equal(firstLine('\n  Summary line  \nBody'), 'Summary line');
+
+  const rows = officeQueueRows(
+    [{ id: 'm1', owner: 'w1', direction: 'inbox', from: 'god', subject: 'Hello', created_at: '2026-12-02T00:00:00Z' }],
+    'w1',
+    { ids: ['m1', 'm1'] },
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].text, 'Hello');
+
+  const sender = createOfficeQueueSender({
+    isPersonAddress: (f) => f === 'human',
+    parseCrossOfficeAddress: (f) => (f.startsWith('laptop:') ? { kind: 'laptop', agentId: f.slice(7) } : null),
+  });
+  assert.equal(sender('human', [], () => null, 'You'), 'You');
+  assert.equal(sender('laptop:a1', [], (id) => `Local-${id}`, 'You'), 'Local-a1');
+});
+

@@ -32,6 +32,9 @@ pub struct HookEngine {
     pub model_by_id: Arc<Mutex<HashMap<String, String>>>,
     pub session_by_id: Arc<Mutex<HashMap<String, String>>>,
     pub transcript_paths: Arc<Mutex<HashMap<String, String>>>,
+    pub last_active_ts_by_id: Arc<Mutex<HashMap<String, u64>>>,
+    /// Maps `agent_id -> (session_id, last_delivered_standing_goal)` for SessionStart/UserPromptSubmit dedup.
+    pub delivered_goal_by_agent: Arc<Mutex<HashMap<String, (Option<String>, Option<String>)>>>,
     pub http_token: String,
 }
 
@@ -70,6 +73,8 @@ impl HookEngine {
             model_by_id: Arc::new(Mutex::new(HashMap::new())),
             session_by_id: Arc::new(Mutex::new(HashMap::new())),
             transcript_paths: Arc::new(Mutex::new(HashMap::new())),
+            last_active_ts_by_id: Arc::new(Mutex::new(HashMap::new())),
+            delivered_goal_by_agent: Arc::new(Mutex::new(HashMap::new())),
             http_token,
         }
     }
@@ -80,6 +85,8 @@ impl HookEngine {
         self.model_by_id.lock().unwrap().clear();
         self.session_by_id.lock().unwrap().clear();
         self.transcript_paths.lock().unwrap().clear();
+        self.last_active_ts_by_id.lock().unwrap().clear();
+        self.delivered_goal_by_agent.lock().unwrap().clear();
     }
 
     pub fn forget_agent(&self, agent_id: &str) {
@@ -90,6 +97,8 @@ impl HookEngine {
         self.model_by_id.lock().unwrap().remove(agent_id);
         self.session_by_id.lock().unwrap().remove(agent_id);
         self.transcript_paths.lock().unwrap().remove(agent_id);
+        self.last_active_ts_by_id.lock().unwrap().remove(agent_id);
+        self.delivered_goal_by_agent.lock().unwrap().remove(agent_id);
     }
 
     pub fn token_valid(&self, auth_header: Option<&str>) -> bool {
@@ -140,6 +149,13 @@ impl HookEngine {
         {
             let mut proof = self.proof.lock().unwrap();
             proof.note(Some(agent_id), event, prompt, message, tool_name, now);
+        }
+
+        if event != "SessionEnd" {
+            self.last_active_ts_by_id
+                .lock()
+                .unwrap()
+                .insert(agent_id.to_string(), now);
         }
 
         if let Some(tp) = payload.get("transcript_path").and_then(|v| v.as_str())
@@ -317,6 +333,52 @@ impl HookEngine {
             None
         };
 
+        let session_id_opt = payload
+            .get("session_id")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+            .or_else(|| self.session_by_id.lock().unwrap().get(agent_id).cloned());
+        let exact_goal = standing_goal
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let raw_goal = exact_goal.map(|s| {
+            s.strip_prefix("<goal>")
+                .and_then(|inner| inner.strip_suffix("</goal>"))
+                .map(str::trim)
+                .unwrap_or(s)
+                .to_string()
+        });
+        let dedup_goal: Option<String> = if matches!(event, "SessionStart" | "UserPromptSubmit") {
+            let mut delivered = self.delivered_goal_by_agent.lock().unwrap();
+            let prev = delivered.get(agent_id).cloned();
+            let new_session = prev
+                .as_ref()
+                .is_none_or(|(sid, _)| *sid != session_id_opt);
+            let prev_goal = prev.as_ref().and_then(|(_, g)| g.as_deref());
+            let changed = prev
+                .as_ref()
+                .is_some_and(|(sid, g)| *sid == session_id_opt && *g != raw_goal);
+            if event == "SessionStart" || new_session || changed {
+                delivered.insert(agent_id.to_string(), (session_id_opt, raw_goal.clone()));
+                if let Some(raw) = exact_goal {
+                    if raw.starts_with("<goal>") && raw.ends_with("</goal>") {
+                        Some(raw.to_string())
+                    } else {
+                        Some(format!("<goal>\n{raw}\n</goal>"))
+                    }
+                } else if changed && prev_goal.is_some() {
+                    Some("<goal>\n[Cleared by the operator. Stop following the previous standing goal.]\n</goal>".to_string())
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
         let mut parts: Vec<&str> = Vec::new();
         if matches!(event, "SessionStart" | "UserPromptSubmit") {
             if let Some(st) = response_style.filter(|s| !s.is_empty()) {
@@ -328,8 +390,10 @@ impl HookEngine {
             if let Some(rc) = roster_context.filter(|s| !s.is_empty()) {
                 parts.push(rc);
             }
-            if let Some(g) = standing_goal.filter(|s| !s.is_empty()) {
-                parts.push(g);
+            if let Some(ref g) = dedup_goal
+                && !g.is_empty()
+            {
+                parts.push(g.as_str());
             }
         }
         if let Some(ref s) = steer {
@@ -420,5 +484,70 @@ mod tests {
         assert_eq!(ctx, "STYLE\n\n<goal>ship</goal>\n\nuse cargo test");
         assert!(side2.events.iter().any(|(ch, ev)| ch == "hive:hookEvent" && ev["promptTail"] == "helloworld"));
         assert!(side2.events.iter().any(|(ch, ev)| ch == "hive:steerLanded" && ev["tail"] == "usecargotest"));
+    }
+
+    #[test]
+    fn delivered_goal_deduplicates_within_session_and_reports_clear() {
+        let ctl = Arc::new(Mutex::new(ControlRegistry::new()));
+        let br = Arc::new(Mutex::new(CircuitBreaker::new()));
+        let eng = HookEngine::new(ctl, br, "tok".into());
+
+        let (r1, _) = eng.handle_hook(
+            "a1",
+            &serde_json::json!({ "hook_event_name": "SessionStart", "session_id": "s1" }),
+            Some("own docs"),
+            None,
+            None,
+            None,
+        );
+        assert_eq!(r1["hookSpecificOutput"]["additionalContext"], "<goal>\nown docs\n</goal>");
+
+        // Same session + same goal on UserPromptSubmit -> goal omitted
+        let (r2, _) = eng.handle_hook(
+            "a1",
+            &serde_json::json!({ "hook_event_name": "UserPromptSubmit", "session_id": "s1" }),
+            Some("own docs"),
+            None,
+            None,
+            None,
+        );
+        assert!(r2.get("hookSpecificOutput").is_none());
+
+        // Goal changed in same session -> re-injected
+        let (r3, _) = eng.handle_hook(
+            "a1",
+            &serde_json::json!({ "hook_event_name": "UserPromptSubmit", "session_id": "s1" }),
+            Some("own API"),
+            None,
+            None,
+            None,
+        );
+        assert_eq!(r3["hookSpecificOutput"]["additionalContext"], "<goal>\nown API\n</goal>");
+
+        // Goal cleared in same session -> cleared notice emitted once
+        let (r4, _) = eng.handle_hook(
+            "a1",
+            &serde_json::json!({ "hook_event_name": "UserPromptSubmit", "session_id": "s1" }),
+            None,
+            None,
+            None,
+            None,
+        );
+        assert!(
+            r4["hookSpecificOutput"]["additionalContext"]
+                .as_str()
+                .unwrap()
+                .contains("[Cleared by the operator.")
+        );
+
+        let (r5, _) = eng.handle_hook(
+            "a1",
+            &serde_json::json!({ "hook_event_name": "UserPromptSubmit", "session_id": "s1" }),
+            None,
+            None,
+            None,
+            None,
+        );
+        assert!(r5.get("hookSpecificOutput").is_none());
     }
 }

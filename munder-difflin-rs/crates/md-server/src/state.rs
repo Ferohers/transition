@@ -19,11 +19,27 @@ use md_pty::{
     submitter::{PtySubmitter, TerminalProbes},
 };
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreservedWorktree {
+    pub worker_id: String,
+    pub wt_path: String,
+    pub orig_cwd: String,
+    pub base_branch: String,
+    pub branch: String,
+    pub detail: String,
+    pub reason: String,
+    pub refused: bool,
+    pub requested_by: String,
+    pub clone_of: Option<String>,
+    pub preserved_at: u64,
+}
 
 #[derive(Debug, Clone)]
 pub struct HireInflight {
@@ -78,6 +94,8 @@ pub struct WorkerRecord {
     pub worktree: Option<String>,
     pub effort: Option<String>,
     pub requested_by: String,
+    pub clone_of: Option<String>,
+    pub template_applied: bool,
 }
 
 #[derive(Clone)]
@@ -108,6 +126,8 @@ pub struct AppState {
     pub file_share: Arc<Mutex<FileShareRegistry>>,
     pub workers: Arc<Mutex<Vec<WorkerRecord>>>,
     pub workers_history: Arc<Mutex<Vec<serde_json::Value>>>,
+    pub preserved_worktrees: Arc<Mutex<HashMap<String, PreservedWorktree>>>,
+    pub waiting_spawn_notices: Arc<Mutex<HashSet<String>>>,
     pub ended_agents: Arc<Mutex<HashMap<String, EndedAgentRecord>>>,
     pub integrations_activity: Arc<Mutex<Vec<serde_json::Value>>>,
     pub hire_runner_ready: Arc<AtomicBool>,

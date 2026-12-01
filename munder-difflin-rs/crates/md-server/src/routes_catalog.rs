@@ -5,6 +5,7 @@ use crate::state::AppState;
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
+    response::{IntoResponse, Response},
     routing::{get, post},
 };
 use serde::Deserialize;
@@ -238,14 +239,11 @@ async fn templates_pro_list(State(state): State<AppState>) -> Json<Value> {
     Json(Value::Array(out))
 }
 
-async fn templates_pro_read(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Json<Value> {
-    if id.contains('/') || id.contains('\\') || id.contains("..") {
-        return Json(json!({ "ok": false, "error": "invalid template id" }));
+pub(crate) fn read_template_file(state: &AppState, id: &str) -> Option<Value> {
+    if id.is_empty() || id.contains('/') || id.contains('\\') || id.contains("..") {
+        return None;
     }
-    let user_dir = crate::routes_agent_file::user_templates_dir(&state);
+    let user_dir = crate::routes_agent_file::user_templates_dir(state);
     let mut dirs = vec![user_dir];
     if let Some(root) = resources_root() {
         dirs.push(root.join("agent-templates"));
@@ -254,15 +252,28 @@ async fn templates_pro_read(
         for p in [
             dir.join(format!("{id}.agent.json")),
             dir.join(format!("{id}.json")),
-            dir.join(&id),
+            dir.join(id),
         ] {
             if p.is_file()
                 && let Ok(raw) = std::fs::read_to_string(&p)
                 && let Ok(val) = serde_json::from_str::<Value>(&raw)
             {
-                return Json(json!({ "ok": true, "file": val }));
+                return Some(val);
             }
         }
+    }
+    None
+}
+
+async fn templates_pro_read(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Json<Value> {
+    if id.contains('/') || id.contains('\\') || id.contains("..") {
+        return Json(json!({ "ok": false, "error": "invalid template id" }));
+    }
+    if let Some(val) = read_template_file(&state, &id) {
+        return Json(json!({ "ok": true, "file": val }));
     }
     Json(json!({ "ok": false, "error": "template not found" }))
 }
@@ -1149,6 +1160,110 @@ async fn codex_model_catalog(Query(q): Query<ModelCatalogQuery>) -> Json<Value> 
     Json(json!({ "catalog": catalog }))
 }
 
+#[derive(Debug, Default, Deserialize)]
+struct ModelsListQuery {
+    format: Option<String>,
+    #[serde(default)]
+    refresh: bool,
+}
+
+async fn models_summary(
+    State(state): State<AppState>,
+    Query(q): Query<ModelsListQuery>,
+) -> Response {
+    let Json(cat_val) = codex_model_catalog(Query(ModelCatalogQuery { refresh: q.refresh })).await;
+    let providers_map = cat_val
+        .get("catalog")
+        .and_then(|c| c.get("providers"))
+        .and_then(|p| p.as_object())
+        .cloned()
+        .unwrap_or_default();
+    let (default_provider, default_model, sub_model) = {
+        let mut cfg = state.config.lock().unwrap();
+        let c = cfg.read();
+        (
+            c.extra
+                .get("godProvider")
+                .and_then(|v| v.as_str())
+                .unwrap_or("claude")
+                .to_string(),
+            c.extra
+                .get("defaultModel")
+                .and_then(|v| v.as_str())
+                .map(ToString::to_string),
+            c.extra
+                .get("subAgentDefaultModel")
+                .and_then(|v| v.as_str())
+                .map(ToString::to_string),
+        )
+    };
+    let specs = [
+        ("claude", "claude", "Claude Code"),
+        ("codex", "codex", "Codex"),
+        ("opencode", "opencode", "OpenCode"),
+        ("gemini", "gemini", "Gemini CLI"),
+        ("grok", "grok", "Grok Build"),
+        ("antigravity", "agy", "Antigravity"),
+        ("cursor", "agent", "Cursor"),
+        ("pi", "pi", "Pi"),
+        ("kimi", "kimi", "Kimi"),
+        ("qwen", "qwen", "Qwen"),
+        ("crush", "crush", "Crush"),
+    ];
+    let mut engines = Vec::new();
+    for (id, cmd, label) in specs {
+        let installed = md_pty::manager::resolve_command(cmd).is_some();
+        let models = providers_map
+            .get(id)
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        engines.push(json!({
+            "id": id,
+            "label": label,
+            "command": cmd,
+            "installed": installed,
+            "models": models,
+        }));
+    }
+    if q.format.as_deref() == Some("text") {
+        let mut lines = vec![format!(
+            "Engines & models on this computer (default provider: {default_provider}):"
+        )];
+        for e in &engines {
+            let id = e["id"].as_str().unwrap_or("");
+            let label = e["label"].as_str().unwrap_or(id);
+            let installed = e["installed"].as_bool().unwrap_or(false);
+            let status = if installed { "installed" } else { "not installed" };
+            let model_ids: Vec<&str> = e["models"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|m| m.get("id").and_then(|v| v.as_str()))
+                        .take(8)
+                        .collect()
+                })
+                .unwrap_or_default();
+            if model_ids.is_empty() {
+                lines.push(format!("  {id} ({label}): {status}"));
+            } else {
+                lines.push(format!(
+                    "  {id} ({label}): {status} [{}]",
+                    model_ids.join(", ")
+                ));
+            }
+        }
+        return format!("{}\n", lines.join("\n")).into_response();
+    }
+    Json(json!({
+        "defaultProvider": default_provider,
+        "defaultModel": default_model,
+        "subAgentDefaultModel": sub_model,
+        "engines": engines,
+    }))
+    .into_response()
+}
+
 pub fn catalog_router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/templates", get(templates_list))
@@ -1156,6 +1271,7 @@ pub fn catalog_router() -> Router<AppState> {
         .route("/api/v1/templates/pro/{id}", get(templates_pro_read))
         .route("/api/v1/catalog/capabilities", get(capabilities_catalog))
         .route("/api/v1/catalog/models", get(codex_model_catalog))
+        .route("/api/v1/models", get(models_summary))
         .route(
             "/api/v1/catalog/capabilities/installed",
             post(capabilities_installed),

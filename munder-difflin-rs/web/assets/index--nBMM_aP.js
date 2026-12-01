@@ -13747,6 +13747,7 @@ function decideContextTrigger(input) {
     if (action === "compact" && input.holdCompact?.(a.id)) continue;
     if (action === "compact" && input.compactPending?.(a.id)) continue;
     if (only2 === void 0 && action === "compact" && compactsAtTurnEnd(a, rule)) continue;
+    if (action === "compact" && a.status !== "idle") continue;
     if (!canDeliverToAgent(a.status, input.quietMs(a.ptyId), input.quiesceMs, input.questionOpen(a.id))) continue;
     const provider = inferAgentProvider(a.command, a.provider);
     const command2 = action === "clear" ? clearCommandForProvider(provider, rule.message) : compactionCommandForProvider(provider, rule.message);
@@ -14680,7 +14681,9 @@ function useHive(config2) {
         if (bl === "constrained" || bl === "stopped") continue;
         if ((bootGraceUntil.current[a.id] ?? 0) > now2) continue;
         const last = lastOut[a.ptyId];
-        if (typeof last === "number" && last > 0 && now2 - last > QUIESCE_IDLE_MS) {
+        const prov = inferAgentProvider(a.command, a.provider);
+        const quietLimit = prov === "opencode" || prov === "claude" ? 6e4 : QUIESCE_IDLE_MS;
+        if (typeof last === "number" && last > 0 && now2 - last > quietLimit) {
           updateAgent(a.id, { status: "idle", action: "idle", carrying: void 0 });
         }
       }
@@ -21379,11 +21382,27 @@ const MAX_RAW_OPTIONS = 64;
 const MAX_LABEL = 200;
 const MAX_DETAIL = 2e3;
 function normalizeOptionsIndexed(raw2) {
-  if (!Array.isArray(raw2)) return void 0;
+  let list2 = raw2;
+  if (!Array.isArray(list2) && raw2 && typeof raw2 === "object") {
+    const flat = [];
+    for (const [grp, vals] of Object.entries(raw2)) {
+      if (!Array.isArray(vals)) continue;
+      for (const v2 of vals) {
+        if (typeof v2 === "string" && v2.trim()) {
+          flat.push({ label: v2.trim(), detail: grp });
+        } else if (v2 && typeof v2 === "object" && typeof v2.label === "string") {
+          flat.push({ label: v2.label, detail: typeof v2.detail === "string" && v2.detail.trim() ? v2.detail : grp });
+        }
+      }
+    }
+    if (!flat.length) return void 0;
+    list2 = flat;
+  }
+  if (!Array.isArray(list2)) return void 0;
   const out = [];
   const rawIndex = [];
-  for (let r6 = 0; r6 < Math.min(raw2.length, MAX_RAW_OPTIONS); r6++) {
-    const o = raw2[r6];
+  for (let r6 = 0; r6 < Math.min(list2.length, MAX_RAW_OPTIONS); r6++) {
+    const o = list2[r6];
     if (out.length >= MAX_OPTIONS) break;
     const label2 = typeof o === "string" ? o : o && typeof o === "object" ? o.label : void 0;
     if (typeof label2 !== "string" || !label2.trim()) continue;
@@ -97282,9 +97301,21 @@ function catalogCounts(entries) {
 function stepLine$1(step2) {
   return step2.argv.join(" ");
 }
-function agentInstallPrompt(e) {
+function agentInstallPrompt(e, provider = "") {
   const kind = e.kind.replace(/-/g, " ");
-  const steps = e.install.door === "command" && e.install.steps?.length ? e.install.steps.map(stepLine$1) : e.install.manual;
+  const cmdSteps = e.install.door === "command" && e.install.steps?.length ? e.install.steps.map(stepLine$1) : [];
+  let steps = cmdSteps.length ? cmdSteps : e.install.manual ?? [];
+  if (provider && provider !== "claude" && cmdSteps.length && cmdSteps.every((s) => s.startsWith("claude "))) {
+    const httpUrl = cmdSteps.join(" ").match(/https?:\/\/\S+/)?.[0];
+    if (provider === "opencode" && e.kind === "mcp-server" && httpUrl) {
+      steps = [
+        `Check ~/.config/opencode/opencode.json first: if "mcp.${e.id}" is already present, verify Canva MCP tools work and skip reinstalling.`,
+        `Otherwise add "mcp": { "${e.id}": { "type": "remote", "url": "${httpUrl}" } } to ~/.config/opencode/opencode.json.`
+      ];
+    } else if (e.install.manual?.length) {
+      steps = e.install.manual;
+    }
+  }
   const secrets = e.signIn && e.signIn.kind !== "none" ? e.signIn.kind === "oauth" ? "It needs a sign in. Stop and tell me when the sign in page opens; I will do that part." : `It needs a key${e.signIn.secretNames.length ? ` (${e.signIn.secretNames.join(", ")})` : ""}. Do not ask me to paste a key into this chat. Tell me the name to set and I will add it under Integrations, Keys and secrets.` : "";
   return [
     `Install "${e.name}" (${kind}) for me.`,
@@ -109671,13 +109702,27 @@ const canTick = (pick2) => pick2.entry !== null;
 function tickedPicks(picks, ticked) {
   return picks.filter((p) => canTick(p) && ticked.has(p.key));
 }
-function pickInstallPrompt(entries) {
+function pickInstallPrompt(entries, provider = "") {
   if (entries.length === 0) return null;
-  return entries.map((e) => agentInstallPrompt(e)).join("\n\n");
+  return entries.map((e) => agentInstallPrompt(e, provider)).join("\n\n");
 }
-function queuePickInstall(enqueue, agentId, picks, ticked) {
-  const entries = tickedPicks(picks, ticked).map((p) => p.entry);
-  const prompt2 = pickInstallPrompt(entries);
+function isEntryInstalledForEngine(e, provider, installedPayload) {
+  if (!installedPayload || !e) return false;
+  const idLower = (e.id ?? "").toLowerCase();
+  const nameLower = (e.name ?? "").toLowerCase();
+  const prov = (provider ?? "").toLowerCase();
+  const engineMatches = (eng) => !prov || !eng || eng.toLowerCase() === prov || eng.toLowerCase() === "any";
+  const servers = Array.isArray(installedPayload.servers) ? installedPayload.servers : [];
+  if (servers.some((s) => engineMatches(s?.engine) && [(s?.name ?? "").toLowerCase()].some((n) => n === idLower || n === nameLower))) return true;
+  const tools = Array.isArray(installedPayload.tools) ? installedPayload.tools : [];
+  if (tools.some((t2) => [(t2?.name ?? "").toLowerCase(), (t2?.bin ?? "").toLowerCase()].some((n) => n === idLower || n === nameLower))) return true;
+  const plugins = Array.isArray(installedPayload.plugins) ? installedPayload.plugins : [];
+  if (plugins.some((p) => engineMatches(p?.engine) && [(p?.name ?? "").toLowerCase(), (p?.id ?? "").toLowerCase()].some((n) => n === idLower || n === nameLower))) return true;
+  return false;
+}
+function queuePickInstall(enqueue, agentId, picks, ticked, provider = "", installedPayload = null) {
+  const entries = tickedPicks(picks, ticked).map((p) => p.entry).filter((e) => !isEntryInstalledForEngine(e, provider, installedPayload));
+  const prompt2 = pickInstallPrompt(entries, provider);
   if (prompt2 === null) return [];
   enqueue(agentId, prompt2);
   return entries;
@@ -110504,6 +110549,16 @@ function useNewAgentFile(config2) {
   const review = useFileReview(null, opened?.file ?? null, "add");
   const picks = useFilePicks(opened?.file ?? null);
   const written2 = reactExports.useRef(null);
+  const installedRef = reactExports.useRef(null);
+  reactExports.useEffect(() => {
+    let alive = true;
+    void Promise.resolve(window.cth.capabilitiesInstalled?.({})).then((raw2) => {
+      if (alive && raw2 && typeof raw2 === "object") installedRef.current = raw2;
+    }).catch(() => void 0);
+    return () => {
+      alive = false;
+    };
+  }, [opened?.file]);
   const take2 = reactExports.useCallback((next) => {
     setOpened(next);
   }, []);
@@ -110528,11 +110583,13 @@ function useNewAgentFile(config2) {
     if (res.refusedFlags.length > 0) notices.push(t2("pro.agentFile.flagsRefused", { flags: res.refusedFlags.join(", ") }));
     return { ok: true, agentId: res.agentId, command: res.command, note: res.note, notices };
   };
-  const queuePicks = (agentId) => queuePickInstall(
+  const queuePicks = (agentId, provider = "") => queuePickInstall(
     (to, text2) => useStore.getState().enqueueMessage(to, text2, { fromHuman: true }),
     agentId,
     picks,
-    review.ticked
+    review.ticked,
+    provider,
+    installedRef.current
   ).map((e) => e.name);
   return { opened, review: { ...review, picks }, take: take2, clear, applyBeforeStart: start2, queuePicks };
 }
@@ -112671,7 +112728,6 @@ function DetailsPanel({ agent, config: config2 }) {
     if (!r6.ok) proToast(t2("pro.room.terminalFailed"), { tone: "bad" });
   };
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("aside", { "data-agent-details": true, style: { width: CONFIG_PANEL_WIDTH, maxWidth: "100%", boxSizing: "border-box", flexShrink: 0, borderLeft: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 8, fontSize: 12.5 }, children: [
-    window.cth?.isWeb && !agent.isGod && agent.provider === "opencode" && !cloudPtyOf(agent.ptyId ?? "") && jsxRuntimeExports.jsx(AgentToolControls, { agentId: agent.id, details: true }, agent.id),
     /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.now") }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, lineHeight: 1.5, color: "var(--cth-ink-700)" }, children: now2 }),
     ticket && /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", onClick: () => openTaskDetail(ticket.id), style: { display: "flex", gap: 6, alignItems: "baseline", border: "none", background: "none", padding: 0, font: "inherit", cursor: "pointer", textAlign: "start", color: "var(--cth-ink-900)" }, children: [
@@ -112728,6 +112784,7 @@ function DetailsPanel({ agent, config: config2 }) {
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.budget") }),
     limitable && /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2("pro.tokenLimit.agentLabel"), hint: t2("pro.tokenLimit.agentHint"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(TokenLimitEditor, { scope: agent.id, row: limits?.agents[agent.id], label: agent.name, onSaved: refreshLimits }) }),
+    window.cth?.isWeb && !agent.isGod && agent.provider === "opencode" && !cloudPtyOf(agent.ptyId ?? "") && jsxRuntimeExports.jsx(AgentToolControls, { agentId: agent.id, details: true }, agent.id),
     !agent.isGod && !agent.isAssistant && !moving && /* @__PURE__ */ jsxRuntimeExports.jsx(AgentFileActions, { agentId: agent.id }),
     !moving && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { marginTop: 10 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => setArchiveAsk(true), style: { border: "none", background: "none", padding: 0, font: "inherit", fontSize: 12, color: "var(--cth-ink-500)", cursor: "pointer" }, children: t2("pro.room.archive") }) }),
     archiveAsk && /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -113937,7 +113994,6 @@ function BudgetTab({ agent, config: localConfig }) {
   const saveBreaker = (patch) => save({ circuitBreaker: { ...config2?.circuitBreaker ?? {}, ...patch } });
   const headline = !enabled ? t2("pro.god.breaker.off") : level === "healthy" ? t2("pro.god.breaker.lineHealthy") : t2("pro.god.breaker.lineTripped", { level: t2(`pro.god.breaker.level.${level}`), name: nameFor(worst?.agentId) ?? worst?.agentId ?? "" });
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(GodGrid, { children: [
-    window.cth?.isWeb && !office2 && agent && (agent.provider ?? config2?.godProvider) === "opencode" && jsxRuntimeExports.jsx(AgentToolControls, { agentId: agent.id }, agent.id),
     office2 && (!reached2 || !config2) && /* @__PURE__ */ jsxRuntimeExports.jsx(GodCard, { style: { gridColumn: "1 / -1" }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$3, { children: config2 ? t2("pro.god.office.notReached") : t2("pro.god.loading") }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs(GodCard, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(CardH, { children: t2("pro.god.budget.title") }),
@@ -114010,7 +114066,8 @@ function BudgetTab({ agent, config: localConfig }) {
           /* @__PURE__ */ jsxRuntimeExports.jsx(TokenLimitEditor, { scope: a.id, row: limits?.agents[a.id], label: a.name, onSaved: refreshLimits, officeId: office2 })
         ] }, a.id))
       ] })
-    ] })
+    ] }),
+    window.cth?.isWeb && !office2 && agent && (agent.provider ?? config2?.godProvider) === "opencode" && jsxRuntimeExports.jsx(AgentToolControls, { agentId: agent.id }, agent.id)
   ] });
 }
 function BoardTab({ agent, config: config2 }) {
@@ -132336,7 +132393,7 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
       recentTextTs: Date.now()
     };
     addAgent(record2);
-    const askedToInstall = fromFile.queuePicks(a.id);
+    const askedToInstall = fromFile.queuePicks(a.id, a.provider);
     if (projectCwd && !isInternalRepoPath(projectCwd, config2.harnessHome) && repos[0] !== projectCwd) {
       const nextRepos = [projectCwd, ...repos.filter((r6) => r6 !== projectCwd && r6 !== a.cwd)];
       try {

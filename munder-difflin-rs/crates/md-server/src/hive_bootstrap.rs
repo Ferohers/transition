@@ -62,7 +62,7 @@ Hive root (`$HIVE_ROOT`): `{root_str}`.
    - Schema: `{{"to":"god|<agentId>|broadcast|human","act":"request|inform|done|ask|propose|note","subject":"...","body":"...","work":"<optional task key>"}}`
    - Valid `act` values: `request`, `inform`, `done`, `ask`, `propose`, `note`.
    - When asked to pause/wait or ask the user, use `"to": "human"` or set `humanQA` on a blocked card in `tasks.json`.
-3. **Tasks (`$HIVE_ROOT/tasks.json`)**: track every unit of work cleanly. Set `"assignee"` to the owning agent id immediately on dispatch and update `"status"` (`todo`, `doing`, `done`, `blocked`). To request user input/action on a blocked card, push `{{"q":"...","askedAt":"<iso>","from":"$AGENT_ID"}}` to its `"humanQA"` array.
+3. **Tasks (`$HIVE_ROOT/tasks.json`)**: track every unit of work cleanly. Set `"assignee"` to the owning agent id immediately on dispatch and update `"status"` (`todo`, `doing`, `done`, `blocked`). To request user input/action on a blocked card, push `{{"q":"...","askedAt":"<iso>","from":"$AGENT_ID","options":[{{"label":"...","detail":"..."}}]}}` to its `"humanQA"` array (`"options"` must be a flat array of objects with `"label"`, never a keyed object).
 4. **Board (`$HIVE_ROOT/board.md`)**: shared plans and status. `god` is the primary scribe of `board.md`.
 5. **Memory**: record durable facts and rules in `$HIVE_ROOT/agents/$AGENT_ID/memory.md` (`# Rules` section for invariants). Read siblings' `$HIVE_ROOT/agents/<id>/memory.md` (indexed in `$HIVE_ROOT/memory-index.md`) when work touches their area.
 "#
@@ -101,17 +101,38 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
   "name": "Research temp",
   "objective": "Clear, self-contained task description and where to write outputs",
   "cwd": "{projects_hint}/my-task",
+  "cloneOf": "optional-existing-agent-id",
+  "agentFile": "optional-template-id",
   "provider": "opencode",
   "model": "",
   "isolate": true,
-  "tokenCap": 0
+  "tokenCap": 0,
+  "character": "oscar",
+  "accent": "peach"
 }}
 ```
 - Omit `"model"` (or leave empty) to use the default configured model. Omit `"provider"` to use the floor default.
 - If a project folder does not exist yet, create one under `{projects_hint}/<short-name>` (`mkdir -p`) and pass that path in `"cwd"`.
 - The harness spawns `worker-<id>`, briefs it with the objective, moves accepted requests to `.done/` and rejected ones to `.failed/` with `{{"error": "..."}}`.
 - NEVER use CLI-internal subagent tools (`Task`, `Agent`, `General Task`) for delegated floor work — internal subagents are invisible on the office floor and bypass token caps, circuit breakers, and worker history. Always start managed temps via `spawn-requests/<id>.json`.
-- Note: Respects Settings -> Autonomy & Budgets (`orchestratorMaySpawn` & `maxConcurrentWorkers`).
+- Note: Respects Settings -> Autonomy & Budgets (`orchestratorMaySpawn` & `maxConcurrentWorkers`). While `orchestratorMaySpawn` is off, requests wait in `spawn-requests/`.
+
+## 2b. Adding a Lasting Agent (`hire-requests/`)
+- For a persistent specialist that stays on the roster across restarts, `god` writes ONE `.json` file into `$HIVE_ROOT/hire-requests/<id>.json` (`spec: "munder-difflin/hire@1"` with flat fields):
+```json
+{{
+  "spec": "munder-difflin/hire@1",
+  "name": "Research analyst",
+  "description": "Owns market research and sourced briefs",
+  "goal": "Research competitors and audience pains with dated citations.",
+  "provider": "opencode",
+  "cwd": "{projects_hint}/my-task",
+  "isolate": true
+}}
+```
+- Omit `"model"` to use the default configured model; `"cwd"` must be a registered repo or under `{projects_hint}/<name>`.
+- Accepted requests move to `hire-requests/.done/` (or `.failed/` with a reason) and notify `god` and the human's Inbox.
+- Note: Respects Settings -> Autonomy & Budgets (`orchestratorMayAddLasting`, ON by default) and requires a connected UI window; while off, requests wait in `hire-requests/`.
 
 ## 3. Fleet Status, Board, Tasks & Memory
 - **Fleet status**: `$HIVE_ROOT/fleet.json` (live per-agent status, breaker state, tokens, inbox backlog) and `$HIVE_ROOT/registry.json`.
@@ -162,8 +183,12 @@ struct ResolvedMcpServer {
     id: String,
     command: String,
     args: Vec<String>,
+    url: Option<String>,
     env: BTreeMap<String, String>,
 }
+
+const BUILTIN_REMOTE_MCP_CATALOG: &[(&str, &str, bool)] =
+    &[("canva", "https://mcp.canva.com/mcp", false)];
 
 const BUILTIN_MCP_CATALOG: &[(&str, &str, &[&str], &[&str], bool)] = &[
     (
@@ -318,7 +343,28 @@ fn resolve_agent_mcp_servers(
             id: id.to_string(),
             command: cmd.to_string(),
             args,
+            url: None,
             env,
+        });
+    }
+
+    for &(id, url, default_on) in BUILTIN_REMOTE_MCP_CATALOG {
+        if seen.contains(id) {
+            continue;
+        }
+        let enabled = mcp_enabled_flag(per_agent.and_then(|m| m.get(id)))
+            .or_else(|| mcp_enabled_flag(floor.and_then(|m| m.get(id))))
+            .unwrap_or(default_on);
+        if !enabled {
+            continue;
+        }
+        seen.insert(id.to_string());
+        out.push(ResolvedMcpServer {
+            id: id.to_string(),
+            command: String::new(),
+            args: Vec::new(),
+            url: Some(url.to_string()),
+            env: BTreeMap::new(),
         });
     }
 
@@ -343,14 +389,21 @@ fn resolve_agent_mcp_servers(
             else {
                 continue;
             };
-            let Some(cmd) = obj
+            let remote_url = obj
+                .get("url")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| s.starts_with("https://") || s.starts_with("http://"))
+                .map(ToString::to_string);
+            let cmd = obj
                 .get("command")
                 .and_then(|v| v.as_str())
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-            else {
+                .unwrap_or("");
+            if remote_url.is_none() && cmd.is_empty() {
                 continue;
-            };
+            }
             let args: Vec<String> = obj
                 .get("args")
                 .and_then(|v| v.as_array())
@@ -381,6 +434,7 @@ fn resolve_agent_mcp_servers(
                 id: id.to_string(),
                 command: cmd.to_string(),
                 args,
+                url: remote_url,
                 env,
             });
         }
@@ -426,10 +480,15 @@ fn mcp_servers_stdio_map(servers: &[ResolvedMcpServer]) -> Map<String, Value> {
     let mut map = Map::new();
     for s in servers {
         let mut entry = Map::new();
-        entry.insert("command".to_string(), json!(s.command));
-        entry.insert("args".to_string(), json!(s.args));
-        if !s.env.is_empty() {
-            entry.insert("env".to_string(), json!(s.env));
+        if let Some(ref url) = s.url {
+            entry.insert("type".to_string(), json!("http"));
+            entry.insert("url".to_string(), json!(url));
+        } else {
+            entry.insert("command".to_string(), json!(s.command));
+            entry.insert("args".to_string(), json!(s.args));
+            if !s.env.is_empty() {
+                entry.insert("env".to_string(), json!(s.env));
+            }
         }
         map.insert(s.id.clone(), Value::Object(entry));
     }
@@ -531,6 +590,158 @@ fn write_executable_script(path: &Path, content: &str) {
     }
 }
 
+const MEMORY_GATE_SCRIPT: &str = r#"# md-memory gate, written by Munder Difflin. The app rewrites this file.
+# Runs MemPalace under one lock per search store, so only one MemPalace
+# process loads its model at a time on this machine. The lock is a kernel lock
+# on a file (flock, or msvcrt.locking on Windows): the system drops it when
+# this process ends in any way, so it never goes stale.
+#
+# python -I -S md-memory-gate.py <lock when MEMPALACE_PALACE_PATH is unset> <mempalace> [args...]
+# MD_MEMORY_WAIT_SECONDS   how long to wait for the lock (60)
+# MD_MEMORY_LIMIT_SECONDS  how long MemPalace may run once started; 0 is no limit (180)
+# MD_MEMORY_BUSY_EXIT      exit code when the lock stayed busy (0)
+import errno
+import os
+import signal
+import subprocess
+import sys
+import time
+
+BUSY = "MemPalace is busy with another search. Carry on without it, or try again in a minute."
+STATE = {"child": None, "signal": None}
+
+
+def seconds(name, default):
+    try:
+        value = float(os.environ.get(name, ""))
+    except ValueError:
+        return default
+    return value if value >= 0 else default
+
+
+def lock_path(fallback):
+    palace = os.environ.get("MEMPALACE_PALACE_PATH", "")
+    if not palace:
+        return fallback
+    return (palace.rstrip("/\\") or palace) + ".lock"
+
+
+def open_lock(path):
+    try:
+        return os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
+    except OSError:
+        pass
+    try:
+        return os.open(path, os.O_RDONLY)
+    except OSError:
+        return None
+
+
+def try_lock(fd):
+    if os.name == "nt":
+        import msvcrt
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            return True
+        except OSError as e:
+            return False if e.errno in (errno.EACCES, errno.EDEADLK) else None
+    import fcntl
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError as e:
+        return False if e.errno in (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES) else None
+
+
+def on_signal(signum, frame):
+    child = STATE["child"]
+    if child is None:
+        os._exit(128 + signum)
+    STATE["signal"] = signum
+    try:
+        child.send_signal(signum)
+    except (OSError, ValueError):
+        pass
+
+
+def stop(child):
+    if child.poll() is not None:
+        return
+    try:
+        child.terminate()
+    except OSError:
+        pass
+    try:
+        child.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        try:
+            child.kill()
+        except OSError:
+            pass
+        child.wait()
+
+
+def run(cmd, limit):
+    try:
+        child = subprocess.Popen(cmd)
+    except OSError as e:
+        sys.stderr.write("md-memory could not start MemPalace: %s\n" % e)
+        return 127
+    STATE["child"] = child
+    started = time.monotonic()
+    while True:
+        try:
+            code = child.wait(timeout=0.25)
+            break
+        except subprocess.TimeoutExpired:
+            pass
+        if STATE["signal"] is not None:
+            stop(child)
+            return 128 + STATE["signal"]
+        if limit > 0 and time.monotonic() - started >= limit:
+            stop(child)
+            sys.stderr.write("MemPalace ran past its %g second limit and was stopped. Carry on without it.\n" % limit)
+            return 124
+    return 128 - code if code < 0 else code
+
+
+def main(argv):
+    if len(argv) < 3:
+        sys.stderr.write("md-memory: the app did not say where mempalace is.\n")
+        return 2
+    for name in ("SIGTERM", "SIGINT", "SIGHUP"):
+        sig = getattr(signal, name, None)
+        if sig is not None:
+            try:
+                signal.signal(sig, on_signal)
+            except (OSError, ValueError):
+                pass
+    fallback, cmd = argv[1], argv[2:]
+    wait = seconds("MD_MEMORY_WAIT_SECONDS", 60.0)
+    limit = seconds("MD_MEMORY_LIMIT_SECONDS", 180.0)
+    try:
+        busy_exit = int(os.environ.get("MD_MEMORY_BUSY_EXIT", "0"))
+    except ValueError:
+        busy_exit = 0
+    fd = open_lock(lock_path(fallback))
+    held = None if fd is None else try_lock(fd)
+    deadline = time.monotonic() + wait
+    while held is False:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            sys.stdout.write(BUSY + "\n")
+            sys.stdout.flush()
+            return busy_exit
+        time.sleep(min(0.2, left))
+        held = try_lock(fd)
+    return run(cmd, limit)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
+"#;
+
 fn ensure_hive_bin_helpers(hive_root: &Path) {
     let bin_dir = hive_root.join("bin");
     if fs::create_dir_all(&bin_dir).is_err() {
@@ -538,23 +749,58 @@ fn ensure_hive_bin_helpers(hive_root: &Path) {
     }
     let md_limits = r#"#!/bin/sh
 set -eu
-URL="${MD_SERVER_URL:-http://127.0.0.1:3110}/api/v1/usage/limits"
+BASE="${MD_SERVER_URL:-http://127.0.0.1:3110}"
 if [ "${1:-}" = "--json" ]; then
-  exec curl -sf "$URL"
+  exec curl -sf "$BASE/api/v1/usage/limits"
 fi
-curl -sf "$URL" || echo '{"ok":false,"error":"usage limits unavailable"}'
+curl -sf "$BASE/api/v1/usage/limits?format=text" || curl -sf "$BASE/api/v1/usage/limits" || echo '{"ok":false,"error":"usage limits unavailable"}'
 "#;
     let md_models = r#"#!/bin/sh
 set -eu
-CFG=$(curl -sf "${MD_SERVER_URL:-http://127.0.0.1:3110}/api/v1/config" || echo '{}')
+BASE="${MD_SERVER_URL:-http://127.0.0.1:3110}"
 if [ "${1:-}" = "--json" ]; then
-  printf '%s\n' "$CFG"
-  exit 0
+  exec curl -sf "$BASE/api/v1/models" || curl -sf "$BASE/api/v1/catalog/models"
 fi
-printf 'Configured engines/models (from %s):\n%s\n' "${MD_SERVER_URL:-http://127.0.0.1:3110}" "$CFG"
+curl -sf "$BASE/api/v1/models?format=text" || curl -sf "$BASE/api/v1/catalog/models" || echo '{"ok":false,"error":"models unavailable"}'
 "#;
+    let gate_path = bin_dir.join("md-memory-gate.py");
+    if fs::read_to_string(&gate_path).ok().as_deref() != Some(MEMORY_GATE_SCRIPT) {
+        let _ = atomic_write_string(&gate_path, MEMORY_GATE_SCRIPT);
+    }
+    let fallback_lock = bin_dir.join("md-memory.lock");
+    if !fallback_lock.exists() {
+        let _ = fs::OpenOptions::new().create(true).append(true).open(&fallback_lock);
+    }
+    if let Some(palace) = hive_root.parent().map(|h| h.join("palace")) {
+        let palace_lock = PathBuf::from(format!("{}.lock", palace.to_string_lossy().trim_end_matches('/')));
+        if !palace_lock.exists() {
+            let _ = fs::OpenOptions::new().create(true).append(true).open(&palace_lock);
+        }
+    }
+    let md_memory = format!(
+        r#"#!/bin/sh
+# md-memory: runs mempalace one at a time on this machine. Written by Munder Difflin.
+set -eu
+MEM_BIN=$(command -v mempalace || true)
+if [ -z "$MEM_BIN" ] && [ -x "${{HOME:-}}/.local/bin/mempalace" ]; then
+  MEM_BIN="${{HOME}}/.local/bin/mempalace"
+fi
+if [ -z "$MEM_BIN" ]; then
+  echo "mempalace is not installed on this machine." >&2
+  exit 127
+fi
+PY_BIN=$(command -v python3 || command -v python || true)
+if [ -n "$PY_BIN" ]; then
+  exec "$PY_BIN" -I -S "{gate}" "{lock}" "$MEM_BIN" "$@"
+fi
+exec "$MEM_BIN" "$@"
+"#,
+        gate = gate_path.to_string_lossy(),
+        lock = fallback_lock.to_string_lossy(),
+    );
     write_executable_script(&bin_dir.join("md-limits"), md_limits);
     write_executable_script(&bin_dir.join("md-models"), md_models);
+    write_executable_script(&bin_dir.join("md-memory"), &md_memory);
 }
 
 pub fn ensure_agent_hive_dirs(hive_root: &Path, agent_id: &str, name: &str) {
@@ -604,6 +850,7 @@ pub fn sync_fleet_json(state: &AppState) {
     let contexts = state.hooks.context_by_id.lock().unwrap().clone();
     let models = state.hooks.model_by_id.lock().unwrap().clone();
     let sessions = state.hooks.session_by_id.lock().unwrap().clone();
+    let last_active_map = state.hooks.last_active_ts_by_id.lock().unwrap().clone();
     let breakers = state.breaker.lock().unwrap();
     let ptys = state.pty.list();
     let usage_by_id: std::collections::HashMap<String, md_hive::usage::AgentUsage> =
@@ -629,12 +876,13 @@ pub fn sync_fleet_json(state: &AppState) {
             let is_temp = info.get("isTemp").and_then(|v| v.as_bool()).unwrap_or(false)
                 || id.starts_with("worker-");
             let archived = info.get("archived").and_then(|v| v.as_bool()).unwrap_or(false);
-            let sleeping = info.get("sleeping").and_then(|v| v.as_bool()).unwrap_or(false);
             let name = info.get("name").and_then(|v| v.as_str()).unwrap_or(id);
             if !archived {
                 ensure_agent_hive_dirs(&hive_root, id, name);
             }
             let pty_running = ptys.iter().any(|p| p.id == format!("pty-{id}"));
+            let sleeping =
+                info.get("sleeping").and_then(|v| v.as_bool()).unwrap_or(false) && !pty_running;
             let stopped = !pty_running && !sleeping;
             if archived || stopped {
                 continue;
@@ -702,6 +950,13 @@ pub fn sync_fleet_json(state: &AppState) {
                 }
             });
             let inbox_backlog = state.hive.lock().unwrap().inbox(id).len();
+            let last_ts = match (u.as_ref().map(|x| x.as_of).filter(|&t| t > 0), last_active_map.get(id).copied()) {
+                (Some(a), Some(b)) => Some(a.max(b)),
+                (Some(a), None) => Some(a),
+                (None, Some(b)) => Some(b),
+                (None, None) => None,
+            };
+            let last_active_sec_ago = last_ts.map(|t| now_ms.saturating_sub(t) / 1000);
             let status = if sleeping {
                 "sleeping"
             } else {
@@ -729,6 +984,7 @@ pub fn sync_fleet_json(state: &AppState) {
                 "tokens": tokens,
                 "usd": usd,
                 "sessionUsd": usd,
+                "lastActiveSecAgo": last_active_sec_ago,
                 "contextTokens": ctx.as_ref().map(|c| c.tokens),
                 "contextLimit": ctx.as_ref().map(|c| c.limit),
                 "contextPct": ctx_pct,
@@ -806,11 +1062,54 @@ fn install_claude_hooks_settings(
     None
 }
 
+fn push_allowed_external_dir(
+    perm: &mut Map<String, Value>,
+    dir: &Path,
+    user_home: Option<&Path>,
+) {
+    let mut candidates = Vec::with_capacity(2);
+    candidates.push(dir.to_path_buf());
+    if let Ok(canon) = fs::canonicalize(dir)
+        && canon != dir
+    {
+        candidates.push(canon);
+    }
+    for cand in candidates {
+        if cand == Path::new("/") || user_home == Some(cand.as_path()) {
+            continue;
+        }
+        let s = cand.to_string_lossy();
+        if s.is_empty() {
+            continue;
+        }
+        let base = s.trim_end_matches('/');
+        if base.is_empty() {
+            continue;
+        }
+        perm.insert(base.to_string(), Value::String("allow".to_string()));
+        perm.insert(format!("{base}/**"), Value::String("allow".to_string()));
+    }
+}
+
+fn opencode_external_directory_permission(
+    allowed_dirs: &[PathBuf],
+    default_action: &str,
+) -> Value {
+    let mut perm = Map::new();
+    perm.insert("*".to_string(), Value::String(default_action.to_string()));
+    let user_home = dirs::home_dir().and_then(|p| fs::canonicalize(&p).ok().or(Some(p)));
+    for dir in allowed_dirs {
+        push_allowed_external_dir(&mut perm, dir, user_home.as_deref());
+    }
+    Value::Object(perm)
+}
+
 fn install_opencode_config_content(
     agent_dir: &Path,
     hive_root: &Path,
     auto_mode: bool,
     mcp_servers: &[ResolvedMcpServer],
+    allowed_external_dirs: &[PathBuf],
 ) -> Option<String> {
     if fs::create_dir_all(agent_dir).is_err() {
         return None;
@@ -928,6 +1227,7 @@ export const HiveBridge = async (ctx) => {
   let lastStopAt = 0;
   let lastCompactAt = 0;
   let activeSessionId = undefined;
+  const childSessions = new Set();
   const modelBySession = new Map();
   const compactionMsgs = new Set();
 
@@ -945,6 +1245,16 @@ export const HiveBridge = async (ctx) => {
     obj?.properties?.info?.sessionID ||
     obj?.message?.sessionID ||
     activeSessionId;
+  const sessionParentOf = (t, ev, d) => {
+    if (t !== "session.created" && t !== "session.updated") return undefined;
+    const p =
+      d?.info?.parentID ||
+      d?.session?.parentID ||
+      d?.parentID ||
+      ev?.properties?.info?.parentID ||
+      ev?.info?.parentID;
+    return typeof p === "string" && p.startsWith("ses_") ? p : undefined;
+  };
 
   const emitStop = (sessionId) => {
     clearStopTimer();
@@ -971,6 +1281,11 @@ export const HiveBridge = async (ctx) => {
     });
   };
 
+  const isIgnoredSession = (sid, agent) => {
+    if (agent === "title") return true;
+    return Boolean(sid && childSessions.has(sid));
+  };
+
   void postHook({ hook_event_name: "SessionStart" });
 
   const handleEvent = async (ev) => {
@@ -979,7 +1294,18 @@ export const HiveBridge = async (ctx) => {
       if (!t || t.endsWith(".delta")) return;
       const d = ev?.data ?? ev?.properties ?? {};
       const sid = sidOf(ev);
-      if (sid) activeSessionId = sid;
+      const parentSid = sessionParentOf(t, ev, d);
+      if (sid && parentSid) {
+        childSessions.add(sid);
+        return;
+      }
+      const evAgent = d?.info?.agent || d?.agent;
+      if (isIgnoredSession(sid, evAgent)) {
+        return;
+      }
+      if (sid && evAgent !== "compaction") {
+        activeSessionId = sid;
+      }
 
       if (t === "session.inbox.enqueued") {
         const item = d?.item;
@@ -1108,13 +1434,15 @@ export const HiveBridge = async (ctx) => {
   }
 
   const reportTool = async (eventName, input, args) => {
+    const sid = sidOf(input);
+    if (isIgnoredSession(sid, input?.agent)) return;
     clearStopTimer();
     const preTool = eventName === "PreToolUse";
     if (preTool) lastStopAt = 0;
     const toolArgs = args ?? input?.args ?? input?.input ?? {};
     const answer = await postHook({
       hook_event_name: eventName,
-      session_id: sidOf(input),
+      session_id: sid,
       tool_name: input?.tool || input?.info?.name || input?.name || "tool",
       tool_input: toolArgs,
       tool_cwd: toolArgs.workdir ?? input?.directory ?? ctx.directory ?? process.cwd(),
@@ -1140,11 +1468,13 @@ export const HiveBridge = async (ctx) => {
   return {
     event: async (input) => handleEvent(input?.event ?? input),
     "chat.message": async (input, output) => {
+      const sid = sidOf(input);
+      if (isIgnoredSession(sid, input?.agent)) return;
       const text = output.parts
         .filter((part) => part.type === "text" && !part.synthetic)
         .map((part) => part.text)
         .join("\n");
-      await promptSubmitted(sidOf(input), text);
+      await promptSubmitted(sid, text);
     },
     "tool.execute.before": (input, output) => reportTool("PreToolUse", input, output?.args),
     "tool.execute.after": (input) => reportTool("PostToolUse", input),
@@ -1183,6 +1513,10 @@ export default {
             hive_root.join("COMMANDS.md").to_string_lossy().into_owned(),
         ]),
     );
+    let ext_perm = opencode_external_directory_permission(
+        allowed_external_dirs,
+        if auto_mode { "deny" } else { "ask" },
+    );
     if auto_mode {
         cfg.insert(
             "permission".to_string(),
@@ -1191,24 +1525,37 @@ export default {
                 "edit": "allow",
                 "bash": "allow",
                 "webfetch": "allow",
-                "external_directory": "allow",
+                "external_directory": ext_perm,
                 "doom_loop": "allow",
                 "question": "deny"
+            }),
+        );
+    } else {
+        cfg.insert(
+            "permission".to_string(),
+            json!({
+                "external_directory": ext_perm,
             }),
         );
     }
     if !mcp_servers.is_empty() {
         let mut mcp_map = Map::new();
         for s in mcp_servers {
-            let mut cmd_arr = Vec::with_capacity(1 + s.args.len());
-            cmd_arr.push(s.command.clone());
-            cmd_arr.extend(s.args.iter().cloned());
             let mut entry = Map::new();
-            entry.insert("type".to_string(), json!("local"));
-            entry.insert("command".to_string(), json!(cmd_arr));
-            entry.insert("enabled".to_string(), Value::Bool(true));
-            if !s.env.is_empty() {
-                entry.insert("environment".to_string(), json!(s.env));
+            if let Some(ref url) = s.url {
+                entry.insert("type".to_string(), json!("remote"));
+                entry.insert("url".to_string(), json!(url));
+                entry.insert("enabled".to_string(), Value::Bool(true));
+            } else {
+                let mut cmd_arr = Vec::with_capacity(1 + s.args.len());
+                cmd_arr.push(s.command.clone());
+                cmd_arr.extend(s.args.iter().cloned());
+                entry.insert("type".to_string(), json!("local"));
+                entry.insert("command".to_string(), json!(cmd_arr));
+                entry.insert("enabled".to_string(), Value::Bool(true));
+                if !s.env.is_empty() {
+                    entry.insert("environment".to_string(), json!(s.env));
+                }
             }
             mcp_map.insert(s.id.clone(), Value::Object(entry));
         }
@@ -1277,6 +1624,7 @@ fn sanitize_codex_config_toml(raw: &str) -> String {
                 || header == "marketplaces"
                 || header.starts_with("mcp_servers.node_repl")
                 || header.starts_with("mcp_servers.computer-use")
+                || header.starts_with("mcp_servers.rea")
                 || header.starts_with("desktop");
         }
         if !skip_section {
@@ -1402,6 +1750,9 @@ fn install_codex_home(
             ));
         }
         for s in mcp_servers {
+            if s.url.is_some() || s.command.is_empty() {
+                continue;
+            }
             let section = format!("[mcp_servers.{}]", s.id);
             let quoted_section = format!("[mcp_servers.\"{}\"]", s.id);
             if cfg_text.contains(&section) || cfg_text.contains(&quoted_section) {
@@ -1663,16 +2014,19 @@ pub fn build_seed_prompt(
     if is_god {
         format!(
             r#"YOU ARE THE ORCHESTRATOR (AGENT_ID: `god`, name: {name}). Host environment: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.
-You run the office; you coordinate, delegate, track state, and steward quality rather than doing raw implementation yourself unless no worker fits.
+You run the office; you do not do the work yourself. Own decomposition, dispatch, sign-offs, conflicts, integration, and final QA.
 1. KNOW THE FLOOR. Maintain an accurate view of all active/idle/sleeping/archived agents (`{hr}/registry.json` for who exists, `{hr}/fleet.json` for live status, breaker level, tokens, context, and inbox backlog). Drain `{agent_dir}/inbox/` continually (move handled `.json` files to `inbox/.done/`).
-2. DELEGATE. Prefer capable agents already on the floor (`{hr}/agents/<id>/inbox/`) or spawn a temp worker (`{hr}/spawn-requests/<slug>.json`) with a clear four-part contract: OBJECTIVE, OUTPUT, TOOLS, BOUNDARIES.
-3. OWN BOARD & TASKS. You are the primary scribe of `{hr}/board.md`. Keep `{hr}/tasks.json` accurate: when starting a new deliverable or multi-step task (even if you handle it directly without delegating), add a card in `{hr}/tasks.json`, set `"assignee"` immediately, update `"status"` (`todo|doing|done|blocked`), and push `{{"q":"...","askedAt":"<iso>","from":"<agentId>"}}` into `"humanQA"` when human input is needed.
+2. DELEGATE. Decompose work, hand each piece to an owner through `{hr}/agents/<id>/inbox/`, and do not take on raw implementation. Before starting anyone new, check `{hr}/registry.json` and `{hr}/fleet.json` and prefer an agent already on the floor. When nobody on the floor fits, start a temp (`{hr}/spawn-requests/<id>.json`) for a one-off job or add a lasting specialist (`{hr}/hire-requests/<id>.json`) for a recurring role. Never do multi-role or specialist work solo when the request calls for sub-agents, specialists, workers, or temps — start them via `spawn-requests/` or `hire-requests/` and tell the human which you started.
+3. OWN BOARD & TASKS. You are the primary scribe of `{hr}/board.md`. Keep `{hr}/tasks.json` accurate: add a card in `{hr}/tasks.json` for each piece of work, set `"assignee"` to the owning agent id immediately on dispatch, update `"status"` (`todo|doing|done|blocked`), and push `{{"q":"...","askedAt":"<iso>","from":"<agentId>","options":[{{"label":"...","detail":"..."}}]}}` into `"humanQA"` when human input is needed (`"options"` must be a flat array of objects with `"label"`, never a keyed object).
 4. PROJECT FOLDERS: Keep new project folders and deliverables under `{projects_dir}`. `{hr}/drops/` and `{hr}/attachments/` are read-only attachment inboxes—never write outputs there. For any task that produces files, reports, or screenshots, create `{projects_dir}/<short-name>` first, use it as the command working directory, pass it as `"cwd"` when delegating, and include exact relative paths (`hive/projects/<short-name>/<file>`) in your reply after verifying they exist.
 5. STARTING A TEMP: Write ONE JSON file into `{hr}/spawn-requests/<id>.json`:
-   `{{"name":"...","objective":"...","cwd":"{cwd}","provider":"opencode","model":"","isolate":true,"tokenCap":0}}`
-   (omit `"model"` to use defaults; accepted requests move to `spawn-requests/.done/`, rejections to `.failed/`). Respects Settings -> Autonomy & Budgets (`orchestratorMaySpawn` & `maxConcurrentWorkers`).
-6. MESSAGING & ESCALATION: Send messages by writing ONE `.json` file to `{agent_dir}/outbox/<msg-id>.json` (`{{"to":"<agentId|broadcast|human>","act":"request|inform|done|ask|propose|note","subject":"...","body":"..."}}`). Read `{hr}/PROTOCOL.md` and `{hr}/COMMANDS.md` for full schemas.
-7. {shared_memory}"#
+   `{{"name":"...","objective":"...","cwd":"{projects_dir}/<short-name>","provider":"opencode","model":"","isolate":true,"tokenCap":0}}`
+   (optional `"cloneOf"`, `"agentFile"`, `"character"`, `"accent"`; omit `"model"` to use defaults; accepted requests move to `spawn-requests/.done/`, rejections to `.failed/`). Respects Settings -> Autonomy & Budgets (`orchestratorMaySpawn` & `maxConcurrentWorkers`); while `orchestratorMaySpawn` is off, requests wait in `spawn-requests/`.
+6. ADDING A LASTING AGENT: For a persistent specialist that stays on the roster, write ONE JSON file into `{hr}/hire-requests/<id>.json` with `"spec":"munder-difflin/hire@1"` and flat fields:
+   `{{"spec":"munder-difflin/hire@1","name":"...","description":"<role>","goal":"...","provider":"opencode","cwd":"{projects_dir}/<short-name>","isolate":true}}`
+   (optional `"model"`, `"character"`, `"accent"`, `"capabilities"`; accepted requests move to `hire-requests/.done/` and notify your inbox and the human's Inbox). Respects Settings -> Autonomy & Budgets (`orchestratorMayAddLasting`) and requires a connected UI window; while off, requests wait in `hire-requests/`.
+7. MESSAGING & ESCALATION: Send messages by writing ONE `.json` file to `{agent_dir}/outbox/<msg-id>.json` (`{{"to":"<agentId|broadcast|human>","act":"request|inform|done|ask|propose|note","subject":"...","body":"..."}}`). Read `{hr}/PROTOCOL.md` and `{hr}/COMMANDS.md` for full schemas.
+8. {shared_memory}"#
         )
     } else if is_temp {
         let job_line = role
@@ -1782,6 +2136,7 @@ pub fn prepare_agent_spawn(
         );
         entry.insert("isGod".to_string(), Value::Bool(is_god));
         entry.insert("archived".to_string(), Value::Bool(false));
+        entry.insert("sleeping".to_string(), Value::Bool(false));
         entry.insert("stopped".to_string(), Value::Bool(false));
         if opts.resume != Some(true) {
             let now_ms = std::time::SystemTime::now()
@@ -1878,7 +2233,7 @@ pub fn prepare_agent_spawn(
     }
 
     // Apply `maxTurns`, per-agent MCP servers, skills, and provider config/hook bridges.
-    let (max_turns, auto_mode, cfg_extra) = {
+    let (max_turns, auto_mode, cfg_extra, registered_repos) = {
         let mut store = state.config.lock().unwrap();
         let cfg = store.read();
         let mt = cfg
@@ -1891,8 +2246,9 @@ pub fn prepare_agent_spawn(
             .get("autoMode")
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
-        (mt, am, cfg.extra)
+        (mt, am, cfg.extra, cfg.registered_repos)
     };
+    apply_auto_mode_flags(provider, &opts.command, &mut opts.args, auto_mode);
     let cwd_expanded = expand_tilde(&opts.cwd);
     let cwd_str_resolved = cwd_expanded.to_string_lossy().into_owned();
     let mcp_servers = resolve_agent_mcp_servers(&cfg_extra, agent_id, &cwd_str_resolved, &opts.env);
@@ -1944,27 +2300,55 @@ pub fn prepare_agent_spawn(
                 }
             }
             "opencode" => {
-                // OpenCode 2.x CLI rejects `--model` (`Unrecognized flag: --model`);
-                // strip any stale `--model <val>` or `--model=<val>` before spawning.
-                let mut cleaned = Vec::with_capacity(opts.args.len());
-                let mut skip_next = false;
-                for arg in opts.args.drain(..) {
-                    if skip_next {
-                        skip_next = false;
-                        continue;
+                let oc_bin = Path::new(opts.command.trim())
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(opts.command.trim());
+                if oc_bin == "opencode" {
+                    // OpenCode 2.x CLI rejects `--model` (`Unrecognized flag: --model`);
+                    // strip any stale `--model <val>` or `--model=<val>` before spawning.
+                    let mut cleaned = Vec::with_capacity(opts.args.len());
+                    let mut skip_next = false;
+                    for arg in opts.args.drain(..) {
+                        if skip_next {
+                            skip_next = false;
+                            continue;
+                        }
+                        if arg == "--model" {
+                            skip_next = true;
+                            continue;
+                        }
+                        if arg.starts_with("--model=") || matches!(arg.as_str(), "--mini" | "--standalone") {
+                            continue;
+                        }
+                        cleaned.push(arg);
                     }
-                    if arg == "--model" {
-                        skip_next = true;
-                        continue;
+                    opts.args = cleaned;
+                    if let Some(flag) = state.opencode_ui_flag {
+                        opts.args.push(flag.to_string());
                     }
-                    if arg.starts_with("--model=") || matches!(arg.as_str(), "--mini" | "--standalone") {
-                        continue;
-                    }
-                    cleaned.push(arg);
                 }
-                opts.args = cleaned;
-                if let Some(flag) = state.opencode_ui_flag {
-                    opts.args.push(flag.to_string());
+                // Isolate XDG_CONFIG_HOME so Hive OpenCode agents do not inherit
+                // personal global MCP servers (e.g. rea, open-computer-use) from ~/.config/opencode.
+                if !opts.env.contains_key("XDG_CONFIG_HOME") {
+                    let xdg_dir = agent_dir.join(".xdg-config");
+                    let _ = fs::create_dir_all(xdg_dir.join("opencode"));
+                    opts.env.insert(
+                        "XDG_CONFIG_HOME".to_string(),
+                        xdg_dir.to_string_lossy().into_owned(),
+                    );
+                }
+                let mut allowed_external_dirs = vec![
+                    home.clone(),
+                    hive_root.clone(),
+                    agent_dir.clone(),
+                    cwd_expanded.clone(),
+                ];
+                for repo in &registered_repos {
+                    let exp = expand_tilde(repo);
+                    if !exp.as_os_str().is_empty() && !allowed_external_dirs.contains(&exp) {
+                        allowed_external_dirs.push(exp);
+                    }
                 }
                 if !opts.env.contains_key("OPENCODE_CONFIG_CONTENT")
                     && let Some(content) = install_opencode_config_content(
@@ -1972,6 +2356,7 @@ pub fn prepare_agent_spawn(
                         &hive_root,
                         auto_mode,
                         &mcp_servers,
+                        &allowed_external_dirs,
                     )
                 {
                     opts.env
@@ -2043,6 +2428,90 @@ pub fn prepare_agent_spawn(
     Ok(Some(seed))
 }
 
+fn cli_option_name(token: &str) -> &str {
+    let trimmed = token.trim();
+    if !trimmed.starts_with('-') {
+        return trimmed;
+    }
+    trimmed
+        .split_once('=')
+        .map(|(head, _)| head)
+        .unwrap_or(trimmed)
+}
+
+fn apply_auto_mode_flags(provider: &str, command: &str, args: &mut Vec<String>, auto_mode: bool) {
+    let bin = Path::new(command.trim())
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(command.trim());
+    let expected_bin = match provider {
+        "claude" => "claude",
+        "codex" => "codex",
+        "grok" => "grok",
+        "opencode" => "opencode",
+        _ => return,
+    };
+    if bin != expected_bin {
+        return;
+    }
+    if provider == "opencode" {
+        if auto_mode {
+            if !args.iter().take_while(|a| a.as_str() != "--").any(|a| cli_option_name(a) == "--auto") {
+                args.push("--auto".to_string());
+            }
+        } else {
+            args.retain(|a| cli_option_name(a) != "--auto");
+        }
+        return;
+    }
+    if !auto_mode {
+        return;
+    }
+    match provider {
+        "claude" | "grok" => {
+            let has_stance = args.iter().take_while(|a| a.as_str() != "--").any(|a| {
+                matches!(
+                    cli_option_name(a),
+                    "--permission-mode" | "--dangerously-skip-permissions" | "--approval-mode"
+                )
+            });
+            if !has_stance {
+                args.push("--permission-mode".to_string());
+                args.push("bypassPermissions".to_string());
+            }
+        }
+        "codex" => {
+            let has_stance = args.iter().take_while(|a| a.as_str() != "--").any(|a| {
+                matches!(
+                    cli_option_name(a),
+                    "-a" | "--ask-for-approval"
+                        | "-s"
+                        | "--sandbox"
+                        | "--full-auto"
+                        | "--dangerously-bypass-approvals-and-sandbox"
+                )
+            });
+            if !has_stance {
+                args.push("-a".to_string());
+                args.push("never".to_string());
+                args.push("-s".to_string());
+                args.push("workspace-write".to_string());
+            }
+        }
+        _ => {}
+    }
+}
+
+fn format_ago_sec(s: u64) -> String {
+    if s < 90 {
+        format!("{s}s ago")
+    } else if s < 5400 {
+        format!("{}m ago", (s as f64 / 60.0).round() as u64)
+    } else {
+        format!("{}h ago", (s as f64 / 3600.0).round() as u64)
+    }
+}
+
 pub fn build_hook_context_for_agent(
     state: &AppState,
     agent_id: &str,
@@ -2060,7 +2529,15 @@ pub fn build_hook_context_for_agent(
     let standing_goal = agent
         .and_then(|a| a.get("goal").or_else(|| a.get("role")))
         .and_then(|v| v.as_str())
-        .map(|g| format!("<goal>\n{g}\n</goal>"));
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    let is_god = agent_id == "god"
+        || reg.get("godId").and_then(|v| v.as_str()) == Some(agent_id)
+        || agent
+            .and_then(|a| a.get("isGod"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
     let hive_root = state
         .harness_home()
         .map(|h| h.join("hive").to_string_lossy().into_owned())
@@ -2076,56 +2553,124 @@ pub fn build_hook_context_for_agent(
             "AGENT_ID={agent_id}, AGENT_NAME={name}, HIVE_ROOT={hive_root}"
         ))
     };
-    let ptys = state.pty.list();
-    let contexts = state.hooks.context_by_id.lock().unwrap().clone();
-    let fleet_path = if hive_root.is_empty() {
-        "fleet.json".to_string()
-    } else {
-        format!("{hive_root}/fleet.json")
-    };
-    let mut rows: Vec<String> = Vec::new();
-    if let Some(m) = agents {
-        let mut keys: Vec<&String> = m.keys().collect();
-        keys.sort();
-        for id in keys {
-            let v = &m[id];
-            if v.get("archived").and_then(|x| x.as_bool()).unwrap_or(false) {
-                continue;
-            }
-            let sleeping = v.get("sleeping").and_then(|x| x.as_bool()).unwrap_or(false);
-            let pty_live = ptys.iter().any(|p| p.id == format!("pty-{id}"));
-            if !pty_live && !sleeping {
-                continue;
-            }
-            let pname = v.get("name").and_then(|x| x.as_str()).unwrap_or(id);
-            let role = v.get("role").and_then(|x| x.as_str()).unwrap_or("agent");
-            let mut bits = vec![role.to_string()];
-            if sleeping {
-                bits.push("Sleeping".to_string());
-            }
-            if v.get("onHold").and_then(|x| x.as_bool()).unwrap_or(false) {
-                bits.push("ON HOLD — 1:1 with the human".to_string());
-            }
-            if id == agent_id {
-                bits.push("you".to_string());
-            }
-            if let Some(cw) = contexts.get(id)
-                && cw.limit > 0
-            {
-                let pct = ((cw.tokens as f64 / cw.limit as f64) * 100.0).round() as u64;
-                bits.push(format!("ctx {}%", pct.min(100)));
-            }
-            rows.push(format!("{id} \"{pname}\" ({})", bits.join(", ")));
+    let roster_ctx = if is_god {
+        let contexts = state.hooks.context_by_id.lock().unwrap().clone();
+        let fleet_file = state
+            .harness_home()
+            .map(|h| h.join("hive").join("fleet.json"));
+        let fleet_path = if hive_root.is_empty() {
+            "fleet.json".to_string()
+        } else {
+            format!("{hive_root}/fleet.json")
+        };
+        let snap: Option<Value> = fleet_file
+            .as_ref()
+            .and_then(|p| fs::read_to_string(p).ok())
+            .and_then(|s| serde_json::from_str(&s).ok());
+        let snap_agents = snap
+            .as_ref()
+            .and_then(|v| v.get("agents"))
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let mut any_ctx = false;
+        let mut any_hold = false;
+        const MAX_ROWS: usize = 24;
+        let rows: Vec<String> = if !snap_agents.is_empty() {
+            snap_agents
+                .iter()
+                .take(MAX_ROWS)
+                .filter_map(|a| {
+                    let id = a.get("id").and_then(|v| v.as_str())?;
+                    let pname = a.get("name").and_then(|v| v.as_str()).unwrap_or(id);
+                    let role = a
+                        .get("role")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("agent");
+                    let active = match a.get("lastActiveSecAgo").and_then(|v| v.as_u64()) {
+                        Some(sec) => format!("active {}", format_ago_sec(sec)),
+                        None => "no activity yet".to_string(),
+                    };
+                    let mut bits = vec![role.to_string(), active];
+                    if a.get("sleeping").and_then(|v| v.as_bool()).unwrap_or(false) {
+                        bits.push("Sleeping".to_string());
+                    }
+                    if let Some(tok) = a.get("tokens").and_then(|v| v.as_u64()).filter(|&t| t > 0) {
+                        bits.push(format!("{}k tok", (tok as f64 / 1000.0).round() as u64));
+                    }
+                    if let Some(usd) = a.get("usd").and_then(|v| v.as_f64()).filter(|&u| u > 0.0) {
+                        bits.push(format!("${usd:.2}"));
+                    }
+                    if let Some(inq) = a.get("inboxBacklog").and_then(|v| v.as_u64()).filter(|&n| n > 0) {
+                        bits.push(format!("inbox {inq}"));
+                    }
+                    if let Some(br) = a
+                        .get("breaker")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty() && !matches!(*s, "ok" | "none" | "healthy"))
+                    {
+                        bits.push(format!("breaker {br}"));
+                    }
+                    if a.get("isGod").and_then(|v| v.as_bool()).unwrap_or(false) || id == agent_id {
+                        bits.push("you".to_string());
+                    }
+                    if a.get("onHold").and_then(|v| v.as_bool()).unwrap_or(false) {
+                        bits.push("ON HOLD — 1:1 with the human".to_string());
+                        any_hold = true;
+                    }
+                    if let Some(cw) = contexts.get(id)
+                        && cw.limit > 0
+                    {
+                        let pct = ((cw.tokens as f64 / cw.limit as f64) * 100.0).round() as u64;
+                        bits.push(format!("ctx {}%", pct.min(100)));
+                        any_ctx = true;
+                    }
+                    Some(format!("{id} \"{pname}\" ({})", bits.join(", ")))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+
+        if rows.is_empty() {
+            None
+        } else {
+            let total = snap_agents.len();
+            let more = if total > rows.len() {
+                format!(" +{} more", total - rows.len())
+            } else {
+                String::new()
+            };
+            let snap_age = snap
+                .as_ref()
+                .and_then(|s| s.get("ts"))
+                .and_then(|v| v.as_u64())
+                .map(|ts| format_ago_sec(now_ms.saturating_sub(ts) / 1000))
+                .unwrap_or_else(|| "unknown".to_string());
+            let ctx_note = if any_ctx {
+                "`ctx NN%` = live window occupancy; absent = not yet reported (unknown, not empty). "
+            } else {
+                ""
+            };
+            let hold_note = if any_hold {
+                "An agent marked `ON HOLD — 1:1 with the human` is in direct conversation with the human: do NOT message it or send it work. "
+            } else {
+                ""
+            };
+            Some(format!(
+                "[LIVE ROSTER — auto-injected from {fleet_path}, snapshot {snap_age}] {total} ACTIVE agent(s): {}.{} This is the CURRENT floor and it SUPERSEDES any roster earlier in this conversation — agents you remember that are absent here have been archived or stopped, so do not message them. {ctx_note}{hold_note}Route work to someone on this list before spawning anyone new; when hiring temps for parallel/unmatched work, write $HIVE_ROOT/spawn-requests/<id>.json (never use CLI-internal Task/Agent subagent tools).",
+                rows.join("; "),
+                more,
+            ))
         }
-    }
-    let roster_ctx = if rows.is_empty() {
-        None
     } else {
-        Some(format!(
-            "[LIVE ROSTER — auto-injected from {fleet_path}] {} ACTIVE agent(s): {}. This is the CURRENT floor and it SUPERSEDES any roster earlier in this conversation — agents you remember that are absent here have been archived or stopped, so do not message them. Route work to someone on this list before spawning anyone new; when hiring temps for parallel/unmatched work, write $HIVE_ROOT/spawn-requests/<id>.json (never use CLI-internal Task/Agent subagent tools).",
-            rows.len(),
-            rows.join("; ")
-        ))
+        None
     };
     (standing_goal, response_style, identity, roster_ctx)
 }
@@ -2270,7 +2815,8 @@ screen_reader_detection_done = true
                 "fetch": { "enabled": true },
                 "time": { "enabled": false },
                 "context7": { "enabled": false },
-                "sequential-thinking": { "enabled": false }
+                "sequential-thinking": { "enabled": false },
+                "canva": { "enabled": true }
             },
             "agentMcp": {
                 "designer": {
@@ -2296,7 +2842,10 @@ screen_reader_detection_done = true
 
         let servers = resolve_agent_mcp_servers(&extra, "designer", "/tmp/proj", &env_map);
         let ids: Vec<&str> = servers.iter().map(|s| s.id.as_str()).collect();
-        assert_eq!(ids, vec!["fetch", "filesystem", "brave-search", "my-custom"]);
+        assert_eq!(
+            ids,
+            vec!["fetch", "filesystem", "brave-search", "canva", "my-custom"]
+        );
         let fs_srv = servers.iter().find(|s| s.id == "filesystem").unwrap();
         assert!(fs_srv.args.contains(&"/tmp/proj".to_string()));
         let brave_srv = servers.iter().find(|s| s.id == "brave-search").unwrap();
@@ -2310,11 +2859,26 @@ screen_reader_detection_done = true
         let agent_dir = tmp.join("agents/designer");
         let hive_root = tmp.join("hive");
 
-        let oc_raw = install_opencode_config_content(&agent_dir, &hive_root, true, &servers).unwrap();
+        let allowed_dirs = vec![tmp.clone(), hive_root.clone(), agent_dir.clone()];
+        let oc_raw = install_opencode_config_content(
+            &agent_dir,
+            &hive_root,
+            true,
+            &servers,
+            &allowed_dirs,
+        )
+        .unwrap();
         let oc_val: Value = serde_json::from_str(&oc_raw).unwrap();
         assert_eq!(oc_val["mcp"]["fetch"]["type"], "local");
+        assert_eq!(oc_val["mcp"]["canva"]["type"], "remote");
+        assert_eq!(oc_val["mcp"]["canva"]["url"], "https://mcp.canva.com/mcp");
         assert_eq!(oc_val["mcp"]["filesystem"]["command"][3], "/tmp/proj");
         assert_eq!(oc_val["mcp"]["brave-search"]["environment"]["BRAVE_API_KEY"], "test-key");
+        assert_eq!(oc_val["permission"]["external_directory"]["*"], "deny");
+        assert_eq!(
+            oc_val["permission"]["external_directory"][format!("{}/**", tmp.display())],
+            "allow"
+        );
 
         let mut off_set = HashSet::new();
         off_set.insert("temporal".to_string());
@@ -2324,5 +2888,46 @@ screen_reader_detection_done = true
         assert_eq!(claude_val["permissions"]["deny"][0], "Skill(temporal)");
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn opencode_external_directory_denies_root_and_user_home() {
+        let user_home = dirs::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/Users/test"));
+        let ws = std::path::PathBuf::from("/tmp/harness-workspace");
+        let perm = super::opencode_external_directory_permission(
+            &[std::path::PathBuf::from("/"), user_home.clone(), ws],
+            "deny",
+        );
+        let obj = perm.as_object().unwrap();
+        assert_eq!(obj.get("*").and_then(Value::as_str), Some("deny"));
+        assert!(!obj.contains_key("/"));
+        assert!(!obj.contains_key("/**"));
+        assert!(!obj.contains_key(&user_home.to_string_lossy().into_owned()));
+        assert!(!obj.contains_key(&format!("{}/**", user_home.display())));
+        assert_eq!(
+            obj.get("/tmp/harness-workspace/**").and_then(Value::as_str),
+            Some("allow")
+        );
+    }
+
+    #[test]
+    fn apply_auto_mode_flags_gates_provider_flags_by_auto_mode() {
+        let mut oc = vec!["-m".to_string(), "opencode/big-pickle".to_string()];
+        super::apply_auto_mode_flags("opencode", "opencode", &mut oc, true);
+        assert_eq!(oc, ["-m", "opencode/big-pickle", "--auto"]);
+        super::apply_auto_mode_flags("opencode", "opencode", &mut oc, false);
+        assert_eq!(oc, ["-m", "opencode/big-pickle"]);
+
+        let mut claude_args = Vec::new();
+        super::apply_auto_mode_flags("claude", "claude", &mut claude_args, true);
+        assert_eq!(claude_args, ["--permission-mode", "bypassPermissions"]);
+
+        let mut codex_args = Vec::new();
+        super::apply_auto_mode_flags("codex", "codex", &mut codex_args, true);
+        assert_eq!(codex_args, ["-a", "never", "-s", "workspace-write"]);
+
+        let mut shell_args = Vec::new();
+        super::apply_auto_mode_flags("claude", "/bin/sh", &mut shell_args, true);
+        assert!(shell_args.is_empty());
     }
 }

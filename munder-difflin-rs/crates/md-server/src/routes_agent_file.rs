@@ -156,13 +156,19 @@ async fn agent_file_plan(
     if !file.is_object() {
         return Json(json!({ "ok": false, "error": "invalid agent file" }));
     }
+    let changes = plan_agent_file_changes(&state, req.agent_id.as_deref(), file);
+    Json(json!({ "ok": true, "changes": changes }))
+}
+
+pub(crate) fn plan_agent_file_changes(
+    state: &AppState,
+    agent_id: Option<&str>,
+    file: &Value,
+) -> Vec<Value> {
     let parts = file_parts(file);
-    let existing = req
-        .agent_id
-        .as_deref()
-        .and_then(|id| find_agent_card(&state, id));
+    let existing = agent_id.and_then(|id| find_agent_card(state, id));
     let cfg = state.config.lock().unwrap().read();
-    let agent_id_str = req.agent_id.as_deref().unwrap_or("");
+    let agent_id_str = agent_id.unwrap_or("");
 
     let mut changes = Vec::new();
 
@@ -474,7 +480,38 @@ async fn agent_file_plan(
         ));
     }
 
-    Json(json!({ "ok": true, "changes": changes }))
+    changes
+}
+
+pub(crate) fn collect_template_accept_ids(state: &AppState, file: &Value) -> Vec<String> {
+    plan_agent_file_changes(state, None, file)
+        .into_iter()
+        .filter_map(|c| c.get("id").and_then(|v| v.as_str()).map(ToString::to_string))
+        .filter(|id| {
+            matches!(
+                id.as_str(),
+                "configs:role" | "configs:goal" | "cardNotes:note" | "memories:content"
+            ) || id.starts_with("mcp:catalog:")
+                || id.starts_with("skill:catalog:")
+                || id.starts_with("skill:custom:")
+        })
+        .collect()
+}
+
+pub(crate) fn forget_template_temp_rows(state: &AppState, agent_id: &str) {
+    let mut cfg_store = state.config.lock().unwrap();
+    let cur = cfg_store.read();
+    let mut patch = Map::new();
+    for key in ["agentMcp", "agentCustomMcp", "agentSkills", "agentSkillsOff", "tokenLimits"] {
+        if let Some(mut map) = cur.extra.get(key).and_then(|v| v.as_object()).cloned()
+            && map.remove(agent_id).is_some()
+        {
+            patch.insert(key.to_string(), Value::Object(map));
+        }
+    }
+    if !patch.is_empty() {
+        let _ = cfg_store.update(Value::Object(patch));
+    }
 }
 
 async fn agent_file_apply(
@@ -484,8 +521,16 @@ async fn agent_file_apply(
     if !is_safe_id(&req.agent_id) {
         return Json(json!({ "ok": false, "error": "invalid agentId" }));
     }
-    let accepted: HashSet<String> = req.accept.into_iter().collect();
-    let file = &req.file;
+    Json(apply_agent_file_sync(&state, &req.agent_id, &req.file, &req.accept))
+}
+
+pub(crate) fn apply_agent_file_sync(
+    state: &AppState,
+    agent_id: &str,
+    file: &Value,
+    accept: &[String],
+) -> Value {
+    let accepted: HashSet<String> = accept.iter().cloned().collect();
     let mut applied = Vec::new();
     let skipped: Vec<String> = Vec::new();
     let mut card = Map::new();
@@ -534,7 +579,7 @@ async fn agent_file_apply(
                 .and_then(|v| v.as_object())
                 .cloned()
                 .unwrap_or_default();
-            limits.insert(req.agent_id.clone(), tl);
+            limits.insert(agent_id.to_string(), tl);
             let _ = cfg_store.update(json!({ "tokenLimits": limits }));
             applied.push("configs:tokenLimit".to_string());
         }
@@ -578,7 +623,7 @@ async fn agent_file_apply(
             .cloned()
             .unwrap_or_default();
         let mut mine = all_mcp
-            .get(&req.agent_id)
+            .get(agent_id)
             .and_then(|v| v.as_object())
             .cloned()
             .unwrap_or_default();
@@ -592,7 +637,7 @@ async fn agent_file_apply(
                 applied.push(id.clone());
             }
         }
-        all_mcp.insert(req.agent_id.clone(), Value::Object(mine));
+        all_mcp.insert(agent_id.to_string(), Value::Object(mine));
         let _ = cfg_store.update(json!({ "agentMcp": all_mcp }));
     }
 
@@ -612,7 +657,7 @@ async fn agent_file_apply(
             .cloned()
             .unwrap_or_default();
         let mut mine: Vec<String> = all_skills
-            .get(&req.agent_id)
+            .get(agent_id)
             .and_then(|v| v.as_array())
             .map(|arr| {
                 arr.iter()
@@ -631,7 +676,7 @@ async fn agent_file_apply(
             }
             applied.push(id.clone());
         }
-        all_skills.insert(req.agent_id.clone(), json!(mine));
+        all_skills.insert(agent_id.to_string(), json!(mine));
         let _ = cfg_store.update(json!({ "agentSkills": all_skills }));
     }
 
@@ -641,7 +686,7 @@ async fn agent_file_apply(
         && let Some(content) = file
             .get("memories")
             .and_then(|v| v.as_str().or_else(|| v.get("content").and_then(|c| c.as_str())))
-        && memory::write_agent_memory(&home, &req.agent_id, content).is_ok()
+        && memory::write_agent_memory(&home, agent_id, content).is_ok()
     {
         applied.push("memories:content".to_string());
     }
@@ -677,13 +722,13 @@ async fn agent_file_apply(
         state.emit("config:changed", val);
     }
 
-    Json(json!({
+    json!({
         "ok": true,
         "applied": applied,
         "skipped": skipped,
         "nextStart": next_start,
         "card": Value::Object(card),
-    }))
+    })
 }
 
 async fn agent_file_export(

@@ -751,6 +751,126 @@ pub fn remove_worktree_sync(repo_dir: &Path, worktree_dir: &Path) {
     }
 }
 
+/// Returns the current branch name in `cwd`, or `None` when detached / non-git.
+pub fn branch_sync(cwd: &Path) -> Option<String> {
+    run_git_sync_in(cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// Returns `true` when `cwd` has uncommitted / untracked changes.
+pub fn status_dirty_sync(cwd: &Path) -> Result<bool, String> {
+    run_git_sync_in(cwd, &["status", "--porcelain"]).map(|s| !s.trim().is_empty())
+}
+
+/// Counts commits on `HEAD` ahead of `base_branch` in `cwd`.
+pub fn commits_ahead_sync(cwd: &Path, base_branch: &str) -> Option<usize> {
+    if !is_safe_rev(base_branch) {
+        return None;
+    }
+    let range = format!("{base_branch}..HEAD");
+    run_git_sync_in(cwd, &["rev-list", "--count", &range])
+        .ok()
+        .and_then(|s| s.trim().parse::<usize>().ok())
+}
+
+/// Returns `true` when the working tree at `HEAD` has no diff against `base_branch`.
+pub fn diff_quiet_sync(cwd: &Path, base_branch: &str) -> Option<bool> {
+    if !is_safe_rev(base_branch) {
+        return None;
+    }
+    run_git_sync_in(cwd, &["diff", "--quiet", base_branch, "HEAD"])
+        .ok()
+        .map(|_| true)
+        .or_else(|| {
+            let out = std::process::Command::new("git")
+                .arg("-c")
+                .arg("protocol.file.allow=never")
+                .args(["diff", "--quiet", base_branch, "HEAD"])
+                .current_dir(cwd)
+                .env("GIT_TERMINAL_PROMPT", "0")
+                .output()
+                .ok()?;
+            match out.status.code() {
+                Some(0) => Some(true),
+                Some(1) => Some(false),
+                _ => None,
+            }
+        })
+}
+
+/// Lists non-empty nested git repositories or gitlinks inside `wt_path`.
+pub fn nested_repos_sync(wt_path: &Path) -> Result<Vec<String>, String> {
+    let mut paths = Vec::new();
+    let stage = run_git_sync_in(wt_path, &["ls-files", "--stage"])?;
+    for line in stage.lines() {
+        if line.starts_with("160000 ")
+            && let Some((_, rel)) = line.split_once('\t')
+        {
+            let full = wt_path.join(rel);
+            if full
+                .read_dir()
+                .is_ok_and(|mut rd| rd.next().is_some())
+            {
+                paths.push(rel.to_string());
+            }
+        }
+    }
+    let status = run_git_sync_in(wt_path, &["status", "--porcelain"])?;
+    for line in status.lines() {
+        let trimmed = line.trim_end();
+        if let Some(rel) = trimmed.strip_prefix("?? ") {
+            let rel_clean = rel.trim_end_matches('/');
+            let cand = wt_path.join(rel_clean);
+            if cand.is_dir() && cand.join(".git").symlink_metadata().is_ok() {
+                paths.push(rel_clean.to_string());
+            }
+        }
+    }
+    Ok(paths)
+}
+
+/// Strictly removes a git worktree via `git worktree remove --force` WITHOUT falling back to
+/// recursive directory deletion on error. Returns `Err((reason, refused))`.
+pub fn try_remove_worktree_strict_sync(
+    repo_dir: &Path,
+    worktree_dir: &Path,
+) -> Result<(), (String, bool)> {
+    let wt_str = worktree_dir.to_string_lossy().into_owned();
+    if let Err(err) = run_git_sync_in(repo_dir, &["worktree", "remove", "--force", &wt_str]) {
+        let refused = err.contains("contains modified or untracked files")
+            || err.contains("Permission denied")
+            || err.contains("submodules");
+        return Err((err, refused));
+    }
+    if worktree_dir.exists() {
+        return Err(("worktree directory still exists".to_string(), false));
+    }
+    Ok(())
+}
+
+/// Deletes `branch` in `repo_dir` only when it has 0 commits ahead of `base_branch`.
+/// Returns `Ok(true)` if deleted, `Ok(false)` if kept because commits remain unmerged.
+pub fn delete_branch_if_merged_sync(
+    repo_dir: &Path,
+    branch: &str,
+    base_branch: &str,
+) -> Result<bool, String> {
+    if !is_safe_rev(branch) || !is_safe_rev(base_branch) || branch == base_branch {
+        return Ok(false);
+    }
+    let range = format!("{base_branch}..{branch}");
+    let ahead = run_git_sync_in(repo_dir, &["rev-list", "--count", &range])
+        .ok()
+        .and_then(|s| s.trim().parse::<usize>().ok());
+    if ahead == Some(0) {
+        run_git_sync_in(repo_dir, &["branch", "-d", branch])?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 /// Stages and commits any dirty changes in `cwd` (used on isolated temp worker teardown).
 pub fn commit_all_sync(cwd: &Path, message: &str) -> Result<bool, String> {
     let status = run_git_sync_in(cwd, &["status", "--porcelain"])?;

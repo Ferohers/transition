@@ -274,6 +274,17 @@ async fn handle_hook(
         }
     }
 
+    let live_hook_clears_sleep = matches!(
+        event_name,
+        "SessionStart"
+            | "PreToolUse"
+            | "PostToolUse"
+            | "UserPromptSubmit"
+            | "PreCompact"
+            | "PostCompact"
+            | "Stop"
+            | "PostInvocation"
+    );
     let next_reg_status = match event_name {
         "PreToolUse" | "PostToolUse" | "UserPromptSubmit" | "PreCompact" | "PostCompact" => {
             Some("working")
@@ -281,37 +292,45 @@ async fn handle_hook(
         "Stop" | "PostInvocation" if !stop_blocked => Some("idle"),
         _ => None,
     };
-    if let Some(st) = next_reg_status {
+    if live_hook_clears_sleep || next_reg_status.is_some() {
         {
             let mut hive = state.hive.lock().unwrap();
-            let _ = hive.patch_agent_field(&eff_agent_id, "status", Some(Value::String(st.to_string())));
-        }
-        let home = state.harness_home();
-        let mut store = state.roster.lock().unwrap();
-        if let Some(mut snap) = store.read(home.as_deref()) {
-            let mut updated = false;
-            for item in &mut snap.agents {
-                if item.get("id").and_then(|v| v.as_str()) == Some(eff_agent_id.as_str())
-                    && let Some(obj) = item.as_object_mut()
-                {
-                    if obj.get("status").and_then(|v| v.as_str()) != Some(st) {
-                        obj.insert("status".to_string(), Value::String(st.to_string()));
-                        updated = true;
-                    }
-                    if st == "idle" {
-                        if obj.get("action").and_then(|v| v.as_str()) != Some("idle") {
-                            obj.insert("action".to_string(), Value::String("idle".to_string()));
-                            updated = true;
-                        }
-                        if obj.remove("carrying").is_some() {
-                            updated = true;
-                        }
-                    }
-                    break;
-                }
+            if live_hook_clears_sleep {
+                let _ = hive.patch_agent_field(&eff_agent_id, "sleeping", Some(Value::Bool(false)));
+                let _ = hive.patch_agent_field(&eff_agent_id, "stopped", Some(Value::Bool(false)));
             }
-            if updated {
-                let _ = store.write(home.as_deref(), &snap);
+            if let Some(st) = next_reg_status {
+                let _ = hive.patch_agent_field(&eff_agent_id, "status", Some(Value::String(st.to_string())));
+            }
+        }
+        if let Some(st) = next_reg_status {
+            let home = state.harness_home();
+            let mut store = state.roster.lock().unwrap();
+            if let Some(mut snap) = store.read(home.as_deref()) {
+                let mut updated = false;
+                for item in &mut snap.agents {
+                    if item.get("id").and_then(|v| v.as_str()) == Some(eff_agent_id.as_str())
+                        && let Some(obj) = item.as_object_mut()
+                    {
+                        if obj.get("status").and_then(|v| v.as_str()) != Some(st) {
+                            obj.insert("status".to_string(), Value::String(st.to_string()));
+                            updated = true;
+                        }
+                        if st == "idle" {
+                            if obj.get("action").and_then(|v| v.as_str()) != Some("idle") {
+                                obj.insert("action".to_string(), Value::String("idle".to_string()));
+                                updated = true;
+                            }
+                            if obj.remove("carrying").is_some() {
+                                updated = true;
+                            }
+                        }
+                        break;
+                    }
+                }
+                if updated {
+                    let _ = store.write(home.as_deref(), &snap);
+                }
             }
         }
     }
@@ -1077,9 +1096,216 @@ fn worker_history_row(
     })
 }
 
+enum WorktreeFinalizeOutcome {
+    NotGit,
+    Removed {
+        branch: Option<String>,
+        ahead: Option<usize>,
+        branch_deleted: bool,
+    },
+    Preserved {
+        branch: String,
+        detail: String,
+        reason: String,
+        refused: bool,
+    },
+}
+
+fn finalize_worker_worktree(
+    wt_path: &std::path::Path,
+    base_branch: &str,
+    worker_id: &str,
+    result: &str,
+) -> WorktreeFinalizeOutcome {
+    if !md_git::is_repo_sync(wt_path) {
+        return WorktreeFinalizeOutcome::NotGit;
+    }
+    let branch = md_git::branch_sync(wt_path).unwrap_or_else(|| "(detached)".to_string());
+    let detached = branch == "(detached)";
+    let own_branch = !detached && branch != base_branch;
+    let expected_branch = format!("temp/{worker_id}");
+    let dirty_res = md_git::status_dirty_sync(wt_path);
+    let dirty = dirty_res.as_ref().copied().unwrap_or(true);
+    let ahead = md_git::commits_ahead_sync(wt_path, base_branch);
+    let ahead_str = ahead
+        .map(|n| n.to_string())
+        .unwrap_or_else(|| "unknown".to_string());
+    let detail = format!("dirty={dirty}, commitsAheadOf({base_branch})={ahead_str}");
+
+    if dirty {
+        if dirty_res.is_err() || !own_branch || branch != expected_branch {
+            return WorktreeFinalizeOutcome::Preserved {
+                branch,
+                detail,
+                reason: "it holds uncommitted files and is on no branch of its own to commit them to"
+                    .to_string(),
+                refused: false,
+            };
+        }
+        if let Err(err) =
+            md_git::commit_all_sync(wt_path, &format!("Temp {worker_id} ({result})"))
+        {
+            return WorktreeFinalizeOutcome::Preserved {
+                branch,
+                detail,
+                reason: format!("the commit of what it left failed: {err}"),
+                refused: false,
+            };
+        }
+    } else if detached && ahead != Some(0) {
+        return WorktreeFinalizeOutcome::Preserved {
+            branch,
+            detail,
+            reason: "its commits are on no branch".to_string(),
+            refused: false,
+        };
+    }
+
+    match md_git::nested_repos_sync(wt_path) {
+        Err(err) => {
+            return WorktreeFinalizeOutcome::Preserved {
+                branch,
+                detail,
+                reason: format!("its tree could not be read for a nested repository: {err}"),
+                refused: false,
+            };
+        }
+        Ok(paths) if !paths.is_empty() => {
+            return WorktreeFinalizeOutcome::Preserved {
+                branch,
+                detail,
+                reason: format!(
+                    "a nested repository is in its tree at {}; its files are in the folder alone",
+                    paths[0]
+                ),
+                refused: false,
+            };
+        }
+        Ok(_) => {}
+    }
+
+    let Some(main_repo) = md_git::main_repo_sync(wt_path).filter(|r| r != wt_path) else {
+        return WorktreeFinalizeOutcome::NotGit;
+    };
+    if let Err((err, refused)) = md_git::try_remove_worktree_strict_sync(&main_repo, wt_path) {
+        return WorktreeFinalizeOutcome::Preserved {
+            branch,
+            detail,
+            reason: format!("the folder could not be removed: {err}"),
+            refused,
+        };
+    }
+    let post_ahead = md_git::commits_ahead_sync(&main_repo, base_branch).or(ahead);
+    let branch_deleted = if own_branch {
+        md_git::delete_branch_if_merged_sync(&main_repo, &branch, base_branch).unwrap_or(false)
+    } else {
+        false
+    };
+    WorktreeFinalizeOutcome::Removed {
+        branch: own_branch.then_some(branch),
+        ahead: post_ahead,
+        branch_deleted,
+    }
+}
+
+fn send_worker_inform(state: &AppState, to: &str, subject: &str, body: &str) {
+    let sent_ok = state
+        .hive
+        .lock()
+        .unwrap()
+        .send_message(
+            serde_json::json!({
+                "to": to,
+                "act": "inform",
+                "subject": subject,
+                "body": body,
+            }),
+            "temps",
+        )
+        .is_ok();
+    if sent_ok {
+        deliver_or_enqueue_inner(
+            state,
+            to,
+            format!("[HIVE inform from temps] {subject}\n{body}"),
+            None,
+            true,
+        );
+    }
+}
+
+fn gc_preserved_worktrees(state: &AppState) {
+    let entries: Vec<(String, crate::state::PreservedWorktree)> = state
+        .preserved_worktrees
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    if entries.is_empty() {
+        return;
+    }
+    let live_ids: std::collections::HashSet<String> = state
+        .workers
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|w| w.worker_id.clone())
+        .collect();
+
+    for (key, entry) in entries {
+        if live_ids.contains(&entry.worker_id) {
+            continue;
+        }
+        let wt = std::path::Path::new(&entry.wt_path);
+        if !wt.exists() {
+            state.preserved_worktrees.lock().unwrap().remove(&key);
+            continue;
+        }
+        if entry.refused {
+            continue;
+        }
+        let dirty = md_git::status_dirty_sync(wt).unwrap_or(true);
+        if dirty {
+            continue;
+        }
+        let ahead_zero = md_git::commits_ahead_sync(wt, &entry.base_branch) == Some(0);
+        let identical = md_git::diff_quiet_sync(wt, &entry.base_branch) == Some(true);
+        if !ahead_zero && !identical {
+            continue;
+        }
+        let Some(main_repo) = md_git::main_repo_sync(wt).filter(|r| r != wt) else {
+            continue;
+        };
+        if let Err((err, refused)) = md_git::try_remove_worktree_strict_sync(&main_repo, wt) {
+            if refused && let Some(rec) = state.preserved_worktrees.lock().unwrap().get_mut(&key) {
+                rec.refused = true;
+                rec.reason = err;
+            }
+            continue;
+        }
+        let _ = md_git::delete_branch_if_merged_sync(&main_repo, &entry.branch, &entry.base_branch);
+        state.preserved_worktrees.lock().unwrap().remove(&key);
+        let recip = if entry.requested_by.is_empty() {
+            "god"
+        } else {
+            entry.requested_by.as_str()
+        };
+        send_worker_inform(
+            state,
+            recip,
+            &format!("[worker worktree reclaimed] {}", entry.worker_id),
+            &format!(
+                "Preserved worktree {} for {} had no unintegrated changes left relative to {} and was cleaned up.",
+                entry.wt_path, entry.worker_id, entry.base_branch
+            ),
+        );
+    }
+}
+
 fn finish_worker_record(
     state: &AppState,
-    w: WorkerRecord,
+    mut w: WorkerRecord,
     result: &str,
     kill_pty: bool,
     done_body: Option<&str>,
@@ -1094,25 +1320,106 @@ fn finish_worker_record(
         let _ = state.pty.kill(&w.pty_id);
     }
     state.asked_compact.lock().unwrap().forget(&w.worker_id);
-    if let Some(ref wt_path) = w.worktree {
+    if w.template_applied {
+        crate::routes_agent_file::forget_template_temp_rows(state, &w.worker_id);
+    }
+    let recipient = if w.requested_by.is_empty() {
+        "god".to_string()
+    } else {
+        w.requested_by.clone()
+    };
+    let mut clone_where: Option<String> = None;
+    if let Some(ref wt_path) = w.worktree.clone() {
         let p = std::path::Path::new(wt_path);
         if p.is_dir() {
-            if md_git::is_repo_sync(p) {
-                let _ = md_git::commit_all_sync(p, &format!("Temp {} ({result})", w.worker_id));
-                if let Some(main_repo) = md_git::main_repo_sync(p)
-                    && main_repo != p
-                {
-                    md_git::remove_worktree_sync(&main_repo, p);
+            match finalize_worker_worktree(p, &w.base_branch, &w.worker_id, result) {
+                WorktreeFinalizeOutcome::NotGit => {
+                    if p.exists()
+                        && state
+                            .harness_home()
+                            .is_some_and(|h| p.starts_with(h.join("worktrees")))
+                    {
+                        let _ = std::fs::remove_dir_all(p);
+                    }
+                }
+                WorktreeFinalizeOutcome::Removed {
+                    branch,
+                    ahead,
+                    branch_deleted,
+                } => {
+                    if let Some(br) = branch
+                        && !branch_deleted
+                        && ahead != Some(0)
+                    {
+                        clone_where = Some(format!(
+                            "Its worktree was removed and commits remain on branch `{br}` in `{}`.",
+                            w.cwd
+                        ));
+                    }
+                }
+                WorktreeFinalizeOutcome::Preserved {
+                    branch,
+                    detail,
+                    reason,
+                    refused,
+                } => {
+                    let preserved_at = now_ms();
+                    state.preserved_worktrees.lock().unwrap().insert(
+                        wt_path.clone(),
+                        crate::state::PreservedWorktree {
+                            worker_id: w.worker_id.clone(),
+                            wt_path: wt_path.clone(),
+                            orig_cwd: w.cwd.clone(),
+                            base_branch: w.base_branch.clone(),
+                            branch: branch.clone(),
+                            detail: detail.clone(),
+                            reason: reason.clone(),
+                            refused,
+                            requested_by: recipient.clone(),
+                            clone_of: w.clone_of.clone(),
+                            preserved_at,
+                        },
+                    );
+                    w.worktree = Some("preserved".to_string());
+                    let body = if refused {
+                        format!(
+                            "Ephemeral worker {} ended and its worktree was kept because removal was refused: {reason}\nWorktree: {wt_path}\nBranch: {branch}\nState: {detail}\nNo file or folder in it was deleted.",
+                            w.worker_id
+                        )
+                    } else {
+                        format!(
+                            "Ephemeral worker {} ended with unintegrated work, so its worktree was preserved (you are the sole integrator).\nWorktree: {wt_path}\nBranch: {branch}\nState: {detail}\nReason: {reason}\nIt will be auto-reclaimed once its work lands in {}.",
+                            w.worker_id, w.base_branch
+                        )
+                    };
+                    send_worker_inform(
+                        state,
+                        &recipient,
+                        &format!("[worker worktree preserved] {}", w.worker_id),
+                        &body,
+                    );
+                    clone_where = Some(format!(
+                        "Its folder was kept, on branch `{branch}`: {wt_path}"
+                    ));
                 }
             }
-            if p.exists()
-                && state
-                    .harness_home()
-                    .is_some_and(|h| p.starts_with(h.join("worktrees")))
-            {
-                let _ = std::fs::remove_dir_all(p);
-            }
         }
+    }
+    if result == "done"
+        && let Some(ref clone_src) = w.clone_of
+        && clone_src != &recipient
+    {
+        let summary = done_body.map(str::trim).filter(|b| !b.is_empty()).unwrap_or("(none given)");
+        let where_line = clone_where.as_deref().unwrap_or("Its worktree was removed.");
+        send_worker_inform(
+            state,
+            clone_src,
+            &format!("A temp cloned from you is done: {}", w.worker_id),
+            &format!(
+                "The temp {} was cloned from you for a job {recipient} gave it, and it reported done.\n\nIts summary: {summary}\n\n{where_line}",
+                w.worker_id
+            ),
+        );
     }
     let now = now_ms();
     {
@@ -1439,13 +1746,25 @@ async fn workers_list(State(state): State<AppState>) -> Json<Value> {
 
     state.sync_hive_home();
     let reg = state.hive.lock().unwrap().registry();
-    let mut preserved = Vec::new();
+    let mut preserved: Vec<Value> = state
+        .preserved_worktrees
+        .lock()
+        .unwrap()
+        .values()
+        .filter_map(|p| serde_json::to_value(p).ok())
+        .collect();
     if let Some(agents) = reg.get("agents").and_then(|v| v.as_object()) {
         for (aid, info) in agents {
             let is_temp = info.get("isTemp").and_then(|v| v.as_bool()).unwrap_or(false)
                 || aid.starts_with("worker-");
             let archived = info.get("archived").and_then(|v| v.as_bool()).unwrap_or(false);
-            if is_temp && !archived && !live_ids.contains(aid) {
+            if is_temp
+                && !archived
+                && !live_ids.contains(aid)
+                && !preserved
+                    .iter()
+                    .any(|p| p.get("workerId").and_then(|v| v.as_str()) == Some(aid.as_str()))
+            {
                 preserved.push(serde_json::json!({
                     "workerId": aid,
                     "name": info.get("name").and_then(|v| v.as_str()).unwrap_or(aid),
@@ -1485,6 +1804,134 @@ async fn worker_stop(
     finish_worker_record(&state, w, "stopped", true, None);
     crate::hive_bootstrap::sync_fleet_json(&state);
     Json(serde_json::json!({ "ok": true }))
+}
+
+fn spawn_request_origin(req: &Value) -> Option<&str> {
+    req.get("origin")
+        .and_then(|v| v.as_str())
+        .filter(|s| matches!(*s, "slack" | "inbound"))
+}
+
+fn spawn_request_id(req: &Value, fname: &str) -> String {
+    let raw_id = req
+        .get("id")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| fname.trim_end_matches(".json"));
+    let slug: String = raw_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .collect();
+    let stripped = slug.strip_prefix("worker-").unwrap_or(&slug);
+    if stripped.is_empty() {
+        "temp".to_string()
+    } else {
+        stripped.to_string()
+    }
+}
+
+fn temp_id_filed(dirs: &[(PathBuf, String)], req_id: &str) -> bool {
+    let file = format!("{req_id}.json");
+    dirs.iter()
+        .any(|(d, _)| d.join(".done").join(&file).is_file() || d.join(".failed").join(&file).is_file())
+}
+
+fn try_send_inbound_fallback(state: &AppState, req: &Value, reason: &str) -> bool {
+    if spawn_request_origin(req).is_none() {
+        return false;
+    }
+    let Some(fb) = req.get("fallback") else {
+        return false;
+    };
+    let subject = fb.get("subject").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let body = fb.get("body").and_then(|v| v.as_str()).unwrap_or("").trim();
+    if subject.is_empty() && body.is_empty() {
+        return false;
+    }
+    let sender = req
+        .get("source")
+        .and_then(|v| v.as_str())
+        .filter(|s| matches!(*s, "slack" | "webhook" | "mission" | "stapler" | "teammate"))
+        .unwrap_or("temps");
+    let full_subj = if subject.is_empty() {
+        "[inbound fallback]".to_string()
+    } else {
+        subject.to_string()
+    };
+    let full_body = format!("{body}\n\n[Note] Temp fallback triggered: {reason}");
+    let ok = state
+        .hive
+        .lock()
+        .unwrap()
+        .send_message(
+            serde_json::json!({
+                "to": "god",
+                "act": "request",
+                "subject": full_subj,
+                "body": full_body,
+            }),
+            sender,
+        )
+        .is_ok();
+    if ok {
+        deliver_or_enqueue_inner(
+            state,
+            "god",
+            format!("[HIVE request from {sender}] {full_subj}\n{full_body}"),
+            None,
+            true,
+        );
+    }
+    ok
+}
+
+fn handle_floor_full_spawn(
+    state: &AppState,
+    dir: &std::path::Path,
+    path: &std::path::Path,
+    fname: &str,
+    requester: &str,
+    max_workers: usize,
+) {
+    let key = path.to_string_lossy().into_owned();
+    let raw = std::fs::read_to_string(path).ok();
+    let req_opt = raw
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<Value>(s).ok());
+    if let Some(ref req) = req_opt
+        && spawn_request_origin(req).is_some()
+        && let Ok(meta) = std::fs::metadata(path)
+        && let Ok(modified) = meta.modified()
+        && let Ok(elapsed) = modified.elapsed()
+        && elapsed >= std::time::Duration::from_secs(300)
+    {
+        let req_id = spawn_request_id(req, fname);
+        let reason = "no free temp slot in 5 minutes; sent to the orchestrator";
+        if try_send_inbound_fallback(state, req, reason) {
+            let failed_dir = dir.join(".failed");
+            let _ = std::fs::create_dir_all(&failed_dir);
+            let _ = std::fs::write(
+                failed_dir.join(format!("{req_id}.json")),
+                serde_json::json!({ "error": reason, "raw": raw.unwrap_or_default() }).to_string(),
+            );
+            let _ = std::fs::remove_file(path);
+            state.waiting_spawn_notices.lock().unwrap().remove(&key);
+            return;
+        }
+    }
+    let first_notice = state.waiting_spawn_notices.lock().unwrap().insert(key);
+    if first_notice {
+        let target = if requester.is_empty() { "god" } else { requester };
+        send_worker_inform(
+            state,
+            target,
+            &format!("[temp queued — floor full] {fname}"),
+            &format!(
+                "Spawn request `{fname}` is waiting in `spawn-requests/` because {max_workers}/{max_workers} temp slots are currently busy. It will start automatically as soon as a worker finishes."
+            ),
+        );
+    }
 }
 
 pub(crate) fn process_spawn_requests(state: &AppState) {
@@ -1528,14 +1975,16 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
             .map(ToString::to_string);
         (allow, max_w, max_per_agent, prov, sub_model)
     };
-    if !allow_temps || max_workers == 0 {
+    if max_workers == 0 {
         return;
     }
 
     let hive_root = home.join("hive");
     let projects_root = hive_root.join("projects");
     let mut dirs = vec![(hive_root.join("spawn-requests"), "god".to_string())];
-    if let Ok(agent_dirs) = std::fs::read_dir(hive_root.join("agents")) {
+    if allow_temps
+        && let Ok(agent_dirs) = std::fs::read_dir(hive_root.join("agents"))
+    {
         for entry in agent_dirs.flatten() {
             let sr = entry.path().join("spawn-requests");
             if sr.is_dir() {
@@ -1544,7 +1993,8 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
         }
     }
 
-    for (dir, requester) in dirs {
+    for i in 0..dirs.len() {
+        let (dir, requester) = dirs[i].clone();
         // Non-god agents are capped by `maxTempsPerAgent` (`0` disables agent-initiated temps).
         if requester != "god" && max_temps_per_agent == 0 {
             continue;
@@ -1560,10 +2010,35 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
         files.sort();
 
         for path in files {
+            let fname = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "req.json".to_string());
+            let raw = match std::fs::read_to_string(&path) {
+                Ok(s) => s,
+                Err(_) => continue,
+            };
+            let parsed_req = serde_json::from_str::<Value>(&raw).ok();
+            let is_inbound = parsed_req
+                .as_ref()
+                .and_then(spawn_request_origin)
+                .is_some();
+            if !allow_temps && !(requester == "god" && is_inbound) {
+                continue;
+            }
             prune_exited_workers(state);
             if state.workers.lock().unwrap().len() >= max_workers {
+                handle_floor_full_spawn(state, &dir, &path, &fname, &requester, max_workers);
+                if requester == "god" {
+                    continue;
+                }
                 return;
             }
+            state
+                .waiting_spawn_notices
+                .lock()
+                .unwrap()
+                .remove(&path.to_string_lossy().into_owned());
             if requester != "god"
                 && state
                     .workers
@@ -1576,14 +2051,6 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
             {
                 break;
             }
-            let fname = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "req.json".to_string());
-            let raw = match std::fs::read_to_string(&path) {
-                Ok(s) => s,
-                Err(_) => continue,
-            };
             let fail_file = |reason: &str| {
                 let failed_dir = dir.join(".failed");
                 let _ = std::fs::create_dir_all(&failed_dir);
@@ -1593,7 +2060,7 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
                 );
                 let _ = std::fs::remove_file(&path);
             };
-            let Ok(req) = serde_json::from_str::<Value>(&raw) else {
+            let Some(req) = parsed_req else {
                 fail_file("invalid JSON in spawn request");
                 continue;
             };
@@ -1606,27 +2073,33 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
                 fail_file("missing required 'objective'");
                 continue;
             }
-            let raw_slug: String = fname
-                .trim_end_matches(".json")
-                .chars()
-                .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
-                .collect();
-            let base_slug = raw_slug.strip_prefix("worker-").unwrap_or(&raw_slug);
-            let base_slug = if base_slug.is_empty() { "temp" } else { base_slug };
-            let mut worker_id = format!("worker-{base_slug}");
-            let mut pty_id = format!("pty-{worker_id}");
-            let mut n = 2usize;
-            while state.pty.info(&pty_id).is_some()
-                || state.workers.lock().unwrap().iter().any(|w| w.worker_id == worker_id)
-            {
-                worker_id = format!("worker-{base_slug}-{n}");
-                pty_id = format!("pty-{worker_id}");
-                n += 1;
+            let base_slug = spawn_request_id(&req, &fname);
+            let worker_id = format!("worker-{base_slug}");
+            let pty_id = format!("pty-{worker_id}");
+            let already_running = state.pty.info(&pty_id).is_some()
+                || state
+                    .workers
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|w| w.worker_id == worker_id);
+            if already_running || temp_id_filed(&dirs, &base_slug) {
+                let reason = format!(
+                    "id already used. An id names one temp for good: {worker_id} is running, or a request under this id is filed in .done or .failed. Write the request again under a new id."
+                );
+                if !try_send_inbound_fallback(state, &req, &reason) {
+                    let target = if requester.is_empty() { "god" } else { requester.as_str() };
+                    send_worker_inform(
+                        state,
+                        target,
+                        "[worker spawn rejected] id already used",
+                        &format!("Spawn-request `{fname}` rejected: {reason}"),
+                    );
+                }
+                fail_file(&reason);
+                continue;
             }
-            let slug = worker_id
-                .strip_prefix("worker-")
-                .unwrap_or(&worker_id)
-                .to_string();
+            let slug = base_slug;
 
             let has_registered_repos = {
                 let mut cfg_store = state.config.lock().unwrap();
@@ -1737,12 +2210,79 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
                     .as_ref()
                     .map(|p| p.to_string_lossy().into_owned())
             });
-            let provider = req
+            let template_file = if clone_meta.is_none() {
+                req.get("agentFile")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .and_then(|tid| crate::routes_catalog::read_template_file(state, tid))
+            } else {
+                None
+            };
+            let tpl_cfg = template_file.as_ref().and_then(|t| t.get("configs"));
+            let explicit_req_cmd = req
+                .get("command")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let explicit_req_prov = req
                 .get("provider")
                 .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let tpl_provider = tpl_cfg
+                .and_then(|c| c.get("provider"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && *s != "custom")
+                .map(ToString::to_string);
+            let tpl_model = tpl_cfg
+                .and_then(|c| c.get("model"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
                 .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
+            let tpl_flags: Vec<String> = if explicit_req_cmd.is_none() && explicit_req_prov.is_none() {
+                tpl_cfg
+                    .and_then(|c| c.get("commandFlags"))
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        let raw_flags: Vec<&str> = arr
+                            .iter()
+                            .filter_map(|v| v.as_str().map(str::trim).filter(|s| !s.is_empty()))
+                            .collect();
+                        let has_model = req
+                            .get("model")
+                            .and_then(|v| v.as_str())
+                            .is_some_and(|s| !s.trim().is_empty())
+                            || tpl_model.is_some();
+                        let mut kept = Vec::new();
+                        let mut skip_next = false;
+                        for fl in raw_flags {
+                            if skip_next {
+                                skip_next = false;
+                                continue;
+                            }
+                            if has_model && matches!(fl, "--model" | "-m") {
+                                skip_next = true;
+                                continue;
+                            }
+                            if has_model && fl.starts_with("--model=") {
+                                continue;
+                            }
+                            kept.push(fl.to_string());
+                        }
+                        kept
+                    })
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+
+            let provider = explicit_req_prov
                 .map(ToString::to_string)
                 .or_else(|| clone_meta.as_ref().and_then(|(_, _, p, _, _)| p.clone()))
+                .or(tpl_provider)
                 .unwrap_or_else(|| default_provider.clone());
             let model_opt = req
                 .get("model")
@@ -1750,13 +2290,9 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .or_else(|| clone_meta.as_ref().and_then(|(_, _, _, m, _)| m.as_deref()))
+                .or(tpl_model.as_deref())
                 .or(default_subagent_model.as_deref());
-            let (cmd_bin, cmd_args, command_str) = match req
-                .get("command")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
+            let (cmd_bin, cmd_args, command_str) = match explicit_req_cmd {
                 Some(raw_cmd) => {
                     let mut parts = raw_cmd.split_whitespace();
                     let bin = parts.next().unwrap_or("claude").to_string();
@@ -1764,7 +2300,12 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
                     (bin, args, raw_cmd.to_string())
                 }
                 None => {
-                    let (bin, args) = provider_default_command(&provider, model_opt);
+                    let (bin, mut args) = provider_default_command(&provider, model_opt);
+                    for fl in tpl_flags {
+                        if !args.contains(&fl) {
+                            args.push(fl);
+                        }
+                    }
                     let full = if args.is_empty() {
                         bin.clone()
                     } else {
@@ -1773,13 +2314,38 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
                     (bin, args, full)
                 }
             };
+            let template_name = template_file
+                .as_ref()
+                .and_then(|t| t.get("name"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
             let name = req
                 .get("name")
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.is_empty())
                 .map(ToString::to_string)
                 .or_else(|| clone_meta.as_ref().map(|(_, sname, _, _, _)| format!("{sname} (temp)")))
+                .or_else(|| template_name.map(|tname| format!("{tname} (temp)")))
                 .unwrap_or_else(|| worker_id.clone());
+
+            let template_applied = if let Some(ref tpl) = template_file {
+                let accept = crate::routes_agent_file::collect_template_accept_ids(state, tpl);
+                if accept.is_empty() {
+                    false
+                } else {
+                    let _ = crate::routes_agent_file::apply_agent_file_sync(
+                        state,
+                        &worker_id,
+                        tpl,
+                        &accept,
+                    );
+                    true
+                }
+            } else {
+                false
+            };
 
             let mut spawn_opts = SpawnOptions {
                 id: pty_id.clone(),
@@ -1815,6 +2381,9 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
                 res.ok.then_some(()).ok_or_else(|| res.error.unwrap_or_else(|| "spawn failed".to_string()))
             });
             if let Err(error) = started {
+                if template_applied {
+                    crate::routes_agent_file::forget_template_temp_rows(state, &worker_id);
+                }
                 if let Some(ref wt) = created_worktree {
                     md_git::remove_worktree_sync(&base_cwd, wt);
                 }
@@ -1833,6 +2402,14 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
             entry.insert("id".to_string(), Value::String(worker_id.clone()));
             entry.insert("name".to_string(), Value::String(name.clone()));
             entry.insert("role".to_string(), Value::String("temp".to_string()));
+            if let Some(goal) = tpl_cfg
+                .and_then(|c| c.get("goal"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                entry.insert("goal".to_string(), Value::String(goal.to_string()));
+            }
             entry.insert("provider".to_string(), Value::String(provider.clone()));
             entry.insert("cwd".to_string(), Value::String(cwd_path.to_string_lossy().into_owned()));
             entry.insert("isTemp".to_string(), Value::Bool(true));
@@ -1915,6 +2492,8 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
                     .and_then(|v| v.as_str())
                     .map(ToString::to_string),
                 requested_by: requester.clone(),
+                clone_of: clone_of.map(ToString::to_string),
+                template_applied,
             });
 
             crate::hive_bootstrap::sync_fleet_json(state);
@@ -2352,8 +2931,28 @@ fn run_context_trigger_tick(
             if snap.limit == 0 || snap.tokens == 0 {
                 continue;
             }
-            let provider = agents_map
-                .and_then(|m| m.get(&aid))
+            let agent_entry = agents_map.and_then(|m| m.get(&aid));
+            if agent_entry
+                .and_then(|a| a.get("sleeping"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+            {
+                continue;
+            }
+            let pty_id = format!("pty-{aid}");
+            let Some(pty_info) = state.pty.info(&pty_id) else {
+                continue;
+            };
+            let compacting = state.hooks.proof.lock().unwrap().compact_running_since(
+                &aid,
+                pty_info.started_at,
+                md_pty::submitter::COMPACT_WAIT_MAX_MS,
+                now,
+            ) > 0;
+            if compacting {
+                continue;
+            }
+            let provider = agent_entry
                 .and_then(|a| a.get("provider"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("claude");
@@ -2865,6 +3464,9 @@ pub fn spawn_hive_poller(state: AppState) {
             if ticks.is_multiple_of(20) {
                 run_codex_size_beat(&state);
             }
+            if ticks.is_multiple_of(80) {
+                gc_preserved_worktrees(&state);
+            }
         }
     });
 }
@@ -2948,6 +3550,11 @@ fn wake_agent_pty(state: &AppState, agent_id: &str, info: &Map<String, Value>) -
     let res = state.pty.spawn(spawn_opts);
     if !res.ok {
         return false;
+    }
+    {
+        let mut hive = state.hive.lock().unwrap();
+        let _ = hive.patch_agent_field(agent_id, "sleeping", Some(Value::Bool(false)));
+        let _ = hive.patch_agent_field(agent_id, "stopped", Some(Value::Bool(false)));
     }
     state.ended_agents.lock().unwrap().remove(agent_id);
     state.emit(
@@ -3224,6 +3831,63 @@ fn inform_god_hire(state: &AppState, subject: &str, body: &str) {
     }
 }
 
+fn hire_repeat_key(val: &Value) -> (String, String) {
+    let name = val
+        .get("name")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("")
+        .to_lowercase();
+    let cfg = val.get("configs").and_then(|v| v.as_object());
+    let role = cfg
+        .and_then(|c| c.get("role"))
+        .or_else(|| val.get("role"))
+        .or_else(|| cfg.and_then(|c| c.get("description")))
+        .or_else(|| val.get("description"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("")
+        .to_lowercase();
+    (name, role)
+}
+
+fn added_before_hire(dir: &std::path::Path, reg: &Value, incoming: &Value) -> Option<String> {
+    let target = hire_repeat_key(incoming);
+    if target.0.is_empty() {
+        return None;
+    }
+    let done_dir = dir.join(".done");
+    let rd = std::fs::read_dir(&done_dir).ok()?;
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if !p.is_file() || p.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let Ok(txt) = std::fs::read_to_string(&p) else {
+            continue;
+        };
+        let Ok(was) = serde_json::from_str::<Value>(&txt) else {
+            continue;
+        };
+        let Some(agent_id) = was.get("agentId").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let Some(agent) = reg.get("agents").and_then(|a| a.get(agent_id)) else {
+            continue;
+        };
+        if agent.get("archived").and_then(|v| v.as_bool()).unwrap_or(false) {
+            continue;
+        }
+        let Some(prev_req) = was.get("request") else {
+            continue;
+        };
+        if hire_repeat_key(prev_req) == target {
+            return Some(agent_id.to_string());
+        }
+    }
+    None
+}
+
 pub(crate) fn process_hire_requests(state: &AppState) {
     let Some(home) = state.harness_home() else {
         return;
@@ -3303,7 +3967,7 @@ pub(crate) fn process_hire_requests(state: &AppState) {
             .extra
             .get("orchestratorMayAddLasting")
             .and_then(|v| v.as_bool())
-            .unwrap_or(false);
+            .unwrap_or(true);
         (may, cfg.registered_repos)
     };
     if !may_add
@@ -3386,6 +4050,20 @@ pub(crate) fn process_hire_requests(state: &AppState) {
     }
 
     let reg = state.hive.lock().unwrap().registry();
+    if let Some(before) = added_before_hire(&dir, &reg, &raw_val) {
+        let err = format!(
+            "{name} with this role is already here as {before}, from an earlier request, so this one was not run. To add another, give it a different name."
+        );
+        file_hire_result(
+            &dir,
+            &file,
+            ".failed",
+            &fname,
+            &serde_json::json!({ "error": err, "request": raw_val }),
+        );
+        inform_god_hire(state, &format!("Hire request {req_id} rejected"), &err);
+        return;
+    }
     let base_id = project_folder_name(name);
     let mut agent_id = base_id.clone();
     let mut n = 2usize;
@@ -3456,15 +4134,30 @@ pub(crate) fn process_hire_requests(state: &AppState) {
 
     let mut card = serde_json::Map::new();
     card.insert("name".to_string(), Value::String(name.to_string()));
-    if let Some(c) = cfg_obj.and_then(|v| v.as_object()) {
+    let src_obj = cfg_obj
+        .and_then(|v| v.as_object())
+        .or_else(|| raw_val.as_object());
+    if let Some(c) = src_obj {
         for key in ["role", "goal", "character", "accent", "provider", "model", "commandFlags", "capabilities"] {
-            if let Some(val) = c.get(key)
+            let val = c.get(key).or_else(|| raw_val.get(key));
+            if let Some(val) = val
                 && !val.is_null()
             {
                 card.insert(key.to_string(), val.clone());
             }
         }
-        let isolate = c.get("isolate").and_then(|v| v.as_bool()).unwrap_or(true);
+        // `munder-difflin/hire@1` uses flat `description` for the agent's role.
+        if !card.contains_key("role")
+            && let Some(desc) = c.get("description").or_else(|| raw_val.get("description"))
+            && !desc.is_null()
+        {
+            card.insert("role".to_string(), desc.clone());
+        }
+        let isolate = c
+            .get("isolate")
+            .or_else(|| raw_val.get("isolate"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
         card.insert("isolate".to_string(), Value::Bool(isolate));
     } else {
         card.insert("isolate".to_string(), Value::Bool(true));
@@ -3727,6 +4420,8 @@ mod tests {
             file_share: std::sync::Arc::new(std::sync::Mutex::new(md_integrations::file_share::FileShareRegistry::new())),
             workers: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
             workers_history: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            preserved_worktrees: std::sync::Arc::new(std::sync::Mutex::new(HashMap::new())),
+            waiting_spawn_notices: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),
             ended_agents: std::sync::Arc::new(std::sync::Mutex::new(HashMap::new())),
             integrations_activity: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
             hire_runner_ready: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),

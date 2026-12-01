@@ -389,7 +389,10 @@ pub fn submit_encoding_for(provider: &str, text: &str) -> SubmitEncoding {
         };
     }
     let codex_line = provider == "codex" && !text.is_empty();
-    if provider == "antigravity" || (!codex_line && !text.contains('\n') && !text.contains('\r')) {
+    let opencode_slash = provider == "opencode" && slash;
+    if provider == "antigravity"
+        || (!codex_line && !opencode_slash && !text.contains('\n') && !text.contains('\r'))
+    {
         return SubmitEncoding {
             payload: text.to_string(),
             key: "\r",
@@ -951,6 +954,17 @@ impl PtySubmitter {
                         false,
                     ));
                 }
+                if compacting {
+                    return Ok(make_res(
+                        "held",
+                        "none",
+                        0,
+                        Some("compacting"),
+                        true,
+                        false,
+                        false,
+                    ));
+                }
                 break;
             }
             tokio::time::sleep(Duration::from_millis(self.timings.ready_poll_ms)).await;
@@ -1381,6 +1395,7 @@ mod tests {
         activity_at: Mutex<u64>,
         ask: Mutex<bool>,
         turn_open_flag: Mutex<bool>,
+        compacting_since: Mutex<u64>,
     }
 
     impl MockHooks {
@@ -1390,6 +1405,7 @@ mod tests {
                 activity_at: Mutex::new(0),
                 ask: Mutex::new(false),
                 turn_open_flag: Mutex::new(false),
+                compacting_since: Mutex::new(0),
             }
         }
     }
@@ -1417,7 +1433,7 @@ mod tests {
             *self.ask.lock().unwrap()
         }
         fn compact_running_since(&self, _: &str, _: u64, _: u64, _: u64) -> u64 {
-            0
+            *self.compacting_since.lock().unwrap()
         }
         fn turn_open(&self, _agent_id: &str, _now_ms: u64) -> bool {
             *self.turn_open_flag.lock().unwrap()
@@ -1713,6 +1729,11 @@ Trust  New hook - review required";
         let agy = submit_encoding_for("antigravity", "/clear");
         assert_eq!(agy.payload, "/clear ");
         assert!(agy.slash);
+
+        let oc_slash = submit_encoding_for("opencode", "/compact");
+        assert!(oc_slash.bracketed);
+        assert!(oc_slash.slash);
+        assert_eq!(oc_slash.key, "\r");
     }
 
     #[tokio::test]
@@ -1823,5 +1844,53 @@ Trust  New hook - review required";
         let smart = "\x1b[2JYou\u{2019}ve used today\u{2019}s free  messages.\r\nThey reset at 7:05 PM.";
         assert_eq!(credit_exhausted_in_tail(smart).as_deref(), Some("7:05 pm"));
         assert_eq!(credit_exhausted_in_tail("nothing about credits here"), None);
+    }
+
+    #[tokio::test]
+    async fn holds_submission_while_compacting_past_ready_deadline() {
+        let mgr = PtyManager::new();
+        mgr.spawn(SpawnOptions {
+            id: "pty-compact".into(),
+            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            command: "/bin/sh".into(),
+            args: vec!["-c".into(), "echo ready; sleep 5".into()],
+            cols: Some(80),
+            rows: Some(24),
+            env: HashMap::new(),
+            shell_script: None,
+            provider: None,
+            resume: None,
+            hive: None,
+        });
+        tokio::time::sleep(Duration::from_millis(60)).await;
+
+        let submitter = PtySubmitter::with_timings(mgr.clone(), SubmitTimings::fast_for_test());
+        let hooks = MockHooks::new();
+        *hooks.compacting_since.lock().unwrap() = 1;
+
+        let res = submitter
+            .submit_with_context(
+                PtySubmitRequest {
+                    pty_id: "pty-compact".into(),
+                    agent_id: Some("compact-agent".into()),
+                    provider: "opencode".into(),
+                    text: "continue research".into(),
+                    source: "queue".into(),
+                    settle_ms: None,
+                    press_only: false,
+                    idle: None,
+                    ref_id: None,
+                },
+                None,
+                &hooks,
+                |_| {},
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(res.outcome, "held");
+        assert!(res.behind);
+        assert_eq!(res.reason.as_deref(), Some("compacting"));
+        let _ = mgr.kill("pty-compact");
     }
 }

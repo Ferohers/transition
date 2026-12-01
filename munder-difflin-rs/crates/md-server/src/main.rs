@@ -1540,6 +1540,8 @@ async fn main() -> anyhow::Result<()> {
         file_share: Arc::new(Mutex::new(md_integrations::file_share::FileShareRegistry::new())),
         workers,
         workers_history: Arc::new(Mutex::new(workers_history)),
+        preserved_worktrees: Arc::new(Mutex::new(HashMap::new())),
+        waiting_spawn_notices: Arc::new(Mutex::new(std::collections::HashSet::new())),
         ended_agents,
         integrations_activity: Arc::new(Mutex::new(Vec::new())),
         hire_runner_ready: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -1662,6 +1664,8 @@ mod tests {
             file_share: Arc::new(Mutex::new(md_integrations::file_share::FileShareRegistry::new())),
             workers: Arc::new(Mutex::new(Vec::new())),
             workers_history: Arc::new(Mutex::new(Vec::new())),
+            preserved_worktrees: Arc::new(Mutex::new(HashMap::new())),
+            waiting_spawn_notices: Arc::new(Mutex::new(std::collections::HashSet::new())),
             ended_agents: Arc::new(Mutex::new(HashMap::new())),
             integrations_activity: Arc::new(Mutex::new(Vec::new())),
             hire_runner_ready: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -4215,6 +4219,44 @@ mod tests {
             .iter()
             .any(|m| m["subject"].as_str().unwrap_or("").contains("Designer")));
 
+        // Flat `munder-difflin/hire@1` hire request maps `description` -> `card.role` and top-level fields.
+        let mut flat_rx = state.events_tx.subscribe();
+        std::fs::write(
+            hr_dir.join("add-researcher.json"),
+            r#"{"spec":"munder-difflin/hire@1","name":"Researcher","description":"Market analyst","goal":"Cite every claim","provider":"opencode","character":"oscar","accent":"peach","isolate":false}"#,
+        )
+        .unwrap();
+        routes_hive::process_hire_requests(&state);
+        let mut flat_card: Option<serde_json::Value> = None;
+        while let Ok(ev) = flat_rx.try_recv() {
+            if ev.channel == "hire:request" && ev.payload["agentId"] == "researcher" {
+                flat_card = Some(ev.payload["card"].clone());
+            }
+        }
+        let flat_card = flat_card.expect("flat hire:request emitted");
+        assert_eq!(flat_card["role"], "Market analyst");
+        assert_eq!(flat_card["goal"], "Cite every claim");
+        assert_eq!(flat_card["provider"], "opencode");
+        assert_eq!(flat_card["character"], "oscar");
+        assert_eq!(flat_card["accent"], "peach");
+        assert_eq!(flat_card["isolate"], false);
+
+        let _ = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/hive/hire-done")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"reqId":"add-researcher","answer":{"ok":true,"provider":"opencode"}}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(hr_dir.join(".done/add-researcher.json").is_file());
+
         let _ = state.pty.kill("pty-god");
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -5776,5 +5818,207 @@ mod tests {
         }
         assert!(!elsewhere.join("child").exists());
         assert!(!home.join("hive/outside").exists());
+    }
+
+    #[tokio::test]
+    async fn spawn_requests_agent_file_floor_full_preserved_wt_and_hire_guard_work() {
+        let root = std::env::temp_dir().join(format!("md-parity-{}", uuid::Uuid::new_v4()));
+        let home_dir = root.join("HarnessParity");
+        let hive_root = home_dir.join("hive");
+        std::fs::create_dir_all(hive_root.join("spawn-requests")).unwrap();
+        std::fs::create_dir_all(hive_root.join("hire-requests/.done")).unwrap();
+        let state = test_state(&root);
+        let app = build_router(state.clone());
+
+        // 1. Update harnessHome + maxConcurrentWorkers=1 + orchestratorMaySpawn=false
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri("/api/v1/config")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "harnessHome": home_dir.to_string_lossy(),
+                            "orchestratorMaySpawn": false,
+                            "maxConcurrentWorkers": 1
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        // Write a custom user template for agentFile testing
+        let tpl_dir = crate::routes_agent_file::user_templates_dir(&state);
+        std::fs::create_dir_all(&tpl_dir).unwrap();
+        std::fs::write(
+            tpl_dir.join("brand-critic.agent.json"),
+            serde_json::json!({
+                "name": "Brand Critic",
+                "configs": {
+                    "role": "Critiques brand assets",
+                    "goal": "Review typography and pixel art faithfulness",
+                    "provider": "opencode"
+                },
+                "skills": { "catalog": ["today"] },
+                "memories": { "content": "Always verify brand contrast." }
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        // Ensure god exists + fleet.json + hive/bin scripts
+        let mut agents = vec![serde_json::json!({"id":"god","isGod":true,"name":"Altan","provider":"claude","status":"idle","action":"idle","cwd":home_dir})];
+        state.hive.lock().unwrap().sync_roster(&agents, &[]).unwrap();
+        crate::hive_bootstrap::sync_fleet_json(&state);
+        assert!(hive_root.join("bin/md-memory").is_file());
+        assert!(hive_root.join("bin/md-memory-gate.py").is_file());
+        assert!(hive_root.join("bin/md-limits").is_file());
+        assert!(hive_root.join("bin/md-models").is_file());
+
+        // Check /api/v1/usage/limits?format=text and /api/v1/models?format=text
+        let lim_txt = app
+            .clone()
+            .oneshot(Request::builder().uri("/api/v1/usage/limits?format=text").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(lim_txt.status(), StatusCode::OK);
+        let lim_body = String::from_utf8(axum::body::to_bytes(lim_txt.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap();
+        assert!(lim_body.contains("Usage limits on this computer"));
+
+        let mod_txt = app
+            .clone()
+            .oneshot(Request::builder().uri("/api/v1/models?format=text").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(mod_txt.status(), StatusCode::OK);
+        let mod_body = String::from_utf8(axum::body::to_bytes(mod_txt.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap();
+        assert!(mod_body.contains("Engines & models on this computer"));
+
+        // 2. While orchestratorMaySpawn=false, regular request stays queued, inbound request spawns with agentFile!
+        std::fs::write(
+            hive_root.join("spawn-requests/regular.json"),
+            serde_json::json!({ "objective": "Regular paused", "command": "/bin/sleep 30" }).to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            hive_root.join("spawn-requests/inbound-critic.json"),
+            serde_json::json!({
+                "origin": "inbound",
+                "agentFile": "brand-critic",
+                "objective": "Audit pixel logo",
+                "command": "/bin/sleep 30"
+            })
+            .to_string(),
+        )
+        .unwrap();
+        routes_hive::process_spawn_requests(&state);
+        assert!(hive_root.join("spawn-requests/regular.json").is_file());
+        assert!(hive_root.join("spawn-requests/.done/inbound-critic.json").is_file());
+
+        // Template applied name, goal, memory, and skills
+        let reg = state.hive.lock().unwrap().registry();
+        assert_eq!(reg["agents"]["worker-inbound-critic"]["name"], "Brand Critic (temp)");
+        assert_eq!(reg["agents"]["worker-inbound-critic"]["goal"], "Review typography and pixel art faithfulness");
+        assert!(
+            std::fs::read_to_string(hive_root.join("agents/worker-inbound-critic/memory.md"))
+                .unwrap()
+                .contains("Always verify brand contrast.")
+        );
+
+        // 3. Re-enable spawn while floor is full (maxConcurrentWorkers=1) -> regular stays queued and god gets floor-full notice
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri("/api/v1/config")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"orchestratorMaySpawn":true}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        routes_hive::process_spawn_requests(&state);
+        assert!(hive_root.join("spawn-requests/regular.json").is_file());
+        let god_inbox = state.hive.lock().unwrap().inbox("god");
+        assert!(god_inbox.iter().any(|m| m["subject"].as_str().unwrap_or("").contains("floor full")));
+
+        // 4. Reused spawn-request ID in .done rejects cleanly to .failed
+        std::fs::write(
+            hive_root.join("spawn-requests/dup-after-free.json"),
+            serde_json::json!({ "id": "inbound-critic", "objective": "Duplicate id", "command": "/bin/sh -c true" }).to_string(),
+        )
+        .unwrap();
+        // Release worker first so floor has a slot, then test detached worktree preservation!
+        let wt_dir = home_dir.join("worktrees/worker-inbound-critic");
+        assert!(wt_dir.is_dir());
+        std::fs::write(wt_dir.join("untracked.txt"), "keep me").unwrap();
+        let _ = std::process::Command::new("git")
+            .args(["checkout", "--detach"])
+            .current_dir(&wt_dir)
+            .output()
+            .unwrap();
+        let stop_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/workers/worker-inbound-critic/stop")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(stop_res.status(), StatusCode::OK);
+        assert!(wt_dir.is_dir(), "detached dirty worktree must be preserved");
+        assert!(!state.preserved_worktrees.lock().unwrap().is_empty());
+
+        // Now slot is free; dup id rejects to .failed
+        routes_hive::process_spawn_requests(&state);
+        assert!(hive_root.join("spawn-requests/.failed/dup-after-free.json").is_file());
+
+        // 5. Enriched LIVE ROSTER includes active telemetry & snapshot age for god
+        let mut live_agents = agents.clone();
+        live_agents[0]["sleeping"] = serde_json::json!(true);
+        state.hive.lock().unwrap().sync_roster(&live_agents, &[]).unwrap();
+        let _ = state.hive.lock().unwrap().send_message(
+            serde_json::json!({"to":"god","act":"inform","subject":"hi","body":"ping"}),
+            "copywriter-1",
+        );
+        state.hooks.last_active_ts_by_id.lock().unwrap().insert("god".to_string(), 1);
+        crate::hive_bootstrap::sync_fleet_json(&state);
+        let (_, _, _, roster_ctx) = crate::hive_bootstrap::build_hook_context_for_agent(&state, "god");
+        let rctx = roster_ctx.expect("god should receive LIVE ROSTER");
+        assert!(
+            rctx.contains("snapshot ") && rctx.contains("active ") && rctx.contains("inbox "),
+            "got: {rctx}"
+        );
+
+        // 6. hire-requests addedBefore guard + default orchestratorMayAddLasting=true
+        state.hire_runner_ready.store(true, std::sync::atomic::Ordering::Relaxed);
+        let _rx = state.events_tx.subscribe();
+        agents.push(serde_json::json!({"id":"copywriter-1","name":"Copywriter","role":"Writes copy","archived":false,"stopped":false}));
+        state.hive.lock().unwrap().sync_roster(&agents, &[]).unwrap();
+        std::fs::write(
+            hive_root.join("hire-requests/.done/first.json"),
+            serde_json::json!({
+                "agentId": "copywriter-1",
+                "request": { "name": "Copywriter", "description": "Writes copy" }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            hive_root.join("hire-requests/second.json"),
+            serde_json::json!({ "spec": "munder-difflin/hire@1", "name": "Copywriter", "description": "Writes copy" }).to_string(),
+        )
+        .unwrap();
+        routes_hive::process_hire_requests(&state);
+        assert!(hive_root.join("hire-requests/.failed/second.json").is_file());
+
+        state.pty.kill_all();
+        std::fs::remove_dir_all(&root).ok();
     }
 }

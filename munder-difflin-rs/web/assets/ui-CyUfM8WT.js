@@ -6946,16 +6946,16 @@ function Btn({ children, onClick, kind = "default", size = "md", title, disabled
 }
 const CARD_GRID_COLUMNS = "repeat(auto-fill, minmax(min(230px, 100%), 1fr))";
 function Bar({ title, chip, sub, children }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 10, height: 52, padding: "0 18px", borderBottom: "1px solid var(--cth-ink-300)", flexShrink: 0, background: "var(--cth-cream-50)" }, children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px 10px", minHeight: 52, padding: "8px 18px", borderBottom: "1px solid var(--cth-ink-300)", flexShrink: 0, background: "var(--cth-cream-50)" }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { style: { margin: 0, fontSize: 16, fontWeight: 600, color: "var(--cth-ink-900)", whiteSpace: "nowrap" }, children: title }),
     chip,
     sub && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)", whiteSpace: "nowrap", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }, children: sub }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1 } }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1, minWidth: 8 } }),
     children
   ] });
 }
 function SearchBox({ value, onChange, placeholder, style }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", alignItems: "center", gap: 6, height: 30, padding: "0 9px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", color: "var(--cth-ink-500)", minWidth: 180, ...style }, children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", alignItems: "center", gap: 6, height: 30, padding: "0 9px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", color: "var(--cth-ink-500)", minWidth: 140, ...style }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", "aria-hidden": true, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: 11, cy: 11, r: 7 }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M20 20l-3.5-3.5" })

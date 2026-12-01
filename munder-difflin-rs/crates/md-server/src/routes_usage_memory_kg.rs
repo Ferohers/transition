@@ -4,6 +4,7 @@ use crate::state::AppState;
 use axum::{
     Extension, Json, Router,
     extract::{Path, Query, State},
+    response::{IntoResponse, Response},
     routing::{get, post},
 };
 use base64::Engine;
@@ -1235,10 +1236,49 @@ async fn read_antigravity_limits(exe: &FsPath, cwd: &FsPath) -> Option<Vec<Value
     output.status.success().then(|| antigravity_quota_windows(&output.stdout))
 }
 
+#[derive(Debug, Default, Deserialize)]
+struct UsageLimitsQuery {
+    format: Option<String>,
+}
+
+fn format_limits_text(engines: &[Value]) -> String {
+    let mut lines = vec![
+        "Usage limits on this computer. Each engine's own numbers as last seen here; nothing is guessed.".to_string(),
+    ];
+    for e in engines {
+        let name = e.get("name").and_then(|v| v.as_str()).unwrap_or("unknown");
+        let st = e.get("state").and_then(|v| v.as_str()).unwrap_or("not-available");
+        if st != "ok" {
+            let reason = match st {
+                "not-installed" => "not installed here",
+                "no-reading" => "no reading yet (Claude Code reports after an agent's reply)",
+                _ => "not available (reports no limits)",
+            };
+            lines.push(format!("{name}: {reason}"));
+            continue;
+        }
+        lines.push(format!("{name}:"));
+        if let Some(windows) = e.get("windows").and_then(|v| v.as_array()) {
+            for w in windows {
+                let label = w.get("name").and_then(|v| v.as_str()).unwrap_or("quota");
+                let used = w
+                    .get("usedPercent")
+                    .and_then(|v| v.as_f64())
+                    .map(|p| format!("{}% used", p.round() as u64))
+                    .unwrap_or_else(|| "unknown".to_string());
+                lines.push(format!("  {label}  {used}"));
+            }
+        }
+    }
+    lines.push("At 80% or more a window is near its limit: give new work to an agent on another engine, or wait for the reset.".to_string());
+    lines.join("\n")
+}
+
 async fn usage_limits(
     State(state): State<AppState>,
     Extension(antigravity_cache): Extension<AntigravityLimitsCache>,
-) -> Json<Value> {
+    Query(q): Query<UsageLimitsQuery>,
+) -> Response {
     let contexts = state.hooks.context_by_id.lock().unwrap().clone();
     let home = state.harness_home();
     let mut used = std::collections::HashMap::<String, u64>::new();
@@ -1308,7 +1348,11 @@ async fn usage_limits(
         })
     })
     .collect();
-    Json(json!({ "engines": engines }))
+    if q.format.as_deref() == Some("text") {
+        let txt = format!("{}\n", format_limits_text(&engines));
+        return txt.into_response();
+    }
+    Json(json!({ "engines": engines })).into_response()
 }
 
 async fn kg_upload(State(state): State<AppState>, Json(req): Json<KgUploadReq>) -> Json<Value> {

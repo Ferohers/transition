@@ -15209,16 +15209,16 @@ function HomeTab({ root: root2, indexNonce, title, subtitle, recent, changed, fo
       /* @__PURE__ */ jsxRuntimeExports.jsx(Door, { icon: "search", label: t("ide.home.findInFiles"), hint: t("ide.home.findInFilesHint"), keys: IS_MAC ? "⇧⌘F" : "Ctrl+Shift+F", onClick: () => onFindInFiles() })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 22 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { minWidth: 0 }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ListHeading, { count: recent.length, children: t("ide.home.recent") }),
         recent.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { children: t("ide.home.recentEmpty") }),
         recent.map((rel) => /* @__PURE__ */ jsxRuntimeExports.jsxs(ListRow, { onClick: () => onOpen(rel), title: rel, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(FileIcon, { rel, size: 14 }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontWeight: 500, whiteSpace: "nowrap" }, children: rel.split("/").pop() }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }, children: rel.split("/").pop() }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(Dir, { rel })
         ] }, rel))
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { minWidth: 0 }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ListHeading, { count: changed.length, children: t("ide.home.changed") }),
         changed.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { children: t("gitTab.clean") }),
         changed.map((c) => /* @__PURE__ */ jsxRuntimeExports.jsxs(ListRow, { onClick: () => onOpenDiff(c.path), title: c.path, children: [
@@ -15235,7 +15235,7 @@ function HomeTab({ root: root2, indexNonce, title, subtitle, recent, changed, fo
             background: "var(--cth-cream-200)",
             color: gitCodeColor(c.code)
           }, children: c.code === " " ? "·" : c.code }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontWeight: 500, whiteSpace: "nowrap" }, children: c.path.split("/").pop() }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }, children: c.path.split("/").pop() }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(Dir, { rel: c.path })
         ] }, c.path))
       ] })

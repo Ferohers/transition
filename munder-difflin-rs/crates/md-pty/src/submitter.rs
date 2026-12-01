@@ -523,6 +523,13 @@ pub fn submit_still_pending(lines: &[String], expected_text: &str) -> Option<boo
     Some(tail_matches(&box_compact, &tail) || box_compact.contains(&needle))
 }
 
+pub fn opencode_screen_ready_in_tail(raw: &str) -> bool {
+    let start = raw.ceil_char_boundary(raw.len().saturating_sub(4096));
+    let newest = raw[start..].rsplit("\x1b[2J").next().unwrap_or_default();
+    let norm = normalize_match_text(&strip_ansi(newest));
+    norm.contains("ask anything") || norm.contains("ctrl+p cmd")
+}
+
 pub fn codex_screen_still_loading(lines: &[String]) -> bool {
     let has_prompt = lines.iter().any(|l| {
         let t = l.trim();
@@ -596,8 +603,6 @@ pub fn credit_exhausted_in_tail(raw: &str) -> Option<String> {
     let start = raw.ceil_char_boundary(raw.len().saturating_sub(8192));
     let newest = raw[start..].rsplit("\x1b[2J").next().unwrap_or_default();
     let norm = normalize_match_text(&strip_ansi(newest));
-    let exhausted = norm.contains("free messages")
-        && (norm.contains("used today") || norm.contains("used all") || norm.contains("out of free"));
     let reset = norm.split_once("reset at").map(|(_, rest)| {
         rest.trim_start()
             .split(|c: char| c == '.' || c == '\n' || c == '\r')
@@ -606,6 +611,17 @@ pub fn credit_exhausted_in_tail(raw: &str) -> Option<String> {
             .trim()
             .to_string()
     });
+    if norm.contains("free usage limit reached")
+        || (norm.contains("free") && norm.contains("usage limit"))
+    {
+        return Some(
+            reset
+                .filter(|s| s.chars().any(|c| c.is_ascii_digit()))
+                .unwrap_or_default(),
+        );
+    }
+    let exhausted = norm.contains("free messages")
+        && (norm.contains("used today") || norm.contains("used all") || norm.contains("out of free"));
     if !exhausted || !reset.as_ref().is_some_and(|s| s.chars().any(|c| c.is_ascii_digit())) {
         return None;
     }
@@ -883,8 +899,12 @@ impl PtySubmitter {
         }
 
         // Wait for PTY boot settle, active compaction, or open approval prompt.
-        let effective_boot_wait_ms = if req.provider == "codex" && self.timings.boot_wait_ms >= 1_000 {
-            self.timings.boot_wait_ms.max(12_000)
+        let effective_boot_wait_ms = if self.timings.boot_wait_ms >= 1_000 {
+            match req.provider.as_str() {
+                "codex" => self.timings.boot_wait_ms.max(12_000),
+                "opencode" => self.timings.boot_wait_ms.max(15_000),
+                _ => self.timings.boot_wait_ms,
+            }
         } else {
             self.timings.boot_wait_ms
         };
@@ -931,6 +951,14 @@ impl PtySubmitter {
                 && let Some(reply) = p.probe(&req.pty_id).await
                 && let Some(ref lines) = reply.lines
                 && codex_screen_still_loading(lines)
+            {
+                booted = false;
+            }
+            if booted
+                && req.provider == "opencode"
+                && !req.press_only
+                && self.timings.boot_wait_ms >= 1_000
+                && !opencode_screen_ready_in_tail(&self.pty.tail(&req.pty_id))
             {
                 booted = false;
             }
@@ -1843,7 +1871,17 @@ Trust  New hook - review required";
         assert_eq!(credit_exhausted_in_tail(plain).as_deref(), Some("3:45 am"));
         let smart = "\x1b[2JYou\u{2019}ve used today\u{2019}s free  messages.\r\nThey reset at 7:05 PM.";
         assert_eq!(credit_exhausted_in_tail(smart).as_deref(), Some("7:05 pm"));
+        let limit_reached = "\x1b[2JAI_APICallError: Free usage limit reached. Free models work in OpenCode.";
+        assert_eq!(credit_exhausted_in_tail(limit_reached).as_deref(), Some(""));
         assert_eq!(credit_exhausted_in_tail("nothing about credits here"), None);
+    }
+
+    #[test]
+    fn opencode_screen_ready_detects_prompt_and_footer() {
+        assert!(!opencode_screen_ready_in_tail("\x1b[?25lGi=31337,s=1,v=1"));
+        assert!(opencode_screen_ready_in_tail(
+            "\x1b[2JOpenCode\nAsk anything... \"Fix a TODO\"\nBeam Free · ctrl+p cmd"
+        ));
     }
 
     #[tokio::test]

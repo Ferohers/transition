@@ -14106,7 +14106,7 @@ function initialGodPrompt(godName = DEFAULT_GOD_NAME) {
     "1. Read your memory.md and drain every message in your inbox.",
     "2. Review board.md + tasks.json and the current roster of agents (active vs archived).",
     "3. Check fleet health: read fleet.json in the hive root for every agent's live tokens, cost, status, breaker level, and inbox backlog (`claude agents` will NOT show your hive's agents). Flag anyone stalled, over-budget, or breaker-armed.",
-    "4. Skim COMMANDS.md (hive root) for the Claude Code commands you can use.",
+    "4. Skim COMMANDS.md (hive root) for the hive commands you can use.",
     "Then begin orchestrating: triage requests, delegate work to the team, and keep everyone unblocked. You are fully autonomous — there is no approval queue, so handle tool-permission prompts in this session yourself (the human can approve them remotely from their phone)."
   ].join("\n");
 }
@@ -14435,9 +14435,8 @@ function useHive(config2) {
             const initPrompt = initialGodPrompt(godName);
             if (res.seedPrompt) {
               const seedRes = await submitToPty(GOD_PTY, res.seedPrompt, godProvider, { agentId: GOD_ID$1, source: "god-boot" });
-              if (!cancelled && seedRes?.ok) {
+              if (!cancelled && seedRes?.outcome === "submitted") {
                 useStore.getState().updateAgent(GOD_ID$1, { status: "working" });
-                useStore.getState().enqueueMessage(GOD_ID$1, initPrompt);
               } else if (!cancelled) {
                 await submitToPty(GOD_PTY, initPrompt, godProvider, { agentId: GOD_ID$1, source: "god-boot" });
               }
@@ -14699,7 +14698,7 @@ function useHive(config2) {
           if (a.onHold) continue;
           const inbox = await window.cth.hiveInbox(a.id);
           const seen2 = nudged.current[a.id] ?? (nudged.current[a.id] = /* @__PURE__ */ new Set());
-          const fresh = inbox.filter((m) => m.id && !seen2.has(m.id));
+          const fresh = inbox.filter((m) => m.id && !seen2.has(m.id) && !(a.id.startsWith("worker-") && m.subject === "Temp objective"));
           const waiting2 = (useStore.getState().messageQueues[a.id] ?? []).some((q) => isInboxNudge(q.text));
           if (!waiting2 && fresh.some((m) => wakesReceiver(m))) {
             const inboxPath = await window.cth.hiveInboxPath(a.id).catch(() => null);

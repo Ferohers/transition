@@ -54,6 +54,10 @@ impl HiveManager {
                 "# Hive board\n\n_Shared plans live here. The god agent is the scribe._\n",
             )?;
         }
+        let tasks = root.join("tasks.json");
+        if !tasks.exists() {
+            fs::write(tasks, "{\n  \"tasks\": []\n}\n")?;
+        }
         ensure_hive_gitignore(&root);
         Ok(root)
     }

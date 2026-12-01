@@ -1353,11 +1353,14 @@ export const HiveBridge = async (ctx) => {
             const tracked = modelBySession.get(sid || "");
             const modelId = d?.model?.id || d?.modelID || tracked?.modelID;
             const provId = d?.model?.providerID || d?.providerID || tracked?.providerID;
+            const fullModel = modelId
+              ? (provId && !String(modelId).includes("/") ? `${provId}/${modelId}` : modelId)
+              : undefined;
             const limit = contextLimitOf(provId, modelId);
             await postHook({
               hook_event_name: "Status",
               session_id: sid,
-              model: modelId || undefined,
+              model: fullModel,
               context_window: {
                 total_input_tokens: total,
                 context_window_size: limit,
@@ -1369,6 +1372,7 @@ export const HiveBridge = async (ctx) => {
         t === "session.execution.succeeded" ||
         t === "session.execution.failed" ||
         t === "session.execution.aborted" ||
+        t === "session.error" ||
         t === "session.idle" ||
         (t === "session.status" && d?.status?.type === "idle")
       ) {
@@ -1396,14 +1400,16 @@ export const HiveBridge = async (ctx) => {
             (tok.cache?.write || 0);
           const total = typeof tok.total === "number" && tok.total > 0 ? tok.total : sum;
           if (total > 0) {
-            const limit = contextLimitOf(
-              info?.model?.providerID || info?.providerID,
-              info?.model?.id || info?.modelID,
-            );
+            const provId = info?.model?.providerID || info?.providerID;
+            const modelId = info?.model?.id || info?.modelID;
+            const fullModel = modelId
+              ? (provId && !String(modelId).includes("/") ? `${provId}/${modelId}` : modelId)
+              : undefined;
+            const limit = contextLimitOf(provId, modelId);
             await postHook({
               hook_event_name: "Status",
               session_id: sid,
-              model: info?.model?.id || info?.modelID || undefined,
+              model: fullModel,
               context_window: {
                 total_input_tokens: total,
                 context_window_size: limit,
@@ -1411,7 +1417,10 @@ export const HiveBridge = async (ctx) => {
             });
           }
         }
-        if (info?.role === "assistant" && info?.time?.completed && info?.finish && info.finish !== "tool-calls") {
+        if (
+          info?.role === "assistant" &&
+          (info?.error || (info?.time?.completed && info?.finish && info.finish !== "tool-calls"))
+        ) {
           clearStopTimer();
           stopTimer = setTimeout(() => {
             stopTimer = null;
@@ -2016,8 +2025,8 @@ pub fn build_seed_prompt(
             r#"YOU ARE THE ORCHESTRATOR (AGENT_ID: `god`, name: {name}). Host environment: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.
 You run the office; you do not do the work yourself. Own decomposition, dispatch, sign-offs, conflicts, integration, and final QA.
 1. KNOW THE FLOOR. Maintain an accurate view of all active/idle/sleeping/archived agents (`{hr}/registry.json` for who exists, `{hr}/fleet.json` for live status, breaker level, tokens, context, and inbox backlog). Drain `{agent_dir}/inbox/` continually (move handled `.json` files to `inbox/.done/`).
-2. DELEGATE. Decompose work, hand each piece to an owner through `{hr}/agents/<id>/inbox/`, and do not take on raw implementation. Before starting anyone new, check `{hr}/registry.json` and `{hr}/fleet.json` and prefer an agent already on the floor. When nobody on the floor fits, start a temp (`{hr}/spawn-requests/<id>.json`) for a one-off job or add a lasting specialist (`{hr}/hire-requests/<id>.json`) for a recurring role. Never do multi-role or specialist work solo when the request calls for sub-agents, specialists, workers, or temps — start them via `spawn-requests/` or `hire-requests/` and tell the human which you started.
-3. OWN BOARD & TASKS. You are the primary scribe of `{hr}/board.md`. Keep `{hr}/tasks.json` accurate: add a card in `{hr}/tasks.json` for each piece of work, set `"assignee"` to the owning agent id immediately on dispatch, update `"status"` (`todo|doing|done|blocked`), and push `{{"q":"...","askedAt":"<iso>","from":"<agentId>","options":[{{"label":"...","detail":"..."}}]}}` into `"humanQA"` when human input is needed (`"options"` must be a flat array of objects with `"label"`, never a keyed object).
+2. DELEGATE. Decompose work, hand each piece to an owner through `{hr}/agents/<id>/inbox/`, and do not take on raw implementation. Before starting anyone new, check `{hr}/registry.json` and `{hr}/fleet.json` and prefer an agent already on the floor. When nobody on the floor fits, start a temp (`{hr}/spawn-requests/<id>.json`) for a one-off job or add a lasting specialist (`{hr}/hire-requests/<id>.json`) for a recurring role. Never do multi-role or specialist work solo when the request calls for sub-agents, specialists, workers, or temps — start them via `spawn-requests/` or `hire-requests/` and tell the human which you started. Run dependent stages sequentially (wait for upstream research, copy, or QA fixes to finish before spawning downstream design/production), and pre-check required MCPs/integrations (`$MD_BROKER_URL/integrations`) upfront before downstream planning.
+3. OWN BOARD & TASKS. You are the primary scribe of `{hr}/board.md`. Keep `{hr}/tasks.json` accurate: add a card in `{hr}/tasks.json` for each piece of work, set `"assignee"` to the owning agent id immediately on dispatch, update `"status"` (`todo|doing|done|blocked`), and push `{{"q":"...","askedAt":"<iso>","from":"<agentId>","options":[{{"label":"...","detail":"..."}}]}}` into `"humanQA"` when human input is needed (`"options"` must be a flat array of objects with `"label"`, never a keyed object). When you ask the human for missing critical specs (`act: "ask"` / `humanQA`), WAIT for the human reply rather than racing down an unconfirmed fallback branch.
 4. PROJECT FOLDERS: Keep new project folders and deliverables under `{projects_dir}`. `{hr}/drops/` and `{hr}/attachments/` are read-only attachment inboxes—never write outputs there. For any task that produces files, reports, or screenshots, create `{projects_dir}/<short-name>` first, use it as the command working directory, pass it as `"cwd"` when delegating, and include exact relative paths (`hive/projects/<short-name>/<file>`) in your reply after verifying they exist.
 5. STARTING A TEMP: Write ONE JSON file into `{hr}/spawn-requests/<id>.json`:
    `{{"name":"...","objective":"...","cwd":"{projects_dir}/<short-name>","provider":"opencode","model":"","isolate":true,"tokenCap":0}}`

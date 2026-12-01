@@ -1938,7 +1938,7 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
     let Some(home) = state.harness_home() else {
         return;
     };
-    let (allow_temps, max_workers, max_temps_per_agent, default_provider, default_subagent_model) = {
+    let (allow_temps, max_workers, max_temps_per_agent, default_provider, default_subagent_model, god_model) = {
         let mut cfg_store = state.config.lock().unwrap();
         let cfg = cfg_store.read();
         let allow = cfg.orchestrator_may_spawn
@@ -1973,7 +1973,14 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(ToString::to_string);
-        (allow, max_w, max_per_agent, prov, sub_model)
+        let g_model = cfg
+            .extra
+            .get("godModel")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
+        (allow, max_w, max_per_agent, prov, sub_model, g_model)
     };
     if max_workers == 0 {
         return;
@@ -2291,7 +2298,14 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
                 .filter(|s| !s.is_empty())
                 .or_else(|| clone_meta.as_ref().and_then(|(_, _, _, m, _)| m.as_deref()))
                 .or(tpl_model.as_deref())
-                .or(default_subagent_model.as_deref());
+                .or(default_subagent_model.as_deref())
+                .or_else(|| {
+                    if provider == default_provider {
+                        god_model.as_deref()
+                    } else {
+                        None
+                    }
+                });
             let (cmd_bin, cmd_args, command_str) = match explicit_req_cmd {
                 Some(raw_cmd) => {
                     let mut parts = raw_cmd.split_whitespace();
@@ -2446,10 +2460,11 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
             );
             let full_objective = format!("{clone_line}{memory_ctx_line}{objective}{browser_guidance}");
 
+            let mut temp_msg_id: Option<String> = None;
             {
                 let mut hive = state.hive.lock().unwrap();
                 let _ = hive.register_worker(&worker_id, entry);
-                let _ = hive.send_message(
+                if let Ok(saved_msg) = hive.send_message(
                     serde_json::json!({
                         "to": worker_id,
                         "act": "request",
@@ -2457,7 +2472,12 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
                         "body": full_objective,
                     }),
                     &requester,
-                );
+                ) {
+                    temp_msg_id = saved_msg
+                        .get("id")
+                        .and_then(|v| v.as_str())
+                        .map(ToString::to_string);
+                }
                 hive.append_log(&serde_json::json!({
                     "kind": "spawn",
                     "agentId": worker_id,
@@ -2524,6 +2544,13 @@ pub(crate) fn process_spawn_requests(state: &AppState) {
             let prov_delayed = provider.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_millis(2200)).await;
+                if let Some(mid) = temp_msg_id {
+                    let _ = st_delayed
+                        .hive
+                        .lock()
+                        .unwrap()
+                        .file_inbox_messages(&tid_delayed, &[mid]);
+                }
                 deliver_or_enqueue(&st_delayed, &tid_delayed, job_prompt, Some(&prov_delayed));
             });
         }
@@ -3259,10 +3286,16 @@ fn run_codex_size_beat(state: &AppState) {
     }
 }
 
-fn run_worker_wake_tick(state: &AppState, last_wake_by_agent: &mut HashMap<String, u64>) {
+fn run_worker_wake_tick(
+    state: &AppState,
+    last_wake_by_agent: &mut HashMap<String, u64>,
+    wake_failures: &std::sync::Arc<std::sync::Mutex<HashMap<String, (u64, u32)>>>,
+    quota_notified: &std::collections::HashSet<(String, String)>,
+) {
     const BOOT_GRACE_MS: u64 = 35_000;
     const QUIESCE_IDLE_MS: u64 = 12_000;
     const WAKE_COOLDOWN_MS: u64 = 60_000;
+    const MAX_WAKE_FAILURES: u32 = 2;
 
     state.sync_hive_home();
     let reg = state.hive.lock().unwrap().registry();
@@ -3278,6 +3311,8 @@ fn run_worker_wake_tick(state: &AppState, last_wake_by_agent: &mut HashMap<Strin
         if info.get("archived").and_then(|v| v.as_bool()).unwrap_or(false)
             || info.get("onHold").and_then(|v| v.as_bool()).unwrap_or(false)
             || info.get("sleeping").and_then(|v| v.as_bool()).unwrap_or(false)
+            || info.get("stopped").and_then(|v| v.as_bool()).unwrap_or(false)
+            || info.get("status").and_then(|v| v.as_str()) == Some("stopped")
         {
             continue;
         }
@@ -3293,6 +3328,31 @@ fn run_worker_wake_tick(state: &AppState, last_wake_by_agent: &mut HashMap<Strin
             continue;
         };
         if now.saturating_sub(pty_info.started_at) < BOOT_GRACE_MS {
+            continue;
+        }
+        {
+            let fails = wake_failures.lock().unwrap();
+            if let Some(&(started, count)) = fails.get(agent_id)
+                && started == pty_info.started_at
+                && count >= MAX_WAKE_FAILURES
+            {
+                continue;
+            }
+        }
+        let active_sid = state
+            .hooks
+            .session_by_id
+            .lock()
+            .unwrap()
+            .get(agent_id)
+            .cloned();
+        if active_sid
+            .as_ref()
+            .is_some_and(|sid| quota_notified.contains(&(agent_id.clone(), sid.clone())))
+        {
+            continue;
+        }
+        if md_pty::submitter::credit_exhausted_in_tail(&state.pty.tail(&pty_id)).is_some() {
             continue;
         }
         let last_output_at = ptys
@@ -3351,6 +3411,8 @@ fn run_worker_wake_tick(state: &AppState, last_wake_by_agent: &mut HashMap<Strin
         let st_clone = state.clone();
         let aid = agent_id.clone();
         let prov_done = provider.clone();
+        let pty_started = pty_info.started_at;
+        let fails_ref = wake_failures.clone();
         tokio::spawn(async move {
             let Ok(_maintenance) = st_clone.maintenance.try_read() else {
                 return;
@@ -3384,6 +3446,19 @@ fn run_worker_wake_tick(state: &AppState, last_wake_by_agent: &mut HashMap<Strin
                 )
                 .await
             {
+                {
+                    let mut fails = fails_ref.lock().unwrap();
+                    if res.outcome == "submitted" {
+                        fails.remove(&aid);
+                    } else if matches!(res.outcome.as_str(), "stuck" | "unconfirmed") {
+                        let entry = fails.entry(aid.clone()).or_insert((pty_started, 0));
+                        if entry.0 != pty_started {
+                            *entry = (pty_started, 1);
+                        } else {
+                            entry.1 = entry.1.saturating_add(1);
+                        }
+                    }
+                }
                 note_agent_prompt_submitted(
                     &st_clone,
                     &aid,
@@ -3433,6 +3508,175 @@ pub(crate) fn process_outboxes_tick(state: &AppState) {
     }
 }
 
+fn opencode_log_path() -> PathBuf {
+    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|s| !s.is_empty()) {
+        return PathBuf::from(xdg).join("opencode/log/opencode.log");
+    }
+    expand_tilde("~/.local/share/opencode/log/opencode.log")
+}
+
+fn parse_opencode_quota_error_line(line: &str) -> Option<(String, String)> {
+    if !line.contains("level=ERROR") || !line.contains("stream error") {
+        return None;
+    }
+    // OpenCode's background title generator (`small=true agent=title`) can fail with
+    // insufficient credits while the selected primary model (e.g. `beam-free`) still works.
+    if line.contains("small=true") || line.contains("agent=title") {
+        return None;
+    }
+    let lower = line.to_ascii_lowercase();
+    let is_quota = lower.contains("free usage limit reached")
+        || lower.contains("insufficient balance")
+        || lower.contains("out of free messages")
+        || lower.contains("credit balance");
+    if !is_quota {
+        return None;
+    }
+    let sid_raw = line.split("session.id=").nth(1)?;
+    let sid = sid_raw
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim_matches('"')
+        .to_string();
+    if sid.is_empty() {
+        return None;
+    }
+    let reset_at = md_pty::submitter::credit_exhausted_in_tail(line).unwrap_or_default();
+    Some((sid, reset_at))
+}
+
+fn process_opencode_quota_chunk(
+    state: &AppState,
+    chunk: &str,
+    notified: &mut std::collections::HashSet<(String, String)>,
+) {
+    let mut errors: Vec<(String, String)> = Vec::new();
+    for line in chunk.lines() {
+        if let Some(pair) = parse_opencode_quota_error_line(line) {
+            errors.push(pair);
+        }
+    }
+    if errors.is_empty() {
+        return;
+    }
+    let sessions_snapshot: Vec<(String, String)> = {
+        let map = state.hooks.session_by_id.lock().unwrap();
+        map.iter().map(|(aid, sid)| (aid.clone(), sid.clone())).collect()
+    };
+    let reg = state.hive.lock().unwrap().registry();
+
+    for (sid, reset_at) in errors {
+        for (agent_id, active_sid) in &sessions_snapshot {
+            if active_sid != &sid {
+                continue;
+            }
+            let archived = reg
+                .get("agents")
+                .and_then(|a| a.get(agent_id))
+                .and_then(|info| info.get("archived"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            if archived {
+                continue;
+            }
+            let pty_id = format!("pty-{agent_id}");
+            if state.pty.info(&pty_id).is_none() {
+                continue;
+            }
+            if !notified.insert((agent_id.clone(), sid.clone())) {
+                continue;
+            }
+            {
+                let mut hive = state.hive.lock().unwrap();
+                let _ = hive.patch_agent_field(agent_id, "sleeping", Some(Value::Bool(false)));
+                let _ = hive.patch_agent_field(agent_id, "status", Some(Value::String("idle".to_string())));
+                hive.append_log(&serde_json::json!({
+                    "kind": "credit-exhausted",
+                    "agentId": agent_id,
+                    "sessionId": sid,
+                    "provider": "opencode",
+                }));
+            }
+            {
+                let home = state.harness_home();
+                let mut store = state.roster.lock().unwrap();
+                if let Some(mut snap) = store.read(home.as_deref()) {
+                    let mut updated = false;
+                    for item in &mut snap.agents {
+                        if item.get("id").and_then(|v| v.as_str()) == Some(agent_id.as_str())
+                            && let Some(obj) = item.as_object_mut()
+                        {
+                            obj.insert("status".to_string(), Value::String("idle".to_string()));
+                            obj.insert("action".to_string(), Value::String("quota reached".to_string()));
+                            obj.remove("carrying");
+                            updated = true;
+                            break;
+                        }
+                    }
+                    if updated {
+                        let _ = store.write(home.as_deref(), &snap);
+                    }
+                }
+            }
+            state.emit(
+                "provider:freeMessagesExhausted",
+                serde_json::json!({
+                    "agentId": agent_id,
+                    "ptyId": pty_id,
+                    "message": "Free usage limit reached",
+                    "resetAt": reset_at,
+                }),
+            );
+            state.emit(
+                "hive:hookEvent",
+                serde_json::json!({
+                    "agentId": agent_id,
+                    "event": "Stop",
+                    "sessionId": sid,
+                }),
+            );
+        }
+    }
+}
+
+fn run_opencode_quota_tick(
+    state: &AppState,
+    offset: &mut Option<u64>,
+    notified: &mut std::collections::HashSet<(String, String)>,
+) {
+    use std::io::{Read, Seek, SeekFrom};
+    let path = opencode_log_path();
+    let Ok(mut file) = std::fs::File::open(&path) else {
+        return;
+    };
+    let Ok(meta) = file.metadata() else {
+        return;
+    };
+    let len = meta.len();
+    let Some(prev) = *offset else {
+        *offset = Some(len);
+        return;
+    };
+    let mut start = if len < prev { 0 } else { prev };
+    if len.saturating_sub(start) > 256 * 1024 {
+        start = len.saturating_sub(256 * 1024);
+    }
+    if start >= len {
+        return;
+    }
+    if file.seek(SeekFrom::Start(start)).is_err() {
+        return;
+    }
+    let mut buf = Vec::with_capacity((len - start) as usize);
+    if file.read_to_end(&mut buf).is_err() {
+        return;
+    }
+    *offset = Some(len);
+    let chunk = String::from_utf8_lossy(&buf);
+    process_opencode_quota_chunk(state, &chunk, notified);
+}
+
 pub fn spawn_hive_poller(state: AppState) {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_millis(750));
@@ -3440,6 +3684,11 @@ pub fn spawn_hive_poller(state: AppState) {
         let mut last_cadence_run: HashMap<&'static str, u64> = HashMap::new();
         let mut last_pressure_compact: HashMap<String, u64> = HashMap::new();
         let mut last_wake_by_agent: HashMap<String, u64> = HashMap::new();
+        let mut opencode_log_offset: Option<u64> = None;
+        let mut opencode_quota_notified: std::collections::HashSet<(String, String)> =
+            std::collections::HashSet::new();
+        let wake_failures: std::sync::Arc<std::sync::Mutex<HashMap<String, (u64, u32)>>> =
+            std::sync::Arc::new(std::sync::Mutex::new(HashMap::new()));
         loop {
             interval.tick().await;
             let Ok(_maintenance) = state.maintenance.try_read() else {
@@ -3455,9 +3704,15 @@ pub fn spawn_hive_poller(state: AppState) {
                 run_compact_and_clear_requests(&state);
                 run_scheduled_missions(&state);
                 run_context_trigger_tick(&state, &mut last_cadence_run, &mut last_pressure_compact);
+                run_opencode_quota_tick(&state, &mut opencode_log_offset, &mut opencode_quota_notified);
             }
             if ticks == 1 || ticks.is_multiple_of(8) {
-                run_worker_wake_tick(&state, &mut last_wake_by_agent);
+                run_worker_wake_tick(
+                    &state,
+                    &mut last_wake_by_agent,
+                    &wake_failures,
+                    &opencode_quota_notified,
+                );
                 evaluate_circuit_breaker_tick(&state);
                 crate::hive_bootstrap::sync_fleet_json(&state);
             }
@@ -4476,5 +4731,24 @@ mod tests {
         assert!(body.contains("kuku-03"));
 
         std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn opencode_quota_log_parser_extracts_session_and_ignores_normal_logs() {
+        let quota_line = r#"timestamp=2026-12-01T14:42:59.712Z level=ERROR run=53352009 message="stream error" providerID=opencode modelID=big-pickle session.id=ses_dcdf1737affe9dU1l1qtF88iaK small=false agent=build mode=primary error.error="AI_APICallError: Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go""#;
+        let parsed = parse_opencode_quota_error_line(quota_line);
+        assert_eq!(
+            parsed,
+            Some(("ses_dcdf1737affe9dU1l1qtF88iaK".to_string(), String::new()))
+        );
+
+        let info_line = r#"timestamp=2026-12-01T14:42:58.844Z level=INFO run=53352009 message=stream providerID=opencode modelID=big-pickle session.id=ses_dcdf1737affe9dU1l1qtF88iaK"#;
+        assert_eq!(parse_opencode_quota_error_line(info_line), None);
+
+        let other_err = r#"timestamp=2026-12-01T14:42:59.712Z level=ERROR run=1 message="stream error" session.id=ses_123 error.error="network timeout""#;
+        assert_eq!(parse_opencode_quota_error_line(other_err), None);
+
+        let title_helper_err = r#"timestamp=2026-12-01T15:16:15.384Z level=ERROR run=f19882f4 message="stream error" providerID=opencode modelID=gpt-5.4-nano session.id=ses_dcdd276a8ffelZeI3XuFD3HroV small=true agent=title mode=primary error.error="AI_APICallError: Insufficient balance.""#;
+        assert_eq!(parse_opencode_quota_error_line(title_helper_err), None);
     }
 }

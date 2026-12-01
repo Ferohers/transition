@@ -114,6 +114,7 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                     let maybe_credit = lower_chunk.contains("free")
                         || lower_chunk.contains("reset")
                         || lower_chunk.contains("message")
+                        || lower_chunk.contains("limit")
                         || credit_notified.contains_key(&id);
                     if maybe_credit {
                         match md_pty::submitter::credit_exhausted_in_tail(&pty.tail(&id)) {

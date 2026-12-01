@@ -5,7 +5,7 @@ use md_core::domain::ProviderKind;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Parsed CLI semantic version reported by `<binary> --version`.
@@ -255,8 +255,16 @@ pub fn capabilities_for(
                 .then(|| "--model".to_string()),
                 auto_mode_flags: Vec::new(),
                 mcp_format: "none".to_string(),
-                global_skill_dirs: vec!["~/.agents/skills".to_string()],
-                agent_skill_subpath: None,
+                global_skill_dirs: if other == "gemini" {
+                    vec![
+                        "~/.gemini/skills".to_string(),
+                        "~/.agents/skills".to_string(),
+                    ]
+                } else {
+                    vec!["~/.agents/skills".to_string()]
+                },
+                agent_skill_subpath: (other == "gemini")
+                    .then(|| ".gemini-hive/skills".to_string()),
             }
         }
     }
@@ -264,6 +272,40 @@ pub fn capabilities_for(
 
 pub fn blocking_stop_supported(provider: &str) -> bool {
     capabilities_for(provider, None).supports_blocking_stop
+}
+
+fn expand_home_skill_dir(user_home: &Path, raw: &str) -> PathBuf {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("~/") {
+        user_home.join(rest)
+    } else {
+        PathBuf::from(trimmed)
+    }
+}
+
+/// Resolves the canonical global user skill directories for `provider` under `user_home`.
+pub fn expand_provider_skill_dirs(user_home: &Path, provider: &str) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    for raw in capabilities_for(provider, None).global_skill_dirs {
+        let path = expand_home_skill_dir(user_home, &raw);
+        if !dirs.contains(&path) {
+            dirs.push(path);
+        }
+    }
+    dirs
+}
+
+/// Returns all distinct user-level skill directories across known providers under `user_home`.
+pub fn all_user_skill_dirs(user_home: &Path) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    for provider in ["codex", "antigravity", "claude", "opencode", "gemini"] {
+        for path in expand_provider_skill_dirs(user_home, provider) {
+            if !dirs.contains(&path) {
+                dirs.push(path);
+            }
+        }
+    }
+    dirs
 }
 
 pub fn default_cli_command(provider: &str, model: Option<&str>) -> CliCommandSpec {
@@ -307,6 +349,82 @@ pub fn infer_provider_from_command(raw_cmd: &str) -> Option<&'static str> {
         "crush" => Some("crush"),
         "copilot" => Some("copilot"),
         _ => None,
+    }
+}
+
+fn cli_option_name(token: &str) -> &str {
+    let trimmed = token.trim();
+    if !trimmed.starts_with('-') {
+        return trimmed;
+    }
+    trimmed
+        .split_once('=')
+        .map(|(head, _)| head)
+        .unwrap_or(trimmed)
+}
+
+/// Applies non-interactive / auto-approval flags for supported provider binaries when `auto_mode`
+/// is enabled and the caller did not supply explicit approval/sandbox overrides.
+pub fn apply_auto_mode_flags(provider: &str, command: &str, args: &mut Vec<String>, auto_mode: bool) {
+    let bin = Path::new(command.trim())
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(command.trim());
+    let expected_bin = match provider {
+        "claude" => "claude",
+        "codex" => "codex",
+        "grok" => "grok",
+        "opencode" => "opencode",
+        _ => return,
+    };
+    if bin != expected_bin {
+        return;
+    }
+    if provider == "opencode" {
+        if auto_mode {
+            if !args.iter().take_while(|a| a.as_str() != "--").any(|a| cli_option_name(a) == "--auto") {
+                args.push("--auto".to_string());
+            }
+        } else {
+            args.retain(|a| cli_option_name(a) != "--auto");
+        }
+        return;
+    }
+    if !auto_mode {
+        return;
+    }
+    match provider {
+        "claude" | "grok" => {
+            let has_stance = args.iter().take_while(|a| a.as_str() != "--").any(|a| {
+                matches!(
+                    cli_option_name(a),
+                    "--permission-mode" | "--dangerously-skip-permissions" | "--approval-mode"
+                )
+            });
+            if !has_stance {
+                args.push("--permission-mode".to_string());
+                args.push("bypassPermissions".to_string());
+            }
+        }
+        "codex" => {
+            let has_stance = args.iter().take_while(|a| a.as_str() != "--").any(|a| {
+                matches!(
+                    cli_option_name(a),
+                    "-a" | "--ask-for-approval"
+                        | "-s"
+                        | "--sandbox"
+                        | "--full-auto"
+                        | "--dangerously-bypass-approvals-and-sandbox"
+                )
+            });
+            if !has_stance {
+                args.push("-a".to_string());
+                args.push("never".to_string());
+                args.push("-s".to_string());
+                args.push("workspace-write".to_string());
+            }
+        }
+        _ => {}
     }
 }
 
@@ -495,7 +613,7 @@ mod tests {
         );
         agents.insert(
             "worker-1".to_string(),
-            serde_json::json!({ "command": "/Users/altan/.local/bin/codex --model gpt-5" }),
+            serde_json::json!({ "command": "/home/tester/.local/bin/codex --model gpt-5" }),
         );
         let cfg = Map::new();
 
@@ -530,5 +648,46 @@ mod tests {
         assert_eq!(agy.binary, "agy");
         assert_eq!(agy.compact_command, None);
         assert!(agy.supports_blocking_stop);
+    }
+
+    #[test]
+    fn applies_auto_mode_flags_without_clobbering_explicit_overrides() {
+        let mut codex_args = Vec::new();
+        apply_auto_mode_flags("codex", "codex", &mut codex_args, true);
+        assert_eq!(codex_args, ["-a", "never", "-s", "workspace-write"]);
+
+        let mut explicit_codex = vec!["-a".to_string(), "on-request".to_string()];
+        apply_auto_mode_flags("codex", "codex", &mut explicit_codex, true);
+        assert_eq!(explicit_codex, ["-a", "on-request"]);
+
+        let mut oc_args = Vec::new();
+        apply_auto_mode_flags("opencode", "opencode", &mut oc_args, true);
+        assert_eq!(oc_args, ["--auto"]);
+        apply_auto_mode_flags("opencode", "opencode", &mut oc_args, false);
+        assert!(oc_args.is_empty());
+    }
+
+    #[test]
+    fn skill_dirs_and_agent_subpath_cover_all_supported_providers() {
+        let home = Path::new("/tmp/test-home");
+        let codex_dirs = expand_provider_skill_dirs(home, "codex");
+        assert_eq!(
+            codex_dirs,
+            vec![home.join(".codex/skills"), home.join(".agents/skills")]
+        );
+        let all = all_user_skill_dirs(home);
+        for expected in [
+            ".codex/skills",
+            ".agents/skills",
+            ".claude/skills",
+            ".config/opencode/skills",
+            ".gemini/skills",
+        ] {
+            assert!(all.contains(&home.join(expected)), "missing {expected}");
+        }
+        assert_eq!(
+            capabilities_for("gemini", None).agent_skill_subpath.as_deref(),
+            Some(".gemini-hive/skills")
+        );
     }
 }

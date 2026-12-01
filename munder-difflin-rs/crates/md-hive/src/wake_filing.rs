@@ -94,12 +94,9 @@ fn work_id_of(m: &Value) -> String {
 }
 
 pub fn wake_options_for_provider(provider: &str) -> (bool, bool) {
-    let one_line = provider == "antigravity";
-    let has_hooks = matches!(
-        provider,
-        "claude" | "codex" | "grok" | "gemini" | "antigravity" | "opencode" | "pi"
-    );
-    (one_line, !has_hooks)
+    let caps = md_providers::capabilities_for(provider, None);
+    let one_line = caps.id == "antigravity";
+    (one_line, !caps.supports_hooks)
 }
 
 pub fn build_inbox_wake(

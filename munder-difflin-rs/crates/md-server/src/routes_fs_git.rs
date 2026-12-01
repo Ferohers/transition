@@ -119,24 +119,28 @@ struct IdeOpenReq {
     rel: String,
 }
 
+use crate::error::run_blocking_json;
+
 async fn fs_list(Json(req): Json<RootRelReq>) -> Json<Value> {
-    match list_dir(&req.root, &req.rel) {
+    run_blocking_json(move || match list_dir(&req.root, &req.rel) {
         Ok((entries, path)) => Json(serde_json::json!({ "ok": true, "entries": entries, "path": path })),
         Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
-    }
+    })
+    .await
 }
 
 async fn fs_read(Json(req): Json<RootRelReq>) -> Json<Value> {
-    match read_file_text(&req.root, &req.rel) {
+    run_blocking_json(move || match read_file_text(&req.root, &req.rel) {
         Ok((content, path, size)) => {
             Json(serde_json::json!({ "ok": true, "content": content, "path": path, "size": size }))
         }
         Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
-    }
+    })
+    .await
 }
 
 async fn fs_read_binary(Json(req): Json<RootRelReq>) -> Json<Value> {
-    match read_file_binary(&req.root, &req.rel) {
+    run_blocking_json(move || match read_file_binary(&req.root, &req.rel) {
         Ok((bytes, mime, path)) => {
             let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
             Json(serde_json::json!({
@@ -148,54 +152,63 @@ async fn fs_read_binary(Json(req): Json<RootRelReq>) -> Json<Value> {
             }))
         }
         Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
-    }
+    })
+    .await
 }
 
 async fn fs_write(Json(req): Json<WriteFileReq>) -> Json<Value> {
-    match write_file_text(&req.root, &req.rel, &req.content) {
+    run_blocking_json(move || match write_file_text(&req.root, &req.rel, &req.content) {
         Ok(path) => Json(serde_json::json!({ "ok": true, "path": path })),
         Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
-    }
+    })
+    .await
 }
 
 async fn fs_search(Json(req): Json<SearchReq>) -> Json<Value> {
-    let opts = req.opts.unwrap_or(SearchOptions {
-        regex: false,
-        case_sensitive: false,
-        whole_word: false,
-        max_hits: None,
-        time_budget_ms: None,
-    });
-    let res = search_in_root(&req.root, &req.query, &opts);
-    Json(serde_json::to_value(res).unwrap_or(Value::Null))
+    run_blocking_json(move || {
+        let opts = req.opts.unwrap_or(SearchOptions {
+            regex: false,
+            case_sensitive: false,
+            whole_word: false,
+            max_hits: None,
+            time_budget_ms: None,
+        });
+        let res = search_in_root(&req.root, &req.query, &opts);
+        Json(serde_json::to_value(res).unwrap_or(Value::Null))
+    })
+    .await
 }
 
 async fn fs_mkdir(Json(req): Json<RootRelReq>) -> Json<Value> {
-    match make_dir_in(&req.root, &req.rel) {
+    run_blocking_json(move || match make_dir_in(&req.root, &req.rel) {
         Ok(path) => Json(serde_json::json!({ "ok": true, "path": path, "rel": req.rel })),
         Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
-    }
+    })
+    .await
 }
 
 async fn fs_create(Json(req): Json<RootRelReq>) -> Json<Value> {
-    match create_file_in(&req.root, &req.rel) {
+    run_blocking_json(move || match create_file_in(&req.root, &req.rel) {
         Ok(path) => Json(serde_json::json!({ "ok": true, "path": path, "rel": req.rel })),
         Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
-    }
+    })
+    .await
 }
 
 async fn fs_rename(Json(req): Json<RenameReq>) -> Json<Value> {
-    match rename_in(&req.root, &req.from, &req.to) {
+    run_blocking_json(move || match rename_in(&req.root, &req.from, &req.to) {
         Ok(path) => Json(serde_json::json!({ "ok": true, "path": path, "rel": req.to })),
         Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
-    }
+    })
+    .await
 }
 
 async fn fs_trash(Json(req): Json<RootRelReq>) -> Json<Value> {
-    match trash_in(&req.root, &req.rel) {
+    run_blocking_json(move || match trash_in(&req.root, &req.rel) {
         Ok(path) => Json(serde_json::json!({ "ok": true, "path": path, "rel": req.rel })),
         Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
-    }
+    })
+    .await
 }
 
 async fn git_is_repo(Query(q): Query<CwdQuery>) -> Json<bool> {
@@ -622,21 +635,24 @@ fn collect_real_project_paths(
 }
 
 async fn workspaces_list(State(state): State<AppState>) -> Json<Value> {
-    let (home, paths) = collect_real_project_paths(&state, true);
-    let project_root = state.mounted_projects_root();
-    let folders: Vec<String> = paths
-        .into_iter()
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect();
+    run_blocking_json(move || {
+        let (home, paths) = collect_real_project_paths(&state, true);
+        let project_root = state.mounted_projects_root();
+        let folders: Vec<String> = paths
+            .into_iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
 
-    Json(json!({
-        "ok": true,
-        "harnessHome": home.map(|p| p.to_string_lossy().into_owned()),
-        "suggestedRoot": suggested_project_root(),
-        "projectRoot": project_root,
-        "mountedHome": state.mounted_home,
-        "folders": folders,
-    }))
+        Json(json!({
+            "ok": true,
+            "harnessHome": home.map(|p| p.to_string_lossy().into_owned()),
+            "suggestedRoot": suggested_project_root(),
+            "projectRoot": project_root,
+            "mountedHome": state.mounted_home,
+            "folders": folders,
+        }))
+    })
+    .await
 }
 
 #[derive(Debug, Deserialize)]
@@ -650,6 +666,10 @@ async fn workspaces_browse(
     State(state): State<AppState>,
     Query(q): Query<BrowseQuery>,
 ) -> Json<Value> {
+    run_blocking_json(move || workspaces_browse_inner(&state, &q)).await
+}
+
+fn workspaces_browse_inner(state: &AppState, q: &BrowseQuery) -> Json<Value> {
     let cfg = state.config.lock().read();
     let projects_root = if q.project == Some(true) {
         state.mounted_projects_root()
@@ -774,7 +794,7 @@ pub(crate) fn build_projects_payload(state: &AppState) -> Value {
 }
 
 async fn projects_list(State(state): State<AppState>) -> Json<Value> {
-    Json(build_projects_payload(&state))
+    run_blocking_json(move || Json(build_projects_payload(&state))).await
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq, Serialize)]

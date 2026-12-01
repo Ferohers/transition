@@ -2,7 +2,9 @@ pub mod codex_folders;
 pub mod error;
 pub mod hive_bootstrap;
 pub mod hive_poller;
+pub mod hive_spawn_hire;
 pub mod memory_automation;
+pub mod provider_bridges;
 pub mod routes_agent_file;
 mod routes_avatars;
 pub mod routes_backup;
@@ -20,6 +22,7 @@ mod routes_usage_memory_kg;
 mod routes_workbench;
 mod security;
 pub mod state;
+pub mod worker_lifecycle;
 mod worker_runner;
 
 use anyhow::Context;
@@ -185,10 +188,7 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                     if is_worker {
                         pty.forget_pty(&id);
                     } else {
-                        let now = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map(|d| d.as_millis() as u64)
-                            .unwrap_or(0);
+                        let now = md_core::time::now_ms();
                         let mut ended = ended_agents.lock();
                         ended.insert(
                             agent_id.clone(),
@@ -209,7 +209,7 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                             ended.remove(&oldest);
                         }
                         drop(ended);
-                        crate::routes_hive::handle_agent_pty_exit(
+                        crate::worker_lifecycle::handle_agent_pty_exit(
                             &st,
                             &agent_id,
                             exit_code,
@@ -343,7 +343,7 @@ async fn reset_all(State(state): State<AppState>) -> Json<serde_json::Value> {
     // does not see stale PTYs and skip spawning the new god agent.
     state.pty.kill_all();
     if let Some(ref home) = prev_home {
-        crate::hive_bootstrap::kill_orphan_codex_daemons_under(&home.join("hive").join("agents"));
+        crate::provider_bridges::kill_orphan_codex_daemons_under(&home.join("hive").join("agents"));
     }
 
     // Wipe config/state files in the data dir before re-creating `ConfigStore`
@@ -461,7 +461,7 @@ async fn floor_switch(
     // Stop active PTYs and reset per-floor runtime state cleanly before switching floors.
     state.pty.kill_all();
     if let Some(ref prev) = prev_path {
-        crate::hive_bootstrap::kill_orphan_codex_daemons_under(&prev.join("hive").join("agents"));
+        crate::provider_bridges::kill_orphan_codex_daemons_under(&prev.join("hive").join("agents"));
     }
     clear_floor_runtime(&state);
 
@@ -912,7 +912,7 @@ async fn pty_kill(
             if md_core::repo_fs::is_safe_id(agent_id)
                 && let Some(home) = state.harness_home()
             {
-                crate::hive_bootstrap::kill_orphan_codex_daemons_under(
+                crate::provider_bridges::kill_orphan_codex_daemons_under(
                     &home.join("hive").join("agents").join(agent_id).join("codex-home"),
                 );
             }
@@ -1165,10 +1165,10 @@ async fn sync_pty_socket(
     cursor.offset = Some(snapshot.offset);
     cursor.exit_sent = snapshot.exit.is_some();
     cursor.generation = snapshot.generation;
-    if let Some(exit) = snapshot.exit {
-        socket
-            .send(Message::Text(serde_json::to_string(&exit).unwrap().into()))
-            .await?;
+    if let Some(exit) = snapshot.exit
+        && let Ok(payload) = serde_json::to_string(&exit)
+    {
+        socket.send(Message::Text(payload.into())).await?;
     }
     Ok(())
 }
@@ -1215,7 +1215,9 @@ async fn handle_ws_pty(mut socket: WebSocket, state: AppState, id: String, mut c
                         if generation < cursor.generation || (cursor.generation == generation && cursor.exit_sent) {
                             continue;
                         }
-                        if socket.send(Message::Text(serde_json::to_string(exit).unwrap().into())).await.is_err() {
+                        if let Ok(payload) = serde_json::to_string(exit)
+                            && socket.send(Message::Text(payload.into())).await.is_err()
+                        {
                             break;
                         }
                         cursor.stream_id = Some(stream_id.clone());
@@ -1576,7 +1578,7 @@ pub async fn run_server() -> anyhow::Result<()> {
         let init_cfg = state.config.lock().read();
         state.sync_config_runtime(&init_cfg);
     }
-    crate::hive_bootstrap::sanitize_stale_electron_hooks();
+    crate::provider_bridges::sanitize_stale_electron_hooks();
     let boot_roster = state
         .harness_home()
         .and_then(|home_dir| state.roster.lock().read(Some(&home_dir)));

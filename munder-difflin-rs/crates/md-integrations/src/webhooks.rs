@@ -256,11 +256,10 @@ impl WebhookRegistry {
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
         let expected = ep.map(|e| e.secret.as_bytes()).unwrap_or(self.decoy_secret.as_bytes());
-        let ok = constant_time_eq(presented_secret.as_bytes(), expected) && ep.is_some() && enabled;
-        if !ok {
+        let ok = constant_time_eq(presented_secret.as_bytes(), expected) && enabled;
+        let Some(ep) = ep.filter(|_| ok) else {
             return Err("unauthorized");
-        }
-        let ep = ep.unwrap();
+        };
         let token = Uuid::new_v4().simple().to_string();
         let decision = match ep.mode {
             TriggerMode::AutoDispatch => "approved",

@@ -657,9 +657,15 @@ fn stop_all_runtime(state: &AppState) -> usize {
     ptys.len().max(live_workers)
 }
 
+use crate::error::run_blocking_json;
+
 async fn backup_status(State(state): State<AppState>) -> Json<Value> {
-    let (bdir, is_custom) = backups_dir_with_flag(&state);
-    let default_dir = default_backups_dir(&state);
+    run_blocking_json(move || backup_status_inner(&state)).await
+}
+
+fn backup_status_inner(state: &AppState) -> Json<Value> {
+    let (bdir, is_custom) = backups_dir_with_flag(state);
+    let default_dir = default_backups_dir(state);
     let dir_check = check_dir_writable(&bdir, is_custom);
     let ptys = state.pty.list();
     let workers = state.workers.lock().clone();
@@ -693,9 +699,13 @@ async fn backup_set_dir(
     State(state): State<AppState>,
     Json(req): Json<SetBackupDirReq>,
 ) -> Json<Value> {
+    run_blocking_json(move || backup_set_dir_inner(&state, req)).await
+}
+
+fn backup_set_dir_inner(state: &AppState, req: SetBackupDirReq) -> Json<Value> {
     let raw = req.path.as_deref().map(str::trim).unwrap_or("");
     let (candidate, is_custom, stored_val) = if raw.is_empty() {
-        (default_backups_dir(&state), false, Value::Null)
+        (default_backups_dir(state), false, Value::Null)
     } else {
         (expand_tilde(raw), true, Value::String(raw.to_string()))
     };
@@ -962,6 +972,10 @@ async fn backup_import(
     State(state): State<AppState>,
     Json(req): Json<ImportBackupReq>,
 ) -> Json<Value> {
+    run_blocking_json(move || backup_import_inner(&state, req)).await
+}
+
+fn backup_import_inner(state: &AppState, req: ImportBackupReq) -> Json<Value> {
     let raw_b64 = req.data_base64.trim();
     let b64_payload = raw_b64
         .split_once("base64,")
@@ -973,7 +987,7 @@ async fn backup_import(
             return Json(serde_json::json!({ "ok": false, "error": format!("invalid base64: {err}") }));
         }
     };
-    let bdir = backups_dir(&state);
+    let bdir = backups_dir(state);
     if let Err(err) = fs::create_dir_all(&bdir) {
         return Json(serde_json::json!({ "ok": false, "error": err.to_string() }));
     }
@@ -1310,10 +1324,14 @@ async fn backup_inspect(
     State(state): State<AppState>,
     Json(req): Json<InspectBackupReq>,
 ) -> Json<Value> {
+    run_blocking_json(move || backup_inspect_inner(&state, req)).await
+}
+
+fn backup_inspect_inner(state: &AppState, req: InspectBackupReq) -> Json<Value> {
     if !is_safe_backup_name(&req.name) {
         return Json(serde_json::json!({ "ok": false, "error": "invalid backup name" }));
     }
-    let archive = backups_dir(&state).join(&req.name);
+    let archive = backups_dir(state).join(&req.name);
     if !archive.is_file() {
         return Json(serde_json::json!({ "ok": false, "error": "backup not found" }));
     }
@@ -1321,9 +1339,9 @@ async fn backup_inspect(
         return Json(serde_json::json!({ "ok": false, "error": err }));
     }
     let manifest = read_manifest_from_archive(&archive);
-    let target = resolve_restore_target(&state, req.target_home.as_deref(), manifest.as_ref());
+    let target = resolve_restore_target(state, req.target_home.as_deref(), manifest.as_ref());
     if let Some(ref p) = target
-        && let Err(err) = validate_restore_target(&state, p)
+        && let Err(err) = validate_restore_target(state, p)
     {
         return Json(serde_json::json!({ "ok": false, "error": err }));
     }
@@ -1505,18 +1523,8 @@ fn backup_restore_inner(
     );
     let staged_db = next_data.join("harness.db");
     if staged_db.is_file() {
-        let db = rusqlite::Connection::open_with_flags(
-            &staged_db,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .context("could not open backed-up SQLite database")?;
-        let check: String = db
-            .query_row("PRAGMA quick_check", [], |row| row.get(0))
-            .context("could not validate backed-up SQLite database")?;
-        anyhow::ensure!(
-            check == "ok",
-            "backed-up SQLite database failed validation: {check}"
-        );
+        md_db::provider_dbs::validate_sqlite_readonly(&staged_db)
+            .map_err(anyhow::Error::msg)?;
     }
     // Also validate the schema and migrations used by the running app.
     drop(PersistStore::open(&staged_db).context("could not load backed-up SQLite database")?);

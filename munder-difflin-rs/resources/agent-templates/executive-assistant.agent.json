@@ -79,5 +79,205 @@
       "why": "Anthropic plugin for tasks and day planning."
     }
   ],
-  "cardNote": "Drafts only. It acts as one person, so that person sends."
+  "cardNote": "Drafts only. It acts as one person, so that person sends.",
+  "profiles": {
+    "opencode": {
+      "mcpServers": {
+        "catalog": [
+          "fireflies",
+          "time",
+          "fetch"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "md-fetch-summarize",
+          "temporal",
+          "events",
+          "md-hive-sync"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "google-gmail",
+          "why": "Sorts the inbox and drafts replies."
+        },
+        {
+          "id": "google-calendar",
+          "why": "Plans the calendar and answers invitations."
+        },
+        {
+          "id": "google-drive",
+          "why": "Finds the documents for each briefing."
+        },
+        {
+          "id": "ms-365-mcp-server",
+          "why": "Outlook mail and calendar when the office runs on Microsoft 365."
+        },
+        {
+          "id": "slack",
+          "why": "Messages that need a follow up."
+        },
+        {
+          "id": "calendly-mcp",
+          "why": "Free times and booking links."
+        },
+        {
+          "id": "fireflies",
+          "why": "Notes from past meetings for the next briefing."
+        }
+      ]
+    },
+    "codex": {
+      "mcpServers": {
+        "catalog": [
+          "fireflies",
+          "time",
+          "fetch"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "md-fetch-summarize",
+          "temporal",
+          "events",
+          "md-hive-sync"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "google-gmail",
+          "why": "Sorts the inbox and drafts replies."
+        },
+        {
+          "id": "google-calendar",
+          "why": "Plans the calendar and answers invitations."
+        },
+        {
+          "id": "google-drive",
+          "why": "Finds the documents for each briefing."
+        },
+        {
+          "id": "ms-365-mcp-server",
+          "why": "Outlook mail and calendar when the office runs on Microsoft 365."
+        },
+        {
+          "id": "slack",
+          "why": "Messages that need a follow up."
+        },
+        {
+          "id": "calendly-mcp",
+          "why": "Free times and booking links."
+        },
+        {
+          "id": "fireflies",
+          "why": "Notes from past meetings for the next briefing."
+        }
+      ]
+    },
+    "antigravity": {
+      "mcpServers": {
+        "catalog": [
+          "fireflies",
+          "time",
+          "fetch"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "md-fetch-summarize",
+          "temporal",
+          "events",
+          "md-hive-sync"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "google-gmail",
+          "why": "Sorts the inbox and drafts replies."
+        },
+        {
+          "id": "google-calendar",
+          "why": "Plans the calendar and answers invitations."
+        },
+        {
+          "id": "google-drive",
+          "why": "Finds the documents for each briefing."
+        },
+        {
+          "id": "ms-365-mcp-server",
+          "why": "Outlook mail and calendar when the office runs on Microsoft 365."
+        },
+        {
+          "id": "slack",
+          "why": "Messages that need a follow up."
+        },
+        {
+          "id": "calendly-mcp",
+          "why": "Free times and booking links."
+        },
+        {
+          "id": "fireflies",
+          "why": "Notes from past meetings for the next briefing."
+        }
+      ]
+    },
+    "claude": {
+      "mcpServers": {
+        "catalog": [
+          "time",
+          "fetch"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "skill:docx",
+          "skill:pdf",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "google-gmail",
+          "why": "Sorts the inbox and drafts replies."
+        },
+        {
+          "id": "google-calendar",
+          "why": "Plans the calendar and answers invitations."
+        },
+        {
+          "id": "google-drive",
+          "why": "Finds the documents for each briefing."
+        },
+        {
+          "id": "ms-365-mcp-server",
+          "why": "Outlook mail and calendar when the office runs on Microsoft 365."
+        },
+        {
+          "id": "slack",
+          "why": "Messages that need a follow up."
+        },
+        {
+          "id": "calendly-mcp",
+          "why": "Free times and booking links."
+        },
+        {
+          "id": "fireflies",
+          "why": "Notes from past meetings for the next briefing."
+        },
+        {
+          "id": "kw-productivity",
+          "why": "Anthropic plugin for tasks and day planning."
+        }
+      ]
+    }
+  }
 }

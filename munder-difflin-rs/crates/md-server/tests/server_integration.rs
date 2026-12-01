@@ -1790,7 +1790,7 @@ async fn hive_bootstrap_hooks_temp_comms_and_wake_work() {
 
     // Wait briefly for `/bin/sh -c exit 0` to exit then prune
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-    routes_hive::prune_exited_workers(&state);
+    md_server::worker_lifecycle::prune_exited_workers(&state);
     let hist_res = app
         .clone()
         .oneshot(Request::builder().uri("/api/v1/workers/history").body(Body::empty()).unwrap())
@@ -4415,6 +4415,292 @@ async fn spawn_requests_agent_file_floor_full_preserved_wt_and_hire_guard_work()
     .unwrap();
     routes_hive::process_hire_requests(&state);
     assert!(hive_root.join("hire-requests/.failed/second.json").is_file());
+
+    state.pty.kill_all();
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[tokio::test]
+async fn codex_role_profile_skills_and_mcp_builtins_work_end_to_end() {
+    let root = std::env::temp_dir().join(format!("md-codex-role-e2e-{}", uuid::Uuid::new_v4()));
+    let home = root.join("harness-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let state = test_state(&root);
+    let app = build_router(state.clone());
+
+    let get_json = |uri: &'static str| {
+        let app = app.clone();
+        async move {
+            let res = app
+                .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            let bytes = axum::body::to_bytes(res.into_body(), 2 * 1024 * 1024)
+                .await
+                .unwrap();
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()
+        }
+    };
+    let send_json = |method: &'static str, uri: &'static str, body: serde_json::Value| {
+        let app = app.clone();
+        async move {
+            let res = app
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(uri)
+                        .header("content-type", "application/json")
+                        .body(Body::from(body.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            let bytes = axum::body::to_bytes(res.into_body(), 2 * 1024 * 1024)
+                .await
+                .unwrap();
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()
+        }
+    };
+
+    let _ = send_json("PATCH", "/api/v1/config", serde_json::json!({
+        "harnessHome": home.to_string_lossy(),
+        "onboardingComplete": true,
+    }))
+    .await;
+
+    let _ = send_json("PUT", "/api/v1/roster", serde_json::json!({
+        "version": 1,
+        "agents": [
+            { "id": "god", "isGod": true, "name": "Altan", "provider": "opencode", "cwd": home },
+            { "id": "codex-brand", "name": "Pam", "provider": "codex", "cwd": home },
+        ],
+        "archived": [],
+        "restorable": [],
+        "queues": {}
+    }))
+    .await;
+
+    // 1. Pro templates endpoint returns 36 roles with profileEngines.
+    let list_json = get_json("/api/v1/templates/pro").await;
+    assert_eq!(list_json.as_array().unwrap().len(), 36);
+
+    // 2. Reading template with ?provider=codex strips Claude-only items and selects Codex MCPs/skills.
+    let read_json = get_json("/api/v1/templates/pro/brand-and-graphic-designer?provider=codex").await;
+    let codex_mcps = read_json["file"]["mcpServers"]["catalog"].as_array().unwrap();
+    assert!(codex_mcps.iter().any(|v| v == "canva") && codex_mcps.iter().any(|v| v == "figma"));
+    assert!(!read_json["file"]["catalog"].as_array().unwrap().iter().any(|v| v["id"] == "kw-design"));
+
+    // 3. Built-in MCP catalog exposes hosted HTTP endpoints.
+    let builtins_json = get_json("/api/v1/catalog/mcp-builtins").await;
+    let entries = builtins_json["entries"].as_array().unwrap();
+    assert!(entries.iter().any(|e| e["id"] == "figma" && e["transport"] == "http"));
+    assert!(entries.iter().any(|e| e["id"] == "exa" && e["transport"] == "http"));
+
+    // 4. Skills endpoint includes bundled Docker role-skills.
+    let skills_json = get_json("/api/v1/skills").await;
+    assert!(skills_json.as_array().unwrap().iter().any(|s| s == "hallmark"));
+
+    // 5. Applying predefined role resolves Codex profile and updates agent config + roster card.
+    let apply_json = send_json("POST", "/api/v1/agents/apply-role", serde_json::json!({
+        "agentId": "codex-brand",
+        "templateId": "brand-and-graphic-designer"
+    }))
+    .await;
+    assert_eq!(apply_json["ok"], true);
+    assert_eq!(apply_json["provider"], "codex");
+    assert_eq!(apply_json["nextStart"], true);
+
+    let cfg_after = state.config.lock().read();
+    assert_eq!(cfg_after.extra["agentMcp"]["codex-brand"]["canva"], true);
+    assert_eq!(cfg_after.extra["agentMcp"]["codex-brand"]["figma"], true);
+
+    // 6. Diagnostics flow endpoint returns 8 subsystem nodes cleanly.
+    let flow_json = get_json("/api/v1/diagnostics/flow").await;
+    assert_eq!(flow_json["nodes"].as_array().unwrap().len(), 8);
+
+    state.pty.kill_all();
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[tokio::test]
+#[ignore = "Tier 2 live CLI smoke: run with cargo test -p md-server --test server_integration tier2 -- --ignored"]
+async fn tier2_live_provider_cli_isolation_and_mcp_smoke() {
+    let reg = md_providers::ProviderRegistry::probe_installed(|b| {
+        md_pty::manager::resolve_command(b).map(|p| p.to_string_lossy().into_owned())
+    });
+    for (prov, bin) in [
+        ("opencode", "opencode"),
+        ("codex", "codex"),
+        ("antigravity", "agy"),
+        ("claude", "claude"),
+    ] {
+        if md_pty::manager::resolve_command(bin).is_some() {
+            assert!(
+                reg.version(prov).is_some(),
+                "installed CLI `{bin}` must report a parseable semantic version"
+            );
+            assert_eq!(reg.capabilities(prov).id, prov);
+        }
+    }
+
+    let root = std::env::temp_dir().join(format!("md-tier2-cli-{}", uuid::Uuid::new_v4()));
+    let home = root.join("harness-home");
+    let proj = root.join("workspace");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&proj).unwrap();
+
+    let state = test_state(&root);
+    let _ = state.config.lock().update(serde_json::json!({
+        "harnessHome": home.to_string_lossy(),
+        "onboardingComplete": true,
+        "mcpDefaults": {
+            "canva": { "enabled": true },
+            "figma": { "enabled": true }
+        }
+    }));
+
+    // 1. Codex live CLI check under isolated CODEX_HOME.
+    if let Some(codex_bin) = md_pty::manager::resolve_command("codex") {
+        let mut codex_opts = md_pty::manager::SpawnOptions {
+            id: "pty-tier2-codex".into(),
+            cwd: proj.to_string_lossy().into_owned(),
+            command: codex_bin.to_string_lossy().into_owned(),
+            args: Vec::new(),
+            cols: None,
+            rows: None,
+            env: Default::default(),
+            shell_script: None,
+            provider: Some("codex".into()),
+            resume: None,
+            hive: None,
+        };
+        crate::hive_bootstrap::prepare_agent_spawn(
+            &state,
+            &mut codex_opts,
+            "tier2-codex",
+            "Tier2 Codex",
+            "codex",
+            false,
+            Some("worker"),
+        )
+        .unwrap();
+        let codex_home = codex_opts.env.get("CODEX_HOME").expect("CODEX_HOME set");
+        assert!(std::path::Path::new(codex_home).starts_with(&home));
+
+        let out = tokio::process::Command::new(&codex_bin)
+            .args(["mcp", "list", "--json"])
+            .envs(&codex_opts.env)
+            .output()
+            .await
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "codex mcp list failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let arr = parsed.as_array().expect("codex mcp list json array");
+        assert!(arr.iter().any(|m| m["name"] == "canva"));
+        assert!(arr.iter().any(|m| m["name"] == "figma"));
+    }
+
+    // 2. OpenCode live CLI check with isolated XDG_DATA_HOME / OPENCODE_CONFIG (zero global opencode.log growth).
+    if let Some(oc_bin) = md_pty::manager::resolve_command("opencode") {
+        let global_log = dirs::home_dir().map(|uh| uh.join(".local/share/opencode/log/opencode.log"));
+        let before_size = global_log
+            .as_ref()
+            .and_then(|p| std::fs::metadata(p).ok())
+            .map(|m| m.len());
+
+        let mut oc_opts = md_pty::manager::SpawnOptions {
+            id: "pty-tier2-oc".into(),
+            cwd: proj.to_string_lossy().into_owned(),
+            command: oc_bin.to_string_lossy().into_owned(),
+            args: Vec::new(),
+            cols: None,
+            rows: None,
+            env: Default::default(),
+            shell_script: None,
+            provider: Some("opencode".into()),
+            resume: None,
+            hive: None,
+        };
+        crate::hive_bootstrap::prepare_agent_spawn(
+            &state,
+            &mut oc_opts,
+            "tier2-oc",
+            "Tier2 OpenCode",
+            "opencode",
+            false,
+            Some("worker"),
+        )
+        .unwrap();
+        assert!(
+            oc_opts
+                .env
+                .get("XDG_DATA_HOME")
+                .is_some_and(|p| std::path::Path::new(p).starts_with(&home)),
+            "XDG_DATA_HOME must stay inside harness home"
+        );
+
+        let out = tokio::process::Command::new(&oc_bin)
+            .args(["mcp", "list"])
+            .current_dir(&proj)
+            .envs(&oc_opts.env)
+            .output()
+            .await
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "opencode mcp list failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let text = format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(text.contains("canva"), "expected canva MCP in opencode mcp list: {text}");
+        assert!(text.contains("figma"), "expected figma MCP in opencode mcp list: {text}");
+
+        let after_size = global_log
+            .as_ref()
+            .and_then(|p| std::fs::metadata(p).ok())
+            .map(|m| m.len());
+        if let (Some(b), Some(a)) = (before_size, after_size) {
+            assert_eq!(a, b, "isolated opencode CLI invocation must not append to global opencode.log");
+        }
+    }
+
+    // 3. Antigravity workspace hooks/MCP/skills injection check.
+    let mut agy_opts = md_pty::manager::SpawnOptions {
+        id: "pty-tier2-agy".into(),
+        cwd: proj.to_string_lossy().into_owned(),
+        command: "agy".into(),
+        args: Vec::new(),
+        cols: None,
+        rows: None,
+        env: Default::default(),
+        shell_script: None,
+        provider: Some("antigravity".into()),
+        resume: None,
+        hive: None,
+    };
+    crate::hive_bootstrap::prepare_agent_spawn(
+        &state,
+        &mut agy_opts,
+        "tier2-agy",
+        "Tier2 AGY",
+        "antigravity",
+        false,
+        Some("worker"),
+    )
+    .unwrap();
+    assert!(proj.join(".agents/mcp_config.json").is_file());
+    assert!(proj.join(".agents/hooks.json").is_file());
+    assert!(proj.join(".agents/skills").is_dir());
 
     state.pty.kill_all();
     std::fs::remove_dir_all(&root).ok();

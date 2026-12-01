@@ -123,7 +123,7 @@ impl HookProofRecord {
             a.turn_at = at;
         }
         if (event == "Notification" && asks_person(message))
-            || (event == "PreToolUse" && tool == Some("AskUserQuestion"))
+            || (event == "PreToolUse" && matches!(tool, Some("AskUserQuestion" | "question")))
         {
             a.ask_open_at = at;
         } else if matches!(
@@ -269,6 +269,10 @@ mod tests {
         assert!(!r.turn_open("a1", 70_000, 60_000));
         r.note(Some("a1"), "Stop", None, None, None, 5500);
         assert!(!r.turn_open("a1", 6000, 60_000));
+        r.note(Some("a1"), "PreToolUse", None, None, Some("question"), 5600);
+        assert!(r.ask_open("a1"));
+        r.note(Some("a1"), "PostToolUse", None, None, Some("question"), 5700);
+        assert!(!r.ask_open("a1"));
         r.forget("a1");
         assert!(!r.event_seen("a1", 0, &["UserPromptSubmit"]));
     }

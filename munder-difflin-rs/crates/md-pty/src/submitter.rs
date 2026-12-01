@@ -599,27 +599,7 @@ pub fn credit_exhausted_in_tail(raw: &str) -> Option<String> {
     let start = raw.ceil_char_boundary(raw.len().saturating_sub(8192));
     let newest = raw[start..].rsplit("\x1b[2J").next().unwrap_or_default();
     let norm = normalize_match_text(&strip_ansi(newest));
-    let reset = norm.split_once("reset at").map(|(_, rest)| {
-        rest.trim_start()
-            .split(['.', '\n', '\r'])
-            .next()
-            .unwrap_or("")
-            .trim()
-            .to_string()
-    });
-    if norm.contains("free usage limit reached") || norm.contains("free usage limit") {
-        return Some(
-            reset
-                .filter(|s| s.chars().any(|c| c.is_ascii_digit()))
-                .unwrap_or_default(),
-        );
-    }
-    let exhausted = norm.contains("free messages")
-        && (norm.contains("used today") || norm.contains("used all") || norm.contains("out of free"));
-    if !exhausted || !reset.as_ref().is_some_and(|s| s.chars().any(|c| c.is_ascii_digit())) {
-        return None;
-    }
-    Some(reset.unwrap_or_default())
+    md_providers::credit_exhausted_in_normalized_text(&norm)
 }
 
 pub fn codex_hook_review_on_screen(text: &str) -> bool {

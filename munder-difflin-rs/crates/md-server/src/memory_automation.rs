@@ -299,13 +299,17 @@ fn reflect(dir: &Path) -> std::io::Result<bool> {
 }
 
 fn scrub(state: &AppState, text: &str) -> String {
-    static TOKENS: LazyLock<regex::Regex> = LazyLock::new(|| {
+    static TOKENS: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
         regex::Regex::new(
-        r#"(?i)(?:sk-(?:proj-|ant-)?[a-z0-9_-]{16,}|gh[pousr]_[a-z0-9]{20,}|AIza[a-z0-9_-]{30,}|(?:access[_-]?token|api[_-]?key|password|client[_-]?secret)\s*[:=]\s*["']?[^\s"']{8,})"#
-    ).unwrap()
+            r#"(?i)(?:sk-(?:proj-|ant-)?[a-z0-9_-]{16,}|gh[pousr]_[a-z0-9]{20,}|AIza[a-z0-9_-]{30,}|(?:access[_-]?token|api[_-]?key|password|client[_-]?secret)\s*[:=]\s*["']?[^\s"']{8,})"#,
+        )
+        .ok()
     });
     let known = state.secrets.lock().redact_text(text);
-    TOKENS.replace_all(&known, "[REDACTED]").into_owned()
+    match TOKENS.as_ref() {
+        Some(re) => re.replace_all(&known, "[REDACTED]").into_owned(),
+        None => known,
+    }
 }
 
 fn codex_memory(state: &AppState, dir: &Path, enabled: bool) -> anyhow::Result<bool> {
@@ -355,15 +359,9 @@ fn codex_memory(state: &AppState, dir: &Path, enabled: bool) -> anyhow::Result<b
                 if stamp() != before {
                     anyhow::bail!("Codex memory changed during snapshot");
                 }
-                let conn = rusqlite::Connection::open(stage.0.join(db_name))?;
-                conn.pragma_update(None, "query_only", true)?;
-                let table = conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='stage1_outputs')", [], |row| row.get::<_, bool>(0))?;
-                if table {
-                    let mut stmt = conn.prepare("SELECT substr(raw_memory, 1, 8192) FROM stage1_outputs WHERE trim(raw_memory) <> '' ORDER BY source_updated_at DESC, thread_id DESC LIMIT 12")?;
-                    for text in stmt.query_map([], |row| row.get::<_, String>(0))? {
-                        content.push_str("\n\n---\n\n");
-                        content.push_str(&scrub(state, &text?));
-                    }
+                for text in md_db::provider_dbs::read_codex_stage1_memories(&stage.0.join(db_name))? {
+                    content.push_str("\n\n---\n\n");
+                    content.push_str(&scrub(state, &text));
                 }
             }
         }
@@ -420,7 +418,7 @@ fn stage_sources(
             continue;
         }
         let text = scrub(state, &text);
-        let stem = name.strip_suffix(".md").unwrap();
+        let stem = name.strip_suffix(".md").unwrap_or(&name);
         let name = format!("{stem}-{}.md", digest(&text));
         let path = stage.join(&name);
         if read_text(&path)?.as_deref() != Some(&text) {
@@ -616,7 +614,9 @@ async fn run(job: Job, state: &AppState, home: &Path, cfg: HarnessConfig) -> Run
                 continue;
             }
         }
-        let exe = binary.as_deref().unwrap();
+        let Some(exe) = binary.as_deref() else {
+            continue;
+        };
         let marker = stage.join(".indexed");
         let fingerprint = format!("{}:{fingerprint}", model(&cfg));
         if sources.is_empty()

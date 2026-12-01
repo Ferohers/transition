@@ -393,7 +393,8 @@ fn validate_office(files: &BTreeMap<String, Vec<u8>>) -> Result<Value> {
             tile["cell"].as_u64() == Some(cell),
             "The tile sheet uses a different cell size."
         );
-        let image = &files[tile["file"].as_str().unwrap()];
+        let fname = tile["file"].as_str().context("Tile sheet missing filename.")?;
+        let image = files.get(fname).context("Missing tile sheet image.")?;
         let iw = u32::from_be_bytes(image[16..20].try_into()?) as u64;
         let ih = u32::from_be_bytes(image[20..24].try_into()?) as u64;
         ensure!(

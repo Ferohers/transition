@@ -231,7 +231,9 @@ impl ControlRegistry {
                 None => return "pending",
             }
         };
-        self.map.get_mut(agent).unwrap().held_tools.remove(index);
+        if let Some(entry) = self.map.get_mut(agent) {
+            entry.held_tools.remove(index);
+        }
         result
     }
 

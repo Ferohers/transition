@@ -45,6 +45,73 @@ export function pruneLogs() {
   });
 }
 
+export function getRoster() {
+  return jsonFetch('/api/v1/roster', { cache: 'no-store' });
+}
+
+export function getConfig() {
+  return jsonFetch('/api/v1/config', { cache: 'no-store' });
+}
+
+export function getSkills() {
+  return jsonFetch('/api/v1/skills', { cache: 'no-store' });
+}
+
+export function getMcpBuiltins() {
+  return jsonFetch('/api/v1/catalog/mcp-builtins', { cache: 'no-store' });
+}
+
+export function getProTemplates() {
+  return jsonFetch('/api/v1/templates/pro', { cache: 'no-store' });
+}
+
+export function applyAgentRole(payload) {
+  return jsonFetch('/api/v1/agents/apply-role', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function setAgentSetting(payload) {
+  return jsonFetch('/api/v1/agents/settings', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function restartAgentPty(agent) {
+  const ptyId = agent.ptyId || `pty-${agent.id}`;
+  await jsonFetch('/api/v1/pty/kill', {
+    method: 'POST',
+    body: JSON.stringify({ id: ptyId }),
+  }).catch(() => null);
+  const tokens = String(agent.command || '').trim().split(/\s+/).filter(Boolean);
+  const command = tokens[0] || agent.provider || 'opencode';
+  const args = tokens.slice(1);
+  return jsonFetch('/api/v1/pty/spawn', {
+    method: 'POST',
+    body: JSON.stringify({
+      id: ptyId,
+      cwd: agent.worktreePath || agent.cwd || '.',
+      command,
+      args,
+      provider: agent.provider,
+      cols: 120,
+      rows: 30,
+      resume: true,
+      hive: {
+        id: agent.id,
+        name: agent.name,
+        cwd: agent.cwd,
+        provider: agent.provider,
+        isGod: !!agent.isGod,
+        isAssistant: !!agent.isAssistant,
+        role: agent.description || agent.role || null,
+      },
+    }),
+  });
+}
+
 export function subscribeFlowHealth(onUpdate) {
   if (window.cth && typeof window.cth.onFlowHealth === 'function') {
     return window.cth.onFlowHealth((payload) => {

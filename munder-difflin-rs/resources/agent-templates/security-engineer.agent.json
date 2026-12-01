@@ -76,5 +76,203 @@
       "why": "Scans agent skills for injection and harmful code."
     }
   ],
-  "cardNote": "Read only on purpose. Keep deploy rights with another agent."
+  "cardNote": "Read only on purpose. Keep deploy rights with another agent.",
+  "profiles": {
+    "opencode": {
+      "mcpServers": {
+        "catalog": [
+          "github",
+          "fetch",
+          "context7",
+          "sequential-thinking",
+          "git"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "audit-xcode-security-settings",
+          "c-bounds-safety",
+          "reverse-engineer-anything",
+          "md-audit"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "trailofbits-skills",
+          "why": "Audit, differential review and static analysis skills."
+        },
+        {
+          "id": "semgrep",
+          "why": "Code and supply chain scans."
+        },
+        {
+          "id": "osv-mcp",
+          "why": "Known vulnerabilities for a package version."
+        },
+        {
+          "id": "socket-mcp",
+          "why": "Package risk scores."
+        },
+        {
+          "id": "gitleaks",
+          "why": "Finds secrets in the repository and its history."
+        },
+        {
+          "id": "trivy",
+          "why": "Scans dependencies, images and infrastructure code."
+        }
+      ]
+    },
+    "codex": {
+      "mcpServers": {
+        "catalog": [
+          "github",
+          "fetch",
+          "context7",
+          "sequential-thinking",
+          "git"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "audit-xcode-security-settings",
+          "c-bounds-safety",
+          "reverse-engineer-anything",
+          "md-audit"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "trailofbits-skills",
+          "why": "Audit, differential review and static analysis skills."
+        },
+        {
+          "id": "semgrep",
+          "why": "Code and supply chain scans."
+        },
+        {
+          "id": "osv-mcp",
+          "why": "Known vulnerabilities for a package version."
+        },
+        {
+          "id": "socket-mcp",
+          "why": "Package risk scores."
+        },
+        {
+          "id": "gitleaks",
+          "why": "Finds secrets in the repository and its history."
+        },
+        {
+          "id": "trivy",
+          "why": "Scans dependencies, images and infrastructure code."
+        },
+        {
+          "id": "cisco-skill-scanner",
+          "why": "Scans agent skills for injection and harmful code."
+        }
+      ]
+    },
+    "antigravity": {
+      "mcpServers": {
+        "catalog": [
+          "github",
+          "fetch",
+          "context7",
+          "sequential-thinking",
+          "git"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "audit-xcode-security-settings",
+          "c-bounds-safety",
+          "reverse-engineer-anything",
+          "md-audit"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "trailofbits-skills",
+          "why": "Audit, differential review and static analysis skills."
+        },
+        {
+          "id": "semgrep",
+          "why": "Code and supply chain scans."
+        },
+        {
+          "id": "osv-mcp",
+          "why": "Known vulnerabilities for a package version."
+        },
+        {
+          "id": "socket-mcp",
+          "why": "Package risk scores."
+        },
+        {
+          "id": "gitleaks",
+          "why": "Finds secrets in the repository and its history."
+        },
+        {
+          "id": "trivy",
+          "why": "Scans dependencies, images and infrastructure code."
+        }
+      ]
+    },
+    "claude": {
+      "mcpServers": {
+        "catalog": [
+          "github",
+          "fetch",
+          "context7",
+          "sequential-thinking"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "md-audit"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "trailofbits-skills",
+          "why": "Audit, differential review and static analysis skills."
+        },
+        {
+          "id": "semgrep",
+          "why": "Code and supply chain scans."
+        },
+        {
+          "id": "osv-mcp",
+          "why": "Known vulnerabilities for a package version."
+        },
+        {
+          "id": "socket-mcp",
+          "why": "Package risk scores."
+        },
+        {
+          "id": "claude-security",
+          "why": "Anthropic security agents that scan and challenge each finding."
+        },
+        {
+          "id": "gitleaks",
+          "why": "Finds secrets in the repository and its history."
+        },
+        {
+          "id": "trivy",
+          "why": "Scans dependencies, images and infrastructure code."
+        },
+        {
+          "id": "cisco-skill-scanner",
+          "why": "Scans agent skills for injection and harmful code."
+        }
+      ]
+    }
+  }
 }

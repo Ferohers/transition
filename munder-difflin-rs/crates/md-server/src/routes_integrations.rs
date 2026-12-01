@@ -859,8 +859,11 @@ async fn share_create(
         .filter(|p| !p.is_empty())
         .map(ToOwned::to_owned);
     if let Some(password) = custom_password {
+        let Some(parent) = path.parent() else {
+            return Json(json!({ "ok": false, "error": "invalid file path" })).into_response();
+        };
         let req = ShareCreateReq {
-            root: path.parent().unwrap().to_string_lossy().into_owned(),
+            root: parent.to_string_lossy().into_owned(),
             rel: file_name,
             password: Some(password.clone()),
         };
@@ -1436,8 +1439,8 @@ async fn download(state: &AppState, id: &str, password: Option<&str>, html: bool
     let escaped = url::form_urlencoded::byte_serialize(share.file_name.as_bytes())
         .collect::<String>()
         .replace('+', "%20");
-    let disposition =
-        HeaderValue::from_str(&format!("attachment; filename*=UTF-8''{escaped}")).unwrap();
+    let disposition = HeaderValue::from_str(&format!("attachment; filename*=UTF-8''{escaped}"))
+        .unwrap_or_else(|_| HeaderValue::from_static("attachment"));
     let mut resp = Response::new(Body::from_stream(tokio_util::io::ReaderStream::new(
         tokio::fs::File::from_std(file),
     )));
@@ -1485,10 +1488,7 @@ async fn realtime_mint_token(
 }
 
 fn push_activity(state: &AppState, kind: &str, id: &str, detail: Value) {
-    let at = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0);
+    let at = md_core::time::now_ms() as i64;
     let entry = json!({
         "id": format!("{}-{at}", uuid::Uuid::new_v4().simple()),
         "kind": kind,
@@ -1527,36 +1527,39 @@ async fn integrations_activity(State(state): State<AppState>) -> Json<Value> {
 }
 
 async fn share_inspect(Json(req): Json<ShareInspectReq>) -> Json<Value> {
-    let out: Vec<Value> = req
-        .paths
-        .into_iter()
-        .map(|p| {
-            let expanded = md_core::config::expand_tilde(&p);
-            match std::fs::metadata(&expanded) {
-                Ok(meta) => {
-                    let name = expanded
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("item")
-                        .to_string();
-                    let kind = if meta.is_dir() { "dir" } else { "file" };
-                    json!({
+    crate::error::run_blocking_json(move || {
+        let out: Vec<Value> = req
+            .paths
+            .into_iter()
+            .map(|p| {
+                let expanded = md_core::config::expand_tilde(&p);
+                match std::fs::metadata(&expanded) {
+                    Ok(meta) => {
+                        let name = expanded
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("item")
+                            .to_string();
+                        let kind = if meta.is_dir() { "dir" } else { "file" };
+                        json!({
+                            "path": p,
+                            "ok": true,
+                            "name": name,
+                            "kind": kind,
+                            "size": meta.len(),
+                        })
+                    }
+                    Err(e) => json!({
                         "path": p,
-                        "ok": true,
-                        "name": name,
-                        "kind": kind,
-                        "size": meta.len(),
-                    })
+                        "ok": false,
+                        "error": e.to_string(),
+                    }),
                 }
-                Err(e) => json!({
-                    "path": p,
-                    "ok": false,
-                    "error": e.to_string(),
-                }),
-            }
-        })
-        .collect();
-    Json(Value::Array(out))
+            })
+            .collect();
+        Json(Value::Array(out))
+    })
+    .await
 }
 
 async fn share_status(State(state): State<AppState>) -> Json<Value> {

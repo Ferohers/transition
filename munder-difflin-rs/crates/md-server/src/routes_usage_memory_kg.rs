@@ -70,20 +70,21 @@ pub(crate) fn opencode_model_context_limit_from_path(
             .unwrap_or_default();
         *cache = Some((models_path.to_path_buf(), mtime, parsed));
     }
-    let map = &cache.as_ref().unwrap().2;
     let trimmed = model_id.trim();
-    if let Some(prov) = provider_id.map(str::trim).filter(|s| !s.is_empty())
-        && let Some(&limit) = map.get(&format!("{prov}/{trimmed}"))
-    {
-        return limit;
-    }
-    if let Some(&limit) = map.get(trimmed) {
-        return limit;
-    }
-    if let Some((_, short)) = trimmed.split_once('/')
-        && let Some(&limit) = map.get(short)
-    {
-        return limit;
+    if let Some((_, _, ref map)) = *cache {
+        if let Some(prov) = provider_id.map(str::trim).filter(|s| !s.is_empty())
+            && let Some(&limit) = map.get(&format!("{prov}/{trimmed}"))
+        {
+            return limit;
+        }
+        if let Some(&limit) = map.get(trimmed) {
+            return limit;
+        }
+        if let Some((_, short)) = trimmed.split_once('/')
+            && let Some(&limit) = map.get(short)
+        {
+            return limit;
+        }
     }
     if trimmed.to_ascii_lowercase().contains("1m") {
         1_000_000
@@ -161,186 +162,21 @@ struct HistoryPageQuery {
     before: Option<usize>,
 }
 
-fn sqlite_has_table(conn: &rusqlite::Connection, table: &str) -> bool {
-    conn.query_row(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1 LIMIT 1",
-        [table],
-        |_| Ok(true),
-    )
-    .unwrap_or(false)
-}
-
 fn read_opencode_session_items(cwd: &str) -> Option<(String, Vec<Value>)> {
-    let home = dirs::home_dir()?;
-    let db_path = home.join(".local/share/opencode/opencode.db");
-    if !db_path.is_file() {
-        return None;
-    }
-    let conn = rusqlite::Connection::open_with_flags(
-        &db_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .ok()?;
-
-    let v2_ses: Option<(String, i64)> = if sqlite_has_table(&conn, "session_v2") {
-        conn.query_row(
-            "SELECT id, time_updated FROM session_v2 WHERE directory = ?1 ORDER BY time_updated DESC LIMIT 1",
-            [cwd],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .ok()
-    } else {
-        None
-    };
-    let v1_ses: Option<(String, i64)> = if sqlite_has_table(&conn, "session") {
-        conn.query_row(
-            "SELECT id, time_updated FROM session WHERE directory = ?1 ORDER BY time_updated DESC LIMIT 1",
-            [cwd],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .ok()
-    } else {
-        None
-    };
-
-    let (use_v2, session_id) = match (v2_ses, v1_ses) {
-        (Some((id2, ts2)), Some((id1, ts1))) => {
-            if ts2 >= ts1 {
-                (true, id2)
-            } else {
-                (false, id1)
-            }
-        }
-        (Some((id2, _)), None) => (true, id2),
-        (None, Some((id1, _))) => (false, id1),
-        (None, None) => return None,
-    };
-
-    if use_v2 {
-        let mut msg_stmt = conn
-            .prepare("SELECT id, type, time_created, data FROM session_message WHERE session_id = ?1 ORDER BY seq ASC, time_created ASC, id ASC")
-            .ok()?;
-        let mut part_stmt = conn
-            .prepare("SELECT message_id, type, data FROM session_part WHERE session_id = ?1 ORDER BY ordinal ASC, time_created ASC")
-            .ok()?;
-        let mut texts_by_msg: std::collections::HashMap<String, Vec<String>> =
-            std::collections::HashMap::new();
-        let part_rows = part_stmt
-            .query_map([&session_id], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            })
-            .ok()?;
-        for row in part_rows.flatten() {
-            if row.1 == "text"
-                && let Ok(v) = serde_json::from_str::<Value>(&row.2)
-                && let Some(txt) = v.get("text").and_then(|t| t.as_str())
-                && !txt.trim().is_empty()
-            {
-                texts_by_msg.entry(row.0).or_default().push(txt.to_string());
-            }
-        }
-        let mut items = Vec::new();
-        let msg_rows = msg_stmt
-            .query_map([&session_id], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, i64>(2)?,
-                    r.get::<_, String>(3)?,
-                ))
-            })
-            .ok()?;
-        for row in msg_rows.flatten() {
-            let (msg_id, msg_type, ts, raw_data) = row;
-            let kind = if msg_type == "user" { "user" } else { "assistant" };
-            let text = if let Some(parts) = texts_by_msg.get(&msg_id) {
-                parts.join("\n\n")
-            } else if msg_type == "user" {
-                serde_json::from_str::<Value>(&raw_data)
-                    .ok()
-                    .and_then(|v| v.get("text").and_then(|t| t.as_str()).map(ToString::to_string))
-                    .unwrap_or_default()
-            } else {
-                String::new()
-            };
-            if text.trim().is_empty() {
-                continue;
-            }
-            items.push(json!({
-                "id": msg_id,
-                "kind": kind,
-                "at": ts,
-                "text": text,
-                "truncated": false,
-            }));
-        }
-        return Some((session_id, items));
-    }
-
-    let mut msg_stmt = conn
-        .prepare("SELECT id, time_created, data FROM message WHERE session_id = ?1 ORDER BY time_created ASC, id ASC")
-        .ok()?;
-    let mut part_stmt = conn
-        .prepare("SELECT message_id, data FROM part WHERE session_id = ?1 ORDER BY time_created ASC, id ASC")
-        .ok()?;
-
-    let mut texts_by_msg: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
-    let part_rows = part_stmt
-        .query_map([&session_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
-        .ok()?;
-    for row in part_rows.flatten() {
-        if let Ok(v) = serde_json::from_str::<Value>(&row.1)
-            && v.get("type").and_then(|t| t.as_str()) == Some("text")
-            && let Some(txt) = v.get("text").and_then(|t| t.as_str())
-            && !txt.trim().is_empty()
-        {
-            texts_by_msg.entry(row.0).or_default().push(txt.to_string());
-        }
-    }
-
-    let mut items = Vec::new();
-    let msg_rows = msg_stmt
-        .query_map([&session_id], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, i64>(1)?,
-                r.get::<_, String>(2)?,
-            ))
-        })
-        .ok()?;
-    for row in msg_rows.flatten() {
-        let (msg_id, ts, raw_data) = row;
-        let role = serde_json::from_str::<Value>(&raw_data)
-            .ok()
-            .and_then(|v| v.get("role").and_then(|r| r.as_str()).map(ToString::to_string))
-            .unwrap_or_else(|| "assistant".to_string());
-        let kind = if role == "user" { "user" } else { "assistant" };
-        let Some(parts) = texts_by_msg.get(&msg_id) else {
-            continue;
-        };
-        let text = parts.join("\n\n");
-        if text.trim().is_empty() {
-            continue;
-        }
-        items.push(json!({
-            "id": msg_id,
-            "kind": kind,
-            "at": ts,
-            "text": text,
-            "truncated": false,
-        }));
-    }
-    Some((session_id, items))
+    let db_path = dirs::home_dir()?.join(".local/share/opencode/opencode.db");
+    md_db::provider_dbs::read_opencode_session_items(&db_path, cwd)
 }
+
+use crate::error::run_blocking_json;
 
 async fn history_page(
     State(state): State<AppState>,
     Query(q): Query<HistoryPageQuery>,
 ) -> Json<Value> {
+    run_blocking_json(move || history_page_inner(&state, &q)).await
+}
+
+fn history_page_inner(state: &AppState, q: &HistoryPageQuery) -> Json<Value> {
     let agent_id = q.agent_id.as_deref().unwrap_or("");
     let limit = q.limit.unwrap_or(150).clamp(1, 500);
     let home = state.harness_home();
@@ -503,127 +339,31 @@ fn read_opencode_usage_from_db_excluding(
     min_updated_ms: Option<u64>,
     exclude_sids: &std::collections::HashSet<String>,
 ) -> Option<(String, md_hive::usage::AgentUsage, Option<u64>)> {
-    if !db_path.is_file() {
-        return None;
-    }
-    let flags =
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let conn = rusqlite::Connection::open_with_flags(db_path, flags).ok()?;
-    let has_v2 = sqlite_has_table(&conn, "session_v2") && sqlite_has_table(&conn, "session_message");
-    let has_v1 = sqlite_has_table(&conn, "session") && sqlite_has_table(&conn, "message");
-
-    let mut v2_pick: Option<(String, i64, Option<String>)> = None;
-    let mut v1_pick: Option<(String, i64)> = None;
-
-    if let Some(sid) = session_id.filter(|s| !s.is_empty()) {
-        if has_v2 {
-            v2_pick = conn
-                .query_row(
-                    "SELECT id, time_updated, model FROM session_v2 WHERE id = ?1 LIMIT 1",
-                    [sid],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                )
-                .ok();
-        }
-        if v2_pick.is_none() && has_v1 {
-            v1_pick = conn
-                .query_row(
-                    "SELECT id, time_updated FROM session WHERE id = ?1 LIMIT 1",
-                    [sid],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .ok();
-        }
-    } else if allow_cwd_fallback && !cwd.is_empty() {
-        let cutoff = min_updated_ms.map(|m| i64::try_from(m.saturating_sub(5_000)).unwrap_or(i64::MAX));
-        if has_v2 {
-            let mut candidates: Vec<(String, i64, Option<String>)> = Vec::new();
-            if let Some(c) = cutoff {
-                if let Ok(mut stmt) = conn.prepare(
-                    "SELECT id, time_updated, model FROM session_v2 WHERE directory = ?1 AND time_updated >= ?2 ORDER BY time_updated DESC LIMIT 20",
-                ) && let Ok(rows) = stmt.query_map(rusqlite::params![cwd, c], |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-                }) {
-                    candidates.extend(rows.flatten());
-                }
-            } else if let Ok(mut stmt) = conn.prepare(
-                "SELECT id, time_updated, model FROM session_v2 WHERE directory = ?1 ORDER BY time_updated DESC LIMIT 20",
-            ) && let Ok(rows) = stmt.query_map([cwd], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            {
-                candidates.extend(rows.flatten());
-            }
-            v2_pick = candidates
-                .into_iter()
-                .find(|(id, _, _)| !exclude_sids.contains(id));
-        }
-        if has_v1 {
-            let mut candidates: Vec<(String, i64)> = Vec::new();
-            if let Some(c) = cutoff {
-                if let Ok(mut stmt) = conn.prepare(
-                    "SELECT id, time_updated FROM session WHERE directory = ?1 AND time_updated >= ?2 ORDER BY time_updated DESC LIMIT 20",
-                ) && let Ok(rows) = stmt.query_map(rusqlite::params![cwd, c], |r| Ok((r.get(0)?, r.get(1)?)))
-                {
-                    candidates.extend(rows.flatten());
-                }
-            } else if let Ok(mut stmt) = conn.prepare(
-                "SELECT id, time_updated FROM session WHERE directory = ?1 ORDER BY time_updated DESC LIMIT 20",
-            ) && let Ok(rows) = stmt.query_map([cwd], |r| Ok((r.get(0)?, r.get(1)?)))
-            {
-                candidates.extend(rows.flatten());
-            }
-            v1_pick = candidates
-                .into_iter()
-                .find(|(id, _)| !exclude_sids.contains(id));
-        }
-    } else {
-        return None;
-    }
-
-    let (use_v2, ses_id, ses_updated, v2_model_json): (bool, String, i64, Option<String>) =
-        match (v2_pick, v1_pick) {
-            (Some((id2, ts2, m2)), Some((id1, ts1))) => {
-                if ts2 >= ts1 {
-                    (true, id2, ts2, m2)
-                } else {
-                    (false, id1, ts1, None)
-                }
-            }
-            (Some((id2, ts2, m2)), None) => (true, id2, ts2, m2),
-            (None, Some((id1, ts1))) => (false, id1, ts1, None),
-            (None, None) => return None,
-        };
-
+    let db_rows = md_db::provider_dbs::read_opencode_usage_rows(
+        db_path,
+        cwd,
+        session_id,
+        allow_cwd_fallback,
+        min_updated_ms,
+        exclude_sids,
+    )?;
     let mut usage = md_hive::usage::AgentUsage {
-        as_of: u64::try_from(ses_updated.max(0)).unwrap_or(0),
+        as_of: db_rows.as_of_ms,
         ..Default::default()
     };
-    if let Some(m_json) = v2_model_json.as_deref()
+    if let Some(m_json) = db_rows.v2_model_json.as_deref()
         && let Ok(mv) = serde_json::from_str::<Value>(m_json)
         && let Some(mid) = mv.get("id").and_then(|x| x.as_str())
     {
         usage.model = Some(mid.to_string());
     }
 
-    let sql = if use_v2 {
-        "SELECT data, time_created FROM session_message WHERE session_id = ?1 AND type = 'assistant' ORDER BY seq ASC, time_created ASC"
-    } else {
-        "SELECT data, time_created FROM message WHERE session_id = ?1 ORDER BY time_created ASC"
-    };
-    let mut msg_stmt = conn.prepare(sql).ok()?;
-    let rows = msg_stmt
-        .query_map([ses_id.as_str()], |r| {
-            let data: String = r.get(0)?;
-            let ts: i64 = r.get(1)?;
-            Ok((data, ts))
-        })
-        .ok()?;
-
     let mut latest_context: Option<u64> = None;
-    for row in rows.flatten() {
-        let Ok(v) = serde_json::from_str::<Value>(&row.0) else {
+    for raw in db_rows.message_json_rows {
+        let Ok(v) = serde_json::from_str::<Value>(&raw) else {
             continue;
         };
-        if !use_v2 && v.get("role").and_then(|x| x.as_str()) != Some("assistant") {
+        if !db_rows.use_v2 && v.get("role").and_then(|x| x.as_str()) != Some("assistant") {
             continue;
         }
         if let Some(m) = v
@@ -675,10 +415,14 @@ fn read_opencode_usage_from_db_excluding(
             }
         }
     }
-    Some((ses_id, usage, latest_context))
+    Some((db_rows.session_id, usage, latest_context))
 }
 
 async fn usage_agent(State(state): State<AppState>, Query(q): Query<UsageQuery>) -> Json<Value> {
+    run_blocking_json(move || usage_agent_inner(&state, &q)).await
+}
+
+fn usage_agent_inner(state: &AppState, q: &UsageQuery) -> Json<Value> {
     let root = default_projects_root();
     let expanded_cwd = expand_tilde(&q.cwd).to_string_lossy().into_owned();
     let (hook_sid, started_at): (Option<String>, Option<u64>) = {
@@ -817,22 +561,28 @@ fn collect_usage_samples(state: &AppState) -> (Vec<Value>, HashMap<String, Value
 }
 
 async fn telemetry_snapshot(State(state): State<AppState>) -> Json<Value> {
-    let (usage, _) = collect_usage_samples(&state);
-    Json(json!({
-        "usage": usage,
-        "spans": {},
-    }))
+    run_blocking_json(move || {
+        let (usage, _) = collect_usage_samples(&state);
+        Json(json!({
+            "usage": usage,
+            "spans": {},
+        }))
+    })
+    .await
 }
 
 async fn telemetry_usage(
     State(state): State<AppState>,
     Query(q): Query<std::collections::HashMap<String, String>>,
 ) -> Json<Value> {
-    let (_, map) = collect_usage_samples(&state);
-    if let Some(id) = q.get("agentId") {
-        return Json(map.get(id).cloned().unwrap_or(Value::Null));
-    }
-    Json(serde_json::to_value(map).unwrap_or_else(|_| json!({})))
+    run_blocking_json(move || {
+        let (_, map) = collect_usage_samples(&state);
+        if let Some(id) = q.get("agentId") {
+            return Json(map.get(id).cloned().unwrap_or(Value::Null));
+        }
+        Json(serde_json::to_value(map).unwrap_or_else(|_| json!({})))
+    })
+    .await
 }
 
 async fn telemetry_spans() -> Json<Value> {
@@ -840,8 +590,11 @@ async fn telemetry_spans() -> Json<Value> {
 }
 
 async fn usage_context(Query(q): Query<ContextQuery>) -> Json<Value> {
-    let tokens = read_context_tokens(std::path::Path::new(&q.path));
-    Json(json!({ "tokens": tokens }))
+    run_blocking_json(move || {
+        let tokens = read_context_tokens(std::path::Path::new(&q.path));
+        Json(json!({ "tokens": tokens }))
+    })
+    .await
 }
 
 async fn config_set_token_limit(
@@ -893,6 +646,10 @@ async fn token_limits_view(
     State(state): State<AppState>,
     Json(req): Json<TokenLimitsViewReq>,
 ) -> Json<Value> {
+    run_blocking_json(move || token_limits_view_inner(&state, &req)).await
+}
+
+fn token_limits_view_inner(state: &AppState, req: &TokenLimitsViewReq) -> Json<Value> {
     let cfg = state.config.lock().read();
     let limits_map = cfg
         .extra
@@ -901,7 +658,7 @@ async fn token_limits_view(
         .cloned()
         .unwrap_or_default();
     let contexts = state.hooks.context_by_id.lock().clone();
-    let usage_totals: HashMap<String, u64> = collect_agent_usage_rows(&state)
+    let usage_totals: HashMap<String, u64> = collect_agent_usage_rows(state)
         .into_iter()
         .map(|(id, u)| {
             (
@@ -913,10 +670,7 @@ async fn token_limits_view(
             )
         })
         .collect();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
+    let now = md_core::time::now_ms();
     let resets_at = now + 24 * 3600 * 1000;
 
     let mut agents_out = serde_json::Map::new();
@@ -969,58 +723,72 @@ async fn token_limits_view(
 }
 
 async fn memory_status(State(state): State<AppState>) -> Json<Value> {
-    let home = state.harness_home();
-    let cfg = state.config.lock().read();
-    let enabled = cfg
-        .extra
-        .get("semanticMemory")
-        .or_else(|| cfg.extra.get("memoryEnabled"))
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true);
-    let model = cfg
-        .extra
-        .get("embeddingModel")
-        .or_else(|| cfg.extra.get("memoryModel"))
-        .and_then(|v| v.as_str());
-    let mut st = memory::memory_status(home.as_deref(), enabled, model);
-    st.available = md_pty::manager::resolve_command("mempalace").is_some();
-    st.initialized = home.as_ref().is_some_and(|home| home.join("palace/chroma.sqlite3").is_file());
-    st.active = st.available && st.enabled && st.initialized;
-    if st.active && model.is_none() {
-        st.model = "minilm".into();
-    }
-    Json(serde_json::to_value(st).unwrap_or(Value::Null))
+    run_blocking_json(move || {
+        let home = state.harness_home();
+        let cfg = state.config.lock().read();
+        let enabled = cfg
+            .extra
+            .get("semanticMemory")
+            .or_else(|| cfg.extra.get("memoryEnabled"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let model = cfg
+            .extra
+            .get("embeddingModel")
+            .or_else(|| cfg.extra.get("memoryModel"))
+            .and_then(|v| v.as_str());
+        let mut st = memory::memory_status(home.as_deref(), enabled, model);
+        st.available = md_pty::manager::resolve_command("mempalace").is_some();
+        st.initialized = home
+            .as_ref()
+            .is_some_and(|home| home.join("palace/chroma.sqlite3").is_file());
+        st.active = st.available && st.enabled && st.initialized;
+        if st.active && model.is_none() {
+            st.model = "minilm".into();
+        }
+        Json(serde_json::to_value(st).unwrap_or(Value::Null))
+    })
+    .await
 }
 
 async fn memory_search(State(state): State<AppState>, Query(q): Query<SearchQuery>) -> Json<Value> {
-    let Some(home) = state.harness_home() else {
-        return Json(json!([]));
-    };
-    let hits = memory::search_memory_scoped(&home, &q.q, q.limit.unwrap_or(20), q.wing.as_deref());
-    Json(serde_json::to_value(hits).unwrap_or(Value::Null))
+    run_blocking_json(move || {
+        let Some(home) = state.harness_home() else {
+            return Json(json!([]));
+        };
+        let hits = memory::search_memory_scoped(&home, &q.q, q.limit.unwrap_or(20), q.wing.as_deref());
+        Json(serde_json::to_value(hits).unwrap_or(Value::Null))
+    })
+    .await
 }
 
 async fn memory_build_index(State(state): State<AppState>) -> Json<Value> {
-    let Some(home) = state.harness_home() else {
-        return Json(json!({ "ok": false, "error": "harnessHome is not set" }));
-    };
-    match memory::write_memory_index(&home) {
-        Ok(path) => Json(json!({ "ok": true, "path": path })),
-        Err(error) => Json(json!({ "ok": false, "error": error })),
-    }
+    run_blocking_json(move || {
+        let Some(home) = state.harness_home() else {
+            return Json(json!({ "ok": false, "error": "harnessHome is not set" }));
+        };
+        match memory::write_memory_index(&home) {
+            Ok(path) => Json(json!({ "ok": true, "path": path })),
+            Err(error) => Json(json!({ "ok": false, "error": error })),
+        }
+    })
+    .await
 }
 
 async fn memory_get_agent(
     State(state): State<AppState>,
     Path(agent_id): Path<String>,
 ) -> Json<Value> {
-    let Some(home) = state.harness_home() else {
-        return Json(json!({ "ok": false, "error": "harnessHome is not set" }));
-    };
-    match memory::read_agent_memory(&home, &agent_id) {
-        Ok(content) => Json(json!({ "ok": true, "agentId": agent_id, "content": content })),
-        Err(error) => Json(json!({ "ok": false, "error": error })),
-    }
+    run_blocking_json(move || {
+        let Some(home) = state.harness_home() else {
+            return Json(json!({ "ok": false, "error": "harnessHome is not set" }));
+        };
+        match memory::read_agent_memory(&home, &agent_id) {
+            Ok(content) => Json(json!({ "ok": true, "agentId": agent_id, "content": content })),
+            Err(error) => Json(json!({ "ok": false, "error": error })),
+        }
+    })
+    .await
 }
 
 async fn memory_put_agent(
@@ -1028,51 +796,72 @@ async fn memory_put_agent(
     Path(agent_id): Path<String>,
     Json(req): Json<MemoryWriteReq>,
 ) -> Json<Value> {
-    let Some(home) = state.harness_home() else {
-        return Json(json!({ "ok": false, "error": "harnessHome is not set" }));
-    };
-    let _documents = state.memory.documents.lock();
-    match memory::write_agent_memory(&home, &agent_id, &req.content) {
-        Ok(path) => Json(json!({ "ok": true, "path": path })),
-        Err(error) => Json(json!({ "ok": false, "error": error })),
-    }
+    run_blocking_json(move || {
+        let Some(home) = state.harness_home() else {
+            return Json(json!({ "ok": false, "error": "harnessHome is not set" }));
+        };
+        let _documents = state.memory.documents.lock();
+        match memory::write_agent_memory(&home, &agent_id, &req.content) {
+            Ok(path) => Json(json!({ "ok": true, "path": path })),
+            Err(error) => Json(json!({ "ok": false, "error": error })),
+        }
+    })
+    .await
 }
 
 async fn kg_status(State(state): State<AppState>) -> Json<Value> {
-    let (root, enabled) = resolve_kg_root(&state);
-    Json(serde_json::to_value(kg::status(&root, enabled)).unwrap_or(Value::Null))
+    run_blocking_json(move || {
+        let (root, enabled) = resolve_kg_root(&state);
+        Json(serde_json::to_value(kg::status(&root, enabled)).unwrap_or(Value::Null))
+    })
+    .await
 }
 
 async fn kg_list(State(state): State<AppState>) -> Json<Value> {
-    let (root, _) = resolve_kg_root(&state);
-    Json(serde_json::to_value(kg::list(&root)).unwrap_or(Value::Null))
+    run_blocking_json(move || {
+        let (root, _) = resolve_kg_root(&state);
+        Json(serde_json::to_value(kg::list(&root)).unwrap_or(Value::Null))
+    })
+    .await
 }
 
 async fn kg_search(State(state): State<AppState>, Query(q): Query<SearchQuery>) -> Json<Value> {
-    let (root, _) = resolve_kg_root(&state);
-    Json(serde_json::to_value(kg::search(&root, &q.q, q.limit.unwrap_or(8))).unwrap_or(Value::Null))
+    run_blocking_json(move || {
+        let (root, _) = resolve_kg_root(&state);
+        Json(serde_json::to_value(kg::search(&root, &q.q, q.limit.unwrap_or(8))).unwrap_or(Value::Null))
+    })
+    .await
 }
 
 async fn kg_ingest(State(state): State<AppState>, Json(req): Json<KgIngestInput>) -> Json<Value> {
-    let (root, _) = resolve_kg_root(&state);
-    match kg::ingest(&root, req) {
-        Ok(meta) => Json(json!({ "ok": true, "docId": meta.id, "meta": meta })),
-        Err(error) => Json(json!({ "ok": false, "error": error })),
-    }
+    run_blocking_json(move || {
+        let (root, _) = resolve_kg_root(&state);
+        match kg::ingest(&root, req) {
+            Ok(meta) => Json(json!({ "ok": true, "docId": meta.id, "meta": meta })),
+            Err(error) => Json(json!({ "ok": false, "error": error })),
+        }
+    })
+    .await
 }
 
 async fn kg_get_doc(State(state): State<AppState>, Path(doc_id): Path<String>) -> Json<Value> {
-    let (root, _) = resolve_kg_root(&state);
-    match kg::get_doc(&root, &doc_id) {
-        Some((meta, text)) => Json(json!({ "ok": true, "meta": meta, "text": text })),
-        None => Json(json!({ "ok": false, "error": "not found" })),
-    }
+    run_blocking_json(move || {
+        let (root, _) = resolve_kg_root(&state);
+        match kg::get_doc(&root, &doc_id) {
+            Some((meta, text)) => Json(json!({ "ok": true, "meta": meta, "text": text })),
+            None => Json(json!({ "ok": false, "error": "not found" })),
+        }
+    })
+    .await
 }
 
 async fn kg_delete_doc(State(state): State<AppState>, Path(doc_id): Path<String>) -> Json<Value> {
-    let (root, _) = resolve_kg_root(&state);
-    let removed = kg::remove_doc(&root, &doc_id);
-    Json(json!({ "ok": removed }))
+    run_blocking_json(move || {
+        let (root, _) = resolve_kg_root(&state);
+        let removed = kg::remove_doc(&root, &doc_id);
+        Json(json!({ "ok": removed }))
+    })
+    .await
 }
 
 #[derive(Debug, Deserialize)]
@@ -1118,30 +907,22 @@ fn find_claude_session_cwd(session_id: &str) -> Option<String> {
 
 fn find_opencode_session_cwd(session_id: &str) -> Option<String> {
     let db_path = dirs::home_dir()?.join(".local/share/opencode/opencode.db");
-    if !db_path.is_file() {
-        return None;
-    }
-    let conn = rusqlite::Connection::open_with_flags(
-        db_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .ok()?;
-    let mut stmt = conn
-        .prepare("SELECT directory FROM session WHERE id = ?1 LIMIT 1")
-        .ok()?;
-    stmt.query_row([session_id], |r| r.get::<_, String>(0)).ok()
+    md_db::provider_dbs::find_opencode_session_cwd(&db_path, session_id)
 }
 
 async fn usage_resolve_session(Query(q): Query<ResolveSessionQuery>) -> Json<Value> {
-    let sid = q.session_id.trim();
-    if sid.is_empty() {
-        return Json(Value::Null);
-    }
-    let cwd = find_claude_session_cwd(sid).or_else(|| find_opencode_session_cwd(sid));
-    match cwd {
-        Some(c) => Json(json!({ "cwd": c, "sessionId": sid })),
-        None => Json(Value::Null),
-    }
+    run_blocking_json(move || {
+        let sid = q.session_id.trim();
+        if sid.is_empty() {
+            return Json(Value::Null);
+        }
+        let cwd = find_claude_session_cwd(sid).or_else(|| find_opencode_session_cwd(sid));
+        match cwd {
+            Some(c) => Json(json!({ "cwd": c, "sessionId": sid })),
+            None => Json(Value::Null),
+        }
+    })
+    .await
 }
 
 #[derive(Clone, Default)]
@@ -1366,7 +1147,11 @@ async fn usage_limits(
 }
 
 async fn kg_upload(State(state): State<AppState>, Json(req): Json<KgUploadReq>) -> Json<Value> {
-    let (root, _) = resolve_kg_root(&state);
+    run_blocking_json(move || kg_upload_inner(&state, req)).await
+}
+
+fn kg_upload_inner(state: &AppState, req: KgUploadReq) -> Json<Value> {
+    let (root, _) = resolve_kg_root(state);
     let safe_name: String = PathBuf::from(&req.file_name)
         .file_name()
         .and_then(|n| n.to_str())

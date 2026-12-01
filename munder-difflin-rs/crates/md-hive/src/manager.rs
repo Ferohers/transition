@@ -100,17 +100,7 @@ impl HiveManager {
             return Ok(());
         }
         let mut reg = self.registry();
-        if !reg.is_object() {
-            reg = serde_json::json!({ "agents": {} });
-        }
-        let reg_obj = reg.as_object_mut().unwrap();
-        if !reg_obj.get("agents").map(|v| v.is_object()).unwrap_or(false) {
-            reg_obj.insert("agents".to_string(), Value::Object(Map::new()));
-        }
-        let agents_map = reg_obj
-            .get_mut("agents")
-            .and_then(|v| v.as_object_mut())
-            .unwrap();
+        let agents_map = ensure_registry_agents_map(&mut reg);
 
         let mut changed = false;
         let mut present: HashSet<String> = HashSet::new();
@@ -749,20 +739,13 @@ impl HiveManager {
                     .and_then(Value::as_str)
                     .unwrap_or("inform")
                     .to_string();
-                obj.extend(
-                    serde_json::json!({
-                        "id": id,
-                        "from": from_id,
-                        "to": to,
-                        "ts": chrono::Utc::now().timestamp_millis(),
-                        "act": act,
-                        "conversation": conversation,
-                        "targets": targets,
-                    })
-                    .as_object()
-                    .unwrap()
-                    .clone(),
-                );
+                obj.insert("id".to_string(), Value::String(id.clone()));
+                obj.insert("from".to_string(), Value::String(from_id.clone()));
+                obj.insert("to".to_string(), Value::String(to));
+                obj.insert("ts".to_string(), serde_json::json!(chrono::Utc::now().timestamp_millis()));
+                obj.insert("act".to_string(), Value::String(act));
+                obj.insert("conversation".to_string(), Value::String(conversation));
+                obj.insert("targets".to_string(), serde_json::json!(targets));
 
                 // Persist a stable delivery plan before claiming the source file. A
                 // plan without a claimed source has never been eligible for delivery.
@@ -815,21 +798,13 @@ impl HiveManager {
             }
         }
         let mut reg = self.registry();
-        if !reg.is_object() {
-            reg = serde_json::json!({ "agents": {} });
-        }
-        let reg_obj = reg.as_object_mut().unwrap();
-        if !reg_obj.get("agents").map(|v| v.is_object()).unwrap_or(false) {
-            reg_obj.insert("agents".to_string(), Value::Object(Map::new()));
-        }
-        if let Some(agents_map) = reg_obj.get_mut("agents").and_then(|v| v.as_object_mut()) {
-            if let Some(existing) = agents_map.get_mut(id).and_then(|v| v.as_object_mut()) {
-                for (k, v) in entry {
-                    existing.insert(k, v);
-                }
-            } else {
-                agents_map.insert(id.to_string(), Value::Object(entry));
+        let agents_map = ensure_registry_agents_map(&mut reg);
+        if let Some(existing) = agents_map.get_mut(id).and_then(|v| v.as_object_mut()) {
+            for (k, v) in entry {
+                existing.insert(k, v);
             }
+        } else {
+            agents_map.insert(id.to_string(), Value::Object(entry));
         }
         self.write_registry(&reg)
     }
@@ -966,15 +941,38 @@ impl HiveManager {
     }
 }
 
+fn ensure_registry_agents_map(reg: &mut Value) -> &mut Map<String, Value> {
+    if !reg.is_object() {
+        *reg = Value::Object(Map::new());
+    }
+    let reg_obj = match reg {
+        Value::Object(obj) => obj,
+        _ => unreachable!(),
+    };
+    if !matches!(reg_obj.get("agents"), Some(Value::Object(_))) {
+        reg_obj.insert("agents".to_string(), Value::Object(Map::new()));
+    }
+    match reg_obj.get_mut("agents") {
+        Some(Value::Object(map)) => map,
+        _ => unreachable!(),
+    }
+}
+
 fn ensure_tasks_array(ledger: &mut Value) -> &mut Vec<Value> {
     if !ledger.is_object() {
-        *ledger = serde_json::json!({ "tasks": [] });
+        *ledger = Value::Object(Map::new());
     }
-    let obj = ledger.as_object_mut().unwrap();
-    if !obj.get("tasks").is_some_and(|v| v.is_array()) {
+    let obj = match ledger {
+        Value::Object(map) => map,
+        _ => unreachable!(),
+    };
+    if !matches!(obj.get("tasks"), Some(Value::Array(_))) {
         obj.insert("tasks".to_string(), Value::Array(Vec::new()));
     }
-    obj.get_mut("tasks").unwrap().as_array_mut().unwrap()
+    match obj.get_mut("tasks") {
+        Some(Value::Array(arr)) => arr,
+        _ => unreachable!(),
+    }
 }
 
 fn finish_outbox_delivery(

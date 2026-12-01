@@ -71,5 +71,152 @@
       "why": "Cap table, grants and SAFEs."
     }
   ],
-  "cardNote": "Read only on purpose. Give it a read only database user."
+  "cardNote": "Read only on purpose. Give it a read only database user.",
+  "profiles": {
+    "opencode": {
+      "mcpServers": {
+        "catalog": [
+          "dbhub",
+          "fetch",
+          "sequential-thinking",
+          "time"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "pricing",
+          "analytics",
+          "temporal",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "stripe",
+          "why": "Revenue and subscription numbers."
+        },
+        {
+          "id": "quickbooks-online-mcp-server",
+          "why": "Actuals from the ledger for budget against actual."
+        },
+        {
+          "id": "mercury-mcp",
+          "why": "Cash balances for burn and runway."
+        }
+      ]
+    },
+    "codex": {
+      "mcpServers": {
+        "catalog": [
+          "dbhub",
+          "fetch",
+          "sequential-thinking",
+          "time"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "pricing",
+          "analytics",
+          "temporal",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "stripe",
+          "why": "Revenue and subscription numbers."
+        },
+        {
+          "id": "quickbooks-online-mcp-server",
+          "why": "Actuals from the ledger for budget against actual."
+        },
+        {
+          "id": "mercury-mcp",
+          "why": "Cash balances for burn and runway."
+        }
+      ]
+    },
+    "antigravity": {
+      "mcpServers": {
+        "catalog": [
+          "dbhub",
+          "fetch",
+          "sequential-thinking",
+          "time"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "pricing",
+          "analytics",
+          "temporal",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "stripe",
+          "why": "Revenue and subscription numbers."
+        },
+        {
+          "id": "quickbooks-online-mcp-server",
+          "why": "Actuals from the ledger for budget against actual."
+        },
+        {
+          "id": "mercury-mcp",
+          "why": "Cash balances for burn and runway."
+        }
+      ]
+    },
+    "claude": {
+      "mcpServers": {
+        "catalog": [
+          "dbhub",
+          "fetch",
+          "sequential-thinking"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "skill:xlsx",
+          "skill:pptx"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "stripe",
+          "why": "Revenue and subscription numbers."
+        },
+        {
+          "id": "quickbooks-online-mcp-server",
+          "why": "Actuals from the ledger for budget against actual."
+        },
+        {
+          "id": "mercury-mcp",
+          "why": "Cash balances for burn and runway."
+        },
+        {
+          "id": "kw-finance",
+          "why": "Anthropic finance plugin: statements and variance analysis."
+        },
+        {
+          "id": "claude-for-financial-services",
+          "why": "Anthropic finance plugins for analysis and model building."
+        },
+        {
+          "id": "carta-plugins",
+          "why": "Cap table, grants and SAFEs."
+        }
+      ]
+    }
+  }
 }

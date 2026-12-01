@@ -77,6 +77,18 @@ impl From<anyhow::Error> for ApiError {
     }
 }
 
+/// Runs a synchronous handler closure on Tokio's blocking pool and converts
+/// task join failures into the canonical `{ "ok": false, "error": ... }` envelope.
+pub(crate) async fn run_blocking_json<F>(f: F) -> Json<serde_json::Value>
+where
+    F: FnOnce() -> Json<serde_json::Value> + Send + 'static,
+{
+    match tokio::task::spawn_blocking(f).await {
+        Ok(reply) => reply,
+        Err(err) => Json(serde_json::json!({ "ok": false, "error": err.to_string() })),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

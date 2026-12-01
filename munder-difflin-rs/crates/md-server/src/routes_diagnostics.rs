@@ -817,7 +817,7 @@ mod tests {
         let state = diag_test_state(&tmp);
         state.hive.lock().ensure_hive().unwrap();
 
-        crate::routes_hive::handle_agent_pty_exit(&state, "god", 1, None, "fatal runtime error");
+        crate::worker_lifecycle::handle_agent_pty_exit(&state, "god", 1, None, "fatal runtime error");
         assert!(state.supervisor.lock().is_dispatch_paused_by_god());
         assert_eq!(state.hive.lock().inbox("human").len(), 1);
 

@@ -15,9 +15,9 @@ function ensureStyles() {
   style.textContent = `
     #${LAUNCHER_ID} {
       position: fixed;
-      top: 10px;
+      top: 50px;
       right: 14px;
-      z-index: 9500;
+      z-index: 20000;
       display: inline-flex;
       align-items: center;
       gap: 7px;
@@ -59,7 +59,7 @@ function ensureStyles() {
     #${DRAWER_ID} {
       position: fixed;
       inset: 0;
-      z-index: 9600;
+      z-index: 20100;
       display: none;
       background: rgba(20, 14, 24, 0.72);
       backdrop-filter: blur(4px);
@@ -230,8 +230,18 @@ function ensureStyles() {
     .md-adv-fsm[data-fsm="ready"] { background: #DCFCE7; color: #166534; }
 
     .md-adv-input {
-      padding: 4px 7px; border: 1px solid #C8BFA8; border-radius: 6px;
+      padding: 5px 10px; border: 1px solid #C8BFA8; border-radius: 6px;
       font-size: 11px; width: 150px; background: #FFFDF7;
+    }
+    select.md-adv-input {
+      appearance: none;
+      -webkit-appearance: none;
+      padding-right: 26px;
+      text-overflow: ellipsis;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%235C4C66' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 8px center;
+      background-size: 12px 12px;
     }
 
     .md-adv-hops { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -250,6 +260,16 @@ function ensureStyles() {
     }
     .md-adv-item[data-selected="true"] { border-color: #6E1423; background: #FDF4F5; }
     .md-adv-mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11px; }
+    .md-adv-chip-grid { display: flex; flex-wrap: wrap; gap: 6px; max-height: 180px; overflow-y: auto; }
+    .md-adv-toggle {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px;
+      border-radius: 7px; border: 1px solid #D9CFC1; background: #FAF6ED;
+      font-size: 11px; font-weight: 500; cursor: pointer; color: #1A1320;
+    }
+    .md-adv-toggle[data-on="true"] { border-color: #166534; background: #DCFCE7; color: #14532D; }
+    .md-adv-toggle[data-on="false"] { border-color: #E5D9C8; background: #F4EFE6; color: #786A80; text-decoration: line-through; }
+    .md-adv-inline-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .md-adv-inline-form .md-adv-input { width: auto; min-width: 120px; }
   `;
   document.head.appendChild(style);
 }
@@ -267,8 +287,8 @@ function el(tag, attrs = {}, children = []) {
     }
   }
   for (const ch of children) {
-    if (ch === null || ch === undefined) continue;
-    node.appendChild(typeof ch === 'string' ? document.createTextNode(ch) : ch);
+    if (ch === null || ch === undefined || typeof ch === 'boolean') continue;
+    node.appendChild(typeof ch === 'string' || typeof ch === 'number' ? document.createTextNode(String(ch)) : ch);
   }
   return node;
 }
@@ -278,6 +298,226 @@ function formatAgeMs(ms) {
   const sec = Math.max(0, Math.round((Date.now() - ms) / 1000));
   if (sec < 60) return `${sec}s ago`;
   return `${Math.floor(sec / 60)}m ${sec % 60}s ago`;
+}
+
+function mcpEffectiveEnabled(id, defaultOn, floorMap, agentMap) {
+  const readFlag = (v) => (typeof v === 'boolean' ? v : (v && typeof v.enabled === 'boolean' ? v.enabled : null));
+  const own = agentMap ? readFlag(agentMap[id]) : null;
+  if (own !== null) return { on: own, source: 'agent' };
+  const floor = floorMap ? readFlag(floorMap[id]) : null;
+  if (floor !== null) return { on: floor, source: 'floor' };
+  return { on: !!defaultOn, source: 'default' };
+}
+
+function renderSkillsAndMcpCard(st, store) {
+  const roster = Array.isArray(st.rosterAgents) ? st.rosterAgents : [];
+  const cfg = st.config || {};
+  const target = roster.find((a) => a.id === st.selectedConfigAgentId) || roster[0] || null;
+  if (!target) {
+    return el('div', { className: 'md-adv-card' }, [
+      el('h3', { className: 'md-adv-section-title', text: 'Agent Capabilities · Skills & MCP Connections' }),
+      el('div', { className: 'md-adv-mono', text: 'No active agents on roster yet.' }),
+    ]);
+  }
+
+  const floorMcp = cfg.mcpDefaults || {};
+  const agentMcp = (cfg.agentMcp && cfg.agentMcp[target.id]) || {};
+  const customList = Array.isArray(cfg.agentCustomMcp?.[target.id]) ? cfg.agentCustomMcp[target.id] : [];
+  const skillsOff = new Set(Array.isArray(cfg.agentSkillsOff?.[target.id]) ? cfg.agentSkillsOff[target.id] : []);
+  const filterQ = (st.skillFilter || '').trim().toLowerCase();
+  const visibleSkills = (Array.isArray(st.skills) ? st.skills : []).filter(
+    (s) => !filterQ || s.toLowerCase().includes(filterQ),
+  );
+
+  const nameIn = el('input', { className: 'md-adv-input', placeholder: 'mcp name (e.g. canva-work)' });
+  const targetIn = el('input', {
+    className: 'md-adv-input',
+    style: 'min-width:210px;',
+    placeholder: 'https://... URL or cmd + args',
+  });
+
+  const agentSelect = el(
+    'select',
+    {
+      className: 'md-adv-input',
+      style: 'width:auto;min-width:240px;',
+      onChange: (e) => store.selectConfigAgent(e.target.value),
+    },
+    roster.map((a) => {
+      const opt = el('option', {
+        value: a.id,
+        text: `${a.name || a.id} (${a.provider || 'unknown'})`,
+      });
+      if (a.id === target.id) opt.selected = true;
+      return opt;
+    }),
+  );
+
+  const searchInput = el('input', {
+    id: 'md-adv-skill-filter',
+    className: 'md-adv-input',
+    value: st.skillFilter || '',
+    placeholder: 'Filter skills (e.g. brand, hallmark, playwright)…',
+    style: 'width:260px;',
+    onInput: (e) => store.setSkillFilter(e.target.value),
+  });
+
+  const roleList = Array.isArray(st.roleTemplates) ? st.roleTemplates : [];
+  const selectedRoleId =
+    st.selectedRoleTemplateId || (roleList[0] ? roleList[0].id : '');
+  const selectedRole = roleList.find((tpl) => tpl.id === selectedRoleId) || roleList[0] || null;
+  const roleSelect = el(
+    'select',
+    {
+      className: 'md-adv-input',
+      style: 'width:auto;min-width:240px;',
+      onChange: (e) => store.selectRoleTemplate(e.target.value),
+    },
+    roleList.map((tpl) => {
+      const opt = el('option', {
+        value: tpl.id,
+        text: tpl.name || tpl.id,
+      });
+      if (tpl.id === selectedRoleId) opt.selected = true;
+      return opt;
+    }),
+  );
+
+  return el('div', { className: 'md-adv-card', 'data-agent-capabilities': target.id }, [
+    el('div', { className: 'md-adv-node-head', style: 'flex-wrap:wrap;gap:8px;' }, [
+      el('h3', {
+        className: 'md-adv-section-title',
+        text: `Agent Skills & MCP Connections (${target.provider || 'unknown'})`,
+      }),
+      el('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [
+        agentSelect,
+        el('button', {
+          type: 'button',
+          className: 'md-adv-btn md-adv-btn-primary',
+          text: 'Restart Agent to Apply',
+          onClick: () => store.restartConfiguredAgent(target),
+        }),
+      ]),
+    ]),
+
+    roleList.length > 0 && el('div', { style: 'display:flex;flex-direction:column;gap:4px;margin:2px 0 6px;' }, [
+      el('div', { className: 'md-adv-inline-form' }, [
+        el('span', { style: 'font-size:11.5px;color:#52445C;font-weight:600;', text: 'Predefined Role Profile:' }),
+        roleSelect,
+        el('button', {
+          type: 'button',
+          className: 'md-adv-btn md-adv-btn-light',
+          text: 'Apply Role Profile',
+          onClick: () => store.applyRoleToAgent(target, roleSelect.value),
+        }),
+      ]),
+      selectedRole && el('div', {
+        className: 'md-adv-mono',
+        style: 'color:#5C4C66;',
+        text: [
+          selectedRole.description || '',
+          Array.isArray(selectedRole.profileEngines) && selectedRole.profileEngines.length
+            ? `[profiles: ${selectedRole.profileEngines.join(', ')}]`
+            : '',
+        ].filter(Boolean).join(' · '),
+      }),
+    ]),
+
+    el('div', { style: 'font-size:11.5px;color:#52445C;font-weight:600;', text: 'Built-in & Remote MCP Servers (click to toggle per-agent)' }),
+    el(
+      'div',
+      { className: 'md-adv-chip-grid' },
+      (st.mcpBuiltins || []).map((entry) => {
+        const eff = mcpEffectiveEnabled(entry.id, entry.defaultOn, floorMcp, agentMcp);
+        return el('button', {
+          type: 'button',
+          className: 'md-adv-toggle',
+          'data-on': eff.on ? 'true' : 'false',
+          title: entry.url ? `Remote HTTP: ${entry.url} (${eff.source})` : `Local stdio (${eff.source})`,
+          onClick: () =>
+            store.updateAgentSetting(
+              { agentId: target.id, kind: 'mcp', key: entry.id, value: !eff.on },
+              `MCP '${entry.id}' ${!eff.on ? 'enabled' : 'disabled'} for ${target.name || target.id}. Restart agent to apply.`,
+            ),
+        }, [
+          el('span', { text: `${eff.on ? '✓' : '✕'} ${entry.id}` }),
+          entry.url && el('span', { className: 'md-adv-mono', text: 'http' }),
+        ]);
+      }),
+    ),
+
+    customList.length > 0 && el(
+      'div',
+      { className: 'md-adv-chip-grid' },
+      customList.map((c) => {
+        const cname = c.name || c.id;
+        return el('button', {
+          type: 'button',
+          className: 'md-adv-toggle',
+          'data-on': c.enabled !== false ? 'true' : 'false',
+          title: c.url ? `Custom URL: ${c.url}` : `Custom cmd: ${c.command || ''} ${(c.args || []).join(' ')}`,
+          onClick: () =>
+            store.updateAgentSetting(
+              { agentId: target.id, kind: 'customMcp', key: cname, value: null },
+              `Removed custom MCP '${cname}' from ${target.name || target.id}.`,
+            ),
+        }, [
+          el('span', { text: `Custom: ${cname} ✕` }),
+        ]);
+      }),
+    ),
+
+    el('div', { className: 'md-adv-inline-form' }, [
+      nameIn,
+      targetIn,
+      el('button', {
+        type: 'button',
+        className: 'md-adv-btn md-adv-btn-light',
+        text: '+ Add Custom MCP',
+        onClick: () => {
+          const name = nameIn.value.trim();
+          const raw = targetIn.value.trim();
+          if (!name || !raw) return;
+          const isUrl = raw.startsWith('http://') || raw.startsWith('https://');
+          const parts = raw.split(/\s+/).filter(Boolean);
+          const value = isUrl
+            ? { name, url: raw, enabled: true }
+            : { name, command: parts[0], args: parts.slice(1), enabled: true };
+          store.updateAgentSetting(
+            { agentId: target.id, kind: 'customMcp', key: name, value },
+            `Added custom MCP '${name}' for ${target.name || target.id}. Restart agent to apply.`,
+          );
+        },
+      }),
+    ]),
+
+    el('div', { className: 'md-adv-node-head', style: 'margin-top:4px;flex-wrap:wrap;gap:8px;' }, [
+      el('div', {
+        style: 'font-size:11.5px;color:#52445C;font-weight:600;',
+        text: `Skills Synced to ${target.provider || 'agent'} (${(st.skills || []).length - skillsOff.size}/${(st.skills || []).length} active)`,
+      }),
+      searchInput,
+    ]),
+    el(
+      'div',
+      { className: 'md-adv-chip-grid' },
+      visibleSkills.map((skillName) => {
+        const active = !skillsOff.has(skillName);
+        return el('button', {
+          type: 'button',
+          className: 'md-adv-toggle',
+          'data-on': active ? 'true' : 'false',
+          onClick: () =>
+            store.updateAgentSetting(
+              { agentId: target.id, kind: 'skillOff', key: skillName, value: active },
+              `Skill '${skillName}' ${active ? 'disabled' : 'enabled'} for ${target.name || target.id}. Restart agent to sync.`,
+            ),
+        }, [
+          el('span', { text: `${active ? '✓' : '✕'} ${skillName}` }),
+        ]);
+      }),
+    ),
+  ]);
 }
 
 export function mountAdvanceFlow(store) {
@@ -349,7 +589,11 @@ export function mountAdvanceFlow(store) {
       : (Array.isArray(st.providers?.providers) ? st.providers.providers : []);
     const installedProviders = provList
       .filter((p) => p.detectedVersion)
-      .map((p) => `${p.displayName} v${p.detectedVersion.major}.${p.detectedVersion.minor}.${p.detectedVersion.patch}`);
+      .map((p) => {
+        const dv = p.detectedVersion;
+        const ver = typeof dv === 'string' ? dv : `${dv.major}.${dv.minor}.${dv.patch}`;
+        return `${p.displayName} v${ver}`;
+      });
 
     const selectedNode = nodes.find((n) => n.id === st.selectedNodeId) || nodes[0] || null;
     const traces = Array.isArray(snap?.traces) ? [...snap.traces].reverse() : [];
@@ -357,7 +601,8 @@ export function mountAdvanceFlow(store) {
     const agents = Array.isArray(snap?.agents) ? snap.agents : [];
     const actions = Array.isArray(snap?.policyActions) ? [...snap.policyActions].reverse() : [];
 
-    const shell = el('div', { className: 'md-adv-shell' }, [
+    try {
+      const shell = el('div', { className: 'md-adv-shell' }, [
       // Header
       el('div', { className: 'md-adv-header' }, [
         el('div', { className: 'md-adv-title-wrap' }, [
@@ -524,11 +769,39 @@ export function mountAdvanceFlow(store) {
                 )),
           ]),
         ]),
+
+        renderSkillsAndMcpCard(st, store),
       ]),
     ]);
 
-    drawer.innerHTML = '';
-    drawer.appendChild(shell);
+      const hadSkillFocus = document.activeElement?.id === 'md-adv-skill-filter';
+      const selPos = hadSkillFocus ? document.activeElement.selectionStart : null;
+      drawer.innerHTML = '';
+      drawer.appendChild(shell);
+      if (hadSkillFocus) {
+        const nextFilter = document.getElementById('md-adv-skill-filter');
+        if (nextFilter) {
+          nextFilter.focus();
+          if (typeof selPos === 'number') nextFilter.setSelectionRange(selPos, selPos);
+        }
+      }
+    } catch (err) {
+      drawer.innerHTML = '';
+      drawer.appendChild(el('div', { className: 'md-adv-shell' }, [
+        el('div', { className: 'md-adv-header' }, [
+          el('h2', { className: 'md-adv-title', text: 'Advance · Flow & Supervisor Telemetry' }),
+          el('button', {
+            type: 'button',
+            className: 'md-adv-btn',
+            text: 'Close',
+            onClick: () => store.setOpen(false),
+          }),
+        ]),
+        el('div', { className: 'md-adv-body' }, [
+          el('div', { className: 'md-adv-banner error', text: `Render error: ${err?.message || err}` }),
+        ]),
+      ]));
+    }
   }
 
   return store.subscribe(render);

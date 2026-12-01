@@ -1026,6 +1026,7 @@ dependencies = [
  "dirs",
  "libc",
  "md-core",
+ "md-providers",
  "parking_lot",
  "portable-pty",
  "serde",

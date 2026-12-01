@@ -76,5 +76,208 @@
       "id": "whisper-cpp",
       "why": "Transcribes recordings on this machine."
     }
-  ]
+  ],
+  "profiles": {
+    "opencode": {
+      "mcpServers": {
+        "catalog": [
+          "fireflies",
+          "fetch",
+          "sequential-thinking",
+          "brave-search"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "customer-research",
+          "marketing-psychology",
+          "competitor-profiling",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "fireflies",
+          "why": "Interview transcripts."
+        },
+        {
+          "id": "developers-dovetail-com-docs-mcp",
+          "why": "Research repository in Dovetail."
+        },
+        {
+          "id": "api-typeform-com-mcp",
+          "why": "Surveys and responses in Typeform."
+        },
+        {
+          "id": "intercom",
+          "why": "Support conversations as evidence."
+        },
+        {
+          "id": "posthog",
+          "why": "Behaviour and surveys in the product."
+        },
+        {
+          "id": "calendly-mcp",
+          "why": "Interview booking."
+        },
+        {
+          "id": "whisper-cpp",
+          "why": "Transcribes recordings on this machine."
+        }
+      ]
+    },
+    "codex": {
+      "mcpServers": {
+        "catalog": [
+          "fireflies",
+          "fetch",
+          "sequential-thinking",
+          "brave-search"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "customer-research",
+          "marketing-psychology",
+          "competitor-profiling",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "fireflies",
+          "why": "Interview transcripts."
+        },
+        {
+          "id": "developers-dovetail-com-docs-mcp",
+          "why": "Research repository in Dovetail."
+        },
+        {
+          "id": "api-typeform-com-mcp",
+          "why": "Surveys and responses in Typeform."
+        },
+        {
+          "id": "intercom",
+          "why": "Support conversations as evidence."
+        },
+        {
+          "id": "posthog",
+          "why": "Behaviour and surveys in the product."
+        },
+        {
+          "id": "calendly-mcp",
+          "why": "Interview booking."
+        },
+        {
+          "id": "whisper-cpp",
+          "why": "Transcribes recordings on this machine."
+        }
+      ]
+    },
+    "antigravity": {
+      "mcpServers": {
+        "catalog": [
+          "fireflies",
+          "fetch",
+          "sequential-thinking",
+          "brave-search"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "customer-research",
+          "marketing-psychology",
+          "competitor-profiling",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "fireflies",
+          "why": "Interview transcripts."
+        },
+        {
+          "id": "developers-dovetail-com-docs-mcp",
+          "why": "Research repository in Dovetail."
+        },
+        {
+          "id": "api-typeform-com-mcp",
+          "why": "Surveys and responses in Typeform."
+        },
+        {
+          "id": "intercom",
+          "why": "Support conversations as evidence."
+        },
+        {
+          "id": "posthog",
+          "why": "Behaviour and surveys in the product."
+        },
+        {
+          "id": "calendly-mcp",
+          "why": "Interview booking."
+        },
+        {
+          "id": "whisper-cpp",
+          "why": "Transcribes recordings on this machine."
+        }
+      ]
+    },
+    "claude": {
+      "mcpServers": {
+        "catalog": [
+          "fetch",
+          "sequential-thinking"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "skill:docx",
+          "skill:xlsx",
+          "skill:pdf"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "fireflies",
+          "why": "Interview transcripts."
+        },
+        {
+          "id": "developers-dovetail-com-docs-mcp",
+          "why": "Research repository in Dovetail."
+        },
+        {
+          "id": "api-typeform-com-mcp",
+          "why": "Surveys and responses in Typeform."
+        },
+        {
+          "id": "intercom",
+          "why": "Support conversations as evidence."
+        },
+        {
+          "id": "posthog",
+          "why": "Behaviour and surveys in the product."
+        },
+        {
+          "id": "calendly-mcp",
+          "why": "Interview booking."
+        },
+        {
+          "id": "kw-design",
+          "why": "Anthropic design plugin with research synthesis."
+        },
+        {
+          "id": "whisper-cpp",
+          "why": "Transcribes recordings on this machine."
+        }
+      ]
+    }
+  }
 }

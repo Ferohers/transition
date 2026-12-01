@@ -74,5 +74,202 @@
       "id": "kw-sales",
       "why": "Anthropic sales plugin: call prep, follow up, deal and pipeline review, forecast."
     }
-  ]
+  ],
+  "profiles": {
+    "opencode": {
+      "mcpServers": {
+        "catalog": [
+          "exa",
+          "fireflies",
+          "fetch",
+          "brave-search",
+          "time"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "sales-enablement",
+          "prospecting",
+          "cold-email",
+          "offers",
+          "pricing",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "hubspot",
+          "why": "Reads and updates deals, stages, amounts and next steps in the CRM."
+        },
+        {
+          "id": "fireflies",
+          "why": "Call transcripts to write the recap and the next step."
+        },
+        {
+          "id": "google-calendar",
+          "why": "Finds the coming calls so each one is prepared."
+        },
+        {
+          "id": "google-gmail",
+          "why": "Reads the deal thread and drafts the recap email."
+        },
+        {
+          "id": "pandadoc-mcp",
+          "why": "Builds the proposal as a draft and tracks signature status."
+        },
+        {
+          "id": "exa",
+          "why": "Researches the account and the people before a call."
+        }
+      ]
+    },
+    "codex": {
+      "mcpServers": {
+        "catalog": [
+          "exa",
+          "fireflies",
+          "fetch",
+          "brave-search",
+          "time"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "sales-enablement",
+          "prospecting",
+          "cold-email",
+          "offers",
+          "pricing",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "hubspot",
+          "why": "Reads and updates deals, stages, amounts and next steps in the CRM."
+        },
+        {
+          "id": "fireflies",
+          "why": "Call transcripts to write the recap and the next step."
+        },
+        {
+          "id": "google-calendar",
+          "why": "Finds the coming calls so each one is prepared."
+        },
+        {
+          "id": "google-gmail",
+          "why": "Reads the deal thread and drafts the recap email."
+        },
+        {
+          "id": "pandadoc-mcp",
+          "why": "Builds the proposal as a draft and tracks signature status."
+        },
+        {
+          "id": "exa",
+          "why": "Researches the account and the people before a call."
+        }
+      ]
+    },
+    "antigravity": {
+      "mcpServers": {
+        "catalog": [
+          "exa",
+          "fireflies",
+          "fetch",
+          "brave-search",
+          "time"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "sales-enablement",
+          "prospecting",
+          "cold-email",
+          "offers",
+          "pricing",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "hubspot",
+          "why": "Reads and updates deals, stages, amounts and next steps in the CRM."
+        },
+        {
+          "id": "fireflies",
+          "why": "Call transcripts to write the recap and the next step."
+        },
+        {
+          "id": "google-calendar",
+          "why": "Finds the coming calls so each one is prepared."
+        },
+        {
+          "id": "google-gmail",
+          "why": "Reads the deal thread and drafts the recap email."
+        },
+        {
+          "id": "pandadoc-mcp",
+          "why": "Builds the proposal as a draft and tracks signature status."
+        },
+        {
+          "id": "exa",
+          "why": "Researches the account and the people before a call."
+        }
+      ]
+    },
+    "claude": {
+      "mcpServers": {
+        "catalog": [
+          "fetch",
+          "brave-search",
+          "time"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "skill:pptx",
+          "skill:docx",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "hubspot",
+          "why": "Reads and updates deals, stages, amounts and next steps in the CRM."
+        },
+        {
+          "id": "fireflies",
+          "why": "Call transcripts to write the recap and the next step."
+        },
+        {
+          "id": "google-calendar",
+          "why": "Finds the coming calls so each one is prepared."
+        },
+        {
+          "id": "google-gmail",
+          "why": "Reads the deal thread and drafts the recap email."
+        },
+        {
+          "id": "pandadoc-mcp",
+          "why": "Builds the proposal as a draft and tracks signature status."
+        },
+        {
+          "id": "exa",
+          "why": "Researches the account and the people before a call."
+        },
+        {
+          "id": "kw-sales",
+          "why": "Anthropic sales plugin: call prep, follow up, deal and pipeline review, forecast."
+        }
+      ]
+    }
+  }
 }

@@ -68,5 +68,167 @@
       "why": "Checks data files locally."
     }
   ],
-  "cardNote": "Give it a database user that reaches a copy or a test schema only."
+  "cardNote": "Give it a database user that reaches a copy or a test schema only.",
+  "profiles": {
+    "opencode": {
+      "mcpServers": {
+        "catalog": [
+          "dbhub",
+          "mcp-toolbox-databases",
+          "context7",
+          "github"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "analytics",
+          "conversion-tracking",
+          "md-audit",
+          "md-hive-sync"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "dbt-mcp",
+          "why": "dbt lineage, metrics and runs."
+        },
+        {
+          "id": "bigquery-mcp",
+          "why": "Warehouse tables and queries on BigQuery."
+        },
+        {
+          "id": "fivetran-mcp",
+          "why": "Ingestion connectors and sync status."
+        },
+        {
+          "id": "prefect-mcp-server",
+          "why": "Flow runs and failures in the orchestrator."
+        }
+      ]
+    },
+    "codex": {
+      "mcpServers": {
+        "catalog": [
+          "dbhub",
+          "mcp-toolbox-databases",
+          "context7",
+          "github"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "analytics",
+          "conversion-tracking",
+          "md-audit",
+          "md-hive-sync"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "dbt-mcp",
+          "why": "dbt lineage, metrics and runs."
+        },
+        {
+          "id": "bigquery-mcp",
+          "why": "Warehouse tables and queries on BigQuery."
+        },
+        {
+          "id": "fivetran-mcp",
+          "why": "Ingestion connectors and sync status."
+        },
+        {
+          "id": "prefect-mcp-server",
+          "why": "Flow runs and failures in the orchestrator."
+        },
+        {
+          "id": "dbt-agent-skills",
+          "why": "dbt Labs skills for models, tests and migrations."
+        }
+      ]
+    },
+    "antigravity": {
+      "mcpServers": {
+        "catalog": [
+          "dbhub",
+          "mcp-toolbox-databases",
+          "context7",
+          "github"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "analytics",
+          "conversion-tracking",
+          "md-audit",
+          "md-hive-sync"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "dbt-mcp",
+          "why": "dbt lineage, metrics and runs."
+        },
+        {
+          "id": "bigquery-mcp",
+          "why": "Warehouse tables and queries on BigQuery."
+        },
+        {
+          "id": "fivetran-mcp",
+          "why": "Ingestion connectors and sync status."
+        },
+        {
+          "id": "prefect-mcp-server",
+          "why": "Flow runs and failures in the orchestrator."
+        }
+      ]
+    },
+    "claude": {
+      "mcpServers": {
+        "catalog": [
+          "dbhub",
+          "context7",
+          "github"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "md-audit"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "dbt-mcp",
+          "why": "dbt lineage, metrics and runs."
+        },
+        {
+          "id": "bigquery-mcp",
+          "why": "Warehouse tables and queries on BigQuery."
+        },
+        {
+          "id": "fivetran-mcp",
+          "why": "Ingestion connectors and sync status."
+        },
+        {
+          "id": "prefect-mcp-server",
+          "why": "Flow runs and failures in the orchestrator."
+        },
+        {
+          "id": "dbt-agent-skills",
+          "why": "dbt Labs skills for models, tests and migrations."
+        },
+        {
+          "id": "duckdb-skills",
+          "why": "Checks data files locally."
+        }
+      ]
+    }
+  }
 }

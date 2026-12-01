@@ -6,6 +6,14 @@ import {
   getFlowHealth,
   getProviders,
   getModelCatalog,
+  getRoster,
+  getConfig,
+  getSkills,
+  getMcpBuiltins,
+  getProTemplates,
+  applyAgentRole,
+  setAgentSetting,
+  restartAgentPty,
   recoverAgent,
   pruneLogs,
   subscribeFlowHealth,
@@ -19,6 +27,14 @@ export function createDiagnosticsStore() {
     snapshot: null,
     providers: null,
     models: [],
+    rosterAgents: [],
+    config: null,
+    skills: [],
+    mcpBuiltins: [],
+    roleTemplates: [],
+    selectedRoleTemplateId: '',
+    selectedConfigAgentId: null,
+    skillFilter: '',
     selectedNodeId: null,
     selectedTraceId: null,
     lastActionMsg: null,
@@ -42,12 +58,29 @@ export function createDiagnosticsStore() {
     state.loading = true;
     emit();
     try {
-      const [flow, prov] = await Promise.all([
+      const [flow, prov, roster, cfg, skills, builtins] = await Promise.all([
         getFlowHealth(),
         getProviders().catch(() => state.providers),
+        getRoster().catch(() => null),
+        getConfig().catch(() => state.config),
+        getSkills().catch(() => state.skills),
+        getMcpBuiltins().catch(() => null),
       ]);
       state.snapshot = flow;
       state.providers = prov;
+      if (roster && Array.isArray(roster.agents)) {
+        state.rosterAgents = roster.agents.filter((a) => !a.archived);
+        if (
+          state.rosterAgents.length > 0 &&
+          !state.rosterAgents.some((a) => a.id === state.selectedConfigAgentId)
+        ) {
+          const nonGod = state.rosterAgents.find((a) => !a.isGod);
+          state.selectedConfigAgentId = (nonGod || state.rosterAgents[0]).id;
+        }
+      }
+      if (cfg && typeof cfg === 'object') state.config = cfg;
+      if (Array.isArray(skills)) state.skills = skills;
+      if (builtins && Array.isArray(builtins.entries)) state.mcpBuiltins = builtins.entries;
       state.error = null;
       if (!state.selectedNodeId && Array.isArray(flow?.nodes) && flow.nodes.length > 0) {
         const unhealthy = flow.nodes.find((n) => n.level !== 'green');
@@ -56,8 +89,17 @@ export function createDiagnosticsStore() {
       if (!state.selectedTraceId && Array.isArray(flow?.traces) && flow.traces.length > 0) {
         state.selectedTraceId = flow.traces[flow.traces.length - 1].traceId;
       }
-      if (includeCatalog || state.models.length === 0) {
-        const cat = await getModelCatalog();
+      if (includeCatalog || state.models.length === 0 || state.roleTemplates.length === 0) {
+        const [cat, roles] = await Promise.all([
+          getModelCatalog().catch(() => null),
+          getProTemplates().catch(() => null),
+        ]);
+        if (Array.isArray(roles)) {
+          state.roleTemplates = roles;
+          if (!state.selectedRoleTemplateId && roles.length > 0) {
+            state.selectedRoleTemplateId = roles[0].id;
+          }
+        }
         const extracted = [];
         const providersObj = cat?.catalog?.providers || cat?.providers || {};
         for (const [pname, pval] of Object.entries(providersObj)) {
@@ -72,7 +114,9 @@ export function createDiagnosticsStore() {
             if (typeof m === 'string') extracted.push(m);
           }
         }
-        state.models = Array.from(new Set(extracted)).slice(0, 120);
+        if (extracted.length > 0) {
+          state.models = Array.from(new Set(extracted)).slice(0, 120);
+        }
       }
     } catch (err) {
       state.error = String(err?.message || err);
@@ -116,6 +160,77 @@ export function createDiagnosticsStore() {
       state.loading = false;
       emit();
     }
+  }
+
+  async function handleUpdateAgentSetting(payload, successMsg) {
+    state.loading = true;
+    state.lastActionMsg = null;
+    emit();
+    try {
+      const nextCfg = await setAgentSetting(payload);
+      if (nextCfg && !nextCfg.error) state.config = nextCfg;
+      state.lastActionMsg = successMsg;
+      await refresh();
+    } catch (err) {
+      state.error = String(err?.message || err);
+      state.loading = false;
+      emit();
+    }
+  }
+
+  async function handleRestartConfiguredAgent(agent) {
+    state.loading = true;
+    state.lastActionMsg = null;
+    emit();
+    try {
+      const res = await restartAgentPty(agent);
+      state.lastActionMsg = res?.ok
+        ? `Restarted ${agent.name || agent.id} with updated skills & MCP config.`
+        : `Restart failed: ${res?.error || 'unknown'}`;
+      await refresh();
+    } catch (err) {
+      state.error = String(err?.message || err);
+      state.loading = false;
+      emit();
+    }
+  }
+
+  function selectConfigAgent(agentId) {
+    state.selectedConfigAgentId = agentId;
+    emit();
+  }
+
+  function selectRoleTemplate(templateId) {
+    state.selectedRoleTemplateId = String(templateId || '');
+    emit();
+  }
+
+  async function handleApplyRoleToAgent(agent, templateId) {
+    if (!agent || !templateId) return;
+    state.loading = true;
+    state.lastActionMsg = null;
+    emit();
+    try {
+      const res = await applyAgentRole({
+        agentId: agent.id,
+        templateId,
+        provider: agent.provider,
+      });
+      const count = Array.isArray(res?.applied) ? res.applied.length : 0;
+      state.lastActionMsg = res?.ok
+        ? `Applied '${templateId}' (${res.provider || agent.provider}) profile (${count} items) to ${agent.name || agent.id}. Click Restart Agent to Apply.`
+        : `Apply role failed: ${res?.error || 'unknown'}`;
+      await refresh();
+    } catch (err) {
+      state.error = String(err?.message || err);
+      state.loading = false;
+      emit();
+    }
+  }
+
+  function setSkillFilter(q) {
+    state.skillFilter = String(q || '');
+    emit();
   }
 
   function start() {
@@ -166,6 +281,12 @@ export function createDiagnosticsStore() {
     setOpen,
     selectNode,
     selectTrace,
+    selectConfigAgent,
+    selectRoleTemplate,
+    applyRoleToAgent: handleApplyRoleToAgent,
+    setSkillFilter,
+    updateAgentSetting: handleUpdateAgentSetting,
+    restartConfiguredAgent: handleRestartConfiguredAgent,
     recoverAgent: handleRecoverAgent,
     pruneLogs: handlePruneLogs,
   };

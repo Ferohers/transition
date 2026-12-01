@@ -69,5 +69,187 @@
       "id": "ollama",
       "why": "Runs open models locally to compare."
     }
-  ]
+  ],
+  "profiles": {
+    "opencode": {
+      "mcpServers": {
+        "catalog": [
+          "context7",
+          "github",
+          "fetch",
+          "sequential-thinking"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "md-audit",
+          "capabilities",
+          "simulation-builder",
+          "rust-anything"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "langfuse-skill",
+          "why": "Traces and prompt management through Langfuse."
+        },
+        {
+          "id": "ai-research-skills",
+          "why": "Fine tuning, evaluation and inference skills."
+        },
+        {
+          "id": "hugging-face-mcp",
+          "why": "Models, datasets and Spaces on the Hub."
+        },
+        {
+          "id": "jupyter-mcp-server",
+          "why": "Notebook experiments."
+        },
+        {
+          "id": "promptfoo",
+          "why": "Evals, model comparison and red teaming."
+        },
+        {
+          "id": "ollama",
+          "why": "Runs open models locally to compare."
+        }
+      ]
+    },
+    "codex": {
+      "mcpServers": {
+        "catalog": [
+          "context7",
+          "github",
+          "fetch",
+          "sequential-thinking"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "md-audit",
+          "capabilities",
+          "simulation-builder",
+          "rust-anything"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "langfuse-skill",
+          "why": "Traces and prompt management through Langfuse."
+        },
+        {
+          "id": "ai-research-skills",
+          "why": "Fine tuning, evaluation and inference skills."
+        },
+        {
+          "id": "hugging-face-mcp",
+          "why": "Models, datasets and Spaces on the Hub."
+        },
+        {
+          "id": "jupyter-mcp-server",
+          "why": "Notebook experiments."
+        },
+        {
+          "id": "promptfoo",
+          "why": "Evals, model comparison and red teaming."
+        },
+        {
+          "id": "ollama",
+          "why": "Runs open models locally to compare."
+        }
+      ]
+    },
+    "antigravity": {
+      "mcpServers": {
+        "catalog": [
+          "context7",
+          "github",
+          "fetch",
+          "sequential-thinking"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "md-audit",
+          "capabilities",
+          "simulation-builder",
+          "rust-anything"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "langfuse-skill",
+          "why": "Traces and prompt management through Langfuse."
+        },
+        {
+          "id": "ai-research-skills",
+          "why": "Fine tuning, evaluation and inference skills."
+        },
+        {
+          "id": "hugging-face-mcp",
+          "why": "Models, datasets and Spaces on the Hub."
+        },
+        {
+          "id": "jupyter-mcp-server",
+          "why": "Notebook experiments."
+        },
+        {
+          "id": "promptfoo",
+          "why": "Evals, model comparison and red teaming."
+        }
+      ]
+    },
+    "claude": {
+      "mcpServers": {
+        "catalog": [
+          "context7",
+          "fetch"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "skill:claude-api",
+          "skill:mcp-builder"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "langfuse-skill",
+          "why": "Traces and prompt management through Langfuse."
+        },
+        {
+          "id": "ai-research-skills",
+          "why": "Fine tuning, evaluation and inference skills."
+        },
+        {
+          "id": "hugging-face-mcp",
+          "why": "Models, datasets and Spaces on the Hub."
+        },
+        {
+          "id": "jupyter-mcp-server",
+          "why": "Notebook experiments."
+        },
+        {
+          "id": "agent-sdk-dev",
+          "why": "Starts and checks a Claude Agent SDK app."
+        },
+        {
+          "id": "promptfoo",
+          "why": "Evals, model comparison and red teaming."
+        },
+        {
+          "id": "ollama",
+          "why": "Runs open models locally to compare."
+        }
+      ]
+    }
+  }
 }

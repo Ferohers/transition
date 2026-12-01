@@ -70,5 +70,177 @@
       "id": "carta-plugins",
       "why": "Cap table, investors and SAFEs."
     }
-  ]
+  ],
+  "profiles": {
+    "opencode": {
+      "mcpServers": {
+        "catalog": [
+          "exa",
+          "fetch",
+          "brave-search",
+          "time"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "sales-enablement",
+          "copywriting",
+          "marketing-plan",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "attio-mcp",
+          "why": "The raise as a pipeline in the CRM."
+        },
+        {
+          "id": "exa",
+          "why": "Researches investors, theses and portfolios."
+        },
+        {
+          "id": "data-crunchbase-com-docs-mcp-overview",
+          "why": "Company and investor data from Crunchbase."
+        },
+        {
+          "id": "google-gmail",
+          "why": "Investor threads and update drafts."
+        },
+        {
+          "id": "google-drive",
+          "why": "The data room."
+        }
+      ]
+    },
+    "codex": {
+      "mcpServers": {
+        "catalog": [
+          "exa",
+          "fetch",
+          "brave-search",
+          "time"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "sales-enablement",
+          "copywriting",
+          "marketing-plan",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "attio-mcp",
+          "why": "The raise as a pipeline in the CRM."
+        },
+        {
+          "id": "exa",
+          "why": "Researches investors, theses and portfolios."
+        },
+        {
+          "id": "data-crunchbase-com-docs-mcp-overview",
+          "why": "Company and investor data from Crunchbase."
+        },
+        {
+          "id": "google-gmail",
+          "why": "Investor threads and update drafts."
+        },
+        {
+          "id": "google-drive",
+          "why": "The data room."
+        }
+      ]
+    },
+    "antigravity": {
+      "mcpServers": {
+        "catalog": [
+          "exa",
+          "fetch",
+          "brave-search",
+          "time"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "sales-enablement",
+          "copywriting",
+          "marketing-plan",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "attio-mcp",
+          "why": "The raise as a pipeline in the CRM."
+        },
+        {
+          "id": "exa",
+          "why": "Researches investors, theses and portfolios."
+        },
+        {
+          "id": "data-crunchbase-com-docs-mcp-overview",
+          "why": "Company and investor data from Crunchbase."
+        },
+        {
+          "id": "google-gmail",
+          "why": "Investor threads and update drafts."
+        },
+        {
+          "id": "google-drive",
+          "why": "The data room."
+        }
+      ]
+    },
+    "claude": {
+      "mcpServers": {
+        "catalog": [
+          "fetch",
+          "brave-search",
+          "time"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "skill:pptx",
+          "skill:xlsx",
+          "skill:docx"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "attio-mcp",
+          "why": "The raise as a pipeline in the CRM."
+        },
+        {
+          "id": "exa",
+          "why": "Researches investors, theses and portfolios."
+        },
+        {
+          "id": "data-crunchbase-com-docs-mcp-overview",
+          "why": "Company and investor data from Crunchbase."
+        },
+        {
+          "id": "google-gmail",
+          "why": "Investor threads and update drafts."
+        },
+        {
+          "id": "google-drive",
+          "why": "The data room."
+        },
+        {
+          "id": "carta-plugins",
+          "why": "Cap table, investors and SAFEs."
+        }
+      ]
+    }
+  }
 }

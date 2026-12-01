@@ -8,9 +8,10 @@ pub mod quota;
 pub mod runner;
 
 pub use adapter::{
-    CliCommandSpec, ProviderCapabilities, ProviderRegistry, ProviderVersion,
-    blocking_stop_supported, capabilities_for, configured_office_provider, default_cli_command,
-    infer_provider_from_command, parse_version_output, resolve_provider_chain,
+    CliCommandSpec, ProviderCapabilities, ProviderRegistry, ProviderVersion, all_user_skill_dirs,
+    apply_auto_mode_flags, blocking_stop_supported, capabilities_for, configured_office_provider,
+    default_cli_command, expand_provider_skill_dirs, infer_provider_from_command,
+    parse_version_output, resolve_provider_chain,
 };
 pub use isolation::{
     IsolationPlan, apply_isolation_plan, global_opencode_db_path, opencode_log_path_for,
@@ -21,7 +22,7 @@ pub use log_hygiene::{
     LogHygieneReport, LogRotationOutcome, collect_log_health, prune_crashes_dir,
     rotate_log_if_needed,
 };
-pub use quota::{QuotaAlert, parse_opencode_quota_error_line};
+pub use quota::{QuotaAlert, credit_exhausted_in_normalized_text, parse_opencode_quota_error_line};
 pub use runner::{
     StructuredRunSpec, StructuredStreamEvent, build_structured_command,
     parse_structured_event_line,

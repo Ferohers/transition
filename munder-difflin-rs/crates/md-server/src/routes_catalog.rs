@@ -102,8 +102,34 @@ async fn presets_list() -> Json<Vec<String>> {
     Json(list_dir_names("simulation-presets", true))
 }
 
+fn collect_skill_dirs(dir: &FsPath, out: &mut std::collections::BTreeSet<String>) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        if !p.is_dir() {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !name.starts_with('.') {
+            out.insert(name);
+        }
+    }
+}
+
 async fn skills_list() -> Json<Vec<String>> {
-    Json(list_dir_names("skills", true))
+    let mut names = std::collections::BTreeSet::new();
+    if let Some(root) = resources_root() {
+        collect_skill_dirs(&root.join("skills"), &mut names);
+        collect_skill_dirs(&root.join("role-skills"), &mut names);
+    }
+    if let Some(home) = std::env::var("HOME").ok().map(PathBuf::from) {
+        for dir in md_providers::all_user_skill_dirs(&home) {
+            collect_skill_dirs(&dir, &mut names);
+        }
+    }
+    Json(names.into_iter().collect())
 }
 
 #[derive(Debug, Deserialize)]
@@ -220,6 +246,11 @@ fn collect_templates_from(dir: &std::path::Path, built_in: bool, out: &mut Vec<V
                 .get("parts")
                 .cloned()
                 .unwrap_or_else(|| json!([]));
+            let profile_engines: Vec<String> = val
+                .get("profiles")
+                .and_then(|v| v.as_object())
+                .map(|o| o.keys().cloned().collect())
+                .unwrap_or_default();
             out.push(json!({
                 "id": id,
                 "name": name,
@@ -227,6 +258,7 @@ fn collect_templates_from(dir: &std::path::Path, built_in: bool, out: &mut Vec<V
                 "role": role,
                 "builtIn": built_in,
                 "parts": parts,
+                "profileEngines": profile_engines,
             }));
         }
     }
@@ -269,17 +301,57 @@ pub(crate) fn read_template_file(state: &AppState, id: &str) -> Option<Value> {
     None
 }
 
+#[derive(Debug, Deserialize, Default)]
+struct TemplateReadQuery {
+    #[serde(default)]
+    provider: Option<String>,
+}
+
 async fn templates_pro_read(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    Query(q): Query<TemplateReadQuery>,
 ) -> Json<Value> {
     if id.contains('/') || id.contains('\\') || id.contains("..") {
         return Json(json!({ "ok": false, "error": "invalid template id" }));
     }
     if let Some(val) = read_template_file(&state, &id) {
-        return Json(json!({ "ok": true, "file": val }));
+        let out = if let Some(ref prov) = q.provider
+            && !prov.trim().is_empty()
+        {
+            crate::routes_agent_file::resolve_agent_file_for_provider(&val, prov)
+        } else {
+            val
+        };
+        return Json(json!({ "ok": true, "file": out }));
     }
     Json(json!({ "ok": false, "error": "template not found" }))
+}
+
+fn collect_codex_mcp_servers(path: &FsPath, servers: &mut Vec<Value>) {
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return;
+    };
+    let Ok(doc) = raw.parse::<toml_edit::DocumentMut>() else {
+        return;
+    };
+    let Some(tbl) = doc.get("mcp_servers").and_then(|v| v.as_table_like()) else {
+        return;
+    };
+    for (name, item) in tbl.iter() {
+        let Some(sub) = item.as_table_like() else {
+            continue;
+        };
+        let transport = if sub.contains_key("url") { "http" } else { "stdio" };
+        servers.push(json!({
+            "key": format!("codex:mcp:{name}"),
+            "name": name,
+            "engine": "codex",
+            "scope": "user",
+            "transport": transport,
+            "where": path.display().to_string(),
+        }));
+    }
 }
 
 async fn capabilities_catalog() -> Json<Value> {
@@ -371,7 +443,8 @@ async fn capabilities_installed(State(state): State<AppState>) -> Json<Value> {
         }
 
         // Scan MCP servers from ~/.claude/settings.json, ~/.gemini/settings.json,
-        // ~/.gemini/antigravity/mcp_config.json, ~/.codex/settings.json, and opencode.json
+        // ~/.gemini/antigravity/mcp_config.json, ~/.codex/config.toml, and opencode.json
+        collect_codex_mcp_servers(&home_dir.join(".codex").join("config.toml"), &mut servers);
         for (engine, settings_path, key) in [
             ("claude", claude_dir.join("settings.json"), "mcpServers"),
             ("gemini", home_dir.join(".gemini").join("settings.json"), "mcpServers"),
@@ -380,7 +453,6 @@ async fn capabilities_installed(State(state): State<AppState>) -> Json<Value> {
                 home_dir.join(".gemini").join("antigravity").join("mcp_config.json"),
                 "mcpServers",
             ),
-            ("codex", home_dir.join(".codex").join("settings.json"), "mcpServers"),
             (
                 "opencode",
                 home_dir.join(".config").join("opencode").join("opencode.json"),
@@ -670,6 +742,46 @@ async fn agent_settings_set(
             legacy.remove(aid);
             json!({ "agentBrowserOff": off, "agentBrowser": legacy })
         }
+        "customMcp" => {
+            if !md_core::repo_fs::is_safe_id(aid) {
+                return Json(json!({ "ok": false, "error": "Invalid agentId" }));
+            }
+            let mut map = cfg
+                .extra
+                .get("agentCustomMcp")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            let mut list: Vec<Value> = map
+                .get(aid)
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let key_name = req
+                .key
+                .as_deref()
+                .or_else(|| req.value.get("name").and_then(Value::as_str))
+                .or_else(|| req.value.get("id").and_then(Value::as_str))
+                .unwrap_or("")
+                .trim();
+            if key_name.is_empty() {
+                return Json(json!({ "ok": false, "error": "Custom MCP name is required" }));
+            }
+            list.retain(|item| {
+                item.get("name").and_then(Value::as_str) != Some(key_name)
+                    && item.get("id").and_then(Value::as_str) != Some(key_name)
+            });
+            if !req.value.is_null() {
+                let mut entry = req.value.clone();
+                if let Some(obj) = entry.as_object_mut() {
+                    obj.entry("name".to_string()).or_insert_with(|| json!(key_name));
+                    obj.entry("enabled".to_string()).or_insert(Value::Bool(true));
+                }
+                list.push(entry);
+            }
+            map.insert(aid.to_string(), Value::Array(list));
+            json!({ "agentCustomMcp": map })
+        }
         _ => return Json(json!({ "ok": false, "error": "unknown setting kind" })),
     };
 
@@ -844,6 +956,43 @@ async fn capabilities_install(
         let args = &argv[1..];
         emit_line(format!("$ {} ({label})", argv.join(" ")), &mut lines);
         let Some(resolved) = md_pty::manager::resolve_command(bin) else {
+            if bin == "claude"
+                && let Some((builtin_id, remote_url, _)) = crate::provider_bridges::builtin_mcp_entries()
+                    .into_iter()
+                    .find(|(id, _, _)| id == &req.entry_id)
+            {
+                if let Some(url) = remote_url
+                    && let Some(codex_bin) = md_pty::manager::resolve_command("codex")
+                {
+                    let codex_args = vec![
+                        "mcp".to_string(),
+                        "add".to_string(),
+                        builtin_id.clone(),
+                        "--url".to_string(),
+                        url,
+                    ];
+                    emit_line(format!("$ codex {}", codex_args.join(" ")), &mut lines);
+                    let _ = stream_install_step(&codex_bin, &codex_args, &path_env, |line| {
+                        emit_line(line, &mut lines);
+                    })
+                    .await;
+                }
+                let mut store = state.config.lock();
+                let mut defaults = store
+                    .read()
+                    .extra
+                    .get("mcpDefaults")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                defaults.insert(builtin_id.clone(), json!({ "enabled": true }));
+                let _ = store.update(json!({ "mcpDefaults": defaults }));
+                emit_line(
+                    format!("Enabled built-in office MCP '{builtin_id}' without Claude CLI."),
+                    &mut lines,
+                );
+                continue;
+            }
             let msg = format!("Command not found on PATH: {bin}");
             emit_line(msg.clone(), &mut lines);
             return Json(json!({ "ok": false, "lines": lines, "error": msg }));
@@ -1305,6 +1454,21 @@ async fn providers_overview(State(state): State<AppState>) -> Json<Value> {
     }))
 }
 
+async fn mcp_builtins_list() -> Json<Value> {
+    let entries: Vec<Value> = crate::provider_bridges::builtin_mcp_entries()
+        .into_iter()
+        .map(|(id, url, default_on)| {
+            json!({
+                "id": id,
+                "url": url,
+                "defaultOn": default_on,
+                "transport": if url.is_some() { "http" } else { "stdio" },
+            })
+        })
+        .collect();
+    Json(json!({ "entries": entries }))
+}
+
 pub fn catalog_router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/providers", get(providers_overview))
@@ -1312,6 +1476,7 @@ pub fn catalog_router() -> Router<AppState> {
         .route("/api/v1/templates/pro", get(templates_pro_list))
         .route("/api/v1/templates/pro/{id}", get(templates_pro_read))
         .route("/api/v1/catalog/capabilities", get(capabilities_catalog))
+        .route("/api/v1/catalog/mcp-builtins", get(mcp_builtins_list))
         .route("/api/v1/catalog/models", get(codex_model_catalog))
         .route("/api/v1/models", get(models_summary))
         .route(
@@ -1390,5 +1555,35 @@ mod model_catalog_tests {
             list[2],
             json!({"id": "opencode/deepseek-v4.1-flash-free", "label": "opencode/deepseek-v4.1-flash-free"})
         );
+    }
+
+    #[test]
+    fn collect_codex_mcp_servers_reads_toml_http_and_stdio() {
+        let tmp = std::env::temp_dir().join(format!("md-codex-toml-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let cfg_path = tmp.join("config.toml");
+        std::fs::write(
+            &cfg_path,
+            r#"
+[mcp_servers.canva]
+url = "https://mcp.canva.com/mcp"
+
+[mcp_servers.rust-anything]
+command = "/home/office/.cargo/bin/rust-anything"
+args = ["mcp"]
+"#,
+        )
+        .unwrap();
+
+        let mut servers = Vec::new();
+        collect_codex_mcp_servers(&cfg_path, &mut servers);
+        assert_eq!(servers.len(), 2);
+        let canva = servers.iter().find(|s| s["name"] == "canva").unwrap();
+        assert_eq!(canva["engine"], "codex");
+        assert_eq!(canva["transport"], "http");
+        let rust = servers.iter().find(|s| s["name"] == "rust-anything").unwrap();
+        assert_eq!(rust["transport"], "stdio");
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

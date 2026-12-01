@@ -1,5 +1,7 @@
 //! SQLite persistence store mirroring `PersistStore` (`harness.db`) from Munder Difflin 0.5.10.
 
+pub mod provider_dbs;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::path::Path;

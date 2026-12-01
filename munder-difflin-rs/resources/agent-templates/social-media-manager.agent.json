@@ -76,5 +76,193 @@
       "why": "Resizes images for each network."
     }
   ],
-  "cardNote": "Drafts only. A person posts."
+  "cardNote": "Drafts only. A person posts.",
+  "profiles": {
+    "opencode": {
+      "mcpServers": {
+        "catalog": [
+          "canva",
+          "fetch",
+          "brave-search",
+          "time"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "social",
+          "content-strategy",
+          "copywriting",
+          "image",
+          "video",
+          "influencer-marketing",
+          "last30Days"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "marketingskills",
+          "why": "Social and copy skills."
+        },
+        {
+          "id": "canva",
+          "why": "Post graphics."
+        },
+        {
+          "id": "notion",
+          "why": "The posting calendar."
+        },
+        {
+          "id": "last30days",
+          "why": "What people are saying now."
+        },
+        {
+          "id": "imagemagick",
+          "why": "Resizes images for each network."
+        }
+      ]
+    },
+    "codex": {
+      "mcpServers": {
+        "catalog": [
+          "canva",
+          "fetch",
+          "brave-search",
+          "time"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "social",
+          "content-strategy",
+          "copywriting",
+          "image",
+          "video",
+          "influencer-marketing",
+          "last30Days"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "marketingskills",
+          "why": "Social and copy skills."
+        },
+        {
+          "id": "canva",
+          "why": "Post graphics."
+        },
+        {
+          "id": "notion",
+          "why": "The posting calendar."
+        },
+        {
+          "id": "last30days",
+          "why": "What people are saying now."
+        },
+        {
+          "id": "avoid-ai-writing",
+          "why": "Keeps posts in a human voice."
+        },
+        {
+          "id": "imagemagick",
+          "why": "Resizes images for each network."
+        }
+      ]
+    },
+    "antigravity": {
+      "mcpServers": {
+        "catalog": [
+          "canva",
+          "fetch",
+          "brave-search",
+          "time"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "social",
+          "content-strategy",
+          "copywriting",
+          "image",
+          "video",
+          "influencer-marketing",
+          "last30Days"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "marketingskills",
+          "why": "Social and copy skills."
+        },
+        {
+          "id": "canva",
+          "why": "Post graphics."
+        },
+        {
+          "id": "notion",
+          "why": "The posting calendar."
+        },
+        {
+          "id": "imagemagick",
+          "why": "Resizes images for each network."
+        }
+      ]
+    },
+    "claude": {
+      "mcpServers": {
+        "catalog": [
+          "fetch",
+          "brave-search",
+          "time"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "skill:canvas-design",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "marketingskills",
+          "why": "Social and copy skills."
+        },
+        {
+          "id": "canva",
+          "why": "Post graphics."
+        },
+        {
+          "id": "notion",
+          "why": "The posting calendar."
+        },
+        {
+          "id": "typefully-skill",
+          "why": "Drafts and schedules posts to X, LinkedIn, Threads and Bluesky."
+        },
+        {
+          "id": "last30days",
+          "why": "What people are saying now."
+        },
+        {
+          "id": "kw-marketing",
+          "why": "Anthropic marketing plugin: calendar, brand voice, reports."
+        },
+        {
+          "id": "avoid-ai-writing",
+          "why": "Keeps posts in a human voice."
+        },
+        {
+          "id": "imagemagick",
+          "why": "Resizes images for each network."
+        }
+      ]
+    }
+  }
 }

@@ -77,5 +77,192 @@
       "why": "QuickBooks health check and chasing overdue invoices."
     }
   ],
-  "cardNote": "It prepares entries. A person posts them and pays."
+  "cardNote": "It prepares entries. A person posts them and pays.",
+  "profiles": {
+    "opencode": {
+      "mcpServers": {
+        "catalog": [
+          "dbhub",
+          "time",
+          "sequential-thinking",
+          "filesystem"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "md-audit",
+          "temporal",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "quickbooks-online-mcp-server",
+          "why": "Reads and records invoices, bills and payments in QuickBooks."
+        },
+        {
+          "id": "xero-mcp-server",
+          "why": "The same ledger work when the books are in Xero."
+        },
+        {
+          "id": "stripe",
+          "why": "Payouts, invoices and refunds to match against the ledger."
+        },
+        {
+          "id": "razorpay-mcp-server",
+          "why": "Payments and settlements to match when the company takes Razorpay."
+        },
+        {
+          "id": "mercury-mcp",
+          "why": "Bank transactions for the reconciliation."
+        },
+        {
+          "id": "google-gmail",
+          "why": "Drafts the invoice reminders."
+        }
+      ]
+    },
+    "codex": {
+      "mcpServers": {
+        "catalog": [
+          "dbhub",
+          "time",
+          "sequential-thinking",
+          "filesystem"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "md-audit",
+          "temporal",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "quickbooks-online-mcp-server",
+          "why": "Reads and records invoices, bills and payments in QuickBooks."
+        },
+        {
+          "id": "xero-mcp-server",
+          "why": "The same ledger work when the books are in Xero."
+        },
+        {
+          "id": "stripe",
+          "why": "Payouts, invoices and refunds to match against the ledger."
+        },
+        {
+          "id": "razorpay-mcp-server",
+          "why": "Payments and settlements to match when the company takes Razorpay."
+        },
+        {
+          "id": "mercury-mcp",
+          "why": "Bank transactions for the reconciliation."
+        },
+        {
+          "id": "google-gmail",
+          "why": "Drafts the invoice reminders."
+        }
+      ]
+    },
+    "antigravity": {
+      "mcpServers": {
+        "catalog": [
+          "dbhub",
+          "time",
+          "sequential-thinking",
+          "filesystem"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "md-audit",
+          "temporal",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "quickbooks-online-mcp-server",
+          "why": "Reads and records invoices, bills and payments in QuickBooks."
+        },
+        {
+          "id": "xero-mcp-server",
+          "why": "The same ledger work when the books are in Xero."
+        },
+        {
+          "id": "stripe",
+          "why": "Payouts, invoices and refunds to match against the ledger."
+        },
+        {
+          "id": "razorpay-mcp-server",
+          "why": "Payments and settlements to match when the company takes Razorpay."
+        },
+        {
+          "id": "mercury-mcp",
+          "why": "Bank transactions for the reconciliation."
+        },
+        {
+          "id": "google-gmail",
+          "why": "Drafts the invoice reminders."
+        }
+      ]
+    },
+    "claude": {
+      "mcpServers": {
+        "catalog": [
+          "dbhub",
+          "time"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "skill:xlsx",
+          "skill:pdf"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "quickbooks-online-mcp-server",
+          "why": "Reads and records invoices, bills and payments in QuickBooks."
+        },
+        {
+          "id": "xero-mcp-server",
+          "why": "The same ledger work when the books are in Xero."
+        },
+        {
+          "id": "stripe",
+          "why": "Payouts, invoices and refunds to match against the ledger."
+        },
+        {
+          "id": "razorpay-mcp-server",
+          "why": "Payments and settlements to match when the company takes Razorpay."
+        },
+        {
+          "id": "mercury-mcp",
+          "why": "Bank transactions for the reconciliation."
+        },
+        {
+          "id": "google-gmail",
+          "why": "Drafts the invoice reminders."
+        },
+        {
+          "id": "kw-finance",
+          "why": "Anthropic finance plugin: journal entries, reconciliation, close."
+        },
+        {
+          "id": "quickbooks-plugin",
+          "why": "QuickBooks health check and chasing overdue invoices."
+        }
+      ]
+    }
+  }
 }

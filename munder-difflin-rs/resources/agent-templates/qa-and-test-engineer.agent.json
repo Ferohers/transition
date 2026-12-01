@@ -70,5 +70,179 @@
       "why": "Playwright from the command line for agents."
     }
   ],
-  "cardNote": "Point it at a staging site. On a live site a browser agent can place real orders."
+  "cardNote": "Point it at a staging site. On a live site a browser agent can place real orders.",
+  "profiles": {
+    "opencode": {
+      "mcpServers": {
+        "catalog": [
+          "playwright",
+          "chrome-devtools",
+          "github",
+          "git"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "playwright",
+          "test-modernizer",
+          "device-interaction",
+          "audit-xcode-security-settings",
+          "md-audit"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "testmu-agent-skills",
+          "why": "Test patterns for Playwright, Cypress, Appium and more."
+        },
+        {
+          "id": "web-quality-skills",
+          "why": "Accessibility and performance checks."
+        },
+        {
+          "id": "browserstack-mcp-server",
+          "why": "Cross browser and device runs."
+        },
+        {
+          "id": "k6-mcp",
+          "why": "Load tests."
+        },
+        {
+          "id": "sentry",
+          "why": "Errors seen during a run."
+        }
+      ]
+    },
+    "codex": {
+      "mcpServers": {
+        "catalog": [
+          "playwright",
+          "chrome-devtools",
+          "github",
+          "git"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "playwright",
+          "test-modernizer",
+          "device-interaction",
+          "audit-xcode-security-settings",
+          "md-audit"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "testmu-agent-skills",
+          "why": "Test patterns for Playwright, Cypress, Appium and more."
+        },
+        {
+          "id": "web-quality-skills",
+          "why": "Accessibility and performance checks."
+        },
+        {
+          "id": "browserstack-mcp-server",
+          "why": "Cross browser and device runs."
+        },
+        {
+          "id": "k6-mcp",
+          "why": "Load tests."
+        },
+        {
+          "id": "sentry",
+          "why": "Errors seen during a run."
+        }
+      ]
+    },
+    "antigravity": {
+      "mcpServers": {
+        "catalog": [
+          "playwright",
+          "chrome-devtools",
+          "github",
+          "git"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "playwright",
+          "test-modernizer",
+          "device-interaction",
+          "audit-xcode-security-settings",
+          "md-audit"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "testmu-agent-skills",
+          "why": "Test patterns for Playwright, Cypress, Appium and more."
+        },
+        {
+          "id": "web-quality-skills",
+          "why": "Accessibility and performance checks."
+        },
+        {
+          "id": "browserstack-mcp-server",
+          "why": "Cross browser and device runs."
+        },
+        {
+          "id": "k6-mcp",
+          "why": "Load tests."
+        },
+        {
+          "id": "sentry",
+          "why": "Errors seen during a run."
+        }
+      ]
+    },
+    "claude": {
+      "mcpServers": {
+        "catalog": [
+          "playwright",
+          "chrome-devtools",
+          "github"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "skill:webapp-testing",
+          "md-audit"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "testmu-agent-skills",
+          "why": "Test patterns for Playwright, Cypress, Appium and more."
+        },
+        {
+          "id": "web-quality-skills",
+          "why": "Accessibility and performance checks."
+        },
+        {
+          "id": "browserstack-mcp-server",
+          "why": "Cross browser and device runs."
+        },
+        {
+          "id": "k6-mcp",
+          "why": "Load tests."
+        },
+        {
+          "id": "sentry",
+          "why": "Errors seen during a run."
+        },
+        {
+          "id": "playwright-cli",
+          "why": "Playwright from the command line for agents."
+        }
+      ]
+    }
+  }
 }

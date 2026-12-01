@@ -113,9 +113,13 @@ async fn run_login(
     else {
         return "failedToStart";
     };
-    let mut stdin = child.stdin.take().unwrap();
-    let mut stdout = BufReader::new(child.stdout.take().unwrap()).lines();
-    let mut stderr = BufReader::new(child.stderr.take().unwrap()).lines();
+    let (Some(mut stdin), Some(stdout_io), Some(stderr_io)) =
+        (child.stdin.take(), child.stdout.take(), child.stderr.take())
+    else {
+        return "failedToStart";
+    };
+    let mut stdout = BufReader::new(stdout_io).lines();
+    let mut stderr = BufReader::new(stderr_io).lines();
     let mut stdout_open = true;
     let mut stderr_open = true;
     let mut ready = false;

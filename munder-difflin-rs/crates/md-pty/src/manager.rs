@@ -810,7 +810,9 @@ fn drain_valid_utf8(pending: &mut Vec<u8>) -> String {
                 let valid = e.valid_up_to();
                 if valid > 0 {
                     // Safety: `valid_up_to` guarantees valid UTF-8 prefix.
-                    out.push_str(std::str::from_utf8(&pending[..valid]).unwrap());
+                    if let Ok(prefix) = std::str::from_utf8(&pending[..valid]) {
+                        out.push_str(prefix);
+                    }
                     pending.drain(..valid);
                 }
                 if let Some(err_len) = e.error_len() {

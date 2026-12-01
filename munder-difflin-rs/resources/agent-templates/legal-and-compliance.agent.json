@@ -69,5 +69,147 @@
       "why": "Failing compliance tests and their fixes."
     }
   ],
-  "cardNote": "A first read, not legal advice. A person decides and signs."
+  "cardNote": "A first read, not legal advice. A person decides and signs.",
+  "profiles": {
+    "opencode": {
+      "mcpServers": {
+        "catalog": [
+          "fetch",
+          "brave-search",
+          "sequential-thinking"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "md-audit",
+          "md-fetch-summarize",
+          "temporal"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "courtlistener-mcp",
+          "why": "Case law and filings."
+        },
+        {
+          "id": "pandadoc-mcp",
+          "why": "Contracts from templates and signature status."
+        },
+        {
+          "id": "google-drive",
+          "why": "The contract folder."
+        }
+      ]
+    },
+    "codex": {
+      "mcpServers": {
+        "catalog": [
+          "fetch",
+          "brave-search",
+          "sequential-thinking"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "md-audit",
+          "md-fetch-summarize",
+          "temporal"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "courtlistener-mcp",
+          "why": "Case law and filings."
+        },
+        {
+          "id": "pandadoc-mcp",
+          "why": "Contracts from templates and signature status."
+        },
+        {
+          "id": "google-drive",
+          "why": "The contract folder."
+        }
+      ]
+    },
+    "antigravity": {
+      "mcpServers": {
+        "catalog": [
+          "fetch",
+          "brave-search",
+          "sequential-thinking"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "md-audit",
+          "md-fetch-summarize",
+          "temporal"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "courtlistener-mcp",
+          "why": "Case law and filings."
+        },
+        {
+          "id": "pandadoc-mcp",
+          "why": "Contracts from templates and signature status."
+        },
+        {
+          "id": "google-drive",
+          "why": "The contract folder."
+        }
+      ]
+    },
+    "claude": {
+      "mcpServers": {
+        "catalog": [
+          "fetch",
+          "brave-search",
+          "sequential-thinking"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "skill:docx",
+          "skill:pdf",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "courtlistener-mcp",
+          "why": "Case law and filings."
+        },
+        {
+          "id": "pandadoc-mcp",
+          "why": "Contracts from templates and signature status."
+        },
+        {
+          "id": "google-drive",
+          "why": "The contract folder."
+        },
+        {
+          "id": "kw-legal",
+          "why": "Anthropic legal plugin: contract review, NDA triage, compliance."
+        },
+        {
+          "id": "claude-for-legal",
+          "why": "Anthropic legal plugins: commercial, privacy, employment and more."
+        },
+        {
+          "id": "vanta-plugin",
+          "why": "Failing compliance tests and their fixes."
+        }
+      ]
+    }
+  }
 }

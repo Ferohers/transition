@@ -556,6 +556,19 @@ impl AgentSupervisor {
             .collect()
     }
 
+    /// Returns true if an agent is actively booting, executing a turn, waiting on MCP, or compacting.
+    pub fn is_turn_active(&self, agent_id: &str) -> bool {
+        self.agents.get(agent_id).is_some_and(|st| {
+            matches!(
+                st.fsm,
+                AgentFsmState::Booting
+                    | AgentFsmState::Working
+                    | AgentFsmState::WaitingMcp
+                    | AgentFsmState::Compacting
+            )
+        })
+    }
+
     /// Returns true if an agent is in a state that should block auto-compaction/auto-wake.
     pub fn blocks_maintenance_or_wake(&self, agent_id: &str) -> bool {
         self.agents.get(agent_id).is_some_and(|st| {
@@ -568,6 +581,19 @@ impl AgentSupervisor {
                     | AgentFsmState::Archived
             )
         })
+    }
+
+    /// Returns true when automatic background compaction must hold off for `agent_id`.
+    ///
+    /// Always blocks when maintenance is halted or sleeping. When `force` is false, also defers
+    /// while the agent is actively mid-turn so `/compact` fires only at turn boundaries.
+    pub fn blocks_background_compact(&self, agent_id: &str, force: bool) -> bool {
+        self.blocks_maintenance_or_wake(agent_id)
+            || self
+                .agents
+                .get(agent_id)
+                .is_some_and(|st| st.fsm == AgentFsmState::Sleeping)
+            || (!force && self.is_turn_active(agent_id))
     }
 
     pub fn quota_or_breaker_paused_ids(&self) -> HashSet<String> {
@@ -634,5 +660,43 @@ mod tests {
         sup.recover_agent("god", "Respawned Altan", 8_000);
         assert!(!sup.is_dispatch_paused_by_god());
         assert_eq!(sup.agent_state("god").unwrap().fsm, AgentFsmState::Ready);
+    }
+
+    #[test]
+    fn background_compact_defers_mid_turn_until_stop_unless_forced() {
+        let mut sup = AgentSupervisor::new();
+        sup.note_spawn("god", Some("opencode"), 1_000);
+        assert!(sup.is_turn_active("god"));
+        assert!(sup.blocks_background_compact("god", false));
+        assert!(!sup.blocks_background_compact("god", true));
+
+        sup.note_hook("god", "SessionStart", None, false, 1_500);
+        assert!(!sup.blocks_background_compact("god", false));
+
+        sup.note_hook("god", "UserPromptSubmit", None, false, 2_000);
+        assert!(sup.blocks_background_compact("god", false));
+
+        sup.note_hook("god", "PreToolUse", Some("mcp__canva_export"), false, 2_500);
+        assert!(sup.blocks_background_compact("god", false));
+        assert!(!sup.blocks_background_compact("god", true));
+
+        sup.note_hook("god", "PreCompact", None, false, 3_000);
+        assert!(sup.blocks_background_compact("god", false));
+
+        // stop_blocked leaves agent in Working, so compaction stays deferred.
+        sup.note_hook("god", "Stop", None, true, 3_500);
+        assert!(sup.blocks_background_compact("god", false));
+
+        // Clean Stop reaches Ready -> compact may run at the turn boundary.
+        sup.note_hook("god", "Stop", None, false, 4_000);
+        assert!(!sup.is_turn_active("god"));
+        assert!(!sup.blocks_background_compact("god", false));
+
+        // Halted or sleeping states block even forced background compaction.
+        sup.note_waiting_human("god", "Need confirmation", 4_500);
+        assert!(sup.blocks_background_compact("god", true));
+        sup.recover_agent("god", "Answered", 5_000);
+        sup.note_exit("god", false, "sleeping", 5_500);
+        assert!(sup.blocks_background_compact("god", true));
     }
 }

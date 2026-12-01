@@ -70,5 +70,193 @@
       "id": "markitdown",
       "why": "Turns long PDFs and Office files into text."
     }
-  ]
+  ],
+  "profiles": {
+    "opencode": {
+      "mcpServers": {
+        "catalog": [
+          "exa",
+          "firecrawl",
+          "fetch",
+          "brave-search",
+          "sequential-thinking"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "customer-research",
+          "competitor-profiling",
+          "reverse-engineer-marketing",
+          "last30Days",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "exa",
+          "why": "Web search and page reading."
+        },
+        {
+          "id": "perplexity-mcp",
+          "why": "Deep research with sources."
+        },
+        {
+          "id": "paper-search-mcp",
+          "why": "Academic papers across arXiv, Semantic Scholar and more."
+        },
+        {
+          "id": "data-commons-mcp",
+          "why": "Public statistics for market sizing."
+        },
+        {
+          "id": "last30days",
+          "why": "Recent discussion of a topic."
+        },
+        {
+          "id": "markitdown",
+          "why": "Turns long PDFs and Office files into text."
+        }
+      ]
+    },
+    "codex": {
+      "mcpServers": {
+        "catalog": [
+          "exa",
+          "firecrawl",
+          "fetch",
+          "brave-search",
+          "sequential-thinking"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "customer-research",
+          "competitor-profiling",
+          "reverse-engineer-marketing",
+          "last30Days",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "exa",
+          "why": "Web search and page reading."
+        },
+        {
+          "id": "perplexity-mcp",
+          "why": "Deep research with sources."
+        },
+        {
+          "id": "paper-search-mcp",
+          "why": "Academic papers across arXiv, Semantic Scholar and more."
+        },
+        {
+          "id": "data-commons-mcp",
+          "why": "Public statistics for market sizing."
+        },
+        {
+          "id": "last30days",
+          "why": "Recent discussion of a topic."
+        },
+        {
+          "id": "markitdown",
+          "why": "Turns long PDFs and Office files into text."
+        }
+      ]
+    },
+    "antigravity": {
+      "mcpServers": {
+        "catalog": [
+          "exa",
+          "firecrawl",
+          "fetch",
+          "brave-search",
+          "sequential-thinking"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "customer-research",
+          "competitor-profiling",
+          "reverse-engineer-marketing",
+          "last30Days",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "exa",
+          "why": "Web search and page reading."
+        },
+        {
+          "id": "perplexity-mcp",
+          "why": "Deep research with sources."
+        },
+        {
+          "id": "paper-search-mcp",
+          "why": "Academic papers across arXiv, Semantic Scholar and more."
+        },
+        {
+          "id": "data-commons-mcp",
+          "why": "Public statistics for market sizing."
+        },
+        {
+          "id": "markitdown",
+          "why": "Turns long PDFs and Office files into text."
+        }
+      ]
+    },
+    "claude": {
+      "mcpServers": {
+        "catalog": [
+          "firecrawl",
+          "fetch",
+          "sequential-thinking",
+          "brave-search"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "skill:pdf",
+          "skill:docx",
+          "skill:xlsx",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "exa",
+          "why": "Web search and page reading."
+        },
+        {
+          "id": "perplexity-mcp",
+          "why": "Deep research with sources."
+        },
+        {
+          "id": "paper-search-mcp",
+          "why": "Academic papers across arXiv, Semantic Scholar and more."
+        },
+        {
+          "id": "data-commons-mcp",
+          "why": "Public statistics for market sizing."
+        },
+        {
+          "id": "last30days",
+          "why": "Recent discussion of a topic."
+        },
+        {
+          "id": "markitdown",
+          "why": "Turns long PDFs and Office files into text."
+        }
+      ]
+    }
+  }
 }

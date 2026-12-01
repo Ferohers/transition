@@ -222,7 +222,7 @@ pub(crate) fn spawn_structured_turn(
 
         let status = child.wait().await;
         let code = status.as_ref().map_or(1, |s| s.code().unwrap_or(1));
-        crate::routes_hive::finish_structured_turn(
+        crate::worker_lifecycle::finish_structured_turn(
             &state,
             &worker_id,
             &trace_id,

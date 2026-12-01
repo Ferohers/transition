@@ -78,5 +78,174 @@
       "why": "Keeps outreach from reading as machine written."
     }
   ],
-  "cardNote": "Drafts only. A person sends."
+  "cardNote": "Drafts only. A person sends.",
+  "profiles": {
+    "opencode": {
+      "mcpServers": {
+        "catalog": [
+          "exa",
+          "fetch",
+          "brave-search",
+          "time"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "prospecting",
+          "cold-email",
+          "sales-enablement",
+          "copywriting",
+          "revops",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "hubspot",
+          "why": "Logs prospects and activity."
+        },
+        {
+          "id": "exa",
+          "why": "Account research."
+        },
+        {
+          "id": "google-gmail",
+          "why": "First message drafts."
+        }
+      ]
+    },
+    "codex": {
+      "mcpServers": {
+        "catalog": [
+          "exa",
+          "fetch",
+          "brave-search",
+          "time"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "prospecting",
+          "cold-email",
+          "sales-enablement",
+          "copywriting",
+          "revops",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "hubspot",
+          "why": "Logs prospects and activity."
+        },
+        {
+          "id": "exa",
+          "why": "Account research."
+        },
+        {
+          "id": "google-gmail",
+          "why": "First message drafts."
+        },
+        {
+          "id": "clay-agent-plugins",
+          "why": "Finds and enriches companies and people, builds lists."
+        },
+        {
+          "id": "avoid-ai-writing",
+          "why": "Keeps outreach from reading as machine written."
+        }
+      ]
+    },
+    "antigravity": {
+      "mcpServers": {
+        "catalog": [
+          "exa",
+          "fetch",
+          "brave-search",
+          "time"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "prospecting",
+          "cold-email",
+          "sales-enablement",
+          "copywriting",
+          "revops",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "hubspot",
+          "why": "Logs prospects and activity."
+        },
+        {
+          "id": "exa",
+          "why": "Account research."
+        },
+        {
+          "id": "google-gmail",
+          "why": "First message drafts."
+        }
+      ]
+    },
+    "claude": {
+      "mcpServers": {
+        "catalog": [
+          "fetch",
+          "brave-search",
+          "time"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "skill:xlsx",
+          "md-fetch-summarize"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "hubspot",
+          "why": "Logs prospects and activity."
+        },
+        {
+          "id": "exa",
+          "why": "Account research."
+        },
+        {
+          "id": "google-gmail",
+          "why": "First message drafts."
+        },
+        {
+          "id": "kw-sales",
+          "why": "Anthropic sales plugin: account research and outreach drafts."
+        },
+        {
+          "id": "apollo-plugin",
+          "why": "Prospect search and sequences in Apollo."
+        },
+        {
+          "id": "clay-agent-plugins",
+          "why": "Finds and enriches companies and people, builds lists."
+        },
+        {
+          "id": "hunter-plugin",
+          "why": "Finds and verifies work email addresses."
+        },
+        {
+          "id": "avoid-ai-writing",
+          "why": "Keeps outreach from reading as machine written."
+        }
+      ]
+    }
+  }
 }

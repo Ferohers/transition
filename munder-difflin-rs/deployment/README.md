@@ -12,9 +12,10 @@ the workflow publishes `ghcr.io/ferohers/duman-office:sha-<commit>` and advances
 `ghcr.io/ferohers/duman-office:amd64` for the default branch. Both tags refer
 to the same image for that release. Ordinary pushes do
 not build images. Use an exact SHA tag for upgrades and rollbacks. New GitHub
-Container Registry packages are private by default. For a host without registry
-credentials, load the image with `docker load`, or build it on that host from
-the same public source commit and use its local tag.
+Container Registry packages are private by default. Build images in GitHub
+Actions and pull the published image on the deployment host. A host without
+registry credentials can load an image exported from another machine with
+`docker load`.
 
 Put `compose.yaml` and `.env.example` in `~/remote-ai` on the Docker host.
 Create `.env` with mode 600 and set `MD_IMAGE` to your available image tag.

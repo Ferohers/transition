@@ -1627,7 +1627,7 @@ scrubWakeSpamQueues();
     browserInstall: () => req('/api/v1/browser/install', { method: 'POST' }),
     browserOpen: () => req('/api/v1/browser/open', { method: 'POST' }),
     setAgentConnection: () => Promise.resolve({ ok: true }),
-    skillsCatalog: () => req('/api/v1/skills').then((r) => {
+    skillsCatalog: () => req('/api/v1/skills/catalog').then((r) => {
       if (r && Array.isArray(r.skills)) return r;
       const list = Array.isArray(r) ? r : [];
       const skills = list.map((s) => (typeof s === 'string'
@@ -1635,13 +1635,13 @@ scrubWakeSpamQueues();
         : s));
       return { skills, fetchedAt: Date.now(), stale: false };
     }),
-    skillsLocal: () => req('/api/v1/skills').then((r) => {
+    skillsLocal: () => req('/api/v1/skills/local').then((r) => {
       const list = Array.isArray(r) ? r : [];
       return list.map((s) => (typeof s === 'string'
         ? { name: s, description: '', provider: 'shared', scope: 'bundled', path: `skills/${s}` }
         : s));
     }),
-    skillsInstall: (url, name) => req('/api/v1/skills/install', { method: 'POST', body: JSON.stringify({ url, name }) }).then((r) => r || { ok: false }),
+    skillsInstall: (url, name, expectedVersion) => req('/api/v1/skills/install', { method: 'POST', body: JSON.stringify({ url, name, expectedVersion }) }).then((r) => r || { ok: false }),
     skillsUninstall: (path) => req('/api/v1/skills/uninstall', { method: 'POST', body: JSON.stringify({ path }) }).then((r) => r || { ok: false }),
     skillsReveal: (path) => {
       void baseApi.copyToClipboard(String(path ?? ''));

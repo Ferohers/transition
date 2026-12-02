@@ -133,61 +133,6 @@
         }
       ]
     },
-    "codex": {
-      "mcpServers": {
-        "catalog": [
-          "terraform",
-          "cloudflare",
-          "github",
-          "context7",
-          "git"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "md-cloud",
-          "md-audit",
-          "rust-anything",
-          "md-hive-sync"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "hashicorp-agent-skills",
-          "why": "HashiCorp skills for Terraform and Packer."
-        },
-        {
-          "id": "docker-skills",
-          "why": "Build, test and tune containers."
-        },
-        {
-          "id": "aws-mcp-server",
-          "why": "AWS calls and docs when the cloud is AWS."
-        },
-        {
-          "id": "kubernetes-mcp-server",
-          "why": "Reads and changes cluster resources."
-        },
-        {
-          "id": "grafana-mcp",
-          "why": "Dashboards, alerts and queries for incidents."
-        },
-        {
-          "id": "pagerduty-mcp",
-          "why": "Incidents, schedules and the write up."
-        },
-        {
-          "id": "act",
-          "why": "Runs a GitHub Actions workflow locally before pushing."
-        },
-        {
-          "id": "trivy",
-          "why": "Scans images and infrastructure code for holes and bad settings."
-        }
-      ]
-    },
     "antigravity": {
       "mcpServers": {
         "catalog": [
@@ -205,56 +150,6 @@
           "md-audit",
           "rust-anything",
           "md-hive-sync"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "hashicorp-agent-skills",
-          "why": "HashiCorp skills for Terraform and Packer."
-        },
-        {
-          "id": "docker-skills",
-          "why": "Build, test and tune containers."
-        },
-        {
-          "id": "aws-mcp-server",
-          "why": "AWS calls and docs when the cloud is AWS."
-        },
-        {
-          "id": "kubernetes-mcp-server",
-          "why": "Reads and changes cluster resources."
-        },
-        {
-          "id": "grafana-mcp",
-          "why": "Dashboards, alerts and queries for incidents."
-        },
-        {
-          "id": "pagerduty-mcp",
-          "why": "Incidents, schedules and the write up."
-        },
-        {
-          "id": "act",
-          "why": "Runs a GitHub Actions workflow locally before pushing."
-        },
-        {
-          "id": "trivy",
-          "why": "Scans images and infrastructure code for holes and bad settings."
-        }
-      ]
-    },
-    "claude": {
-      "mcpServers": {
-        "catalog": [
-          "terraform",
-          "github",
-          "context7"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "md-audit"
         ],
         "custom": []
       },

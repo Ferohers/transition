@@ -6,6 +6,7 @@
  */
 
 const capabilitiesByProvider = new Map();
+const SUPPORTED_OFFICE_PROVIDERS = new Set(['opencode', 'antigravity']);
 const listeners = new Set();
 let lastLoadedAt = 0;
 let inFlight = null;
@@ -22,7 +23,11 @@ export function applyProviderCapabilities(list) {
   if (!Array.isArray(list)) return false;
   capabilitiesByProvider.clear();
   for (const entry of list) {
-    if (entry && typeof entry.id === 'string' && entry.id.trim()) {
+    if (
+      entry &&
+      typeof entry.id === 'string' &&
+      SUPPORTED_OFFICE_PROVIDERS.has(entry.id.trim().toLowerCase())
+    ) {
       capabilitiesByProvider.set(entry.id.trim().toLowerCase(), entry);
     }
   }
@@ -62,11 +67,12 @@ export function defaultProvider(fallback = 'opencode') {
  */
 export function resolveProvider(explicit, config = null, agent = null, fallback = 'opencode') {
   for (const candidate of [explicit, agent?.spawnedProvider, agent?.provider, config?.godProvider]) {
-    if (typeof candidate === 'string' && candidate.trim()) {
-      return candidate.trim();
+    const normalized = typeof candidate === 'string' ? candidate.trim().toLowerCase() : '';
+    if (SUPPORTED_OFFICE_PROVIDERS.has(normalized)) {
+      return normalized;
     }
   }
-  return defaultProvider(fallback);
+  return SUPPORTED_OFFICE_PROVIDERS.has(fallback) ? defaultProvider(fallback) : defaultProvider();
 }
 
 export function subscribeProviderCapabilities(listener) {

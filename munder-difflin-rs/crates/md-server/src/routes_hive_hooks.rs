@@ -41,6 +41,7 @@ struct AgentIdReq {
 #[derive(Debug, Deserialize, Default)]
 struct HookQuery {
     event: Option<String>,
+    format: Option<String>,
 }
 
 pub(crate) fn normalize_hook_payload(payload: &mut Value, event_override: Option<&str>) {
@@ -222,14 +223,12 @@ async fn handle_hook(
         }
     }
 
-    let tool_opt = payload.get("tool_name").and_then(|v| v.as_str());
-    state.supervisor.lock().note_hook(
-        &eff_agent_id,
-        event_name,
-        tool_opt,
-        stop_blocked,
-        now,
-    );
+    let tool_denied = event_name == "PreToolUse"
+        && (reply["hookSpecificOutput"]["permissionDecision"] == "deny" || reply["continue"] == false);
+    if !tool_denied {
+        let tool_opt = payload.get("tool_name").and_then(Value::as_str);
+        state.supervisor.lock().note_hook(&eff_agent_id, event_name, tool_opt, stop_blocked, now);
+    }
 
     let live_hook_clears_sleep = matches!(
         event_name,
@@ -312,6 +311,9 @@ async fn handle_hook(
     ) {
         crate::hive_bootstrap::sync_fleet_json(&state);
         crate::routes_diagnostics::emit_flow_health(&state);
+    }
+    if event_name == "PreToolUse" && query.format.as_deref() == Some("agy") {
+        reply = crate::provider_bridges::agy_pre_tool_reply(&reply);
     }
     Ok(Json(reply))
 }

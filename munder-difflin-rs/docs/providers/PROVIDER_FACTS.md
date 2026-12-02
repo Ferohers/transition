@@ -1,8 +1,19 @@
 # Canonical Provider Documentation & Verified CLI/Protocol Facts
 
 > **Purpose:** Single factual source of truth for **OpenCode (`opencode`)**, **OpenAI Codex (`codex`)**, **Antigravity (`agy`)**, and **Claude Code (`claude`)** so `ProviderAdapter` (`crates/md-providers`), hook bridges, MCP wiring, isolation rules, and log/session parsers rely on **observed facts** — never guesses or Claude-first assumptions.
+
+> **Active office policy (2026-12-02):** Only OpenCode V2 and Agy are selectable or installed by the supported deployment. Agy is the app label for Google Antigravity CLI (`agy`); its provider ID is `antigravity`. Codex and Claude details below are historical adapter reference material; they are not supported office choices.
 >
 > **Verification Snapshot:** Recorded on `darwin/arm64` (`2026-12-01`) directly against installed binaries (`opencode 1.19.6`, `codex-cli 0.172.0`, `agy 1.5.20`), local runtime directories, and official provider documentation (`opencode.ai/docs`, `developers.openai.com/codex`, `antigravity.google/docs`, `code.claude.com/docs`).
+
+> **OpenCode V2 office policies:** With the pinned build, `skill.use` denies
+> disabled skill IDs even if OpenCode discovers them via another folder.
+> The orchestrator denies `mcp.use` for all servers. These policies require
+> OpenCode 2.2.3 or later. See [OpenCode policies](https://opencode.ai/docs/policies/#mcp-servers-skills-and-plugins).
+>
+> **Agy management vs. workspace configuration:** Agy 1.5.22's `agy mcp list`
+> showed account-wide entries in a local check, even when the current directory
+> had an additional workspace entry. Verify workspace tools in an agent session.
 
 ---
 

@@ -68,6 +68,11 @@ export function normalizeSkillEntry(sk) {
     description: String(sk?.description || ''),
     provider: String(sk?.provider || ''),
     path: rawPath || folder,
+    ...(sk?.url ? { url: sk.url } : {}),
+    ...(sk?.version ? { version: sk.version } : {}),
+    ...(sk?.installed ? { installed: true } : {}),
+    ...(sk?.defaultOn ? { defaultOn: true } : {}),
+    ...(sk?.installedVersion ? { installedVersion: sk.installedVersion } : {}),
   };
 }
 

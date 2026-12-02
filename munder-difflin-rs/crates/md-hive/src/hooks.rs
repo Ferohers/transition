@@ -289,17 +289,22 @@ impl HookEngine {
                 let reason = decision
                     .reason
                     .unwrap_or_else(|| "Denied by operator.".to_string());
+                if let Some((_, event)) = side.events.iter_mut().find(|(ch, _)| ch == "hive:hookEvent") {
+                    event["blocked"] = serde_json::Value::Bool(true);
+                }
                 self.control.lock().record_tool_block(
                     agent_id, tool_name.unwrap_or("Unknown tool"), &reason, now,
                 );
-                side.events.push((
-                    "control:approvalRequest".to_string(),
-                    serde_json::json!({
-                        "agentId": agent_id,
-                        "tool": tool_name,
-                        "reason": reason,
-                    }),
-                ));
+                if !(agent_id == "god" && tool_name.is_some_and(crate::control::is_mcp_tool)) {
+                    side.events.push((
+                        "control:approvalRequest".to_string(),
+                        serde_json::json!({
+                            "agentId": agent_id,
+                            "tool": tool_name,
+                            "reason": reason,
+                        }),
+                    ));
+                }
                 return (
                     serde_json::json!({
                         "hookSpecificOutput": {

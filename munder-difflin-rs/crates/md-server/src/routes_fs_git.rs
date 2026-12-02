@@ -126,7 +126,9 @@ use crate::error::run_blocking_json;
 
 async fn fs_list(Json(req): Json<RootRelReq>) -> Json<Value> {
     run_blocking_json(move || match list_dir(&req.root, &req.rel) {
-        Ok((entries, path)) => Json(serde_json::json!({ "ok": true, "entries": entries, "path": path })),
+        Ok((entries, path)) => {
+            Json(serde_json::json!({ "ok": true, "entries": entries, "path": path }))
+        }
         Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
     })
     .await
@@ -160,10 +162,12 @@ async fn fs_read_binary(Json(req): Json<RootRelReq>) -> Json<Value> {
 }
 
 async fn fs_write(Json(req): Json<WriteFileReq>) -> Json<Value> {
-    run_blocking_json(move || match write_file_text(&req.root, &req.rel, &req.content) {
-        Ok(path) => Json(serde_json::json!({ "ok": true, "path": path })),
-        Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
-    })
+    run_blocking_json(
+        move || match write_file_text(&req.root, &req.rel, &req.content) {
+            Ok(path) => Json(serde_json::json!({ "ok": true, "path": path })),
+            Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
+        },
+    )
     .await
 }
 
@@ -351,7 +355,10 @@ async fn worktrees_list(State(state): State<AppState>) -> Json<Value> {
     .await
 }
 
-async fn worktrees_size(State(state): State<AppState>, Json(req): Json<PathReq>) -> Json<Option<u64>> {
+async fn worktrees_size(
+    State(state): State<AppState>,
+    Json(req): Json<PathReq>,
+) -> Json<Option<u64>> {
     let Some(home) = state.harness_home() else {
         return Json(None);
     };
@@ -478,20 +485,26 @@ async fn tools_status(State(state): State<AppState>) -> Json<Value> {
         "docsUrl": "https://nodejs.org",
     }));
 
-    // Engine CLIs (matching `AGENT_PROVIDER_PRESETS` in `toolCatalog.ts`)
+    // Supported office engines.
     let engines: &[(&str, &str, &str, bool, &str, &str, &str)] = &[
-        ("claude", "claude", "Claude Code", true, "curl -fsSL https://claude.ai/install.sh | bash", "irm https://claude.ai/install.ps1 | iex", "https://docs.claude.com/en/docs/claude-code"),
-        ("codex", "codex", "Codex · GPT", false, "npm install -g @openai/codex", "npm install -g @openai/codex", "https://github.com/openai/codex"),
-        ("grok", "grok", "Grok · xAI", false, "curl -fsSL https://x.ai/install.sh | sh", "npm install -g @xai-official/grok-cli", "https://x.ai/cli"),
-        ("kimi", "kimi", "Kimi Code", false, "curl -L code.kimi.com/install.sh | bash", "Invoke-RestMethod https://code.kimi.com/install.ps1 | Invoke-Expression", "https://www.kimi.com/code/docs/en/"),
-        ("gemini", "gemini", "Gemini CLI", false, "npm install -g @google/gemini-cli", "npm install -g @google/gemini-cli", "https://github.com/google-gemini/gemini-cli"),
-        ("antigravity", "agy", "Antigravity · Gemini", false, "curl -fsSL https://antigravity.google/cli/install.sh | bash", "irm https://antigravity.google/cli/install.ps1 | iex", "https://antigravity.google/docs/getting-started?tab=cli"),
-        ("qwen", "qwen", "Qwen (local available)", false, "npm install -g @qwen-code/qwen-code@latest", "npm install -g @qwen-code/qwen-code@latest", "https://github.com/QwenLM/qwen-code"),
-        ("opencode", "opencode", "OpenCode", false, "curl -fsSL https://opencode.ai/install | bash", "npm install -g opencode-ai@latest", "https://opencode.ai/docs"),
-        ("crush", "crush", "Crush · Charm", false, "npm install -g @charmland/crush", "npm install -g @charmland/crush", "https://github.com/charmbracelet/crush"),
-        ("pi", "pi", "Pi", false, "npm install -g --ignore-scripts @earendil-works/pi-coding-agent", "npm install -g --ignore-scripts @earendil-works/pi-coding-agent", "https://pi.dev/docs/latest"),
-        ("copilot", "copilot", "Copilot", false, "npm install -g @github/copilot", "npm install -g @github/copilot", "https://docs.github.com/copilot/concepts/agents/about-copilot-cli"),
-        ("cursor", "agent", "Cursor", false, "curl https://cursor.com/install -fsS | bash", "irm 'https://cursor.com/install?win32=true' | iex", "https://cursor.com/docs/cli/install"),
+        (
+            "antigravity",
+            "agy",
+            "Agy",
+            true,
+            "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+            "irm https://antigravity.google/cli/install.ps1 | iex",
+            "https://antigravity.google/docs/cli",
+        ),
+        (
+            "opencode",
+            "opencode",
+            "OpenCode",
+            true,
+            "curl -fsSL https://opencode.ai/install | bash",
+            "npm install -g opencode-ai@latest",
+            "https://opencode.ai/docs",
+        ),
     ];
 
     for &(id, bin, label, essential, posix_cmd, win_cmd, docs) in engines {
@@ -667,7 +680,10 @@ async fn worktrees_remove(
             }));
         }
     }
-    let branch = md_git::get_branch(&wt_str).await.ok().and_then(|b| b.current);
+    let branch = md_git::get_branch(&wt_str)
+        .await
+        .ok()
+        .and_then(|b| b.current);
     let main = md_git::main_repo(&wt_str)
         .await
         .unwrap_or_else(|| wt_str.clone());
@@ -693,7 +709,9 @@ async fn worktrees_remove(
         }
         Ok(out) => {
             let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            Json(json!({ "ok": false, "error": if err.is_empty() { "git worktree remove failed".to_string() } else { err } }))
+            Json(
+                json!({ "ok": false, "error": if err.is_empty() { "git worktree remove failed".to_string() } else { err } }),
+            )
         }
         Err(e) => Json(json!({ "ok": false, "error": e.to_string() })),
     }
@@ -736,7 +754,11 @@ fn fs_upload_inner(state: &AppState, req: FsUploadReq) -> Json<Value> {
     } else {
         clean_name
     };
-    let sub = req.scope.as_deref().filter(|s| is_safe_id(s)).unwrap_or("uploads");
+    let sub = req
+        .scope
+        .as_deref()
+        .filter(|s| is_safe_id(s))
+        .unwrap_or("uploads");
     let dir = state
         .harness_home()
         .map(|h| h.join("hive").join(sub))

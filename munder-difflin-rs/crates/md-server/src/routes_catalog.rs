@@ -505,26 +505,27 @@ async fn agent_settings_set(
             json!({ "agentMcp": map })
         }
         "skillOff" => {
-            let mut map = cfg
-                .extra
-                .get("agentSkillsOff")
-                .and_then(|v| v.as_object())
-                .cloned()
-                .unwrap_or_default();
-            let mut arr: Vec<String> = map
-                .get(aid)
-                .and_then(|v| v.as_array())
-                .map(|a| a.iter().filter_map(|x| x.as_str().map(ToString::to_string)).collect())
-                .unwrap_or_default();
-            if let Some(folder) = req.key {
-                let off = req.value.as_bool().unwrap_or(false);
-                arr.retain(|x| x != &folder);
-                if off {
-                    arr.push(folder);
+            let safe_id = md_core::repo_fs::is_safe_id;
+            let Some(folder) = req.key.as_deref().filter(|id| safe_id(id) && safe_id(aid)) else {
+                return Json(json!({ "ok": false, "error": "Invalid agent or skill." }));
+            };
+            let Some(off) = req.value.as_bool() else {
+                return Json(json!({ "ok": false, "error": "A boolean skill setting is required." }));
+            };
+            let mut patch = serde_json::Map::new();
+            for (key, include) in [("agentSkills", !off), ("agentSkillsOff", off)] {
+                let mut map = cfg.extra.get(key).and_then(Value::as_object).cloned().unwrap_or_default();
+                let mut skills = map.get(aid).and_then(Value::as_array).cloned().unwrap_or_default();
+                skills.retain(|value| {
+                    value.as_str().is_none_or(|name| name.strip_prefix("skill:").unwrap_or(name) != folder)
+                });
+                if include {
+                    skills.push(json!(folder));
                 }
+                map.insert(aid.to_string(), Value::Array(skills));
+                patch.insert(key.to_string(), Value::Object(map));
             }
-            map.insert(aid.to_string(), json!(arr));
-            json!({ "agentSkillsOff": map })
+            Value::Object(patch)
         }
         "codexMemory" => {
             let mut arr: Vec<String> = cfg

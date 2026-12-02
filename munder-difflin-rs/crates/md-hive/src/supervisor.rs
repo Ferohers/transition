@@ -69,14 +69,6 @@ pub struct WatchdogAlert {
     pub elapsed_ms: u64,
 }
 
-fn is_mcp_tool_name(tool: &str) -> bool {
-    let lower = tool.trim().to_ascii_lowercase();
-    lower.starts_with("mcp__")
-        || lower.starts_with("mcp_")
-        || lower == "call_mcp_tool"
-        || lower.contains("mcp")
-}
-
 #[derive(Debug, Default)]
 pub struct AgentSupervisor {
     agents: HashMap<String, AgentRuntimeState>,
@@ -201,7 +193,7 @@ impl AgentSupervisor {
                 }
                 "PreToolUse" => {
                     let tname = tool.unwrap_or("tool").to_string();
-                    let mcp = is_mcp_tool_name(&tname);
+                    let mcp = crate::control::is_mcp_tool(&tname);
                     st.fsm = if mcp {
                         AgentFsmState::WaitingMcp
                     } else {

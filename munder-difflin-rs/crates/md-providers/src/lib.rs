@@ -4,6 +4,7 @@
 pub mod adapter;
 pub mod isolation;
 pub mod log_hygiene;
+pub mod mcp_evidence;
 pub mod quota;
 pub mod runner;
 
@@ -13,6 +14,16 @@ pub use adapter::{
     default_cli_command, expand_provider_skill_dirs, infer_provider_from_command,
     parse_version_output, resolve_provider_chain,
 };
+
+/// Returns whether a CLI is an enabled Munder Difflin agent engine.
+/// Old provider adapters remain parseable for stored historical records, but
+/// only OpenCode and Agy may be selected for a new office agent.
+pub fn is_supported_office_provider(provider: &str) -> bool {
+    matches!(
+        md_core::domain::ProviderKind::parse(provider),
+        Some(md_core::domain::ProviderKind::OpenCode | md_core::domain::ProviderKind::Antigravity)
+    )
+}
 pub use isolation::{
     IsolationPlan, apply_isolation_plan, global_opencode_db_path, opencode_log_path_for,
     plan_antigravity_isolation, plan_codex_isolation, plan_opencode_isolation,
@@ -24,6 +35,5 @@ pub use log_hygiene::{
 };
 pub use quota::{QuotaAlert, credit_exhausted_in_normalized_text, parse_opencode_quota_error_line};
 pub use runner::{
-    StructuredRunSpec, StructuredStreamEvent, build_structured_command,
-    parse_structured_event_line,
+    StructuredRunSpec, StructuredStreamEvent, build_structured_command, parse_structured_event_line,
 };

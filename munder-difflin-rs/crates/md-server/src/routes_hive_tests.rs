@@ -102,7 +102,7 @@ async fn headless_hire_executes_without_browser_and_registers_agent() {
     std::fs::create_dir_all(&hr_dir).unwrap();
     std::fs::write(
         hr_dir.join("add-architect.json"),
-        r#"{"spec":"munder-difflin/hire@1","name":"Architect","description":"System architect","provider":"codex","isolate":false}"#,
+        r#"{"spec":"munder-difflin/hire@1","name":"Architect","description":"System architect","provider":"opencode","agentFile":"brand-and-graphic-designer","isolate":false}"#,
     )
     .unwrap();
 
@@ -110,7 +110,10 @@ async fn headless_hire_executes_without_browser_and_registers_agent() {
 
     assert!(hr_dir.join(".done/add-architect.json").is_file());
     let snap = state.roster.lock().read(Some(&home_dir)).unwrap();
-    assert!(snap.agents.iter().any(|a| a["id"] == "architect" && a["provider"] == "codex"));
+    assert!(snap.agents.iter().any(|a| a["id"] == "architect" && a["provider"] == "opencode"));
+    let config = state.config.lock().read();
+    assert_eq!(config.extra["agentMcp"]["architect"]["canva"], true);
+    assert!(config.extra["agentSkills"]["architect"].as_array().unwrap().iter().any(|skill| skill == "hallmark"));
     let reg = state.hive.lock().registry();
     assert_eq!(reg["agents"]["architect"]["name"], "Architect");
     assert!(md_git::is_repo_sync(&home_dir.join("hive/projects/architect")));
@@ -121,6 +124,32 @@ async fn headless_hire_executes_without_browser_and_registers_agent() {
         .iter()
         .any(|m| m["subject"].as_str().unwrap_or("").contains("Architect")));
     state.pty.kill_all();
+    std::fs::remove_dir_all(&tmp).ok();
+}
+
+#[test]
+fn dispatch_mcp_inventory_respects_agent_overrides_and_template_scope() {
+    let (tmp, _, state) = hive_test_state("dispatch-mcp-scope");
+    state.config.lock().update(serde_json::json!({
+        "mcpDefaults": {"fetch": true},
+        "agentMcp": {"designer": {"canva": true, "fetch": false}},
+        "agentCustomMcp": {"designer": [{"name": "design-proof", "command": "echo"}]},
+    })).unwrap();
+
+    let own = super::dispatch_mcp_ids(&state, "designer", &[]);
+    assert!(own.contains("canva"));
+    assert!(own.contains("design-proof"));
+    assert!(!own.contains("fetch"));
+    let other = super::dispatch_mcp_ids(&state, "other", &[]);
+    assert!(other.contains("fetch"));
+    assert!(!other.contains("canva"));
+    assert!(!other.contains("design-proof"));
+    assert!(super::dispatch_mcp_ids(&state, "god", &[]).is_empty());
+    let template = ["mcp:catalog:canva".to_owned(), "mcp:catalog:unknown".to_owned()];
+    let preview = super::dispatch_mcp_ids(&state, "new-designer", &template);
+    assert!(preview.contains("canva"));
+    assert!(!preview.contains("unknown"));
+    assert!(!super::dispatch_mcp_ids(&state, "new-designer", &[]).contains("canva"));
     std::fs::remove_dir_all(&tmp).ok();
 }
 
@@ -138,6 +167,9 @@ fn dag_preflight_blocks_missing_mcp_and_defers_unfinished_deps() {
         }))
         .unwrap();
     }
+    state.config.lock().update(serde_json::json!({
+        "agentMcp": {"other-designer": {"canva": true}},
+    })).unwrap();
     let sr_dir = home_dir.join("hive/spawn-requests");
     std::fs::create_dir_all(&sr_dir).unwrap();
 
@@ -154,10 +186,20 @@ fn dag_preflight_blocks_missing_mcp_and_defers_unfinished_deps() {
     )
     .unwrap();
 
+    // Template capability is visible to its own preflight before anything is
+    // persisted or started. The unfinished dependency still keeps it queued.
+    std::fs::write(
+        sr_dir.join("req-template.json"),
+        r#"{"id":"designer","objective":"Design when ready","provider":"opencode","agentFile":"brand-and-graphic-designer","requiresMcp":["canva"],"dependsOn":["up-1"]}"#,
+    )
+    .unwrap();
+
     process_spawn_requests(&state);
 
     assert!(sr_dir.join(".failed/req-mcp.json").is_file());
     assert!(sr_dir.join("req-dep.json").is_file());
+    assert!(sr_dir.join("req-template.json").is_file());
+    assert!(state.config.lock().read().extra["agentMcp"]["worker-designer"].is_null());
     let traces = state.supervisor.lock().traces();
     assert!(traces.iter().any(|t| t.agent_id.as_deref() == Some("worker-need-canva")
         && t.hops.last().is_some_and(|h| h.status == md_core::domain::FlowHopStatus::Failed)));

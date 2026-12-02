@@ -9,7 +9,10 @@ use md_core::time::now_ms;
 use md_pty::submitter::strip_ansi;
 use serde_json::Value;
 
-pub(crate) fn provider_default_command(provider: &str, model: Option<&str>) -> (String, Vec<String>) {
+pub(crate) fn provider_default_command(
+    provider: &str,
+    model: Option<&str>,
+) -> (String, Vec<String>) {
     let spec = md_providers::default_cli_command(provider, model);
     (spec.binary, spec.args)
 }
@@ -18,13 +21,17 @@ pub(crate) fn worker_tokens_used(state: &AppState, worker_id: &str, cwd: &str) -
     if let Some(ctx) = state.hooks.context_by_id.lock().get(worker_id) {
         return ctx.tokens;
     }
-    let u = md_hive::usage::read_agent_usage_in(&md_hive::usage::default_projects_root(), cwd, None);
+    let u =
+        md_hive::usage::read_agent_usage_in(&md_hive::usage::default_projects_root(), cwd, None);
     u.input_tokens + u.output_tokens + u.cache_write_tokens + u.cache_read_tokens
 }
 
 fn is_tui_spinner_noise(line: &str) -> bool {
     line.chars().any(|c| {
-        matches!(c, '⬝' | '■' | '⠋' | '⠙' | '⠹' | '⠸' | '⠼' | '⠴' | '⠦' | '⠧' | '⠇' | '⠏')
+        matches!(
+            c,
+            '⬝' | '■' | '⠋' | '⠙' | '⠹' | '⠸' | '⠼' | '⠴' | '⠦' | '⠧' | '⠇' | '⠏'
+        )
     })
 }
 
@@ -221,8 +228,13 @@ pub(crate) fn finish_worker_record(
         && let Some(ref clone_src) = w.clone_of
         && clone_src != &recipient
     {
-        let summary = done_body.map(str::trim).filter(|b| !b.is_empty()).unwrap_or("(none given)");
-        let where_line = clone_where.as_deref().unwrap_or("Its worktree was removed.");
+        let summary = done_body
+            .map(str::trim)
+            .filter(|b| !b.is_empty())
+            .unwrap_or("(none given)");
+        let where_line = clone_where
+            .as_deref()
+            .unwrap_or("Its worktree was removed.");
         send_worker_inform(
             state,
             clone_src,
@@ -251,7 +263,11 @@ pub(crate) fn finish_worker_record(
             let inbox_items = hive.inbox(&w.worker_id);
             let ids: Vec<String> = inbox_items
                 .iter()
-                .filter_map(|m| m.get("id").and_then(|v| v.as_str()).map(ToString::to_string))
+                .filter_map(|m| {
+                    m.get("id")
+                        .and_then(|v| v.as_str())
+                        .map(ToString::to_string)
+                })
                 .collect();
             if !ids.is_empty() {
                 for m in &inbox_items {
@@ -339,7 +355,10 @@ pub(crate) fn finish_worker_record(
         );
         crate::routes_diagnostics::emit_flow_health(state);
     }
-    state.emit("hive:agentArchived", serde_json::json!({ "id": w.worker_id }));
+    state.emit(
+        "hive:agentArchived",
+        serde_json::json!({ "id": w.worker_id }),
+    );
     state.emit(
         "projects:changed",
         crate::routes_fs_git::build_projects_payload(state),
@@ -349,15 +368,14 @@ pub(crate) fn finish_worker_record(
 pub fn prune_exited_workers(state: &AppState) {
     let ptys = state.pty.list();
     let exited_records = {
-        let sup = state.supervisor.lock();
         let mut workers = state.workers.lock();
         let mut exited = Vec::new();
         let mut i = 0;
         while i < workers.len() {
             let pty_alive = ptys.iter().any(|p| p.id == workers[i].pty_id);
-            let structured_alive = workers[i].command.starts_with("structured:")
-                && sup.is_turn_active(&workers[i].worker_id);
-            if pty_alive || structured_alive {
+            // The structured runner waits for its own child process and files
+            // its result. A turn-end hook can arrive before that process exits.
+            if pty_alive || workers[i].command.starts_with("structured:") {
                 i += 1;
             } else {
                 exited.push(workers.remove(i));
@@ -448,7 +466,11 @@ pub(crate) fn finish_structured_turn(
             .map(|idx| workers.remove(idx))
     };
     if let Some(w) = worker_rec {
-        let result = if crashed || quota_hit.is_some() { "exited" } else { "done" };
+        let result = if crashed || quota_hit.is_some() {
+            "exited"
+        } else {
+            "done"
+        };
         let body = (!final_text.trim().is_empty()).then_some(final_text.trim());
         let recipient = if w.requested_by.is_empty() {
             "god".to_string()
@@ -507,7 +529,14 @@ pub(crate) fn handle_agent_pty_exit(
         if std::fs::create_dir_all(&crashes_dir).is_ok() {
             let log_path = crashes_dir.join(format!("{agent_id}-{ts}.log"));
             let clean_tail = strip_ansi(tail);
-            let snippet: String = clean_tail.chars().rev().take(4000).collect::<String>().chars().rev().collect();
+            let snippet: String = clean_tail
+                .chars()
+                .rev()
+                .take(4000)
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect();
             let content = format!(
                 "agentId: {agent_id}\nexitCode: {exit_code}\nsignal: {}\natMs: {ts}\n\n--- PTY TAIL ---\n{snippet}\n",
                 signal.unwrap_or("none")
@@ -540,7 +569,11 @@ pub(crate) fn handle_agent_pty_exit(
                         t.get("assignee").and_then(|v| v.as_str()) == Some(agent_id)
                             && t.get("status").and_then(|v| v.as_str()) == Some("doing")
                     })
-                    .filter_map(|t| t.get("id").and_then(|v| v.as_str()).map(ToString::to_string))
+                    .filter_map(|t| {
+                        t.get("id")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string)
+                    })
                     .collect()
             })
             .unwrap_or_default();
@@ -557,7 +590,10 @@ pub(crate) fn handle_agent_pty_exit(
                     && let Some(obj) = item.as_object_mut()
                 {
                     obj.insert("status".to_string(), Value::String("idle".to_string()));
-                    obj.insert("action".to_string(), Value::String(action_label.to_string()));
+                    obj.insert(
+                        "action".to_string(),
+                        Value::String(action_label.to_string()),
+                    );
                     obj.remove("carrying");
                     changed = true;
                     break;
@@ -613,7 +649,10 @@ pub(crate) fn handle_agent_pty_exit(
             signal.unwrap_or("none")
         )];
         if !doing_tasks.is_empty() {
-            details.push(format!("In-progress tasks still assigned: {}", doing_tasks.join(", ")));
+            details.push(format!(
+                "In-progress tasks still assigned: {}",
+                doing_tasks.join(", ")
+            ));
         }
         if unread_count > 0 {
             details.push(format!("Unread inbox messages left behind: {unread_count}"));
@@ -663,17 +702,24 @@ mod tests {
             clean_pty_tail_response(noisy),
             Value::String("Deliverable written to strategy/platform-and-slogan.md".to_string())
         );
-        assert_eq!(clean_pty_tail_response("⬝⬝⬝■■■ ⠏ spinner only"), Value::Null);
+        assert_eq!(
+            clean_pty_tail_response("⬝⬝⬝■■■ ⠏ spinner only"),
+            Value::Null
+        );
     }
 
     #[test]
-    fn provider_default_command_uses_short_model_flag_for_opencode() {
-        let (bin, args) = provider_default_command("opencode", Some("opencode/deepseek-v4.1-flash-free"));
+    fn provider_default_command_does_not_pass_model_to_opencode_tui() {
+        let (bin, args) =
+            provider_default_command("opencode", Some("opencode/deepseek-v4.1-flash-free"));
         assert_eq!(bin, "opencode");
-        assert!(!args.iter().any(|a| a == "--model" || a.starts_with("--model=")));
-        assert_eq!(args, ["--auto", "-m", "opencode/deepseek-v4.1-flash-free"]);
+        assert!(
+            !args
+                .iter()
+                .any(|a| matches!(a.as_str(), "--model" | "-m") || a.starts_with("--model="))
+        );
+        assert_eq!(args, ["--auto"]);
     }
-
 
     #[test]
     fn handle_agent_pty_exit_writes_crash_log_syncs_state_and_alerts_god() {
@@ -699,8 +745,12 @@ mod tests {
         let db = md_db::PersistStore::open(data_dir.join("harness.db")).unwrap();
         let pty = md_pty::manager::PtyManager::new();
         let submitter = md_pty::submitter::PtySubmitter::new(pty.clone());
-        let control = std::sync::Arc::new(parking_lot::Mutex::new(md_hive::control::ControlRegistry::new()));
-        let breaker = std::sync::Arc::new(parking_lot::Mutex::new(md_hive::breaker::CircuitBreaker::new()));
+        let control = std::sync::Arc::new(parking_lot::Mutex::new(
+            md_hive::control::ControlRegistry::new(),
+        ));
+        let breaker = std::sync::Arc::new(parking_lot::Mutex::new(
+            md_hive::breaker::CircuitBreaker::new(),
+        ));
         let hooks = md_hive::hooks::HookEngine::new(control.clone(), breaker.clone(), "tok".into());
         let (events_tx, _) = tokio::sync::broadcast::channel(32);
         let state = AppState {
@@ -711,15 +761,27 @@ mod tests {
             data_dir: data_dir.clone(),
             config: std::sync::Arc::new(parking_lot::Mutex::new(config)),
             db: std::sync::Arc::new(parking_lot::Mutex::new(db)),
-            roster: std::sync::Arc::new(parking_lot::Mutex::new(md_hive::roster::RosterStore::new())),
-            hive: std::sync::Arc::new(parking_lot::Mutex::new(md_hive::manager::HiveManager::new(Some(home_dir.clone())))),
+            roster: std::sync::Arc::new(parking_lot::Mutex::new(
+                md_hive::roster::RosterStore::new(),
+            )),
+            hive: std::sync::Arc::new(parking_lot::Mutex::new(md_hive::manager::HiveManager::new(
+                Some(home_dir.clone()),
+            ))),
             control,
             breaker,
-            wake_filing: std::sync::Arc::new(parking_lot::Mutex::new(md_hive::wake_filing::WakeFiling::new())),
-            switch_clear: std::sync::Arc::new(parking_lot::Mutex::new(md_hive::switch_clear::SwitchClear::new())),
-            codex_size: std::sync::Arc::new(parking_lot::Mutex::new(md_hive::switch_clear::CodexSizeClear::new())),
+            wake_filing: std::sync::Arc::new(parking_lot::Mutex::new(
+                md_hive::wake_filing::WakeFiling::new(),
+            )),
+            switch_clear: std::sync::Arc::new(parking_lot::Mutex::new(
+                md_hive::switch_clear::SwitchClear::new(),
+            )),
+            codex_size: std::sync::Arc::new(parking_lot::Mutex::new(
+                md_hive::switch_clear::CodexSizeClear::new(),
+            )),
             codex_waiting: Default::default(),
-            asked_compact: std::sync::Arc::new(parking_lot::Mutex::new(md_hive::switch_clear::AskedCompact::new())),
+            asked_compact: std::sync::Arc::new(parking_lot::Mutex::new(
+                md_hive::switch_clear::AskedCompact::new(),
+            )),
             hooks,
             pty,
             submitter,
@@ -728,21 +790,35 @@ mod tests {
                 unsaved_count: 0,
                 open_files: Vec::new(),
             })),
-            secrets: std::sync::Arc::new(parking_lot::Mutex::new(md_integrations::secrets::SecretStore::open(&data_dir).unwrap())),
-            broker: std::sync::Arc::new(parking_lot::Mutex::new(md_integrations::secrets::IntegrationBroker::open(&data_dir))),
-            webhooks: std::sync::Arc::new(parking_lot::Mutex::new(md_integrations::webhooks::WebhookRegistry::open(Some(&data_dir)))),
-            file_share: std::sync::Arc::new(parking_lot::Mutex::new(md_integrations::file_share::FileShareRegistry::new())),
+            secrets: std::sync::Arc::new(parking_lot::Mutex::new(
+                md_integrations::secrets::SecretStore::open(&data_dir).unwrap(),
+            )),
+            broker: std::sync::Arc::new(parking_lot::Mutex::new(
+                md_integrations::secrets::IntegrationBroker::open(&data_dir),
+            )),
+            webhooks: std::sync::Arc::new(parking_lot::Mutex::new(
+                md_integrations::webhooks::WebhookRegistry::open(Some(&data_dir)),
+            )),
+            file_share: std::sync::Arc::new(parking_lot::Mutex::new(
+                md_integrations::file_share::FileShareRegistry::new(),
+            )),
             workers: std::sync::Arc::new(parking_lot::Mutex::new(Vec::new())),
             workers_history: std::sync::Arc::new(parking_lot::Mutex::new(Vec::new())),
             preserved_worktrees: std::sync::Arc::new(parking_lot::Mutex::new(HashMap::new())),
-            waiting_spawn_notices: std::sync::Arc::new(parking_lot::Mutex::new(std::collections::HashSet::new())),
+            waiting_spawn_notices: std::sync::Arc::new(parking_lot::Mutex::new(
+                std::collections::HashSet::new(),
+            )),
             ended_agents: std::sync::Arc::new(parking_lot::Mutex::new(HashMap::new())),
             integrations_activity: std::sync::Arc::new(parking_lot::Mutex::new(Vec::new())),
             hire_runner_ready: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             hire_inflight: std::sync::Arc::new(parking_lot::Mutex::new(None)),
             reset_epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            supervisor: std::sync::Arc::new(parking_lot::Mutex::new(md_hive::supervisor::AgentSupervisor::new())),
-            quota_paused_sessions: std::sync::Arc::new(parking_lot::Mutex::new(std::collections::HashSet::new())),
+            supervisor: std::sync::Arc::new(parking_lot::Mutex::new(
+                md_hive::supervisor::AgentSupervisor::new(),
+            )),
+            quota_paused_sessions: std::sync::Arc::new(parking_lot::Mutex::new(
+                std::collections::HashSet::new(),
+            )),
             wake_failures: std::sync::Arc::new(parking_lot::Mutex::new(HashMap::new())),
             memory: crate::memory_automation::Automation::default(),
             maintenance: std::sync::Arc::new(tokio::sync::RwLock::new(())),
@@ -763,13 +839,21 @@ mod tests {
         };
         assert!(state.roster.lock().write(Some(&home_dir), &snap).ok);
         state.hive.lock().ensure_hive().unwrap();
-        state.hive.lock().sync_roster(&snap.agents, &snap.archived).unwrap();
-        state.hive.lock().add_task(serde_json::json!({
-            "id": "kuku-03",
-            "title": "Build poster",
-            "status": "doing",
-            "assignee": "designer-1"
-        })).unwrap();
+        state
+            .hive
+            .lock()
+            .sync_roster(&snap.agents, &snap.archived)
+            .unwrap();
+        state
+            .hive
+            .lock()
+            .add_task(serde_json::json!({
+                "id": "kuku-03",
+                "title": "Build poster",
+                "status": "doing",
+                "assignee": "designer-1"
+            }))
+            .unwrap();
 
         handle_agent_pty_exit(&state, "designer-1", 1, None, "fatal codex error");
 
@@ -795,10 +879,10 @@ mod tests {
         std::fs::remove_dir_all(&tmp).ok();
     }
 
-
     #[test]
     fn finish_structured_turn_completes_trace_and_releases_worker() {
-        let (tmp, home_dir, state) = crate::routes_hive::tests::hive_test_state("structured-finish");
+        let (tmp, home_dir, state) =
+            crate::routes_hive::tests::hive_test_state("structured-finish");
         let now = now_ms();
         {
             let mut hive = state.hive.lock();
@@ -852,6 +936,11 @@ mod tests {
             );
         }
 
+        state.supervisor.lock().note_hook("worker-s1", "Stop", None, false, now);
+        prune_exited_workers(&state);
+        assert_eq!(state.workers.lock().len(), 1, "the runner still owns the child");
+        assert!(state.workers_history.lock().is_empty());
+
         finish_structured_turn(
             &state,
             "worker-s1",
@@ -869,10 +958,12 @@ mod tests {
         let sup_traces = state.supervisor.lock().traces();
         let tr = sup_traces.iter().find(|t| t.trace_id == "tr-s1").unwrap();
         assert_eq!(tr.hops.last().unwrap().stage, "Structured Exit");
-        assert_eq!(tr.hops.last().unwrap().status, md_core::domain::FlowHopStatus::Ok);
+        assert_eq!(
+            tr.hops.last().unwrap().status,
+            md_core::domain::FlowHopStatus::Ok
+        );
         let hist = state.workers_history.lock();
         assert_eq!(hist.last().and_then(|v| v["result"].as_str()), Some("done"));
         std::fs::remove_dir_all(&tmp).ok();
     }
-
 }

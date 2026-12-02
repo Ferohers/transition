@@ -8,7 +8,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-fn copy_dir_missing_or_updated(src: &Path, dst: &Path) {
+/// Installs missing skill files without silently overwriting a user's installed
+/// copy when bundled resources change between app image updates.
+fn copy_dir_missing(src: &Path, dst: &Path) {
     let Ok(rd) = fs::read_dir(src) else {
         return;
     };
@@ -23,10 +25,10 @@ fn copy_dir_missing_or_updated(src: &Path, dst: &Path) {
         let from = entry.path();
         let to = dst.join(&name);
         if from.is_dir() {
-            copy_dir_missing_or_updated(&from, &to);
+            copy_dir_missing(&from, &to);
         } else if from.is_file()
+            && !to.exists()
             && let Ok(bytes) = fs::read(&from)
-            && fs::read(&to).ok().as_deref() != Some(bytes.as_slice())
         {
             let _ = fs::write(&to, &bytes);
         }
@@ -66,13 +68,27 @@ pub(crate) fn builtin_mcp_entries() -> Vec<(String, Option<String>, bool)> {
     out
 }
 
+pub(crate) fn builtin_mcp_version(id: &str) -> Option<&'static str> {
+    let (_, command, args, _, _) = BUILTIN_MCP_CATALOG.iter().find(|entry| entry.0 == id)?;
+    if *command == "docker" {
+        return args.last()?.rsplit_once(':').map(|(_, tag)| tag);
+    }
+    args.iter().find_map(|arg| {
+        let (_, version) = arg.rsplit_once('@')?;
+        version.starts_with(|c: char| c.is_ascii_digit()).then_some(version)
+    })
+}
+
 type BuiltinMcpEntry<'a> = (&'a str, &'a str, &'a [&'a str], &'a [&'a str], bool);
 
 const BUILTIN_MCP_CATALOG: &[BuiltinMcpEntry<'_>] = &[
     (
         "sequential-thinking",
         "npx",
-        &["-y", "@modelcontextprotocol/server-sequential-thinking@1.0.0"],
+        &[
+            "-y",
+            "@modelcontextprotocol/server-sequential-thinking@1.0.0",
+        ],
         &[],
         true,
     ),
@@ -95,7 +111,11 @@ const BUILTIN_MCP_CATALOG: &[BuiltinMcpEntry<'_>] = &[
     (
         "filesystem",
         "npx",
-        &["-y", "@modelcontextprotocol/server-filesystem@1.0.0", "<cwd>"],
+        &[
+            "-y",
+            "@modelcontextprotocol/server-filesystem@1.0.0",
+            "<cwd>",
+        ],
         &[],
         false,
     ),
@@ -144,14 +164,24 @@ const BUILTIN_MCP_CATALOG: &[BuiltinMcpEntry<'_>] = &[
     (
         "mcp-toolbox-databases",
         "npx",
-        &["-y", "@toolbox-sdk/server@1.14.0", "--prebuilt=postgres", "--stdio"],
+        &[
+            "-y",
+            "@toolbox-sdk/server@1.14.0",
+            "--prebuilt=postgres",
+            "--stdio",
+        ],
         &["POSTGRES_DATABASE", "POSTGRES_USER", "POSTGRES_PASSWORD"],
         false,
     ),
     (
         "brave-search",
         "npx",
-        &["-y", "@brave/brave-search-mcp-server@2.1.4", "--transport", "stdio"],
+        &[
+            "-y",
+            "@brave/brave-search-mcp-server@2.1.4",
+            "--transport",
+            "stdio",
+        ],
         &["BRAVE_API_KEY"],
         false,
     ),
@@ -172,10 +202,7 @@ fn mcp_enabled_flag(val: Option<&Value>) -> Option<bool> {
 }
 
 fn is_safe_mcp_or_skill_name(raw: &str) -> bool {
-    !raw.is_empty()
-        && !raw.contains('/')
-        && !raw.contains('\\')
-        && !raw.contains("..")
+    !raw.is_empty() && !raw.contains('/') && !raw.contains('\\') && !raw.contains("..")
 }
 
 pub(crate) fn resolve_agent_mcp_servers(
@@ -203,7 +230,13 @@ pub(crate) fn resolve_agent_mcp_servers(
         }
         let args = args_tpl
             .iter()
-            .map(|a| if *a == "<cwd>" { cwd.to_string() } else { (*a).to_string() })
+            .map(|a| {
+                if *a == "<cwd>" {
+                    cwd.to_string()
+                } else {
+                    (*a).to_string()
+                }
+            })
             .collect();
         let mut env = BTreeMap::new();
         for &k in env_keys {
@@ -288,7 +321,13 @@ pub(crate) fn resolve_agent_mcp_servers(
                 .map(|arr| {
                     arr.iter()
                         .filter_map(|x| x.as_str())
-                        .map(|a| if a == "<cwd>" { cwd.to_string() } else { a.to_string() })
+                        .map(|a| {
+                            if a == "<cwd>" {
+                                cwd.to_string()
+                            } else {
+                                a.to_string()
+                            }
+                        })
                         .collect()
                 })
                 .unwrap_or_default();
@@ -397,19 +436,28 @@ fn mirror_non_hidden_skills(src_root: &Path, dst_skills: &Path, off: &HashSet<St
         if name.starts_with('.') || off.contains(&name) {
             continue;
         }
-        copy_dir_missing_or_updated(&src, &dst_skills.join(&name));
+        let target = dst_skills.join(&name);
+        if dirs::home_dir().is_some_and(|home| src_root == home.join(".agents/skills")) {
+            crate::routes_catalog_capabilities::refresh_shared_skill_mirror(&src, &target);
+        }
+        if !target.join("SKILL.md").is_file() {
+            copy_dir_missing(&src, &target);
+        }
     }
 }
 
 fn sync_skills_from_roots(
     dst_skills: &Path,
+    remove_disabled: bool,
     auto_roots: &[PathBuf],
     requested_roots: &[PathBuf],
     requested: &[String],
     off: &HashSet<String>,
 ) {
-    for disabled in off {
-        remove_skill_path(&dst_skills.join(disabled));
+    if remove_disabled {
+        for disabled in off {
+            remove_skill_path(&dst_skills.join(disabled));
+        }
     }
     for root in auto_roots {
         mirror_non_hidden_skills(root, dst_skills, off);
@@ -428,7 +476,7 @@ fn sync_skills_from_roots(
         for root in requested_roots {
             let src = root.join(name);
             if src.is_dir() {
-                copy_dir_missing_or_updated(&src, &dest);
+                copy_dir_missing(&src, &dest);
                 break;
             }
         }
@@ -437,7 +485,7 @@ fn sync_skills_from_roots(
 
 fn provider_user_skill_roots(user_home: &Path, provider: &str) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let mut auto = md_providers::expand_provider_skill_dirs(user_home, provider);
-    // Keep shared ~/.agents/skills first so provider-specific skill overrides win.
+    // Prefer the provider root and explicitly installed shared copies before bundled defaults.
     auto.reverse();
     let requested = md_providers::all_user_skill_dirs(user_home);
     (auto, requested)
@@ -466,12 +514,12 @@ pub(crate) fn sync_agent_skills(
     let user_home = dirs::home_dir();
     if let Some(ref uh) = user_home {
         let (provider_auto, all_req) = provider_user_skill_roots(uh, provider);
-        auto_roots.extend(provider_auto);
+        auto_roots.splice(0..0, provider_auto);
         requested_roots.extend(all_req);
     }
 
     let caps = md_providers::capabilities_for(provider, None);
-    let mut targets: Vec<PathBuf> = Vec::new();
+    let mut targets = Vec::new();
     if let Some(subpath) = caps.agent_skill_subpath.as_deref() {
         let base = if caps.id == "codex" {
             codex_dir
@@ -479,17 +527,17 @@ pub(crate) fn sync_agent_skills(
             Some(agent_dir)
         };
         if let Some(root) = base {
-            targets.push(root.join(subpath));
+            targets.push((root.join(subpath), true));
         }
         if caps.id == "antigravity"
             && let Some(cwd) = workspace_cwd
             && user_home.as_deref() != Some(cwd)
         {
-            targets.push(cwd.join(subpath));
+            targets.push((cwd.join(subpath), false));
         }
     }
-    for dst in targets {
-        sync_skills_from_roots(&dst, &auto_roots, &requested_roots, requested, off);
+    for (dst, remove_disabled) in targets {
+        sync_skills_from_roots(&dst, remove_disabled, &auto_roots, &requested_roots, requested, off);
     }
 }
 
@@ -695,12 +743,29 @@ pub fn install_grok_hooks() {
     }
 }
 
+pub(crate) fn agy_pre_tool_reply(reply: &Value) -> Value {
+    let decision = &reply["hookSpecificOutput"];
+    if decision["permissionDecision"] == "deny" || reply["continue"] == false {
+        let reason = decision["permissionDecisionReason"].as_str()
+            .or_else(|| reply["stopReason"].as_str())
+            .unwrap_or("Tool blocked by the office.");
+        json!({ "decision": "deny", "reason": reason })
+    } else {
+        json!({ "decision": "allow" })
+    }
+}
+
 /// Build Antigravity hook event definitions wired to the guarded Hive HTTP hook bridge.
 fn agy_hook_events_value() -> Value {
     let agy_hook_entry = |ev: &str, matcher: Option<&str>| -> Value {
-        let cmd = format!(
-            "if [ -n \"$MD_HOOK_URL\" ] && [ -n \"$MD_HOOK_TOKEN\" ]; then curl --noproxy '127.0.0.1,localhost,::1' -sS -m 5 -X POST \"${{MD_HOOK_URL}}?event={ev}\" -H \"Authorization: Bearer $MD_HOOK_TOKEN\" -H \"Content-Type: application/json\" --data-binary @- >/dev/null || true; fi"
+        let curl = format!(
+            "curl --noproxy '127.0.0.1,localhost,::1' -fsS -m 5 -X POST \"${{MD_HOOK_URL}}?event={ev}&format=agy\" -H \"Authorization: Bearer $MD_HOOK_TOKEN\" -H \"Content-Type: application/json\" --data-binary @-"
         );
+        let cmd = if ev == "PreToolUse" {
+            format!(r#"if [ -n "$MD_HOOK_URL" ] && [ -n "$MD_HOOK_TOKEN" ] && reply=$({curl}); then printf '%s\n' "$reply"; elif [ "$AGENT_ID" = "god" ]; then printf '%s\n' '{{"decision":"deny","reason":"Office tool policy is unavailable. Retry when the office is online."}}'; else printf '%s\n' '{{"decision":"allow"}}'; fi"#)
+        } else {
+            format!(r#"if [ -n "$MD_HOOK_URL" ] && [ -n "$MD_HOOK_TOKEN" ]; then {curl} >/dev/null || true; fi"#)
+        };
         let mut m = Map::new();
         if let Some(pat) = matcher {
             m.insert("matcher".to_string(), json!(pat));
@@ -805,7 +870,7 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn resolve_agent_mcp_and_skills_wires_opencode_and_claude() {
+    fn resolve_agent_mcp_and_skills_wires_opencode_v2() {
         let extra_val = json!({
             "mcpDefaults": {
                 "fetch": { "enabled": true },
@@ -845,7 +910,10 @@ mod tests {
         let fs_srv = servers.iter().find(|s| s.id == "filesystem").unwrap();
         assert!(fs_srv.args.contains(&"/tmp/proj".to_string()));
         let brave_srv = servers.iter().find(|s| s.id == "brave-search").unwrap();
-        assert_eq!(brave_srv.env.get("BRAVE_API_KEY").map(String::as_str), Some("test-key"));
+        assert_eq!(
+            brave_srv.env.get("BRAVE_API_KEY").map(String::as_str),
+            Some("test-key")
+        );
 
         let (req, off) = resolve_agent_skill_prefs(&extra, "designer");
         assert_eq!(req, vec!["canvas-design", "md-hive-sync"]);
@@ -859,27 +927,72 @@ mod tests {
         let oc_raw = install_opencode_config_content(
             &agent_dir,
             &hive_root,
+            Some("opencode/example-model"),
             true,
             &servers,
             &allowed_dirs,
+            &off,
+            false,
         )
         .unwrap();
         let oc_val: Value = serde_json::from_str(&oc_raw).unwrap();
-        assert_eq!(oc_val["mcp"]["fetch"]["type"], "local");
-        assert_eq!(oc_val["mcp"]["canva"]["type"], "remote");
-        assert_eq!(oc_val["mcp"]["canva"]["url"], "https://mcp.canva.com/mcp");
-        assert_eq!(oc_val["mcp"]["filesystem"]["command"][3], "/tmp/proj");
-        assert_eq!(oc_val["mcp"]["brave-search"]["environment"]["BRAVE_API_KEY"], "test-key");
-        assert_eq!(oc_val["permission"]["external_directory"]["*"], "deny");
+        assert_eq!(oc_val["policies"], json!([
+            { "action": "skill.use", "resource": "temporal", "effect": "deny" }
+        ]));
+        let god_config: Value = serde_json::from_str(&install_opencode_config_content(
+            &agent_dir, &hive_root, None, true, &[], &allowed_dirs, &HashSet::new(), true,
+        ).unwrap()).unwrap();
+        assert_eq!(god_config["policies"], json!([
+            { "action": "mcp.use", "resource": "*", "effect": "deny" }
+        ]));
+        assert_eq!(oc_val["model"], "opencode/example-model");
+        assert_eq!(oc_val["mcp"]["servers"]["fetch"]["type"], "local");
+        assert_eq!(oc_val["mcp"]["servers"]["fetch"]["disabled"], false);
+        assert_eq!(oc_val["mcp"]["servers"]["canva"]["type"], "remote");
         assert_eq!(
-            oc_val["permission"]["external_directory"][format!("{}/**", tmp.display())],
-            "allow"
+            oc_val["mcp"]["servers"]["canva"]["url"],
+            "https://mcp.canva.com/mcp"
+        );
+        assert_eq!(
+            oc_val["mcp"]["servers"]["filesystem"]["command"][3],
+            "/tmp/proj"
+        );
+        assert_eq!(
+            oc_val["mcp"]["servers"]["brave-search"]["environment"]["BRAVE_API_KEY"],
+            "test-key"
+        );
+        assert_eq!(
+            oc_val["plugins"][0],
+            agent_dir.join("hive-plugin").to_string_lossy().as_ref()
+        );
+        assert!(
+            oc_val["permissions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|rule| {
+                    rule["action"] == "external_directory"
+                        && rule["resource"] == "*"
+                        && rule["effect"] == "deny"
+                })
+        );
+        assert!(
+            oc_val["permissions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|rule| {
+                    rule["action"] == "external_directory"
+                        && rule["resource"] == format!("{}/**", tmp.display())
+                        && rule["effect"] == "allow"
+                })
         );
 
         let mut off_set = HashSet::new();
         off_set.insert("temporal".to_string());
         let claude_path = install_claude_hooks_settings(&agent_dir, &servers, &off_set).unwrap();
-        let claude_val: Value = serde_json::from_str(&fs::read_to_string(claude_path).unwrap()).unwrap();
+        let claude_val: Value =
+            serde_json::from_str(&fs::read_to_string(claude_path).unwrap()).unwrap();
         assert_eq!(claude_val["mcpServers"]["fetch"]["command"], "uvx");
         assert_eq!(claude_val["permissions"]["deny"][0], "Skill(temporal)");
 
@@ -906,7 +1019,8 @@ mod tests {
         off.insert("hallmark".to_string());
         super::sync_skills_from_roots(
             &dst,
-            &[bundled, agents_skills, codex_skills],
+            true,
+            &[bundled.clone(), agents_skills.clone(), codex_skills.clone()],
             &[],
             &[],
             &off,
@@ -914,8 +1028,29 @@ mod tests {
 
         assert!(dst.join("md-audit/SKILL.md").is_file());
         assert!(dst.join("playwright/SKILL.md").is_file());
+        assert_eq!(
+            fs::read_to_string(dst.join("md-audit/SKILL.md")).unwrap(),
+            "# audit\n"
+        );
+        fs::write(bundled.join("md-audit/SKILL.md"), "# audit updated\n").unwrap();
+        super::sync_skills_from_roots(
+            &dst,
+            true,
+            &[bundled, agents_skills, codex_skills],
+            &[],
+            &[],
+            &off,
+        );
+        assert_eq!(
+            fs::read_to_string(dst.join("md-audit/SKILL.md")).unwrap(),
+            "# audit\n",
+            "image updates must not overwrite an installed skill automatically"
+        );
         assert!(!dst.join(".system").exists());
-        assert!(!dst.join("hallmark").exists(), "disabled skill should be removed");
+        assert!(
+            !dst.join("hallmark").exists(),
+            "disabled skill should be removed"
+        );
         let _ = fs::remove_dir_all(&tmp);
     }
 

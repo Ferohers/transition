@@ -4,14 +4,17 @@ set -eu
 compose_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 cd "$compose_dir"
 compose() { docker compose "$@"; }
+loopback_base() {
+  address=$(compose port app 3110)
+  case "$address" in
+    127.0.0.1:*) printf 'http://%s\n' "$address" ;;
+    *) echo "The app port must be on loopback: $address" >&2; return 1 ;;
+  esac
+}
 
 compose config --quiet
 compose up -d --wait --pull never app
-address=$(compose port app 3110)
-case "$address" in
-  127.0.0.1:*) base="http://$address" ;;
-  *) echo "The app port must be on loopback: $address" >&2; exit 1 ;;
-esac
+base=$(loopback_base)
 test "$(compose ps --services --filter status=running)" = app
 curl -fsS "$base/health" >/dev/null
 html=$(curl -fsS "$base/")
@@ -53,9 +56,10 @@ compose exec -T app sh -eu -c '
   git --version
   node --version
   npm --version
-  codex --version
   opencode --version
   agy --version
+  ! command -v codex
+  ! command -v claude
   agent-browser --version
   chromium --version
   mempalace --help >/dev/null
@@ -65,9 +69,17 @@ compose exec -T app sh -eu -c '
 curl -fsS "$base/api/v1/tools/status" | python3 -c '
 import json, sys
 rows = {row["id"]: row for row in json.load(sys.stdin)}
-for tool in ("git", "uv", "node", "mempalace", "engine:opencode", "engine:codex", "engine:antigravity"):
+for tool in ("git", "uv", "node", "mempalace", "engine:opencode", "engine:antigravity"):
     assert rows[tool]["found"], tool
     print(tool, rows[tool]["path"])
+'
+
+curl -fsS "$base/api/v1/providers" | python3 -c '
+import json, sys
+payload = json.load(sys.stdin)
+ids = {item["id"] for item in payload["capabilities"]}
+assert ids == {"opencode", "antigravity"}, ids
+print("office engines", sorted(ids))
 '
 
 python3 - "$base" <<'PY'
@@ -100,11 +112,15 @@ def expect_tail(*markers):
 def success(result):
     assert result["ok"], result
 
-success(request("pty/spawn", {
-    "id": pty, "cwd": "/home/office/workspace", "command": "bash", "provider": "test",
+fixture = {
+    "id": pty, "cwd": "/home/office/workspace", "command": "bash", "provider": "opencode",
     "args": ["--noprofile", "--norc", "-c",
              """stty -echo; printf 'ready\n'; IFS= read -r line; printf 'received:<%s>\n' "$line"; stty size; sleep 5"""],
-}))
+}
+for removed_engine in ("codex", "claude"):
+    result = request("pty/spawn", {**fixture, "provider": removed_engine})
+    assert not result["ok"] and "Unsupported office engine" in result["error"], result
+success(request("pty/spawn", fixture))
 try:
     expect_tail("ready")
     success(request("pty/resize", {"id": pty, "cols": 137, "rows": 42}))
@@ -163,3 +179,27 @@ assert headers.get("Cache-Control") == "no-store"
 assert not request("control/gate-tool", {"agentId": "linux-smoke", "tool": "shell", "on": True})["ok"]
 print("Linux sign-in expiry and tool-control readiness passed")
 PY
+
+
+if [ "${MD_SMOKE_RECREATE:-0}" = 1 ]; then
+  # The image workflow supplies a fresh mounted home. Stage one fixture in each
+  # relevant directory so recreation checks the mounts rather than the image.
+  proof_id="md-recreate-$$"
+  compose exec -T app sh -eu -c '
+    mkdir -p "$HOME/.agents/skills" "$HOME/workspace"
+    printf "%s\n" "$1" > "$HOME/.agents/skills/.$1"
+    printf "%s\n" "$1" > "$HOME/workspace/.$1"
+  ' sh "$proof_id"
+  before=$(compose ps -q app)
+  compose up -d --wait --pull never --force-recreate app
+  after=$(compose ps -q app)
+  test -n "$after" && test "$before" != "$after"
+  base=$(loopback_base)
+  curl -fsS "$base/health" >/dev/null
+  compose exec -T app sh -eu -c '
+    test "$(cat "$HOME/.agents/skills/.$1")" = "$1"
+    test "$(cat "$HOME/workspace/.$1")" = "$1"
+    rm "$HOME/.agents/skills/.$1" "$HOME/workspace/.$1"
+  ' sh "$proof_id"
+  printf '%s\n' "Mounted skill and project data survived container replacement"
+fi

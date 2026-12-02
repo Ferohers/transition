@@ -83,6 +83,7 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
   "spec": "munder-difflin/hire@1",
   "name": "Research analyst",
   "description": "Owns market research and sourced briefs",
+  "agentFile": "optional-template-id",
   "goal": "Research competitors and audience pains with dated citations.",
   "provider": "opencode",
   "cwd": "{projects_hint}/my-task",
@@ -91,7 +92,7 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
 ```
 - Omit `"model"` to use the default configured model; `"cwd"` must be a registered repo or under `{projects_hint}/<name>`.
 - Accepted requests move to `hire-requests/.done/` (or `.failed/` with a reason) and notify `god` and the human's Inbox.
-- Note: Respects Settings -> Autonomy & Budgets (`orchestratorMayAddLasting`, ON by default) and requires a connected UI window; while off, requests wait in `hire-requests/`.
+- Note: Respects Settings -> Autonomy & Budgets (`orchestratorMayAddLasting`, ON by default) and can start without a connected UI window. While disabled, requests wait in `hire-requests/`.
 
 ## 3. Fleet Status, Board, Tasks & Memory
 - **Fleet status**: `$HIVE_ROOT/fleet.json` (live per-agent status, breaker state, tokens, inbox backlog) and `$HIVE_ROOT/registry.json`.

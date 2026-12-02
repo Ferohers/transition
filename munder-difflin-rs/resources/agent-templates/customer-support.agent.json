@@ -120,51 +120,6 @@
         }
       ]
     },
-    "codex": {
-      "mcpServers": {
-        "catalog": [
-          "playwright",
-          "fetch",
-          "sequential-thinking"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "playwright",
-          "onboarding",
-          "churn-prevention",
-          "md-fetch-summarize"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "intercom",
-          "why": "Reads conversations and Help Center articles, adds internal notes."
-        },
-        {
-          "id": "zendesk-mcp-server",
-          "why": "Tickets and Help Center when the desk is Zendesk (community server)."
-        },
-        {
-          "id": "sentry",
-          "why": "Finds the error behind a ticket."
-        },
-        {
-          "id": "linear",
-          "why": "Files the bug with steps and proof."
-        },
-        {
-          "id": "slack",
-          "why": "Escalations to the team."
-        },
-        {
-          "id": "google-gmail",
-          "why": "The support inbox when tickets arrive by email."
-        }
-      ]
-    },
     "antigravity": {
       "mcpServers": {
         "catalog": [
@@ -207,52 +162,6 @@
         {
           "id": "google-gmail",
           "why": "The support inbox when tickets arrive by email."
-        }
-      ]
-    },
-    "claude": {
-      "mcpServers": {
-        "catalog": [
-          "playwright",
-          "fetch"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "skill:docx",
-          "md-fetch-summarize"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "intercom",
-          "why": "Reads conversations and Help Center articles, adds internal notes."
-        },
-        {
-          "id": "zendesk-mcp-server",
-          "why": "Tickets and Help Center when the desk is Zendesk (community server)."
-        },
-        {
-          "id": "sentry",
-          "why": "Finds the error behind a ticket."
-        },
-        {
-          "id": "linear",
-          "why": "Files the bug with steps and proof."
-        },
-        {
-          "id": "slack",
-          "why": "Escalations to the team."
-        },
-        {
-          "id": "google-gmail",
-          "why": "The support inbox when tickets arrive by email."
-        },
-        {
-          "id": "kw-customer-support",
-          "why": "Anthropic support plugin: triage, reply drafts, escalations, help articles."
         }
       ]
     }

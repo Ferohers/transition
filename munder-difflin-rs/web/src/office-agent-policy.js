@@ -3,7 +3,7 @@
  * model selection policy helpers extracted from the frontend bundle.
  */
 
-export const VM_ENGINES = ['claude', 'codex', 'antigravity', 'grok', 'opencode'];
+export const VM_ENGINES = ['opencode', 'antigravity'];
 
 export function isVmEngine(value) {
   return typeof value === 'string' && VM_ENGINES.includes(value);
@@ -67,7 +67,7 @@ export function createModelSelectionHelpers({
   }
 
   function modelProvidersForAgent(isGod = false) {
-    return AGENT_PROVIDER_PRESETS.filter(
+    return officeProviderPresets(AGENT_PROVIDER_PRESETS).filter(
       (preset) => preset.supportsModel && (!isGod || preset.canReceiveInbox),
     );
   }

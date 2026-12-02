@@ -347,7 +347,7 @@ pub fn build_flow_health_snapshot_for(
             label: "MCP & Broker".to_string(),
             level: FlowHealthLevel::Green,
             reason: format!(
-                "{} broker integration(s) · {} office MCP(s) configured",
+                "{} broker integration(s) · {} MCP selection(s) configured · live connections unverified",
                 broker_enabled.len(),
                 configured_mcp.len()
             ),
@@ -658,9 +658,61 @@ async fn post_recover_agent(
     }))
 }
 
+async fn get_mcp_evidence(
+    Path(agent_id): Path<String>,
+    State(state): State<AppState>,
+) -> Json<Value> {
+    crate::error::run_blocking_json(move || {
+        use std::io::{Read, Seek, SeekFrom};
+        let empty = |reason| Json(json!({ "observations": {}, "reason": reason }));
+        if !is_safe_id(&agent_id) {
+            return empty("invalid_agent");
+        }
+        if agent_id == "god" {
+            return empty("delegates");
+        }
+        if state.resolve_agent_provider(None, &agent_id).as_deref() != Some("opencode") {
+            return empty("provider_unavailable");
+        }
+        let started_at = state.pty.info(&format!("pty-{agent_id}"))
+            .map(|pty| pty.started_at)
+            .or_else(|| state.workers.lock().iter()
+                .find(|worker| worker.worker_id == agent_id)
+                .map(|worker| worker.started_at));
+        let (Some(home), Some(started_at)) = (state.harness_home(), started_at) else {
+            return empty("inactive");
+        };
+        let path = md_providers::opencode_log_path_for(Some(&home), None);
+        let Ok(mut file) = std::fs::File::open(path) else { return empty("missing_log"); };
+        let Ok(len) = file.seek(SeekFrom::End(0)) else { return empty("missing_log"); };
+        const LIMIT: u64 = 512 * 1024;
+        if file.seek(SeekFrom::Start(len.saturating_sub(LIMIT))).is_err() {
+            return empty("missing_log");
+        }
+        let mut buf = Vec::new();
+        if file.take(LIMIT).read_to_end(&mut buf).is_err() {
+            return empty("missing_log");
+        }
+        let config = home.join("hive").join("agents").join(&agent_id).join(".opencode");
+        let raw = String::from_utf8_lossy(&buf);
+        let mut observations = serde_json::Map::new();
+        for (time, id, status) in md_providers::mcp_evidence::opencode_mcp_evidence(
+            &raw, &config.to_string_lossy(),
+        ) {
+            let Ok(time) = chrono::DateTime::parse_from_rfc3339(time) else { continue; };
+            let Ok(at_ms) = u64::try_from(time.timestamp_millis()) else { continue; };
+            if at_ms >= started_at {
+                observations.insert(id.to_owned(), json!({ "status": status, "atMs": at_ms }));
+            }
+        }
+        Json(json!({ "observations": observations }))
+    }).await
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/diagnostics/flow", get(get_flow_diagnostics))
+        .route("/api/v1/diagnostics/mcp/{id}", get(get_mcp_evidence))
         .route("/api/v1/diagnostics/prune-logs", post(post_prune_logs))
         .route("/api/v1/agents/{id}/recover", post(post_recover_agent))
 }

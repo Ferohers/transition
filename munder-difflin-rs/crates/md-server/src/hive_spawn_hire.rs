@@ -5,7 +5,7 @@ pub use crate::hive_hire::process_hire_requests;
 pub(crate) use crate::hive_hire::{file_hire_result, inform_god_hire};
 
 use crate::routes_hive::{
-    available_mcp_ids, deliver_or_enqueue, now_ms, preserved_unmerged_keys,
+    deliver_or_enqueue, dispatch_mcp_ids, now_ms, preserved_unmerged_keys,
 };
 use crate::routes_hive_delivery::deliver_or_enqueue_inner;
 use crate::state::{AppState, WorkerRecord};
@@ -443,8 +443,89 @@ pub fn process_spawn_requests(state: &AppState) {
             } else {
                 None
             };
+            let template_file = if clone_meta.is_none() {
+                req.get("agentFile")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .and_then(|tid| crate::routes_catalog::read_template_file(state, tid))
+            } else {
+                None
+            };
+            let tpl_cfg = template_file.as_ref().and_then(|t| t.get("configs"));
+            let explicit_req_cmd = req
+                .get("command")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let explicit_req_prov = req
+                .get("provider")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let tpl_provider = tpl_cfg
+                .and_then(|c| c.get("provider"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && *s != "custom")
+                .map(ToString::to_string);
+            let tpl_model = tpl_cfg
+                .and_then(|c| c.get("model"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
+            let tpl_flags: Vec<String> = if explicit_req_cmd.is_none() && explicit_req_prov.is_none() {
+                tpl_cfg
+                    .and_then(|c| c.get("commandFlags"))
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        let raw_flags: Vec<&str> = arr
+                            .iter()
+                            .filter_map(|v| v.as_str().map(str::trim).filter(|s| !s.is_empty()))
+                            .collect();
+                        let has_model = req
+                            .get("model")
+                            .and_then(|v| v.as_str())
+                            .is_some_and(|s| !s.trim().is_empty())
+                            || tpl_model.is_some();
+                        let mut kept = Vec::new();
+                        let mut skip_next = false;
+                        for fl in raw_flags {
+                            if skip_next {
+                                skip_next = false;
+                                continue;
+                            }
+                            if has_model && matches!(fl, "--model" | "-m") {
+                                skip_next = true;
+                                continue;
+                            }
+                            if has_model && fl.starts_with("--model=") {
+                                continue;
+                            }
+                            kept.push(fl.to_string());
+                        }
+                        kept
+                    })
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+
+            let provider = explicit_req_prov
+                .map(ToString::to_string)
+                .or_else(|| clone_meta.as_ref().and_then(|(_, _, p, _, _)| p.clone()))
+                .or(tpl_provider)
+                .unwrap_or_else(|| default_provider.clone());
+            let resolved_template = template_file.as_ref().map(|file| {
+                crate::routes_agent_file::resolve_agent_file_for_provider(file, &provider)
+            });
+            let accepted_template_parts = resolved_template.as_ref().map(|file| {
+                crate::routes_agent_file::collect_template_accept_ids(state, file)
+            }).unwrap_or_default();
+
             let unmerged_keys = preserved_unmerged_keys(state);
-            let avail_mcps = available_mcp_ids(state);
+            let avail_mcps = dispatch_mcp_ids(state, &worker_id, &accepted_template_parts);
             match md_hive::dag::evaluate_dispatch_preflight(
                 &req,
                 linked_task.as_ref(),
@@ -522,80 +603,6 @@ pub fn process_spawn_requests(state: &AppState) {
                     .as_ref()
                     .map(|p| p.to_string_lossy().into_owned())
             });
-            let template_file = if clone_meta.is_none() {
-                req.get("agentFile")
-                    .and_then(|v| v.as_str())
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .and_then(|tid| crate::routes_catalog::read_template_file(state, tid))
-            } else {
-                None
-            };
-            let tpl_cfg = template_file.as_ref().and_then(|t| t.get("configs"));
-            let explicit_req_cmd = req
-                .get("command")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty());
-            let explicit_req_prov = req
-                .get("provider")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty());
-            let tpl_provider = tpl_cfg
-                .and_then(|c| c.get("provider"))
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty() && *s != "custom")
-                .map(ToString::to_string);
-            let tpl_model = tpl_cfg
-                .and_then(|c| c.get("model"))
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(ToString::to_string);
-            let tpl_flags: Vec<String> = if explicit_req_cmd.is_none() && explicit_req_prov.is_none() {
-                tpl_cfg
-                    .and_then(|c| c.get("commandFlags"))
-                    .and_then(|v| v.as_array())
-                    .map(|arr| {
-                        let raw_flags: Vec<&str> = arr
-                            .iter()
-                            .filter_map(|v| v.as_str().map(str::trim).filter(|s| !s.is_empty()))
-                            .collect();
-                        let has_model = req
-                            .get("model")
-                            .and_then(|v| v.as_str())
-                            .is_some_and(|s| !s.trim().is_empty())
-                            || tpl_model.is_some();
-                        let mut kept = Vec::new();
-                        let mut skip_next = false;
-                        for fl in raw_flags {
-                            if skip_next {
-                                skip_next = false;
-                                continue;
-                            }
-                            if has_model && matches!(fl, "--model" | "-m") {
-                                skip_next = true;
-                                continue;
-                            }
-                            if has_model && fl.starts_with("--model=") {
-                                continue;
-                            }
-                            kept.push(fl.to_string());
-                        }
-                        kept
-                    })
-                    .unwrap_or_default()
-            } else {
-                Vec::new()
-            };
-
-            let provider = explicit_req_prov
-                .map(ToString::to_string)
-                .or_else(|| clone_meta.as_ref().and_then(|(_, _, p, _, _)| p.clone()))
-                .or(tpl_provider)
-                .unwrap_or_else(|| default_provider.clone());
             let model_opt = req
                 .get("model")
                 .and_then(|v| v.as_str())
@@ -651,22 +658,21 @@ pub fn process_spawn_requests(state: &AppState) {
                 .or_else(|| template_name.map(|tname| format!("{tname} (temp)")))
                 .unwrap_or_else(|| worker_id.clone());
 
-            let template_applied = if let Some(ref tpl) = template_file {
-                let resolved_tpl =
-                    crate::routes_agent_file::resolve_agent_file_for_provider(tpl, &provider);
-                let accept =
-                    crate::routes_agent_file::collect_template_accept_ids(state, &resolved_tpl);
-                if accept.is_empty() {
-                    false
-                } else {
-                    let _ = crate::routes_agent_file::apply_agent_file_sync(
-                        state,
-                        &worker_id,
-                        &resolved_tpl,
-                        &accept,
-                    );
-                    true
+            let template_applied = if let Some(file) = resolved_template.as_ref()
+                && !accepted_template_parts.is_empty()
+            {
+                let result = crate::routes_agent_file::apply_agent_file_sync(
+                    state, &worker_id, file, &accepted_template_parts,
+                );
+                if result["ok"].as_bool() != Some(true) {
+                    crate::routes_agent_file::forget_template_temp_rows(state, &worker_id);
+                    if let Some(ref wt) = created_worktree {
+                        md_git::remove_worktree_sync(&base_cwd, wt);
+                    }
+                    fail_file(result["error"].as_str().unwrap_or("Unable to apply the worker template."));
+                    continue;
                 }
+                true
             } else {
                 false
             };

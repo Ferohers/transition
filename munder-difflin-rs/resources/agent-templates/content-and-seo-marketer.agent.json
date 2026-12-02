@@ -129,64 +129,6 @@
         }
       ]
     },
-    "codex": {
-      "mcpServers": {
-        "catalog": [
-          "firecrawl",
-          "exa",
-          "fetch",
-          "brave-search"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "content-strategy",
-          "seo-audit",
-          "ai-seo",
-          "programmatic-seo",
-          "copywriting",
-          "copy-editing",
-          "schema",
-          "link-building"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "semrush-skills",
-          "why": "Semrush playbooks for audits and keyword research."
-        },
-        {
-          "id": "marketingskills",
-          "why": "Copywriting, SEO and AI search skills."
-        },
-        {
-          "id": "semrush-mcp",
-          "why": "Keyword, backlink and competitor reports."
-        },
-        {
-          "id": "mcp-gsc",
-          "why": "Search Console clicks, queries and indexing."
-        },
-        {
-          "id": "google-analytics-mcp",
-          "why": "Traffic and conversions by page."
-        },
-        {
-          "id": "claude-seo",
-          "why": "Full SEO kit: technical checks, content quality, schema, AI search."
-        },
-        {
-          "id": "avoid-ai-writing",
-          "why": "Strips machine writing patterns from drafts."
-        },
-        {
-          "id": "lighthouse",
-          "why": "Page speed, SEO and accessibility audit."
-        }
-      ]
-    },
     "antigravity": {
       "mcpServers": {
         "catalog": [
@@ -230,57 +172,6 @@
         {
           "id": "google-analytics-mcp",
           "why": "Traffic and conversions by page."
-        },
-        {
-          "id": "lighthouse",
-          "why": "Page speed, SEO and accessibility audit."
-        }
-      ]
-    },
-    "claude": {
-      "mcpServers": {
-        "catalog": [
-          "firecrawl",
-          "fetch",
-          "brave-search"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "skill:docx",
-          "md-fetch-summarize"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "semrush-skills",
-          "why": "Semrush playbooks for audits and keyword research."
-        },
-        {
-          "id": "marketingskills",
-          "why": "Copywriting, SEO and AI search skills."
-        },
-        {
-          "id": "semrush-mcp",
-          "why": "Keyword, backlink and competitor reports."
-        },
-        {
-          "id": "mcp-gsc",
-          "why": "Search Console clicks, queries and indexing."
-        },
-        {
-          "id": "google-analytics-mcp",
-          "why": "Traffic and conversions by page."
-        },
-        {
-          "id": "claude-seo",
-          "why": "Full SEO kit: technical checks, content quality, schema, AI search."
-        },
-        {
-          "id": "avoid-ai-writing",
-          "why": "Strips machine writing patterns from drafts."
         },
         {
           "id": "lighthouse",

@@ -11,8 +11,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
 
 FROM node:22-bookworm-slim AS node_tools
-RUN npm install -g --no-audit --no-fund @openai/codex@0.172.0 \
-    && codex --version
+RUN npm install -g --no-audit --no-fund @opencode/cli@2.4.3 \
+    && opencode --version
 
 FROM debian:bookworm-slim
 RUN apt-get update \
@@ -25,8 +25,10 @@ COPY --from=node_tools /usr/local/bin/node /usr/local/bin/node
 COPY --from=node_tools /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
-    && ln -sf /usr/local/lib/node_modules/@openai/codex/bin/codex.js /usr/local/bin/codex \
-    && node --version && npx --version && codex --version
+    && opencode_bin="$(node -p 'require("/usr/local/lib/node_modules/@opencode/cli/package.json").bin.opencode')" \
+    && test -n "$opencode_bin" \
+    && ln -s "/usr/local/lib/node_modules/@opencode/cli/$opencode_bin" /usr/local/bin/opencode \
+    && node --version && npx --version && opencode --version
 ENV UV_PYTHON_INSTALL_DIR=/opt/uv/python \
     UV_TOOL_DIR=/opt/uv/tools \
     UV_TOOL_BIN_DIR=/usr/local/bin \
@@ -44,18 +46,16 @@ RUN set -eu; \
     agent-browser --version; \
     rm -rf "$temp"
 
-# The v1 engine matches the app's OpenCode hook and session integration.
 RUN set -eu; \
     temp="$(mktemp -d)"; \
     curl -fsSL --retry 3 \
-      https://github.com/anomalyco/opencode/releases/download/v1.19.6/opencode-linux-x64-baseline.tar.gz \
-      -o "$temp/opencode.tar.gz"; \
-    echo "8443113b3f3dfebf8b0fa91c4377e5519a62b9231732d9344a5df001e4a852b3  $temp/opencode.tar.gz" | sha256sum -c -; \
-    tar -xzf "$temp/opencode.tar.gz" -C "$temp"; \
-    install "$temp/opencode" /usr/local/bin/opencode; \
-    curl -fsSL --retry 3 https://antigravity.google/cli/install.sh -o "$temp/install-agy.sh"; \
-    HOME="$temp" bash "$temp/install-agy.sh"; \
-    install "$temp/.local/bin/agy" /usr/local/bin/agy; \
+      https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.22/agy_cli_linux_x64.tar.gz \
+      -o "$temp/agy.tar.gz"; \
+    echo "20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b  $temp/agy.tar.gz" | sha256sum -c -; \
+    tar -xzf "$temp/agy.tar.gz" -C "$temp" antigravity; \
+    install "$temp/antigravity" /usr/local/bin/agy; \
+    opencode --version | grep -F '2.4.3'; \
+    agy --version | grep -F '1.5.22'; \
     rm -rf "$temp"
 
 RUN useradd --uid 10001 --create-home --shell /bin/bash office \

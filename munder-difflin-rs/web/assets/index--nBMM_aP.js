@@ -221,6 +221,9 @@ import {
   drawAdvanceGraph,
 } from "../src/advance-flow.js";
 import { createDiagnosticsStore } from "../src/diagnostics-store.js";
+import { agentFileForProvider, officeMcpRows, mcpEvidenceBadge } from "../src/agent-capabilities.js";
+import { getMcpEvidence } from "../src/api-client.js";
+import { receiptDismissDelay } from "../src/receipt-policy.js";
 let shown$2 = false;
 let returned = false;
 let started$8 = false;
@@ -49851,7 +49854,7 @@ function SkillsTab({ agentCwd }) {
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { fontSize: 11, color: "var(--cth-ink-500)", marginBottom: 8 }, children: [
         totalMatching > shownCatalog.length ? t2("skillsTab.matchingFirst", { count: totalMatching, shown: shownCatalog.length }) : t2("skillsTab.matching", { count: totalMatching }),
         " · ",
-        t2("skillsTab.curatedBy")
+        "Munder Difflin"
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: shownCatalog.map((s) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: rowStyle, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 8, alignItems: "center" }, children: [
@@ -49870,7 +49873,7 @@ function SkillsTab({ agentCwd }) {
               children: action[s.url]?.busy ? t2("skillsTab.installing") : action[s.url]?.done ?? t2("skillsTab.install")
             }
           ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
+          !s.url.startsWith("skill://") && /* @__PURE__ */ jsxRuntimeExports.jsx(
             "button",
             {
               onClick: () => void window.cth.openExternal(s.url),
@@ -87514,7 +87517,7 @@ function LicenseStep({ step: step2, onDone, onBack }) {
     }
   );
 }
-const LIMIT_ENGINES = ["claude", "codex", "antigravity", "grok", "opencode"];
+const LIMIT_ENGINES = ["antigravity", "opencode"];
 const HIDDEN_WINDOWS = [];
 function engineView(e, hidden = HIDDEN_WINDOWS) {
   const windows2 = e.windows.filter((w2) => !hidden.some((h) => h.engine === e.engine && h.kind === w2.kind));
@@ -87618,7 +87621,7 @@ function freshness(list2, now2) {
 function fillWidth(p) {
   return p > 0 ? `max(2px,${Math.min(100, p)}%)` : "0";
 }
-const DEFAULT_LIMITS_PREFS = { engines: ["claude", "codex", "antigravity", "grok"], look: "all", office: "local" };
+const DEFAULT_LIMITS_PREFS = { engines: ["antigravity", "opencode"], look: "all", office: "local" };
 const PREFS_KEY = "cth.limits.prefs";
 function readLimitsPrefs() {
   try {
@@ -108558,34 +108561,6 @@ function resolvePicks(file2, byId) {
   });
 }
 const canTick = (pick2) => pick2.entry !== null;
-function tickedPicks(picks, ticked) {
-  return picks.filter((p) => canTick(p) && ticked.has(p.key));
-}
-function pickInstallPrompt(entries, provider = "") {
-  if (entries.length === 0) return null;
-  return entries.map((e) => agentInstallPrompt(e, provider)).join("\n\n");
-}
-function isEntryInstalledForEngine(e, provider, installedPayload) {
-  if (!installedPayload || !e) return false;
-  const idLower = (e.id ?? "").toLowerCase();
-  const nameLower = (e.name ?? "").toLowerCase();
-  const prov = (provider ?? "").toLowerCase();
-  const engineMatches = (eng) => !prov || !eng || eng.toLowerCase() === prov || eng.toLowerCase() === "any";
-  const servers = Array.isArray(installedPayload.servers) ? installedPayload.servers : [];
-  if (servers.some((s) => engineMatches(s?.engine) && [(s?.name ?? "").toLowerCase()].some((n) => n === idLower || n === nameLower))) return true;
-  const tools = Array.isArray(installedPayload.tools) ? installedPayload.tools : [];
-  if (tools.some((t2) => [(t2?.name ?? "").toLowerCase(), (t2?.bin ?? "").toLowerCase()].some((n) => n === idLower || n === nameLower))) return true;
-  const plugins = Array.isArray(installedPayload.plugins) ? installedPayload.plugins : [];
-  if (plugins.some((p) => engineMatches(p?.engine) && [(p?.name ?? "").toLowerCase(), (p?.id ?? "").toLowerCase()].some((n) => n === idLower || n === nameLower))) return true;
-  return false;
-}
-function queuePickInstall(enqueue, agentId, picks, ticked, provider = "", installedPayload = null) {
-  const entries = tickedPicks(picks, ticked).map((p) => p.entry).filter((e) => !isEntryInstalledForEngine(e, provider, installedPayload));
-  const prompt2 = pickInstallPrompt(entries, provider);
-  if (prompt2 === null) return [];
-  enqueue(agentId, prompt2);
-  return entries;
-}
 let asked = null;
 let listening = false;
 function catalogById() {
@@ -108632,12 +108607,6 @@ function useCatalogById(wanted2) {
     };
   }, [wanted2]);
   return read2;
-}
-function useFilePicks(file2) {
-  const wanted2 = picksOf$1(file2).length > 0;
-  const read2 = useCatalogById(wanted2);
-  if (!wanted2 || read2.status === "idle" || read2.status === "loading") return [];
-  return resolvePicks(file2, read2.status === "ready" ? read2.byId : /* @__PURE__ */ new Map());
 }
 const POP_WIDTH = 380;
 const GROUP_LABEL = 112;
@@ -109172,13 +109141,13 @@ function useFileReview(agentId, file2, mode) {
         const res = await window.cth.agentFilePlan(agentId, file2);
         if (!alive) return;
         if (!res.ok) {
-          setPlan({ loading: false, error: res.error ?? "", changes: [] });
+          setPlan({ loading: false, error: res.error ?? "", changes: [], file: file2 });
           return;
         }
-        setPlan({ loading: false, error: null, changes: res.changes });
+        setPlan({ loading: false, error: null, changes: res.changes, file: file2 });
         setTicked(new Set(startTicks(res.changes, mode)));
       } catch (e) {
-        if (alive) setPlan({ loading: false, error: messageOf$1(e), changes: [] });
+        if (alive) setPlan({ loading: false, error: messageOf$1(e), changes: [], file: file2 });
       }
     })();
     return () => {
@@ -109402,22 +109371,12 @@ function TemplateList({ onPick, busy, narrow }) {
     problem && /* @__PURE__ */ jsxRuntimeExports.jsx(Problem$3, { children: problem })
   ] });
 }
-function useNewAgentFile(config2) {
+function useNewAgentFile(config2, provider) {
   const { t: t2 } = useTranslation();
   const [opened, setOpened] = reactExports.useState(null);
-  const review = useFileReview(null, opened?.file ?? null, "add");
-  const picks = useFilePicks(opened?.file ?? null);
+  const file = reactExports.useMemo(() => agentFileForProvider(opened?.file, provider), [opened, provider]);
+  const review = useFileReview(null, file, "add");
   const written2 = reactExports.useRef(null);
-  const installedRef = reactExports.useRef(null);
-  reactExports.useEffect(() => {
-    let alive = true;
-    void Promise.resolve(window.cth.capabilitiesInstalled?.({})).then((raw2) => {
-      if (alive && raw2 && typeof raw2 === "object") installedRef.current = raw2;
-    }).catch(() => void 0);
-    return () => {
-      alive = false;
-    };
-  }, [opened?.file]);
   const take2 = reactExports.useCallback((next) => {
     setOpened(next);
   }, []);
@@ -109426,10 +109385,11 @@ function useNewAgentFile(config2) {
   }, []);
   const start2 = async (freshId, form) => {
     if (!opened) return { ok: true, agentId: freshId, command: form.command, notices: [] };
-    if (review.loading) return { ok: false, error: t2("pro.agentFile.add.stillReading") };
+    if (review.loading || review.file !== file) return { ok: false, error: t2("pro.agentFile.add.stillReading") };
+    if (review.error !== null) return { ok: false, error: review.error || t2("pro.agentFile.add.applyFailed") };
     const res = await applyBeforeStart((req) => window.cth.agentFileApply(req), written2.current, {
       freshId,
-      file: opened.file,
+      file,
       accept: acceptedIds(review.changes, review.ticked, "add"),
       form,
       tools: lineToolsFor(config2)
@@ -109442,15 +109402,7 @@ function useNewAgentFile(config2) {
     if (res.refusedFlags.length > 0) notices.push(t2("pro.agentFile.flagsRefused", { flags: res.refusedFlags.join(", ") }));
     return { ok: true, agentId: res.agentId, command: res.command, note: res.note, notices };
   };
-  const queuePicks = (agentId, provider = "") => queuePickInstall(
-    (to, text2) => useStore.getState().enqueueMessage(to, text2, { fromHuman: true }),
-    agentId,
-    picks,
-    review.ticked,
-    provider,
-    installedRef.current
-  ).map((e) => e.name);
-  return { opened, review: { ...review, picks }, take: take2, clear, applyBeforeStart: start2, queuePicks };
+  return { opened, review, take: take2, clear, applyBeforeStart: start2 };
 }
 function skipLine(changes, skipped2) {
   const label2 = changes.find((c) => c.id === skipped2.id)?.label ?? skipped2.id;
@@ -129209,7 +129161,6 @@ function SettingsScreen({ config: config2, section }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(AppChromeSlot, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProConnectionChip, {}) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(LimitsChip, { skin: "professional" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-sim-picker-slot": true, style: { display: "contents" } }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ModeSwitch, {}),
       config2 && /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { onClick: () => setWorkspace(true), title: config2.harnessHome ?? void 0, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "folder", size: 14 }),
         t2("pro.workspace.title"),
@@ -130690,7 +130641,7 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
   const [busy, setBusy] = reactExports.useState(false);
   const [held2, setHeld] = reactExports.useState(null);
   const heldCard = useCodexCard(held2?.ptyId);
-  const fromFile = useNewAgentFile(config2);
+  const fromFile = useNewAgentFile(config2, provider);
   const preset = providerPreset(provider);
   const resuming = resumeSessionId.trim().length > 0;
   const customEngine = provider === "custom";
@@ -130959,7 +130910,6 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
       recentTextTs: Date.now()
     };
     addAgent(record2);
-    const askedToInstall = fromFile.queuePicks(a.id, a.provider);
     if (projectCwd && !isInternalRepoPath(projectCwd, config2.harnessHome) && repos[0] !== projectCwd) {
       const nextRepos = [projectCwd, ...repos.filter((r6) => r6 !== projectCwd && r6 !== a.cwd)];
       try {
@@ -130975,7 +130925,6 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
     }
     setBusy(false);
     proToast(t2("pro.sheet.toastAdded"), { tone: "ok" });
-    if (askedToInstall.length > 0) proToast(t2("pro.agentFile.add.picksQueued", { name: record2.name, names: askedToInstall.join(", ") }), { tone: "ok", wrap: true });
     if (a.notices.length > 0) proToast(a.notices.join(" "), { wrap: true, ms: 6e3 });
     if (pendingHire) advanceHireReview();
     else closeAgentSheet();
@@ -131562,7 +131511,7 @@ function isAgentKey(v2) {
   return typeof v2 === "string" && AGENT_KEY_RE.test(v2) && v2 !== "__proto__";
 }
 function skillsOffSupported(provider) {
-  return (provider ?? defaultProvider()) === "claude";
+  return (provider ?? defaultProvider()) === "opencode";
 }
 function sanitizeAgentSkillsOff(raw2) {
   if (!raw2 || typeof raw2 !== "object" || Array.isArray(raw2)) return void 0;
@@ -137446,6 +137395,22 @@ function AdvanceScreen() {
     } catch {
     }
   }, [railW]);
+  const [skillAction, setSkillAction] = reactExports.useState(null);
+  const [skillUpdate, setSkillUpdate] = reactExports.useState(null);
+  const installSkill = async (skill, expectedVersion) => {
+    setSkillUpdate(null);
+    setSkillAction(skill.folder);
+    try {
+      const result = await window.cth.skillsInstall(skill.url, skill.name, expectedVersion);
+      if (!result?.ok) throw new Error(result?.error || "Skill could not be saved.");
+      proToast(expectedVersion ? "Skill updated. Restart agents to load the new version." : "Skill installed. Restart agents to load it.", { tone: "ok" });
+      await store.refresh();
+    } catch (error) {
+      proToast(error.message || "Skill could not be saved.", { tone: "bad" });
+    } finally {
+      setSkillAction(null);
+    }
+  };
   const snapshot = st.snapshot;
   const nodes = reactExports.useMemo(() => {
     const raw2 = Array.isArray(snapshot?.nodes) ? snapshot.nodes : [];
@@ -137483,17 +137448,22 @@ function AdvanceScreen() {
     return filterAdvanceItems(normalized, q, (sk) => [sk.name, sk.folder, sk.description, sk.provider, sk.path]);
   }, [st.skills, q]);
   const mcpIds = reactExports.useMemo(() => {
-    const fromBuiltins = (Array.isArray(st.mcpBuiltins) ? st.mcpBuiltins : []).map((b) => ({ id: b.id, name: b.name || b.id, desc: b.what || b.description || "", defaultOn: b.defaultOn !== false }));
-    const seen = new Set(fromBuiltins.map((x) => x.id));
-    const defaults = st.config?.mcpDefaults && typeof st.config.mcpDefaults === "object" ? st.config.mcpDefaults : {};
-    for (const k2 of Object.keys(defaults)) {
-      if (!seen.has(k2)) {
-        seen.add(k2);
-        fromBuiltins.push({ id: k2, name: k2, desc: "", defaultOn: false });
-      }
-    }
-    return filterAdvanceItems(fromBuiltins, q, (m) => [m.id, m.name, m.desc]);
-  }, [st.mcpBuiltins, st.config, q]);
+    return filterAdvanceItems(officeMcpRows(st.mcpBuiltins, st.config?.mcpDefaults), q, (m) => [m.id, m.name, m.desc]);
+  }, [st.mcpBuiltins, st.config?.mcpDefaults, q]);
+  const [mcpEvidence, setMcpEvidence] = reactExports.useState(null);
+  const [evidenceRefresh, refreshEvidence] = reactExports.useReducer((value) => value + 1, 0);
+  const evidenceAgentId = view2 === "config" ? configAgent?.id : null;
+  reactExports.useEffect(() => {
+    if (!evidenceAgentId) return;
+    let open = true;
+    setMcpEvidence(null);
+    getMcpEvidence(evidenceAgentId).then((data) => {
+      if (open) setMcpEvidence({ agentId: evidenceAgentId, data });
+    }).catch(() => {
+      if (open) setMcpEvidence(null);
+    });
+    return () => { open = false; };
+  }, [evidenceAgentId, evidenceRefresh]);
   const traceRow = (tr) => {
     const active = selectedTrace?.traceId === tr.traceId;
     const tone = traceTone(tr);
@@ -137560,6 +137530,7 @@ function AdvanceScreen() {
             style: { minWidth: 74, justifyContent: "center", flexShrink: 0, opacity: st.loading ? 0.65 : 1 },
             onClick: async () => {
               if (st.loading) return;
+              refreshEvidence();
               await store.refresh({ includeCatalog: true });
               if (store.state.error) proToast(store.state.error, { tone: "bad" });
             },
@@ -137654,42 +137625,76 @@ function AdvanceScreen() {
             activeRole?.description && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-700)", lineHeight: 1.45 }, children: activeRole.description })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { right: `${mcpIds.length} servers`, children: "MCP Servers" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", {
+            style: { margin: 0, color: "var(--cth-ink-500)", fontSize: 12 },
+            children: configAgent.isGod || configAgent.id === "god"
+              ? "The orchestrator delegates MCP work."
+              : providerOf(configAgent) === "antigravity"
+                ? "Agy writes MCP settings to the project. Agents in the same folder can share those servers."
+                : "Settings take effect on restart. Hosted servers may need a separate provider sign-in."
+          }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: mcpIds.map((m) => {
             const eff = mcpEffectiveEnabled(m.id, m.defaultOn, st.config?.mcpDefaults, st.config?.agentMcp?.[configAgent.id]);
+            const showEvidence = eff.on && configAgent.id !== "god" && !configAgent.isGod;
+            const evidence = mcpEvidence?.agentId === configAgent.id ? mcpEvidence.data : null;
+            const badge = mcpEvidenceBadge(evidence, m.id);
             return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: "8px 10px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", display: "flex", alignItems: "center", gap: 10 }, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minWidth: 0 }, children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6 }, children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, fontWeight: 600, color: "var(--cth-ink-900)" }, children: m.name }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: eff.source === "agent" ? "accent" : "outline", children: eff.source })
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: eff.source === "agent" ? "accent" : "outline", children: eff.source }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "muted", children: m.version || (m.transport === "http" ? "Hosted · version not reported" : "Version not reported") }),
+                  showEvidence && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: badge.tone, children: badge.text })
                 ] }),
                 m.desc && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11.5, color: "var(--cth-ink-500)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: m.desc })
               ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, {
-                on: eff.on,
+                on: !configAgent.isGod && configAgent.id !== "god" && eff.on,
+                disabled: configAgent.isGod || configAgent.id === "god",
                 label: `Toggle ${m.name}`,
                 onChange: (next) => void runToastAction(() => store.updateAgentSetting({ kind: "mcp", agentId: configAgent.id, key: m.id, value: next }, `${m.name} ${next ? "enabled" : "disabled"} for ${configAgent.name || configAgent.id}`), "Updated MCP setting.")
               })
             ] }, m.id);
           }) }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { right: `${filteredSkills.length} skills`, children: "Skills" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, color: "var(--cth-ink-500)", fontSize: 12 }, children: "Install a shared copy, or enable a bundled skill for this agent. Agent settings take effect after restart." }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: filteredSkills.map((sk) => {
             const folder = sk.folder;
             const isOff = skillOffFor(st.config?.agentSkillsOff, configAgent.id, folder);
+            const selected = st.config?.agentSkills?.[configAgent.id]?.includes(folder) === true;
+            const canUpdate = sk.installedVersion && sk.version && sk.installedVersion !== sk.version;
+            const enabled = !isOff && (selected || sk.installed || sk.defaultOn);
             return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: "8px 10px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", display: "flex", alignItems: "center", gap: 10 }, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minWidth: 0 }, children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6 }, children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, fontWeight: 600, color: "var(--cth-ink-900)" }, children: sk.name }),
-                  sk.provider && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "muted", children: sk.provider })
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, {
+                    tone: "muted",
+                    children: sk.installed ? `Installed ${sk.installedVersion?.slice(0, 12) || "· version unknown"}` : `Bundled ${sk.version?.slice(0, 12) || ""}`
+                  })
                 ] }),
                 sk.description && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11.5, color: "var(--cth-ink-500)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: sk.description })
               ] }),
+              sk.url && (!sk.installed || canUpdate) && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, {
+                size: "sm",
+                disabled: skillAction !== null,
+                onClick: () => canUpdate ? setSkillUpdate(sk) : void installSkill(sk),
+                children: canUpdate ? "Update" : "Install"
+              }),
               /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, {
-                on: !isOff,
+                on: enabled,
                 label: `Toggle ${sk.name}`,
                 onChange: (next) => void runToastAction(() => store.updateAgentSetting({ kind: "skillOff", agentId: configAgent.id, key: folder, value: !next }, `${sk.name} ${next ? "enabled" : "disabled"} for ${configAgent.name || configAgent.id}`), "Updated skill setting.")
               })
             ] }, `${sk.provider || "any"}-${sk.path || folder}`);
-          }) })
+          }) }),
+          skillUpdate && /* @__PURE__ */ jsxRuntimeExports.jsx(ConfirmDialog, {
+            title: `Update ${skillUpdate.name}?`,
+            body: `Install bundled revision ${skillUpdate.version.slice(0, 12)}. The previous shared files are kept as a backup.`,
+            confirmLabel: "Update skill",
+            onClose: () => setSkillUpdate(null),
+            onConfirm: () => void installSkill(skillUpdate, skillUpdate.installedVersion)
+          })
         ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { color: "var(--cth-ink-500)", fontSize: 13 }, children: "No active agents found." })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Splitter, {
@@ -138510,9 +138515,7 @@ function CloudFace({ section, agentId }) {
   const a = section?.agents.find((x) => agentId ? x.id === agentId : x.isGod);
   return /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: a ? characterFor(a) : DEFAULT_CHARACTER, size: 20, agent: cloudLookSubject(a ?? { id: "god", isGod: true }) });
 }
-const RECEIPT_AUTOHIDE_MS = 7e3;
 const RECEIPT_EXIT_MS = 150;
-const RECEIPT_AUTO_STATES = /* @__PURE__ */ new Set(["done", "replied", "cloud"]);
 function ReceiptLine({ receipt: r6, agents, name: name2, asleep, onChange, hidden, onReply }) {
   const { t: t2 } = useTranslation();
   const nav2 = usePaneNav();
@@ -138542,11 +138545,27 @@ function ReceiptLine({ receipt: r6, agents, name: name2, asleep, onChange, hidde
   const releaseQueued = useStore((s) => s.releaseQueuedMessage);
   const busy = isBusy(agent?.status);
   const [quiet, setQuiet] = reactExports.useState(false);
+  const [hovered, setHovered] = reactExports.useState(false);
+  const [leaving, setLeaving] = reactExports.useState(false);
+  const dismissSmooth = reactExports.useCallback(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      onChange(null);
+      return;
+    }
+    setLeaving(true);
+  }, [onChange]);
   reactExports.useEffect(() => {
-    if (hidden || !RECEIPT_AUTO_STATES.has(r6.state)) return void 0;
-    const timer2 = setTimeout(() => onChange(null), RECEIPT_AUTOHIDE_MS);
+    if (!leaving) return void 0;
+    const timer2 = setTimeout(() => onChange(null), RECEIPT_EXIT_MS);
     return () => clearTimeout(timer2);
-  }, [r6.state, hidden, onChange]);
+  }, [leaving, onChange]);
+  reactExports.useEffect(() => {
+    if (hidden || hovered || leaving) return void 0;
+    const delay = receiptDismissDelay(r6.state);
+    if (delay === null) return void 0;
+    const timer2 = setTimeout(dismissSmooth, delay);
+    return () => clearTimeout(timer2);
+  }, [r6.state, hidden, hovered, leaving, dismissSmooth]);
   reactExports.useEffect(() => {
     if (r6.state !== "working" || busy) {
       setQuiet(false);
@@ -138562,26 +138581,45 @@ function ReceiptLine({ receipt: r6, agents, name: name2, asleep, onChange, hidde
       if (next === "replied") onReply();
     }
   }, [r6, inQueue, agent?.status, settled, answered, behind, draft, typing, quiet, onChange, onReply]);
-  const open2 = reactExports.useCallback(() => {
+  const open2 = () => {
     if (agent) nav2.go(`agent:${agent.id}`);
     else if (r6.to.kind === "cloud") openInOffice(r6.to.officeId, r6.to.agentId ? `agent:${r6.to.agentId}` : "agents");
-  }, [agent, nav2, r6.to, openInOffice]);
-  const messagesForReply = useAgentMessages(agent?.id, agent?.status ?? "idle");
-  const { said: saidForReply } = useAgentSaid(agent?.id, agent?.status ?? "idle");
-  const toastedStateRef = reactExports.useRef(null);
-  reactExports.useEffect(() => {
-    if (hidden) return;
-    const key = `${r6.at}:${r6.state}`;
-    if (toastedStateRef.current === key) return;
-    toastedStateRef.current = key;
-    const head2 = t2(`pro.home.rcpt.${r6.state}`, { name: who });
-    const detailText = r6.state === "replied" && agent ? previewLine(newestAnswer(agent.id, messagesForReply, saidForReply, answerWindow) ?? "") : r6.state === "queued" && (asleep || asking2 || behind || draft) ? t2(asleep ? "pro.home.rcpt.asleep" : asking2 ? "pro.home.rcpt.question" : behind ? "pro.home.rcpt.behind" : "pro.home.rcpt.draft", { name: who }) : previewLine(r6.text);
-    const toastText = detailText ? `${head2} · ${detailText}` : head2;
-    const tone = r6.state === "done" || r6.state === "replied" ? "ok" : r6.state === "failed" ? "bad" : "neutral";
-    const action = r6.state === "queued" && agent && r6.queueId ? { label: t2("pro.home.rcpt.sendNow"), run: () => releaseQueued(agent.id, r6.queueId, true) } : { label: t2("pro.home.rcpt.open", { name: who }), run: open2 };
-    proToast(toastText, { tone, ms: 4e3, action });
-  }, [hidden, r6.at, r6.state, r6.queueId, r6.text, who, agent, messagesForReply, saidForReply, answerWindow, asleep, asking2, behind, draft, releaseQueued, open2, t2]);
-  return agent && (r6.state === "sent" || r6.state === "has" || r6.state === "working" || r6.state === "done") && (settled === "delivered" || settled === "sent" && !isSteer(r6.queueId ?? "")) ? /* @__PURE__ */ jsxRuntimeExports.jsx(AnswerWatch, { agentId: agent.id, status: agent.status, window: answerWindow, onAnswer: setAnswered }) : null;
+  };
+  const clickable = r6.state !== "queued";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", {
+    className: `rcpt${clickable ? " clickable" : ""}${leaving ? " leaving" : ""}`,
+    "aria-live": "polite",
+    "data-home-receipt": r6.state,
+    onMouseEnter: () => setHovered(true),
+    onMouseLeave: () => setHovered(false),
+    onClick: (e) => {
+      if (!clickable || e.target instanceof Element && e.target.closest("button")) return;
+      open2();
+    },
+    children: [
+      agent && (r6.state === "sent" || r6.state === "has" || r6.state === "working" || r6.state === "done") && (settled === "delivered" || settled === "sent" && !isSteer(r6.queueId ?? "")) && /* @__PURE__ */ jsxRuntimeExports.jsx(AnswerWatch, { agentId: agent.id, status: agent.status, window: answerWindow, onAnswer: setAnswered }),
+      agent ? /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: agent.character, size: 20, agent }) : /* @__PURE__ */ jsxRuntimeExports.jsx(CloudFace, { section: cloudTo2 && clouds.find((s) => s.officeId === cloudTo2.officeId), agentId: cloudTo2?.agentId }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, {
+        tone: RECEIPT_TONE[r6.state],
+        style: r6.state === "done" || r6.state === "replied" ? {
+          background: "var(--cth-mint-light)",
+          color: "color-mix(in srgb, var(--cth-status-success) 45%, var(--cth-ink-900))",
+          border: "1px solid color-mix(in srgb, var(--cth-status-success) 38%, transparent)"
+        } : void 0,
+        children: t2(`pro.home.rcpt.${r6.state}`, { name: who })
+      }),
+      r6.state === "replied" && agent ? /* @__PURE__ */ jsxRuntimeExports.jsx(ReplyText, { agentId: agent.id, window: answerWindow }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "txt", dir: "auto", children: previewLine(r6.text) }),
+      r6.state === "queued" && (asleep || asking2 || behind || draft) && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "why", dir: "auto", children: t2(asleep ? "pro.home.rcpt.asleep" : asking2 ? "pro.home.rcpt.question" : behind ? "pro.home.rcpt.behind" : "pro.home.rcpt.draft", { name: who }) }),
+      r6.state === "queued" && agent && r6.queueId ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "lnk", onClick: () => releaseQueued(agent.id, r6.queueId, true), children: t2("pro.home.rcpt.sendNow") }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "lnk", onClick: () => {
+          removeQueued(agent.id, r6.queueId);
+          onChange(null);
+        }, children: t2("pro.home.rcpt.remove") })
+      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "lnk", onClick: open2, children: t2("pro.home.rcpt.open", { name: who }) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "ib", "aria-label": t2("pro.home.rcpt.dismiss"), onClick: dismissSmooth, children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "close", size: 12 }) })
+    ]
+  });
 }
 const inWindow$1 = (at2, w2) => w2.span === void 0 ? at2 >= w2.since : w2.span !== null && inSpan(at2, w2.span);
 function newestAnswer(agentId, messages, said2, w2) {
@@ -139417,7 +139455,7 @@ ${SIM_BTN_CSS}
 .cth-home .chat-dock[data-home-chat="hidden"] .inwrap{opacity:0}
 @media (prefers-reduced-motion:reduce){.cth-home .chat-dock[data-home-chat]{--chat-motion:0s}}
 .cth-home .rcptSlot{position:absolute;left:0;right:0;bottom:calc(100% + 6px);display:flex;justify-content:center;padding-inline:var(--inpad);pointer-events:none;z-index:50}
-.cth-home .rcpt{pointer-events:auto;display:flex;align-items:center;gap:8px;width:auto;max-width:min(640px,max(280px,calc(var(--in-w,90cqw) - 24px)),100%);box-sizing:border-box;min-height:36px;padding:4px 8px;padding-inline-start:9px;background:var(--p);border:1px solid var(--bd);border-radius:10px;box-shadow:0 8px 24px rgba(26,25,22,.16),0 2px 6px rgba(26,25,22,.08);min-width:0;animation:cth-home-rcpt-in .18s cubic-bezier(.2,0,0,1);transition:opacity .15s cubic-bezier(.2,0,0,1),transform .15s cubic-bezier(.2,0,0,1),border-color .15s ease,box-shadow .15s ease}
+.cth-home .rcpt{pointer-events:auto;display:flex;align-items:center;gap:8px;width:auto;max-width:min(640px,calc(var(--in-w,90cqw) - 24px),100%);box-sizing:border-box;min-height:36px;padding:4px 8px;padding-inline-start:9px;background:var(--p);border:1px solid var(--bd);border-radius:10px;box-shadow:0 8px 24px rgba(26,25,22,.16),0 2px 6px rgba(26,25,22,.08);min-width:0;animation:cth-home-rcpt-in .18s cubic-bezier(.2,0,0,1);transition:opacity .15s cubic-bezier(.2,0,0,1),transform .15s cubic-bezier(.2,0,0,1),border-color .15s ease,box-shadow .15s ease}
 .cth-home .rcpt.clickable{cursor:pointer}
 .cth-home .rcpt.clickable:hover{transform:translateY(-1px);border-color:var(--i5);box-shadow:0 10px 28px rgba(26,25,22,.20),0 2px 8px rgba(26,25,22,.10)}
 .cth-home .rcpt.clickable:hover .lnk{text-decoration:underline}
@@ -143834,7 +143872,6 @@ function ProShell({
           ]
         }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-sim-picker-slot": true, style: { display: "contents" } }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ModeSwitch, {})
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { flex: 1, minWidth: 0, minHeight: 0, position: "relative" }, children: /* @__PURE__ */ jsxRuntimeExports.jsxs(PaneNavProvider, { value: nav2, children: [
         body2,
@@ -143852,113 +143889,6 @@ function ProShell({
       ] }) })
     ] })
   ] });
-}
-function ModeSwitch() {
-  const { t: t2 } = useTranslation();
-  const skin = useAppSkin();
-  const teamsMode = useTeamsMode();
-  const { free } = useFreeAccount();
-  const { license } = useSoloLicense();
-  const [tip, setTip] = reactExports.useState(false);
-  const mainOffice = t2("pro.office.main");
-  const proLabel = proModeLabel(teamsMode, license, free);
-  const getPro = proLabel === "mode.getPro";
-  const opts = [
-    { value: "office", label: t2("mode.classic") },
-    { value: "professional", label: t2(proLabel) }
-  ];
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-    "div",
-    {
-      role: "radiogroup",
-      "aria-label": t2("mode.label"),
-      "data-pro-mode-switch": true,
-      className: "cth-titlebar-nodrag",
-      style: {
-        position: "relative",
-        display: "inline-flex",
-        alignItems: "center",
-        height: 28,
-        padding: 2,
-        gap: 2,
-        background: "var(--cth-paper-100)",
-        boxShadow: "inset 0 0 0 1px var(--cth-ink-300)",
-        borderRadius: "var(--cth-radius-md, 6px)",
-        fontFamily: "var(--cth-font-ui)",
-        fontSize: 11.5,
-        userSelect: "none"
-      },
-      children: [
-        opts.map((o) => {
-          const on = skin === o.value;
-          const lit = getPro && o.value === "professional" && !on;
-          const greyed = OFFICE_WINDOW.inOffice && o.value === "office" && !on;
-          return /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "button",
-            {
-              type: "button",
-              role: "radio",
-              "aria-checked": on,
-              "data-mode": o.value,
-              "data-lit": lit || void 0,
-              "data-greyed": greyed || void 0,
-              "aria-disabled": greyed || void 0,
-              "aria-describedby": greyed ? "cth-mode-classic-tip" : void 0,
-              onClick: greyed ? void 0 : () => setAppSkin(o.value),
-              onMouseEnter: greyed ? () => setTip(true) : void 0,
-              onMouseLeave: greyed ? () => setTip(false) : void 0,
-              onFocus: greyed ? () => setTip(true) : void 0,
-              onBlur: greyed ? () => setTip(false) : void 0,
-              title: greyed || on ? void 0 : lit ? t2("mode.getProHint") : t2("mode.switchTo", { mode: o.label }),
-              style: {
-                height: 22,
-                padding: "0 9px",
-                border: "none",
-                cursor: on || greyed ? "default" : "pointer",
-                opacity: greyed ? 0.5 : void 0,
-                borderRadius: "var(--cth-radius-sm, 4px)",
-                font: "inherit",
-                fontWeight: on || lit ? 600 : 500,
-                letterSpacing: o.value === "professional" ? "0.04em" : void 0,
-                background: on ? "var(--cth-accent)" : lit ? "color-mix(in srgb, var(--cth-accent, var(--cth-lemon)) 22%, transparent)" : "transparent",
-                boxShadow: lit ? "inset 0 0 0 1px color-mix(in srgb, var(--cth-accent, var(--cth-lemon)) 70%, transparent)" : void 0,
-                color: on ? "var(--cth-accent-ink)" : lit ? "var(--cth-ink-900)" : "var(--cth-ink-500)"
-              },
-              children: o.label
-            },
-            o.value
-          );
-        }),
-        OFFICE_WINDOW.inOffice && tip && /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "div",
-          {
-            id: "cth-mode-classic-tip",
-            role: "tooltip",
-            "data-mode-classic-tip": true,
-            style: {
-              position: "absolute",
-              top: "calc(100% + 6px)",
-              insetInlineEnd: 0,
-              zIndex: 50,
-              width: "max-content",
-              maxWidth: 300,
-              padding: "7px 10px",
-              borderRadius: 8,
-              background: "var(--cth-ink-900)",
-              color: "var(--cth-cream-100)",
-              fontFamily: "var(--cth-font-ui)",
-              fontSize: 11.5,
-              lineHeight: 1.4,
-              fontWeight: 400,
-              letterSpacing: "normal",
-              textAlign: "start"
-            },
-            children: t2("pro.office.classic.greyed", { mainOffice })
-          }
-        )
-      ]
-    }
-  );
 }
 function WindowMenuButton({ skin }) {
   const { t: t2 } = useTranslation();
@@ -144918,7 +144848,6 @@ function ProTitlebar({ appVersion, chrome: chrome2 }) {
           chrome2,
           /* @__PURE__ */ jsxRuntimeExports.jsx(LimitsChip, { skin: "professional" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-sim-picker-slot": true, style: { display: "contents" } }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ModeSwitch, {})
         ] })
       ]
     }
@@ -147228,15 +147157,6 @@ const OfficeFloor = reactExports.lazy(async () => ({
     return { OfficeFloor: OfficeFloor2 };
   }, true ? __vite__mapDeps([13,1,14,0,2,11,10,4,5,6,7,8,9]) : void 0, import.meta.url)).OfficeFloor
 }));
-function ClassicBootCard({ remaining, skippable, onSkip }) {
-  const words2 = useBootWords(remaining);
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: 360 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(PixelPanel, { variant: "dialog", title: "CLOCKING IN", noPadding: true, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: 20, display: "flex", flexDirection: "column", alignItems: "center", gap: 14 }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6 }, children: [0, 1, 2, 3].map((i8) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { width: 14, height: 14, background: "#6E1423", boxShadow: "var(--cth-shadow-hard)", animation: "cth-blink 1s steps(1, end) infinite", animationDelay: `${i8 * 0.2}s` } }, i8)) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, fontSize: 13, lineHeight: "20px", textAlign: "center", color: "var(--cth-ink-700)" }, children: words2.line }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, fontSize: 12, lineHeight: "18px", textAlign: "center", color: "var(--cth-ink-500)" }, children: words2.note }),
-    skippable && /* @__PURE__ */ jsxRuntimeExports.jsx(PixelButton, { variant: "secondary", size: "md", onClick: onSkip, children: words2.skip })
-  ] }) }) });
-}
 function RestoreTeamDriver({ config: config2 }) {
   useRestoreTeam(config2);
   return null;
@@ -147261,31 +147181,19 @@ async function refreshCanDictate() {
   }
 }
 function App() {
+  const agents = useStore((state) => state.agents);
   useGodNameSync();
   useDirectionSync();
   useArabicTerminalSync();
-  const agent = useStore(selectedAgent);
-  const agents = useStore((s) => s.agents);
-  const agentCount = agents.length;
-  const bootingGodName = useResolvedGodName();
-  const addAgentOpen = useStore((s) => s.addAgentOpen);
-  const setAddAgentOpen = useStore((s) => s.setAddAgentOpen);
-  const clearPendingHires = useStore((s) => s.clearPendingHires);
-  const godStatus = useStore((s) => s.godStatus);
-  const fullscreenAgentId = useStore((s) => s.fullscreenAgentId);
   const appThemeNow = useAppTheme();
-  const skin = useAppSkin();
   const flipTheme = () => {
     const next = toggleAppTheme();
     notifyThemeChangeAll(next === "dark" ? "dark" : "light");
     void window.cth.updateConfig({ terminalTheme: next });
   };
-  const sidebarWidth = useStore((s) => s.sidebarWidth);
-  const setSidebarWidth = useStore((s) => s.setSidebarWidth);
   const ideOpen = useStore((s) => s.ideOpen);
   useStore((s) => s.setIdeOpen);
   const [config2, setConfig] = reactExports.useState(null);
-  const boot2 = useBootRecovery(config2 ? config2.onboardingComplete === true : void 0);
   const [usageNotice, setUsageNotice] = reactExports.useState(null);
   reactExports.useEffect(() => {
     let live2 = true;
@@ -147311,7 +147219,6 @@ function App() {
   reactExports.useEffect(() => {
     markHiveOpen(hiveOpened);
   }, [hiveOpened]);
-  const [settingsOpen, setSettingsOpen] = reactExports.useState(false);
   const teamsMode = useTeamsMode();
   useIdeDetachBridge(teamsMode === "locked");
   const inOrg = isInOrg(teamsMode);
@@ -147335,30 +147242,8 @@ function App() {
   reactExports.useEffect(() => {
     if (accountLicenceIssue2 && proGateAdmits(teamsMode, license)) clearAccountLicenceIssue();
   }, [accountLicenceIssue2, teamsMode, license]);
-  const switchingToTeams = useSwitchingToTeams();
-  const teamWindowOpen = useTeamWindowOpen();
   useTeamWindowShortcut(false);
-  const [settingsSection, setSettingsSection] = reactExports.useState(void 0);
   const [quitWarn, setQuitWarn] = reactExports.useState(null);
-  const [vpWidth, setVpWidth] = reactExports.useState(window.innerWidth);
-  reactExports.useEffect(() => {
-    if (skin === "professional") return;
-    const onOpenSettings = (e) => {
-      const section = e.detail?.section;
-      setSettingsSection(section);
-      setSettingsOpen(true);
-    };
-    const onOpenIntegrations = () => {
-      setSettingsSection("Integrations");
-      setSettingsOpen(true);
-    };
-    window.addEventListener("cth:open-settings", onOpenSettings);
-    window.addEventListener(INTEGRATIONS_EVENT, onOpenIntegrations);
-    return () => {
-      window.removeEventListener("cth:open-settings", onOpenSettings);
-      window.removeEventListener(INTEGRATIONS_EVENT, onOpenIntegrations);
-    };
-  }, [skin]);
   reactExports.useEffect(() => {
     let cancelled = false;
     window.cth.getConfig().then((c) => {
@@ -147433,15 +147318,8 @@ function App() {
   }, []);
   useOfficePageChanged();
   const enqueuePendingHires = useStore((s) => s.enqueuePendingHires);
-  const closeAddAgentReview = () => {
-    clearPendingHires();
-    setAddAgentOpen(false);
-  };
   reactExports.useEffect(() => {
-    const openReview = () => {
-      if (skin === "professional") openAgentSheet({ mode: "add" });
-      else setAddAgentOpen(true);
-    };
+    const openReview = () => openAgentSheet({ mode: "add" });
     const unsub = window.cth.onHireImport?.((m) => {
       enqueuePendingHires([m]);
       openReview();
@@ -147453,7 +147331,7 @@ function App() {
       }
     });
     return unsub;
-  }, [enqueuePendingHires, setAddAgentOpen, skin]);
+  }, [enqueuePendingHires]);
   reactExports.useEffect(() => window.cth.onHireError?.((info) => {
     console.error("[hire] import failed:", info.error);
   }), []);
@@ -147510,27 +147388,6 @@ function App() {
     useStore.getState().restoreFocusMode();
   }, [config2?.onboardingComplete, agents]);
   reactExports.useEffect(() => {
-    const onResize = () => setVpWidth(window.innerWidth);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
-  const wasAdmitted = reactExports.useRef(false);
-  reactExports.useEffect(() => {
-    if (!licenseKnown || teamsMode !== "solo") return;
-    const admitted = proGateAdmits(teamsMode, license);
-    if (skin === "professional" && wasAdmitted.current && !admitted && !signOutUnderWay()) {
-      noteClassicDrop(license);
-    }
-    wasAdmitted.current = admitted;
-  }, [licenseKnown, license, teamsMode, skin]);
-  const proAvailable = licenseKnown && freeKnown && (proGateAdmits(teamsMode, license) || windowAdmits(teamsMode === "solo", free));
-  const wasProAvailable = reactExports.useRef(false);
-  reactExports.useLayoutEffect(() => {
-    const move = moveToProNow({ available: proAvailable, wasAvailable: wasProAvailable.current, current: appSkin() });
-    wasProAvailable.current = proAvailable;
-    if (move) setAppSkin("professional");
-  }, [proAvailable]);
-  reactExports.useEffect(() => {
     if (!licenseKnown || !freeKnown) return;
     if (!free && !license && teamsMode === "solo") signOutLanded();
   }, [licenseKnown, freeKnown, free, license, teamsMode]);
@@ -147547,13 +147404,8 @@ function App() {
     return /* @__PURE__ */ jsxRuntimeExports.jsx(AccountLicenceIssue, { issue: accountLicenceIssue2, onContinue: clearAccountLicenceIssue });
   }
   if (teamsMode === "locked") {
-    return skin === "professional" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ProTakeover, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(TeamsLock, {});
+    return /* @__PURE__ */ jsxRuntimeExports.jsx(ProTakeover, {});
   }
-  const soloAdmitted = skin === "professional" && proGateAdmits(teamsMode, license);
-  const stillSolo = soloOrSwitching(teamsMode, switchingToTeams);
-  const freeAdmitted = skin !== "professional" && stillSolo && freeAdmits(free);
-  const windowAdmitted = skin === "professional" && windowAdmits(stillSolo, free);
-  const classicPaid = skin !== "professional" && stillSolo && proGateAdmits(teamsMode, license);
   if ((!licenseKnown || !freeKnown) && (teamsMode === "solo" || teamsMode === "enrolling")) {
     return /* @__PURE__ */ jsxRuntimeExports.jsx(BootHold, {});
   }
@@ -147574,130 +147426,9 @@ function App() {
     overflow: "hidden"
   }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(BootClock, {}),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(BootSplashGate, { screenReports: skin === "professional" }),
-    skin !== "professional" && boot2.recovering && /* @__PURE__ */ jsxRuntimeExports.jsx(ProBooting, { remaining: boot2.remaining, skippable: boot2.skippable, onSkip: boot2.skip, card: /* @__PURE__ */ jsxRuntimeExports.jsx(ClassicBootCard, { remaining: boot2.remaining, skippable: boot2.skippable, onSkip: boot2.skip }) }),
-    skin !== "professional" && /* @__PURE__ */ jsxRuntimeExports.jsxs(
-      "div",
-      {
-        ref: windowBarRef,
-        className: "cth-titlebar-drag cth-window-bar cth-window-bar-flat",
-        "data-window-bar-color": "var(--cth-cream-200)",
-        style: {
-          height: 36,
-          minHeight: 36,
-          background: "linear-gradient(180deg, var(--cth-cream-100) 0%, var(--cth-cream-200) 100%)",
-          borderBottom: "1px solid var(--cth-ink-300)",
-          display: "flex",
-          alignItems: "center",
-          paddingLeft: 96,
-          paddingRight: 12,
-          gap: 12,
-          userSelect: "none"
-        },
-        children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(WindowMenuButton, { skin: "classic" }),
-          !OWN_FRAME && /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "img",
-            {
-              src: brandLogo,
-              alt: "Munder Difflin",
-              style: { height: 20, width: "auto", display: "block" }
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: {
-            fontFamily: "var(--cth-font-ui)",
-            fontSize: 13,
-            color: "var(--cth-ink-500)"
-          }, children: config2.autoMode ? "auto mode on" : "auto mode off" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(LimitsChip, { skin: "office" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "button",
-            {
-              className: "cth-titlebar-nodrag cth-tip",
-              onClick: flipTheme,
-              "data-tip": appThemeNow === "dark" ? "Light theme" : "Dark theme",
-              "aria-label": "Toggle dark mode",
-              style: {
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: 28,
-                height: 28,
-                padding: 0,
-                background: "var(--cth-paper-100)",
-                boxShadow: "inset 0 0 0 1px var(--cth-ink-300)",
-                border: "none",
-                borderRadius: "var(--cth-radius-md, 2px)",
-                cursor: "pointer",
-                color: "var(--cth-ink-900)",
-                fontSize: 13,
-                lineHeight: 1
-              },
-              children: appThemeNow === "dark" ? "☀" : "☾"
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "button",
-            {
-              className: "cth-titlebar-nodrag cth-settings-btn cth-tip",
-              onClick: () => window.dispatchEvent(new CustomEvent("cth:open-settings")),
-              "data-tip": "Settings",
-              "aria-label": "Settings",
-              style: {
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: 28,
-                height: 28,
-                padding: 0,
-                background: "var(--cth-paper-100)",
-                boxShadow: "inset 0 0 0 1px var(--cth-ink-300)",
-                border: "none",
-                borderRadius: "var(--cth-radius-md, 2px)",
-                cursor: "pointer",
-                color: "var(--cth-ink-900)"
-              },
-              children: /* @__PURE__ */ jsxRuntimeExports.jsx(GearGlyph, {})
-            }
-          ),
-          freeAdmitted && /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "button",
-            {
-              className: "cth-titlebar-nodrag cth-tip",
-              onClick: () => {
-                if (fullscreenAgentId) {
-                  useStore.getState().setFullscreen(null);
-                  return;
-                }
-                const all = useStore.getState().agents;
-                const target2 = all.find((x) => x.id === useStore.getState().selectedId && x.ptyId) ?? all.find((x) => x.isGod && x.ptyId) ?? all.find((x) => x.ptyId);
-                if (target2) useStore.getState().setFullscreen(target2.id);
-              },
-              "data-tip": fullscreenAgentId ? "Exit focus mode (Esc)" : "Focus mode",
-              "aria-label": "Toggle focus mode",
-              style: {
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: 28,
-                height: 28,
-                padding: 0,
-                background: "var(--cth-paper-100)",
-                boxShadow: "inset 0 0 0 1px var(--cth-ink-300)",
-                border: "none",
-                borderRadius: "var(--cth-radius-md, 2px)",
-                cursor: "pointer",
-                color: "var(--cth-ink-900)"
-              },
-              children: fullscreenAgentId ? /* @__PURE__ */ jsxRuntimeExports.jsx(CollapseGlyph, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(ExpandGlyph, {})
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ModeSwitch, {})
-        ]
-      }
-    ),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(BootSplashGate, { screenReports: true }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(GlyphSprite, {}),
-    skin === "professional" ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
       ProShell,
       {
         config: config2,
@@ -147706,144 +147437,14 @@ function App() {
         onToggleTheme: flipTheme,
         appVersion: "0.5.10"
       }
-    ) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: {
-      flex: 1,
-      minHeight: 0,
-      display: "flex",
-      padding: 16,
-      gap: 0
-    }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minHeight: 0, minWidth: 0, position: "relative" }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: "100%", height: "100%", background: "var(--cth-cream-50)" } }), children: /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeFloor, {}) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(MemoryPanel, {}),
-        agentCount === 0 && godStatus === "booting" && /* @__PURE__ */ jsxRuntimeExports.jsx(MichaelBooting, {}),
-        agentCount === 0 && godStatus !== "booting" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: {
-          position: "absolute",
-          inset: 0,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          pointerEvents: "none"
-        }, children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { pointerEvents: "auto", width: 360 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(PixelPanel, { variant: "dialog", title: "EMPTY FLOOR", noPadding: true, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: 16, display: "flex", flexDirection: "column", gap: 10 }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, fontSize: 13, lineHeight: "20px" }, children: "No agents on the floor yet. Spawn one to see real claude output stream in here." }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(PixelButton, { variant: "primary", size: "md", onClick: () => setAddAgentOpen(true), children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "inline-flex", gap: 6, alignItems: "center" }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "plus" }),
-            " add agent"
-          ] }) })
-        ] }) }) }) })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        SidebarSplitter,
-        {
-          width: sidebarWidth,
-          onChange: setSidebarWidth,
-          viewportWidth: vpWidth
-        }
-      ),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: {
-        width: sidebarWidth,
-        flexShrink: 0,
-        minHeight: 0,
-        display: "flex",
-        flexDirection: "column"
-      }, children: agent ? (
-        // Michael gets the full Command Center instead of the plain panel.
-        agent.isGod ? /* @__PURE__ */ jsxRuntimeExports.jsx(CommandCenterPanel, { agent }) : /* @__PURE__ */ jsxRuntimeExports.jsx(AgentDetailPanel, { agent })
-      ) : godStatus === "booting" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(PixelPanel, { variant: "default", noPadding: true, style: {
-        padding: 16,
-        height: "100%",
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "center",
-        alignItems: "center",
-        gap: 12
-      }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: {
-          fontFamily: "var(--cth-font-display)",
-          fontSize: 10,
-          lineHeight: "14px",
-          color: "var(--cth-ink-500)"
-        }, children: "WAKING THE FLOOR" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { style: { margin: 0, fontSize: 13, textAlign: "center", color: "var(--cth-ink-700)" }, children: [
-          bootingGodName,
-          " is clocking in.",
-          /* @__PURE__ */ jsxRuntimeExports.jsx("br", {}),
-          "The terminal will land here once he's seated."
-        ] })
-      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(PixelPanel, { variant: "default", noPadding: true, style: {
-        padding: 16,
-        height: "100%",
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "center",
-        alignItems: "center",
-        gap: 12
-      }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: {
-          fontFamily: "var(--cth-font-display)",
-          fontSize: 10,
-          lineHeight: "14px",
-          color: "var(--cth-ink-500)"
-        }, children: "NO AGENT SELECTED" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { style: { margin: 0, fontSize: 13, textAlign: "center", color: "var(--cth-ink-700)" }, children: [
-          "Spawn an agent from the strip below.",
-          /* @__PURE__ */ jsxRuntimeExports.jsx("br", {}),
-          "The terminal and command bar will land here."
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(PixelButton, { variant: "secondary", size: "md", onClick: () => setAddAgentOpen(true), children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "inline-flex", gap: 6, alignItems: "center" }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "plus" }),
-          " add agent"
-        ] }) })
-      ] }) })
-    ] }),
-    skin === "office" && /* @__PURE__ */ jsxRuntimeExports.jsx(AgentStrip, { config: config2 }),
-    skin === "professional" && /* @__PURE__ */ jsxRuntimeExports.jsx(RestoreTeamDriver, { config: config2 }),
-    addAgentOpen && skin !== "professional" && /* @__PURE__ */ jsxRuntimeExports.jsx(
-      AddAgentModal,
-      {
-        onClose: closeAddAgentReview,
-        config: config2,
-        onConfigChange: setConfig
-      }
     ),
-    settingsOpen && skin !== "professional" && /* @__PURE__ */ jsxRuntimeExports.jsx(
-      SettingsModal,
-      {
-        config: config2,
-        initialSection: settingsSection,
-        onClose: () => {
-          setSettingsOpen(false);
-          setSettingsSection(void 0);
-        }
-      }
-    ),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(RestoreTeamDriver, { config: config2 }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(SwitchToTeamsHost, {}),
     /* @__PURE__ */ jsxRuntimeExports.jsx(PaywallOverlayHost, {}),
     /* @__PURE__ */ jsxRuntimeExports.jsx(NpsCard, {}),
-    teamWindowOpen && skin !== "professional" && /* @__PURE__ */ jsxRuntimeExports.jsx(TeamWindow, { onClose: closeTeamWindow }),
-    quitWarn && skin !== "professional" && /* @__PURE__ */ jsxRuntimeExports.jsx(
-      QuitWarningModal,
-      {
-        ptyCount: quitWarn.ptyCount,
-        onCancel: quitHandlers.onCancel,
-        onConfirm: quitHandlers.onConfirm
-      }
-    ),
-    fullscreenAgentId && skin !== "professional" && /* @__PURE__ */ jsxRuntimeExports.jsx(FullscreenTerminal, { config: config2 }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(IdeShortcut, {}),
     ideOpen && /* @__PURE__ */ jsxRuntimeExports.jsx(IdePanel, {}),
-    skin !== "professional" && /* @__PURE__ */ jsxRuntimeExports.jsx(TaskDetailOverlay, {}),
-    skin !== "professional" ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-      AppOverlaySlot,
-      {
-        transients: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(TeamsToast, {}, "approval"),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(CompletionToast, {}, "completion"),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(DegradedToast, {}, "degraded"),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(LicenceEndedToast, {}, "licence-ended")
-        ]
-      }
-    ) : /* @__PURE__ */ jsxRuntimeExports.jsx(ProTransients, { quit: quitWarn ? { ptyCount: quitWarn.ptyCount, ...quitHandlers } : null }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ProTransients, { quit: quitWarn ? { ptyCount: quitWarn.ptyCount, ...quitHandlers } : null }),
     newFloorOpen && /* @__PURE__ */ jsxRuntimeExports.jsx(NewFloorPicker, { config: config2, onClose: () => setNewFloorOpen(false) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(KeyCheckHost, {})
   ] });

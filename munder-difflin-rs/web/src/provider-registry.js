@@ -7,19 +7,8 @@
  */
 
 export const KNOWN_PROVIDERS = new Set([
-  'claude',
-  'codex',
-  'grok',
-  'kimi',
-  'gemini',
-  'antigravity',
-  'qwen',
   'opencode',
-  'crush',
-  'pi',
-  'copilot',
-  'cursor',
-  'custom',
+  'antigravity',
 ]);
 
 export const CLAUDE_SUBMIT_KEY = '\x1b[13u';
@@ -132,30 +121,18 @@ export function createProviderRegistry({
   modelCatalog = { providers: {} },
   getDefaultProvider = () => 'opencode',
 }) {
-  const customPreset = presets.find((p) => p.id === 'custom') ?? presets[presets.length - 1] ?? presets[0];
-
   function providerPreset(provider) {
-    return presets.find((p) => p.id === provider) ?? customPreset;
+    return presets.find((p) => p.id === provider);
   }
 
   function inferAgentProvider(command, explicit) {
     const normalized = normalizeAgentProvider(explicit);
     if (normalized) return normalized;
     const bin = commandBinary(command);
-    if (bin === 'codex') return 'codex';
-    if (bin === 'grok') return 'grok';
-    if (bin === 'kimi') return 'kimi';
-    if (bin === 'gemini') return 'gemini';
     if (bin === 'agy' || bin === 'antigravity') return 'antigravity';
-    if (bin === 'qwen') return 'qwen';
     if (bin === 'opencode') return 'opencode';
-    if (bin === 'crush') return 'crush';
-    if (bin === 'pi') return 'pi';
-    if (bin === 'copilot') return 'copilot';
-    if (bin === 'cursor-agent' || bin === 'agent') return 'cursor';
-    if (bin === 'claude') return 'claude';
-    if (!bin) return getDefaultProvider() || 'custom';
-    return 'custom';
+    if (!bin) return getDefaultProvider() || 'opencode';
+    return undefined;
   }
 
   function bridgeOf(provider) {

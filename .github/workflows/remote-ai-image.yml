@@ -25,6 +25,7 @@ jobs:
             --tag "$MD_IMAGE" munder-difflin-rs
       - name: Test image and prerequisites
         env:
+          MD_SMOKE_RECREATE: '1'
           MD_OFFICE_HOME: ${{ runner.temp }}/office-home
         run: |
           sudo install -d -m 0700 -o 10001 -g 10001 "$MD_OFFICE_HOME" "$MD_OFFICE_HOME/workspace"

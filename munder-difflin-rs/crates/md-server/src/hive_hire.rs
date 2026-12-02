@@ -286,6 +286,21 @@ pub fn process_hire_requests(state: &AppState) {
         n += 1;
     }
 
+    let template = match raw_val.get("agentFile") {
+        None => None,
+        Some(value) => {
+            let resolved = value.as_str().filter(|id| md_core::repo_fs::is_safe_id(id))
+                .and_then(|id| crate::routes_catalog::read_template_file(state, id));
+            let Some(template) = resolved else {
+                let error = "The requested agent template was not found.";
+                file_hire_result(&dir, &file, ".failed", &fname,
+                    &serde_json::json!({ "error": error, "request": raw_val }));
+                inform_god_hire(state, &format!("Hire request {req_id} rejected"), error);
+                return;
+            };
+            Some(template)
+        }
+    };
     let cfg_obj = raw_val.get("configs");
     let mut folder: Option<String> = None;
     if let Some(cwd_str) = raw_val.get("cwd").and_then(|v| v.as_str()).map(str::trim)
@@ -372,7 +387,7 @@ pub fn process_hire_requests(state: &AppState) {
         card.insert("isolate".to_string(), Value::Bool(true));
     }
 
-    if ui_hire_runner {
+    if ui_hire_runner && template.is_none() {
         *state.hire_inflight.lock() = Some(crate::state::HireInflight {
             req_id: req_id.clone(),
             file_path: claimed,
@@ -400,6 +415,13 @@ pub fn process_hire_requests(state: &AppState) {
             .unwrap_or_else(|| "opencode".to_string());
         card.insert("provider".to_string(), Value::String(resolved));
     }
+    if !card.get("provider").and_then(Value::as_str).is_some_and(md_providers::is_supported_office_provider) {
+        let error = "Choose OpenCode or Agy for the hire.";
+        file_hire_result(&dir, &claimed, ".failed", &fname,
+            &serde_json::json!({ "error": error, "request": raw_val }));
+        inform_god_hire(state, &format!("Hire request {req_id} rejected"), error);
+        return;
+    }
     if let Some(ref cwd_val) = folder {
         card.insert("cwd".to_string(), Value::String(cwd_val.clone()));
     }
@@ -409,6 +431,35 @@ pub fn process_hire_requests(state: &AppState) {
         .or_insert_with(|| Value::String("idle".to_string()));
     card.insert("archived".to_string(), Value::Bool(false));
     card.insert("stopped".to_string(), Value::Bool(false));
+
+    if let Some(template) = template {
+        let provider = card.get("provider").and_then(Value::as_str).unwrap_or("opencode");
+        let resolved = crate::routes_agent_file::resolve_agent_file_for_provider(&template, provider);
+        let accept = crate::routes_agent_file::collect_template_accept_ids(state, &resolved);
+        let result = crate::routes_agent_file::apply_agent_file_sync(state, &agent_id, &resolved, &accept);
+        if result.get("ok").and_then(Value::as_bool) != Some(true) {
+            let error = result.get("error").and_then(Value::as_str).unwrap_or("Unable to apply the agent template.");
+            crate::routes_agent_file::forget_template_temp_rows(state, &agent_id);
+            file_hire_result(&dir, &claimed, ".failed", &fname,
+                &serde_json::json!({ "error": error, "request": raw_val }));
+            inform_god_hire(state, &format!("Hire request {req_id} failed"), error);
+            return;
+        }
+        if let Some(fields) = result.get("card").and_then(Value::as_object) {
+            for (key, value) in fields {
+                if key == "description" {
+                    if let Some(role) = card.get("role").cloned() {
+                        card.insert("description".into(), role);
+                    } else {
+                        card.insert("role".into(), value.clone());
+                        card.insert("description".into(), value.clone());
+                    }
+                } else {
+                    card.entry(key.clone()).or_insert_with(|| value.clone());
+                }
+            }
+        }
+    }
 
     let agent_card_val = Value::Object(card.clone());
     {

@@ -55,8 +55,8 @@ pub enum StructuredStreamEvent {
 
 /// Builds exact verified non-interactive CLI invocation arguments for a provider.
 ///
-/// Verified against local binaries (`opencode 1.19.6`, `codex-cli 0.172.0`, `agy 1.5.20`):
-/// - `opencode`: `opencode run --format json [-m <model>] [--auto] <prompt>`
+/// OpenCode and Agy flags verified against local `opencode 2.4.3` and `agy 1.5.22`:
+/// - `opencode`: `opencode run --standalone --format json [-m <model>] [--auto] <prompt>`
 /// - `codex`: `codex exec --json --sandbox workspace-write --dangerously-bypass-hook-trust [--skip-git-repo-check] [-m <model>] -` (prompt via stdin)
 /// - `antigravity`/`agy`: `agy -p --output-format stream-json [--model <model>] [--dangerously-skip-permissions] <prompt>`
 /// - `claude`: `claude -p --output-format stream-json --verbose [--model <model>] [--dangerously-skip-permissions] <prompt>`
@@ -74,6 +74,7 @@ pub fn build_structured_command(
         ProviderKind::OpenCode => {
             let mut args = vec![
                 "run".to_string(),
+                "--standalone".to_string(),
                 "--format".to_string(),
                 "json".to_string(),
             ];
@@ -479,7 +480,7 @@ mod tests {
         assert_eq!(oc.binary, "opencode");
         assert_eq!(
             oc.args,
-            vec!["run", "--format", "json", "-m", "openai/gpt-5", "--auto", "hi"]
+            vec!["run", "--standalone", "--format", "json", "-m", "openai/gpt-5", "--auto", "hi"]
         );
         assert!(!oc.prompt_on_stdin);
 

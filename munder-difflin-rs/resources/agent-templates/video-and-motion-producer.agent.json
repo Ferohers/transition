@@ -128,60 +128,6 @@
         }
       ]
     },
-    "codex": {
-      "mcpServers": {
-        "catalog": [
-          "playwright",
-          "canva",
-          "fetch"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "video",
-          "image",
-          "ad-creative",
-          "hallmark",
-          "playwright"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "remotion-skills",
-          "why": "Video made with React: compositions, captions, rendering."
-        },
-        {
-          "id": "gsap-skills",
-          "why": "Motion graphics with GSAP."
-        },
-        {
-          "id": "elevenlabs-skills",
-          "why": "Voiceover through ElevenLabs."
-        },
-        {
-          "id": "hyperframes",
-          "why": "Video from an HTML timeline."
-        },
-        {
-          "id": "ffmpeg",
-          "why": "Cut, join, convert and extract."
-        },
-        {
-          "id": "whisper-cpp",
-          "why": "Captions from the audio."
-        },
-        {
-          "id": "imagemagick",
-          "why": "Frames and stills."
-        },
-        {
-          "id": "higgsfield-mcp",
-          "why": "Images and short clips from a prompt or a photo. Each one uses Higgsfield credits."
-        }
-      ]
-    },
     "antigravity": {
       "mcpServers": {
         "catalog": [
@@ -213,55 +159,6 @@
         {
           "id": "elevenlabs-skills",
           "why": "Voiceover through ElevenLabs."
-        },
-        {
-          "id": "ffmpeg",
-          "why": "Cut, join, convert and extract."
-        },
-        {
-          "id": "whisper-cpp",
-          "why": "Captions from the audio."
-        },
-        {
-          "id": "imagemagick",
-          "why": "Frames and stills."
-        },
-        {
-          "id": "higgsfield-mcp",
-          "why": "Images and short clips from a prompt or a photo. Each one uses Higgsfield credits."
-        }
-      ]
-    },
-    "claude": {
-      "mcpServers": {
-        "catalog": [
-          "playwright"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "skill:canvas-design",
-          "skill:slack-gif-creator"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "remotion-skills",
-          "why": "Video made with React: compositions, captions, rendering."
-        },
-        {
-          "id": "gsap-skills",
-          "why": "Motion graphics with GSAP."
-        },
-        {
-          "id": "elevenlabs-skills",
-          "why": "Voiceover through ElevenLabs."
-        },
-        {
-          "id": "hyperframes",
-          "why": "Video from an HTML timeline."
         },
         {
           "id": "ffmpeg",

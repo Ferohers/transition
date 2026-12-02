@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 fn opencode_ui_flag(help: &str) -> Option<&'static str> {
-    ["--mini", "--standalone"].into_iter().find(|flag| {
+    ["--standalone", "--mini"].into_iter().find(|flag| {
         help.lines()
             .any(|line| line.split_ascii_whitespace().next() == Some(*flag))
     })
@@ -75,20 +75,30 @@ pub fn sync_fleet_json(state: &AppState) {
         keys.sort();
         for id in keys {
             let info = &agents[id];
-            let is_god = info.get("isGod").and_then(|v| v.as_bool()).unwrap_or(false) || id == "god";
+            let is_god =
+                info.get("isGod").and_then(|v| v.as_bool()).unwrap_or(false) || id == "god";
             if is_god && god_id.is_none() {
                 god_id = Some(id.clone());
             }
-            let is_temp = info.get("isTemp").and_then(|v| v.as_bool()).unwrap_or(false)
+            let is_temp = info
+                .get("isTemp")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
                 || id.starts_with("worker-");
-            let archived = info.get("archived").and_then(|v| v.as_bool()).unwrap_or(false);
+            let archived = info
+                .get("archived")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let name = info.get("name").and_then(|v| v.as_str()).unwrap_or(id);
             if !archived {
                 ensure_agent_hive_dirs(&hive_root, id, name);
             }
             let pty_running = ptys.iter().any(|p| p.id == format!("pty-{id}"));
-            let sleeping =
-                info.get("sleeping").and_then(|v| v.as_bool()).unwrap_or(false) && !pty_running;
+            let sleeping = info
+                .get("sleeping")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+                && !pty_running;
             let stopped = !pty_running && !sleeping;
             if archived || stopped {
                 continue;
@@ -127,7 +137,9 @@ pub fn sync_fleet_json(state: &AppState) {
             }
             let tokens = u
                 .as_ref()
-                .map(|x| x.input_tokens + x.output_tokens + x.cache_read_tokens + x.cache_write_tokens)
+                .map(|x| {
+                    x.input_tokens + x.output_tokens + x.cache_read_tokens + x.cache_write_tokens
+                })
                 .unwrap_or(0);
             let usd = u
                 .as_ref()
@@ -142,8 +154,7 @@ pub fn sync_fleet_json(state: &AppState) {
                         .or_else(|| info.get("model").and_then(|v| v.as_str()))
                         .unwrap_or("");
                     let limit = crate::routes_usage_memory_kg::opencode_model_context_limit(
-                        None,
-                        model_name,
+                        None, model_name,
                     );
                     md_hive::hooks::ContextSnapshot {
                         agent_id: id.clone(),
@@ -161,7 +172,10 @@ pub fn sync_fleet_json(state: &AppState) {
                 }
             });
             let inbox_backlog = state.hive.lock().inbox(id).len();
-            let last_ts = match (u.as_ref().map(|x| x.as_of).filter(|&t| t > 0), last_active_map.get(id).copied()) {
+            let last_ts = match (
+                u.as_ref().map(|x| x.as_of).filter(|&t| t > 0),
+                last_active_map.get(id).copied(),
+            ) {
                 (Some(a), Some(b)) => Some(a.max(b)),
                 (Some(a), None) => Some(a),
                 (None, Some(b)) => Some(b),
@@ -171,7 +185,9 @@ pub fn sync_fleet_json(state: &AppState) {
             let status = if sleeping {
                 "sleeping"
             } else {
-                info.get("status").and_then(|v| v.as_str()).unwrap_or("idle")
+                info.get("status")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("idle")
             };
             rows.push(json!({
                 "id": id,
@@ -238,7 +254,7 @@ pub fn build_seed_prompt(
     if is_god {
         format!(
             r#"YOU ARE THE ORCHESTRATOR (AGENT_ID: `god`, name: {name}). Host environment: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.
-You run the office; you do not do the work yourself. Own decomposition, dispatch, sign-offs, conflicts, integration, and final QA.
+You run the office; you do not do the work yourself. Own decomposition, dispatch, sign-offs, conflicts, integration, and final QA. Do not perform specialist implementation or MCP setup/use tasks yourself: delegate them to a suitable floor agent or hire a temp with the needed role, skills, and MCPs. You may inspect readiness and report blockers; ask the human only for critical authorization, credentials, or decisions.
 1. KNOW THE FLOOR. Maintain an accurate view of all active/idle/sleeping/archived agents (`{hr}/registry.json` for who exists, `{hr}/fleet.json` for live status, breaker level, tokens, context, and inbox backlog). Drain `{agent_dir}/inbox/` continually (move handled `.json` files to `inbox/.done/`).
 2. DELEGATE. Decompose work, hand each piece to an owner through `{hr}/agents/<id>/inbox/`, and do not take on raw implementation. Before starting anyone new, check `{hr}/registry.json` and `{hr}/fleet.json` and prefer an agent already on the floor. When nobody on the floor fits, start a temp (`{hr}/spawn-requests/<id>.json`) for a one-off job or add a lasting specialist (`{hr}/hire-requests/<id>.json`) for a recurring role. Never do multi-role or specialist work solo when the request calls for sub-agents, specialists, workers, or temps — start them via `spawn-requests/` or `hire-requests/` and tell the human which you started. Run dependent stages sequentially (wait for upstream research, copy, or QA fixes to finish before spawning downstream design/production), and pre-check required MCPs/integrations (`$MD_BROKER_URL/integrations`) upfront before downstream planning.
 3. OWN BOARD & TASKS. You are the primary scribe of `{hr}/board.md`. Keep `{hr}/tasks.json` accurate: add a card in `{hr}/tasks.json` for each piece of work, set `"assignee"` to the owning agent id immediately on dispatch, update `"status"` (`todo|doing|done|blocked`), and push `{{"q":"...","askedAt":"<iso>","from":"<agentId>","options":[{{"label":"...","detail":"..."}}]}}` into `"humanQA"` when human input is needed (`"options"` must be a flat array of objects with `"label"`, never a keyed object). When you ask the human for missing critical specs (`act: "ask"` / `humanQA`), WAIT for the human reply rather than racing down an unconfirmed fallback branch.
@@ -248,7 +264,7 @@ You run the office; you do not do the work yourself. Own decomposition, dispatch
    (optional `"cloneOf"`, `"agentFile"`, `"character"`, `"accent"`; omit `"model"` to use defaults; accepted requests move to `spawn-requests/.done/`, rejections to `.failed/`). Respects Settings -> Autonomy & Budgets (`orchestratorMaySpawn` & `maxConcurrentWorkers`); while `orchestratorMaySpawn` is off, requests wait in `spawn-requests/`.
 6. ADDING A LASTING AGENT: For a persistent specialist that stays on the roster, write ONE JSON file into `{hr}/hire-requests/<id>.json` with `"spec":"munder-difflin/hire@1"` and flat fields:
    `{{"spec":"munder-difflin/hire@1","name":"...","description":"<role>","goal":"...","provider":"opencode","cwd":"{projects_dir}/<short-name>","isolate":true}}`
-   (optional `"model"`, `"character"`, `"accent"`, `"capabilities"`; accepted requests move to `hire-requests/.done/` and notify your inbox and the human's Inbox). Respects Settings -> Autonomy & Budgets (`orchestratorMayAddLasting`) and requires a connected UI window; while off, requests wait in `hire-requests/`.
+   (optional `"agentFile"`, `"model"`, `"character"`, `"accent"`, `"capabilities"`; accepted requests move to `hire-requests/.done/` and notify your inbox and the human's Inbox). Respects Settings -> Autonomy & Budgets (`orchestratorMayAddLasting`); while disabled, requests wait in `hire-requests/`.
 7. MESSAGING & ESCALATION: Send messages by writing ONE `.json` file to `{agent_dir}/outbox/<msg-id>.json` (`{{"to":"<agentId|broadcast|human>","act":"request|inform|done|ask|propose|note","subject":"...","body":"..."}}`). Read `{hr}/PROTOCOL.md` and `{hr}/COMMANDS.md` for full schemas.
 8. {shared_memory}"#
         )
@@ -328,17 +344,25 @@ pub fn prepare_agent_spawn(
     is_god: bool,
     role: Option<&str>,
 ) -> Result<Option<String>, String> {
+    let provider_kind = md_core::domain::ProviderKind::parse(provider);
+    if !matches!(
+        provider_kind,
+        Some(md_core::domain::ProviderKind::OpenCode | md_core::domain::ProviderKind::Antigravity)
+    ) {
+        return Err(format!(
+            "Unsupported office engine '{provider}'. Choose OpenCode or Agy."
+        ));
+    }
+    let provider = provider_kind.map(|kind| kind.as_str()).unwrap_or(provider);
     let Some(home) = state.harness_home() else {
         return Ok(None);
     };
-    let codex_trusted_dirs = if provider == "codex"
-        && is_safe_id(agent_id)
-        && !opts.env.contains_key("CODEX_HOME")
-    {
-        crate::codex_folders::trusted_directories(state, opts)?
-    } else {
-        Vec::new()
-    };
+    let codex_trusted_dirs =
+        if provider == "codex" && is_safe_id(agent_id) && !opts.env.contains_key("CODEX_HOME") {
+            crate::codex_folders::trusted_directories(state, opts)?
+        } else {
+            Vec::new()
+        };
     state.sync_hive_home();
     let hive_root = home.join("hive");
     let _ = fs::create_dir_all(hive_root.join("projects"));
@@ -390,13 +414,11 @@ pub fn prepare_agent_spawn(
             let now_ms = md_core::time::now_ms();
             entry.insert("startedAt".to_string(), Value::Number(now_ms.into()));
         }
-        let effective_role = role
-            .filter(|s| !s.trim().is_empty())
-            .or(if is_god {
-                Some("orchestrator (god)")
-            } else {
-                None
-            });
+        let effective_role = role.filter(|s| !s.trim().is_empty()).or(if is_god {
+            Some("orchestrator (god)")
+        } else {
+            None
+        });
         if let Some(r) = effective_role {
             entry.insert("role".to_string(), Value::String(r.to_string()));
         }
@@ -494,10 +516,17 @@ pub fn prepare_agent_spawn(
             .unwrap_or(true);
         (mt, am, cfg.extra, cfg.registered_repos)
     };
-    md_providers::apply_auto_mode_flags(provider, &opts.command, &mut opts.args, auto_mode);
+    let opencode_run = provider == "opencode" && opts.args.first().is_some_and(|arg| arg == "run");
+    if !opencode_run {
+        md_providers::apply_auto_mode_flags(provider, &opts.command, &mut opts.args, auto_mode);
+    }
     let cwd_expanded = expand_tilde(&opts.cwd);
     let cwd_str_resolved = cwd_expanded.to_string_lossy().into_owned();
-    let mcp_servers = resolve_agent_mcp_servers(&cfg_extra, agent_id, &cwd_str_resolved, &opts.env);
+    let mcp_servers = if is_god {
+        Vec::new()
+    } else {
+        resolve_agent_mcp_servers(&cfg_extra, agent_id, &cwd_str_resolved, &opts.env)
+    };
     let (requested_skills, skills_off) = resolve_agent_skill_prefs(&cfg_extra, agent_id);
     if provider == "claude"
         && !opts.args.iter().any(|a| a == "--max-turns")
@@ -537,7 +566,9 @@ pub fn prepare_agent_spawn(
                         &mcp_servers,
                         &codex_trusted_dirs,
                     )
-                    .map_err(|error| format!("Could not prepare the Codex configuration: {error}"))?;
+                    .map_err(|error| {
+                        format!("Could not prepare the Codex configuration: {error}")
+                    })?;
                     let codex_plan = md_providers::plan_codex_isolation(&codex_home, false);
                     md_providers::apply_isolation_plan(&codex_plan, &mut opts.env, &mut opts.args);
                     codex_dir_for_skills = Some(codex_home);
@@ -548,9 +579,9 @@ pub fn prepare_agent_spawn(
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or(opts.command.trim());
-                if oc_bin == "opencode" {
-                    // OpenCode 2.x CLI rejects `--model` (`Unrecognized flag: --model`);
-                    // strip any stale `--model <val>` or `--model=<val>` before spawning.
+                if oc_bin == "opencode" && !opencode_run {
+                    // OpenCode 2.x accepts model selection in config and in `run`,
+                    // but not on the interactive TUI command.
                     let mut cleaned = Vec::with_capacity(opts.args.len());
                     let mut skip_next = false;
                     for arg in opts.args.drain(..) {
@@ -558,11 +589,13 @@ pub fn prepare_agent_spawn(
                             skip_next = false;
                             continue;
                         }
-                        if arg == "--model" {
+                        if matches!(arg.as_str(), "--model" | "-m") {
                             skip_next = true;
                             continue;
                         }
-                        if arg.starts_with("--model=") || matches!(arg.as_str(), "--mini" | "--standalone") {
+                        if arg.starts_with("--model=")
+                            || matches!(arg.as_str(), "--mini" | "--standalone")
+                        {
                             continue;
                         }
                         cleaned.push(arg);
@@ -597,9 +630,19 @@ pub fn prepare_agent_spawn(
                     && let Some(content) = install_opencode_config_content(
                         &agent_dir,
                         &hive_root,
+                        state
+                            .hive
+                            .lock()
+                            .registry()
+                            .get("agents")
+                            .and_then(|agents| agents.get(agent_id))
+                            .and_then(|agent| agent.get("model"))
+                            .and_then(Value::as_str),
                         auto_mode,
                         &mcp_servers,
                         &allowed_external_dirs,
+                        &skills_off,
+                        is_god,
                     )
                 {
                     opts.env
@@ -661,16 +704,10 @@ pub fn prepare_agent_spawn(
         );
     }
 
-    let browser_enabled = crate::routes_browser::add_agent_environment(state, &home, agent_id, opts);
+    let browser_enabled =
+        crate::routes_browser::add_agent_environment(state, &home, agent_id, opts);
     sync_fleet_json(state);
-    let mut seed = build_seed_prompt(
-        &hive_root,
-        agent_id,
-        name,
-        is_god,
-        role,
-        &opts.cwd,
-    );
+    let mut seed = build_seed_prompt(&hive_root, agent_id, name, is_god, role, &opts.cwd);
     if browser_enabled {
         seed.push_str(crate::routes_browser::AGENT_GUIDANCE);
     }
@@ -690,7 +727,12 @@ fn format_ago_sec(s: u64) -> String {
 pub fn build_hook_context_for_agent(
     state: &AppState,
     agent_id: &str,
-) -> (Option<String>, Option<String>, Option<String>, Option<String>) {
+) -> (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+) {
     state.sync_hive_home();
     let cfg = state.config.lock().read();
     let response_style = cfg
@@ -700,7 +742,9 @@ pub fn build_hook_context_for_agent(
         .map(ToString::to_string);
     let reg = state.hive.lock().registry();
     let agents = reg.get("agents").and_then(|v| v.as_object());
-    let agent = agents.and_then(|m| m.get(agent_id)).and_then(|v| v.as_object());
+    let agent = agents
+        .and_then(|m| m.get(agent_id))
+        .and_then(|v| v.as_object());
     let standing_goal = agent
         .and_then(|a| a.get("goal").or_else(|| a.get("role")))
         .and_then(|v| v.as_str())
@@ -779,7 +823,11 @@ pub fn build_hook_context_for_agent(
                     if let Some(usd) = a.get("usd").and_then(|v| v.as_f64()).filter(|&u| u > 0.0) {
                         bits.push(format!("${usd:.2}"));
                     }
-                    if let Some(inq) = a.get("inboxBacklog").and_then(|v| v.as_u64()).filter(|&n| n > 0) {
+                    if let Some(inq) = a
+                        .get("inboxBacklog")
+                        .and_then(|v| v.as_u64())
+                        .filter(|&n| n > 0)
+                    {
                         bits.push(format!("inbox {inq}"));
                     }
                     if let Some(br) = a
@@ -872,7 +920,13 @@ pub fn ensure_extra_path_entries(existing: Option<String>) -> String {
         push_dir(PathBuf::from(sys));
     }
     if let Some(home) = dirs::home_dir() {
-        for rel in [".local/bin", ".cargo/bin", ".bun/bin", ".npm-global/bin", ".grok/bin"] {
+        for rel in [
+            ".local/bin",
+            ".cargo/bin",
+            ".bun/bin",
+            ".npm-global/bin",
+            ".grok/bin",
+        ] {
             push_dir(home.join(rel));
         }
     }
@@ -887,8 +941,14 @@ mod tests {
     fn selects_the_open_code_interface_advertised_by_the_cli() {
         use super::opencode_ui_flag;
 
-        assert_eq!(opencode_ui_flag("  --standalone  legacy\n  --mini  current"), Some("--mini"));
-        assert_eq!(opencode_ui_flag("  --standalone  legacy"), Some("--standalone"));
+        assert_eq!(
+            opencode_ui_flag("  --standalone  private server\n  --mini  compact UI"),
+            Some("--standalone")
+        );
+        assert_eq!(
+            opencode_ui_flag("  --standalone  legacy"),
+            Some("--standalone")
+        );
         assert_eq!(opencode_ui_flag("  --miniature  unrelated"), None);
     }
     #[test]
@@ -915,11 +975,13 @@ mod tests {
     #[test]
     fn ensure_loopback_no_proxy_merges_loopback_hosts() {
         let mut env = std::collections::HashMap::new();
-        env.insert("NO_PROXY".to_string(), "corp.internal,127.0.0.1".to_string());
+        env.insert(
+            "NO_PROXY".to_string(),
+            "corp.internal,127.0.0.1".to_string(),
+        );
         super::ensure_loopback_no_proxy(&mut env);
         let val = env.get("NO_PROXY").unwrap();
         assert_eq!(val, "corp.internal,127.0.0.1,localhost,::1");
         assert_eq!(env.get("no_proxy").unwrap(), val);
     }
-
 }

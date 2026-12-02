@@ -53,12 +53,35 @@ export function getConfig() {
   return jsonFetch('/api/v1/config', { cache: 'no-store' });
 }
 
-export function getSkills() {
-  return jsonFetch('/api/v1/skills', { cache: 'no-store' });
+export async function getSkills() {
+  const [catalog, installed] = await Promise.all([
+    jsonFetch('/api/v1/skills/catalog', { cache: 'no-store' }),
+    jsonFetch('/api/v1/skills/local', { cache: 'no-store' }),
+  ]);
+  const byName = new Map(installed.map((skill) => [skill.name, skill]));
+  return catalog.skills.map((skill) => {
+    const local = byName.get(skill.name);
+    byName.delete(skill.name);
+    return {
+      ...skill,
+      path: local?.path,
+      installed: Boolean(local),
+      installedVersion: local?.version,
+    };
+  }).concat([...byName.values()].map((skill) => ({
+    ...skill,
+    installed: true,
+    installedVersion: skill.version,
+    version: null,
+  })));
 }
 
 export function getMcpBuiltins() {
   return jsonFetch('/api/v1/catalog/mcp-builtins', { cache: 'no-store' });
+}
+
+export function getMcpEvidence(agentId) {
+  return jsonFetch(`/api/v1/diagnostics/mcp/${encodeURIComponent(agentId)}`, { cache: 'no-store' });
 }
 
 export function getProTemplates() {

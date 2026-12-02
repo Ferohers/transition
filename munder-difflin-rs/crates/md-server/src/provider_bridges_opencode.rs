@@ -3,14 +3,11 @@
 use crate::provider_bridges::ResolvedMcpServer;
 use md_core::repo_fs::atomic_write_string;
 use serde_json::{Map, Value, json};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-fn push_allowed_external_dir(
-    perm: &mut Map<String, Value>,
-    dir: &Path,
-    user_home: Option<&Path>,
-) {
+fn push_allowed_external_dir(perm: &mut Map<String, Value>, dir: &Path, user_home: Option<&Path>) {
     let mut candidates = Vec::with_capacity(2);
     candidates.push(dir.to_path_buf());
     if let Ok(canon) = fs::canonicalize(dir)
@@ -35,10 +32,7 @@ fn push_allowed_external_dir(
     }
 }
 
-fn opencode_external_directory_permission(
-    allowed_dirs: &[PathBuf],
-    default_action: &str,
-) -> Value {
+fn opencode_external_directory_permission(allowed_dirs: &[PathBuf], default_action: &str) -> Value {
     let mut perm = Map::new();
     perm.insert("*".to_string(), Value::String(default_action.to_string()));
     let user_home = dirs::home_dir().and_then(|p| fs::canonicalize(&p).ok().or(Some(p)));
@@ -51,9 +45,12 @@ fn opencode_external_directory_permission(
 pub(crate) fn install_opencode_config_content(
     agent_dir: &Path,
     hive_root: &Path,
+    model: Option<&str>,
     auto_mode: bool,
     mcp_servers: &[ResolvedMcpServer],
     allowed_external_dirs: &[PathBuf],
+    skills_off: &HashSet<String>,
+    orchestrator: bool,
 ) -> Option<String> {
     if fs::create_dir_all(agent_dir).is_err() {
         return None;
@@ -498,9 +495,13 @@ export default {
 
     let mut cfg = Map::new();
     cfg.insert("autoupdate".to_string(), Value::Bool(false));
-    let mut plugin_url = String::from("file://");
-    plugin_url.push_str(&plugin_dir.to_string_lossy());
-    cfg.insert("plugin".to_string(), json!([plugin_url]));
+    if let Some(model) = model.map(str::trim).filter(|model| !model.is_empty()) {
+        cfg.insert("model".to_string(), Value::String(model.to_string()));
+    }
+    cfg.insert(
+        "plugins".to_string(),
+        json!([plugin_dir.to_string_lossy().into_owned()]),
+    );
     cfg.insert(
         "instructions".to_string(),
         json!([
@@ -513,28 +514,51 @@ export default {
         allowed_external_dirs,
         if auto_mode { "deny" } else { "ask" },
     );
+    let mut permission_rules = vec![json!({
+        "action": "external_directory",
+        "resource": "*",
+        "effect": if auto_mode { "deny" } else { "ask" }
+    })];
     if auto_mode {
-        cfg.insert(
-            "permission".to_string(),
-            json!({
-                "*": "allow",
-                "edit": "allow",
-                "bash": "allow",
-                "webfetch": "allow",
-                "external_directory": ext_perm,
-                "doom_loop": "allow",
-                "question": "deny"
-            }),
-        );
-    } else {
-        cfg.insert(
-            "permission".to_string(),
-            json!({
-                "external_directory": ext_perm,
-                "question": "deny"
-            }),
+        permission_rules.insert(
+            0,
+            json!({ "action": "*", "resource": "*", "effect": "allow" }),
         );
     }
+    if let Value::Object(external_rules) = ext_perm {
+        for (resource, effect) in external_rules {
+            if resource == "*" {
+                continue;
+            }
+            let Some(effect) = effect.as_str() else {
+                continue;
+            };
+            permission_rules.push(json!({
+                "action": "external_directory",
+                "resource": resource,
+                "effect": effect
+            }));
+        }
+    }
+    permission_rules.push(json!({
+        "action": "question",
+        "resource": "*",
+        "effect": "deny"
+    }));
+    cfg.insert("permissions".to_string(), Value::Array(permission_rules));
+    let mut disabled_skills: Vec<_> = skills_off.iter().collect();
+    disabled_skills.sort_unstable();
+    let mut policies: Vec<_> = disabled_skills.into_iter()
+        .filter(|skill| md_core::repo_fs::is_safe_id(skill))
+        .map(|skill| json!({ "action": "skill.use", "resource": skill, "effect": "deny" }))
+        .collect();
+    if orchestrator {
+        policies.push(json!({ "action": "mcp.use", "resource": "*", "effect": "deny" }));
+    }
+    if !policies.is_empty() {
+        cfg.insert("policies".to_string(), Value::Array(policies));
+    }
+
     if !mcp_servers.is_empty() {
         let mut mcp_map = Map::new();
         for s in mcp_servers {
@@ -542,21 +566,24 @@ export default {
             if let Some(ref url) = s.url {
                 entry.insert("type".to_string(), json!("remote"));
                 entry.insert("url".to_string(), json!(url));
-                entry.insert("enabled".to_string(), Value::Bool(true));
+                entry.insert("disabled".to_string(), Value::Bool(false));
             } else {
                 let mut cmd_arr = Vec::with_capacity(1 + s.args.len());
                 cmd_arr.push(s.command.clone());
                 cmd_arr.extend(s.args.iter().cloned());
                 entry.insert("type".to_string(), json!("local"));
                 entry.insert("command".to_string(), json!(cmd_arr));
-                entry.insert("enabled".to_string(), Value::Bool(true));
+                entry.insert("disabled".to_string(), Value::Bool(false));
                 if !s.env.is_empty() {
                     entry.insert("environment".to_string(), json!(s.env));
                 }
             }
             mcp_map.insert(s.id.clone(), Value::Object(entry));
         }
-        cfg.insert("mcp".to_string(), Value::Object(mcp_map));
+        cfg.insert(
+            "mcp".to_string(),
+            json!({ "servers": Value::Object(mcp_map) }),
+        );
     }
     serde_json::to_string(&Value::Object(cfg)).ok()
 }

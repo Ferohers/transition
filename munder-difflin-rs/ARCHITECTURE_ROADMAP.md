@@ -1,9 +1,20 @@
 # Munder Difflin — Bulletproof Architecture & Engineering Blueprint
 
-**Status:** Phases 0–4, Section 5 Hardening, & Tiers 1–3 Implemented & Verified (2026-12-02)  
+**Status:** The foundational Rust phases and Advance diagnostics shipped. The frontend migration remains incremental.
+The current office supports **OpenCode V2** and **Agy** (Google Antigravity CLI). The initial audit and progress log below record earlier engine configurations, including compatibility adapters.
 **Purpose:** Serve as the single canonical blueprint for both humans and AI agents working on `munder-difflin-rs`. Do not implement independent workarounds that violate the ownership boundaries, contracts, or phases below.
 
 ---
+
+## Current roadmap
+
+| Milestone | Current scope |
+|---|---|
+| One office interface | Pro is the sole office layout. The Advance tab exposes shared skill installation and revision updates. |
+| Capability lifecycle | Shared skills use content revisions and explicit updates with backups. Built-in MCP packages have pinned releases. Hosted MCPs need account authorization and may not report versions. Advance shows observed connections and sign-in requirements for active OpenCode agents. Agy connection reporting remains open. |
+| Templates and delegation | Template profiles provision bundled skills and configured MCP entries before launch. Dispatch checks office-managed MCP configuration for the target agent or temp, including the selected template. Live office checks verified Time MCP calls from both providers and blocked a missing server before launch. The restarted office preserved the OpenCode temp’s reply before archiving it. Hosted OAuth still needs an authorized account. |
+| Deployment | The private linux/amd64 staging image built with OpenCode 2.4.3 and Agy 1.5.22. The upgrade and rollback preserved mounted project and skill files, and the upgraded app reported the mounted skill's revision. Production rollout is pending. |
+| Frontend | Template profile selection and MCP status presentation now live in a named module. Continue extracting remaining render and state logic from the supplied bundle. |
 
 ## 1. Codebase Reality Audit (Why 1 Fix Currently Breaks 2 Things)
 

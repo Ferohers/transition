@@ -128,56 +128,6 @@
         }
       ]
     },
-    "codex": {
-      "mcpServers": {
-        "catalog": [
-          "atlassian",
-          "fireflies",
-          "github",
-          "fetch",
-          "brave-search"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "product-marketing",
-          "customer-research",
-          "competitor-profiling",
-          "launch",
-          "pricing",
-          "analytics",
-          "onboarding"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "pm-skills",
-          "why": "Discovery, strategy and execution skills."
-        },
-        {
-          "id": "linear",
-          "why": "Backlog and roadmap."
-        },
-        {
-          "id": "notion",
-          "why": "Specs."
-        },
-        {
-          "id": "posthog",
-          "why": "Metrics review."
-        },
-        {
-          "id": "intercom",
-          "why": "Customer feedback."
-        },
-        {
-          "id": "fireflies",
-          "why": "Customer call notes."
-        }
-      ]
-    },
     "antigravity": {
       "mcpServers": {
         "catalog": [
@@ -225,55 +175,6 @@
         {
           "id": "fireflies",
           "why": "Customer call notes."
-        }
-      ]
-    },
-    "claude": {
-      "mcpServers": {
-        "catalog": [
-          "github",
-          "fetch",
-          "brave-search"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "skill:docx",
-          "skill:pptx",
-          "skill:internal-comms",
-          "md-fetch-summarize"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "pm-skills",
-          "why": "Discovery, strategy and execution skills."
-        },
-        {
-          "id": "linear",
-          "why": "Backlog and roadmap."
-        },
-        {
-          "id": "notion",
-          "why": "Specs."
-        },
-        {
-          "id": "posthog",
-          "why": "Metrics review."
-        },
-        {
-          "id": "intercom",
-          "why": "Customer feedback."
-        },
-        {
-          "id": "fireflies",
-          "why": "Customer call notes."
-        },
-        {
-          "id": "kw-product-management",
-          "why": "Anthropic PM plugin: specs, roadmaps, research synthesis, updates."
         }
       ]
     }

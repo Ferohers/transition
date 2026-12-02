@@ -110,22 +110,31 @@ async fn hive_tasks_archive(State(state): State<AppState>) -> Json<Value> {
     Json(state.hive.lock().tasks_archive())
 }
 
-pub(crate) fn available_mcp_ids(state: &AppState) -> std::collections::HashSet<String> {
-    let mut ids: std::collections::HashSet<String> = {
-        let broker = state.broker.lock();
-        broker
-            .list_records()
-            .into_iter()
-            .filter(|r| r.enabled)
-            .map(|r| r.id.clone())
-            .collect()
-    };
-    let mut cfg_store = state.config.lock();
-    let cfg = cfg_store.read();
-    for id in crate::routes_diagnostics::collect_configured_mcp_ids(&cfg.extra) {
-        ids.insert(id);
+/// Report the MCP servers the office will configure for this launch.
+pub(crate) fn dispatch_mcp_ids(
+    state: &AppState,
+    agent_id: &str,
+    accepted_template_parts: &[String],
+) -> std::collections::HashSet<String> {
+    if agent_id == "god" {
+        return Default::default();
     }
-    ids
+    let mut extra = state.config.lock().read().extra;
+    // Preview the template's built-in MCP selections in memory. The resolver
+    // discards unknown entries, just as the actual template application does.
+    if !accepted_template_parts.is_empty() {
+        let mut agents = extra.get("agentMcp").and_then(Value::as_object).cloned().unwrap_or_default();
+        let mut agent = agents.get(agent_id).and_then(Value::as_object).cloned().unwrap_or_default();
+        for name in accepted_template_parts.iter().filter_map(|part| part.strip_prefix("mcp:catalog:")) {
+            agent.insert(name.to_owned(), Value::Bool(true));
+        }
+        agents.insert(agent_id.to_owned(), Value::Object(agent));
+        extra.insert("agentMcp".into(), Value::Object(agents));
+    }
+    crate::provider_bridges::resolve_agent_mcp_servers(&extra, agent_id, "", &Default::default())
+        .into_iter()
+        .map(|server| server.id)
+        .collect()
 }
 
 pub(crate) fn preserved_unmerged_keys(state: &AppState) -> std::collections::HashSet<String> {
@@ -163,7 +172,8 @@ async fn hive_add_task(
     let force = task.get("force").and_then(Value::as_bool).unwrap_or(false);
     if !force && task.get("status").and_then(Value::as_str) == Some("doing") {
         let unmerged = preserved_unmerged_keys(&state);
-        let avail_mcp = available_mcp_ids(&state);
+        let assignee = task.get("assignee").and_then(Value::as_str).unwrap_or("");
+        let avail_mcp = dispatch_mcp_ids(&state, assignee, &[]);
         match md_hive::dag::evaluate_dispatch_preflight(
             &task,
             Some(&task),
@@ -243,7 +253,8 @@ async fn hive_patch_task(
 
     if !force && merged_candidate.get("status").and_then(Value::as_str) == Some("doing") {
         let unmerged = preserved_unmerged_keys(&state);
-        let avail_mcp = available_mcp_ids(&state);
+        let assignee = merged_candidate.get("assignee").and_then(Value::as_str).unwrap_or("");
+        let avail_mcp = dispatch_mcp_ids(&state, assignee, &[]);
         match md_hive::dag::evaluate_dispatch_preflight(
             &merged_candidate,
             Some(&merged_candidate),

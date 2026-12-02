@@ -119,54 +119,6 @@
         }
       ]
     },
-    "codex": {
-      "mcpServers": {
-        "catalog": [
-          "playwright",
-          "dbhub",
-          "time",
-          "fetch"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "marketing-plan",
-          "marketing-ideas",
-          "marketing-loops",
-          "cro",
-          "ab-testing",
-          "analytics",
-          "paywalls",
-          "popups",
-          "referrals",
-          "signup"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "marketingskills",
-          "why": "Conversion, pricing and launch skills."
-        },
-        {
-          "id": "posthog",
-          "why": "Funnels, experiments and feature flags."
-        },
-        {
-          "id": "google-analytics-mcp",
-          "why": "Funnel and acquisition reports."
-        },
-        {
-          "id": "stripe",
-          "why": "Conversion to paid and churn."
-        },
-        {
-          "id": "antv-chart-mcp",
-          "why": "Charts for the readout."
-        }
-      ]
-    },
     "antigravity": {
       "mcpServers": {
         "catalog": [
@@ -212,49 +164,6 @@
         {
           "id": "antv-chart-mcp",
           "why": "Charts for the readout."
-        }
-      ]
-    },
-    "claude": {
-      "mcpServers": {
-        "catalog": [
-          "playwright",
-          "dbhub",
-          "time"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "skill:xlsx",
-          "md-fetch-summarize"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "marketingskills",
-          "why": "Conversion, pricing and launch skills."
-        },
-        {
-          "id": "posthog",
-          "why": "Funnels, experiments and feature flags."
-        },
-        {
-          "id": "google-analytics-mcp",
-          "why": "Funnel and acquisition reports."
-        },
-        {
-          "id": "stripe",
-          "why": "Conversion to paid and churn."
-        },
-        {
-          "id": "antv-chart-mcp",
-          "why": "Charts for the readout."
-        },
-        {
-          "id": "kw-data",
-          "why": "Anthropic data plugin for the analysis."
         }
       ]
     }

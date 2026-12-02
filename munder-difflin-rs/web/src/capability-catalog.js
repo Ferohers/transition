@@ -18,7 +18,7 @@ export const CATALOG_KINDS = [
 ];
 export const CATALOG_FILTERS = ['mcp', 'skill', 'plugin', 'tool', 'other'];
 export const RISK_ORDER = ['low', 'medium', 'high'];
-export const HIRE_PROVIDERS = ['opencode', 'codex', 'antigravity', 'claude', 'cursor'];
+export const HIRE_PROVIDERS = ['opencode', 'antigravity'];
 
 export function isHireProvider(value) {
   return typeof value === 'string' && HIRE_PROVIDERS.includes(value);
@@ -132,7 +132,6 @@ export function agentInstallPrompt(entry, provider = '') {
   let steps = cmdSteps.length ? cmdSteps : entry.install.manual ?? [];
   if (
     provider &&
-    provider !== 'claude' &&
     cmdSteps.length &&
     cmdSteps.every((s) => s.startsWith('claude '))
   ) {

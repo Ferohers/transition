@@ -105,45 +105,6 @@
         }
       ]
     },
-    "codex": {
-      "mcpServers": {
-        "catalog": [
-          "canva",
-          "figma",
-          "fetch"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "hallmark",
-          "uncodixfy",
-          "image",
-          "copywriting",
-          "office-theme",
-          "md-hive-sync"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "canva",
-          "why": "Creates, edits and exports designs and brand assets in Canva."
-        },
-        {
-          "id": "figma",
-          "why": "Reads design files, styles and variables."
-        },
-        {
-          "id": "design-md",
-          "why": "Writes the brand kit as a file a coding agent follows."
-        },
-        {
-          "id": "imagemagick",
-          "why": "Resizes and converts assets for each use."
-        }
-      ]
-    },
     "antigravity": {
       "mcpServers": {
         "catalog": [
@@ -172,47 +133,6 @@
         {
           "id": "figma",
           "why": "Reads design files, styles and variables."
-        },
-        {
-          "id": "design-md",
-          "why": "Writes the brand kit as a file a coding agent follows."
-        },
-        {
-          "id": "imagemagick",
-          "why": "Resizes and converts assets for each use."
-        }
-      ]
-    },
-    "claude": {
-      "mcpServers": {
-        "catalog": [
-          "fetch"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "skill:canvas-design",
-          "skill:theme-factory",
-          "skill:pptx",
-          "skill:pdf",
-          "skill:brand-guidelines",
-          "md-hive-sync"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "canva",
-          "why": "Creates, edits and exports designs and brand assets in Canva."
-        },
-        {
-          "id": "figma",
-          "why": "Reads design files, styles and variables."
-        },
-        {
-          "id": "kw-design",
-          "why": "Anthropic design plugin: critique and design systems."
         },
         {
           "id": "design-md",

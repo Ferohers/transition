@@ -113,49 +113,6 @@
         }
       ]
     },
-    "codex": {
-      "mcpServers": {
-        "catalog": [
-          "exa",
-          "github",
-          "fetch",
-          "brave-search"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "community-marketing",
-          "social",
-          "co-marketing",
-          "events",
-          "md-fetch-summarize"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "discord-mcp",
-          "why": "Reads and answers in the Discord server and helps moderate."
-        },
-        {
-          "id": "slack",
-          "why": "Community or partner Slack channels."
-        },
-        {
-          "id": "exa",
-          "why": "Finds mentions across the web."
-        },
-        {
-          "id": "linear",
-          "why": "Passes feedback to product as issues."
-        },
-        {
-          "id": "last30days",
-          "why": "What people said about the product in the last 30 days on Reddit, X and Hacker News."
-        }
-      ]
-    },
     "antigravity": {
       "mcpServers": {
         "catalog": [
@@ -192,49 +149,6 @@
         {
           "id": "linear",
           "why": "Passes feedback to product as issues."
-        }
-      ]
-    },
-    "claude": {
-      "mcpServers": {
-        "catalog": [
-          "github",
-          "fetch",
-          "brave-search"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "skill:internal-comms",
-          "md-fetch-summarize"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "discord-mcp",
-          "why": "Reads and answers in the Discord server and helps moderate."
-        },
-        {
-          "id": "slack",
-          "why": "Community or partner Slack channels."
-        },
-        {
-          "id": "exa",
-          "why": "Finds mentions across the web."
-        },
-        {
-          "id": "linear",
-          "why": "Passes feedback to product as issues."
-        },
-        {
-          "id": "last30days",
-          "why": "What people said about the product in the last 30 days on Reddit, X and Hacker News."
-        },
-        {
-          "id": "typefully-skill",
-          "why": "Drafts and schedules developer relations posts."
         }
       ]
     }

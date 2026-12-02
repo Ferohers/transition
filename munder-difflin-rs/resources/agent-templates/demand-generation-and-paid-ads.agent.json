@@ -125,55 +125,6 @@
         }
       ]
     },
-    "codex": {
-      "mcpServers": {
-        "catalog": [
-          "exa",
-          "fetch",
-          "brave-search",
-          "dbhub"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "ads",
-          "ad-creative",
-          "conversion-tracking",
-          "attribution",
-          "marketing-plan",
-          "cro",
-          "copywriting"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "marketingskills",
-          "why": "Paid ads, landing page and copy skills."
-        },
-        {
-          "id": "google-ads-mcp",
-          "why": "Google Ads campaigns, spend and results."
-        },
-        {
-          "id": "meta-ads-mcp",
-          "why": "Facebook and Instagram ads and insights (community server)."
-        },
-        {
-          "id": "hubspot",
-          "why": "Leads and pipeline from each campaign."
-        },
-        {
-          "id": "google-analytics-mcp",
-          "why": "Landing page traffic and conversions."
-        },
-        {
-          "id": "semrush-mcp",
-          "why": "Paid search competitors and keywords."
-        }
-      ]
-    },
     "antigravity": {
       "mcpServers": {
         "catalog": [
@@ -220,54 +171,6 @@
         {
           "id": "semrush-mcp",
           "why": "Paid search competitors and keywords."
-        }
-      ]
-    },
-    "claude": {
-      "mcpServers": {
-        "catalog": [
-          "fetch",
-          "brave-search",
-          "dbhub"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "skill:canvas-design",
-          "skill:xlsx",
-          "md-fetch-summarize"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "marketingskills",
-          "why": "Paid ads, landing page and copy skills."
-        },
-        {
-          "id": "google-ads-mcp",
-          "why": "Google Ads campaigns, spend and results."
-        },
-        {
-          "id": "meta-ads-mcp",
-          "why": "Facebook and Instagram ads and insights (community server)."
-        },
-        {
-          "id": "hubspot",
-          "why": "Leads and pipeline from each campaign."
-        },
-        {
-          "id": "google-analytics-mcp",
-          "why": "Landing page traffic and conversions."
-        },
-        {
-          "id": "semrush-mcp",
-          "why": "Paid search competitors and keywords."
-        },
-        {
-          "id": "kw-marketing",
-          "why": "Anthropic marketing plugin: campaign plans and performance reports."
         }
       ]
     }

@@ -8,6 +8,7 @@ use axum::{
     routing::{get, post},
 };
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use serde_json::{Value, json};
 use std::{
     path::{Path as FsPath, PathBuf},
@@ -328,6 +329,7 @@ fn capabilities_installed_inner(state: &AppState) -> Json<Value> {
 struct SkillInstallReq {
     url: String,
     name: Option<String>,
+    expected_version: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -342,11 +344,286 @@ struct CapabilityInstallReq {
     entry_id: String,
 }
 
+fn skill_description(skill_md: &FsPath) -> String {
+    let Ok(raw) = std::fs::read_to_string(skill_md) else {
+        return String::new();
+    };
+    let Some(frontmatter) = raw.strip_prefix("---\n").and_then(|s| s.split_once("\n---")) else {
+        return String::new();
+    };
+    let lines = frontmatter.0.lines().collect::<Vec<_>>();
+    let Some(index) = lines.iter().position(|line| line.starts_with("description:")) else {
+        return String::new();
+    };
+    let first = lines[index]["description:".len()..].trim();
+    if matches!(first, "|" | "|-" | ">" | ">-") {
+        return lines[index + 1..]
+            .iter()
+            .take_while(|line| line.starts_with(char::is_whitespace))
+            .map(|line| line.trim())
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
+    first.trim_matches(['"', '\'']).to_string()
+}
+
+fn list_bundled_skills() -> Vec<Value> {
+    let Some(root) = resources_root() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for source in ["skills", "role-skills"] {
+        let dir = root.join(source);
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !path.is_dir() || !md_core::repo_fs::is_safe_id(&name) {
+                continue;
+            }
+            let skill_md = path.join("SKILL.md");
+            if !skill_md.is_file() {
+                continue;
+            }
+            out.push(json!({
+                "name": name,
+                "description": skill_description(&skill_md),
+                "owner": "Munder Difflin",
+                "category": "bundled",
+                "defaultOn": source == "skills",
+                "url": format!("skill://{name}"),
+                "version": skill_revision(&path, None).ok(),
+            }));
+        }
+    }
+    out.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    out.dedup_by(|a, b| a["name"] == b["name"]);
+    out
+}
+
+// Hash paths and bytes in a stable order. The same bounded walk validates
+// source trees, identifies installed content, and stages a complete copy.
+fn skill_revision(src: &FsPath, destination: Option<&FsPath>) -> std::io::Result<String> {
+    fn visit(
+        path: &FsPath,
+        relative: &FsPath,
+        destination: Option<&FsPath>,
+        hash: &mut Sha256,
+        entries: &mut usize,
+        bytes: &mut u64,
+    ) -> std::io::Result<()> {
+        use std::io::{Error, ErrorKind};
+        let metadata = std::fs::symlink_metadata(path)?;
+        *entries += 1;
+        if *entries > 500 || relative.components().count() > 32 {
+            return Err(Error::new(ErrorKind::InvalidData, "Skill exceeds tree limits."));
+        }
+        let name = relative.to_str().ok_or_else(|| {
+            Error::new(ErrorKind::InvalidData, "Skill contains a non-UTF-8 path.")
+        })?;
+        hash.update((name.len() as u64).to_le_bytes());
+        hash.update(name.as_bytes());
+        if metadata.is_dir() {
+            hash.update(b"d");
+            if let Some(dst) = destination {
+                std::fs::create_dir(dst)?;
+            }
+            let mut children = std::fs::read_dir(path)?.collect::<Result<Vec<_>, _>>()?;
+            children.sort_by_key(|entry| entry.file_name());
+            for entry in children {
+                let name = entry.file_name();
+                if name == ".DS_Store" {
+                    continue;
+                }
+                let target = destination.map(|dst| dst.join(&name));
+                visit(&entry.path(), &relative.join(name), target.as_deref(), hash, entries, bytes)?;
+            }
+        } else if metadata.is_file() {
+            use std::io::Read;
+            let remaining = (10 * 1024 * 1024u64).saturating_sub(*bytes);
+            let mut data = Vec::new();
+            std::fs::File::open(path)?.take(remaining + 1).read_to_end(&mut data)?;
+            if data.len() as u64 > remaining {
+                return Err(Error::new(ErrorKind::InvalidData, "Skill exceeds size limit."));
+            }
+            *bytes += data.len() as u64;
+            hash.update(b"f");
+            hash.update((data.len() as u64).to_le_bytes());
+            hash.update(&data);
+            if let Some(dst) = destination {
+                std::fs::write(dst, data)?;
+                std::fs::set_permissions(dst, metadata.permissions())?;
+            }
+        } else {
+            return Err(Error::new(ErrorKind::InvalidData, "Skill contains a symlink or unsupported file."));
+        }
+        Ok(())
+    }
+
+    let mut hash = Sha256::new();
+    visit(src, FsPath::new(""), destination, &mut hash, &mut 0, &mut 0)?;
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+pub(crate) fn bundled_skill_source(resources: &FsPath, id: &str) -> Option<PathBuf> {
+    if !md_core::repo_fs::is_safe_id(id) {
+        return None;
+    }
+    ["skills", "role-skills"].into_iter()
+        .map(|group| resources.join(group).join(id))
+        .find(|path| path.join("SKILL.md").is_file())
+}
+
+async fn skills_catalog() -> Json<Value> {
+    crate::error::run_blocking_json(|| Json(json!({ "skills": list_bundled_skills() }))).await
+}
+
+fn install_bundled_skill(
+    resources: &FsPath,
+    home: &FsPath,
+    id: &str,
+    expected: Option<&str>,
+) -> Result<(PathBuf, String, Option<PathBuf>), String> {
+    let src = bundled_skill_source(resources, id)
+        .ok_or_else(|| "Skill is not present in the bundled catalog.".to_string())?;
+    let skills_root = home.join(".agents").join("skills");
+    std::fs::create_dir_all(&skills_root).map_err(|error| error.to_string())?;
+    let target = skills_root.join(id);
+    let current = match std::fs::symlink_metadata(&target) {
+        Ok(meta) if meta.is_dir() && target.join("SKILL.md").is_file() =>
+            Some(skill_revision(&target, None).map_err(|error| error.to_string())?),
+        Ok(_) => return Err("The install path already exists and is not a skill folder.".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.to_string()),
+    };
+    if let Some(ref current) = current
+        && expected.is_none()
+    {
+        return Ok((target, current.clone(), None));
+    }
+    if expected != current.as_deref() {
+        return Err("The installed skill changed. Refresh and review its version before updating.".into());
+    }
+
+    let staging = skills_root.join(format!(".{id}.install-{}", uuid::Uuid::new_v4()));
+    let result = (|| {
+        let version = skill_revision(&src, Some(&staging)).map_err(|error| error.to_string())?;
+        if current.as_deref() == Some(&version) {
+            return Ok((target, version, None));
+        }
+        let backup = current.as_ref().map(|_| {
+            skills_root.join(format!(".{id}.backup-{}", uuid::Uuid::new_v4()))
+        });
+        if let Some(ref backup) = backup {
+            std::fs::rename(&target, backup).map_err(|error| error.to_string())?;
+        }
+        if let Err(error) = std::fs::rename(&staging, &target) {
+            if let Some(ref backup) = backup
+                && let Err(restore) = std::fs::rename(backup, &target)
+            {
+                return Err(format!("{error}. Restore {} manually: {restore}", backup.display()));
+            }
+            return Err(error.to_string());
+        }
+        Ok((target, version, backup))
+    })();
+    let _ = std::fs::remove_dir_all(&staging);
+    result
+}
+
+// An explicit shared update leaves the old tree as a backup. At launch,
+// advance only mirrors that still match a backed-up revision.
+pub(crate) fn refresh_shared_skill_mirror(source: &FsPath, target: &FsPath) {
+    let Some(root) = source.parent() else { return; };
+    let Some(name) = source.file_name().and_then(|n| n.to_str()) else { return; };
+    let Ok(current) = skill_revision(target, None) else { return; };
+    let Ok(latest) = skill_revision(source, None) else { return; };
+    if current == latest {
+        return;
+    }
+    let prefix = format!(".{name}.backup-");
+    let known = std::fs::read_dir(root).ok().is_some_and(|entries| {
+        entries.flatten().any(|entry| {
+            entry.file_name().to_string_lossy().starts_with(&prefix)
+                && skill_revision(&entry.path(), None).ok().as_deref() == Some(&current)
+        })
+    });
+    if !known {
+        return;
+    }
+    let Some(parent) = target.parent() else { return; };
+    let nonce = uuid::Uuid::new_v4();
+    let staging = parent.join(format!(".{name}.stage-{nonce}"));
+    let backup = parent.join(format!(".{name}.previous-{nonce}"));
+    if skill_revision(source, Some(&staging)).is_ok()
+        && std::fs::rename(target, &backup).is_ok()
+    {
+        if std::fs::rename(&staging, target).is_ok() {
+            let _ = std::fs::remove_dir_all(&backup);
+        } else {
+            let _ = std::fs::rename(&backup, target);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&staging);
+}
+
+async fn skills_local() -> Json<Value> {
+    crate::error::run_blocking_json(|| {
+        let mut out = Vec::new();
+        if let Some(home) = dirs::home_dir() {
+            let managed = home.join(".agents").join("skills");
+            if let Ok(entries) = std::fs::read_dir(&managed) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    let skill_md = path.join("SKILL.md");
+                    if !name.starts_with('.') && path.is_dir() && skill_md.is_file() && md_core::repo_fs::is_safe_id(&name) {
+                        out.push(json!({
+                            "id": format!("shared:{name}"),
+                            "version": skill_revision(&path, None).ok(),
+                            "name": name,
+                            "description": skill_description(&skill_md),
+                            "provider": "shared",
+                            "scope": "user",
+                            "path": path.to_string_lossy(),
+                        }));
+                    }
+                }
+            }
+        }
+        Json(Value::Array(out))
+    })
+    .await
+}
+
 async fn skills_install(
     State(state): State<AppState>,
     Json(req): Json<SkillInstallReq>,
 ) -> Json<Value> {
+    let id = req
+        .url
+        .strip_prefix("skill://")
+        .filter(|id| md_core::repo_fs::is_safe_id(id));
+    let Some(id) = id else {
+        return Json(json!({ "ok": false, "error": "Only bundled skill catalog entries can be installed here." }));
+    };
+    if req.name.as_deref().is_some_and(|name| name != id) {
+        return Json(json!({ "ok": false, "error": "Skill name does not match its catalog id." }));
+    }
+    let Some(resources) = resources_root() else {
+        return Json(json!({ "ok": false, "error": "Bundled skills are unavailable." }));
+    };
+    let Some(home) = dirs::home_dir() else {
+        return Json(json!({ "ok": false, "error": "User home directory is unavailable." }));
+    };
     let mut store = state.config.lock();
+    let (target, version, backup) = match install_bundled_skill(&resources, &home, id, req.expected_version.as_deref()) {
+        Ok(result) => result,
+        Err(error) => return Json(json!({ "ok": false, "error": error })),
+    };
     let cfg = store.read();
     let mut installed = cfg
         .extra
@@ -354,21 +631,21 @@ async fn skills_install(
         .and_then(|v| v.as_array())
         .cloned()
         .unwrap_or_default();
-    let name = req.name.unwrap_or_else(|| req.url.clone());
+    let name = id.to_string();
     if !installed
         .iter()
         .any(|x| x.get("name").and_then(|v| v.as_str()) == Some(&name))
     {
         installed.push(json!({
             "name": name,
-            "url": req.url,
-            "path": format!("skills/{name}"),
+            "url": format!("skill://{id}"),
+            "path": target.to_string_lossy(),
             "scope": "user",
         }));
     }
     match store.update(json!({ "installedSkills": installed })) {
-        Ok(_) => Json(json!({ "ok": true })),
-        Err(e) => Json(json!({ "ok": false, "error": e.to_string() })),
+        Ok(_) => Json(json!({ "ok": true, "path": target, "version": version, "backup": backup, "restartAgents": true })),
+        Err(e) => Json(json!({ "ok": false, "error": format!("Skill files saved, but the office record could not be updated: {e}") })),
     }
 }
 
@@ -376,7 +653,26 @@ async fn skills_uninstall(
     State(state): State<AppState>,
     Json(req): Json<SkillUninstallReq>,
 ) -> Json<Value> {
+    let Some(home) = dirs::home_dir() else {
+        return Json(json!({ "ok": false, "error": "User home directory is unavailable." }));
+    };
+    let root = home.join(".agents").join("skills");
+    let requested = FsPath::new(&req.path);
+    let Some(name) = requested.file_name().and_then(|n| n.to_str()) else {
+        return Json(json!({ "ok": false, "error": "Skill path is invalid." }));
+    };
+    if requested.parent() != Some(root.as_path()) || !md_core::repo_fs::is_safe_id(name) {
+        return Json(json!({ "ok": false, "error": "Only skills installed in the shared .agents/skills folder can be removed here." }));
+    }
     let mut store = state.config.lock();
+    let metadata = match std::fs::symlink_metadata(requested) {
+        Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => metadata,
+        _ => return Json(json!({ "ok": false, "error": "Installed skill folder was not found." })),
+    };
+    let _ = metadata;
+    if let Err(error) = std::fs::remove_dir_all(requested) {
+        return Json(json!({ "ok": false, "error": error.to_string() }));
+    }
     let cfg = store.read();
     let mut installed = cfg
         .extra
@@ -558,10 +854,12 @@ async fn mcp_builtins_list() -> Json<Value> {
     let entries: Vec<Value> = crate::provider_bridges::builtin_mcp_entries()
         .into_iter()
         .map(|(id, url, default_on)| {
+            let version = crate::provider_bridges::builtin_mcp_version(&id);
             json!({
                 "id": id,
                 "url": url,
                 "defaultOn": default_on,
+                "version": version,
                 "transport": if url.is_some() { "http" } else { "stdio" },
             })
         })
@@ -573,6 +871,8 @@ pub(crate) fn catalog_capabilities_router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/catalog/capabilities", get(capabilities_catalog))
         .route("/api/v1/catalog/mcp-builtins", get(mcp_builtins_list))
+        .route("/api/v1/skills/catalog", get(skills_catalog))
+        .route("/api/v1/skills/local", get(skills_local))
         .route(
             "/api/v1/catalog/capabilities/installed",
             post(capabilities_installed),
@@ -585,6 +885,75 @@ pub(crate) fn catalog_capabilities_router() -> Router<AppState> {
 #[cfg(test)]
 mod model_catalog_tests {
     use super::*;
+
+    #[test]
+    fn skill_update_requires_current_revision_and_keeps_previous_tree() {
+        let tmp = std::env::temp_dir().join(format!("md-skill-{}", uuid::Uuid::new_v4()));
+        let resources = tmp.join("resources");
+        let home = tmp.join("home");
+        let source = resources.join("skills/example");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join("SKILL.md"), "# first").unwrap();
+        let (target, first, _) = install_bundled_skill(&resources, &home, "example", None).unwrap();
+        let mirror = tmp.join("mirror/example");
+        std::fs::create_dir_all(mirror.parent().unwrap()).unwrap();
+        skill_revision(&target, Some(&mirror)).unwrap();
+        std::fs::write(source.join("SKILL.md"), "# second").unwrap();
+        assert!(install_bundled_skill(&resources, &home, "example", Some("stale")).is_err());
+        assert_eq!(install_bundled_skill(&resources, &home, "example", None).unwrap().1, first);
+        let (_, second, backup) =
+            install_bundled_skill(&resources, &home, "example", Some(&first)).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(std::fs::read_to_string(backup.unwrap().join("SKILL.md")).unwrap(), "# first");
+        refresh_shared_skill_mirror(&target, &mirror);
+        assert_eq!(std::fs::read_to_string(mirror.join("SKILL.md")).unwrap(), "# second");
+        std::fs::write(mirror.join("SKILL.md"), "# edited locally").unwrap();
+        refresh_shared_skill_mirror(&target, &mirror);
+        assert_eq!(std::fs::read_to_string(mirror.join("SKILL.md")).unwrap(), "# edited locally");
+        std::fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[tokio::test]
+    async fn skill_catalog_and_installed_lists_are_distinct_and_structured() {
+        let Json(catalog) = skills_catalog().await;
+        let skills = catalog["skills"].as_array().unwrap();
+        assert_eq!(skills.len(), 84);
+        assert!(skills.iter().any(|skill| {
+            skill["name"] == "swiftui-pro"
+                && skill["url"] == "skill://swiftui-pro"
+                && skill["description"].as_str().is_some_and(|s| !s.is_empty())
+        }));
+
+        let Json(local) = skills_local().await;
+        assert!(!local.as_array().unwrap().iter().any(|skill| {
+            skill["scope"] == "bundled"
+        }));
+    }
+
+    #[test]
+    fn bundled_skill_install_copies_skill_tree_to_shared_agent_root() {
+        let tmp = std::env::temp_dir().join(format!("md-skill-install-{}", uuid::Uuid::new_v4()));
+        let resources = tmp.join("resources");
+        let home = tmp.join("home");
+        let source = resources.join("role-skills").join("sample-skill");
+        std::fs::create_dir_all(source.join("references")).unwrap();
+        std::fs::write(source.join("SKILL.md"), "---\nname: sample-skill\ndescription: Sample\n---\nBody\n").unwrap();
+        std::fs::write(source.join("references").join("guide.md"), "Guide\n").unwrap();
+
+        let (installed, _, _) = install_bundled_skill(&resources, &home, "sample-skill", None).unwrap();
+        assert_eq!(installed, home.join(".agents/skills/sample-skill"));
+        assert_eq!(
+            std::fs::read_to_string(installed.join("references/guide.md")).unwrap(),
+            "Guide\n"
+        );
+        assert!(install_bundled_skill(&resources, &home, "../sample-skill", None).is_err());
+        assert!(install_bundled_skill(&resources, &home, "missing-skill", None).is_err());
+        assert_eq!(
+            install_bundled_skill(&resources, &home, "sample-skill", None).unwrap().0,
+            installed
+        );
+        std::fs::remove_dir_all(tmp).unwrap();
+    }
 
     #[test]
     fn collect_codex_mcp_servers_reads_toml_http_and_stdio() {

@@ -192,7 +192,11 @@ export function createDiagnosticsStore() {
     state.lastActionMsg = null;
     try {
       const nextCfg = await setAgentSetting(payload);
-      if (nextCfg && !nextCfg.error) state.config = nextCfg;
+      if (!nextCfg || nextCfg.ok === false || nextCfg.error) {
+        throw new Error(nextCfg?.error || "The agent setting could not be saved.");
+      }
+      state.config = nextCfg;
+      state.error = null;
       state.lastActionMsg = successMsg;
       emit();
       void pollFlowQuiet();

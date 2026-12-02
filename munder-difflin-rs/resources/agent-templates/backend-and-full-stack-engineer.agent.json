@@ -122,49 +122,6 @@
         }
       ]
     },
-    "codex": {
-      "mcpServers": {
-        "catalog": [
-          "context7",
-          "github",
-          "dbhub",
-          "git",
-          "filesystem"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "rust-anything",
-          "md-audit",
-          "md-hive-sync",
-          "c-bounds-safety"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "addyosmani-agent-skills",
-          "why": "Senior practice through a change: spec, small steps, test first, review."
-        },
-        {
-          "id": "sentry",
-          "why": "Reads the errors and traces behind a bug."
-        },
-        {
-          "id": "serena",
-          "why": "Finds and edits code by symbol in any language with a language server."
-        },
-        {
-          "id": "gh",
-          "why": "GitHub from the terminal for the same work in scripts."
-        },
-        {
-          "id": "ast-grep",
-          "why": "Safe structural search and rewrite for large edits."
-        }
-      ]
-    },
     "antigravity": {
       "mcpServers": {
         "catalog": [
@@ -197,57 +154,6 @@
         {
           "id": "serena",
           "why": "Finds and edits code by symbol in any language with a language server."
-        },
-        {
-          "id": "gh",
-          "why": "GitHub from the terminal for the same work in scripts."
-        },
-        {
-          "id": "ast-grep",
-          "why": "Safe structural search and rewrite for large edits."
-        }
-      ]
-    },
-    "claude": {
-      "mcpServers": {
-        "catalog": [
-          "context7",
-          "github",
-          "dbhub"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "md-audit",
-          "md-hive-sync"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "addyosmani-agent-skills",
-          "why": "Senior practice through a change: spec, small steps, test first, review."
-        },
-        {
-          "id": "sentry",
-          "why": "Reads the errors and traces behind a bug."
-        },
-        {
-          "id": "serena",
-          "why": "Finds and edits code by symbol in any language with a language server."
-        },
-        {
-          "id": "feature-dev",
-          "why": "Walks a feature from reading the code to design and review."
-        },
-        {
-          "id": "pr-review-toolkit",
-          "why": "Six focused reviewers for a pull request: tests, errors, types and more."
-        },
-        {
-          "id": "commit-commands",
-          "why": "Commit, push and open the pull request with a written message."
         },
         {
           "id": "gh",

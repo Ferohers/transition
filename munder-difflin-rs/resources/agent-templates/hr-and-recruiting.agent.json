@@ -112,47 +112,6 @@
         }
       ]
     },
-    "codex": {
-      "mcpServers": {
-        "catalog": [
-          "time",
-          "fetch",
-          "brave-search"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "prospecting",
-          "cold-email",
-          "copywriting",
-          "md-fetch-summarize"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "workable-mcp",
-          "why": "Jobs, candidates and stages when the ATS is Workable."
-        },
-        {
-          "id": "dice-mcp",
-          "why": "Public tech job listings to compare a job post."
-        },
-        {
-          "id": "google-calendar",
-          "why": "Interview scheduling."
-        },
-        {
-          "id": "calendly-mcp",
-          "why": "Booking links for screens."
-        },
-        {
-          "id": "google-gmail",
-          "why": "Candidate threads."
-        }
-      ]
-    },
     "antigravity": {
       "mcpServers": {
         "catalog": [
@@ -191,49 +150,6 @@
         {
           "id": "google-gmail",
           "why": "Candidate threads."
-        }
-      ]
-    },
-    "claude": {
-      "mcpServers": {
-        "catalog": [
-          "time",
-          "fetch"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "skill:docx",
-          "skill:pdf",
-          "skill:xlsx"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "workable-mcp",
-          "why": "Jobs, candidates and stages when the ATS is Workable."
-        },
-        {
-          "id": "dice-mcp",
-          "why": "Public tech job listings to compare a job post."
-        },
-        {
-          "id": "google-calendar",
-          "why": "Interview scheduling."
-        },
-        {
-          "id": "calendly-mcp",
-          "why": "Booking links for screens."
-        },
-        {
-          "id": "google-gmail",
-          "why": "Candidate threads."
-        },
-        {
-          "id": "kw-human-resources",
-          "why": "Anthropic HR plugin: recruiting, onboarding, reviews, policy."
         }
       ]
     }

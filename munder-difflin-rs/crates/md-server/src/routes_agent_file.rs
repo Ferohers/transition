@@ -107,7 +107,11 @@ async fn agent_file_plan(
             .agent_id
             .as_deref()
             .and_then(|id| find_agent_card(&state, id))
-            .and_then(|c| c.get("provider").and_then(|v| v.as_str()).map(ToString::to_string))
+            .and_then(|c| {
+                c.get("provider")
+                    .and_then(|v| v.as_str())
+                    .map(ToString::to_string)
+            })
         {
             resolved = resolve_agent_file_for_provider(&req.file, &prov);
             &resolved
@@ -128,7 +132,12 @@ async fn agent_file_apply(
         if !is_safe_id(&req.agent_id) {
             return Json(json!({ "ok": false, "error": "invalid agentId" }));
         }
-        Json(apply_agent_file_sync(&state, &req.agent_id, &req.file, &req.accept))
+        Json(apply_agent_file_sync(
+            &state,
+            &req.agent_id,
+            &req.file,
+            &req.accept,
+        ))
     })
     .await
 }
@@ -141,7 +150,7 @@ pub(crate) fn apply_agent_file_sync(
 ) -> Value {
     let accepted: HashSet<String> = accept.iter().cloned().collect();
     let mut applied = Vec::new();
-    let skipped: Vec<String> = Vec::new();
+    let mut skipped = Vec::new();
     let mut card = Map::new();
     let mut next_start = false;
 
@@ -211,9 +220,10 @@ pub(crate) fn apply_agent_file_sync(
     }
 
     if accepted.contains("cardNotes:note")
-        && let Some(note) = file
-            .get("cardNotes")
-            .and_then(|v| v.as_str().or_else(|| v.get("note").and_then(|n| n.as_str())))
+        && let Some(note) = file.get("cardNotes").and_then(|v| {
+            v.as_str()
+                .or_else(|| v.get("note").and_then(|n| n.as_str()))
+        })
     {
         card.insert("note".to_string(), Value::String(note.to_string()));
         applied.push("cardNotes:note".to_string());
@@ -239,18 +249,23 @@ pub(crate) fn apply_agent_file_sync(
             .and_then(|v| v.as_object())
             .cloned()
             .unwrap_or_default();
+        let builtins = crate::provider_bridges::builtin_mcp_entries();
         for id in &mcp_ids {
-            if let Some(name) = id.strip_prefix("mcp:catalog:") {
-                mine.insert(name.to_string(), Value::Bool(true));
-                applied.push(id.clone());
-            } else if let Some(rest) = id.strip_prefix("mcp:custom:") {
-                let name = rest.split_once(':').map(|(_, n)| n).unwrap_or(rest);
-                mine.insert(name.to_string(), Value::Bool(true));
-                applied.push(id.clone());
+            match id.strip_prefix("mcp:catalog:") {
+                Some(name) if builtins.iter().any(|(key, _, _)| key == name) => {
+                    mine.insert(name.to_string(), Value::Bool(true));
+                    applied.push(id.clone());
+                }
+                _ => skipped.push(json!({
+                    "id": id,
+                    "reason": "Configure this server directly in the provider before use."
+                })),
             }
         }
         all_mcp.insert(agent_id.to_string(), Value::Object(mine));
-        let _ = cfg_store.update(json!({ "agentMcp": all_mcp }));
+        if let Err(error) = cfg_store.update(json!({ "agentMcp": all_mcp })) {
+            return json!({ "ok": false, "error": error.to_string() });
+        }
     }
 
     // Apply skills into config.agentSkills[agentId] & clear from agentSkillsOff
@@ -295,9 +310,26 @@ pub(crate) fn apply_agent_file_sync(
         for id in &skill_ids {
             let name = id
                 .strip_prefix("skill:catalog:")
-                .or_else(|| id.strip_prefix("skill:custom:").and_then(|r| r.split_once(':').map(|(_, n)| n)))
+                .or_else(|| {
+                    id.strip_prefix("skill:custom:")
+                        .and_then(|r| r.split_once(':').map(|(_, n)| n))
+                })
                 .unwrap_or(id.as_str())
                 .to_string();
+            let name = name.strip_prefix("skill:").unwrap_or(&name).to_owned();
+            let bundled = crate::routes_catalog::resources_root().is_some_and(|root| {
+                crate::routes_catalog_capabilities::bundled_skill_source(&root, &name).is_some()
+            });
+            let shared = is_safe_id(&name) && dirs::home_dir().is_some_and(|home| {
+                home.join(".agents/skills").join(&name).join("SKILL.md").is_file()
+            });
+            if !bundled && !shared {
+                skipped.push(json!({
+                    "id": id,
+                    "reason": "This skill is not bundled. Install it in the provider separately."
+                }));
+                continue;
+            }
             if !mine.contains(&name) {
                 mine.push(name.clone());
             }
@@ -306,15 +338,18 @@ pub(crate) fn apply_agent_file_sync(
         }
         all_skills.insert(agent_id.to_string(), json!(mine));
         all_off.insert(agent_id.to_string(), json!(off_mine));
-        let _ = cfg_store.update(json!({ "agentSkills": all_skills, "agentSkillsOff": all_off }));
+        if let Err(error) = cfg_store.update(json!({ "agentSkills": all_skills, "agentSkillsOff": all_off })) {
+            return json!({ "ok": false, "error": error.to_string() });
+        }
     }
 
     // Apply memories into hive/agents/<id>/memory.md
     if accepted.contains("memories:content")
         && let Some(home) = state.harness_home()
-        && let Some(content) = file
-            .get("memories")
-            .and_then(|v| v.as_str().or_else(|| v.get("content").and_then(|c| c.as_str())))
+        && let Some(content) = file.get("memories").and_then(|v| {
+            v.as_str()
+                .or_else(|| v.get("content").and_then(|c| c.as_str()))
+        })
         && memory::write_agent_memory(&home, agent_id, content).is_ok()
     {
         applied.push("memories:content".to_string());
@@ -378,7 +413,11 @@ fn agent_file_export_inner(state: &AppState, req: AgentFileExportReq) -> Json<Va
         .to_string();
     let cfg = state.config.lock().read();
     let parts: Vec<String> = if req.parts.is_empty() {
-        vec!["configs".to_string(), "mcpServers".to_string(), "skills".to_string()]
+        vec![
+            "configs".to_string(),
+            "mcpServers".to_string(),
+            "skills".to_string(),
+        ]
     } else {
         req.parts.clone()
     };
@@ -404,12 +443,24 @@ fn agent_file_export_inner(state: &AppState, req: AgentFileExportReq) -> Json<Va
         if let Some(r) = agent.get("description").or_else(|| agent.get("role")) {
             c.insert("role".to_string(), r.clone());
         }
-        for k in ["goal", "character", "accent", "provider", "model", "capabilities", "isolate"] {
+        for k in [
+            "goal",
+            "character",
+            "accent",
+            "provider",
+            "model",
+            "capabilities",
+            "isolate",
+        ] {
             if let Some(v) = agent.get(k) {
                 c.insert(k.to_string(), v.clone());
             }
         }
-        if let Some(tl) = cfg.extra.get("tokenLimits").and_then(|m| m.get(&req.agent_id)) {
+        if let Some(tl) = cfg
+            .extra
+            .get("tokenLimits")
+            .and_then(|m| m.get(&req.agent_id))
+        {
             c.insert("tokenLimit".to_string(), tl.clone());
         }
         out.insert("configs".to_string(), Value::Object(c));
@@ -427,7 +478,10 @@ fn agent_file_export_inner(state: &AppState, req: AgentFileExportReq) -> Json<Va
                     .collect()
             })
             .unwrap_or_default();
-        out.insert("mcpServers".to_string(), json!({ "catalog": cat, "custom": [] }));
+        out.insert(
+            "mcpServers".to_string(),
+            json!({ "catalog": cat, "custom": [] }),
+        );
     }
     if parts.iter().any(|p| p == "skills") {
         let mut cat: Vec<String> = cfg
@@ -448,7 +502,10 @@ fn agent_file_export_inner(state: &AppState, req: AgentFileExportReq) -> Json<Va
                 }
             }
         }
-        out.insert("skills".to_string(), json!({ "catalog": cat, "custom": [] }));
+        out.insert(
+            "skills".to_string(),
+            json!({ "catalog": cat, "custom": [] }),
+        );
     }
     if parts.iter().any(|p| p == "memories")
         && let Some(home) = state.harness_home()
@@ -531,10 +588,7 @@ async fn template_save(
     .await
 }
 
-async fn template_remove(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Json<Value> {
+async fn template_remove(State(state): State<AppState>, Path(id): Path<String>) -> Json<Value> {
     crate::error::run_blocking_json(move || {
         if !is_safe_id(&id) {
             return Json(json!({ "ok": false, "error": "invalid template id" }));
@@ -654,7 +708,8 @@ async fn agent_apply_role(
         let Some(tpl) = crate::routes_catalog::read_template_file(&state, tid) else {
             return Json(json!({ "ok": false, "error": "template not found" }));
         };
-        let mut out = apply_role_to_agent_sync(&state, &req.agent_id, &tpl, req.provider.as_deref());
+        let mut out =
+            apply_role_to_agent_sync(&state, &req.agent_id, &tpl, req.provider.as_deref());
         if let Some(obj) = out.as_object_mut() {
             obj.insert("templateId".to_string(), json!(tid));
         }
@@ -684,7 +739,7 @@ mod tests {
     use std::collections::HashMap;
 
     #[test]
-    fn all_36_predefined_roles_have_valid_opencode_codex_agy_profiles() {
+    fn all_36_predefined_roles_have_valid_opencode_and_agy_profiles() {
         let root = crate::routes_catalog::resources_root().expect("resources root");
         let tpl_dir = root.join("agent-templates");
         let builtin_ids: HashSet<String> = crate::provider_bridges::builtin_mcp_entries()
@@ -710,16 +765,30 @@ mod tests {
                 .and_then(|v| v.as_object())
                 .unwrap_or_else(|| panic!("{fname}: missing profiles object"));
 
-            for engine in ["opencode", "codex", "antigravity", "claude"] {
-                assert!(profiles.contains_key(engine), "{fname}: missing profile '{engine}'");
+            for engine in ["opencode", "antigravity"] {
+                assert!(
+                    profiles.contains_key(engine),
+                    "{fname}: missing profile '{engine}'"
+                );
             }
+            assert!(
+                !profiles.contains_key("codex"),
+                "{fname}: Codex profile is still available"
+            );
+            assert!(
+                !profiles.contains_key("claude"),
+                "{fname}: Claude profile is still available"
+            );
 
-            for engine in ["opencode", "codex", "antigravity"] {
+            for engine in ["opencode", "antigravity"] {
                 let resolved = resolve_agent_file_for_provider(&doc, engine);
                 let mcps = resolved["mcpServers"]["catalog"]
                     .as_array()
                     .unwrap_or_else(|| panic!("{fname}/{engine}: missing mcpServers.catalog"));
-                assert!(!mcps.is_empty(), "{fname}/{engine}: empty mcpServers.catalog");
+                assert!(
+                    !mcps.is_empty(),
+                    "{fname}/{engine}: empty mcpServers.catalog"
+                );
                 for m in mcps {
                     let mid = m.as_str().unwrap();
                     assert!(
@@ -781,12 +850,13 @@ mod tests {
         let db = md_db::PersistStore::open(data_dir.join("harness.db")).unwrap();
         let pty = md_pty::manager::PtyManager::new();
         let submitter = md_pty::submitter::PtySubmitter::new(pty.clone());
-        let control =
-            std::sync::Arc::new(parking_lot::Mutex::new(md_hive::control::ControlRegistry::new()));
-        let breaker =
-            std::sync::Arc::new(parking_lot::Mutex::new(md_hive::breaker::CircuitBreaker::new()));
-        let hooks =
-            md_hive::hooks::HookEngine::new(control.clone(), breaker.clone(), "tok".into());
+        let control = std::sync::Arc::new(parking_lot::Mutex::new(
+            md_hive::control::ControlRegistry::new(),
+        ));
+        let breaker = std::sync::Arc::new(parking_lot::Mutex::new(
+            md_hive::breaker::CircuitBreaker::new(),
+        ));
+        let hooks = md_hive::hooks::HookEngine::new(control.clone(), breaker.clone(), "tok".into());
         let (events_tx, _) = tokio::sync::broadcast::channel(16);
         let state = AppState {
             opencode_ui_flag: None,
@@ -796,7 +866,9 @@ mod tests {
             data_dir: data_dir.clone(),
             config: std::sync::Arc::new(parking_lot::Mutex::new(config)),
             db: std::sync::Arc::new(parking_lot::Mutex::new(db)),
-            roster: std::sync::Arc::new(parking_lot::Mutex::new(md_hive::roster::RosterStore::new())),
+            roster: std::sync::Arc::new(parking_lot::Mutex::new(
+                md_hive::roster::RosterStore::new(),
+            )),
             hive: std::sync::Arc::new(parking_lot::Mutex::new(md_hive::manager::HiveManager::new(
                 Some(home_dir.clone()),
             ))),
@@ -859,9 +931,9 @@ mod tests {
             saved_at: None,
             selected_id: None,
             agents: vec![json!({
-                "id": "codex-designer",
+                "id": "opencode-designer",
                 "name": "Brand Designer",
-                "provider": "codex",
+                "provider": "opencode",
                 "cwd": home_dir,
             })],
             archived: vec![],
@@ -873,18 +945,17 @@ mod tests {
         let tpl_path = crate::routes_catalog::resources_root()
             .unwrap()
             .join("agent-templates/brand-and-graphic-designer.agent.json");
-        let tpl: Value =
-            serde_json::from_str(&std::fs::read_to_string(tpl_path).unwrap()).unwrap();
+        let tpl: Value = serde_json::from_str(&std::fs::read_to_string(tpl_path).unwrap()).unwrap();
 
-        let res = apply_role_to_agent_sync(&state, "codex-designer", &tpl, None);
+        let res = apply_role_to_agent_sync(&state, "opencode-designer", &tpl, None);
         assert_eq!(res["ok"], true);
-        assert_eq!(res["provider"], "codex");
+        assert_eq!(res["provider"], "opencode");
         assert_eq!(res["nextStart"], true);
 
         let cfg = state.config.lock().read();
-        assert_eq!(cfg.extra["agentMcp"]["codex-designer"]["canva"], true);
-        assert_eq!(cfg.extra["agentMcp"]["codex-designer"]["figma"], true);
-        let skills = cfg.extra["agentSkills"]["codex-designer"]
+        assert_eq!(cfg.extra["agentMcp"]["opencode-designer"]["canva"], true);
+        assert_eq!(cfg.extra["agentMcp"]["opencode-designer"]["figma"], true);
+        let skills = cfg.extra["agentSkills"]["opencode-designer"]
             .as_array()
             .unwrap()
             .iter()

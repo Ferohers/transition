@@ -105,45 +105,6 @@
         }
       ]
     },
-    "codex": {
-      "mcpServers": {
-        "catalog": [
-          "figma",
-          "canva",
-          "playwright",
-          "chrome-devtools",
-          "fetch"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "hallmark",
-          "uncodixfy",
-          "make-interfaces-feel-better",
-          "onboarding",
-          "signup",
-          "paywalls",
-          "cro",
-          "md-hive-sync"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "figma",
-          "why": "Reads and writes design files."
-        },
-        {
-          "id": "drawio-mcp",
-          "why": "Flow diagrams."
-        },
-        {
-          "id": "impeccable",
-          "why": "Audits and polishes an interface."
-        }
-      ]
-    },
     "antigravity": {
       "mcpServers": {
         "catalog": [
@@ -176,47 +137,6 @@
         {
           "id": "drawio-mcp",
           "why": "Flow diagrams."
-        },
-        {
-          "id": "impeccable",
-          "why": "Audits and polishes an interface."
-        }
-      ]
-    },
-    "claude": {
-      "mcpServers": {
-        "catalog": [
-          "playwright",
-          "chrome-devtools",
-          "fetch"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "skill:web-artifacts-builder",
-          "skill:canvas-design",
-          "md-fetch-summarize",
-          "md-hive-sync"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "figma",
-          "why": "Reads and writes design files."
-        },
-        {
-          "id": "drawio-mcp",
-          "why": "Flow diagrams."
-        },
-        {
-          "id": "kw-design",
-          "why": "Anthropic design plugin: critique, UX writing, accessibility, handoff."
-        },
-        {
-          "id": "frontend-design",
-          "why": "Visual design guidance for interfaces."
         },
         {
           "id": "impeccable",

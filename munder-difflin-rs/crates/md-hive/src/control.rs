@@ -61,6 +61,15 @@ struct HeldTool {
     decision: Option<ApprovalDecision>,
 }
 
+pub(crate) fn is_mcp_tool(tool: &str) -> bool {
+    let name = tool.trim().to_ascii_lowercase();
+    name.starts_with("mcp_") || matches!(
+        name.as_str(),
+        "call_mcp_tool" | "list_mcp_resources" | "read_mcp_resource"
+            | "opencode_list_mcp_resources" | "opencode_read_mcp_resource"
+    )
+}
+
 fn tool_group(tool: &str) -> Option<&'static str> {
     match tool {
         "bash" | "shell" => Some("shell"),
@@ -297,6 +306,12 @@ impl ControlRegistry {
     }
 
     pub fn tool_decision(&self, id: &str, tool: &str) -> ToolDecision {
+        if id == "god" && is_mcp_tool(tool) {
+            return ToolDecision {
+                deny: true,
+                reason: Some("Delegate MCP work to a specialist or temp with the required server.".into()),
+            };
+        }
         let Some(c) = self.map.get(id) else {
             return ToolDecision {
                 deny: false,

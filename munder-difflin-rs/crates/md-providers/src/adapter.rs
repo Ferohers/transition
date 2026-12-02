@@ -93,10 +93,7 @@ impl CliCommandSpec {
 }
 
 /// Returns capabilities tailored to the provider and its probed CLI version.
-pub fn capabilities_for(
-    provider: &str,
-    version: Option<&ProviderVersion>,
-) -> ProviderCapabilities {
+pub fn capabilities_for(provider: &str, version: Option<&ProviderVersion>) -> ProviderCapabilities {
     let norm = provider.trim().to_ascii_lowercase();
     let canonical = ProviderKind::parse(&norm)
         .map(|k| k.as_str().to_string())
@@ -132,6 +129,7 @@ pub fn capabilities_for(
                 },
                 global_skill_dirs: vec![
                     "~/.config/opencode/skills".to_string(),
+                    "~/.claude/skills".to_string(),
                     "~/.agents/skills".to_string(),
                 ],
                 agent_skill_subpath: Some(".opencode/skills".to_string()),
@@ -169,7 +167,7 @@ pub fn capabilities_for(
         "antigravity" => ProviderCapabilities {
             id: "antigravity".to_string(),
             binary: "agy".to_string(),
-            display_name: "Antigravity".to_string(),
+            display_name: "Agy".to_string(),
             detected_version: version.cloned(),
             supports_hooks: true,
             supports_blocking_stop: true,
@@ -224,7 +222,13 @@ pub fn capabilities_for(
         },
         other => {
             let (binary, display_name, compact, clear, compact_focus) = match other {
-                "gemini" => ("gemini", "Gemini CLI", Some("/compress"), Some("/clear"), false),
+                "gemini" => (
+                    "gemini",
+                    "Gemini CLI",
+                    Some("/compress"),
+                    Some("/clear"),
+                    false,
+                ),
                 "qwen" => ("qwen", "Qwen", Some("/compress"), Some("/clear"), true),
                 "grok" => ("grok", "Grok Build", Some("/compact"), Some("/new"), false),
                 "kimi" => ("kimi", "Kimi", Some("/compact"), Some("/clear"), true),
@@ -263,8 +267,7 @@ pub fn capabilities_for(
                 } else {
                     vec!["~/.agents/skills".to_string()]
                 },
-                agent_skill_subpath: (other == "gemini")
-                    .then(|| ".gemini-hive/skills".to_string()),
+                agent_skill_subpath: (other == "gemini").then(|| ".gemini-hive/skills".to_string()),
             }
         }
     }
@@ -298,7 +301,7 @@ pub fn expand_provider_skill_dirs(user_home: &Path, provider: &str) -> Vec<PathB
 /// Returns all distinct user-level skill directories across known providers under `user_home`.
 pub fn all_user_skill_dirs(user_home: &Path) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    for provider in ["codex", "antigravity", "claude", "opencode", "gemini"] {
+    for provider in ["antigravity", "agy", "opencode"] {
         for path in expand_provider_skill_dirs(user_home, provider) {
             if !dirs.contains(&path) {
                 dirs.push(path);
@@ -314,7 +317,10 @@ pub fn default_cli_command(provider: &str, model: Option<&str>) -> CliCommandSpe
     if caps.id == "opencode" {
         args.push("--auto".to_string());
     }
-    if let Some(m) = model.map(str::trim).filter(|s| !s.is_empty())
+    // OpenCode v2 accepts --model only on `opencode run`; the interactive TUI
+    // reads its model from config. The office agent uses that TUI command.
+    if caps.id != "opencode"
+        && let Some(m) = model.map(str::trim).filter(|s| !s.is_empty())
         && let Some(flag) = caps.model_flag
     {
         args.push(flag);
@@ -365,7 +371,12 @@ fn cli_option_name(token: &str) -> &str {
 
 /// Applies non-interactive / auto-approval flags for supported provider binaries when `auto_mode`
 /// is enabled and the caller did not supply explicit approval/sandbox overrides.
-pub fn apply_auto_mode_flags(provider: &str, command: &str, args: &mut Vec<String>, auto_mode: bool) {
+pub fn apply_auto_mode_flags(
+    provider: &str,
+    command: &str,
+    args: &mut Vec<String>,
+    auto_mode: bool,
+) {
     let bin = Path::new(command.trim())
         .file_name()
         .and_then(|n| n.to_str())
@@ -382,7 +393,11 @@ pub fn apply_auto_mode_flags(provider: &str, command: &str, args: &mut Vec<Strin
     }
     if provider == "opencode" {
         if auto_mode {
-            if !args.iter().take_while(|a| a.as_str() != "--").any(|a| cli_option_name(a) == "--auto") {
+            if !args
+                .iter()
+                .take_while(|a| a.as_str() != "--")
+                .any(|a| cli_option_name(a) == "--auto")
+            {
                 args.push("--auto".to_string());
             }
         } else {
@@ -434,30 +449,26 @@ pub fn configured_office_provider(
     cfg_extra: &Map<String, Value>,
     registry_agents: Option<&Map<String, Value>>,
 ) -> Option<String> {
-    cfg_extra
-        .get("godProvider")
-        .or_else(|| cfg_extra.get("defaultProvider"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| {
-            ProviderKind::parse(s)
-                .map(|k| k.as_str().to_string())
-                .unwrap_or_else(|| s.to_string())
-        })
-        .or_else(|| {
-            registry_agents
-                .and_then(|agents| agents.get("god"))
-                .and_then(|g| g.get("provider"))
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(|s| {
-                    ProviderKind::parse(s)
-                        .map(|k| k.as_str().to_string())
-                        .unwrap_or_else(|| s.to_string())
-                })
-        })
+    [
+        cfg_extra
+            .get("godProvider")
+            .or_else(|| cfg_extra.get("defaultProvider"))
+            .and_then(Value::as_str),
+        registry_agents
+            .and_then(|agents| agents.get("god"))
+            .and_then(|g| g.get("provider"))
+            .and_then(Value::as_str),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::trim)
+    .filter(|provider| {
+        matches!(
+            ProviderKind::parse(provider),
+            Some(ProviderKind::OpenCode | ProviderKind::Antigravity)
+        )
+    })
+    .find_map(|provider| ProviderKind::parse(provider).map(|kind| kind.as_str().to_string()))
 }
 
 /// Explicit resolution chain for any agent's provider:
@@ -515,18 +526,13 @@ pub struct ProviderRegistry {
 }
 
 impl ProviderRegistry {
-    /// Probes known provider CLIs (`opencode`, `codex`, `agy`, `claude`) on `PATH` once.
+    /// Probes the two supported office engines (`opencode`, `agy`) on `PATH` once.
     pub fn probe_installed<F>(mut resolve_bin: F) -> Self
     where
         F: FnMut(&str) -> Option<String>,
     {
         let mut reg = Self::default();
-        for (provider, bin) in [
-            ("opencode", "opencode"),
-            ("codex", "codex"),
-            ("antigravity", "agy"),
-            ("claude", "claude"),
-        ] {
+        for (provider, bin) in [("opencode", "opencode"), ("antigravity", "agy")] {
             let Some(exe) = resolve_bin(bin) else {
                 continue;
             };
@@ -556,13 +562,13 @@ impl ProviderRegistry {
     }
 
     pub fn first_installed(&self) -> Option<&'static str> {
-        ["opencode", "codex", "antigravity", "claude"]
+        ["opencode", "antigravity"]
             .into_iter()
             .find(|&candidate| self.versions.contains_key(candidate))
     }
 
     pub fn all_capabilities(&self) -> Vec<ProviderCapabilities> {
-        ["opencode", "codex", "antigravity", "claude"]
+        ["opencode", "antigravity"]
             .into_iter()
             .map(|id| self.capabilities(id))
             .collect()
@@ -629,6 +635,13 @@ mod tests {
             resolve_provider_chain(None, "missing", None, Some(&cfg)),
             None
         );
+        let legacy_default = serde_json::json!({"godProvider": "codex"});
+        assert_eq!(
+            configured_office_provider(legacy_default.as_object().unwrap(), None),
+            None
+        );
+        assert!(crate::is_supported_office_provider("agy"));
+        assert!(!crate::is_supported_office_provider("claude"));
     }
 
     #[test]
@@ -641,7 +654,11 @@ mod tests {
         let codex = capabilities_for("codex", parse_version_output("0.172.0").as_ref());
         assert_eq!(codex.mcp_format, "codex_toml");
         assert!(codex.supports_blocking_stop);
-        assert!(codex.structured_run_args.contains(&"--dangerously-bypass-hook-trust".to_string()));
+        assert!(
+            codex
+                .structured_run_args
+                .contains(&"--dangerously-bypass-hook-trust".to_string())
+        );
 
         let agy = capabilities_for("agy", parse_version_output("1.5.20").as_ref());
         assert_eq!(agy.id, "antigravity");
@@ -670,23 +687,23 @@ mod tests {
     #[test]
     fn skill_dirs_and_agent_subpath_cover_all_supported_providers() {
         let home = Path::new("/tmp/test-home");
-        let codex_dirs = expand_provider_skill_dirs(home, "codex");
-        assert_eq!(
-            codex_dirs,
-            vec![home.join(".codex/skills"), home.join(".agents/skills")]
-        );
+        let opencode_dirs = expand_provider_skill_dirs(home, "opencode");
+        assert!(opencode_dirs.contains(&home.join(".config/opencode/skills")));
+        assert!(opencode_dirs.contains(&home.join(".claude/skills")));
+        assert!(opencode_dirs.contains(&home.join(".agents/skills")));
         let all = all_user_skill_dirs(home);
         for expected in [
-            ".codex/skills",
             ".agents/skills",
             ".claude/skills",
             ".config/opencode/skills",
-            ".gemini/skills",
+            ".gemini/config/skills",
         ] {
             assert!(all.contains(&home.join(expected)), "missing {expected}");
         }
         assert_eq!(
-            capabilities_for("gemini", None).agent_skill_subpath.as_deref(),
+            capabilities_for("gemini", None)
+                .agent_skill_subpath
+                .as_deref(),
             Some(".gemini-hive/skills")
         );
     }

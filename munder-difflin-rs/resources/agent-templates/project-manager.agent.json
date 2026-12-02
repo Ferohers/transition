@@ -122,52 +122,6 @@
         }
       ]
     },
-    "codex": {
-      "mcpServers": {
-        "catalog": [
-          "atlassian",
-          "fireflies",
-          "time",
-          "sequential-thinking"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "md-hive-sync",
-          "launch",
-          "temporal",
-          "md-fetch-summarize"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "atlassian",
-          "why": "Jira and Confluence."
-        },
-        {
-          "id": "linear",
-          "why": "Issues and projects in Linear."
-        },
-        {
-          "id": "asana-mcp",
-          "why": "Tasks and projects in Asana."
-        },
-        {
-          "id": "google-calendar",
-          "why": "Milestones and meetings."
-        },
-        {
-          "id": "slack",
-          "why": "Status and reminders."
-        },
-        {
-          "id": "fireflies",
-          "why": "Meeting notes to actions."
-        }
-      ]
-    },
     "antigravity": {
       "mcpServers": {
         "catalog": [
@@ -211,53 +165,6 @@
         {
           "id": "fireflies",
           "why": "Meeting notes to actions."
-        }
-      ]
-    },
-    "claude": {
-      "mcpServers": {
-        "catalog": [
-          "time",
-          "sequential-thinking"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "skill:internal-comms",
-          "skill:xlsx",
-          "skill:docx"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "atlassian",
-          "why": "Jira and Confluence."
-        },
-        {
-          "id": "linear",
-          "why": "Issues and projects in Linear."
-        },
-        {
-          "id": "asana-mcp",
-          "why": "Tasks and projects in Asana."
-        },
-        {
-          "id": "google-calendar",
-          "why": "Milestones and meetings."
-        },
-        {
-          "id": "slack",
-          "why": "Status and reminders."
-        },
-        {
-          "id": "fireflies",
-          "why": "Meeting notes to actions."
-        },
-        {
-          "id": "kw-productivity",
-          "why": "Anthropic plugin for tasks and planning."
         }
       ]
     }

@@ -944,7 +944,7 @@ const AGENT_PROVIDER_PRESETS = [
   },
   {
     id: "antigravity",
-    label: "Antigravity · Gemini",
+    label: "Agy",
     defaultCommand: "agy",
     commandGroups: [],
     autoModeFlag: "--dangerously-skip-permissions",
@@ -1060,7 +1060,7 @@ const AGENT_PROVIDER_PRESETS = [
     // in opencode.db (SQLite), not a file per session, so resumeStore.ts has
     // no spec for it: the recorded id is attached unchecked.
     resumeFlag: "--session",
-    installCommand: "npm install -g opencode-ai@latest",
+    installCommand: "npm install -g @opencode/cli@2.4.3",
     // trusted, hardcoded
     // Node-free installers, for the rung that runs when npm is absent AND no Node
     // installer could be resolved (offline / unsupported platform) — until now
@@ -1262,7 +1262,7 @@ const AGENT_PROVIDER_PRESETS = [
     canReceiveInbox: false
     // no inbox-drain path → mail bounces to the god
   }
-];
+].filter((provider) => provider.id === "opencode" || provider.id === "antigravity");
 let _providerReg = null;
 function getProviderReg() {
   if (!_providerReg) {
@@ -2603,34 +2603,12 @@ const modelCatalog = {
   providers
 };
 const ENGINE_NAME = {
-  claude: "Claude Code",
-  codex: "Codex",
-  grok: "Grok",
-  kimi: "Kimi Code",
-  gemini: "Gemini CLI",
-  antigravity: "Antigravity",
-  qwen: "Qwen",
+  antigravity: "Agy",
   opencode: "OpenCode",
-  crush: "Crush",
-  pi: "Pi",
-  copilot: "Copilot",
-  cursor: "Cursor",
-  custom: "Custom"
 };
 const ENGINE_MONOGRAM = {
-  claude: "Cl",
-  codex: "Cx",
-  grok: "Gr",
-  kimi: "Ki",
-  gemini: "Ge",
   antigravity: "Ag",
-  qwen: "Qw",
-  opencode: "Oc",
-  crush: "Cr",
-  pi: "Pi",
-  copilot: "Cp",
-  cursor: "Cu",
-  custom: ">_"
+  opencode: "Oc"
 };
 const CATALOG = modelCatalog;
 function modelLabel(provider, model, providers2 = CATALOG.providers) {
@@ -2831,7 +2809,7 @@ const FrameKind = {
   Chunk: 3
 };
 new Set(Object.values(FrameKind));
-const LOGIN_ENGINES = ["claude", "codex", "antigravity", "grok", "opencode"];
+const LOGIN_ENGINES = ["antigravity", "opencode"];
 const TOKEN_PERIODS = ["5h", "day", "week", "month"];
 const AGENT_STATES = /* @__PURE__ */ new Set(["starting", "ready", "working", "idle", "waiting", "stopped", "sleeping", "error"]);
 function cloudPtyIdFor(officeId, agentId) {
@@ -4542,7 +4520,7 @@ function loadStored() {
   return "professional";
 }
 function load$1() {
-  return skinAtLoad(loadStored(), PAGE_OFFICE);
+  return "professional";
 }
 let skin = load$1();
 const subscribers$1 = /* @__PURE__ */ new Set();
@@ -4557,6 +4535,7 @@ function appSkin() {
   return skin;
 }
 function setAppSkin(next) {
+  if (next !== "professional") return;
   void changeSkin(next, {
     current: skin,
     office: PAGE_OFFICE,
@@ -4582,7 +4561,7 @@ function setAppSkin(next) {
   });
 }
 function adoptAppSkin(next) {
-  if (next === skin) return;
+  if (next !== "professional" || next === skin) return;
   skin = next;
   apply$1();
   subscribers$1.forEach((fn) => fn());

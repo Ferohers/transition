@@ -15,7 +15,7 @@
 | `crates/md-providers` | Single source of truth for CLI versions, isolation, capabilities, skill root/subpath discovery, log hygiene, quota parsing, and structured NDJSON runners (`adapter.rs`, `isolation.rs`, `log_hygiene.rs`, `quota.rs`, `runner.rs`) | `ProviderRegistry`, `ProviderCapabilities`, `expand_provider_skill_dirs`, `all_user_skill_dirs`, `plan_*_isolation`, `rotate_log_if_needed`, `collect_log_health`, `build_structured_command`, `parse_structured_event_line` | All CLI flag, hook schema, skill path, MCP format, and quota wording differences belong here |
 | `crates/md-integrations` | Write-only secrets store, REST integration broker, webhooks, local file share, Realtime Michael voice (`voice.rs`) | `SecretStore`, `IntegrationBroker`, webhook/file-share managers | Note: **Broker REST integrations (`state.broker`) != Provider MCP servers** (`opencode.json` / `config.toml` / `mcp_config.json`) |
 | `crates/md-pty` | Cross-platform PTY lifecycle, output tailing, prompt box/screen probing, safe prompt submission (`manager.rs`, `screen.rs`, `submitter.rs`) | `PtyManager`, `PtySubmitter`, `SubmitTimings`, screen/encoding helpers | Provider specifics delegate through `md-providers`; uses non-poisoning `parking_lot::Mutex` |
-| `crates/md-server` | HTTP (`axum`) API (`src/lib.rs`, `routes_core.rs`, tiny 4-line `src/main.rs`, `src/error.rs`), `/ws/events` & `/ws/pty/*` (`routes_pty.rs`), hive routes (`routes_hive.rs`, `routes_hive_hooks.rs`, `routes_hive_delivery.rs`), projects/workspaces/files (`routes_fs_git.rs`, `routes_projects.rs`, `routes_workspaces.rs`), backups & restore (`routes_backup.rs`, `routes_backup_restore.rs`), catalog/models/capabilities (`routes_catalog.rs`, `routes_catalog_models.rs`, `routes_catalog_capabilities.rs`), agent file (`routes_agent_file.rs`, `routes_agent_file_plan.rs`), integrations/share (`routes_integrations.rs`, `routes_share.rs`), spawn/hire queues & background pollers (`hive_spawn_hire.rs`, `hive_hire.rs`, `hive_poller.rs`, `hive_poller_maintenance.rs`, `hive_poller_wake.rs`), diagnostics (`routes_diagnostics.rs`), worker lifecycle & structured runner (`worker_lifecycle.rs`, `worker_runner.rs`), office bootstrap (`hive_bootstrap.rs`, `hive_commands_md.rs`), per-provider hook/MCP/skill bridges (`provider_bridges.rs`, `provider_bridges_opencode.rs`, `provider_bridges_codex.rs`), integration tests (`tests/server_integration.rs`) | `AppState` (`parking_lot::Mutex`), `ApiError`, `spawn_hive_poller`, `/api/v1/diagnostics/*`, `/api/v1/providers`, `/api/v1/agents/{id}/recover`, `/hook/:id` | Keep business logic in `md-hive` / `md-providers` / `md-core` / `md-db`; route files stay thin shells |
+| `crates/md-server` | HTTP (`axum`) API (`src/lib.rs`, `routes_core.rs`, tiny 4-line `src/main.rs`, `src/error.rs`), `/ws/events` & `/ws/pty/*` (`routes_pty.rs`), hive routes (`routes_hive.rs`, `routes_hive_hooks.rs`, `routes_hive_delivery.rs`), projects/workspaces/files (`routes_fs_git.rs`, `routes_projects.rs`, `routes_workspaces.rs`), backups & restore (`routes_backup.rs`, `routes_backup_restore.rs`), catalog/models/capabilities (`routes_catalog.rs`, `routes_catalog_models.rs`, `routes_catalog_capabilities.rs`), agent file (`routes_agent_file.rs`, `routes_agent_file_plan.rs`), integrations/share (`routes_integrations.rs`, `routes_share.rs`), spawn/hire queues & background pollers (`hive_spawn_hire.rs`, `hive_hire.rs`, `hive_poller.rs`, `hive_poller_maintenance.rs`, `hive_poller_wake.rs`), diagnostics (`routes_diagnostics.rs`), worker lifecycle & structured runner (`worker_lifecycle.rs`, `worker_runner.rs`), office bootstrap (`hive_bootstrap.rs`, `hive_commands_md.rs`), Agy and OpenCode hook/MCP/skill bridges (legacy provider bridge modules are compatibility-only), integration tests (`tests/server_integration.rs`) | `AppState` (`parking_lot::Mutex`), `ApiError`, `spawn_hive_poller`, `/api/v1/diagnostics/*`, `/api/v1/providers`, `/api/v1/agents/{id}/recover`, `/hook/:id` | Keep business logic in `md-hive` / `md-providers` / `md-core` / `md-db`; route files stay thin shells |
 | `web/` | Browser UI, `window.cth` bridge (`cth-web.js` + `ws-client.js`), modular named ES modules (`web/src/{api-client,diagnostics-store,queue-guard,advance-flow,provider-capabilities,provider-registry,provider-commands,receiver-routing,hive-policy,capability-catalog,ws-client,terminal-policy,standing-context,context-trigger,task-board,settings-integrations,pro-screens,app}.js`), and Node test suite (`web/tests/modules.test.mjs`) | Native sidebar `Advance` tab (`AdvanceScreen` + `AdvanceGraphStage` 8-node flow canvas, Hop traces, `Roles & Skills` config, agent recovery, `proToast` feedback), backend-driven `ProviderCapabilities`, provider registry without silent `"claude"` defaults, catalog risk/search/install prompts, WebSocket/PTY stream client, unified `queue-guard`, PixiJS office floor (`assets/*`) | Must NOT independently schedule wakes, queue `/compact` behind user prompts, or hardcode provider feature lists (`["claude"]`) |
 | `/Users/altan/Documents/transition/Munder Difflin.app` | Historical Electron binary (`0.5.10`) containing `app.asar` (`9,431` compiled files, `0` `.ts`/`.map` sources) | Reference resources/sprites only | Do not treat as source repo; UI contract lives in `web/cth-web.js` |
 
@@ -30,12 +30,28 @@
 - `hive/spawn-requests/` & `hive/hire-requests/` — Ephemeral worker & persistent specialist request queues.
 - `hive/log.jsonl` & `hive/crashes/` — Structured hive audit events & abnormal exit dumps (subject to rotation/retention).
 
+### Agent State vs. Project Workspace
+
+- Every persistent agent has a private state/config directory at
+  `hive/agents/<id>`; archived IDs remain reserved, and a later hire receives a
+  collision-safe new ID and directory.
+- Persistent agents work in the project `cwd` selected for their assignment.
+  Do not clone a new project directory for each specialist by default; that
+  would split edits into copies that do not share later changes.
+- Temporary workers already receive distinct Git worktrees when the project is
+  a Git repository. Non-Git workspace collisions are serialized by dispatch
+  preflight.
+- OpenCode keeps generated MCP configuration and selected skills in its
+  per-agent config. Agy reads `.agents/mcp_config.json` and `.agents/hooks.json`
+  from the workspace, so Agy workers sharing a project also share that
+  workspace-level MCP configuration. Keep this scope visible when enabling MCPs.
+
 ---
 
-## Refactoring Migration Targets (Roadmapped)
+## Original refactoring targets
 1. **Phase 1:** Introduce `ProviderAdapter` (new `crates/md-providers` or `md-core`+`md-pty` adapter module) to remove provider scatter across the 12 current Rust files + JS.
 2. **Phase 2:** Move queue/wake/compaction control out of `web/assets/index--nBMM_aP.js` into a single Rust Supervisor (`md-hive`) + expose `/api/v1/diagnostics/flow` & `system:flowHealth` WS events.
-3. **Phase 3:** Add Rust-enforced `dependsOn` / `requiresMcp` / `humanQA` blocking, headless `hire-requests/`, `isolate` worktree/cwd locking, and structured JSON runners (`opencode run --format json`, `codex exec --json`, `agy --output-format stream-json`).
+3. **Phase 3:** Add Rust-enforced `dependsOn` / `requiresMcp` / `humanQA` blocking, headless `hire-requests/`, `isolate` worktree/cwd locking, and structured JSON runners (`opencode run --format json`, `agy --output-format stream-json`).
 4. **Phase 4:** Replace hashed `web/assets/index--nBMM_aP.js` monolith with clean named JS modules (`app.js`, `advance-flow.js`, etc.) built over `web/cth-web.js`.
 
 ### Recent Submodule & Frontend Extractions

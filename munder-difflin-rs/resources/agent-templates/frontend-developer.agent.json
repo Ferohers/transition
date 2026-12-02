@@ -121,51 +121,6 @@
         }
       ]
     },
-    "codex": {
-      "mcpServers": {
-        "catalog": [
-          "context7",
-          "chrome-devtools",
-          "playwright",
-          "figma",
-          "cloudflare"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "hallmark",
-          "uncodixfy",
-          "make-interfaces-feel-better",
-          "playwright",
-          "code-theme",
-          "md-audit"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "web-quality-skills",
-          "why": "Performance, Core Web Vitals and accessibility skills."
-        },
-        {
-          "id": "modern-web-guidance",
-          "why": "Chrome team guides on current web platform features."
-        },
-        {
-          "id": "vercel-agent-skills",
-          "why": "React best practice and web design guidelines."
-        },
-        {
-          "id": "figma",
-          "why": "Reads the design, variables and Code Connect."
-        },
-        {
-          "id": "storybook-mcp",
-          "why": "Component docs and stories when the project uses Storybook."
-        }
-      ]
-    },
     "antigravity": {
       "mcpServers": {
         "catalog": [
@@ -208,55 +163,6 @@
         {
           "id": "storybook-mcp",
           "why": "Component docs and stories when the project uses Storybook."
-        }
-      ]
-    },
-    "claude": {
-      "mcpServers": {
-        "catalog": [
-          "context7",
-          "chrome-devtools",
-          "playwright"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "skill:webapp-testing",
-          "skill:cloudflare-web-perf",
-          "md-audit",
-          "md-hive-sync"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "web-quality-skills",
-          "why": "Performance, Core Web Vitals and accessibility skills."
-        },
-        {
-          "id": "modern-web-guidance",
-          "why": "Chrome team guides on current web platform features."
-        },
-        {
-          "id": "vercel-agent-skills",
-          "why": "React best practice and web design guidelines."
-        },
-        {
-          "id": "figma",
-          "why": "Reads the design, variables and Code Connect."
-        },
-        {
-          "id": "storybook-mcp",
-          "why": "Component docs and stories when the project uses Storybook."
-        },
-        {
-          "id": "frontend-design",
-          "why": "Anthropic guidance on visual design for interfaces."
-        },
-        {
-          "id": "typescript-lsp",
-          "why": "TypeScript language server for exact types and references."
         }
       ]
     }

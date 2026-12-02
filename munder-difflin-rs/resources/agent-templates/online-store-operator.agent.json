@@ -116,51 +116,6 @@
         }
       ]
     },
-    "codex": {
-      "mcpServers": {
-        "catalog": [
-          "playwright",
-          "fetch",
-          "time"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "cro",
-          "pricing",
-          "offers",
-          "emails",
-          "sms",
-          "ads",
-          "popups",
-          "playwright"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "help-shopify-com-en-manual-apps-connecting-ai-tools",
-          "why": "Shopify's own connector for products, stock and orders."
-        },
-        {
-          "id": "stripe",
-          "why": "Payments and refunds."
-        },
-        {
-          "id": "klaviyo-mcp",
-          "why": "Store email flows and segments."
-        },
-        {
-          "id": "google-analytics-mcp",
-          "why": "Store traffic and conversion."
-        },
-        {
-          "id": "lighthouse",
-          "why": "Storefront speed."
-        }
-      ]
-    },
     "antigravity": {
       "mcpServers": {
         "catalog": [
@@ -199,49 +154,6 @@
         {
           "id": "google-analytics-mcp",
           "why": "Store traffic and conversion."
-        },
-        {
-          "id": "lighthouse",
-          "why": "Storefront speed."
-        }
-      ]
-    },
-    "claude": {
-      "mcpServers": {
-        "catalog": [
-          "playwright",
-          "fetch",
-          "time"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "skill:xlsx",
-          "md-fetch-summarize"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "help-shopify-com-en-manual-apps-connecting-ai-tools",
-          "why": "Shopify's own connector for products, stock and orders."
-        },
-        {
-          "id": "stripe",
-          "why": "Payments and refunds."
-        },
-        {
-          "id": "klaviyo-mcp",
-          "why": "Store email flows and segments."
-        },
-        {
-          "id": "google-analytics-mcp",
-          "why": "Store traffic and conversion."
-        },
-        {
-          "id": "kw-small-business",
-          "why": "Anthropic small business plugin with store and payment workflows."
         },
         {
           "id": "lighthouse",

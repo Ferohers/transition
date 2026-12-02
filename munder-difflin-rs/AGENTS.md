@@ -2,7 +2,7 @@
 
 **STOP AND READ BEFORE EDITING ANY FILE.**
 
-This repository coordinates multi-provider AI offices (`opencode`, `codex`, `antigravity`/`agy`, `claude`). Past ad-hoc patches across independent files caused recurring regressions ("fix 1 thing, break 2 others"). Every human and AI agent modifying this repo MUST follow the shared canonical rules below.
+This repository currently supports only two office engines: OpenCode V2 (`opencode`) and Agy (`antigravity`/`agy`). Legacy Codex and Claude adapters remain in source for historical compatibility but must not appear in current runtime choices or deployments. Past ad-hoc patches across independent files caused recurring regressions ("fix 1 thing, break 2 others"). Every human and AI agent modifying this repo MUST follow the shared canonical rules below.
 
 ---
 

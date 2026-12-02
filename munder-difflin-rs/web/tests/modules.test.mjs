@@ -481,7 +481,7 @@ test('provider-registry and provider-capabilities resolve defaults without claud
     { id: 'opencode', detectedVersion: { major: 1, minor: 19, patch: 6 } },
   ]);
   assert.equal(defaultProvider(), 'opencode');
-  assert.equal(resolveProvider(null, { godProvider: 'codex' }, null), 'codex');
+  assert.equal(resolveProvider(null, { godProvider: 'codex' }, null), 'opencode');
   assert.equal(resolveProvider(null, {}, null), 'opencode');
 
   const reg = createProviderRegistry({
@@ -501,9 +501,9 @@ test('provider-registry and provider-capabilities resolve defaults without claud
     getDefaultProvider: () => defaultProvider(),
   });
 
-  assert.equal(reg.providerPreset('unknown-engine').id, 'custom');
+  assert.equal(reg.providerPreset('unknown-engine'), undefined);
   assert.equal(reg.inferAgentProvider('', undefined), 'opencode');
-  assert.equal(reg.inferAgentProvider('/usr/local/bin/my-agent', undefined), 'custom');
+  assert.equal(reg.inferAgentProvider('/usr/local/bin/my-agent', undefined), undefined);
   assert.equal(reg.configuredCommandServes('claude', '/usr/local/bin/my-agent'), false);
   assert.equal(reg.bridgeOf(undefined), undefined);
   assert.equal(reg.bridgeOf('opencode')?.kind, 'hooks');
@@ -708,7 +708,7 @@ test('office-agent-policy helpers handle engine allowlist, down state, started p
   } = await import('../src/office-agent-policy.js');
 
   assert.equal(VM_ENGINES.includes('opencode'), true);
-  assert.equal(isVmEngine('codex'), true);
+  assert.equal(isVmEngine('codex'), false);
   assert.equal(isVmEngine('custom'), false);
 
   assert.equal(shouldAutoOpenHive({ onboardingComplete: true, openLastHiveOnLaunch: true, harnessHome: '/tmp/h' }), true);
@@ -727,7 +727,7 @@ test('office-agent-policy helpers handle engine allowlist, down state, started p
     { id: 'grok', label: 'Grok', supportsModel: true, canReceiveInbox: false },
     { id: 'custom', label: 'Custom', supportsModel: false, canReceiveInbox: true },
   ];
-  assert.deepEqual(officeProviderPresets(presets).map((p) => p.id), ['codex', 'grok']);
+  assert.deepEqual(officeProviderPresets(presets).map((p) => p.id), []);
 
   const { OFFICE_PROVIDER_PRESETS, modelWord, agentModels, modelProvidersForAgent } =
     createModelSelectionHelpers({
@@ -736,11 +736,11 @@ test('office-agent-policy helpers handle engine allowlist, down state, started p
       modelsForProvider: (p) => (p === 'codex' ? ['gpt-5'] : ['kimi']),
       modelLabel: (p, m) => `${p}:${m}`,
     });
-  assert.equal(OFFICE_PROVIDER_PRESETS.length, 2);
+  assert.equal(OFFICE_PROVIDER_PRESETS.length, 0);
   assert.equal(modelWord('codex', 'gpt-5'), 'codex:gpt-5');
   assert.deepEqual(agentModels('custom'), ['gpt-5']);
-  assert.deepEqual(modelProvidersForAgent(true).map((p) => p.id), ['codex']);
-  assert.deepEqual(modelProvidersForAgent(false).map((p) => p.id), ['codex', 'grok']);
+  assert.deepEqual(modelProvidersForAgent(true).map((p) => p.id), []);
+  assert.deepEqual(modelProvidersForAgent(false).map((p) => p.id), []);
 });
 
 

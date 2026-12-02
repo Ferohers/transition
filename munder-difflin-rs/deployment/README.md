@@ -1,11 +1,9 @@
 # Remote AI on amd64
 
-The app runs directly as a Rust server in Debian, as UID 10001. The image includes
-OpenCode 1.19.6, Codex 0.172.0 (with Node.js 22), Antigravity CLI, Chromium, the
-pinned managed browser driver, Git, uv, and MemPalace 3.3.5 with uv-managed
-Python 3.10.
-OpenCode stays on v1 for compatibility with the app's hook and session integration.
-The Google installer supplies the current Antigravity CLI at build time.
+The app runs directly as a Rust server in Debian, as UID 10001. The image pins
+OpenCode 2.4.3 and Agy 1.5.22, plus Node.js 22, Chromium, the managed browser
+driver, Git, uv, and MemPalace 3.3.5 with uv-managed Python 3.10. Codex and
+Claude Code are not installed in the office image.
 
 ## Stage 1 · Build and deploy privately
 
@@ -49,26 +47,19 @@ the backup restore operation to replace workspace directories atomically.
 
 ### Authorize an OpenCode MCP server from your Mac
 
-After adding the MCP server to the remote OpenCode configuration, run this from
-the repository on your Mac with Python 3 and your existing SSH access to
-`tr.iz.ci`.
+Enable the server for the intended OpenCode agent in **Advance → Roles &
+Skills**, then restart that agent. Open its terminal, run `/mcps`, select the
+server, and open the approval link on your Mac. If the browser cannot reach the
+loopback callback, copy the full callback URL into OpenCode's waiting sign-in
+prompt. The URL contains a one-time code and should stay between your browser
+and the agent terminal. Check that the server shows **connected** before using it.
 
-```sh
-python3 munder-difflin-rs/deployment/mcp-auth.py canva
-```
+OpenCode can briefly report an empty MCP list while a new workspace is starting.
+Recheck from the same running session after startup. The per-agent config uses
+the OpenCode V2 `mcp.servers` format. Global broker integrations are configured
+separately in the office.
 
-Replace `canva` with the configured name of the MCP server. Open the printed
-approval link in a browser on the same Mac while the command is still running.
-OpenCode allows five minutes to approve. The command relays the callback over SSH
-directly to `remote-ai-app-1`, checks that OpenCode reports the server connected,
-and closes the local listener. Keep the callback URL in the browser because it
-contains a one-time authorization code.
-
-This helper uses the default OpenCode v1 callback at
-`127.0.0.1:19876/mcp/oauth/callback`. If a previous sign-in is still using the
-port, finish it or let it expire before starting a new one.
-
-### Authorize Antigravity CLI from your Mac
+### Authorize Agy (Google Antigravity CLI) from your Mac
 
 The image includes `agy`. In the web app, open **Settings → Prerequisites →
 Antigravity sign-in**. Start a sign-in, open the Google approval link, then paste
@@ -86,8 +77,8 @@ Open the URL it prints, approve the Google sign-in, and paste the code or browse
 return URL into that terminal prompt. The CLI uses the app's mounted home for
 its saved sign-in. Verify it with `agy models` in the same container. Open an
 interactive `agy` session and enter `/usage` to see your Google model quotas.
-The web Limits panel also reads these quotas from `agy` 1.5.20 or newer and
-shows the percentage used. It shares one successful reading across tabs for
+The web Limits panel also reads these quotas from Agy and shows the percentage
+used. It shares one successful reading across tabs for
 five minutes. If the backend cannot retrieve quota data, the panel directs you
 to `/usage` in the agent's terminal.
 
@@ -112,7 +103,7 @@ the container stay the same when the workspace was already under
 ## Stage 2 · Verify the Linux deployment
 
 1. Run `sh smoke.sh` next to the Compose file. Confirm Settings → Prerequisites
-   shows Git, uv, Node.js, MemPalace, OpenCode, Codex, and Antigravity. MemPalace can report
+   shows Git, uv, Node.js, MemPalace, OpenCode, and Agy. MemPalace can report
    installed before it indexes its first workspace.
 2. Check Home, Settings, and IDE over SSH. Verify file links, live terminal
    output, WebSocket reconnect after a restart, and persistent app and project data.
@@ -156,8 +147,42 @@ the container stay the same when the workspace was already under
 **Settings → Memory & Knowledge** shows the last automation run. It archives
 older sections of oversized notes and refreshes the local MemPalace index every
 ten minutes. The panel also offers manual runs and the MemPalace wake-up digest.
-Use the per-agent Codex Memory switch to include that agent's Codex memories.
 The first semantic run may download the selected local embedding model.
+
+### Update the office engines
+
+Engine updates are deliberate image updates. Change the pinned package/release
+versions in the root `Dockerfile`, build and smoke-test a new image, then
+publish it through the manual **Remote AI image** workflow. On the office host,
+run `sh update-image.sh ghcr.io/OWNER/REPO:sha-<full-commit>` from the deployment
+directory. Record the previous tag before switching so the same script can restore that image.
+The app home is a bind mount,
+so replacing the image does not overwrite installed skills, MCP credentials,
+agent records, or projects stored there. OpenCode MCP configuration and selected
+skills are installed in that agent's private directory. Agy reads workspace MCP
+configuration from the project's `.agents/mcp_config.json`, so Agy agents on the
+same project share that MCP server list. Agy hooks also live at project scope.
+Do not self-update a CLI inside a running image: those edits disappear when the
+container is replaced.
+
+Advance → Roles & Skills shows the shared skill's installed content revision and
+the revision bundled with the app. **Install** adds a shared copy. **Update** is
+explicit and retains the previous files in a hidden backup beside the skill.
+A restart picks up updates for agent copies that match a previous shared revision.
+Advance **Refresh** reads the inventory and diagnostics without changing files.
+For an active OpenCode agent, **Connection seen** means the office log recorded
+a connection during that agent's current process. **Unverified** means the
+office lacks that evidence. **Sign-in required** means OpenCode reported that
+the hosted server needs authorization. Complete sign-in from the provider terminal.
+MCP rows show the configured package pin when available. Update those pins through
+a tested image release. Hosted MCP services manage their own versions.
+Template **Connections** refer to Settings → Integrations. Provider MCP
+authorization happens separately in the provider. Agy reads skills and MCPs from
+the project, so workspace entries can be visible to multiple workers.
+For a task with `requiresMcp`, use the server ID shown in the agent's settings.
+Dispatch checks the office-managed configuration for that agent, including any
+selected temp template. The receiving CLI still reports whether the server is
+connected and authorized.
 
 **Settings → File sharing** uploads a selected browser file and creates a
 password-protected link for up to 24 hours. Copy the password when the link is

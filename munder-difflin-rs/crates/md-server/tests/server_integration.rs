@@ -122,60 +122,80 @@ async fn stale_browser_roster_preserves_new_looks_but_accepts_a_deliberate_edit(
 }
 
 #[tokio::test]
-async fn codex_settings_wait_for_web_approval_and_withdrawal_blocks_restart() {
-    let dir = std::env::temp_dir().join(format!("md-codex-consent-{}", uuid::Uuid::new_v4()));
-    let cwd = dir.join("workspace/project");
-    let dot_codex = cwd.join(".codex");
-    std::fs::create_dir_all(&dot_codex).unwrap();
-    std::fs::write(dot_codex.join("config.toml"), "model = 'fixture'").unwrap();
+async fn unsupported_codex_engine_is_rejected_before_spawn() {
+    let dir = std::env::temp_dir().join(format!("md-unsupported-engine-{}", uuid::Uuid::new_v4()));
     let state = test_state(&dir);
-    state.config.lock().update(serde_json::json!({ "harnessHome": dir.join("workspace") })).unwrap();
-    let app = build_router(state.clone());
-    let request = |path: &'static str, body: Option<serde_json::Value>| {
-        let app = app.clone();
-        async move {
-            let method = if body.is_some() { "POST" } else { "GET" };
-            let response = app.oneshot(Request::builder()
-                .method(method)
-                .uri(path)
+    state
+        .config
+        .lock()
+        .update(serde_json::json!({ "harnessHome": dir.join("workspace") }))
+        .unwrap();
+    let response = build_router(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/pty/spawn")
                 .header("content-type", "application/json")
-                .body(body.map_or_else(Body::empty, |value| Body::from(value.to_string())))
-                .unwrap()).await.unwrap();
-            let status = response.status();
-            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-            let value = serde_json::from_slice::<serde_json::Value>(&bytes).unwrap_or_default();
-            (status, value)
-        }
-    };
-    let spawn = serde_json::json!({ "id": "pty-consent", "cwd": cwd, "provider": "codex", "command": "/bin/sh", "args": ["-c", "true"] });
-    let folder = serde_json::json!({ "folder": dot_codex.canonicalize().unwrap() });
-    let allow = "/api/v1/codex/allow-folder";
-    assert_eq!(request(allow, Some(folder.clone())).await.0, StatusCode::NOT_FOUND);
-    let (_, held) = request("/api/v1/pty/spawn", Some(spawn.clone())).await;
-    assert_eq!(held["ok"], false);
-    assert!(held["error"].as_str().unwrap().contains("Codex folders"));
-    assert!(state.pty.info("pty-consent").is_none());
-
-    let (_, waiting) = request("/api/v1/codex/waiting-folders", None).await;
-    assert_eq!(waiting[0]["folder"], folder["folder"]);
-    assert_eq!(waiting[0]["loads"][0]["files"], serde_json::json!(["config.toml"]));
-    assert_eq!(request(allow, Some(folder.clone())).await.0, StatusCode::OK);
-    let (_, saved) = request("/api/v1/codex/allowed-folders", None).await;
-    assert_eq!(saved, serde_json::json!([folder["folder"]]));
-    let (_, started) = request("/api/v1/pty/spawn", Some(spawn.clone())).await;
-    assert_eq!(started["ok"], true, "{started}");
-    if dirs::home_dir().is_some() {
-        let raw = std::fs::read_to_string(dir.join("workspace/hive/agents/consent/codex-home/config.toml")).unwrap();
-        let config = raw.parse::<toml_edit::DocumentMut>().unwrap();
-        let key = cwd.canonicalize().unwrap();
-        assert_eq!(config["projects"][key.to_str().unwrap()]["trust_level"].as_str(), Some("trusted"));
-    }
-    assert_eq!(request("/api/v1/codex/withdraw-folder", Some(folder)).await.0, StatusCode::OK);
-    let (_, restart) = request("/api/v1/pty/spawn", Some(spawn)).await;
-    assert_eq!(restart["ok"], false);
-    assert!(restart["error"].as_str().unwrap().contains("Codex folders"));
+                .body(Body::from(serde_json::json!({
+                    "id": "pty-codex",
+                    "cwd": dir.to_string_lossy(),
+                    "provider": "codex",
+                    "command": "codex",
+                    "args": []
+                }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["ok"], false);
+    assert!(body["error"].as_str().unwrap().contains("Choose OpenCode or Agy"));
+    assert!(state.pty.info("pty-codex").is_none());
     state.pty.kill_all();
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[tokio::test]
+async fn orchestrator_mcp_is_blocked_for_both_hook_protocols() {
+    let dir = std::env::temp_dir().join(format!("md-god-mcp-{}", uuid::Uuid::new_v4()));
+    let state = test_state(&dir);
+    let app = build_router(state.clone());
+    let call = |path: &str, payload: serde_json::Value| {
+        let req = Request::builder().method("POST").uri(path)
+            .header("Authorization", "Bearer test-hook-token")
+            .header("content-type", "application/json")
+            .body(Body::from(payload.to_string())).unwrap();
+        let app = app.clone();
+        async move {
+            let res = app.oneshot(req).await.unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            let bytes = axum::body::to_bytes(res.into_body(), 128 * 1024).await.unwrap();
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()
+        }
+    };
+
+    let open_code = call("/hook/god", serde_json::json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "mcp__canva__create",
+    })).await;
+    assert_eq!(open_code["hookSpecificOutput"]["permissionDecision"], "deny");
+    for (agent, tool, expected) in [
+        ("god", "mcp__canva__create", "deny"),
+        ("god", "read_mcp_resource", "deny"),
+        ("god", "read_file", "allow"),
+        ("designer", "mcp__canva__create", "allow"),
+    ] {
+        let reply = call(&format!("/hook/{agent}?event=PreToolUse&format=agy"),
+            serde_json::json!({ "toolCall": { "name": tool, "args": {} } })).await;
+        assert_eq!(reply["decision"], expected);
+    }
+    assert!(state.supervisor.lock().agent_states().iter().all(|agent| {
+        agent.agent_id != "god" || agent.active_tool.as_ref().is_none_or(|tool| !tool.is_mcp)
+    }));
+    std::fs::remove_dir_all(dir).ok();
 }
 
 #[tokio::test]
@@ -1977,7 +1997,7 @@ async fn autonomy_delivery_breaker_tools_and_info_work() {
     let tools_arr = tools_json.as_array().unwrap();
     assert!(tools_arr.iter().any(|t| t["id"] == "uv" && t["kind"] == "prerequisite"));
     assert!(tools_arr.iter().any(|t| t["id"] == "mempalace" && t["kind"] == "memory"));
-    assert!(tools_arr.iter().any(|t| t["id"] == "engine:claude" && t["kind"] == "engine"));
+    assert!(tools_arr.iter().any(|t| t["id"] == "engine:opencode" && t["kind"] == "engine"));
 
     // 3. control/auto-delivery persists autoDeliveryPausedAgents and toggles delivery control
     let ad_res = app
@@ -2144,8 +2164,8 @@ async fn autonomy_delivery_breaker_tools_and_info_work() {
             .expect("OPENCODE_CONFIG_CONTENT should be set"),
     )
     .unwrap();
-    assert_eq!(oc_cfg["permission"]["question"], "deny");
-    assert_eq!(oc_cfg["permission"]["*"], "allow");
+    assert!(oc_cfg["permissions"].as_array().is_some());
+    assert!(oc_cfg.get("permission").is_none());
     let oc_cli_cfg: serde_json::Value = serde_json::from_str(
         oc_opts
             .env
@@ -2538,50 +2558,26 @@ async fn projects_worktrees_and_asked_compact_work() {
     );
     assert!(state.asked_compact.lock().waiting().is_empty());
 
-    // Gemini & Pi isolated hook injection + event normalization (`BeforeAgent`/`AfterAgent`)
-    let mut gemini_opts = md_pty::manager::SpawnOptions {
-        id: "pty-gem-1".into(),
+    // Agy uses workspace-scoped MCP/hook configuration and a per-agent state folder.
+    let mut agy_opts = md_pty::manager::SpawnOptions {
+        id: "pty-agy-1".into(),
         cwd: home_dir.to_string_lossy().into_owned(),
-        command: "gemini".into(),
+        command: "agy".into(),
         args: vec![],
         cols: None,
         rows: None,
         env: Default::default(),
         shell_script: None,
-        provider: Some("gemini".into()),
+        provider: Some("agy".into()),
         resume: None,
         hive: None,
     };
     crate::hive_bootstrap::prepare_agent_spawn(
-        &state,
-        &mut gemini_opts,
-        "gem1",
-        "Gemini",
-        "gemini",
-        false,
-        None,
-    ).unwrap();
-    assert!(gemini_opts.env.contains_key("GEMINI_CLI_SYSTEM_SETTINGS_PATH"));
-    assert!(home_dir
-        .join("hive/agents/gem1/.gemini-hive/system-settings.json")
-        .is_file());
-
-    let mut pi_opts = gemini_opts.clone();
-    pi_opts.id = "pty-pi-1".into();
-    pi_opts.provider = Some("pi".into());
-    crate::hive_bootstrap::prepare_agent_spawn(
-        &state,
-        &mut pi_opts,
-        "pi1",
-        "Pi",
-        "pi",
-        false,
-        None,
-    ).unwrap();
-    assert!(pi_opts.env.contains_key("PI_CODING_AGENT_DIR"));
-    assert!(home_dir
-        .join("hive/agents/pi1/.pi-agent/extensions/hive-bridge.js")
-        .is_file());
+        &state, &mut agy_opts, "agy1", "Agy Worker", "agy", false, None,
+    )
+    .unwrap();
+    assert!(home_dir.join(".agents/hooks.json").is_file());
+    assert!(home_dir.join("hive/agents/agy1").is_dir());
 
     let _ = app
         .clone()
@@ -2592,7 +2588,7 @@ async fn projects_worktrees_and_asked_compact_work() {
                 .header("authorization", "Bearer test-hook-token")
                 .header("content-type", "application/json")
                 .body(Body::from(
-                    r#"{"hook_event_name":"BeforeAgent","prompt":"ship gemini fix"}"#,
+                    r#"{"hook_event_name":"BeforeAgent","prompt":"ship agy fix"}"#,
                 ))
                 .unwrap(),
         )
@@ -2606,7 +2602,7 @@ async fn projects_worktrees_and_asked_compact_work() {
         .hooks
         .proof
         .lock()
-        .prompt_seen("god", 0, "shipgeminifix"));
+        .prompt_seen("god", 0, "shipagyfix"));
 
     // Durable hire-requests flow: respects orchestratorMayAddLasting + hireRunnerReady + creates project repo + files .done
     let _ = app
@@ -2797,7 +2793,8 @@ async fn reset_all_kills_ptys_and_clears_state() {
                         "id": "pty-god",
                         "cwd": home_dir.to_string_lossy(),
                         "command": "/bin/sh",
-                        "args": ["-c", "sleep 30"]
+                        "args": ["-c", "sleep 30"],
+                        "provider": "opencode"
                     })
                     .to_string(),
                 ))
@@ -2881,7 +2878,8 @@ async fn reset_all_kills_ptys_and_clears_state() {
                         "id": "pty-god",
                         "cwd": home_dir.to_string_lossy(),
                         "command": "/bin/sh",
-                        "args": ["-c", "sleep 30"]
+                        "args": ["-c", "sleep 30"],
+                        "provider": "opencode"
                     })
                     .to_string(),
                 ))
@@ -4474,7 +4472,7 @@ async fn spawn_requests_agent_file_floor_full_preserved_wt_and_hire_guard_work()
 }
 
 #[tokio::test]
-async fn codex_role_profile_skills_and_mcp_builtins_work_end_to_end() {
+async fn opencode_role_profile_skills_and_mcp_builtins_work_end_to_end() {
     let root = std::env::temp_dir().join(format!("md-codex-role-e2e-{}", uuid::Uuid::new_v4()));
     let home = root.join("harness-home");
     std::fs::create_dir_all(&home).unwrap();
@@ -4527,7 +4525,7 @@ async fn codex_role_profile_skills_and_mcp_builtins_work_end_to_end() {
         "version": 1,
         "agents": [
             { "id": "god", "isGod": true, "name": "Altan", "provider": "opencode", "cwd": home },
-            { "id": "codex-brand", "name": "Pam", "provider": "codex", "cwd": home },
+            { "id": "opencode-brand", "name": "Pam", "provider": "opencode", "cwd": home },
         ],
         "archived": [],
         "restorable": [],
@@ -4539,10 +4537,10 @@ async fn codex_role_profile_skills_and_mcp_builtins_work_end_to_end() {
     let list_json = get_json("/api/v1/templates/pro").await;
     assert_eq!(list_json.as_array().unwrap().len(), 36);
 
-    // 2. Reading template with ?provider=codex strips Claude-only items and selects Codex MCPs/skills.
-    let read_json = get_json("/api/v1/templates/pro/brand-and-graphic-designer?provider=codex").await;
-    let codex_mcps = read_json["file"]["mcpServers"]["catalog"].as_array().unwrap();
-    assert!(codex_mcps.iter().any(|v| v == "canva") && codex_mcps.iter().any(|v| v == "figma"));
+    // 2. Reading template with ?provider=opencode selects OpenCode MCPs and skills.
+    let read_json = get_json("/api/v1/templates/pro/brand-and-graphic-designer?provider=opencode").await;
+    let opencode_mcps = read_json["file"]["mcpServers"]["catalog"].as_array().unwrap();
+    assert!(opencode_mcps.iter().any(|v| v == "canva") && opencode_mcps.iter().any(|v| v == "figma"));
     assert!(!read_json["file"]["catalog"].as_array().unwrap().iter().any(|v| v["id"] == "kw-design"));
 
     // 3. Built-in MCP catalog exposes hosted HTTP endpoints.
@@ -4557,17 +4555,17 @@ async fn codex_role_profile_skills_and_mcp_builtins_work_end_to_end() {
 
     // 5. Applying predefined role resolves Codex profile and updates agent config + roster card.
     let apply_json = send_json("POST", "/api/v1/agents/apply-role", serde_json::json!({
-        "agentId": "codex-brand",
+        "agentId": "opencode-brand",
         "templateId": "brand-and-graphic-designer"
     }))
     .await;
     assert_eq!(apply_json["ok"], true);
-    assert_eq!(apply_json["provider"], "codex");
+    assert_eq!(apply_json["provider"], "opencode");
     assert_eq!(apply_json["nextStart"], true);
 
     let cfg_after = state.config.lock().read();
-    assert_eq!(cfg_after.extra["agentMcp"]["codex-brand"]["canva"], true);
-    assert_eq!(cfg_after.extra["agentMcp"]["codex-brand"]["figma"], true);
+    assert_eq!(cfg_after.extra["agentMcp"]["opencode-brand"]["canva"], true);
+    assert_eq!(cfg_after.extra["agentMcp"]["opencode-brand"]["figma"], true);
 
     // 6. Diagnostics flow endpoint returns 8 subsystem nodes cleanly.
     let flow_json = get_json("/api/v1/diagnostics/flow").await;
@@ -4585,9 +4583,7 @@ async fn tier2_live_provider_cli_isolation_and_mcp_smoke() {
     });
     for (prov, bin) in [
         ("opencode", "opencode"),
-        ("codex", "codex"),
         ("antigravity", "agy"),
-        ("claude", "claude"),
     ] {
         if md_pty::manager::resolve_command(bin).is_some() {
             assert!(
@@ -4604,62 +4600,46 @@ async fn tier2_live_provider_cli_isolation_and_mcp_smoke() {
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&proj).unwrap();
 
+    // Keep the smoke independent of package downloads and account credentials.
+    let fixture = root.join("office-smoke-mcp.py");
+    std::fs::write(&fixture, r#"
+import json
+import sys
+
+for line in sys.stdin:
+    message = json.loads(line)
+    if "id" not in message:
+        continue
+    method = message.get("method")
+    if method == "initialize":
+        result = {
+            "protocolVersion": message["params"]["protocolVersion"],
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "office-smoke", "version": "1.0.0"},
+        }
+    elif method == "tools/list":
+        result = {"tools": [{"name": "hello", "description": "A smoke fixture",
+                            "inputSchema": {"type": "object"}}]}
+    elif method == "tools/call":
+        result = {"content": [{"type": "text", "text": "office smoke"}]}
+    else:
+        result = {}
+    print(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}), flush=True)
+"#).unwrap();
+    let server = serde_json::json!({
+        "name": "office-smoke", "command": "python3", "args": [fixture]
+    });
     let state = test_state(&root);
-    let _ = state.config.lock().update(serde_json::json!({
+    state.config.lock().update(serde_json::json!({
         "harnessHome": home.to_string_lossy(),
         "onboardingComplete": true,
         "mcpDefaults": {
-            "canva": { "enabled": true },
-            "figma": { "enabled": true }
-        }
-    }));
+            "sequential-thinking": false, "time": false, "fetch": false, "context7": false
+        },
+        "agentCustomMcp": {"tier2-oc": [server.clone()], "tier2-agy": [server]}
+    })).unwrap();
 
-    // 1. Codex live CLI check under isolated CODEX_HOME.
-    if let Some(codex_bin) = md_pty::manager::resolve_command("codex") {
-        let mut codex_opts = md_pty::manager::SpawnOptions {
-            id: "pty-tier2-codex".into(),
-            cwd: proj.to_string_lossy().into_owned(),
-            command: codex_bin.to_string_lossy().into_owned(),
-            args: Vec::new(),
-            cols: None,
-            rows: None,
-            env: Default::default(),
-            shell_script: None,
-            provider: Some("codex".into()),
-            resume: None,
-            hive: None,
-        };
-        crate::hive_bootstrap::prepare_agent_spawn(
-            &state,
-            &mut codex_opts,
-            "tier2-codex",
-            "Tier2 Codex",
-            "codex",
-            false,
-            Some("worker"),
-        )
-        .unwrap();
-        let codex_home = codex_opts.env.get("CODEX_HOME").expect("CODEX_HOME set");
-        assert!(std::path::Path::new(codex_home).starts_with(&home));
-
-        let out = tokio::process::Command::new(&codex_bin)
-            .args(["mcp", "list", "--json"])
-            .envs(&codex_opts.env)
-            .output()
-            .await
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "codex mcp list failed: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        let parsed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-        let arr = parsed.as_array().expect("codex mcp list json array");
-        assert!(arr.iter().any(|m| m["name"] == "canva"));
-        assert!(arr.iter().any(|m| m["name"] == "figma"));
-    }
-
-    // 2. OpenCode live CLI check with isolated XDG_DATA_HOME / OPENCODE_CONFIG (zero global opencode.log growth).
+    // 1. OpenCode live CLI check with isolated XDG_DATA_HOME / OPENCODE_CONFIG (zero global opencode.log growth).
     if let Some(oc_bin) = md_pty::manager::resolve_command("opencode") {
         let global_log = dirs::home_dir().map(|uh| uh.join(".local/share/opencode/log/opencode.log"));
         let before_size = global_log
@@ -4674,7 +4654,7 @@ async fn tier2_live_provider_cli_isolation_and_mcp_smoke() {
             args: Vec::new(),
             cols: None,
             rows: None,
-            env: Default::default(),
+            env: HashMap::from([("OPENCODE_DB".into(), root.join("opencode.db").to_string_lossy().into_owned())]),
             shell_script: None,
             provider: Some("opencode".into()),
             resume: None,
@@ -4698,25 +4678,57 @@ async fn tier2_live_provider_cli_isolation_and_mcp_smoke() {
             "XDG_DATA_HOME must stay inside harness home"
         );
 
-        let out = tokio::process::Command::new(&oc_bin)
-            .args(["mcp", "list"])
+        // A cold OpenCode location can report an empty MCP registry before its
+        // connections finish starting. Poll the same private service throughout.
+        use std::process::Stdio;
+        use tokio::io::{AsyncBufReadExt, BufReader};
+        let mut service = tokio::process::Command::new(&oc_bin)
+            .args(["serve", "--hostname", "127.0.0.1", "--port", "0"])
             .current_dir(&proj)
             .envs(&oc_opts.env)
-            .output()
-            .await
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "opencode mcp list failed: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        let text = format!(
-            "{}\n{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        assert!(text.contains("canva"), "expected canva MCP in opencode mcp list: {text}");
-        assert!(text.contains("figma"), "expected figma MCP in opencode mcp list: {text}");
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn().unwrap();
+        let mut stdout = BufReader::new(service.stdout.take().unwrap()).lines();
+        let (url, password) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            let mut url = None;
+            let mut password = None;
+            while let Some(line) = stdout.next_line().await.unwrap() {
+                if let Some(value) = line.strip_prefix("server listening on ") {
+                    url = Some(value.to_owned());
+                } else if let Some(value) = line.strip_prefix("server password ") {
+                    password = Some(value.to_owned());
+                }
+                if let (Some(url), Some(password)) = (&url, &password) {
+                    return (url.clone(), password.clone());
+                }
+            }
+            panic!("OpenCode closed before reporting a local listener");
+        }).await.expect("waiting for the private OpenCode service");
+        assert!(url.starts_with("http://127.0.0.1:"));
+        let connected = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            loop {
+                let out = tokio::process::Command::new(&oc_bin)
+                    .args(["mcp", "list", "--server", &url])
+                    .current_dir(&proj)
+                    .envs(&oc_opts.env)
+                    .env("OPENCODE_PASSWORD", &password)
+                    .kill_on_drop(true)
+                    .output().await.unwrap();
+                assert!(out.status.success(), "OpenCode MCP status command failed");
+                let text = String::from_utf8_lossy(&out.stdout);
+                if text.lines().any(|line| {
+                    line.contains("office-smoke")
+                        && line.split_whitespace().any(|word| word == "connected")
+                }) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
+        }).await;
+        service.kill().await.unwrap();
+        connected.expect("OpenCode never reported the fixture MCP connected");
 
         let after_size = global_log
             .as_ref()
@@ -4727,7 +4739,7 @@ async fn tier2_live_provider_cli_isolation_and_mcp_smoke() {
         }
     }
 
-    // 3. Antigravity workspace hooks/MCP/skills injection check.
+    // 2. Antigravity workspace hooks/MCP/skills injection check.
     let mut agy_opts = md_pty::manager::SpawnOptions {
         id: "pty-tier2-agy".into(),
         cwd: proj.to_string_lossy().into_owned(),
@@ -4755,10 +4767,15 @@ async fn tier2_live_provider_cli_isolation_and_mcp_smoke() {
     assert!(proj.join(".agents/hooks.json").is_file());
     assert!(proj.join(".agents/skills").is_dir());
 
-    // 4. Structured-runner CLI flag presence checks against installed binaries.
+    let workspace_mcp: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(proj.join(".agents/mcp_config.json")).unwrap()).unwrap();
+    assert_eq!(workspace_mcp["mcpServers"]["office-smoke"]["command"], "python3");
+    // Agy's management command lists account-wide servers. It doesn't verify
+    // the workspace configuration used by an interactive agent session.
+
+    // 3. Structured-runner CLI flag presence checks against installed binaries.
     for (bin, args, expected_flags) in [
-        ("codex", &["exec", "--help"][..], &["--json", "--dangerously-bypass-hook-trust"][..]),
-        ("opencode", &["run", "--help"][..], &["--format", "--auto"][..]),
+        ("opencode", &["run", "--help"][..], &["--format", "--auto", "--standalone"][..]),
         ("agy", &["--help"][..], &["--output-format", "--mode"][..]),
     ] {
         if let Some(exe) = md_pty::manager::resolve_command(bin) {

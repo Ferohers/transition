@@ -127,57 +127,6 @@
         }
       ]
     },
-    "codex": {
-      "mcpServers": {
-        "catalog": [
-          "fireflies",
-          "dbhub",
-          "fetch",
-          "time"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "onboarding",
-          "churn-prevention",
-          "customer-research",
-          "emails",
-          "md-hive-sync"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "hubspot",
-          "why": "Accounts, owners, renewal dates and notes."
-        },
-        {
-          "id": "intercom",
-          "why": "Support conversations that show account health."
-        },
-        {
-          "id": "posthog",
-          "why": "Product usage per account."
-        },
-        {
-          "id": "stripe",
-          "why": "Plan, billing and renewal state."
-        },
-        {
-          "id": "fireflies",
-          "why": "Call notes for business reviews."
-        },
-        {
-          "id": "google-gmail",
-          "why": "Account threads and follow ups."
-        },
-        {
-          "id": "google-calendar",
-          "why": "Review and onboarding meetings."
-        }
-      ]
-    },
     "antigravity": {
       "mcpServers": {
         "catalog": [
@@ -195,53 +144,6 @@
           "customer-research",
           "emails",
           "md-hive-sync"
-        ],
-        "custom": []
-      },
-      "catalog": [
-        {
-          "id": "hubspot",
-          "why": "Accounts, owners, renewal dates and notes."
-        },
-        {
-          "id": "intercom",
-          "why": "Support conversations that show account health."
-        },
-        {
-          "id": "posthog",
-          "why": "Product usage per account."
-        },
-        {
-          "id": "stripe",
-          "why": "Plan, billing and renewal state."
-        },
-        {
-          "id": "fireflies",
-          "why": "Call notes for business reviews."
-        },
-        {
-          "id": "google-gmail",
-          "why": "Account threads and follow ups."
-        },
-        {
-          "id": "google-calendar",
-          "why": "Review and onboarding meetings."
-        }
-      ]
-    },
-    "claude": {
-      "mcpServers": {
-        "catalog": [
-          "dbhub",
-          "fetch",
-          "time"
-        ],
-        "custom": []
-      },
-      "skills": {
-        "catalog": [
-          "skill:pptx",
-          "skill:xlsx"
         ],
         "custom": []
       },

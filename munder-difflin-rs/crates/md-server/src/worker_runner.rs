@@ -73,7 +73,7 @@ pub(crate) fn spawn_structured_turn(
     .map_err(|e| format!("prepare_agent_spawn failed: {e}"))?;
 
     let mut cmd = Command::new(&spec.binary);
-    cmd.args(&spec.args)
+    cmd.args(&spawn_opts.args)
         .current_dir(&cwd)
         .envs(&spawn_opts.env)
         .stdout(Stdio::piped())

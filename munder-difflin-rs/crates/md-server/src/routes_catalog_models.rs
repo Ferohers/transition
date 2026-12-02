@@ -24,42 +24,6 @@ struct ModelsListQuery {
     refresh: bool,
 }
 
-fn codex_picker_catalog(catalog: Value) -> Option<Value> {
-    let models = catalog["models"].as_array()?;
-    let mut visible = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for model in models {
-        if model["visibility"].as_str() != Some("list") {
-            continue;
-        }
-        let Some(id) = model["slug"].as_str().filter(|id| {
-            md_core::repo_fs::is_safe_id(id) || id.split('.').all(md_core::repo_fs::is_safe_id)
-        }) else {
-            continue;
-        };
-        if id.len() > 128 || !seen.insert(id) {
-            continue;
-        }
-        let efforts: Vec<&str> = model["supported_reasoning_levels"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|entry| entry["effort"].as_str())
-            .collect();
-        visible.push(json!({
-            "id": id,
-            "label": model["display_name"].as_str().filter(|name| !name.trim().is_empty()).unwrap_or(id),
-            "efforts": efforts,
-            "defaultEffort": model["default_reasoning_level"].as_str(),
-        }));
-    }
-    if visible.is_empty() {
-        return None;
-    }
-    visible.insert(0, json!({ "label": "CLI default" }));
-    Some(json!({ "providers": { "codex": visible } }))
-}
-
 fn strip_jsonc_comments(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let bytes = raw.as_bytes();
@@ -199,64 +163,9 @@ async fn opencode_model_list(refresh: bool) -> Option<Vec<Value>> {
     Some(list)
 }
 
-async fn codex_model_catalog(Query(q): Query<ModelCatalogQuery>) -> Json<Value> {
-    let codex_home = std::env::var_os("CODEX_HOME")
-        .filter(|dir| !dir.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| dirs::home_dir().map(|home| home.join(".codex")));
-    let cache_file = codex_home.map(|home| home.join("models_cache.json"));
-    let (cached, fresh) = match cache_file {
-        Some(path) => {
-            let fresh = tokio::fs::metadata(&path)
-                .await
-                .ok()
-                .and_then(|meta| meta.modified().ok())
-                .and_then(|time| time.elapsed().ok())
-                .is_some_and(|age| age < std::time::Duration::from_secs(1800));
-            let catalog = tokio::fs::read(path)
-                .await
-                .ok()
-                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-                .and_then(codex_picker_catalog);
-            (catalog, fresh)
-        }
-        None => (None, false),
-    };
-    let codex_list = if !q.refresh && fresh && cached.is_some() {
-        cached
-            .as_ref()
-            .and_then(|c| c["providers"]["codex"].as_array().cloned())
-    } else {
-        static REFRESH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-        let refreshed = if let Ok(_refresh) = REFRESH.try_lock() {
-            if let Some(codex) = md_pty::manager::resolve_command("codex") {
-                let mut command = tokio::process::Command::new(codex);
-                command.args(["debug", "models"]).kill_on_drop(true);
-                tokio::time::timeout(std::time::Duration::from_secs(5), command.output())
-                    .await
-                    .ok()
-                    .and_then(Result::ok)
-                    .filter(|output| output.status.success())
-                    .and_then(|output| serde_json::from_slice(&output.stdout).ok())
-                    .and_then(codex_picker_catalog)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        refreshed
-            .or(cached)
-            .and_then(|c| c["providers"]["codex"].as_array().cloned())
-    };
-    let opencode_list = opencode_model_list(q.refresh).await;
+async fn model_catalog(Query(q): Query<ModelCatalogQuery>) -> Json<Value> {
     let mut providers = serde_json::Map::new();
-    if let Some(codex) = codex_list
-        && !codex.is_empty()
-    {
-        providers.insert("codex".to_string(), Value::Array(codex));
-    }
-    if let Some(opencode) = opencode_list
+    if let Some(opencode) = opencode_model_list(q.refresh).await
         && !opencode.is_empty()
     {
         providers.insert("opencode".to_string(), Value::Array(opencode));
@@ -269,8 +178,7 @@ async fn models_summary(
     State(state): State<AppState>,
     Query(q): Query<ModelsListQuery>,
 ) -> Response {
-    let Json(cat_val) =
-        codex_model_catalog(Query(ModelCatalogQuery { refresh: q.refresh })).await;
+    let Json(cat_val) = model_catalog(Query(ModelCatalogQuery { refresh: q.refresh })).await;
     let providers_map = cat_val
         .get("catalog")
         .and_then(|c| c.get("providers"))
@@ -303,17 +211,8 @@ async fn models_summary(
         )
     };
     let specs = [
-        ("claude", "claude", "Claude Code"),
-        ("codex", "codex", "Codex"),
         ("opencode", "opencode", "OpenCode"),
-        ("gemini", "gemini", "Gemini CLI"),
-        ("grok", "grok", "Grok Build"),
-        ("antigravity", "agy", "Antigravity"),
-        ("cursor", "agent", "Cursor"),
-        ("pi", "pi", "Pi"),
-        ("kimi", "kimi", "Kimi"),
-        ("qwen", "qwen", "Qwen"),
-        ("crush", "crush", "Crush"),
+        ("antigravity", "agy", "Agy"),
     ];
     let mut engines = Vec::new();
     for (id, cmd, label) in specs {
@@ -339,7 +238,11 @@ async fn models_summary(
             let id = e["id"].as_str().unwrap_or("");
             let label = e["label"].as_str().unwrap_or(id);
             let installed = e["installed"].as_bool().unwrap_or(false);
-            let status = if installed { "installed" } else { "not installed" };
+            let status = if installed {
+                "installed"
+            } else {
+                "not installed"
+            };
             let model_ids: Vec<&str> = e["models"]
                 .as_array()
                 .map(|arr| {
@@ -378,13 +281,12 @@ async fn providers_overview(State(state): State<AppState>) -> Json<Value> {
             let c = cfg.read();
             let reg = state.hive.lock().registry();
             let reg_agents = reg.get("agents").and_then(Value::as_object);
-            md_providers::configured_office_provider(&c.extra, reg_agents)
-                .or_else(|| {
-                    state
-                        .provider_registry
-                        .first_installed()
-                        .map(ToString::to_string)
-                })
+            md_providers::configured_office_provider(&c.extra, reg_agents).or_else(|| {
+                state
+                    .provider_registry
+                    .first_installed()
+                    .map(ToString::to_string)
+            })
         };
         let user_home = dirs::home_dir();
         let log_health = md_providers::collect_log_health(
@@ -405,36 +307,14 @@ async fn providers_overview(State(state): State<AppState>) -> Json<Value> {
 pub(crate) fn catalog_models_router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/providers", get(providers_overview))
-        .route("/api/v1/catalog/models", get(codex_model_catalog))
+        .route("/api/v1/catalog/models", get(model_catalog))
         .route("/api/v1/models", get(models_summary))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{codex_picker_catalog, opencode_picker_list, strip_jsonc_comments};
+    use super::{opencode_picker_list, strip_jsonc_comments};
     use serde_json::{Value, json};
-
-    #[test]
-    fn uses_installed_codex_catalog_without_hard_coding_model_versions() {
-        let catalog = codex_picker_catalog(json!({
-            "models": [
-                {"slug": "gpt-6.2-astra", "display_name": "GPT-6.2 Astra", "visibility": "list",
-                    "supported_reasoning_levels": [{"effort": "low"}, {"effort": "xhigh"}],
-                    "default_reasoning_level": "low"},
-                {"slug": "internal-reviewer", "visibility": "hide"},
-                {"slug": "future-model", "display_name": "Future model", "visibility": "list"},
-                {"slug": "future-model", "visibility": "list"}
-            ]
-        }))
-        .unwrap();
-        let codex = catalog["providers"]["codex"].as_array().unwrap();
-        assert_eq!(codex.len(), 3);
-        assert_eq!(codex[0], json!({"label": "CLI default"}));
-        assert_eq!(codex[1]["id"], "gpt-6.2-astra");
-        assert_eq!(codex[1]["efforts"], json!(["low", "xhigh"]));
-        assert_eq!(codex[1]["defaultEffort"], "low");
-        assert_eq!(codex[2]["id"], "future-model");
-    }
 
     #[test]
     fn parses_opencode_models_and_jsonc_default_model() {

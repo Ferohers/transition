@@ -119,11 +119,7 @@ pub fn evaluate_dispatch_preflight(
 
     let mut missing_mcps = Vec::new();
     for m in req_mcps {
-        let lower = m.to_ascii_lowercase();
-        let found = available_mcps.iter().any(|avail| {
-            let al = avail.to_ascii_lowercase();
-            al == lower || al.ends_with(&format!("_{lower}")) || al.starts_with(&format!("{lower}-"))
-        });
+        let found = available_mcps.iter().any(|avail| avail.eq_ignore_ascii_case(&m));
         if !found && !missing_mcps.contains(&m) {
             missing_mcps.push(m);
         }
@@ -131,7 +127,7 @@ pub fn evaluate_dispatch_preflight(
     if !missing_mcps.is_empty() {
         return DispatchPreflight::Blocked {
             reason: format!(
-                "Required MCP integration(s) not enabled: {}. Enable them in Settings -> Integrations before dispatching.",
+                "Required MCP server(s) are not configured for this agent: {}. Enable them in the agent’s Roles & Skills settings or choose a template that includes them.",
                 missing_mcps.join(", ")
             ),
         };

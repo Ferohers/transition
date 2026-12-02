@@ -169,6 +169,7 @@ import {
   takeTeammateTab,
   proNavigate,
 } from "../src/pro-screens.js";
+import { defaultProvider, resolveProvider } from "../src/provider-capabilities.js";
 let shown$2 = false;
 let returned = false;
 let started$8 = false;
@@ -13465,7 +13466,7 @@ function useHive(config2) {
       const reg = await window.cth.hiveRegistry().catch(() => null);
       const godName = resolveGodName(reg?.agents?.[GOD_ID$1]?.name || config2.godName);
       setGodName(godName);
-      const godProvider = config2.godProvider ?? "claude";
+      const godProvider = resolveProvider(null, config2);
       const godModel = config2.godModel;
       const command2 = effectiveGodCommand(config2.godCommand, buildSpawnCommand(config2, godModel, godProvider), godProvider);
       const godShell = {
@@ -51187,7 +51188,7 @@ function FloorTab({ seed: seed2 }) {
   const { samples, spark: spark2, rate, lastTool, breakers } = useFleetTelemetry();
   const [repos, setRepos] = reactExports.useState([]);
   const [restarting, setRestarting] = reactExports.useState(null);
-  const [engineProvider, setEngineProvider] = reactExports.useState("claude");
+  const [engineProvider, setEngineProvider] = reactExports.useState(() => defaultProvider("opencode"));
   const [engineModel, setEngineModel] = reactExports.useState(void 0);
   const [restartErrors, setRestartErrors] = reactExports.useState({});
   const [commandDrafts, setCommandDrafts] = reactExports.useState({});
@@ -51208,7 +51209,7 @@ function FloorTab({ seed: seed2 }) {
     const syncConfig = (c) => {
       setFloorConfig(c);
       setRepos(c.registeredRepos ?? []);
-      const nextP = c.godProvider ?? "claude";
+      const nextP = resolveProvider(null, c);
       setEngineProvider(nextP);
       setEngineModel((c.godCommand ? modelInCommand(c.godCommand, nextP) : void 0) ?? (c.godModel || void 0));
       setDefaultModel(c.defaultModel);
@@ -51559,7 +51560,7 @@ URL: ${issue2.url}`);
                     modelWord(agentProvider, a.model) ?? "current"
                   ] }),
                   modelProvidersForAgent(a.isGod).map((preset) => /* @__PURE__ */ jsxRuntimeExports.jsx("optgroup", { label: preset.label, children: modelsForProvider(preset.id).map((model) => {
-                    const isHarnessDefault = preset.id === "claude" && !!defaultModel && model.id === defaultModel;
+                    const isHarnessDefault = preset.id === resolveProvider(null, floorConfig) && !!defaultModel && model.id === defaultModel;
                     return /* @__PURE__ */ jsxRuntimeExports.jsxs(
                       "option",
                       {
@@ -51633,7 +51634,7 @@ URL: ${issue2.url}`);
                 },
                 children: orchestratorEngineOptions(t2("onboarding.orchestrator.workersOnly")).map((o) => /* @__PURE__ */ jsxRuntimeExports.jsxs("option", { value: o.value, disabled: o.disabled, title: o.disabled ? t2("onboarding.orchestrator.workersOnlyHint") : void 0, children: [
                   o.label,
-                  o.value === "claude" ? " ★" : ""
+                  o.value === resolveProvider(null, floorConfig) ? " ★" : ""
                 ] }, o.value))
               }
             ),
@@ -82436,7 +82437,7 @@ function realtimeReadTools() {
           const m = obj$2(a);
           const name2 = str$3(m.name) || "an unnamed agent";
           const role = str$3(m.role);
-          const provider = str$3(m.provider) || "claude";
+          const provider = str$3(m.provider) || "unknown";
           const status = str$3(m.status) || "unknown";
           return `${name2}${role ? `, the ${role},` : ""} on ${provider} (${status})`;
         });
@@ -84074,7 +84075,7 @@ function CostHud({ compact = false }) {
 function useEngineWords(provider, model) {
   const { t: t2 } = useTranslation();
   const technical = useTechnical();
-  const p = provider ?? "claude";
+  const p = provider ?? defaultProvider("custom");
   const name2 = ENGINE_NAME$2[p];
   const label2 = modelWord(p, model);
   const raw2 = (model ?? "").trim();
@@ -84083,7 +84084,7 @@ function useEngineWords(provider, model) {
   return { provider: name2, model: word, title };
 }
 function EngineBadge({ provider, size = 14, title, style: style2 }) {
-  const p = provider ?? "claude";
+  const p = provider ?? defaultProvider("custom");
   const drawn = hasBrandMark(p) || p === "custom";
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
     "span",
@@ -84227,7 +84228,7 @@ function AgentCard$1({
   const pct = contextPercent(contextTokens, contextLimit);
   const segments = pct !== null ? segmentsOf(pct) : Math.min(8, Math.max(0, progress2));
   const gaugeTitle = pct !== null ? t2("agentRow.contextTitle", { pct }) : t2("agentCard.contextGaugeTitle");
-  const engine = ENGINE_NAME$2[provider ?? "claude"];
+  const engine = ENGINE_NAME$2[provider ?? defaultProvider("custom")];
   const word = modelWord(provider, model) ?? t2("fullscreenTerminal.cliDefault");
   const crashed = exit?.verdict === "crashed";
   const liveText = exit ? `${crashed ? t2("agentRow.crashed") : exit.verdict === "finished" ? t2("agentRow.finished") : t2("agentRow.stopped")} · ${exit.exitCode !== void 0 ? `exit ${exit.exitCode}` : exit.signal !== void 0 ? `signal ${exit.signal}` : ""}`.replace(/ · $/, "") : status !== "idle" && action ? actionWords(action, t2) : ticketTitle || action && actionWords(action, t2) || t2(labelKeyByStatus[status]);
@@ -93743,11 +93744,14 @@ function RestoreStep({ onBack }) {
     }
   );
 }
-const DEFAULT_DRAFT = {
-  dir: "~",
-  name: "HarnessAgents",
-  provider: "claude",
-  model: providerPreset("claude").recommendedOrchestratorModel
+const createDefaultOnboardingDraft = () => {
+  const p = defaultProvider("opencode");
+  return {
+    dir: "~",
+    name: "HarnessAgents",
+    provider: p,
+    model: providerPreset(p).recommendedOrchestratorModel
+  };
 };
 function ProOnboarding({ onComplete, entryOnly }) {
   const { t: t2 } = useTranslation();
@@ -93755,7 +93759,7 @@ function ProOnboarding({ onComplete, entryOnly }) {
   const [restoring, setRestoring] = reactExports.useState(false);
   const [selectedTheme, setSelectedTheme] = reactExports.useState("office");
   const [entry, setEntry] = reactExports.useState({ path: "solo", orgName: "" });
-  const [draft, setDraft] = reactExports.useState(DEFAULT_DRAFT);
+  const [draft, setDraft] = reactExports.useState(createDefaultOnboardingDraft);
   const [error, setError] = reactExports.useState();
   const [busy, setBusy] = reactExports.useState(false);
   const resolvedGodName = useResolvedGodName();
@@ -98948,8 +98952,9 @@ async function spawnIn(deps, opts) {
 async function startOfficeAgent(agent, deps, change = {}) {
   const ptyId = officeTerminalOf(deps.officeId, agent);
   if (!ptyId) return notInOffice(deps.officeId, agent.id);
-  const provider = change.provider ?? agent.provider ?? "claude";
-  const engineChanged = change.provider !== void 0 && change.provider !== (agent.provider ?? "claude");
+  const baseProvider = agent.provider ?? defaultProvider("opencode");
+  const provider = change.provider ?? baseProvider;
+  const engineChanged = change.provider !== void 0 && change.provider !== baseProvider;
   const model = change.model === null ? void 0 : change.model ?? (engineChanged ? void 0 : agent.model);
   deps.resetTerminal(ptyId);
   return spawnIn(deps, {
@@ -113262,7 +113267,7 @@ function OfficeConfigTab({ agent }) {
   const office2 = useGodOffice();
   const { config: config2, reached: reached2, save } = useGodConfig(null);
   const name2 = agent?.name ?? t2("pro.room.theOrchestrator");
-  const cfgProvider = config2?.godProvider ?? agent?.provider ?? "claude";
+  const cfgProvider = resolveProvider(null, config2, agent);
   const cfgModel = config2?.godModel ?? agent?.model;
   const [provider, setProvider] = reactExports.useState(cfgProvider);
   const [model, setModel] = reactExports.useState(cfgModel);
@@ -115422,7 +115427,7 @@ function ConfigTab({ agent, config: config2 }) {
   const nav2 = usePaneNav();
   const renameAgent = useStore((s) => s.renameAgent);
   const updateAgent = useStore((s) => s.updateAgent);
-  const cfgProvider = config2?.godProvider ?? agent.provider ?? "claude";
+  const cfgProvider = resolveProvider(null, config2, agent);
   const cfgModel = (config2?.godCommand ? modelInCommand(config2.godCommand, cfgProvider) : void 0) ?? (config2?.godModel || void 0) ?? agent.model;
   const [provider, setProvider] = reactExports.useState(cfgProvider);
   const [model, setModel] = reactExports.useState(cfgModel);
@@ -115467,10 +115472,10 @@ function ConfigTab({ agent, config: config2 }) {
       const nextModel = modelInCommand(commandDraft, provider) ?? model;
       if (engineDirty || commandDirty) await window.cth.updateConfig({ godProvider: provider, godModel: nextModel || null, godCommand: godCommandToStore(commandDraft, restartCommand) ?? null });
       const cfg = await window.cth.getConfig();
-      const nextProvider = cfg.godProvider ?? "claude";
+      const nextProvider = resolveProvider(null, cfg);
       const command2 = effectiveGodCommand(cfg.godCommand, buildSpawnCommand(cfg, cfg.godModel, nextProvider), nextProvider);
       const effectiveM = (cfg.godCommand ? modelInCommand(cfg.godCommand, nextProvider) : void 0) ?? (cfg.godModel || void 0);
-      const resume = nextProvider === (agent.spawnedProvider ?? agent.provider ?? "claude");
+      const resume = nextProvider === (agent.spawnedProvider ?? agent.provider ?? defaultProvider("opencode"));
       const entry = acquireTerminal(agent.ptyId);
       const cols = entry.term.cols || 100;
       const rows = entry.term.rows || 30;
@@ -115593,7 +115598,7 @@ function ConfigTab({ agent, config: config2 }) {
           { k: t2("pro.god.config.folder"), v: /* @__PURE__ */ jsxRuntimeExports.jsx(PathRow, { value: agent.cwd, technical, copyTitle: t2("pro.god.config.copyPath") }), mono: true },
           { k: t2("pro.god.config.home"), v: home ? /* @__PURE__ */ jsxRuntimeExports.jsx(PathRow, { value: home, technical, copyTitle: t2("pro.god.config.copyPath") }) : t2("pro.god.config.noHome"), mono: true },
           ...technical ? [
-            { k: t2("pro.god.config.runningNow"), v: `${providerPreset(agent.provider ?? "claude").label} · ${modelWord(agent.provider, agent.model) ?? t2("pro.god.config.cliDefault")}`, mono: true },
+            { k: t2("pro.god.config.runningNow"), v: `${providerPreset(agent.provider ?? defaultProvider("custom")).label} · ${modelWord(agent.provider, agent.model) ?? t2("pro.god.config.cliDefault")}`, mono: true },
             { k: t2("pro.god.session"), v: agent.ptyId ? /* @__PURE__ */ jsxRuntimeExports.jsx(PathRow, { value: agent.ptyId, technical: true, copyTitle: t2("pro.god.copySession") }) : t2("pro.god.config.noSessionYet"), mono: true }
           ] : []
         ] })
@@ -115697,7 +115702,7 @@ function GodScreen({ agent, config: config2 }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [tab, setTab]);
   const messages = useFloor();
-  const sub = technical ? `${agent.model ?? config2?.godModel ?? t2("pro.god.config.cliDefault")} · ${agent.provider ?? config2?.godProvider ?? "claude"}` : firstSentence$1(shownRole(agent.description)) || t2("pro.god.runs");
+  const sub = technical ? `${agent.model ?? config2?.godModel ?? t2("pro.god.config.cliDefault")} · ${resolveProvider(agent.provider, config2)}` : firstSentence$1(shownRole(agent.description)) || t2("pro.god.runs");
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", background: "var(--cth-cream-50)" }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("header", { style: { display: "flex", alignItems: "center", gap: 10, height: 52, padding: "0 18px", borderBottom: "1px solid var(--cth-ink-300)", flexShrink: 0, background: "var(--cth-cream-50)" }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: agent.character, size: 40, agent }),

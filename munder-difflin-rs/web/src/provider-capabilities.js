@@ -42,6 +42,33 @@ export function getProviderCapabilities(provider) {
   return key ? capabilitiesByProvider.get(key) ?? null : null;
 }
 
+/**
+ * Returns the primary installed/available provider from `/api/v1/providers`
+ * (preferring providers with a detected CLI binary), or `fallback` before
+ * capabilities have been loaded. Never silently falls back to `'claude'`.
+ */
+export function defaultProvider(fallback = 'opencode') {
+  for (const entry of capabilitiesByProvider.values()) {
+    if (entry?.detectedVersion != null && entry.id) return entry.id;
+  }
+  const first = capabilitiesByProvider.values().next().value;
+  if (first?.id) return first.id;
+  return fallback;
+}
+
+/**
+ * Resolves the effective provider from an explicit agent/override, config
+ * (`godProvider`), or backend-detected default provider.
+ */
+export function resolveProvider(explicit, config = null, agent = null, fallback = 'opencode') {
+  for (const candidate of [explicit, agent?.spawnedProvider, agent?.provider, config?.godProvider]) {
+    if (typeof candidate === 'string' && candidate.trim()) {
+      return candidate.trim();
+    }
+  }
+  return defaultProvider(fallback);
+}
+
 export function subscribeProviderCapabilities(listener) {
   if (typeof listener !== 'function') return () => {};
   listeners.add(listener);

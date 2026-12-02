@@ -1,5 +1,13 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./lookArt-BobBg7Xf.js","./index-ChdtDDPz.js","./portraitArt-B3eZ2mvW.js"])))=>i.map(i=>d[i]);
 import { q as shimExports, n as reactExports, g as getDefaultExportFromCjs, W as We, _ as __vitePreload, l as jsxRuntimeExports, t as useTranslation } from "./index-ChdtDDPz.js";
+import { defaultProvider } from "../src/provider-capabilities.js";
+import {
+  isAgentProvider,
+  normalizeAgentProvider,
+  tidyModelId,
+  submitEncodingFor,
+  createProviderRegistry,
+} from "../src/provider-registry.js";
 const __vite_import_meta_env__$1 = {};
 const createStoreImpl = (createState) => {
   let state;
@@ -1255,58 +1263,37 @@ const AGENT_PROVIDER_PRESETS = [
     // no inbox-drain path → mail bounces to the god
   }
 ];
-function isAgentProvider(value) {
-  return value === "claude" || value === "codex" || value === "grok" || value === "kimi" || value === "gemini" || value === "antigravity" || value === "qwen" || value === "opencode" || value === "crush" || value === "pi" || value === "copilot" || value === "cursor" || value === "custom";
-}
-function normalizeAgentProvider(value) {
-  return isAgentProvider(value) ? value : void 0;
+let _providerReg = null;
+function getProviderReg() {
+  if (!_providerReg) {
+    _providerReg = createProviderRegistry({
+      presets: AGENT_PROVIDER_PRESETS,
+      contextCommands: CONTEXT_COMMANDS,
+      noContextCommands: NO_CONTEXT_COMMANDS,
+      defaultCompactionFocus: DEFAULT_COMPACTION_FOCUS,
+      modelCatalog: CATALOG,
+      getDefaultProvider: () => defaultProvider("opencode"),
+    });
+  }
+  return _providerReg;
 }
 function providerPreset(provider) {
-  return AGENT_PROVIDER_PRESETS.find((p) => p.id === provider) ?? AGENT_PROVIDER_PRESETS[0];
+  return getProviderReg().providerPreset(provider);
 }
 function isClaudeProvider(provider) {
   return provider === "claude";
 }
-function commandBinary(command) {
-  const first = (command ?? "").trim().split(/\s+/)[0] ?? "";
-  const leaf = first.split(/[\\/]/).pop() ?? first;
-  return leaf.replace(/\.(exe|cmd|bat|ps1)$/i, "").toLowerCase();
-}
 function inferAgentProvider(command, explicit) {
-  const normalized = normalizeAgentProvider(explicit);
-  if (normalized) return normalized;
-  const bin = commandBinary(command);
-  if (bin === "codex") return "codex";
-  if (bin === "grok") return "grok";
-  if (bin === "kimi") return "kimi";
-  if (bin === "gemini") return "gemini";
-  if (bin === "agy" || bin === "antigravity") return "antigravity";
-  if (bin === "qwen") return "qwen";
-  if (bin === "opencode") return "opencode";
-  if (bin === "crush") return "crush";
-  if (bin === "pi") return "pi";
-  if (bin === "copilot") return "copilot";
-  if (bin === "cursor-agent") return "cursor";
-  if (bin === "agent") return "cursor";
-  if (bin === "claude" || !bin) return "claude";
-  return "custom";
+  return getProviderReg().inferAgentProvider(command, explicit);
 }
 function bridgeOf(provider) {
-  const preset = providerPreset(provider ?? "claude");
-  if (preset.bridge) return preset.bridge;
-  if (preset.hookBridge) return { kind: "hooks", shim: preset.hookBridge };
-  return void 0;
+  return getProviderReg().bridgeOf(provider);
 }
 function defaultCommandForProvider(provider, fallback = "") {
-  if (provider === "custom") return fallback;
-  return providerPreset(provider).defaultCommand || fallback;
+  return getProviderReg().defaultCommandForProvider(provider, fallback);
 }
 function configuredCommandServes(provider, configured) {
-  const cmd = (configured ?? "").trim();
-  if (!cmd) return false;
-  const inferred = inferAgentProvider(cmd);
-  if (inferred === provider) return true;
-  return provider === "claude" && inferred === "custom";
+  return getProviderReg().configuredCommandServes(provider, configured);
 }
 const WORK_ID_MAX = 64;
 function cleanWorkId(work) {
@@ -1742,91 +1729,22 @@ const CONTEXT_COMMANDS = {
   custom: NO_CONTEXT_COMMANDS
 };
 function contextCommandsForProvider(provider) {
-  return CONTEXT_COMMANDS[provider] ?? NO_CONTEXT_COMMANDS;
+  return getProviderReg().contextCommandsForProvider(provider);
 }
 function compactionCommandForProvider(provider, message = DEFAULT_COMPACTION_FOCUS) {
-  const { compact, compactTakesFocus } = contextCommandsForProvider(provider);
-  if (!compact) return null;
-  const focus = message.trim();
-  return compactTakesFocus && focus ? `${compact} ${focus}` : compact;
+  return getProviderReg().compactionCommandForProvider(provider, message);
 }
-const COMPACT_VERBS = new Set(
-  Object.values(CONTEXT_COMMANDS).map((c) => c.compact).filter((c) => typeof c === "string" && c.length > 0)
-);
 function isCompactionCommand(text) {
-  return COMPACT_VERBS.has(text.trim().split(/\s+/)[0]);
+  return getProviderReg().isCompactionCommand(text);
 }
 function clearCommandForProvider(provider, message = "") {
-  const override = message.trim();
-  if (override) return override;
-  return contextCommandsForProvider(provider).clear;
+  return getProviderReg().clearCommandForProvider(provider, message);
 }
 function remoteControlCommandForProvider(provider, sessionName) {
-  if (provider !== "claude") return null;
-  const name = sessionName?.trim();
-  return name ? `/remote-control ${name}` : "/remote-control";
-}
-const CLAUDE_SUBMIT_KEY = "\x1B[13u";
-const CLAUDE_CSI_U_FLOOR = [2, 1, 282];
-const CLAUDE_PASTE_MAX_CHARS = 700;
-const CLAUDE_PASTE_MAX_LINES = 3;
-const PASTE_START = "\x1B[200~";
-const PASTE_END = "\x1B[201~";
-function stripPasteMarkers(text) {
-  return text.split(PASTE_START).join("").split(PASTE_END).join("");
-}
-function splitPastes(text, maxChars = CLAUDE_PASTE_MAX_CHARS, maxLines = CLAUDE_PASTE_MAX_LINES) {
-  const out = [];
-  let cur = "";
-  let newlines = 0;
-  for (const cp of text) {
-    const nl = cp === "\n" ? 1 : 0;
-    if (cur && (cur.length + cp.length > maxChars || newlines + nl > maxLines - 1)) {
-      out.push(cur);
-      cur = "";
-      newlines = 0;
-    }
-    cur += cp;
-    newlines += nl;
-  }
-  if (cur) out.push(cur);
-  return out;
-}
-function isSlashCommand(text) {
-  const t = text.trim();
-  return !t.includes("\n") && /^\/[\w:.-]+(?:\s|$)/.test(t);
-}
-function versionAtLeast(v, floor) {
-  for (let i = 0; i < floor.length; i++) {
-    const a = v[i] ?? 0;
-    if (a !== floor[i]) return a > floor[i];
-  }
-  return true;
-}
-function submitEncodingFor(provider, text, claudeVersion) {
-  if (provider === "claude") {
-    const key = claudeVersion && !versionAtLeast(claudeVersion, CLAUDE_CSI_U_FLOOR) ? "\r" : CLAUDE_SUBMIT_KEY;
-    if (isSlashCommand(text)) {
-      const clean = stripPasteMarkers(text);
-      return clean.length <= CLAUDE_PASTE_MAX_CHARS ? { payload: PASTE_START + clean + PASTE_END, key, bracketed: true, pastes: 1, slash: true } : { payload: clean, key, bracketed: false, pastes: 0, slash: true };
-    }
-    const pieces = splitPastes(stripPasteMarkers(text).replace(/\r\n?/g, "\n"));
-    return { payload: pieces.map((p) => PASTE_START + p + PASTE_END).join(""), key, bracketed: pieces.length > 0, pastes: pieces.length, slash: false };
-  }
-  const codexLine = provider === "codex" && text.length > 0;
-  if (provider === "antigravity" && /^\/clear\s*$/.test(text)) {
-    return { payload: text.trimEnd() + " ", key: "\r", bracketed: false, pastes: 0, slash: true };
-  }
-  if (provider === "antigravity" || !codexLine && !text.includes("\n")) {
-    return { payload: text, key: "\r", bracketed: false, pastes: 0, slash: isSlashCommand(text) };
-  }
-  return { payload: PASTE_START + stripPasteMarkers(text) + PASTE_END, key: "\r", bracketed: true, pastes: 1, slash: isSlashCommand(text) };
+  return getProviderReg().remoteControlCommandForProvider(provider, sessionName);
 }
 function wakeOptionsFor(provider) {
-  return {
-    oneLine: !submitEncodingFor(provider, "a\nb").bracketed,
-    selfFile: !(providerPreset(provider).hiveAware || bridgeOf(provider)?.kind === "hooks")
-  };
+  return getProviderReg().wakeOptionsFor(provider);
 }
 const PROMPT_TAIL_CHARS = 48;
 function promptTail(text, n = PROMPT_TAIL_CHARS) {
@@ -2715,15 +2633,8 @@ const ENGINE_MONOGRAM = {
   custom: ">_"
 };
 const CATALOG = modelCatalog;
-function tidyModelId(id) {
-  const parts = id.split("/");
-  return parts[parts.length - 1] || id;
-}
 function modelLabel(provider, model, providers2 = CATALOG.providers) {
-  const list2 = providers2[provider ?? "claude"] ?? providers2.claude ?? [];
-  const id = (model ?? "").trim();
-  if (!id) return list2.find((m) => m.id === void 0)?.label ?? null;
-  return list2.find((m) => m.id === id)?.label ?? tidyModelId(id);
+  return getProviderReg().modelLabel(provider, model, providers2);
 }
 const TASK_TITLE_MAX = 80;
 function modelIdOk(id) {
@@ -3496,7 +3407,7 @@ function accentOf(id, isGod) {
   for (let i = 0; i < id.length; i++) h = h * 31 + id.charCodeAt(i) >>> 0;
   return ACCENTS[h % ACCENTS.length];
 }
-const providerOf = (engine) => engine === "" ? "claude" : engine in ENGINE_NAME ? engine : "custom";
+const providerOf = (engine) => engine === "" ? defaultProvider("opencode") : engine in ENGINE_NAME ? engine : "custom";
 function officeFolder(officeId, path) {
   if (!path) return void 0;
   try {

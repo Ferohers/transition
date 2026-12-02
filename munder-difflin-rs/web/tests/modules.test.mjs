@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 
 import {
   applyProviderCapabilities,
+  defaultProvider,
   getProviderCapabilities,
   resetProviderCapabilitiesForTests,
+  resolveProvider,
   supportsForceCompact,
   supportsMidTurnInput,
 } from '../src/provider-capabilities.js';
+import { createProviderRegistry, submitEncodingFor } from '../src/provider-registry.js';
 import {
   createModelCatalogStore,
   createProviderCommandHelpers,
@@ -437,5 +440,47 @@ test('pro-screens parses routes, office screen helpers, and teammate sidebar sta
   assert.equal(takeTeammateTab('m1'), 'activity');
   assert.equal(takeTeammateTab('m1'), null);
 });
+
+test('provider-registry and provider-capabilities resolve defaults without claude bias', () => {
+  resetProviderCapabilitiesForTests();
+  applyProviderCapabilities([
+    { id: 'codex', detectedVersion: null },
+    { id: 'opencode', detectedVersion: { major: 1, minor: 19, patch: 6 } },
+  ]);
+  assert.equal(defaultProvider(), 'opencode');
+  assert.equal(resolveProvider(null, { godProvider: 'codex' }, null), 'codex');
+  assert.equal(resolveProvider(null, {}, null), 'opencode');
+
+  const reg = createProviderRegistry({
+    presets: [
+      { id: 'claude', defaultCommand: 'claude', hiveAware: true },
+      { id: 'opencode', defaultCommand: 'opencode', hiveAware: false, hookBridge: 'opencode-plugin' },
+      { id: 'custom', defaultCommand: '', hiveAware: false },
+    ],
+    contextCommands: { opencode: { compact: '/compact', clear: '/new', compactTakesFocus: false } },
+    noContextCommands: { compact: null, clear: null, compactTakesFocus: false },
+    modelCatalog: {
+      providers: {
+        claude: [{ id: 'sonnet', label: 'Sonnet' }],
+        opencode: [{ id: 'opencode/beam-free', label: 'Beam Free' }],
+      },
+    },
+    getDefaultProvider: () => defaultProvider(),
+  });
+
+  assert.equal(reg.providerPreset('unknown-engine').id, 'custom');
+  assert.equal(reg.inferAgentProvider('', undefined), 'opencode');
+  assert.equal(reg.inferAgentProvider('/usr/local/bin/my-agent', undefined), 'custom');
+  assert.equal(reg.configuredCommandServes('claude', '/usr/local/bin/my-agent'), false);
+  assert.equal(reg.bridgeOf(undefined), undefined);
+  assert.equal(reg.bridgeOf('opencode')?.kind, 'hooks');
+  assert.equal(reg.modelLabel('antigravity', 'gemini-3-flash'), 'gemini-3-flash');
+  assert.equal(reg.modelLabel('opencode', 'opencode/beam-free'), 'Beam Free');
+  assert.equal(reg.compactionCommandForProvider('opencode', 'ignore focus'), '/compact');
+  assert.equal(reg.clearCommandForProvider('opencode'), '/new');
+  assert.equal(submitEncodingFor('codex', 'hello\nworld').bracketed, true);
+  resetProviderCapabilitiesForTests();
+});
+
 
 

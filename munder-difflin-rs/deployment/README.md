@@ -1,9 +1,9 @@
 # Remote AI on amd64
 
 The app runs directly as a Rust server in Debian, as UID 10001. The image includes
-OpenCode 1.19.6, Antigravity CLI, Chromium, the pinned managed browser driver,
-Git, uv, and MemPalace 3.3.5 with uv-managed Python 3.10. Node.js is optional
-in Settings and omitted from this image.
+OpenCode 1.19.6, Codex 0.172.0 (with Node.js 22), Antigravity CLI, Chromium, the
+pinned managed browser driver, Git, uv, and MemPalace 3.3.5 with uv-managed
+Python 3.10.
 OpenCode stays on v1 for compatibility with the app's hook and session integration.
 The Google installer supplies the current Antigravity CLI at build time.
 
@@ -112,7 +112,7 @@ the container stay the same when the workspace was already under
 ## Stage 2 · Verify the Linux deployment
 
 1. Run `sh smoke.sh` next to the Compose file. Confirm Settings → Prerequisites
-   shows Git, uv, MemPalace, OpenCode, and Antigravity. MemPalace can report
+   shows Git, uv, Node.js, MemPalace, OpenCode, Codex, and Antigravity. MemPalace can report
    installed before it indexes its first workspace.
 2. Check Home, Settings, and IDE over SSH. Verify file links, live terminal
    output, WebSocket reconnect after a restart, and persistent app and project data.

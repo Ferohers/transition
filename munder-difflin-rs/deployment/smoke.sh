@@ -31,6 +31,10 @@ for path in / "$bridge"; do
 done
 test -n "$(curl -fsS "$base$bridge")"
 
+for mod in /src/app.js /src/capability-catalog.js /src/provider-registry.js; do
+  curl -fsS "$base$mod" >/dev/null
+done
+
 bad_host=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: outside.invalid' "$base/health")
 test "$bad_host" = 403
 bad_origin=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Origin: https://outside.invalid' "$base/health")
@@ -42,24 +46,28 @@ compose exec -T app sh -eu -c '
   test -w "$HOME/workspace"
   test -w "$HOME/.local/share"
   test -x "$MD_RESOURCES_DIR/simulation-presets"
+  test -x "$MD_RESOURCES_DIR/role-skills"
+  test -r "$MD_WEB_DIR/src/app.js"
+  test -r "$MD_WEB_DIR/src/capability-catalog.js"
   uv --version
   git --version
+  node --version
+  npm --version
+  codex --version
   opencode --version
   agy --version
   agent-browser --version
   chromium --version
   mempalace --help >/dev/null
-  test ! "$(command -v node)"
   uv tool list | grep -F "mempalace v3.3.5"
 '
 
 curl -fsS "$base/api/v1/tools/status" | python3 -c '
 import json, sys
 rows = {row["id"]: row for row in json.load(sys.stdin)}
-for tool in ("git", "uv", "mempalace", "engine:opencode", "engine:antigravity"):
+for tool in ("git", "uv", "node", "mempalace", "engine:opencode", "engine:codex", "engine:antigravity"):
     assert rows[tool]["found"], tool
     print(tool, rows[tool]["path"])
-assert not rows["node"]["found"] and not rows["node"]["essential"]
 '
 
 python3 - "$base" <<'PY'

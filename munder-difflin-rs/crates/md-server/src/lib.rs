@@ -410,6 +410,7 @@ fn build_router_with_origin(
         .route("/cth-web-20261129-2.js", get(cth_web_js))
         .route("/static/styles.css", get(assets_styles))
         .route("/static/app.js", get(assets_app_js))
+        .nest_service("/assets-20261202-2", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261202-1", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261201-1", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261130-7", ServeDir::new(&assets_dir))

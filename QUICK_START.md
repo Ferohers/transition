@@ -1,4 +1,4 @@
-# Munder Difflin - Quick Start Guide
+# Duman Office - Quick Start Guide
 
 ## ⚡ 3-Step Quick Start
 

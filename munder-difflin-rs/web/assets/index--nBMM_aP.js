@@ -111373,6 +111373,13 @@ function Ctl({ on, onClick, title, disabled, children }) {
     whiteSpace: "nowrap"
   }, children });
 }
+function detailsActivityText(agent, last, t2, technical) {
+  const role = agent.description?.trim();
+  const assistantText = agent.recentAssistantText?.trim();
+  if (assistantText && assistantText !== role) return assistantText;
+  const activityText = last ? describeEntry(last, t2, technical)?.trim() : null;
+  return activityText && activityText !== role ? activityText : null;
+}
 function DetailsPanel({ agent, config: config2 }) {
   const { t: t2 } = useTranslation();
   const moving = useAgentMoving(agent.id);
@@ -111393,7 +111400,7 @@ function DetailsPanel({ agent, config: config2 }) {
   const limitable = !agent.isGod && !agent.isAssistant;
   const limitIds = reactExports.useMemo(() => limitable ? [agent.id] : [], [limitable, agent.id]);
   const { view: limits, refresh: refreshLimits } = useTokenLimits(limitIds);
-  const now2 = agent.recentAssistantText?.trim() || (last ? describeEntry(last, t2, technical) : agent.description);
+  const now2 = detailsActivityText(agent, last, t2, technical);
   const restarts2 = agent.terminalGeneration ?? 0;
   const ctxPct = agent.contextLimit && agent.contextTokens !== void 0 ? Math.min(100, Math.round(agent.contextTokens / agent.contextLimit * 100)) : null;
   const mcps = MCP_CATALOG.filter((m) => mcpEnabledFor(m, config2?.mcpDefaults, config2?.agentMcp, agent.id));
@@ -111451,8 +111458,8 @@ function DetailsPanel({ agent, config: config2 }) {
     if (!r6.ok) proToast(t2("pro.room.terminalFailed"), { tone: "bad" });
   };
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("aside", { "data-agent-details": true, style: { width: CONFIG_PANEL_WIDTH, maxWidth: "100%", boxSizing: "border-box", flexShrink: 0, borderLeft: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 8, fontSize: 12.5 }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.now") }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, lineHeight: 1.5, color: "var(--cth-ink-700)" }, children: now2 }),
+    (now2 || ticket) && /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.now") }),
+    now2 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, lineHeight: 1.5, color: "var(--cth-ink-700)" }, children: now2 }),
     ticket && /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", onClick: () => openTaskDetail(ticket.id), style: { display: "flex", gap: 6, alignItems: "baseline", border: "none", background: "none", padding: 0, font: "inherit", cursor: "pointer", textAlign: "start", color: "var(--cth-ink-900)" }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-figures)", fontSize: 11, color: "var(--cth-ink-500)" }, children: ticket.id }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5 }, children: ticket.title })
@@ -111485,7 +111492,7 @@ function DetailsPanel({ agent, config: config2 }) {
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$4, { children: t2("pro.room.autosave") }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.engine") }),
-    config2 ? /* @__PURE__ */ jsxRuntimeExports.jsx(EngineEditor, { agent, config: config2 }, agent.id) : /* @__PURE__ */ jsxRuntimeExports.jsx(Kv, { rows: [{ k: t2("pro.agent.provider"), v: agent.provider ?? "—" }, { k: t2("pro.agent.model"), v: agent.model ?? "—", mono: technical }] }),
+    config2 ? /* @__PURE__ */ jsxRuntimeExports.jsx(EngineEditor, { agent, config: config2 }, `engine-${agent.id}`) : /* @__PURE__ */ jsxRuntimeExports.jsx(Kv, { rows: [{ k: t2("pro.agent.provider"), v: agent.provider ?? "—" }, { k: t2("pro.agent.model"), v: agent.model ?? "—", mono: technical }] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => openAgentSheet({ mode: "edit", agentId: agent.id }), style: { alignSelf: "flex-start" }, children: t2("pro.room.editAgentConfig") }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.workspace") }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(Kv, { rows: [
@@ -111507,7 +111514,7 @@ function DetailsPanel({ agent, config: config2 }) {
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.budget") }),
     limitable && /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2("pro.tokenLimit.agentLabel"), hint: t2("pro.tokenLimit.agentHint"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(TokenLimitEditor, { scope: agent.id, row: limits?.agents[agent.id], label: agent.name, onSaved: refreshLimits }) }),
-    window.cth?.isWeb && !agent.isGod && agent.provider === "opencode" && !cloudPtyOf(agent.ptyId ?? "") && jsxRuntimeExports.jsx(AgentToolControls, { agentId: agent.id, details: true }, agent.id),
+    window.cth?.isWeb && !agent.isGod && agent.provider === "opencode" && !cloudPtyOf(agent.ptyId ?? "") && jsxRuntimeExports.jsx(AgentToolControls, { agentId: agent.id, details: true }, `tools-${agent.id}`),
     !agent.isGod && !agent.isAssistant && !moving && /* @__PURE__ */ jsxRuntimeExports.jsx(AgentFileActions, { agentId: agent.id }),
     !moving && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { marginTop: 10 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => setArchiveAsk(true), style: { border: "none", background: "none", padding: 0, font: "inherit", fontSize: 12, color: "var(--cth-ink-500)", cursor: "pointer" }, children: t2("pro.room.archive") }) }),
     archiveAsk && /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -112031,7 +112038,7 @@ function OfficeDetailsPanel({ agent, row: row2, usable, waiting: waiting2 }) {
   const { kind, vars } = useReadLine("details", agent.name, waiting2);
   const off = kind === "stale" || !usable;
   const last = activity.length ? activity[activity.length - 1] : void 0;
-  const now2 = last ? describeEntry(last, t2, technical) : agent.description;
+  const now2 = detailsActivityText(agent, last, t2, technical);
   const engine = engineOf(row2.engine);
   reactExports.useSyncExternalStore(subscribeOfficePanel, officePanelVersion);
   const restarts2 = officeRestartsOf(agent.ptyId ?? "");
@@ -112102,8 +112109,8 @@ function OfficeDetailsPanel({ agent, row: row2, usable, waiting: waiting2 }) {
     ] }),
     (kind === null || kind === "stale") && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       kind === "stale" && /* @__PURE__ */ jsxRuntimeExports.jsx(Notice$3, { tone: "waiting", word: t2("pro.cloud.agent.stale.word"), action: /* @__PURE__ */ jsxRuntimeExports.jsx(ReadAgain, { part: "details" }), children: t2("pro.cloud.agent.stale.details", vars) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.now") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, lineHeight: 1.5, color: "var(--cth-ink-700)" }, children: now2 }),
+      (now2 || ticket) && /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.now") }),
+      now2 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, lineHeight: 1.5, color: "var(--cth-ink-700)" }, children: now2 }),
       ticket && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "flex", gap: 6, alignItems: "baseline" }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-figures)", fontSize: 11, ...MUTED$7 }, children: ticket.id }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5 }, children: ticket.title })
@@ -137375,6 +137382,7 @@ function AdvanceGraphStage({ nodes, selectedNodeId, selectedTrace, query, genera
 function AdvanceScreen() {
   const { t: t2 } = useTranslation();
   const { store, state: st } = useAdvanceStore();
+  const recoveryCatalog = useModelCatalogVersion();
   const localAgents = useStore((s) => s.agents);
   const localById = reactExports.useMemo(() => new Map(localAgents.map((a) => [a.id, a])), [localAgents]);
   const [view2, setView] = reactExports.useState("graph");
@@ -137388,7 +137396,7 @@ function AdvanceScreen() {
     }
   });
   const [recoveryAgentId, setRecoveryAgentId] = reactExports.useState("");
-  const [recoveryModel, setRecoveryModel] = reactExports.useState("");
+  const [recoverySelection, setRecoverySelection] = reactExports.useState(null);
   reactExports.useEffect(() => {
     try {
       window.localStorage.setItem(ADVANCE_RAIL_KEY, String(railW));
@@ -137431,6 +137439,9 @@ function AdvanceScreen() {
   const selectedTrace = reactExports.useMemo(() => traces.find((tr) => tr.traceId === st.selectedTraceId) ?? traces[0] ?? null, [traces, st.selectedTraceId]);
   const configAgent = reactExports.useMemo(() => agents.find((a) => a.id === st.selectedConfigAgentId) ?? agents[0] ?? null, [agents, st.selectedConfigAgentId]);
   const activeRecoveryAgent = reactExports.useMemo(() => agents.find((a) => a.id === recoveryAgentId) ?? agents.find((a) => !a.isGod) ?? agents[0] ?? null, [agents, recoveryAgentId]);
+  const recoveryModels = modelsForProviderAtVersion(providerOf(activeRecoveryAgent), runningAppVersion(), recoveryCatalog.providers).filter((m) => m.id);
+  const recoveryModel = recoverySelection?.agentId === activeRecoveryAgent?.id && recoveryModels.some((m) => m.id === recoverySelection?.model)
+    ? recoverySelection.model : "";
   const roleTemplates = Array.isArray(st.roleTemplates) ? st.roleTemplates : [];
   const activeRole = roleTemplates.find((r) => r.id === st.selectedRoleTemplateId) ?? roleTemplates[0] ?? null;
   const runToastAction = async (fn, fallbackOk) => {
@@ -137531,7 +137542,7 @@ function AdvanceScreen() {
             onClick: async () => {
               if (st.loading) return;
               refreshEvidence();
-              await store.refresh({ includeCatalog: true });
+              await Promise.all([store.refresh({ includeCatalog: true }), refreshModelCatalog(true)]);
               if (store.state.error) proToast(store.state.error, { tone: "bad" });
             },
             title: st.loading ? "Refreshing telemetry…" : "Refresh live telemetry",
@@ -137751,7 +137762,7 @@ function AdvanceScreen() {
         activeRecoveryAgent ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: 12, borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", display: "flex", flexDirection: "column", gap: 8 }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexWrap: "wrap", gap: 6 }, children: agents.map((a) => {
             const sprite = localById.get(a.id) ?? a;
-            return /* @__PURE__ */ jsxRuntimeExports.jsx(FilterChip, { on: activeRecoveryAgent.id === a.id, onClick: () => setRecoveryAgentId(a.id), children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: 5 }, children: [
+            return /* @__PURE__ */ jsxRuntimeExports.jsx(FilterChip, { on: activeRecoveryAgent.id === a.id, onClick: () => { setRecoveryAgentId(a.id); setRecoverySelection(null); }, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: 5 }, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: sprite.character, size: 16, agent: sprite }),
               a.name || a.id
             ] }) }, a.id);
@@ -137759,10 +137770,10 @@ function AdvanceScreen() {
           /* @__PURE__ */ jsxRuntimeExports.jsx(SelectBox, {
             value: recoveryModel,
             ariaLabel: "Target model for recovery",
-            onChange: setRecoveryModel,
+            onChange: (model) => setRecoverySelection({ agentId: activeRecoveryAgent.id, model }),
             options: [
               { value: "", label: "Keep current model" },
-              ...(Array.isArray(st.models) ? st.models : []).map((m) => ({ value: m, label: m }))
+              ...recoveryModels.map((m) => ({ value: m.id, label: m.label }))
             ]
           }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, {

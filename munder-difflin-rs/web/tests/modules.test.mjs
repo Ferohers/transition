@@ -204,6 +204,26 @@ test('provider-commands does not silently fall back to claude models', () => {
   assert.equal(sizeClearReady({ provider: 'codex', asked: false, idle: true, queued: 0 }), true);
 });
 
+test('the shared provider catalog keeps every qualified model ID in server order', () => {
+  const store = createModelCatalogStore({
+    version: 1,
+    providers: {
+      opencode: [{ id: 'old/free', label: 'Old' }],
+      antigravity: [{ id: 'gemini-pro', label: 'Gemini Pro' }],
+    },
+  });
+  const live = [
+    { label: 'CLI default' },
+    { id: 'opencode/big-pickle', label: 'Big Pickle' },
+    ...Array.from({ length: 150 }, (_, n) => ({ id: `connected/model-${n}`, label: `Model ${n}` })),
+  ];
+  store.applyRemote({ providers: { opencode: live } });
+  assert.deepEqual(store.modelsForProvider('opencode'), live);
+  assert.deepEqual(store.modelsForProvider('antigravity'), [
+    { id: 'gemini-pro', label: 'Gemini Pro' },
+  ]);
+});
+
 test('receiver-routing and response style helpers normalize safely', () => {
   assert.equal(isAnswerBy('agent-1'), true);
   assert.equal(isAnswerBy('temp:file:researcher'), true);

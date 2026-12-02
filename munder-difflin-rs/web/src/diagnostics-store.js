@@ -5,7 +5,6 @@
 import {
   getFlowHealth,
   getProviders,
-  getModelCatalog,
   getRoster,
   getConfig,
   getSkills,
@@ -27,7 +26,6 @@ export function createDiagnosticsStore() {
     error: null,
     snapshot: null,
     providers: null,
-    models: [],
     rosterAgents: [],
     config: null,
     skills: [],
@@ -115,33 +113,13 @@ export function createDiagnosticsStore() {
       if (Array.isArray(skills)) state.skills = skills;
       if (builtins && Array.isArray(builtins.entries)) state.mcpBuiltins = builtins.entries;
       state.error = null;
-      if (includeCatalog || state.models.length === 0 || state.roleTemplates.length === 0) {
-        const [cat, roles] = await Promise.all([
-          getModelCatalog().catch(() => null),
-          getProTemplates().catch(() => null),
-        ]);
+      if (includeCatalog || state.roleTemplates.length === 0) {
+        const roles = await getProTemplates().catch(() => null);
         if (Array.isArray(roles)) {
           state.roleTemplates = roles;
           if (!state.selectedRoleTemplateId && roles.length > 0) {
             state.selectedRoleTemplateId = roles[0].id;
           }
-        }
-        const extracted = [];
-        const providersObj = cat?.catalog?.providers || cat?.providers || {};
-        for (const [pname, pval] of Object.entries(providersObj)) {
-          const list = Array.isArray(pval?.models) ? pval.models : [];
-          for (const m of list) {
-            const id = typeof m === 'string' ? m : m?.id;
-            if (id) extracted.push(`${pname}/${id}`);
-          }
-        }
-        if (Array.isArray(cat?.opencode?.models)) {
-          for (const m of cat.opencode.models) {
-            if (typeof m === 'string') extracted.push(m);
-          }
-        }
-        if (extracted.length > 0) {
-          state.models = Array.from(new Set(extracted)).slice(0, 120);
         }
       }
     } catch (err) {

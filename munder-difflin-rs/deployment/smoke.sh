@@ -56,10 +56,19 @@ compose exec -T app sh -eu -c '
   git --version
   node --version
   npm --version
+  npx --version
+  uvx --version
   opencode --version
+  test -x /usr/local/bin/opencode
+  test ! -L /usr/local/bin/opencode
+  test ! -d /usr/local/lib/node_modules/@opencode
   agy --version
-  ! command -v codex
-  ! command -v claude
+  for unused in codex claude claude-code opencode2 grok corepack pnpm yarn cargo rustc; do
+    if command -v "$unused" >/dev/null 2>&1; then
+      printf "Unexpected executable in the runtime image: %s\n" "$unused" >&2
+      exit 1
+    fi
+  done
   agent-browser --version
   chromium --version
   mempalace --help >/dev/null

@@ -1,4 +1,4 @@
-# Remote AI on amd64
+# Duman Office on amd64
 
 The app runs directly as a Rust server in Debian, as UID 10001. The image pins
 OpenCode 2.4.3 and Agy 1.5.22, plus Node.js 22, Chromium, the managed browser
@@ -7,16 +7,21 @@ Claude Code are not installed in the office image.
 
 ## Stage 1 · Build and deploy privately
 
-Run **Remote AI image** manually from GitHub Actions. After the smoke test, the
-workflow publishes `ghcr.io/ferohers/transition:sha-<commit>` and advances
-`ghcr.io/ferohers/transition:amd64` for the default branch. Ordinary pushes do
+Run **Duman Office image** manually from GitHub Actions. After the smoke test,
+the workflow publishes `ghcr.io/ferohers/duman-office:sha-<commit>` and advances
+`ghcr.io/ferohers/duman-office:amd64` for the default branch. Both tags refer
+to the same image for that release. Ordinary pushes do
 not build images. Use an exact SHA tag for upgrades and rollbacks. New GitHub
-Container Registry packages are private by default. For a host without registry
-credentials, load the image with `docker load`, or build it on that host from
-the same public source commit and use its local tag.
+Container Registry packages are private by default. Build images in GitHub
+Actions and pull the published image on the deployment host. A host without
+registry credentials can load an image exported from another machine with
+`docker load`.
 
 Put `compose.yaml` and `.env.example` in `~/remote-ai` on the Docker host.
 Create `.env` with mode 600 and set `MD_IMAGE` to your available image tag.
+For an existing installation, update the image reference in `.env` when the
+Duman Office image is available. Keep the same mount and Compose project name
+to retain existing office data.
 Set `MD_OFFICE_HOME` to an existing directory on the Docker host if using
 a location other than `./office-home`. The app runs as UID and GID 10001.
 
@@ -71,6 +76,7 @@ The SSH fallback starts the same interactive login inside the app container.
 
 ```sh
 ssh -t tr.iz.ci 'docker exec -it -w /home/office/workspace remote-ai-app-1 agy acp --login'
+ssh -t tr.iz.ci 'docker exec -it -w /home/office/workspace remote-ai-app-1 opencode mcp auth canva'
 ```
 
 Open the URL it prints, approve the Google sign-in, and paste the code or browser

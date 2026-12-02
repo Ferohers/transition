@@ -15,45 +15,54 @@ function ensureStyles() {
   style.textContent = `
     #${LAUNCHER_ID} {
       position: fixed;
-      top: 50px;
+      bottom: 14px;
       right: 14px;
       z-index: 20000;
       display: inline-flex;
       align-items: center;
-      gap: 7px;
-      padding: 6px 12px;
-      border-radius: 999px;
-      border: 1.5px solid #3A2C44;
-      background: #1A1320;
-      color: #FFF8E7;
-      font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-      font-size: 12px;
+      gap: 6px;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 8px;
+      border: 1px solid var(--cth-ink-300, #D6CFC2);
+      background: var(--cth-paper-100, #FAF7F2);
+      color: var(--cth-ink-900, #1A1916);
+      font-family: var(--cth-font-ui, "Inter", -apple-system, BlinkMacSystemFont, sans-serif);
+      font-size: 11.5px;
       font-weight: 600;
       letter-spacing: 0.01em;
       cursor: pointer;
-      box-shadow: 0 4px 14px rgba(26, 19, 32, 0.22);
-      transition: transform 0.12s ease, border-color 0.15s ease;
+      box-shadow: 0 2px 8px rgba(26, 25, 22, 0.12);
+      transition: background 0.12s ease, border-color 0.15s ease;
     }
-    #${LAUNCHER_ID}:hover { transform: translateY(-1px); border-color: #6E1423; }
+    #${LAUNCHER_ID}[data-docked="topbar"] {
+      position: static;
+      bottom: auto;
+      right: auto;
+      z-index: auto;
+      box-shadow: none;
+    }
+    #${LAUNCHER_ID}:hover {
+      background: var(--cth-cream-200, #EFEAE0);
+      border-color: var(--cth-ink-500, #8A8275);
+    }
     #${LAUNCHER_ID} .dot {
-      width: 9px; height: 9px; border-radius: 50%; flex: none;
-      background: #22C55E;
-      box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.25);
+      width: 7px; height: 7px; border-radius: 50%; flex: none;
+      background: var(--cth-status-success, #22C55E);
     }
     #${LAUNCHER_ID}[data-level="yellow"] .dot {
-      background: #F59E0B;
-      box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.3);
+      background: #D97706;
     }
     #${LAUNCHER_ID}[data-level="red"] .dot {
-      background: #EF4444;
-      box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.35);
+      background: var(--cth-status-blocked, #EF4444);
     }
     #${LAUNCHER_ID} .badge {
       padding: 1px 6px;
       border-radius: 999px;
-      background: rgba(255, 248, 231, 0.14);
-      font-size: 11px;
-      font-weight: 700;
+      background: var(--cth-cream-200, #EFEAE0);
+      color: var(--cth-ink-700, #4A453C);
+      font-size: 10.5px;
+      font-weight: 600;
     }
 
     #${DRAWER_ID} {
@@ -539,7 +548,38 @@ export function mountAdvanceFlow(store) {
       el('span', { text: 'Advance' }),
       el('span', { className: 'badge', text: 'OK' }),
     ]);
-    document.body.appendChild(launcher);
+  }
+
+  function syncLauncherPlacement() {
+    const topbar = document.querySelector('[data-pro-topbar]');
+    if (topbar) {
+      launcher.setAttribute('data-docked', 'topbar');
+      const modeSwitch = topbar.querySelector('[data-pro-mode-switch]');
+      if (modeSwitch && launcher.parentNode !== topbar) {
+        topbar.insertBefore(launcher, modeSwitch);
+      } else if (!modeSwitch && launcher.parentNode !== topbar) {
+        topbar.appendChild(launcher);
+      }
+      return;
+    }
+    launcher.removeAttribute('data-docked');
+    if (launcher.parentNode !== document.body) {
+      document.body.appendChild(launcher);
+    }
+  }
+
+  syncLauncherPlacement();
+  if (typeof MutationObserver !== 'undefined') {
+    let queued = false;
+    const obs = new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      queueMicrotask(() => {
+        queued = false;
+        syncLauncherPlacement();
+      });
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
   }
 
   let drawer = document.getElementById(DRAWER_ID);

@@ -5,7 +5,6 @@ import "./ui-CyUfM8WT.js";
 import "./index--nBMM_aP.js";
 import "./global-DYy7uepk.js";
 import "./glyph-CD_xZXfA.js";
-import "./puck-ac2UtXrw.js";
 import "./lookArt-BobBg7Xf.js";
 import "./themeCatalog-CVKmJPh3.js";
 import "./portraitArt-B3eZ2mvW.js";

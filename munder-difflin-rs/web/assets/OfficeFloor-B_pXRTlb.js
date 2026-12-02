@@ -6,7 +6,6 @@ import { resolveRecipe, costumeOf, sceneFrameBufs, SCENE_W, SCENE_H } from "./po
 import { a as applyLayoutToOfficeMap, o as officeSeatsFor, k as isStationPack, n as loadStationPack } from "./themeCatalog-CVKmJPh3.js";
 import "./global-DYy7uepk.js";
 import "./glyph-CD_xZXfA.js";
-import "./puck-ac2UtXrw.js";
 import "./lookArt-BobBg7Xf.js";
 class AnimatedSprite extends Sprite {
   constructor(...args) {

@@ -7264,8 +7264,9 @@ function emitToasts(next) {
 function proToast(text, opts = {}) {
   const id = ++toastSeq;
   emitToasts([...toastList, { id, text, tone: opts.tone ?? "neutral", action: opts.action, ...opts.wrap ? { wrap: true } : {} }]);
-  const ms = opts.ms ?? 4e3;
-  if (ms > 0) window.setTimeout(() => dismissToast(id), ms);
+  const rawMs = typeof opts.ms === "number" ? opts.ms : 4e3;
+  const ms = rawMs > 0 ? rawMs : 5e3;
+  window.setTimeout(() => dismissToast(id), ms);
   return id;
 }
 function toastShowing(id) {

@@ -4,7 +4,6 @@ import { paintSceneFrame, paintRecipe, SKIN_SWATCHES, SCENE_H, SCENE_W } from ".
 import { dd as recipeKey, cm as migrateRecipe, ei as wardrobeOf, af as MAX_AVATAR_NAME, db as randomRecipe, av as PRESET_COUNT, d4 as presetRecipe, aH as SKINS, K as FACES, H as EYES, I as EYE_COLOURS, dm as rgbToHex, B as BROWS, ai as NOSES, ag as MOUTHS, a8 as LIP_COLOURS, L as FACIALS, W as HAIR_LABELS, X as HAIR_STYLES, V as HAIR_COLOURS, Q as GARMENTS_MEN, R as GARMENTS_WOMEN, S as GARMENT_LABELS, i as CLOTH_COLOURS, Y as HAS_C2, Z as HAS_TIE, a_ as TIE_COLOURS, b1 as TROUSER_COLOURS, at as PORTRAIT_H, au as PORTRAIT_W, bR as hexToRgb } from "./ui-CyUfM8WT.js";
 import "./global-DYy7uepk.js";
 import "./glyph-CD_xZXfA.js";
-import "./puck-ac2UtXrw.js";
 import "./lookArt-BobBg7Xf.js";
 import "./themeCatalog-CVKmJPh3.js";
 const FACE_TITLES = { oval: "Oval", round: "Round", square: "Square", long: "Long", heart: "Heart", heavy: "Heavy" };

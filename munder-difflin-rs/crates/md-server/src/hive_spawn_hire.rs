@@ -62,7 +62,7 @@ fn try_send_inbound_fallback(state: &AppState, req: &Value, reason: &str) -> boo
     let sender = req
         .get("source")
         .and_then(|v| v.as_str())
-        .filter(|s| matches!(*s, "slack" | "webhook" | "mission" | "stapler" | "teammate"))
+        .filter(|s| matches!(*s, "slack" | "webhook" | "mission" | "teammate"))
         .unwrap_or("temps");
     let full_subj = if subject.is_empty() {
         "[inbound fallback]".to_string()

@@ -6,7 +6,6 @@ import "./ui-CyUfM8WT.js";
 import "./lookArt-BobBg7Xf.js";
 import "./global-DYy7uepk.js";
 import "./glyph-CD_xZXfA.js";
-import "./puck-ac2UtXrw.js";
 import "./portraitArt-B3eZ2mvW.js";
 function WorkbenchPreview({ jobId, rev, onDrawn }) {
   const [pack, setPack] = reactExports.useState(null);

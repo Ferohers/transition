@@ -17,7 +17,6 @@ export const PRO_SCREENS = [
   'memory',
   'capabilities',
   'integrations',
-  'puck',
   'agents',
   'temps',
 ];

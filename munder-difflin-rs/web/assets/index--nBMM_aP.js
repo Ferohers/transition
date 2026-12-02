@@ -1,10 +1,9 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./ui-CyUfM8WT.js","./index-ChdtDDPz.js","./ui-J-tJ2CZk.css","./SpriteEditor-suP0z23y.js","./portraitArt-B3eZ2mvW.js","./global-DYy7uepk.js","./global-BTapEx7T.css","./glyph-CD_xZXfA.js","./puck-ac2UtXrw.js","./glyph-DG09yusb.css","./lookArt-BobBg7Xf.js","./themeCatalog-CVKmJPh3.js","./agent-Dzq047OD.js","./OfficeFloor-B_pXRTlb.js","./StationFloor-C8oG0qID.js","./WorkbenchPreview-BIS60-au.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./ui-CyUfM8WT.js","./index-ChdtDDPz.js","./ui-J-tJ2CZk.css","./SpriteEditor-suP0z23y.js","./portraitArt-B3eZ2mvW.js","./global-DYy7uepk.js","./global-BTapEx7T.css","./glyph-CD_xZXfA.js","./glyph-CD_xZXfA.js","./glyph-DG09yusb.css","./lookArt-BobBg7Xf.js","./themeCatalog-CVKmJPh3.js","./agent-Dzq047OD.js","./OfficeFloor-B_pXRTlb.js","./StationFloor-C8oG0qID.js","./WorkbenchPreview-BIS60-au.js"])))=>i.map(i=>d[i]);
 import { n as reactExports, v as warnOnce, b as getDefaults, m as keysFromSelector, e as getI18n, k as isString, w as warn, f as isObject$2, u as unescape, I as I18nContext, l as jsxRuntimeExports, t as useTranslation, h as hasSavedLanguage, p as setLanguage, O as OFFERED_LANGUAGES, j as isRtlLanguage, i as instance, _ as __vitePreload, o as resolveGodName, s as setGodName, r as reactDomExports, W as We$2, g as getDefaultExportFromCjs, L as LANGUAGES, x as writeToUs, a as createRoot } from "./index-ChdtDDPz.js";
 import { aA as ProIcon, e as Btn, dx as setAppSkin, eb as useStore, A as AGENT_PROVIDER_PRESETS, cn as modelCatalog, co as modelLabel, da as providerPreset, bx as configuredCommandServes, bW as inferAgentProvider, dV as tokenizeCommand, ek as windowPathOf, cT as parseCloudPath, k as CLOUD_PATH_PREFIX, d6 as proToast, ap as OFFICE_WINDOW, ck as looksLikeCloudPath, cS as ownerOfPath, bn as clearCommandForProvider, bv as compactionCommandForProvider, dr as sanitizeSwitchClear, v as DEFAULT_CONTEXT_TRIGGER, y as DEFAULT_WEBHOOK_SCHEMA, w as DEFAULT_TRIGGER_MODE, d0 as preferredAgentRole, c1 as isDurableRole, di as remoteControlCommandForProvider, dR as tailMatches, cb as isSteer, d8 as promptTail, c4 as isInboxNudge, eh as wakesReceiver, bV as inboxNudgeText, eg as wakeOptionsFor, u as DEFAULT_CHARACTER, b_ as isCompactionCommand, b9 as agentExitOf, ak as OFFICE_CAST, dn as roleForHiveSpawn, c3 as isHandoffRequest, bp as cloudOfficeMachine, ef as wakeCloudOffice, bh as bridgeOf, d_ as useAppSkin, r as CodeBox, cp as monoInputStyle$1, bX as inputStyle$3, q as Cobweb, aU as Spider, U as Ghost, ea as useSeason, a4 as Ignite, e4 as useLitMic, d7 as promptOnScreen, e9 as useScreenRead, bb as appSkin, ca as isPresetAvatarId, bz as customAvatarId, db as randomRecipe, av as PRESET_COUNT, d4 as presetRecipe, aW as SpritePortrait, d1 as presetAvatarId, f as CAST_BY_NAME, bf as bodiesOf, ac as LOOK_PARTS, cW as pickBody, dB as setColour, cX as pickPreset, dl as resolveLook, bB as draftToLook, c$ as portraitPlan, at as PORTRAIT_H, au as PORTRAIT_W, ed as useThemeLooks, dI as startDraft, bJ as floorLookOf, bZ as isClaudeProvider, el as withLook, bN as forgetAgentConnections, aw as Panel, o as Chip$2, aK as STATUS_TONE$1, bM as fmtWhen, b0 as TRIGGER_MODES, e1 as useCloudOffices, l as CONTEXT_MESSAGE_MAX, aL as SWITCH_CLEAR_MAX_MS, aM as SWITCH_CLEAR_MIN_MS, aQ as Seg$1, aZ as Switch, bs as cloudPath, j as CLOUD_DATA_ROOT, dW as triggerHistoryVisible, dc as readCloudOffices, a9 as LOGIN_ENGINE_NAMES, E as ENGINE_MONOGRAM, ec as useTechnical, F as ENGINE_NAME$2, b7 as actionWords, dG as splitRestorable, e3 as useKitOn, bS as hireQueueProgress, c8 as isPackTheme, b6 as WebTick, d as BooCopied, dD as settle, cr as namedAgentId, aV as SpiderDrop, cJ as onCloudOfficesChange, br as cloudOfficesNow, N as Field$1, aY as StatusDot$1, aT as Sheet, p as CloseX, cQ as orchestratorDefaultLook, ar as OWN_OFFICE_THEMES, n as Card$3, P as FogWrap, aR as SelectBox, d$ as useArmed, c as BatBurst, dy as setAudience, cZ as portraitBox, bH as float, cV as pathTail, ax as PeekGhost, cd as joinCommandLine, bt as cloudPtyIdFor, aj as Notice$3, dz as setCloudOfficeRestarting, a$ as TOKEN_PERIODS, dA as setCloudTokenLimit, cj as lookForOlderOffice, bd as askOffice, s as ConfirmDialog, cv as officeAgentOf, e5 as useNameFor, cA as officeOrchestrator, am as OFFICE_ORCHESTRATOR_ID, a as Bar$1, aS as SetupEmpty, a5 as Kv, cz as officeNameFor, e6 as useOfficeAgents, cE as officeTargets, z as Draft, b3 as WEBHOOK_AUTHS, x as DEFAULT_WEBHOOK_GUARDRAILS, dZ as useAgentById, aP as SectionH, ay as Portrait, O as FilterChip, ab as LOGIN_TERMINAL_SETUP, aa as LOGIN_TERMINAL_CHOSEN, d9 as protoBehind, cc as isTempAgentId, c5 as isMachinePart, ej as watchCloudOffices, dJ as statusColor$1, dK as statusTint, dF as spawnCloudAgent, cx as officeFaceOf, dg as reconnectCloudOffice, bE as exitWordKey, bC as exitPaint, t as CountBadge, J as ExitDot, bD as exitTint, az as PotionBubbles, dj as reopenableArchived, h as CHORD_HINT, bo as closeCloudTerminal, cO as openCloudTerminal, a2 as IconBtn, cw as officeAtWork, aO as SearchBox, C as CARD_GRID_COLUMNS, bw as completed, e8 as useScreenOffice, cs as noSubscribe, du as sendAnywayOf, c9 as isPersonAddress, bI as floorActionWord, al as OFFICE_INBOX_THINKING, dO as subscribeAvatars, be as avatarsVersion, cl as mergeSent, ci as lastAnswerAt, dw as sendsAnswered, bA as dayOf$3, cR as ownSubject, bG as filePathsIn, dS as taskIdsIn, bF as fileLabel, ce as keepMessages, cg as keepTyped, cf as keepSaid, dp as saidLines, aD as RingBox, bL as fmtK, ah as Meter, bY as isBuiltinCharacter, d3 as presetIndexOf, bP as halloween, bc as arcRise, aX as StatusChip$1, dE as shownRole, dY as usd, bU as idleWeb, a3 as IdleWeb, dT as textareaStyle$2, b2 as Tabs, d5 as proChordFor, cD as officeStartLine, cy as officeLineWords, cB as officeProgram, aJ as START_ARG_MAX, aI as START_ARGS_MAX, dq as sameWords$2, bk as cancelHeldOf, dv as sendHeldNowOf, e7 as useOfficeAtWork, aN as ScreenOfficeContext, cC as officeScreenAgent, ae as MANIFEST_FILE, e2 as useEscapeToClose, dL as stillPending, dU as threadRows, $ as IDLE_WEB_MS, cH as officeThemeForHive, c6 as isOwnBuiltInTheme, aG as SEASONS, ad as LanternMark, ct as normalizeSeason, aC as Rattled, b4 as WEBHOOK_SOURCES, T as GITHUB_WEBHOOK_EVENTS, aE as Row$4, dk as resetCloudLogin, bm as checkCloudLogin, cN as openCloudLoginTermsLink, cM as openCloudLoginTerminal, dH as startCloudLogin, bj as cancelCloudLogin, cL as openCloudLoginLink, dN as submitCloudLoginCode, ba as answerCloudLoginTerms, e0 as useBoxCover, dh as refused, cF as officeThemeBaseOf, cu as offeredOfficeThemes, c0 as isCustomOfficeTheme, bu as codeThemePicked, bg as boxCovered, cI as onBoxCover, cK as onCodeThemePicked, aB as ProToastHost, bT as ideAgentsOf, c2 as isEditable, dt as selectedAgent, bK as floorOfficeTheme, dC as setSeason, b as Bat } from "./ui-CyUfM8WT.js";
 import { j as isImagePath, i as ideChordOpens, f as coveredAboveIde, v as useRtl, u as useAppTheme, z as xtermTheme, a as Icon, C as CommitGraph, M as MarkdownPreview, o as officeNameKey, r as useResolvedGodName, s as setAppTheme, d as appTheme, O as OWN_FRAME, x as windowBarRef, t as toggleAppTheme, h as installIdeShortcut, g as ideUnsaved, q as useDirectionSync, e as applyOfficeFloorTheme, b as IdePanel, k as onWindowBars, y as windowBarsMounted, w as windowBandRef, l as startWindowControls } from "./global-DYy7uepk.js";
-import { p as playNudge, d as dictationStep, I as IDLE_VIEW, c as blobToWav16k, a as PuckFace, t as traitsOf, b as PuckGlyph, P as PUCK_ACTION_GLYPH } from "./glyph-CD_xZXfA.js";
+import { p as playNudge, d as dictationStep, I as IDLE_VIEW, c as blobToWav16k } from "./glyph-CD_xZXfA.js";
 import { lookColumn, paintPackPortrait } from "./lookArt-BobBg7Xf.js";
-import { E as normalizePuckConfig, p as PUCK_SWATCHES, A as normalizeHex, k as PUCK_SEED_MAX, m as PUCK_SHAPES, e as PUCK_EXPRESSIONS, X as traitsFor, S as STAPLER_TRAITS, T as TRAIT_TOP, x as hashedTrait, v as clampTrait, D as DEFAULT_PUCK_STATE, a as HISTORY_KEEP_DEFAULT, b as HISTORY_MAX_ENTRIES, B as normalizeHistoryKeep, H as HISTORY_KEEP_CHOICES, w as groupHistoryByDay, o as PUCK_SIZE, j as PUCK_OPACITY, c as PUCK_CORNERS, P as PUCK_ACTIONS, l as PUCK_SEGMENT_MINUTES, z as meetingEditable, g as PUCK_MEETING_DESCRIPTION_MAX, y as isHistoryKeep } from "./puck-ac2UtXrw.js";
 import { d as bundledOwnCover, e as bundledOwnTheme, D as setSavedThemeReader, F as setSavedThemes, m as listThemes, n as loadStationPack, t as packInboxThinking } from "./themeCatalog-CVKmJPh3.js";
 import "./portraitArt-B3eZ2mvW.js";
 import {
@@ -13754,7 +13753,7 @@ function useHive(config2) {
         lastCreditKey = null;
         clearTimer = 0;
       }, reset ? 36e5 : 6e4);
-      proToast(`Out of free messages for ${who}${reset ? ` — they reset at ${reset}` : ""}. Send again after the reset, or open the agent Terminal to check.`, { tone: "bad", ms: 0, wrap: true });
+      proToast(`Out of free messages for ${who}${reset ? ` — they reset at ${reset}` : ""}. Send again after the reset, or open the agent Terminal to check.`, { tone: "bad", ms: 6e3, wrap: true });
     });
     return () => {
       if (off) off();
@@ -88634,35 +88633,8 @@ function paywallEntryOf(a) {
   if (a.overlay) return a.trigger === "allowance_reached" || a.reached ? "limit" : "sidebar";
   return a.trigger === "licence_expired" ? "ended" : "firstrun";
 }
-const ENTRY_LINES = ["limit", "firstrun", "ended"];
-function staplerLineKey(entry, cue) {
-  if (cue.kind === "paid") return "paid";
-  if (cue.kind === "plan") return cue.plan;
-  if (cue.kind === "period") return cue.period === "annual" ? "yearly" : "monthly";
-  const own2 = ENTRY_LINES.includes(entry) ? entry : null;
-  if (cue.kind === "poke") return own2 ?? "poke";
-  return own2;
-}
-const STAPLER_REACT_MS = 2e3;
-const staplerReacts = (cue) => cue.kind === "period" || cue.kind === "poke";
-function staplerExpression(key) {
-  if (key === "limit") return "sad";
-  if (key === "yearly" || key === "paid") return "love";
-  if (key === "sidebar" || key === "free" || key === "poke") return "wink";
-  if (key === "cloud") return "surprised";
-  return "happy";
-}
-function proFigure(a) {
-  const paid = a.own ?? a.quote;
-  const pick2 = (p) => !a.annual ? p.monthly : a.month ? monthOfYear(p.annual) : p.annual;
-  if (paid) return formatMoney(pick2(paid));
-  return fmtMoney$1(pick2(LIST_PRICES.proLaunch));
-}
-function monthOfYear(m) {
-  return { ...m, amountMinor: Math.round(m.amountMinor / 1200) * 100 };
-}
 const PAYWALL_FIRST_PERIOD = "annual";
-const PAYWALL_FEATURES = ["agents", "orchestrator", "tasks", "inbox", "automations", "memory", "stapler", "temps", "rooms", "capabilities"];
+const PAYWALL_FEATURES = ["agents", "orchestrator", "tasks", "inbox", "automations", "memory", "temps", "rooms", "capabilities"];
 function cloudGrowsTo(shapes, diskMaxGb) {
   if (!shapes.length) return null;
   const top2 = shapes.reduce((a, b) => b.cpus > a.cpus || b.cpus === a.cpus && b.memoryMb > a.memoryMb ? b : a);
@@ -88848,14 +88820,6 @@ function PwCrew({ chip: chip2, amber }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx("i", {}),
       chip2
     ] })
-  ] });
-}
-function PwStapler({ look, lineKey, hushed, onPoke, pokes }) {
-  const { t: t2 } = useTranslation();
-  const say2 = lineKey && !hushed ? t2(`paywall.v2.st.${lineKey}`) : "";
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "stap", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "stap-face", onClick: onPoke, "aria-label": t2("paywall.tour.stapler.name"), "data-paywall-stapler": true, children: /* @__PURE__ */ jsxRuntimeExports.jsx(PuckFace, { look: { ...look, expression: staplerExpression(lineKey ?? "sidebar") }, size: 50, shadow: false, animate: "always" }) }, `f-${lineKey ?? "rest"}-${pokes}`),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "stap-say", "aria-live": "polite", hidden: !say2, children: say2 }, `${lineKey ?? ""}-${pokes}`)
   ] });
 }
 function ProScene({ agents }) {
@@ -89246,20 +89210,6 @@ function usePlanView() {
   }, []);
   return { view: view2, own: own2 };
 }
-function useStaplerLook() {
-  const [look, setLook] = reactExports.useState(() => normalizePuckConfig(void 0));
-  reactExports.useEffect(() => {
-    let live2 = true;
-    void Promise.resolve(window.cth.getConfig?.()).then((c) => {
-      if (live2 && c) setLook(normalizePuckConfig(c.puck));
-    }, () => {
-    });
-    return () => {
-      live2 = false;
-    };
-  }, []);
-  return look;
-}
 function useSceneAgents() {
   const agents = useStore((s) => s.agents);
   return reactExports.useMemo(() => {
@@ -89273,15 +89223,8 @@ function Paywall({ onFree, trigger = "manual", price, onClose }) {
   const overlay2 = !!onClose;
   const [entering, setEntering] = reactExports.useState(false);
   const [period, setPeriod] = reactExports.useState(PAYWALL_FIRST_PERIOD);
-  const [cue, setCue] = reactExports.useState({ kind: "entry" });
-  const [pokes, setPokes] = reactExports.useState(0);
-  const [moreOpen, setMoreOpen] = reactExports.useState(false);
+  const [, setMoreOpen] = reactExports.useState(false);
   const onMore = reactExports.useCallback((open2) => setMoreOpen(open2), []);
-  reactExports.useEffect(() => {
-    if (!staplerReacts(cue)) return void 0;
-    const id = window.setTimeout(() => setCue({ kind: "entry" }), STAPLER_REACT_MS);
-    return () => window.clearTimeout(id);
-  }, [cue, pokes]);
   const [paid, setPaid] = reactExports.useState(null);
   const [signOutArmed, setSignOutArmed] = reactExports.useState(false);
   reactExports.useEffect(() => {
@@ -89292,7 +89235,6 @@ function Paywall({ onFree, trigger = "manual", price, onClose }) {
   useFunnelPing({ event: "paywall_shown", plan: trigger === "rent_cloud" ? "max" : "pro", trigger });
   const quote2 = useRegionalQuote();
   const { view: view2, own: own2 } = usePlanView();
-  const look = useStaplerLook();
   const agents = useSceneAgents();
   const { license } = useSoloLicense();
   const { free } = useFreeAccount();
@@ -89314,7 +89256,6 @@ function Paywall({ onFree, trigger = "manual", price, onClose }) {
     else void window.cth.openExternal?.(soloConsoleUrl());
   };
   const pay = (plan) => {
-    setCue({ kind: "paid" });
     const done = (ok) => setPaid(ok === false ? "failed" : "opened");
     if (plan === "pro") {
       buy();
@@ -89370,7 +89311,6 @@ function Paywall({ onFree, trigger = "manual", price, onClose }) {
   const freeMonth = allowance ? { usedPercent: allowance.usedPercent, resetsAt: allowance.resetsAt, reached: allowance.status === "reached" } : null;
   const offer = entry === "rent" ? null : free?.allowance?.topup ?? null;
   const topup = () => {
-    setCue({ kind: "paid" });
     void Promise.resolve(window.cth.billingTopupOpen?.()).then((r6) => setPaid(r6?.ok ? "opened" : "failed"), () => setPaid("failed"));
   };
   const capTokens = free?.allowance && Number.isFinite(free.allowance.tokens) && free.allowance.tokens > 0 ? free.allowance.tokens : null;
@@ -89383,7 +89323,6 @@ function Paywall({ onFree, trigger = "manual", price, onClose }) {
   ] });
   const rent = entry === "rent";
   const beside = rent ? /* @__PURE__ */ jsxRuntimeExports.jsx(PwYourPro, {}) : overlay2 ? /* @__PURE__ */ jsxRuntimeExports.jsx(PwLimits, { free: freeMonth }) : entry === "ended" ? /* @__PURE__ */ jsxRuntimeExports.jsx(PwCrew, { amber: true, chip: Number.isFinite(endedOn) ? t2("paywall.v2.ctx.ended", { date: dayWords(endedOn, locale) }) : t2("paywall.v2.ctx.endedNoDate") }) : /* @__PURE__ */ jsxRuntimeExports.jsx(PwCrew, { chip: t2("paywall.v2.ctx.ready") });
-  const lineKey = staplerLineKey(entry, cue);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(PaywallFrame, { overlay: overlay2, title: t2("paywall.title"), onClose, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "pw-head", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
@@ -89395,13 +89334,6 @@ function Paywall({ onFree, trigger = "manual", price, onClose }) {
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "pw-bar", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(PwPeriod, { period, onPeriod: (p) => {
         setPeriod(p);
-        setCue({ kind: "period", period: p });
-      } }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(PwStapler, { look, lineKey, hushed: moreOpen, pokes, onPoke: () => {
-        if (cue.kind !== "paid") {
-          setCue({ kind: "poke" });
-          setPokes((n) => n + 1);
-        }
       } })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -89413,25 +89345,19 @@ function Paywall({ onFree, trigger = "manual", price, onClose }) {
         cloudBase,
         cloudTop,
         agents,
-        onPlan: (p) => {
-          if (cue.kind !== "paid") setCue(p ? { kind: "plan", plan: p } : { kind: "entry" });
-        },
+        onPlan: () => void 0,
         onPay: pay,
         onMore,
         rent,
         period
       }
     ),
-    offer && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "free topup", "data-paywall-topup": true, onMouseEnter: () => {
-      if (cue.kind !== "paid") setCue({ kind: "plan", plan: "free" });
-    }, children: [
+    offer && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "free topup", "data-paywall-topup": true, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "fn", children: t2("paywall.v2.free.topupName") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: t2("paywall.v2.free.topupLine", { price: ltrAmount(fmtMoney$1(offer)), tokens: shortTokens$1(offer.tokens, locale) }) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "btn btn-line btn-sm", onClick: topup, "data-paywall-topup-buy": true, children: t2("paywall.v2.free.topupBuy") })
     ] }),
-    !rent && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "free", "data-paywall-free": true, onMouseEnter: () => {
-      if (cue.kind !== "paid") setCue({ kind: "plan", plan: "free" });
-    }, children: [
+    !rent && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "free", "data-paywall-free": true, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "fn", children: t2("settings.billing.plan.free.name") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { dir: "ltr", className: "fp", children: "$0" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: capTokens ? t2("paywall.v2.free.cap", { tokens: capTokens.toLocaleString(locale) }) : t2("settings.billing.plan.free.blurb") }),
@@ -94341,7 +94267,6 @@ const FIRST_START = [
     plainBodyKey: `${V2$1}.ide.plainBody`
   },
   { id: "talk", anchors: ["[data-god-talk]"], go: "god", titleKey: `${V2$1}.talk.title`, bodyKey: `${V2$1}.talk.body`, plainBodyKey: `${V2$1}.talk.plainBody` },
-  { id: "stapler", anchors: ['[data-screen="puck"]'], titleKey: `${V2$1}.stapler.title`, bodyKey: `${V2$1}.stapler.body` },
   { id: "settings", anchors: ["[data-sidebar-settings]"], titleKey: `${V2$1}.settings.title`, bodyKey: `${V2$1}.settings.body` },
   // 0.5.8 (founder): the limits panel, open, before the last step. A paid licence holds no free month, so it reads the engines.
   {
@@ -103768,7 +103693,6 @@ const ICON_FOR = {
   memory: "memory",
   capabilities: "capabilities",
   integrations: "integrations",
-  puck: "puck",
   agents: "agents",
   temps: "temps"
 };
@@ -110330,47 +110254,6 @@ function cleanCustomWords(raw2) {
   }
   return out;
 }
-const LS_PREFIX = "cth.staplerGroup.";
-const STAPLER_GROUP_PREFIX = LS_PREFIX;
-function Group$1({ id, icon, title, info, defaultOpen = false, children }) {
-  const [open2, setOpen] = reactExports.useState(() => {
-    try {
-      const v2 = window.localStorage.getItem(LS_PREFIX + id);
-      return v2 === null ? defaultOpen : v2 === "1";
-    } catch {
-      return defaultOpen;
-    }
-  });
-  const flip = () => {
-    const next = !open2;
-    setOpen(next);
-    try {
-      window.localStorage.setItem(LS_PREFIX + id, next ? "1" : "0");
-    } catch {
-    }
-  };
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "data-stapler-group": id, style: { border: "1px solid var(--cth-ink-300)", borderRadius: 10, background: "var(--cth-cream-50)", minWidth: 0 }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, padding: "8px 10px" }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs(
-        "button",
-        {
-          type: "button",
-          "aria-expanded": open2,
-          onClick: flip,
-          style: { flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, padding: 0, border: "none", background: "transparent", cursor: "pointer", font: "inherit", color: "var(--cth-ink-900)", textAlign: "start" },
-          children: [
-            icon,
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, fontWeight: 600 }, children: title }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1 } }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: open2 ? "chevronUp" : "chevronDown", size: 14, style: { opacity: 0.7 } })
-          ]
-        }
-      ),
-      info && /* @__PURE__ */ jsxRuntimeExports.jsx(Info, { text: info })
-    ] }),
-    open2 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { padding: "4px 12px 12px", display: "flex", flexDirection: "column", gap: 10, boxShadow: "inset 0 1px 0 var(--cth-ink-300)", paddingTop: 10 }, children })
-  ] });
-}
 function Info({ text: text2 }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
     "span",
@@ -110379,7 +110262,6 @@ function Info({ text: text2 }) {
       "aria-label": text2,
       title: text2,
       tabIndex: 0,
-      "data-stapler-info": true,
       style: {
         display: "inline-grid",
         placeItems: "center",
@@ -110475,14 +110357,6 @@ function useTranscribeShared(config2) {
 }
 const DICTATION_SECTION = "Dictation & Meetings";
 function openDictationSettings() {
-  if (appSkin() === "professional") {
-    try {
-      window.localStorage.setItem(STAPLER_GROUP_PREFIX + "dictation", "1");
-    } catch {
-    }
-    window.dispatchEvent(new CustomEvent(PRO_NAVIGATE_EVENT, { detail: { screen: "puck" } }));
-    return;
-  }
   window.dispatchEvent(new CustomEvent("cth:open-settings", { detail: { section: DICTATION_SECTION } }));
 }
 const ATTACH_UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
@@ -120906,7 +120780,6 @@ function AiEnginesLive({ config: config2 }) {
 const DEFAULT_TRANSCRIBE_VOCABULARY = [
   // The product and its words (founder, 30 Sep: Task Board and the harness words)
   "Munder Difflin",
-  "Stapler",
   "Harness",
   "Task Board",
   "agent harness",
@@ -121391,7 +121264,7 @@ function VocabularyLines({ shared }) {
         {
           value: text2,
           rows: 4,
-          "data-stapler-words": true,
+          "data-transcribe-words": true,
           onChange: (e) => {
             setText(e.target.value);
             save({ customWords: cleanCustomWords(e.target.value) });
@@ -121412,7 +121285,7 @@ function DefaultWords({ shared }) {
   const shown2 = SHIPPED_VOCABULARY.filter((w2) => !hidden.has(w2.toLowerCase()));
   const removed = SHIPPED_VOCABULARY.length - shown2.length;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(Line$2, { label: t2("pro.puck.defaultWords"), info: t2("pro.puck.defaultWordsInfo"), stack: true, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexWrap: "wrap", gap: 4, maxHeight: 132, overflowY: "auto" }, "data-stapler-default-words": true, children: shown2.map((w2) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexWrap: "wrap", gap: 4, maxHeight: 132, overflowY: "auto" }, "data-transcribe-default-words": true, children: shown2.map((w2) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
       Chip$2,
       {
         tone: "outline",
@@ -121430,7 +121303,7 @@ function DefaultWords({ shared }) {
     )) }),
     removed > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", onClick: () => {
       void save({ hiddenDefaults: [] });
-    }, dataAttrs: { "data-stapler-restore-words": String(removed) }, children: t2("pro.puck.restoreWords", { count: removed }) })
+    }, dataAttrs: { "data-transcribe-restore-words": String(removed) }, children: t2("pro.puck.restoreWords", { count: removed }) })
   ] });
 }
 function useMeetingFacts() {
@@ -129387,10 +129260,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
             ] })
           ] })
         ] }),
-        activeSection === "Dictation & Meetings" && (skin === "professional" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }, "data-dictation-in-stapler": true, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, lineHeight: "20px", color: "var(--cth-ink-900)" }, children: t2("settings.transcribe.inStapler") }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", onClick: openDictationSettings, children: t2("settings.transcribe.openStapler") })
-        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ClassicDictationSettings, { config: config2 })),
+        activeSection === "Dictation & Meetings" && /* @__PURE__ */ jsxRuntimeExports.jsx(ClassicDictationSettings, { config: config2 }),
         activeSection === "Memory & Knowledge" && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           window.cth?.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeMemoryAutomation, {}),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
@@ -131437,7 +131307,7 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
     setBusy(false);
     proToast(t2("pro.sheet.toastAdded"), { tone: "ok" });
     if (askedToInstall.length > 0) proToast(t2("pro.agentFile.add.picksQueued", { name: record2.name, names: askedToInstall.join(", ") }), { tone: "ok", wrap: true });
-    if (a.notices.length > 0) proToast(a.notices.join(" "), { wrap: true, ms: 0 });
+    if (a.notices.length > 0) proToast(a.notices.join(" "), { wrap: true, ms: 6e3 });
     if (pendingHire) advanceHireReview();
     else closeAgentSheet();
   };
@@ -137623,1349 +137493,6 @@ function Legend({ swatch, children }) {
     children
   ] });
 }
-function ColorPicker({ color, save, hexId = "puck-hex" }) {
-  const { t: t2 } = useTranslation();
-  const [hexDraft, setHexDraft] = reactExports.useState(color);
-  reactExports.useEffect(() => {
-    setHexDraft(color);
-  }, [color]);
-  const typeHex = (raw2) => {
-    setHexDraft(raw2);
-    const h = normalizeHex(raw2);
-    if (h && h !== color && raw2.replace(/^#/, "").trim().length === 6) save({ color: h });
-  };
-  const commitHex = () => {
-    const h = normalizeHex(hexDraft);
-    if (!h) {
-      setHexDraft(color);
-      return;
-    }
-    setHexDraft(h);
-    if (h !== color) save({ color: h });
-  };
-  const custom = !PUCK_SWATCHES.some((s) => s.hex === color);
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "flex", gap: 7, flexWrap: "wrap", alignItems: "center" }, children: [
-    ["pastel", "vibrant"].map((group) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "radiogroup", "aria-label": t2(`pro.puck.${group}`), style: { display: "flex", gap: 7, flexWrap: "wrap" }, children: PUCK_SWATCHES.filter((s) => s.group === group).map((s) => {
-      const on = color === s.hex;
-      return /* @__PURE__ */ jsxRuntimeExports.jsx(
-        "button",
-        {
-          type: "button",
-          role: "radio",
-          "aria-checked": on,
-          title: t2(`pro.puck.colors.${s.id}`),
-          "aria-label": t2(`pro.puck.colors.${s.id}`),
-          onClick: () => save({ color: s.hex }),
-          style: { width: 24, height: 24, borderRadius: 999, cursor: "pointer", background: s.hex, border: `1px solid ${on ? "var(--cth-sky)" : "var(--cth-ink-300)"}`, boxShadow: on ? "0 0 0 3px var(--cth-sky-light)" : "none" }
-        },
-        s.id
-      );
-    }) }, group)),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(
-      "span",
-      {
-        "aria-hidden": true,
-        style: { width: 24, height: 24, borderRadius: 999, flexShrink: 0, background: normalizeHex(hexDraft) ?? color, border: `1px solid ${custom ? "var(--cth-sky)" : "var(--cth-ink-300)"}`, boxShadow: custom ? "0 0 0 3px var(--cth-sky-light)" : "none" }
-      }
-    ),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(
-      "input",
-      {
-        id: hexId,
-        type: "text",
-        value: hexDraft,
-        maxLength: 7,
-        spellCheck: false,
-        autoComplete: "off",
-        "aria-label": t2("pro.puck.customColor"),
-        onChange: (e) => typeHex(e.target.value),
-        onBlur: commitHex,
-        onKeyDown: (e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            commitHex();
-          }
-        },
-        style: { ...inputStyle$3, width: 90, fontFamily: "var(--cth-font-mono)" }
-      }
-    )
-  ] });
-}
-function v({ l: t2, c: e, h: r6 }) {
-  let o = r6 * Math.PI / 180, s = e * Math.cos(o), n = e * Math.sin(o), a = t2 + 0.3963377774 * s + 0.2158037573 * n, c = t2 - 0.1055613458 * s - 0.0638541728 * n, i8 = t2 - 0.0894841775 * s - 1.291485548 * n, l = a * a * a, m = c * c * c, u = i8 * i8 * i8;
-  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * u, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * u, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * u];
-}
-var N2 = (t2) => t2.every((e) => e >= -1e-4 && e <= 1.0001);
-function G2(t2) {
-  let e = v(t2);
-  if (!N2(e)) {
-    let r6 = 0, o = t2.c;
-    for (let s = 0; s < 12; s++) {
-      let n = (r6 + o) / 2;
-      if (N2(v({ ...t2, c: n }))) r6 = n;
-      else o = n;
-    }
-    e = v({ ...t2, c: r6 });
-  }
-  return e.map((r6) => Math.min(1, Math.max(0, r6)));
-}
-function Z(t2) {
-  let [e, r6, o] = G2(t2);
-  return 0.2126 * e + 0.7152 * r6 + 0.0722 * o;
-}
-function B2(t2, e) {
-  let r6 = Z(t2), o = Z(e);
-  return (Math.max(r6, o) + 0.05) / (Math.min(r6, o) + 0.05);
-}
-function E(t2, e, r6) {
-  if (B2(t2, e) >= r6) return t2;
-  let o = t2.l >= e.l ? 1 : -1;
-  for (let a of [o, -o]) {
-    let c = { ...t2 };
-    for (let i8 = 0; i8 < 60; i8++) {
-      if (c.l = Math.min(1, Math.max(0, c.l + a * 0.02)), B2(c, e) >= r6) return c;
-      if (c.l === 0 || c.l === 1) break;
-    }
-  }
-  let s = { ...t2, l: 0, c: 0 }, n = { ...t2, l: 1, c: 0 };
-  return B2(s, e) >= B2(n, e) ? s : n;
-}
-function L(t2) {
-  return "#" + G2(t2).map((e) => {
-    let r6 = e <= 31308e-7 ? 12.92 * e : 1.055 * Math.pow(e, 0.4166666666666667) - 0.055;
-    return Math.round(r6 * 255).toString(16).padStart(2, "0");
-  }).join("");
-}
-var Q2 = [[0.2, { l: 0.86, c: 0.085 }], [0.36, { l: 0.9, c: 0.028 }], [0.62, { l: 0.73, c: 0.135 }], [0.8, { l: 0.62, c: 0.165 }], [0.93, { l: 0.87, c: 0.16 }], [1, { l: 0.34, c: 0.035 }]], vt = (t2) => Q2.find(([e]) => t2 < e)?.[1] ?? Q2[0][1], J = { l: 0.145, c: 0, h: 0 }, W = 1.5, At2 = (t2, e) => {
-  let r6 = vt(e), o = E({ l: r6.l, c: r6.c, h: t2 }, J, W);
-  return { bg: { l: 0.965, c: 0.01, h: t2 }, head: o, eye: o.l >= 0.5 ? { l: 0.17, c: 0.02, h: t2 } : { l: 0.97, c: 0.012, h: t2 } };
-}, Rt = [["head", "bg", 1.25], ["eye", "head", 4.5]];
-function Ft2(t2, e = true, r6 = 0) {
-  let o = At2(t2, r6);
-  if (e) for (let [s, n, a] of Rt) o[s] = E(o[s], o[n], a);
-  return o;
-}
-function tt2(t2, e = true, r6 = 0) {
-  let o = Ft2(t2, e, r6), s = {};
-  for (let n in o) s[n] = L(o[n]);
-  return s;
-}
-var y = (t2) => {
-  let e = Math.round(t2 * 100) / 100;
-  return Object.is(e, -0) ? "0" : String(e);
-};
-function O({ cx: t2, cy: e, rx: r6, ry: o, n: s = 4, rot: n = 0 }) {
-  let a = Math.min(1, (8 * Math.pow(2, -1 / s) - 4) / 3), c = r6, i8 = o, l = c * a, m = i8 * a, u = [[c, 0], [c, m], [l, i8], [0, i8], [-l, i8], [-c, m], [-c, 0], [-c, -m], [-l, -i8], [0, -i8], [l, -i8], [c, -m], [c, 0]], b = n * Math.PI / 180, p = Math.cos(b), h = Math.sin(b), d = (x) => {
-    let [g, P2] = u[x];
-    return `${y(t2 + g * p - P2 * h)} ${y(e + g * h + P2 * p)}`;
-  }, f = `M${d(0)}`;
-  for (let x = 1; x < 13; x += 3) f += `C${d(x)} ${d(x + 1)} ${d(x + 2)}`;
-  return f + "Z";
-}
-function et(t2, e, r6, o, s, n = 0) {
-  let a = s.length, c = n * Math.PI / 180, i8 = s.map((u, b) => {
-    let p = c + 2 * Math.PI * b / a;
-    return [t2 + r6 * u * Math.cos(p), e + o * u * Math.sin(p)];
-  }), l = (u) => i8[(u % a + a) % a], m = `M${y(l(0)[0])} ${y(l(0)[1])}`;
-  for (let u = 0; u < a; u++) {
-    let [b, p] = l(u - 1), [h, d] = l(u), [f, x] = l(u + 1), [g, P2] = l(u + 2);
-    m += `C${y(h + (f - b) / 6)} ${y(d + (x - p) / 6)} ${y(f - (g - h) / 6)} ${y(x - (P2 - d) / 6)} ${y(f)} ${y(x)}`;
-  }
-  return m + "Z";
-}
-function rt({ cx: t2, cy: e, rx: r6, ry: o, sides: s, round: n = 0.3, rot: a = 0 }) {
-  let c = n > 0 ? n < 1 ? n / 2 : 0.5 : 0, i8 = a * Math.PI / 180 - Math.PI / 2, l = Array.from({ length: s }, (p, h) => {
-    let d = i8 + 2 * Math.PI * h / s;
-    return [t2 + r6 * Math.cos(d), e + o * Math.sin(d)];
-  }), m = (p) => l[(p % s + s) % s], u = (p, h) => {
-    let [d, f] = m(p), [x, g] = m(h);
-    return `${y(d + (x - d) * c)} ${y(f + (g - f) * c)}`;
-  }, b = `M${u(0, -1)}`;
-  for (let p = 0; p < s; p++) {
-    let [h, d] = m(p);
-    if (b += `Q${y(h)} ${y(d)} ${u(p, p + 1)}`, c < 0.5) b += `L${u(p + 1, p)}`;
-  }
-  return b + "Z";
-}
-function nt(t2, e, r6, o) {
-  let s = y(t2 - r6), n = y(t2 + r6);
-  return `M${s} ${y(e - o)}H${n}V${y(e + o)}H${s}Z`;
-}
-function ot2(t2, e, r6, o, s) {
-  let n = Math.max(1.05, s), a = r6 * Math.sqrt(1 - 1 / (n * n)), c = e - o / n, i8 = e - n * o, l = a * 0.14, m = c + 0.86 * (i8 - c);
-  return `M${y(t2 - a)} ${y(c)}L${y(t2 - l)} ${y(m)}Q${y(t2)} ${y(i8)} ${y(t2 + l)} ${y(m)}L${y(t2 + a)} ${y(c)}Z`;
-}
-function A(t2, e) {
-  for (let r6 = 0; r6 < e.length; r6++) t2 = Math.imul(t2 ^ e[r6], 3432918353), t2 = t2 << 13 | t2 >>> 19;
-  return t2;
-}
-function _t(t2) {
-  return t2 = Math.imul(t2 ^ t2 >>> 16, 2246822507), t2 = Math.imul(t2 ^ t2 >>> 13, 3266489909), (t2 ^ t2 >>> 16) >>> 0;
-}
-var st = new TextEncoder();
-function jt2(t2) {
-  return t2.normalize("NFC").trim().toLowerCase();
-}
-function at(t2, e = true) {
-  let r6 = e ? jt2(t2) : t2;
-  return A(1779033703 ^ r6.length, st.encode(r6));
-}
-function R$1(t2, e) {
-  return _t(A(A(t2, Uint8Array.of(255)), st.encode(e))) / 4294967296;
-}
-function ct(t2, e = true, r6) {
-  let o = at(t2, e), s = (n) => {
-    let a = r6?.[n], c = Array.isArray(a) ? a[Math.floor(R$1(o, n) * a.length)] : a;
-    return c === void 0 ? R$1(o, n) : c > 0 ? c < 1 ? c : 0.999999 : 0;
-  };
-  return s.num = (n, a, c) => a + s(n) * (c - a), s.int = (n, a, c) => a + Math.floor(s(n) * (c - a + 1)), s.pick = (n, a) => a[Math.floor(s(n) * a.length)], s.bool = (n, a = 0.5) => s(n) < a, s.jitter = (n, a) => (s(n) * 2 - 1) * a, s;
-}
-function S(t2, e) {
-  let r6 = ct(t2, e.normalize ?? true, e.traits);
-  return { t: r6, palette: { ...tt2(e.hue ?? r6.num("hue", 0, 360), e.contrast ?? true, e.tone ?? r6("tone")), ...e.palette } };
-}
-var mt = (t2, e, r6) => {
-  let o = e.rx, s = t2.num("eye.rx", 0.075, 0.105) * o, n = t2.num("eye.ratio", 1.9, 3.2), a = t2.num("eye.scale", 0.78, 1.24), c = t2.num("eye.stretch", 0.85, 1.18), i8 = t2.num("eye.gap", 0.1, 0.24) * o, l = s * Math.max(1, a), m = s * n * Math.max(1, a * c), u = l + o * 0.03 + i8, b = t2.jitter("gaze.x", 0.09) * r6.rx, p = t2.num("gaze.y", -0.2, 0.08) * r6.ry, h = t2.jitter("eye.dy", 0.04) * r6.ry, d = Math.hypot(l, m), f = Math.hypot((Math.abs(b) + u + d) / r6.rx, (Math.abs(p) + Math.abs(h) + d) / r6.ry), x = f > 0.9 ? 0.9 / f : 1, g = s * x, P2 = g * n, H2 = u * x, St2 = Math.max(0, Math.min(1, i8 / m)), Bt3 = Math.min(12, Math.asin(St2) * 180 / Math.PI), C3 = t2.num("eye.lean", -1, 1) * Bt3, Lt2 = Math.max(-12, Math.min(12, C3 + t2.jitter("eye.lean2", 3.5))), X2 = r6.cx + b * x, Y2 = r6.cy + p * x;
-  return [{ cx: X2 - H2, cy: Y2, rx: g, ry: P2, n: t2.num("eye.n", 3.5, 6), rot: C3 }, { cx: X2 + H2, cy: Y2 + h * x, rx: g * a, ry: P2 * a * c, n: t2.num("eye.n", 3.5, 6), rot: Lt2 }];
-};
-function pt(t2, e) {
-  let r6 = (n) => (t2.find(([, a]) => n < a) ?? t2[t2.length - 1])[0];
-  function o(n) {
-    let a = r6(n("shape")), c = n.num("body.r", 31, 38) * a.core, i8 = { cx: 50 + n.jitter("body.x", 1.5), cy: 50 + n.jitter("body.y", 1.5), rx: c, ry: c * n.num("body.ratio", 0.92, 1.08), n: n.num("body.n", 1.9, 2.5), rot: 0, radii: Array.from({ length: n.int("body.pts", 6, 8) }, (u, b) => 1 + n.jitter(`body.r${b}`, 0.16)) };
-    a.body?.(n, i8);
-    let l = a.face?.(i8) ?? i8, m = { petals: [], extra: [] };
-    return a.decorate?.(n, i8, m), { shape: a.name, draw: a.path, body: i8, face: l, petals: m.petals, extra: m.extra, eyes: e(n, i8, l) };
-  }
-  function s(n, a, c) {
-    let i8 = (u) => Math.round(u * 100) / 100, l = (u, b) => {
-      let p = `<path d="${O(u)}"/>`;
-      return c ? `<g class="mo-eye" style="--mo-wrap:${b ? 1 : -1};--mo-lean:${i8(u.rot)};transform-origin:${i8(u.cx)}px ${i8(u.cy)}px">${p}</g>` : p;
-    }, m = `<g fill="${a.head}">` + n.petals.map((u) => `<circle cx="${i8(u.cx)}" cy="${i8(u.cy)}" r="${i8(u.r)}"/>`).join("") + n.extra.map((u) => `<path d="${u}"/>`).join("") + `<path d="${n.draw ? n.draw(n.body) : O(n.body)}"/></g><g fill="${a.eye}"${c ? ' class="mo-eyes"' : ""}>` + n.eyes.map(l).join("") + "</g>";
-    return c ? `<g class="mo-breathe"><g class="mo-bob">${m}</g></g>` : m;
-  }
-  return { layout: o, render: s, background: false };
-}
-var yt = (t2) => rt(t2), bt = (t2) => et(t2.cx, t2.cy, t2.rx, t2.ry, t2.radii, t2.rot), j = (t2) => (e) => ({ cx: e.cx, cy: e.cy, rx: e.rx * t2, ry: e.ry * t2 }), xt2 = (t2) => j(Math.min(...t2.radii) * 0.95)(t2), Xt2 = (t2) => j(0.84)(t2), dt2 = { name: "round", core: 1 }, ht = { name: "organic", core: 0.98, path: bt, face: xt2 }, ft = { name: "boxy", core: 0.86, body: (t2, e) => {
-  e.n = t2.num("body.n", 3.4, 6), e.rot = t2.num("body.rot", -20, 20);
-} }, gt = { name: "capsule", core: 1.02, body: (t2, e) => {
-  e.ry *= t2.num("capsule.squat", 0.55, 0.68);
-}, face: j(0.94), decorate: (t2, e, r6) => {
-  for (let o of [-1, 1]) r6.petals.push({ cx: e.cx + o * (e.rx - e.ry), cy: e.cy, r: e.ry });
-}, path: (t2) => nt(t2.cx, t2.cy, t2.rx - t2.ry, t2.ry) }, kt = { name: "nub", core: 0.88, decorate: (t2, e, r6) => {
-  let o = t2.int("nub.n", 1, 2);
-  for (let s = 0; s < o; s++) {
-    let n = t2.num(`nub.a${s}`, 0, 2 * Math.PI);
-    r6.petals.push({ cx: e.cx + Math.cos(n) * e.rx * 0.88, cy: e.cy + Math.sin(n) * e.rx * 0.88, r: e.rx * t2.num(`nub.r${s}`, 0.24, 0.4) });
-  }
-} }, Mt = { name: "cloud", core: 0.78, face: xt2, path: bt, decorate: (t2, e, r6) => {
-  let o = t2.int("cloud.n", 4, 6);
-  for (let s = 0; s < o; s++) {
-    let n = Math.PI + Math.PI * (s + 0.5) / o;
-    r6.petals.push({ cx: e.cx + Math.cos(n) * e.rx * 0.8, cy: e.cy + Math.sin(n) * e.rx * 0.5, r: e.rx * t2.num(`cloud.r${s}`, 0.44, 0.62) });
-  }
-} }, $t = { name: "droplet", core: 0.78, body: (t2, e) => {
-  e.cy += 0.22 * e.ry, e.n = 2;
-}, face: (t2) => ({ cx: t2.cx, cy: t2.cy + t2.ry * 0.05, rx: t2.rx * 0.88, ry: t2.ry * 0.88 }), decorate: (t2, e, r6) => {
-  r6.extra.push(ot2(e.cx, e.cy, e.rx, e.ry, t2.num("droplet.tip", 1.4, 1.65)));
-} }, Pt = { name: "hexagon", core: 1.05, path: yt, face: Xt2, body: (t2, e) => {
-  e.sides = 6, e.rot = t2.num("body.rot", -12, 12), e.round = t2.num("poly.round", 0.24, 0.5);
-} }, Ot2 = { name: "sun", core: 0.7, decorate: (t2, e, r6) => {
-  let o = t2.int("sun.n", 6, 9), s = e.rx * t2.num("sun.dist", 1, 1.08), n = e.rx * t2.num("sun.r", 0.2, 0.26), a = t2.num("sun.rot", 0, 2 * Math.PI);
-  for (let c = 0; c < o; c++) {
-    let i8 = a + 2 * Math.PI * c / o;
-    r6.petals.push({ cx: e.cx + Math.cos(i8) * s, cy: e.cy + Math.sin(i8) * s, r: n });
-  }
-} }, Tt = { name: "triangle", core: 1.15, path: yt, body: (t2, e) => {
-  e.sides = 3, e.rot = t2.num("body.rot", -5, 5), e.round = t2.num("poly.round", 0.24, 0.5);
-}, face: (t2) => ({ cx: t2.cx, cy: t2.cy + t2.ry * 0.1, rx: t2.rx * 0.54, ry: t2.ry * 0.36 }) };
-var Yt = [[dt2, 0.22], [ht, 0.48], [ft, 0.6], [gt, 0.7], [kt, 0.79], [Mt, 0.86], [$t, 0.915], [Pt, 0.95], [Ot2, 0.98], [Tt, 1]], M2 = pt(Yt, mt);
-function Zt2(t2, e = {}) {
-  let { t: r6, palette: o } = S(t2, e), s = M2.layout(r6), n = e.expression, a = n ? n.bake(s, n.p).l : s;
-  return { palette: n?.tint ? n.tint(o, n.p) : o, ...a };
-}
-const OTHER_NAMES = ["comet", "pebble", "otter", "maple", "nimbus", "quill", "heron"];
-function resolvedShape(cfg) {
-  if (cfg.shape !== "auto") return cfg.shape;
-  try {
-    return Zt2(cfg.seed, { traits: traitsOf({ ...cfg, expression: "idle", color: "#000000" }) }).shape;
-  } catch {
-    return "round";
-  }
-}
-function StaplerEditor({ cfg, save, onClose, shuffle }) {
-  const { t: t2 } = useTranslation();
-  const [seedDraft, setSeedDraft] = reactExports.useState(cfg.seed);
-  const live2 = { ...cfg, seed: seedDraft.trim() || cfg.seed };
-  const shape = reactExports.useMemo(() => resolvedShape(live2), [live2.seed, live2.shape, JSON.stringify(live2.traits)]);
-  const pinned = Object.keys(cfg.traits).length;
-  const commitSeed = () => {
-    const next = seedDraft.trim().slice(0, PUCK_SEED_MAX);
-    if (next && next !== cfg.seed) save({ seed: next });
-    else if (!next) setSeedDraft(cfg.seed);
-  };
-  const setTrait = (key, v2) => {
-    const next = { ...cfg.traits };
-    const c = v2 === null ? null : clampTrait(v2);
-    if (c === null) delete next[key];
-    else next[key] = c;
-    save({ traits: next });
-  };
-  const radio = (on) => ({
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    gap: 4,
-    padding: "8px 4px 6px",
-    borderRadius: 8,
-    cursor: "pointer",
-    font: "inherit",
-    fontSize: 11,
-    color: "var(--cth-ink-700)",
-    border: `1px solid ${on ? "var(--cth-sky)" : "var(--cth-ink-300)"}`,
-    background: on ? "var(--cth-sky-light)" : "transparent"
-  });
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(Sheet, { onClose, width: 900, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-stapler-editor": true, style: { display: "flex", alignItems: "center", gap: 10, padding: "12px 14px 12px 18px", borderBottom: "1px solid var(--cth-ink-300)" }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 15, fontWeight: 600, color: "var(--cth-ink-900)" }, children: t2("pro.puck.editor.title") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Info, { text: t2("pro.puck.editor.info") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1 } }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: pinned ? t2("pro.puck.editor.pinned", { count: pinned }) : t2("pro.puck.editor.nothingPinned") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !pinned, onClick: () => save({ traits: {} }), children: t2("pro.puck.editor.unpinAll") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(CloseX, { onClick: onClose, title: t2("pro.puck.editor.done") })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "grid", gridTemplateColumns: "minmax(0, 300px) minmax(0, 1fr)", minHeight: 0, flex: 1 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 14, padding: 18, borderInlineEnd: "1px solid var(--cth-ink-300)", overflowY: "auto" }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", width: "100%" }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "input",
-            {
-              type: "text",
-              value: seedDraft,
-              maxLength: PUCK_SEED_MAX,
-              placeholder: t2("pro.puck.seedPlaceholder"),
-              "aria-label": t2("pro.puck.face"),
-              spellCheck: false,
-              autoComplete: "off",
-              onChange: (e) => setSeedDraft(e.target.value),
-              onBlur: commitSeed,
-              onKeyDown: (e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  commitSeed();
-                }
-              },
-              style: { ...inputStyle$3, flex: 1, minWidth: 0 }
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => {
-            const s = shuffle();
-            setSeedDraft(s);
-            save({ seed: s });
-          }, children: t2("pro.puck.shuffle") })
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "grid", placeItems: "center", width: "100%", height: 220, borderRadius: 10, background: "linear-gradient(160deg, #c9d7dd 0%, #e9d9c8 100%)" }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(PuckFace, { look: live2, size: 150, animate: "always", gaze: cfg.eyesFollow ? "pointer" : void 0 }) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, width: "100%", fontSize: 12.5, color: "var(--cth-ink-900)" }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { flex: 1, display: "inline-flex", alignItems: "center", gap: 6 }, children: [
-            t2("pro.puck.editor.follow"),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Info, { text: t2("pro.puck.editor.followHint") })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, { on: cfg.eyesFollow, label: t2("pro.puck.editor.follow"), onChange: (next) => save({ eyesFollow: next }) })
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { width: "100%" }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11, color: "var(--cth-ink-500)", marginBottom: 6, textAlign: "center" }, children: t2("pro.puck.editor.otherNames") }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6, justifyContent: "center", flexWrap: "wrap" }, children: OTHER_NAMES.map((n) => /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "button",
-            {
-              type: "button",
-              title: t2("pro.puck.editor.useName", { name: n }),
-              "aria-label": t2("pro.puck.editor.useName", { name: n }),
-              onClick: () => {
-                setSeedDraft(n);
-                save({ seed: n });
-              },
-              style: { padding: 2, lineHeight: 0, borderRadius: 8, border: "1px solid transparent", background: "transparent", cursor: "pointer" },
-              children: /* @__PURE__ */ jsxRuntimeExports.jsx(PuckFace, { look: { ...live2, seed: n }, size: 28, shadow: false })
-            },
-            n
-          )) })
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, fontSize: 11.5, lineHeight: 1.45, color: "var(--cth-ink-500)" }, children: t2("pro.puck.editor.saveNote") })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { overflowY: "auto", padding: "14px 18px 18px", display: "flex", flexDirection: "column", gap: 18, minHeight: 0 }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Section, { title: t2("pro.puck.shape"), children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "radiogroup", "aria-label": t2("pro.puck.shape"), style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(72px, 1fr))", gap: 6 }, children: PUCK_SHAPES.map((s) => /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", role: "radio", "aria-checked": cfg.shape === s, onClick: () => save({ shape: s }), style: radio(cfg.shape === s), children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(PuckFace, { look: { ...live2, shape: s }, size: 30, shadow: false }),
-          t2(`pro.puck.shapes.${s}`)
-        ] }, s)) }) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Section, { title: t2("pro.puck.color"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(ColorPicker, { color: cfg.color, save, hexId: "stapler-editor-hex" }) }),
-        ["body", "eyes", "decoration"].map((g) => /* @__PURE__ */ jsxRuntimeExports.jsx(TraitGroup, { group: g, shape, cfg: live2, setTrait }, g)),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Section, { title: t2("pro.puck.expression"), children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "radiogroup", "aria-label": t2("pro.puck.expression"), style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(72px, 1fr))", gap: 6 }, children: PUCK_EXPRESSIONS.map((x) => /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", role: "radio", "aria-checked": cfg.expression === x, onClick: () => save({ expression: x }), style: radio(cfg.expression === x), children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(PuckFace, { look: { ...live2, expression: x }, size: 30, shadow: false }),
-          t2(`pro.puck.expressions.${x}`)
-        ] }, x)) }) })
-      ] })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", justifyContent: "flex-end", gap: 8, padding: "10px 14px", borderTop: "1px solid var(--cth-ink-300)" }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", onClick: onClose, children: t2("pro.puck.editor.done") }) })
-  ] });
-}
-function Section({ title, children }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { style: { display: "flex", flexDirection: "column", gap: 8 }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { style: { margin: 0, paddingBottom: 6, borderBottom: "1px solid var(--cth-ink-300)", fontSize: 11, fontWeight: 600, letterSpacing: 0.3, textTransform: "uppercase", color: "var(--cth-ink-500)" }, children: title }),
-    children
-  ] });
-}
-function TraitGroup({ group, shape, cfg, setTrait }) {
-  const { t: t2 } = useTranslation();
-  const on = traitsFor(shape, group);
-  const off = STAPLER_TRAITS.filter((x) => x.group === group && x.shapes && !x.shapes.includes(shape));
-  const offByShapes = /* @__PURE__ */ new Map();
-  for (const x of off) {
-    const k2 = x.shapes.join("/");
-    offByShapes.set(k2, [...offByShapes.get(k2) ?? [], x]);
-  }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(Section, { title: t2(`pro.puck.editor.groups.${group}`), children: [
-    on.map((x) => /* @__PURE__ */ jsxRuntimeExports.jsx(TraitSlider, { trait: x, seed: cfg.seed, value: cfg.traits[x.key], onChange: (v2) => setTrait(x.key, v2) }, x.key)),
-    !on.length && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: t2("pro.puck.editor.noDecoration") }),
-    [...offByShapes.entries()].map(([shapes, xs]) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11.5, color: "var(--cth-ink-500)" }, children: t2("pro.puck.editor.onlyFor", {
-      axes: xs.map((x) => t2(`pro.puck.editor.traits.${x.label}`)).join(", "),
-      shapes: shapes.split("/").map((s) => t2(`pro.puck.shapes.${s}`)).join(", ")
-    }) }, shapes))
-  ] });
-}
-function TraitSlider({ trait, seed: seed2, value, onChange }) {
-  const { t: t2 } = useTranslation();
-  const pinned = value !== void 0;
-  const shown2 = pinned ? value : Math.min(TRAIT_TOP, hashedTrait(seed2, trait.key));
-  const label2 = t2(`pro.puck.editor.traits.${trait.label}`);
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-trait": trait.key, "data-pinned": pinned ? "" : void 0, style: { display: "grid", gridTemplateColumns: "1fr auto", gridTemplateRows: "auto auto", columnGap: 10, rowGap: 2, alignItems: "center" }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, color: "var(--cth-ink-900)" }, children: label2 }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11.5, fontFamily: "var(--cth-font-mono)", color: pinned ? "var(--cth-ink-900)" : "var(--cth-ink-500)", textAlign: "end" }, children: shown2.toFixed(3) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(
-      "input",
-      {
-        type: "range",
-        min: 0,
-        max: TRAIT_TOP,
-        step: 1e-3,
-        value: shown2,
-        "aria-label": label2,
-        onChange: (e) => onChange(Number(e.target.value)),
-        style: { width: "100%", accentColor: pinned ? "var(--cth-sky)" : "var(--cth-ink-500)", opacity: pinned ? 1 : 0.5 }
-      }
-    ),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(
-      "button",
-      {
-        type: "button",
-        "aria-pressed": pinned,
-        title: pinned ? t2("pro.puck.editor.unpin") : t2("pro.puck.editor.pin"),
-        "aria-label": `${pinned ? t2("pro.puck.editor.unpin") : t2("pro.puck.editor.pin")}: ${label2}`,
-        onClick: () => onChange(pinned ? null : shown2),
-        style: {
-          font: "inherit",
-          fontSize: 11,
-          padding: "2px 8px",
-          borderRadius: 999,
-          cursor: "pointer",
-          border: `1px solid ${pinned ? "var(--cth-sky)" : "var(--cth-ink-300)"}`,
-          background: pinned ? "var(--cth-sky-light)" : "transparent",
-          color: "var(--cth-ink-700)"
-        },
-        children: pinned ? t2("pro.puck.editor.pinnedChip") : t2("pro.puck.editor.fromName")
-      }
-    )
-  ] });
-}
-const RING_BUTTON_FACE = {
-  light: {
-    background: "#FFF8E7",
-    color: "#1A1320",
-    border: "1px solid rgba(26, 19, 32, 0.14)",
-    boxShadow: "0 3px 8px rgba(26, 19, 32, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.7)"
-  },
-  dark: {
-    background: "#1D1D22",
-    color: "#DEDBD6",
-    border: "1px solid rgba(222, 219, 214, 0.18)",
-    boxShadow: "0 3px 8px rgba(26, 19, 32, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.06)"
-  }
-};
-function RingButton({ action, size = 30 }) {
-  const face = RING_BUTTON_FACE[useAppTheme()];
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: { ...face, width: size, height: size, borderRadius: "50%", display: "inline-grid", placeItems: "center", flexShrink: 0 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(PuckGlyph, { name: PUCK_ACTION_GLYPH[action], size: Math.round(size * 0.46) }) });
-}
-function captureTargetValue(target2) {
-  if (target2 === null) return { kind: "orchestrator" };
-  if (target2 === void 0) return { kind: "empty" };
-  const name2 = typeof target2.name === "string" ? target2.name.trim() : "";
-  return name2 ? { kind: "agent", name: name2 } : { kind: "empty" };
-}
-function CaptureTargetGreyedView({ value, mainOffice }) {
-  const { t: t2 } = useTranslation();
-  const label2 = value.kind === "agent" ? t2("pro.puck.sendToInMain", { name: value.name, mainOffice }) : value.kind === "orchestrator" ? t2("pro.puck.sendToOrchestratorInMain", { mainOffice }) : null;
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2("pro.puck.sendTo"), hint: t2("pro.office.notYet.sentence"), children: label2 !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(
-    SelectBox,
-    {
-      value: "",
-      ariaLabel: t2("pro.puck.sendTo"),
-      disabled: true,
-      style: { opacity: 0.55 },
-      options: [{ value: "", label: label2 }],
-      onChange: () => void 0
-    }
-  ) });
-}
-function CaptureTargetGreyed({ mainOffice }) {
-  const [value, setValue] = reactExports.useState({ kind: "empty" });
-  reactExports.useEffect(() => {
-    let alive = true;
-    void window.cth.deviceSettings().then((s) => {
-      if (alive) setValue(captureTargetValue(s.captureTarget));
-    }).catch(() => {
-      if (alive) setValue({ kind: "empty" });
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(CaptureTargetGreyedView, { value, mainOffice });
-}
-const TABS = [
-  { id: "settings", icon: "puck" },
-  { id: "meetings", icon: "doc" },
-  { id: "screenshots", icon: "screenshot" },
-  { id: "history", icon: "clock" }
-];
-function PuckScreen({ config: config2, initialTab = "settings" }) {
-  const [draft] = reactExports.useState(createSettingsDraft);
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(SettingsFrameProvider, { draft, chrome: "inline", children: /* @__PURE__ */ jsxRuntimeExports.jsx(PuckBody, { config: config2, initialTab, draft }) });
-}
-function PuckBody({ config: config2, initialTab, draft }) {
-  const { t: t2, i18n } = useTranslation();
-  const hasGroqKey = useStore((s) => s.hasGroqKey);
-  const [tab, setTab] = reactExports.useState(initialTab === "puck" || initialTab === "actions" ? "settings" : initialTab);
-  const [state2, setState2] = reactExports.useState(DEFAULT_PUCK_STATE);
-  const godName = useResolvedGodName();
-  const recipient = state2.recipient || godName;
-  const liveCfg = reactExports.useMemo(() => normalizePuckConfig(config2?.puck), [config2?.puck]);
-  const { view: cfg, change: save } = usePendingPatch("puck", liveCfg, async (patch) => {
-    await window.cth.updateConfig({ puck: patch });
-  });
-  reactExports.useEffect(() => {
-    void window.cth.puckState().then(setState2);
-    return window.cth.onPuckState(setState2);
-  }, []);
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", fontFamily: "var(--cth-font-ui)", color: "var(--cth-ink-900)", background: "var(--cth-cream-50)" }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs(Bar$1, { title: t2("pro.puck.title"), sub: t2("pro.puck.lead"), children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: state2.shown ? "ok" : "muted", children: state2.shown ? t2("pro.puck.status.on") : t2("pro.puck.status.off") }),
-      state2.recording && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "bad", children: state2.recording.kind === "meeting" ? t2("pro.puck.recording.meeting") : t2("pro.puck.recording.message") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, { on: cfg.enabled, label: t2("pro.puck.show"), onChange: (next) => save({ enabled: next }) })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minHeight: 0, display: "flex" }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { "aria-label": t2("pro.puck.title"), style: { width: 200, flexShrink: 0, padding: 10, borderRight: "1px solid var(--cth-ink-300)", display: "flex", flexDirection: "column", gap: 2, background: "var(--cth-cream-100)" }, children: TABS.map((x) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
-        "button",
-        {
-          type: "button",
-          onClick: () => setTab(x.id),
-          "aria-current": tab === x.id ? "page" : void 0,
-          style: {
-            display: "flex",
-            alignItems: "center",
-            gap: 9,
-            padding: "8px 10px",
-            borderRadius: 8,
-            border: "1px solid transparent",
-            cursor: "pointer",
-            textAlign: "start",
-            font: "inherit",
-            fontSize: 13,
-            fontWeight: tab === x.id ? 600 : 500,
-            color: "var(--cth-ink-900)",
-            background: tab === x.id ? "var(--cth-cream-50)" : "transparent",
-            borderColor: tab === x.id ? "var(--cth-ink-300)" : "transparent"
-          },
-          children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: x.icon, size: 15, style: { opacity: 0.85 } }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1 }, children: t2(`pro.puck.tabs.${x.id}`) })
-          ]
-        },
-        x.id
-      )) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minWidth: 0, overflow: "auto", padding: 16 }, children: [
-        !cfg.enabled && tab === "settings" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "note", style: { marginBottom: 12, padding: "8px 12px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-200)", fontSize: 12.5, color: "var(--cth-ink-700)" }, children: t2("pro.puck.notShown") }),
-        tab === "settings" && /* @__PURE__ */ jsxRuntimeExports.jsx(SettingsTab, { cfg, save, hasGroqKey, recipient, config: config2 }),
-        tab === "meetings" && /* @__PURE__ */ jsxRuntimeExports.jsx(MeetingsTab, { state: state2, hasGroqKey, locale: i18n.language }),
-        tab === "screenshots" && /* @__PURE__ */ jsxRuntimeExports.jsx(ScreenshotsTab, { locale: i18n.language, recipient }),
-        tab === "history" && /* @__PURE__ */ jsxRuntimeExports.jsx(HistoryTab, { locale: i18n.language })
-      ] })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(SaveFooter, { draft })
-  ] });
-}
-function SaveFooter({ draft }) {
-  const { t: t2 } = useTranslation();
-  reactExports.useSyncExternalStore(draft.subscribe, draft.version);
-  const [busy, setBusy] = reactExports.useState(false);
-  const [note2, setNote] = reactExports.useState(null);
-  const dirty = draft.dirty();
-  if (!dirty && !note2) return null;
-  const saveAll = async () => {
-    setBusy(true);
-    setNote(null);
-    try {
-      const r6 = await draft.commit({}, async (patch) => {
-        if (Object.keys(patch).length) await window.cth.updateConfig(patch);
-      });
-      if (!r6.ok) {
-        setNote({ text: t2("settings.frame.partlySaved", { error: r6.errors[0].message }), bad: true });
-        return;
-      }
-      setNote({ text: t2("settings.saved"), bad: false });
-      setTimeout(() => setNote(null), 1800);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-stapler-footer": true, style: { display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 10, padding: "10px 16px", borderTop: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)" }, children: [
-    note2 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-save-note": note2.bad ? "bad" : "ok", style: { fontSize: 12, color: note2.bad ? "var(--cth-coral)" : "var(--cth-mint)" }, children: note2.text }),
-    dirty && !note2 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: t2("settings.unsavedChanges") }),
-    dirty && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { onClick: () => {
-      draft.reset();
-      setNote(null);
-    }, disabled: busy, children: t2("pro.puck.discard") }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", onClick: () => void saveAll(), disabled: busy || !dirty, children: busy ? t2("settings.saving") : t2("common.save") })
-  ] });
-}
-function SettingsTab({ cfg, save, hasGroqKey, recipient, config: config2 }) {
-  const { t: t2 } = useTranslation();
-  const shared = useTranscribeShared(config2);
-  const [seedDraft, setSeedDraft] = reactExports.useState(cfg.seed);
-  reactExports.useEffect(() => setSeedDraft(cfg.seed), [cfg.seed]);
-  const live2 = { ...cfg, seed: seedDraft.trim() || cfg.seed };
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) 220px", gap: 16, alignItems: "start", maxWidth: 920 }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs(Group$1, { id: "general", defaultOpen: true, icon: /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "puck", size: 16 }), title: t2("pro.puck.groups.general"), info: t2("pro.puck.groups.generalInfo"), children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(PuckTab, { cfg, save, seedDraft, setSeedDraft, live: live2 }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionsTab, { cfg, save, recipient })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Group$1, { id: "dictation", icon: /* @__PURE__ */ jsxRuntimeExports.jsx(RingButton, { action: "message", size: 22 }), title: t2("pro.puck.groups.dictation"), info: t2("pro.puck.groups.sharedInfo"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(DictationPanel, { shared, config: config2 }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Group$1, { id: "meetings", icon: /* @__PURE__ */ jsxRuntimeExports.jsx(RingButton, { action: "meeting", size: 22 }), title: t2("pro.puck.groups.meetings"), info: t2("pro.puck.groups.sharedInfo"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(MeetingsGroup, { cfg, save, shared }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Group$1, { id: "screenshots", icon: /* @__PURE__ */ jsxRuntimeExports.jsx(RingButton, { action: "screenshot", size: 22 }), title: t2("pro.puck.groups.screenshots"), info: t2("pro.puck.groups.sharedInfo"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(ScreenshotsGroup, { cfg, save, shared }) })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Panel, { title: t2("pro.puck.preview"), style: { position: "sticky", top: 0 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "grid", placeItems: "center", height: 190, borderRadius: 8, background: "linear-gradient(160deg, #c9d7dd 0%, #e9d9c8 100%)" }, children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { opacity: cfg.opacity / 100 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(PuckFace, { look: live2, size: cfg.size, animate: "always", gaze: cfg.eyesFollow ? "pointer" : void 0 }) }) }) })
-  ] });
-}
-const SHUFFLE_WORDS = [
-  "comet",
-  "pebble",
-  "lantern",
-  "otter",
-  "maple",
-  "ember",
-  "harbour",
-  "juniper",
-  "marble",
-  "nimbus",
-  "orchid",
-  "quill",
-  "saffron",
-  "tundra",
-  "velvet",
-  "willow",
-  "zephyr",
-  "cobalt",
-  "dune",
-  "fjord",
-  "glacier",
-  "heron",
-  "indigo",
-  "kestrel"
-];
-function shuffleSeed() {
-  const r6 = new Uint32Array(2);
-  crypto.getRandomValues(r6);
-  return `${SHUFFLE_WORDS[r6[0] % SHUFFLE_WORDS.length]} ${10 + r6[1] % 90}`;
-}
-function PuckTab({ cfg, save, seedDraft, setSeedDraft, live: live2 }) {
-  const { t: t2 } = useTranslation();
-  const commitSeed = () => {
-    const next = seedDraft.trim().slice(0, PUCK_SEED_MAX);
-    if (next && next !== cfg.seed) save({ seed: next });
-    else if (!next) setSeedDraft(cfg.seed);
-  };
-  const [editing, setEditing] = reactExports.useState(false);
-  const radio = (on) => ({
-    padding: 2,
-    borderRadius: 999,
-    cursor: "pointer",
-    lineHeight: 0,
-    border: `1px solid ${on ? "var(--cth-sky)" : "var(--cth-ink-300)"}`,
-    background: on ? "var(--cth-sky-light)" : "transparent"
-  });
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs(Line$2, { label: t2("pro.puck.face"), info: t2("pro.puck.faceHint"), children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        "input",
-        {
-          type: "text",
-          value: seedDraft,
-          maxLength: PUCK_SEED_MAX,
-          placeholder: t2("pro.puck.seedPlaceholder"),
-          "aria-label": t2("pro.puck.face"),
-          spellCheck: false,
-          autoComplete: "off",
-          onChange: (e) => setSeedDraft(e.target.value),
-          onBlur: commitSeed,
-          onKeyDown: (e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              commitSeed();
-            }
-          },
-          style: { ...inputStyle$3, width: 180 }
-        }
-      ),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => {
-        const s = shuffleSeed();
-        setSeedDraft(s);
-        save({ seed: s });
-      }, children: t2("pro.puck.shuffle") })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs(Line$2, { label: t2("pro.puck.editor.line"), info: t2("pro.puck.editor.lineHint"), children: [
-      Object.keys(cfg.traits).length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: t2("pro.puck.editor.pinned", { count: Object.keys(cfg.traits).length }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", dataAttrs: { "data-open-stapler-editor": "" }, onClick: () => setEditing(true), children: t2("pro.puck.editor.open") })
-    ] }),
-    editing && /* @__PURE__ */ jsxRuntimeExports.jsx(StaplerEditor, { cfg, save, shuffle: shuffleSeed, onClose: () => setEditing(false) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, { label: t2("pro.puck.editor.follow"), info: t2("pro.puck.editor.followHint"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, { on: cfg.eyesFollow, label: t2("pro.puck.editor.follow"), onChange: (next) => save({ eyesFollow: next }) }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, { label: t2("pro.puck.shape"), info: t2("pro.puck.shapeHint"), children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "radiogroup", "aria-label": t2("pro.puck.shape"), style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: PUCK_SHAPES.map((s) => /* @__PURE__ */ jsxRuntimeExports.jsx(
-      "button",
-      {
-        type: "button",
-        role: "radio",
-        "aria-checked": cfg.shape === s,
-        title: t2(`pro.puck.shapes.${s}`),
-        "aria-label": t2(`pro.puck.shapes.${s}`),
-        onClick: () => save({ shape: s }),
-        style: radio(cfg.shape === s),
-        children: /* @__PURE__ */ jsxRuntimeExports.jsx(PuckFace, { look: { ...live2, shape: s }, size: 30, shadow: false })
-      },
-      s
-    )) }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, { label: t2("pro.puck.expression"), info: `${t2("pro.puck.expressionHint")} ${t2("pro.puck.credit")}`, children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "radiogroup", "aria-label": t2("pro.puck.expression"), style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: PUCK_EXPRESSIONS.map((x) => /* @__PURE__ */ jsxRuntimeExports.jsx(
-      "button",
-      {
-        type: "button",
-        role: "radio",
-        "aria-checked": cfg.expression === x,
-        title: t2(`pro.puck.expressions.${x}`),
-        "aria-label": t2(`pro.puck.expressions.${x}`),
-        onClick: () => save({ expression: x }),
-        style: radio(cfg.expression === x),
-        children: /* @__PURE__ */ jsxRuntimeExports.jsx(PuckFace, { look: { ...live2, expression: x }, size: 30, shadow: false })
-      },
-      x
-    )) }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, { label: t2("pro.puck.color"), info: `${t2("pro.puck.colorHint")} ${t2("pro.puck.customColorHint")}`, stack: true, children: /* @__PURE__ */ jsxRuntimeExports.jsx(ColorPicker, { color: cfg.color, save }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, { label: t2("pro.puck.size"), info: t2("pro.puck.sizeHint", { px: cfg.size }), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-      "input",
-      {
-        type: "range",
-        min: PUCK_SIZE.min,
-        max: PUCK_SIZE.max,
-        step: 4,
-        value: cfg.size,
-        "aria-label": t2("pro.puck.size"),
-        onChange: (e) => save({ size: Number(e.target.value) }),
-        style: { width: 200 }
-      }
-    ) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, { label: t2("pro.puck.opacity"), info: t2("pro.puck.opacityHint", { pct: cfg.opacity }), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-      "input",
-      {
-        type: "range",
-        min: PUCK_OPACITY.min,
-        max: PUCK_OPACITY.max,
-        step: 5,
-        value: cfg.opacity,
-        "aria-label": t2("pro.puck.opacity"),
-        onChange: (e) => save({ opacity: Number(e.target.value) }),
-        style: { width: 200 }
-      }
-    ) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, { label: t2("pro.puck.alwaysOnTop"), info: t2("pro.puck.alwaysOnTopHint"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, { on: cfg.alwaysOnTop, label: t2("pro.puck.alwaysOnTop"), onChange: (next) => save({ alwaysOnTop: next }) }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, { label: t2("pro.puck.snap"), info: t2("pro.puck.snapHint"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, { on: cfg.snapToEdges, label: t2("pro.puck.snap"), onChange: (next) => save({ snapToEdges: next }) }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, { label: t2("pro.puck.corner"), info: t2("pro.puck.cornerHint"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(SelectBox, { value: cfg.corner, ariaLabel: t2("pro.puck.corner"), options: PUCK_CORNERS.map((c) => ({ value: c, label: t2(`pro.puck.corners.${c}`) })), onChange: (c) => save({ corner: c }), style: { width: 150 } }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, { label: t2("pro.puck.position"), info: t2("pro.puck.positionHint"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", dataAttrs: { "data-reset-position": "" }, onClick: () => {
-      void window.cth.puckResetPosition().then(() => proToast(t2("pro.puck.positionReset")));
-    }, children: t2("pro.puck.resetPosition") }) })
-  ] });
-}
-function ActionsTab({ cfg, save, recipient }) {
-  const { t: t2 } = useTranslation();
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 600, letterSpacing: 0.3, textTransform: "uppercase", color: "var(--cth-ink-500)", marginTop: 4 }, children: [
-      t2("pro.puck.groups.ring"),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Info, { text: t2("pro.puck.actionsLead") })
-    ] }),
-    PUCK_ACTIONS.map((a) => /* @__PURE__ */ jsxRuntimeExports.jsx(
-      Row$4,
-      {
-        style: { padding: "2px 0" },
-        icon: /* @__PURE__ */ jsxRuntimeExports.jsx(RingButton, { action: a, size: 24 }),
-        title: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "inline-flex", gap: 8, alignItems: "center" }, children: [
-          t2(`pro.puck.action.${a}`),
-          a === "computerUse" && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "muted", children: t2("pro.puck.comingSoon") }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Info, { text: t2(`pro.puck.action.${a}Hint`, { recipient }) })
-        ] }),
-        right: /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, { on: cfg.actions[a], label: t2(`pro.puck.action.${a}`), onChange: (next) => save({ actions: { ...cfg.actions, [a]: next } }) })
-      },
-      a
-    )),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(SendToField, { cfg, save })
-  ] });
-}
-function MeetingsGroup({ cfg, save, shared }) {
-  const { t: t2 } = useTranslation();
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(MeetingLines, { shared }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, { label: t2("pro.puck.invisibleWhileRecording"), info: t2("pro.puck.invisibleWhileRecordingHint"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, { on: cfg.invisibleWhileRecording, label: t2("pro.puck.invisibleWhileRecording"), onChange: (next) => save({ invisibleWhileRecording: next }) }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, { label: t2("pro.puck.segment"), info: t2("pro.puck.segmentHint"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-      SelectBox,
-      {
-        value: String(cfg.segmentMinutes),
-        ariaLabel: t2("pro.puck.segment"),
-        style: { maxWidth: 140 },
-        options: [2, 5, 10, 15, 20].filter((n) => n >= PUCK_SEGMENT_MINUTES.min && n <= PUCK_SEGMENT_MINUTES.max).map((n) => ({ value: String(n), label: t2("pro.puck.minutes", { n }) })),
-        onChange: (v2) => save({ segmentMinutes: Number(v2) })
-      }
-    ) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, { label: t2("pro.puck.language"), info: t2("pro.puck.languageHint"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-      "input",
-      {
-        defaultValue: cfg.language,
-        placeholder: "en",
-        maxLength: 8,
-        "aria-label": t2("pro.puck.language"),
-        style: { ...inputStyle$3, width: 80 },
-        onBlur: (e) => {
-          const v2 = e.target.value.trim();
-          if (v2 !== cfg.language) save({ language: v2 });
-        }
-      },
-      cfg.language
-    ) })
-  ] });
-}
-function ScreenshotsGroup({ cfg, save, shared }) {
-  const { t: t2 } = useTranslation();
-  const r6 = cfg.captureRegion;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(CaptureLines, { shared }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs(Line$2, { label: t2("pro.puck.region"), children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-700)" }, children: r6 ? t2("pro.puck.regionLine", { w: r6.width, h: r6.height, x: r6.x, y: r6.y }) : t2("pro.puck.regionNone") }),
-      r6 && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => save({ captureRegion: null }), children: t2("pro.puck.regionForget") })
-    ] })
-  ] });
-}
-function SendToField(props) {
-  const win = useWindowOffice();
-  const draw = officePieceDraw(win, true);
-  if (draw === "wait") return null;
-  if (draw === "greyed") return /* @__PURE__ */ jsxRuntimeExports.jsx(CaptureTargetGreyed, { mainOffice: win.mainName });
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(SendToLive, { ...props });
-}
-function SendToLive({ cfg, save }) {
-  const { t: t2 } = useTranslation();
-  const agents = useStore((s) => s.agents);
-  const choices = agents.filter((a) => !a.isGod && !a.archived);
-  const options = receiverOptions(agents, { value: "", label: t2("pro.puck.sendToOrchestrator") }, receiverWords(t2), choices);
-  const shown2 = receiverShown(cfg.sendTo, options, cfg.sendTo);
-  const orphaned = !options.some((o) => o.value === shown2);
-  const goneName = agents.find((a) => a.id === cfg.sendTo)?.name || cfg.sendTo;
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(
-    Field$1,
-    {
-      label: t2("pro.puck.sendTo"),
-      hint: orphaned ? t2("pro.puck.sendToGone", { name: goneName }) : t2("pro.puck.sendToHint"),
-      children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-        SelectBox,
-        {
-          value: shown2,
-          ariaLabel: t2("pro.puck.sendTo"),
-          options: [
-            ...options,
-            ...orphaned ? [{ value: cfg.sendTo, label: t2("pro.puck.sendToGoneOption", { name: goneName }) }] : []
-          ],
-          onChange: (v2) => save({ sendTo: v2 })
-        }
-      )
-    }
-  );
-}
-function MeetingsTab({ state: state2, hasGroqKey, locale }) {
-  const { t: t2 } = useTranslation();
-  const [list2, setList] = reactExports.useState([]);
-  const [open2, setOpen] = reactExports.useState(null);
-  const [text2, setText] = reactExports.useState(null);
-  const [confirmDelete, setConfirmDelete] = reactExports.useState(null);
-  const [q, setQ] = reactExports.useState("");
-  const [from, setFrom] = reactExports.useState("");
-  const [to, setTo] = reactExports.useState("");
-  const filtering = q.trim() !== "" || from !== "" || to !== "";
-  const filterRef = reactExports.useRef({ q, from, to });
-  filterRef.current = { q, from, to };
-  const load2 = () => {
-    void window.cth.puckMeetings(filterRef.current).then(setList);
-  };
-  reactExports.useEffect(() => {
-    load2();
-    return window.cth.onPuckMeetingsChanged(() => load2());
-  }, []);
-  reactExports.useEffect(() => {
-    load2();
-  }, [state2.recording]);
-  reactExports.useEffect(() => {
-    load2();
-  }, [q, from, to]);
-  reactExports.useEffect(() => {
-    if (!open2) {
-      setText(null);
-      return;
-    }
-    void window.cth.puckMeetingTranscript({ id: open2 }).then((r6) => setText({ id: open2, text: r6.ok ? r6.text : "" }));
-  }, [open2, list2]);
-  const current2 = list2.find((m) => m.id === open2) ?? null;
-  const tone = (s) => s === "done" ? "ok" : s === "failed" ? "bad" : s === "recording" ? "accent" : "muted";
-  const transcribed = (m) => m.segments.filter((s) => s.transcribed).length;
-  const retention = /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: "0 0 10px", fontSize: 12.5, color: "var(--cth-ink-500)" }, children: t2("pro.puck.meetings.retention") });
-  const bar = /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 10 }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(
-      "input",
-      {
-        value: q,
-        onChange: (e) => setQ(e.target.value),
-        placeholder: t2("pro.puck.meetings.searchLabel"),
-        "aria-label": t2("pro.puck.meetings.searchLabel"),
-        style: { ...inputStyle$3, flex: "1 1 200px", minWidth: 160 }
-      }
-    ),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "date", value: from, onChange: (e) => setFrom(e.target.value), "aria-label": t2("pro.puck.meetings.fromLabel"), title: t2("pro.puck.meetings.fromLabel"), style: { ...inputStyle$3, width: 150 } }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "date", value: to, onChange: (e) => setTo(e.target.value), "aria-label": t2("pro.puck.meetings.toLabel"), title: t2("pro.puck.meetings.toLabel"), style: { ...inputStyle$3, width: 150 } }),
-    filtering && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => {
-      setQ("");
-      setFrom("");
-      setTo("");
-    }, children: t2("pro.puck.meetings.clear") })
-  ] });
-  if (list2.length === 0 && !filtering) {
-    return /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { icon: "video", title: t2("pro.puck.meetings.empty"), lead: t2("pro.puck.meetings.emptyLead") });
-  }
-  if (list2.length === 0) {
-    return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-      retention,
-      bar,
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, color: "var(--cth-ink-500)", padding: 12 }, children: t2("pro.puck.meetings.noMatch") })
-    ] });
-  }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-    retention,
-    bar,
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "grid", gridTemplateColumns: "minmax(260px, 340px) minmax(0, 1fr)", gap: 16, alignItems: "start" }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: list2.map((m) => /* @__PURE__ */ jsxRuntimeExports.jsx(
-        Row$4,
-        {
-          selected: open2 === m.id,
-          onClick: () => setOpen(m.id),
-          icon: /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: m.status === "recording" ? "stop" : "doc", size: 16 }),
-          title: m.title,
-          sub: m.hit ? `${fmtWhen(m.startedAt, locale)} · ${m.hit}` : `${fmtWhen(m.startedAt, locale)} · ${t2("pro.puck.meetings.duration", { min: Math.max(1, Math.round(m.durationMs / 6e4)) })}`,
-          right: /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: tone(m.status), children: t2(`pro.puck.meetings.status.${m.status}`) })
-        },
-        m.id
-      )) }),
-      current2 ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-        Panel,
-        {
-          title: current2.title,
-          right: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11, color: "var(--cth-ink-500)" }, children: t2("pro.puck.meetings.segments", { done: transcribed(current2), total: current2.segments.length }) }),
-          children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-            MeetingEditor,
-            {
-              meeting: current2,
-              text: text2?.id === current2.id ? text2.text : null,
-              state: state2,
-              locale,
-              hasGroqKey,
-              onDelete: () => setConfirmDelete(current2.id)
-            },
-            current2.id
-          )
-        }
-      ) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, color: "var(--cth-ink-500)", padding: 12 }, children: t2("pro.puck.meetings.pick") }),
-      confirmDelete && /* @__PURE__ */ jsxRuntimeExports.jsx(
-        ConfirmDialog,
-        {
-          title: t2("pro.puck.meetings.deleteTitle"),
-          body: t2("pro.puck.meetings.deleteBody"),
-          confirmLabel: t2("pro.puck.meetings.delete"),
-          danger: true,
-          onClose: () => setConfirmDelete(null),
-          onConfirm: () => {
-            const id = confirmDelete;
-            setConfirmDelete(null);
-            void window.cth.puckMeetingDelete({ id }).then((r6) => {
-              if (!r6.ok) proToast(r6.error ?? "", { tone: "bad" });
-              if (open2 === id) setOpen(null);
-              load2();
-            });
-          }
-        }
-      )
-    ] })
-  ] });
-}
-function audioGoneAt(m) {
-  const gone = m.segments.map((s) => s.audioDeletedAt).filter((x) => !!x);
-  if (!gone.length) return null;
-  return gone.sort().slice(-1)[0];
-}
-function MeetingEditor({ meeting, text: text2, state: state2, locale, hasGroqKey, onDelete }) {
-  const { t: t2 } = useTranslation();
-  const live2 = { title: meeting.title, description: meeting.description ?? "", text: text2 ?? "" };
-  const { view: view2, pending: pending2, change } = usePendingPatch(`meeting:${meeting.id}`, live2, async (patch) => {
-    const r6 = await window.cth.puckMeetingSave({ id: meeting.id, ...patch });
-    if (!r6.ok) throw new Error(r6.error ?? t2("pro.sheet.failed"));
-  });
-  const unsaved = Object.keys(pending2).length > 0;
-  const editable2 = meetingEditable(meeting.status) && text2 !== null;
-  const gone = audioGoneAt(meeting);
-  const recipients = state2.recipients ?? [];
-  const [to, setTo] = reactExports.useState(() => state2.recipientId ? [state2.recipientId] : []);
-  const reachable = recipients.filter((r6) => to.includes(r6.id)).map((r6) => r6.id);
-  const [sending, setSending] = reactExports.useState(false);
-  const send = async () => {
-    setSending(true);
-    try {
-      const r6 = await window.cth.puckMeetingSendTo({ id: meeting.id, to: reachable });
-      if (r6.sent.length) proToast(t2("pro.puck.meetings.sentTo", { names: r6.sent.join(", ") }), { tone: "ok" });
-      if (!r6.ok) proToast(r6.error ?? t2("pro.puck.meetings.sendFailed", { n: r6.failed.length }), { tone: "bad" });
-    } finally {
-      setSending(false);
-    }
-  };
-  const label2 = { fontSize: 11, fontWeight: 600, letterSpacing: 0.3, textTransform: "uppercase", color: "var(--cth-ink-500)" };
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 12 }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(
-      "input",
-      {
-        value: view2.title,
-        onChange: (e) => change({ title: e.target.value }),
-        maxLength: 120,
-        "aria-label": t2("pro.puck.meetings.renameLabel"),
-        placeholder: t2("pro.puck.meetings.renameLabel"),
-        style: { ...inputStyle$3, fontWeight: 600 }
-      }
-    ),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { fontSize: 11.5, color: "var(--cth-ink-500)", display: "flex", gap: 10, flexWrap: "wrap" }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-        t2("pro.puck.meetings.idLine"),
-        " ",
-        /* @__PURE__ */ jsxRuntimeExports.jsx("code", { style: { fontFamily: "var(--cth-font-mono)" }, "data-meeting-id": true, children: meeting.id })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: fmtWhen(meeting.startedAt, locale) })
-    ] }),
-    gone && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: t2("pro.puck.meetings.audioDeleted", { when: fmtWhen(gone, locale) }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", flexDirection: "column", gap: 6 }, "data-meeting-description": true, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, fontWeight: 600, color: "var(--cth-ink-900)" }, children: t2("pro.puck.meetings.descriptionHead") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        "textarea",
-        {
-          value: view2.description,
-          rows: 3,
-          maxLength: PUCK_MEETING_DESCRIPTION_MAX,
-          onChange: (e) => change({ description: e.target.value }),
-          placeholder: t2("pro.puck.meetings.descriptionPlaceholder"),
-          style: { ...textareaStyle$2, minHeight: 64 }
-        }
-      )
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", onClick: () => {
-        void window.cth.puckReveal(meeting.dir);
-      }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "folder", size: 13 }),
-        t2("pro.puck.meetings.reveal")
-      ] }),
-      (meeting.status === "pending" || meeting.status === "failed") && hasGroqKey && /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", onClick: () => {
-        void window.cth.puckMeetingTranscribe({ id: meeting.id }).then((r6) => proToast(r6.ok ? t2("pro.puck.meetings.queued", { n: r6.queued }) : r6.error ?? "", { tone: r6.ok ? "neutral" : "bad" }));
-      }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "play", size: 13 }),
-        t2("pro.puck.meetings.transcribe")
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", kind: "danger", disabled: meeting.status === "recording", onClick: onDelete, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "trash", size: 13 }),
-        t2("pro.puck.meetings.delete")
-      ] })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: label2, children: t2("pro.puck.meetings.transcriptHead") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        "textarea",
-        {
-          value: view2.text,
-          readOnly: !editable2,
-          "data-meeting-transcript": true,
-          onChange: (e) => change({ text: e.target.value }),
-          placeholder: t2("pro.puck.meetings.noText"),
-          style: { ...textareaStyle$2, height: "min(52vh, 460px)", minHeight: 180, overflow: "auto", resize: "vertical", fontSize: 13, opacity: editable2 ? 1 : 0.8 }
-        }
-      ),
-      !meetingEditable(meeting.status) && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11.5, color: "var(--cth-ink-500)" }, children: t2("pro.puck.meetings.stillWriting") })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, "data-meeting-send": true, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: label2, children: t2("pro.puck.meetings.sendToHead") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "group", "aria-label": t2("pro.puck.meetings.sendToHead"), style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: recipients.map((r6) => /* @__PURE__ */ jsxRuntimeExports.jsx(FilterChip, { on: to.includes(r6.id), onClick: () => setTo((cur2) => cur2.includes(r6.id) ? cur2.filter((x) => x !== r6.id) : [...cur2, r6.id]), children: r6.name }, r6.id)) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", kind: "primary", disabled: sending || unsaved || reachable.length === 0 || meeting.status === "recording", onClick: () => {
-          void send();
-        }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "send", size: 13 }),
-          t2("pro.puck.meetings.sendN", { n: reachable.length })
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11.5, color: "var(--cth-ink-500)" }, children: unsaved ? t2("pro.puck.meetings.saveFirst") : t2("pro.puck.meetings.sendHint") })
-      ] })
-    ] })
-  ] });
-}
-function ScreenshotsTab({ locale, recipient }) {
-  const { t: t2 } = useTranslation();
-  const [list2, setList] = reactExports.useState([]);
-  const [note2, setNote] = reactExports.useState({});
-  const load2 = () => {
-    void window.cth.puckScreenshots().then(setList);
-  };
-  reactExports.useEffect(() => {
-    load2();
-  }, []);
-  if (list2.length === 0) {
-    return /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { icon: "screenshot", title: t2("pro.puck.screenshots.empty"), lead: t2("pro.puck.screenshots.emptyLead") });
-  }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: "0 0 12px", fontSize: 12.5, color: "var(--cth-ink-500)" }, children: t2("pro.puck.screenshots.retention") }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 14 }, children: list2.map((s) => /* @__PURE__ */ jsxRuntimeExports.jsx(Panel, { noPadding: true, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column" }, children: [
-      s.thumb ? /* @__PURE__ */ jsxRuntimeExports.jsx("img", { src: s.thumb, alt: "", style: { display: "block", width: "100%", aspectRatio: s.width && s.height ? `${s.width} / ${s.height}` : void 0, objectFit: "cover", borderBottom: "1px solid var(--cth-ink-300)" } }) : null,
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: 10, display: "flex", flexDirection: "column", gap: 8 }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 11.5, color: "var(--cth-ink-500)" }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { flex: 1 }, children: [
-            fmtWhen(s.takenAt, locale),
-            " · ",
-            s.width,
-            "×",
-            s.height
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: s.sentAt ? "ok" : "muted", children: s.sentAt ? t2("pro.puck.screenshots.sent", { when: fmtWhen(s.sentAt, locale) }) : t2("pro.puck.screenshots.notSent") })
-        ] }),
-        s.deletedAt && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: t2("pro.puck.screenshots.deletedWhen", { when: fmtWhen(s.deletedAt, locale) }) }),
-        s.note && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, color: "var(--cth-ink-700)", whiteSpace: "pre-wrap" }, children: s.note }),
-        !s.sentAt && !s.deletedAt && /* @__PURE__ */ jsxRuntimeExports.jsx(
-          "input",
-          {
-            value: note2[s.path] ?? "",
-            placeholder: t2("pro.puck.screenshots.noteLabel"),
-            "aria-label": t2("pro.puck.screenshots.noteLabel"),
-            style: inputStyle$3,
-            onChange: (e) => setNote((n) => ({ ...n, [s.path]: e.target.value }))
-          }
-        ),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: [
-          !s.deletedAt && /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", kind: "primary", onClick: () => {
-            void window.cth.puckSend({ note: note2[s.path] ?? "", screenshot: s.path }).then((r6) => {
-              proToast(r6.ok ? t2("pro.puck.meetings.sent", { recipient: r6.to }) : r6.error, { tone: r6.ok ? "ok" : "bad" });
-              load2();
-            });
-          }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "send", size: 13 }),
-            t2("pro.puck.screenshots.send", { recipient })
-          ] }),
-          !s.deletedAt && /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", onClick: () => {
-            void window.cth.puckReveal(s.path);
-          }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "folder", size: 13 }),
-            t2("pro.puck.screenshots.reveal")
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", kind: "danger", onClick: () => {
-            void window.cth.puckScreenshotDelete(s.path).then((r6) => {
-              if (!r6.ok) proToast(r6.error ?? "", { tone: "bad" });
-              load2();
-            });
-          }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "trash", size: 13 }),
-            s.deletedAt ? t2("pro.puck.screenshots.forget") : t2("pro.puck.screenshots.delete")
-          ] })
-        ] })
-      ] })
-    ] }) }, s.path)) })
-  ] });
-}
-const KEEP_LABEL = {
-  1: "pro.puck.history.keepDay",
-  7: "pro.puck.history.keepWeek",
-  30: "pro.puck.history.keepMonth",
-  90: "pro.puck.history.keepQuarter",
-  0: "pro.puck.history.keepOff"
-};
-const NO_HISTORY = { items: [], total: 0, page: 1, pages: 1 };
-function HistoryTab({ locale }) {
-  const { t: t2 } = useTranslation();
-  const [page, setPage] = reactExports.useState(1);
-  const [data, setData] = reactExports.useState(NO_HISTORY);
-  const [keep, setKeep] = reactExports.useState(HISTORY_KEEP_DEFAULT);
-  const [confirmClear, setConfirmClear] = reactExports.useState(false);
-  const top2 = reactExports.useRef(null);
-  const pageRef = reactExports.useRef(page);
-  pageRef.current = page;
-  const load2 = () => {
-    void window.cth.puckHistory({ page: pageRef.current }).then((r6) => {
-      if (!r6 || !Array.isArray(r6.items)) return;
-      setData(r6);
-      if (r6.page !== pageRef.current) setPage(r6.page);
-    });
-  };
-  const loadKeep = () => {
-    void window.cth.puckHistoryKeep().then((r6) => {
-      if (r6 && isHistoryKeep(r6.days)) setKeep(r6.days);
-    });
-  };
-  reactExports.useEffect(() => {
-    load2();
-  }, [page]);
-  reactExports.useEffect(() => {
-    loadKeep();
-    return window.cth.onPuckHistoryChanged(() => {
-      load2();
-      loadKeep();
-    });
-  }, []);
-  const { view: view2, change } = usePendingPatch("puckHistory", { days: keep }, async (patch) => {
-    if (patch.days === void 0) return;
-    const r6 = await window.cth.puckHistorySetKeep(patch.days);
-    if (!r6.ok) throw new Error(r6.error);
-  });
-  const days = view2.days;
-  const dayLabel2 = (at2) => {
-    const d = dayOf$3(at2, locale);
-    return d.key === "date" ? d.text : t2(`pro.inbox.${d.key}`);
-  };
-  const go = (p) => {
-    setPage(p);
-    top2.current?.scrollIntoView?.({ block: "start" });
-  };
-  const remove2 = (id) => {
-    void window.cth.puckHistoryDelete({ id }).then((r6) => {
-      if (!r6.ok) proToast(r6.error ?? "", { tone: "bad" });
-      load2();
-    });
-  };
-  const clearAll = () => {
-    setConfirmClear(false);
-    void window.cth.puckHistoryClear().then((r6) => {
-      if (!r6.ok) proToast(r6.error ?? "", { tone: "bad" });
-      if (pageRef.current === 1) load2();
-      else go(1);
-    });
-  };
-  const head2 = { fontSize: 11, fontWeight: 600, letterSpacing: 0.3, textTransform: "uppercase", color: "var(--cth-ink-500)" };
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: top2, "data-history-tab": true, style: { maxWidth: 860 }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { "data-history-keep-line": true, style: { margin: 0, flex: "1 1 260px", fontSize: 12.5, color: "var(--cth-ink-500)" }, children: days === 0 ? t2("pro.puck.history.off") : t2("pro.puck.history.retention", { period: t2(KEEP_LABEL[days]), max: HISTORY_MAX_ENTRIES }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        SelectBox,
-        {
-          value: String(days),
-          ariaLabel: t2("pro.puck.history.keepLabel"),
-          style: { width: 120 },
-          options: HISTORY_KEEP_CHOICES.map((n) => ({ value: String(n), label: t2(KEEP_LABEL[n]) })),
-          onChange: (v2) => change({ days: normalizeHistoryKeep(Number(v2)) })
-        }
-      ),
-      data.total > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", kind: "danger", onClick: () => setConfirmClear(true), children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "trash", size: 13 }),
-        t2("pro.puck.history.clearAll")
-      ] })
-    ] }),
-    data.total === 0 && days !== 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { icon: "mic", title: t2("pro.puck.history.empty"), lead: t2("pro.puck.history.emptyLead") }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 16 }, children: groupHistoryByDay(data.items).map((g) => /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": dayLabel2(g.items[0].at), style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-history-day": true, style: head2, children: dayLabel2(g.items[0].at) }),
-      g.items.map((e) => /* @__PURE__ */ jsxRuntimeExports.jsx(HistoryRow, { entry: e, locale, onDelete: () => remove2(e.id) }, e.id))
-    ] }, `${g.day}:${g.items[0].id}`)) }),
-    data.pages > 1 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-history-pager": true, style: { display: "flex", alignItems: "center", justifyContent: "center", gap: 10, marginTop: 14 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: data.page <= 1, onClick: () => go(data.page - 1), children: t2("pro.puck.history.newer") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: t2("pro.puck.history.page", { page: data.page, pages: data.pages }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: data.page >= data.pages, onClick: () => go(data.page + 1), children: t2("pro.puck.history.older") })
-    ] }),
-    confirmClear && /* @__PURE__ */ jsxRuntimeExports.jsx(
-      ConfirmDialog,
-      {
-        title: t2("pro.puck.history.clearTitle"),
-        body: t2("pro.puck.history.clearBody"),
-        confirmLabel: t2("pro.puck.history.clearAll"),
-        danger: true,
-        onClose: () => setConfirmClear(false),
-        onConfirm: clearAll
-      }
-    )
-  ] });
-}
-function HistoryRow({ entry, locale, onDelete }) {
-  const { t: t2 } = useTranslation();
-  const [open2, setOpen] = reactExports.useState(false);
-  const [long, setLong] = reactExports.useState(false);
-  const words2 = reactExports.useRef(null);
-  reactExports.useLayoutEffect(() => {
-    const el2 = words2.current;
-    if (!el2 || open2) return;
-    const measure = () => setLong(el2.scrollHeight > el2.clientHeight + 1);
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(el2);
-    return () => ro.disconnect();
-  }, [entry.text, open2]);
-  const copy2 = () => {
-    void window.cth.copyToClipboard(entry.text).catch(() => ({ ok: false })).then((r6) => {
-      if (r6.ok) proToast(t2("pro.room.copied"));
-      else proToast(t2("pro.puck.history.copyFailed"), { tone: "bad" });
-    });
-  };
-  const clamp2 = open2 ? {} : { display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" };
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-history-entry": entry.id, style: { display: "flex", alignItems: "flex-start", gap: 12, padding: "10px 12px", borderRadius: 10, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-50)" }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flexShrink: 0, minWidth: 44, paddingTop: 3, fontSize: 12, color: "var(--cth-ink-500)", fontVariantNumeric: "tabular-nums" }, children: new Date(entry.at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: 6 }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "muted", children: t2(`pro.puck.history.source.${entry.source}`) }),
-        entry.app && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11.5, color: "var(--cth-ink-500)" }, children: entry.app })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ref: words2, "data-history-text": true, style: { alignSelf: "stretch", fontSize: 13, lineHeight: 1.45, color: "var(--cth-ink-900)", whiteSpace: "pre-wrap", wordBreak: "break-word", ...clamp2 }, children: entry.text }),
-      (long || open2) && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", "aria-expanded": open2, onClick: () => setOpen(!open2), style: { padding: 0, border: "none", background: "transparent", cursor: "pointer", font: "inherit", fontSize: 12, color: "var(--cth-accent-text)" }, children: open2 ? t2("pro.puck.history.less") : t2("pro.puck.history.more") })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "inline-flex", gap: 4, flexShrink: 0 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", kind: "ghost", onClick: copy2, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "copy", size: 13 }),
-        t2("pro.puck.history.copy")
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", kind: "ghost", onClick: onDelete, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "trash", size: 13 }),
-        t2("pro.puck.history.delete")
-      ] })
-    ] })
-  ] });
-}
-function Empty({ icon, title, lead }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 8, padding: "48px 20px", color: "var(--cth-ink-500)", textAlign: "center" }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: icon, size: 28, style: { opacity: 0.6 } }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 14, fontWeight: 600, color: "var(--cth-ink-900)" }, children: title }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, maxWidth: 420 }, children: lead })
-  ] });
-}
 const SAME = "same";
 const wrote = (call2) => Promise.resolve(call2).then(() => true, () => false);
 function TeammateSettings({ mate }) {
@@ -139736,25 +138263,11 @@ function ReceiptLine({ receipt: r6, agents, name: name2, asleep, onChange, hidde
   const releaseQueued = useStore((s) => s.releaseQueuedMessage);
   const busy = isBusy(agent?.status);
   const [quiet, setQuiet] = reactExports.useState(false);
-  const [hovered, setHovered] = reactExports.useState(false);
-  const [leaving, setLeaving] = reactExports.useState(false);
-  const dismissSmooth = reactExports.useCallback(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      onChange(null);
-      return;
-    }
-    setLeaving(true);
-  }, [onChange]);
   reactExports.useEffect(() => {
-    if (!leaving) return void 0;
-    const timer2 = setTimeout(() => onChange(null), RECEIPT_EXIT_MS);
+    if (hidden || !RECEIPT_AUTO_STATES.has(r6.state)) return void 0;
+    const timer2 = setTimeout(() => onChange(null), RECEIPT_AUTOHIDE_MS);
     return () => clearTimeout(timer2);
-  }, [leaving, onChange]);
-  reactExports.useEffect(() => {
-    if (hidden || !RECEIPT_AUTO_STATES.has(r6.state) || hovered || leaving) return void 0;
-    const timer2 = setTimeout(dismissSmooth, RECEIPT_AUTOHIDE_MS);
-    return () => clearTimeout(timer2);
-  }, [r6.state, hidden, hovered, leaving, dismissSmooth]);
+  }, [r6.state, hidden, onChange]);
   reactExports.useEffect(() => {
     if (r6.state !== "working" || busy) {
       setQuiet(false);
@@ -139770,45 +138283,26 @@ function ReceiptLine({ receipt: r6, agents, name: name2, asleep, onChange, hidde
       if (next === "replied") onReply();
     }
   }, [r6, inQueue, agent?.status, settled, answered, behind, draft, typing, quiet, onChange, onReply]);
-  const open2 = () => {
+  const open2 = reactExports.useCallback(() => {
     if (agent) nav2.go(`agent:${agent.id}`);
     else if (r6.to.kind === "cloud") openInOffice(r6.to.officeId, r6.to.agentId ? `agent:${r6.to.agentId}` : "agents");
-  };
-  const clickable = r6.state !== "queued";
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", {
-    className: `rcpt${clickable ? " clickable" : ""}${leaving ? " leaving" : ""}`,
-    "aria-live": "polite",
-    "data-home-receipt": r6.state,
-    onMouseEnter: () => setHovered(true),
-    onMouseLeave: () => setHovered(false),
-    onClick: (e) => {
-      if (!clickable || e.target instanceof Element && e.target.closest("button")) return;
-      open2();
-    },
-    children: [
-      agent && (r6.state === "sent" || r6.state === "has" || r6.state === "working" || r6.state === "done") && (settled === "delivered" || settled === "sent" && !isSteer(r6.queueId ?? "")) && /* @__PURE__ */ jsxRuntimeExports.jsx(AnswerWatch, { agentId: agent.id, status: agent.status, window: answerWindow, onAnswer: setAnswered }),
-      agent ? /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: agent.character, size: 20, agent }) : /* @__PURE__ */ jsxRuntimeExports.jsx(CloudFace, { section: cloudTo2 && clouds.find((s) => s.officeId === cloudTo2.officeId), agentId: cloudTo2?.agentId }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, {
-        tone: RECEIPT_TONE[r6.state],
-        style: r6.state === "done" || r6.state === "replied" ? {
-          background: "var(--cth-mint-light)",
-          color: "color-mix(in srgb, var(--cth-status-success) 45%, var(--cth-ink-900))",
-          border: "1px solid color-mix(in srgb, var(--cth-status-success) 38%, transparent)"
-        } : void 0,
-        children: t2(`pro.home.rcpt.${r6.state}`, { name: who })
-      }),
-      r6.state === "replied" && agent ? /* @__PURE__ */ jsxRuntimeExports.jsx(ReplyText, { agentId: agent.id, window: answerWindow }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "txt", dir: "auto", children: previewLine(r6.text) }),
-      r6.state === "queued" && (asleep || asking2 || behind || draft) && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "why", dir: "auto", children: t2(asleep ? "pro.home.rcpt.asleep" : asking2 ? "pro.home.rcpt.question" : behind ? "pro.home.rcpt.behind" : "pro.home.rcpt.draft", { name: who }) }),
-      r6.state === "queued" && agent && r6.queueId ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "lnk", onClick: () => releaseQueued(agent.id, r6.queueId, true), children: t2("pro.home.rcpt.sendNow") }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "lnk", onClick: () => {
-          removeQueued(agent.id, r6.queueId);
-          onChange(null);
-        }, children: t2("pro.home.rcpt.remove") })
-      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "lnk", onClick: open2, children: t2("pro.home.rcpt.open", { name: who }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "ib", "aria-label": t2("pro.home.rcpt.dismiss"), onClick: dismissSmooth, children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "close", size: 12 }) })
-    ]
-  });
+  }, [agent, nav2, r6.to, openInOffice]);
+  const messagesForReply = useAgentMessages(agent?.id, agent?.status ?? "idle");
+  const { said: saidForReply } = useAgentSaid(agent?.id, agent?.status ?? "idle");
+  const toastedStateRef = reactExports.useRef(null);
+  reactExports.useEffect(() => {
+    if (hidden) return;
+    const key = `${r6.at}:${r6.state}`;
+    if (toastedStateRef.current === key) return;
+    toastedStateRef.current = key;
+    const head2 = t2(`pro.home.rcpt.${r6.state}`, { name: who });
+    const detailText = r6.state === "replied" && agent ? previewLine(newestAnswer(agent.id, messagesForReply, saidForReply, answerWindow) ?? "") : r6.state === "queued" && (asleep || asking2 || behind || draft) ? t2(asleep ? "pro.home.rcpt.asleep" : asking2 ? "pro.home.rcpt.question" : behind ? "pro.home.rcpt.behind" : "pro.home.rcpt.draft", { name: who }) : previewLine(r6.text);
+    const toastText = detailText ? `${head2} · ${detailText}` : head2;
+    const tone = r6.state === "done" || r6.state === "replied" ? "ok" : r6.state === "failed" ? "bad" : "neutral";
+    const action = r6.state === "queued" && agent && r6.queueId ? { label: t2("pro.home.rcpt.sendNow"), run: () => releaseQueued(agent.id, r6.queueId, true) } : { label: t2("pro.home.rcpt.open", { name: who }), run: open2 };
+    proToast(toastText, { tone, ms: 4e3, action });
+  }, [hidden, r6.at, r6.state, r6.queueId, r6.text, who, agent, messagesForReply, saidForReply, answerWindow, asleep, asking2, behind, draft, releaseQueued, open2, t2]);
+  return agent && (r6.state === "sent" || r6.state === "has" || r6.state === "working" || r6.state === "done") && (settled === "delivered" || settled === "sent" && !isSteer(r6.queueId ?? "")) ? /* @__PURE__ */ jsxRuntimeExports.jsx(AnswerWatch, { agentId: agent.id, status: agent.status, window: answerWindow, onAnswer: setAnswered }) : null;
 }
 const inWindow$1 = (at2, w2) => w2.span === void 0 ? at2 >= w2.since : w2.span !== null && inSpan(at2, w2.span);
 function newestAnswer(agentId, messages, said2, w2) {
@@ -145000,8 +143494,6 @@ function ProShell({
         return /* @__PURE__ */ jsxRuntimeExports.jsx(CapabilitiesScreen, { config: config2 });
       case "integrations":
         return /* @__PURE__ */ jsxRuntimeExports.jsx(IntegrationsScreen, { config: config2 });
-      case "puck":
-        return /* @__PURE__ */ jsxRuntimeExports.jsx(PuckScreen, { config: config2 });
       case "temps":
         return /* @__PURE__ */ jsxRuntimeExports.jsx(TempsScreen, {});
       case "profile":
@@ -146415,7 +144907,7 @@ function useDegradedToasts() {
   const { t: t2 } = useTranslation();
   reactExports.useEffect(() => {
     return followDegraded((evt) => {
-      proToast(t2("pro.notice.needsFix", { name: evt.name, message: degradedText(t2, evt.reason, evt.message) }), { tone: "bad", ms: 0, wrap: true });
+      proToast(t2("pro.notice.needsFix", { name: evt.name, message: degradedText(t2, evt.reason, evt.message) }), { tone: "bad", ms: 6e3, wrap: true });
     });
   }, [t2]);
 }

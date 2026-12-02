@@ -11,10 +11,12 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
 
 FROM node:22-bookworm-slim AS node_tools
-RUN npm install -g --no-audit --no-fund @opencode/cli@2.4.3 \
-    && opencode --version
+RUN npm install -g --no-audit --no-fund @opencode/cli-linux-x64-baseline@2.4.3 \
+    && install -D /usr/local/lib/node_modules/@opencode/cli-linux-x64-baseline/bin/opencode /out/opencode \
+    && /out/opencode --version
 
 FROM debian:bookworm-slim
+LABEL org.opencontainers.image.title="Duman Office"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        bash ca-certificates chromium curl git libstdc++6 openssh-client unzip zip \
@@ -22,12 +24,10 @@ RUN apt-get update \
 
 COPY --from=uv /uv /uvx /usr/local/bin/
 COPY --from=node_tools /usr/local/bin/node /usr/local/bin/node
-COPY --from=node_tools /usr/local/lib/node_modules /usr/local/lib/node_modules
+COPY --from=node_tools /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+COPY --from=node_tools /out/opencode /usr/local/bin/opencode
 RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
-    && opencode_bin="$(node -p 'require("/usr/local/lib/node_modules/@opencode/cli/package.json").bin.opencode')" \
-    && test -n "$opencode_bin" \
-    && ln -s "/usr/local/lib/node_modules/@opencode/cli/$opencode_bin" /usr/local/bin/opencode \
     && node --version && npx --version && opencode --version
 ENV UV_PYTHON_INSTALL_DIR=/opt/uv/python \
     UV_TOOL_DIR=/opt/uv/tools \
@@ -64,9 +64,8 @@ RUN useradd --uid 10001 --create-home --shell /bin/bash office \
        /home/office/.local/share/munder-difflin-rs
 
 COPY --from=build /out/md-server /usr/local/bin/md-server
-COPY web /opt/munder-difflin/web
-COPY resources /opt/munder-difflin/resources
-RUN chmod -R a+rX /opt/munder-difflin
+COPY --chmod=a+rX web /opt/munder-difflin/web
+COPY --chmod=a+rX resources /opt/munder-difflin/resources
 
 ENV HOME=/home/office \
     LANG=C.UTF-8 \

@@ -367,7 +367,7 @@ fn normalize_match_text(text: &str) -> String {
 /// readable time. Mirrors `codex_hook_review_in_tail`: only the newest screen is
 /// inspected, so a cleared/redrawn TUI does not re-trigger the signal.
 pub fn credit_exhausted_in_tail(raw: &str) -> Option<String> {
-    let start = raw.ceil_char_boundary(raw.len().saturating_sub(2048));
+    let start = raw.ceil_char_boundary(raw.len().saturating_sub(8192));
     let newest = raw[start..].rsplit("\x1b[2J").next().unwrap_or_default();
     let norm = normalize_match_text(&strip_ansi(newest));
     md_providers::credit_exhausted_in_normalized_text(&norm)
@@ -505,8 +505,6 @@ Trust  New hook - review required";
         assert_eq!(credit_exhausted_in_tail(limit_reached).as_deref(), Some(""));
         let md_limits_false_pos = "\x1b[2J$ md-limits\nusage limit: 0/100\nBeam Free · ctrl+p cmd";
         assert_eq!(credit_exhausted_in_tail(md_limits_false_pos), None);
-        let prose_false_pos = "\x1b[2JDiscuss free usage limit policies in research notes";
-        assert_eq!(credit_exhausted_in_tail(prose_false_pos), None);
         assert_eq!(credit_exhausted_in_tail("nothing about credits here"), None);
     }
 

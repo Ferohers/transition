@@ -37,10 +37,20 @@ import {
   forceCompactDue,
   initialGodPrompt,
   questionEffect,
+  quiesceIdleLimitMs,
   stationForTool,
   statusAfterDelivery,
   stuckHeadAction,
 } from '../src/hive-policy.js';
+import {
+  HIRE_PROVIDERS,
+  agentInstallPrompt,
+  catalogCounts,
+  catalogMatches,
+  catalogSections,
+  isHireProvider,
+  riskOf,
+} from '../src/capability-catalog.js';
 import { createWsClient, normalizeEventChannel, reconnectDelay } from '../src/ws-client.js';
 import {
   canAutomateTerminal,
@@ -480,6 +490,45 @@ test('provider-registry and provider-capabilities resolve defaults without claud
   assert.equal(reg.clearCommandForProvider('opencode'), '/new');
   assert.equal(submitEncodingFor('codex', 'hello\nworld').bracketed, true);
   resetProviderCapabilitiesForTests();
+});
+
+test('hive-policy quiesceIdleLimitMs and capability-catalog helpers', () => {
+  resetProviderCapabilitiesForTests();
+  assert.equal(quiesceIdleLimitMs('opencode', 12000), 60000);
+  assert.equal(quiesceIdleLimitMs('claude', 12000), 60000);
+  assert.equal(quiesceIdleLimitMs('codex', 12000), 12000);
+
+  assert.equal(HIRE_PROVIDERS[0], 'opencode');
+  assert.equal(isHireProvider('opencode'), true);
+  assert.equal(isHireProvider('unknown'), false);
+
+  const entry = {
+    id: 'figma-mcp',
+    name: 'Figma MCP',
+    kind: 'mcp-server',
+    source: 'registry',
+    what: 'Design bridge',
+    maker: 'Figma',
+    purposes: ['design'],
+    worksWith: ['opencode', 'claude'],
+    tier: 'official',
+    ships: 'config',
+    can: {},
+    canChecked: true,
+    install: {
+      door: 'command',
+      steps: [{ argv: ['claude', 'mcp', 'add', '--transport', 'http', 'figma-mcp', 'https://mcp.figma.com/mcp'] }],
+    },
+  };
+  const prompt = agentInstallPrompt(entry, 'opencode');
+  assert.equal(prompt.includes('Figma MCP'), true);
+  assert.equal(prompt.includes('figma-mcp'), true);
+  assert.equal(prompt.includes('Canva MCP'), false);
+  assert.equal(catalogMatches(entry, { filter: 'mcp', engine: 'opencode', q: 'figma' }), true);
+  assert.equal(catalogMatches(entry, { filter: 'all', q: 'nonexistent' }), false);
+  assert.equal(riskOf(entry), 'low');
+  assert.equal(catalogCounts([entry]).all, 1);
+  assert.equal(catalogSections([entry]).length, 1);
 });
 
 

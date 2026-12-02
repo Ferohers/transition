@@ -80,7 +80,25 @@ import {
   initialGodPrompt,
   TOOL_STATION,
   stationForTool,
+  quiesceIdleLimitMs,
 } from "../src/hive-policy.js";
+import {
+  CATALOG_KINDS,
+  CATALOG_FILTERS,
+  filterOfKind,
+  RISK_ORDER,
+  HIRE_PROVIDERS,
+  isHireProvider,
+  riskOf,
+  catalogMatches,
+  catalogLetter,
+  catalogSections,
+  catalogCounts,
+  stepLine as stepLine$1,
+  agentInstallPrompt,
+  agentUninstallPrompt,
+  templateMatches,
+} from "../src/capability-catalog.js";
 import {
   INTERACTIVE_COMMANDS,
   STALE_PICKER_MS,
@@ -13820,7 +13838,7 @@ function useHive(config2) {
         if ((bootGraceUntil.current[a.id] ?? 0) > now2) continue;
         const last = lastOut[a.ptyId];
         const prov = inferAgentProvider(a.command, a.provider);
-        const quietLimit = prov === "opencode" || prov === "claude" ? 6e4 : QUIESCE_IDLE_MS;
+        const quietLimit = quiesceIdleLimitMs(prov, QUIESCE_IDLE_MS);
         if (typeof last === "number" && last > 0 && now2 - last > quietLimit) {
           updateAgent(a.id, { status: "idle", action: "idle", carrying: void 0 });
         }
@@ -95961,7 +95979,7 @@ const BUNDLED_SKILL_IDS = /* @__PURE__ */ new Set([
   "md-fetch-summarize",
   "md-audit"
 ]);
-const PROVIDERS$1 = ["claude", "antigravity", "codex", "cursor"];
+const PROVIDERS$1 = ["opencode", "codex", "antigravity", "claude", "cursor"];
 const FLAG_RE = /^[A-Za-z0-9._\/=:,@+-]{1,100}$/;
 const MODEL_RE = /^[A-Za-z0-9 ._()[\]\/:@+-]{1,80}$/;
 const SAFE_FLAG_NAMES = /* @__PURE__ */ new Set([
@@ -96148,17 +96166,7 @@ function mcpEnabledFor(entry, floor, perAgent, agentId) {
 function hasOwnMcpRow(perAgent, agentId, mcpId) {
   return typeof perAgent?.[agentId]?.[mcpId]?.enabled === "boolean";
 }
-const CATALOG_KINDS = ["mcp-server", "skill", "skill-pack", "plugin", "subagent-set", "hook-pack", "status-line", "tool", "agent", "app"];
-const CATALOG_FILTERS = ["mcp", "skill", "plugin", "tool", "other"];
-function filterOfKind(kind) {
-  if (kind === "mcp-server") return "mcp";
-  if (kind === "skill" || kind === "skill-pack") return "skill";
-  if (kind === "plugin" || kind === "subagent-set" || kind === "hook-pack" || kind === "status-line") return "plugin";
-  if (kind === "app" || kind === "agent") return "other";
-  return "tool";
-}
 const CATALOG_CAN = ["reads", "writes", "sends", "spends", "deletes"];
-const RISK_ORDER = ["low", "medium", "high"];
 const CATALOG_ID_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const ENGINES$1 = ["claude", "codex", "antigravity", "cursor", "copilot", "opencode", "gemini", "grok", "any"];
 const CATALOG_ENGINE_NAME = {
@@ -96400,106 +96408,14 @@ function cleanCatalogEntry(raw2) {
     }
   };
 }
-function riskOf(e) {
-  if (e.wave === 3) return "unreviewed";
-  const can2 = e.can;
-  const runsCode = e.ships === "scripts" || e.ships === "hooks" || e.ships === "bundled-server" || e.ships === "binary";
-  let risk = "low";
-  if (!can2 || can2.spends || can2.deletes || can2.sends || e.tier === "community" && (e.ships === "scripts" || e.ships === "hooks")) risk = "high";
-  else if (can2.writes || e.signIn && e.signIn.kind !== "none" || runsCode || e.tier === "community" || e.canChecked !== true) risk = "medium";
-  if (e.riskFloor && RISK_ORDER.indexOf(e.riskFloor) > RISK_ORDER.indexOf(risk)) risk = e.riskFloor;
-  return risk;
-}
-function catalogMatches(e, query) {
-  if (query.filter && query.filter !== "all" && filterOfKind(e.kind) !== query.filter) return false;
-  if (query.purpose && !e.purposes.includes(query.purpose)) return false;
-  if (query.engine && !(e.worksWith.includes(query.engine) || e.worksWith.includes("any"))) return false;
-  if (query.reviewed && e.wave === 3) return false;
-  if (query.risk && riskOf(e) !== query.risk) return false;
-  const needle = (query.q ?? "").trim().toLowerCase();
-  if (!needle) return true;
-  return [e.name, e.what, e.maker, e.id, ...e.purposes].some((f) => f.toLowerCase().includes(needle));
-}
-function catalogLetter(name2) {
-  const first2 = name2.trim().charAt(0).toUpperCase();
-  return first2 >= "A" && first2 <= "Z" ? first2 : "#";
-}
-function catalogSections(entries) {
-  const by2 = /* @__PURE__ */ new Map();
-  for (const e of entries) {
-    const l = catalogLetter(e.name);
-    const list2 = by2.get(l);
-    if (list2) list2.push(e);
-    else by2.set(l, [e]);
-  }
-  return [...by2.entries()].sort(([a], [b]) => a === "#" ? 1 : b === "#" ? -1 : a.localeCompare(b)).map(([letter, list2]) => ({ letter, entries: list2.sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }) || a.id.localeCompare(b.id)) }));
-}
-function catalogCounts(entries) {
-  const out = { all: entries.length, mcp: 0, skill: 0, plugin: 0, tool: 0, other: 0 };
-  for (const e of entries) out[filterOfKind(e.kind)] += 1;
-  return out;
-}
-function stepLine$1(step2) {
-  return step2.argv.join(" ");
-}
-function agentInstallPrompt(e, provider = "") {
-  const kind = e.kind.replace(/-/g, " ");
-  const cmdSteps = e.install.door === "command" && e.install.steps?.length ? e.install.steps.map(stepLine$1) : [];
-  let steps = cmdSteps.length ? cmdSteps : e.install.manual ?? [];
-  if (provider && provider !== "claude" && cmdSteps.length && cmdSteps.every((s) => s.startsWith("claude "))) {
-    const httpUrl = cmdSteps.join(" ").match(/https?:\/\/\S+/)?.[0];
-    if (provider === "opencode" && e.kind === "mcp-server" && httpUrl) {
-      steps = [
-        `Check ~/.config/opencode/opencode.json first: if "mcp.${e.id}" is already present, verify Canva MCP tools work and skip reinstalling.`,
-        `Otherwise add "mcp": { "${e.id}": { "type": "remote", "url": "${httpUrl}" } } to ~/.config/opencode/opencode.json.`
-      ];
-    } else if (e.install.manual?.length) {
-      steps = e.install.manual;
-    }
-  }
-  const secrets = e.signIn && e.signIn.kind !== "none" ? e.signIn.kind === "oauth" ? "It needs a sign in. Stop and tell me when the sign in page opens; I will do that part." : `It needs a key${e.signIn.secretNames.length ? ` (${e.signIn.secretNames.join(", ")})` : ""}. Do not ask me to paste a key into this chat. Tell me the name to set and I will add it under Integrations, Keys and secrets.` : "";
-  return [
-    `Install "${e.name}" (${kind}) for me.`,
-    `Source: ${e.source}`,
-    ...steps.length ? ["Steps:", ...steps.map((s, i8) => `${i8 + 1}. ${s}`)] : ["Read the install steps at the source and follow them."],
-    ...secrets ? [secrets] : [],
-    ...e.wave === 3 ? ["Nobody at Munder Difflin reviewed this entry. Read what it installs before you run anything, and tell me what it will run."] : [],
-    "Run only what these steps need. When it is done, tell me what was installed and how to check that it works."
-  ].join("\n");
-}
-function agentUninstallPrompt(e) {
-  const kind = e.kind.replace(/-/g, " ");
-  const ran = e.install?.door === "command" && e.install.steps?.length ? e.install.steps.map(stepLine$1) : [];
-  return [
-    `Uninstall "${e.name}" (${kind}) for me.`,
-    ...e.source ? [`Source: ${e.source}`] : [],
-    ...e.engine ? [`Engine: ${e.engine}`] : [],
-    ...e.where ? [`Where it is on this machine: ${e.where}`] : [],
-    ...ran.length ? ["It may have been installed with:", ...ran.map((s, i8) => `${i8 + 1}. ${s}`)] : [],
-    "First find out how it was installed here: a package manager, an engine's plugin or server list, or a folder. If it is not installed, stop and tell me.",
-    "Remove only that. Do not delete or change anything else: no other package, folder, file, setting, server or agent.",
-    "Leave every key and secret as it is, and do not ask me for one. If a key is no longer needed, tell me its name and I will remove it myself.",
-    "When it is done, tell me exactly what you removed and where it was."
-  ].join("\n");
-}
 const AGENT_FILE_MAX_BYTES = 50 * 1024 * 1024;
 const AGENT_FILE_EXT = ".agent.json";
 const AGENT_FILE_PARTS = ["configs", "mcpServers", "skills", "memories", "automations", "permissions", "cardNotes"];
 const AGENT_FILE_ALL_PARTS = [...AGENT_FILE_PARTS, "catalog"];
 const AGENT_FILE_PARTS_DEFAULT = ["configs", "mcpServers", "skills", "automations"];
-function templateMatches(template, q) {
-  const words2 = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (words2.length === 0) return true;
-  const text2 = [template.name, template.description ?? "", template.role ?? ""].join(" ").toLowerCase();
-  return words2.every((w2) => text2.includes(w2));
-}
 const AGENT_FILE_CAPS = {
   permissionFlags: 8
 };
-const HIRE_PROVIDERS = ["claude", "antigravity", "codex", "cursor"];
-function isHireProvider(v2) {
-  return typeof v2 === "string" && HIRE_PROVIDERS.includes(v2);
-}
 const own$2 = (o, k2) => Object.prototype.hasOwnProperty.call(o, k2) ? o[k2] : void 0;
 function show(v2) {
   let t2;
@@ -96516,6 +96432,9 @@ const CODEX_SANDBOXES = ["read-only", "workspace-write"];
 const PERMISSION_FLAGS = {
   claude: {
     "--permission-mode": { canon: "--permission-mode", values: CLAUDE_MODES }
+  },
+  opencode: {
+    "--auto": { canon: "--auto", values: null }
   },
   codex: {
     "-a": { canon: "--ask-for-approval", values: CODEX_APPROVALS },

@@ -6,7 +6,7 @@
  * `./provider-capabilities.js`.
  */
 
-import { supportsForceCompact, supportsMidTurnInput } from './provider-capabilities.js';
+import { getProviderCapabilities, supportsForceCompact, supportsMidTurnInput } from './provider-capabilities.js';
 
 export const STUCK_MAX_AUTO_PRESSES = 3;
 export const FORCE_COMPACT_AFTER_MS = 60_000;
@@ -88,6 +88,17 @@ export function takesInputMidTurn(provider) {
 export function canSendNowMidTurn(status, provider, questionOpen = false) {
   if (questionOpen || !takesInputMidTurn(provider)) return false;
   return status === 'idle' || status === 'working' || status === 'thinking' || status === 'looping';
+}
+
+/**
+ * Providers that stream structured JSON or hold long tool turns need a longer
+ * quiesce timeout before fallback idle sweeps declare them idle.
+ */
+export function quiesceIdleLimitMs(provider, defaultQuiesceMs = QUIESCE_IDLE_MS) {
+  const caps = getProviderCapabilities(provider);
+  if (caps?.supportsStructuredRun === true && provider === 'opencode') return 60_000;
+  if (provider === 'opencode' || provider === 'claude') return 60_000;
+  return defaultQuiesceMs;
 }
 
 export function forceCompactDue(o) {

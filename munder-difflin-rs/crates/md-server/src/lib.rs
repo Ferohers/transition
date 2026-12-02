@@ -13,6 +13,8 @@ pub mod routes_catalog;
 pub mod routes_diagnostics;
 mod routes_fs_git;
 pub mod routes_hive;
+mod routes_hive_delivery;
+mod routes_hive_hooks;
 mod routes_integrations;
 mod routes_sign_in;
 mod routes_silenced;

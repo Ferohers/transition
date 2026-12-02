@@ -1,0 +1,483 @@
+use crate::state::AppState;
+use axum::{
+    Json, Router,
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    routing::{get, post},
+};
+use md_core::time::now_ms;
+use md_hive::{breaker::BreakerState, switch_clear::HookFacts};
+use serde::Deserialize;
+use serde_json::Value;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentToggleReq {
+    agent_id: String,
+    on: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GateToolReq {
+    agent_id: String,
+    tool: String,
+    on: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SteerReq {
+    agent_id: String,
+    text: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentIdReq {
+    agent_id: String,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct HookQuery {
+    event: Option<String>,
+}
+
+pub(crate) fn normalize_hook_payload(payload: &mut Value, event_override: Option<&str>) {
+    let Some(obj) = payload.as_object_mut() else {
+        return;
+    };
+    if let Some(ev) = event_override.map(str::trim).filter(|s| !s.is_empty())
+        && !obj.contains_key("hook_event_name")
+    {
+        obj.insert("hook_event_name".to_string(), Value::String(ev.to_string()));
+    }
+    let key_aliases = [
+        ("hookEventName", "hook_event_name"),
+        ("toolName", "tool_name"),
+        ("toolInput", "tool_input"),
+        ("toolUseId", "tool_use_id"),
+        ("sessionId", "session_id"),
+        ("conversationId", "session_id"),
+        ("transcriptPath", "transcript_path"),
+        ("notificationType", "notification_type"),
+        ("stopHookActive", "stop_hook_active"),
+        ("modelName", "model"),
+    ];
+    for (camel, snake) in key_aliases {
+        if !obj.contains_key(snake)
+            && let Some(val) = obj.get(camel).cloned()
+        {
+            obj.insert(snake.to_string(), val);
+        }
+    }
+    if !obj.contains_key("tool_name")
+        && let Some(name) = obj
+            .get("toolCall")
+            .and_then(|tc| tc.get("name"))
+            .and_then(|v| v.as_str())
+    {
+        obj.insert("tool_name".to_string(), Value::String(name.to_string()));
+    }
+    if !obj.contains_key("tool_input")
+        && let Some(args) = obj.get("toolCall").and_then(|tc| tc.get("args")).cloned()
+    {
+        obj.insert("tool_input".to_string(), args);
+    }
+    if let Some(raw_ev) = obj.get("hook_event_name").and_then(|v| v.as_str()) {
+        let norm = md_hive::hooks::normalize_hook_event(raw_ev).to_string();
+        obj.insert("hook_event_name".to_string(), Value::String(norm));
+    }
+}
+
+async fn handle_hook(
+    Path(agent_id): Path<String>,
+    Query(query): Query<HookQuery>,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(mut payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let auth = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok());
+    if !state.hooks.token_valid(auth) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+
+    normalize_hook_payload(&mut payload, query.event.as_deref());
+    let eff_agent_id = payload
+        .get("agent_id")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&agent_id)
+        .to_string();
+    let event_name = md_hive::hooks::normalize_hook_event(
+        payload
+            .get("hook_event_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Unknown"),
+    );
+    let (goal, style, identity, roster_ctx) =
+        crate::hive_bootstrap::build_hook_context_for_agent(&state, &eff_agent_id);
+
+    let (mut reply, mut side) = state.hooks.handle_hook(
+        &agent_id,
+        &payload,
+        goal.as_deref(),
+        style.as_deref(),
+        identity.as_deref(),
+        roster_ctx.as_deref(),
+    );
+
+    if event_name == "PreToolUse" {
+        crate::routes_tool_approvals::hold_if_asked(&state, &eff_agent_id, &payload, &mut reply);
+    }
+
+    let now = now_ms();
+    state.switch_clear.lock().note_hook(&HookFacts {
+        agent_id: eff_agent_id.clone(),
+        event: event_name.to_string(),
+        session_id: payload
+            .get("session_id")
+            .and_then(|v| v.as_str())
+            .map(ToString::to_string),
+        tool: payload
+            .get("tool_name")
+            .and_then(|v| v.as_str())
+            .map(ToString::to_string),
+        tool_use_id: payload
+            .get("tool_use_id")
+            .and_then(|v| v.as_str())
+            .map(ToString::to_string),
+        subagent_id: payload
+            .get("subagent_id")
+            .or_else(|| payload.get("agent_id"))
+            .and_then(|v| v.as_str())
+            .map(ToString::to_string),
+        at_ms: now,
+    });
+
+    let source = payload.get("source").and_then(|v| v.as_str());
+    let seen_prompts = state
+        .hooks
+        .proof
+        .lock()
+        .recent_prompts(&eff_agent_id);
+    let to_file = state.wake_filing.lock().note_hook(
+        &eff_agent_id,
+        event_name,
+        source,
+        &seen_prompts,
+        now,
+    );
+    if !to_file.is_empty() {
+        state.sync_hive_home();
+        let _ = state
+            .hive
+            .lock()
+            .file_inbox_messages(&eff_agent_id, &to_file);
+    }
+
+    let mut stop_blocked = false;
+    if matches!(event_name, "Stop" | "SubagentStop") && reply.get("continue").is_none() {
+        state.sync_hive_home();
+        let provider = state
+            .resolve_agent_provider(None, &eff_agent_id)
+            .unwrap_or_default();
+        let (unread, supports_blocking_stop) = {
+            let hive = state.hive.lock();
+            (
+                hive.inbox(&eff_agent_id),
+                md_providers::blocking_stop_supported(&provider),
+            )
+        };
+        if supports_blocking_stop && !unread.is_empty() {
+            stop_blocked = true;
+            let inbox_dir = state
+                .harness_home()
+                .map(|h| {
+                    h.join("hive")
+                        .join("agents")
+                        .join(&eff_agent_id)
+                        .join("inbox")
+                        .to_string_lossy()
+                        .into_owned()
+                })
+                .unwrap_or_else(|| format!("agents/{eff_agent_id}/inbox"));
+            reply = serde_json::json!({
+                "decision": "block",
+                "reason": format!(
+                    "You have {} unread hive inbox message(s) in {}. Read and act on them, then move processed files to inbox/.done before stopping.",
+                    unread.len(),
+                    inbox_dir
+                )
+            });
+            for (ch, ev) in &mut side.events {
+                if ch == "hive:hookEvent"
+                    && let Some(obj) = ev.as_object_mut()
+                {
+                    obj.insert("blocked".to_string(), Value::Bool(true));
+                }
+            }
+        }
+    }
+
+    let tool_opt = payload.get("tool_name").and_then(|v| v.as_str());
+    state.supervisor.lock().note_hook(
+        &eff_agent_id,
+        event_name,
+        tool_opt,
+        stop_blocked,
+        now,
+    );
+
+    let live_hook_clears_sleep = matches!(
+        event_name,
+        "SessionStart"
+            | "PreToolUse"
+            | "PostToolUse"
+            | "UserPromptSubmit"
+            | "PreCompact"
+            | "PostCompact"
+            | "Stop"
+            | "PostInvocation"
+    );
+    let next_reg_status = match event_name {
+        "PreToolUse" | "PostToolUse" | "UserPromptSubmit" | "PreCompact" | "PostCompact" => {
+            Some("working")
+        }
+        "Stop" | "PostInvocation" if !stop_blocked => Some("idle"),
+        _ => None,
+    };
+    if live_hook_clears_sleep || next_reg_status.is_some() {
+        {
+            let mut hive = state.hive.lock();
+            if live_hook_clears_sleep {
+                let _ = hive.patch_agent_field(&eff_agent_id, "sleeping", Some(Value::Bool(false)));
+                let _ = hive.patch_agent_field(&eff_agent_id, "stopped", Some(Value::Bool(false)));
+            }
+            if let Some(st) = next_reg_status {
+                let _ = hive.patch_agent_field(&eff_agent_id, "status", Some(Value::String(st.to_string())));
+            }
+        }
+        if let Some(st) = next_reg_status {
+            let home = state.harness_home();
+            let mut store = state.roster.lock();
+            if let Some(mut snap) = store.read(home.as_deref()) {
+                let mut updated = false;
+                for item in &mut snap.agents {
+                    if item.get("id").and_then(|v| v.as_str()) == Some(eff_agent_id.as_str())
+                        && let Some(obj) = item.as_object_mut()
+                    {
+                        if obj.get("status").and_then(|v| v.as_str()) != Some(st) {
+                            obj.insert("status".to_string(), Value::String(st.to_string()));
+                            updated = true;
+                        }
+                        if st == "idle" {
+                            if obj.get("action").and_then(|v| v.as_str()) != Some("idle") {
+                                obj.insert("action".to_string(), Value::String("idle".to_string()));
+                                updated = true;
+                            }
+                            if obj.remove("carrying").is_some() {
+                                updated = true;
+                            }
+                        }
+                        break;
+                    }
+                }
+                if updated {
+                    let _ = store.write(home.as_deref(), &snap);
+                }
+            }
+        }
+    }
+
+    for (ch, ev) in side.events {
+        state.emit(&ch, ev);
+    }
+    if matches!(
+        event_name,
+        "SessionStart" | "Stop" | "PreCompact" | "PostCompact" | "UserPromptSubmit"
+    ) {
+        state.sync_hive_home();
+        state.hive.lock().append_log(&serde_json::json!({
+            "kind": "hook-seen",
+            "event": event_name,
+            "agentId": eff_agent_id,
+        }));
+    }
+    if matches!(
+        event_name,
+        "SessionStart" | "Stop" | "Status" | "PostToolUse" | "PreToolUse" | "UserPromptSubmit"
+    ) {
+        crate::hive_bootstrap::sync_fleet_json(&state);
+        crate::routes_diagnostics::emit_flow_health(&state);
+    }
+    Ok(Json(reply))
+}
+
+async fn control_pause(State(state): State<AppState>, Json(req): Json<AgentToggleReq>) -> Json<Value> {
+    let snap = {
+        let mut ctl = state.control.lock();
+        ctl.pause(&req.agent_id, req.on);
+        ctl.snapshot(&req.agent_id)
+    };
+    Json(serde_json::json!({ "ok": true, "snapshot": snap }))
+}
+
+async fn control_auto_delivery(
+    State(state): State<AppState>,
+    Json(req): Json<AgentToggleReq>,
+) -> Json<Value> {
+    let snap = {
+        let mut ctl = state.control.lock();
+        ctl.pause_auto_delivery(&req.agent_id, req.on);
+        ctl.snapshot(&req.agent_id)
+    };
+    let next_cfg = {
+        let mut store = state.config.lock();
+        let mut map = store
+            .read()
+            .extra
+            .get("autoDeliveryPausedAgents")
+            .and_then(|v| v.as_object())
+            .cloned()
+            .unwrap_or_default();
+        if req.on {
+            map.insert(req.agent_id.clone(), Value::Bool(true));
+        } else {
+            map.remove(&req.agent_id);
+        }
+        store
+            .update(serde_json::json!({ "autoDeliveryPausedAgents": map }))
+            .ok()
+    };
+    if let Some(cfg) = next_cfg
+        && let Ok(val) = serde_json::to_value(&cfg)
+    {
+        state.emit("config:changed", val);
+    }
+    crate::hive_bootstrap::sync_fleet_json(&state);
+    Json(serde_json::json!({ "ok": true, "snapshot": snap }))
+}
+
+async fn control_resume(State(state): State<AppState>, Json(req): Json<AgentIdReq>) -> Json<Value> {
+    let snap = {
+        let mut ctl = state.control.lock();
+        ctl.resume(&req.agent_id);
+        ctl.snapshot(&req.agent_id)
+    };
+    Json(serde_json::json!({ "ok": true, "snapshot": snap }))
+}
+
+async fn control_gate_tool(State(state): State<AppState>, Json(req): Json<GateToolReq>) -> Json<Value> {
+    let tool = req.tool.trim().to_ascii_lowercase();
+    if !md_core::repo_fs::is_safe_id(&req.agent_id) || !md_core::repo_fs::is_safe_id(&tool) {
+        return Json(serde_json::json!({ "ok": false, "error": "Invalid agent or tool." }));
+    }
+    let snap = {
+        let mut ctl = state.control.lock();
+        if matches!(tool.as_str(), "shell" | "file-edits") && !ctl.snapshot(&req.agent_id).tool_controls_ready {
+            return Json(serde_json::json!({
+                "ok": false, "error": "Start this agent with the office tool-control hook first."
+            }));
+        }
+        ctl.gate_tool(&req.agent_id, &tool, req.on);
+        ctl.snapshot(&req.agent_id)
+    };
+    Json(serde_json::json!({ "ok": true, "snapshot": snap }))
+}
+
+async fn control_steer(State(state): State<AppState>, Json(req): Json<SteerReq>) -> Json<Value> {
+    let snap = {
+        let mut ctl = state.control.lock();
+        ctl.steer(&req.agent_id, &req.text);
+        ctl.snapshot(&req.agent_id)
+    };
+    Json(serde_json::json!({ "ok": true, "snapshot": snap }))
+}
+
+async fn control_halt(State(state): State<AppState>, Json(req): Json<AgentIdReq>) -> Json<Value> {
+    let snap = {
+        let mut ctl = state.control.lock();
+        ctl.halt(&req.agent_id);
+        ctl.snapshot(&req.agent_id)
+    };
+    Json(serde_json::json!({ "ok": true, "snapshot": snap }))
+}
+
+async fn control_unhalt(State(state): State<AppState>, Json(req): Json<AgentIdReq>) -> Json<Value> {
+    let snap = {
+        let mut ctl = state.control.lock();
+        ctl.unhalt(&req.agent_id);
+        ctl.snapshot(&req.agent_id)
+    };
+    Json(serde_json::json!({ "ok": true, "snapshot": snap }))
+}
+
+async fn control_snapshot(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+) -> impl axum::response::IntoResponse {
+    let snap = state.control.lock().snapshot(&id);
+    ([(axum::http::header::CACHE_CONTROL, "no-store")], Json(snap))
+}
+
+async fn breaker_snapshot(State(state): State<AppState>) -> Json<Vec<BreakerState>> {
+    Json(state.breaker.lock().snapshot())
+}
+
+async fn breaker_set_state(
+    State(state): State<AppState>,
+    Json(bs): Json<BreakerState>,
+) -> Json<Value> {
+    state.breaker.lock().set_state(bs.clone());
+    if let Ok(val) = serde_json::to_value(&bs) {
+        state.emit("control:breakerState", val);
+    }
+    Json(serde_json::json!({ "ok": true }))
+}
+
+/// Routes handling agent lifecycle hooks, per-agent runtime controls, and circuit breakers.
+pub(crate) fn hive_hook_control_router() -> Router<AppState> {
+    Router::new()
+        .route("/hook/{agent_id}", post(handle_hook))
+        .route("/api/v1/control/pause", post(control_pause))
+        .route("/api/v1/control/auto-delivery", post(control_auto_delivery))
+        .route("/api/v1/control/resume", post(control_resume))
+        .route("/api/v1/control/gate-tool", post(control_gate_tool))
+        .route("/api/v1/control/steer", post(control_steer))
+        .route("/api/v1/control/halt", post(control_halt))
+        .route("/api/v1/control/unhalt", post(control_unhalt))
+        .route("/api/v1/control/{id}/snapshot", get(control_snapshot))
+        .route("/api/v1/breaker/snapshot", get(breaker_snapshot))
+        .route("/api/v1/breaker/state", post(breaker_set_state))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_hook_payload_handles_grok_and_query_override() {
+        let mut grok_payload = serde_json::json!({
+            "hookEventName": "pre_tool_use",
+            "toolName": "read_file",
+            "toolInput": { "path": "a.rs" },
+            "sessionId": "grok-sess-1"
+        });
+        normalize_hook_payload(&mut grok_payload, None);
+        assert_eq!(grok_payload["hook_event_name"], "PreToolUse");
+        assert_eq!(grok_payload["tool_name"], "read_file");
+        assert_eq!(grok_payload["session_id"], "grok-sess-1");
+
+        let mut agy_payload = serde_json::json!({
+            "conversationId": "conv-9",
+            "toolCall": { "name": "bash", "args": { "cmd": "ls" } }
+        });
+        normalize_hook_payload(&mut agy_payload, Some("PreToolUse"));
+        assert_eq!(agy_payload["hook_event_name"], "PreToolUse");
+        assert_eq!(agy_payload["tool_name"], "bash");
+        assert_eq!(agy_payload["session_id"], "conv-9");
+    }
+}

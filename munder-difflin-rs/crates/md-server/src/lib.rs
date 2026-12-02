@@ -5,17 +5,24 @@ pub mod hive_poller;
 pub mod hive_spawn_hire;
 pub mod memory_automation;
 pub mod provider_bridges;
+mod provider_bridges_codex;
+mod provider_bridges_opencode;
 pub mod routes_agent_file;
 mod routes_avatars;
 pub mod routes_backup;
+mod routes_backup_restore;
 mod routes_browser;
 pub mod routes_catalog;
+mod routes_catalog_models;
 pub mod routes_diagnostics;
 mod routes_fs_git;
 pub mod routes_hive;
 mod routes_hive_delivery;
 mod routes_hive_hooks;
 mod routes_integrations;
+mod routes_projects;
+mod routes_pty;
+mod routes_share;
 mod routes_sign_in;
 mod routes_silenced;
 mod routes_simulation;
@@ -27,13 +34,12 @@ pub mod state;
 pub mod worker_lifecycle;
 mod worker_runner;
 
+pub use routes_pty::pty_replay_offset;
+
 use anyhow::Context;
 use axum::{
     Extension, Json, Router,
-    extract::{
-        Path, Query, State,
-        ws::{Message, WebSocket, WebSocketUpgrade},
-    },
+    extract::{Query, State},
     http::StatusCode,
     response::{Html, IntoResponse, Response},
     routing::{get, post},
@@ -55,8 +61,8 @@ use md_hive::{
     wake_filing::WakeFiling,
 };
 use md_pty::{
-    manager::{PtyEvent, PtyListEntry, PtyManager, SpawnOptions, SpawnResult},
-    submitter::{PtySubmitRequest, PtySubmitter, TerminalProbeReply, TerminalProbes},
+    manager::{PtyEvent, PtyManager},
+    submitter::{PtySubmitter, TerminalProbes},
 };
 use serde::Deserialize;
 use state::{AppState, EndedAgentRecord, IdeState, ServerEvent};
@@ -274,34 +280,6 @@ struct HistoryListQuery {
     agent_id: Option<String>,
     limit: Option<usize>,
     q: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PtyWriteReq {
-    id: String,
-    data: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PtyResizeReq {
-    id: String,
-    cols: u16,
-    rows: u16,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PtyIdReq {
-    id: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PtyWithdrawReq {
-    #[serde(rename = "ref")]
-    ref_id: String,
 }
 
 async fn health() -> Json<serde_json::Value> {
@@ -770,496 +748,6 @@ async fn history_list(
     Ok(Json(rows))
 }
 
-async fn pty_spawn(
-    State(state): State<AppState>,
-    Json(mut opts): Json<SpawnOptions>,
-) -> Json<SpawnResult> {
-    let hive_meta = opts.hive.as_ref().and_then(|v| v.as_object());
-    let agent_id = hive_meta
-        .and_then(|m| m.get("id").and_then(|v| v.as_str()))
-        .map(ToString::to_string)
-        .unwrap_or_else(|| {
-            opts.id
-                .strip_prefix("pty-")
-                .unwrap_or(&opts.id)
-                .to_string()
-        });
-    let name = hive_meta
-        .and_then(|m| m.get("name").and_then(|v| v.as_str()))
-        .map(ToString::to_string)
-        .unwrap_or_else(|| agent_id.clone());
-    let explicit_or_meta_provider = opts.provider.clone().or_else(|| {
-        hive_meta
-            .and_then(|m| m.get("provider").and_then(|v| v.as_str()))
-            .map(ToString::to_string)
-    });
-    let provider = state
-        .resolve_agent_provider(explicit_or_meta_provider.as_deref(), &agent_id)
-        .or_else(|| state.provider_registry.first_installed().map(ToString::to_string))
-        .unwrap_or_else(|| "unknown".to_string());
-    let is_god = hive_meta
-        .and_then(|m| m.get("isGod").and_then(|v| v.as_bool()))
-        .unwrap_or(agent_id == "god");
-    let role = hive_meta
-        .and_then(|m| m.get("role").and_then(|v| v.as_str()))
-        .map(ToString::to_string);
-
-    // On web, allow creating new workspace subfolders inside configured `harnessHome`
-    // (e.g. `<harnessHome>/Projects`) when adding an agent.
-    if let Some(home) = state.harness_home() {
-        let hive_root = home.join("hive");
-        let cwd_path = md_core::config::expand_tilde(&opts.cwd);
-        let canon_h = std::fs::canonicalize(&home).unwrap_or_else(|_| home.clone());
-        if !cwd_path.is_dir() {
-            let new_path = if let Some(projects) = state.mounted_projects_root() {
-                state.mounted_project_path(&projects, &cwd_path).ok()
-            } else {
-                (cwd_path.starts_with(&home) || cwd_path.starts_with(&canon_h))
-                    .then(|| cwd_path.clone())
-            };
-            if let Some(path) = new_path {
-                let _ = std::fs::create_dir_all(path);
-            }
-        }
-        if md_hive::manager::in_hive_projects(&hive_root, &cwd_path)
-            && let Some(top) = md_hive::manager::hive_project_top_of(&hive_root, &cwd_path)
-        {
-            let _ = md_git::init_repo_sync(&top, Some("Project folder made by Munder Difflin"));
-        }
-    }
-
-    let seed_prompt = match crate::hive_bootstrap::prepare_agent_spawn(
-        &state,
-        &mut opts,
-        &agent_id,
-        &name,
-        &provider,
-        is_god,
-        role.as_deref(),
-    ) {
-        Ok(seed) => seed,
-        Err(error) => return Json(SpawnResult {
-            ok: false,
-            cwd: None,
-            cli_missing: None,
-            error: Some(error),
-            seed_prompt: None,
-            resumed: None,
-            resume_not_found: None,
-        }),
-    };
-    let mut res = state.pty.spawn(opts);
-    if res.ok {
-        let now = md_core::time::now_ms();
-        state.ended_agents.lock().remove(&agent_id);
-        state.switch_clear.lock().note_spawn(&agent_id, now);
-        state.codex_size.lock().forget(&agent_id);
-        state
-            .supervisor
-            .lock()
-            .note_spawn(&agent_id, Some(&provider), now);
-        crate::hive_bootstrap::sync_fleet_json(&state);
-        crate::routes_diagnostics::emit_flow_health(&state);
-        res.seed_prompt = seed_prompt;
-        res.resumed = Some(false);
-    }
-    Json(res)
-}
-
-async fn pty_write(
-    State(state): State<AppState>,
-    Json(req): Json<PtyWriteReq>,
-) -> Json<serde_json::Value> {
-    match state.pty.write(&req.id, &req.data).await {
-        Ok(()) => Json(serde_json::json!({ "ok": true })),
-        Err(e) => Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
-    }
-}
-
-async fn pty_resize(
-    State(state): State<AppState>,
-    Json(req): Json<PtyResizeReq>,
-) -> Json<serde_json::Value> {
-    match state.pty.resize(&req.id, req.cols, req.rows) {
-        Ok(pending) => {
-            if pending {
-                Json(serde_json::json!({ "ok": true, "pending": true }))
-            } else {
-                Json(serde_json::json!({ "ok": true }))
-            }
-        }
-        Err(e) => Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
-    }
-}
-
-async fn pty_redraw(
-    State(state): State<AppState>,
-    Json(req): Json<PtyIdReq>,
-) -> Json<serde_json::Value> {
-    match state.pty.redraw(&req.id).await {
-        Ok(()) => Json(serde_json::json!({ "ok": true })),
-        Err(e) => Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
-    }
-}
-
-async fn pty_kill(
-    State(state): State<AppState>,
-    Json(req): Json<PtyIdReq>,
-) -> Json<serde_json::Value> {
-    match state.pty.kill(&req.id) {
-        Ok(()) => {
-            state.pty.forget_pty(&req.id);
-            state.submitter.forget_pty(&req.id);
-            let agent_id = req.id.strip_prefix("pty-").unwrap_or(&req.id);
-            if md_core::repo_fs::is_safe_id(agent_id)
-                && let Some(home) = state.harness_home()
-            {
-                crate::provider_bridges::kill_orphan_codex_daemons_under(
-                    &home.join("hive").join("agents").join(agent_id).join("codex-home"),
-                );
-            }
-            Json(serde_json::json!({ "ok": true }))
-        }
-        Err(e) => Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
-    }
-}
-
-async fn pty_list(State(state): State<AppState>) -> Json<Vec<PtyListEntry>> {
-    Json(state.pty.list())
-}
-
-async fn pty_tail(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Json<serde_json::Value> {
-    Json(serde_json::json!({ "id": id, "tail": state.pty.tail(&id) }))
-}
-
-async fn pty_sleep_screen(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Json<serde_json::Value> {
-    // When PTY is live, `ws_pty` already replays the tail buffer; returning empty here
-    // prevents double-writing ANSI screen bytes (`upstream/src/main/index.ts:4851`).
-    if state.pty.info(&id).is_some() {
-        return Json(serde_json::json!({ "id": id, "screen": "" }));
-    }
-    let agent_id = id.strip_prefix("pty-").unwrap_or(&id);
-    let screen = if md_core::repo_fs::is_safe_id(agent_id)
-        && let Some(home) = state.harness_home()
-    {
-        let p = home
-            .join("hive")
-            .join("agents")
-            .join(agent_id)
-            .join("sleep-screen.ansi");
-        std::fs::read_to_string(p).unwrap_or_default()
-    } else {
-        String::new()
-    };
-    Json(serde_json::json!({ "id": id, "screen": screen }))
-}
-
-async fn pty_submit(
-    State(state): State<AppState>,
-    Json(req): Json<PtySubmitRequest>,
-) -> Json<serde_json::Value> {
-    if !req.press_only
-        && req.source != "queue"
-        && !routes_hive::probe_terminal_safe(&state, &req.pty_id).await
-    {
-        return Json(serde_json::json!({
-            "ok": true,
-            "sent": false,
-            "result": {
-                "ok": false,
-                "outcome": "held",
-                "proof": "none",
-                "presses": 0,
-                "ms": 0,
-                "reason": "draft-or-menu",
-                "chars": req.text.len(),
-            }
-        }));
-    }
-    let state_clone = state.clone();
-    let eff_agent_id = req
-        .agent_id
-        .clone()
-        .or_else(|| req.pty_id.strip_prefix("pty-").map(ToString::to_string));
-    let provider = req.provider.clone();
-    let text = req.text.clone();
-    let press_only = req.press_only;
-    let probe = routes_hive::AppScreenProbe::new(&state);
-    let hooks = routes_hive::AppSubmitHooks(&state);
-    match state
-        .submitter
-        .submit_with_context(req, Some(&probe), &hooks, move |r| {
-            state_clone.emit("pty:began", serde_json::json!(r.pty_id));
-        })
-        .await
-    {
-        Ok(res) => {
-            if let Some(ref aid) = eff_agent_id {
-                routes_hive::note_agent_prompt_submitted(
-                    &state,
-                    aid,
-                    &text,
-                    &res.outcome,
-                    res.ms,
-                    press_only,
-                    Some(&provider),
-                );
-            }
-            Json(serde_json::json!({
-                "ok": true,
-                "sent": res.outcome == "submitted" || res.outcome == "unconfirmed",
-                "result": res,
-            }))
-        }
-        Err(e) => Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
-    }
-}
-
-async fn pty_withdraw(
-    State(state): State<AppState>,
-    Json(req): Json<PtyWithdrawReq>,
-) -> Json<serde_json::Value> {
-    Json(serde_json::json!({ "ok": state.submitter.withdraw(&req.ref_id) }))
-}
-
-async fn terminal_probe(
-    State(state): State<AppState>,
-    Json(req): Json<PtyIdReq>,
-) -> Json<serde_json::Value> {
-    let Some(info) = state.pty.info(&req.id) else {
-        return Json(serde_json::json!({ "ok": false, "error": "no pty" }));
-    };
-    let (probe_req, rx) = state.probes.register(&req.id, info.cols, info.rows);
-    let probe_id = probe_req.id.clone();
-    if let Ok(val) = serde_json::to_value(&probe_req) {
-        state.emit("terminal:probe", val);
-    }
-    let reply = state.probes.wait_with_timeout(&probe_id, rx).await;
-    Json(serde_json::json!({ "ok": true, "reply": reply }))
-}
-
-async fn terminal_probe_reply(
-    State(state): State<AppState>,
-    Json(reply): Json<TerminalProbeReply>,
-) -> Json<serde_json::Value> {
-    Json(serde_json::json!({ "ok": state.probes.resolve(reply) }))
-}
-
-async fn ws_events(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_ws_events(socket, state))
-}
-
-fn websocket_heartbeat() -> tokio::time::Interval {
-    let period = std::time::Duration::from_secs(20);
-    let mut heartbeat = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
-    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    heartbeat
-}
-
-async fn handle_ws_events(mut socket: WebSocket, state: AppState) {
-    let mut rx = state.events_tx.subscribe();
-    let mut heartbeat = websocket_heartbeat();
-    loop {
-        tokio::select! {
-            _ = heartbeat.tick() => {
-                if socket.send(Message::Ping(Vec::new().into())).await.is_err() {
-                    break;
-                }
-            }
-            evt = rx.recv() => {
-                match evt {
-                    Ok(ev) => {
-                        if let Ok(text) = serde_json::to_string(&ev)
-                            && socket.send(Message::Text(text.into())).await.is_err()
-                        {
-                            break;
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(broadcast::error::RecvError::Closed) => break,
-                }
-            }
-            incoming = socket.recv() => {
-                match incoming {
-                    Some(Ok(Message::Ping(bytes))) => {
-                        if socket.send(Message::Pong(bytes)).await.is_err() {
-                            break;
-                        }
-                    }
-                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
-                    _ => {}
-                }
-            }
-        }
-    }
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PtyCursor {
-    stream_id: Option<String>,
-    offset: Option<u64>,
-    #[serde(skip)]
-    exit_sent: bool,
-    #[serde(skip)]
-    generation: u64,
-}
-
-async fn ws_pty(
-    Path(id): Path<String>,
-    Query(cursor): Query<PtyCursor>,
-    ws: WebSocketUpgrade,
-    State(state): State<AppState>,
-) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_ws_pty(socket, state, id, cursor))
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-enum PtyWsInput {
-    Input { data: String },
-    Resize { cols: u16, rows: u16 },
-}
-
-pub fn pty_replay_offset(tail: &str, offset: u64, previous: u64) -> Option<usize> {
-    let gap = usize::try_from(offset.checked_sub(previous)?).ok()?;
-    // Trimmed tails may start with a synthetic alternate-screen escape.
-    let synthetic_prefix = if offset > tail.len() as u64 { 8 } else { 0 };
-    let start = tail.len().checked_sub(gap)?;
-    (start >= synthetic_prefix.min(tail.len()) && tail.is_char_boundary(start)).then_some(start)
-}
-
-async fn sync_pty_socket(
-    socket: &mut WebSocket,
-    pty: &PtyManager,
-    id: &str,
-    cursor: &mut PtyCursor,
-) -> Result<(), axum::Error> {
-    let Some(snapshot) = pty.stream_snapshot(id, cursor.stream_id.is_some()) else {
-        return Ok(());
-    };
-    let same_stream = cursor.stream_id.as_deref() == Some(&snapshot.stream_id);
-    if snapshot.exit.is_some() && (!same_stream || cursor.exit_sent) {
-        return Ok(());
-    }
-    let tail = match &snapshot.exit {
-        Some(PtyEvent::Exit { tail, .. }) => tail,
-        _ => &snapshot.tail,
-    };
-    let start = cursor
-        .offset
-        .filter(|_| same_stream)
-        .and_then(|previous| pty_replay_offset(tail, snapshot.offset, previous));
-    let reset = cursor.stream_id.is_some() && start.is_none();
-    let replay = &tail[start.unwrap_or(0)..];
-    let msg = serde_json::json!({
-        "kind": "data", "id": id, "data": replay, "reset": reset,
-        "streamId": snapshot.stream_id, "offset": snapshot.offset,
-    });
-    socket.send(Message::Text(msg.to_string().into())).await?;
-    cursor.stream_id = Some(snapshot.stream_id);
-    cursor.offset = Some(snapshot.offset);
-    cursor.exit_sent = snapshot.exit.is_some();
-    cursor.generation = snapshot.generation;
-    if let Some(exit) = snapshot.exit
-        && let Ok(payload) = serde_json::to_string(&exit)
-    {
-        socket.send(Message::Text(payload.into())).await?;
-    }
-    Ok(())
-}
-
-async fn handle_ws_pty(mut socket: WebSocket, state: AppState, id: String, mut cursor: PtyCursor) {
-    let mut rx = state.pty.subscribe();
-    if sync_pty_socket(&mut socket, &state.pty, &id, &mut cursor)
-        .await
-        .is_err()
-    {
-        return;
-    }
-    let mut heartbeat = websocket_heartbeat();
-    loop {
-        tokio::select! {
-            _ = heartbeat.tick() => {
-                if socket.send(Message::Ping(Vec::new().into())).await.is_err() {
-                    break;
-                }
-            }
-            evt = rx.recv() => {
-                match evt {
-                    Ok(PtyEvent::Data { id: ev_id, data, stream_id, offset, generation }) if ev_id == id => {
-                        if generation < cursor.generation
-                            || (cursor.generation == generation && cursor.offset.is_some_and(|previous| offset <= previous))
-                        {
-                            continue;
-                        }
-                        let reset = cursor.stream_id.as_deref().is_some_and(|old| old != stream_id)
-                            && !cursor.exit_sent;
-                        let msg = serde_json::json!({
-                            "kind": "data", "id": id, "data": data, "streamId": stream_id,
-                            "offset": offset, "reset": reset,
-                        });
-                        cursor.stream_id = Some(stream_id);
-                        cursor.offset = Some(offset);
-                        cursor.exit_sent = false;
-                        cursor.generation = generation;
-                        if socket.send(Message::Text(msg.to_string().into())).await.is_err() {
-                            break;
-                        }
-                    }
-                    Ok(ref exit @ PtyEvent::Exit { id: ref ev_id, ref stream_id, offset, generation, .. }) if ev_id == &id => {
-                        if generation < cursor.generation || (cursor.generation == generation && cursor.exit_sent) {
-                            continue;
-                        }
-                        if let Ok(payload) = serde_json::to_string(exit)
-                            && socket.send(Message::Text(payload.into())).await.is_err()
-                        {
-                            break;
-                        }
-                        cursor.stream_id = Some(stream_id.clone());
-                        cursor.offset = Some(offset);
-                        cursor.exit_sent = true;
-                        cursor.generation = generation;
-                    }
-                    Ok(_) => {}
-                    Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                        tracing::debug!(pty = %id, skipped, "resynchronizing terminal stream");
-                        if sync_pty_socket(&mut socket, &state.pty, &id, &mut cursor).await.is_err() {
-                            break;
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Closed) => break,
-                }
-            }
-            incoming = socket.recv() => {
-                match incoming {
-                    Some(Ok(Message::Text(txt))) => {
-                        let Ok(_maintenance) = state.maintenance.try_read() else { continue };
-                        match serde_json::from_str::<PtyWsInput>(&txt) {
-                            Ok(PtyWsInput::Input { data }) => { let _ = state.pty.write(&id, &data).await; }
-                            Ok(PtyWsInput::Resize { cols, rows }) => { let _ = state.pty.resize(&id, cols, rows); }
-                            Err(_) => { let _ = state.pty.write(&id, &txt).await; }
-                        }
-                    }
-                    Some(Ok(Message::Ping(bytes))) => {
-                        if socket.send(Message::Pong(bytes)).await.is_err() {
-                            break;
-                        }
-                    }
-                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
-                    _ => {}
-                }
-            }
-        }
-    }
-}
-
 fn web_root() -> PathBuf {
     if let Ok(explicit) = std::env::var("MD_WEB_DIR") {
         let p = PathBuf::from(explicit.trim());
@@ -1407,8 +895,6 @@ fn build_router_with_origin(
         .nest_service("/assets", ServeDir::new(assets_dir))
         .nest_service("/src", ServeDir::new(web_root().join("src")))
         .route("/health", get(health))
-        .route("/ws/events", get(ws_events))
-        .route("/ws/pty/{id}", get(ws_pty))
         .route("/api/v1/info", get(app_info))
         .route("/api/v1/floor/box", get(floor_box))
         .route("/api/v1/floor/switch", post(floor_switch))
@@ -1418,18 +904,7 @@ fn build_router_with_origin(
         .route("/api/v1/integrity/issues", get(integrity_issues))
         .route("/api/v1/roster", get(roster_get).put(roster_put))
         .route("/api/v1/history", get(history_list).post(history_add))
-        .route("/api/v1/pty/spawn", post(pty_spawn))
-        .route("/api/v1/pty/write", post(pty_write))
-        .route("/api/v1/pty/resize", post(pty_resize))
-        .route("/api/v1/pty/redraw", post(pty_redraw))
-        .route("/api/v1/pty/kill", post(pty_kill))
-        .route("/api/v1/pty/list", get(pty_list))
-        .route("/api/v1/pty/{id}/tail", get(pty_tail))
-        .route("/api/v1/pty/{id}/sleep-screen", get(pty_sleep_screen))
-        .route("/api/v1/pty/submit", post(pty_submit))
-        .route("/api/v1/pty/withdraw", post(pty_withdraw))
-        .route("/api/v1/terminal/probe", post(terminal_probe))
-        .route("/api/v1/terminal/probe-reply", post(terminal_probe_reply))
+        .merge(routes_pty::pty_router())
         .merge(codex_folders::router())
         .merge(routes_avatars::router())
         .merge(routes_hive::hive_router())

@@ -1,0 +1,588 @@
+//! OpenCode plugin (`hive-plugin/index.mjs`) and `opencode.json` generator.
+
+use crate::provider_bridges::ResolvedMcpServer;
+use md_core::repo_fs::atomic_write_string;
+use serde_json::{Map, Value, json};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+fn push_allowed_external_dir(
+    perm: &mut Map<String, Value>,
+    dir: &Path,
+    user_home: Option<&Path>,
+) {
+    let mut candidates = Vec::with_capacity(2);
+    candidates.push(dir.to_path_buf());
+    if let Ok(canon) = fs::canonicalize(dir)
+        && canon != dir
+    {
+        candidates.push(canon);
+    }
+    for cand in candidates {
+        if cand == Path::new("/") || user_home == Some(cand.as_path()) {
+            continue;
+        }
+        let s = cand.to_string_lossy();
+        if s.is_empty() {
+            continue;
+        }
+        let base = s.trim_end_matches('/');
+        if base.is_empty() {
+            continue;
+        }
+        perm.insert(base.to_string(), Value::String("allow".to_string()));
+        perm.insert(format!("{base}/**"), Value::String("allow".to_string()));
+    }
+}
+
+fn opencode_external_directory_permission(
+    allowed_dirs: &[PathBuf],
+    default_action: &str,
+) -> Value {
+    let mut perm = Map::new();
+    perm.insert("*".to_string(), Value::String(default_action.to_string()));
+    let user_home = dirs::home_dir().and_then(|p| fs::canonicalize(&p).ok().or(Some(p)));
+    for dir in allowed_dirs {
+        push_allowed_external_dir(&mut perm, dir, user_home.as_deref());
+    }
+    Value::Object(perm)
+}
+
+pub(crate) fn install_opencode_config_content(
+    agent_dir: &Path,
+    hive_root: &Path,
+    auto_mode: bool,
+    mcp_servers: &[ResolvedMcpServer],
+    allowed_external_dirs: &[PathBuf],
+) -> Option<String> {
+    if fs::create_dir_all(agent_dir).is_err() {
+        return None;
+    }
+    let plugin_dir = agent_dir.join("hive-plugin");
+    let pkg_json_path = plugin_dir.join("package.json");
+    let plugin_path = plugin_dir.join("index.mjs");
+    let pkg_src = r#"{
+  "name": "munder-difflin-hive",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs"
+  }
+}
+"#;
+    let plugin_src = r#"import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+
+let cachedModelsMtimeMs = -1;
+let cachedModelLimits = new Map();
+
+function loadModelLimits() {
+  try {
+    const cacheBase = process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache");
+    const modelsPath = path.join(cacheBase, "opencode", "models.json");
+    const st = fs.statSync(modelsPath);
+    if (st.mtimeMs === cachedModelsMtimeMs) return cachedModelLimits;
+    const raw = JSON.parse(fs.readFileSync(modelsPath, "utf8"));
+    const next = new Map();
+    if (raw && typeof raw === "object") {
+      for (const [provId, provVal] of Object.entries(raw)) {
+        const models = provVal?.models;
+        if (!models || typeof models !== "object") continue;
+        for (const [modelId, modelVal] of Object.entries(models)) {
+          const ctx = modelVal?.limit?.context;
+          if (typeof ctx === "number" && ctx > 0) {
+            next.set(`${provId}/${modelId}`, ctx);
+            if (provId === "opencode" || provId === "anthropic" || !next.has(modelId)) {
+              next.set(modelId, ctx);
+            }
+          }
+        }
+      }
+    }
+    cachedModelsMtimeMs = st.mtimeMs;
+    cachedModelLimits = next;
+  } catch {}
+  return cachedModelLimits;
+}
+
+function contextLimitOf(providerId, modelId) {
+  const limits = loadModelLimits();
+  const mid = typeof modelId === "string" ? modelId.trim() : "";
+  const pid = typeof providerId === "string" ? providerId.trim() : "";
+  if (pid && mid && limits.has(`${pid}/${mid}`)) return limits.get(`${pid}/${mid}`);
+  if (mid && limits.has(mid)) return limits.get(mid);
+  const slashIdx = mid.indexOf("/");
+  if (slashIdx > 0) {
+    const short = mid.slice(slashIdx + 1);
+    if (limits.has(short)) return limits.get(short);
+  }
+  return /1m/i.test(mid) ? 1000000 : 200000;
+}
+
+async function loopbackJsonFetch(targetUrl, { method = "GET", headers = {}, body, timeoutMs = 5000 } = {}) {
+  const parsed = new URL(targetUrl);
+  if (parsed.protocol !== "http:" || (parsed.hostname !== "127.0.0.1" && parsed.hostname !== "localhost" && parsed.hostname !== "::1")) {
+    return fetch(targetUrl, {
+      method,
+      headers,
+      body,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  }
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: parsed.hostname,
+        port: parsed.port || 80,
+        path: `${parsed.pathname}${parsed.search}`,
+        method,
+        headers,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          resolve({
+            ok: res.statusCode >= 200 && res.statusCode < 300,
+            status: res.statusCode || 0,
+            json: async () => JSON.parse(text || "{}"),
+          });
+        });
+      },
+    );
+    req.setTimeout(timeoutMs, () => {
+      req.destroy(new Error("Hook request timed out"));
+    });
+    req.on("error", reject);
+    if (body !== undefined) req.write(body);
+    req.end();
+  });
+}
+
+async function postHook(payload, decisionRequired = false) {
+  const url = process.env.MD_HOOK_URL;
+  const tok = process.env.MD_HOOK_TOKEN;
+  if (!url || !tok) return;
+  payload.agent_id = payload.agent_id || process.env.AGENT_ID || undefined;
+  try {
+    const response = await loopbackJsonFetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "authorization": `Bearer ${tok}`,
+      },
+      body: JSON.stringify(payload),
+      timeoutMs: 5000,
+    });
+    if (decisionRequired) {
+      if (!response.ok) throw new Error("Hook request failed");
+      const answer = await response.json();
+      if (!answer || typeof answer !== "object" || Array.isArray(answer)) throw new Error("Invalid hook reply");
+      return answer;
+    }
+  } catch {
+    if (decisionRequired) throw new Error("Could not check office tool controls. Retry when the office reconnects.");
+  }
+}
+
+async function waitForOfficeToolApproval(approval) {
+  const url = new URL(process.env.MD_HOOK_URL);
+  url.pathname = approval.path;
+  url.search = "";
+  while (Date.now() < approval.expiresAt) {
+    const response = await loopbackJsonFetch(url.toString(), {
+      method: "GET",
+      headers: { "authorization": `Bearer ${process.env.MD_HOOK_TOKEN}` },
+      timeoutMs: 4000,
+    }).catch(() => null);
+    if (!response?.ok) throw new Error("Could not confirm the office approval. Retry the tool if still needed.");
+    const result = await response.json();
+    if (result.state === "once") return;
+    if (result.state === "reject") throw new Error("Tool rejected by the office.");
+    if (result.state !== "pending") break;
+    await new Promise((resolve) => setTimeout(resolve, 750));
+  }
+  throw new Error("The office approval expired. Retry the tool if still needed.");
+}
+
+export const HiveBridge = async (ctx) => {
+  let stopTimer = null;
+  let lastStopAt = 0;
+  let lastCompactAt = 0;
+  let activeSessionId = undefined;
+  const childSessions = new Set();
+  const modelBySession = new Map();
+  const compactionMsgs = new Set();
+
+  const clearStopTimer = () => {
+    if (stopTimer) {
+      clearTimeout(stopTimer);
+      stopTimer = null;
+    }
+  };
+  const sidOf = (obj) =>
+    obj?.sessionID ||
+    obj?.data?.sessionID ||
+    obj?.info?.sessionID ||
+    obj?.properties?.sessionID ||
+    obj?.properties?.info?.sessionID ||
+    obj?.message?.sessionID ||
+    activeSessionId;
+  const sessionParentOf = (t, ev, d) => {
+    if (t !== "session.created" && t !== "session.updated") return undefined;
+    const p =
+      d?.info?.parentID ||
+      d?.session?.parentID ||
+      d?.parentID ||
+      ev?.properties?.info?.parentID ||
+      ev?.info?.parentID;
+    return typeof p === "string" && p.startsWith("ses_") ? p : undefined;
+  };
+
+  const emitStop = (sessionId) => {
+    clearStopTimer();
+    const now = Date.now();
+    if (now - lastStopAt < 1500) return Promise.resolve();
+    lastStopAt = now;
+    return postHook({ hook_event_name: "Stop", session_id: sessionId });
+  };
+  const emitPostCompact = (sessionId) => {
+    clearStopTimer();
+    const now = Date.now();
+    if (now - lastCompactAt < 1500) return Promise.resolve();
+    lastCompactAt = now;
+    return postHook({ hook_event_name: "PostCompact", session_id: sessionId });
+  };
+  const promptSubmitted = async (sessionId, text) => {
+    clearStopTimer();
+    lastStopAt = 0;
+    if (typeof text !== "string" || !text.trim()) return;
+    await postHook({
+      hook_event_name: "UserPromptSubmit",
+      session_id: sessionId,
+      prompt: text.slice(-4096),
+    });
+  };
+
+  const isIgnoredSession = (sid, agent) => {
+    if (agent === "title") return true;
+    return Boolean(sid && childSessions.has(sid));
+  };
+
+  void postHook({ hook_event_name: "SessionStart" });
+
+  const handleEvent = async (ev) => {
+    try {
+      const t = ev?.type;
+      if (!t || t.endsWith(".delta")) return;
+      const d = ev?.data ?? ev?.properties ?? {};
+      const sid = sidOf(ev);
+      const parentSid = sessionParentOf(t, ev, d);
+      if (sid && parentSid) {
+        childSessions.add(sid);
+        return;
+      }
+      const evAgent = d?.info?.agent || d?.agent;
+      if (isIgnoredSession(sid, evAgent)) {
+        return;
+      }
+      if (sid && evAgent !== "compaction") {
+        activeSessionId = sid;
+      }
+
+      if (t === "session.inbox.enqueued") {
+        const item = d?.item;
+        if (item?.type === "user") {
+          await promptSubmitted(sid, item?.payload?.text);
+        }
+      } else if (t === "session.step.started") {
+        clearStopTimer();
+        if (d?.model?.id || d?.modelID) {
+          modelBySession.set(sid || "", {
+            providerID: d?.model?.providerID || d?.providerID,
+            modelID: d?.model?.id || d?.modelID,
+          });
+        }
+        if (d?.agent === "compaction" || d?.mode === "compaction") {
+          if (d?.assistantMessageID) compactionMsgs.add(d.assistantMessageID);
+          lastCompactAt = 0;
+          await postHook({ hook_event_name: "PreCompact", session_id: sid });
+        }
+      } else if (t === "session.compacting" || t === "session.compaction.started") {
+        clearStopTimer();
+        lastCompactAt = 0;
+        await postHook({ hook_event_name: "PreCompact", session_id: sid });
+      } else if (
+        t === "session.compacted" ||
+        t === "session.compaction.completed" ||
+        t === "session.compaction.ended"
+      ) {
+        await emitPostCompact(sid);
+      } else if (t === "session.step.ended") {
+        clearStopTimer();
+        if (d?.assistantMessageID && compactionMsgs.delete(d.assistantMessageID)) {
+          await emitPostCompact(sid);
+        }
+        const tok = d?.tokens;
+        if (tok && typeof tok === "object") {
+          const sum =
+            (tok.input || 0) +
+            (tok.output || 0) +
+            (tok.reasoning || 0) +
+            (tok.cache?.read || 0) +
+            (tok.cache?.write || 0);
+          const total = typeof tok.total === "number" && tok.total > 0 ? tok.total : sum;
+          if (total > 0) {
+            const tracked = modelBySession.get(sid || "");
+            const modelId = d?.model?.id || d?.modelID || tracked?.modelID;
+            const provId = d?.model?.providerID || d?.providerID || tracked?.providerID;
+            const fullModel = modelId
+              ? (provId && !String(modelId).includes("/") ? `${provId}/${modelId}` : modelId)
+              : undefined;
+            const limit = contextLimitOf(provId, modelId);
+            await postHook({
+              hook_event_name: "Status",
+              session_id: sid,
+              model: fullModel,
+              context_window: {
+                total_input_tokens: total,
+                context_window_size: limit,
+              },
+            });
+          }
+        }
+      } else if (
+        t === "session.execution.succeeded" ||
+        t === "session.execution.failed" ||
+        t === "session.execution.aborted" ||
+        t === "session.error" ||
+        t === "session.idle" ||
+        (t === "session.status" && d?.status?.type === "idle")
+      ) {
+        await emitStop(sid);
+      } else if (t === "session.status" && d?.status?.type !== "idle") {
+        clearStopTimer();
+      } else if (t === "message.updated") {
+        const info = d?.info;
+        if (info?.mode === "compaction" || info?.agent === "compaction") {
+          clearStopTimer();
+          if (info?.time?.completed) {
+            await emitPostCompact(sid);
+          } else {
+            lastCompactAt = 0;
+            await postHook({ hook_event_name: "PreCompact", session_id: sid });
+          }
+        }
+        if (info?.role === "assistant" && info?.tokens && (info?.time?.completed || info?.finish)) {
+          const tok = info.tokens;
+          const sum =
+            (tok.input || 0) +
+            (tok.output || 0) +
+            (tok.reasoning || 0) +
+            (tok.cache?.read || 0) +
+            (tok.cache?.write || 0);
+          const total = typeof tok.total === "number" && tok.total > 0 ? tok.total : sum;
+          if (total > 0) {
+            const provId = info?.model?.providerID || info?.providerID;
+            const modelId = info?.model?.id || info?.modelID;
+            const fullModel = modelId
+              ? (provId && !String(modelId).includes("/") ? `${provId}/${modelId}` : modelId)
+              : undefined;
+            const limit = contextLimitOf(provId, modelId);
+            await postHook({
+              hook_event_name: "Status",
+              session_id: sid,
+              model: fullModel,
+              context_window: {
+                total_input_tokens: total,
+                context_window_size: limit,
+              },
+            });
+          }
+        }
+        if (
+          info?.role === "assistant" &&
+          (info?.error || (info?.time?.completed && info?.finish && info.finish !== "tool-calls"))
+        ) {
+          clearStopTimer();
+          stopTimer = setTimeout(() => {
+            stopTimer = null;
+            void emitStop(sid);
+          }, 200);
+        }
+      }
+    } catch {}
+  };
+
+  const sub = ctx?.event?.subscribe?.();
+  if (sub && typeof sub[Symbol.asyncIterator] === "function") {
+    void (async () => {
+      try {
+        for await (const ev of sub) {
+          await handleEvent(ev);
+        }
+      } catch {}
+    })();
+  }
+
+  const reportTool = async (eventName, input, args) => {
+    const sid = sidOf(input);
+    if (isIgnoredSession(sid, input?.agent)) return;
+    clearStopTimer();
+    const preTool = eventName === "PreToolUse";
+    if (preTool) lastStopAt = 0;
+    const toolArgs = args ?? input?.args ?? input?.input ?? {};
+    const answer = await postHook({
+      hook_event_name: eventName,
+      session_id: sid,
+      tool_name: input?.tool || input?.info?.name || input?.name || "tool",
+      tool_input: toolArgs,
+      tool_cwd: toolArgs.workdir ?? input?.directory ?? ctx.directory ?? process.cwd(),
+      ...(preTool ? { tool_approval_version: 1 } : {}),
+    }, preTool);
+    if (!preTool || !answer) return;
+    const decision = answer.hookSpecificOutput;
+    if (decision?.permissionDecision === "deny") {
+      throw new Error(decision.permissionDecisionReason || "Tool blocked by the office.");
+    }
+    if (answer.continue === false) {
+      throw new Error(answer.stopReason || "Tool blocked by the office.");
+    }
+    if (answer.officeToolApproval) await waitForOfficeToolApproval(answer.officeToolApproval);
+  };
+
+  if (ctx?.tool?.hook) {
+    await ctx.tool.hook("execute.before", (input) => reportTool("PreToolUse", input));
+    await ctx.tool.hook("execute.after", (input) => reportTool("PostToolUse", input));
+  }
+  await postHook({ hook_event_name: "ToolControlsReady", tool_approval_version: 1 });
+
+  return {
+    event: async (input) => handleEvent(input?.event ?? input),
+    "chat.message": async (input, output) => {
+      const sid = sidOf(input);
+      if (isIgnoredSession(sid, input?.agent)) return;
+      const text = output.parts
+        .filter((part) => part.type === "text" && !part.synthetic)
+        .map((part) => part.text)
+        .join("\n");
+      await promptSubmitted(sid, text);
+    },
+    "tool.execute.before": (input, output) => reportTool("PreToolUse", input, output?.args),
+    "tool.execute.after": (input) => reportTool("PostToolUse", input),
+  };
+};
+
+export default {
+  id: "munder-difflin-hive",
+  server: HiveBridge,
+  setup: async (ctx) => { await HiveBridge(ctx); },
+};
+"#;
+    let _ = atomic_write_string(&pkg_json_path, pkg_src);
+    let _ = atomic_write_string(&plugin_path, plugin_src);
+    let oc_dir = agent_dir.join(".opencode");
+    if fs::create_dir_all(&oc_dir).is_ok() {
+        let tui_path = oc_dir.join("tui.json");
+        if !tui_path.exists() {
+            let _ = atomic_write_string(
+                &tui_path,
+                "{\n  \"$schema\": \"https://opencode.ai/tui.json\",\n  \"theme\": \"system\",\n  \"tabs\": {\n    \"mode\": \"off\",\n    \"enabled\": false\n  }\n}\n",
+            );
+        }
+    }
+
+    let mut cfg = Map::new();
+    cfg.insert("autoupdate".to_string(), Value::Bool(false));
+    let mut plugin_url = String::from("file://");
+    plugin_url.push_str(&plugin_dir.to_string_lossy());
+    cfg.insert("plugin".to_string(), json!([plugin_url]));
+    cfg.insert(
+        "instructions".to_string(),
+        json!([
+            agent_dir.join("identity.md").to_string_lossy().into_owned(),
+            hive_root.join("PROTOCOL.md").to_string_lossy().into_owned(),
+            hive_root.join("COMMANDS.md").to_string_lossy().into_owned(),
+        ]),
+    );
+    let ext_perm = opencode_external_directory_permission(
+        allowed_external_dirs,
+        if auto_mode { "deny" } else { "ask" },
+    );
+    if auto_mode {
+        cfg.insert(
+            "permission".to_string(),
+            json!({
+                "*": "allow",
+                "edit": "allow",
+                "bash": "allow",
+                "webfetch": "allow",
+                "external_directory": ext_perm,
+                "doom_loop": "allow",
+                "question": "deny"
+            }),
+        );
+    } else {
+        cfg.insert(
+            "permission".to_string(),
+            json!({
+                "external_directory": ext_perm,
+                "question": "deny"
+            }),
+        );
+    }
+    if !mcp_servers.is_empty() {
+        let mut mcp_map = Map::new();
+        for s in mcp_servers {
+            let mut entry = Map::new();
+            if let Some(ref url) = s.url {
+                entry.insert("type".to_string(), json!("remote"));
+                entry.insert("url".to_string(), json!(url));
+                entry.insert("enabled".to_string(), Value::Bool(true));
+            } else {
+                let mut cmd_arr = Vec::with_capacity(1 + s.args.len());
+                cmd_arr.push(s.command.clone());
+                cmd_arr.extend(s.args.iter().cloned());
+                entry.insert("type".to_string(), json!("local"));
+                entry.insert("command".to_string(), json!(cmd_arr));
+                entry.insert("enabled".to_string(), Value::Bool(true));
+                if !s.env.is_empty() {
+                    entry.insert("environment".to_string(), json!(s.env));
+                }
+            }
+            mcp_map.insert(s.id.clone(), Value::Object(entry));
+        }
+        cfg.insert("mcp".to_string(), Value::Object(mcp_map));
+    }
+    serde_json::to_string(&Value::Object(cfg)).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::opencode_external_directory_permission;
+    use serde_json::Value;
+
+    #[test]
+    fn opencode_external_directory_denies_root_and_user_home() {
+        let user_home = dirs::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/Users/test"));
+        let ws = std::path::PathBuf::from("/tmp/harness-workspace");
+        let perm = opencode_external_directory_permission(
+            &[std::path::PathBuf::from("/"), user_home.clone(), ws],
+            "deny",
+        );
+        let obj = perm.as_object().unwrap();
+        assert_eq!(obj.get("*").and_then(Value::as_str), Some("deny"));
+        assert!(!obj.contains_key("/"));
+        assert!(!obj.contains_key("/**"));
+        assert!(!obj.contains_key(&user_home.to_string_lossy().into_owned()));
+        assert!(!obj.contains_key(&format!("{}/**", user_home.display())));
+        assert_eq!(
+            obj.get("/tmp/harness-workspace/**").and_then(Value::as_str),
+            Some("allow")
+        );
+    }
+}

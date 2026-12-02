@@ -1104,13 +1104,14 @@ pub(crate) fn apply_role_to_agent_sync(
                 .map(ToString::to_string)
         })
         .or(default_provider)
+        .or_else(|| state.resolve_agent_provider(None, agent_id))
         .or_else(|| {
             tpl.get("configs")
                 .and_then(|c| c.get("provider"))
                 .and_then(|v| v.as_str())
                 .map(ToString::to_string)
         })
-        .unwrap_or_else(|| "claude".to_string());
+        .unwrap_or_else(|| "opencode".to_string());
     let norm_provider = normalize_profile_provider(&provider);
     let resolved = resolve_agent_file_for_provider(tpl, &norm_provider);
     let accept = collect_template_accept_ids(state, &resolved);

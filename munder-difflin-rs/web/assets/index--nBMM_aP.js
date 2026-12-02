@@ -132023,7 +132023,7 @@ function isAgentKey(v2) {
   return typeof v2 === "string" && AGENT_KEY_RE.test(v2) && v2 !== "__proto__";
 }
 function skillsOffSupported(provider) {
-  return (provider ?? "claude") === "claude";
+  return (provider ?? defaultProvider()) === "claude";
 }
 function sanitizeAgentSkillsOff(raw2) {
   if (!raw2 || typeof raw2 !== "object" || Array.isArray(raw2)) return void 0;
@@ -132045,7 +132045,7 @@ function skillFolderOf(path) {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? "";
 }
 function providerOf(a) {
-  return a.provider ?? "claude";
+  return resolveProvider(a?.provider, null, a);
 }
 function agentsForSkill(skill, agents, skillsOff) {
   const folder = skillFolderOf(skill.path);
@@ -132165,7 +132165,7 @@ async function restartAgentKeepingWork(agent) {
   if (!agent.ptyId) return { ok: false, error: "not running" };
   try {
     const cfg = await window.cth.getConfig();
-    const provider = (agent.isGod ? cfg.godProvider : agent.provider) ?? "claude";
+    const provider = agent.isGod ? resolveProvider(cfg.godProvider, cfg, agent) : resolveProvider(agent.provider, cfg, agent);
     const command2 = agent.isGod ? effectiveGodCommand(cfg.godCommand, buildSpawnCommand(cfg, cfg.godModel, provider), provider) : agent.command?.trim() || buildSpawnCommand(cfg, agent.model, provider);
     const cwd = agent.isGod ? agent.cwd : agent.worktreePath ?? agent.cwd;
     let cols = 100;
@@ -132207,7 +132207,7 @@ function skillAgentTargets(agents) {
   return [...agents.filter((a) => a.isGod === true && !a.archived), ...receiverAgents(agents)];
 }
 function engineName$1(agent) {
-  return providerPreset(agent.provider ?? "claude").label.split(" · ")[0].replace(/\s*\(.*\)\s*$/, "");
+  return providerPreset(resolveProvider(agent?.provider, null, agent)).label.split(" · ")[0].replace(/\s*\(.*\)\s*$/, "");
 }
 function useConfigOf(given) {
   const own2 = given == null;
@@ -132261,7 +132261,7 @@ function SkillAgentsPicker({ skill, agents, config: given }) {
     }
   };
   reactExports.useEffect(readLaunch, []);
-  if ((skill.provider ?? "claude") !== "claude" || !isSkillName(folder)) return null;
+  if ((skill.provider ?? defaultProvider()) !== "claude" || !isSkillName(folder)) return null;
   const offFor = (id) => pending2[id] ?? skillOffFor(saved, id, folder);
   const set2 = async (agent, mayUse) => {
     setPending((p) => ({ ...p, [agent.id]: !mayUse }));
@@ -135443,7 +135443,7 @@ function RunInLive({ target: target2, onSelect }) {
   const context = {
     name: agent?.name ?? "",
     agentId: target2.agentId,
-    engine: ENGINE_NAME$2[agent?.provider ?? "claude"],
+    engine: ENGINE_NAME$2[resolveProvider(agent?.provider, null, agent)],
     office: target2.office,
     mainOffice: t2("pro.office.main"),
     folder: agent?.cwd ?? "",
@@ -135514,7 +135514,7 @@ function RunInLive({ target: target2, onSelect }) {
     if (a === "checkAgain") void ask2();
     else if (a === "writeToUs") writeToUs?.();
     else if (a === "signIn") {
-      const p = agent?.provider ?? "claude";
+      const p = resolveProvider(agent?.provider, null, agent);
       if (p === "claude" || p === "codex") openCloudSignIn({ officeId: target2.officeId, engine: p });
     } else if (a === "wake") void wakeCloudOffice(target2.officeId);
     else close();
@@ -147349,7 +147349,7 @@ const SidebarRow = reactExports.memo(function SidebarRow2({
               lineHeight: 1.4,
               color: "var(--cth-ink-500)"
             }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(EngineBadge, { provider: agent.provider, size: 13, title: `${ENGINE_NAME$2[agent.provider ?? "claude"]} · ${word}` }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(EngineBadge, { provider: agent.provider, size: 13, title: `${ENGINE_NAME$2[resolveProvider(agent?.provider, null, agent)]} · ${word}` }),
               /* @__PURE__ */ jsxRuntimeExports.jsx(
                 "span",
                 {

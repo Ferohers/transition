@@ -513,23 +513,33 @@ impl AgentSupervisor {
                         ),
                     ));
                 }
-            } else if elapsed >= tool_warn_ms && !span.alerted {
-                span.alerted = true;
-                alerts.push(WatchdogAlert {
-                    agent_id: st.agent_id.clone(),
-                    kind: WatchdogAlertKind::ToolStalled,
-                    tool_name: span.tool_name.clone(),
-                    elapsed_ms: elapsed,
-                });
-                pending_policies.push((
-                    st.agent_id.clone(),
-                    "tool_stalled",
-                    format!(
-                        "Tool '{}' has been open {}s without completion",
-                        span.tool_name,
-                        elapsed / 1000
-                    ),
-                ));
+            } else {
+                let effective_warn_ms = if matches!(
+                    span.tool_name.to_ascii_lowercase().as_str(),
+                    "bash" | "sh" | "exec" | "shell"
+                ) {
+                    tool_warn_ms.max(300_000)
+                } else {
+                    tool_warn_ms
+                };
+                if elapsed >= effective_warn_ms && !span.alerted {
+                    span.alerted = true;
+                    alerts.push(WatchdogAlert {
+                        agent_id: st.agent_id.clone(),
+                        kind: WatchdogAlertKind::ToolStalled,
+                        tool_name: span.tool_name.clone(),
+                        elapsed_ms: elapsed,
+                    });
+                    pending_policies.push((
+                        st.agent_id.clone(),
+                        "tool_stalled",
+                        format!(
+                            "Tool '{}' has been open {}s without completion",
+                            span.tool_name,
+                            elapsed / 1000
+                        ),
+                    ));
+                }
             }
         }
 
@@ -660,6 +670,20 @@ mod tests {
         sup.recover_agent("god", "Respawned Altan", 8_000);
         assert!(!sup.is_dispatch_paused_by_god());
         assert_eq!(sup.agent_state("god").unwrap().fsm, AgentFsmState::Ready);
+    }
+
+    #[test]
+    fn shell_tools_allow_longer_runs_before_stall_alert() {
+        let mut sup = AgentSupervisor::new();
+        sup.note_spawn("god", Some("opencode"), 1_000);
+        sup.note_hook("god", "PreToolUse", Some("bash"), false, 2_000);
+        // 100s in bash must not spam a stall warning (threshold >= 300s).
+        assert!(sup.evaluate_watchdog(102_000, 45_000, 120_000, 90_000).is_empty());
+        // Beyond 300s it still surfaces a stall alert.
+        let stalled = sup.evaluate_watchdog(310_000, 45_000, 120_000, 90_000);
+        assert_eq!(stalled.len(), 1);
+        assert_eq!(stalled[0].kind, WatchdogAlertKind::ToolStalled);
+        assert_eq!(stalled[0].tool_name, "bash");
     }
 
     #[test]

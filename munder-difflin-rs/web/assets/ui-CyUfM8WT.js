@@ -7329,22 +7329,23 @@ function ProToastHost() {
       pointerEvents: "auto",
       display: "flex",
       alignItems: "center",
-      gap: 10,
-      padding: "7px 8px 7px 14px",
-      borderRadius: 8,
-      background: "var(--cth-ink-900)",
-      color: "var(--cth-cream-50)",
+      gap: 8,
+      padding: "6px 10px 6px 14px",
+      borderRadius: x.wrap ? 12 : 999,
+      background: "var(--cth-paper-100)",
+      border: x.tone === "bad" ? "1px solid color-mix(in srgb, var(--cth-status-blocked) 45%, var(--cth-ink-300))" : "1px solid var(--cth-ink-300)",
+      color: "var(--cth-ink-900)",
       fontSize: 12.5,
-      boxShadow: "0 8px 24px rgba(0,0,0,0.25)",
+      boxShadow: "0 8px 24px rgba(26,25,22,.16), 0 2px 6px rgba(26,25,22,.08)",
       maxWidth: "70vw"
     }, children: [
       dot[x.tone] && /* @__PURE__ */ jsxRuntimeExports.jsx("i", { "aria-hidden": true, style: { width: 7, height: 7, borderRadius: 7, background: dot[x.tone], flexShrink: 0 } }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: x.wrap ? { whiteSpace: "normal", maxWidth: 560, lineHeight: 1.45, padding: "2px 0" } : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: x.text }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: x.wrap ? { whiteSpace: "normal", maxWidth: 560, lineHeight: 1.45, padding: "2px 0", color: "var(--cth-ink-700)" } : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--cth-ink-700)" }, children: x.text }),
       x.action && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => {
         x.action?.run();
         dismissToast(x.id);
-      }, style: { border: "none", background: "transparent", color: "var(--cth-accent)", font: "inherit", fontSize: 12.5, fontWeight: 600, cursor: "pointer", padding: "0 4px" }, children: x.action.label }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => dismissToast(x.id), "aria-label": t("pro.toast.dismiss"), title: t("pro.toast.dismiss"), style: { width: 22, height: 22, borderRadius: 6, border: "none", background: "transparent", color: "inherit", opacity: 0.7, cursor: "pointer", display: "grid", placeItems: "center", padding: 0 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "close", size: 12 }) })
+      }, style: { border: "none", background: "transparent", color: "var(--cth-accent-text)", font: "inherit", fontSize: 12.5, fontWeight: 600, cursor: "pointer", padding: "0 4px" }, children: x.action.label }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => dismissToast(x.id), "aria-label": t("pro.toast.dismiss"), title: t("pro.toast.dismiss"), style: { width: 22, height: 22, borderRadius: 6, border: "none", background: "transparent", color: "var(--cth-ink-500)", opacity: 0.85, cursor: "pointer", display: "grid", placeItems: "center", padding: 0 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "close", size: 12 }) })
     ] }, x.id)) })
   ] });
 }

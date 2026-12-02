@@ -332,6 +332,24 @@ async fn assets_app_js() -> impl IntoResponse {
     )
 }
 
+async fn no_store_response(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let mut res = next.run(req).await;
+    res.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    res
+}
+
+fn no_store_dir(dir: PathBuf) -> Router<AppState> {
+    Router::new()
+        .fallback_service(ServeDir::new(dir))
+        .layer(axum::middleware::from_fn(no_store_response))
+}
+
 async fn workspace_maintenance_guard(
     State(state): State<AppState>,
     request: axum::extract::Request,
@@ -382,6 +400,7 @@ fn build_router_with_origin(
         .route("/ide", get(ide_html))
         .route("/ide.html", get(ide_html))
         .route("/cth-web.js", get(cth_web_js))
+        .route("/cth-web-20261202-1.js", get(cth_web_js))
         .route("/cth-web-20261201-1.js", get(cth_web_js))
         .route("/cth-web-20261130-7.js", get(cth_web_js))
         .route("/cth-web-20261130-6.js", get(cth_web_js))
@@ -391,6 +410,7 @@ fn build_router_with_origin(
         .route("/cth-web-20261129-2.js", get(cth_web_js))
         .route("/static/styles.css", get(assets_styles))
         .route("/static/app.js", get(assets_app_js))
+        .nest_service("/assets-20261202-1", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261201-1", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261130-7", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261130-6", ServeDir::new(&assets_dir))
@@ -405,7 +425,8 @@ fn build_router_with_origin(
         .nest_service("/assets-20261129-3", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261129-2", ServeDir::new(&assets_dir))
         .nest_service("/assets", ServeDir::new(assets_dir))
-        .nest_service("/src", ServeDir::new(web_dir.join("src")));
+        .nest("/src-20261202-1", no_store_dir(web_dir.join("src")))
+        .nest("/src", no_store_dir(web_dir.join("src")));
     for file in [
         "favicon.ico",
         "favicon-16x16.png",

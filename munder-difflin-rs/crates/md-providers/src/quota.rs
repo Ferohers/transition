@@ -63,7 +63,7 @@ pub fn parse_opencode_quota_error_line(line: &str) -> Option<QuotaAlert> {
 /// Returns the reset hint string when matched (or empty string if none present).
 pub fn credit_exhausted_in_normalized_text(norm: &str) -> Option<String> {
     let reset = extract_reset_hint(norm);
-    if norm.contains("free usage limit reached") || norm.contains("free usage limit") {
+    if norm.contains("free usage limit reached") {
         return Some(reset);
     }
     let exhausted = norm.contains("free messages")

@@ -855,6 +855,21 @@ async fn frontend_and_catalog_routes_work() {
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK, "failed GET {uri}");
     }
+    for uri in ["/src/app.js", "/src-20261202-1/app.js"] {
+        let res = app
+            .clone()
+            .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "failed GET {uri}");
+        assert_eq!(
+            res.headers()
+                .get(axum::http::header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("no-store"),
+            "missing no-store Cache-Control on {uri}"
+        );
+    }
 
     let export_res = app
         .clone()

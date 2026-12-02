@@ -27,6 +27,7 @@ pub mod routes_hive;
 mod routes_hive_delivery;
 mod routes_hive_hooks;
 mod routes_integrations;
+mod routes_memory_kg;
 mod routes_projects;
 mod routes_pty;
 mod routes_share;
@@ -41,6 +42,7 @@ mod security;
 pub mod state;
 pub mod worker_lifecycle;
 mod worker_runner;
+mod worker_worktree;
 
 pub(crate) use routes_core::with_merged_context_trigger;
 pub use routes_pty::pty_replay_offset;

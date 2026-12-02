@@ -55,6 +55,7 @@ import { createWsClient, normalizeEventChannel, reconnectDelay } from '../src/ws
 import {
   canAutomateTerminal,
   cliMissingAction,
+  isTerminalReport,
   createPtyResizeCoalescer,
   createTerminalMouseLinkGate,
   createTerminalRecoveryState,
@@ -688,6 +689,58 @@ test('terminal-policy resize coalescer, OSC52/color helpers, and CLI missing act
   timerFn();
   assert.deepEqual(sent, [{ cols: 120, rows: 40 }]);
   assert.equal(coalescer.pending, false);
+
+  assert.equal(isTerminalReport('\x1b[12;34R'), true);
+  assert.equal(isTerminalReport('\x1b[?62;1;2c'), true);
+  assert.equal(isTerminalReport('\x1b]10;rgb:ffff/ffff/ffff\x07'), true);
+  assert.equal(isTerminalReport('hello world'), false);
+});
+
+test('office-agent-policy helpers handle engine allowlist, down state, started patch, and model selection', async () => {
+  const {
+    VM_ENGINES,
+    isVmEngine,
+    shouldAutoOpenHive,
+    rowIsDown,
+    startedRowPatch,
+    officeProviderPresets,
+    createModelSelectionHelpers,
+  } = await import('../src/office-agent-policy.js');
+
+  assert.equal(VM_ENGINES.includes('opencode'), true);
+  assert.equal(isVmEngine('codex'), true);
+  assert.equal(isVmEngine('custom'), false);
+
+  assert.equal(shouldAutoOpenHive({ onboardingComplete: true, openLastHiveOnLaunch: true, harnessHome: '/tmp/h' }), true);
+  assert.equal(shouldAutoOpenHive({ onboardingComplete: true, openLastHiveOnLaunch: true, harnessHome: '  ' }), false);
+
+  assert.equal(rowIsDown({ sleeping: false, ptyId: 'p1', exit: null }), false);
+  assert.equal(rowIsDown({ sleeping: true, ptyId: 'p1' }), true);
+  assert.equal(startedRowPatch({ sleeping: false, ptyId: 'p1' }, { id: 'p2' }), null);
+  const patch = startedRowPatch({ sleeping: true, ptyId: null }, { id: 'p2', command: 'codex', model: 'gpt-5' });
+  assert.equal(patch.ptyId, 'p2');
+  assert.equal(patch.sleeping, false);
+  assert.equal(patch.command, 'codex');
+
+  const presets = [
+    { id: 'codex', label: 'Codex', supportsModel: true, canReceiveInbox: true },
+    { id: 'grok', label: 'Grok', supportsModel: true, canReceiveInbox: false },
+    { id: 'custom', label: 'Custom', supportsModel: false, canReceiveInbox: true },
+  ];
+  assert.deepEqual(officeProviderPresets(presets).map((p) => p.id), ['codex', 'grok']);
+
+  const { OFFICE_PROVIDER_PRESETS, modelWord, agentModels, modelProvidersForAgent } =
+    createModelSelectionHelpers({
+      AGENT_PROVIDER_PRESETS: presets,
+      catalogProviders: () => ({ codex: ['gpt-5'], opencode: ['kimi'] }),
+      modelsForProvider: (p) => (p === 'codex' ? ['gpt-5'] : ['kimi']),
+      modelLabel: (p, m) => `${p}:${m}`,
+    });
+  assert.equal(OFFICE_PROVIDER_PRESETS.length, 2);
+  assert.equal(modelWord('codex', 'gpt-5'), 'codex:gpt-5');
+  assert.deepEqual(agentModels('custom'), ['gpt-5']);
+  assert.deepEqual(modelProvidersForAgent(true).map((p) => p.id), ['codex']);
+  assert.deepEqual(modelProvidersForAgent(false).map((p) => p.id), ['codex', 'grok']);
 });
 
 

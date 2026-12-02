@@ -3941,6 +3941,8 @@ async fn project_zip_and_ide_file_sharing_with_styled_page() {
     assert!(html_body.contains("example.zip"));
     assert!(html_body.contains("Download shared file"));
     assert!(html_body.contains("--cth-cream-100"));
+    assert!(html_body.contains(">AD<"), "share page must render AD monogram");
+    assert!(!html_body.contains(">MD<"), "legacy MD monogram must not appear on share page");
 
     let bad_form = app
         .clone()
@@ -4761,6 +4763,316 @@ async fn tier2_live_provider_cli_isolation_and_mcp_smoke() {
             }
         }
     }
+
+    state.pty.kill_all();
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[tokio::test]
+async fn tier3_multi_step_dag_mcp_humanqa_quota_recovery_e2e() {
+    let root = std::env::temp_dir().join(format!("md-tier3-e2e-{}", uuid::Uuid::new_v4()));
+    let home = root.join("harness-home");
+    let proj = root.join("project");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&proj).unwrap();
+
+    let state = test_state(&root);
+    let app = build_router(state.clone());
+
+    let http_json = |method: &'static str, uri: String, body: Option<serde_json::Value>| {
+        let app = app.clone();
+        async move {
+            let mut builder = Request::builder().method(method).uri(&uri);
+            let req = match body {
+                Some(b) => {
+                    builder = builder.header("content-type", "application/json");
+                    builder.body(Body::from(b.to_string())).unwrap()
+                }
+                None => builder.body(Body::empty()).unwrap(),
+            };
+            let res = app.oneshot(req).await.unwrap();
+            let status = res.status();
+            let bytes = axum::body::to_bytes(res.into_body(), 2 * 1024 * 1024)
+                .await
+                .unwrap();
+            let json = serde_json::from_slice::<serde_json::Value>(&bytes)
+                .unwrap_or_else(|_| serde_json::json!({ "raw": String::from_utf8_lossy(&bytes).to_string() }));
+            (status, json)
+        }
+    };
+
+    let (st, _) = http_json(
+        "PATCH",
+        "/api/v1/config".to_string(),
+        Some(serde_json::json!({
+            "harnessHome": home.to_string_lossy(),
+            "onboardingComplete": true,
+            "godProvider": "opencode",
+            "godModel": "opencode/kimi-k2.5-free",
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+
+    let (st, _) = http_json(
+        "PUT",
+        "/api/v1/roster".to_string(),
+        Some(serde_json::json!({
+            "version": 1,
+            "agents": [
+                { "id": "god", "isGod": true, "name": "Altan", "provider": "opencode", "cwd": proj },
+                { "id": "designer", "name": "Pam", "provider": "codex", "cwd": proj },
+            ],
+            "archived": [],
+            "restorable": [],
+            "queues": {}
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+
+    let spawn_god = state.pty.spawn(SpawnOptions {
+        id: "pty-god".to_string(),
+        cwd: proj.to_string_lossy().into_owned(),
+        command: "/bin/sleep".to_string(),
+        args: vec!["30".to_string()],
+        cols: Some(80),
+        rows: Some(24),
+        env: HashMap::new(),
+        shell_script: None,
+        provider: Some("opencode".to_string()),
+        resume: None,
+        hive: None,
+    });
+    assert!(spawn_god.ok, "pty-god spawn failed: {:?}", spawn_god.error);
+    state
+        .hooks
+        .session_by_id
+        .lock()
+        .insert("god".to_string(), "ses_tier3_god".to_string());
+
+    let oc_log = md_server::hive_poller::opencode_log_path(&state);
+    if let Some(parent) = oc_log.parent() {
+        std::fs::create_dir_all(parent).unwrap();
+    }
+    std::fs::write(&oc_log, "").unwrap();
+
+    let poller_started = std::time::Instant::now();
+    md_server::hive_poller::spawn_hive_poller(state.clone());
+
+    // 1. Missing `requiresMcp` spawn request fails fast into `.failed/` and records flow trace.
+    let sr_dir = home.join("hive/spawn-requests");
+    std::fs::create_dir_all(&sr_dir).unwrap();
+    std::fs::write(
+        sr_dir.join("req-need-canva.json"),
+        r#"{"id":"need-canva","objective":"Design launch card","requiresMcp":["canva"]}"#,
+    )
+    .unwrap();
+
+    let mut failed_moved = false;
+    for _ in 0..20 {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        if sr_dir.join(".failed/req-need-canva.json").is_file() {
+            failed_moved = true;
+            break;
+        }
+    }
+    assert!(failed_moved, "requiresMcp spawn request must move to .failed/");
+    let (_, flow1) = http_json("GET", "/api/v1/diagnostics/flow".to_string(), None).await;
+    let has_failed_trace = flow1["traces"].as_array().unwrap().iter().any(|t| {
+        t["agentId"] == "worker-need-canva"
+            && t["hops"]
+                .as_array()
+                .is_some_and(|h| h.last().is_some_and(|x| x["status"] == "failed"))
+    });
+    assert!(has_failed_trace, "expected failed flow trace for worker-need-canva: {flow1}");
+
+    // 2. `dependsOn` gate holds downstream board task & spawn request while upstream is `doing`.
+    let (st, _) = http_json(
+        "POST",
+        "/api/v1/hive/tasks".to_string(),
+        Some(serde_json::json!({
+            "id": "up-task",
+            "title": "Upstream build",
+            "status": "doing",
+            "assignee": "god"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _) = http_json(
+        "POST",
+        "/api/v1/hive/tasks".to_string(),
+        Some(serde_json::json!({
+            "id": "down-task",
+            "title": "Downstream verify",
+            "status": "todo",
+            "assignee": "designer",
+            "dependsOn": ["up-task"]
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+
+    let (st_conflict, conflict_body) = http_json(
+        "PATCH",
+        "/api/v1/hive/tasks/down-task".to_string(),
+        Some(serde_json::json!({ "status": "doing" })),
+    )
+    .await;
+    assert_eq!(st_conflict, StatusCode::CONFLICT, "expected preflight block: {conflict_body}");
+
+    std::fs::write(
+        sr_dir.join("req-after-up.json"),
+        r#"{"id":"after-up","objective":"Continue once upstream ends","dependsOn":["up-task"]}"#,
+    )
+    .unwrap();
+
+    // 3. `humanQA` escalation via outbox -> WaitingHuman -> answer via PATCH -> Ready.
+    let god_outbox = home.join("hive/agents/god/outbox");
+    std::fs::create_dir_all(&god_outbox).unwrap();
+    std::fs::write(
+        god_outbox.join("ask-theme.json"),
+        r#"{"to":"human","act":"ask","subject":"Launch style","body":"Pick hero palette","options":["Cream","Dark"]}"#,
+    )
+    .unwrap();
+
+    let mut qa_task_id = None;
+    let mut qa_question = None;
+    for _ in 0..25 {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let (_, flow_qa) = http_json("GET", "/api/v1/diagnostics/flow".to_string(), None).await;
+        let queue_node = flow_qa["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == "queue_dag")
+            .unwrap();
+        if queue_node["metrics"]["openHumanQA"].as_u64().unwrap_or(0) >= 1
+            && state
+                .supervisor
+                .lock()
+                .agent_state("god")
+                .is_some_and(|s| s.fsm == md_core::domain::AgentFsmState::WaitingHuman)
+        {
+            let (_, tasks_res) = http_json("GET", "/api/v1/hive/tasks".to_string(), None).await;
+            if let Some(t) = tasks_res["tasks"].as_array().unwrap().iter().find(|t| {
+                t["humanQA"].as_array().is_some_and(|arr| !arr.is_empty())
+            }) {
+                qa_task_id = t["id"].as_str().map(ToString::to_string);
+                qa_question = Some(t["humanQA"][0].clone());
+                break;
+            }
+        }
+    }
+    let qa_id = qa_task_id.expect("humanQA card should be created and god marked WaitingHuman");
+    assert!(sr_dir.join("req-after-up.json").is_file(), "dependent spawn request must stay deferred while up-task is doing");
+
+    let mut answered_item = qa_question.unwrap();
+    answered_item["a"] = serde_json::json!("Cream");
+    let (st_ans, _) = http_json(
+        "PATCH",
+        format!("/api/v1/hive/tasks/{qa_id}"),
+        Some(serde_json::json!({
+            "humanQA": [answered_item],
+            "status": "doing"
+        })),
+    )
+    .await;
+    assert_eq!(st_ans, StatusCode::OK);
+
+    let mut god_ready = false;
+    for _ in 0..25 {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        if state
+            .supervisor
+            .lock()
+            .agent_state("god")
+            .is_some_and(|s| s.fsm == md_core::domain::AgentFsmState::Ready)
+        {
+            god_ready = true;
+            break;
+        }
+    }
+    assert!(god_ready, "answering humanQA must reconcile god back to Ready");
+    // Ensure tick 4 (4 * 750ms = 3.0s) has completed and initialized `opencode_log_offset = Some(0)`.
+    let min_elapsed = std::time::Duration::from_millis(3400);
+    if let Some(remaining) = min_elapsed.checked_sub(poller_started.elapsed()) {
+        tokio::time::sleep(remaining).await;
+    }
+
+    // 4. OpenCode quota exhaustion in isolated log blocks `up-task`, marks `llm_quota` red,
+    //    and `POST /api/v1/agents/god/recover` restores green.
+    use std::io::Write;
+    {
+        let mut f = std::fs::OpenOptions::new().append(true).open(&oc_log).unwrap();
+        writeln!(
+            f,
+            r#"timestamp=2026-12-02T11:50:00.000Z level=ERROR run=tier3 message="stream error" providerID=opencode modelID=kimi-k2.5-free session.id=ses_tier3_god small=false agent=build mode=primary error.error="AI_APICallError: Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go""#
+        )
+        .unwrap();
+    }
+
+    let mut saw_quota_red = false;
+    let mut last_flow = serde_json::Value::Null;
+    for _ in 0..25 {
+        tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+        let (_, flow_q) = http_json("GET", "/api/v1/diagnostics/flow".to_string(), None).await;
+        let quota_node = flow_q["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == "llm_quota")
+            .unwrap();
+        if quota_node["level"] == "red"
+            && quota_node["metrics"]["quotaPausedCount"] == 1
+        {
+            saw_quota_red = true;
+            break;
+        }
+        last_flow = flow_q;
+    }
+    assert!(saw_quota_red, "OpenCode quota line must flip llm_quota red: {last_flow}");
+    let (_, tasks_mid) = http_json("GET", "/api/v1/hive/tasks".to_string(), None).await;
+    let up_status = tasks_mid["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == "up-task")
+        .and_then(|t| t["status"].as_str());
+    assert_eq!(up_status, Some("blocked"), "quota exhaustion must block active doing task");
+
+    let (st_rec, _) = http_json(
+        "POST",
+        "/api/v1/agents/god/recover".to_string(),
+        Some(serde_json::json!({ "model": "opencode/big-pickle" })),
+    )
+    .await;
+    assert_eq!(st_rec, StatusCode::OK);
+    let (_, flow_after) = http_json("GET", "/api/v1/diagnostics/flow".to_string(), None).await;
+    let quota_after = flow_after["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["id"] == "llm_quota")
+        .unwrap();
+    assert_eq!(quota_after["level"], "green", "recover endpoint must clear quota pause");
+
+    // 5. Completing `up-task` unblocks `down-task` (`PATCH -> doing` returns 200 OK).
+    let (st_done, _) = http_json(
+        "PATCH",
+        "/api/v1/hive/tasks/up-task".to_string(),
+        Some(serde_json::json!({ "status": "done" })),
+    )
+    .await;
+    assert_eq!(st_done, StatusCode::OK);
+    let (st_down_go, _) = http_json(
+        "PATCH",
+        "/api/v1/hive/tasks/down-task".to_string(),
+        Some(serde_json::json!({ "status": "doing" })),
+    )
+    .await;
+    assert_eq!(st_down_go, StatusCode::OK, "downstream task must unblock once up-task is done");
 
     state.pty.kill_all();
     std::fs::remove_dir_all(&root).ok();

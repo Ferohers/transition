@@ -37,3 +37,11 @@
 2. **Phase 2:** Move queue/wake/compaction control out of `web/assets/index--nBMM_aP.js` into a single Rust Supervisor (`md-hive`) + expose `/api/v1/diagnostics/flow` & `system:flowHealth` WS events.
 3. **Phase 3:** Add Rust-enforced `dependsOn` / `requiresMcp` / `humanQA` blocking, headless `hire-requests/`, `isolate` worktree/cwd locking, and structured JSON runners (`opencode run --format json`, `codex exec --json`, `agy --output-format stream-json`).
 4. **Phase 4:** Replace hashed `web/assets/index--nBMM_aP.js` monolith with clean named JS modules (`app.js`, `advance-flow.js`, etc.) built over `web/cth-web.js`.
+
+### Recent Submodule & Frontend Extractions
+- `crates/md-server/src/routes_memory_kg.rs` — Semantic Memory & Knowledge Graph HTTP routes (`memory_kg_router`) extracted from `routes_usage_memory_kg.rs`.
+- `crates/md-server/src/worker_worktree.rs` — Git worktree finalization and preserved-worktree GC (`finalize_worker_worktree`, `gc_preserved_worktrees`) extracted from `worker_lifecycle.rs`.
+- `crates/md-pty/src/tail.rs` — UTF-8/ANSI tail-ring trimming and executable resolution (`resolve_command`, `append_tail`, `drain_valid_utf8`) extracted from `manager.rs`.
+- `crates/md-pty/src/submitter_tests.rs`, `crates/md-server/src/routes_hive_tests.rs`, `crates/md-server/src/routes_usage_memory_kg_tests.rs` — Inline unit test modules split out via `#[path = "..."]` so every Rust file in `crates/md-*/src/` stays under 1,000 lines.
+- `web/src/office-agent-policy.js` & `web/src/terminal-policy.js` (`isTerminalReport`) — Pro-view office agent row, engine allowlist, auto-open, model selection, and terminal report helpers extracted from `web/assets/index--nBMM_aP.js`.
+- `crates/md-server/src/routes_share.rs` — `/share/{id}` password/download page monogram aligned to `AD` (`Duman Office`).

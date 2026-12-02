@@ -3,17 +3,12 @@
 use crate::state::AppState;
 use axum::{
     Extension, Json, Router,
-    extract::{Path, Query, State},
+    extract::{Query, State},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use base64::Engine;
-use md_core::config::{default_data_dir, expand_tilde};
-use md_hive::{
-    kg::{self, KgIngestInput},
-    memory,
-    usage::{default_projects_root, read_agent_usage_in, read_context_tokens},
-};
+use md_core::config::expand_tilde;
+use md_hive::usage::{default_projects_root, read_agent_usage_in, read_context_tokens};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -141,20 +136,6 @@ struct TokenLimitsViewReq {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct MemoryWriteReq {
-    content: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SearchQuery {
-    q: String,
-    limit: Option<usize>,
-    wing: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct HistoryPageQuery {
     agent_id: Option<String>,
     limit: Option<usize>,
@@ -254,31 +235,6 @@ fn history_page_inner(state: &AppState, q: &HistoryPageQuery) -> Json<Value> {
         "items": slice,
         "hasMore": start > 0,
     }))
-}
-
-fn resolve_kg_root(state: &AppState) -> (PathBuf, bool) {
-    let cfg = {
-        let mut cfg_store = state.config.lock();
-        cfg_store.read()
-    };
-    let kg_obj = cfg.extra.get("knowledgeGraph").and_then(|v| v.as_object());
-    let enabled = kg_obj
-        .and_then(|o| o.get("enabled"))
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true);
-    let root = kg_obj
-        .and_then(|o| o.get("rootPath"))
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(expand_tilde)
-        .unwrap_or_else(|| {
-            cfg.harness_home
-                .as_deref()
-                .map(|h| PathBuf::from(h).join("knowledge"))
-                .unwrap_or_else(|| default_data_dir().join("knowledge"))
-        });
-    (root, enabled)
 }
 
 pub(crate) fn read_opencode_usage_for_since(
@@ -722,163 +678,10 @@ fn token_limits_view_inner(state: &AppState, req: &TokenLimitsViewReq) -> Json<V
     }))
 }
 
-async fn memory_status(State(state): State<AppState>) -> Json<Value> {
-    run_blocking_json(move || {
-        let home = state.harness_home();
-        let cfg = state.config.lock().read();
-        let enabled = cfg
-            .extra
-            .get("semanticMemory")
-            .or_else(|| cfg.extra.get("memoryEnabled"))
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true);
-        let model = cfg
-            .extra
-            .get("embeddingModel")
-            .or_else(|| cfg.extra.get("memoryModel"))
-            .and_then(|v| v.as_str());
-        let mut st = memory::memory_status(home.as_deref(), enabled, model);
-        st.available = md_pty::manager::resolve_command("mempalace").is_some();
-        st.initialized = home
-            .as_ref()
-            .is_some_and(|home| home.join("palace/chroma.sqlite3").is_file());
-        st.active = st.available && st.enabled && st.initialized;
-        if st.active && model.is_none() {
-            st.model = "minilm".into();
-        }
-        Json(serde_json::to_value(st).unwrap_or(Value::Null))
-    })
-    .await
-}
-
-async fn memory_search(State(state): State<AppState>, Query(q): Query<SearchQuery>) -> Json<Value> {
-    run_blocking_json(move || {
-        let Some(home) = state.harness_home() else {
-            return Json(json!([]));
-        };
-        let hits = memory::search_memory_scoped(&home, &q.q, q.limit.unwrap_or(20), q.wing.as_deref());
-        Json(serde_json::to_value(hits).unwrap_or(Value::Null))
-    })
-    .await
-}
-
-async fn memory_build_index(State(state): State<AppState>) -> Json<Value> {
-    run_blocking_json(move || {
-        let Some(home) = state.harness_home() else {
-            return Json(json!({ "ok": false, "error": "harnessHome is not set" }));
-        };
-        match memory::write_memory_index(&home) {
-            Ok(path) => Json(json!({ "ok": true, "path": path })),
-            Err(error) => Json(json!({ "ok": false, "error": error })),
-        }
-    })
-    .await
-}
-
-async fn memory_get_agent(
-    State(state): State<AppState>,
-    Path(agent_id): Path<String>,
-) -> Json<Value> {
-    run_blocking_json(move || {
-        let Some(home) = state.harness_home() else {
-            return Json(json!({ "ok": false, "error": "harnessHome is not set" }));
-        };
-        match memory::read_agent_memory(&home, &agent_id) {
-            Ok(content) => Json(json!({ "ok": true, "agentId": agent_id, "content": content })),
-            Err(error) => Json(json!({ "ok": false, "error": error })),
-        }
-    })
-    .await
-}
-
-async fn memory_put_agent(
-    State(state): State<AppState>,
-    Path(agent_id): Path<String>,
-    Json(req): Json<MemoryWriteReq>,
-) -> Json<Value> {
-    run_blocking_json(move || {
-        let Some(home) = state.harness_home() else {
-            return Json(json!({ "ok": false, "error": "harnessHome is not set" }));
-        };
-        let _documents = state.memory.documents.lock();
-        match memory::write_agent_memory(&home, &agent_id, &req.content) {
-            Ok(path) => Json(json!({ "ok": true, "path": path })),
-            Err(error) => Json(json!({ "ok": false, "error": error })),
-        }
-    })
-    .await
-}
-
-async fn kg_status(State(state): State<AppState>) -> Json<Value> {
-    run_blocking_json(move || {
-        let (root, enabled) = resolve_kg_root(&state);
-        Json(serde_json::to_value(kg::status(&root, enabled)).unwrap_or(Value::Null))
-    })
-    .await
-}
-
-async fn kg_list(State(state): State<AppState>) -> Json<Value> {
-    run_blocking_json(move || {
-        let (root, _) = resolve_kg_root(&state);
-        Json(serde_json::to_value(kg::list(&root)).unwrap_or(Value::Null))
-    })
-    .await
-}
-
-async fn kg_search(State(state): State<AppState>, Query(q): Query<SearchQuery>) -> Json<Value> {
-    run_blocking_json(move || {
-        let (root, _) = resolve_kg_root(&state);
-        Json(serde_json::to_value(kg::search(&root, &q.q, q.limit.unwrap_or(8))).unwrap_or(Value::Null))
-    })
-    .await
-}
-
-async fn kg_ingest(State(state): State<AppState>, Json(req): Json<KgIngestInput>) -> Json<Value> {
-    run_blocking_json(move || {
-        let (root, _) = resolve_kg_root(&state);
-        match kg::ingest(&root, req) {
-            Ok(meta) => Json(json!({ "ok": true, "docId": meta.id, "meta": meta })),
-            Err(error) => Json(json!({ "ok": false, "error": error })),
-        }
-    })
-    .await
-}
-
-async fn kg_get_doc(State(state): State<AppState>, Path(doc_id): Path<String>) -> Json<Value> {
-    run_blocking_json(move || {
-        let (root, _) = resolve_kg_root(&state);
-        match kg::get_doc(&root, &doc_id) {
-            Some((meta, text)) => Json(json!({ "ok": true, "meta": meta, "text": text })),
-            None => Json(json!({ "ok": false, "error": "not found" })),
-        }
-    })
-    .await
-}
-
-async fn kg_delete_doc(State(state): State<AppState>, Path(doc_id): Path<String>) -> Json<Value> {
-    run_blocking_json(move || {
-        let (root, _) = resolve_kg_root(&state);
-        let removed = kg::remove_doc(&root, &doc_id);
-        Json(json!({ "ok": removed }))
-    })
-    .await
-}
-
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ResolveSessionQuery {
     session_id: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct KgUploadReq {
-    file_name: String,
-    text_base64: Option<String>,
-    text: Option<String>,
-    title: Option<String>,
-    #[serde(default)]
-    tags: Vec<String>,
 }
 
 fn find_claude_session_cwd(session_id: &str) -> Option<String> {
@@ -1146,78 +949,6 @@ async fn usage_limits(
     Json(json!({ "engines": engines })).into_response()
 }
 
-async fn kg_upload(State(state): State<AppState>, Json(req): Json<KgUploadReq>) -> Json<Value> {
-    run_blocking_json(move || kg_upload_inner(&state, req)).await
-}
-
-fn kg_upload_inner(state: &AppState, req: KgUploadReq) -> Json<Value> {
-    let (root, _) = resolve_kg_root(state);
-    let safe_name: String = PathBuf::from(&req.file_name)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("upload.txt")
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let title = req
-        .title
-        .filter(|t| !t.trim().is_empty())
-        .unwrap_or_else(|| safe_name.clone());
-
-    let input = if let Some(text) = req.text {
-        KgIngestInput {
-            text: Some(text),
-            title: Some(title),
-            source: Some(safe_name),
-            tags: req.tags,
-            ..Default::default()
-        }
-    } else if let Some(b64) = req.text_base64 {
-        let raw_b64 = b64
-            .split_once(";base64,")
-            .map(|(_, rest)| rest)
-            .unwrap_or(b64.as_str())
-            .trim();
-        let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(raw_b64) else {
-            return Json(json!({ "ok": false, "error": "invalid base64 payload" }));
-        };
-        let upload_dir = root.join("uploads");
-        if let Err(e) = std::fs::create_dir_all(&upload_dir) {
-            return Json(json!({ "ok": false, "error": e.to_string() }));
-        }
-        let dest = upload_dir.join(format!("{}-{safe_name}", uuid::Uuid::new_v4().simple()));
-        if let Err(e) = std::fs::write(&dest, &bytes) {
-            return Json(json!({ "ok": false, "error": e.to_string() }));
-        }
-        let text_fallback = String::from_utf8(bytes).ok();
-        KgIngestInput {
-            src_path: if text_fallback.is_none() {
-                Some(dest.to_string_lossy().into_owned())
-            } else {
-                None
-            },
-            text: text_fallback,
-            title: Some(title),
-            source: Some(safe_name),
-            tags: req.tags,
-            ..Default::default()
-        }
-    } else {
-        return Json(json!({ "ok": false, "error": "missing text or textBase64" }));
-    };
-
-    match kg::ingest(&root, input) {
-        Ok(meta) => Json(json!({ "ok": true, "docId": meta.id, "meta": meta })),
-        Err(error) => Json(json!({ "ok": false, "error": error })),
-    }
-}
-
 pub fn usage_memory_kg_router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/history/page", get(history_page))
@@ -1233,220 +964,9 @@ pub fn usage_memory_kg_router() -> Router<AppState> {
         .route("/api/v1/telemetry/spans", get(telemetry_spans))
         .route("/api/v1/config/token-limit", post(config_set_token_limit))
         .route("/api/v1/token-limits/view", post(token_limits_view))
-        .route("/api/v1/memory/status", get(memory_status))
-        .route("/api/v1/memory/search", get(memory_search))
-        .route("/api/v1/memory/index", post(memory_build_index))
-        .route(
-            "/api/v1/memory/{agentId}",
-            get(memory_get_agent).put(memory_put_agent),
-        )
-        .route("/api/v1/kg/status", get(kg_status))
-        .route("/api/v1/kg/list", get(kg_list))
-        .route("/api/v1/kg/search", get(kg_search))
-        .route("/api/v1/kg/ingest", post(kg_ingest))
-        .route("/api/v1/kg/upload", post(kg_upload))
-        .route(
-            "/api/v1/kg/docs/{id}",
-            get(kg_get_doc).delete(kg_delete_doc),
-        )
+        .merge(crate::routes_memory_kg::memory_kg_router())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn antigravity_quota_converts_tagged_windows_and_rejects_invalid_data() {
-        let result = json!({
-            "status": "SUCCESS",
-            "command": { "name": "usage", "data": { "groups": [
-                { "name": "Gemini Models", "buckets": [
-                    { "window": "weekly", "remaining_fraction": 0.55, "reset_time": "2026-12-03T11:47:38Z" },
-                    { "window": "5h", "remaining_fraction": 0.0 },
-                    { "window": "5h", "remaining_fraction": 1.25 },
-                    { "window": "credits", "remaining_fraction": 0.2 },
-                ] },
-                { "name": "Claude and GPT models", "buckets": [
-                    { "window": "5h", "remaining_fraction": 1.0 },
-                ] },
-            ] } },
-        });
-        let windows = antigravity_quota_windows(&result.to_string().into_bytes());
-        assert_eq!(windows.len(), 3);
-        assert_eq!(windows[0]["group"], "Gemini Models");
-        assert_eq!(windows[0]["kind"], "weekly");
-        assert!((windows[0]["usedPercent"].as_f64().unwrap() - 45.0).abs() < 0.001);
-        assert_eq!(windows[0]["resetsAt"], 1796298458000_i64);
-        assert_eq!(windows[1]["usedPercent"], 100.0);
-        assert!(windows[1]["resetsAt"].is_null());
-        assert_eq!(windows[2]["group"], "Claude and GPT models");
-        assert_eq!(windows[2]["usedPercent"], 0.0);
-        assert!(antigravity_quota_windows(b"{\"status\":\"SUCCESS\",\"response\":\"response text\"}").is_empty());
-    }
-
-    #[test]
-    fn opencode_usage_respects_min_updated_ms_and_session_id() {
-        let dir = std::env::temp_dir().join(format!(
-            "md-oc-usage-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        let db_path = dir.join("opencode.db");
-        let conn = rusqlite::Connection::open(&db_path).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE session (id TEXT PRIMARY KEY, directory TEXT NOT NULL, time_updated INTEGER NOT NULL);
-             CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);",
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO session (id, directory, time_updated) VALUES (?1, ?2, ?3)",
-            rusqlite::params!["ses-old", "/tmp/acme", 1_000_000i64],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO message (id, session_id, time_created, data) VALUES (?1, ?2, ?3, ?4)",
-            rusqlite::params![
-                "m-old",
-                "ses-old",
-                1_000_000i64,
-                r#"{"role":"assistant","modelID":"m1","cost":0.1,"finish":"stop","time":{"completed":1000500},"tokens":{"input":120000,"output":500,"cache":{"read":18000,"write":0},"total":138500}}"#
-            ],
-        )
-        .unwrap();
-
-        // Fallback without session_id is blocked when session predates agent launch (`min_updated_ms`).
-        assert!(read_opencode_usage_from_db(&db_path, "/tmp/acme", None, true, Some(2_000_000)).is_none());
-        // Exact session_id still resolves if explicitly provided.
-        let (u_exact, ctx_exact) =
-            read_opencode_usage_from_db(&db_path, "/tmp/acme", Some("ses-old"), true, Some(2_000_000))
-                .unwrap();
-        assert_eq!(u_exact.input_tokens, 120_000);
-        assert_eq!(ctx_exact, Some(138_500));
-
-        // New session updated after agent start is picked up normally.
-        conn.execute(
-            "INSERT INTO session (id, directory, time_updated) VALUES (?1, ?2, ?3)",
-            rusqlite::params!["ses-new", "/tmp/acme", 2_005_000i64],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO message (id, session_id, time_created, data) VALUES (?1, ?2, ?3, ?4)",
-            rusqlite::params![
-                "m-new",
-                "ses-new",
-                2_005_000i64,
-                r#"{"role":"assistant","modelID":"m2","cost":0.01,"finish":"stop","time":{"completed":2005500},"tokens":{"input":400,"output":50,"total":450}}"#
-            ],
-        )
-        .unwrap();
-        // Mid-stream incomplete step must not overwrite completed context tokens.
-        conn.execute(
-            "INSERT INTO message (id, session_id, time_created, data) VALUES (?1, ?2, ?3, ?4)",
-            rusqlite::params![
-                "m-streaming",
-                "ses-new",
-                2_006_000i64,
-                r#"{"role":"assistant","modelID":"m2","tokens":{"input":12,"output":0,"total":12}}"#
-            ],
-        )
-        .unwrap();
-        let (u_new, ctx_new) =
-            read_opencode_usage_from_db(&db_path, "/tmp/acme", None, true, Some(2_000_000))
-                .unwrap();
-        assert_eq!(u_new.input_tokens, 412);
-        assert_eq!(ctx_new, Some(450));
-
-        let models_path = dir.join("models.json");
-        std::fs::write(
-            &models_path,
-            serde_json::json!({
-                "opencode": {
-                    "models": {
-                        "hy4-flash-free": { "limit": { "context": 1_048_576, "output": 65_536 } },
-                        "kimi-k2.5-free": { "limit": { "context": 262_144, "output": 262_144 } }
-                    }
-                }
-            })
-            .to_string(),
-        )
-        .unwrap();
-        assert_eq!(
-            opencode_model_context_limit_from_path(&models_path, Some("opencode"), "hy4-flash-free"),
-            1_048_576
-        );
-        assert_eq!(
-            opencode_model_context_limit_from_path(&models_path, None, "kimi-k2.5-free"),
-            262_144
-        );
-        assert_eq!(
-            opencode_model_context_limit_from_path(&models_path, None, "unknown-model"),
-            200_000
-        );
-
-        // OpenCode 2.4.2 session_v2 + session_message support.
-        conn.execute_batch(
-            "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT NOT NULL, model TEXT, time_updated INTEGER NOT NULL);
-             CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, type TEXT NOT NULL, seq INTEGER NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);",
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO session_v2 (id, directory, model, time_updated) VALUES (?1, ?2, ?3, ?4)",
-            rusqlite::params![
-                "ses-v2",
-                "/tmp/acme",
-                r#"{"id":"hy4-flash-free","providerID":"opencode"}"#,
-                2_020_000i64
-            ],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO session_message (id, session_id, type, seq, time_created, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            rusqlite::params![
-                "mv2-1",
-                "ses-v2",
-                "assistant",
-                1i64,
-                2_020_000i64,
-                r#"{"time":{"created":2020000,"completed":2020500},"model":{"id":"hy4-flash-free","providerID":"opencode"},"finish":"stop","cost":0,"tokens":{"input":1000,"output":200,"reasoning":50,"cache":{"read":50000,"write":0}}}"#
-            ],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO session_message (id, session_id, type, seq, time_created, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            rusqlite::params![
-                "mv2-streaming",
-                "ses-v2",
-                "assistant",
-                2i64,
-                2_021_000i64,
-                r#"{"time":{"created":2021000},"model":{"id":"hy4-flash-free","providerID":"opencode"},"tokens":{"input":10,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}"#
-            ],
-        )
-        .unwrap();
-        let (u_v2, ctx_v2) =
-            read_opencode_usage_from_db(&db_path, "/tmp/acme", None, true, Some(2_000_000))
-                .unwrap();
-        assert_eq!(u_v2.model.as_deref(), Some("hy4-flash-free"));
-        assert_eq!(u_v2.cache_read_tokens, 50_000);
-        assert_eq!(ctx_v2, Some(51_250));
-
-        // Claimed sessions must be excluded from cwd fallback for sibling agents.
-        let mut excluded = std::collections::HashSet::new();
-        excluded.insert("ses-v2".to_string());
-        let (picked_id, _, _) = read_opencode_usage_from_db_excluding(
-            &db_path,
-            "/tmp/acme",
-            None,
-            true,
-            Some(2_000_000),
-            &excluded,
-        )
-        .unwrap();
-        assert_eq!(picked_id, "ses-new");
-
-        std::fs::remove_dir_all(&dir).ok();
-    }
-}
+#[path = "routes_usage_memory_kg_tests.rs"]
+mod tests;

@@ -129,7 +129,16 @@ import {
   isDarkBackground,
   createPtyResizeCoalescer,
   cliMissingAction,
+  isTerminalReport,
 } from "../src/terminal-policy.js";
+import {
+  VM_ENGINES,
+  isVmEngine,
+  shouldAutoOpenHive,
+  rowIsDown,
+  startedRowPatch,
+  createModelSelectionHelpers,
+} from "../src/office-agent-policy.js";
 import { createStandingContextHelpers } from "../src/standing-context.js";
 import {
   SMALL_WINDOW_TOKENS,
@@ -1511,35 +1520,6 @@ function stopMockLoop() {
     interval = null;
   }
 }
-function shouldAutoOpenHive(cfg) {
-  return cfg.onboardingComplete && cfg.openLastHiveOnLaunch === true && typeof cfg.harnessHome === "string" && cfg.harnessHome.trim() !== "";
-}
-function rowIsDown(a) {
-  return a.sleeping === true || !a.ptyId || !!a.exit;
-}
-function startedRowPatch(a, rec) {
-  if (!rowIsDown(a)) return null;
-  return {
-    ptyId: rec.ptyId ?? rec.id,
-    exit: void 0,
-    sleeping: false,
-    waking: false,
-    neverStarted: void 0,
-    archived: false,
-    status: "idle",
-    action: "starting up",
-    recentTextTs: Date.now(),
-    ...rec.command ? { command: rec.command } : {},
-    ...rec.model ? { model: rec.model } : {},
-    ...rec.provider ? { provider: rec.provider } : {},
-    ...rec.cwd ? { cwd: rec.cwd } : {},
-    ...rec.worktreePath ? { worktreePath: rec.worktreePath } : {}
-  };
-}
-const VM_ENGINES = ["claude", "codex", "antigravity", "grok", "opencode"];
-function isVmEngine(v2) {
-  return typeof v2 === "string" && VM_ENGINES.includes(v2);
-}
 const SPAWN_ENV_NAMES = [
   "AGENT_ID",
   "AGENT_NAME",
@@ -1829,19 +1809,17 @@ if (typeof window !== "undefined") {
   void refreshModelCatalog();
   window.addEventListener("focus", () => { void refreshModelCatalog(); });
 }
-function modelWord(provider, model) {
-  return modelLabel(provider, model, catalogProviders());
-}
-function agentModels(provider) {
-  const resolved = provider && provider !== "custom" ? provider : Object.keys(catalogProviders())[0] || "";
-  return modelsForProvider(resolved);
-}
-const OFFICE_PROVIDER_PRESETS = AGENT_PROVIDER_PRESETS.filter((preset) => isVmEngine(preset.id));
-function modelProvidersForAgent(isGod = false) {
-  return AGENT_PROVIDER_PRESETS.filter(
-    (preset) => preset.supportsModel && (!isGod || preset.canReceiveInbox)
-  );
-}
+const {
+  OFFICE_PROVIDER_PRESETS,
+  modelWord,
+  agentModels,
+  modelProvidersForAgent,
+} = createModelSelectionHelpers({
+  AGENT_PROVIDER_PRESETS,
+  catalogProviders,
+  modelsForProvider,
+  modelLabel,
+});
 const decodeProviderModel = (value) => decodeProviderModelBase(value, AGENT_PROVIDER_PRESETS);
 const {
   buildSpawnCommand,
@@ -1858,9 +1836,6 @@ const {
   inferAgentProvider,
   tokenizeCommand,
 });
-function isTerminalReport(data) {
-  return /^(?:\x1b\[(?:[?>=]?[0-9;:]*[cn]|[0-9]+;[0-9]+R|\?[0-9;]*u|[IO])|\x1b\](?:4|10|11);[^\x07]*(?:\x07|\x1b\\))$/.test(data);
-}
 var xterm = { exports: {} };
 (function(module, exports) {
   !function(e, t2) {

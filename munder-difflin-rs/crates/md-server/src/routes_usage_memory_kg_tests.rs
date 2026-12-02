@@ -1,0 +1,196 @@
+use super::*;
+
+#[test]
+fn antigravity_quota_converts_tagged_windows_and_rejects_invalid_data() {
+    let result = json!({
+        "status": "SUCCESS",
+        "command": { "name": "usage", "data": { "groups": [
+            { "name": "Gemini Models", "buckets": [
+                { "window": "weekly", "remaining_fraction": 0.55, "reset_time": "2026-12-03T11:47:38Z" },
+                { "window": "5h", "remaining_fraction": 0.0 },
+                { "window": "5h", "remaining_fraction": 1.25 },
+                { "window": "credits", "remaining_fraction": 0.2 },
+            ] },
+            { "name": "Claude and GPT models", "buckets": [
+                { "window": "5h", "remaining_fraction": 1.0 },
+            ] },
+        ] } },
+    });
+    let windows = antigravity_quota_windows(&result.to_string().into_bytes());
+    assert_eq!(windows.len(), 3);
+    assert_eq!(windows[0]["group"], "Gemini Models");
+    assert_eq!(windows[0]["kind"], "weekly");
+    assert!((windows[0]["usedPercent"].as_f64().unwrap() - 45.0).abs() < 0.001);
+    assert_eq!(windows[0]["resetsAt"], 1796298458000_i64);
+    assert_eq!(windows[1]["usedPercent"], 100.0);
+    assert!(windows[1]["resetsAt"].is_null());
+    assert_eq!(windows[2]["group"], "Claude and GPT models");
+    assert_eq!(windows[2]["usedPercent"], 0.0);
+    assert!(antigravity_quota_windows(b"{\"status\":\"SUCCESS\",\"response\":\"response text\"}").is_empty());
+}
+
+#[test]
+fn opencode_usage_respects_min_updated_ms_and_session_id() {
+    let dir = std::env::temp_dir().join(format!(
+        "md-oc-usage-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join("opencode.db");
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE session (id TEXT PRIMARY KEY, directory TEXT NOT NULL, time_updated INTEGER NOT NULL);
+         CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);",
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO session (id, directory, time_updated) VALUES (?1, ?2, ?3)",
+        rusqlite::params!["ses-old", "/tmp/acme", 1_000_000i64],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO message (id, session_id, time_created, data) VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![
+            "m-old",
+            "ses-old",
+            1_000_000i64,
+            r#"{"role":"assistant","modelID":"m1","cost":0.1,"finish":"stop","time":{"completed":1000500},"tokens":{"input":120000,"output":500,"cache":{"read":18000,"write":0},"total":138500}}"#
+        ],
+    )
+    .unwrap();
+
+    // Fallback without session_id is blocked when session predates agent launch (`min_updated_ms`).
+    assert!(read_opencode_usage_from_db(&db_path, "/tmp/acme", None, true, Some(2_000_000)).is_none());
+    // Exact session_id still resolves if explicitly provided.
+    let (u_exact, ctx_exact) =
+        read_opencode_usage_from_db(&db_path, "/tmp/acme", Some("ses-old"), true, Some(2_000_000))
+            .unwrap();
+    assert_eq!(u_exact.input_tokens, 120_000);
+    assert_eq!(ctx_exact, Some(138_500));
+
+    // New session updated after agent start is picked up normally.
+    conn.execute(
+        "INSERT INTO session (id, directory, time_updated) VALUES (?1, ?2, ?3)",
+        rusqlite::params!["ses-new", "/tmp/acme", 2_005_000i64],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO message (id, session_id, time_created, data) VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![
+            "m-new",
+            "ses-new",
+            2_005_000i64,
+            r#"{"role":"assistant","modelID":"m2","cost":0.01,"finish":"stop","time":{"completed":2005500},"tokens":{"input":400,"output":50,"total":450}}"#
+        ],
+    )
+    .unwrap();
+    // Mid-stream incomplete step must not overwrite completed context tokens.
+    conn.execute(
+        "INSERT INTO message (id, session_id, time_created, data) VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![
+            "m-streaming",
+            "ses-new",
+            2_006_000i64,
+            r#"{"role":"assistant","modelID":"m2","tokens":{"input":12,"output":0,"total":12}}"#
+        ],
+    )
+    .unwrap();
+    let (u_new, ctx_new) =
+        read_opencode_usage_from_db(&db_path, "/tmp/acme", None, true, Some(2_000_000))
+            .unwrap();
+    assert_eq!(u_new.input_tokens, 412);
+    assert_eq!(ctx_new, Some(450));
+
+    let models_path = dir.join("models.json");
+    std::fs::write(
+        &models_path,
+        serde_json::json!({
+            "opencode": {
+                "models": {
+                    "hy4-flash-free": { "limit": { "context": 1_048_576, "output": 65_536 } },
+                    "kimi-k2.5-free": { "limit": { "context": 262_144, "output": 262_144 } }
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        opencode_model_context_limit_from_path(&models_path, Some("opencode"), "hy4-flash-free"),
+        1_048_576
+    );
+    assert_eq!(
+        opencode_model_context_limit_from_path(&models_path, None, "kimi-k2.5-free"),
+        262_144
+    );
+    assert_eq!(
+        opencode_model_context_limit_from_path(&models_path, None, "unknown-model"),
+        200_000
+    );
+
+    // OpenCode 2.4.2 session_v2 + session_message support.
+    conn.execute_batch(
+        "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT NOT NULL, model TEXT, time_updated INTEGER NOT NULL);
+         CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, type TEXT NOT NULL, seq INTEGER NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);",
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO session_v2 (id, directory, model, time_updated) VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![
+            "ses-v2",
+            "/tmp/acme",
+            r#"{"id":"hy4-flash-free","providerID":"opencode"}"#,
+            2_020_000i64
+        ],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO session_message (id, session_id, type, seq, time_created, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        rusqlite::params![
+            "mv2-1",
+            "ses-v2",
+            "assistant",
+            1i64,
+            2_020_000i64,
+            r#"{"time":{"created":2020000,"completed":2020500},"model":{"id":"hy4-flash-free","providerID":"opencode"},"finish":"stop","cost":0,"tokens":{"input":1000,"output":200,"reasoning":50,"cache":{"read":50000,"write":0}}}"#
+        ],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO session_message (id, session_id, type, seq, time_created, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        rusqlite::params![
+            "mv2-streaming",
+            "ses-v2",
+            "assistant",
+            2i64,
+            2_021_000i64,
+            r#"{"time":{"created":2021000},"model":{"id":"hy4-flash-free","providerID":"opencode"},"tokens":{"input":10,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}"#
+        ],
+    )
+    .unwrap();
+    let (u_v2, ctx_v2) =
+        read_opencode_usage_from_db(&db_path, "/tmp/acme", None, true, Some(2_000_000))
+            .unwrap();
+    assert_eq!(u_v2.model.as_deref(), Some("hy4-flash-free"));
+    assert_eq!(u_v2.cache_read_tokens, 50_000);
+    assert_eq!(ctx_v2, Some(51_250));
+
+    // Claimed sessions must be excluded from cwd fallback for sibling agents.
+    let mut excluded = std::collections::HashSet::new();
+    excluded.insert("ses-v2".to_string());
+    let (picked_id, _, _) = read_opencode_usage_from_db_excluding(
+        &db_path,
+        "/tmp/acme",
+        None,
+        true,
+        Some(2_000_000),
+        &excluded,
+    )
+    .unwrap();
+    assert_eq!(picked_id, "ses-new");
+
+    std::fs::remove_dir_all(&dir).ok();
+}

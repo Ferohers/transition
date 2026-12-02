@@ -610,7 +610,7 @@ async fn download(state: &AppState, id: &str, password: Option<&str>, html: bool
 <title>{name_html} &middot; Shared file</title>
 <style>{SHARE_PAGE_CSS}</style></head>
 <body><main class="card">
-<div class="kicker"><span class="badge" aria-hidden="true">MD</span><span>SHARED FILE</span></div>
+<div class="kicker"><span class="badge" aria-hidden="true">AD</span><span>SHARED FILE</span></div>
 <div><h1>Download shared file</h1><p class="lead">Enter the share password provided by the sender to download this file.</p></div>
 <div class="file-tile">
   <div class="file-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></div>
@@ -641,7 +641,7 @@ async fn download(state: &AppState, id: &str, password: Option<&str>, html: bool
 <title>Shared file unavailable</title>
 <style>{SHARE_PAGE_CSS}</style></head>
 <body><main class="card">
-<div class="kicker"><span class="badge badge-muted" aria-hidden="true">MD</span><span>SHARED FILE</span></div>
+<div class="kicker"><span class="badge badge-muted" aria-hidden="true">AD</span><span>SHARED FILE</span></div>
 <div><h1>Shared file unavailable</h1><p class="lead">This link may have expired, been revoked by the owner, or cleared when the server restarted.</p></div>
 </main></body></html>"#
             );

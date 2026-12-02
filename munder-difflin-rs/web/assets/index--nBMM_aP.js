@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./ui-CyUfM8WT.js","./index-ChdtDDPz.js","./ui-J-tJ2CZk.css","./SpriteEditor-suP0z23y.js","./portraitArt-B3eZ2mvW.js","./global-DYy7uepk.js","./global-BTapEx7T.css","./glyph-CD_xZXfA.js","./glyph-CD_xZXfA.js","./glyph-DG09yusb.css","./lookArt-BobBg7Xf.js","./themeCatalog-CVKmJPh3.js","./agent-Dzq047OD.js","./OfficeFloor-B_pXRTlb.js","./StationFloor-C8oG0qID.js","./WorkbenchPreview-BIS60-au.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./ui-CyUfM8WT.js","./index-ChdtDDPz.js","./ui-J-tJ2CZk.css","./SpriteEditor-suP0z23y.js","./portraitArt-B3eZ2mvW.js","./global-DYy7uepk.js","./global-BTapEx7T.css","./glyph-CD_xZXfA.js",null,null,"./lookArt-BobBg7Xf.js","./themeCatalog-CVKmJPh3.js","./agent-Dzq047OD.js","./OfficeFloor-B_pXRTlb.js","./StationFloor-C8oG0qID.js","./WorkbenchPreview-BIS60-au.js"])))=>i.map(i=>d[i]).filter(Boolean);
 import { n as reactExports, v as warnOnce, b as getDefaults, m as keysFromSelector, e as getI18n, k as isString, w as warn, f as isObject$2, u as unescape, I as I18nContext, l as jsxRuntimeExports, t as useTranslation, h as hasSavedLanguage, p as setLanguage, O as OFFERED_LANGUAGES, j as isRtlLanguage, i as instance, _ as __vitePreload, o as resolveGodName, s as setGodName, r as reactDomExports, W as We$2, g as getDefaultExportFromCjs, L as LANGUAGES, x as writeToUs, a as createRoot } from "./index-ChdtDDPz.js";
 import { aA as ProIcon, e as Btn, dx as setAppSkin, eb as useStore, A as AGENT_PROVIDER_PRESETS, cn as modelCatalog, co as modelLabel, da as providerPreset, bx as configuredCommandServes, bW as inferAgentProvider, dV as tokenizeCommand, ek as windowPathOf, cT as parseCloudPath, k as CLOUD_PATH_PREFIX, d6 as proToast, ap as OFFICE_WINDOW, ck as looksLikeCloudPath, cS as ownerOfPath, bn as clearCommandForProvider, bv as compactionCommandForProvider, dr as sanitizeSwitchClear, v as DEFAULT_CONTEXT_TRIGGER, y as DEFAULT_WEBHOOK_SCHEMA, w as DEFAULT_TRIGGER_MODE, d0 as preferredAgentRole, c1 as isDurableRole, di as remoteControlCommandForProvider, dR as tailMatches, cb as isSteer, d8 as promptTail, c4 as isInboxNudge, eh as wakesReceiver, bV as inboxNudgeText, eg as wakeOptionsFor, u as DEFAULT_CHARACTER, b_ as isCompactionCommand, b9 as agentExitOf, ak as OFFICE_CAST, dn as roleForHiveSpawn, c3 as isHandoffRequest, bp as cloudOfficeMachine, ef as wakeCloudOffice, bh as bridgeOf, d_ as useAppSkin, r as CodeBox, cp as monoInputStyle$1, bX as inputStyle$3, q as Cobweb, aU as Spider, U as Ghost, ea as useSeason, a4 as Ignite, e4 as useLitMic, d7 as promptOnScreen, e9 as useScreenRead, bb as appSkin, ca as isPresetAvatarId, bz as customAvatarId, db as randomRecipe, av as PRESET_COUNT, d4 as presetRecipe, aW as SpritePortrait, d1 as presetAvatarId, f as CAST_BY_NAME, bf as bodiesOf, ac as LOOK_PARTS, cW as pickBody, dB as setColour, cX as pickPreset, dl as resolveLook, bB as draftToLook, c$ as portraitPlan, at as PORTRAIT_H, au as PORTRAIT_W, ed as useThemeLooks, dI as startDraft, bJ as floorLookOf, bZ as isClaudeProvider, el as withLook, bN as forgetAgentConnections, aw as Panel, o as Chip$2, aK as STATUS_TONE$1, bM as fmtWhen, b0 as TRIGGER_MODES, e1 as useCloudOffices, l as CONTEXT_MESSAGE_MAX, aL as SWITCH_CLEAR_MAX_MS, aM as SWITCH_CLEAR_MIN_MS, aQ as Seg$1, aZ as Switch, bs as cloudPath, j as CLOUD_DATA_ROOT, dW as triggerHistoryVisible, dc as readCloudOffices, a9 as LOGIN_ENGINE_NAMES, E as ENGINE_MONOGRAM, ec as useTechnical, F as ENGINE_NAME$2, b7 as actionWords, dG as splitRestorable, e3 as useKitOn, bS as hireQueueProgress, c8 as isPackTheme, b6 as WebTick, d as BooCopied, dD as settle, cr as namedAgentId, aV as SpiderDrop, cJ as onCloudOfficesChange, br as cloudOfficesNow, N as Field$1, aY as StatusDot$1, aT as Sheet, p as CloseX, cQ as orchestratorDefaultLook, ar as OWN_OFFICE_THEMES, n as Card$3, P as FogWrap, aR as SelectBox, d$ as useArmed, c as BatBurst, dy as setAudience, cZ as portraitBox, bH as float, cV as pathTail, ax as PeekGhost, cd as joinCommandLine, bt as cloudPtyIdFor, aj as Notice$3, dz as setCloudOfficeRestarting, a$ as TOKEN_PERIODS, dA as setCloudTokenLimit, cj as lookForOlderOffice, bd as askOffice, s as ConfirmDialog, cv as officeAgentOf, e5 as useNameFor, cA as officeOrchestrator, am as OFFICE_ORCHESTRATOR_ID, a as Bar$1, aS as SetupEmpty, a5 as Kv, cz as officeNameFor, e6 as useOfficeAgents, cE as officeTargets, z as Draft, b3 as WEBHOOK_AUTHS, x as DEFAULT_WEBHOOK_GUARDRAILS, dZ as useAgentById, aP as SectionH, ay as Portrait, O as FilterChip, ab as LOGIN_TERMINAL_SETUP, aa as LOGIN_TERMINAL_CHOSEN, d9 as protoBehind, cc as isTempAgentId, c5 as isMachinePart, ej as watchCloudOffices, dJ as statusColor$1, dK as statusTint, dF as spawnCloudAgent, cx as officeFaceOf, dg as reconnectCloudOffice, bE as exitWordKey, bC as exitPaint, t as CountBadge, J as ExitDot, bD as exitTint, az as PotionBubbles, dj as reopenableArchived, h as CHORD_HINT, bo as closeCloudTerminal, cO as openCloudTerminal, a2 as IconBtn, cw as officeAtWork, aO as SearchBox, C as CARD_GRID_COLUMNS, bw as completed, e8 as useScreenOffice, cs as noSubscribe, du as sendAnywayOf, c9 as isPersonAddress, bI as floorActionWord, al as OFFICE_INBOX_THINKING, dO as subscribeAvatars, be as avatarsVersion, cl as mergeSent, ci as lastAnswerAt, dw as sendsAnswered, bA as dayOf$3, cR as ownSubject, bG as filePathsIn, dS as taskIdsIn, bF as fileLabel, ce as keepMessages, cg as keepTyped, cf as keepSaid, dp as saidLines, aD as RingBox, bL as fmtK, ah as Meter, bY as isBuiltinCharacter, d3 as presetIndexOf, bP as halloween, bc as arcRise, aX as StatusChip$1, dE as shownRole, dY as usd, bU as idleWeb, a3 as IdleWeb, dT as textareaStyle$2, b2 as Tabs, d5 as proChordFor, cD as officeStartLine, cy as officeLineWords, cB as officeProgram, aJ as START_ARG_MAX, aI as START_ARGS_MAX, dq as sameWords$2, bk as cancelHeldOf, dv as sendHeldNowOf, e7 as useOfficeAtWork, aN as ScreenOfficeContext, cC as officeScreenAgent, ae as MANIFEST_FILE, e2 as useEscapeToClose, dL as stillPending, dU as threadRows, $ as IDLE_WEB_MS, cH as officeThemeForHive, c6 as isOwnBuiltInTheme, aG as SEASONS, ad as LanternMark, ct as normalizeSeason, aC as Rattled, b4 as WEBHOOK_SOURCES, T as GITHUB_WEBHOOK_EVENTS, aE as Row$4, dk as resetCloudLogin, bm as checkCloudLogin, cN as openCloudLoginTermsLink, cM as openCloudLoginTerminal, dH as startCloudLogin, bj as cancelCloudLogin, cL as openCloudLoginLink, dN as submitCloudLoginCode, ba as answerCloudLoginTerms, e0 as useBoxCover, dh as refused, cF as officeThemeBaseOf, cu as offeredOfficeThemes, c0 as isCustomOfficeTheme, bu as codeThemePicked, bg as boxCovered, cI as onBoxCover, cK as onCodeThemePicked, aB as ProToastHost, bT as ideAgentsOf, c2 as isEditable, dt as selectedAgent, bK as floorOfficeTheme, dC as setSeason, b as Bat } from "./ui-CyUfM8WT.js";
 import { j as isImagePath, i as ideChordOpens, f as coveredAboveIde, v as useRtl, u as useAppTheme, z as xtermTheme, a as Icon, C as CommitGraph, M as MarkdownPreview, o as officeNameKey, r as useResolvedGodName, s as setAppTheme, d as appTheme, O as OWN_FRAME, x as windowBarRef, t as toggleAppTheme, h as installIdeShortcut, g as ideUnsaved, q as useDirectionSync, e as applyOfficeFloorTheme, b as IdePanel, k as onWindowBars, y as windowBarsMounted, w as windowBandRef, l as startWindowControls } from "./global-DYy7uepk.js";
@@ -121164,7 +121164,7 @@ function GroqFields({ shared, config: config2 }) {
       Field$1,
       {
         label: hasGroqKey ? `${t2("settings.voice.groqKey")} ${t2("aiEngines.setCheck")}` : t2("settings.voice.groqKey"),
-        hint: hasGroqKey ? t2("pro.puck.keyOk") : t2("pro.puck.keyMissing"),
+        hint: hasGroqKey ? t2("settings.transcribe.keyOk", "Groq key on file.") : t2("settings.transcribe.keyMissing", "No Groq key. Groq is used only when no model on this machine can run, or when you pick it."),
         children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-groq-key-entry": true, style: { display: "flex", gap: 8, alignItems: "center", maxWidth: 480 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
           "input",
           {
@@ -121176,7 +121176,7 @@ function GroqFields({ shared, config: config2 }) {
               if (isComposingKey(e)) return;
               if (e.key === "Enter") e.preventDefault();
             },
-            placeholder: waitingKey && !draft ? t2("pro.puck.keyWaiting") : hasGroqKey ? t2("aiEngines.keyStoredPlaceholder") : t2("settings.voice.groqPlaceholder"),
+            placeholder: waitingKey && !draft ? t2("settings.transcribe.keyWaiting", "Key typed, saved when you press Save") : hasGroqKey ? t2("aiEngines.keyStoredPlaceholder") : t2("settings.voice.groqPlaceholder"),
             "aria-label": t2("settings.voice.groqKey"),
             style: { ...inputStyle$3, flex: 1, minWidth: 0 }
           }
@@ -121258,7 +121258,7 @@ function VocabularyLines({ shared }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, { label: t2("settings.transcribe.vocabulary"), info: t2("settings.transcribe.vocabularyDesc", { count: SHIPPED_VOCABULARY.length }), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Toggle, { on: cfg.defaultVocabulary, label: t2("settings.transcribe.vocabulary"), onChange: (next) => save({ defaultVocabulary: next }) }) }),
     cfg.defaultVocabulary && /* @__PURE__ */ jsxRuntimeExports.jsx(DefaultWords, { shared }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs(Line$2, { label: t2("settings.transcribe.customWords"), info: t2("pro.puck.customWordsInfo"), stack: true, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs(Line$2, { label: t2("settings.transcribe.customWords"), info: t2("settings.transcribe.customWordsInfo", "Names and words the engines should spell your way, one per line."), stack: true, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "textarea",
         {
@@ -121284,13 +121284,13 @@ function DefaultWords({ shared }) {
   const hidden = reactExports.useMemo(() => new Set(cfg.hiddenDefaults.map((w2) => w2.toLowerCase())), [cfg.hiddenDefaults]);
   const shown2 = SHIPPED_VOCABULARY.filter((w2) => !hidden.has(w2.toLowerCase()));
   const removed = SHIPPED_VOCABULARY.length - shown2.length;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(Line$2, { label: t2("pro.puck.defaultWords"), info: t2("pro.puck.defaultWordsInfo"), stack: true, children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(Line$2, { label: t2("settings.transcribe.defaultWords", "Default words"), info: t2("settings.transcribe.defaultWordsInfo", "Shipped with the app, most said first. Remove any you never say; your own words always come first."), stack: true, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexWrap: "wrap", gap: 4, maxHeight: 132, overflowY: "auto" }, "data-transcribe-default-words": true, children: shown2.map((w2) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
       Chip$2,
       {
         tone: "outline",
-        title: t2("pro.puck.defaultTag"),
-        ariaLabel: t2("pro.puck.removeWord", { word: w2 }),
+        title: t2("settings.transcribe.defaultTag", "default"),
+        ariaLabel: t2("settings.transcribe.removeWord", { word: w2, defaultValue: `Remove ${w2}` }),
         onClick: () => {
           void save({ hiddenDefaults: [...cfg.hiddenDefaults, w2] });
         },
@@ -121303,7 +121303,7 @@ function DefaultWords({ shared }) {
     )) }),
     removed > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", onClick: () => {
       void save({ hiddenDefaults: [] });
-    }, dataAttrs: { "data-transcribe-restore-words": String(removed) }, children: t2("pro.puck.restoreWords", { count: removed }) })
+    }, dataAttrs: { "data-transcribe-restore-words": String(removed) }, children: t2("settings.transcribe.restoreWords", { count: removed, defaultValue: `Put back ${removed} removed` }) })
   ] });
 }
 function useMeetingFacts() {
@@ -143321,12 +143321,6 @@ function ProShell({
   const [settingsSection, setSettingsSection] = reactExports.useState(void 0);
   const agents = useStore((s) => s.agents);
   const selectAgent = useStore((s) => s.select);
-  reactExports.useEffect(() => {
-    void window.cth.puckAdmit?.(true);
-    return () => {
-      void window.cth.puckAdmit?.(false);
-    };
-  }, []);
   const audience = config2?.audience;
   const { recovering, remaining, skippable, skip } = useBootRecovery(config2 ? config2.onboardingComplete === true : void 0);
   reactExports.useEffect(() => {

@@ -167,6 +167,27 @@ export function filterAdvanceItems(items, query, fieldsFn) {
   );
 }
 
+/**
+ * Compute a structural fingerprint of a flow health snapshot while ignoring
+ * volatile polling timestamps (`generatedAtMs`, `updatedAtMs`), so unchanged
+ * background polls and WS heartbeats do not force DOM re-renders.
+ */
+export function snapshotFingerprint(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object') return 'null';
+  const nodes = Array.isArray(snapshot.nodes)
+    ? snapshot.nodes.map((n) => [n.id, n.level, n.reason, n.metrics ?? null])
+    : [];
+  const traces = Array.isArray(snapshot.traces)
+    ? snapshot.traces.map((tr) => [
+        tr.traceId,
+        tr.updatedAtMs || tr.createdAtMs || 0,
+        Array.isArray(tr.hops) ? tr.hops.map((h) => [h.stage, h.status, h.detail || '']) : [],
+      ])
+    : [];
+  const policies = Array.isArray(snapshot.policyActions) ? snapshot.policyActions.length : 0;
+  return JSON.stringify([snapshot.overall || 'green', !!snapshot.godHealthy, nodes, traces, policies]);
+}
+
 function resolveCssTokens() {
   const cs = typeof getComputedStyle === 'function'
     ? getComputedStyle(document.documentElement)

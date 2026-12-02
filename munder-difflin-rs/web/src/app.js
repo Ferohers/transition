@@ -7,10 +7,12 @@ import { createDiagnosticsStore } from './diagnostics-store.js';
 import { attachQueueGuard } from './queue-guard.js';
 
 function boot() {
-  const store = createDiagnosticsStore();
+  if (window.__mdAdvanceStoreStarted) return;
+  const store = window.__mdAdvanceStore || createDiagnosticsStore();
+  window.__mdAdvanceStore = store;
+  window.__mdAdvanceStoreStarted = true;
   attachQueueGuard(store);
   store.start();
-  window.__mdAdvanceStore = store;
 }
 
 if (document.readyState === 'loading') {

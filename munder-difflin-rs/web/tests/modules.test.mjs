@@ -110,6 +110,7 @@ import {
   installedProviderLabels,
   mcpEffectiveEnabled,
   normalizeSkillEntry,
+  snapshotFingerprint,
 } from '../src/advance-flow.js';
 
 test('provider-capabilities drives mid-turn and force-compact from backend list', () => {
@@ -601,6 +602,33 @@ test('advance-flow layout, hit-testing, hop stage mapping, and PRO_SCREENS integ
       path: '/tmp/skills/custom-skill',
     },
   );
+
+  const fpA = snapshotFingerprint({
+    overall: 'green',
+    godHealthy: true,
+    generatedAtMs: 1000,
+    nodes: [{ id: 'server_storage', level: 'green', reason: 'ok', updatedAtMs: 1000 }],
+    traces: [],
+    policyActions: [],
+  });
+  const fpB = snapshotFingerprint({
+    overall: 'green',
+    godHealthy: true,
+    generatedAtMs: 9999,
+    nodes: [{ id: 'server_storage', level: 'green', reason: 'ok', updatedAtMs: 9999 }],
+    traces: [],
+    policyActions: [],
+  });
+  const fpC = snapshotFingerprint({
+    overall: 'yellow',
+    godHealthy: true,
+    generatedAtMs: 9999,
+    nodes: [{ id: 'server_storage', level: 'yellow', reason: 'warn', updatedAtMs: 9999 }],
+    traces: [],
+    policyActions: [],
+  });
+  assert.equal(fpA, fpB);
+  assert.notEqual(fpA, fpC);
 });
 
 

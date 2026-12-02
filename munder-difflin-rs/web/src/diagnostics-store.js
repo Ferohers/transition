@@ -18,6 +18,7 @@ import {
   pruneLogs,
   subscribeFlowHealth,
 } from './api-client.js';
+import { snapshotFingerprint } from './advance-flow.js';
 
 export function createDiagnosticsStore() {
   const state = {
@@ -43,6 +44,38 @@ export function createDiagnosticsStore() {
   const listeners = new Set();
   let pollTimer = null;
   let unsubscribeWs = null;
+  let inFlightPoll = false;
+
+  function applyFlowSnapshot(flow) {
+    if (!flow || typeof flow !== 'object') return false;
+    const prevSig = snapshotFingerprint(state.snapshot);
+    const nextSig = snapshotFingerprint(flow);
+    state.snapshot = flow;
+    state.error = null;
+    if (!state.selectedNodeId && Array.isArray(flow.nodes) && flow.nodes.length > 0) {
+      const unhealthy = flow.nodes.find((n) => n.level !== 'green');
+      state.selectedNodeId = (unhealthy || flow.nodes[0]).id;
+    }
+    if (!state.selectedTraceId && Array.isArray(flow.traces) && flow.traces.length > 0) {
+      state.selectedTraceId = flow.traces[flow.traces.length - 1].traceId;
+    }
+    return prevSig !== nextSig;
+  }
+
+  async function pollFlowQuiet() {
+    if (inFlightPoll || state.loading) return;
+    inFlightPoll = true;
+    try {
+      const flow = await getFlowHealth();
+      if (applyFlowSnapshot(flow)) {
+        emit();
+      }
+    } catch {
+      // Passive fallback poll stays silent if server is momentarily busy.
+    } finally {
+      inFlightPoll = false;
+    }
+  }
 
   function emit() {
     for (const fn of listeners) {
@@ -66,7 +99,7 @@ export function createDiagnosticsStore() {
         getSkills().catch(() => state.skills),
         getMcpBuiltins().catch(() => null),
       ]);
-      state.snapshot = flow;
+      applyFlowSnapshot(flow);
       state.providers = prov;
       if (roster && Array.isArray(roster.agents)) {
         state.rosterAgents = roster.agents.filter((a) => !a.archived);
@@ -82,13 +115,6 @@ export function createDiagnosticsStore() {
       if (Array.isArray(skills)) state.skills = skills;
       if (builtins && Array.isArray(builtins.entries)) state.mcpBuiltins = builtins.entries;
       state.error = null;
-      if (!state.selectedNodeId && Array.isArray(flow?.nodes) && flow.nodes.length > 0) {
-        const unhealthy = flow.nodes.find((n) => n.level !== 'green');
-        state.selectedNodeId = (unhealthy || flow.nodes[0]).id;
-      }
-      if (!state.selectedTraceId && Array.isArray(flow?.traces) && flow.traces.length > 0) {
-        state.selectedTraceId = flow.traces[flow.traces.length - 1].traceId;
-      }
       if (includeCatalog || state.models.length === 0 || state.roleTemplates.length === 0) {
         const [cat, roles] = await Promise.all([
           getModelCatalog().catch(() => null),
@@ -163,17 +189,15 @@ export function createDiagnosticsStore() {
   }
 
   async function handleUpdateAgentSetting(payload, successMsg) {
-    state.loading = true;
     state.lastActionMsg = null;
-    emit();
     try {
       const nextCfg = await setAgentSetting(payload);
       if (nextCfg && !nextCfg.error) state.config = nextCfg;
       state.lastActionMsg = successMsg;
-      await refresh();
+      emit();
+      void pollFlowQuiet();
     } catch (err) {
       state.error = String(err?.message || err);
-      state.loading = false;
       emit();
     }
   }
@@ -236,13 +260,13 @@ export function createDiagnosticsStore() {
   function start() {
     void refresh({ includeCatalog: true });
     unsubscribeWs = subscribeFlowHealth((payload) => {
-      state.snapshot = payload;
-      state.error = null;
-      emit();
+      if (applyFlowSnapshot(payload)) {
+        emit();
+      }
     });
     pollTimer = setInterval(() => {
-      if (state.open) void refresh();
-    }, 5000);
+      if (state.open) void pollFlowQuiet();
+    }, 15000);
   }
 
   function stop() {
@@ -251,9 +275,10 @@ export function createDiagnosticsStore() {
   }
 
   function setOpen(next) {
-    state.open = !!next;
-    emit();
-    if (state.open) void refresh();
+    const nextOpen = !!next;
+    if (state.open === nextOpen) return;
+    state.open = nextOpen;
+    if (state.open) void pollFlowQuiet();
   }
 
   function selectNode(nodeId) {

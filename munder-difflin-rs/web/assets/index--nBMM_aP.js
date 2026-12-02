@@ -137283,20 +137283,26 @@ function getAdvanceStore() {
   if (typeof window === "undefined") return createDiagnosticsStore();
   if (!window.__mdAdvanceStore) {
     window.__mdAdvanceStore = createDiagnosticsStore();
+  }
+  if (!window.__mdAdvanceStoreStarted) {
+    window.__mdAdvanceStoreStarted = true;
     window.__mdAdvanceStore.start();
   }
   return window.__mdAdvanceStore;
 }
 function useAdvanceHealth() {
-  const [, bump2] = reactExports.useState(0);
-  const store = getAdvanceStore();
+  const store = reactExports.useMemo(() => getAdvanceStore(), []);
+  const [overall, setOverall] = reactExports.useState(() => store.state.snapshot?.overall ?? "green");
   reactExports.useEffect(() => {
-    const off = store.subscribe(() => bump2((n) => n + 1));
+    const off = store.subscribe((nextState) => {
+      const nextOverall = nextState?.snapshot?.overall ?? "green";
+      setOverall((prev) => prev === nextOverall ? prev : nextOverall);
+    });
     return () => {
       off();
     };
   }, [store]);
-  return store.state.snapshot?.overall ?? "green";
+  return overall;
 }
 function useAdvanceStore() {
   const [, bump2] = reactExports.useState(0);
@@ -137359,6 +137365,7 @@ function AdvanceGraphStage({ nodes, selectedNodeId, selectedTrace, query, genera
     nodes,
     selectedNodeId,
     selectedTrace,
+    traceNodeIds: /* @__PURE__ */ new Set(),
     query
   });
   st2.current.nodes = nodes;
@@ -137374,6 +137381,7 @@ function AdvanceGraphStage({ nodes, selectedNodeId, selectedTrace, query, genera
     }
     return set;
   }, [selectedTrace]);
+  st2.current.traceNodeIds = traceNodeIds;
   const paintNow = reactExports.useCallback(() => {
     const cv = canvasRef.current, wrap2 = wrapRef.current;
     if (!cv || !wrap2) return;
@@ -137383,8 +137391,6 @@ function AdvanceGraphStage({ nodes, selectedNodeId, selectedTrace, query, genera
     if (cv.width !== Math.round(W2 * dpr) || cv.height !== Math.round(H2 * dpr)) {
       cv.width = Math.round(W2 * dpr);
       cv.height = Math.round(H2 * dpr);
-      cv.style.width = W2 + "px";
-      cv.style.height = H2 + "px";
     }
     const ctx = cv.getContext("2d");
     if (!ctx) return;
@@ -137396,10 +137402,10 @@ function AdvanceGraphStage({ nodes, selectedNodeId, selectedTrace, query, genera
     drawAdvanceGraph(ctx, W2, H2, pos, {
       selectedNodeId: s.selectedNodeId,
       hoverNodeId: s.hover,
-      traceNodeIds,
+      traceNodeIds: s.traceNodeIds,
       query: s.query
     });
-  }, [traceNodeIds, theme2]);
+  }, [theme2]);
   const rafRef = reactExports.useRef(0);
   const scheduleDraw = reactExports.useCallback(() => {
     if (rafRef.current) return;
@@ -137512,8 +137518,8 @@ function AdvanceGraphStage({ nodes, selectedNodeId, selectedTrace, query, genera
     st2.current.panDrag = null;
   };
   const installed = reactExports.useMemo(() => installedProviderLabels(providers), [providers]);
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: wrapRef, "data-advance-stage": true, style: { position: "relative", minWidth: 0, overflow: "hidden", background: "radial-gradient(ellipse at 50% 40%, var(--cth-cream-100), var(--cth-cream-50) 70%)" }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("canvas", { ref: canvasRef, role: "img", "aria-label": "Advance pipeline diagnostics graph", onMouseDown: onDown, onMouseMove: onMove, onMouseUp: onUp, onMouseLeave: onLeave, style: { display: "block", cursor: "grab" } }),
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: wrapRef, "data-advance-stage": true, style: { position: "relative", minWidth: 0, minHeight: 0, overflow: "hidden", background: "radial-gradient(ellipse at 50% 40%, var(--cth-cream-100), var(--cth-cream-50) 70%)" }, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("canvas", { ref: canvasRef, role: "img", "aria-label": "Advance pipeline diagnostics graph", onMouseDown: onDown, onMouseMove: onMove, onMouseUp: onUp, onMouseLeave: onLeave, style: { position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", cursor: "grab" } }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "absolute", right: 12, top: 12, display: "flex", flexDirection: "column", gap: 6 }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => zoomBy(1.25), title: "Zoom in", style: { width: 26, padding: 0 }, children: "+" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => zoomBy(0.8), title: "Zoom out", style: { width: 26, padding: 0 }, children: "-" }),
@@ -137651,20 +137657,31 @@ function AdvanceScreen() {
     /* @__PURE__ */ jsxRuntimeExports.jsxs(Bar$1, {
       title: t2("pro.nav.advance", "Advance"),
       chip: /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: chipToneForLevel(overall), children: levelWord(overall) }),
-      sub: `${nodes.length} subsystems · ${traces.length} traces · ${agents.length} agents`,
+      sub: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontVariantNumeric: "tabular-nums" }, children: `${nodes.length} nodes · ${traces.length} traces · ${agents.length} agents` }),
       children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(SearchBox, { value: q, onChange: setQ, placeholder: "Search nodes, traces, skills…", style: { flex: "0 1 190px", minWidth: 110 } }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Seg$1, {
-          value: view2,
-          ariaLabel: "Advance view",
-          onChange: setView,
-          options: [
-            { value: "graph", label: "Pipeline" },
-            { value: "traces", label: "Traces" },
-            { value: "config", label: "Roles & Skills" }
-          ]
-        }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { disabled: st.loading, onClick: async () => { await store.refresh({ includeCatalog: true }); if (store.state.error) proToast(store.state.error, { tone: "bad" }); }, title: "Refresh live telemetry", children: st.loading ? "Refreshing…" : "Refresh" })
+        /* @__PURE__ */ jsxRuntimeExports.jsx(SearchBox, { value: q, onChange: setQ, placeholder: "Search nodes, traces, skills…", style: { flex: "0 1 200px", minWidth: 140 } }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "inline-flex", alignItems: "center", gap: 8, flexShrink: 0, flexWrap: "nowrap" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Seg$1, {
+            value: view2,
+            ariaLabel: "Advance view",
+            onChange: setView,
+            options: [
+              { value: "graph", label: "Pipeline" },
+              { value: "traces", label: "Traces" },
+              { value: "config", label: "Roles & Skills" }
+            ]
+          }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, {
+            style: { minWidth: 74, justifyContent: "center", flexShrink: 0, opacity: st.loading ? 0.65 : 1 },
+            onClick: async () => {
+              if (st.loading) return;
+              await store.refresh({ includeCatalog: true });
+              if (store.state.error) proToast(store.state.error, { tone: "bad" });
+            },
+            title: st.loading ? "Refreshing telemetry…" : "Refresh live telemetry",
+            children: "Refresh"
+          })
+        ] })
       ]
     }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: `minmax(0, 1fr) 8px ${railW}px` }, children: [

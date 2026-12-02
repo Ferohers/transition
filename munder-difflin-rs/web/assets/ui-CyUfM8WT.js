@@ -6004,6 +6004,7 @@ function SpritePortrait({
   );
 }
 const PATHS = {
+  advance: "M3 15h18v4H3zM5 15V9a1 1 0 011-1h9l6-2v9M15 8v7",
   screenshot: "M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M9 12h6",
   video: "M3 7a1 1 0 011-1h11a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1zM16 10l5-3v10l-5-3",
   eye: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12ZM12 12m-3 0a3 3 0 106 0a3 3 0 10-6 0",

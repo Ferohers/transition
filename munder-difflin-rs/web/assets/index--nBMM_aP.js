@@ -187,6 +187,20 @@ import {
   proNavigate,
 } from "../src/pro-screens.js";
 import { defaultProvider, resolveProvider } from "../src/provider-capabilities.js";
+import {
+  ADVANCE_PIPELINE_GRID,
+  ADVANCE_EDGES,
+  chipToneForLevel,
+  formatAgeMs,
+  mcpEffectiveEnabled,
+  installedProviderLabels,
+  hopNodeForStage,
+  buildAdvanceGraphLayout,
+  hitTestAdvanceNode,
+  filterAdvanceItems,
+  drawAdvanceGraph,
+} from "../src/advance-flow.js";
+import { createDiagnosticsStore } from "../src/diagnostics-store.js";
 let shown$2 = false;
 let returned = false;
 let started$8 = false;
@@ -16806,14 +16820,10 @@ function useHeldKey() {
     let alive = true;
     const read2 = async () => {
       const cth = window.cth;
-      const [status, anyApp] = await Promise.all([
-        cth.transcribeStatus?.().catch(() => null) ?? null,
-        cth.anyAppStatus?.().catch(() => null) ?? null
-      ]);
+      const status = await cth.transcribeStatus?.().catch(() => null) ?? null;
       if (!alive) return;
       const key = status?.config?.pushToTalkKey ?? "";
-      const helper2 = !!anyApp?.available && anyApp.permissions?.accessibility !== false;
-      setHeld((h) => h.key === key && h.helper === helper2 ? h : { key, helper: helper2 });
+      setHeld((h) => h.key === key && h.helper === false ? h : { key, helper: false });
     };
     void read2();
     const off = window.cth.onConfigChanged?.(() => {
@@ -103693,6 +103703,7 @@ const ICON_FOR = {
   memory: "memory",
   capabilities: "capabilities",
   integrations: "integrations",
+  advance: "advance",
   agents: "agents",
   temps: "temps"
 };
@@ -103921,6 +103932,7 @@ function ProSidebar({
   const rows = reactExports.useMemo(() => ({
     work: PRO_SCREENS.filter((s) => !["agents", "temps"].includes(s))
   }), []);
+  const advanceOverall = useAdvanceHealth();
   const label2 = (s) => s === "integrations" ? t2("integrations.screen.title") : t2(`pro.nav.${s}`);
   const isOn = (id) => current2 === id || id === "agents" && (current2.startsWith("agent:") || cloudPtyOf(current2) !== null);
   const agentsRow = /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -104143,7 +104155,17 @@ function ProSidebar({
               active: isOn(s),
               collapsed: collapsed2,
               onClick: () => onSelect(s),
-              trailing: s === "integrations" && integrationsNeedLook > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Count, { value: integrationsNeedLook, hot: true, title: t2("integrations.screen.needLookCount", { count: integrationsNeedLook }) }) : void 0
+              trailing: s === "integrations" && integrationsNeedLook > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Count, { value: integrationsNeedLook, hot: true, title: t2("integrations.screen.needLookCount", { count: integrationsNeedLook }) }) : s === "advance" ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", {
+                "data-advance-health": advanceOverall,
+                title: `Advance: ${advanceOverall === "red" ? "Blocked" : advanceOverall === "yellow" ? "Degraded" : "Healthy"}`,
+                style: {
+                  width: 7,
+                  height: 7,
+                  borderRadius: 4,
+                  flexShrink: 0,
+                  background: advanceOverall === "red" ? "var(--cth-status-blocked)" : advanceOverall === "yellow" ? "var(--cth-status-waiting)" : "var(--cth-status-success)"
+                }
+              }) : void 0
             },
             s
           )) }),
@@ -110290,45 +110312,13 @@ function Line$2({ label: label2, info, children, stack }) {
     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { display: "inline-flex", alignItems: "center", gap: 8, flexWrap: stack ? "wrap" : "nowrap", minWidth: 0, justifyContent: stack ? "flex-start" : "flex-end" }, children })
   ] });
 }
-function ChordBox({ field: field2, platform: platform2, stored, fallback, ariaLabel, onPick }) {
-  const { t: t2 } = useTranslation();
-  const current2 = stored.trim() || fallback;
-  const preset = presetFor(field2, platform2, current2);
-  const def = presetFor(field2, platform2, fallback);
-  const options = [
-    ...preset ? [] : [{ value: `custom:${current2}`, label: t2("settings.transcribe.chordCustom", { chord: chordLabel(current2, platform2) }) }],
-    ...chordPresets(field2, platform2).map((c) => ({
-      value: c,
-      label: `${chordLabel(c, platform2)}  ${chordWords(c, platform2)}${def === c ? `  ${t2("settings.transcribe.chordDefault")}` : ""}`
-    }))
-  ];
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(
-    SelectBox,
-    {
-      value: preset ?? `custom:${current2}`,
-      ariaLabel,
-      options,
-      style: { maxWidth: 320 },
-      onChange: (v2) => {
-        if (!v2.startsWith("custom:")) onPick(v2, def === v2);
-      }
-    }
-  );
-}
 function useTranscribeShared(config2) {
   const live2 = config2?.transcribe ?? DEFAULT_TRANSCRIBE;
   const [status, setStatus] = reactExports.useState(null);
-  const [anyApp, setAnyApp] = reactExports.useState(null);
   const refresh = reactExports.useCallback(async () => {
     try {
       setStatus(await window.cth.transcribeStatus());
     } catch {
-    }
-    if (window.cth.anyAppStatus) {
-      try {
-        setAnyApp(await window.cth.anyAppStatus());
-      } catch {
-      }
     }
   }, []);
   reactExports.useEffect(() => {
@@ -110345,15 +110335,9 @@ function useTranscribeShared(config2) {
   const { view: cfg, change: save } = usePendingPatch("transcribe", live2, async (patch) => {
     const r6 = await window.cth.transcribeSetConfig(patch);
     setStatus(r6.status);
-    if (window.cth.anyAppStatus) {
-      try {
-        setAnyApp(await window.cth.anyAppStatus());
-      } catch {
-      }
-    }
   });
   const platform2 = status?.platform ?? window.cth.platform ?? "darwin";
-  return { cfg, live: live2, status, anyApp, save, platform: platform2, refresh, setStatus };
+  return { cfg, live: live2, status, save, platform: platform2, refresh, setStatus };
 }
 const DICTATION_SECTION = "Dictation & Meetings";
 function openDictationSettings() {
@@ -120908,57 +120892,6 @@ function downloadFailureKey(code) {
 function folderOf(file2) {
   return file2.replace(/[\\/][^\\/]*$/, "") || file2;
 }
-function systemAudioLine(t2, s) {
-  if (!s) return "";
-  if (s.platform === "darwin") {
-    if (s.reason === "macos-too-old") return t2("settings.transcribe.sysAudioMacTooOld");
-    if (s.reason === "no-helper") return t2("settings.transcribe.sysAudioNoHelper");
-    return `${t2("settings.transcribe.sysAudioScreen")}: ${s.granted ? t2("settings.transcribe.granted") : t2("settings.transcribe.notGranted")}`;
-  }
-  if (s.platform === "win32") return t2("settings.transcribe.sysAudioWindowsReady");
-  if (s.platform === "linux") return s.available ? t2("settings.transcribe.sysAudioMonitorFound", { name: s.detail ?? "" }) : t2("settings.transcribe.sysAudioNoMonitor");
-  return t2("settings.transcribe.sysAudioUnavailable");
-}
-function systemAudioStateKey(s) {
-  return s.available && s.granted ? "ready" : s.reason ?? "not-granted";
-}
-const OS_WORD = { darwin: "macOS", win32: "Windows", linux: "Linux" };
-function meetingHotkeyLine(t2, s) {
-  if (!s) return { text: "", bad: false };
-  if (s.armed) return { text: t2("settings.transcribe.meetingKeyArmed", { key: s.armed }), bad: false };
-  return chordLine(t2, s);
-}
-function captureHotkeyLine(t2, s) {
-  if (!s) return { text: "", bad: false };
-  if (s.armed) return { text: t2("settings.transcribe.meetingKeyArmed", { key: s.armed }), bad: false };
-  if (s.reason === "not-available" && /(printscreen|print|prtsc)\s*$/i.test(s.key)) return { text: t2("settings.transcribe.captureKeyNeedsHelper", { key: s.key }), bad: false };
-  if (s.reason === "needs-helper") return { text: t2("settings.transcribe.captureKeyNeedsHelper", { key: s.key }), bad: false };
-  if (s.reason === "wayland" || s.reason === "wayland-unsupported") return { text: t2("settings.transcribe.captureKeyWayland"), bad: false };
-  if (s.reason === "register-failed" && s.detail === "in-use-by-meeting") return { text: t2("settings.transcribe.captureKeyMeeting", { key: s.key }), bad: true };
-  return chordLine(t2, s);
-}
-function chordLine(t2, s) {
-  switch (s.reason) {
-    case "floor":
-      return { text: t2("settings.transcribe.meetingKeyFloor"), bad: false };
-    case "wayland":
-    case "wayland-unsupported":
-      return { text: t2("settings.transcribe.meetingKeyWayland"), bad: false };
-    case "not-available":
-      return { text: t2("settings.transcribe.meetingKeyNoHelper"), bad: false };
-    case "no-tap":
-      return { text: t2("settings.transcribe.meetingKeyOldHelper"), bad: false };
-    case "bad-key":
-      return { text: t2("settings.transcribe.meetingKeyBad"), bad: true };
-    case "register-failed":
-      if (s.detail === "in-use-by-arm") return { text: t2("settings.transcribe.meetingKeySame", { key: s.key }), bad: true };
-      return { text: t2("settings.transcribe.meetingKeyRefused", { os: OS_WORD[s.platform] ?? s.platform, key: s.key }), bad: true };
-    case "start-failed":
-      return { text: t2("settings.transcribe.meetingKeyFailed", { detail: s.detail ?? "" }), bad: true };
-    default:
-      return s.reason ? { text: t2("settings.transcribe.meetingKeyFailed", { detail: s.detail ? `${s.reason}: ${s.detail}` : s.reason }), bad: true } : { text: "", bad: false };
-  }
-}
 const hint$1 = { fontSize: 12, color: "var(--cth-ink-500)", lineHeight: "16px" };
 const DEFAULT_GROQ_MODEL = "whisper-large-v3-turbo";
 const MODEL_ROW_TEXT = {
@@ -120981,15 +120914,12 @@ function DictationPanel({ shared, config: config2 }) {
       status?.warming && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: hint$1, role: "status", "data-transcribe-warming": true, children: t2("settings.transcribe.warming") }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 12, rowGap: 2, fontSize: 12 }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { color: "var(--cth-ink-500)" }, children: t2("settings.transcribe.dictationUses") }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-transcribe-dictation-engine": true, children: status?.chosen?.dictation === "whisper" && status?.model?.inUse ? t2("settings.transcribe.whisperWith", { model: t2(MODEL_ROW_TEXT[status.model.inUse].name) }) : engineName2(status?.chosen?.dictation) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { color: "var(--cth-ink-500)" }, children: t2("settings.transcribe.meetingsUse") }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-transcribe-meeting-engine": true, children: engineName2(status?.chosen?.meeting) })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-transcribe-dictation-engine": true, children: status?.chosen?.dictation === "whisper" && status?.model?.inUse ? t2("settings.transcribe.whisperWith", { model: t2(MODEL_ROW_TEXT[status.model.inUse].name) }) : engineName2(status?.chosen?.dictation) })
       ] }),
       nothing && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", style: { ...hint$1, color: "var(--cth-ink-900)" }, "data-transcribe-nothing": true, children: t2("settings.transcribe.nothingCanTranscribe") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(EngineLine, { shared }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ModelRows, { shared, models }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(GroqFields, { shared, config: config2 }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(AnyAppLines, { shared }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(VocabularyLines, { shared })
     ] })
   ] });
@@ -121195,58 +121125,6 @@ function GroqFields({ shared, config: config2 }) {
     ) })
   ] });
 }
-function AnyAppLines({ shared }) {
-  const { t: t2 } = useTranslation();
-  const { cfg, anyApp, save, platform: platform2, refresh } = shared;
-  if (platform2 !== "darwin" && !anyApp) return null;
-  const reason = anyApp && !anyApp.available ? anyApp.reason : null;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, { label: t2("settings.transcribe.anyApp"), info: t2("settings.transcribe.anyAppDesc"), children: reason ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { ...hint$1, color: "var(--cth-coral)" }, "data-transcribe-anyapp-reason": reason, children: reason === "floor" ? t2("settings.transcribe.anyAppReasonFloor") : reason === "wayland" ? t2("settings.transcribe.anyAppReasonWayland") : t2("settings.transcribe.anyAppReasonNoHelper") }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Toggle, { on: cfg.anyApp, label: t2("settings.transcribe.anyApp"), onChange: (next) => {
-      void save({ anyApp: next });
-    } }) }),
-    anyApp?.available && anyApp.transcriber && anyApp.transcriber !== "apple" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...hint$1, marginTop: -6 }, "data-transcribe-anyapp-engine": anyApp.transcriber, children: t2("settings.transcribe.anyAppEngineFile", { engine: anyApp.transcriber }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, { label: t2("settings.transcribe.pushToTalkKey"), info: t2("settings.transcribe.pushToTalkHint"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-      ChordBox,
-      {
-        field: "pushToTalk",
-        platform: platform2,
-        stored: cfg.pushToTalkKey,
-        fallback: defaultPushToTalkKey(platform2),
-        ariaLabel: t2("settings.transcribe.pushToTalkKey"),
-        onPick: (v2) => {
-          if (v2 !== cfg.pushToTalkKey) void save({ pushToTalkKey: v2 });
-        }
-      }
-    ) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, { label: t2("settings.transcribe.dictationSounds"), info: t2("settings.transcribe.dictationSoundsDesc"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Toggle, { on: cfg.dictationSounds, label: t2("settings.transcribe.dictationSounds"), onChange: (next) => {
-      void save({ dictationSounds: next });
-    } }) }),
-    anyApp?.permissions && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 12 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { "data-transcribe-perm-mic": true, children: [
-        t2("settings.transcribe.permMic"),
-        ": ",
-        anyApp.permissions.mic === "authorized" ? t2("settings.transcribe.granted") : t2("settings.transcribe.notGranted")
-      ] }),
-      anyApp.permissions.mic !== "authorized" && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => {
-        void window.cth.anyAppRequestMic().then(refresh);
-      }, children: t2("settings.transcribe.allow") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { "data-transcribe-perm-ax": true, children: [
-        t2("settings.transcribe.permAccessibility"),
-        ": ",
-        anyApp.permissions.accessibility ? t2("settings.transcribe.granted") : t2("settings.transcribe.notGranted")
-      ] }),
-      !anyApp.permissions.accessibility && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => {
-        void window.cth.anyAppRequestAccessibility().then(refresh);
-      }, children: t2("settings.transcribe.allow") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", onClick: () => {
-        void window.cth.anyAppOpenSettings("accessibility");
-      }, children: t2("settings.transcribe.openSystemSettings") }),
-      anyApp.permissions.accessibility && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", onClick: () => {
-        void window.cth.anyAppTestPaste();
-      }, children: t2("settings.transcribe.testPaste") })
-    ] })
-  ] });
-}
 function VocabularyLines({ shared }) {
   const { t: t2 } = useTranslation();
   const { cfg, status, save } = shared;
@@ -121306,104 +121184,9 @@ function DefaultWords({ shared }) {
     }, dataAttrs: { "data-transcribe-restore-words": String(removed) }, children: t2("settings.transcribe.restoreWords", { count: removed, defaultValue: `Put back ${removed} removed` }) })
   ] });
 }
-function useMeetingFacts() {
-  const [sysAudio, setSysAudio] = reactExports.useState(null);
-  const [meeting, setMeeting] = reactExports.useState(null);
-  const [capture, setCapture] = reactExports.useState(null);
-  const readRef = reactExports.useRef(async () => {
-  });
-  reactExports.useEffect(() => {
-    let on = true;
-    const read2 = async () => {
-      const [a, m, c] = await Promise.all([
-        window.cth.systemAudioStatus?.().catch(() => null) ?? null,
-        window.cth.meetingHotkeyStatus?.().catch(() => null) ?? null,
-        window.cth.captureHotkeyStatus?.().catch(() => null) ?? null
-      ]);
-      if (on) {
-        setSysAudio(a);
-        setMeeting(m);
-        setCapture(c);
-      }
-    };
-    readRef.current = read2;
-    void read2();
-    const id = setInterval(() => {
-      void read2();
-    }, 3e3);
-    return () => {
-      on = false;
-      clearInterval(id);
-    };
-  }, []);
-  return { sysAudio, meeting, capture, refresh: () => readRef.current() };
-}
-function MeetingLines({ shared }) {
-  const { t: t2 } = useTranslation();
-  const { sysAudio, meeting, refresh } = useMeetingFacts();
-  const tr2 = shared.cfg;
-  const line2 = meetingHotkeyLine(t2, meeting);
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, { label: t2("settings.transcribe.meetingSystemAudio"), info: t2("settings.transcribe.meetingSystemAudioDesc"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Toggle, { on: tr2.meetingSystemAudio, label: t2("settings.transcribe.meetingSystemAudio"), onChange: (next) => {
-      void shared.save({ meetingSystemAudio: next });
-    } }) }),
-    sysAudio && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 12, marginTop: -4 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-system-audio-state": systemAudioStateKey(sysAudio), children: systemAudioLine(t2, sysAudio) }),
-      sysAudio.platform === "darwin" && sysAudio.available && !sysAudio.granted && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => {
-          void window.cth.systemAudioRequest().then(refresh);
-        }, children: t2("settings.transcribe.allow") }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", onClick: () => {
-          void window.cth.systemAudioOpenSettings();
-        }, children: t2("settings.transcribe.openSystemSettings") })
-      ] })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, { label: t2("settings.transcribe.meetingKey"), info: t2("settings.transcribe.meetingKeyHint"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-      ChordBox,
-      {
-        field: "meeting",
-        platform: shared.platform,
-        stored: tr2.meetingKey,
-        fallback: meeting?.defaultKey ?? defaultMeetingKey(shared.platform),
-        ariaLabel: t2("settings.transcribe.meetingKey"),
-        onPick: (v2, isDefault) => {
-          const stored = isDefault ? "" : v2;
-          if (stored !== tr2.meetingKey) void shared.save({ meetingKey: stored });
-        }
-      }
-    ) }),
-    line2.text && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-meeting-key-state": meeting?.armed ? "armed" : meeting?.reason ?? "", style: { ...hint$1, marginTop: -6, color: line2.bad ? "var(--cth-status-blocked)" : hint$1.color }, children: line2.text })
-  ] });
-}
-function CaptureLines({ shared }) {
-  const { t: t2 } = useTranslation();
-  const { capture } = useMeetingFacts();
-  const line2 = captureHotkeyLine(t2, capture);
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, { label: t2("settings.transcribe.captureKey"), info: t2("settings.transcribe.captureKeyHint"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-      ChordBox,
-      {
-        field: "capture",
-        platform: shared.platform,
-        stored: shared.cfg.captureKey,
-        fallback: capture?.defaultKey ?? defaultCaptureKey(shared.platform),
-        ariaLabel: t2("settings.transcribe.captureKey"),
-        onPick: (v2, isDefault) => {
-          const stored = isDefault ? "" : v2;
-          if (stored !== shared.cfg.captureKey) void shared.save({ captureKey: stored });
-        }
-      }
-    ) }),
-    line2.text && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-capture-key-state": capture?.armed ? "armed" : capture?.reason ?? "", style: { ...hint$1, marginTop: -6, color: line2.bad ? "var(--cth-status-blocked)" : hint$1.color }, children: line2.text })
-  ] });
-}
 function ClassicDictationSettings({ config: config2 }) {
   const shared = useTranscribeShared(config2);
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-classic-dictation": true, style: { display: "flex", flexDirection: "column", gap: 14, maxWidth: 640 }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(DictationPanel, { shared, config: config2 }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(MeetingLines, { shared }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(CaptureLines, { shared })
-  ] });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-classic-dictation": true, style: { display: "flex", flexDirection: "column", gap: 14, maxWidth: 640 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(DictationPanel, { shared, config: config2 }) });
 }
 const MUTED$6 = { fontSize: 11.5, lineHeight: 1.45, color: "var(--cth-ink-500)" };
 function dayLabel(day, lang) {
@@ -137493,6 +137276,596 @@ function Legend({ swatch, children }) {
     children
   ] });
 }
+const ADVANCE_RAIL_KEY = "cth.advance.rail";
+const ADVANCE_RAIL_DEFAULT = 360;
+function getAdvanceStore() {
+  if (typeof window === "undefined") return createDiagnosticsStore();
+  if (!window.__mdAdvanceStore) {
+    window.__mdAdvanceStore = createDiagnosticsStore();
+    window.__mdAdvanceStore.start();
+  }
+  return window.__mdAdvanceStore;
+}
+function useAdvanceHealth() {
+  const [, bump2] = reactExports.useState(0);
+  const store = getAdvanceStore();
+  reactExports.useEffect(() => {
+    const off = store.subscribe(() => bump2((n) => n + 1));
+    return () => {
+      off();
+    };
+  }, [store]);
+  return store.state.snapshot?.overall ?? "green";
+}
+function useAdvanceStore() {
+  const [, bump2] = reactExports.useState(0);
+  const store = reactExports.useMemo(() => getAdvanceStore(), []);
+  reactExports.useEffect(() => {
+    const off = store.subscribe(() => bump2((n) => n + 1));
+    store.setOpen(true);
+    return () => {
+      store.setOpen(false);
+      off();
+    };
+  }, [store]);
+  return { store, state: store.state };
+}
+function levelWord(level) {
+  if (level === "red") return "Blocked";
+  if (level === "yellow") return "Degraded";
+  return "Healthy";
+}
+function hopStatusTone(status) {
+  if (status === "failed" || status === "blocked") return "bad";
+  if (status === "waiting") return "warn";
+  if (status === "running") return "think";
+  return "ok";
+}
+function traceTone(trace) {
+  const hops = Array.isArray(trace?.hops) ? trace.hops : [];
+  if (hops.some((h) => h.status === "failed" || h.status === "blocked")) return "bad";
+  if (hops.some((h) => h.status === "waiting")) return "warn";
+  if (hops.some((h) => h.status === "running")) return "think";
+  return "ok";
+}
+function metricsRowsForNode(node, providers) {
+  const rows2 = [];
+  if (node?.updatedAtMs) rows2.push({ k: "Updated", v: formatAgeMs(node.updatedAtMs) });
+  const m = node?.metrics;
+  if (m && typeof m === "object") {
+    for (const [k2, v2] of Object.entries(m)) {
+      if (v2 === null || v2 === void 0 || typeof v2 === "object") continue;
+      rows2.push({ k: k2, v: String(v2), mono: typeof v2 === "number" || String(v2).includes("/") });
+    }
+  }
+  if (node?.id === "provider_cli") {
+    const installed = installedProviderLabels(providers);
+    if (installed.length > 0) rows2.push({ k: "Installed CLIs", v: installed.join(", "), mono: true });
+  }
+  return rows2.slice(0, 8);
+}
+function AdvanceGraphStage({ nodes, selectedNodeId, selectedTrace, query, generatedAtMs, providers, onSelectNode }) {
+  const theme2 = useAppTheme();
+  const wrapRef = reactExports.useRef(null);
+  const canvasRef = reactExports.useRef(null);
+  const st2 = reactExports.useRef({
+    view: { zoom: 1, zoomTarget: 1, panX: 0, panY: 0 },
+    pins: /* @__PURE__ */ new Map(),
+    hover: null,
+    nodeDrag: null,
+    panDrag: null,
+    positioned: [],
+    nodes,
+    selectedNodeId,
+    selectedTrace,
+    query
+  });
+  st2.current.nodes = nodes;
+  st2.current.selectedNodeId = selectedNodeId;
+  st2.current.selectedTrace = selectedTrace;
+  st2.current.query = query;
+  const traceNodeIds = reactExports.useMemo(() => {
+    const set = /* @__PURE__ */ new Set();
+    const hops = Array.isArray(selectedTrace?.hops) ? selectedTrace.hops : [];
+    for (const h of hops) {
+      const mapped = hopNodeForStage(h.stage);
+      if (mapped) set.add(mapped);
+    }
+    return set;
+  }, [selectedTrace]);
+  const paintNow = reactExports.useCallback(() => {
+    const cv = canvasRef.current, wrap2 = wrapRef.current;
+    if (!cv || !wrap2) return;
+    const W2 = wrap2.clientWidth, H2 = wrap2.clientHeight;
+    if (W2 === 0 || H2 === 0) return;
+    const dpr = window.devicePixelRatio || 1;
+    if (cv.width !== Math.round(W2 * dpr) || cv.height !== Math.round(H2 * dpr)) {
+      cv.width = Math.round(W2 * dpr);
+      cv.height = Math.round(H2 * dpr);
+      cv.style.width = W2 + "px";
+      cv.style.height = H2 + "px";
+    }
+    const ctx = cv.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W2, H2);
+    const s = st2.current;
+    const pos = buildAdvanceGraphLayout(s.nodes, W2, H2, s.view, s.pins);
+    s.positioned = pos;
+    drawAdvanceGraph(ctx, W2, H2, pos, {
+      selectedNodeId: s.selectedNodeId,
+      hoverNodeId: s.hover,
+      traceNodeIds,
+      query: s.query
+    });
+  }, [traceNodeIds, theme2]);
+  const rafRef = reactExports.useRef(0);
+  const scheduleDraw = reactExports.useCallback(() => {
+    if (rafRef.current) return;
+    const step = () => {
+      rafRef.current = 0;
+      const v2 = st2.current.view;
+      if (Math.abs(v2.zoom - v2.zoomTarget) > 3e-3) {
+        v2.zoom += (v2.zoomTarget - v2.zoom) * 0.25;
+        paintNow();
+        rafRef.current = requestAnimationFrame(step);
+      } else {
+        v2.zoom = v2.zoomTarget;
+        paintNow();
+      }
+    };
+    rafRef.current = requestAnimationFrame(step);
+  }, [paintNow]);
+  reactExports.useEffect(() => {
+    scheduleDraw();
+  }, [nodes, selectedNodeId, selectedTrace, query, theme2, scheduleDraw]);
+  reactExports.useEffect(() => {
+    const wrap2 = wrapRef.current, cv = canvasRef.current;
+    if (!wrap2 || !cv) return;
+    const ro = new ResizeObserver(() => scheduleDraw());
+    ro.observe(wrap2);
+    const onWheel = (e) => {
+      e.preventDefault();
+      const v2 = st2.current.view;
+      const factor = e.deltaY < 0 ? 1.12 : 0.9;
+      v2.zoomTarget = Math.min(2.4, Math.max(0.55, v2.zoomTarget * factor));
+      scheduleDraw();
+    };
+    cv.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      ro.disconnect();
+      cv.removeEventListener("wheel", onWheel);
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, [scheduleDraw]);
+  const zoomBy = (factor) => {
+    const v2 = st2.current.view;
+    v2.zoomTarget = Math.min(2.4, Math.max(0.55, v2.zoomTarget * factor));
+    scheduleDraw();
+  };
+  const fitView = () => {
+    st2.current.pins.clear();
+    st2.current.view = { zoom: 1, zoomTarget: 1, panX: 0, panY: 0 };
+    scheduleDraw();
+  };
+  const onDown = (e) => {
+    const el2 = e.currentTarget;
+    const rect = el2.getBoundingClientRect();
+    const x = e.clientX - rect.left, y2 = e.clientY - rect.top;
+    const hitId = hitTestAdvanceNode(st2.current.positioned, x, y2);
+    if (hitId) {
+      const node = st2.current.positioned.find((p) => p.id === hitId);
+      st2.current.nodeDrag = { id: hitId, sx: x, sy: y2, dx: x - (node?.x ?? x), dy: y2 - (node?.y ?? y2), moved: false };
+    } else {
+      st2.current.panDrag = { x: e.clientX, y: e.clientY, panX: st2.current.view.panX, panY: st2.current.view.panY, moved: false };
+    }
+  };
+  const onMove = (e) => {
+    const s = st2.current;
+    const el2 = e.currentTarget;
+    const rect = el2.getBoundingClientRect();
+    const x = e.clientX - rect.left, y2 = e.clientY - rect.top;
+    if (s.nodeDrag) {
+      const d = s.nodeDrag;
+      if (Math.abs(x - d.sx) + Math.abs(y2 - d.sy) > 3) d.moved = true;
+      if (d.moved) {
+        const cx = rect.width / 2 + s.view.panX;
+        const cy = rect.height / 2 + s.view.panY;
+        const z = Math.max(0.1, s.view.zoom);
+        s.pins.set(d.id, { dx: (x - d.dx - cx) / z, dy: (y2 - d.dy - cy) / z });
+        el2.style.cursor = "grabbing";
+        scheduleDraw();
+      }
+      return;
+    }
+    if (s.panDrag) {
+      const dx = e.clientX - s.panDrag.x, dy = e.clientY - s.panDrag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 3) s.panDrag.moved = true;
+      s.view.panX = s.panDrag.panX + dx;
+      s.view.panY = s.panDrag.panY + dy;
+      el2.style.cursor = "grabbing";
+      scheduleDraw();
+      return;
+    }
+    const nextHover = hitTestAdvanceNode(s.positioned, x, y2);
+    if (nextHover !== s.hover) {
+      s.hover = nextHover;
+      scheduleDraw();
+    }
+    el2.style.cursor = nextHover ? "pointer" : "grab";
+  };
+  const onUp = () => {
+    const s = st2.current;
+    const nd = s.nodeDrag, pd = s.panDrag;
+    s.nodeDrag = null;
+    s.panDrag = null;
+    if (nd && !nd.moved) onSelectNode(nd.id === selectedNodeId ? null : nd.id);
+    else if (pd && !pd.moved) onSelectNode(null);
+  };
+  const onLeave = () => {
+    if (st2.current.hover !== null) {
+      st2.current.hover = null;
+      scheduleDraw();
+    }
+    st2.current.nodeDrag = null;
+    st2.current.panDrag = null;
+  };
+  const installed = reactExports.useMemo(() => installedProviderLabels(providers), [providers]);
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: wrapRef, "data-advance-stage": true, style: { position: "relative", minWidth: 0, overflow: "hidden", background: "radial-gradient(ellipse at 50% 40%, var(--cth-cream-100), var(--cth-cream-50) 70%)" }, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("canvas", { ref: canvasRef, role: "img", "aria-label": "Advance pipeline diagnostics graph", onMouseDown: onDown, onMouseMove: onMove, onMouseUp: onUp, onMouseLeave: onLeave, style: { display: "block", cursor: "grab" } }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "absolute", right: 12, top: 12, display: "flex", flexDirection: "column", gap: 6 }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => zoomBy(1.25), title: "Zoom in", style: { width: 26, padding: 0 }, children: "+" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => zoomBy(0.8), title: "Zoom out", style: { width: 26, padding: 0 }, children: "-" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: fitView, title: "Reset graph view", children: "Fit" })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "absolute", left: 12, bottom: 10, display: "flex", flexWrap: "wrap", gap: 12, fontSize: 11, color: "var(--cth-ink-500)", pointerEvents: "none" }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Legend, { swatch: "var(--cth-status-success)", children: "Healthy" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Legend, { swatch: "var(--cth-status-waiting)", children: "Degraded" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Legend, { swatch: "var(--cth-status-blocked)", children: "Blocked" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Click node to inspect · Drag to arrange · Scroll to zoom" })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "absolute", right: 12, bottom: 10, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2, fontSize: 11, color: "var(--cth-ink-500)", pointerEvents: "none" }, children: [
+      installed.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: installed.join(" · ") }),
+      generatedAtMs > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: `Updated ${formatAgeMs(generatedAtMs)}` })
+    ] }),
+    nodes.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "var(--cth-ink-500)", fontSize: 13, pointerEvents: "none" }, children: "Waiting for flow telemetry…" })
+  ] });
+}
+function AdvanceScreen() {
+  const { t: t2 } = useTranslation();
+  const { store, state: st } = useAdvanceStore();
+  const localAgents = useStore((s) => s.agents);
+  const localById = reactExports.useMemo(() => new Map(localAgents.map((a) => [a.id, a])), [localAgents]);
+  const [view2, setView] = reactExports.useState("graph");
+  const [q, setQ] = reactExports.useState("");
+  const [railW, setRailW] = reactExports.useState(() => {
+    try {
+      const raw2 = Number(window.localStorage.getItem(ADVANCE_RAIL_KEY) ?? ADVANCE_RAIL_DEFAULT);
+      return Number.isFinite(raw2) && raw2 >= 240 && raw2 <= 620 ? raw2 : ADVANCE_RAIL_DEFAULT;
+    } catch {
+      return ADVANCE_RAIL_DEFAULT;
+    }
+  });
+  const [recoveryAgentId, setRecoveryAgentId] = reactExports.useState("");
+  const [recoveryModel, setRecoveryModel] = reactExports.useState("");
+  reactExports.useEffect(() => {
+    try {
+      window.localStorage.setItem(ADVANCE_RAIL_KEY, String(railW));
+    } catch {
+    }
+  }, [railW]);
+  const snapshot = st.snapshot;
+  const nodes = reactExports.useMemo(() => {
+    const raw2 = Array.isArray(snapshot?.nodes) ? snapshot.nodes : [];
+    if (raw2.length > 0) return raw2;
+    return ADVANCE_PIPELINE_GRID.map((slot) => ({ id: slot.id, label: slot.short, level: "green", reason: "Awaiting live sample" }));
+  }, [snapshot]);
+  const traces = reactExports.useMemo(() => {
+    const list = Array.isArray(snapshot?.traces) ? snapshot.traces : [];
+    return [...list].reverse();
+  }, [snapshot]);
+  const policyActions = reactExports.useMemo(() => Array.isArray(snapshot?.policyActions) ? snapshot.policyActions : [], [snapshot]);
+  const agents = reactExports.useMemo(() => {
+    const list = Array.isArray(st.rosterAgents) && st.rosterAgents.length > 0 ? st.rosterAgents : localAgents;
+    return list.filter((a) => !a.archived);
+  }, [st.rosterAgents, localAgents]);
+  const overall = snapshot?.overall ?? "green";
+  const selectedNode = reactExports.useMemo(() => nodes.find((n) => n.id === st.selectedNodeId) ?? null, [nodes, st.selectedNodeId]);
+  const selectedTrace = reactExports.useMemo(() => traces.find((tr) => tr.traceId === st.selectedTraceId) ?? traces[0] ?? null, [traces, st.selectedTraceId]);
+  const configAgent = reactExports.useMemo(() => agents.find((a) => a.id === st.selectedConfigAgentId) ?? agents[0] ?? null, [agents, st.selectedConfigAgentId]);
+  const activeRecoveryAgent = reactExports.useMemo(() => agents.find((a) => a.id === recoveryAgentId) ?? agents.find((a) => !a.isGod) ?? agents[0] ?? null, [agents, recoveryAgentId]);
+  const roleTemplates = Array.isArray(st.roleTemplates) ? st.roleTemplates : [];
+  const activeRole = roleTemplates.find((r) => r.id === st.selectedRoleTemplateId) ?? roleTemplates[0] ?? null;
+  const runToastAction = async (fn, fallbackOk) => {
+    await fn();
+    const err = store.state.error;
+    const msg = store.state.lastActionMsg || (err ? err : fallbackOk);
+    if (msg) {
+      const bad = Boolean(err) || /failed:/i.test(msg);
+      proToast(msg, { tone: bad ? "bad" : "ok" });
+    }
+  };
+  const filteredTraces = reactExports.useMemo(() => filterAdvanceItems(traces, q, (tr) => [tr.traceId, tr.subject, tr.agentId, tr.taskId, ...(tr.hops ?? []).map((h) => `${h.stage} ${h.detail || ""}`)]), [traces, q]);
+  const filteredSkills = reactExports.useMemo(() => filterAdvanceItems(Array.isArray(st.skills) ? st.skills : [], q, (sk) => [sk.name, sk.description, sk.provider, sk.path]), [st.skills, q]);
+  const mcpIds = reactExports.useMemo(() => {
+    const fromBuiltins = (Array.isArray(st.mcpBuiltins) ? st.mcpBuiltins : []).map((b) => ({ id: b.id, name: b.name || b.id, desc: b.what || b.description || "", defaultOn: b.defaultOn !== false }));
+    const seen = new Set(fromBuiltins.map((x) => x.id));
+    const defaults = st.config?.mcpDefaults && typeof st.config.mcpDefaults === "object" ? st.config.mcpDefaults : {};
+    for (const k2 of Object.keys(defaults)) {
+      if (!seen.has(k2)) {
+        seen.add(k2);
+        fromBuiltins.push({ id: k2, name: k2, desc: "", defaultOn: false });
+      }
+    }
+    return filterAdvanceItems(fromBuiltins, q, (m) => [m.id, m.name, m.desc]);
+  }, [st.mcpBuiltins, st.config, q]);
+  const traceRow = (tr) => {
+    const active = selectedTrace?.traceId === tr.traceId;
+    const tone = traceTone(tr);
+    const hops = Array.isArray(tr.hops) ? tr.hops : [];
+    const owner = tr.agentId ? (localById.get(tr.agentId)?.name || tr.agentId) : "Floor";
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
+      type: "button",
+      onClick: () => store.selectTrace(tr.traceId),
+      style: {
+        display: "flex",
+        flexDirection: "column",
+        gap: 3,
+        textAlign: "start",
+        padding: "8px 10px",
+        borderRadius: 8,
+        font: "inherit",
+        cursor: "pointer",
+        color: "inherit",
+        minWidth: 0,
+        border: "1px solid " + (active ? "var(--cth-accent-line)" : "var(--cth-ink-300)"),
+        background: active ? "var(--cth-accent-soft)" : "var(--cth-cream-100)"
+      },
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0 }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: tr.subject || tr.traceId, style: { flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 600, color: "var(--cth-ink-900)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: tr.subject || tr.traceId }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone, children: `${hops.length} hops` })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11.5, color: "var(--cth-ink-500)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: `${owner} · ${tr.traceId} · ${formatAgeMs(tr.updatedAtMs || tr.createdAtMs)}` })
+      ]
+    }, tr.traceId);
+  };
+  const renderInspectorNode = (node) => {
+    const slot = ADVANCE_PIPELINE_GRID.find((s) => s.id === node.id);
+    const rows2 = metricsRowsForNode(node, st.providers);
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: 12, borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { style: { flex: 1, minWidth: 0, fontSize: 13, color: "var(--cth-ink-900)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: node.label || slot?.short || node.id }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: chipToneForLevel(node.level), children: levelWord(node.level) })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, lineHeight: 1.45, color: "var(--cth-ink-700)", overflowWrap: "anywhere" }, children: node.reason || "No issues detected." }),
+      rows2.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(Kv, { rows: rows2, labelMin: 96 }),
+      node.id === "log_hygiene" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: st.loading, onClick: () => void runToastAction(() => store.pruneLogs(), "Log hygiene completed."), children: "Prune Logs Now" }) })
+    ] });
+  };
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-advance-screen": true, style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column" }, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs(Bar$1, {
+      title: t2("pro.nav.advance", "Advance"),
+      chip: /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: chipToneForLevel(overall), children: levelWord(overall) }),
+      sub: `${nodes.length} subsystems · ${traces.length} traces · ${agents.length} agents`,
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(SearchBox, { value: q, onChange: setQ, placeholder: "Search nodes, traces, skills…", style: { flex: "0 1 190px", minWidth: 110 } }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Seg$1, {
+          value: view2,
+          ariaLabel: "Advance view",
+          onChange: setView,
+          options: [
+            { value: "graph", label: "Pipeline" },
+            { value: "traces", label: "Traces" },
+            { value: "config", label: "Roles & Skills" }
+          ]
+        }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { disabled: st.loading, onClick: async () => { await store.refresh({ includeCatalog: true }); if (store.state.error) proToast(store.state.error, { tone: "bad" }); }, title: "Refresh live telemetry", children: st.loading ? "Refreshing…" : "Refresh" })
+      ]
+    }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: `minmax(0, 1fr) 8px ${railW}px` }, children: [
+      view2 === "graph" ? /* @__PURE__ */ jsxRuntimeExports.jsx(AdvanceGraphStage, {
+        nodes,
+        selectedNodeId: st.selectedNodeId,
+        selectedTrace,
+        query: q,
+        generatedAtMs: snapshot?.generatedAtMs ?? 0,
+        providers: st.providers,
+        onSelectNode: (id) => store.selectNode(id)
+      }) : view2 === "traces" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { overflowY: "auto", padding: 18, display: "flex", flexDirection: "column", gap: 14 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: "Subsystems" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(195px, 1fr))", gap: 8 }, children: nodes.map((node) => {
+          const on = st.selectedNodeId === node.id;
+          return /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
+            type: "button",
+            onClick: () => store.selectNode(node.id),
+            style: {
+              display: "flex",
+              flexDirection: "column",
+              gap: 3,
+              textAlign: "start",
+              padding: "8px 10px",
+              borderRadius: 8,
+              font: "inherit",
+              cursor: "pointer",
+              color: "inherit",
+              border: "1px solid " + (on ? "var(--cth-accent-line)" : "var(--cth-ink-300)"),
+              background: on ? "var(--cth-accent-soft)" : "var(--cth-cream-100)"
+            },
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "flex", alignItems: "center", gap: 6 }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1, fontSize: 12.5, fontWeight: 600, color: "var(--cth-ink-900)" }, children: node.label || node.id }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: chipToneForLevel(node.level), children: levelWord(node.level) })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11.5, color: "var(--cth-ink-500)", lineHeight: 1.4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: node.reason || "Healthy" })
+            ]
+          }, node.id);
+        }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { right: `${filteredTraces.length} shown`, children: "Request Flow Traces" }),
+        filteredTraces.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { color: "var(--cth-ink-500)", fontSize: 13, textAlign: "center", padding: 32 }, children: "No request traces recorded yet." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: filteredTraces.slice(0, 60).map(traceRow) }),
+        policyActions.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: "Recent Policy Actions" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: policyActions.slice(-12).reverse().map((pa, idx) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: "8px 10px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", display: "flex", alignItems: "center", gap: 8, fontSize: 12 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "muted", children: pa.action || "policy" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1, color: "var(--cth-ink-900)", overflowWrap: "anywhere" }, children: pa.detail || pa.reason || pa.agentId || "Executed" }),
+            pa.atMs && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11, color: "var(--cth-ink-500)", whiteSpace: "nowrap" }, children: formatAgeMs(pa.atMs) })
+          ] }, `${pa.atMs || idx}-${idx}`)) })
+        ] })
+      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { overflowY: "auto", padding: 18, display: "flex", flexDirection: "column", gap: 14 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: "Target Agent" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexWrap: "wrap", gap: 6 }, children: agents.map((a) => {
+          const sprite = localById.get(a.id) ?? a;
+          return /* @__PURE__ */ jsxRuntimeExports.jsx(FilterChip, { on: configAgent?.id === a.id, onClick: () => store.selectConfigAgent(a.id), children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: 5 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: sprite.character, size: 16, agent: sprite }),
+            a.name || a.id
+          ] }) }, a.id);
+        }) }),
+        configAgent ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: 12, borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", display: "flex", flexDirection: "column", gap: 10 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { right: configAgent.provider || "auto", children: "Role Profile" }),
+            roleTemplates.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(SelectBox, {
+                value: activeRole?.id ?? "",
+                ariaLabel: "Role template",
+                style: { flex: "1 1 220px", maxWidth: 320 },
+                onChange: (v2) => store.selectRoleTemplate(v2),
+                options: roleTemplates.map((r) => ({ value: r.id, label: r.name || r.label || r.id }))
+              }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, {
+                size: "sm",
+                kind: "primary",
+                disabled: st.loading || !activeRole,
+                onClick: () => void runToastAction(() => store.applyRoleToAgent(configAgent, activeRole.id), "Role profile applied."),
+                children: "Apply Role Profile"
+              }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, {
+                size: "sm",
+                disabled: st.loading,
+                onClick: () => void runToastAction(() => store.restartConfiguredAgent(configAgent), "Agent restarted."),
+                children: "Restart Agent"
+              })
+            ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "No role templates available." }),
+            activeRole?.description && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-700)", lineHeight: 1.45 }, children: activeRole.description })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { right: `${mcpIds.length} servers`, children: "MCP Servers" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: mcpIds.map((m) => {
+            const eff = mcpEffectiveEnabled(m.id, m.defaultOn, st.config?.mcpDefaults, st.config?.agentMcp?.[configAgent.id]);
+            return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: "8px 10px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", display: "flex", alignItems: "center", gap: 10 }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minWidth: 0 }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6 }, children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, fontWeight: 600, color: "var(--cth-ink-900)" }, children: m.name }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: eff.source === "agent" ? "accent" : "outline", children: eff.source })
+                ] }),
+                m.desc && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11.5, color: "var(--cth-ink-500)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: m.desc })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, {
+                on: eff.on,
+                label: `Toggle ${m.name}`,
+                onChange: (next) => void runToastAction(() => store.updateAgentSetting({ kind: "mcp", agentId: configAgent.id, key: m.id, value: next }, `${m.name} ${next ? "enabled" : "disabled"} for ${configAgent.name || configAgent.id}`), "Updated MCP setting.")
+              })
+            ] }, m.id);
+          }) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { right: `${filteredSkills.length} skills`, children: "Skills" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: filteredSkills.slice(0, 60).map((sk) => {
+            const folder = String(sk.folder || (sk.path ? sk.path.split(/[\\/]/).filter(Boolean).pop() : sk.name) || "");
+            const isOff = skillOffFor(st.config?.agentSkillsOff, configAgent.id, folder);
+            return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: "8px 10px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", display: "flex", alignItems: "center", gap: 10 }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minWidth: 0 }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6 }, children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, fontWeight: 600, color: "var(--cth-ink-900)" }, children: sk.name || folder }),
+                  sk.provider && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "muted", children: sk.provider })
+                ] }),
+                sk.description && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11.5, color: "var(--cth-ink-500)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: sk.description })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, {
+                on: !isOff,
+                label: `Toggle ${sk.name || folder}`,
+                onChange: (next) => void runToastAction(() => store.updateAgentSetting({ kind: "skillOff", agentId: configAgent.id, key: folder, value: !next }, `${sk.name || folder} ${next ? "enabled" : "disabled"} for ${configAgent.name || configAgent.id}`), "Updated skill setting.")
+              })
+            ] }, `${sk.provider || "any"}-${sk.path || folder}`);
+          }) })
+        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { color: "var(--cth-ink-500)", fontSize: 13 }, children: "No active agents found." })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Splitter, {
+        width: railW,
+        onChange: setRailW,
+        reset: ADVANCE_RAIL_DEFAULT,
+        label: "Resize Advance inspector",
+        title: "Drag to resize · Double-click to reset"
+      }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("aside", { style: { borderLeft: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-50)", overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: "Subsystems" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexWrap: "wrap", gap: 6 }, children: nodes.map((node) => {
+          const slot = ADVANCE_PIPELINE_GRID.find((s) => s.id === node.id);
+          return /* @__PURE__ */ jsxRuntimeExports.jsx(FilterChip, {
+            on: st.selectedNodeId === node.id,
+            onClick: () => store.selectNode(st.selectedNodeId === node.id ? null : node.id),
+            children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: 5 }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { width: 6, height: 6, borderRadius: 3, background: node.level === "red" ? "var(--cth-status-blocked)" : node.level === "yellow" ? "var(--cth-status-waiting)" : "var(--cth-status-success)" } }),
+              slot?.short || node.label || node.id
+            ] })
+          }, node.id);
+        }) }),
+        selectedNode ? renderInspectorNode(selectedNode) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: 12, borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", display: "flex", flexDirection: "column", gap: 6 }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { style: { fontSize: 13, color: "var(--cth-ink-900)" }, children: "Pipeline Overview" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Kv, { rows: [
+            { k: "Overall", v: levelWord(overall) },
+            { k: "Orchestrator", v: snapshot?.godHealthy ? "Healthy" : "Needs attention" },
+            { k: "Subsystems", v: `${nodes.filter((n) => n.level === "green").length}/${nodes.length} green` },
+            { k: "Traces", v: String(traces.length) }
+          ], labelMin: 96 })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { right: selectedTrace ? formatAgeMs(selectedTrace.updatedAtMs || selectedTrace.createdAtMs) : void 0, children: "Active Trace" }),
+        selectedTrace ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: 12, borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: selectedTrace.subject || selectedTrace.traceId, style: { flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 600, color: "var(--cth-ink-900)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: selectedTrace.subject || selectedTrace.traceId }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: traceTone(selectedTrace), children: `${(selectedTrace.hops ?? []).length} hops` })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 5 }, children: (selectedTrace.hops ?? []).map((hop, i2) => {
+            const targetNode = hopNodeForStage(hop.stage);
+            return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, fontSize: 11.5 }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: hopStatusTone(hop.status), children: hop.status }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("button", {
+                type: "button",
+                onClick: () => { if (targetNode) store.selectNode(targetNode); },
+                style: { border: "none", background: "transparent", padding: 0, font: "inherit", fontWeight: 600, color: targetNode ? "var(--cth-accent-text)" : "var(--cth-ink-900)", cursor: targetNode ? "pointer" : "default" },
+                children: hop.stage
+              }),
+              hop.durationMs !== void 0 && hop.durationMs !== null && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { color: "var(--cth-ink-500)", fontFamily: "var(--cth-font-mono)" }, children: `${hop.durationMs}ms` }),
+              hop.detail && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1, minWidth: 0, color: "var(--cth-ink-500)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, title: hop.detail, children: hop.detail })
+            ] }, `${hop.stage}-${i2}`);
+          }) })
+        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "No trace recorded yet." }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: "Agent Recovery" }),
+        activeRecoveryAgent ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: 12, borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", display: "flex", flexDirection: "column", gap: 8 }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexWrap: "wrap", gap: 6 }, children: agents.map((a) => {
+            const sprite = localById.get(a.id) ?? a;
+            return /* @__PURE__ */ jsxRuntimeExports.jsx(FilterChip, { on: activeRecoveryAgent.id === a.id, onClick: () => setRecoveryAgentId(a.id), children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: 5 }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: sprite.character, size: 16, agent: sprite }),
+              a.name || a.id
+            ] }) }, a.id);
+          }) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(SelectBox, {
+            value: recoveryModel,
+            ariaLabel: "Target model for recovery",
+            onChange: setRecoveryModel,
+            options: [
+              { value: "", label: "Keep current model" },
+              ...(Array.isArray(st.models) ? st.models : []).map((m) => ({ value: m, label: m }))
+            ]
+          }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, {
+            size: "sm",
+            kind: "primary",
+            disabled: st.loading,
+            onClick: () => void runToastAction(() => store.recoverAgent(activeRecoveryAgent.id, recoveryModel || void 0), `Recovered ${activeRecoveryAgent.name || activeRecoveryAgent.id}`),
+            children: "Recover / Respawn"
+          }) })
+        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "No agent available to recover." })
+      ] })
+    ] })
+  ] });
+}
 const SAME = "same";
 const wrote = (call2) => Promise.resolve(call2).then(() => true, () => false);
 function TeammateSettings({ mate }) {
@@ -143488,6 +143861,8 @@ function ProShell({
         return /* @__PURE__ */ jsxRuntimeExports.jsx(CapabilitiesScreen, { config: config2 });
       case "integrations":
         return /* @__PURE__ */ jsxRuntimeExports.jsx(IntegrationsScreen, { config: config2 });
+      case "advance":
+        return /* @__PURE__ */ jsxRuntimeExports.jsx(AdvanceScreen, {});
       case "temps":
         return /* @__PURE__ */ jsxRuntimeExports.jsx(TempsScreen, {});
       case "profile":

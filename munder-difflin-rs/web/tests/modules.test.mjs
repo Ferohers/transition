@@ -84,6 +84,7 @@ import {
 import { scrubPersistedQueues, scrubWakeSpamQueues } from '../src/queue-guard.js';
 import { createNewWebhook, createSettingsIntegrationsClient, localSecret } from '../src/settings-integrations.js';
 import {
+  PRO_SCREENS,
   findTeammate,
   isProScreen,
   knownTeammate,
@@ -98,6 +99,17 @@ import {
   takeTeammateTab,
   teamListRows,
 } from '../src/pro-screens.js';
+import {
+  ADVANCE_EDGES,
+  ADVANCE_PIPELINE_GRID,
+  buildAdvanceGraphLayout,
+  chipToneForLevel,
+  filterAdvanceItems,
+  hitTestAdvanceNode,
+  hopNodeForStage,
+  installedProviderLabels,
+  mcpEffectiveEnabled,
+} from '../src/advance-flow.js';
 
 test('provider-capabilities drives mid-turn and force-compact from backend list', () => {
   resetProviderCapabilitiesForTests();
@@ -529,6 +541,47 @@ test('hive-policy quiesceIdleLimitMs and capability-catalog helpers', () => {
   assert.equal(riskOf(entry), 'low');
   assert.equal(catalogCounts([entry]).all, 1);
   assert.equal(catalogSections([entry]).length, 1);
+});
+
+test('advance-flow layout, hit-testing, hop stage mapping, and PRO_SCREENS integration', () => {
+  assert.equal(PRO_SCREENS.includes('advance'), true);
+  assert.equal(isProScreen('advance'), true);
+  assert.equal(ADVANCE_PIPELINE_GRID.length, 8);
+  assert.equal(ADVANCE_EDGES.length, 7);
+  assert.equal(chipToneForLevel('green'), 'ok');
+  assert.equal(chipToneForLevel('yellow'), 'warn');
+  assert.equal(chipToneForLevel('red'), 'bad');
+  assert.equal(hopNodeForStage('preflight_dag'), 'queue_dag');
+  assert.equal(hopNodeForStage('mcp_call'), 'mcp_broker');
+  assert.equal(hopNodeForStage('pty_submit'), 'runner_pty');
+  assert.equal(hopNodeForStage('server_intake'), 'server_storage');
+  assert.equal(hopNodeForStage('unknown'), null);
+
+  assert.deepEqual(mcpEffectiveEnabled('chrome', true, { chrome: false }, { chrome: true }), { on: true, source: 'agent' });
+  assert.deepEqual(mcpEffectiveEnabled('chrome', true, { chrome: false }, {}), { on: false, source: 'floor' });
+  assert.deepEqual(mcpEffectiveEnabled('chrome', false, {}, {}), { on: false, source: 'default' });
+
+  const labels = installedProviderLabels({
+    capabilities: [
+      { displayName: 'OpenCode', detectedVersion: { major: 1, minor: 2, patch: 3 } },
+      { displayName: 'Codex', detectedVersion: null },
+    ],
+  });
+  assert.deepEqual(labels, ['OpenCode v1.2.3']);
+
+  const nodes = ADVANCE_PIPELINE_GRID.map((slot) => ({ id: slot.id, title: slot.short, level: 'green' }));
+  const layout = buildAdvanceGraphLayout(nodes, 900, 560, { zoom: 1, panX: 0, panY: 0 });
+  assert.equal(layout.length, 8);
+  const first = layout[0];
+  assert.equal(hitTestAdvanceNode(layout, first.x, first.y), first.id);
+  assert.equal(hitTestAdvanceNode(layout, -500, -500), null);
+
+  const filtered = filterAdvanceItems(
+    [{ id: 'opencode', name: 'OpenCode' }, { id: 'codex', name: 'Codex' }],
+    'open',
+    (x) => [x.id, x.name],
+  );
+  assert.deepEqual(filtered.map((x) => x.id), ['opencode']);
 });
 
 

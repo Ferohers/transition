@@ -74,7 +74,7 @@ use std::sync::Arc;
 use tokio::sync::broadcast;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
-use tower_http::services::ServeDir;
+use tower_http::services::{ServeDir, ServeFile};
 
 fn spawn_pty_event_forwarder(state: &AppState) {
     let mut rx = state.pty.subscribe();
@@ -863,9 +863,11 @@ fn build_router_with_origin(
     state: AppState,
     trusted_origin: Option<security::TrustedOrigin>,
 ) -> Router {
-    let assets_dir = web_root().join("assets");
+    let web_dir = web_root();
+    let assets_dir = web_dir.join("assets");
+    let favicon_dir = assets_dir.join("favicon");
     let antigravity_limits = routes_usage_memory_kg::AntigravityLimitsCache::default();
-    Router::new()
+    let mut router = Router::new()
         .route("/", get(index_html))
         .route("/ide", get(ide_html))
         .route("/ide.html", get(ide_html))
@@ -893,7 +895,22 @@ fn build_router_with_origin(
         .nest_service("/assets-20261129-3", ServeDir::new(&assets_dir))
         .nest_service("/assets-20261129-2", ServeDir::new(&assets_dir))
         .nest_service("/assets", ServeDir::new(assets_dir))
-        .nest_service("/src", ServeDir::new(web_root().join("src")))
+        .nest_service("/src", ServeDir::new(web_dir.join("src")));
+    for file in [
+        "favicon.ico",
+        "favicon-16x16.png",
+        "favicon-32x32.png",
+        "apple-touch-icon.png",
+        "android-chrome-192x192.png",
+        "android-chrome-512x512.png",
+        "site.webmanifest",
+    ] {
+        router = router.route_service(
+            &format!("/{file}"),
+            ServeFile::new(favicon_dir.join(file)),
+        );
+    }
+    router
         .route("/health", get(health))
         .route("/api/v1/info", get(app_info))
         .route("/api/v1/floor/box", get(floor_box))

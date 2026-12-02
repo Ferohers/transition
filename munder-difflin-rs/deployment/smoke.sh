@@ -142,7 +142,7 @@ try:
     assert fetch(download_path)[0] == 401
     form = {"Content-Type": "application/x-www-form-urlencoded"}
     status, _, body = fetch(download_path, data=b"password=incorrect", headers=form)
-    assert status == 401 and b"Incorrect password" in body
+    assert status == 401 and b"Incorrect share password" in body
     status, headers, body = fetch(
         download_path, data=urlencode({"password": share["password"]}).encode(), headers=form,
     )

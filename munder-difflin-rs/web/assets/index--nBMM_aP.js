@@ -120,7 +120,17 @@ import {
   stripLeadingRail,
   sanitizeTerminalSelection,
   terminalKeySequence,
+  TERMINAL_COPY_WINDOW_MS,
+  PTY_RESIZE_SETTLE_MS,
+  terminalPathOffice,
+  osc52Text,
+  parseHexColor,
+  oscColorBody,
+  isDarkBackground,
+  createPtyResizeCoalescer,
+  cliMissingAction,
 } from "../src/terminal-policy.js";
+import { createStandingContextHelpers } from "../src/standing-context.js";
 import {
   SMALL_WINDOW_TOKENS,
   LARGE_WINDOW_TOKENS,
@@ -12203,11 +12213,6 @@ function proCompanyRows(standing, rows) {
 function proDestinations(standing) {
   return navFor(standing);
 }
-function terminalPathOffice(ptyId, windowOffice) {
-  const own2 = /^cloud:([^/\s]+)\/[^/\s]+$/.exec(ptyId)?.[1] ?? null;
-  if (windowOffice) return own2 === null || own2 === windowOffice ? windowOffice : void 0;
-  return own2;
-}
 function officeTerminalPath(office2, token, folder) {
   const absolute = token.startsWith("~/") || token.startsWith("/") || /^[A-Za-z]:[\\/]/.test(token);
   const path = absolute ? token : folder ? `${folder.replace(/\/+$/, "")}/${token.replace(/^\.\//, "")}` : null;
@@ -12231,36 +12236,6 @@ function officeLinkOpen(hit, action, folder) {
   if (!hit.isFile) return { kind: "folder", root: hit.path };
   if (action === "reveal") return { kind: "failed" };
   return { kind: "file", path: hit.path, root: officeFileRoot(hit.path, folder) };
-}
-const TERMINAL_COPY_WINDOW_MS = 5e3;
-const MAX_BASE64 = 4 * 1024 * 1024;
-function osc52Text(body2) {
-  const split2 = body2.indexOf(";");
-  if (split2 < 0 || !/^[a-z0-9]*$/.test(body2.slice(0, split2))) return null;
-  const data = body2.slice(split2 + 1);
-  if (!data || data.length > MAX_BASE64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return null;
-  try {
-    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes) || null;
-  } catch {
-    return null;
-  }
-}
-function parseHexColor(hex2) {
-  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex2.trim());
-  if (!m) return null;
-  const h = m[1].length === 3 ? m[1].split("").map((c) => c + c).join("") : m[1];
-  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
-}
-function oscColorBody(rgb) {
-  const wide = (v2) => v2.toString(16).padStart(2, "0").repeat(2);
-  return `rgb:${wide(rgb[0])}/${wide(rgb[1])}/${wide(rgb[2])}`;
-}
-function isDarkBackground(hex2) {
-  const rgb = parseHexColor(hex2);
-  if (!rgb) return true;
-  const [r6, g, b] = rgb;
-  return 0.299 * r6 + 0.587 * g + 0.114 * b < 128;
 }
 const pool = /* @__PURE__ */ new Map();
 function notifyThemeChangeAll(theme2) {
@@ -13277,33 +13252,10 @@ const subscribe$A = (l) => {
 function useTurnMarks(agentId) {
   return reactExports.useSyncExternalStore(subscribe$A, () => agentId ? marks$2.get(agentId) ?? EMPTY$3 : EMPTY$3);
 }
-function usesHookStandingGoal(agent) {
-  const provider = inferAgentProvider(agent.command, agent.provider);
-  const preset = providerPreset(provider);
-  if (preset.hiveAware) return true;
-  return bridgeOf(provider)?.kind === "hooks";
-}
-function withStandingGoal(agent, text2) {
-  const goal = agent.goal?.trim();
-  if (!goal || usesHookStandingGoal(agent)) return text2;
-  if (text2.includes("<goal>")) return text2;
-  return `<goal>
-${goal}
-</goal>
-
-${text2}`;
-}
-function withResponseStyle(agent, text2, style2) {
-  if (usesHookStandingGoal(agent)) return text2;
-  if (text2.includes(`<${RESPONSE_STYLE_TAG}>`)) return text2;
-  return `${renderResponseStyle(style2)}
-
-${text2}`;
-}
-function withStandingContext(agent, text2, style2) {
-  if (inferAgentProvider(agent.command, agent.provider) === "custom") return text2;
-  return withResponseStyle(agent, withStandingGoal(agent, text2), style2);
-}
+const {
+  usesHookStandingGoal,
+  withStandingContext,
+} = createStandingContextHelpers({ inferAgentProvider, providerPreset, bridgeOf });
 async function submitToPty(ptyId, text2, provider, opts) {
   const res = await window.cth.submitToPty({ ptyId, text: text2, provider, ...opts, settleMs: opts.settleMs ?? 250 });
   if (!res?.ok || !res.result) throw Object.assign(new Error(res?.error ?? `pty submit failed: ${ptyId}`), { sent: res?.sent === true });
@@ -14969,48 +14921,6 @@ function PixelBadge({ status, label: label2, style: style2 }) {
       ]
     }
   );
-}
-const PTY_RESIZE_SETTLE_MS = 150;
-function createPtyResizeCoalescer(send, host = { set: (fn2, t2) => setTimeout(fn2, t2), clear: (h) => clearTimeout(h) }, settleMs = PTY_RESIZE_SETTLE_MS) {
-  let handle = null;
-  let origin = null;
-  let latest = null;
-  const flush = () => {
-    if (handle !== null) {
-      host.clear(handle);
-      handle = null;
-    }
-    const from = origin, to = latest;
-    origin = null;
-    latest = null;
-    if (!from || !to) return;
-    if (from.cols === to.cols && from.rows === to.rows) return;
-    send({ cols: to.cols, rows: to.rows });
-  };
-  return {
-    request(from, to) {
-      if (origin === null) origin = { cols: from.cols, rows: from.rows };
-      latest = { cols: to.cols, rows: to.rows };
-      if (handle !== null) host.clear(handle);
-      handle = host.set(flush, settleMs);
-    },
-    flush,
-    cancel() {
-      if (handle !== null) {
-        host.clear(handle);
-        handle = null;
-      }
-      origin = null;
-      latest = null;
-    },
-    get pending() {
-      return handle !== null;
-    }
-  };
-}
-function cliMissingAction(s) {
-  if (s.rung === "manual") return "check";
-  return s.failed ? "retry" : "install";
 }
 const overlay$1 = {
   position: "absolute",

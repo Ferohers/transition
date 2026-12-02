@@ -1,0 +1,370 @@
+//! Hive `PROTOCOL.md`, `COMMANDS.md`, per-agent directory scaffolding, and `hive/bin/*` helpers.
+
+use md_core::repo_fs::{atomic_write_string, is_safe_id};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub fn write_commands_md(hive_root: &Path) {
+    let root_str = hive_root.to_string_lossy();
+    let projects_hint = hive_root.join("projects").to_string_lossy().into_owned();
+    let platform = md_core::host_node_platform();
+    let arch = md_core::host_node_arch();
+
+    let protocol_content = format!(
+        r#"# Munder Difflin Agent Protocol
+
+Host environment: `{platform}` (`{arch}`).
+Hive root (`$HIVE_ROOT`): `{root_str}`.
+
+1. **Inbox**: your inbox is `$HIVE_ROOT/agents/$AGENT_ID/inbox/`. Read every `.json` file there and move processed files into `inbox/.done/` so they are not re-delivered.
+2. **Outbox**: to message another agent, the orchestrator (`god`), everyone (`broadcast`), or the human (`human`), write ONE `.json` file with a unique filename into `$HIVE_ROOT/agents/$AGENT_ID/outbox/<msg-id>.json`. Never write directly into another agent's folder.
+   - Schema: `{{"to":"god|<agentId>|broadcast|human","act":"request|inform|done|ask|propose|note","subject":"...","body":"...","work":"<optional task key>"}}`
+   - Valid `act` values: `request`, `inform`, `done`, `ask`, `propose`, `note`.
+   - When asked to pause/wait or ask the user, use `"to": "human"` or set `humanQA` on a blocked card in `tasks.json`.
+3. **Tasks (`$HIVE_ROOT/tasks.json`)**: track every unit of work cleanly. Set `"assignee"` to the owning agent id immediately on dispatch and update `"status"` (`todo`, `doing`, `done`, `blocked`). To request user input/action on a blocked card, push `{{"q":"...","askedAt":"<iso>","from":"$AGENT_ID","options":[{{"label":"...","detail":"..."}}]}}` to its `"humanQA"` array (`"options"` must be a flat array of objects with `"label"`, never a keyed object).
+4. **Board (`$HIVE_ROOT/board.md`)**: shared plans and status. `god` is the primary scribe of `board.md`.
+5. **Memory**: record durable facts and rules in `$HIVE_ROOT/agents/$AGENT_ID/memory.md` (`# Rules` section for invariants). Read siblings' `$HIVE_ROOT/agents/<id>/memory.md` (indexed in `$HIVE_ROOT/memory-index.md`) when work touches their area.
+"#
+    );
+
+    let protocol_path = hive_root.join("PROTOCOL.md");
+    if fs::read_to_string(&protocol_path).ok().as_deref() != Some(protocol_content.as_str()) {
+        let _ = atomic_write_string(&protocol_path, &protocol_content);
+    }
+
+    let commands_content = format!(
+        r#"# Munder Difflin Hive Protocol & Commands
+
+Host environment: `{platform}` (`{arch}`).
+Hive root (`$HIVE_ROOT`): `{root_str}`.
+Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DIR`, `HIVE_ROOT`, `MEMPALACE_PALACE_PATH`, `MD_SERVER_URL`, `MD_HOOK_URL`, `MD_HOOK_TOKEN`, `MD_BROKER_URL`, `MD_BROKER_TOKEN` (and user-defined custom secret env vars, plus `$AGENT_DIR/.broker`).
+
+## 1. Receiving & Sending Mail (`inbox/` & `outbox/`)
+- **Read mail**: `$HIVE_ROOT/agents/$AGENT_ID/inbox/*.json` -> move processed files into `inbox/.done/`.
+- **Send mail**: write ONE `.json` file to `$HIVE_ROOT/agents/$AGENT_ID/outbox/<msg-id>.json`:
+```json
+{{
+  "to": "god",
+  "act": "inform",
+  "subject": "Short subject",
+  "body": "Message details",
+  "needsHuman": false
+}}
+```
+- The server drains `outbox/*.json` every 750ms, routes to the recipient's `inbox/`, and wakes their terminal.
+
+## 2. Starting a Temp Worker (`spawn-requests/`)
+- Orchestrator (`god`) writes ONE `.json` file into `$HIVE_ROOT/spawn-requests/<id>.json` (any lasting agent can also write to `$HIVE_ROOT/agents/$AGENT_ID/spawn-requests/<id>.json`):
+```json
+{{
+  "name": "Research temp",
+  "objective": "Clear, self-contained task description and where to write outputs",
+  "cwd": "{projects_hint}/my-task",
+  "cloneOf": "optional-existing-agent-id",
+  "agentFile": "optional-template-id",
+  "provider": "opencode",
+  "model": "",
+  "isolate": true,
+  "tokenCap": 0,
+  "character": "oscar",
+  "accent": "peach"
+}}
+```
+- Omit `"model"` (or leave empty) to use the default configured model. Omit `"provider"` to use the floor default.
+- If a project folder does not exist yet, create one under `{projects_hint}/<short-name>` (`mkdir -p`) and pass that path in `"cwd"`.
+- The harness spawns `worker-<id>`, briefs it with the objective, moves accepted requests to `.done/` and rejected ones to `.failed/` with `{{"error": "..."}}`.
+- NEVER use CLI-internal subagent tools (`Task`, `Agent`, `General Task`) for delegated floor work — internal subagents are invisible on the office floor and bypass token caps, circuit breakers, and worker history. Always start managed temps via `spawn-requests/<id>.json`.
+- Note: Respects Settings -> Autonomy & Budgets (`orchestratorMaySpawn` & `maxConcurrentWorkers`). While `orchestratorMaySpawn` is off, requests wait in `spawn-requests/`.
+
+## 2b. Adding a Lasting Agent (`hire-requests/`)
+- For a persistent specialist that stays on the roster across restarts, `god` writes ONE `.json` file into `$HIVE_ROOT/hire-requests/<id>.json` (`spec: "munder-difflin/hire@1"` with flat fields):
+```json
+{{
+  "spec": "munder-difflin/hire@1",
+  "name": "Research analyst",
+  "description": "Owns market research and sourced briefs",
+  "goal": "Research competitors and audience pains with dated citations.",
+  "provider": "opencode",
+  "cwd": "{projects_hint}/my-task",
+  "isolate": true
+}}
+```
+- Omit `"model"` to use the default configured model; `"cwd"` must be a registered repo or under `{projects_hint}/<name>`.
+- Accepted requests move to `hire-requests/.done/` (or `.failed/` with a reason) and notify `god` and the human's Inbox.
+- Note: Respects Settings -> Autonomy & Budgets (`orchestratorMayAddLasting`, ON by default) and requires a connected UI window; while off, requests wait in `hire-requests/`.
+
+## 3. Fleet Status, Board, Tasks & Memory
+- **Fleet status**: `$HIVE_ROOT/fleet.json` (live per-agent status, breaker state, tokens, inbox backlog) and `$HIVE_ROOT/registry.json`.
+- **Shared board**: `$HIVE_ROOT/board.md` (`god` acts as scribe).
+- **Kanban tasks**: `$HIVE_ROOT/tasks.json` (`{{"tasks":[{{"id":"...","title":"...","status":"todo|doing|done|blocked","assignee":"...","humanQA":[]}}]}}`).
+- **Memory & Index**: `$HIVE_ROOT/agents/$AGENT_ID/memory.md` and `$HIVE_ROOT/memory-index.md`.
+- **Integration Broker & Secrets**: use `$MD_BROKER_URL` with `Authorization: Bearer $MD_BROKER_TOKEN` (or read `$AGENT_DIR/.broker`):
+  - `GET $MD_BROKER_URL/integrations` or `GET $MD_BROKER_URL/i` — list enabled integrations your token can reach.
+  - `<METHOD> $MD_BROKER_URL/i/<id>/<path>` — call a configured REST API integration; the broker injects credentials upstream without revealing secrets.
+  - `GET $MD_BROKER_URL/secrets` and `POST $MD_BROKER_URL/secrets/read` (`{{"name":"..."}}`) — list/read secrets if permitted; custom user secrets are also injected directly into your environment.
+- Full protocol rules: `$HIVE_ROOT/PROTOCOL.md`.
+"#,
+    );
+
+    let path = hive_root.join("COMMANDS.md");
+    if fs::read_to_string(&path).ok().as_deref() != Some(commands_content.as_str()) {
+        let _ = atomic_write_string(&path, &commands_content);
+    }
+}
+
+fn write_executable_script(path: &Path, content: &str) {
+    if fs::read_to_string(path).ok().as_deref() != Some(content)
+        && atomic_write_string(path, content).is_ok()
+    {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o755));
+        }
+    }
+}
+
+const MEMORY_GATE_SCRIPT: &str = r#"# md-memory gate, written by Munder Difflin. The app rewrites this file.
+# Runs MemPalace under one lock per search store, so only one MemPalace
+# process loads its model at a time on this machine. The lock is a kernel lock
+# on a file (flock, or msvcrt.locking on Windows): the system drops it when
+# this process ends in any way, so it never goes stale.
+#
+# python -I -S md-memory-gate.py <lock when MEMPALACE_PALACE_PATH is unset> <mempalace> [args...]
+# MD_MEMORY_WAIT_SECONDS   how long to wait for the lock (60)
+# MD_MEMORY_LIMIT_SECONDS  how long MemPalace may run once started; 0 is no limit (180)
+# MD_MEMORY_BUSY_EXIT      exit code when the lock stayed busy (0)
+import errno
+import os
+import signal
+import subprocess
+import sys
+import time
+
+BUSY = "MemPalace is busy with another search. Carry on without it, or try again in a minute."
+STATE = {"child": None, "signal": None}
+
+
+def seconds(name, default):
+    try:
+        value = float(os.environ.get(name, ""))
+    except ValueError:
+        return default
+    return value if value >= 0 else default
+
+
+def lock_path(fallback):
+    palace = os.environ.get("MEMPALACE_PALACE_PATH", "")
+    if not palace:
+        return fallback
+    return (palace.rstrip("/\\") or palace) + ".lock"
+
+
+def open_lock(path):
+    try:
+        return os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
+    except OSError:
+        pass
+    try:
+        return os.open(path, os.O_RDONLY)
+    except OSError:
+        return None
+
+
+def try_lock(fd):
+    if os.name == "nt":
+        import msvcrt
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            return True
+        except OSError as e:
+            return False if e.errno in (errno.EACCES, errno.EDEADLK) else None
+    import fcntl
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError as e:
+        return False if e.errno in (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES) else None
+
+
+def on_signal(signum, frame):
+    child = STATE["child"]
+    if child is None:
+        os._exit(128 + signum)
+    STATE["signal"] = signum
+    try:
+        child.send_signal(signum)
+    except (OSError, ValueError):
+        pass
+
+
+def stop(child):
+    if child.poll() is not None:
+        return
+    try:
+        child.terminate()
+    except OSError:
+        pass
+    try:
+        child.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        try:
+            child.kill()
+        except OSError:
+            pass
+        child.wait()
+
+
+def run(cmd, limit):
+    try:
+        child = subprocess.Popen(cmd)
+    except OSError as e:
+        sys.stderr.write("md-memory could not start MemPalace: %s\n" % e)
+        return 127
+    STATE["child"] = child
+    started = time.monotonic()
+    while True:
+        try:
+            code = child.wait(timeout=0.25)
+            break
+        except subprocess.TimeoutExpired:
+            pass
+        if STATE["signal"] is not None:
+            stop(child)
+            return 128 + STATE["signal"]
+        if limit > 0 and time.monotonic() - started >= limit:
+            stop(child)
+            sys.stderr.write("MemPalace ran past its %g second limit and was stopped. Carry on without it.\n" % limit)
+            return 124
+    return 128 - code if code < 0 else code
+
+
+def main(argv):
+    if len(argv) < 3:
+        sys.stderr.write("md-memory: the app did not say where mempalace is.\n")
+        return 2
+    for name in ("SIGTERM", "SIGINT", "SIGHUP"):
+        sig = getattr(signal, name, None)
+        if sig is not None:
+            try:
+                signal.signal(sig, on_signal)
+            except (OSError, ValueError):
+                pass
+    fallback, cmd = argv[1], argv[2:]
+    wait = seconds("MD_MEMORY_WAIT_SECONDS", 60.0)
+    limit = seconds("MD_MEMORY_LIMIT_SECONDS", 180.0)
+    try:
+        busy_exit = int(os.environ.get("MD_MEMORY_BUSY_EXIT", "0"))
+    except ValueError:
+        busy_exit = 0
+    fd = open_lock(lock_path(fallback))
+    held = None if fd is None else try_lock(fd)
+    deadline = time.monotonic() + wait
+    while held is False:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            sys.stdout.write(BUSY + "\n")
+            sys.stdout.flush()
+            return busy_exit
+        time.sleep(min(0.2, left))
+        held = try_lock(fd)
+    return run(cmd, limit)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
+"#;
+
+fn ensure_hive_bin_helpers(hive_root: &Path) {
+    let bin_dir = hive_root.join("bin");
+    if fs::create_dir_all(&bin_dir).is_err() {
+        return;
+    }
+    let md_limits = r#"#!/bin/sh
+set -eu
+BASE="${MD_SERVER_URL:-http://127.0.0.1:3110}"
+if [ "${1:-}" = "--json" ]; then
+  exec curl -sf "$BASE/api/v1/usage/limits"
+fi
+curl -sf "$BASE/api/v1/usage/limits?format=text" || curl -sf "$BASE/api/v1/usage/limits" || echo '{"ok":false,"error":"usage limits unavailable"}'
+"#;
+    let md_models = r#"#!/bin/sh
+set -eu
+BASE="${MD_SERVER_URL:-http://127.0.0.1:3110}"
+if [ "${1:-}" = "--json" ]; then
+  exec curl -sf "$BASE/api/v1/models" || curl -sf "$BASE/api/v1/catalog/models"
+fi
+curl -sf "$BASE/api/v1/models?format=text" || curl -sf "$BASE/api/v1/catalog/models" || echo '{"ok":false,"error":"models unavailable"}'
+"#;
+    let gate_path = bin_dir.join("md-memory-gate.py");
+    if fs::read_to_string(&gate_path).ok().as_deref() != Some(MEMORY_GATE_SCRIPT) {
+        let _ = atomic_write_string(&gate_path, MEMORY_GATE_SCRIPT);
+    }
+    let fallback_lock = bin_dir.join("md-memory.lock");
+    if !fallback_lock.exists() {
+        let _ = fs::OpenOptions::new().create(true).append(true).open(&fallback_lock);
+    }
+    if let Some(palace) = hive_root.parent().map(|h| h.join("palace")) {
+        let palace_lock = PathBuf::from(format!("{}.lock", palace.to_string_lossy().trim_end_matches('/')));
+        if !palace_lock.exists() {
+            let _ = fs::OpenOptions::new().create(true).append(true).open(&palace_lock);
+        }
+    }
+    let md_memory = format!(
+        r#"#!/bin/sh
+# md-memory: runs mempalace one at a time on this machine. Written by Munder Difflin.
+set -eu
+MEM_BIN=$(command -v mempalace || true)
+if [ -z "$MEM_BIN" ] && [ -x "${{HOME:-}}/.local/bin/mempalace" ]; then
+  MEM_BIN="${{HOME}}/.local/bin/mempalace"
+fi
+if [ -z "$MEM_BIN" ]; then
+  echo "mempalace is not installed on this machine." >&2
+  exit 127
+fi
+PY_BIN=$(command -v python3 || command -v python || true)
+if [ -n "$PY_BIN" ]; then
+  exec "$PY_BIN" -I -S "{gate}" "{lock}" "$MEM_BIN" "$@"
+fi
+exec "$MEM_BIN" "$@"
+"#,
+        gate = gate_path.to_string_lossy(),
+        lock = fallback_lock.to_string_lossy(),
+    );
+    write_executable_script(&bin_dir.join("md-limits"), md_limits);
+    write_executable_script(&bin_dir.join("md-models"), md_models);
+    write_executable_script(&bin_dir.join("md-memory"), &md_memory);
+}
+
+pub fn ensure_agent_hive_dirs(hive_root: &Path, agent_id: &str, name: &str) {
+    let _ = fs::create_dir_all(hive_root.join("spawn-requests"));
+    let _ = fs::create_dir_all(hive_root.join("hire-requests"));
+    let _ = fs::create_dir_all(hive_root.join("compact-requests"));
+    let _ = fs::create_dir_all(hive_root.join("clear-requests"));
+    ensure_hive_bin_helpers(hive_root);
+    if !is_safe_id(agent_id) {
+        return;
+    }
+    let agent_dir = hive_root.join("agents").join(agent_id);
+    for sub in [
+        "inbox",
+        "inbox/.done",
+        "outbox",
+        "outbox/.sent",
+        "spawn-requests",
+    ] {
+        let _ = fs::create_dir_all(agent_dir.join(sub));
+    }
+    let mem = agent_dir.join("memory.md");
+    if !mem.exists() {
+        let _ = atomic_write_string(&mem, &format!("# Memory: {name}\n"));
+    }
+    let handoff = agent_dir.join("handoff.md");
+    if !handoff.exists() {
+        let _ = atomic_write_string(
+            &handoff,
+            &format!("# Handoff: {name}\n\n_One section per piece of work. The app keeps the newest 12._\n"),
+        );
+    }
+}

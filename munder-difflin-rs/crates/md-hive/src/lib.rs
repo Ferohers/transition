@@ -5,6 +5,7 @@ pub mod hook_proof;
 pub mod hooks;
 pub mod kg;
 pub mod manager;
+mod manager_messaging;
 pub mod memory;
 pub mod roster;
 pub mod supervisor;

@@ -268,3 +268,94 @@ export function terminalKeySequence(ev) {
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return null;
   return NEWLINE_SEQUENCE;
 }
+
+export const TERMINAL_COPY_WINDOW_MS = 5e3;
+export const PTY_RESIZE_SETTLE_MS = 150;
+const MAX_OSC52_BASE64 = 4 * 1024 * 1024;
+
+export function terminalPathOffice(ptyId, windowOffice) {
+  const own = /^cloud:([^/\s]+)\/[^/\s]+$/.exec(ptyId)?.[1] ?? null;
+  if (windowOffice) return own === null || own === windowOffice ? windowOffice : undefined;
+  return own;
+}
+
+export function osc52Text(body) {
+  const split = body.indexOf(';');
+  if (split < 0 || !/^[a-z0-9]*$/.test(body.slice(0, split))) return null;
+  const data = body.slice(split + 1);
+  if (!data || data.length > MAX_OSC52_BASE64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return null;
+  try {
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function parseHexColor(hex) {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(hex ?? '').trim());
+  if (!m) return null;
+  const h = m[1].length === 3 ? m[1].split('').map((c) => c + c).join('') : m[1];
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+
+export function oscColorBody(rgb) {
+  const wide = (v) => v.toString(16).padStart(2, '0').repeat(2);
+  return `rgb:${wide(rgb[0])}/${wide(rgb[1])}/${wide(rgb[2])}`;
+}
+
+export function isDarkBackground(hex) {
+  const rgb = parseHexColor(hex);
+  if (!rgb) return true;
+  const [r, g, b] = rgb;
+  return 0.299 * r + 0.587 * g + 0.114 * b < 128;
+}
+
+export function createPtyResizeCoalescer(
+  send,
+  host = { set: (fn, t) => setTimeout(fn, t), clear: (h) => clearTimeout(h) },
+  settleMs = PTY_RESIZE_SETTLE_MS,
+) {
+  let handle = null;
+  let origin = null;
+  let latest = null;
+  const flush = () => {
+    if (handle !== null) {
+      host.clear(handle);
+      handle = null;
+    }
+    const from = origin;
+    const to = latest;
+    origin = null;
+    latest = null;
+    if (!from || !to) return;
+    if (from.cols === to.cols && from.rows === to.rows) return;
+    send({ cols: to.cols, rows: to.rows });
+  };
+  return {
+    request(from, to) {
+      if (origin === null) origin = { cols: from.cols, rows: from.rows };
+      latest = { cols: to.cols, rows: to.rows };
+      if (handle !== null) host.clear(handle);
+      handle = host.set(flush, settleMs);
+    },
+    flush,
+    cancel() {
+      if (handle !== null) {
+        host.clear(handle);
+        handle = null;
+      }
+      origin = null;
+      latest = null;
+    },
+    get pending() {
+      return handle !== null;
+    },
+  };
+}
+
+export function cliMissingAction(state) {
+  if (state.rung === 'manual') return 'check';
+  return state.failed ? 'retry' : 'install';
+}
+

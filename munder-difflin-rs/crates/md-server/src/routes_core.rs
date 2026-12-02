@@ -1,0 +1,533 @@
+//! Core server routes: health, info, floor box/switch, reset, config, integrity, roster, and command history.
+
+use crate::error;
+use crate::state::AppState;
+use axum::{
+    Json, Router,
+    extract::{Query, State},
+    http::StatusCode,
+    response::IntoResponse,
+    routing::{get, post},
+};
+use md_core::{
+    AppInfo,
+    config::HarnessConfig,
+    damaged::IntegrityIssue,
+    floor_box::{HomeBox, HomeBoxInput, HomeStageKind, OFFICE_FLOOR_H, OFFICE_FLOOR_W, home_box_of},
+};
+use md_db::CommandHistoryEntry;
+use md_hive::{
+    manager::HiveManager,
+    roster::{RosterSnapshot, RosterStore},
+};
+use serde::Deserialize;
+use std::collections::HashMap;
+
+#[derive(Debug, Deserialize)]
+struct FloorBoxQuery {
+    home_w: Option<f64>,
+    stage_h: Option<f64>,
+    inner: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EnsureHomeReq {
+    path: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryAddReq {
+    agent_id: String,
+    cwd: Option<String>,
+    text: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryListQuery {
+    agent_id: Option<String>,
+    limit: Option<usize>,
+    q: Option<String>,
+}
+
+async fn health() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "ok": true,
+        "service": "munder-difflin-rs",
+        "version": md_core::APP_VERSION
+    }))
+}
+
+fn clear_floor_runtime(state: &AppState) {
+    state.workers.lock().clear();
+    state.workers_history.lock().clear();
+    state.ended_agents.lock().clear();
+    state.integrations_activity.lock().clear();
+    state.codex_waiting.lock().clear();
+    state.control.lock().clear_all();
+    state.breaker.lock().clear_all();
+    state.hooks.clear_all();
+    *state.wake_filing.lock() = md_hive::wake_filing::WakeFiling::new();
+    *state.switch_clear.lock() = md_hive::switch_clear::SwitchClear::new();
+    *state.codex_size.lock() = md_hive::switch_clear::CodexSizeClear::new();
+    *state.asked_compact.lock() = md_hive::switch_clear::AskedCompact::new();
+    *state.hire_inflight.lock() = None;
+    state
+        .hire_runner_ready
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    {
+        let mut ide = state.ide.lock();
+        ide.unsaved_count = 0;
+        ide.open_files.clear();
+    }
+}
+
+async fn reset_all(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let _maintenance = state.maintenance.write().await;
+    let data_dir = state.data_dir.clone();
+    let prev_home = state.harness_home();
+
+    // Kill every live PTY (including `pty-god`) first so post-reset onboarding
+    // does not see stale PTYs and skip spawning the new god agent.
+    state.pty.kill_all();
+    if let Some(ref home) = prev_home {
+        crate::provider_bridges::kill_orphan_codex_daemons_under(&home.join("hive").join("agents"));
+    }
+
+    // Wipe config/state files in the data dir before re-creating `ConfigStore`
+    // while preserving the encryption master key and SQLite database files.
+    if let Ok(entries) = std::fs::read_dir(&data_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if name_str == "broker-master.key" || name_str.starts_with("harness.db") {
+                continue;
+            }
+            let path = entry.path();
+            if path.is_file() {
+                let _ = std::fs::remove_file(&path);
+            } else if path.is_dir()
+                && matches!(
+                    name_str.as_ref(),
+                    "knowledge" | "agent-templates" | "office-themes" | "code-themes"
+                )
+            {
+                let _ = std::fs::remove_dir_all(&path);
+            }
+        }
+    }
+
+    // Reset in-memory config, SQLite tables, hive/hooks runtime state, and registries.
+    let fresh_cfg = {
+        let mut store = state.config.lock();
+        *store = md_core::config::ConfigStore::new(&data_dir);
+        store.read()
+    };
+    let _ = state.db.lock().clear_all();
+    state.secrets.lock().clear_all();
+    state.broker.lock().clear_all();
+    state.webhooks.lock().clear_all();
+    state.file_share.lock().stop_all();
+    clear_floor_runtime(&state);
+    *state.roster.lock() = RosterStore::new();
+    *state.hive.lock() = md_hive::manager::HiveManager::new(None);
+    state.sync_hive_home();
+    if let Ok(val) = serde_json::to_value(&fresh_cfg) {
+        state.emit("config:changed", val);
+    }
+    let epoch = state
+        .reset_epoch
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        + 1;
+    state.emit("app:reset", serde_json::json!({ "epoch": epoch }));
+
+    Json(serde_json::json!({ "ok": true, "epoch": epoch }))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FloorSwitchReq {
+    harness_home: String,
+    fresh_theme: Option<String>,
+}
+
+async fn floor_switch(
+    State(state): State<AppState>,
+    Json(req): Json<FloorSwitchReq>,
+) -> Json<serde_json::Value> {
+    let _maintenance = state.maintenance.write().await;
+    let raw = req.harness_home.trim();
+    if raw.is_empty() {
+        return Json(serde_json::json!({ "ok": false, "refusal": "invalid" }));
+    }
+    let expanded = md_core::config::expand_tilde(raw);
+    if expanded.as_os_str().is_empty() || expanded == std::path::Path::new("/") {
+        return Json(serde_json::json!({ "ok": false, "refusal": "invalid" }));
+    }
+    let same_data = expanded == state.data_dir
+        || state.data_dir.starts_with(&expanded)
+        || expanded.starts_with(state.data_dir.join("backups"));
+    if same_data {
+        return Json(serde_json::json!({ "ok": false, "refusal": "same-data-dir" }));
+    }
+    let expanded = match state.mounted_floor_path(&expanded) {
+        Ok(path) => path,
+        Err(error) => {
+            return Json(serde_json::json!({
+                "ok": false, "refusal": "invalid-path", "detail": error,
+            }));
+        }
+    };
+    let prev_path = state.harness_home();
+    let prev_home = prev_path
+        .as_ref()
+        .map(|p| p.to_string_lossy().into_owned());
+    if prev_home.as_deref() == Some(expanded.to_string_lossy().as_ref()) {
+        return Json(serde_json::json!({ "ok": false, "refusal": "current" }));
+    }
+    if let Some(ref prev) = prev_path
+        && (expanded.starts_with(prev) || prev.starts_with(&expanded))
+    {
+        return Json(serde_json::json!({
+            "ok": false,
+            "refusal": "nested-floor",
+            "detail": format!(
+                "A floor folder cannot be inside another floor folder ({}). Pick a sibling folder such as ~/Floor2 instead.",
+                prev.display()
+            ),
+        }));
+    }
+    if let Err(err) = std::fs::create_dir_all(&expanded) {
+        return Json(serde_json::json!({
+            "ok": false,
+            "refusal": "mkdir-failed",
+            "detail": err.to_string(),
+        }));
+    }
+    let next_home = expanded.to_string_lossy().into_owned();
+
+    // Stop active PTYs and reset per-floor runtime state cleanly before switching floors.
+    state.pty.kill_all();
+    if let Some(ref prev) = prev_path {
+        crate::provider_bridges::kill_orphan_codex_daemons_under(&prev.join("hive").join("agents"));
+    }
+    clear_floor_runtime(&state);
+
+    let next_cfg = {
+        let mut store = state.config.lock();
+        let cur = store.read();
+        let mut recents: Vec<String> = Vec::new();
+        if let Some(prev) = prev_home.filter(|p| !p.is_empty() && p != &next_home) {
+            recents.push(prev);
+        }
+        for r in cur.recent_hives {
+            if !r.is_empty() && r != next_home && !recents.contains(&r) {
+                recents.push(r);
+            }
+            if recents.len() >= 20 {
+                break;
+            }
+        }
+        let mut patch = serde_json::Map::new();
+        patch.insert(
+            "harnessHome".to_string(),
+            serde_json::Value::String(next_home.clone()),
+        );
+        patch.insert("recentHives".to_string(), serde_json::json!(recents));
+        patch.insert("onboardingComplete".to_string(), serde_json::Value::Bool(true));
+        if let Some(ref theme) = req.fresh_theme
+            && !theme.trim().is_empty()
+        {
+            patch.insert(
+                "officeTheme".to_string(),
+                serde_json::Value::String(theme.trim().to_string()),
+            );
+        }
+        match store.update(serde_json::Value::Object(patch)) {
+            Ok(c) => c,
+            Err(err) => {
+                return Json(serde_json::json!({
+                    "ok": false,
+                    "refusal": "spawn-failed",
+                    "detail": err.to_string(),
+                }));
+            }
+        }
+    };
+
+    *state.roster.lock() = RosterStore::new();
+    *state.hive.lock() = HiveManager::new(None);
+    state.sync_hive_home();
+    if let Some(snap) = state
+        .harness_home()
+        .and_then(|home_dir| state.roster.lock().read(Some(&home_dir)))
+    {
+        let _ = state
+            .hive
+            .lock()
+            .sync_roster(&snap.agents, &snap.archived);
+        crate::hive_bootstrap::sync_fleet_json(&state);
+    }
+
+    let epoch = state
+        .reset_epoch
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        + 1;
+    if let Ok(val) = serde_json::to_value(&next_cfg) {
+        state.emit("config:changed", val);
+    }
+    state.emit("app:reset", serde_json::json!({ "epoch": epoch, "harnessHome": next_home }));
+
+    Json(serde_json::json!({ "ok": true, "epoch": epoch, "harnessHome": next_home }))
+}
+
+async fn app_info(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let mut val = serde_json::to_value(AppInfo::default()).unwrap_or_else(|_| serde_json::json!({}));
+    if let Some(obj) = val.as_object_mut() {
+        obj.insert(
+            "resetEpoch".to_string(),
+            serde_json::json!(state.reset_epoch.load(std::sync::atomic::Ordering::SeqCst)),
+        );
+    }
+    Json(val)
+}
+
+async fn floor_box(Query(q): Query<FloorBoxQuery>) -> Json<HomeBox> {
+    let out = home_box_of(HomeBoxInput {
+        kind: HomeStageKind::Floor,
+        home_w: q.home_w.unwrap_or(1440.0),
+        stage_h: q.stage_h.unwrap_or(900.0),
+        inner: q.inner.unwrap_or(OFFICE_FLOOR_W / OFFICE_FLOOR_H),
+        receipt: false,
+    });
+    Json(out)
+}
+
+pub(crate) fn with_merged_context_trigger(mut cfg: HarnessConfig) -> HarnessConfig {
+    let merged =
+        crate::routes_catalog::merged_context_trigger(cfg.extra.get("contextTrigger"));
+    cfg.extra.insert("contextTrigger".to_string(), merged);
+    cfg
+}
+
+async fn config_get(State(state): State<AppState>) -> Json<HarnessConfig> {
+    let mut store = state.config.lock();
+    Json(with_merged_context_trigger(store.read()))
+}
+
+async fn config_update(
+    State(state): State<AppState>,
+    Json(mut patch): Json<serde_json::Value>,
+) -> Result<Json<HarnessConfig>, (StatusCode, Json<serde_json::Value>)> {
+    if state.mounted_home.is_some()
+        && let Some(raw) = patch.get("harnessHome").and_then(serde_json::Value::as_str)
+    {
+        let path = state
+            .mounted_floor_path(&md_core::config::expand_tilde(raw))
+            .map_err(|error| {
+                (
+                    StatusCode::CONFLICT,
+                    Json(serde_json::json!({ "ok": false, "error": error })),
+                )
+            })?;
+        patch["harnessHome"] = serde_json::json!(path);
+    }
+    let next = {
+        let mut store = state.config.lock();
+        store.update(patch)
+    };
+    match next {
+        Ok(cfg) => {
+            state.sync_hive_home();
+            state.sync_config_runtime(&cfg);
+            crate::hive_bootstrap::sync_fleet_json(&state);
+            let cfg = with_merged_context_trigger(cfg);
+            if let Ok(val) = serde_json::to_value(&cfg) {
+                state.emit("config:changed", val);
+            }
+            Ok(Json(cfg))
+        }
+        Err(e) => Err((
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
+        )),
+    }
+}
+
+async fn config_ensure_home(
+    State(state): State<AppState>,
+    Json(req): Json<EnsureHomeReq>,
+) -> Json<serde_json::Value> {
+    let path = match state.mounted_floor_path(&md_core::config::expand_tilde(&req.path)) {
+        Ok(path) => path,
+        Err(error) => return Json(serde_json::json!({ "ok": false, "error": error })),
+    };
+    let store = state.config.lock();
+    let raw = if state.mounted_home.is_some() {
+        path.to_string_lossy()
+    } else {
+        std::borrow::Cow::Borrowed(req.path.as_str())
+    };
+    match store.ensure_harness_home(&raw) {
+        Ok(path) => Json(serde_json::json!({ "ok": true, "path": path })),
+        Err(e) => Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
+    }
+}
+
+async fn integrity_issues(State(state): State<AppState>) -> Json<Vec<IntegrityIssue>> {
+    let mut issues = state.config.lock().integrity_issues();
+    state.sync_hive_home();
+    issues.extend(state.hive.lock().integrity_issues());
+    Json(issues)
+}
+
+async fn roster_get(State(state): State<AppState>) -> Json<Option<RosterSnapshot>> {
+    let home = state.harness_home();
+    let store = state.roster.lock();
+    Json(store.read(home.as_deref()))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RosterWriteRequest {
+    #[serde(flatten)]
+    snapshot: RosterSnapshot,
+    look_changes: Option<HashMap<String, Vec<String>>>,
+}
+
+async fn roster_put(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(RosterWriteRequest { snapshot: mut snap, look_changes }): Json<RosterWriteRequest>,
+) -> axum::response::Response {
+    if let Some(raw_epoch) = headers.get("x-md-epoch").and_then(|v| v.to_str().ok())
+        && let Ok(client_epoch) = raw_epoch.trim().parse::<u64>()
+    {
+        let current = state
+            .reset_epoch
+            .load(std::sync::atomic::Ordering::SeqCst);
+        if client_epoch != current {
+            return (
+                StatusCode::CONFLICT,
+                Json(serde_json::json!({
+                    "ok": false,
+                    "error": "stale-session",
+                    "epoch": current,
+                })),
+            )
+                .into_response();
+        }
+    }
+    let home = state.harness_home();
+    let res = {
+        let mut store = state.roster.lock();
+        if let Some(existing) = store.read(home.as_deref()) {
+            // A queued or before-unload roster save can carry an old portrait
+            // even when the browser only changed the inbox or selected agent.
+            let previous_agents: HashMap<_, _> = existing.agents.iter()
+                .chain(&existing.archived)
+                .chain(&existing.restorable)
+                .filter_map(|agent| Some((agent.get("id")?.as_str()?, agent)))
+                .collect();
+            for agent in snap.agents.iter_mut().chain(&mut snap.archived).chain(&mut snap.restorable) {
+                let Some(row) = agent.as_object_mut() else { continue };
+                let Some(id) = row.get("id").and_then(serde_json::Value::as_str) else { continue };
+                let Some(previous) = previous_agents.get(id) else { continue };
+                let changes = look_changes.as_ref().and_then(|changes| changes.get(id));
+                for field in ["character", "accent", "appearanceByTheme"] {
+                    let edited = if look_changes.is_some() {
+                        changes.is_some_and(|changes| changes.iter().any(|key| key == field))
+                    } else {
+                        row.contains_key(field)
+                    };
+                    if !edited {
+                        if let Some(value) = previous.get(field) {
+                            row.insert(field.to_string(), value.clone());
+                        } else {
+                            row.remove(field);
+                        }
+                    }
+                }
+            }
+            let mut prev_models: std::collections::HashMap<String, (Option<String>, serde_json::Value)> =
+                std::collections::HashMap::new();
+            for a in existing.agents.iter().chain(existing.archived.iter()) {
+                if let Some(id) = a.get("id").and_then(|v| v.as_str())
+                    && let Some(m) = a.get("model")
+                    && !m.is_null()
+                {
+                    let prov = a.get("provider").and_then(|v| v.as_str()).map(ToString::to_string);
+                    prev_models.insert(id.to_string(), (prov, m.clone()));
+                }
+            }
+            for item in &mut snap.agents {
+                if let Some(obj) = item.as_object_mut()
+                    && let Some(id) = obj.get("id").and_then(|v| v.as_str())
+                    && obj.get("model").is_none_or(|m| m.is_null())
+                    && let Some((prev_prov, prev_m)) = prev_models.get(id)
+                {
+                    let cur_prov = obj.get("provider").and_then(|v| v.as_str()).map(ToString::to_string);
+                    if &cur_prov == prev_prov {
+                        obj.insert("model".to_string(), prev_m.clone());
+                    }
+                }
+            }
+        }
+        let res = store.write(home.as_deref(), &snap);
+        if res.ok {
+            let mut hive = state.hive.lock();
+            hive.set_home(home.clone());
+            let _ = hive.sync_roster(&snap.agents, &snap.archived);
+        }
+        res
+    };
+    if res.ok {
+        crate::hive_bootstrap::sync_fleet_json(&state);
+        state.emit(
+            "roster:updated",
+            serde_json::json!({ "count": snap.entry_count() }),
+        );
+    }
+    Json(res).into_response()
+}
+
+async fn history_add(
+    State(state): State<AppState>,
+    Json(req): Json<HistoryAddReq>,
+) -> Result<Json<serde_json::Value>, error::ApiError> {
+    let db = state.db.lock();
+    db.add_history(&req.agent_id, req.cwd.as_deref(), &req.text)
+        .map_err(|e| error::ApiError::internal("db_error", e.to_string()))?;
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+async fn history_list(
+    State(state): State<AppState>,
+    Query(q): Query<HistoryListQuery>,
+) -> Result<Json<Vec<CommandHistoryEntry>>, error::ApiError> {
+    let db = state.db.lock();
+    let limit = q.limit.unwrap_or(100);
+    let rows = if let Some(ref query) = q.q {
+        db.search_history(query, limit)
+    } else {
+        db.list_history(q.agent_id.as_deref(), limit)
+    }
+    .map_err(|e| error::ApiError::internal("db_error", e.to_string()))?;
+    Ok(Json(rows))
+}
+
+pub(crate) fn core_router() -> Router<AppState> {
+    Router::new()
+        .route("/health", get(health))
+        .route("/api/v1/info", get(app_info))
+        .route("/api/v1/floor/box", get(floor_box))
+        .route("/api/v1/floor/switch", post(floor_switch))
+        .route("/api/v1/reset", post(reset_all))
+        .route("/api/v1/config", get(config_get).patch(config_update))
+        .route("/api/v1/config/ensure-home", post(config_ensure_home))
+        .route("/api/v1/integrity/issues", get(integrity_issues))
+        .route("/api/v1/roster", get(roster_get).put(roster_put))
+        .route("/api/v1/history", get(history_list).post(history_add))
+}

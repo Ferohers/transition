@@ -1,0 +1,537 @@
+//! Background hive maintenance ticks: circuit breaker evaluation, compact/clear
+//! request queue processing, scheduled missions, and context-trigger ticks.
+
+use crate::routes_hive::{
+    deliver_or_enqueue, deliver_or_enqueue_inner, now_ms, submit_pty_in_background, wake_agent_pty,
+};
+use crate::state::AppState;
+use md_hive::switch_clear::{clear_command_for_provider, compaction_command_for_provider};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+pub(crate) fn evaluate_circuit_breaker_tick(state: &AppState) {
+    let usage_rows = crate::routes_usage_memory_kg::collect_agent_usage_rows(state);
+    if usage_rows.is_empty() {
+        return;
+    }
+    let mut caps = HashMap::new();
+    {
+        let mut cfg_store = state.config.lock();
+        let cfg = cfg_store.read();
+        if let Some(limits) = cfg.extra.get("tokenLimits").and_then(|v| v.as_object()) {
+            for (aid, entry) in limits {
+                if aid == "office" {
+                    continue;
+                }
+                let cap_opt = entry
+                    .as_u64()
+                    .or_else(|| entry.get("cap").and_then(|c| c.as_u64()));
+                if let Some(c) = cap_opt.filter(|&c| c > 0) {
+                    caps.insert(aid.clone(), c);
+                }
+            }
+        }
+    }
+    for w in state.workers.lock().iter() {
+        if let Some(tc) = w.token_cap.filter(|&c| c > 0) {
+            caps.entry(w.worker_id.clone()).or_insert(tc);
+        }
+    }
+    let inputs: Vec<md_hive::breaker::BreakerUsageInput> = usage_rows
+        .into_iter()
+        .map(|(agent_id, u)| md_hive::breaker::BreakerUsageInput {
+            agent_id,
+            work_tokens: u
+                .input_tokens
+                .saturating_add(u.output_tokens)
+                .saturating_add(u.cache_write_tokens),
+            output_tokens: u.output_tokens,
+            usd: u.estimated_cost_usd,
+        })
+        .collect();
+
+    let decisions = state
+        .breaker
+        .lock()
+        .tick_spend_and_velocity(&inputs, &caps, now_ms());
+
+    for dec in decisions {
+        if (dec.changed || dec.action != md_hive::breaker::BreakerAction::None)
+            && let Ok(val) = serde_json::to_value(&dec.state)
+        {
+            state.emit("control:breakerState", val);
+        }
+        let blocked_patch: serde_json::Map<String, Value> =
+            [("status".to_string(), Value::String("blocked".to_string()))]
+                .into_iter()
+                .collect();
+        match dec.action {
+            md_hive::breaker::BreakerAction::Stop => {
+                state.control.lock().halt(&dec.state.agent_id);
+                let _ = state.pty.kill(&format!("pty-{}", dec.state.agent_id));
+                state.supervisor.lock().note_breaker_stop(
+                    &dec.state.agent_id,
+                    &dec.state.reason,
+                    now_ms(),
+                );
+                state.sync_hive_home();
+                {
+                    let mut hive = state.hive.lock();
+                    let tasks_val = hive.tasks();
+                    if let Some(arr) = tasks_val.get("tasks").and_then(Value::as_array) {
+                        for t in arr {
+                            let assigned = t.get("assignee").and_then(Value::as_str)
+                                == Some(dec.state.agent_id.as_str());
+                            let doing = t.get("status").and_then(Value::as_str) == Some("doing");
+                            if assigned
+                                && doing
+                                && let Some(tid) = t.get("id").and_then(Value::as_str)
+                            {
+                                let _ = hive.patch_task(tid, &blocked_patch);
+                            }
+                        }
+                    }
+                    let recipient = if dec.state.agent_id == "god" { "human" } else { "god" };
+                    let _ = hive.send_message(
+                        serde_json::json!({
+                            "to": recipient,
+                            "act": "inform",
+                            "subject": format!("[circuit breaker] halted {}", dec.state.agent_id),
+                            "body": format!("Circuit breaker halted `{}`: {}", dec.state.agent_id, dec.state.reason),
+                        }),
+                        "temps",
+                    );
+                }
+                crate::routes_diagnostics::emit_flow_health(state);
+            }
+            md_hive::breaker::BreakerAction::Steer | md_hive::breaker::BreakerAction::Constrain => {
+                deliver_or_enqueue(
+                    state,
+                    &dec.state.agent_id,
+                    format!("[CIRCUIT BREAKER {:?}] {}", dec.state.level, dec.state.reason),
+                    None,
+                );
+            }
+            md_hive::breaker::BreakerAction::None => {}
+        }
+    }
+}
+
+/// Returns true when `agent_id` can safely receive a background `/compact` command now:
+/// live PTY, not sleeping or halted on human/quota/breaker/crash, no ask modal or compaction
+/// already in flight, and at a turn boundary unless `force` is true.
+fn can_background_compact_now(
+    state: &AppState,
+    agent_id: &str,
+    agent_entry: Option<&Value>,
+    force: bool,
+    now: u64,
+) -> bool {
+    if agent_entry
+        .and_then(|a| a.get("sleeping"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return false;
+    }
+    let supervisor_blocks = {
+        let sup = state.supervisor.lock();
+        sup.blocks_background_compact(agent_id, force)
+            || (!force
+                && sup.agent_state(agent_id).is_none()
+                && agent_entry
+                    .and_then(|a| a.get("status"))
+                    .and_then(Value::as_str)
+                    == Some("working"))
+    };
+    if supervisor_blocks {
+        return false;
+    }
+    let pty_id = format!("pty-{agent_id}");
+    let Some(pty_info) = state.pty.info(&pty_id) else {
+        return false;
+    };
+    let proof = state.hooks.proof.lock();
+    if proof.ask_open(agent_id) {
+        return false;
+    }
+    proof.compact_running_since(
+        agent_id,
+        pty_info.started_at,
+        md_pty::submitter::COMPACT_WAIT_MAX_MS,
+        now,
+    ) == 0
+}
+
+pub fn run_compact_and_clear_requests(state: &AppState) {
+    let Some(home) = state.harness_home() else {
+        return;
+    };
+    let hive_root = home.join("hive");
+    let now = now_ms();
+    let reg = state.hive.lock().registry();
+    let agents_map = reg.get("agents").and_then(|v| v.as_object());
+    let (compact_focus, compact_force, ct_clear_rule) = {
+        let mut store = state.config.lock();
+        let cfg = store.read();
+        let ct = crate::routes_catalog::merged_context_trigger(cfg.extra.get("contextTrigger"));
+        let compact_rule = ct.get("compact");
+        let focus = compact_rule
+            .and_then(|v| v.get("message"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let force = compact_rule
+            .and_then(|v| v.get("force"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let clear_rule = ct
+            .get("clear")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({ "enabled": true }));
+        (focus, force, clear_rule)
+    };
+
+    for (dir_name, is_clear) in [("compact-requests", false), ("clear-requests", true)] {
+        let dir = hive_root.join(dir_name);
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut files: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("json"))
+            .collect();
+        files.sort();
+        for path in files {
+            let fname = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "req.json".to_string());
+            let Ok(raw) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let fail = |err: &str| {
+                let failed = dir.join(".failed");
+                let _ = std::fs::create_dir_all(&failed);
+                let _ = std::fs::write(
+                    failed.join(&fname),
+                    serde_json::json!({ "error": err, "raw": raw }).to_string(),
+                );
+                let _ = std::fs::remove_file(&path);
+            };
+            let Ok(v) = serde_json::from_str::<Value>(&raw) else {
+                fail("invalid JSON");
+                continue;
+            };
+            let agent_id = v
+                .get("agent")
+                .or_else(|| v.get("agentId"))
+                .and_then(|x| x.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| fname.trim_end_matches(".json"));
+            let agent_info = agents_map.and_then(|m| m.get(agent_id));
+            let known = agent_info.is_some_and(|a| {
+                !a.get("archived").and_then(|x| x.as_bool()).unwrap_or(false)
+            });
+            let sleeping = agent_info
+                .and_then(|a| a.get("sleeping"))
+                .and_then(|x| x.as_bool())
+                .unwrap_or(false);
+            let provider_str = state
+                .resolve_agent_provider(None, agent_id)
+                .unwrap_or_else(|| "unknown".to_string());
+            let provider = provider_str.as_str();
+            let pty_id = format!("pty-{agent_id}");
+            let live = state.pty.info(&pty_id).is_some();
+
+            if !is_clear {
+                if sleeping {
+                    fail("agent is sleeping; nothing to compact");
+                    continue;
+                }
+                if state
+                    .supervisor
+                    .lock()
+                    .blocks_maintenance_or_wake(agent_id)
+                {
+                    fail("agent is paused, waiting on human, or degraded");
+                    continue;
+                }
+                if !live
+                    && known
+                    && let Some(info) = agent_info.and_then(|v| v.as_object())
+                    && !info.get("isTemp").and_then(|v| v.as_bool()).unwrap_or(false)
+                    && wake_agent_pty(state, agent_id, info)
+                {
+                    continue;
+                }
+                let can_compact = compaction_command_for_provider(provider, &compact_focus).is_some();
+                if let Some(reason) = state
+                    .asked_compact
+                    .lock()
+                    .refusal(agent_id, known, live, can_compact, now)
+                {
+                    fail(reason);
+                    continue;
+                }
+                state.asked_compact.lock().ask(agent_id, now);
+            } else if !live {
+                if known
+                    && let Some(info) = agent_info.and_then(|v| v.as_object())
+                    && !info.get("isTemp").and_then(|v| v.as_bool()).unwrap_or(false)
+                    && wake_agent_pty(state, agent_id, info)
+                {
+                    continue;
+                }
+                fail("agent PTY is not live");
+                continue;
+            }
+
+            let done = dir.join(".done");
+            let _ = std::fs::create_dir_all(&done);
+            let _ = std::fs::rename(&path, done.join(&fname));
+
+            state.hive.lock().append_log(&serde_json::json!({
+                "kind": if is_clear { "clear-requested" } else { "compact-requested" },
+                "agentId": agent_id,
+                "reason": v.get("reason").and_then(|r| r.as_str()).unwrap_or(""),
+            }));
+            if is_clear {
+                state.emit(
+                    "context:trigger",
+                    serde_json::json!({ "action": "clear", "rule": ct_clear_rule }),
+                );
+                if state.events_tx.receiver_count() == 0
+                    && let Some(cmd) = clear_command_for_provider(provider)
+                {
+                    deliver_or_enqueue(state, agent_id, cmd.to_string(), Some(provider));
+                }
+            }
+        }
+    }
+
+    let waiting = state.asked_compact.lock().waiting();
+    for agent_id in waiting {
+        let agent_entry = agents_map.and_then(|m| m.get(&agent_id));
+        if !can_background_compact_now(state, &agent_id, agent_entry, compact_force, now) {
+            continue;
+        }
+        state.emit(
+            "hive:compactStatus",
+            serde_json::json!({ "agentId": agent_id }),
+        );
+        let provider_str = state
+            .resolve_agent_provider(None, &agent_id)
+            .unwrap_or_else(|| "unknown".to_string());
+        let provider = provider_str.as_str();
+        if let Some(cmd) = compaction_command_for_provider(provider, &compact_focus) {
+            submit_pty_in_background(state, &agent_id, cmd, Some(provider), "server-compact");
+        }
+    }
+}
+
+pub(crate) fn run_scheduled_missions(state: &AppState) {
+    let now = now_ms();
+    let (missions, ctx_trigger) = {
+        let mut cfg_store = state.config.lock();
+        let cfg = cfg_store.read();
+        let list = cfg
+            .extra
+            .get("missions")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let ct = crate::routes_catalog::merged_context_trigger(cfg.extra.get("contextTrigger"));
+        (list, ct)
+    };
+    if missions.is_empty() {
+        return;
+    }
+
+    let mut updated_missions = missions.clone();
+    let mut fired_any = false;
+
+    for (idx, m) in missions.iter().enumerate() {
+        if !m.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false) {
+            continue;
+        }
+        let interval_ms = m
+            .get("intervalMs")
+            .and_then(|v| v.as_u64())
+            .filter(|&n| n > 0)
+            .or_else(|| {
+                m.get("intervalMinutes")
+                    .and_then(|v| v.as_u64())
+                    .filter(|&n| n > 0)
+                    .map(|mins| mins * 60_000)
+            })
+            .unwrap_or(0);
+        if interval_ms == 0 {
+            continue;
+        }
+        let last_fired = m.get("lastFiredAt").and_then(|v| v.as_u64()).unwrap_or(0);
+        if now.saturating_sub(last_fired) < interval_ms {
+            continue;
+        }
+
+        fired_any = true;
+        if let Some(obj) = updated_missions.get_mut(idx).and_then(|v| v.as_object_mut()) {
+            obj.insert("lastFiredAt".to_string(), serde_json::json!(now));
+        }
+
+        let id = m.get("id").and_then(|v| v.as_str()).unwrap_or("mission");
+        let kind = m.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+        let auto_compact = m.get("autoCompact").and_then(|v| v.as_bool()).unwrap_or(false);
+        let label = m.get("label").and_then(|v| v.as_str()).unwrap_or(id);
+        let body = m.get("body").and_then(|v| v.as_str()).unwrap_or("");
+        let to = m
+            .get("to")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("god");
+
+        if kind != "compact" {
+            state.sync_hive_home();
+            if (to == "temp" || to.starts_with("temp:"))
+                && let Some(home) = state.harness_home()
+            {
+                let sr_dir = home.join("hive").join("spawn-requests");
+                let _ = std::fs::create_dir_all(&sr_dir);
+                let slug = format!("mission-{id}-{now}");
+                let cwd = home.join("hive").join("projects").join(&slug);
+                let doc = serde_json::json!({
+                    "name": label,
+                    "objective": body,
+                    "cwd": cwd.to_string_lossy().into_owned(),
+                    "cloneOf": to.strip_prefix("temp:").filter(|s| !s.is_empty()),
+                });
+                let _ = std::fs::write(sr_dir.join(format!("{slug}.json")), doc.to_string());
+            } else {
+                let target = if to == "temp" || to.starts_with("temp:") { "god" } else { to };
+                let msg = serde_json::json!({
+                    "to": target,
+                    "act": "request",
+                    "subject": label,
+                    "body": body,
+                });
+                if let Ok(saved) = state.hive.lock().send_message(msg, "scheduler") {
+                    state.emit("hive:message", saved);
+                    let text = format!("[SCHEDULED MISSION: {label}]\n{body}");
+                    deliver_or_enqueue_inner(state, target, text, None, true);
+                }
+            }
+        }
+
+        if kind == "compact" || auto_compact {
+            let rule = ctx_trigger
+                .get("compact")
+                .cloned()
+                .unwrap_or_else(|| serde_json::json!({ "enabled": true }));
+            state.emit(
+                "context:trigger",
+                serde_json::json!({ "action": "compact", "rule": rule }),
+            );
+        }
+    }
+
+    if fired_any
+        && let Ok(next_cfg) = state
+            .config
+            .lock()
+            .update(serde_json::json!({ "missions": updated_missions }))
+    {
+        state.emit("missions:updated", serde_json::json!({ "ok": true }));
+        if let Ok(val) = serde_json::to_value(&next_cfg) {
+            state.emit("config:changed", val);
+        }
+    }
+}
+
+pub(crate) fn run_context_trigger_tick(
+    state: &AppState,
+    last_cadence_run: &mut HashMap<&'static str, u64>,
+    last_pressure_compact: &mut HashMap<String, u64>,
+) {
+    let now = now_ms();
+    let cfg = state.config.lock().read();
+    let ct = crate::routes_catalog::merged_context_trigger(cfg.extra.get("contextTrigger"));
+
+    for action in ["compact", "clear"] {
+        let Some(rule) = ct.get(action) else {
+            continue;
+        };
+        let enabled = rule.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false);
+        let every_ms = rule.get("everyMs").and_then(|v| v.as_u64()).unwrap_or(0);
+        if !enabled || every_ms == 0 {
+            continue;
+        }
+        let prev = *last_cadence_run.entry(action).or_insert(now);
+        if now.saturating_sub(prev) >= every_ms {
+            last_cadence_run.insert(action, now);
+            state.emit(
+                "context:trigger",
+                serde_json::json!({ "action": action, "rule": rule }),
+            );
+        }
+    }
+
+    // Immediate token-pressure check when `compact.enabled` is true.
+    if let Some(compact_rule) = ct.get("compact")
+        && compact_rule
+            .get("enabled")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+    {
+        let pct_std = compact_rule
+            .get("minContextPct")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(50);
+        let pct_large = compact_rule
+            .get("minContextPctLargeWindow")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(30);
+        let focus_msg = compact_rule
+            .get("message")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let compact_force = compact_rule
+            .get("force")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let reg = state.hive.lock().registry();
+        let agents_map = reg.get("agents").and_then(|v| v.as_object());
+        let contexts = state.hooks.context_by_id.lock().clone();
+        for (aid, snap) in contexts {
+            if snap.limit == 0 || snap.tokens == 0 {
+                continue;
+            }
+            let agent_entry = agents_map.and_then(|m| m.get(&aid));
+            if !can_background_compact_now(state, &aid, agent_entry, compact_force, now) {
+                continue;
+            }
+            let provider_str = state
+                .resolve_agent_provider(None, &aid)
+                .unwrap_or_else(|| "unknown".to_string());
+            let provider = provider_str.as_str();
+            let Some(cmd) = compaction_command_for_provider(provider, focus_msg) else {
+                continue;
+            };
+            let bar_pct = if snap.limit >= 600_000 { pct_large } else { pct_std };
+            if bar_pct > 0 && snap.tokens.saturating_mul(100) >= snap.limit.saturating_mul(bar_pct) {
+                let prev_a = last_pressure_compact.get(&aid).copied().unwrap_or(0);
+                if now.saturating_sub(prev_a) >= 120_000 {
+                    last_pressure_compact.insert(aid.clone(), now);
+                    state.emit(
+                        "hive:compactStatus",
+                        serde_json::json!({ "agentId": aid }),
+                    );
+                    submit_pty_in_background(state, &aid, cmd, Some(provider), "server-compact");
+                }
+            }
+        }
+    }
+}

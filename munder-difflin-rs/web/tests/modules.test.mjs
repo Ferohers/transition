@@ -54,16 +54,24 @@ import {
 import { createWsClient, normalizeEventChannel, reconnectDelay } from '../src/ws-client.js';
 import {
   canAutomateTerminal,
+  cliMissingAction,
+  createPtyResizeCoalescer,
   createTerminalMouseLinkGate,
   createTerminalRecoveryState,
+  isDarkBackground,
   isStaleTerminalPicker,
   opensInteractiveTerminalUi,
+  osc52Text,
+  oscColorBody,
+  parseHexColor,
   requestInitialPtyRedraw,
   sanitizeTerminalSelection,
   shouldFollowTerminalOutput,
   terminalAutomationBlock,
   terminalKeySequence,
+  terminalPathOffice,
 } from '../src/terminal-policy.js';
+import { createStandingContextHelpers } from '../src/standing-context.js';
 import {
   barTokens,
   canDeliverToAgent,
@@ -629,6 +637,57 @@ test('advance-flow layout, hit-testing, hop stage mapping, and PRO_SCREENS integ
   });
   assert.equal(fpA, fpB);
   assert.notEqual(fpA, fpC);
+});
+
+test('standing-context wraps non-hook agents and skips hook-aware or custom agents', () => {
+  const { usesHookStandingGoal, withStandingGoal, withResponseStyle, withStandingContext } =
+    createStandingContextHelpers({
+      inferAgentProvider: (cmd, prov) => prov ?? (String(cmd).includes('custom') ? 'custom' : 'opencode'),
+      providerPreset: (p) => ({ hiveAware: p === 'claude' }),
+      bridgeOf: (p) => (p === 'opencode' ? { kind: 'hooks' } : undefined),
+    });
+
+  assert.equal(usesHookStandingGoal({ provider: 'opencode' }), true);
+  assert.equal(usesHookStandingGoal({ provider: 'codex' }), false);
+  const plainAgent = { provider: 'codex', goal: 'Ship clean diffs' };
+  const wrapped = withStandingContext(plainAgent, 'Check status', 'Short replies.');
+  assert.match(wrapped, /<goal>\nShip clean diffs\n<\/goal>/);
+  assert.match(wrapped, /<response_style>\nShort replies\.\n<\/response_style>/);
+  assert.equal(withStandingGoal({ provider: 'opencode', goal: 'Keep' }, 'Hello'), 'Hello');
+  assert.equal(withResponseStyle({ provider: 'opencode' }, 'Hello', 'Be brief'), 'Hello');
+  assert.equal(withStandingContext({ provider: 'custom', goal: 'X' }, 'Raw', 'Style'), 'Raw');
+});
+
+test('terminal-policy resize coalescer, OSC52/color helpers, and CLI missing actions work', () => {
+  assert.equal(cliMissingAction({ rung: 'manual', failed: true }), 'check');
+  assert.equal(cliMissingAction({ rung: 'npm', failed: true }), 'retry');
+  assert.equal(cliMissingAction({ rung: 'npm', failed: false }), 'install');
+
+  assert.equal(terminalPathOffice('pty-god', 'off1'), 'off1');
+  assert.equal(terminalPathOffice('cloud:off1/pty-god', 'off1'), 'off1');
+  assert.equal(terminalPathOffice('cloud:off2/pty-god', 'off1'), undefined);
+  assert.equal(terminalPathOffice('cloud:off2/pty-god', null), 'off2');
+
+  assert.equal(osc52Text(`c;${btoa('hello')}`), 'hello');
+  assert.equal(osc52Text('bad'), null);
+  assert.deepEqual(parseHexColor('#fff'), [255, 255, 255]);
+  assert.equal(oscColorBody([255, 0, 16]), 'rgb:ffff/0000/1010');
+  assert.equal(isDarkBackground('#101010'), true);
+  assert.equal(isDarkBackground('#ffffff'), false);
+
+  const sent = [];
+  let timerFn = null;
+  const coalescer = createPtyResizeCoalescer(
+    (g) => sent.push(g),
+    { set: (fn) => { timerFn = fn; return 1; }, clear: () => { timerFn = null; } },
+    150,
+  );
+  coalescer.request({ cols: 80, rows: 24 }, { cols: 100, rows: 30 });
+  assert.equal(coalescer.pending, true);
+  coalescer.request({ cols: 100, rows: 30 }, { cols: 120, rows: 40 });
+  timerFn();
+  assert.deepEqual(sent, [{ cols: 120, rows: 40 }]);
+  assert.equal(coalescer.pending, false);
 });
 
 

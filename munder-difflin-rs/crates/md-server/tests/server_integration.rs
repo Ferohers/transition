@@ -726,6 +726,35 @@ async fn integrations_webhooks_share_and_realtime_work() {
         .await
         .unwrap();
     assert_eq!(share_res.status(), StatusCode::OK);
+    let share_bytes = axum::body::to_bytes(share_res.into_body(), 1024 * 64)
+        .await
+        .unwrap();
+    let share_json: serde_json::Value = serde_json::from_slice(&share_bytes).unwrap();
+    let share_id = share_json["share"]["id"].as_str().unwrap();
+    let bad_pass = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/share/{share_id}"))
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from("password=incorrect"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_pass.status(), StatusCode::UNAUTHORIZED);
+    let bad_html = String::from_utf8(
+        axum::body::to_bytes(bad_pass.into_body(), 1024 * 64)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(
+        bad_html.contains("Incorrect share password"),
+        "unexpected wrong-password body: {bad_html}"
+    );
 
     let save_int = app
         .clone()

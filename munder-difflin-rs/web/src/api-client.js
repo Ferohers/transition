@@ -27,10 +27,6 @@ export function getProviders() {
   return jsonFetch('/api/v1/providers', { cache: 'no-store' });
 }
 
-export function getModelCatalog() {
-  return jsonFetch('/api/v1/catalog/models?refresh=false', { cache: 'no-store' }).catch(() => ({ catalog: null }));
-}
-
 export function recoverAgent(agentId, payload = {}) {
   return jsonFetch(`/api/v1/agents/${encodeURIComponent(agentId)}/recover`, {
     method: 'POST',

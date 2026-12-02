@@ -117,20 +117,19 @@ fn opencode_picker_list(stdout: &str, default_model: Option<&str>) -> Option<Vec
         {
             continue;
         }
-        visible.push(json!({
-            "id": id,
-            "label": id,
-        }));
+        visible.push(id);
     }
     if visible.is_empty() {
         return None;
     }
+    visible.sort_by_key(|id| !md_providers::adapter::is_opencode_free_model(id));
     let default_label = match default_model {
         Some(m) if !m.trim().is_empty() => format!("CLI default ({})", m.trim()),
         _ => "CLI default".to_string(),
     };
-    visible.insert(0, json!({ "label": default_label }));
-    Some(visible)
+    Some(std::iter::once(json!({ "label": default_label }))
+        .chain(visible.into_iter().map(|id| json!({ "id": id, "label": id })))
+        .collect())
 }
 
 type OpenCodeModelCache = tokio::sync::Mutex<Option<(std::time::Instant, Vec<Value>)>>;
@@ -248,7 +247,6 @@ async fn models_summary(
                 .map(|arr| {
                     arr.iter()
                         .filter_map(|m| m.get("id").and_then(|v| v.as_str()))
-                        .take(8)
                         .collect()
                 })
                 .unwrap_or_default();
@@ -326,22 +324,28 @@ mod tests {
         assert_eq!(parsed["model"], "omlx/Inkling-2-Mini-oQ4e-mtp");
 
         let list = opencode_picker_list(
-            "opencode/beam-free\nopencode/deepseek-v4.1-flash-free\nopencode/deepseek-v4.1-flash-free\nomlx/Inkling-2-Mini-oQ4e-mtp\n",
+            "omlx/Inkling-2-Mini-oQ4e-mtp\nopencode/gpt-6.1-sol\nopencode/big-pickle\nopencode/beam-free\nopencode/deepseek-v4.1-flash-free\nopencode/deepseek-v4.1-flash-free\n",
             Some("omlx/Inkling-2-Mini-oQ4e-mtp"),
         )
         .unwrap();
-        assert_eq!(list.len(), 4);
+        assert_eq!(list.len(), 6);
         assert_eq!(
             list[0],
             json!({"label": "CLI default (omlx/Inkling-2-Mini-oQ4e-mtp)"})
         );
         assert_eq!(
             list[1],
-            json!({"id": "opencode/beam-free", "label": "opencode/beam-free"})
+            json!({"id": "opencode/big-pickle", "label": "opencode/big-pickle"})
         );
         assert_eq!(
             list[2],
+            json!({"id": "opencode/beam-free", "label": "opencode/beam-free"})
+        );
+        assert_eq!(
+            list[3],
             json!({"id": "opencode/deepseek-v4.1-flash-free", "label": "opencode/deepseek-v4.1-flash-free"})
         );
+        assert_eq!(list[4]["id"], "omlx/Inkling-2-Mini-oQ4e-mtp");
+        assert_eq!(list[5]["id"], "opencode/gpt-6.1-sol");
     }
 }

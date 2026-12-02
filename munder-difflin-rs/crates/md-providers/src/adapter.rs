@@ -8,6 +8,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// OpenCode's text model list has no pricing fields. Its free catalog uses
+/// `-free` IDs and also includes Big Pickle.
+pub fn is_opencode_free_model(id: &str) -> bool {
+    matches!(id.split_once('/'), Some(("opencode" | "opencode-go", model)) if model.ends_with("-free"))
+        || id == "opencode/big-pickle"
+}
+
 /// Parsed CLI semantic version reported by `<binary> --version`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

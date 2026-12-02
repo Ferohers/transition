@@ -137375,6 +137375,7 @@ function AdvanceGraphStage({ nodes, selectedNodeId, selectedTrace, query, genera
 function AdvanceScreen() {
   const { t: t2 } = useTranslation();
   const { store, state: st } = useAdvanceStore();
+  const recoveryCatalog = useModelCatalogVersion();
   const localAgents = useStore((s) => s.agents);
   const localById = reactExports.useMemo(() => new Map(localAgents.map((a) => [a.id, a])), [localAgents]);
   const [view2, setView] = reactExports.useState("graph");
@@ -137388,7 +137389,7 @@ function AdvanceScreen() {
     }
   });
   const [recoveryAgentId, setRecoveryAgentId] = reactExports.useState("");
-  const [recoveryModel, setRecoveryModel] = reactExports.useState("");
+  const [recoverySelection, setRecoverySelection] = reactExports.useState(null);
   reactExports.useEffect(() => {
     try {
       window.localStorage.setItem(ADVANCE_RAIL_KEY, String(railW));
@@ -137431,6 +137432,9 @@ function AdvanceScreen() {
   const selectedTrace = reactExports.useMemo(() => traces.find((tr) => tr.traceId === st.selectedTraceId) ?? traces[0] ?? null, [traces, st.selectedTraceId]);
   const configAgent = reactExports.useMemo(() => agents.find((a) => a.id === st.selectedConfigAgentId) ?? agents[0] ?? null, [agents, st.selectedConfigAgentId]);
   const activeRecoveryAgent = reactExports.useMemo(() => agents.find((a) => a.id === recoveryAgentId) ?? agents.find((a) => !a.isGod) ?? agents[0] ?? null, [agents, recoveryAgentId]);
+  const recoveryModels = modelsForProviderAtVersion(providerOf(activeRecoveryAgent), runningAppVersion(), recoveryCatalog.providers).filter((m) => m.id);
+  const recoveryModel = recoverySelection?.agentId === activeRecoveryAgent?.id && recoveryModels.some((m) => m.id === recoverySelection?.model)
+    ? recoverySelection.model : "";
   const roleTemplates = Array.isArray(st.roleTemplates) ? st.roleTemplates : [];
   const activeRole = roleTemplates.find((r) => r.id === st.selectedRoleTemplateId) ?? roleTemplates[0] ?? null;
   const runToastAction = async (fn, fallbackOk) => {
@@ -137531,7 +137535,7 @@ function AdvanceScreen() {
             onClick: async () => {
               if (st.loading) return;
               refreshEvidence();
-              await store.refresh({ includeCatalog: true });
+              await Promise.all([store.refresh({ includeCatalog: true }), refreshModelCatalog(true)]);
               if (store.state.error) proToast(store.state.error, { tone: "bad" });
             },
             title: st.loading ? "Refreshing telemetry…" : "Refresh live telemetry",
@@ -137751,7 +137755,7 @@ function AdvanceScreen() {
         activeRecoveryAgent ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: 12, borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", display: "flex", flexDirection: "column", gap: 8 }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexWrap: "wrap", gap: 6 }, children: agents.map((a) => {
             const sprite = localById.get(a.id) ?? a;
-            return /* @__PURE__ */ jsxRuntimeExports.jsx(FilterChip, { on: activeRecoveryAgent.id === a.id, onClick: () => setRecoveryAgentId(a.id), children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: 5 }, children: [
+            return /* @__PURE__ */ jsxRuntimeExports.jsx(FilterChip, { on: activeRecoveryAgent.id === a.id, onClick: () => { setRecoveryAgentId(a.id); setRecoverySelection(null); }, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: 5 }, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: sprite.character, size: 16, agent: sprite }),
               a.name || a.id
             ] }) }, a.id);
@@ -137759,10 +137763,10 @@ function AdvanceScreen() {
           /* @__PURE__ */ jsxRuntimeExports.jsx(SelectBox, {
             value: recoveryModel,
             ariaLabel: "Target model for recovery",
-            onChange: setRecoveryModel,
+            onChange: (model) => setRecoverySelection({ agentId: activeRecoveryAgent.id, model }),
             options: [
               { value: "", label: "Keep current model" },
-              ...(Array.isArray(st.models) ? st.models : []).map((m) => ({ value: m, label: m }))
+              ...recoveryModels.map((m) => ({ value: m.id, label: m.label }))
             ]
           }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, {

@@ -193,6 +193,7 @@ import {
   chipToneForLevel,
   formatAgeMs,
   mcpEffectiveEnabled,
+  normalizeSkillEntry,
   installedProviderLabels,
   hopNodeForStage,
   buildAdvanceGraphLayout,
@@ -137586,7 +137587,10 @@ function AdvanceScreen() {
     }
   };
   const filteredTraces = reactExports.useMemo(() => filterAdvanceItems(traces, q, (tr) => [tr.traceId, tr.subject, tr.agentId, tr.taskId, ...(tr.hops ?? []).map((h) => `${h.stage} ${h.detail || ""}`)]), [traces, q]);
-  const filteredSkills = reactExports.useMemo(() => filterAdvanceItems(Array.isArray(st.skills) ? st.skills : [], q, (sk) => [sk.name, sk.description, sk.provider, sk.path]), [st.skills, q]);
+  const filteredSkills = reactExports.useMemo(() => {
+    const normalized = (Array.isArray(st.skills) ? st.skills : []).map(normalizeSkillEntry).filter((sk) => sk.name);
+    return filterAdvanceItems(normalized, q, (sk) => [sk.name, sk.folder, sk.description, sk.provider, sk.path]);
+  }, [st.skills, q]);
   const mcpIds = reactExports.useMemo(() => {
     const fromBuiltins = (Array.isArray(st.mcpBuiltins) ? st.mcpBuiltins : []).map((b) => ({ id: b.id, name: b.name || b.id, desc: b.what || b.description || "", defaultOn: b.defaultOn !== false }));
     const seen = new Set(fromBuiltins.map((x) => x.id));
@@ -137766,21 +137770,21 @@ function AdvanceScreen() {
             ] }, m.id);
           }) }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { right: `${filteredSkills.length} skills`, children: "Skills" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: filteredSkills.slice(0, 60).map((sk) => {
-            const folder = String(sk.folder || (sk.path ? sk.path.split(/[\\/]/).filter(Boolean).pop() : sk.name) || "");
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: filteredSkills.map((sk) => {
+            const folder = sk.folder;
             const isOff = skillOffFor(st.config?.agentSkillsOff, configAgent.id, folder);
             return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: "8px 10px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", display: "flex", alignItems: "center", gap: 10 }, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minWidth: 0 }, children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6 }, children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, fontWeight: 600, color: "var(--cth-ink-900)" }, children: sk.name || folder }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, fontWeight: 600, color: "var(--cth-ink-900)" }, children: sk.name }),
                   sk.provider && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "muted", children: sk.provider })
                 ] }),
                 sk.description && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11.5, color: "var(--cth-ink-500)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: sk.description })
               ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, {
                 on: !isOff,
-                label: `Toggle ${sk.name || folder}`,
-                onChange: (next) => void runToastAction(() => store.updateAgentSetting({ kind: "skillOff", agentId: configAgent.id, key: folder, value: !next }, `${sk.name || folder} ${next ? "enabled" : "disabled"} for ${configAgent.name || configAgent.id}`), "Updated skill setting.")
+                label: `Toggle ${sk.name}`,
+                onChange: (next) => void runToastAction(() => store.updateAgentSetting({ kind: "skillOff", agentId: configAgent.id, key: folder, value: !next }, `${sk.name} ${next ? "enabled" : "disabled"} for ${configAgent.name || configAgent.id}`), "Updated skill setting.")
               })
             ] }, `${sk.provider || "any"}-${sk.path || folder}`);
           }) })

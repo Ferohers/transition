@@ -109,6 +109,7 @@ import {
   hopNodeForStage,
   installedProviderLabels,
   mcpEffectiveEnabled,
+  normalizeSkillEntry,
 } from '../src/advance-flow.js';
 
 test('provider-capabilities drives mid-turn and force-compact from backend list', () => {
@@ -582,6 +583,24 @@ test('advance-flow layout, hit-testing, hop stage mapping, and PRO_SCREENS integ
     (x) => [x.id, x.name],
   );
   assert.deepEqual(filtered.map((x) => x.id), ['opencode']);
+
+  assert.deepEqual(normalizeSkillEntry('agent-browser'), {
+    folder: 'agent-browser',
+    name: 'agent-browser',
+    description: '',
+    provider: '',
+    path: 'agent-browser',
+  });
+  assert.deepEqual(
+    normalizeSkillEntry({ path: '/tmp/skills/custom-skill', description: 'Helpful', provider: 'codex' }),
+    {
+      folder: 'custom-skill',
+      name: 'custom-skill',
+      description: 'Helpful',
+      provider: 'codex',
+      path: '/tmp/skills/custom-skill',
+    },
+  );
 });
 
 

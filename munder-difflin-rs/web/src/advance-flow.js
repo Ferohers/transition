@@ -52,6 +52,25 @@ export function mcpEffectiveEnabled(id, defaultOn, floorMap, agentMap) {
   return { on: !!defaultOn, source: 'default' };
 }
 
+export function normalizeSkillEntry(sk) {
+  if (typeof sk === 'string') {
+    const clean = sk.trim();
+    const folder = clean.split(/[\\/]/).filter(Boolean).pop() || clean;
+    return { folder, name: folder, description: '', provider: '', path: clean };
+  }
+  const rawPath = String(sk?.path || '');
+  const folder = String(
+    sk?.folder || (rawPath ? rawPath.split(/[\\/]/).filter(Boolean).pop() : sk?.name) || '',
+  );
+  return {
+    folder,
+    name: String(sk?.name || folder || ''),
+    description: String(sk?.description || ''),
+    provider: String(sk?.provider || ''),
+    path: rawPath || folder,
+  };
+}
+
 export function installedProviderLabels(providersPayload) {
   const list = Array.isArray(providersPayload?.capabilities)
     ? providersPayload.capabilities

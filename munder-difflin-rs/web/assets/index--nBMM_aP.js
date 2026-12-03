@@ -139545,14 +139545,14 @@ const SIM_BTN_CSS = `.cth-simbtn{width:28px;height:28px;box-sizing:border-box;bo
 const HOME_CSS = `
 [data-home-top-inset]{min-height:3px;flex:none}
 .cth-home{position:relative}
-.cth-home .home-limit-board{position:absolute;z-index:58;left:calc(var(--fb-x,5%) + var(--fb-w,90%) * .025);top:calc(var(--fb-y,16px) + 12px)}
-.cth-home .home-limit-board[data-floor-map="true"]{top:calc(var(--fb-y,16px) + var(--fb-h,80%) * .44)}
-.cth-home .home-limit-board .cth-lim-chip{min-height:28px;height:auto;padding:4px 6px;border:2px solid #51483a;border-radius:0;background:#302e29;color:#ffe2a1;box-shadow:inset 0 0 0 1px #887451}
-.cth-home .home-limit-readings{display:grid;gap:1px;font:500 clamp(8px,1.05cqw,12px)/1.15 var(--cth-font-mono);white-space:nowrap;text-align:start}
-.cth-home .chat-toggle{position:relative;display:grid;place-items:center;margin:0 max(16px,calc((100% - var(--chat-width)) / 2 + 12px)) 0 auto;width:42px;height:26px;border:0;background:transparent;color:var(--i7)}
-.cth-home .chat-toggle:hover{color:var(--i9)}
-.cth-home .chat-toggle:focus-visible{outline:2px solid var(--i7);outline-offset:-2px}
-.cth-home .chat-dock[data-home-chat="hidden"] .chat-toggle{margin-block-end:3px}
+.cth-home .home-limit-board{position:absolute;z-index:58;left:calc(var(--fb-x,5%) + 12px);top:calc(var(--fb-y,16px) + 12px);display:grid;gap:2px;margin:0;padding:4px 6px;list-style:none;background:#302e29;color:#ffe2a1;font:600 11px/1.25 var(--cth-font-mono);white-space:nowrap;pointer-events:none}
+.cth-home .home-limit-board[data-floor-map="true"]{left:calc(var(--fb-x,5%) + var(--fb-w,90%) * .078);top:calc(var(--fb-y,16px) + var(--fb-h,80%) * .448);transform:translate(-50%,-50%);padding:0;background:none;color:#5d392b;text-align:center;font-size:clamp(7px,calc(var(--fb-w,700px) * .0115),13px)}
+.cth-home .home-limit-board[data-floor-map="true"] [data-usage-engine="opencode"]{color:#822d27}
+.cth-home .home-limit-board[data-floor-map="true"] [data-usage-engine="antigravity"]{color:#704518}
+.cth-home .chat-toggle[data-home-chat-toggle]{position:absolute;z-index:52;inset-block-start:var(--chat-top);inset-inline-end:calc((100% - var(--chat-card-width))/2 + 12px);transform:translateY(-50%);display:grid;place-items:center;width:44px;height:20px;padding:0;border:1px solid var(--bd);border-radius:10px;background:var(--p);color:var(--i7)}
+.cth-home .chat-toggle:hover{color:var(--i9);border-color:var(--i5)}
+.cth-home .chat-toggle:focus-visible{outline:2px solid var(--i7);outline-offset:2px}
+.cth-home .chat-dock[data-home-chat="hidden"] .chat-toggle{inset-block-start:auto;inset-block-end:max(4px,env(safe-area-inset-bottom,0px));transform:none}
 [data-pro-topbar]{
   position:relative;inset-block-start:var(--pro-toolbar-offset,0px);z-index:60;
   box-sizing:border-box;min-height:44px;flex:none;display:flex;flex-wrap:wrap;
@@ -139631,6 +139631,8 @@ ${SIM_BTN_CSS}
 .cth-home .drawlist small{display:block;color:var(--i5);font-size:11px;line-height:14px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .cth-home .chat-dock{
   --chat-width:max(22rem,var(--in-w,90cqw));
+  --chat-card-width:min(var(--chat-width),100% - 2 * var(--inpad));
+  --chat-top:6px;
   --chat-motion:320ms;
   --chat-ease:cubic-bezier(.25,.1,.25,1);
   --chat-line:22px;
@@ -139643,7 +139645,7 @@ ${SIM_BTN_CSS}
 }
 .cth-home .chat-body{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr;transition:grid-template-rows var(--chat-motion) var(--chat-ease)}
 .cth-home .chat-clip{min-height:0;overflow:visible;transition:overflow 0s var(--chat-motion) allow-discrete}
-.cth-home .inwrap{background:var(--g);padding:6px var(--inpad) 12px;position:relative;transition:opacity var(--chat-motion) var(--chat-ease)}
+.cth-home .inwrap{background:var(--g);padding:var(--chat-top) var(--inpad) 12px;position:relative;transition:opacity var(--chat-motion) var(--chat-ease)}
 .cth-home .chat-dock[data-home-chat="hidden"]{--chat-motion:380ms}
 .cth-home .chat-dock[data-home-chat="hidden"] .chat-body{grid-template-rows:0fr}
 .cth-home .chat-dock[data-home-chat="hidden"] .chat-clip{overflow:clip;transition-delay:0s}
@@ -141055,7 +141057,7 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat }
       ] }) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(HomeThemeUi, { config: config2, agents, hideGear: listOnly, fallback, fallbackNamed })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "home-limit-board", "data-floor-map": boxKind === "floor" && !listOnly, children: /* @__PURE__ */ jsxRuntimeExports.jsx(LimitsChip, { skin: "professional", wall: true }) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(HomeUsageBoard, { onWall: boxKind === "floor" && !!spots && officeThemeBaseOf(floorTheme) === "office" }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "chat-dock", "data-home-chat": chat.hidden ? "hidden" : "open", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
           type: "button",
@@ -144533,7 +144535,34 @@ function AllowanceRow({ a, offer }) {
     !full && offer && topupOffered(a) && /* @__PURE__ */ jsxRuntimeExports.jsx(MdTopup, { offer })
   ] }) });
 }
-function LimitsChip({ skin, wall = false }) {
+function HomeUsageBoard({ onWall }) {
+  const { t: t2 } = useTranslation();
+  const { own } = useLimits(false);
+  const readings = listOf(own);
+  const now2 = Date.now();
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("ul", {
+    className: "home-limit-board",
+    "data-floor-map": onWall,
+    "aria-label": t2("pro.limits.title"),
+    children: [["opencode", "OpenCode"], ["antigravity", "Antigravity"]].map(([id, label]) => {
+      const engine = readings.find((entry) => entry.engine === id);
+      const window2 = engine && !engine.failed ? fullestWindow(engine, now2) : null;
+      return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", {
+        "data-usage-engine": id,
+        children: [
+          label,
+          " ",
+          window2 ? pctText(window2.usedPercent) + "%" : /* @__PURE__ */ jsxRuntimeExports.jsx("span", {
+            role: "img",
+            "aria-label": t2(own === null ? "pro.limits.checking" : "pro.limits.notAvailable"),
+            children: "—"
+          })
+        ]
+      }, id);
+    })
+  });
+}
+function LimitsChip({ skin }) {
   const { t: t2, i18n } = useTranslation();
   const windowOffice = useWindowOffice();
   const [prefs, setPrefsState] = reactExports.useState(() => readLimitsPrefs());
@@ -144816,11 +144845,8 @@ function LimitsChip({ skin, wall = false }) {
           toggleOpen();
         },
         children: [
-          wall ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "home-limit-readings", children: shown2.flatMap((e) => {
-            const reading = fullestWindow(e, now2);
-            return reading ? [/* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [engineName(e.engine), " ", pctText(reading.usedPercent), "%"] }, e.engine)] : [];
-          }).concat(shown2.some((e) => fullestWindow(e, now2)) ? [] : [t2("pro.limits.title")]) }) : chipBody(fit),
-          wall ? null : chipEnd
+          chipBody(fit),
+          chipEnd
         ]
       }
     ),

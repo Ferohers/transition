@@ -1,5 +1,10 @@
-/.DS_Store
+.DS_Store
 /Munder Difflin.app
+/munder-difflin-main/
+/munder-difflin-rs/target/
+*.db
+*.db-wal
+*.db-shm
 # Local deployment credentials
 .env
 .env.*

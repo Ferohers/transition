@@ -6,6 +6,14 @@ This repository currently supports only two office engines: OpenCode V2 (`openco
 
 ---
 
+## Docker Images — GitHub Actions Only
+
+- **Build, tag, promote, and publish Office Docker images only through the `Duman Office image` GitHub Actions workflow.** Never use `docker build`, `docker compose build`, `docker buildx`, or registry tag/push commands on a workstation or VPS for this project.
+- Check GitHub Actions first. If the newest successful release is already published, skip the build and pull the existing image. If an image needs building or promotion, use GitHub Actions.
+- On the VPS, pull and run the newest successful published Office image when asked to deploy. `docker compose pull` alone only downloads it. Verify the running container's image and health after deployment. Keep the previous working image on the VPS for rollback.
+
+---
+
 ## Mandatory Pre-Edit Reading
 1. **[ARCHITECTURE_ROADMAP.md](./ARCHITECTURE_ROADMAP.md)** — Overall system architecture, orchestrator safeguards, Rust quality rules, and current phase status.
 2. **[docs/architecture/SYSTEM_MAP.md](./docs/architecture/SYSTEM_MAP.md)** — Exact crate/module ownership and "Do Not Duplicate" boundaries.

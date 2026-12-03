@@ -1,4 +1,4 @@
-use crate::hive_poller::{AppScreenProbe, AppSubmitHooks, handoff_path_for, inbox_wake_for};
+use crate::hive_poller::{handoff_path_for, inbox_wake_for};
 use crate::hive_spawn_hire::{file_hire_result, inform_god_hire};
 use crate::state::AppState;
 use crate::worker_lifecycle::provider_default_command;
@@ -146,69 +146,6 @@ fn deliver_or_enqueue_opts(
         payload.insert("front".to_string(), serde_json::json!(true));
     }
     state.emit("hive:enqueue", Value::Object(payload));
-}
-
-pub(crate) fn submit_pty_in_background(
-    state: &AppState,
-    target_id: &str,
-    text: String,
-    provider_hint: Option<&str>,
-    source: &'static str,
-) {
-    let pty_id = format!("pty-{target_id}");
-    if state.pty.info(&pty_id).is_none() {
-        return;
-    }
-    let sub = state.submitter.clone();
-    let st_clone = state.clone();
-    let st_done = state.clone();
-    let tid = target_id.to_string();
-    let tid_done = target_id.to_string();
-    let text_done = text.clone();
-    let prov = provider_hint
-        .map(ToString::to_string)
-        .or_else(|| state.resolve_agent_provider(None, target_id))
-        .unwrap_or_default();
-    let st_hooks = st_done.clone();
-    let st_probe = st_done.clone();
-    tokio::spawn(async move {
-        let Ok(_maintenance) = st_done.maintenance.try_read() else {
-            return;
-        };
-        let probe = AppScreenProbe::new(&st_probe);
-        let hooks = AppSubmitHooks(&st_hooks);
-        if let Ok(res) = sub
-            .submit_with_context(
-                md_pty::submitter::PtySubmitRequest {
-                    pty_id,
-                    agent_id: Some(tid),
-                    provider: prov,
-                    text,
-                    source: source.to_string(),
-                    settle_ms: Some(250),
-                    press_only: false,
-                    idle: Some(true),
-                    ref_id: None,
-                },
-                Some(&probe),
-                &hooks,
-                move |r| {
-                    st_clone.emit("pty:began", serde_json::json!(r.pty_id));
-                },
-            )
-            .await
-        {
-            note_agent_prompt_submitted(
-                &st_done,
-                &tid_done,
-                &text_done,
-                &res.outcome,
-                res.ms,
-                false,
-                None,
-            );
-        }
-    });
 }
 
 pub fn note_agent_prompt_submitted(
@@ -908,7 +845,11 @@ async fn enqueue_agent_message(
             now_ms: now_ms() as i64,
         },
     ) {
-        Ok(item) => Json(serde_json::json!({ "ok": true, "item": item })).into_response(),
+        Ok(item) => (
+            StatusCode::ACCEPTED,
+            Json(serde_json::json!({ "ok": true, "item": item })),
+        )
+            .into_response(),
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
@@ -993,7 +934,11 @@ pub(crate) fn hive_delivery_router() -> Router<AppState> {
         .route("/api/v1/hive/hire-done", post(hire_request_done))
         .route("/api/v1/queues", get(list_queues))
         .route("/api/v1/agents/{id}/queue", get(agent_queue))
-        .route("/api/v1/agents/{id}/messages", post(enqueue_agent_message))
+        .route(
+            "/api/v1/agents/{id}/messages",
+            post(enqueue_agent_message)
+                .layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)),
+        )
         .route("/api/v1/queues/{id}/send-now", post(queue_send_now))
         .route("/api/v1/queues/{id}", patch(queue_edit).delete(queue_cancel))
 }

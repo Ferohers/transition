@@ -158,15 +158,21 @@ fn pty_spawn_sync(state: &AppState, mut opts: SpawnOptions) -> SpawnResult {
             .note_spawn(&agent_id, Some(&provider), now);
         crate::hive_bootstrap::sync_fleet_json(state);
         state.fleet_sync.notify_dirty(state, true);
-        if state.events_tx.receiver_count() == 0
-            && let Some(ref seed) = seed_prompt
-        {
-            crate::routes_hive_delivery::submit_pty_in_background(
+        if let Some(ref seed) = seed_prompt {
+            let _ = state.delivery.enqueue_and_notify(
                 state,
-                &agent_id,
-                seed.clone(),
-                Some(&provider),
-                "pty-spawn-seed",
+                md_db::EnqueueRequest {
+                    agent_id: agent_id.clone(),
+                    kind: md_db::QueueItemKind::Seed,
+                    priority: Some(0),
+                    text: seed.clone(),
+                    source: "pty-spawn-seed".to_string(),
+                    provider_hint: Some(provider.clone()),
+                    precondition: None,
+                    dedupe_key: Some(format!("seed:{agent_id}")),
+                    meta_json: None,
+                    now_ms: now as i64,
+                },
             );
         }
         res.seed_prompt = seed_prompt;

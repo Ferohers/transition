@@ -3704,30 +3704,48 @@ function tellMainWithdrawn(ids) {
   } catch {
   }
 }
-function persistQueues(queues) {
-  if (NO_ROSTER_WRITES) return;
+function persistQueues(_queues) {
   try {
-    const slim = {};
-    for (const [id, q] of Object.entries(queues)) {
-      if (q.length) slim[id] = q.map(({ editing: _editing, stuck: _stuck, ...m }) => m);
+    window.localStorage.removeItem(LS_QUEUES);
+    if (rosterMirror.queues && Object.keys(rosterMirror.queues).length) {
+      rosterMirror.queues = {};
     }
-    window.localStorage.setItem(LS_QUEUES, JSON.stringify(slim));
-    rosterMirror.queues = slim;
-    scheduleRosterFlush();
   } catch {
   }
 }
+function mapServerQueues(raw, prevQueues = {}) {
+  if (!raw || typeof raw !== "object") return {};
+  const out = {};
+  for (const [id, q] of Object.entries(raw)) {
+    if (!Array.isArray(q) || !q.length) continue;
+    const prevById = new Map((prevQueues[id] ?? []).map((m) => [m.id, m]));
+    const rows = q
+      .filter((m) => m && typeof m.text === "string" && typeof m.id === "string")
+      .map((m) => {
+        const prev = prevById.get(m.id);
+        return {
+          id: m.id,
+          text: m.text,
+          ts: Number(m.createdAt ?? m.ts ?? Date.now()),
+          ...(m.kind === "human" || m.person ? { person: true } : {}),
+          ...(Number(m.priority) === 0 || m.manual ? { manual: true, now: true } : {}),
+          ...(prev?.editing ? { editing: prev.editing } : {}),
+          ...(m.state === "stuck" && m.lastError ? { stuck: { since: Date.now(), reason: m.lastError } } : {}),
+          serverOwned: true
+        };
+      });
+    if (rows.length) out[id] = rows;
+  }
+  return out;
+}
 function loadPersistedQueues() {
   try {
-    const parsed = useFileRoster ? fileRoster?.queues : useLocalFallback ? JSON.parse(window.localStorage.getItem(LS_QUEUES) ?? "null") : null;
-    if (!parsed || typeof parsed !== "object") return {};
-    const out = {};
-    for (const [id, q] of Object.entries(parsed)) {
-      if (Array.isArray(q)) {
-        out[id] = q.filter((m) => m && typeof m.text === "string" && typeof m.id === "string");
-      }
+    window.localStorage.removeItem(LS_QUEUES);
+    const serverQueues = typeof window !== "undefined" ? window.cth?.serverQueuesSync?.() : null;
+    if (serverQueues && typeof serverQueues === "object") {
+      return mapServerQueues(serverQueues);
     }
-    return out;
+    return {};
   } catch {
     return {};
   }
@@ -4074,43 +4092,83 @@ const useStore = create((set2, get) => ({
   setAvatars: (list2) => set2({ avatars: [...setCustomAvatars(list2)] }),
   webhookTriggers: [],
   setWebhookTriggers: (list2) => set2({ webhookTriggers: list2 }),
-  enqueueMessage: (agentId, text, meta) => set2((s) => {
-    const trimmed = text.trim();
-    if (!trimmed) return s;
-    const queued = s.messageQueues[agentId] ?? [];
-    if (isCompactionCommand(trimmed) && queued.some((m) => isCompactionCommand(m.text))) {
-      return s;
+  syncServerQueues: (rawQueues, eventPayload) => set2((s) => {
+    const messageQueues = mapServerQueues(rawQueues, s.messageQueues);
+    const aid = eventPayload?.agentId;
+    const deliveredId = eventPayload?.deliveredId;
+    const cancelledId = eventPayload?.cancelledId;
+    let sentLog = s.sentLog;
+    if (aid && (deliveredId || cancelledId)) {
+      const targetId = deliveredId || cancelledId;
+      const nextStatus = deliveredId ? "delivered" : "dropped";
+      const rows = s.sentLog[aid];
+      if (rows?.some((e) => e.id === targetId && e.status !== nextStatus)) {
+        sentLog = {
+          ...s.sentLog,
+          [aid]: rows.map((e) => e.id === targetId ? {
+            ...e,
+            status: nextStatus,
+            settledAt: Date.now(),
+            ...(deliveredId ? { leftAt: Date.now() } : {})
+          } : e)
+        };
+        persistSentLog(sentLog);
+      }
     }
-    if (isInboxNudge(trimmed) && queued.some((m) => isInboxNudge(m.text))) {
-      return s;
-    }
-    const msg = {
-      id: newQueuedId(),
-      text: trimmed,
-      ts: Date.now(),
-      ...meta?.slack ? { slack: meta.slack } : {},
-      ...meta?.fromHuman || meta?.person || meta?.slack ? { person: true } : {},
-      ...meta?.instruction ? { instruction: meta.instruction } : {},
-      ...meta?.precondition ? { precondition: meta.precondition } : {},
-      ...meta?.compactUsed !== void 0 ? { compactUsed: meta.compactUsed } : {},
-      ...meta?.switchClear ? { switchClear: true } : {}
-    };
-    const at = meta?.front ? queued[0]?.editing || queued[0]?.stuck ? 1 : 0 : queued.length;
-    const messageQueues = { ...s.messageQueues, [agentId]: [...queued.slice(0, at), msg, ...queued.slice(at)] };
-    persistQueues(messageQueues);
-    const agents = s.agents.map((a) => a.id === agentId && a.sleeping ? { ...a, waking: true } : a);
-    try {
-      if (typeof window !== "undefined") void window.cth?.wakeAgent?.(agentId).catch(() => {
-      });
-    } catch {
-    }
-    if (!meta?.fromHuman && !meta?.person) return { messageQueues, agents };
-    const entry = { id: msg.id, text: msg.text, ts: msg.ts, status: "queued" };
-    noteInLedger(agentId, msg.text, s.agents);
-    const sentLog = { ...s.sentLog, [agentId]: [...s.sentLog[agentId] ?? [], entry].slice(-SENT_LOG_CAP) };
-    persistSentLog(sentLog);
-    return { messageQueues, sentLog, agents };
+    return sentLog === s.sentLog ? { messageQueues } : { messageQueues, sentLog };
   }),
+  enqueueMessage: (agentId, text, meta) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    if (!meta?.fromHuman && !meta?.person && !meta?.serverOwned) return;
+    const tempId = `pending-${newQueuedId()}`;
+    set2((s) => {
+      const queued = s.messageQueues[agentId] ?? [];
+      const msg = {
+        id: tempId,
+        text: trimmed,
+        ts: Date.now(),
+        person: true,
+        ...(meta?.now ? { manual: true, now: true } : {}),
+        serverOwned: true
+      };
+      const at = meta?.front ? queued[0]?.editing || queued[0]?.stuck ? 1 : 0 : queued.length;
+      const messageQueues = { ...s.messageQueues, [agentId]: [...queued.slice(0, at), msg, ...queued.slice(at)] };
+      const agents = s.agents.map((a) => a.id === agentId && a.sleeping ? { ...a, waking: true } : a);
+      const entry = { id: tempId, text: trimmed, ts: msg.ts, status: "queued" };
+      noteInLedger(agentId, trimmed, s.agents);
+      const sentLog = { ...s.sentLog, [agentId]: [...s.sentLog[agentId] ?? [], entry].slice(-SENT_LOG_CAP) };
+      persistSentLog(sentLog);
+      return { messageQueues, sentLog, agents };
+    });
+    if (typeof window !== "undefined") {
+      if (meta?.fromHuman || meta?.person) {
+        void window.cth?.wakeAgent?.(agentId).catch(() => {});
+        void window.cth?.enqueueAgentMessage?.(agentId, {
+          text: trimmed,
+          kind: "human",
+          front: !!meta?.front,
+          now: !!meta?.now
+        }).then((res) => {
+          const realId = res?.item?.id;
+          if (!realId || realId === tempId) return;
+          set2((s) => {
+            const cur = s.messageQueues[agentId] ?? [];
+            const hasReal = cur.some((m) => m.id === realId);
+            const nextQ = hasReal ? cur.filter((m) => m.id !== tempId) : cur.map((m) => m.id === tempId ? { ...m, id: realId, ts: Number(res.item.createdAt || m.ts) } : m);
+            const rows = s.sentLog[agentId] ?? [];
+            const nextLog = rows.map((e) => e.id === tempId ? { ...e, id: realId } : e);
+            const sentLog = { ...s.sentLog, [agentId]: nextLog };
+            persistSentLog(sentLog);
+            return {
+              messageQueues: { ...s.messageQueues, [agentId]: nextQ },
+              sentLog
+            };
+          });
+        }).catch(() => {});
+      }
+    }
+  },
   noteHumanSend: (agentId, entry) => set2((s) => {
     noteInLedger(agentId, entry.text, s.agents);
     const sentLog = { ...s.sentLog, [agentId]: [...s.sentLog[agentId] ?? [], entry].slice(-SENT_LOG_CAP) };
@@ -4137,25 +4195,34 @@ const useStore = create((set2, get) => ({
     get().settleHumanSend(agentId, messageId, "dropped");
     get().removeQueuedMessage(agentId, messageId);
     tellMainWithdrawn([messageId]);
+    if (typeof window !== "undefined" && !String(messageId).startsWith("pending-")) {
+      void window.cth?.cancelQueueItem?.(messageId).catch(() => {});
+    }
   },
-  updateQueuedMessage: (agentId, messageId, text) => set2((s) => {
-    const current2 = s.messageQueues[agentId];
-    const target = current2?.find((m) => m.id === messageId);
-    if (!current2 || !target) return s;
-    const edited = {
-      id: target.id,
-      text,
-      ts: target.ts,
-      ...target.slack ? { slack: target.slack } : {},
-      ...target.manual ? { manual: true } : {}
-    };
-    const messageQueues = {
-      ...s.messageQueues,
-      [agentId]: current2.map((m) => m.id === messageId ? edited : m)
-    };
-    persistQueues(messageQueues);
-    return { messageQueues };
-  }),
+  updateQueuedMessage: (agentId, messageId, text) => {
+    set2((s) => {
+      const current2 = s.messageQueues[agentId];
+      const target = current2?.find((m) => m.id === messageId);
+      if (!current2 || !target) return s;
+      const edited = {
+        id: target.id,
+        text,
+        ts: target.ts,
+        ...target.person ? { person: true } : {},
+        ...target.manual ? { manual: true } : {},
+        serverOwned: true
+      };
+      const messageQueues = {
+        ...s.messageQueues,
+        [agentId]: current2.map((m) => m.id === messageId ? edited : m)
+      };
+      persistQueues(messageQueues);
+      return { messageQueues };
+    });
+    if (typeof window !== "undefined" && !String(messageId).startsWith("pending-")) {
+      void window.cth?.updateQueueItem?.(messageId, text).catch(() => {});
+    }
+  },
   setQueuedMessageBehind: (agentId, messageId, behind) => set2((s) => {
     const current2 = s.messageQueues[agentId];
     if (!current2?.some((m) => m.id === messageId && m.behind === true !== behind)) return s;
@@ -4208,25 +4275,40 @@ const useStore = create((set2, get) => ({
     };
     return { messageQueues };
   }),
-  releaseQueuedMessage: (agentId, messageId, now) => set2((s) => {
-    const current2 = s.messageQueues[agentId];
-    const target = current2?.find((m) => m.id === messageId);
-    if (!current2 || !target) return s;
-    const next = [
-      { ...target, manual: true, ...now ? { now: true } : {} },
-      ...current2.filter((m) => m.id !== messageId)
-    ];
-    const messageQueues = { ...s.messageQueues, [agentId]: next };
-    persistQueues(messageQueues);
-    return { messageQueues };
-  }),
-  clearQueue: (agentId) => set2((s) => {
-    if (!s.messageQueues[agentId]?.length) return s;
-    tellMainWithdrawn(s.messageQueues[agentId].map((m) => m.id));
-    const messageQueues = { ...s.messageQueues, [agentId]: [] };
-    persistQueues(messageQueues);
-    return { messageQueues };
-  }),
+  releaseQueuedMessage: (agentId, messageId, now) => {
+    set2((s) => {
+      const current2 = s.messageQueues[agentId];
+      const target = current2?.find((m) => m.id === messageId);
+      if (!current2 || !target) return s;
+      const next = [
+        { ...target, manual: true, ...now ? { now: true } : {} },
+        ...current2.filter((m) => m.id !== messageId)
+      ];
+      const messageQueues = { ...s.messageQueues, [agentId]: next };
+      persistQueues(messageQueues);
+      return { messageQueues };
+    });
+    if (typeof window !== "undefined" && !String(messageId).startsWith("pending-")) {
+      void window.cth?.sendQueueItemNow?.(messageId).catch(() => {});
+    }
+  },
+  clearQueue: (agentId) => {
+    const cur = get().messageQueues[agentId] ?? [];
+    if (!cur.length) return;
+    tellMainWithdrawn(cur.map((m) => m.id));
+    if (typeof window !== "undefined") {
+      for (const m of cur) {
+        if (!String(m.id).startsWith("pending-")) {
+          void window.cth?.cancelQueueItem?.(m.id).catch(() => {});
+        }
+      }
+    }
+    set2((s) => {
+      const messageQueues = { ...s.messageQueues, [agentId]: [] };
+      persistQueues(messageQueues);
+      return { messageQueues };
+    });
+  },
   reconcileWithLivePtys: (livePtyIds, ended) => set2((s) => {
     if (OFFICE_WINDOW.inOffice) return s;
     const live = new Set(livePtyIds);
@@ -4389,6 +4471,15 @@ const useStore = create((set2, get) => ({
     set2({ sidebarTab: tab });
   }
 }));
+if (typeof window !== "undefined") {
+  window.__mdSyncServerQueues = (rawQueues, eventPayload) => {
+    useStore.getState().syncServerQueues(rawQueues, eventPayload);
+  };
+  const initialServerQueues = window.cth?.serverQueuesSync?.();
+  if (initialServerQueues && Object.keys(initialServerQueues).length) {
+    useStore.getState().syncServerQueues(initialServerQueues, null);
+  }
+}
 if (OFFICE_WINDOW.office !== null && !IS_IDE_WINDOW) {
   const office = OFFICE_WINDOW.office;
   useStore.subscribe((s, prev) => {

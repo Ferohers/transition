@@ -5615,7 +5615,7 @@ async fn server_outbound_queue_http_crud_and_ws_parity_work() {
         )
         .await
         .unwrap();
-    assert_eq!(post_res.status(), StatusCode::OK);
+    assert_eq!(post_res.status(), StatusCode::ACCEPTED);
     let post_json: serde_json::Value = serde_json::from_slice(
         &axum::body::to_bytes(post_res.into_body(), usize::MAX)
             .await
@@ -5624,6 +5624,22 @@ async fn server_outbound_queue_http_crud_and_ws_parity_work() {
     .unwrap();
     let qid = post_json["item"]["id"].as_str().unwrap().to_string();
     assert_eq!(post_json["item"]["agentId"], "designer");
+
+    // Verify GET /api/v1/startup includes server `queues` and `flowHealth` alongside config & roster.
+    let startup_res = app
+        .clone()
+        .oneshot(Request::get("/api/v1/startup").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(startup_res.status(), StatusCode::OK);
+    let startup_json: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(startup_res.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(startup_json["queues"]["designer"][0]["id"], qid);
+    assert!(startup_json["flowHealth"]["nodes"].is_array());
 
     // Verify GET /api/v1/queues and GET /api/v1/agents/designer/queue show the persisted item.
     let list_res = app

@@ -302,5 +302,27 @@ fn collect_agent_usage_and_context_rows_returns_single_pass_usage_and_context() 
     assert_eq!(rows[0].1.cache_read_tokens, 12_000);
     assert_eq!(rows[0].2, Some(12_950));
 
+    // Mutate DB with a second message; fingerprint change must invalidate cache immediately.
+    let conn2 = rusqlite::Connection::open(&db_path).unwrap();
+    conn2
+        .execute(
+            "INSERT INTO session_message (id, session_id, type, seq, time_created, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![
+                "msg-2",
+                "ses-single",
+                "assistant",
+                2i64,
+                2_025_000i64,
+                r#"{"time":{"created":2025000,"completed":2025500},"model":{"id":"hy4-flash-free","providerID":"opencode"},"finish":"stop","cost":0.05,"tokens":{"input":400,"output":50,"reasoning":0,"cache":{"read":1000,"write":0}}}"#
+            ],
+        )
+        .unwrap();
+    drop(conn2);
+
+    let rows2 = collect_agent_usage_and_context_rows_with_opencode_db(&state, Some(&db_path));
+    assert_eq!(rows2[0].1.input_tokens, 1200);
+    assert_eq!(rows2[0].1.output_tokens, 200);
+    assert_eq!(rows2[0].2, Some(1_450));
+
     std::fs::remove_dir_all(&dir).ok();
 }

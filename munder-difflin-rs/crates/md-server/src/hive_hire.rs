@@ -183,8 +183,7 @@ pub fn process_hire_requests(state: &AppState) {
     }
     let ui_hire_runner = state
         .hire_runner_ready
-        .load(std::sync::atomic::Ordering::Relaxed)
-        && state.events_tx.receiver_count() > 0;
+        .load(std::sync::atomic::Ordering::Relaxed);
 
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return;

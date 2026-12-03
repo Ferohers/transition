@@ -862,9 +862,19 @@ test('cth-web suppresses legacy client orchestration listeners and exposes serve
     'onCompactAsked: () => () => {}',
     'onContextTrigger: () => () => {}',
     'onHiveTerminalHandoff: () => () => {}',
+    'onSlackMessage: () => () => {}',
+    'onHireRequest: () => () => {}',
+    'hiveWakeText: () => Promise.resolve(null)',
+    "hiveSwitchClearGate: () => Promise.resolve('drop')",
+    'hiveCodexSizeClearText: () => Promise.resolve(null)',
+    'serverSeededPtys',
+    'serverQueuesSync',
+    '__mdServerQueues',
+    '__mdSyncServerQueues',
   ]) {
-    assert.ok(bridge.includes(listener), `missing suppressed orchestration listener: ${listener}`);
+    assert.ok(bridge.includes(listener), `missing suppressed/thin bridge behavior: ${listener}`);
   }
+  assert.ok(!bridge.includes("req('/api/v1/hive/hire-runner-ready'"));
   for (const route of [
     '/api/v1/queues',
     '/queue',
@@ -874,6 +884,23 @@ test('cth-web suppresses legacy client orchestration listeners and exposes serve
   ]) {
     assert.ok(bridge.includes(route), `missing server queue API wiring: ${route}`);
   }
+
+  const uiBundle = readFileSync(new URL('../assets/ui-CyUfM8WT.js', import.meta.url), 'utf8');
+  for (const token of [
+    'mapServerQueues',
+    'syncServerQueues',
+    'enqueueAgentMessage',
+    'cancelQueueItem',
+    'updateQueueItem',
+    'sendQueueItemNow',
+    'serverQueuesSync',
+  ]) {
+    assert.ok(uiBundle.includes(token), `missing server-backed queue wiring in ui bundle: ${token}`);
+  }
+  assert.ok(!uiBundle.includes('localStorage.setItem(LS_QUEUES'));
+
+  const appBundle = readFileSync(new URL('../assets/index--nBMM_aP.js', import.meta.url), 'utf8');
+  assert.ok(appBundle.includes('next.editing || next.serverOwned'));
 });
 
 

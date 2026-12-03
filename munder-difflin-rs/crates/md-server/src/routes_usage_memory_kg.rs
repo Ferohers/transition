@@ -21,6 +21,52 @@ type OcLimitsEntry = (PathBuf, Option<SystemTime>, HashMap<String, u64>);
 
 static OC_LIMITS_CACHE: Mutex<Option<OcLimitsEntry>> = Mutex::new(None);
 
+#[derive(Clone, PartialEq, Eq)]
+struct OcFileFingerprint {
+    db_len: Option<u64>,
+    db_mtime: Option<SystemTime>,
+    wal_len: Option<u64>,
+    wal_mtime: Option<SystemTime>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct OcUsageCacheKey {
+    db_path: PathBuf,
+    cwd: String,
+    session_id: Option<String>,
+    allow_cwd_fallback: bool,
+    min_updated_ms: Option<u64>,
+    exclude_sids: Vec<String>,
+}
+
+struct OcUsageCacheEntry {
+    key: OcUsageCacheKey,
+    fingerprint: OcFileFingerprint,
+    cached_at: Instant,
+    value: Option<(String, md_hive::usage::AgentUsage, Option<u64>)>,
+}
+
+static OC_USAGE_CACHE: Mutex<Vec<OcUsageCacheEntry>> = Mutex::new(Vec::new());
+
+fn file_meta_pair(path: &FsPath) -> (Option<u64>, Option<SystemTime>) {
+    match std::fs::metadata(path) {
+        Ok(m) => (Some(m.len()), m.modified().ok()),
+        Err(_) => (None, None),
+    }
+}
+
+fn opencode_db_fingerprint(db_path: &FsPath) -> OcFileFingerprint {
+    let (db_len, db_mtime) = file_meta_pair(db_path);
+    let wal_path = PathBuf::from(format!("{}-wal", db_path.display()));
+    let (wal_len, wal_mtime) = file_meta_pair(&wal_path);
+    OcFileFingerprint {
+        db_len,
+        db_mtime,
+        wal_len,
+        wal_mtime,
+    }
+}
+
 fn parse_opencode_models_json(raw: &str) -> HashMap<String, u64> {
     let mut map = HashMap::new();
     let Ok(Value::Object(providers)) = serde_json::from_str::<Value>(raw) else {
@@ -363,6 +409,65 @@ fn read_opencode_usage_from_db(
 }
 
 fn read_opencode_usage_from_db_excluding(
+    db_path: &std::path::Path,
+    cwd: &str,
+    session_id: Option<&str>,
+    allow_cwd_fallback: bool,
+    min_updated_ms: Option<u64>,
+    exclude_sids: &std::collections::HashSet<String>,
+) -> Option<(String, md_hive::usage::AgentUsage, Option<u64>)> {
+    let mut sorted_exclude: Vec<String> = exclude_sids.iter().cloned().collect();
+    sorted_exclude.sort();
+    let key = OcUsageCacheKey {
+        db_path: db_path.to_path_buf(),
+        cwd: cwd.to_string(),
+        session_id: session_id.map(ToString::to_string),
+        allow_cwd_fallback,
+        min_updated_ms,
+        exclude_sids: sorted_exclude,
+    };
+    let fingerprint = opencode_db_fingerprint(db_path);
+    let now = Instant::now();
+    {
+        let cache = OC_USAGE_CACHE.lock();
+        if let Some(hit) = cache.iter().find(|entry| {
+            entry.key == key
+                && entry.fingerprint == fingerprint
+                && now.saturating_duration_since(entry.cached_at) <= Duration::from_millis(500)
+        }) {
+            return hit.value.clone();
+        }
+    }
+
+    let computed = compute_opencode_usage_from_db_excluding(
+        db_path,
+        cwd,
+        session_id,
+        allow_cwd_fallback,
+        min_updated_ms,
+        exclude_sids,
+    );
+
+    let mut cache = OC_USAGE_CACHE.lock();
+    if let Some(slot) = cache.iter_mut().find(|entry| entry.key == key) {
+        slot.fingerprint = fingerprint;
+        slot.cached_at = now;
+        slot.value = computed.clone();
+    } else {
+        if cache.len() >= 64 {
+            cache.remove(0);
+        }
+        cache.push(OcUsageCacheEntry {
+            key,
+            fingerprint,
+            cached_at: now,
+            value: computed.clone(),
+        });
+    }
+    computed
+}
+
+fn compute_opencode_usage_from_db_excluding(
     db_path: &std::path::Path,
     cwd: &str,
     session_id: Option<&str>,

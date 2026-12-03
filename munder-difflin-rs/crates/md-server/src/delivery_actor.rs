@@ -310,6 +310,7 @@ async fn run_agent_actor(
         } else {
             Some(true)
         };
+        let submit_text = prepare_submission_payload(&state, &claimed);
 
         let submit_res = state
             .submitter
@@ -318,7 +319,7 @@ async fn run_agent_actor(
                     pty_id,
                     agent_id: Some(agent_id.clone()),
                     provider: prov,
-                    text: claimed.text.clone(),
+                    text: submit_text,
                     source: claimed.source.clone(),
                     settle_ms: Some(250),
                     press_only: false,
@@ -345,7 +346,8 @@ async fn run_agent_actor(
                     false,
                     claimed.provider_hint.as_deref(),
                 );
-                if res.outcome == "submitted" || res.outcome == "unconfirmed" {
+                let accepted = res.outcome == "submitted" || res.outcome == "unconfirmed";
+                if accepted {
                     let _ = state.db.lock().mark_outbound_delivered(
                         &claimed.id,
                         &res.outcome,
@@ -388,10 +390,12 @@ async fn run_agent_actor(
                         }),
                     );
                 }
-                state.emit(
-                    "queue:changed",
-                    serde_json::json!({ "agentId": agent_id, "itemId": claimed.id }),
-                );
+                let mut qc = serde_json::json!({ "agentId": agent_id, "itemId": claimed.id });
+                if accepted {
+                    qc["deliveredId"] = serde_json::json!(claimed.id);
+                    qc["outcome"] = serde_json::json!(res.outcome);
+                }
+                state.emit("queue:changed", qc);
             }
             Err(err) => {
                 let err_str = err.to_string();
@@ -411,6 +415,42 @@ async fn run_agent_actor(
             }
         }
     }
+}
+
+const LARGE_PROMPT_FILE_THRESHOLD_BYTES: usize = 65_536;
+
+/// Offloads oversized (>64 KB) prompt payloads into `hive/temp-prompts/<id>.md`
+/// and substitutes a short file-pointer instruction so multi-MB prompts never clog PTYs.
+fn prepare_submission_payload(state: &AppState, item: &OutboundQueueItem) -> String {
+    if item.text.len() <= LARGE_PROMPT_FILE_THRESHOLD_BYTES {
+        return item.text.clone();
+    }
+    let Some(home) = state.harness_home() else {
+        return item.text.clone();
+    };
+    let dir = home.join("hive").join("temp-prompts");
+    if std::fs::create_dir_all(&dir).is_err() {
+        return item.text.clone();
+    }
+    let safe_id: String = item
+        .id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    let filename = if safe_id.is_empty() {
+        format!("prompt-{}.md", now_ms())
+    } else {
+        format!("{safe_id}.md")
+    };
+    let path = dir.join(filename);
+    if md_core::repo_fs::atomic_write_string(&path, &item.text).is_err() {
+        return item.text.clone();
+    }
+    format!(
+        "[HIVE LARGE PROMPT] The full prompt ({} bytes) was saved to `{}`. Read that file completely and execute every instruction inside it.",
+        item.text.len(),
+        path.display()
+    )
 }
 
 #[cfg(test)]
@@ -553,6 +593,53 @@ mod tests {
 
         state.delivery.clear_all();
         state.pty.kill_all();
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn oversized_prompts_offload_to_hive_temp_prompts_file() {
+        let root = std::env::temp_dir().join(format!("md-temp-prompt-{}", now_ms()));
+        std::fs::create_dir_all(&root).unwrap();
+        let state = AppState::test_in(&root);
+        state
+            .config
+            .lock()
+            .update(serde_json::json!({ "harnessHome": root }))
+            .unwrap();
+
+        let small = OutboundQueueItem {
+            id: "oq-small".into(),
+            agent_id: "designer".into(),
+            kind: QueueItemKind::Human,
+            priority: 50,
+            text: "short prompt".into(),
+            source: "human".into(),
+            provider_hint: None,
+            precondition: None,
+            dedupe_key: None,
+            state: md_db::QueueItemState::Queued,
+            attempts: 0,
+            next_attempt_at: 0,
+            last_error: None,
+            meta_json: None,
+            created_at: 0,
+            updated_at: 0,
+        };
+        assert_eq!(prepare_submission_payload(&state, &small), "short prompt");
+
+        let huge_body = "Z".repeat(70_000);
+        let huge = OutboundQueueItem {
+            id: "oq-huge-1".into(),
+            text: huge_body.clone(),
+            ..small
+        };
+        let pointed = prepare_submission_payload(&state, &huge);
+        let expected_file = root.join("hive/temp-prompts/oq-huge-1.md");
+        assert!(expected_file.is_file());
+        assert_eq!(std::fs::read_to_string(&expected_file).unwrap(), huge_body);
+        assert!(pointed.contains("oq-huge-1.md"));
+        assert!(pointed.len() < 512);
+
         std::fs::remove_dir_all(&root).ok();
     }
 }

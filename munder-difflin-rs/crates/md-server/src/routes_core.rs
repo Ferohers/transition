@@ -304,20 +304,46 @@ fn app_info_value(state: &AppState) -> serde_json::Value {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct StartupSnapshot {
     info: serde_json::Value,
     config: HarnessConfig,
     roster: Option<RosterSnapshot>,
+    queues: std::collections::BTreeMap<String, Vec<md_db::OutboundQueueItem>>,
+    flow_health: crate::routes_diagnostics::FlowHealthSnapshot,
 }
 
 async fn startup_snapshot(State(state): State<AppState>) -> impl IntoResponse {
-    let config = with_merged_context_trigger(state.config.lock().read());
-    let home = config.harness_home.as_deref().map(std::path::Path::new);
-    let roster = state.roster.lock().read(home);
-    (
-        [(axum::http::header::CACHE_CONTROL, "no-store")],
-        Json(StartupSnapshot { info: app_info_value(&state), config, roster }),
-    )
+    let snap = tokio::task::spawn_blocking(move || {
+        let config = with_merged_context_trigger(state.config.lock().read());
+        let home = config.harness_home.as_deref().map(std::path::Path::new);
+        let roster = state.roster.lock().read(home);
+        let items = state.db.lock().list_outbound(None, false).unwrap_or_default();
+        let mut queues: std::collections::BTreeMap<String, Vec<md_db::OutboundQueueItem>> =
+            std::collections::BTreeMap::new();
+        for item in items {
+            queues.entry(item.agent_id.clone()).or_default().push(item);
+        }
+        let flow_health = crate::routes_diagnostics::build_flow_health_snapshot(&state);
+        StartupSnapshot {
+            info: app_info_value(&state),
+            config,
+            roster,
+            queues,
+            flow_health,
+        }
+    })
+    .await;
+    match snap {
+        Ok(body) => (
+            [(axum::http::header::CACHE_CONTROL, "no-store")],
+            Json(serde_json::to_value(body).unwrap_or_else(|_| serde_json::json!({ "ok": false }))),
+        ),
+        Err(err) => (
+            [(axum::http::header::CACHE_CONTROL, "no-store")],
+            Json(serde_json::json!({ "ok": false, "error": err.to_string() })),
+        ),
+    }
 }
 
 async fn floor_box(Query(q): Query<FloorBoxQuery>) -> Json<HomeBox> {

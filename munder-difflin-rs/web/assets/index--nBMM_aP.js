@@ -13873,7 +13873,7 @@ function useHive(config2) {
         }
         return { sent: false };
       }
-      if (next.editing) return { sent: false };
+      if (next.editing || next.serverOwned) return { sent: false };
       const now2 = Date.now();
       const jump = next.now === true && canSendNowMidTurn(target2.status, inferAgentProvider(target2.command, target2.provider), openQuestions.isOpen(target2.id));
       if (!jump && !canDeliverToAgent(target2.status, ptyQuietMs(target2.ptyId, now2), QUIESCE_IDLE_MS, openQuestions.isOpen(target2.id), !!target2.exit)) {

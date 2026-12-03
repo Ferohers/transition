@@ -4,7 +4,7 @@ import { createStartupSnapshots } from './src/startup-snapshot.js';
 
 const missingCliByPty = new Map();
 const sharePasswordsById = new Map();
-const recentEnqueues = new Map();
+const serverSeededPtys = new Set();
 let usageLimitsRequest = null;
 
 scrubWakeSpamQueues();
@@ -35,6 +35,14 @@ scrubWakeSpamQueues();
         return false;
       }
       void dispatchUserNotification(channel, payload);
+      if (channel === 'queue:changed') {
+        void req('/api/v1/queues').then((r) => {
+          if (r?.ok && r.queues) {
+            window.__mdServerQueues = r.queues;
+            window.__mdSyncServerQueues?.(r.queues, payload);
+          }
+        }).catch(() => {});
+      }
       if (
         channel === 'hive:enqueue'
         || channel === 'terminal:probe'
@@ -42,6 +50,7 @@ scrubWakeSpamQueues();
         || channel === 'hive:compactAsked'
         || channel === 'context:trigger'
         || channel === 'hive:terminalHandoff'
+        || channel === 'slack:message'
       ) {
         return false;
       }
@@ -533,6 +542,9 @@ scrubWakeSpamQueues();
     roster: syncGetJson('/api/v1/roster', null),
   };
   const startupSnapshots = createStartupSnapshots(initial, (key) => req('/api/v1/' + key, { cache: 'no-store' }));
+  if (initial?.queues && typeof initial.queues === 'object') {
+    window.__mdServerQueues = initial.queues;
+  }
   const bootInfo = initial.info;
   refreshNotificationSetting(initial.config);
   recordAgentSnapshot(initial.roster);
@@ -638,6 +650,9 @@ scrubWakeSpamQueues();
         emitLocal(`pty:cliMissing:${opts.id}`, missing);
         return { ...res, error: `The app server could not find ${opts.command}. Install it on the server or choose an installed engine, then try again. For Docker, the CLI must be available inside the app container.` };
       }
+      if (res?.ok && res.seedPrompt && typeof opts?.id === 'string') {
+        serverSeededPtys.add(opts.id);
+      }
       if (res?.ok && missingCliByPty.delete(opts?.id)) {
         emitLocal(`pty:cliMissing:${opts.id}`, null);
       }
@@ -649,11 +664,26 @@ scrubWakeSpamQueues();
     redrawPty: (id) => req('/api/v1/pty/redraw', { method: 'POST', body: JSON.stringify({ id }) }).then((r) => r || { ok: false }),
     killPty: (id) => req('/api/v1/pty/kill', { method: 'POST', body: JSON.stringify({ id }) }).then((r) => r || { ok: false, error: 'kill failed' }),
     listPtys: () => req('/api/v1/pty/list').then((r) => (Array.isArray(r) ? r : [])),
-    submitToPty: (payload) => req('/api/v1/pty/submit', { method: 'POST', body: JSON.stringify(payload) }).then((r) => (
-      r && !r.result
-        ? { ok: !!r.ok, sent: !!(r.ok && r.outcome === 'submitted'), error: r.error, result: r }
-        : (r || { ok: false, error: 'submit failed' })
-    )),
+    submitToPty: (payload) => {
+      if (
+        payload
+        && typeof payload.ptyId === 'string'
+        && serverSeededPtys.has(payload.ptyId)
+        && (payload.source === 'god-boot' || payload.source === 'seed' || payload.source === 'boot-seed')
+      ) {
+        serverSeededPtys.delete(payload.ptyId);
+        return Promise.resolve({
+          ok: true,
+          sent: true,
+          result: { ok: true, outcome: 'submitted', ms: 0, serverHandled: true },
+        });
+      }
+      return req('/api/v1/pty/submit', { method: 'POST', body: JSON.stringify(payload) }).then((r) => (
+        r && !r.result
+          ? { ok: !!r.ok, sent: !!(r.ok && r.outcome === 'submitted'), error: r.error, result: r }
+          : (r || { ok: false, error: 'submit failed' })
+      ));
+    },
     withdrawPtySubmit: (ref) => req('/api/v1/pty/withdraw', { method: 'POST', body: JSON.stringify({ ref }) }).then((r) => r || { ok: false }),
     onPtyBegan: (fn) => addListener('pty:began', (v) => {
       const ptyId = typeof v === 'string' ? v : v?.ptyId;
@@ -664,7 +694,9 @@ scrubWakeSpamQueues();
     onCodexSizeClear: () => () => {},
     onCompactAsked: () => () => {},
     onHiveTerminalHandoff: () => () => {},
+    onSlackMessage: () => () => {},
     listQueues: (includeTerminal = false) => req(`/api/v1/queues${includeTerminal ? '?includeTerminal=true' : ''}`).then((r) => (r?.ok && Array.isArray(r.items) ? r.items : [])),
+    serverQueuesSync: () => (window.__mdServerQueues && typeof window.__mdServerQueues === 'object' ? window.__mdServerQueues : {}),
     agentQueue: (agentId, includeTerminal = false) => req(`/api/v1/agents/${encodeURIComponent(agentId)}/queue${includeTerminal ? '?includeTerminal=true' : ''}`).then((r) => (r?.ok && Array.isArray(r.items) ? r.items : [])),
     enqueueAgentMessage: (agentId, body) => req(`/api/v1/agents/${encodeURIComponent(agentId)}/messages`, {
       method: 'POST',
@@ -1411,8 +1443,8 @@ scrubWakeSpamQueues();
     },
     attachToOffice: async (files) => (Array.isArray(files) ? { ok: true, files } : baseApi.attachFiles()),
     importHireFiles: async () => baseApi.attachFiles(),
-    hireRunnerReady: () => req('/api/v1/hive/hire-runner-ready', { method: 'POST' }).then((r) => r || { ok: false }),
-    onHireRequest: (fn) => addListener('hire:request', fn),
+    hireRunnerReady: () => Promise.resolve({ ok: true, serverOwned: true }),
+    onHireRequest: () => () => {},
     hireRequestDone: (reqId, answer) => req('/api/v1/hive/hire-done', { method: 'POST', body: JSON.stringify({ reqId, answer }) }).then((r) => r || { ok: false }),
     changeHome: async (nextPath) => {
       if (!nextPath) return { ok: false, error: 'Path required' };
@@ -1751,10 +1783,10 @@ scrubWakeSpamQueues();
     fileShareStatus: () => req('/api/v1/share/status', { method: 'POST', body: '{}' }).then((r) => (Array.isArray(r) ? r : [])),
     wakeAgent: (agentId) => req('/api/v1/hive/wake', { method: 'POST', body: JSON.stringify({ agentId }) }).then((r) => r || { ok: false }),
     hiveWakeRetry: (agentId) => req('/api/v1/hive/wake-retry', { method: 'POST', body: JSON.stringify({ agentId }) }).then((r) => r || { ok: false }),
-    hiveWakeText: (agentId) => req(`/api/v1/hive/wake-text/${encodeURIComponent(agentId)}`),
+    hiveWakeText: () => Promise.resolve(null),
     hiveWakeUnconfirmed: (agentId) => req(`/api/v1/hive/wake-unconfirmed/${encodeURIComponent(agentId)}`).then((r) => (Array.isArray(r) ? r : [])),
-    hiveSwitchClearGate: (id) => req(`/api/v1/hive/switch-clear-gate/${encodeURIComponent(id)}`).catch(() => 'drop'),
-    hiveCodexSizeClearText: (id) => req(`/api/v1/hive/codex-size-clear-text/${encodeURIComponent(id)}`).catch(() => null),
+    hiveSwitchClearGate: () => Promise.resolve('drop'),
+    hiveCodexSizeClearText: () => Promise.resolve(null),
     hiveEndedAgents: () => req('/api/v1/hive/ended-agents').then((r) => (Array.isArray(r) ? r : [])).catch(() => []),
     diagnosticsFlow: () => req('/api/v1/diagnostics/flow', { cache: 'no-store' }),
     providersList: () => req('/api/v1/providers', { cache: 'no-store' }),

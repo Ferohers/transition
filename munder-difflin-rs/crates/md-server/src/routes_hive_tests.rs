@@ -265,7 +265,8 @@ async fn context_pressure_and_asked_compact_defer_mid_turn_until_stop() {
     }
 
     let mut last_cadence: HashMap<&'static str, u64> = HashMap::new();
-    let mut last_pressure: HashMap<String, u64> = HashMap::new();
+    let mut last_pressure: HashMap<String, crate::hive_poller::PressureCompactRecord> =
+        HashMap::new();
 
     crate::hive_poller::run_compact_and_clear_requests(&state);
     crate::hive_poller::run_context_trigger_tick(&state, &mut last_cadence, &mut last_pressure);
@@ -316,6 +317,37 @@ async fn context_pressure_and_asked_compact_defer_mid_turn_until_stop() {
         }
     }
     assert!(saw_compact_status, "expected hive:compactStatus after Ready");
+
+    // Re-running on the exact same ContextSnapshot (even after cooldown / PostCompact) must not
+    // re-submit `/compact` and cause "Nothing to compact yet" loops.
+    last_pressure.get_mut("god").unwrap().attempted_at = 0;
+    crate::hive_poller::run_context_trigger_tick(&state, &mut last_cadence, &mut last_pressure);
+    while let Ok(ev) = rx.try_recv() {
+        assert_ne!(
+            ev.channel, "hive:compactStatus",
+            "must not re-trigger pressure compact for the same unchanged context snapshot"
+        );
+    }
+
+    // Even if a tiny turn updates snap.ts, a recent compaction.unavailable backs off unless tokens grow >= 10%.
+    let avail_now = crate::routes_hive::now_ms();
+    state.hooks.proof.lock().note_compact_unavailable("god", avail_now);
+    state.hooks.context_by_id.lock().insert(
+        "god".to_string(),
+        md_hive::hooks::ContextSnapshot {
+            agent_id: "god".to_string(),
+            tokens: 150_000,
+            limit: 200_000,
+            ts: avail_now + 10,
+        },
+    );
+    crate::hive_poller::run_context_trigger_tick(&state, &mut last_cadence, &mut last_pressure);
+    while let Ok(ev) = rx.try_recv() {
+        assert_ne!(
+            ev.channel, "hive:compactStatus",
+            "must back off after compaction.unavailable when tokens have not grown meaningfully"
+        );
+    }
 
     state.pty.kill_all();
     std::fs::remove_dir_all(&tmp).ok();

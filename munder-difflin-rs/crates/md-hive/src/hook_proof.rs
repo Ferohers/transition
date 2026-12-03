@@ -93,6 +93,7 @@ struct AgentHooks {
     turn_at: u64,
     prompts: VecDeque<(u64, String)>,
     ask_open_at: u64,
+    compact_unavailable_at: u64,
 }
 
 #[derive(Default)]
@@ -200,6 +201,25 @@ impl HookProofRecord {
             .unwrap_or(0)
     }
 
+    pub fn last_compact_at(&self, agent_id: &str) -> u64 {
+        let pre = self.last_event_at(agent_id, "PreCompact");
+        let post = self.last_event_at(agent_id, "PostCompact");
+        pre.max(post)
+    }
+
+    pub fn note_compact_unavailable(&mut self, agent_id: &str, at: u64) {
+        let a = self.by_agent.entry(agent_id.to_string()).or_default();
+        a.compact_unavailable_at = at;
+        a.last_at.insert("PostCompact".to_string(), at);
+    }
+
+    pub fn compact_unavailable_at(&self, agent_id: &str) -> u64 {
+        self.by_agent
+            .get(agent_id)
+            .map(|a| a.compact_unavailable_at)
+            .unwrap_or(0)
+    }
+
     pub fn last_prompt(&self, agent_id: &str) -> Option<(u64, String)> {
         self.by_agent
             .get(agent_id)
@@ -253,6 +273,10 @@ mod tests {
         assert_eq!(r.compact_running_since("a1", 500, 10_000, 2000), 1000);
         r.note(Some("a1"), "PostCompact", None, None, None, 2500);
         assert_eq!(r.compact_running_since("a1", 500, 10_000, 3000), 0);
+        assert_eq!(r.last_compact_at("a1"), 2500);
+        r.note_compact_unavailable("a1", 2600);
+        assert_eq!(r.compact_unavailable_at("a1"), 2600);
+        assert_eq!(r.last_compact_at("a1"), 2600);
         r.note(
             Some("a1"),
             "UserPromptSubmit",

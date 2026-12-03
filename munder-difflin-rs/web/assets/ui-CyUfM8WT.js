@@ -7242,7 +7242,7 @@ function emitToasts(next) {
 }
 function proToast(text, opts = {}) {
   const id = ++toastSeq;
-  emitToasts([...toastList, { id, text, tone: opts.tone ?? "neutral", action: opts.action, ...opts.wrap ? { wrap: true } : {} }]);
+  emitToasts([...toastList, { id, text, tone: opts.tone ?? "neutral", badge: opts.badge, action: opts.action, ...opts.wrap ? { wrap: true } : {} }]);
   const rawMs = typeof opts.ms === "number" ? opts.ms : 4e3;
   const ms = rawMs > 0 ? rawMs : 5e3;
   window.setTimeout(() => dismissToast(id), ms);
@@ -7304,27 +7304,30 @@ function ProToastHost() {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(KitFloatHost, {}),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ToastGround, { show: list2.length > 0 }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", "aria-live": "polite", style: { position: "fixed", bottom: 18, left: "50%", transform: "translateX(-50%)", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, zIndex: 300, pointerEvents: "none" }, children: list2.map((x) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ...toastMotion(kit, !!x.leaving), style: {
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", "aria-live": "polite", style: { position: "absolute", left: 16, right: 16, bottom: "var(--cth-toast-bottom, 18px)", display: "flex", flexDirection: "column", alignItems: "center", gap: 8, zIndex: 300, pointerEvents: "none" }, children: list2.map((x) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ...toastMotion(kit, !!x.leaving), style: {
       pointerEvents: "auto",
       display: "flex",
       alignItems: "center",
       gap: 8,
-      padding: "6px 10px 6px 14px",
-      borderRadius: x.wrap ? 12 : 999,
-      background: "var(--cth-paper-100)",
+      minHeight: 36,
+      boxSizing: "border-box",
+      padding: "4px 8px 4px 12px",
+      borderRadius: 10,
+      background: "var(--cth-cream-100)",
       border: x.tone === "bad" ? "1px solid color-mix(in srgb, var(--cth-status-blocked) 45%, var(--cth-ink-300))" : "1px solid var(--cth-ink-300)",
       color: "var(--cth-ink-900)",
-      fontSize: 12.5,
+      fontSize: 13,
+      lineHeight: "18px",
       boxShadow: "0 8px 24px rgba(26,25,22,.16), 0 2px 6px rgba(26,25,22,.08)",
-      maxWidth: "70vw"
+      maxWidth: "min(640px, calc(100% - 24px))"
     }, children: [
-      dot[x.tone] && /* @__PURE__ */ jsxRuntimeExports.jsx("i", { "aria-hidden": true, style: { width: 7, height: 7, borderRadius: 7, background: dot[x.tone], flexShrink: 0 } }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: x.wrap ? { whiteSpace: "normal", maxWidth: 560, lineHeight: 1.45, padding: "2px 0", color: "var(--cth-ink-700)" } : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--cth-ink-700)" }, children: x.text }),
+      x.badge ? /* @__PURE__ */ jsxRuntimeExports.jsx(Chip, { tone: x.tone === "bad" ? "bad" : x.tone === "ok" ? "ok" : "warn", children: x.badge }) : dot[x.tone] && /* @__PURE__ */ jsxRuntimeExports.jsx("i", { "aria-hidden": true, style: { width: 7, height: 7, borderRadius: 7, background: dot[x.tone], flexShrink: 0 } }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: x.wrap ? { whiteSpace: "normal", maxWidth: 540, lineHeight: 1.45, padding: "2px 0", color: "var(--cth-ink-700)" } : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--cth-ink-700)" }, children: x.text }),
       x.action && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => {
         x.action?.run();
         dismissToast(x.id);
-      }, style: { border: "none", background: "transparent", color: "var(--cth-accent-text)", font: "inherit", fontSize: 12.5, fontWeight: 600, cursor: "pointer", padding: "0 4px" }, children: x.action.label }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => dismissToast(x.id), "aria-label": t("pro.toast.dismiss"), title: t("pro.toast.dismiss"), style: { width: 22, height: 22, borderRadius: 6, border: "none", background: "transparent", color: "var(--cth-ink-500)", opacity: 0.85, cursor: "pointer", display: "grid", placeItems: "center", padding: 0 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "close", size: 12 }) })
+      }, style: { border: "none", background: "transparent", color: "var(--cth-accent-text)", font: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer", padding: "0 4px", flexShrink: 0 }, children: x.action.label }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => dismissToast(x.id), "aria-label": t("pro.toast.dismiss"), title: t("pro.toast.dismiss"), style: { width: 26, height: 26, borderRadius: 8, border: "none", background: "transparent", color: "var(--cth-ink-500)", cursor: "pointer", display: "grid", placeItems: "center", padding: 0, flexShrink: 0 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "close", size: 12 }) })
     ] }, x.id)) })
   ] });
 }

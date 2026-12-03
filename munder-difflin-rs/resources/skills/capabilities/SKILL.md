@@ -210,6 +210,14 @@ on one):
 - **MCP integrations** (filesystem, git, and others) come pre-wired into your
   session settings when enabled; invoke them as normal tools. The set is gated
   by the hive's consent configuration.
+- **Managed browser & screenshots (`$MD_BROWSER_CLI`).** If `MD_BROWSER_CLI` is
+  set in your environment, every agent and temp worker on the floor has a
+  managed headless Chromium browser (no MCP server or API key needed). Run
+  `"$MD_BROWSER_CLI" browse help` for commands (`open <https://url>`,
+  `wait <selector>`, `snapshot`, `click <ref>`, `fill <ref> <text>`,
+  `press <key>`, `get title|url`, `get text <selector>`, `back`, `reload`,
+  `screenshot <path>`, `close`). Run it from your project folder (`cwd`) and
+  save screenshots inside your project folder.
 - **Keys and secrets (0.5.6).** A key or secret saved in Integrations, Keys
   and secrets works at once, with no restart. Your CAPABILITIES line gives the exact
   command: `list` names what is saved, `run NAME -- <command>` runs the command

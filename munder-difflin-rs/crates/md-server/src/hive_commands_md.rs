@@ -37,7 +37,7 @@ Hive root (`$HIVE_ROOT`): `{root_str}`.
 
 Host environment: `{platform}` (`{arch}`).
 Hive root (`$HIVE_ROOT`): `{root_str}`.
-Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DIR`, `HIVE_ROOT`, `MEMPALACE_PALACE_PATH`, `MD_SERVER_URL`, `MD_HOOK_URL`, `MD_HOOK_TOKEN`, `MD_BROKER_URL`, `MD_BROKER_TOKEN` (and user-defined custom secret env vars, plus `$AGENT_DIR/.broker`).
+Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DIR`, `HIVE_ROOT`, `MEMPALACE_PALACE_PATH`, `MD_SERVER_URL`, `MD_HOOK_URL`, `MD_HOOK_TOKEN`, `MD_BROKER_URL`, `MD_BROKER_TOKEN`, and `MD_BROWSER_CLI` when managed browser access is enabled (plus user-defined custom secret env vars and `$AGENT_DIR/.broker`).
 
 ## 1. Receiving & Sending Mail (`inbox/` & `outbox/`)
 - **Read mail**: `$HIVE_ROOT/agents/$AGENT_ID/inbox/*.json` -> move processed files into `inbox/.done/`.
@@ -99,6 +99,7 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
 - **Shared board**: `$HIVE_ROOT/board.md` (`god` acts as scribe).
 - **Kanban tasks**: `$HIVE_ROOT/tasks.json` (`{{"tasks":[{{"id":"...","title":"...","status":"todo|doing|done|blocked","assignee":"...","humanQA":[]}}]}}`).
 - **Memory & Index**: `$HIVE_ROOT/agents/$AGENT_ID/memory.md` and `$HIVE_ROOT/memory-index.md`.
+- **Managed Browser & Screenshots (`$MD_BROWSER_CLI`)**: when `MD_BROWSER_CLI` is set, every floor agent and temp has headless Chromium browser automation (`"$MD_BROWSER_CLI" browse help`: `open <https://url>`, `wait <selector>`, `snapshot`, `click <ref>`, `fill <ref> <text>`, `press <key>`, `get title|url`, `get text <selector>`, `screenshot <path>`, `close`) — no MCP or API key required. Run from your project folder and save screenshots inside it.
 - **Integration Broker & Secrets**: use `$MD_BROKER_URL` with `Authorization: Bearer $MD_BROKER_TOKEN` (or read `$AGENT_DIR/.broker`):
   - `GET $MD_BROKER_URL/integrations` or `GET $MD_BROKER_URL/i` — list enabled integrations your token can reach.
   - `<METHOD> $MD_BROKER_URL/i/<id>/<path>` — call a configured REST API integration; the broker injects credentials upstream without revealing secrets.

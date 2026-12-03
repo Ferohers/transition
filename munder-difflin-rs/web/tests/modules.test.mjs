@@ -41,6 +41,7 @@ import {
   stationForTool,
   statusAfterDelivery,
   stuckHeadAction,
+  submitGodBootSeed,
 } from '../src/hive-policy.js';
 import {
   HIRE_PROVIDERS,
@@ -761,6 +762,53 @@ test('office-agent-policy helpers handle engine allowlist, down state, started p
   assert.deepEqual(agentModels('custom'), ['gpt-5']);
   assert.deepEqual(modelProvidersForAgent(true).map((p) => p.id), []);
   assert.deepEqual(modelProvidersForAgent(false).map((p) => p.id), []);
+});
+
+test('submitGodBootSeed retries held seedPrompt instead of falling back', async () => {
+  const sent = [];
+  const outcomes = [{ outcome: 'held' }, { outcome: 'held' }, { outcome: 'submitted' }];
+  const res = await submitGodBootSeed({
+    seedPrompt: 'FULL SEED',
+    fallbackPrompt: 'SHORT FALLBACK',
+    initialDelayMs: 0,
+    retryDelayMs: 0,
+    maxAttempts: 4,
+    submit: async (text) => {
+      sent.push(text);
+      return outcomes.shift();
+    },
+  });
+  assert.equal(res.outcome, 'submitted');
+  assert.deepEqual(sent, ['FULL SEED', 'FULL SEED', 'FULL SEED']);
+
+  const fallbackSent = [];
+  const fallbackRes = await submitGodBootSeed({
+    seedPrompt: '',
+    fallbackPrompt: 'SHORT FALLBACK',
+    initialDelayMs: 0,
+    retryDelayMs: 0,
+    submit: async (text) => {
+      fallbackSent.push(text);
+      return { outcome: 'submitted' };
+    },
+  });
+  assert.equal(fallbackRes.outcome, 'submitted');
+  assert.deepEqual(fallbackSent, ['SHORT FALLBACK']);
+
+  const goneSent = [];
+  const goneRes = await submitGodBootSeed({
+    seedPrompt: 'FULL SEED',
+    fallbackPrompt: 'SHORT FALLBACK',
+    initialDelayMs: 0,
+    retryDelayMs: 0,
+    maxAttempts: 4,
+    submit: async (text) => {
+      goneSent.push(text);
+      return { outcome: 'gone' };
+    },
+  });
+  assert.equal(goneRes.outcome, 'gone');
+  assert.deepEqual(goneSent, ['FULL SEED']);
 });
 
 

@@ -2,7 +2,9 @@
 //! circuit-breaker & stall watchdogs, quota detector, log hygiene, and compaction.
 
 pub use crate::hive_poller_maintenance::run_compact_and_clear_requests;
-pub(crate) use crate::hive_poller_maintenance::run_context_trigger_tick;
+pub(crate) use crate::hive_poller_maintenance::{
+    PressureCompactRecord, run_context_trigger_tick,
+};
 pub use crate::hive_poller_wake::{
     handoff_path_for, inbox_wake_for, last_session_kept, process_outboxes_tick,
 };
@@ -388,7 +390,7 @@ fn run_opencode_quota_tick(
 struct PollerState {
     ticks: u64,
     last_cadence_run: HashMap<&'static str, u64>,
-    last_pressure_compact: HashMap<String, u64>,
+    last_pressure_compact: HashMap<String, PressureCompactRecord>,
     last_wake_by_agent: HashMap<String, u64>,
     opencode_log_offset: Option<u64>,
 }

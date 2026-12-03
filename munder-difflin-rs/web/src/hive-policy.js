@@ -221,6 +221,39 @@ export function initialGodPrompt(godName = 'Michael') {
   ].join('\n');
 }
 
+/**
+ * Deliver the orchestrator's boot seed prompt reliably, retrying transient
+ * `held` / `stuck` / error outcomes instead of discarding `seedPrompt` for a
+ * shorter fallback.
+ */
+export async function submitGodBootSeed({
+  seedPrompt,
+  fallbackPrompt,
+  submit,
+  delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  initialDelayMs = 2000,
+  retryDelayMs = 3000,
+  maxAttempts = 4,
+}) {
+  const prompt = String(seedPrompt ?? '').trim() || String(fallbackPrompt ?? '').trim();
+  if (!prompt) return { outcome: 'skipped' };
+  if (initialDelayMs > 0) await delay(initialDelayMs);
+  let last = { outcome: 'failed' };
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    if (attempt > 0 && retryDelayMs > 0) await delay(retryDelayMs);
+    try {
+      const res = await submit(prompt);
+      if (res && typeof res === 'object') last = res;
+      if (res?.outcome === 'submitted' || res?.outcome === 'unconfirmed' || res?.outcome === 'gone') {
+        return res;
+      }
+    } catch (err) {
+      last = { outcome: 'error', error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  return last;
+}
+
 export const TOOL_STATION = {
   Read: { station: 'shelf', carry: 'Read' },
   Edit: { station: 'desk', carry: 'Edit' },

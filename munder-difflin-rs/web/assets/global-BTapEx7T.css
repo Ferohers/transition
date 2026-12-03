@@ -7810,10 +7810,22 @@ canvas, img, svg { image-rendering: pixelated; image-rendering: crisp-edges; }
    sat on the right in RTL before this change, and moving them is a separate
    decision from stopping them covering each other. */
 
+:root {
+  --cth-toast-bottom: 18px;
+}
+
+:root:has([data-pro-home-main] .chat-dock[data-home-chat="open"]) {
+  --cth-toast-bottom: 192px;
+}
+
+:root:has([data-pro-home-main] .chat-dock[data-home-chat="open"] .rcptSlot) {
+  --cth-toast-bottom: 240px;
+}
+
 .cth-app-overlay-transients {
-  position: absolute; right: 16px; bottom: 16px;
-  display: flex; flex-direction: column-reverse; align-items: flex-end;
-  gap: 10px;
+  position: absolute; left: 16px; right: 16px; bottom: var(--cth-toast-bottom, 18px);
+  display: flex; flex-direction: column-reverse; align-items: center;
+  gap: 8px;
   pointer-events: none;
 }
 

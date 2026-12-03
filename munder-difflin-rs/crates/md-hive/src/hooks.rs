@@ -152,6 +152,14 @@ impl HookEngine {
         {
             let mut proof = self.proof.lock();
             proof.note(Some(agent_id), event, prompt, message, tool_name, now);
+            let compact_unavailable = event == "PostCompact"
+                && (source == Some("compaction.unavailable")
+                    || notification_type == Some("compaction.unavailable")
+                    || payload.get("reason").and_then(|v| v.as_str())
+                        == Some("compaction.unavailable"));
+            if compact_unavailable {
+                proof.note_compact_unavailable(agent_id, now);
+            }
         }
 
         if event != "SessionEnd" {
@@ -548,5 +556,26 @@ mod tests {
             None,
         );
         assert!(r5.get("hookSpecificOutput").is_none());
+    }
+
+    #[test]
+    fn post_compact_unavailable_records_backoff_without_tripping_breaker() {
+        let ctl = Arc::new(Mutex::new(ControlRegistry::new()));
+        let br = Arc::new(Mutex::new(CircuitBreaker::new()));
+        let eng = HookEngine::new(ctl, br.clone(), "tok".into());
+
+        eng.handle_hook(
+            "dwight",
+            &serde_json::json!({ "hook_event_name": "PostCompact", "reason": "compaction.unavailable" }),
+            None,
+            None,
+            None,
+            None,
+        );
+        assert!(eng.proof.lock().compact_unavailable_at("dwight") > 0);
+        assert_eq!(
+            br.lock().state_for("dwight").level,
+            crate::breaker::BreakerLevel::Healthy
+        );
     }
 }

@@ -324,6 +324,10 @@ impl HiveManager {
             };
             for job in jobs.flatten() {
                 let job = job.path();
+                if fs::symlink_metadata(&job).is_ok_and(|meta| !meta.is_dir()) {
+                    quarantine_stray_pending(&job, &sent_dir);
+                    continue;
+                }
                 match finish_outbox_delivery(&job, &sent_dir, &agents_dir) {
                     Ok(Some(val)) => {
                         self.append_log(&serde_json::json!({
@@ -498,16 +502,48 @@ impl HiveManager {
     }
 }
 
+fn quarantine_stray_pending(job: &Path, sent_dir: &Path) {
+    let fname = job
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "unknown".to_string());
+    let moved = (|| -> std::io::Result<()> {
+        fs::create_dir_all(sent_dir)?;
+        let mut dest = sent_dir.join(format!("stray-{fname}"));
+        if dest.exists() {
+            dest = sent_dir.join(format!("stray-{}-{fname}", uuid::Uuid::new_v4().simple()));
+        }
+        fs::rename(job, dest)
+    })();
+    if let Err(err) = moved {
+        if fs::remove_file(job).is_err() {
+            eprintln!("Could not quarantine stray pending file {}: {err}", job.display());
+            return;
+        }
+    }
+    eprintln!("Quarantined stray non-directory entry in outbox/.pending: {}", job.display());
+}
+
 fn finish_outbox_delivery(
     job: &Path,
     sent_dir: &Path,
     agents_dir: &Path,
 ) -> Result<Option<Value>, CoreError> {
     let source_dir = job.join("source");
-    let Some(source) = fs::read_dir(source_dir)?.next().transpose()? else {
-        // Covers interruptions before claiming and after archiving.
-        fs::remove_dir_all(job)?;
-        return Ok(None);
+    let source = match fs::read_dir(&source_dir) {
+        Ok(mut entries) => match entries.next().transpose()? {
+            Some(entry) => entry,
+            None => {
+                // Covers interruptions before claiming and after archiving.
+                fs::remove_dir_all(job)?;
+                return Ok(None);
+            }
+        },
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            fs::remove_dir_all(job)?;
+            return Ok(None);
+        }
+        Err(err) => return Err(err.into()),
     };
     let val: Value = serde_json::from_slice(&fs::read(job.join("delivery.json"))?)?;
     let id = val["id"]

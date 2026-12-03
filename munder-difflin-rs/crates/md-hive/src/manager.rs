@@ -843,4 +843,27 @@ mod tests {
 
         fs::remove_dir_all(&dir).ok();
     }
+
+    #[test]
+    fn drain_outboxes_quarantines_stray_pending_files_and_missing_source_dirs() {
+        let dir = std::env::temp_dir().join(format!("md-hive-pending-{}", uuid::Uuid::new_v4()));
+        let mut mgr = HiveManager::new(Some(dir.clone()));
+        mgr.ensure_hive().unwrap();
+
+        let outbox = dir.join("hive/agents/god/outbox");
+        let pending = outbox.join(".pending");
+        fs::create_dir_all(&pending).unwrap();
+
+        // Stray regular file written directly into .pending/
+        fs::write(pending.join("orphan-reply.json"), r#"{"to":"human"}"#).unwrap();
+        // Abandoned pending directory with no source/ subdir
+        fs::create_dir_all(pending.join("abandoned-job")).unwrap();
+
+        assert!(mgr.drain_outboxes().is_empty());
+        assert!(!pending.join("orphan-reply.json").exists());
+        assert!(!pending.join("abandoned-job").exists());
+        assert!(outbox.join(".sent/stray-orphan-reply.json").is_file());
+
+        fs::remove_dir_all(&dir).ok();
+    }
 }

@@ -247,12 +247,14 @@ export const HiveBridge = async (ctx) => {
     lastStopAt = now;
     return postHook({ hook_event_name: "Stop", session_id: sessionId });
   };
-  const emitPostCompact = (sessionId) => {
+  const emitPostCompact = (sessionId, reason) => {
     clearStopTimer();
     const now = Date.now();
     if (now - lastCompactAt < 1500) return Promise.resolve();
     lastCompactAt = now;
-    return postHook({ hook_event_name: "PostCompact", session_id: sessionId });
+    const body = { hook_event_name: "PostCompact", session_id: sessionId };
+    if (reason) body.reason = reason;
+    return postHook(body);
   };
   const promptSubmitted = async (sessionId, text) => {
     clearStopTimer();
@@ -365,10 +367,15 @@ export const HiveBridge = async (ctx) => {
         clearStopTimer();
       } else if (t === "message.updated") {
         const info = d?.info;
-        if (info?.mode === "compaction" || info?.agent === "compaction") {
+        if (info?.error?.type === "compaction.unavailable") {
           clearStopTimer();
-          if (info?.time?.completed) {
+          await emitPostCompact(sid, "compaction.unavailable");
+        } else if (info?.mode === "compaction" || info?.agent === "compaction") {
+          clearStopTimer();
+          if (info?.time?.completed || info?.status === "completed") {
             await emitPostCompact(sid);
+          } else if (info?.error || info?.status === "failed") {
+            await emitPostCompact(sid, info?.error?.type || "failed");
           } else {
             lastCompactAt = 0;
             await postHook({ hook_event_name: "PreCompact", session_id: sid });

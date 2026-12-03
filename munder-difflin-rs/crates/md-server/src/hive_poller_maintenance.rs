@@ -451,10 +451,55 @@ pub(crate) fn run_scheduled_missions(state: &AppState) {
     }
 }
 
+const PRESSURE_COMPACT_COOLDOWN_MS: u64 = 120_000;
+const COMPACT_UNAVAILABLE_BACKOFF_MS: u64 = 15 * 60_000;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct PressureCompactRecord {
+    pub attempted_at: u64,
+    pub snap_ts: u64,
+    pub tokens: u64,
+}
+
+fn should_pressure_compact(
+    snap: &md_hive::hooks::ContextSnapshot,
+    bar_pct: u64,
+    prev: Option<PressureCompactRecord>,
+    last_compact_at: u64,
+    unavailable_at: u64,
+    now: u64,
+) -> bool {
+    if snap.limit == 0 || snap.tokens == 0 || bar_pct == 0 {
+        return false;
+    }
+    if snap.tokens.saturating_mul(100) < snap.limit.saturating_mul(bar_pct) {
+        return false;
+    }
+    if prev.is_some_and(|p| snap.ts <= p.snap_ts) {
+        return false;
+    }
+    if last_compact_at >= snap.ts {
+        return false;
+    }
+    if let Some(p) = prev
+        && now.saturating_sub(p.attempted_at) < PRESSURE_COMPACT_COOLDOWN_MS
+    {
+        return false;
+    }
+    if unavailable_at > 0 && now.saturating_sub(unavailable_at) < COMPACT_UNAVAILABLE_BACKOFF_MS {
+        let grew_enough = prev
+            .is_some_and(|p| snap.tokens >= p.tokens.saturating_add(snap.limit / 10));
+        if !grew_enough {
+            return false;
+        }
+    }
+    true
+}
+
 pub(crate) fn run_context_trigger_tick(
     state: &AppState,
     last_cadence_run: &mut HashMap<&'static str, u64>,
-    last_pressure_compact: &mut HashMap<String, u64>,
+    last_pressure_compact: &mut HashMap<String, PressureCompactRecord>,
 ) {
     let now = now_ms();
     let cfg = state.config.lock().read();
@@ -521,16 +566,35 @@ pub(crate) fn run_context_trigger_tick(
                 continue;
             };
             let bar_pct = if snap.limit >= 600_000 { pct_large } else { pct_std };
-            if bar_pct > 0 && snap.tokens.saturating_mul(100) >= snap.limit.saturating_mul(bar_pct) {
-                let prev_a = last_pressure_compact.get(&aid).copied().unwrap_or(0);
-                if now.saturating_sub(prev_a) >= 120_000 {
-                    last_pressure_compact.insert(aid.clone(), now);
-                    state.emit(
-                        "hive:compactStatus",
-                        serde_json::json!({ "agentId": aid }),
-                    );
-                    submit_pty_in_background(state, &aid, cmd, Some(provider), "server-compact");
-                }
+            let prev_rec = last_pressure_compact.get(&aid).copied();
+            let (last_compact_at, unavailable_at) = {
+                let proof = state.hooks.proof.lock();
+                (
+                    proof.last_compact_at(&aid),
+                    proof.compact_unavailable_at(&aid),
+                )
+            };
+            if should_pressure_compact(
+                &snap,
+                bar_pct,
+                prev_rec,
+                last_compact_at,
+                unavailable_at,
+                now,
+            ) {
+                last_pressure_compact.insert(
+                    aid.clone(),
+                    PressureCompactRecord {
+                        attempted_at: now,
+                        snap_ts: snap.ts,
+                        tokens: snap.tokens,
+                    },
+                );
+                state.emit(
+                    "hive:compactStatus",
+                    serde_json::json!({ "agentId": aid }),
+                );
+                submit_pty_in_background(state, &aid, cmd, Some(provider), "server-compact");
             }
         }
     }

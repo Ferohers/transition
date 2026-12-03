@@ -224,6 +224,7 @@ import { createDiagnosticsStore } from "../src/diagnostics-store.js";
 import { agentFileForProvider, officeMcpRows, mcpEvidenceBadge } from "../src/agent-capabilities.js";
 import { getMcpEvidence } from "../src/api-client.js";
 import { receiptDismissDelay } from "../src/receipt-policy.js";
+import { submitGodBootSeed } from "../src/hive-policy.js";
 let shown$2 = false;
 let returned = false;
 let started$8 = false;
@@ -13484,7 +13485,7 @@ function useHive(config2) {
         resume: true,
         hive: { id: GOD_ID$1, name: godName, provider: godProvider, cwd: config2.harnessHome, isGod: true, role: "orchestrator (god)" }
       });
-      if (cancelled) {
+      if (cancelled && !res.ok) {
         godSpawning.current = false;
         return;
       }
@@ -13532,17 +13533,14 @@ function useHive(config2) {
           if (remoteCommand) {
             await submitToPty(GOD_PTY, remoteCommand, godProvider, { agentId: GOD_ID$1, source: "remote-control", settleMs: REMOTE_CONTROL_SETTLE_MS }).catch(() => void 0);
           }
-          if (!cancelled && !resumedGod) {
-            const initPrompt = initialGodPrompt(godName);
-            if (res.seedPrompt) {
-              const seedRes = await submitToPty(GOD_PTY, res.seedPrompt, godProvider, { agentId: GOD_ID$1, source: "god-boot" });
-              if (!cancelled && seedRes?.outcome === "submitted") {
-                useStore.getState().updateAgent(GOD_ID$1, { status: "working" });
-              } else if (!cancelled) {
-                await submitToPty(GOD_PTY, initPrompt, godProvider, { agentId: GOD_ID$1, source: "god-boot" });
-              }
-            } else {
-              await submitToPty(GOD_PTY, initPrompt, godProvider, { agentId: GOD_ID$1, source: "god-boot" });
+          if (!resumedGod) {
+            const seedRes = await submitGodBootSeed({
+              seedPrompt: res.seedPrompt,
+              fallbackPrompt: initialGodPrompt(godName),
+              submit: (text2) => submitToPty(GOD_PTY, text2, godProvider, { agentId: GOD_ID$1, source: "god-boot" })
+            });
+            if (!cancelled && seedRes?.outcome === "submitted") {
+              useStore.getState().updateAgent(GOD_ID$1, { status: "working" });
             }
           }
         } catch {
@@ -13688,7 +13686,8 @@ function useHive(config2) {
     let clearTimer = 0;
     const off = window.cth.onProviderFreeMessagesExhausted?.((e) => {
       if (!e || typeof e !== "object") return;
-      const who = typeof e.agentId === "string" && e.agentId ? e.agentId : "an agent";
+      const agentId = typeof e.agentId === "string" && e.agentId ? e.agentId : "";
+      const who = (agentId && useStore.getState().agents.find((a) => a.id === agentId)?.name) || agentId || "an agent";
       const reset = typeof e.resetAt === "string" ? e.resetAt.trim() : "";
       const key = `${e.agentId || ""}|${reset}|${String(e.message || "")}`;
       if (key === lastCreditKey) return;
@@ -13698,7 +13697,7 @@ function useHive(config2) {
         lastCreditKey = null;
         clearTimer = 0;
       }, reset ? 36e5 : 6e4);
-      proToast(`Out of free messages for ${who}${reset ? ` — they reset at ${reset}` : ""}. Send again after the reset, or open the agent Terminal to check.`, { tone: "bad", ms: 6e3, wrap: true });
+      proToast(`${who}${reset ? ` — resets at ${reset}` : ""}. Send again after the reset, or open the agent Terminal to check.`, { tone: "bad", badge: "Out of free messages", ms: 6e3, wrap: true });
     });
     return () => {
       if (off) off();
@@ -90166,8 +90165,9 @@ function CompletionToast() {
         // the other app-level ones.
         display: "flex",
         flexDirection: "column",
+        alignItems: "center",
         gap: 8,
-        maxWidth: 360,
+        maxWidth: "min(640px, calc(100vw - 32px))",
         pointerEvents: "none"
       },
       children: toasts.map((t2) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -90176,12 +90176,14 @@ function CompletionToast() {
           role: "status",
           style: {
             pointerEvents: "auto",
-            background: "var(--cth-paper-100)",
-            boxShadow: "inset 0 0 0 1.5px var(--cth-ink-500), 4px 4px 0 0 var(--cth-ink-900)",
-            padding: 12,
+            background: "var(--cth-cream-100)",
+            border: "1px solid var(--cth-ink-300)",
+            borderRadius: 10,
+            boxShadow: "0 8px 24px rgba(26,25,22,.16), 0 2px 6px rgba(26,25,22,.08)",
+            padding: "6px 10px 6px 12px",
             display: "flex",
             flexDirection: "column",
-            gap: 6
+            gap: 4
           },
           children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -90191,17 +90193,13 @@ function CompletionToast() {
                   display: "flex",
                   alignItems: "center",
                   gap: 8,
-                  fontFamily: "var(--cth-font-display)",
-                  fontSize: 8,
-                  lineHeight: "12px",
-                  color: "var(--cth-ink-900)",
-                  textTransform: "uppercase"
+                  fontFamily: "var(--cth-font-ui)",
+                  fontSize: 12.5,
+                  lineHeight: "18px",
+                  color: "var(--cth-ink-900)"
                 },
                 children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "bell" }),
-                  " ",
-                  godName,
-                  " · completed",
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "ok", children: `${godName} · completed` }),
                   /* @__PURE__ */ jsxRuntimeExports.jsx(
                     "button",
                     {
@@ -90210,16 +90208,18 @@ function CompletionToast() {
                       "aria-label": "Dismiss",
                       style: {
                         marginLeft: "auto",
+                        width: 24,
+                        height: 24,
+                        borderRadius: 6,
                         border: "none",
                         background: "transparent",
                         cursor: "pointer",
-                        fontFamily: "var(--cth-font-display)",
-                        fontSize: 10,
-                        lineHeight: "10px",
-                        color: "var(--cth-ink-700)",
+                        display: "grid",
+                        placeItems: "center",
+                        color: "var(--cth-ink-500)",
                         padding: 0
                       },
-                      children: "✕"
+                      children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "close", size: 12 })
                     }
                   )
                 ]
@@ -91264,44 +91264,51 @@ function UpdateToast() {
   }
   if (status.state === "just-updated") return null;
   const buttonStyle = {
-    padding: "3px 10px 1px",
-    background: "var(--cth-mint-light, #d0f0e0)",
-    boxShadow: "inset 0 0 0 1px var(--cth-ink-300)",
+    padding: "4px 10px",
+    borderRadius: 8,
+    background: "var(--cth-accent-soft)",
+    border: "1px solid var(--cth-accent-line)",
     fontFamily: "var(--cth-font-ui)",
-    fontSize: 12,
-    color: "var(--cth-ink-900)",
-    cursor: "pointer",
-    border: "none"
+    fontSize: 12.5,
+    fontWeight: 600,
+    color: "var(--cth-accent-text)",
+    cursor: "pointer"
   };
   const linkStyle2 = {
-    fontSize: 12,
+    fontSize: 12.5,
     lineHeight: "16px",
-    color: "var(--cth-ink-900)",
-    textDecoration: "underline",
+    fontWeight: 600,
+    color: "var(--cth-accent-text)",
+    textDecoration: "none",
     cursor: "pointer"
   };
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: {
-    // Position is NOT set here — AppOverlaySlot owns the transient corner,
-    // so this and the approval toast stack instead of covering each other.
-    maxWidth: 340,
-    background: "var(--cth-cream-50)",
-    boxShadow: "0 0 0 2px var(--cth-ink-900), 4px 5px 0 0 rgba(26,19,32,0.25)",
+    // Position is NOT set here — AppOverlaySlot owns the transient slot,
+    // so this and other transients stack cleanly instead of covering each other.
+    width: 380,
+    maxWidth: "min(640px, calc(100vw - 32px))",
+    background: "var(--cth-cream-100)",
+    border: "1px solid var(--cth-ink-300)",
+    borderRadius: 10,
+    boxShadow: "0 8px 24px rgba(26,25,22,.16), 0 2px 6px rgba(26,25,22,.08)",
     padding: "10px 12px",
     display: "flex",
     flexDirection: "column",
     gap: 8,
     fontFamily: "var(--cth-font-ui)"
   }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "sparkle" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8 }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "accent", children: status.state === "downloaded" ? `v${status.version} ready` : `v${status.version}` }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, color: "var(--cth-ink-900)", fontWeight: 600 }, children: status.state === "downloaded" ? `Update v${status.version} downloaded` : `v${status.version} is available` })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "16px", color: "var(--cth-ink-700)" }, children: status.state === "downloaded" ? "Restart Munder Difflin whenever you like to apply it — nothing restarts on its own." : "This install can’t update itself — grab the new build from the releases page." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, lineHeight: "17px", color: "var(--cth-ink-700)" }, children: status.state === "downloaded" ? "Restart Munder Difflin whenever you like to apply it — nothing restarts on its own." : "This install can’t update itself — grab the new build from the releases page." }),
     notes2.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: {
-        fontFamily: "var(--cth-font-display)",
-        fontSize: 8,
-        lineHeight: "12px",
+        fontFamily: "var(--cth-font-ui)",
+        fontSize: 11,
+        fontWeight: 600,
+        letterSpacing: 0.3,
+        lineHeight: "14px",
         color: "var(--cth-ink-500)",
         textTransform: "uppercase"
       }, children: "What’s new" }),
@@ -92100,10 +92107,13 @@ function LicenceEndedToast() {
       role: "alert",
       style: {
         pointerEvents: "auto",
-        maxWidth: 360,
-        background: "var(--cth-paper-100)",
-        boxShadow: "inset 0 0 0 1.5px var(--cth-ink-500), 4px 4px 0 0 var(--cth-ink-900)",
-        padding: 12,
+        width: 380,
+        maxWidth: "min(640px, calc(100vw - 32px))",
+        background: "var(--cth-cream-100)",
+        border: "1px solid var(--cth-ink-300)",
+        borderRadius: 10,
+        boxShadow: "0 8px 24px rgba(26,25,22,.16), 0 2px 6px rgba(26,25,22,.08)",
+        padding: "10px 12px",
         display: "flex",
         flexDirection: "column",
         gap: 6
@@ -92114,17 +92124,16 @@ function LicenceEndedToast() {
           {
             style: {
               display: "flex",
-              alignItems: "flex-start",
+              alignItems: "center",
               gap: 8,
               fontFamily: "var(--cth-font-ui)",
-              fontSize: 14,
-              lineHeight: "19px",
+              fontSize: 13,
+              lineHeight: "18px",
               fontWeight: 600,
               color: "var(--cth-ink-900)"
             },
             children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flexShrink: 0, display: "inline-flex", paddingTop: 1 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "bell", size: 14 }) }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1 }, children: t2(TITLE[reason]) }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "warn", children: t2(TITLE[reason]) }),
               /* @__PURE__ */ jsxRuntimeExports.jsx(
                 "button",
                 {
@@ -92133,16 +92142,18 @@ function LicenceEndedToast() {
                   "aria-label": t2("pro.toast.dismiss"),
                   style: {
                     marginLeft: "auto",
+                    width: 24,
+                    height: 24,
+                    borderRadius: 6,
                     border: "none",
                     background: "transparent",
                     cursor: "pointer",
-                    fontFamily: "var(--cth-font-display)",
-                    fontSize: 10,
-                    lineHeight: "10px",
-                    color: "var(--cth-ink-700)",
-                    padding: "4px 0 0"
+                    display: "grid",
+                    placeItems: "center",
+                    color: "var(--cth-ink-500)",
+                    padding: 0
                   },
-                  children: "✕"
+                  children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "close", size: 12 })
                 }
               )
             ]
@@ -92209,15 +92220,17 @@ function DegradedToast() {
   }, [t2]);
   if (notices.length === 0) return null;
   const dismiss = (key) => setNotices((prev) => prev.filter((n) => n.key !== key));
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 8, maxWidth: 360, pointerEvents: "none" }, children: notices.map((n) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 8, maxWidth: "min(640px, calc(100vw - 32px))", pointerEvents: "none" }, children: notices.map((n) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "div",
     {
       role: "alert",
       style: {
         pointerEvents: "auto",
-        background: "var(--cth-paper-100)",
-        boxShadow: "inset 0 0 0 1.5px var(--cth-ink-500), 4px 4px 0 0 var(--cth-ink-900)",
-        padding: 12,
+        background: "var(--cth-cream-100)",
+        border: "1px solid color-mix(in srgb, var(--cth-status-blocked) 45%, var(--cth-ink-300))",
+        borderRadius: 10,
+        boxShadow: "0 8px 24px rgba(26,25,22,.16), 0 2px 6px rgba(26,25,22,.08)",
+        padding: "8px 10px 8px 12px",
         display: "flex",
         flexDirection: "column",
         gap: 6
@@ -92230,17 +92243,13 @@ function DegradedToast() {
               display: "flex",
               alignItems: "center",
               gap: 8,
-              fontFamily: "var(--cth-font-display)",
-              fontSize: 8,
-              lineHeight: "12px",
-              color: "var(--cth-ink-900)",
-              textTransform: "uppercase"
+              fontFamily: "var(--cth-font-ui)",
+              fontSize: 12.5,
+              lineHeight: "18px",
+              color: "var(--cth-ink-900)"
             },
             children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(Icon, { name: "bell" }),
-              " ",
-              n.name,
-              " · needs a fix",
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "bad", children: `${n.name} · needs a fix` }),
               /* @__PURE__ */ jsxRuntimeExports.jsx(
                 "button",
                 {
@@ -92249,22 +92258,24 @@ function DegradedToast() {
                   "aria-label": "Dismiss",
                   style: {
                     marginLeft: "auto",
+                    width: 24,
+                    height: 24,
+                    borderRadius: 6,
                     border: "none",
                     background: "transparent",
                     cursor: "pointer",
-                    fontFamily: "var(--cth-font-display)",
-                    fontSize: 10,
-                    lineHeight: "10px",
-                    color: "var(--cth-ink-700)",
+                    display: "grid",
+                    placeItems: "center",
+                    color: "var(--cth-ink-500)",
                     padding: 0
                   },
-                  children: "✕"
+                  children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "close", size: 12 })
                 }
               )
             ]
           }
         ),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontFamily: "var(--cth-font-ui)", fontSize: 14, lineHeight: "19px", color: "var(--cth-ink-900)" }, children: n.message })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontFamily: "var(--cth-font-ui)", fontSize: 13, lineHeight: "18px", color: "var(--cth-ink-700)" }, children: n.message })
       ]
     },
     n.key
@@ -111667,7 +111678,7 @@ function EngineEditor({ agent, config: config2, office: office2 }) {
     setSessionProvider(provider);
     setChanged(false);
     if (res.resumeNotFound) proToast(t2("pro.room.restartedFresh", { name: agent.name }), { tone: "bad" });
-    else proToast(t2("pro.room.restartedToast", { name: agent.name }));
+    else proToast(t2("pro.room.restartedToast", { name: agent.name }), { tone: "ok" });
   };
   const restartInOffice = async (actions) => {
     const change = officePick ? { provider: officePick.provider, model: officePick.model ?? null } : {};
@@ -111680,7 +111691,7 @@ function EngineEditor({ agent, config: config2, office: office2 }) {
     setOfficePick(null);
     setChanged(false);
     if (done.resumeNotFound) proToast(t2("pro.room.restartedFresh", { name: agent.name }), { tone: "bad" });
-    else proToast(t2("pro.room.restartedToast", { name: agent.name }));
+    else proToast(t2("pro.room.restartedToast", { name: agent.name }), { tone: "ok" });
   };
   const restart = async () => {
     if (blocked) return;
@@ -111743,7 +111754,7 @@ function EngineEditor({ agent, config: config2, office: office2 }) {
       setSessionProvider(nextProvider);
       setChanged(false);
       if (res.resumeNotFound) proToast(t2("pro.room.restartedFresh", { name: agent.name }), { tone: "bad" });
-      else proToast(t2("pro.room.restartedToast", { name: agent.name }));
+      else proToast(t2("pro.room.restartedToast", { name: agent.name }), { tone: "ok" });
     } catch (error) {
       console.warn("[pro] engine restart failed", error);
       proToast(failedWords(error), { tone: "bad", wrap: true });
@@ -112912,7 +112923,7 @@ function OfficeConfigTab({ agent }) {
       const done = await restartOfficeAgent(agent, namedOfficeActions(office2), engineDirty ? { provider, model: model ?? null } : {});
       if (!done.ok) throw new Error(done.error);
       if (done.resumeNotFound) proToast(t2("pro.room.restartedFresh", { name: name2 }), { tone: "bad" });
-      else proToast(t2("pro.room.restartedToast", { name: name2 }));
+      else proToast(t2("pro.room.restartedToast", { name: name2 }), { tone: "ok" });
     } catch (error) {
       proToast(t2("pro.agents.crashedFailed", { name: name2, error: error instanceof Error ? error.message : String(error) }), { tone: "bad" });
     } finally {
@@ -115080,7 +115091,7 @@ function ConfigTab({ agent, config: config2 }) {
         const done = await restartOfficeAgent(agent, office2, engineDirty ? { provider, model: model ?? null } : {});
         if (!done.ok) throw new Error(done.error);
         if (done.resumeNotFound) proToast(t2("pro.room.restartedFresh", { name: agent.name }), { tone: "bad" });
-        else proToast(t2("pro.room.restartedToast", { name: agent.name }));
+        else proToast(t2("pro.room.restartedToast", { name: agent.name }), { tone: "ok" });
       } catch (error) {
         console.warn("[pro] office orchestrator restart failed", error);
         proToast(t2("pro.agents.crashedFailed", { name: agent.name, error: error instanceof Error ? error.message : String(error) }), { tone: "bad" });
@@ -115119,7 +115130,7 @@ function ConfigTab({ agent, config: config2 }) {
       if (!res.ok) throw new Error(res.error ?? "restart failed");
       updateAgent(agent.id, { provider: nextProvider, spawnedProvider: nextProvider, model: effectiveM, command: command2.trim(), status: "idle", action: resume && res.resumed ? "continuing…" : "restarting…" });
       if (res.resumeNotFound) proToast(t2("pro.room.restartedFresh", { name: agent.name }), { tone: "bad" });
-      else proToast(t2("pro.room.restartedToast", { name: agent.name }));
+      else proToast(t2("pro.room.restartedToast", { name: agent.name }), { tone: "ok" });
     } catch (error) {
       console.warn("[pro] orchestrator restart failed", error);
       proToast(t2("pro.agents.crashedFailed", { name: agent.name, error: error instanceof Error ? error.message : String(error) }), { tone: "bad" });
@@ -116917,13 +116928,15 @@ function RequestItem({ request, onDecide, onNotNow, heading: heading2, surface =
 function ApprovalToast({ request, onDecide, onNotNow }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: {
     // Position is NOT set here. Three toasts anchored themselves to this
-    // same corner and covered each other; AppOverlaySlot owns it now.
+    // same slot and covered each other; AppOverlaySlot owns it now.
     width: 380,
+    maxWidth: "min(640px, calc(100vw - 32px))",
     background: "var(--cth-cream-100)",
-    borderRadius: "var(--cth-radius-xl, 12px)",
-    boxShadow: "inset 0 0 0 1px var(--cth-ink-300), var(--cth-shadow-hard)",
+    border: "1px solid var(--cth-ink-300)",
+    borderRadius: 10,
+    boxShadow: "0 8px 24px rgba(26,25,22,.16), 0 2px 6px rgba(26,25,22,.08)",
     padding: 12
-  }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(RequestItem, { request, onDecide, onNotNow, textHeight: 140 }) });
+  }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(RequestItem, { request, onDecide, onNotNow, surface: "var(--cth-cream-100)", textHeight: 140 }) });
 }
 function ApprovalQueue({ requests, onDecide }) {
   const { t: t2 } = useTranslation();
@@ -131791,7 +131804,7 @@ function SkillAgentsPicker({ skill, agents, config: given }) {
     setChanged((c) => c.filter((id) => id !== agent.id));
     readLaunch();
     if (res.fresh) proToast(t2("pro.room.restartedFresh", { name: agent.name }), { tone: "bad" });
-    else proToast(t2("pro.room.restartedToast", { name: agent.name }));
+    else proToast(t2("pro.room.restartedToast", { name: agent.name }), { tone: "ok" });
   };
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-skill-agents-picker": folder, style: { display: "flex", flexDirection: "column", gap: 8 }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.caps.skillAgents.heading") }),
@@ -144945,16 +144958,19 @@ function ProUpdateCard({ status, busy, onDismiss, onRestart, onOpenRelease }) {
   const { t: t2 } = useTranslation();
   const notes2 = reactExports.useMemo(() => summarizeReleaseNotes(status.notes), [status.notes]);
   const downloaded = status.state === "downloaded";
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", "aria-live": "polite", style: { position: "fixed", right: 18, bottom: 18, zIndex: 300, width: 360, maxWidth: "calc(100vw - 36px)" }, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", "aria-live": "polite", style: { position: "fixed", left: 16, right: 16, bottom: "var(--cth-toast-bottom, 18px)", zIndex: 300, display: "flex", justifyContent: "center", pointerEvents: "none" }, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: {
+    pointerEvents: "auto",
+    width: 380,
+    maxWidth: "min(640px, 100%)",
     display: "flex",
     flexDirection: "column",
     gap: 10,
-    padding: "14px 16px",
-    background: "var(--cth-cream-50)",
+    padding: "12px 14px",
+    background: "var(--cth-cream-100)",
     color: "var(--cth-ink-900)",
     border: "1px solid var(--cth-ink-300)",
-    borderRadius: 12,
-    boxShadow: "0 12px 32px rgba(0,0,0,0.18)"
+    borderRadius: 10,
+    boxShadow: "0 8px 24px rgba(26,25,22,.16), 0 2px 6px rgba(26,25,22,.08)"
   }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 13.5, fontWeight: 600, lineHeight: 1.4 }, children: downloaded ? t2("pro.notice.updateDownloaded", { version: status.version }) : t2("pro.notice.updateAvailable", { version: status.version }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, lineHeight: 1.5, color: "var(--cth-ink-700)" }, children: downloaded ? t2("pro.notice.updateDownloadedBody") : t2("pro.notice.updateAvailableBody") }),
@@ -144991,14 +145007,17 @@ function ProUpdateCard({ status, busy, onDismiss, onRestart, onOpenRelease }) {
   ] }) });
 }
 function ProRequestCard({ request, heading: heading2, onDecide, onNotNow }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", "aria-live": "polite", "data-pro-request": request.id, style: { position: "fixed", top: 50, right: 18, zIndex: 300, width: 380, maxWidth: "calc(100vw - 36px)" }, children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", "aria-live": "polite", "data-pro-request": request.id, style: { position: "fixed", left: 16, right: 16, bottom: "var(--cth-toast-bottom, 18px)", zIndex: 300, display: "flex", justifyContent: "center", pointerEvents: "none" }, children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: {
+    pointerEvents: "auto",
+    width: 380,
+    maxWidth: "min(640px, 100%)",
     padding: "12px 14px",
-    background: "var(--cth-cream-50)",
+    background: "var(--cth-cream-100)",
     color: "var(--cth-ink-900)",
     border: "1px solid var(--cth-ink-300)",
-    borderRadius: 12,
-    boxShadow: "0 12px 32px rgba(0,0,0,0.18)"
-  }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(RequestItem, { request, heading: heading2, onDecide, onNotNow, surface: "var(--cth-cream-50)", textHeight: 160 }) }) });
+    borderRadius: 10,
+    boxShadow: "0 8px 24px rgba(26,25,22,.16), 0 2px 6px rgba(26,25,22,.08)"
+  }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(RequestItem, { request, heading: heading2, onDecide, onNotNow, surface: "var(--cth-cream-100)", textHeight: 160 }) }) });
 }
 function ProTransients({ quit }) {
   useCompletionToasts();

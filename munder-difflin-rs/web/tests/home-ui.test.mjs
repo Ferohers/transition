@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+
+const bundle = readFileSync(new URL('../assets/index--nBMM_aP.js', import.meta.url), 'utf8');
+const start = bundle.indexOf('\nfunction HomeUsageBoard(');
+assert.ok(start >= 0, 'Home uses a dedicated read-only usage display');
+const component = bundle.slice(start, bundle.indexOf('\n}', start) + 2);
+const element = (type, props) => ({ type, ...props });
+const renderBoard = (own) => runInNewContext(`(${component})({ onWall: true })`, {
+  useTranslation: () => ({ t: key => key }),
+  useLimits: () => ({ own }),
+  listOf: snapshot => snapshot?.engines ?? [],
+  fullestWindow: engine => engine.windows[0],
+  pctText: String,
+  jsxRuntimeExports: { jsx: element, jsxs: element },
+});
+
+test('Home wall lists both engine readings without an interaction to reveal them', () => {
+  const board = renderBoard({ engines: [
+    { engine: 'antigravity', windows: [{ usedPercent: 20 }] },
+    { engine: 'opencode', windows: [{ usedPercent: 0 }] },
+  ] });
+  assert.equal(board.type, 'ul');
+  assert.equal(board['data-floor-map'], true);
+  assert.equal(board.onClick, undefined);
+  assert.equal(board.children.map(row => row.type).join(' '), 'li li');
+  assert.equal(board.children.map(row => row.children.join('')).join(' / '), 'OpenCode 0% / Antigravity 20%');
+});
+
+test('Home wall keeps unread or unavailable usage distinct from zero', () => {
+  for (const [snapshot, label] of [
+    [null, 'pro.limits.checking'],
+    [{ engines: [{ engine: 'opencode', failed: true, windows: [{ usedPercent: 10 }] }] }, 'pro.limits.notAvailable'],
+  ]) {
+    const board = renderBoard(snapshot);
+    assert.equal(board.children.map(row => row.children[2].children).join(' '), '— —');
+    assert.ok(board.children.every(row => row.children[2]['aria-label'] === label));
+  }
+});

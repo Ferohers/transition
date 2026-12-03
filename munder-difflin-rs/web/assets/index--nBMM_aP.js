@@ -4,7 +4,7 @@ import { aA as ProIcon, e as Btn, dx as setAppSkin, eb as useStore, A as AGENT_P
 import { j as isImagePath, i as ideChordOpens, f as coveredAboveIde, v as useRtl, u as useAppTheme, z as xtermTheme, a as Icon, C as CommitGraph, M as MarkdownPreview, o as officeNameKey, r as useResolvedGodName, s as setAppTheme, d as appTheme, O as OWN_FRAME, x as windowBarRef, t as toggleAppTheme, h as installIdeShortcut, g as ideUnsaved, q as useDirectionSync, e as applyOfficeFloorTheme, b as IdePanel, k as onWindowBars, y as windowBarsMounted, w as windowBandRef, l as startWindowControls } from "./global-DYy7uepk.js";
 import { p as playNudge, d as dictationStep, I as IDLE_VIEW, c as blobToWav16k } from "./glyph-CD_xZXfA.js";
 import { lookColumn, paintPackPortrait } from "./lookArt-BobBg7Xf.js";
-import { d as bundledOwnCover, e as bundledOwnTheme, D as setSavedThemeReader, F as setSavedThemes, m as listThemes, n as loadStationPack, t as packInboxThinking } from "./themeCatalog-CVKmJPh3.js";
+import { d as bundledOwnCover, e as bundledOwnManifest, D as setSavedThemeReader, F as setSavedThemes, m as listThemes, n as loadStationPack, t as packInboxThinking } from "./themeCatalog-CVKmJPh3.js";
 import "./portraitArt-B3eZ2mvW.js";
 import {
   MODEL_CATALOG_EVENT,
@@ -93026,7 +93026,7 @@ const minimalThumb = "" + new URL("minimal-YOP4otU4.png", import.meta.url).href;
 const ONBOARD_THEMES = ["office", "wizard-school", "open-seas", "playroom", "neon-district", "executive-wing", "hacker-house"];
 function themeLeadName(id) {
   if (id === "office" || !ONBOARD_THEMES.includes(id)) return null;
-  const pack = bundledOwnTheme(id);
+  const pack = bundledOwnManifest(id);
   if (!pack?.ok) return null;
   const name2 = pack.manifest.cast?.characters[pack.manifest.orchestrator?.character ?? 0]?.name?.trim();
   return name2 || null;

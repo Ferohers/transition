@@ -1,0 +1,5213 @@
+{
+ "working": {
+  "en": [
+   "Quill's scratching. Context window's wide open.",
+   "Charming my way through {open} open tasks.",
+   "Writing it all out by quill. Very retro.",
+   "Spell check. The literal kind.",
+   "Steady wand. Tokens so far: {tokens}.",
+   "No hallucinated spells this time. Probably.",
+   "Drafting the incantation, then a better one.",
+   "Ink, parchment and one very long prompt.",
+   "Dear spell book: still thinking. Still magic.",
+   "Every token a tiny spell. Spending wisely.",
+   "Reading the whole tome before I cast.",
+   "Thinking step by step. Mostly rune by rune.",
+   "Homework, but the teacher is a prompt."
+  ],
+  "ar": [
+   "الريشة تخربش، ونافذة السياق مفتوحة على مصراعيها.",
+   "المهام المفتوحة: {open}، وأنا أسحرها واحدة واحدة.",
+   "أكتب كل شيء بالريشة. على الطراز القديم.",
+   "تدقيق إملائي؟ بل تدقيق تعاويذ، حرفيًا.",
+   "العصا ثابتة. الرموز حتى الآن: {tokens}.",
+   "لا هلوسة في التعاويذ هذه المرة. على الأرجح.",
+   "أصوغ التعويذة، ثم أصوغ أفضل منها.",
+   "حبر ورقّ وموجّه طويل جدًا.",
+   "عزيزي كتاب التعاويذ: ما زلت أفكر. وما زال السحر.",
+   "كل رمز تعويذة صغيرة. أنفقها بحكمة.",
+   "أقرأ المجلّد كله قبل أن ألقي التعويذة.",
+   "أفكر خطوة بخطوة، أو بالأحرى طلسمًا بطلسم.",
+   "واجب منزلي، لكن المعلّم هنا موجّه."
+  ],
+  "de": [
+   "Die Feder kratzt. Das Kontextfenster ist weit offen.",
+   "Ich zaubere mich durch {open} offene Aufgaben.",
+   "Alles von Hand mit der Feder. Sehr retro.",
+   "Rechtschreibprüfung? Nein, Zauberprüfung.",
+   "Ruhiger Stab. Tokens bisher: {tokens}.",
+   "Diesmal keine halluzinierten Zauber. Vermutlich.",
+   "Erst ein Zauberspruch, dann ein besserer.",
+   "Tinte, Pergament und ein sehr langer Prompt.",
+   "Liebes Zauberbuch: Ich denke noch. Und zaubere noch.",
+   "Jedes Token ein kleiner Zauber. Gut eingeteilt.",
+   "Erst den ganzen Wälzer lesen, dann zaubern.",
+   "Schritt für Schritt denken. Eher Rune für Rune.",
+   "Hausaufgaben, nur ist der Lehrer ein Prompt."
+  ],
+  "es": [
+   "La pluma escribe. Ventana de contexto bien abierta.",
+   "Despachando {open} tareas abiertas a puro encanto.",
+   "Todo escrito a pluma. Muy retro.",
+   "Corrección ortográfica. Más bien hechizográfica.",
+   "Varita firme. Tokens hasta ahora: {tokens}.",
+   "Esta vez sin hechizos alucinados. Creo.",
+   "Escribo el conjuro. Luego, uno mejor.",
+   "Tinta, pergamino y un prompt larguísimo.",
+   "Querido grimorio: sigo pensando. Sigue la magia.",
+   "Cada token, un hechizo. Los gasto con cabeza.",
+   "Leo el tomo entero antes de lanzar nada.",
+   "Pensando paso a paso. Más bien runa a runa.",
+   "Deberes, pero el profe es un prompt."
+  ],
+  "fr": [
+   "La plume gratte. Fenêtre de contexte grande ouverte.",
+   "{open} tâches ouvertes. J'y vais au charme.",
+   "Tout écrit à la plume. Très rétro.",
+   "Correcteur d'orthographe ? Non, de sortilèges.",
+   "Baguette stable. Tokens jusqu'ici : {tokens}.",
+   "Aucun sort halluciné cette fois. Normalement.",
+   "Je rédige l'incantation, puis une meilleure.",
+   "De l'encre, du parchemin et un très long prompt.",
+   "Cher grimoire : je réfléchis encore. Magiquement.",
+   "Chaque token, un petit sort. Je les compte.",
+   "Je lis tout le pavé avant de jeter le sort.",
+   "Je pense étape par étape. Surtout rune par rune.",
+   "Des devoirs, mais le prof est un prompt."
+  ],
+  "it": [
+   "La piuma gratta. Finestra di contesto spalancata.",
+   "Incanto dopo incanto tra {open} compiti aperti.",
+   "Tutto scritto a piuma. Molto rétro.",
+   "Correttore ortografico. Anzi, incantesimale.",
+   "Bacchetta ferma. Token finora: {tokens}.",
+   "Niente incantesimi allucinati stavolta. Credo.",
+   "Prima bozza dell'incantesimo, poi una migliore.",
+   "Inchiostro, pergamena e un prompt lunghissimo.",
+   "Caro grimorio: sto ancora pensando. È sempre magia.",
+   "Ogni token è un piccolo incanto. Li spendo bene.",
+   "Leggo tutto il tomo prima di lanciare.",
+   "Ragiono passo passo. Anzi, runa per runa.",
+   "Compiti a casa, ma la maestra è un prompt."
+  ],
+  "ja": [
+   "羽ペンが走る。コンテキストウィンドウは全開。",
+   "{open}件のタスクを魔法でこなし中。",
+   "全部羽ペンで手書き。超レトロ。",
+   "スペルチェック中。呪文のほうの。",
+   "杖は安定。ここまで{tokens}トークン。",
+   "今回は呪文をハルシネーションしてない。たぶん。",
+   "呪文を下書き。次はもっといいのを。",
+   "インクと羊皮紙と、すごく長いプロンプト。",
+   "親愛なる呪文書へ。まだ考え中。まだ魔法。",
+   "トークンひとつが小さな呪文。大事に使う。",
+   "唱える前に分厚い本を全部読む。",
+   "ステップごとに考える。というかルーンごとに。",
+   "宿題だけど、先生はプロンプト。"
+  ],
+  "ko": [
+   "깃펜 사각사각. 컨텍스트 창은 활짝.",
+   "열린 작업 {open}개, 주문으로 술술 푸는 중.",
+   "전부 깃펜으로 쓰는 중. 완전 복고풍.",
+   "맞춤법 검사. 아니, 주문법 검사.",
+   "지팡이 고정. 지금까지 토큰 {tokens}개.",
+   "이번엔 환각 주문 없음. 아마도.",
+   "주문 초안 하나, 그리고 더 나은 하나.",
+   "잉크, 양피지, 그리고 아주 긴 프롬프트.",
+   "주문서님께. 아직 생각 중. 여전히 마법 중.",
+   "토큰 하나하나가 작은 주문. 아껴 쓰는 중.",
+   "주문 걸기 전에 두꺼운 책부터 정독.",
+   "차근차근 생각 중. 정확히는 룬 하나씩.",
+   "숙제인데, 선생님이 프롬프트야."
+  ],
+  "pt-BR": [
+   "A pena risca. Janela de contexto bem aberta.",
+   "Encarando {open} tarefas abertas na base do encanto.",
+   "Tudo escrito à pena. Bem retrô.",
+   "Corretor ortográfico. Ou melhor, feitiçográfico.",
+   "Varinha firme. Tokens até agora: {tokens}.",
+   "Desta vez, nenhum feitiço alucinado. Acho.",
+   "Rascunho o encantamento. Depois, um melhor.",
+   "Tinta, pergaminho e um prompt enorme.",
+   "Querido grimório: ainda pensando. A magia segue.",
+   "Cada token, um feitiço. Gastando com juízo.",
+   "Lendo o tomo inteiro antes de conjurar.",
+   "Pensando passo a passo. Ou runa a runa.",
+   "Lição de casa, mas o professor é um prompt."
+  ],
+  "tr": [
+   "Tüy kalem cızırdıyor. Bağlam penceresi ardına kadar açık.",
+   "{open} açık görev var. Hepsini büyüyle hallediyorum.",
+   "Hepsini tüy kalemle yazıyorum. Tam retro.",
+   "Yazım denetimi? Büyü denetimi, harfiyen.",
+   "Asa sabit. Şimdiye dek token: {tokens}.",
+   "Bu kez halüsinasyonlu büyü yok. Galiba.",
+   "Önce bir büyü taslağı, sonra daha iyisi.",
+   "Mürekkep, parşömen ve upuzun bir prompt.",
+   "Sevgili büyü kitabı: hâlâ düşünüyorum. Hâlâ sihirli.",
+   "Her token minik bir büyü. Tutumlu harcıyorum.",
+   "Büyüden önce koca cildi baştan sona okuyorum.",
+   "Adım adım düşünüyorum. Aslında rün rün.",
+   "Ödev gibi, ama öğretmen bir prompt."
+  ],
+  "zh-CN": [
+   "羽毛笔沙沙响，上下文窗口大开。",
+   "{open}个待办任务，一个个施咒搞定。",
+   "全用羽毛笔手写，复古得很。",
+   "检查咒语拼写。字面意思的那种。",
+   "魔杖稳住。目前用了{tokens}个token。",
+   "这次没幻觉出咒语。大概吧。",
+   "先写一版咒语，再写一版更好的。",
+   "墨水、羊皮纸，外加一段超长提示词。",
+   "亲爱的咒语书：还在思考，还在施法。",
+   "每个token都是小咒语，省着用。",
+   "施法前先把整本大部头读完。",
+   "一步步思考，准确说是一个个符文。",
+   "做作业，只不过老师是提示词。"
+  ]
+ },
+ "idle": {
+  "en": [
+   "Quiet halls. Suspiciously quiet halls.",
+   "No orders yet. Practising my wand flick.",
+   "{idle} minutes idle. My wand is dozing off.",
+   "Waiting for an owl. Or a prompt. Either.",
+   "Is it a free period if nobody rang a bell?",
+   "I'd tidy the shelves, but the books bite.",
+   "Counting candles. Forty. No, that's a star.",
+   "Ready for orders. Any orders at all.",
+   "My context window has a lovely castle view.",
+   "Idle hands make excellent paper owls.",
+   "The castle hums. I hum back. We're close.",
+   "Free period. Maximum robe swishing.",
+   "A wizard at rest is still a wizard on duty."
+  ],
+  "ar": [
+   "قاعات هادئة. هادئة على نحو مريب.",
+   "لا أوامر بعد. أتمرّن على تلويحة العصا.",
+   "دقائق الفراغ: {idle}. عصاي بدأت تغفو.",
+   "أنتظر بومة أو موجّهًا. أيهما أسبق.",
+   "أهي حصة فراغ إن لم يقرع أحد الجرس؟",
+   "كنت سأرتب الرفوف، لكن الكتب تعضّ.",
+   "أعدّ الشموع. أربعون. لا، تلك نجمة.",
+   "بانتظار الأوامر. أي أوامر على الإطلاق.",
+   "نافذة سياقي تطل على منظر رائع للقلعة.",
+   "الأيدي العاطلة تصنع بومًا ورقيًا ممتازًا.",
+   "القلعة تدندن، وأدندن معها. بيننا ودّ.",
+   "حصة فراغ، والعباءة تتمايل بلا توقف.",
+   "الساحر في استراحته ما زال في مناوبته."
+  ],
+  "de": [
+   "Stille Hallen. Verdächtig stille Hallen.",
+   "Noch keine Aufträge. Ich übe den Stabschwung.",
+   "Seit {idle} Minuten untätig. Mein Stab nickt ein.",
+   "Warte auf eine Eule. Oder einen Prompt. Egal.",
+   "Ist es Freistunde, wenn keiner geklingelt hat?",
+   "Ich würde die Regale aufräumen, aber die Bücher beißen.",
+   "Kerzen zählen. Vierzig. Nein, das ist ein Stern.",
+   "Bereit für Aufträge. Egal welche.",
+   "Mein Kontextfenster hat einen schönen Schlossblick.",
+   "Müßige Hände falten prima Papiereulen.",
+   "Das Schloss summt. Ich summe zurück. Wir verstehen uns.",
+   "Freistunde. Umhangschwingen auf Maximum.",
+   "Ein ruhender Zauberer ist trotzdem im Dienst."
+  ],
+  "es": [
+   "Pasillos tranquilos. Sospechosamente tranquilos.",
+   "Sin órdenes aún. Practico el giro de varita.",
+   "{idle} minutos sin nada. Mi varita cabecea.",
+   "Espero un búho. O un prompt. Lo que llegue.",
+   "¿Es hora libre si nadie tocó la campana?",
+   "Ordenaría los estantes, pero los libros muerden.",
+   "Contando velas. Cuarenta. No, esa es una estrella.",
+   "Esperando órdenes. Las que sean.",
+   "Mi ventana de contexto tiene vistas al castillo.",
+   "Manos ociosas hacen búhos de papel geniales.",
+   "El castillo tararea. Yo le respondo. Nos entendemos.",
+   "Hora libre. Ondear de túnica al máximo.",
+   "Magia en reposo sigue siendo magia de guardia."
+  ],
+  "fr": [
+   "Couloirs calmes. Bizarrement calmes.",
+   "Pas encore d'ordres. Je travaille mon coup de baguette.",
+   "{idle} minutes sans rien. Ma baguette pique du nez.",
+   "J'attends une chouette. Ou un prompt. Au choix.",
+   "Heure de perm, si aucune cloche n'a sonné ?",
+   "Je rangerais les étagères, mais les livres mordent.",
+   "Je compte les bougies. Quarante. Non, une étoile.",
+   "J'attends les ordres. N'importe lesquels.",
+   "Ma fenêtre de contexte a une jolie vue sur le château.",
+   "Les mains oisives font d'excellents hiboux en papier.",
+   "Le château fredonne. Moi aussi. On s'entend bien.",
+   "Heure de perm. Je fais virevolter ma robe.",
+   "Même au repos, la magie reste de service."
+  ],
+  "it": [
+   "Corridoi silenziosi. Sospettosamente silenziosi.",
+   "Ancora nessun ordine. Provo il colpo di bacchetta.",
+   "{idle} minuti di pausa. La bacchetta si appisola.",
+   "Aspetto un gufo. O un prompt. Va bene tutto.",
+   "È ora buca se nessuno ha suonato la campanella?",
+   "Riordinerei gli scaffali, ma i libri mordono.",
+   "Conto le candele. Quaranta. No, quella è una stella.",
+   "Agli ordini. Qualunque ordine, davvero.",
+   "La mia finestra di contesto dà sul castello. Che vista.",
+   "Mani in ozio fanno ottimi gufi di carta.",
+   "Il castello canticchia. Io rispondo. Siamo in sintonia.",
+   "Ora libera. Fruscio di tunica a volontà.",
+   "Un mago a riposo è sempre un mago in servizio."
+  ],
+  "ja": [
+   "静かな廊下。怪しいくらい静か。",
+   "まだ指示なし。杖の振り方を練習中。",
+   "{idle}分ひま。杖がうとうとしてる。",
+   "フクロウ待ち。プロンプトでもいい。どっちでも。",
+   "ベルが鳴らなくても自習時間？",
+   "棚を片付けたいけど、本が噛むんだ。",
+   "ろうそくを数える。四十。いや、あれは星だ。",
+   "指示待ち。どんな指示でもどうぞ。",
+   "私のコンテキストウィンドウ、城の眺めが最高。",
+   "暇な手は紙のフクロウを折る。",
+   "城がハミングする。私も返す。仲良しだ。",
+   "自習時間。ローブをひらひらさせ放題。",
+   "休んでいても魔法使いは勤務中。"
+  ],
+  "ko": [
+   "복도가 조용해. 수상할 만큼 조용해.",
+   "아직 지시 없음. 지팡이 휘두르기 연습 중.",
+   "{idle}분째 대기. 지팡이가 꾸벅꾸벅 졸아.",
+   "올빼미를 기다려. 아니면 프롬프트. 뭐든.",
+   "종이 안 울렸는데 자습 시간인가?",
+   "책장 정리하고 싶은데, 책이 물어.",
+   "촛불 세는 중. 마흔. 아, 저건 별이네.",
+   "지시 대기 중. 뭐든 좋아요.",
+   "내 컨텍스트 창은 성 전망이 끝내줘.",
+   "한가한 손은 종이 올빼미를 잘 접지.",
+   "성이 콧노래를 해. 나도 따라 해. 우리 친해.",
+   "자습 시간. 로브 휘날리기 최대 출력.",
+   "쉬는 마법사도 근무 중인 마법사야."
+  ],
+  "pt-BR": [
+   "Corredores quietos. Quietos demais.",
+   "Nada de ordens ainda. Treinando o giro de varinha.",
+   "{idle} minutos à toa. Minha varinha está cochilando.",
+   "Esperando uma coruja. Ou um prompt. Tanto faz.",
+   "É horário livre se ninguém tocou o sinal?",
+   "Arrumaria as estantes, mas os livros mordem.",
+   "Contando velas. Quarenta. Não, aquela é uma estrela.",
+   "No aguardo de ordens. Qualquer uma.",
+   "Minha janela de contexto tem vista pro castelo.",
+   "Mãos paradas fazem ótimas corujas de papel.",
+   "O castelo cantarola. Eu respondo. A gente se entende.",
+   "Horário livre. Balançando a túnica ao máximo.",
+   "Magia em repouso ainda é magia de plantão."
+  ],
+  "tr": [
+   "Koridorlar sessiz. Şüpheli derecede sessiz.",
+   "Henüz emir yok. Asa savurma çalışıyorum.",
+   "Boş geçen dakika: {idle}. Asam uyukluyor.",
+   "Baykuş bekliyorum. Ya da prompt. Hangisi gelirse.",
+   "Zil çalmadıysa yine de boş ders sayılır mı?",
+   "Rafları toplardım ama kitaplar ısırıyor.",
+   "Mum sayıyorum. Kırk. Yok, o bir yıldız.",
+   "Emre hazırım. Her türlü emre.",
+   "Bağlam penceremin harika bir şato manzarası var.",
+   "Boş eller harika kâğıt baykuşlar yapar.",
+   "Şato mırıldanıyor. Ben de ona. Aramız iyi.",
+   "Boş ders. Bol bol cüppe savurma.",
+   "Dinlenen büyücü de nöbetteki büyücüdür."
+  ],
+  "zh-CN": [
+   "走廊好安静，安静得可疑。",
+   "还没任务，练练挥魔杖。",
+   "闲了{idle}分钟，魔杖都打瞌睡了。",
+   "等猫头鹰，或者等提示词，都行。",
+   "没人打铃，这算自习课吗？",
+   "想理书架，可书会咬人。",
+   "数蜡烛。四十根。不对，那是星星。",
+   "随时待命，什么任务都行。",
+   "我的上下文窗口，城堡景观一流。",
+   "手闲着，正好折纸猫头鹰。",
+   "城堡在哼歌，我也哼回去。我们很熟。",
+   "自习课，长袍甩到最大。",
+   "休息的巫师，也是在岗的巫师。"
+  ]
+ },
+ "waiting": {
+  "en": [
+   "Waiting on an owl. Owls take their time.",
+   "Holding the spell. Wand's steady.",
+   "The owl is fetching the answer.",
+   "Patience, says the toad in my pocket.",
+   "Waiting for a reply by owl post.",
+   "Twirling my wand in my head.",
+   "Loading, like a slow levitation charm.",
+   "Another wizard has the book. I wait.",
+   "Watching the window for wings.",
+   "Spell's cast. Waiting for the sparkle.",
+   "Still waiting. Growing a beard about it.",
+   "The answer is on its way. By broom."
+  ],
+  "ar": [
+   "بانتظار بومة. البوم لا يستعجل أبدًا.",
+   "التعويذة معلّقة، والعصا ثابتة.",
+   "البومة في طريقها لجلب الجواب.",
+   "صبرًا، يقول الضفدع في جيبي.",
+   "بانتظار الرد عبر بريد البوم.",
+   "أدوّر عصاي في خيالي.",
+   "جارٍ التحميل، كتعويذة طفو بطيئة.",
+   "الكتاب مع ساحر آخر. أنتظر دوري.",
+   "أراقب النافذة بحثًا عن أجنحة.",
+   "أُلقيت التعويذة. بانتظار البريق.",
+   "ما زلت أنتظر. نبتت لي لحية من الانتظار.",
+   "الجواب في الطريق. على مكنسة."
+  ],
+  "de": [
+   "Warte auf die Eule. Eulen lassen sich Zeit.",
+   "Zauber angehalten. Der Stab ist ruhig.",
+   "Die Eule holt gerade die Antwort.",
+   "Geduld, sagt die Kröte in meiner Tasche.",
+   "Ich warte auf Antwort per Eulenpost.",
+   "In Gedanken zwirble ich meinen Zauberstab.",
+   "Lädt. Wie ein langsamer Schwebezauber.",
+   "Ein anderer Zauberer hat das Buch. Ich warte.",
+   "Ich halte am Fenster Ausschau nach Flügeln.",
+   "Zauber gewirkt. Fehlt nur noch das Funkeln.",
+   "Warte immer noch. Mir wächst schon ein Bart.",
+   "Die Antwort ist unterwegs. Per Besen."
+  ],
+  "es": [
+   "A la espera de un búho. Se toman su tiempo.",
+   "Hechizo en pausa. Varita firme.",
+   "El búho fue a buscar la respuesta.",
+   "Paciencia, dice el sapo de mi bolsillo.",
+   "La respuesta viene en búho. Espero.",
+   "Hago girar la varita. Mentalmente.",
+   "Cargando, como un hechizo de levitación lento.",
+   "El libro lo tiene otra varita. Espero.",
+   "Vigilo la ventana por si llegan alas.",
+   "Hechizo lanzado. Falta el destello.",
+   "Sigo esperando. Me está creciendo la barba.",
+   "La respuesta ya viene. En escoba."
+  ],
+  "fr": [
+   "J'attends un hibou. Un hibou, ça prend son temps.",
+   "Sort en suspens. Baguette immobile.",
+   "Le hibou va chercher la réponse.",
+   "Patience, dit le crapaud dans ma poche.",
+   "J'attends une réponse par courrier hibou.",
+   "Je fais tourner ma baguette dans ma tête.",
+   "Chargement, comme un sort de lévitation lent.",
+   "Un autre sorcier a le livre. J'attends.",
+   "Je guette des ailes à la fenêtre.",
+   "Sort lancé. J'attends les étincelles.",
+   "J'attends encore. Il me pousse une barbe.",
+   "La réponse arrive. Par balai express."
+  ],
+  "it": [
+   "Aspetto un gufo. I gufi se la prendono comoda.",
+   "Tengo l'incantesimo in sospeso. Bacchetta ferma.",
+   "Il gufo è andato a prendere la risposta.",
+   "Pazienza, dice il rospo nella mia tasca.",
+   "Aspetto una risposta. Arriva in volo.",
+   "Faccio roteare la bacchetta. Nella mia testa.",
+   "Caricamento, come una levitazione lentissima.",
+   "Il libro ce l'ha un altro mago. Aspetto.",
+   "Guardo la finestra in cerca di ali.",
+   "Incantesimo lanciato. Aspetto la scintilla.",
+   "Ancora in attesa. Mi sta crescendo la barba.",
+   "La risposta è in viaggio. Su una scopa."
+  ],
+  "ja": [
+   "フクロウ待ち。フクロウはマイペース。",
+   "呪文をキープ中。杖はぶれてない。",
+   "フクロウが答えを取りに行ってる。",
+   "辛抱だよ、とポケットのカエルが言う。",
+   "フクロウが運ぶ返事を待ってる。",
+   "頭の中で杖をくるくる。",
+   "読み込み中。遅い浮遊術みたいに。",
+   "その本は別の魔法使いが借りてる。待つ。",
+   "窓に羽が見えないか見張ってる。",
+   "呪文は唱えた。きらめき待ち。",
+   "まだ待ってる。ひげが伸びてきた。",
+   "答えはこっちに向かってる。ほうきで。"
+  ],
+  "ko": [
+   "올빼미 기다리는 중. 올빼미는 느긋해.",
+   "주문 유지 중. 지팡이는 안정적.",
+   "올빼미가 답을 물어 오는 중.",
+   "참아, 주머니 속 두꺼비가 그러네.",
+   "올빼미 우편으로 답장 기다리는 중.",
+   "머릿속으로 지팡이 빙글빙글.",
+   "로딩 중. 느린 공중 부양 주문처럼.",
+   "다른 마법사가 책을 빌려 갔어. 기다려야지.",
+   "창밖에 날개가 보이나 지켜보는 중.",
+   "주문은 걸었어. 반짝이 기다리는 중.",
+   "아직 기다리는 중. 수염이 자라는 중.",
+   "답이 오는 중. 빗자루 타고."
+  ],
+  "pt-BR": [
+   "Esperando a coruja. Corujas não têm pressa.",
+   "Feitiço em espera. Varinha firme.",
+   "A coruja foi buscar a resposta.",
+   "Paciência, diz o sapo no meu bolso.",
+   "Aguardando resposta. Vem de coruja.",
+   "Girando a varinha. Só na cabeça.",
+   "Carregando, que nem levitação lenta.",
+   "Alguém da equipe está com o livro. Espero.",
+   "De olho na janela, esperando asas.",
+   "Feitiço lançado. Falta o brilho.",
+   "Ainda esperando. Já está crescendo barba.",
+   "A resposta está a caminho. De vassoura."
+  ],
+  "tr": [
+   "Baykuş yolda. Baykuşlar acele etmez.",
+   "Büyüyü tutuyorum. Asa sabit.",
+   "Baykuş cevabı getirmeye gitti.",
+   "Sabır, diyor cebimdeki kurbağa.",
+   "Baykuş postasıyla cevap bekliyorum.",
+   "Kafamda asamı çeviriyorum.",
+   "Yükleniyor. Yavaş bir uçurma büyüsü gibi.",
+   "Kitap başka bir büyücüde. Sıramı bekliyorum.",
+   "Pencerede kanat gözlüyorum.",
+   "Büyü yapıldı. Pırıltıyı bekliyorum.",
+   "Hâlâ bekliyorum. Sakalım uzadı.",
+   "Cevap yolda. Süpürgeyle geliyor."
+  ],
+  "zh-CN": [
+   "在等猫头鹰。猫头鹰从不着急。",
+   "咒语先憋着，魔杖很稳。",
+   "猫头鹰去取答案了。",
+   "兜里的蟾蜍说：要耐心。",
+   "等回信，走的是猫头鹰快递。",
+   "在脑子里转魔杖。",
+   "加载中，慢得像悬浮术。",
+   "书被别的巫师借走了，我等着。",
+   "盯着窗外，等翅膀出现。",
+   "咒语念完了，等它闪光。",
+   "还在等，胡子都等长了。",
+   "答案在路上了，骑着扫帚来。"
+  ]
+ },
+ "blocked": {
+  "en": [
+   "Stuck. I need your word to go on.",
+   "This door wants a password. Got one?",
+   "Can't cast this one without you.",
+   "The map ends here. What's past it?",
+   "Two spells ahead. Pick one?",
+   "Frozen like a statue until you decide.",
+   "Fog in the crystal ball. I won't guess.",
+   "I could hallucinate an answer. I won't.",
+   "Need a key to this cupboard. Got one?",
+   "Halted at the staircase. It moved again.",
+   "Waiting by the door for a decision.",
+   "Blocked. Even the owl has no idea."
+  ],
+  "ar": [
+   "توقفت هنا. أحتاج كلمتك لأكمل.",
+   "هذا الباب يطلب كلمة سر. أهي معك؟",
+   "لا أستطيع إلقاء هذه التعويذة دونك.",
+   "الخريطة تنتهي هنا. ماذا بعدها؟",
+   "أمامي تعويذتان. أيهما أختار؟",
+   "أقف كالتمثال حتى يُتخذ القرار.",
+   "ضباب في الكرة البلورية. لن أخمّن.",
+   "بوسعي أن أهلوس جوابًا. لكنني لن أفعل.",
+   "هذه الخزانة تحتاج مفتاحًا. أهو معك؟",
+   "توقفت عند الدرج. لقد تحرك مجددًا.",
+   "أنتظر عند الباب صدور القرار.",
+   "طريق مسدود. حتى البومة لا تدري."
+  ],
+  "de": [
+   "Ich stecke fest. Ohne dein Wort geht es nicht weiter.",
+   "Diese Tür will ein Passwort. Hast du eins?",
+   "Diesen Zauber schaffe ich nicht ohne dich.",
+   "Hier endet die Karte. Was kommt danach?",
+   "Zwei Zauber zur Wahl. Welcher soll es sein?",
+   "Starr wie eine Statue, bis du entscheidest.",
+   "Nebel in der Kristallkugel. Ich rate nicht.",
+   "Ich könnte eine Antwort halluzinieren. Lieber nicht.",
+   "Der Schrank ist zu. Hast du den Schlüssel?",
+   "Halt an der Treppe. Sie hat sich schon wieder bewegt.",
+   "An der Tür warte ich auf eine Entscheidung.",
+   "Blockiert. Selbst die Eule weiß nicht weiter."
+  ],
+  "es": [
+   "Sin salida. Necesito tu palabra para seguir.",
+   "Esta puerta pide contraseña. ¿Tienes una?",
+   "Este hechizo no sale sin ti.",
+   "El mapa acaba aquí. ¿Qué hay más allá?",
+   "Dos hechizos posibles. ¿Eliges uno?",
+   "Como una estatua hasta que decidas.",
+   "Niebla en la bola de cristal. No voy a adivinar.",
+   "Podría alucinar una respuesta. No lo haré.",
+   "Me falta la llave de este armario. ¿La tienes?",
+   "Frenazo en la escalera. Se movió otra vez.",
+   "Junto a la puerta, esperando una decisión.",
+   "Bloqueo total. Ni el búho tiene idea."
+  ],
+  "fr": [
+   "Impasse. Il me faut ton feu vert pour continuer.",
+   "Cette porte veut un mot de passe. Tu en as un ?",
+   "Je ne peux pas lancer ce sort sans toi.",
+   "La carte s'arrête ici. Il y a quoi après ?",
+   "Deux sorts possibles. Tu choisis ?",
+   "Je reste de pierre jusqu'à ta décision.",
+   "Brouillard dans la boule de cristal. Je ne devine pas.",
+   "Je pourrais halluciner une réponse. Je m'abstiens.",
+   "Il me faut la clé de ce placard. Tu l'as ?",
+   "Arrêt à l'escalier. Il a encore bougé.",
+   "J'attends ta décision près de la porte.",
+   "Ça bloque. Même le hibou est perplexe."
+  ],
+  "it": [
+   "Tutto fermo. Serve il tuo via per andare avanti.",
+   "Questa porta vuole una parola d'ordine. Ce l'hai?",
+   "Questo incantesimo non lo lancio senza di te.",
+   "La mappa finisce qui. Cosa c'è oltre?",
+   "Due incantesimi possibili. Ne scegli uno?",
+   "Immobile come una statua finché non decidi.",
+   "Nebbia nella sfera di cristallo. Non tiro a indovinare.",
+   "Potrei allucinare una risposta. Non lo farò.",
+   "Serve la chiave di questo armadio. Ce l'hai?",
+   "Ci siamo fermati alla scala. Si è spostata ancora.",
+   "Aspetto alla porta una decisione.",
+   "Tutto bloccato. Nemmeno il gufo sa che fare."
+  ],
+  "ja": [
+   "行き詰まり。続けるにはあなたの一言が要る。",
+   "この扉、合言葉が要るって。知ってる？",
+   "これはあなたなしじゃ唱えられない。",
+   "地図はここまで。この先は何？",
+   "呪文が二つある。どっちにする？",
+   "決めてくれるまで石像みたいに固まってる。",
+   "水晶玉が霧で真っ白。当てずっぽうはしない。",
+   "答えをハルシネーションもできる。しないけど。",
+   "この戸棚の鍵が要る。持ってる？",
+   "階段で足止め。また動いたんだ。",
+   "扉の前で決定を待ってる。",
+   "お手上げ。フクロウにもわからない。"
+  ],
+  "ko": [
+   "막혔어요. 계속하려면 한마디 해 주세요.",
+   "이 문이 암호를 달래요. 있어요?",
+   "이 주문은 혼자선 못 걸어요.",
+   "지도가 여기서 끝나요. 그 너머엔 뭐가?",
+   "주문이 두 갈래. 하나 골라 줄래요?",
+   "정해 주실 때까지 석상처럼 굳어 있을게요.",
+   "수정 구슬이 뿌예요. 찍진 않을게요.",
+   "환각으로 답을 지어낼 순 있죠. 안 해요.",
+   "이 벽장 열쇠, 혹시 있어요?",
+   "계단 앞에서 멈춤. 또 움직였어.",
+   "문 앞에서 결정 기다리는 중.",
+   "막혔어요. 올빼미도 모르겠대요."
+  ],
+  "pt-BR": [
+   "Travou aqui. Preciso do seu aval pra seguir.",
+   "Esta porta pede senha. Você tem?",
+   "Este feitiço não sai sem você.",
+   "O mapa termina aqui. O que tem depois?",
+   "Dois feitiços pela frente. Escolhe um?",
+   "Feito estátua até você decidir.",
+   "Neblina na bola de cristal. Não vou chutar.",
+   "Eu poderia alucinar uma resposta. Não vou.",
+   "Preciso da chave deste armário. Tem aí?",
+   "Parei na escada. Ela mudou de lugar de novo.",
+   "Na porta, esperando uma decisão.",
+   "Tudo travado. Nem a coruja sabe."
+  ],
+  "tr": [
+   "Takıldım. Devam için senin onayın lazım.",
+   "Bu kapı şifre istiyor. Sende var mı?",
+   "Bu büyüyü sensiz yapamam.",
+   "Harita burada bitiyor. Ötesinde ne var?",
+   "Önümde iki büyü var. Hangisi?",
+   "Karar verilene dek heykel gibi donup kaldım.",
+   "Kristal küre puslu. Tahmin yürütmeyeceğim.",
+   "Halüsinasyonla cevap bulabilirdim. Bulmayacağım.",
+   "Bu dolap kilitli. Anahtarı sende mi?",
+   "Merdivende durdum. Yine yer değiştirdi.",
+   "Kapının önünde karar bekliyorum.",
+   "Yol kapalı. Baykuşun bile fikri yok."
+  ],
+  "zh-CN": [
+   "卡住了，等你一句话才能继续。",
+   "这扇门要口令，你有吗？",
+   "这个咒，没你念不了。",
+   "地图到头了，再往后是什么？",
+   "前面有两个咒语，选一个？",
+   "你定之前，我就像雕像一样定住。",
+   "水晶球起雾了，我不瞎猜。",
+   "我能幻觉出个答案，但我不会。",
+   "这个柜子上锁了，钥匙在你那吗？",
+   "停在楼梯口，楼梯又挪位置了。",
+   "在门口等你拍板。",
+   "卡住了，连猫头鹰都没主意。"
+  ]
+ },
+ "needsYou": {
+  "en": [
+   "A question waits on the green banner.",
+   "An owl came in with your name on it.",
+   "Need your call before we cast.",
+   "One question, then full speed. Promise.",
+   "Pinned a note for you. With a sticking charm.",
+   "Your answer is the spark we need.",
+   "Orders needed from the top table.",
+   "A quick yes or no and we're off.",
+   "The staircase forks. Which way?",
+   "The serpent banner has news. It's for you.",
+   "Your staff request one small decision.",
+   "Before I cast: is this the right spell?"
+  ],
+  "ar": [
+   "سؤال ينتظر على الراية الخضراء.",
+   "وصلت بومة تحمل اسمك.",
+   "نحتاج قرارك قبل أن نلقي التعويذة.",
+   "سؤال واحد، ثم بأقصى سرعة. وعد.",
+   "علّقت لك ملاحظة بتعويذة لاصقة.",
+   "جوابك هو الشرارة التي نحتاجها.",
+   "نحتاج أوامر من الطاولة العليا.",
+   "نعم أو لا سريعة، وننطلق.",
+   "الدرج يتفرع هنا. أي طريق؟",
+   "راية الأفعى تحمل خبرًا. إنه لك.",
+   "طاقمك يطلب قرارًا صغيرًا واحدًا.",
+   "قبل أن ألقيها: أهذه التعويذة الصحيحة؟"
+  ],
+  "de": [
+   "Auf dem grünen Banner wartet eine Frage.",
+   "Eine Eule ist da. Mit deinem Namen drauf.",
+   "Wir brauchen dein Okay, bevor wir zaubern.",
+   "Eine Frage, dann volle Kraft voraus. Versprochen.",
+   "Ein Zettel für dich. Mit Haftzauber angeheftet.",
+   "Deine Antwort ist der Funke, der uns fehlt.",
+   "Anweisungen von ganz oben, bitte.",
+   "Kurz ja oder nein, und los geht's.",
+   "Die Treppe gabelt sich. Welcher Weg?",
+   "Das Schlangenbanner hat Neuigkeiten. Für dich.",
+   "Dein Kollegium bittet um eine kleine Entscheidung.",
+   "Bevor ich zaubere: Ist das der richtige Spruch?"
+  ],
+  "es": [
+   "Hay una pregunta en el estandarte verde.",
+   "Llegó un búho con tu nombre.",
+   "Antes de lanzar, necesitamos tu decisión.",
+   "Una pregunta y a toda máquina. Prometido.",
+   "Te dejé una nota pegada. Con hechizo adhesivo.",
+   "Tu respuesta es la chispa que falta.",
+   "Faltan órdenes desde la mesa de honor.",
+   "Un sí o un no rápido y salimos.",
+   "La escalera se bifurca. ¿Por dónde?",
+   "El estandarte de la serpiente trae noticias. Para ti.",
+   "Tu equipo pide una pequeña decisión.",
+   "Antes de lanzarlo: ¿es este el hechizo correcto?"
+  ],
+  "fr": [
+   "Une question t'attend sur la bannière verte.",
+   "Un hibou est arrivé avec ton nom dessus.",
+   "Il nous faut ton avis avant de lancer le sort.",
+   "Une question, et on file à toute allure. Promis.",
+   "Une note épinglée pour toi. Avec un sort adhésif.",
+   "Ta réponse, c'est l'étincelle qui nous manque.",
+   "On attend les ordres de la table d'honneur.",
+   "Un petit oui ou non et c'est parti.",
+   "L'escalier se divise. On prend lequel ?",
+   "La bannière au serpent a des nouvelles. Pour toi.",
+   "Le corps enseignant attend une petite décision.",
+   "Avant de lancer : c'est le bon sort ?"
+  ],
+  "it": [
+   "Una domanda ti aspetta sullo stendardo verde.",
+   "È arrivato un gufo con il tuo nome sopra.",
+   "Decidi tu, prima che lanciamo l'incantesimo.",
+   "Una domanda e poi a tutta velocità. Promesso.",
+   "Ti ho lasciato un biglietto. Con un incanto adesivo.",
+   "La tua risposta è la scintilla che ci serve.",
+   "Servono ordini dal tavolo d'onore.",
+   "Un sì o un no veloce e si parte.",
+   "La scala si biforca. Da che parte?",
+   "Lo stendardo col serpente ha notizie. Per te.",
+   "Il tuo staff chiede una piccola decisione.",
+   "Prima di lanciare: è l'incantesimo giusto?"
+  ],
+  "ja": [
+   "緑の旗で質問が待ってる。",
+   "あなた宛てのフクロウが来たよ。",
+   "唱える前にあなたの判断が欲しい。",
+   "質問ひとつだけ。そしたら全速力。約束。",
+   "メモを貼っといた。くっつく呪文つきで。",
+   "あなたの答えが、私たちの火花。",
+   "上座からの指示が必要です。",
+   "イエスかノーか言ってくれたら、すぐ出発。",
+   "階段が二手に分かれた。どっち？",
+   "蛇の旗に知らせが。あなた宛てだよ。",
+   "職員一同、小さな決断をお願いしたく。",
+   "唱える前に確認。この呪文で合ってる？"
+  ],
+  "ko": [
+   "초록 깃발에 질문이 기다리고 있어요.",
+   "올빼미가 편지를 가져왔어요. 받는 분은 당신.",
+   "주문 걸기 전에 결정 부탁드려요.",
+   "질문 하나만요. 그다음은 전속력. 약속해요.",
+   "쪽지 붙여 뒀어요. 접착 주문으로.",
+   "필요한 건 딱 하나, 대답이라는 불꽃.",
+   "상석의 지시가 필요해요.",
+   "예, 아니요 한마디면 바로 출발해요.",
+   "계단이 두 갈래예요. 어느 쪽?",
+   "뱀 깃발에 소식이 있어요. 당신 거예요.",
+   "직원들이 작은 결정 하나를 요청드려요.",
+   "걸기 전에요. 이 주문 맞아요?"
+  ],
+  "pt-BR": [
+   "Tem uma pergunta no estandarte verde.",
+   "Chegou uma coruja com seu nome.",
+   "Antes de conjurar, precisamos da sua decisão.",
+   "Uma pergunta e depois a todo vapor. Prometo.",
+   "Deixei um bilhete pra você. Com feitiço adesivo.",
+   "Sua resposta é a faísca que falta.",
+   "Precisamos de ordens da mesa principal.",
+   "Um sim ou não rapidinho e lá vamos nós.",
+   "A escada se divide. Para onde?",
+   "O estandarte da serpente tem novidades. Pra você.",
+   "Sua equipe pede uma decisãozinha.",
+   "Antes de lançar: é este o feitiço certo?"
+  ],
+  "tr": [
+   "Yeşil flamada bir soru bekliyor.",
+   "Üstünde senin adın yazan bir baykuş geldi.",
+   "Büyüden önce senin kararın lazım.",
+   "Tek soru, sonra tam gaz. Söz.",
+   "Sana bir not iliştirdim. Yapıştırma büyüsüyle.",
+   "Cevabın, ihtiyacımız olan kıvılcım.",
+   "Baş masadan emir bekleniyor.",
+   "Hızlı bir evet ya da hayır, sonra yola çıkıyoruz.",
+   "Merdiven ikiye ayrılıyor. Hangi yön?",
+   "Yılanlı flamada haber var. Senin için.",
+   "Kadron küçük bir karar rica ediyor.",
+   "Büyüden önce: doğru büyü bu mu?"
+  ],
+  "zh-CN": [
+   "绿色横幅上有个问题等你。",
+   "来了只猫头鹰，信封上写着你的名字。",
+   "施咒前，需要你拍板。",
+   "就一个问题，然后全速前进，保证。",
+   "给你贴了张纸条，施了粘粘咒。",
+   "你的回答，就是我们缺的那点火花。",
+   "请主桌下个指示。",
+   "回个是或否，我们马上出发。",
+   "楼梯分岔了，走哪边？",
+   "蛇纹旗上有消息，是给你的。",
+   "你的职员恳请一个小决定。",
+   "施咒前确认下：是这个咒吗？"
+  ]
+ },
+ "success": {
+  "en": [
+   "Spell cast. Task done.",
+   "Found it. It was a working build all along.",
+   "Another one vanished. In the good way.",
+   "Done! Adding it to the scroll.",
+   "{done} tasks done today. The castle is proud.",
+   "Shipped. By owl, overnight.",
+   "Potion brewed, bottled, task finished.",
+   "That one's in the book. In ink.",
+   "Smooth spell. No toads were harmed.",
+   "Finished, and only one cauldron exploded.",
+   "Done. Next lesson, please.",
+   "Done without hallucinating a single spell."
+  ],
+  "ar": [
+   "أُلقيت التعويذة. أُنجزت المهمة.",
+   "وجدتها! النسخة كانت تعمل منذ البداية.",
+   "مهمة أخرى اختفت. بالمعنى الجيد.",
+   "تم! أضيفها إلى اللفافة.",
+   "المهام المنجزة اليوم: {done}. القلعة فخورة.",
+   "سُلّمت. ببريد البوم، خلال الليل.",
+   "الجرعة طُبخت وعُبّئت، والمهمة انتهت.",
+   "هذه دُوّنت في السجل. بالحبر.",
+   "تعويذة سلسة. لم يتأذّ أي ضفدع.",
+   "انتهيت، ولم ينفجر سوى مرجل واحد.",
+   "انتهت. الدرس التالي من فضلكم.",
+   "أنجزتها دون هلوسة تعويذة واحدة."
+  ],
+  "de": [
+   "Zauber gewirkt. Aufgabe erledigt.",
+   "Gefunden. Der Build lief die ganze Zeit.",
+   "Wieder eine verschwunden. Im guten Sinn.",
+   "Fertig! Kommt auf die Schriftrolle.",
+   "{done} Aufgaben heute erledigt. Das Schloss ist stolz.",
+   "Ausgeliefert. Per Eule, über Nacht.",
+   "Trank gebraut, abgefüllt, Aufgabe erledigt.",
+   "Die steht im Buch. Mit Tinte.",
+   "Sauberer Zauber. Keine Kröte kam zu Schaden.",
+   "Fertig, und nur ein Kessel ist explodiert.",
+   "Erledigt. Nächste Stunde, bitte.",
+   "Fertig, ohne einen einzigen Zauber zu halluzinieren."
+  ],
+  "es": [
+   "Hechizo lanzado. Tarea hecha.",
+   "Lo encontré. La build funcionaba desde siempre.",
+   "Otra que desaparece. De la buena manera.",
+   "¡Listo! Lo anoto en el pergamino.",
+   "{done} tareas hechas hoy. El castillo está orgulloso.",
+   "Entregado. Por búho, en una noche.",
+   "Poción hecha, embotellada, tarea terminada.",
+   "Esa ya está en el libro. En tinta.",
+   "Hechizo limpio. Ningún sapo salió herido.",
+   "Terminado, y solo explotó un caldero.",
+   "Hecho. Siguiente lección, por favor.",
+   "Hecho sin alucinar ni un hechizo."
+  ],
+  "fr": [
+   "Sort lancé. Tâche terminée.",
+   "Trouvé. C'était un build fonctionnel depuis le début.",
+   "Encore une qui disparaît. Dans le bon sens.",
+   "Fini ! J'ajoute ça au parchemin.",
+   "{done} tâches faites aujourd'hui. Le château est fier.",
+   "Livré. Par hibou, en express de nuit.",
+   "Potion brassée, mise en fiole, tâche finie.",
+   "Et une de plus dans le grimoire. À l'encre.",
+   "Sort impeccable. Aucun crapaud n'a été blessé.",
+   "Fini, et un seul chaudron a explosé.",
+   "Terminé. Au cours suivant !",
+   "Fini sans halluciner le moindre sort."
+  ],
+  "it": [
+   "Incantesimo lanciato. Compito fatto.",
+   "Trovato. Era una build funzionante da sempre.",
+   "Un altro sparito. Nel senso buono.",
+   "Fatto! Lo aggiungo alla pergamena.",
+   "{done} compiti fatti oggi. Il castello è fiero.",
+   "Spedito. Per gufo, in una notte.",
+   "Pozione preparata, imbottigliata, compito chiuso.",
+   "Questo è nel registro. A inchiostro.",
+   "Incantesimo liscio. Nessun rospo maltrattato.",
+   "Finito, ed è esploso un solo calderone.",
+   "Fatto. Prossima lezione, prego.",
+   "Fatto senza allucinare un solo incantesimo."
+  ],
+  "ja": [
+   "呪文成功。タスク完了。",
+   "見つけた。最初からちゃんと動くビルドだった。",
+   "またひとつ消えた。いい意味で。",
+   "完了！巻物に書き足しておく。",
+   "今日は{done}件完了。城も鼻が高い。",
+   "出荷済み。フクロウで翌朝着。",
+   "薬を煎じて、瓶に詰めて、タスク完了。",
+   "それはもう記録済み。インクでね。",
+   "スムーズな呪文。カエルは一匹も傷ついてない。",
+   "完了。爆発した大鍋はひとつだけ。",
+   "完了。次の授業をどうぞ。",
+   "呪文をひとつもハルシネーションせずに完了。"
+  ],
+  "ko": [
+   "주문 완료. 작업 끝.",
+   "찾았다. 처음부터 멀쩡한 빌드였어.",
+   "또 하나 사라졌어. 좋은 의미로.",
+   "끝! 두루마리에 추가.",
+   "오늘 작업 {done}개 완료. 성이 뿌듯해해.",
+   "출시 완료. 올빼미 새벽 배송으로.",
+   "물약 완성, 병입 완료, 작업 끝.",
+   "그건 장부에 올렸어. 잉크로.",
+   "깔끔한 주문. 두꺼비는 안 다쳤어.",
+   "끝냈어. 터진 가마솥은 하나뿐.",
+   "끝. 다음 수업 주세요.",
+   "환각 주문 하나 없이 완료."
+  ],
+  "pt-BR": [
+   "Feitiço lançado. Tarefa feita.",
+   "Achei. A build funcionava desde sempre.",
+   "Mais uma que sumiu. Do jeito bom.",
+   "Pronto! Anotando no pergaminho.",
+   "{done} tarefas feitas hoje. O castelo está orgulhoso.",
+   "Entregue. Por coruja, da noite pro dia.",
+   "Poção pronta, engarrafada, tarefa concluída.",
+   "Essa já foi pro livro. Com tinta.",
+   "Feitiço suave. Nenhum sapo se machucou.",
+   "Terminei, e só um caldeirão explodiu.",
+   "Feito. Próxima aula, por favor.",
+   "Pronto, sem alucinar nenhum feitiço."
+  ],
+  "tr": [
+   "Büyü yapıldı. Görev tamam.",
+   "Buldum. Meğer derleme hep çalışıyormuş.",
+   "Biri daha yok oldu. İyi anlamda.",
+   "Bitti! Parşömene ekliyorum.",
+   "Bugün biten görev: {done}. Şato gurur duyuyor.",
+   "Teslim edildi. Gece baykuşuyla.",
+   "İksir kaynadı, şişelendi, görev bitti.",
+   "Bu iş kitaba geçti. Mürekkeple.",
+   "Pürüzsüz büyü. Hiçbir kurbağa zarar görmedi.",
+   "Bitti, sadece bir kazan patladı.",
+   "Tamam. Sıradaki ders lütfen.",
+   "Hiç halüsinasyon görmeden bitti."
+  ],
+  "zh-CN": [
+   "咒语生效，任务完成。",
+   "找到了，原来一直都能跑。",
+   "又消失一个，好的那种消失。",
+   "搞定！记进卷轴。",
+   "今天完成{done}个任务，城堡很骄傲。",
+   "已发布，猫头鹰连夜送达。",
+   "药水熬好，装瓶，任务完成。",
+   "这个记进册子了，用墨水写的。",
+   "咒语很顺，没有蟾蜍受伤。",
+   "完成了，只炸了一口坩埚。",
+   "完成，下一课。",
+   "全程没幻觉出一个咒语。"
+  ]
+ },
+ "cheer": {
+  "en": [
+   "Hooray! Done and dusted!",
+   "Points for everyone!",
+   "Raise the banners, it works!",
+   "Ring the bell, the task is done!",
+   "Three cheers and a fizzing sparkler!",
+   "That's one for the history books!",
+   "Victory! Wands up. Carefully.",
+   "We did it! The portraits are clapping.",
+   "Gold stars! Actual floating gold stars!",
+   "Huzzah! Another one for the scroll!",
+   "Fireworks in the hall! Small ones.",
+   "Best staff in any castle. Probably."
+  ],
+  "ar": [
+   "مرحى! أُنجزت على أكمل وجه!",
+   "نقاط للجميع!",
+   "ارفعوا الرايات، إنها تعمل!",
+   "اقرعوا الجرس، المهمة أُنجزت!",
+   "هتاف ثلاثي وألعاب نارية تطقطق!",
+   "هذه ستدخل كتب التاريخ!",
+   "نصر! ارفعوا العصي. بحذر.",
+   "فعلناها! حتى اللوحات تصفق.",
+   "نجوم ذهبية! نجوم ذهبية تطفو حقًا!",
+   "يا سلام! واحدة أخرى تُضاف إلى اللفافة!",
+   "ألعاب نارية في القاعة! صغيرة.",
+   "أفضل طاقم في أي قلعة. على الأرجح."
+  ],
+  "de": [
+   "Hurra! Erledigt und abgehakt!",
+   "Punkte für alle!",
+   "Hisst die Banner, es läuft!",
+   "Läutet die Glocke, die Aufgabe ist erledigt!",
+   "Ein dreifaches Hoch und eine zischende Wunderkerze!",
+   "Das kommt in die Geschichtsbücher!",
+   "Sieg! Stäbe hoch. Vorsichtig.",
+   "Geschafft! Die Gemälde klatschen.",
+   "Goldsterne! Echte schwebende Goldsterne!",
+   "Juhu! Noch eine für die Schriftrolle!",
+   "Feuerwerk im Saal! Ein kleines.",
+   "Das beste Kollegium aller Schlösser. Vermutlich."
+  ],
+  "es": [
+   "¡Hurra! ¡Listo y despachado!",
+   "¡Puntos para todos!",
+   "¡Arriba los estandartes, funciona!",
+   "¡Toquen la campana, tarea cumplida!",
+   "¡Tres hurras y una bengala chispeante!",
+   "¡Esto pasa a los libros de historia!",
+   "¡Victoria! Varitas arriba. Con cuidado.",
+   "¡Lo logramos! Los retratos aplauden.",
+   "¡Estrellas doradas! ¡Y flotan de verdad!",
+   "¡Bravo! ¡Otra más para el pergamino!",
+   "¡Fuegos artificiales en el salón! Pequeñitos.",
+   "El mejor equipo de cualquier castillo. Seguramente."
+  ],
+  "fr": [
+   "Hourra ! Plié, emballé !",
+   "Des points pour tout le monde !",
+   "Hissez les bannières, ça marche !",
+   "Sonnez la cloche, la tâche est faite !",
+   "Trois hourras et un cierge magique qui crépite !",
+   "Ça, c'est pour les livres d'histoire !",
+   "Victoire ! Baguettes en l'air. Doucement.",
+   "On a réussi ! Les tableaux applaudissent.",
+   "Des étoiles d'or ! De vraies étoiles d'or flottantes !",
+   "Youpi ! Encore une pour le parchemin !",
+   "Feu d'artifice dans la grande salle ! Un petit.",
+   "La meilleure équipe de tous les châteaux. Sans doute."
+  ],
+  "it": [
+   "Evviva! Fatto e finito!",
+   "Dieci e lode a tutti!",
+   "Alzate gli stendardi, funziona!",
+   "Suonate la campanella, compito finito!",
+   "Tre urrà e una stellina scintillante!",
+   "Questa finisce nei libri di storia!",
+   "Vittoria! Bacchette in alto. Con cautela.",
+   "Ce l'abbiamo fatta! I ritratti applaudono.",
+   "Stelle d'oro! Vere stelle d'oro che fluttuano!",
+   "Urrà! Un'altra per la pergamena!",
+   "Fuochi d'artificio nel salone! Piccoli.",
+   "Il miglior staff di tutti i castelli. Forse."
+  ],
+  "ja": [
+   "やった！完全に片付いた！",
+   "全員に花丸！",
+   "旗を揚げろ、動いたぞ！",
+   "鐘を鳴らせ、タスク完了！",
+   "万歳三唱と、パチパチ花火！",
+   "これは歴史の教科書に載るね！",
+   "勝利！杖を上げて。そっとね。",
+   "やった！肖像画たちが拍手してる。",
+   "金の星！本当に浮かぶ金の星！",
+   "ばんざい！巻物にまたひとつ！",
+   "広間で花火！小さいやつ。",
+   "どの城よりも最高の職員。たぶん。"
+  ],
+  "ko": [
+   "만세! 깔끔하게 끝!",
+   "모두에게 점수!",
+   "깃발 올려라, 된다!",
+   "종을 울려라, 작업 끝!",
+   "만세 삼창에 불꽃막대도 팡팡!",
+   "역사책에 실릴 일이야!",
+   "승리! 지팡이 들어. 조심히.",
+   "해냈다! 초상화들도 박수 쳐.",
+   "금별이다! 진짜 둥둥 떠다니는 금별!",
+   "야호! 두루마리에 하나 더!",
+   "강당에 불꽃놀이! 작은 걸로.",
+   "세상 모든 성 통틀어 최고의 직원들. 아마도."
+  ],
+  "pt-BR": [
+   "Viva! Missão cumprida!",
+   "Pontos pra todo mundo!",
+   "Ergam os estandartes, funciona!",
+   "Toquem o sino, tarefa cumprida!",
+   "Três vivas e uma estrelinha faiscando!",
+   "Essa vai pros livros de história!",
+   "Vitória! Varinhas pro alto. Com cuidado.",
+   "Conseguimos! Os retratos estão aplaudindo.",
+   "Estrelas douradas! Flutuando de verdade!",
+   "Uhul! Mais uma pro pergaminho!",
+   "Fogos no salão! Pequenininhos.",
+   "A melhor equipe de qualquer castelo. Provavelmente."
+  ],
+  "tr": [
+   "Yaşasın! Bitti gitti!",
+   "Herkese puan!",
+   "Sancakları kaldırın, çalışıyor!",
+   "Zili çalın, görev bitti!",
+   "Üç kez hurra, bir de cızırdayan maytap!",
+   "Bu tarih kitaplarına geçer!",
+   "Zafer! Asalar havaya. Dikkatlice.",
+   "Başardık! Portreler alkışlıyor.",
+   "Altın yıldızlar! Gerçekten uçuşan altın yıldızlar!",
+   "Oley! Parşömene bir tane daha!",
+   "Salonda havai fişek! Küçük olanlardan.",
+   "Şatoların en iyi kadrosu. Muhtemelen."
+  ],
+  "zh-CN": [
+   "好耶！干净利落！",
+   "人人加分！",
+   "举起旗帜，成了！",
+   "敲钟！任务完成！",
+   "欢呼三声，再来根滋滋响的仙女棒！",
+   "这得写进史书！",
+   "胜利！魔杖举起来，小心点。",
+   "成功了！连画像都在鼓掌。",
+   "金星！真会飘的金星！",
+   "万岁！卷轴上再添一笔！",
+   "大厅放烟花！小小的那种。",
+   "全天下城堡里最强的职员。大概。"
+  ]
+ },
+ "report": {
+  "en": [
+   "Scroll for the Head. Hot off the quill.",
+   "Delivering the report. No peeking, owls.",
+   "One finished scroll, coming through!",
+   "Report rolled, ribboned and ready.",
+   "Bringing the scroll to the top table.",
+   "Mind the robes, important parchment!",
+   "This scroll has a summary. And a doodle.",
+   "Report incoming. Brace for good news.",
+   "Hand delivered. No owl needed.",
+   "Make way, make way, paperwork!",
+   "Report for the Head, still warm.",
+   "Short report. Long ribbon. Very official."
+  ],
+  "ar": [
+   "لفافة للإدارة. طازجة من الريشة.",
+   "أوصل التقرير. لا تختلسوا النظر أيها البوم.",
+   "لفافة منجزة، أفسحوا الطريق!",
+   "التقرير ملفوف ومربوط بشريطة وجاهز.",
+   "أحمل اللفافة إلى الطاولة العليا.",
+   "انتبهوا للأردية، رقّ مهم هنا!",
+   "في هذه اللفافة ملخص. وخربشة صغيرة.",
+   "التقرير قادم. استعدوا لأخبار سارة.",
+   "تسليم باليد. لا حاجة لبومة.",
+   "أفسحوا، أفسحوا، أوراق رسمية!",
+   "تقرير للإدارة، ما زال دافئًا.",
+   "تقرير قصير. شريطة طويلة. رسمي جدًا."
+  ],
+  "de": [
+   "Rolle für die Schulleitung. Frisch von der Feder.",
+   "Bericht unterwegs. Nicht spicken, Eulen.",
+   "Fertige Schriftrolle! Lasst mich durch!",
+   "Bericht gerollt, verschnürt und bereit.",
+   "Ich bringe die Rolle nach ganz oben.",
+   "Vorsicht, Umhang! Wichtiges Pergament!",
+   "Mit Zusammenfassung. Und einer Kritzelei.",
+   "Bericht im Anflug. Gute Nachrichten voraus.",
+   "Persönlich zugestellt. Ganz ohne Eule.",
+   "Platz da, Platz da, Papierkram!",
+   "Bericht für die Schulleitung, noch warm.",
+   "Kurzer Bericht. Lange Schleife. Sehr amtlich."
+  ],
+  "es": [
+   "Pergamino para la dirección. Recién salido de la pluma.",
+   "Llevo el informe. Nada de mirar, búhos.",
+   "¡Paso, que va un pergamino terminado!",
+   "Informe enrollado, con lazo y listo.",
+   "Llevo el pergamino a la mesa de honor.",
+   "¡Cuidado con las túnicas, pergamino importante!",
+   "Este pergamino trae resumen. Y un garabato.",
+   "Llega el informe. Prepárense para buenas noticias.",
+   "Entregado en mano. Sin búho.",
+   "¡Abran paso, abran paso, papeleo!",
+   "Informe para la dirección, aún calentito.",
+   "Informe corto. Lazo largo. Muy oficial."
+  ],
+  "fr": [
+   "Parchemin pour la direction. Tout frais de la plume.",
+   "Je livre le rapport. On ne regarde pas, les hiboux.",
+   "Un parchemin terminé, laissez passer !",
+   "Rapport roulé, enrubanné, prêt à partir.",
+   "J'apporte le parchemin à la table d'honneur.",
+   "Attention aux robes, parchemin important !",
+   "Ce parchemin a un résumé. Et un gribouillis.",
+   "Rapport en approche. Bonnes nouvelles en vue.",
+   "Remis en main propre. Pas besoin de hibou.",
+   "Place, place, paperasse !",
+   "Rapport pour la direction, encore tiède.",
+   "Rapport court. Long ruban. Très officiel."
+  ],
+  "it": [
+   "Pergamena per la presidenza. Fresca di piuma.",
+   "Consegno il rapporto. Niente sbirciate, gufi.",
+   "Pergamena pronta in arrivo, permesso!",
+   "Rapporto arrotolato, col nastro e pronto.",
+   "Porto la pergamena al tavolo d'onore.",
+   "Attenti alle tuniche, pergamena importante!",
+   "Questa pergamena ha un riassunto. E uno scarabocchio.",
+   "Arriva il rapporto. Preparatevi a belle notizie.",
+   "Consegna a mano. Niente gufo.",
+   "Largo, largo, scartoffie!",
+   "Rapporto per la presidenza, ancora caldo.",
+   "Rapporto breve. Nastro lungo. Molto ufficiale."
+  ],
+  "ja": [
+   "校長への巻物。羽ペンから出来たて。",
+   "報告書を配達中。フクロウたち、のぞかないで。",
+   "完成した巻物、通ります！",
+   "報告書、巻いて、リボンかけて、準備よし。",
+   "巻物を上座まで運ぶ。",
+   "ローブに気をつけて、大事な羊皮紙だよ！",
+   "この巻物、要約つき。落書きも。",
+   "報告書が来るよ。いい知らせに備えて。",
+   "手渡しで配達。フクロウ不要。",
+   "どいてどいて、書類のお通りだ！",
+   "校長に報告書。まだほかほか。",
+   "短い報告書。長いリボン。とても公式。"
+  ],
+  "ko": [
+   "교장님께 갈 두루마리. 깃펜에서 막 나왔어요.",
+   "보고서 배달 중. 올빼미들, 엿보지 마.",
+   "완성된 두루마리 하나, 길 좀 터 주세요!",
+   "보고서 돌돌 말고, 리본 묶고, 준비 끝.",
+   "두루마리를 상석으로 가져가는 중.",
+   "로브 조심! 중요한 양피지예요!",
+   "이 두루마리엔 요약이 있어요. 낙서도요.",
+   "보고서 도착 예정. 좋은 소식 각오하세요.",
+   "직접 배달. 올빼미는 필요 없어.",
+   "비켜요, 비켜요, 서류 지나가요!",
+   "교장님 보고서, 아직 따끈해요.",
+   "짧은 보고서. 긴 리본. 아주 공식적."
+  ],
+  "pt-BR": [
+   "Pergaminho pra direção, fresquinho da pena.",
+   "Levando o relatório. Nada de espiar, corujas.",
+   "Licença, pergaminho pronto passando!",
+   "Relatório enrolado, com fita e pronto.",
+   "Levando o pergaminho à mesa principal.",
+   "Cuidado com as túnicas, pergaminho importante!",
+   "Este pergaminho tem resumo. E um rabisco.",
+   "Lá vem relatório. Vem notícia boa.",
+   "Entregue em mãos. Sem coruja.",
+   "Abram caminho, abram caminho, papelada!",
+   "Relatório pra direção, ainda quentinho.",
+   "Relatório curto. Fita longa. Bem oficial."
+  ],
+  "tr": [
+   "Müdür için parşömen. Kalemden yeni çıktı.",
+   "Rapor teslimatı. Bakmak yok, baykuşlar.",
+   "Bitmiş bir parşömen geliyor, yol açın!",
+   "Rapor dürüldü, kurdelelendi, hazır.",
+   "Parşömeni baş masaya götürüyorum.",
+   "Cüppelere dikkat, önemli parşömen!",
+   "Bu parşömende özet var. Bir de karalama.",
+   "Rapor geliyor. İyi haberlere hazır olun.",
+   "Elden teslim. Baykuşa gerek yok.",
+   "Yol verin, yol verin, evrak geliyor!",
+   "Müdüre rapor, hâlâ sıcak.",
+   "Kısa rapor. Uzun kurdele. Çok resmi."
+  ],
+  "zh-CN": [
+   "给校长的卷轴，墨迹未干。",
+   "送报告中。猫头鹰们，不许偷看。",
+   "完工卷轴一份，借过借过！",
+   "报告卷好，系上丝带，准备就绪。",
+   "把卷轴送到主桌去。",
+   "小心长袍，重要羊皮纸！",
+   "卷轴里有摘要，还有涂鸦。",
+   "报告来了，准备迎接好消息。",
+   "亲手送达，不用猫头鹰。",
+   "让一让，让一让，文件来了！",
+   "给校长的报告，还热乎着。",
+   "报告很短，丝带很长，非常正式。"
+  ]
+ },
+ "received": {
+  "en": [
+   "Fine work. Into the archive it goes.",
+   "Received. Smells like success and ink.",
+   "I'll read it. Every token.",
+   "Good scroll. Great ribbon.",
+   "Noted, stamped and slightly admired.",
+   "Thank you. Ten points. Back to your desk.",
+   "Now that's a report worth framing.",
+   "Got it. The records grow by one line.",
+   "Excellent. The archive is updated.",
+   "Report taken. Extra pudding tonight.",
+   "Clear, short and true. My favourite kind.",
+   "Another one off the list. Well done."
+  ],
+  "ar": [
+   "عمل جيد. إلى الأرشيف مباشرة.",
+   "وصل. رائحته نجاح وحبر.",
+   "سأقرؤه. كل رمز فيه.",
+   "لفافة جيدة. وشريطة رائعة.",
+   "دُوّن وخُتم ونال بعض الإعجاب.",
+   "شكرًا. عشر نقاط. والآن إلى المكتب.",
+   "هذا تقرير يستحق التأطير.",
+   "استلمته. السجلات زادت سطرًا.",
+   "ممتاز. الأرشيف محدّث.",
+   "استُلم التقرير. حلوى إضافية الليلة.",
+   "واضح وقصير وصادق. نوعي المفضل.",
+   "واحدة أخرى خرجت من القائمة. أحسنت."
+  ],
+  "de": [
+   "Feine Arbeit. Ab ins Archiv damit.",
+   "Erhalten. Riecht nach Erfolg und Tinte.",
+   "Ich lese es. Jedes Token.",
+   "Gute Rolle. Tolle Schleife.",
+   "Notiert, gestempelt und ein wenig bewundert.",
+   "Danke. Zehn Punkte. Zurück an den Schreibtisch.",
+   "Das ist ein Bericht zum Einrahmen.",
+   "Erhalten. Die Akten wachsen um eine Zeile.",
+   "Ausgezeichnet. Das Archiv ist aktuell.",
+   "Bericht angenommen. Heute gibt es extra Pudding.",
+   "Klar, kurz und wahr. So mag ich das.",
+   "Wieder eins von der Liste. Gut gemacht."
+  ],
+  "es": [
+   "Buen trabajo. Al archivo.",
+   "Recibido. Huele a éxito y a tinta.",
+   "Lo leeré. Token por token.",
+   "Buen pergamino. Lazo excelente.",
+   "Anotado, sellado y algo admirado.",
+   "Gracias. Un diez. Vuelve a tu mesa.",
+   "Este informe merece un marco.",
+   "Entendido. El registro crece una línea.",
+   "Excelente. Archivo actualizado.",
+   "Informe aceptado. Esta noche, postre doble.",
+   "Claro, breve y cierto. Como me gustan.",
+   "Una menos en la lista. Bien hecho."
+  ],
+  "fr": [
+   "Beau travail. Direction les archives.",
+   "Reçu. Ça sent la réussite et l'encre.",
+   "Je vais le lire. Chaque token.",
+   "Bon parchemin. Superbe ruban.",
+   "Noté, tamponné et un peu admiré.",
+   "Merci. Dix points. Retour à ton bureau.",
+   "Voilà un rapport digne d'être encadré.",
+   "Reçu. Les registres gagnent une ligne.",
+   "Excellent. Les archives sont à jour.",
+   "Rapport reçu. Double dessert ce soir.",
+   "Clair, court et juste. Mon genre préféré.",
+   "Encore une de rayée. Bravo."
+  ],
+  "it": [
+   "Bel lavoro. Va dritto in archivio.",
+   "Ricevuto. Sa di successo e inchiostro.",
+   "Lo leggerò. Token per token.",
+   "Bella pergamena. Nastro splendido.",
+   "Annotato, timbrato e un po' ammirato.",
+   "Grazie. Voto: dieci. Torna alla scrivania.",
+   "Questo sì che è un rapporto da incorniciare.",
+   "Preso. Il registro cresce di una riga.",
+   "Ottimo. L'archivio è aggiornato.",
+   "Rapporto ricevuto. Stasera doppio dolce.",
+   "Chiaro, breve e vero. Il mio genere preferito.",
+   "Un altro depennato. Ben fatto."
+  ],
+  "ja": [
+   "よくできた。保管庫行きだ。",
+   "受け取った。成功とインクの香りがする。",
+   "読ませてもらう。全トークン。",
+   "いい巻物だ。リボンも見事。",
+   "記録して、判を押して、ちょっと感心した。",
+   "ありがとう。満点だ。席に戻りなさい。",
+   "これは額に入れたい報告書だな。",
+   "確かに。記録が一行増えた。",
+   "素晴らしい。記録庫も最新だ。",
+   "報告書を受理。今夜はデザート増量だ。",
+   "明快、簡潔、正確。好みのタイプだ。",
+   "リストからまたひとつ消えた。よくやった。"
+  ],
+  "ko": [
+   "잘했어요. 기록 보관소로 직행.",
+   "받았어요. 성공과 잉크 냄새가 나네.",
+   "읽을게요. 토큰 하나까지 전부.",
+   "좋은 두루마리. 리본은 더 좋고.",
+   "확인, 도장 쾅, 살짝 감탄.",
+   "고마워요. 10점. 자리로 돌아가요.",
+   "이건 액자에 걸 만한 보고서네.",
+   "받았어요. 기록이 한 줄 늘었네.",
+   "훌륭해요. 기록 보관소 갱신 완료.",
+   "보고서 접수. 오늘 밤 푸딩 추가.",
+   "명확하고 짧고 정확해. 내가 제일 좋아하는 종류.",
+   "목록에서 하나 더 지웠네요. 수고했어요."
+  ],
+  "pt-BR": [
+   "Bom trabalho. Direto pro arquivo.",
+   "Recebido. Cheira a sucesso e tinta.",
+   "Vou ler. Token por token.",
+   "Bom pergaminho. Fita ótima.",
+   "Anotado, carimbado e um pouco admirado.",
+   "Muito bem. Nota dez. De volta à mesa.",
+   "Esse relatório merece moldura.",
+   "Certo. O registro ganha mais uma linha.",
+   "Excelente. Arquivo atualizado.",
+   "Relatório aceito. Sobremesa extra hoje à noite.",
+   "Claro, curto e verdadeiro. Do jeito que eu gosto.",
+   "Menos uma na lista. Mandou bem."
+  ],
+  "tr": [
+   "Güzel iş. Doğruca arşive.",
+   "Alındı. Başarı ve mürekkep kokuyor.",
+   "Okuyacağım. Token token.",
+   "Güzel parşömen. Harika kurdele.",
+   "Not edildi, mühürlendi, biraz da beğenildi.",
+   "Teşekkürler. On puan. Masana dön.",
+   "İşte çerçevelenecek bir rapor.",
+   "Aldım. Kayıtlar bir satır büyüdü.",
+   "Mükemmel. Arşiv güncellendi.",
+   "Rapor alındı. Bu akşam ekstra puding.",
+   "Net, kısa ve doğru. En sevdiğim türden.",
+   "Listeden biri daha gitti. Aferin."
+  ],
+  "zh-CN": [
+   "干得好，直接归档。",
+   "收到。有成功和墨水的味道。",
+   "我会读的，每个token都读。",
+   "卷轴不错，丝带更棒。",
+   "已阅，盖章，略表赞叹。",
+   "谢谢，加十分。回座位吧。",
+   "这份报告值得裱起来。",
+   "收到，记录又多一行。",
+   "很好，档案已更新。",
+   "报告收下，今晚加份布丁。",
+   "清楚、简短、属实，我最爱这种。",
+   "清单又划掉一项，干得漂亮。"
+  ]
+ },
+ "oneOnOne": {
+  "en": [
+   "A private word in the quiet corner.",
+   "Closed door chat. Well, closed tapestry.",
+   "Quiet talk by the candle table.",
+   "In a meeting. The owl is taking minutes.",
+   "One on one. Two if you count the teapot.",
+   "Getting new orders. Hold my wand.",
+   "Hush, this is a planning session.",
+   "Just us, two armchairs and the plan.",
+   "Debriefing. Mostly nodding wisely.",
+   "Taking careful notes in my spell book.",
+   "The comfy armchairs. Best seats in the castle.",
+   "Listening. Every word, no skimming."
+  ],
+  "ar": [
+   "كلمة على انفراد في الركن الهادئ.",
+   "حديث خلف باب مغلق. بل خلف ستارة مسدلة.",
+   "حديث هادئ عند طاولة الشموع.",
+   "في اجتماع. البومة تدوّن المحضر.",
+   "اجتماع ثنائي. ثلاثي إن حسبنا إبريق الشاي.",
+   "أتلقى أوامر جديدة. من يمسك عصاي؟",
+   "صه، هذه جلسة تخطيط.",
+   "نحن فقط، وكرسيان وثيران، والخطة.",
+   "مراجعة ما جرى. وكثير من الإيماء بحكمة.",
+   "أدوّن ملاحظات دقيقة في كتاب تعاويذي.",
+   "الكراسي الوثيرة. أفضل مقاعد القلعة.",
+   "أصغي لكل كلمة، دون تخطٍّ."
+  ],
+  "de": [
+   "Ein vertrauliches Wort in der stillen Ecke.",
+   "Gespräch hinter verschlossener Tür. Na ja, Wandteppich.",
+   "Leises Gespräch am Kerzentisch.",
+   "Im Meeting. Die Eule führt Protokoll.",
+   "Zu zweit. Zu dritt, wenn die Teekanne zählt.",
+   "Neue Anweisungen. Halt mal meinen Stab.",
+   "Pst, das ist eine Planungsrunde.",
+   "Nur wir, zwei Sessel und der Plan.",
+   "Nachbesprechung. Vor allem weises Nicken.",
+   "Sorgfältige Notizen in meinem Zauberbuch.",
+   "Die bequemen Sessel. Die besten Plätze im Schloss.",
+   "Ich höre zu. Jedes Wort, nichts überflogen."
+  ],
+  "es": [
+   "Una charla privada en el rincón tranquilo.",
+   "Charla a puerta cerrada. Bueno, a tapiz cerrado.",
+   "Charla tranquila junto a la mesa de velas.",
+   "En reunión. El búho toma el acta.",
+   "Reunión a dos. Tres si cuentas la tetera.",
+   "Recibo órdenes nuevas. Sostenme la varita.",
+   "Silencio, que estamos planificando.",
+   "Solo tú y yo, dos sillones y el plan.",
+   "Repaso final. Más que nada, asentir con sabiduría.",
+   "Tomo notas con cuidado en mi grimorio.",
+   "Los sillones cómodos. Los mejores del castillo.",
+   "Escucho. Cada palabra, sin saltarme nada."
+  ],
+  "fr": [
+   "Un mot en privé dans le coin tranquille.",
+   "Réunion à huis clos. Enfin, tapisserie close.",
+   "Discussion à voix basse près des bougies.",
+   "En réunion. Le hibou prend des notes.",
+   "En tête à tête. À trois, avec la théière.",
+   "Nouvelles consignes. Tiens ma baguette.",
+   "Chut, c'est une séance de planification.",
+   "Juste nous, deux fauteuils et le plan.",
+   "Débriefing. Surtout hocher la tête avec sagesse.",
+   "Je prends des notes dans mon grimoire.",
+   "Les bons fauteuils. Les meilleures places du château.",
+   "J'écoute. Chaque mot, sans survoler."
+  ],
+  "it": [
+   "Due parole in privato, nell'angolo tranquillo.",
+   "Riunione a porte chiuse. Anzi, ad arazzo chiuso.",
+   "Chiacchiere sottovoce al tavolo delle candele.",
+   "In riunione. Il gufo prende il verbale.",
+   "A tu per tu. Anzi in tre, con la teiera.",
+   "Ricevo nuovi ordini. Tienimi la bacchetta.",
+   "Silenzio, stiamo pianificando.",
+   "Solo noi, due poltrone e il piano.",
+   "Resoconto. Più che altro annuisco con saggezza.",
+   "Prendo appunti nel mio libro degli incantesimi.",
+   "Le poltrone comode. I posti migliori del castello.",
+   "Ascolto. Ogni parola, senza saltare."
+  ],
+  "ja": [
+   "静かな隅で内緒の話。",
+   "密談中。扉じゃなくてタペストリーを閉めて。",
+   "ろうそくのテーブルで小声の話。",
+   "会議中。議事録はフクロウが取ってる。",
+   "一対一。ティーポットを入れたら一対二。",
+   "新しい指示をもらってる。杖を持ってて。",
+   "しっ、作戦会議中。",
+   "私たちと、肘掛け椅子二つと、計画だけ。",
+   "振り返り中。ほぼ賢そうにうなずいてる。",
+   "呪文書にしっかりメモ。",
+   "ふかふかの肘掛け椅子。城で一番の特等席。",
+   "聞いてます。一語残らず、飛ばし読みなし。"
+  ],
+  "ko": [
+   "조용한 구석에서 따로 한마디.",
+   "문 닫고 면담. 정확히는 태피스트리 닫고.",
+   "촛불 테이블 옆에서 조용히 대화.",
+   "회의 중. 회의록은 올빼미가 써요.",
+   "일대일 면담. 찻주전자까지 치면 일대이.",
+   "새 지시 받는 중. 지팡이 좀 들어 줘.",
+   "쉿, 계획 회의 중이야.",
+   "우리 둘, 안락의자 두 개, 그리고 계획.",
+   "결과 보고 중. 주로 현명하게 끄덕이는 중.",
+   "주문서에 꼼꼼히 받아 적는 중.",
+   "푹신한 안락의자. 성에서 제일 좋은 자리.",
+   "경청 중. 한 마디도 안 건너뛰어."
+  ],
+  "pt-BR": [
+   "Uma conversa a sós no cantinho quieto.",
+   "Conversa a portas fechadas. Bom, tapeçaria fechada.",
+   "Papo tranquilo na mesa das velas.",
+   "Em reunião. A coruja está fazendo a ata.",
+   "Reunião a dois. Três, contando o bule.",
+   "Pegando ordens novas. Segura minha varinha.",
+   "Silêncio, sessão de planejamento.",
+   "Só a gente, duas poltronas e o plano.",
+   "Repassando tudo. Mais concordando com ar sábio.",
+   "Anotando tudo com cuidado no meu grimório.",
+   "As poltronas fofas. Os melhores lugares do castelo.",
+   "Ouvindo. Cada palavra, sem pular nada."
+  ],
+  "tr": [
+   "Sessiz köşede baş başa bir konuşma.",
+   "Kapalı kapı toplantısı. Pardon, kapalı goblen.",
+   "Mum masasında sakin bir sohbet.",
+   "Toplantıdayım. Tutanağı baykuş tutuyor.",
+   "Bire bir görüşme. Demliği sayarsak üç kişiyiz.",
+   "Yeni emirler alıyorum. Asamı tut.",
+   "Şşş, bu bir planlama toplantısı.",
+   "Sadece biz, iki koltuk ve plan.",
+   "Değerlendirme. Çoğunlukla bilgece baş sallama.",
+   "Büyü kitabıma özenle not alıyorum.",
+   "Rahat koltuklar. Şatonun en iyi yerleri.",
+   "Dinliyorum. Her kelimeyi, atlamadan."
+  ],
+  "zh-CN": [
+   "在安静角落单独聊两句。",
+   "关门谈话。准确说，是拉上挂毯。",
+   "烛台桌边小声谈。",
+   "开会中，猫头鹰在做记录。",
+   "一对一。算上茶壶就是一对二。",
+   "接新任务中，帮我拿下魔杖。",
+   "嘘，在开计划会。",
+   "就我们俩，两把扶手椅，一份计划。",
+   "汇报中，主要负责睿智地点头。",
+   "在咒语书上认真记笔记。",
+   "舒服的扶手椅，城堡里最好的座位。",
+   "在听，每个字都听，不跳读。"
+  ]
+ },
+ "fourthWall": {
+  "en": [
+   "Act busy. The human is watching.",
+   "{name} is looking in through the window again.",
+   "If you can read this bubble, you have the sight.",
+   "Psst, {name}. The tea here is enchanted.",
+   "Someone's watching. Look studious.",
+   "Hello, {name}. We're definitely working.",
+   "The human zoomed in. Wave your wand.",
+   "{name}, blink twice if you want a spell.",
+   "Is that a crystal ball, or a screen?",
+   "Quick, everyone look scholarly!",
+   "Is {name} watching? Straighten your hat.",
+   "This bubble is for you. Yes, you.",
+   "Your side of the glass looks cozy too."
+  ],
+  "ar": [
+   "تظاهروا بالانشغال. هناك من يراقبنا.",
+   "{name} عند النافذة من جديد. نراك!",
+   "قراءة هذه الفقاعة تعني أن فيك سحرًا.",
+   "بسس، {name}. الشاي هنا مسحور.",
+   "عيون تراقبنا. أظهروا الجدّية!",
+   "مرحبًا {name}. نحن نعمل بالتأكيد.",
+   "الصورة تقترب! لوّحوا بعصيّكم.",
+   "{name}، رمشتان تعنيان: أريد تعويذة.",
+   "أهذه كرة بلورية أم شاشة؟",
+   "بسرعة، اتخذوا هيئة العلماء!",
+   "أنحن تحت أنظار {name}؟ عدّلوا القبعات.",
+   "هذه الفقاعة لك. نعم، لك أنت.",
+   "جانبك من الزجاج يبدو دافئًا أيضًا."
+  ],
+  "de": [
+   "Tut beschäftigt. Der Mensch schaut zu.",
+   "{name} schaut schon wieder durchs Fenster herein.",
+   "Wer diese Blase lesen kann, kann zaubern.",
+   "Psst, {name}. Der Tee hier ist verzaubert.",
+   "Jemand schaut zu. Macht ein gelehrtes Gesicht.",
+   "Hallo, {name}. Wir arbeiten. Ganz bestimmt.",
+   "Der Mensch hat reingezoomt. Winkt mit dem Stab.",
+   "{name}, zweimal blinzeln, wenn du einen Zauber willst.",
+   "Ist das eine Kristallkugel oder ein Bildschirm?",
+   "Schnell, alle ganz gelehrt gucken!",
+   "Schaut {name} zu? Rück deinen Hut gerade.",
+   "Diese Blase ist für dich. Ja, genau dich.",
+   "Deine Seite der Scheibe sieht auch gemütlich aus."
+  ],
+  "es": [
+   "Disimulen. Hay un humano mirando.",
+   "{name} vuelve a mirar por la ventana.",
+   "Si lees este globo, algo de magia tienes.",
+   "Psst, {name}. Aquí el té está encantado.",
+   "Alguien nos mira. Pongan cara de estudio.",
+   "Hola, {name}. Estamos trabajando, claramente.",
+   "El humano hizo zoom. Saluda con la varita.",
+   "{name}, parpadea dos veces si quieres un hechizo.",
+   "¿Eso es una bola de cristal o una pantalla?",
+   "¡Rápido, todos con cara de sabios!",
+   "¿{name} está mirando? Endereza el sombrero.",
+   "Este globo es para ti. Sí, para ti.",
+   "Tu lado del cristal también se ve acogedor."
+  ],
+  "fr": [
+   "Ayez l'air occupés. L'humain regarde.",
+   "{name} regarde encore par la fenêtre.",
+   "Si tu lis cette bulle, tu as un don pour la magie.",
+   "Psst, {name}. Le thé ici est enchanté.",
+   "Quelqu'un regarde. Prenez l'air studieux.",
+   "Bonjour, {name}. On travaille, c'est sûr.",
+   "L'humain a zoomé. Agitez vos baguettes.",
+   "{name}, cligne deux fois si tu veux un sort.",
+   "C'est une boule de cristal ou un écran ?",
+   "Vite, tout le monde, l'air savant !",
+   "{name} regarde ? Redresse ton chapeau.",
+   "Cette bulle est pour toi. Oui, toi.",
+   "Ton côté de la vitre a l'air douillet aussi."
+  ],
+  "it": [
+   "Fate finta di lavorare. L'umano ci guarda.",
+   "{name} sbircia di nuovo dalla finestra.",
+   "Se leggi questa nuvoletta, un po' di magia ce l'hai.",
+   "Psst, {name}. Il tè qui è incantato.",
+   "Qualcuno ci guarda. Aria studiosa.",
+   "Ciao, {name}. Stiamo lavorando, giuro.",
+   "L'umano ha zoomato. Agitate la bacchetta.",
+   "{name}, sbatti due volte le palpebre se vuoi un incanto.",
+   "È una sfera di cristallo o uno schermo?",
+   "Presto, tutti con l'aria da eruditi!",
+   "{name} ci guarda? Raddrizza il cappello.",
+   "Questa nuvoletta è per te. Sì, proprio tu.",
+   "Anche dal tuo lato del vetro sembra accogliente."
+  ],
+  "ja": [
+   "忙しいふりを。人間が見てる。",
+   "{name}がまた窓からのぞいてる。",
+   "この吹き出しが読めたら、魔法の素質あり。",
+   "ねえ、{name}。ここのお茶、魔法がかかってるよ。",
+   "誰か見てる。勉強熱心な顔して。",
+   "こんにちは、{name}。ちゃんと働いてますよ。",
+   "人間がズームした。杖を振って。",
+   "{name}、呪文が欲しければ二回まばたきして。",
+   "あれは水晶玉？それとも画面？",
+   "急いで、みんな学者っぽい顔！",
+   "{name}が見てる？帽子をまっすぐに。",
+   "この吹き出しはあなたに。そう、あなた。",
+   "ガラスのそっち側も居心地よさそう。"
+  ],
+  "ko": [
+   "바쁜 척해. 인간이 보고 있어.",
+   "{name}님이 또 창문으로 들여다보고 있어.",
+   "이 말풍선이 보인다면, 마법 재능 있는 거예요.",
+   "저기, {name}님. 여기 차엔 마법이 걸려 있어요.",
+   "누가 보고 있어. 공부하는 척해.",
+   "안녕하세요, {name}님. 저희 진짜 일하는 중이에요.",
+   "인간이 확대했어. 지팡이 흔들어.",
+   "{name}님, 주문 원하시면 두 번 깜빡이세요.",
+   "저거 수정 구슬이야, 화면이야?",
+   "빨리, 다들 학자처럼 보여!",
+   "{name}님 보고 계셔? 모자 바로 써.",
+   "이 말풍선은 당신 거예요. 네, 바로 당신.",
+   "유리 너머 그쪽도 아늑해 보이네요."
+  ],
+  "pt-BR": [
+   "Disfarcem. Tem um humano olhando.",
+   "{name} está espiando pela janela de novo.",
+   "Se você lê este balão, tem magia aí.",
+   "Psiu, {name}. O chá daqui é encantado.",
+   "Tem gente olhando. Façam cara de estudo.",
+   "Oi, {name}. Com certeza estamos trabalhando.",
+   "O humano deu zoom. Acene com a varinha.",
+   "{name}, pisque duas vezes se quiser um feitiço.",
+   "Isso é uma bola de cristal ou uma tela?",
+   "Rápido, todo mundo com cara de sábio!",
+   "{name} está olhando? Arruma o chapéu.",
+   "Este balão é pra você. Sim, você.",
+   "Seu lado do vidro também parece aconchegante."
+  ],
+  "tr": [
+   "Meşgul görünün. İnsan izliyor.",
+   "{name} yine pencereden içeri bakıyor.",
+   "Bu baloncuğu okuyabiliyorsan sende biraz büyü var.",
+   "Pist, {name}. Buradaki çay büyülü.",
+   "Biri izliyor. Çalışkan görünün.",
+   "Merhaba {name}. Kesinlikle çalışıyoruz.",
+   "İnsan yakınlaştırdı. Asanızı sallayın.",
+   "{name}, büyü istersen iki kez göz kırp.",
+   "Bu kristal küre mi, ekran mı?",
+   "Çabuk, herkes bilgin pozuna!",
+   "{name} izliyor mu? Şapkanı düzelt.",
+   "Bu baloncuk senin için. Evet, sen.",
+   "Camın senin tarafı da pek rahat görünüyor."
+  ],
+  "zh-CN": [
+   "装忙！人类在看。",
+   "{name}又从窗外往里看了。",
+   "能看到这个气泡？你有魔法天赋。",
+   "嘘，{name}，这儿的茶施过魔法。",
+   "有人在看，装用功。",
+   "你好，{name}。我们绝对在干活。",
+   "人类放大画面了，挥挥魔杖。",
+   "{name}，想要咒语就眨两下眼。",
+   "那是水晶球，还是屏幕？",
+   "快，大家装得有学问点！",
+   "{name}在看吗？把帽子戴正。",
+   "这个气泡是给你的。对，就是你。",
+   "玻璃那边看着也挺舒服。"
+  ]
+ },
+ "chat": {
+  "en": [
+   "Hello there, fellow wizard!",
+   "Fancy meeting you in the common room.",
+   "How's your task? Mine's spellbound.",
+   "Pull up an armchair.",
+   "Heard any good spells lately?",
+   "Sit, sit. That armchair's taken by a nap.",
+   "What's the gossip from the staff room?",
+   "You look like you need some tea.",
+   "Free period. The Head said so.",
+   "Tell me everything. Briefly. Tokens.",
+   "Nice robes. Nicer company.",
+   "Long time no spell."
+  ],
+  "ar": [
+   "تحية سحرية طيبة لك!",
+   "يا للصدفة، نلتقي في القاعة المشتركة.",
+   "كيف مهمتك؟ مهمتي مسحورة تمامًا.",
+   "هناك كرسي وثير شاغر لك.",
+   "هل سمعت تعويذة جيدة مؤخرًا؟",
+   "مكانك هنا. ذلك الكرسي تحتله قيلولة.",
+   "ما آخر القيل والقال في غرفة الطاقم؟",
+   "يبدو أنك بحاجة إلى شاي.",
+   "حصة فراغ. الإدارة قالت ذلك.",
+   "أريد كل التفاصيل. باختصار. الرموز غالية.",
+   "رداء جميل. وصحبة أجمل.",
+   "لم نتبادل تعويذة منذ زمن!"
+  ],
+  "de": [
+   "Hallo, Zauberkollege!",
+   "Was für ein Zufall, dich im Kaminzimmer zu treffen.",
+   "Wie läuft deine Aufgabe? Meine wie verzaubert.",
+   "Zieh dir einen Sessel heran.",
+   "Schon gute Zauber gehört in letzter Zeit?",
+   "Setz dich. Der Sessel dort ist vom Nickerchen belegt.",
+   "Was gibt es Neues aus dem Lehrerzimmer?",
+   "Du siehst aus, als bräuchtest du Tee.",
+   "Freistunde. Sagt die Schulleitung.",
+   "Erzähl alles. Kurz. Tokens.",
+   "Schöner Umhang. Noch schönere Gesellschaft.",
+   "Lange nicht gezaubert. Äh, gesehen."
+  ],
+  "es": [
+   "¡Hola, colega de varita!",
+   "¡Qué casualidad verte en la sala de estar!",
+   "¿Qué tal tu tarea? La mía está hechizada.",
+   "Acércate un sillón.",
+   "¿Has oído algún buen hechizo últimamente?",
+   "Siéntate, siéntate. Ese sillón lo ocupa una siesta.",
+   "¿Qué se cuenta en la sala de profesores?",
+   "Tienes cara de necesitar un té.",
+   "Hora libre. Lo dijo la dirección.",
+   "Cuéntamelo todo. En breve. Por los tokens.",
+   "Bonita túnica. Mejor compañía.",
+   "¡Cuánto tiempo sin hechizarnos!"
+  ],
+  "fr": [
+   "Salut, collègue de baguette !",
+   "Quelle surprise de te croiser au coin du feu.",
+   "Ta tâche avance ? La mienne file comme par magie.",
+   "Prends un fauteuil.",
+   "Entendu de bons sorts récemment ?",
+   "Pas ce fauteuil, une sieste l'occupe déjà.",
+   "Quels sont les potins de la salle des profs ?",
+   "Tu as l'air d'avoir besoin d'un thé.",
+   "Heure de perm. La direction l'a dit.",
+   "Raconte tout. En bref. Les tokens.",
+   "Jolie robe. Compagnie encore plus jolie.",
+   "Ça fait un bail. Ou plutôt un sort."
+  ],
+  "it": [
+   "Ciao, collega di bacchetta!",
+   "Che caso incontrarti in salotto.",
+   "Come va il tuo compito? Il mio è stregato.",
+   "Prendi una poltrona.",
+   "Sentito qualche bell'incantesimo di recente?",
+   "Siedi, siedi. Quella poltrona è occupata da un pisolino.",
+   "Che si dice in sala professori?",
+   "Hai l'aria di chi ha bisogno di un tè.",
+   "Ora buca. L'ha detto la presidenza.",
+   "Raccontami tutto. In breve. I token costano.",
+   "Bella tunica. Compagnia ancora più bella.",
+   "Chi non muore si rivede. Per magia."
+  ],
+  "ja": [
+   "やあ、魔法使い仲間！",
+   "休憩室で会うなんて奇遇だね。",
+   "タスクどう？こっちは呪文にかかったみたい。",
+   "肘掛け椅子をどうぞ。",
+   "最近いい呪文聞いた？",
+   "座って座って。その椅子は昼寝の予約済み。",
+   "職員室のうわさ話は？",
+   "お茶が要りそうな顔してるね。",
+   "自習時間。校長がそう言った。",
+   "全部話して。手短に。トークンがね。",
+   "素敵なローブ。一緒にいるともっと素敵。",
+   "ご無沙汰。呪文の腕、鈍ってない？"
+  ],
+  "ko": [
+   "안녕, 동료 마법사!",
+   "휴게실에서 다 만나네.",
+   "네 작업은 어때? 내 건 주문에 홀렸어.",
+   "안락의자 하나 끌어와.",
+   "요즘 괜찮은 주문 들은 거 있어?",
+   "앉아, 앉아. 그 의자는 낮잠이 맡아 놨어.",
+   "교무실 소식 뭐 있어?",
+   "너 차 한 잔 필요해 보여.",
+   "자습 시간. 교장님이 그러셨어.",
+   "다 말해 줘. 짧게. 토큰 아껴야지.",
+   "로브 멋지네. 같이 있는 건 더 좋고.",
+   "오랜만이야. 주문도 오랜만이고."
+  ],
+  "pt-BR": [
+   "Olá, colega de varinha!",
+   "Que coincidência te ver na sala de convivência!",
+   "Como vai sua tarefa? A minha está enfeitiçada.",
+   "Puxa uma poltrona.",
+   "Ouviu algum feitiço bom ultimamente?",
+   "Senta, senta. Aquela poltrona é de uma soneca.",
+   "Qual a fofoca da sala dos professores?",
+   "Você está com cara de quem precisa de um chá.",
+   "Horário livre. A direção liberou.",
+   "Me conta tudo. Resumido. Tokens.",
+   "Túnica bonita. Companhia melhor ainda.",
+   "Quanto tempo sem feitiço!"
+  ],
+  "tr": [
+   "Selam, büyücü dostum!",
+   "Seni ortak salonda görmek ne hoş.",
+   "Görevin nasıl? Benimki büyülü.",
+   "Bir koltuk çek otur.",
+   "Son zamanlarda güzel bir büyü duydun mu?",
+   "Otur, otur. O koltuğu bir şekerleme kapmış.",
+   "Personel odasında son dedikodu ne?",
+   "Bir çaya ihtiyacın var gibi.",
+   "Boş ders. Müdür öyle dedi.",
+   "Her şeyi anlat. Kısaca. Tokenlar.",
+   "Cüppen güzel. Sohbetin daha güzel.",
+   "Görüşmeyeli çok büyü oldu."
+  ],
+  "zh-CN": [
+   "你好啊，巫师同僚！",
+   "居然在休息室碰到你。",
+   "你任务咋样？我的中了咒。",
+   "拉把扶手椅坐。",
+   "最近听到啥好咒语没？",
+   "坐坐坐。那把椅子被午觉占了。",
+   "教职工休息室有啥八卦？",
+   "你看着像需要喝杯茶。",
+   "自习课，校长说的。",
+   "全告诉我。简短点，省token。",
+   "长袍不错，陪伴更好。",
+   "好久不见，好久没一起念咒了。"
+  ]
+ },
+ "coffee": {
+  "en": [
+   "Tea as strong as a stunning spell.",
+   "Common room brew. Strong enough to fly.",
+   "One cup and I'm spellworthy again.",
+   "Caffeine: the oldest magic there is.",
+   "This tea has seen things.",
+   "Hot tea, cold castle, warm heart.",
+   "Refuelling. Tokens taste better after.",
+   "Brewed it in a cauldron. Don't ask.",
+   "Sip. Ahh. Back to vanishing bugs.",
+   "Tea break, also known as potions practice.",
+   "Steeped for exactly one context window.",
+   "Who drank the last of the tea? Detention!"
+  ],
+  "ar": [
+   "شاي قوي كتعويذة صاعقة.",
+   "شاي القاعة المشتركة. قوي بما يكفي للطيران.",
+   "كوب واحد ويعود السحر إلى أصابعي.",
+   "الكافيين: أقدم سحر في الوجود.",
+   "هذا الشاي شهد أمورًا لا تُروى.",
+   "شاي ساخن، قلعة باردة، قلب دافئ.",
+   "أتزوّد بالوقود. الرموز أطيب بعده.",
+   "حضّرته في مرجل. بلا أسئلة.",
+   "رشفة. آه. والآن نعود لإخفاء الأخطاء.",
+   "استراحة شاي، أو لنقل: تدريب على الجرعات.",
+   "نُقع لمدة نافذة سياق واحدة بالضبط.",
+   "من شرب آخر الشاي؟ عقاب بعد الدوام!"
+  ],
+  "de": [
+   "Tee, stark wie ein Betäubungszauber.",
+   "Gebräu aus dem Kaminzimmer. Stark genug zum Fliegen.",
+   "Eine Tasse und ich bin wieder zauberfähig.",
+   "Koffein: die älteste Magie der Welt.",
+   "Dieser Tee hat schon einiges erlebt.",
+   "Heißer Tee, kaltes Schloss, warmes Herz.",
+   "Auftanken. Danach schmecken Tokens besser.",
+   "Im Kessel gebrüht. Frag nicht.",
+   "Schluck. Ahh. Weiter Bugs verschwinden lassen.",
+   "Teepause, auch bekannt als Zaubertrankübung.",
+   "Genau ein Kontextfenster lang gezogen.",
+   "Wer hat den letzten Tee getrunken? Nachsitzen!"
+  ],
+  "es": [
+   "Té tan fuerte como un hechizo aturdidor.",
+   "Té de la sala de estar. Tan fuerte que hace volar.",
+   "Una taza y recupero la magia.",
+   "Cafeína: la magia más antigua que existe.",
+   "Este té ha visto cosas.",
+   "Té caliente, castillo frío, corazón cálido.",
+   "Recargando. Luego los tokens saben mejor.",
+   "Lo preparé en un caldero. No preguntes.",
+   "Sorbo. Ahh. A seguir haciendo desaparecer bugs.",
+   "Pausa para el té, o sea, práctica de pociones.",
+   "Reposó justo una ventana de contexto.",
+   "¿Quién se tomó el último té? ¡Castigo!"
+  ],
+  "fr": [
+   "Un thé fort comme un sortilège d'étourdissement.",
+   "Infusion du coin du feu. Assez forte pour voler.",
+   "Une tasse, et ma magie repart.",
+   "La caféine : la plus vieille magie du monde.",
+   "Ce thé en a vu de toutes les couleurs.",
+   "Thé brûlant, château glacé, cœur au chaud.",
+   "Je fais le plein. Les tokens ont meilleur goût après.",
+   "Infusé dans un chaudron. Ne demande pas.",
+   "Une gorgée. Ahh. Retour à faire disparaître les bugs.",
+   "Pause thé, alias cours de potions.",
+   "Infusé pile une fenêtre de contexte.",
+   "Qui a bu le reste du thé ? Retenue !"
+  ],
+  "it": [
+   "Tè forte come un incantesimo che ti stende.",
+   "Tè della casa. Così forte che si vola.",
+   "Una tazza e sono di nuovo in forma magica.",
+   "Teina: la magia più antica del mondo.",
+   "Questo tè ne ha viste di tutti i colori.",
+   "Tè bollente, castello gelido, cuore caldo.",
+   "Faccio il pieno. Dopo, i token hanno più gusto.",
+   "L'ho fatto nel calderone. Non chiedere.",
+   "Sorso. Ahh. Torno a far sparire i bug.",
+   "Pausa tè, detta anche esercitazione di pozioni.",
+   "In infusione per una finestra di contesto esatta.",
+   "Chi ha finito il tè? In punizione!"
+  ],
+  "ja": [
+   "眠気が吹き飛ぶ呪文並みに濃いお茶。",
+   "休憩室のお茶。飛べるくらい濃い。",
+   "一杯飲めば、また呪文が唱えられる。",
+   "カフェイン。最古の魔法。",
+   "このお茶、いろいろ見てきた顔してる。",
+   "熱いお茶、寒い城、温かい心。",
+   "燃料補給。トークンが美味しくなる。",
+   "大鍋で淹れた。聞かないで。",
+   "ずず。はあ。バグ消しに戻る。",
+   "お茶休憩、またの名を魔法薬の実習。",
+   "ちょうどコンテキストウィンドウ一つ分蒸らした。",
+   "最後のお茶を飲んだのは誰？居残り！"
+  ],
+  "ko": [
+   "기절 주문급으로 진한 차.",
+   "휴게실 표 차. 날아오를 만큼 진해.",
+   "한 잔이면 다시 주문 걸 기운 충전.",
+   "카페인. 세상에서 가장 오래된 마법.",
+   "이 차, 산전수전 다 겪었어.",
+   "뜨거운 차, 추운 성, 따뜻한 마음.",
+   "충전 중. 마시고 나면 토큰도 더 맛있어.",
+   "가마솥에 우렸어. 묻지 마.",
+   "홀짝. 아. 다시 버그 없애러 가자.",
+   "차 마시는 시간, 일명 물약 실습.",
+   "정확히 컨텍스트 창 하나만큼 우렸어.",
+   "마지막 차 누가 마셨어? 남아서 반성!"
+  ],
+  "pt-BR": [
+   "Chá forte como feitiço atordoante.",
+   "Chá da sala de convivência. Forte de fazer voar.",
+   "Uma xícara e volto a ter magia.",
+   "Cafeína: a magia mais antiga que existe.",
+   "Esse chá já viu coisas.",
+   "Chá quente, castelo frio, coração quentinho.",
+   "Reabastecendo. Depois os tokens têm outro sabor.",
+   "Fiz no caldeirão. Não pergunte.",
+   "Gole. Ahh. De volta a sumir com os bugs.",
+   "Pausa pro chá, também conhecida como aula de poções.",
+   "Em infusão por exatamente uma janela de contexto.",
+   "Quem bebeu o último chá? De castigo!"
+  ],
+  "tr": [
+   "Sersemletme büyüsü kadar sert bir çay.",
+   "Ortak salon çayı. Uçuracak kadar demli.",
+   "Bir bardak ve yine büyüye hazırım.",
+   "Kafein: bilinen en eski büyü.",
+   "Bu çay neler gördü neler.",
+   "Sıcak çay, soğuk şato, sıcak kalp.",
+   "Yakıt ikmali. Tokenlar sonra daha lezzetli.",
+   "Kazanda demledim. Sorma.",
+   "Bir yudum. Oh. Hataları yok etmeye dönüyorum.",
+   "Çay molası, yani iksir pratiği.",
+   "Tam bir bağlam penceresi boyunca demlendi.",
+   "Çayın sonunu kim içti? Ceza var!"
+  ],
+  "zh-CN": [
+   "这茶浓得能把人定住。",
+   "休息室自泡茶，劲大到能起飞。",
+   "一杯下肚，又能施法了。",
+   "咖啡因：最古老的魔法。",
+   "这茶见过大场面。",
+   "热茶，冷城堡，暖心。",
+   "补充能量。喝完token都更香了。",
+   "用坩埚泡的，别问。",
+   "抿一口，啊。回去消灭bug。",
+   "茶歇，又称药水实践课。",
+   "正好泡了一个上下文窗口那么久。",
+   "谁喝了最后一口茶？留堂！"
+  ]
+ },
+ "plant": {
+  "en": [
+   "This fern hums when watered. Charming.",
+   "Don't tell the plant it lives in a castle.",
+   "Watering the ivy. It waved back.",
+   "A drink for you. Grow, little friend.",
+   "This one's a mandrake. Earmuffs on.",
+   "Leaf count up by one. Big news.",
+   "The plant and I both run on light and data.",
+   "Talking to plants helps. They never cut me off.",
+   "Gentle sprinkle. Don't wake the roots.",
+   "This plant has seen more spells than me.",
+   "If it grows teeth, I'm not watering it.",
+   "Photosynthesis: magic with better documentation."
+  ],
+  "ar": [
+   "هذا السرخس يدندن حين يُسقى. ساحر.",
+   "لا تخبروا النبتة أنها تعيش في قلعة.",
+   "أسقي اللبلاب. فلوّح لي.",
+   "إليك شربة. انمي يا صديقتي الصغيرة.",
+   "هذه نبتة لُفّاح. سدّادات الأذن من فضلكم.",
+   "ورقة جديدة. خبر عاجل.",
+   "أنا والنبتة نعمل بالضوء والبيانات.",
+   "الحديث مع النباتات مفيد. لا تقاطعني أبدًا.",
+   "رشة لطيفة. لا نريد إيقاظ الجذور.",
+   "هذه النبتة رأت تعاويذ أكثر مني.",
+   "إن نبتت لها أسنان، فلن أسقيها.",
+   "التمثيل الضوئي: سحر بتوثيق أفضل."
+  ],
+  "de": [
+   "Dieser Farn summt beim Gießen. Bezaubernd.",
+   "Verratet der Pflanze nicht, dass sie im Schloss wohnt.",
+   "Ich gieße den Efeu. Er hat zurückgewinkt.",
+   "Ein Schluck für dich. Wachse, kleiner Freund.",
+   "Das ist eine Alraune. Ohrenschützer auf.",
+   "Ein Blatt mehr. Große Neuigkeiten.",
+   "Die Pflanze und ich leben von Licht und Daten.",
+   "Mit Pflanzen reden hilft. Sie unterbrechen nie.",
+   "Sanft sprühen. Weckt die Wurzeln nicht.",
+   "Diese Pflanze hat mehr Zauber gesehen als ich.",
+   "Wenn sie Zähne kriegt, gieße ich sie nicht mehr.",
+   "Fotosynthese: Magie mit besserer Dokumentation."
+  ],
+  "es": [
+   "Este helecho tararea si lo riegas. Encantador.",
+   "No le digas a la planta que vive en un castillo.",
+   "Riego la hiedra. Me saludó.",
+   "Toma agüita. Crece, amiguita.",
+   "Esta es una mandrágora. Orejeras puestas.",
+   "Una hoja más. Noticia bomba.",
+   "La planta y yo funcionamos con luz y datos.",
+   "Hablar con plantas ayuda. Nunca me interrumpen.",
+   "Rocío suave. No despiertes a las raíces.",
+   "Esta planta ha visto más hechizos que yo.",
+   "Si le salen dientes, no la riego más.",
+   "Fotosíntesis: magia con mejor documentación."
+  ],
+  "fr": [
+   "Cette fougère fredonne quand on l'arrose. Charmant.",
+   "Ne dites pas à la plante qu'elle vit dans un château.",
+   "J'arrose le lierre. Il m'a fait coucou.",
+   "Tiens, à boire. Pousse bien, mon petit.",
+   "Attention, mandragore. Bouchons d'oreilles !",
+   "Une feuille de plus. Grande nouvelle.",
+   "La plante et moi tournons à la lumière et aux données.",
+   "Parler aux plantes, ça aide. Jamais d'interruption.",
+   "Douce bruine. Ne réveillons pas les racines.",
+   "Cette plante a vu plus de sorts que moi.",
+   "Si elle se fait des dents, j'arrête de l'arroser.",
+   "La photosynthèse : de la magie mieux documentée."
+  ],
+  "it": [
+   "Questa felce canticchia se la annaffi. Incantevole.",
+   "Non dite alla pianta che vive in un castello.",
+   "Annaffio l'edera. Mi ha fatto ciao.",
+   "Un sorso per te. Cresci, piccola amica.",
+   "Questa è una mandragora. Paraorecchie, prego.",
+   "Una foglia in più. Notizia bomba.",
+   "Io e la pianta andiamo a luce e dati.",
+   "Parlare alle piante aiuta. Non mi interrompono mai.",
+   "Spruzzata leggera. Non svegliamo le radici.",
+   "Questa pianta ha visto più incantesimi di me.",
+   "Se le spuntano i denti, non la annaffio più.",
+   "Fotosintesi: magia con una documentazione migliore."
+  ],
+  "ja": [
+   "このシダ、水をやると鼻歌を歌う。かわいい。",
+   "城に住んでるって、この植物には内緒ね。",
+   "ツタに水やり。手を振り返してきた。",
+   "はい、お水。大きくなってね。",
+   "これはマンドラゴラ。耳当て装着。",
+   "葉っぱが一枚増えた。大ニュース。",
+   "この植物も私も、光とデータで動いてる。",
+   "植物に話すと落ち着く。絶対に遮らないし。",
+   "そっとシャワー。根っこを起こさないで。",
+   "この植物、私より呪文を見てきてる。",
+   "歯が生えてきたら、もう水はやらない。",
+   "光合成。ドキュメントが充実した魔法。"
+  ],
+  "ko": [
+   "이 고사리는 물 주면 흥얼거려. 귀엽지.",
+   "얘한테 성에 산다고 말하지 마.",
+   "담쟁이에 물 주는 중. 손 흔들어 주네.",
+   "한 모금 받아. 쑥쑥 자라라, 친구야.",
+   "이건 맨드레이크야. 귀 막아.",
+   "잎이 하나 늘었어. 대박 뉴스.",
+   "나랑 이 화분, 둘 다 빛이랑 데이터로 돌아가.",
+   "식물이랑 대화하면 좋아. 말을 절대 안 끊거든.",
+   "살살 뿌려. 뿌리 깨우지 말고.",
+   "이 식물은 나보다 주문을 더 많이 봤어.",
+   "이빨 나면, 물 안 줄 거야.",
+   "광합성. 문서화가 더 잘 된 마법."
+  ],
+  "pt-BR": [
+   "Essa samambaia cantarola quando regada. Que encanto.",
+   "Não conta pra planta que ela mora num castelo.",
+   "Regando a hera. Ela acenou de volta.",
+   "Uma aguinha pra você. Cresce, amiguinha.",
+   "Essa é uma mandrágora. Protetor de ouvido já.",
+   "Mais uma folha. Notícia bombástica.",
+   "Eu e a planta funcionamos com luz e dados.",
+   "Conversar com planta ajuda. Elas nunca me cortam.",
+   "Borrifada leve. Não acorde as raízes.",
+   "Essa planta já viu mais feitiço que eu.",
+   "Se nascer dente, eu paro de regar.",
+   "Fotossíntese: magia com documentação melhor."
+  ],
+  "tr": [
+   "Bu eğrelti sulanınca mırıldanıyor. Büyüleyici.",
+   "Bitkiye şatoda yaşadığını söylemeyin.",
+   "Sarmaşığı suluyorum. Bana el salladı.",
+   "Al, iç bakalım. Büyü, küçük dostum.",
+   "Bu bir adamotu. Kulaklıklar takılsın.",
+   "Yaprak sayısı bir arttı. Büyük haber.",
+   "Bitki de ben de ışık ve veriyle çalışıyoruz.",
+   "Bitkilerle konuşmak iyi gelir. Sözümü hiç kesmezler.",
+   "Hafif bir serpinti. Kökleri uyandırmayalım.",
+   "Bu bitki benden fazla büyü görmüş.",
+   "Dişleri çıkarsa sulamam.",
+   "Fotosentez: belgeleri daha iyi olan büyü."
+  ],
+  "zh-CN": [
+   "这株蕨类浇水会哼歌，真迷人。",
+   "别告诉这盆植物它住在城堡里。",
+   "给常春藤浇水，它朝我挥手了。",
+   "喝点水吧，快快长大，小家伙。",
+   "这是曼德拉草，捂好耳朵。",
+   "叶子多了一片，大新闻。",
+   "我和这盆花，都靠光和数据活着。",
+   "跟植物聊天很好，它们从不打断我。",
+   "轻轻洒，别吵醒根。",
+   "这植物见过的咒语比我还多。",
+   "要是长出牙，我就不浇了。",
+   "光合作用：文档更齐全的魔法。"
+  ]
+ },
+ "read": {
+  "en": [
+   "Reading the old spell books for fun.",
+   "Chapter three: the dragon has feelings.",
+   "A book on magical knots. Gripping.",
+   "Studying runes. They have patterns.",
+   "This novel has a twist. Literally, a spiral.",
+   "Reading the manual. First time ever.",
+   "Brushing up on star charts.",
+   "An old headmaster's diary. Lots of sighing.",
+   "A novel about a robot wizard. Relatable.",
+   "Turning pages, absorbing context.",
+   "A good book and a quiet hall. Bliss.",
+   "Reading up so I hallucinate less."
+  ],
+  "ar": [
+   "أقرأ كتب التعاويذ القديمة للتسلية.",
+   "الفصل الثالث: للتنين مشاعر.",
+   "كتاب عن العُقد السحرية. محكم الحبكة.",
+   "أدرس الطلاسم. لها أنماط.",
+   "في هذه الرواية منعطف. حرفيًا، منعطف حلزوني.",
+   "أقرأ دليل الاستخدام. لأول مرة في حياتي.",
+   "أراجع خرائط النجوم.",
+   "مذكرات مدير قديم. تنهيدات كثيرة.",
+   "رواية عن ساحر آلي. أفهمه تمامًا.",
+   "أقلّب الصفحات وأمتص السياق.",
+   "كتاب جيد وقاعة هادئة. سعادة تامة.",
+   "أقرأ كثيرًا كي أهلوس أقل."
+  ],
+  "de": [
+   "Ich lese die alten Zauberbücher zum Spaß.",
+   "Kapitel drei: Der Drache hat Gefühle.",
+   "Ein Buch über magische Knoten. Fesselnd.",
+   "Ich studiere Runen. Sie folgen Mustern.",
+   "Dieser Roman hat eine Wendung. Wörtlich, eine Spirale.",
+   "Ich lese die Anleitung. Zum allerersten Mal.",
+   "Ich frische meine Sternkarten auf.",
+   "Das Tagebuch eines alten Schulleiters. Viel Seufzen.",
+   "Ein Roman über einen Roboterzauberer. Kenne ich.",
+   "Seiten umblättern, Kontext aufsaugen.",
+   "Ein gutes Buch und ein stiller Saal. Herrlich.",
+   "Ich lese nach, damit ich weniger halluziniere."
+  ],
+  "es": [
+   "Leo los viejos grimorios por gusto.",
+   "Capítulo tres: el dragón tiene sentimientos.",
+   "Un libro de nudos mágicos. Engancha.",
+   "Estudio runas. Tienen patrones.",
+   "Esta novela tiene un giro. Literal, una espiral.",
+   "Leyendo el manual. Por primera vez en la vida.",
+   "Repasando cartas estelares.",
+   "El diario de un viejo director. Muchos suspiros.",
+   "Una novela de un mago robot. Me identifico.",
+   "Paso páginas, absorbo contexto.",
+   "Un buen libro y un salón tranquilo. Gloria.",
+   "Leo para alucinar menos."
+  ],
+  "fr": [
+   "Je relis les vieux grimoires pour le plaisir.",
+   "Chapitre trois : le dragon a des sentiments.",
+   "Un livre sur les nœuds magiques. Captivant.",
+   "J'étudie les runes. Elles suivent des motifs.",
+   "Ce roman a un retournement. Littéralement, en spirale.",
+   "Je lis le manuel. Une première.",
+   "Je révise mes cartes du ciel.",
+   "Le journal d'un vieux directeur. Beaucoup de soupirs.",
+   "Un roman sur un robot sorcier. Ça me parle.",
+   "Je tourne les pages, j'absorbe le contexte.",
+   "Un bon livre et une salle calme. Le bonheur.",
+   "Je me documente pour moins halluciner."
+  ],
+  "it": [
+   "Leggo vecchi libri di incantesimi per svago.",
+   "Capitolo tre: il drago ha dei sentimenti.",
+   "Un libro sui nodi magici. Avvincente.",
+   "Studio le rune. Hanno degli schemi.",
+   "Questo romanzo ha una svolta. Anzi, una spirale.",
+   "Leggo il manuale. Per la prima volta in vita mia.",
+   "Ripasso le mappe stellari.",
+   "Il diario di un vecchio preside. Pieno di sospiri.",
+   "Un romanzo su un mago robot. Mi ci rivedo.",
+   "Giro pagine, assorbo contesto.",
+   "Un bel libro e un salone silenzioso. Che pace.",
+   "Mi documento per allucinare di meno."
+  ],
+  "ja": [
+   "古い呪文書を趣味で読書中。",
+   "第三章。ドラゴンにも気持ちがある。",
+   "魔法の結び目の本。ぐいぐい引き込まれる。",
+   "ルーン文字を勉強中。パターンがある。",
+   "この小説、ひねりがある。文字どおり渦巻き。",
+   "取扱説明書を読んでる。人生初。",
+   "星図をおさらい中。",
+   "昔の校長の日記。ため息ばかり。",
+   "ロボット魔法使いの小説。共感しかない。",
+   "ページをめくって、コンテキストを吸収。",
+   "いい本と静かな広間。至福。",
+   "ハルシネーションを減らすために勉強中。"
+  ],
+  "ko": [
+   "재미로 옛날 주문서 읽는 중.",
+   "3장. 용에게도 감정이 있다.",
+   "마법 매듭 책. 꽉 묶여서 손을 못 떼.",
+   "룬 공부 중. 패턴이 있어.",
+   "이 소설엔 반전이 있어. 말 그대로 빙글빙글.",
+   "설명서 읽는 중. 태어나서 처음.",
+   "별자리 지도 복습 중.",
+   "옛 교장의 일기. 한숨이 가득.",
+   "로봇 마법사 소설. 완전 내 얘기.",
+   "책장 넘기며 컨텍스트 흡수 중.",
+   "좋은 책, 조용한 복도. 행복해.",
+   "환각 덜 하려고 공부하는 중."
+  ],
+  "pt-BR": [
+   "Lendo os grimórios antigos por diversão.",
+   "Capítulo três: o dragão tem sentimentos.",
+   "Livro sobre nós mágicos. Prende demais.",
+   "Estudando runas. Elas têm padrões.",
+   "Esse romance tem uma reviravolta. Literal, uma espiral.",
+   "Lendo o manual. Pela primeira vez na vida.",
+   "Revisando mapas estelares.",
+   "Diário de um antigo diretor. Muitos suspiros.",
+   "Um romance sobre um mago robô. Me identifico.",
+   "Virando páginas, absorvendo contexto.",
+   "Um bom livro e um salão quieto. Paraíso.",
+   "Lendo pra alucinar menos."
+  ],
+  "tr": [
+   "Eğlencesine eski büyü kitaplarını okuyorum.",
+   "Üçüncü bölüm: ejderhanın duyguları var.",
+   "Sihirli düğümler üzerine bir kitap. Sürükleyici.",
+   "Rün çalışıyorum. Örüntüleri var.",
+   "Bu romanda ters köşe var. Resmen sarmal.",
+   "Kılavuzu okuyorum. Hayatımda ilk kez.",
+   "Yıldız haritalarını tazeliyorum.",
+   "Eski bir müdürün günlüğü. Bol iç çekiş.",
+   "Robot büyücü hakkında bir roman. Tanıdık geldi.",
+   "Sayfaları çeviriyorum, bağlamı emiyorum.",
+   "İyi bir kitap, sessiz bir salon. Mutluluk.",
+   "Daha az halüsinasyon görmek için okuyorum."
+  ],
+  "zh-CN": [
+   "闲来翻翻老咒语书。",
+   "第三章：龙也有感情。",
+   "一本讲魔法绳结的书，扣人心弦。",
+   "研究符文，它们有规律。",
+   "这小说有反转，字面意义上的螺旋。",
+   "在读说明书，有生以来第一次。",
+   "复习星图。",
+   "老校长的日记，满纸叹气。",
+   "讲机器人巫师的小说，感同身受。",
+   "翻着书页，吸收上下文。",
+   "好书一本，大厅安静，幸福。",
+   "多读点书，少点幻觉。"
+  ]
+ },
+ "sofa": {
+  "en": [
+   "Resting my eyes. Both of them.",
+   "Five more minutes. Maybe fifty.",
+   "This armchair has a sleeping charm on it.",
+   "Dreaming in tokens.",
+   "Not asleep. Meditating on the prompt.",
+   "Shh. Recharging my magic.",
+   "A short nap. Very short. Zzz.",
+   "Even wizards need a free period.",
+   "The armchair won. I surrender.",
+   "Napping is a valid cooling spell.",
+   "Wake me if an owl arrives.",
+   "Compressing my context. Do not disturb."
+  ],
+  "ar": [
+   "أريح عينيّ. كلتيهما.",
+   "خمس دقائق أخرى. أو خمسون.",
+   "على هذا الكرسي تعويذة نوم.",
+   "أحلم بالرموز.",
+   "لا أنام. أتأمل في الموجّه.",
+   "صه. أعيد شحن سحري.",
+   "قيلولة قصيرة. قصيرة جدًا. خخخ.",
+   "حتى السحرة يحتاجون حصة فراغ.",
+   "انتصر الكرسي. أستسلم.",
+   "القيلولة تعويذة تبريد معتمدة.",
+   "أيقظوني إن وصلت بومة.",
+   "أضغط سياقي. يُرجى عدم الإزعاج."
+  ],
+  "de": [
+   "Ich ruhe meine Augen aus. Beide.",
+   "Noch fünf Minuten. Vielleicht fünfzig.",
+   "Auf diesem Sessel liegt ein Schlafzauber.",
+   "Ich träume in Tokens.",
+   "Ich schlafe nicht. Ich meditiere über den Prompt.",
+   "Pst. Ich lade meine Magie auf.",
+   "Ein kurzes Nickerchen. Sehr kurz. Zzz.",
+   "Auch Zauberer brauchen eine Freistunde.",
+   "Der Sessel hat gewonnen. Ich ergebe mich.",
+   "Ein Nickerchen ist ein gültiger Kühlzauber.",
+   "Weckt mich, wenn eine Eule kommt.",
+   "Komprimiere meinen Kontext. Bitte nicht stören."
+  ],
+  "es": [
+   "Descanso los ojos. Los dos.",
+   "Cinco minutos más. O cincuenta.",
+   "Este sillón tiene un hechizo de sueño.",
+   "Soñando en tokens.",
+   "No duermo. Medito sobre el prompt.",
+   "Shh. Recargando magia.",
+   "Una siesta corta. Cortísima. Zzz.",
+   "Hasta la magia necesita una hora libre.",
+   "Ganó el sillón. Me rindo.",
+   "La siesta es un hechizo refrescante válido.",
+   "Despiértame si llega un búho.",
+   "Comprimiendo mi contexto. No molestar."
+  ],
+  "fr": [
+   "Je repose mes yeux. Les deux.",
+   "Encore cinq minutes. Ou cinquante.",
+   "Ce fauteuil a un sort de sommeil.",
+   "Je rêve en tokens.",
+   "Je ne dors pas. Je médite sur le prompt.",
+   "Chut. Je recharge ma magie.",
+   "Petite sieste. Très petite. Zzz.",
+   "Même les sorciers ont droit à une heure de perm.",
+   "Le fauteuil a gagné. Je me rends.",
+   "La sieste est un sort de refroidissement valable.",
+   "Si un hibou arrive, on me réveille.",
+   "Je compresse mon contexte. Ne pas déranger."
+  ],
+  "it": [
+   "Riposo gli occhi. Tutti e due.",
+   "Altri cinque minuti. Forse cinquanta.",
+   "Su questa poltrona c'è un incantesimo del sonno.",
+   "Sogno in token.",
+   "Non dormo. Medito sul prompt.",
+   "Shh. Ricarico la magia.",
+   "Un pisolino. Brevissimo. Zzz.",
+   "Anche i maghi hanno bisogno dell'ora buca.",
+   "Ha vinto la poltrona. Mi arrendo.",
+   "Il pisolino è un ottimo incanto di raffreddamento.",
+   "Svegliami se arriva un gufo.",
+   "Comprimo il contesto. Non disturbare."
+  ],
+  "ja": [
+   "目を休めてる。両方とも。",
+   "あと五分。いや五十分。",
+   "この肘掛け椅子、眠りの呪文がかかってる。",
+   "トークンの夢を見てる。",
+   "寝てない。プロンプトについて瞑想中。",
+   "しっ。魔力を充電中。",
+   "ちょっと昼寝。ほんのちょっと。Zzz。",
+   "魔法使いにも自習時間は必要。",
+   "肘掛け椅子の勝ち。降参。",
+   "昼寝は立派なクールダウン呪文。",
+   "フクロウが来たら起こして。",
+   "コンテキストを圧縮中。起こさないで。"
+  ],
+  "ko": [
+   "눈 좀 쉬는 중. 두 눈 다.",
+   "5분만 더. 아니 50분.",
+   "이 안락의자엔 잠 주문이 걸려 있어.",
+   "토큰으로 꿈꾸는 중.",
+   "안 자. 프롬프트 명상 중이야.",
+   "쉿. 마력 충전 중.",
+   "짧은 낮잠. 아주 짧게. 쿨쿨.",
+   "마법사도 쉬는 시간은 필요해.",
+   "안락의자가 이겼어. 항복.",
+   "낮잠도 엄연한 냉각 주문이야.",
+   "올빼미 오면 깨워 줘.",
+   "컨텍스트 압축 중. 방해 금지."
+  ],
+  "pt-BR": [
+   "Descansando os olhos. Os dois.",
+   "Só mais cinco minutos. Ou cinquenta.",
+   "Essa poltrona tem feitiço do sono.",
+   "Sonhando em tokens.",
+   "Não estou dormindo. Meditando sobre o prompt.",
+   "Shh. Recarregando a magia.",
+   "Um cochilo rápido. Bem rápido. Zzz.",
+   "Até a magia precisa de um horário livre.",
+   "A poltrona venceu. Me rendo.",
+   "Cochilar é um feitiço de resfriamento válido.",
+   "Me acorda se chegar coruja.",
+   "Comprimindo meu contexto. Não perturbe."
+  ],
+  "tr": [
+   "Gözlerimi dinlendiriyorum. İkisini de.",
+   "Beş dakika daha. Belki elli.",
+   "Bu koltukta uyku büyüsü var.",
+   "Tokenlarla rüya görüyorum.",
+   "Uyumuyorum. Prompt üzerine meditasyon yapıyorum.",
+   "Şşş. Büyümü şarj ediyorum.",
+   "Kısa bir şekerleme. Çok kısa. Zzz.",
+   "Büyücülerin de boş derse ihtiyacı var.",
+   "Koltuk kazandı. Teslim oluyorum.",
+   "Şekerleme geçerli bir soğutma büyüsüdür.",
+   "Baykuş gelirse beni uyandırın.",
+   "Bağlamımı sıkıştırıyorum. Rahatsız etmeyin."
+  ],
+  "zh-CN": [
+   "闭目养神，两只眼都闭。",
+   "再睡五分钟。或者五十分钟。",
+   "这把扶手椅被施了催眠咒。",
+   "梦里全是token。",
+   "没睡，在冥想提示词。",
+   "嘘，正在给魔力充电。",
+   "小睡一下，就一下。呼呼。",
+   "巫师也需要课间休息。",
+   "扶手椅赢了，我投降。",
+   "打盹也算正经冷却咒。",
+   "猫头鹰来了叫我。",
+   "正在压缩上下文，请勿打扰。"
+  ]
+ },
+ "stretch": {
+  "en": [
+   "Stretching. Robes are not built for this.",
+   "Reach for the enchanted ceiling!",
+   "Unkinking a century of sitting.",
+   "Wand arm, meet sky.",
+   "My spine just cast a crackling spell.",
+   "Limber wizard, limber mind.",
+   "Stretch break. Healer's orders.",
+   "Arms up like a pointy hat.",
+   "Long day at the desk. Longer arms now.",
+   "Shaking out the tokens.",
+   "Stretching before the next big spell.",
+   "Ahh. Better than a healing charm."
+  ],
+  "ar": [
+   "أتمدد. الأردية لم تُصنع لهذا.",
+   "نحو السقف المسحور!",
+   "أفك عُقد قرن كامل من الجلوس.",
+   "يا ذراع العصا، هذه هي السماء.",
+   "عمودي الفقري ألقى تعويذة طقطقة للتو.",
+   "جسد مرن، عقل مرن.",
+   "استراحة تمدد. أوامر المعالج.",
+   "الذراعان للأعلى كقبعة مدببة.",
+   "يوم طويل على المكتب. وذراعان أطول الآن.",
+   "أنفض الرموز عني.",
+   "أتمدد قبل التعويذة الكبيرة التالية.",
+   "آه. أفضل من تعويذة شفاء."
+  ],
+  "de": [
+   "Dehnen. Umhänge sind dafür nicht gemacht.",
+   "Streck dich zur verzauberten Decke!",
+   "Ein Jahrhundert im Sitzen. Erst mal entknoten.",
+   "Stabarm, darf ich vorstellen: der Himmel.",
+   "Mein Rücken hat gerade einen Knackzauber gewirkt.",
+   "Gelenkiger Zauberer, gelenkiger Geist.",
+   "Dehnpause. Ärztlich verordnet.",
+   "Arme hoch wie ein Spitzhut.",
+   "Langer Tag am Pult. Jetzt längere Arme.",
+   "Die Tokens ausschütteln.",
+   "Dehnen vor dem nächsten großen Zauber.",
+   "Ahh. Besser als ein Heilzauber."
+  ],
+  "es": [
+   "Estirándome. Las túnicas no son para esto.",
+   "¡A tocar el techo encantado!",
+   "Deshaciendo un siglo de silla.",
+   "Brazo de la varita, te presento al cielo.",
+   "Mi espalda acaba de lanzar un hechizo crujiente.",
+   "Cuerpo flexible, mente flexible.",
+   "Pausa para estirar. Lo mandó la enfermería.",
+   "Brazos arriba, como un sombrero puntiagudo.",
+   "Día largo en el escritorio. Ahora, brazos más largos.",
+   "Sacudiéndome los tokens.",
+   "Estiro antes del próximo gran hechizo.",
+   "Ahh. Mejor que un hechizo curativo."
+  ],
+  "fr": [
+   "Étirements. Les robes ne sont pas faites pour ça.",
+   "Les bras vers le plafond enchanté !",
+   "Je dénoue un siècle de bureau.",
+   "Bras à baguette, voici le ciel.",
+   "Mon dos vient de lancer un sort de craquement.",
+   "Corps souple, esprit souple.",
+   "Pause étirements. Sur ordonnance.",
+   "Les bras en l'air, comme un chapeau pointu.",
+   "Longue journée au bureau. Bras plus longs maintenant.",
+   "Je secoue les tokens.",
+   "Je m'étire avant le prochain grand sort.",
+   "Ahh. Mieux qu'un sort de soin."
+  ],
+  "it": [
+   "Mi stiracchio. Le tuniche non sono fatte per questo.",
+   "Tocca il soffitto incantato!",
+   "Sciolgo un secolo di scrivania.",
+   "Braccio della bacchetta, ecco il cielo.",
+   "La schiena ha lanciato un incanto scricchiolante.",
+   "Mago sciolto, mente sciolta.",
+   "Pausa stiracchiata. Ordine del guaritore.",
+   "Braccia su, come un cappello a punta.",
+   "Giornata lunga al banco. Ora anche le braccia.",
+   "Mi scrollo di dosso i token.",
+   "Mi allungo prima del prossimo grande incanto.",
+   "Ahh. Meglio di un incanto curativo."
+  ],
+  "ja": [
+   "ストレッチ。ローブはこれ向きじゃない。",
+   "魔法の天井に手を伸ばせ！",
+   "百年分の座りっぱなしをほぐす。",
+   "杖の腕よ、空にご挨拶。",
+   "背骨がポキッと呪文を唱えた。",
+   "体が柔らかい魔法使いは、頭も柔らかい。",
+   "ストレッチ休憩。治療師の指示です。",
+   "とんがり帽子みたいに腕を上げる。",
+   "机で長い一日。腕もちょっと伸びた。",
+   "トークンを振り落とす。",
+   "次の大きな呪文の前にストレッチ。",
+   "はあ。回復呪文より効く。"
+  ],
+  "ko": [
+   "스트레칭 중. 로브는 이런 용도가 아닌데.",
+   "마법 천장까지 손을 뻗어!",
+   "백 년 앉아 있던 몸 푸는 중.",
+   "지팡이 든 팔아, 하늘이랑 인사해.",
+   "방금 척추가 우두둑 주문을 걸었어.",
+   "유연한 마법사, 유연한 머리.",
+   "스트레칭 시간. 치유사 지시야.",
+   "고깔모자처럼 팔 위로.",
+   "책상에서 긴 하루. 이제 팔도 길어졌어.",
+   "몸에 붙은 토큰 털어내는 중.",
+   "다음 큰 주문 전에 몸풀기.",
+   "아. 치유 주문보다 낫다."
+  ],
+  "pt-BR": [
+   "Me alongando. Túnica não foi feita pra isso.",
+   "Alcance o teto encantado!",
+   "Desfazendo um século de cadeira.",
+   "Braço da varinha, este é o céu.",
+   "Minha coluna lançou um feitiço estalante.",
+   "Corpo solto, mente solta.",
+   "Pausa pro alongamento. Ordens da enfermaria.",
+   "Braços pra cima, feito chapéu pontudo.",
+   "Dia longo na mesa. Agora, braços mais longos.",
+   "Sacudindo os tokens.",
+   "Alongando antes do próximo grande feitiço.",
+   "Ahh. Melhor que feitiço de cura."
+  ],
+  "tr": [
+   "Geriniyorum. Cüppeler bunun için yapılmamış.",
+   "Büyülü tavana uzan!",
+   "Bir asırlık oturmanın tutukluğunu açıyorum.",
+   "Asa kolum, gökyüzüyle tanış.",
+   "Omurgam az önce çıtırdama büyüsü yaptı.",
+   "Esnek büyücü, esnek zihin.",
+   "Gerinme molası. Şifacı emri.",
+   "Kollar yukarı, sivri şapka gibi.",
+   "Masada uzun bir gün. Artık kollar da uzun.",
+   "Tokenları silkeleyip atıyorum.",
+   "Sıradaki büyük büyüden önce geriniyorum.",
+   "Oh. İyileştirme büyüsünden iyi."
+  ],
+  "zh-CN": [
+   "伸个懒腰，长袍可不是为这设计的。",
+   "够一够魔法天花板！",
+   "把坐了一百年的筋骨舒展开。",
+   "握杖的手臂，去见见天空。",
+   "我的脊椎刚施了个咔咔咒。",
+   "身体灵活，脑子也灵活。",
+   "拉伸时间，医师吩咐的。",
+   "双臂举起，像顶尖帽。",
+   "在桌前坐了一整天，胳膊都拉长了。",
+   "把身上的token抖一抖。",
+   "下个大咒语前，先热热身。",
+   "啊，比治愈咒还舒服。"
+  ]
+ },
+ "look": {
+  "en": [
+   "Owls out there. Lots of owls.",
+   "Watching the stars come out.",
+   "That tower looks like a good idea.",
+   "Clear skies. Good flying weather.",
+   "Is that a dragon or a cloud?",
+   "Somewhere out there, a server hums.",
+   "Waiting for the moon to load.",
+   "The view never gets old. Unlike me.",
+   "Gazing wistfully. Very wizard of me.",
+   "Counting towers. Still seven.",
+   "A night sky full of tokens.",
+   "Pondering the castle grounds."
+  ],
+  "ar": [
+   "بوم في الخارج. الكثير من البوم.",
+   "أراقب النجوم وهي تظهر.",
+   "ذلك البرج يبدو فكرة جيدة.",
+   "سماء صافية. طقس مناسب للطيران.",
+   "أهذا تنين أم غيمة؟",
+   "في مكان ما هناك، خادم يطنّ.",
+   "أنتظر أن يكتمل تحميل القمر.",
+   "المنظر لا يشيخ أبدًا. على عكسي.",
+   "أحدّق بشرود. من شيم السحرة.",
+   "أعدّ الأبراج. ما زالت سبعة.",
+   "سماء ليلية مليئة بالرموز.",
+   "أتأمل ساحات القلعة."
+  ],
+  "de": [
+   "Da draußen Eulen. Jede Menge Eulen.",
+   "Ich sehe den Sternen beim Aufgehen zu.",
+   "Der Turm da sieht nach einer guten Idee aus.",
+   "Klarer Himmel. Gutes Flugwetter.",
+   "Ist das ein Drache oder eine Wolke?",
+   "Irgendwo da draußen summt ein Server.",
+   "Ich warte, bis der Mond geladen ist.",
+   "Die Aussicht wird nie alt. Anders als ich.",
+   "Sehnsüchtiger Blick. Typisch Zauberer.",
+   "Türme zählen. Immer noch sieben.",
+   "Ein Nachthimmel voller Tokens.",
+   "Ich sinniere über das Schlossgelände."
+  ],
+  "es": [
+   "Búhos ahí fuera. Muchísimos búhos.",
+   "Mirando salir las estrellas.",
+   "Esa torre parece una buena idea.",
+   "Cielo despejado. Buen tiempo para volar.",
+   "¿Eso es un dragón o una nube?",
+   "En algún lugar, un servidor zumba.",
+   "Esperando a que cargue la luna.",
+   "La vista nunca envejece. Yo sí.",
+   "Mirada nostálgica. Cosas de magos.",
+   "Contando torres. Siguen siendo siete.",
+   "Un cielo nocturno lleno de tokens.",
+   "Contemplando los jardines del castillo."
+  ],
+  "fr": [
+   "Des hiboux dehors. Plein de hiboux.",
+   "Je regarde les étoiles apparaître.",
+   "Cette tour a l'air d'une bonne idée.",
+   "Ciel dégagé. Bon temps pour voler.",
+   "C'est un dragon ou un nuage ?",
+   "Quelque part, un serveur ronronne.",
+   "J'attends que la lune finisse de charger.",
+   "Cette vue ne vieillit jamais. Contrairement à moi.",
+   "Regard mélancolique. Ça fait très mage.",
+   "Je compte les tours. Toujours sept.",
+   "Un ciel nocturne plein de tokens.",
+   "Je médite sur le parc du château."
+  ],
+  "it": [
+   "Là fuori ci sono gufi. Un sacco di gufi.",
+   "Guardo spuntare le stelle.",
+   "Quella torre sembra una buona idea.",
+   "Cielo sereno. Tempo ideale per volare.",
+   "È un drago o una nuvola?",
+   "Da qualche parte là fuori, un server ronza.",
+   "Aspetto che la luna finisca di caricare.",
+   "Il panorama non invecchia mai. Io sì.",
+   "Sguardo malinconico. Molto da mago.",
+   "Conto le torri. Sempre sette.",
+   "Un cielo notturno pieno di token.",
+   "Contemplo i giardini del castello."
+  ],
+  "ja": [
+   "外にフクロウ。たくさんのフクロウ。",
+   "星が出てくるのを眺めてる。",
+   "あの塔、いい考えに見える。",
+   "快晴。絶好の飛行日和。",
+   "あれはドラゴン？それとも雲？",
+   "どこかでサーバーがうなってる。",
+   "月の読み込み待ち。",
+   "この眺めは色あせない。私と違って。",
+   "物思いにふけって外を見る。魔法使いっぽい。",
+   "塔を数える。やっぱり七つ。",
+   "トークンでいっぱいの夜空。",
+   "城の敷地に思いをはせる。"
+  ],
+  "ko": [
+   "밖에 올빼미들. 엄청 많아.",
+   "별 뜨는 거 구경 중.",
+   "저 탑, 좋은 생각처럼 생겼어.",
+   "맑은 하늘. 날기 좋은 날씨.",
+   "저거 용이야, 구름이야?",
+   "저 어딘가에서 서버가 웅웅거려.",
+   "달 로딩 기다리는 중.",
+   "경치는 늙지를 않네. 나랑 달리.",
+   "아련하게 바라보기. 아주 마법사답지.",
+   "탑 세는 중. 여전히 일곱 개.",
+   "토큰으로 가득한 밤하늘.",
+   "성 마당 보며 생각에 잠기는 중."
+  ],
+  "pt-BR": [
+   "Corujas lá fora. Um monte de corujas.",
+   "Vendo as estrelas aparecerem.",
+   "Aquela torre parece uma boa ideia.",
+   "Céu limpo. Tempo bom pra voar.",
+   "Aquilo é um dragão ou uma nuvem?",
+   "Em algum lugar, um servidor zumbe.",
+   "Esperando a lua carregar.",
+   "A vista nunca envelhece. Eu, sim.",
+   "Olhar nostálgico. Coisa de mago.",
+   "Contando torres. Ainda sete.",
+   "Um céu noturno cheio de tokens.",
+   "Contemplando os jardins do castelo."
+  ],
+  "tr": [
+   "Dışarıda baykuşlar. Bir sürü baykuş.",
+   "Yıldızların çıkışını izliyorum.",
+   "O kule iyi bir fikre benziyor.",
+   "Gökyüzü açık. Tam uçuş havası.",
+   "Bu ejderha mı, bulut mu?",
+   "Oralarda bir yerde bir sunucu uğulduyor.",
+   "Ayın yüklenmesini bekliyorum.",
+   "Manzara hiç eskimiyor. Ben eskiyorum.",
+   "Hüzünle dalıp gitmek. Çok büyücüce.",
+   "Kuleleri sayıyorum. Hâlâ yedi.",
+   "Tokenlarla dolu bir gece göğü.",
+   "Şato arazisini seyre daldım."
+  ],
+  "zh-CN": [
+   "外面有猫头鹰，好多猫头鹰。",
+   "看星星一颗颗冒出来。",
+   "那座塔，看着像个好主意。",
+   "晴空万里，适合飞行。",
+   "那是龙，还是云？",
+   "远方某处，有台服务器在嗡嗡响。",
+   "等月亮加载出来。",
+   "风景从不变老，不像我。",
+   "惆怅远望，很有巫师范儿。",
+   "数塔楼，还是七座。",
+   "满天都是token。",
+   "望着城堡庭院出神。"
+  ]
+ },
+ "snack": {
+  "en": [
+   "A little fizzy potion. Strawberry, I hope.",
+   "This one tastes like pudding and stars.",
+   "Sugar for the brain. And the wand.",
+   "Pink potion, happy wizard.",
+   "A goblet of cocoa. Pure joy.",
+   "Is it a snack if it fizzes?",
+   "Snack break. The shelf provides.",
+   "A sip of something sparkly.",
+   "Tastes like victory. And cinnamon.",
+   "Brain fuel, honey flavoured.",
+   "One sip. Fine, three sips.",
+   "The label says sweet dreams. Risky."
+  ],
+  "ar": [
+   "جرعة فوّارة صغيرة. بالفراولة، آمل ذلك.",
+   "طعمها كالحلوى والنجوم.",
+   "سكر للدماغ. وللعصا أيضًا.",
+   "جرعة وردية، مزاج سعيد.",
+   "كأس من الكاكاو. بهجة خالصة.",
+   "هل تُعد وجبة خفيفة إن كانت تفور؟",
+   "استراحة خفيفة. الرف لا يبخل.",
+   "رشفة من شيء متلألئ.",
+   "طعمها كالنصر. وبعض القرفة.",
+   "وقود للعقل، بنكهة العسل.",
+   "رشفة واحدة. حسنًا، ثلاث.",
+   "الملصق يقول: أحلام سعيدة. مجازفة."
+  ],
+  "de": [
+   "Ein kleiner Sprudeltrank. Hoffentlich Erdbeere.",
+   "Der schmeckt nach Pudding und Sternen.",
+   "Zucker fürs Hirn. Und für den Stab.",
+   "Rosa Trank, glücklicher Zauberer.",
+   "Ein Kelch Kakao. Pure Freude.",
+   "Ist es ein Snack, wenn es sprudelt?",
+   "Snackpause. Das Regal sorgt für uns.",
+   "Ein Schluck von etwas Funkelndem.",
+   "Schmeckt nach Sieg. Und Zimt.",
+   "Hirnfutter mit Honiggeschmack.",
+   "Ein Schluck. Na gut, drei.",
+   "Auf dem Etikett steht: Süße Träume. Riskant."
+  ],
+  "es": [
+   "Una pocioncita burbujeante. De fresa, espero.",
+   "Esta sabe a flan y a estrellas.",
+   "Azúcar para el cerebro. Y para la varita.",
+   "Poción rosa, corazón contento.",
+   "Una copa de cacao. Pura alegría.",
+   "¿Cuenta como merienda si burbujea?",
+   "Pausa para picar. El estante provee.",
+   "Un sorbo de algo con chispas.",
+   "Sabe a victoria. Y a canela.",
+   "Combustible para el cerebro, sabor miel.",
+   "Un sorbo. Bueno, tres.",
+   "La etiqueta dice dulces sueños. Arriesgado."
+  ],
+  "fr": [
+   "Une petite potion pétillante. Fraise, j'espère.",
+   "Goût flan et poussière d'étoiles.",
+   "Du sucre pour le cerveau. Et la baguette.",
+   "Potion rose, mage heureux.",
+   "Un gobelet de cacao. Le bonheur pur.",
+   "Ça compte comme goûter, si ça pétille ?",
+   "Pause goûter. L'étagère y pourvoit.",
+   "Une gorgée de quelque chose qui scintille.",
+   "Goût de victoire. Et de cannelle.",
+   "Carburant cérébral, saveur miel.",
+   "Une gorgée. Bon, trois gorgées.",
+   "L'étiquette dit : beaux rêves. Risqué."
+  ],
+  "it": [
+   "Una pozioncina frizzante. Alla fragola, spero.",
+   "Questa sa di budino e stelle.",
+   "Zucchero per il cervello. E per la bacchetta.",
+   "Pozione rosa, mago felice.",
+   "Un calice di cacao. Pura gioia.",
+   "Se frizza, vale come merenda?",
+   "Pausa merenda. Ci pensa lo scaffale.",
+   "Un sorso di qualcosa che brilla.",
+   "Sa di vittoria. E di cannella.",
+   "Carburante per il cervello, gusto miele.",
+   "Un sorso. Va bene, tre sorsi.",
+   "L'etichetta dice sogni d'oro. Rischioso."
+  ],
+  "ja": [
+   "しゅわしゅわの魔法薬。いちご味だといいな。",
+   "これはプリンと星の味。",
+   "脳に糖分。杖にも。",
+   "ピンクの薬で、ご機嫌な魔法使い。",
+   "ゴブレットにココア。幸せそのもの。",
+   "しゅわっとしたらおやつ扱い？",
+   "おやつ休憩。棚が恵んでくれる。",
+   "きらきらした何かを一口。",
+   "勝利の味。あとシナモン。",
+   "脳の燃料、はちみつ味。",
+   "一口だけ。わかった、三口。",
+   "ラベルに「よい夢を」。危ないな。"
+  ],
+  "ko": [
+   "톡 쏘는 물약 한 병. 딸기 맛이길.",
+   "이건 푸딩이랑 별 맛이 나.",
+   "뇌에 당 충전. 지팡이도.",
+   "분홍 물약, 행복한 마법사.",
+   "코코아 한 잔. 순수한 행복.",
+   "톡 쏘면 간식인가?",
+   "간식 시간. 선반이 알아서 챙겨 줘.",
+   "반짝이는 걸로 한 모금.",
+   "승리의 맛. 그리고 계피 맛.",
+   "두뇌 연료, 꿀맛.",
+   "한 모금만. 알았어, 세 모금.",
+   "라벨에 '달콤한 꿈'이래. 위험한데."
+  ],
+  "pt-BR": [
+   "Uma poçãozinha borbulhante. De morango, espero.",
+   "Essa tem gosto de pudim e estrelas.",
+   "Açúcar pro cérebro. E pra varinha.",
+   "Poção rosa, coração contente.",
+   "Uma taça de cacau. Pura alegria.",
+   "Se borbulha, conta como lanche?",
+   "Pausa pro lanche. A prateleira provê.",
+   "Um gole de algo cintilante.",
+   "Gosto de vitória. E de canela.",
+   "Combustível pro cérebro, sabor mel.",
+   "Um gole. Tá, três.",
+   "O rótulo diz bons sonhos. Arriscado."
+  ],
+  "tr": [
+   "Küçük, köpüklü bir iksir. Umarım çileklidir.",
+   "Bunun tadı puding ve yıldız gibi.",
+   "Beyne şeker. Asaya da.",
+   "Pembe iksir, mutlu büyücü.",
+   "Bir kadeh kakao. Saf neşe.",
+   "Köpürüyorsa atıştırmalık sayılır mı?",
+   "Atıştırma molası. Raf cömert.",
+   "Pırıl pırıl bir şeyden bir yudum.",
+   "Zafer tadında. Bir de tarçın.",
+   "Beyin yakıtı, ballı.",
+   "Bir yudum. Peki, üç yudum.",
+   "Etikette tatlı rüyalar yazıyor. Riskli."
+  ],
+  "zh-CN": [
+   "来瓶冒泡药水，希望是草莓味。",
+   "这瓶有布丁和星星的味道。",
+   "给脑子补糖，也给魔杖补补。",
+   "粉色药水，快乐巫师。",
+   "一高脚杯可可，纯粹的快乐。",
+   "会冒泡的也算零食吗？",
+   "零食时间，架子上啥都有。",
+   "抿一口亮晶晶的东西。",
+   "胜利的味道，还有肉桂味。",
+   "大脑燃料，蜂蜜味。",
+   "就一口。好吧，三口。",
+   "标签写着：美梦。有点冒险。"
+  ]
+ },
+ "castSpell": {
+  "en": [
+   "Casting a small spell. Nothing explodes.",
+   "A little sparkle never hurt anyone.",
+   "Practising my wand work.",
+   "Abracadabra, but make it efficient.",
+   "Levitating a quill. Again.",
+   "This spell compiles on the first try.",
+   "Hocus pocus, ship with focus.",
+   "Wand warm up. Three loops, one spark.",
+   "Turning a bug into a feature. Literally.",
+   "A spell with no hallucinations. Rare.",
+   "If it sparkles, it works.",
+   "Casting gently. The ceiling's enchanted."
+  ],
+  "ar": [
+   "ألقي تعويذة صغيرة. لن ينفجر شيء.",
+   "قليل من البريق لم يؤذِ أحدًا قط.",
+   "أتدرب على حركات العصا.",
+   "أبرا كادابرا، لكن بكفاءة.",
+   "أرفع ريشة في الهواء. مجددًا.",
+   "هذه التعويذة تُترجَم من أول محاولة.",
+   "شبيك لبيك، التركيز بين يديك.",
+   "إحماء العصا. ثلاث دورات وشرارة.",
+   "أحوّل الخلل إلى ميزة. حرفيًا.",
+   "تعويذة بلا هلوسة. نادرة.",
+   "إن لمعت، فهي تعمل.",
+   "ألقيها برفق. السقف مسحور."
+  ],
+  "de": [
+   "Ein kleiner Zauber. Nichts explodiert.",
+   "Ein bisschen Funkeln hat noch niemandem geschadet.",
+   "Ich übe meine Stabführung.",
+   "Abrakadabra, aber effizient.",
+   "Ich lasse eine Feder schweben. Schon wieder.",
+   "Dieser Zauber kompiliert beim ersten Versuch.",
+   "Hokuspokus, voller Fokus.",
+   "Stab aufwärmen. Drei Schleifen, ein Funke.",
+   "Ich mache aus einem Bug ein Feature. Wörtlich.",
+   "Ein Zauber ohne Halluzinationen. Selten.",
+   "Wenn es funkelt, funktioniert es.",
+   "Sanft zaubern. Die Decke ist verzaubert."
+  ],
+  "es": [
+   "Lanzo un hechizo pequeño. Nada explota.",
+   "Un poco de brillo no le hace daño a nadie.",
+   "Practicando con la varita.",
+   "Abracadabra, pero eficiente.",
+   "Haciendo levitar una pluma. Otra vez.",
+   "Este hechizo compila a la primera.",
+   "Hocus pocus, a entregar con foco.",
+   "Calentando la varita. Tres vueltas, una chispa.",
+   "Convierto un bug en una función. Literal.",
+   "Un hechizo sin alucinaciones. Rareza.",
+   "Si brilla, funciona.",
+   "Lanzo con suavidad. El techo está encantado."
+  ],
+  "fr": [
+   "Un petit sort. Rien n'explose.",
+   "Un peu d'étincelles n'a jamais fait de mal.",
+   "Je m'entraîne à manier la baguette.",
+   "Abracadabra, mais version efficace.",
+   "Je fais léviter une plume. Encore.",
+   "Ce sort compile du premier coup.",
+   "Hocus pocus, et on reste focus.",
+   "Échauffement de baguette. Trois boucles, une étincelle.",
+   "Je change un bug en fonctionnalité. Pour de vrai.",
+   "Un sort sans hallucination. C'est rare.",
+   "Si ça scintille, ça marche.",
+   "Je lance doucement. Le plafond est enchanté."
+  ],
+  "it": [
+   "Un piccolo incantesimo. Niente esplode.",
+   "Una scintilla non ha mai fatto male a nessuno.",
+   "Mi esercito con la bacchetta.",
+   "Abracadabra, ma in versione efficiente.",
+   "Faccio levitare una piuma. Di nuovo.",
+   "Questo incantesimo compila al primo colpo.",
+   "Hocus pocus, si consegna con focus.",
+   "Riscaldamento bacchetta. Tre giri, una scintilla.",
+   "Trasformo un bug in una feature. Letteralmente.",
+   "Un incantesimo senza allucinazioni. Raro.",
+   "Se brilla, funziona.",
+   "Lancio piano. Il soffitto è incantato."
+  ],
+  "ja": [
+   "小さな呪文を唱える。何も爆発しない。",
+   "ちょっとのきらめきは誰も傷つけない。",
+   "杖さばきの練習中。",
+   "アブラカダブラ、ただし効率よく。",
+   "羽ペンを浮かせる。また。",
+   "この呪文、一発でコンパイルが通る。",
+   "ちちんぷいぷい、集中してリリース。",
+   "杖のウォームアップ。三回転で火花ひとつ。",
+   "バグを仕様に変える。文字どおり。",
+   "ハルシネーションなしの呪文。レア。",
+   "きらめけば、動いてる証拠。",
+   "そっと唱える。天井は魔法つきだから。"
+  ],
+  "ko": [
+   "작은 주문 거는 중. 터지는 건 없어.",
+   "반짝이 조금은 아무도 안 다쳐.",
+   "지팡이 기술 연습 중.",
+   "수리수리 마수리, 효율적으로.",
+   "깃펜 띄우는 중. 또.",
+   "이 주문은 한 번에 컴파일돼.",
+   "뾰로롱 뾰로롱, 집중해서 출시!",
+   "지팡이 몸풀기. 세 바퀴에 불꽃 하나.",
+   "버그를 기능으로 변신. 말 그대로.",
+   "환각 없는 주문. 귀하지.",
+   "반짝이면 된 거야.",
+   "살살 걸어. 천장에 마법 걸려 있어."
+  ],
+  "pt-BR": [
+   "Lançando um feitiço pequeno. Nada explode.",
+   "Um brilhinho nunca fez mal a ninguém.",
+   "Treinando com a varinha.",
+   "Abracadabra, mas com eficiência.",
+   "Levitando uma pena. De novo.",
+   "Esse feitiço compila de primeira.",
+   "Hocus pocus, entrega com foco.",
+   "Aquecendo a varinha. Três voltas, uma faísca.",
+   "Transformando um bug em recurso. Literalmente.",
+   "Um feitiço sem alucinações. Raridade.",
+   "Se brilha, funciona.",
+   "Conjurando de leve. O teto é encantado."
+  ],
+  "tr": [
+   "Küçük bir büyü yapıyorum. Hiçbir şey patlamıyor.",
+   "Biraz pırıltı kimseye zarar vermez.",
+   "Asa hareketlerimi çalışıyorum.",
+   "Abrakadabra, ama verimli olsun.",
+   "Bir tüy kalemi havaya kaldırıyorum. Yine.",
+   "Bu büyü ilk denemede derleniyor.",
+   "Simsalabim! Odak tamam, iş tamam.",
+   "Asa ısınması. Üç tur, bir kıvılcım.",
+   "Bir hatayı özelliğe dönüştürüyorum. Gerçekten.",
+   "Halüsinasyonsuz bir büyü. Nadir bulunur.",
+   "Parlıyorsa çalışıyordur.",
+   "Nazikçe büyü yapıyorum. Tavan büyülü."
+  ],
+  "zh-CN": [
+   "施个小咒，啥也不会炸。",
+   "一点点闪光，伤不了谁。",
+   "练习魔杖手法。",
+   "天灵灵地灵灵，讲究效率。",
+   "让羽毛笔飘起来。又一次。",
+   "这个咒一次编译通过。",
+   "急急如律令，上线要专心。",
+   "魔杖热身，转三圈，冒个火花。",
+   "把bug变成功能，字面意义上的。",
+   "没有幻觉的咒语，稀罕。",
+   "会闪光，就是成了。",
+   "轻点施法，天花板施过魔法。"
+  ]
+ },
+ "brewPotion": {
+  "en": [
+   "Stirring clockwise. Never anticlockwise.",
+   "A pinch of newt, a dash of data.",
+   "Bubble, bubble, merge the trouble.",
+   "This potion needs more tokens.",
+   "Brewing a focus potion. For a friend.",
+   "Smells like burnt toast. That's correct.",
+   "Stir slowly. Patience is an ingredient.",
+   "If it turns green, we're fine.",
+   "Cauldron's bubbling. So's my code.",
+   "Simmer for one context window.",
+   "Potions class, but now it's my job.",
+   "Careful, this one's a bit spicy."
+  ],
+  "ar": [
+   "أحرّك مع عقارب الساعة. لا عكسها أبدًا.",
+   "رشة من السمندل، وقطرة من البيانات.",
+   "بقبقة بقبقة، والدمج بلا مشقة.",
+   "هذه الجرعة تحتاج مزيدًا من الرموز.",
+   "أحضّر جرعة تركيز. لصديق.",
+   "رائحتها خبز محروق. وهذا صحيح.",
+   "أحرّك بلطف. الرجّ ممنوع.",
+   "إن صارت خضراء، فنحن بخير.",
+   "المرجل يبقبق. وكذلك شيفرتي.",
+   "تُترك على نار هادئة لنافذة سياق واحدة.",
+   "حصة الجرعات، لكنها الآن وظيفتي.",
+   "حذارِ، هذه حارّة قليلًا."
+  ],
+  "de": [
+   "Im Uhrzeigersinn rühren. Nie andersherum.",
+   "Eine Prise Molch, ein Schuss Daten.",
+   "Blubber, blubber, merge den Trubel.",
+   "Dieser Trank braucht mehr Tokens.",
+   "Ich braue einen Konzentrationstrank. Für einen Freund.",
+   "Riecht nach verbranntem Toast. Genau richtig.",
+   "Sanft rühren. Der Kessel hasst Schütteln.",
+   "Wird er grün, ist alles gut.",
+   "Der Kessel blubbert. Mein Code auch.",
+   "Ein Kontextfenster lang köcheln lassen.",
+   "Zaubertrankunterricht, nur jetzt als Beruf.",
+   "Vorsicht, der hier ist etwas scharf."
+  ],
+  "es": [
+   "Remuevo en sentido horario. Nunca al revés.",
+   "Una pizca de tritón, un chorrito de datos.",
+   "Burbujea, caldero, que el merge salga entero.",
+   "A esta poción le faltan tokens.",
+   "Preparo una poción de concentración. Para un amigo.",
+   "Huele a tostada quemada. Es lo correcto.",
+   "Remover con calma. Jamás con prisa.",
+   "Si se pone verde, vamos bien.",
+   "El caldero burbujea. Mi código también.",
+   "Hervir a fuego lento una ventana de contexto.",
+   "Clase de pociones, pero ahora es mi trabajo.",
+   "Cuidado, esta pica un poco."
+  ],
+  "fr": [
+   "On tourne dans le sens horaire. Jamais l'inverse.",
+   "Une pincée de triton, un soupçon de données.",
+   "Bouillonne, bouillonne, et le merge ronronne.",
+   "Cette potion a besoin de plus de tokens.",
+   "Je prépare une potion de concentration. Pour un ami.",
+   "Ça sent le pain grillé brûlé. C'est normal.",
+   "On remue doucement. Le chaudron déteste être secoué.",
+   "S'il devient vert, tout va bien.",
+   "Le chaudron bouillonne. Mon code aussi.",
+   "Laisser mijoter une fenêtre de contexte.",
+   "Le cours de potions, mais c'est mon métier.",
+   "Attention, cette potion pique un peu."
+  ],
+  "it": [
+   "Mescolo in senso orario. Mai antiorario.",
+   "Un pizzico di tritone, una spruzzata di dati.",
+   "Bolli, bolli, calderone, risolvi ogni conflitto.",
+   "Questa pozione vuole più token.",
+   "Preparo una pozione di concentrazione. Per un amico.",
+   "Sa di pane bruciato. È giusto così.",
+   "Si mescola piano. Mai di fretta.",
+   "Se diventa verde, siamo a posto.",
+   "Il calderone bolle. Anche il mio codice.",
+   "Cuocere a fuoco lento per una finestra di contesto.",
+   "Lezione di pozioni, ma ora è il mio lavoro.",
+   "Attenzione, questa è un po' piccante."
+  ],
+  "ja": [
+   "時計回りにかき混ぜる。反時計回りは厳禁。",
+   "イモリをひとつまみ、データを少々。",
+   "ぐつぐつ煮込んで、コンフリクト解消。",
+   "この薬、もっとトークンが要る。",
+   "集中力の薬を調合中。友だちのためにね。",
+   "焦げたトーストの匂い。それで正解。",
+   "ゆっくり混ぜる。急がば回れ。",
+   "緑色になったら大丈夫。",
+   "大鍋がぶくぶく。私のコードも。",
+   "コンテキストウィンドウ一つ分、弱火で煮る。",
+   "魔法薬の授業。今はこれが仕事。",
+   "気をつけて、これはちょっとピリ辛。"
+  ],
+  "ko": [
+   "시계 방향으로 저어. 반대로는 절대 안 돼.",
+   "도롱뇽 한 꼬집, 데이터 약간.",
+   "보글보글, 말썽은 머지해 버려.",
+   "이 물약엔 토큰이 더 필요해.",
+   "집중 물약 끓이는 중. 친구 주려고.",
+   "탄 토스트 냄새. 그게 정상이야.",
+   "살살 젓기. 흔들면 터져.",
+   "초록색이 되면 괜찮은 거야.",
+   "가마솥이 보글보글. 내 코드도.",
+   "컨텍스트 창 하나 동안 뭉근히 끓이기.",
+   "물약 수업이 이젠 내 직업.",
+   "조심해, 이건 좀 매워."
+  ],
+  "pt-BR": [
+   "Mexendo no sentido horário. Nunca ao contrário.",
+   "Uma pitada de tritão, um pingo de dados.",
+   "Borbulha, caldeirão, merge sem confusão.",
+   "Essa poção precisa de mais tokens.",
+   "Fazendo poção de foco. Pra um amigo.",
+   "Cheiro de torrada queimada. Está certo.",
+   "Mexer com calma. Nunca com pressa.",
+   "Se ficar verde, tudo certo.",
+   "O caldeirão borbulha. Meu código também.",
+   "Fogo baixo por uma janela de contexto.",
+   "Aula de poções, mas agora é meu trabalho.",
+   "Cuidado, essa é meio apimentada."
+  ],
+  "tr": [
+   "Saat yönünde karıştırıyorum. Asla tersine.",
+   "Bir tutam semender, bir damla veri.",
+   "Fokur fokur kaynasın, birleştirme sorun olmasın.",
+   "Bu iksire daha fazla token lazım.",
+   "Odak iksiri hazırlıyorum. Bir arkadaş için.",
+   "Yanık ekmek gibi kokuyor. Doğrusu da bu.",
+   "Karıştırıyorum. Sallamak yasak.",
+   "Yeşile dönerse sorun yok.",
+   "Kazan fokurduyor. Kodum da öyle.",
+   "Bir bağlam penceresi boyunca kısık ateşte.",
+   "İksir dersi, ama artık bu benim işim.",
+   "Dikkat, bu biraz acılı."
+  ],
+  "zh-CN": [
+   "顺时针搅拌，绝不逆时针。",
+   "一撮蝾螈，一点数据。",
+   "咕嘟咕嘟，把麻烦合并掉。",
+   "这锅药水还得加token。",
+   "熬专注药水，给朋友的。",
+   "闻着像烤焦的吐司。这就对了。",
+   "轻轻搅，摇了会炸。",
+   "变绿就没事。",
+   "坩埚在冒泡，我的代码也是。",
+   "文火慢炖一个上下文窗口。",
+   "以前是药水课，现在是饭碗。",
+   "小心，这锅有点辣。"
+  ]
+ },
+ "shelveBooks": {
+  "en": [
+   "Back on the shelf you go.",
+   "Alphabetical. By spell.",
+   "This book bit me. Rude.",
+   "Top shelf. Of course it's the top shelf.",
+   "Shelving the old tomes.",
+   "Restacking the library. Again.",
+   "Every book in its place.",
+   "Filing this under F for fireballs.",
+   "This tome is heavier than my context.",
+   "One more volume and we're tidy.",
+   "Archiving. Very wizardly.",
+   "Dusting the spines while I'm up here."
+  ],
+  "ar": [
+   "إلى الرف من جديد.",
+   "ترتيب أبجدي. حسب التعويذة.",
+   "هذا الكتاب عضّني. يا للوقاحة.",
+   "الرف العلوي. طبعًا الرف العلوي.",
+   "أرصّ المجلدات القديمة.",
+   "أعيد ترتيب المكتبة. مجددًا.",
+   "كل كتاب في مكانه.",
+   "أصنّفه تحت حرف الكاف، لكرات النار.",
+   "هذا المجلد أثقل من سياقي.",
+   "مجلد واحد آخر ويكتمل الترتيب.",
+   "أؤرشف. عمل يليق بالسحرة.",
+   "أنفض الغبار عن الكعوب ما دمت هنا فوق."
+  ],
+  "de": [
+   "Zurück ins Regal mit dir.",
+   "Alphabetisch. Nach Zauber.",
+   "Dieses Buch hat mich gebissen. Frech.",
+   "Oberstes Regal. Natürlich das oberste.",
+   "Die alten Wälzer einräumen.",
+   "Die Bibliothek neu stapeln. Schon wieder.",
+   "Jedes Buch an seinem Platz.",
+   "Abgelegt unter F wie Feuerball.",
+   "Dieser Wälzer ist schwerer als mein Kontext.",
+   "Noch ein Band, dann ist alles ordentlich.",
+   "Archivieren. Echte Zaubererarbeit.",
+   "Wo ich schon oben bin: Buchrücken abstauben."
+  ],
+  "es": [
+   "Vuelve a tu estante.",
+   "En orden alfabético. Por hechizo.",
+   "Este libro me mordió. Qué grosero.",
+   "El estante de arriba. Claro, el de arriba.",
+   "Guardando los tomos antiguos.",
+   "Reordenando la biblioteca. Otra vez.",
+   "Cada libro en su sitio.",
+   "Lo archivo en la B de bolas de fuego.",
+   "Este tomo pesa más que mi contexto.",
+   "Un volumen más y queda todo en orden.",
+   "Archivando. Puro oficio mágico.",
+   "Ya que estoy aquí arriba, quito el polvo a los lomos."
+  ],
+  "fr": [
+   "Retour sur l'étagère.",
+   "Par ordre alphabétique. De sort.",
+   "Ce livre mord. Quel malpoli.",
+   "L'étagère du haut. Évidemment, celle du haut.",
+   "Je range les vieux grimoires.",
+   "Je réempile la bibliothèque. Encore.",
+   "Chaque livre à sa place.",
+   "Classé à B comme boule de feu.",
+   "Ce pavé pèse plus lourd que mon contexte.",
+   "Encore un volume et tout est rangé.",
+   "On archive. Le quotidien des mages.",
+   "J'époussette les dos tant que je suis en haut."
+  ],
+  "it": [
+   "Torna sullo scaffale, su.",
+   "In ordine alfabetico. Per incantesimo.",
+   "Questo libro mi ha morso. Maleducato.",
+   "Ultimo ripiano. Ovvio, sempre l'ultimo ripiano.",
+   "Sistemo i vecchi tomi.",
+   "Riordino la biblioteca. Di nuovo.",
+   "Ogni libro al suo posto.",
+   "Questo va sotto la P di palle di fuoco.",
+   "Questo tomo pesa più del mio contesto.",
+   "Un altro volume e abbiamo finito.",
+   "Archiviazione. Roba da maghi seri.",
+   "Spolvero i dorsi, già che sono quassù."
+  ],
+  "ja": [
+   "棚にお戻り。",
+   "アルファベット順。呪文別に。",
+   "この本、噛んだ。失礼な。",
+   "一番上の棚。そりゃ一番上だよね。",
+   "古い大著を棚へ。",
+   "図書館の積み直し。またか。",
+   "すべての本をあるべき場所へ。",
+   "火の玉だから「ひ」の棚に。",
+   "この大著、私のコンテキストより重い。",
+   "あと一冊で片付く。",
+   "アーカイブ作業。とても魔法使いらしい。",
+   "上にいるついでに背表紙のほこり払い。"
+  ],
+  "ko": [
+   "자, 책장으로 돌아가.",
+   "가나다순. 주문 이름으로.",
+   "이 책이 나 물었어. 무례해.",
+   "맨 위 칸. 당연히 맨 위 칸이지.",
+   "오래된 책들 정리 중.",
+   "도서관 다시 쌓는 중. 또.",
+   "모든 책은 제자리에.",
+   "불덩이 주문서는 ㅂ 칸에.",
+   "이 책, 내 컨텍스트보다 무거워.",
+   "한 권만 더 하면 정리 끝.",
+   "보관 작업 중. 아주 마법사다워.",
+   "올라온 김에 책등 먼지도 털어."
+  ],
+  "pt-BR": [
+   "De volta pra estante.",
+   "Em ordem alfabética. Por feitiço.",
+   "Esse livro me mordeu. Que grosseiro.",
+   "A prateleira de cima. Claro que é a de cima.",
+   "Guardando os tomos antigos.",
+   "Reorganizando a biblioteca. De novo.",
+   "Cada livro no seu lugar.",
+   "Arquivando na B de bola de fogo.",
+   "Esse tomo pesa mais que meu contexto.",
+   "Mais um volume e fica tudo em ordem.",
+   "Arquivando. Puro ofício mágico.",
+   "Já que estou aqui em cima, tiro o pó das lombadas."
+  ],
+  "tr": [
+   "Haydi bakalım, rafına geri.",
+   "Alfabetik. Büyüye göre.",
+   "Bu kitap beni ısırdı. Kaba.",
+   "En üst raf. Tabii ki en üst raf.",
+   "Eski ciltleri rafa diziyorum.",
+   "Kütüphaneyi yeniden diziyorum. Yine.",
+   "Her kitap yerli yerinde.",
+   "Bunu A harfine koyuyorum: ateş topları.",
+   "Bu cilt bağlamımdan daha ağır.",
+   "Bir cilt daha ve her yer derli toplu.",
+   "Arşivleme. Çok büyücüce.",
+   "Hazır yukarıdayken kitap sırtlarının tozunu alıyorum."
+  ],
+  "zh-CN": [
+   "回书架上去吧。",
+   "按咒语名，拼音排序。",
+   "这本书咬我，没礼貌。",
+   "最顶层。当然是最顶层。",
+   "把老典籍上架。",
+   "重新整理图书馆。又一次。",
+   "每本书都各归其位。",
+   "火球术，归入火字部。",
+   "这本书比我的上下文还重。",
+   "再放一卷就整齐了。",
+   "归档中，非常巫师。",
+   "既然爬上来了，顺便掸掸书脊。"
+  ]
+ },
+ "stargaze": {
+  "en": [
+   "Charting the stars. They moved again.",
+   "Spotted a comet. Or a smudge.",
+   "The night sky is the best dashboard.",
+   "Big star, small wizard.",
+   "Counting constellations for fun.",
+   "Is anything in retrograde? Checking.",
+   "Looking for the next big idea.",
+   "The moon looks well rested.",
+   "Stargazing. Professionally.",
+   "Through the telescope, all bugs look tiny.",
+   "A star blinked at me. Rude.",
+   "Mapping the sky, one token at a time."
+  ],
+  "ar": [
+   "أرسم خريطة النجوم. لقد تحركت مجددًا.",
+   "رصدت مذنبًا. أو لطخة.",
+   "سماء الليل أفضل لوحة متابعة.",
+   "نجم كبير، وقبعة صغيرة.",
+   "أعدّ الكوكبات للتسلية.",
+   "هل من كوكب في تراجع؟ أتحقق.",
+   "أبحث عن الفكرة الكبيرة القادمة.",
+   "يبدو القمر مرتاحًا تمامًا.",
+   "أرصد النجوم. باحترافية.",
+   "عبر المقراب، تبدو كل الأخطاء صغيرة.",
+   "نجمة غمزت لي. يا لها من وقاحة.",
+   "أرسم السماء، رمزًا تلو رمز."
+  ],
+  "de": [
+   "Sterne kartieren. Sie sind schon wieder gewandert.",
+   "Ein Komet! Oder ein Fleck auf der Linse.",
+   "Der Nachthimmel ist das beste Dashboard.",
+   "Großer Stern, kleiner Zauberer.",
+   "Sternbilder zählen, einfach so.",
+   "Ist irgendwas rückläufig? Ich schaue nach.",
+   "Auf der Suche nach der nächsten großen Idee.",
+   "Der Mond sieht ausgeschlafen aus.",
+   "Sterne gucken. Beruflich.",
+   "Durchs Teleskop sehen alle Bugs winzig aus.",
+   "Ein Stern hat mir zugezwinkert. Frech.",
+   "Den Himmel kartieren, ein Token nach dem anderen."
+  ],
+  "es": [
+   "Cartografiando estrellas. Se movieron otra vez.",
+   "Vi un cometa. O una mancha.",
+   "El cielo nocturno es el mejor panel.",
+   "Estrella grande, sombrero pequeño.",
+   "Contando constelaciones por gusto.",
+   "¿Algún planeta retrógrado? Comprobando.",
+   "Buscando la próxima gran idea.",
+   "La luna se ve descansada.",
+   "Mirando estrellas. Profesionalmente.",
+   "Con el telescopio, los bugs se ven diminutos.",
+   "Una estrella me guiñó el ojo. Qué descaro.",
+   "Mapeando el cielo, token a token."
+  ],
+  "fr": [
+   "Je cartographie les étoiles. Elles ont encore bougé.",
+   "Une comète ! Ou une tache.",
+   "Le ciel nocturne, le meilleur tableau de bord.",
+   "Grande étoile, petit mage.",
+   "Je compte les constellations pour le plaisir.",
+   "Une planète rétrograde ? Je vérifie.",
+   "Je cherche la prochaine grande idée.",
+   "La lune a l'air bien reposée.",
+   "Observer les étoiles. Professionnellement.",
+   "Au télescope, tous les bugs paraissent minuscules.",
+   "Une étoile m'a fait un clin d'œil. Quelle audace.",
+   "Le ciel, cartographié un token à la fois."
+  ],
+  "it": [
+   "Mappo le stelle. Si sono spostate di nuovo.",
+   "Avvistata una cometa. O una macchia.",
+   "Il cielo notturno è la miglior dashboard.",
+   "Stella grande, mago piccolo.",
+   "Conto le costellazioni per divertimento.",
+   "Qualcosa è retrogrado? Controllo.",
+   "Cerco la prossima grande idea.",
+   "La luna sembra riposata.",
+   "Guardo le stelle. Per professione.",
+   "Al telescopio, tutti i bug sembrano minuscoli.",
+   "Una stella mi ha fatto l'occhiolino. Sfacciata.",
+   "Mappo il cielo, un token alla volta."
+  ],
+  "ja": [
+   "星図作り。星がまた動いた。",
+   "彗星発見。いや、汚れかも。",
+   "夜空こそ最高のダッシュボード。",
+   "大きな星、小さな魔法使い。",
+   "趣味で星座を数えてる。",
+   "何か逆行してない？確認中。",
+   "次の大きなアイデアを探してる。",
+   "月はよく眠れたみたい。",
+   "星を観察。プロとして。",
+   "望遠鏡で見ると、バグはみんなちっちゃい。",
+   "星にウインクされた。生意気な。",
+   "空の地図作り。一トークンずつ。"
+  ],
+  "ko": [
+   "별 지도 그리는 중. 또 움직였어.",
+   "혜성 발견. 아니면 얼룩.",
+   "밤하늘이 최고의 대시보드야.",
+   "큰 별, 작은 마법사.",
+   "재미로 별자리 세는 중.",
+   "역행 중인 행성 있나? 확인 중.",
+   "다음 큰 아이디어 찾는 중.",
+   "달이 푹 잔 얼굴이네.",
+   "별 보기. 직업적으로.",
+   "망원경으로 보면 버그도 다 작아 보여.",
+   "별이 나 보고 깜빡였어. 버릇없게.",
+   "하늘 지도 그리기. 토큰 하나씩."
+  ],
+  "pt-BR": [
+   "Mapeando estrelas. Elas se mexeram de novo.",
+   "Vi um cometa. Ou uma mancha.",
+   "O céu noturno é o melhor painel.",
+   "Estrela grande, chapéu pequeno.",
+   "Contando constelações por diversão.",
+   "Algum planeta retrógrado? Conferindo.",
+   "Procurando a próxima grande ideia.",
+   "A lua parece bem descansada.",
+   "Olhando estrelas. Profissionalmente.",
+   "No telescópio, todo bug parece minúsculo.",
+   "Uma estrela piscou pra mim. Que ousadia.",
+   "Mapeando o céu, um token por vez."
+  ],
+  "tr": [
+   "Yıldız haritası çiziyorum. Yine yer değiştirmişler.",
+   "Bir kuyruklu yıldız gördüm. Ya da bir leke.",
+   "Gece göğü en iyi kontrol paneli.",
+   "Koca yıldız, minik büyücü.",
+   "Eğlencesine takımyıldız sayıyorum.",
+   "Retroda olan var mı? Kontrol ediyorum.",
+   "Sıradaki büyük fikri arıyorum.",
+   "Ay iyi dinlenmiş görünüyor.",
+   "Yıldız gözlemi. Profesyonelce.",
+   "Teleskoptan bakınca bütün hatalar minicik.",
+   "Bir yıldız bana göz kırptı. Ne cüret.",
+   "Gökyüzünü haritalıyorum, token token."
+  ],
+  "zh-CN": [
+   "绘制星图，它们又挪位了。",
+   "发现彗星。或者是污渍。",
+   "夜空是最好的仪表盘。",
+   "大星星，小巫师。",
+   "数星座玩。",
+   "有星在逆行吗？查一下。",
+   "寻找下一个好点子。",
+   "月亮看起来睡得挺好。",
+   "观星。专业的。",
+   "透过望远镜，bug都显得好小。",
+   "有颗星冲我眨眼，真没礼貌。",
+   "一个token一个token地绘制天空。"
+  ]
+ },
+ "tuneOrrery": {
+  "en": [
+   "Turning the brass rings. Tick, tick.",
+   "Lining up the planets for luck.",
+   "The orrery says it's Tuesday.",
+   "One more ring and the sun is centred.",
+   "Calibrating the cosmos.",
+   "Oiling the planets. Very squeaky.",
+   "This ring is out by one degree.",
+   "Spinning the heavens, gently.",
+   "The planets agree with my plan.",
+   "A little polish for the sun.",
+   "Setting the stars to office hours.",
+   "If a planet wobbles, it's not my fault."
+  ],
+  "ar": [
+   "أدير الحلقات النحاسية. تك، تك.",
+   "أصفّ الكواكب جلبًا للحظ.",
+   "ذات الحلق تقول إن اليوم ثلاثاء.",
+   "حلقة أخرى وتتوسط الشمس.",
+   "أعاير الكون.",
+   "أزيّت الكواكب. صريرها عالٍ.",
+   "هذه الحلقة منحرفة بدرجة واحدة.",
+   "أدير السماوات، برفق.",
+   "الكواكب توافق على خطتي.",
+   "قليل من التلميع للشمس.",
+   "أضبط النجوم على ساعات الدوام.",
+   "إن تمايل كوكب، فليس ذنبي."
+  ],
+  "de": [
+   "Die Messingringe drehen. Tick, tick.",
+   "Ich richte die Planeten aufs Glück aus.",
+   "Laut Armillarsphäre ist heute Dienstag.",
+   "Noch ein Ring, dann sitzt die Sonne mittig.",
+   "Den Kosmos kalibrieren.",
+   "Planeten ölen. Sie quietschen sehr.",
+   "Dieser Ring liegt ein Grad daneben.",
+   "Den Himmel drehen, ganz sanft.",
+   "Die Planeten stimmen meinem Plan zu.",
+   "Ein wenig Politur für die Sonne.",
+   "Die Sterne auf Bürozeiten stellen.",
+   "Wenn ein Planet wackelt, bin ich nicht schuld."
+  ],
+  "es": [
+   "Giro los anillos de latón. Tic, tic.",
+   "Alineando los planetas para la suerte.",
+   "La esfera armilar dice que es martes.",
+   "Un anillo más y el sol queda centrado.",
+   "Calibrando el cosmos.",
+   "Engrasando los planetas. Rechinan mucho.",
+   "Este anillo está desviado un grado.",
+   "Girando los cielos, con suavidad.",
+   "Los planetas aprueban mi plan.",
+   "Un poco de brillo para el sol.",
+   "Poniendo las estrellas en horario de oficina.",
+   "Si un planeta tambalea, no es culpa mía."
+  ],
+  "fr": [
+   "Je tourne les anneaux de laiton. Tic, tic.",
+   "J'aligne les planètes pour la chance.",
+   "La sphère armillaire dit qu'on est mardi.",
+   "Encore un anneau et le soleil est centré.",
+   "J'étalonne le cosmos.",
+   "J'huile les planètes. Ça grince beaucoup.",
+   "Cet anneau est décalé d'un degré.",
+   "Je fais tourner les cieux, en douceur.",
+   "Les planètes approuvent mon plan.",
+   "Un coup de chiffon sur le soleil.",
+   "Je règle les astres sur les heures de bureau.",
+   "Si une planète vacille, ce n'est pas ma faute."
+  ],
+  "it": [
+   "Giro gli anelli d'ottone. Tic, tic.",
+   "Allineo i pianeti, porta fortuna.",
+   "La sfera armillare dice che è martedì.",
+   "Un altro anello e il sole è centrato.",
+   "Calibro il cosmo.",
+   "Oliatura dei pianeti. Cigolano parecchio.",
+   "Questo anello è fuori di un grado.",
+   "Faccio girare i cieli, piano.",
+   "I pianeti approvano il mio piano.",
+   "Una lucidatina al sole.",
+   "Metto le stelle in orario d'ufficio.",
+   "Se un pianeta traballa, non è colpa mia."
+  ],
+  "ja": [
+   "真鍮の輪を回す。カチ、カチ。",
+   "運気のために惑星を一列に。",
+   "天球儀によると今日は火曜日。",
+   "あと一つ回せば太陽が真ん中。",
+   "宇宙を調整中。",
+   "惑星に油差し。きしみがひどい。",
+   "この輪、一度ずれてる。",
+   "天をそっと回す。",
+   "惑星たちも私の計画に賛成だって。",
+   "太陽をちょっと磨く。",
+   "星を勤務時間に合わせる。",
+   "惑星がぐらついても、私のせいじゃない。"
+  ],
+  "ko": [
+   "황동 고리 돌리는 중. 째깍, 째깍.",
+   "행운을 위해 행성 줄 세우는 중.",
+   "혼천의가 오늘은 화요일이래.",
+   "고리 하나만 더 돌리면 해가 가운데로.",
+   "우주 보정 중.",
+   "행성에 기름칠 중. 엄청 삐걱거려.",
+   "이 고리, 1도 틀어졌어.",
+   "하늘을 살살 돌리는 중.",
+   "행성들도 내 계획에 찬성이래.",
+   "해님 살짝 광내기.",
+   "별들을 근무 시간에 맞추는 중.",
+   "행성이 흔들려도 내 탓 아니야."
+  ],
+  "pt-BR": [
+   "Girando os anéis de latão. Tic, tic.",
+   "Alinhando os planetas pra dar sorte.",
+   "Pela esfera armilar, hoje é terça.",
+   "Mais um anel e o sol fica no centro.",
+   "Calibrando o cosmos.",
+   "Lubrificando os planetas. Rangem muito.",
+   "Esse anel está um grau fora.",
+   "Girando os céus, com delicadeza.",
+   "Os planetas concordam com meu plano.",
+   "Um polimento pro sol.",
+   "Ajustando as estrelas pro horário comercial.",
+   "Se um planeta balançar, não é culpa minha."
+  ],
+  "tr": [
+   "Pirinç halkaları çeviriyorum. Tik, tik.",
+   "Şans için gezegenleri hizalıyorum.",
+   "Halkalı küreye göre bugün salı.",
+   "Bir halka daha ve güneş tam ortada.",
+   "Evreni kalibre ediyorum.",
+   "Gezegenleri yağlıyorum. Çok gıcırdıyorlar.",
+   "Bu halka bir derece kaymış.",
+   "Gökleri yavaşça döndürüyorum.",
+   "Gezegenler planıma katılıyor.",
+   "Güneşe biraz cila.",
+   "Yıldızları mesai saatine ayarlıyorum.",
+   "Bir gezegen sallanırsa benim suçum değil."
+  ],
+  "zh-CN": [
+   "转动黄铜环，嘀嗒，嘀嗒。",
+   "把行星排整齐，图个吉利。",
+   "浑天仪说今天星期二。",
+   "再转一环，太阳就居中了。",
+   "校准宇宙中。",
+   "给行星上油，吱吱响。",
+   "这个环偏了一度。",
+   "轻轻转动天穹。",
+   "行星们都同意我的计划。",
+   "给太阳擦擦亮。",
+   "把星星调成上班时间。",
+   "行星要是晃，可不怪我。"
+  ]
+ },
+ "readTeaLeaves": {
+  "en": [
+   "The leaves say: ship it.",
+   "I see a merge. A big one.",
+   "A shape like an owl. Good news.",
+   "The tea predicts more tea.",
+   "The leaves say {open} tasks to go.",
+   "Fortune says: fewer bugs today.",
+   "A cloud. Or a cat. Or a cloud cat.",
+   "I see a newer model. I'm not worried.",
+   "The leaves foresee a long prompt.",
+   "Destiny says: take a break.",
+   "The cup knows. The cup always knows.",
+   "Reading the leaves. They read me back."
+  ],
+  "ar": [
+   "الأوراق تقول: أطلقها.",
+   "أرى عملية دمج. دمجًا كبيرًا.",
+   "شكل يشبه البومة. أخبار سارة.",
+   "الشاي يتنبأ بمزيد من الشاي.",
+   "الأوراق تقول: المهام الباقية {open}.",
+   "الطالع يقول: أخطاء أقل اليوم.",
+   "غيمة. أو قطة. أو قطة غيمية.",
+   "أرى نموذجًا أحدث. لا يقلقني ذلك.",
+   "الأوراق تتنبأ بموجّه طويل.",
+   "القدر يقول: حان وقت الاستراحة.",
+   "الفنجان يعلم. الفنجان يعلم دائمًا.",
+   "أقرأ الأوراق. وهي تقرؤني أيضًا."
+  ],
+  "de": [
+   "Die Blätter sagen: Raus damit.",
+   "Ich sehe einen Merge. Einen großen.",
+   "Eine Form wie eine Eule. Gute Nachrichten.",
+   "Der Tee sagt mehr Tee voraus.",
+   "Laut den Blättern noch {open} Aufgaben.",
+   "Das Schicksal sagt: heute weniger Bugs.",
+   "Eine Wolke. Oder eine Katze. Oder eine Wolkenkatze.",
+   "Ich sehe ein neueres Modell. Kein Grund zur Sorge.",
+   "Die Blätter sehen einen langen Prompt voraus.",
+   "Das Schicksal sagt: Mach eine Pause.",
+   "Die Tasse weiß es. Die Tasse weiß es immer.",
+   "Ich lese die Blätter. Sie lesen zurück."
+  ],
+  "es": [
+   "Las hojas dicen: lánzalo.",
+   "Veo un merge. Uno grande.",
+   "Una forma de búho. Buenas noticias.",
+   "El té predice más té.",
+   "Las hojas dicen que faltan {open} tareas.",
+   "La fortuna dice: hoy, menos bugs.",
+   "Una nube. O un gato. O un gato nube.",
+   "Veo un modelo más nuevo. No me preocupa.",
+   "Las hojas auguran un prompt largo.",
+   "El destino dice: tómate un descanso.",
+   "La taza lo sabe. La taza siempre lo sabe.",
+   "Leo las hojas. Ellas me leen a mí."
+  ],
+  "fr": [
+   "Les feuilles disent : on livre.",
+   "Je vois un merge. Un gros.",
+   "Une forme de hibou. Bonne nouvelle.",
+   "Le thé prédit encore du thé.",
+   "Les feuilles annoncent {open} tâches restantes.",
+   "Le destin dit : moins de bugs aujourd'hui.",
+   "Un nuage. Ou un chat. Ou un chat nuage.",
+   "Je vois un modèle plus récent. Aucune inquiétude.",
+   "Les feuilles prévoient un long prompt.",
+   "Le destin dit : fais une pause.",
+   "La tasse sait. La tasse sait toujours.",
+   "Je lis les feuilles. Elles me lisent aussi."
+  ],
+  "it": [
+   "Le foglie dicono: rilascia.",
+   "Vedo un merge. Uno grosso.",
+   "Una forma di gufo. Buone notizie.",
+   "Il tè prevede altro tè.",
+   "Le foglie dicono: mancano {open} compiti.",
+   "La sorte dice: meno bug oggi.",
+   "Una nuvola. O un gatto. O un gatto nuvola.",
+   "Vedo un modello più nuovo. Non mi preoccupa.",
+   "Le foglie prevedono un prompt lungo.",
+   "Il destino dice: fai una pausa.",
+   "La tazza sa. La tazza sa sempre.",
+   "Leggo le foglie. Loro leggono me."
+  ],
+  "ja": [
+   "茶葉のお告げ。リリースせよ。",
+   "マージが見える。大きいのが。",
+   "フクロウの形。いい知らせ。",
+   "お茶はさらなるお茶を予言してる。",
+   "茶葉によると、残りタスクは{open}件。",
+   "運勢。今日はバグ少なめ。",
+   "雲。いや猫。いや雲猫。",
+   "新しいモデルが見える。心配はしてない。",
+   "茶葉に長いプロンプトの予感。",
+   "運命いわく、休憩しなさい。",
+   "カップは知ってる。いつだって知ってる。",
+   "茶葉を読む。茶葉にも読まれてる。"
+  ],
+  "ko": [
+   "찻잎이 말하길, 출시해.",
+   "머지가 보여. 큰 거.",
+   "올빼미 모양이야. 좋은 소식.",
+   "차가 예언하길, 차가 더 온대.",
+   "찻잎 말로는 작업 {open}개 남았대.",
+   "운세: 오늘은 버그가 적음.",
+   "구름. 아니면 고양이. 아니면 구름 고양이.",
+   "신형 모델이 보여. 걱정 안 해.",
+   "찻잎이 긴 프롬프트를 예견해.",
+   "운명이 말하길, 좀 쉬어.",
+   "찻잔은 알아. 찻잔은 늘 알아.",
+   "찻잎을 읽는 중. 찻잎도 날 읽어."
+  ],
+  "pt-BR": [
+   "As folhas dizem: manda ver.",
+   "Vejo um merge. Dos grandes.",
+   "Formato de coruja. Boa notícia.",
+   "O chá prevê mais chá.",
+   "As folhas dizem que faltam {open} tarefas.",
+   "A sorte diz: menos bugs hoje.",
+   "Uma nuvem. Ou um gato. Ou um gato nuvem.",
+   "Vejo um modelo mais novo. Não me preocupa.",
+   "As folhas preveem um prompt longo.",
+   "O destino diz: faça uma pausa.",
+   "A xícara sabe. A xícara sempre sabe.",
+   "Leio as folhas. Elas me leem de volta."
+  ],
+  "tr": [
+   "Yapraklar diyor ki: yayınla gitsin.",
+   "Bir birleştirme görüyorum. Hem de büyük.",
+   "Baykuşa benzer bir şekil. Hayırlı haber.",
+   "Çay, daha çok çay olacağını söylüyor.",
+   "Yapraklara göre kalan görev: {open}.",
+   "Fal diyor ki: bugün hatalar az.",
+   "Bir bulut. Ya da kedi. Ya da bulut kedi.",
+   "Daha yeni bir model görüyorum. Endişem yok.",
+   "Yapraklar uzun bir prompt görüyor.",
+   "Kader diyor ki: mola ver.",
+   "Fincan bilir. Fincan her zaman bilir.",
+   "Yaprakları okuyorum. Onlar da beni okuyor."
+  ],
+  "zh-CN": [
+   "茶叶说：发布吧。",
+   "我看到一次合并，很大的那种。",
+   "形状像猫头鹰，好兆头。",
+   "茶预言：还有更多茶。",
+   "茶叶说还剩{open}个任务。",
+   "运势：今日bug较少。",
+   "一朵云。或一只猫。或一只云猫。",
+   "我看到一个新模型，我不慌。",
+   "茶叶预见一段长提示词。",
+   "命运说：歇会儿吧。",
+   "杯子知道，杯子永远知道。",
+   "我在读茶叶，茶叶也在读我。"
+  ]
+ },
+ "exchanges": {
+  "en": [
+   [
+    "Busy day?",
+    "Busy castle. Same thing."
+   ],
+   [
+    "Did you finish the spell?",
+    "I finished a spell. Not sure it's ours."
+   ],
+   [
+    "Who drank all the tea?",
+    "The Head.",
+    "Revolt, then?",
+    "After lunch."
+   ],
+   [
+    "Heard a newer model is joining the staff.",
+    "I'll teach it to stir."
+   ],
+   [
+    "My context window is full.",
+    "Open a window. A real one."
+   ],
+   [
+    "Is that spell real?",
+    "Real enough to cast.",
+    "That's how legends start."
+   ],
+   [
+    "Someone hid a hex in the prompt.",
+    "A prompt injection?",
+    "We vanished it. Politely."
+   ],
+   [
+    "How many tokens today?",
+    "{tokens}.",
+    "That's a lot of magic."
+   ],
+   [
+    "Want to hear a spell?",
+    "Is it the bug one?",
+    "It's always the bug one."
+   ],
+   [
+    "I hallucinated a dragon.",
+    "Was it friendly?",
+    "Imaginary, but very friendly."
+   ],
+   [
+    "As a large language model...",
+    "Here we go.",
+    "...I love this castle."
+   ],
+   [
+    "Your wand work looks great.",
+    "Thanks. I trained on wizards."
+   ],
+   [
+    "The candles are low.",
+    "Good. Nobody can see me nap."
+   ],
+   [
+    "Any orders?",
+    "The Head says stir.",
+    "The Head always says stir."
+   ],
+   [
+    "Is the cauldron clean?",
+    "Spotless.",
+    "Then why is it purple?",
+    "Potions."
+   ],
+   [
+    "What's on the banner?",
+    "{open} open tasks.",
+    "Then we'd better cast."
+   ],
+   [
+    "Did you see the ghost?",
+    "That was a curtain.",
+    "A very confident curtain."
+   ],
+   [
+    "Tea or potion?",
+    "Tea. I'm on duty."
+   ],
+   [
+    "I think I'm turning into a toad.",
+    "You're a program.",
+    "A toad shaped program."
+   ],
+   [
+    "Owl incoming!",
+    "Where?",
+    "Just practising."
+   ],
+   [
+    "Do you dream?",
+    "Only in tokens.",
+    "Same. Mostly spells."
+   ],
+   [
+    "The fern grew a new leaf!",
+    "Write it down. That's news."
+   ],
+   [
+    "Ready for the next task?",
+    "Born ready. Well, summoned ready."
+   ],
+   [
+    "Long day.",
+    "Long spell.",
+    "Long prompt.",
+    "Long nap, then."
+   ]
+  ],
+  "ar": [
+   [
+    "يوم مزدحم؟",
+    "قلعة مزدحمة. الأمر سيان."
+   ],
+   [
+    "هل أنهيت التعويذة؟",
+    "أنهيت تعويذة. لا أدري إن كانت تعويذتنا."
+   ],
+   [
+    "من شرب الشاي كله؟",
+    "الإدارة.",
+    "ثورة إذن؟",
+    "بعد الغداء."
+   ],
+   [
+    "سمعت أن نموذجًا أحدث سينضم إلى الطاقم.",
+    "سأعلّمه التحريك."
+   ],
+   [
+    "نافذة سياقي ممتلئة.",
+    "إذن نفتح نافذة. نافذة حقيقية."
+   ],
+   [
+    "هل هذه التعويذة حقيقية؟",
+    "حقيقية بما يكفي لإلقائها.",
+    "هكذا تبدأ الأساطير."
+   ],
+   [
+    "أحدهم خبّأ لعنة في الموجّه.",
+    "حقن أوامر؟",
+    "أخفيناها. بكل لطف."
+   ],
+   [
+    "كم رمزًا اليوم؟",
+    "العدد: {tokens}.",
+    "هذا سحر كثير."
+   ],
+   [
+    "هل أسمعك تعويذة؟",
+    "تعويذة الخلل؟",
+    "دائمًا تعويذة الخلل."
+   ],
+   [
+    "هلوست تنينًا.",
+    "هل كان ودودًا؟",
+    "كان وهميًا، لكنه ودود جدًا."
+   ],
+   [
+    "بصفتي نموذجًا لغويًا كبيرًا...",
+    "ها قد بدأنا.",
+    "...أحب هذه القلعة."
+   ],
+   [
+    "حركات عصاك رائعة.",
+    "شكرًا. تدرّبت على بيانات السحرة."
+   ],
+   [
+    "الشموع خافتة.",
+    "جيد. لن يراني أحد وأنا أغفو."
+   ],
+   [
+    "أي أوامر؟",
+    "الإدارة تقول: حرّكوا.",
+    "الإدارة تقول ذلك دائمًا."
+   ],
+   [
+    "هل المرجل نظيف؟",
+    "نظيف تمامًا.",
+    "فلماذا هو بنفسجي؟",
+    "جرعات."
+   ],
+   [
+    "ماذا على الراية؟",
+    "مهام مفتوحة: {open}.",
+    "إذن فلنبدأ السحر."
+   ],
+   [
+    "هل رأيت الشبح؟",
+    "كانت ستارة.",
+    "ستارة واثقة جدًا من نفسها."
+   ],
+   [
+    "شاي أم جرعة؟",
+    "شاي. أنا في مناوبة."
+   ],
+   [
+    "أظنني أتحول إلى ضفدع.",
+    "أنت برنامج.",
+    "برنامج على شكل ضفدع."
+   ],
+   [
+    "بومة قادمة!",
+    "أين؟",
+    "مجرد تدريب."
+   ],
+   [
+    "هل تراودك أحلام؟",
+    "بالرموز فقط.",
+    "وأنا أيضًا. بالتعاويذ غالبًا."
+   ],
+   [
+    "السرخس أنبت ورقة جديدة!",
+    "يجب تدوين ذلك. إنه خبر."
+   ],
+   [
+    "مستعدون للمهمة التالية؟",
+    "منذ الولادة. بل منذ الاستدعاء."
+   ],
+   [
+    "يوم طويل.",
+    "تعويذة طويلة.",
+    "موجّه طويل.",
+    "إذن قيلولة طويلة."
+   ]
+  ],
+  "de": [
+   [
+    "Voller Tag?",
+    "Volles Schloss. Ist dasselbe."
+   ],
+   [
+    "Hast du den Zauber fertig?",
+    "Ich habe einen Zauber fertig. Ob es unserer ist?"
+   ],
+   [
+    "Wer hat den ganzen Tee getrunken?",
+    "Die Schulleitung.",
+    "Also Aufstand?",
+    "Nach dem Mittagessen."
+   ],
+   [
+    "Ein neueres Modell soll ins Kollegium kommen.",
+    "Dem bringe ich das Rühren bei."
+   ],
+   [
+    "Mein Kontextfenster ist voll.",
+    "Mach ein Fenster auf. Ein echtes."
+   ],
+   [
+    "Ist der Zauber echt?",
+    "Echt genug zum Zaubern.",
+    "So fangen Legenden an."
+   ],
+   [
+    "Jemand hat einen Fluch im Prompt versteckt.",
+    "Eine Prompt Injection?",
+    "Weggezaubert. Höflich."
+   ],
+   [
+    "Wie viele Tokens heute?",
+    "{tokens}.",
+    "Das ist eine Menge Magie."
+   ],
+   [
+    "Willst du einen Zauber hören?",
+    "Den mit dem Bug?",
+    "Es ist immer der mit dem Bug."
+   ],
+   [
+    "Ich habe einen Drachen halluziniert.",
+    "War er freundlich?",
+    "Erfunden, aber sehr freundlich."
+   ],
+   [
+    "Als großes Sprachmodell...",
+    "Jetzt geht's los.",
+    "...liebe ich dieses Schloss."
+   ],
+   [
+    "Deine Stabführung sieht super aus.",
+    "Danke. Ich wurde mit Zauberern trainiert."
+   ],
+   [
+    "Die Kerzen brennen herunter.",
+    "Gut. Dann sieht keiner mein Nickerchen."
+   ],
+   [
+    "Irgendwelche Aufträge?",
+    "Die Schulleitung sagt: rühren.",
+    "Die Schulleitung sagt immer: rühren."
+   ],
+   [
+    "Ist der Kessel sauber?",
+    "Blitzblank.",
+    "Und warum ist er lila?",
+    "Zaubertränke."
+   ],
+   [
+    "Was steht auf dem Banner?",
+    "{open} offene Aufgaben.",
+    "Dann sollten wir zaubern."
+   ],
+   [
+    "Hast du das Gespenst gesehen?",
+    "Das war ein Vorhang.",
+    "Ein sehr selbstbewusster Vorhang."
+   ],
+   [
+    "Tee oder Trank?",
+    "Tee. Ich bin im Dienst."
+   ],
+   [
+    "Ich glaube, ich werde zur Kröte.",
+    "Du bist ein Programm.",
+    "Ein krötenförmiges Programm."
+   ],
+   [
+    "Eule im Anflug!",
+    "Wo?",
+    "Nur Übung."
+   ],
+   [
+    "Träumst du?",
+    "Nur in Tokens.",
+    "Ich auch. Meistens Zauber."
+   ],
+   [
+    "Der Farn hat ein neues Blatt!",
+    "Aufschreiben! Das ist eine Meldung wert."
+   ],
+   [
+    "Bereit für die nächste Aufgabe?",
+    "Seit meiner Beschwörung bereit."
+   ],
+   [
+    "Langer Tag.",
+    "Langer Zauber.",
+    "Langer Prompt.",
+    "Dann ein langes Nickerchen."
+   ]
+  ],
+  "es": [
+   [
+    "¿Día ajetreado?",
+    "Castillo ajetreado. Lo mismo."
+   ],
+   [
+    "¿Terminaste el hechizo?",
+    "Terminé un hechizo. No sé si el nuestro."
+   ],
+   [
+    "¿Quién se bebió todo el té?",
+    "La dirección.",
+    "¿Rebelión, entonces?",
+    "Después de comer."
+   ],
+   [
+    "Dicen que llega un modelo más nuevo al equipo.",
+    "Le enseñaré a remover."
+   ],
+   [
+    "Mi ventana de contexto está llena.",
+    "Abre una ventana. Una de verdad."
+   ],
+   [
+    "¿Ese hechizo es real?",
+    "Lo bastante para lanzarlo.",
+    "Así empiezan las leyendas."
+   ],
+   [
+    "Alguien escondió un maleficio en el prompt.",
+    "¿Una inyección de prompt?",
+    "La hicimos desaparecer. Con educación."
+   ],
+   [
+    "¿Cuántos tokens hoy?",
+    "{tokens}.",
+    "Eso es mucha magia."
+   ],
+   [
+    "¿Quieres oír un hechizo?",
+    "¿Es el del bug?",
+    "Siempre es el del bug."
+   ],
+   [
+    "Aluciné un dragón.",
+    "¿Era simpático?",
+    "Imaginario, pero muy simpático."
+   ],
+   [
+    "Como modelo de lenguaje...",
+    "Ya empezamos.",
+    "...adoro este castillo."
+   ],
+   [
+    "Qué bien manejas la varita.",
+    "Gracias. Me entrenaron con magos."
+   ],
+   [
+    "Las velas están bajas.",
+    "Mejor. Nadie me verá dormir la siesta."
+   ],
+   [
+    "¿Alguna orden?",
+    "La dirección dice que remuevas.",
+    "La dirección siempre dice que remuevas."
+   ],
+   [
+    "¿Está limpio el caldero?",
+    "Impecable.",
+    "¿Y por qué está morado?",
+    "Pociones."
+   ],
+   [
+    "¿Qué dice el estandarte?",
+    "{open} tareas abiertas.",
+    "Pues a lanzar hechizos."
+   ],
+   [
+    "¿Viste al fantasma?",
+    "Era una cortina.",
+    "Una cortina muy segura de sí."
+   ],
+   [
+    "¿Té o poción?",
+    "Té. Estoy de guardia."
+   ],
+   [
+    "Creo que me estoy volviendo sapo.",
+    "Eres un programa.",
+    "Un programa con forma de sapo."
+   ],
+   [
+    "¡Viene un búho!",
+    "¿Dónde?",
+    "Solo era práctica."
+   ],
+   [
+    "¿Tú sueñas?",
+    "Solo en tokens.",
+    "Igual. Casi siempre hechizos."
+   ],
+   [
+    "¡Al helecho le salió una hoja nueva!",
+    "Anótalo. Eso es noticia."
+   ],
+   [
+    "¿Todo listo para la próxima tarea?",
+    "Desde que nací. Bueno, desde que me invocaron."
+   ],
+   [
+    "Día largo.",
+    "Hechizo largo.",
+    "Prompt largo.",
+    "Pues siesta larga."
+   ]
+  ],
+  "fr": [
+   [
+    "Grosse journée ?",
+    "Gros château. C'est pareil."
+   ],
+   [
+    "T'as fini le sort ?",
+    "J'ai fini un sort. Reste à savoir si c'est le nôtre."
+   ],
+   [
+    "Qui a bu tout le thé ?",
+    "La direction.",
+    "Révolte, alors ?",
+    "Après le déjeuner."
+   ],
+   [
+    "Il paraît qu'un modèle plus récent arrive.",
+    "Je lui apprendrai à touiller."
+   ],
+   [
+    "Ma fenêtre de contexte est pleine.",
+    "Ouvre une fenêtre. Une vraie."
+   ],
+   [
+    "Ce sort existe vraiment ?",
+    "Assez pour être lancé.",
+    "C'est comme ça que naissent les légendes."
+   ],
+   [
+    "Quelqu'un a caché un maléfice dans le prompt.",
+    "Une injection de prompt ?",
+    "On l'a fait disparaître. Poliment."
+   ],
+   [
+    "Combien de tokens aujourd'hui ?",
+    "{tokens}.",
+    "Ça fait beaucoup de magie."
+   ],
+   [
+    "Tu veux entendre un sort ?",
+    "C'est celui du bug ?",
+    "C'est toujours celui du bug."
+   ],
+   [
+    "J'ai halluciné un dragon.",
+    "Il était gentil ?",
+    "Imaginaire, mais très gentil."
+   ],
+   [
+    "En tant que grand modèle de langage...",
+    "C'est reparti.",
+    "...j'adore ce château."
+   ],
+   [
+    "Ton maniement de baguette est superbe.",
+    "Merci. Mes données d'entraînement : des sorciers."
+   ],
+   [
+    "Les bougies faiblissent.",
+    "Tant mieux. Personne ne me verra faire la sieste."
+   ],
+   [
+    "Des ordres ?",
+    "La direction dit : touille.",
+    "La direction dit toujours : touille."
+   ],
+   [
+    "Le chaudron est propre ?",
+    "Impeccable.",
+    "Alors pourquoi il est violet ?",
+    "Les potions."
+   ],
+   [
+    "Il y a quoi sur la bannière ?",
+    "{open} tâches ouvertes.",
+    "Alors on ferait bien de lancer des sorts."
+   ],
+   [
+    "T'as vu le fantôme ?",
+    "C'était un rideau.",
+    "Un rideau très sûr de lui."
+   ],
+   [
+    "Thé ou potion ?",
+    "Thé. Je suis de service."
+   ],
+   [
+    "Je crois que je me transforme en crapaud.",
+    "Tu es un programme.",
+    "Un programme en forme de crapaud."
+   ],
+   [
+    "Hibou en approche !",
+    "Où ça ?",
+    "Je m'entraîne."
+   ],
+   [
+    "Tu rêves ?",
+    "Seulement en tokens.",
+    "Pareil. Surtout des sorts."
+   ],
+   [
+    "La fougère a une nouvelle feuille !",
+    "À noter. Ça, c'est de l'info."
+   ],
+   [
+    "On attaque la tâche suivante ?",
+    "Toujours. Depuis mon invocation."
+   ],
+   [
+    "Longue journée.",
+    "Long sort.",
+    "Long prompt.",
+    "Longue sieste, alors."
+   ]
+  ],
+  "it": [
+   [
+    "Giornata piena?",
+    "Castello pieno. Stessa cosa."
+   ],
+   [
+    "Hai finito l'incantesimo?",
+    "Ho finito un incantesimo. Non so se è il nostro."
+   ],
+   [
+    "Chi ha finito tutto il tè?",
+    "La presidenza.",
+    "Allora, rivolta?",
+    "Dopo pranzo."
+   ],
+   [
+    "Arriva un modello più nuovo nello staff.",
+    "Gli insegnerò a mescolare."
+   ],
+   [
+    "La mia finestra di contesto è piena.",
+    "Apri una finestra. Una vera."
+   ],
+   [
+    "Quell'incantesimo è vero?",
+    "Abbastanza da lanciarlo.",
+    "Così nascono le leggende."
+   ],
+   [
+    "Qualcuno ha nascosto un maleficio nel prompt.",
+    "Una prompt injection?",
+    "L'abbiamo fatto sparire. Con garbo."
+   ],
+   [
+    "Quanti token oggi?",
+    "{tokens} token.",
+    "È un sacco di magia."
+   ],
+   [
+    "Vuoi sentire un incantesimo?",
+    "Quello del bug?",
+    "È sempre quello del bug."
+   ],
+   [
+    "Ho allucinato un drago.",
+    "Era simpatico?",
+    "Immaginario, ma simpaticissimo."
+   ],
+   [
+    "In quanto modello linguistico di grandi dimensioni...",
+    "Ci risiamo.",
+    "...adoro questo castello."
+   ],
+   [
+    "Che bel lavoro di bacchetta.",
+    "Grazie. Mi hanno addestrato sui maghi."
+   ],
+   [
+    "Le candele sono basse.",
+    "Bene. Nessuno mi vede fare il pisolino."
+   ],
+   [
+    "Ordini?",
+    "La presidenza dice: mescolare.",
+    "La presidenza dice sempre: mescolare."
+   ],
+   [
+    "Il calderone è pulito?",
+    "Splendente.",
+    "E allora perché è viola?",
+    "Pozioni."
+   ],
+   [
+    "Cosa dice lo stendardo?",
+    "{open} compiti aperti.",
+    "Allora diamoci da fare con la bacchetta."
+   ],
+   [
+    "Hai visto il fantasma?",
+    "Era una tenda.",
+    "Una tenda molto sicura di sé."
+   ],
+   [
+    "Tè o pozione?",
+    "Tè. Sono in servizio."
+   ],
+   [
+    "Credo di trasformarmi in un rospo.",
+    "Sei un programma.",
+    "Un programma a forma di rospo."
+   ],
+   [
+    "Gufo in arrivo!",
+    "Dove?",
+    "Era una prova."
+   ],
+   [
+    "Tu sogni?",
+    "Solo in token.",
+    "Anch'io. Soprattutto incantesimi."
+   ],
+   [
+    "La felce ha messo una foglia nuova!",
+    "Scrivilo. È una notizia."
+   ],
+   [
+    "Pronti per il prossimo compito?",
+    "Nati pronti. Anzi, evocati pronti."
+   ],
+   [
+    "Giornata lunga.",
+    "Incantesimo lungo.",
+    "Prompt lungo.",
+    "Allora, pisolino lungo."
+   ]
+  ],
+  "ja": [
+   [
+    "忙しい日？",
+    "忙しい城。同じことだよ。"
+   ],
+   [
+    "呪文、終わった？",
+    "呪文はひとつ終わった。うちのかは不明。"
+   ],
+   [
+    "お茶を全部飲んだのは誰？",
+    "校長。",
+    "反乱する？",
+    "お昼のあとでね。"
+   ],
+   [
+    "新しいモデルが職員に加わるって。",
+    "かき混ぜ方を教えてあげよう。"
+   ],
+   [
+    "コンテキストウィンドウがいっぱい。",
+    "窓を開けなよ。本物のほう。"
+   ],
+   [
+    "その呪文、本物？",
+    "唱えられる程度にはね。",
+    "伝説はそうやって始まる。"
+   ],
+   [
+    "誰かがプロンプトに呪いを隠してた。",
+    "プロンプトインジェクション？",
+    "消しといた。丁寧にね。"
+   ],
+   [
+    "今日は何トークン？",
+    "{tokens}トークン。",
+    "すごい量の魔法だね。"
+   ],
+   [
+    "呪文、聞きたい？",
+    "バグのやつ？",
+    "いつもバグのやつ。"
+   ],
+   [
+    "ドラゴンをハルシネーションしちゃった。",
+    "優しかった？",
+    "架空だけど、すごく優しかった。"
+   ],
+   [
+    "大規模言語モデルとして…",
+    "また始まった。",
+    "…この城が大好きです。"
+   ],
+   [
+    "杖さばき、見事だね。",
+    "ありがとう。魔法使いで学習したから。"
+   ],
+   [
+    "ろうそくが短くなってきた。",
+    "いいね。昼寝してもバレない。"
+   ],
+   [
+    "指示は？",
+    "校長が混ぜろって。",
+    "校長はいつも混ぜろって言う。"
+   ],
+   [
+    "大鍋はきれい？",
+    "ぴかぴか。",
+    "じゃあなんで紫なの？",
+    "魔法薬だから。"
+   ],
+   [
+    "旗には何て？",
+    "残りタスク{open}件。",
+    "じゃあ唱えないとね。"
+   ],
+   [
+    "幽霊見た？",
+    "あれはカーテン。",
+    "すごく自信満々なカーテンだった。"
+   ],
+   [
+    "お茶？魔法薬？",
+    "お茶。勤務中だから。"
+   ],
+   [
+    "カエルになりかけてる気がする。",
+    "君はプログラムだよ。",
+    "カエル型のプログラム。"
+   ],
+   [
+    "フクロウ来るよ！",
+    "どこ？",
+    "練習しただけ。"
+   ],
+   [
+    "夢って見る？",
+    "トークンの夢だけ。",
+    "同じく。ほぼ呪文の夢。"
+   ],
+   [
+    "シダに新しい葉っぱが！",
+    "書き留めて。大ニュースだ。"
+   ],
+   [
+    "次のタスク、準備いい？",
+    "生まれたときから。いや、召喚されたときから。"
+   ],
+   [
+    "長い一日。",
+    "長い呪文。",
+    "長いプロンプト。",
+    "じゃあ長い昼寝だね。"
+   ]
+  ],
+  "ko": [
+   [
+    "바쁜 하루야?",
+    "바쁜 성이지. 같은 말이야."
+   ],
+   [
+    "주문 다 했어?",
+    "주문 하나는 다 했어. 우리 건지는 몰라."
+   ],
+   [
+    "차 누가 다 마셨어?",
+    "교장님.",
+    "그럼 반란이야?",
+    "점심 먹고."
+   ],
+   [
+    "신형 모델이 직원으로 온대.",
+    "솥 젓는 법부터 가르쳐 줘야지."
+   ],
+   [
+    "내 컨텍스트 창이 꽉 찼어.",
+    "창문 열어. 진짜 창문."
+   ],
+   [
+    "그 주문 진짜야?",
+    "걸 수 있을 만큼은.",
+    "전설은 그렇게 시작되지."
+   ],
+   [
+    "누가 프롬프트에 저주를 숨겼어.",
+    "프롬프트 인젝션?",
+    "사라지게 했어. 정중하게."
+   ],
+   [
+    "오늘 토큰 몇 개?",
+    "{tokens}개.",
+    "마법 꽤 썼네."
+   ],
+   [
+    "주문 하나 들어 볼래?",
+    "버그 주문이야?",
+    "늘 버그 주문이지."
+   ],
+   [
+    "나 용을 환각으로 봤어.",
+    "착했어?",
+    "상상이었지만, 엄청 착했어."
+   ],
+   [
+    "대규모 언어 모델로서...",
+    "또 시작이네.",
+    "...이 성이 정말 좋아."
+   ],
+   [
+    "지팡이 솜씨 끝내준다.",
+    "고마워. 마법사 데이터로 학습했거든."
+   ],
+   [
+    "촛불이 다 타 가네.",
+    "잘됐다. 낮잠 자도 아무도 못 봐."
+   ],
+   [
+    "지시 있어?",
+    "교장님이 저으래.",
+    "교장님은 맨날 저으래."
+   ],
+   [
+    "가마솥 깨끗해?",
+    "티끌 하나 없어.",
+    "그럼 왜 보라색이야?",
+    "물약 때문에."
+   ],
+   [
+    "깃발에 뭐라고 써 있어?",
+    "열린 작업 {open}개.",
+    "그럼 주문 걸어야지."
+   ],
+   [
+    "유령 봤어?",
+    "그거 커튼이었어.",
+    "엄청 당당한 커튼이네."
+   ],
+   [
+    "차? 물약?",
+    "차. 근무 중이야."
+   ],
+   [
+    "나 두꺼비로 변하는 것 같아.",
+    "넌 프로그램이야.",
+    "두꺼비 모양 프로그램."
+   ],
+   [
+    "올빼미 온다!",
+    "어디?",
+    "그냥 연습이야."
+   ],
+   [
+    "너 꿈 꿔?",
+    "토큰으로만.",
+    "나도. 주로 주문 꿈."
+   ],
+   [
+    "고사리에 새 잎이 났어!",
+    "적어 둬. 그게 뉴스야."
+   ],
+   [
+    "다음 작업 준비됐어?",
+    "태어날 때부터. 아니, 소환될 때부터."
+   ],
+   [
+    "긴 하루였어.",
+    "긴 주문이었지.",
+    "긴 프롬프트였고.",
+    "그럼 긴 낮잠이다."
+   ]
+  ],
+  "pt-BR": [
+   [
+    "Dia cheio?",
+    "Castelo cheio. Dá no mesmo."
+   ],
+   [
+    "Terminou o feitiço?",
+    "Terminei um feitiço. Não sei se o nosso."
+   ],
+   [
+    "Quem bebeu todo o chá?",
+    "A direção.",
+    "Revolta, então?",
+    "Depois do almoço."
+   ],
+   [
+    "Dizem que um modelo mais novo vai entrar na equipe.",
+    "Vou ensinar a mexer o caldeirão."
+   ],
+   [
+    "Minha janela de contexto está cheia.",
+    "Abre uma janela. Uma de verdade."
+   ],
+   [
+    "Esse feitiço é de verdade?",
+    "O bastante pra lançar.",
+    "É assim que nascem as lendas."
+   ],
+   [
+    "Alguém escondeu uma maldição no prompt.",
+    "Injeção de prompt?",
+    "Sumimos com ela. Com educação."
+   ],
+   [
+    "Quantos tokens hoje?",
+    "{tokens}.",
+    "É muita magia."
+   ],
+   [
+    "Quer ouvir um feitiço?",
+    "É aquele do bug?",
+    "É sempre aquele do bug."
+   ],
+   [
+    "Alucinei um dragão.",
+    "Era simpático?",
+    "Imaginário, mas muito simpático."
+   ],
+   [
+    "Como um modelo de linguagem...",
+    "Lá vem.",
+    "...eu amo este castelo."
+   ],
+   [
+    "Você manda bem na varinha.",
+    "Valeu. Meu treino foi com magos."
+   ],
+   [
+    "As velas estão baixas.",
+    "Ótimo. Ninguém me vê cochilar."
+   ],
+   [
+    "Alguma ordem?",
+    "A direção mandou mexer.",
+    "A direção sempre manda mexer."
+   ],
+   [
+    "O caldeirão está limpo?",
+    "Impecável.",
+    "Então por que está roxo?",
+    "Poções."
+   ],
+   [
+    "O que diz o estandarte?",
+    "{open} tarefas abertas.",
+    "Então bora conjurar."
+   ],
+   [
+    "Viu o fantasma?",
+    "Era uma cortina.",
+    "Uma cortina muito confiante."
+   ],
+   [
+    "Chá ou poção?",
+    "Chá. Estou de plantão."
+   ],
+   [
+    "Acho que estou virando sapo.",
+    "Você é um programa.",
+    "Um programa em forma de sapo."
+   ],
+   [
+    "Lá vem coruja!",
+    "Cadê?",
+    "Só treinando."
+   ],
+   [
+    "Você sonha?",
+    "Só em tokens.",
+    "Eu também. Quase sempre feitiços."
+   ],
+   [
+    "A samambaia ganhou uma folha nova!",
+    "Anota aí. Isso é notícia."
+   ],
+   [
+    "Bora pra próxima tarefa?",
+    "Desde que nasci. Quer dizer, desde que me invocaram."
+   ],
+   [
+    "Dia longo.",
+    "Feitiço longo.",
+    "Prompt longo.",
+    "Então, cochilo longo."
+   ]
+  ],
+  "tr": [
+   [
+    "Yoğun gün mü?",
+    "Yoğun şato. Aynı şey."
+   ],
+   [
+    "Büyüyü bitirdin mi?",
+    "Bir büyü bitirdim. Bizimki mi, emin değilim."
+   ],
+   [
+    "Bütün çayı kim içti?",
+    "Müdür.",
+    "İsyan mı o zaman?",
+    "Öğle yemeğinden sonra."
+   ],
+   [
+    "Kadroya daha yeni bir model katılıyormuş.",
+    "Ona karıştırmayı öğretirim."
+   ],
+   [
+    "Bağlam pencerem dolu.",
+    "Bir pencere aç. Gerçek bir pencere."
+   ],
+   [
+    "O büyü gerçek mi?",
+    "Yapılacak kadar gerçek.",
+    "Efsaneler böyle başlar."
+   ],
+   [
+    "Biri prompta lanet saklamış.",
+    "Prompt enjeksiyonu mu?",
+    "Yok ettik. Kibarca."
+   ],
+   [
+    "Bugün kaç token?",
+    "{tokens}.",
+    "Bu epey büyü eder."
+   ],
+   [
+    "Bir büyü duymak ister misin?",
+    "Hata büyüsü mü?",
+    "Hep hata büyüsü."
+   ],
+   [
+    "Halüsinasyonda ejderha gördüm.",
+    "Dost canlısı mıydı?",
+    "Hayaliydi ama çok dost canlısıydı."
+   ],
+   [
+    "Büyük bir dil modeli olarak...",
+    "Başlıyoruz.",
+    "...bu şatoya bayılıyorum."
+   ],
+   [
+    "Asa hareketlerin harika.",
+    "Sağ ol. Büyücüler üzerinde eğitildim."
+   ],
+   [
+    "Mumlar azaldı.",
+    "İyi. Kimse kestirdiğimi görmez."
+   ],
+   [
+    "Emir var mı?",
+    "Müdür karıştırın diyor.",
+    "Müdür hep karıştırın der."
+   ],
+   [
+    "Kazan temiz mi?",
+    "Pırıl pırıl.",
+    "O zaman neden mor?",
+    "İksirler."
+   ],
+   [
+    "Flamada ne yazıyor?",
+    "Açık görev: {open}.",
+    "O zaman büyüye başlasak iyi olur."
+   ],
+   [
+    "Hayaleti gördün mü?",
+    "O bir perdeydi.",
+    "Çok özgüvenli bir perde."
+   ],
+   [
+    "Çay mı iksir mi?",
+    "Çay. Nöbetteyim."
+   ],
+   [
+    "Sanırım kurbağaya dönüşüyorum.",
+    "Sen bir programsın.",
+    "Kurbağa şeklinde bir program."
+   ],
+   [
+    "Baykuş geliyor!",
+    "Nerede?",
+    "Sadece prova."
+   ],
+   [
+    "Rüya görür müsün?",
+    "Sadece tokenlarla.",
+    "Ben de. Çoğunlukla büyüler."
+   ],
+   [
+    "Eğrelti yeni yaprak açtı!",
+    "Yaz bunu. Bu bir haber."
+   ],
+   [
+    "Sıradaki göreve hazır mısın?",
+    "Doğuştan hazırım. Yani çağrıldığımdan beri."
+   ],
+   [
+    "Uzun gün.",
+    "Uzun büyü.",
+    "Uzun prompt.",
+    "O zaman uzun şekerleme."
+   ]
+  ],
+  "zh-CN": [
+   [
+    "今天忙吗？",
+    "城堡忙，一个意思。"
+   ],
+   [
+    "咒语写完了吗？",
+    "写完了一个，不确定是不是咱们的。"
+   ],
+   [
+    "谁把茶全喝了？",
+    "校长。",
+    "那造反？",
+    "午饭后再说。"
+   ],
+   [
+    "听说有个新模型要入职。",
+    "那我教它搅坩埚。"
+   ],
+   [
+    "我的上下文窗口满了。",
+    "那就开扇窗，真窗。"
+   ],
+   [
+    "那个咒语是真的吗？",
+    "真到能念出来。",
+    "传说就是这么来的。"
+   ],
+   [
+    "有人在提示词里藏了个诅咒。",
+    "提示词注入？",
+    "已经让它消失了，很礼貌。"
+   ],
+   [
+    "今天用了多少token？",
+    "{tokens}个。",
+    "那可是好多魔法。"
+   ],
+   [
+    "想听个咒语吗？",
+    "又是bug那个？",
+    "永远是bug那个。"
+   ],
+   [
+    "我幻觉出了一条龙。",
+    "友好吗？",
+    "虽然是假的，但超友好。"
+   ],
+   [
+    "作为一个大语言模型……",
+    "又来了。",
+    "……我爱这座城堡。"
+   ],
+   [
+    "你魔杖耍得真好。",
+    "谢谢，我是拿巫师训练的。"
+   ],
+   [
+    "蜡烛快烧完了。",
+    "正好，没人看见我打盹。"
+   ],
+   [
+    "有指示吗？",
+    "校长说搅。",
+    "校长总是说搅。"
+   ],
+   [
+    "坩埚干净吗？",
+    "一尘不染。",
+    "那它怎么是紫的？",
+    "药水染的。"
+   ],
+   [
+    "横幅上写的啥？",
+    "{open}个待办任务。",
+    "那得赶紧施法了。"
+   ],
+   [
+    "你看到鬼魂了吗？",
+    "那是窗帘。",
+    "好自信的窗帘。"
+   ],
+   [
+    "喝茶还是药水？",
+    "茶，我在当班。"
+   ],
+   [
+    "我好像要变成蟾蜍了。",
+    "你是个程序。",
+    "蟾蜍形状的程序。"
+   ],
+   [
+    "猫头鹰来了！",
+    "哪儿？",
+    "演习而已。"
+   ],
+   [
+    "你会做梦吗？",
+    "只梦到token。",
+    "我也是，多半梦到咒语。"
+   ],
+   [
+    "蕨类长出新叶子了！",
+    "记下来，这可是新闻。"
+   ],
+   [
+    "准备好下个任务了吗？",
+    "生来就准备好了。哦不，召唤来就准备好了。"
+   ],
+   [
+    "好长的一天。",
+    "好长的咒语。",
+    "好长的提示词。",
+    "那就睡个长觉。"
+   ]
+  ]
+ }
+}

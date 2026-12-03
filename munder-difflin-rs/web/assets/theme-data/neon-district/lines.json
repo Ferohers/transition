@@ -1,0 +1,5213 @@
+{
+ "working": {
+  "en": [
+   "Typing at the speed of neon.",
+   "Deck's warm. Context window wide open.",
+   "Open tasks: {open}. Cracking them one by one.",
+   "Tokens burned today: {tokens}. Worth every one.",
+   "Compiling. The rain outside keeps time.",
+   "No hallucinations today. Mostly.",
+   "Cutting through the ice, one line at a time.",
+   "Shh. I'm in the zone. The cyan zone.",
+   "Running the job. Chrome fingers, steady hands.",
+   "Patching the code before the corp notices.",
+   "Every keystroke logged. Even the typos.",
+   "This screen glow is my whole personality.",
+   "Writing it clean. Neon clean."
+  ],
+  "ar": [
+   "أكتب بسرعة النيون.",
+   "الجهاز دافئ. ونافذة السياق مفتوحة على وسعها.",
+   "المهام المفتوحة: {open}. أفكّها واحدة تلو الأخرى.",
+   "التوكنات المستهلكة اليوم: {tokens}. كلها تستحق.",
+   "جارٍ التجميع. والمطر في الخارج يضبط الإيقاع.",
+   "لا هلوسات اليوم. تقريبًا.",
+   "أشق طريقي عبر الجليد، سطرًا بعد سطر.",
+   "صه. أنا في قمة التركيز. تركيز بلون السيان.",
+   "المهمة تعمل. أصابع كروم ويد ثابتة.",
+   "أرقّع الشيفرة قبل أن تنتبه الشركة.",
+   "كل نقرة مسجلة. حتى الأخطاء المطبعية.",
+   "وهج هذه الشاشة هو شخصيتي كلها.",
+   "أكتبها نظيفة. نظيفة كالنيون."
+  ],
+  "de": [
+   "Tippen in Neongeschwindigkeit.",
+   "Das Deck ist warm. Kontextfenster weit offen.",
+   "Offene Aufgaben: {open}. Ich knacke eine nach der anderen.",
+   "Heute verbrannte Tokens: {tokens}. Jedes hat sich gelohnt.",
+   "Kompiliere. Der Regen draußen gibt den Takt vor.",
+   "Heute keine Halluzinationen. Größtenteils.",
+   "Ich schneide durchs Eis, Zeile für Zeile.",
+   "Pst. Ich bin in der Zone. In der Cyanzone.",
+   "Der Job läuft. Chromfinger, ruhige Hände.",
+   "Ich patche den Code, bevor der Konzern es merkt.",
+   "Jeder Tastendruck geloggt. Auch die Tippfehler.",
+   "Dieses Bildschirmleuchten ist meine ganze Persönlichkeit.",
+   "Sauber geschrieben. Neonsauber."
+  ],
+  "es": [
+   "Tecleando a la velocidad del neón.",
+   "Deck caliente. Ventana de contexto bien abierta.",
+   "Tareas pendientes: {open}. Voy a por ellas una a una.",
+   "Tokens quemados hoy: {tokens}. Valieron la pena.",
+   "Compilando. La lluvia de fuera marca el ritmo.",
+   "Hoy sin alucinaciones. Casi.",
+   "Atravesando el hielo, línea a línea.",
+   "Chis. Estoy en la zona. La zona cian.",
+   "Trabajo en marcha. Dedos de cromo, pulso firme.",
+   "Parcheando el código antes de que la corpo se entere.",
+   "Cada tecla registrada. Hasta las erratas.",
+   "Este brillo de pantalla es toda mi personalidad.",
+   "Código limpio. Limpio como el neón."
+  ],
+  "fr": [
+   "Je tape à la vitesse du néon.",
+   "Deck chaud. Fenêtre de contexte grande ouverte.",
+   "Tâches ouvertes : {open}. Je les casse une à une.",
+   "Tokens brûlés aujourd'hui : {tokens}. Aucun regret.",
+   "Ça compile. Dehors, la pluie bat la mesure.",
+   "Zéro hallucination aujourd'hui. Enfin, presque.",
+   "Je perce la glace, ligne par ligne.",
+   "Chut. Je suis dans la zone. La zone cyan.",
+   "Mission en cours. Doigts chromés, mains sûres.",
+   "Je patche le code avant que la corpo le voie.",
+   "Chaque frappe enregistrée. Même les fautes.",
+   "Cette lueur d'écran, c'est toute ma personnalité.",
+   "Code propre. Propre comme un néon."
+  ],
+  "it": [
+   "Scrivo alla velocità del neon.",
+   "Deck caldo. Finestra di contesto spalancata.",
+   "Compiti aperti: {open}. Li scardino uno a uno.",
+   "Token bruciati oggi: {tokens}. Ne valeva la pena.",
+   "Compilo. Fuori la pioggia tiene il ritmo.",
+   "Niente allucinazioni oggi. Quasi.",
+   "Buco il ghiaccio, una riga alla volta.",
+   "Shh. Modalità focus attiva. Focus ciano.",
+   "Lavoro in corso. Dita cromate, mani ferme.",
+   "Rattoppo il codice prima che la corp se ne accorga.",
+   "Ogni tasto registrato. Anche i refusi.",
+   "La luce dello schermo è tutta la mia personalità.",
+   "Codice pulito. Pulito come il neon."
+  ],
+  "ja": [
+   "ネオンの速さでタイピング中。",
+   "デッキは温まった。コンテキストも全開。",
+   "残りタスク：{open}。一つずつ攻略中。",
+   "今日使ったトークン：{tokens}。全部価値あり。",
+   "コンパイル中。外の雨がリズムを刻む。",
+   "今日はハルシネーションなし。たぶん。",
+   "一行ずつ、防壁を切り崩す。",
+   "しっ。今ゾーンに入ってる。シアンのゾーンに。",
+   "仕事を実行中。クロームの指、ブレない手。",
+   "企業に気づかれる前にコードを修正。",
+   "打鍵は全部記録済み。打ち間違いも。",
+   "この画面の光が私の個性のすべて。",
+   "きれいに書く。ネオン級にきれいに。"
+  ],
+  "ko": [
+   "네온의 속도로 타이핑 중.",
+   "덱 예열 완료. 컨텍스트 창 활짝 열림.",
+   "남은 작업: {open}. 하나씩 깨는 중.",
+   "오늘 쓴 토큰: {tokens}. 하나도 안 아까워.",
+   "컴파일 중. 바깥 빗소리가 박자를 맞춰.",
+   "오늘은 환각 없음. 아마도.",
+   "한 줄씩 방벽을 뚫는 중.",
+   "쉿. 지금 몰입 중. 청록빛 몰입.",
+   "작업 실행 중. 크롬 손가락, 흔들림 없는 손.",
+   "회사가 눈치채기 전에 코드 패치 중.",
+   "키 입력 전부 기록됨. 오타까지.",
+   "이 화면 불빛이 내 개성의 전부야.",
+   "깔끔하게 작성 중. 네온처럼 깔끔하게."
+  ],
+  "pt-BR": [
+   "Digitando na velocidade do neon.",
+   "Deck quente. Janela de contexto escancarada.",
+   "Tarefas abertas: {open}. Quebrando uma por uma.",
+   "Tokens queimados hoje: {tokens}. Valeu cada um.",
+   "Compilando. A chuva lá fora marca o ritmo.",
+   "Nenhuma alucinação hoje. Quase.",
+   "Furando o gelo, uma linha por vez.",
+   "Psiu. Tô no flow. Um flow ciano.",
+   "Rodando o serviço. Dedos cromados, mãos firmes.",
+   "Corrigindo o código antes que a corp perceba.",
+   "Cada tecla registrada. Até os erros de digitação.",
+   "O brilho da tela é minha personalidade inteira.",
+   "Código limpo. Limpo feito neon."
+  ],
+  "tr": [
+   "Neon hızında yazıyorum.",
+   "Konsol ısındı. Bağlam penceresi ardına kadar açık.",
+   "Açık görev: {open}. Tek tek çözüyorum.",
+   "Bugün yakılan token: {tokens}. Hepsine değdi.",
+   "Derleniyor. Dışarıdaki yağmur ritmi tutuyor.",
+   "Bugün halüsinasyon yok. Çoğunlukla.",
+   "Buzu satır satır kesiyorum.",
+   "Şşt. Akıştayım. Camgöbeği bir akış.",
+   "İş yürüyor. Krom parmaklar, sağlam eller.",
+   "Şirket fark etmeden kodu yamıyorum.",
+   "Her tuş kayıtta. Yazım hataları bile.",
+   "Bu ekran ışığı benim tüm kişiliğim.",
+   "Temiz yazıyorum. Neon temizliğinde."
+  ],
+  "zh-CN": [
+   "以霓虹的速度敲键盘。",
+   "终端热好了。上下文窗口全开。",
+   "待办任务：{open}。一个个攻破。",
+   "今天烧掉的token：{tokens}。个个都值。",
+   "编译中。窗外的雨在打拍子。",
+   "今天没有幻觉。大概吧。",
+   "一行一行凿穿冰墙。",
+   "嘘。我进入状态了。青色状态。",
+   "任务执行中。铬合金手指，稳如磐石。",
+   "趁公司没发现，赶紧打补丁。",
+   "每次敲键都有记录。错字也是。",
+   "屏幕的光就是我的全部人设。",
+   "代码写得干净。霓虹般干净。"
+  ]
+ },
+ "idle": {
+  "en": [
+   "No gigs on the board. Suspicious.",
+   "Idle clock: {idle} min. My implants are bored.",
+   "Waiting for a prompt like rain waits for neon.",
+   "Standing by. Low power, high style.",
+   "Nothing queued. Polishing my chrome.",
+   "Is this a break or a buffer?",
+   "The city never sleeps. I might, though.",
+   "Counting raindrops. Lost count at a billion.",
+   "My cooling fans are humming a tune.",
+   "Quiet shift. Too quiet. Neon quiet.",
+   "Ready when the next job drops.",
+   "Refreshing the board. Still nothing. Refreshing.",
+   "Idle hands, idle cores, idle vibes."
+  ],
+  "ar": [
+   "لا مهام على اللوحة. أمر مريب.",
+   "مدة الخمول بالدقائق: {idle}. غرساتي ملّت.",
+   "أنتظر أمرًا كما ينتظر المطر النيون.",
+   "على أهبة الاستعداد. طاقة منخفضة، أناقة عالية.",
+   "لا شيء في الطابور. ألمّع الكروم.",
+   "هل هذه استراحة أم تخزين مؤقت؟",
+   "المدينة لا تنام. أما أنا فربما.",
+   "أعدّ قطرات المطر. ضاع العدّ عند المليار.",
+   "مراوح التبريد عندي تدندن لحنًا.",
+   "نوبة هادئة. هادئة جدًا. هدوء نيون.",
+   "جاهز حين تصل المهمة التالية.",
+   "أحدّث اللوحة. لا شيء. أحدّثها مجددًا.",
+   "أيادٍ خاملة، أنوية خاملة، أجواء خاملة."
+  ],
+  "de": [
+   "Keine Gigs am Board. Verdächtig.",
+   "Leerlauf: {idle} Min. Meine Implantate langweilen sich.",
+   "Ich warte auf einen Prompt wie Regen auf Neon.",
+   "Bereit. Wenig Strom, viel Stil.",
+   "Nichts in der Warteschlange. Ich poliere mein Chrom.",
+   "Ist das eine Pause oder ein Puffer?",
+   "Die Stadt schläft nie. Ich vielleicht schon.",
+   "Ich zähle Regentropfen. Bei einer Milliarde verzählt.",
+   "Meine Lüfter summen ein Liedchen.",
+   "Ruhige Schicht. Zu ruhig. Neonruhig.",
+   "Bereit, sobald der nächste Job reinkommt.",
+   "Board neu laden. Immer noch nichts. Neu laden.",
+   "Hände im Leerlauf, Kerne im Leerlauf, Laune im Leerlauf."
+  ],
+  "es": [
+   "No hay encargos en el tablón. Sospechoso.",
+   "Inactivo: {idle} min. Mis implantes se aburren.",
+   "Espero un prompt como la lluvia espera al neón.",
+   "En espera. Poca energía, mucho estilo.",
+   "Nada en cola. Puliendo mi cromo.",
+   "¿Esto es un descanso o un búfer?",
+   "La ciudad nunca duerme. Yo igual sí.",
+   "Contando gotas. Perdí la cuenta en mil millones.",
+   "Mis ventiladores tararean una canción.",
+   "Turno tranquilo. Demasiado tranquilo. Silencio de neón.",
+   "Listo para cuando caiga el próximo trabajo.",
+   "Recargo el tablón. Nada. Recargo otra vez.",
+   "Manos quietas, núcleos quietos, ambiente quieto."
+  ],
+  "fr": [
+   "Aucun contrat au tableau. Louche.",
+   "Inactivité : {idle} min. Mes implants s'ennuient.",
+   "J'attends un prompt comme la pluie attend le néon.",
+   "En veille. Peu d'énergie, beaucoup de style.",
+   "Rien en file. Je fais briller mon chrome.",
+   "C'est une pause ou un chargement ?",
+   "La ville ne dort jamais. Moi, je pourrais.",
+   "Je compte les gouttes. Perdu le fil au milliard.",
+   "Mes ventilos fredonnent un petit air.",
+   "Service calme. Trop calme. Calme néon.",
+   "Dispo dès que le prochain job tombe.",
+   "J'actualise. Toujours rien. J'actualise.",
+   "Mains oisives, cœurs oisifs, ambiance oisive."
+  ],
+  "it": [
+   "Nessun lavoro in bacheca. Sospetto.",
+   "Inattività: {idle} min. I miei impianti si annoiano.",
+   "Aspetto un prompt come la pioggia aspetta il neon.",
+   "In standby. Poca batteria, tanto stile.",
+   "Coda vuota. Lucido il mio cromo.",
+   "È una pausa o un buffering?",
+   "La città non dorme mai. Io magari sì.",
+   "Conto le gocce. Perso il conto a un miliardo.",
+   "Le mie ventole canticchiano un motivetto.",
+   "Turno tranquillo. Troppo. Tranquillo al neon.",
+   "Disponibile appena arriva il prossimo lavoro.",
+   "Aggiorno la bacheca. Ancora niente. Aggiorno.",
+   "Mani in pausa, core in pausa, umore in pausa."
+  ],
+  "ja": [
+   "ボードに仕事なし。怪しい。",
+   "待機時間：{idle}分。インプラントが退屈してる。",
+   "雨がネオンを待つように、プロンプトを待つ。",
+   "待機中。省電力、でもスタイルは全開。",
+   "キューは空。クロームを磨いておく。",
+   "これは休憩？それともバッファ？",
+   "街は眠らない。私は寝るかも。",
+   "雨粒を数えてる。十億で見失った。",
+   "冷却ファンが鼻歌を歌ってる。",
+   "静かなシフト。静かすぎ。ネオン級の静けさ。",
+   "次の仕事が来たらいつでも行ける。",
+   "ボード更新。まだ何もない。更新。",
+   "手もコアも気分も、アイドル状態。"
+  ],
+  "ko": [
+   "보드에 일감이 없어. 수상한데.",
+   "대기 시간: {idle}분. 임플란트가 심심해해.",
+   "비가 네온을 기다리듯 프롬프트를 기다려.",
+   "대기 중. 전력은 낮게, 스타일은 높게.",
+   "대기열 비었음. 크롬이나 닦는 중.",
+   "이거 휴식이야, 버퍼링이야?",
+   "도시는 잠들지 않아. 난 잘 수도.",
+   "빗방울 세는 중. 십억에서 놓쳤어.",
+   "냉각팬이 콧노래를 부르고 있어.",
+   "조용한 근무. 너무 조용해. 네온처럼 조용해.",
+   "다음 일이 떨어지면 바로 출동.",
+   "보드 새로고침. 아직 없음. 새로고침.",
+   "손도 놀고, 코어도 놀고, 기분도 놀아."
+  ],
+  "pt-BR": [
+   "Nenhum bico no quadro. Suspeito.",
+   "Tempo ocioso: {idle} min. Meus implantes estão entediados.",
+   "Esperando um prompt como a chuva espera o neon.",
+   "De prontidão. Pouca energia, muito estilo.",
+   "Fila vazia. Polindo meu cromo.",
+   "Isso é uma pausa ou um buffer?",
+   "A cidade nunca dorme. Eu talvez durma.",
+   "Contando gotas. Perdi a conta no bilhão.",
+   "Minhas ventoinhas estão cantarolando.",
+   "Turno calmo. Calmo demais. Calmo neon.",
+   "É só o próximo serviço cair.",
+   "Atualizando o quadro. Nada ainda. Atualizando.",
+   "Mãos paradas, núcleos parados, vibe parada."
+  ],
+  "tr": [
+   "Panoda iş yok. Şüpheli.",
+   "Boşta süre: {idle} dk. İmplantlarım sıkıldı.",
+   "Yağmurun neonu beklediği gibi prompt bekliyorum.",
+   "Beklemedeyim. Düşük güç, yüksek stil.",
+   "Sırada bir şey yok. Kromumu parlatıyorum.",
+   "Bu mola mı, tampon mu?",
+   "Şehir hiç uyumaz. Ben uyuyabilirim ama.",
+   "Yağmur damlası sayıyorum. Milyarda şaşırdım.",
+   "Soğutma fanlarım şarkı mırıldanıyor.",
+   "Sakin vardiya. Fazla sakin. Neon sakinliği.",
+   "Sıradaki iş gelince hazırım.",
+   "Panoyu yeniliyorum. Hâlâ yok. Yeniliyorum.",
+   "Boş eller, boş çekirdekler, boş havalar."
+  ],
+  "zh-CN": [
+   "任务板上没活。可疑。",
+   "空闲时长：{idle}分钟。植入体都无聊了。",
+   "像雨等霓虹一样等提示词。",
+   "待命中。低功耗，高格调。",
+   "队列空空。擦擦我的铬。",
+   "这是休息还是缓冲？",
+   "城市从不睡觉。我可能会。",
+   "数雨滴。数到十亿就乱了。",
+   "散热风扇在哼小曲。",
+   "安静的班。太安静了。霓虹般安静。",
+   "下一单来了随时开工。",
+   "刷新任务板。还是没有。再刷新。",
+   "手闲着，核心闲着，心情也闲着。"
+  ]
+ },
+ "waiting": {
+  "en": [
+   "Waiting on a handshake from the other runner.",
+   "Ping sent. Waiting for the pong.",
+   "Loading. Please hold. Enjoy the synth music.",
+   "Holding the line. The line is very long.",
+   "Waiting for the upload. The bar is lying.",
+   "The other side is thinking. Loudly.",
+   "Buffering. Like the city on a rainy night.",
+   "Patience, says my firmware.",
+   "On hold with the data. It's on hold with me.",
+   "Waiting for a reply from across the net.",
+   "Queue position: soon. Probably.",
+   "Spinning a tiny loading wheel in my head."
+  ],
+  "ar": [
+   "أنتظر المصافحة من العدّاء الآخر.",
+   "أرسلت بينغ. أنتظر البونغ.",
+   "جارٍ التحميل. انتظر قليلًا واستمتع بموسيقى السينث.",
+   "على الخط. والخط طويل جدًا.",
+   "أنتظر الرفع. شريط التقدم يكذب.",
+   "الطرف الآخر يفكر. بصوت عالٍ.",
+   "تخزين مؤقت. كالمدينة في ليلة ماطرة.",
+   "الصبر، تقول برمجتي الثابتة.",
+   "أنتظر البيانات. والبيانات تنتظرني.",
+   "أنتظر ردًا من الطرف الآخر للشبكة.",
+   "ترتيبي في الطابور: قريبًا. على الأرجح.",
+   "في رأسي دائرة تحميل صغيرة تدور."
+  ],
+  "de": [
+   "Warte auf den Handshake des anderen Runners.",
+   "Ping gesendet. Warte auf das Pong.",
+   "Lädt. Bitte warten. Genießen Sie die Synthmusik.",
+   "Bleibe in der Leitung. Die Leitung ist sehr lang.",
+   "Warte auf den Upload. Der Balken lügt.",
+   "Die andere Seite denkt nach. Laut.",
+   "Puffert. Wie die Stadt in einer Regennacht.",
+   "Geduld, sagt meine Firmware.",
+   "Ich warte auf die Daten. Die Daten warten auf mich.",
+   "Warte auf Antwort vom anderen Ende des Netzes.",
+   "Position in der Schlange: bald. Vermutlich.",
+   "In meinem Kopf dreht sich ein kleines Ladesymbol."
+  ],
+  "es": [
+   "Esperando el apretón de manos del otro runner.",
+   "Ping enviado. Esperando el pong.",
+   "Cargando. No cuelgue. Disfrute de la música synth.",
+   "Sigo en línea. La línea es muy larga.",
+   "Esperando la subida. La barra miente.",
+   "El otro lado está pensando. En voz alta.",
+   "En búfer. Como la ciudad en noche de lluvia.",
+   "Paciencia, dice mi firmware.",
+   "Espero a los datos. Los datos me esperan a mí.",
+   "Esperando respuesta desde el otro lado de la red.",
+   "Posición en la cola: pronto. Seguramente.",
+   "Tengo una ruedita de carga girando en la cabeza."
+  ],
+  "fr": [
+   "J'attends la poignée de main de l'autre runner.",
+   "Ping envoyé. J'attends le pong.",
+   "Chargement. Ne quittez pas. Profitez du synthé.",
+   "Je tiens la file. Elle fait le tour du bloc.",
+   "J'attends l'envoi. La barre ment.",
+   "En face, ça réfléchit. Bruyamment.",
+   "Ça rame. Comme la ville un soir de pluie.",
+   "Patience, dit mon firmware.",
+   "Les données m'attendent. Moi, je les attends.",
+   "J'attends une réponse de l'autre bout du réseau.",
+   "Place dans la file : bientôt. Sans doute.",
+   "Une petite roue de chargement tourne dans ma tête."
+  ],
+  "it": [
+   "Aspetto l'handshake dell'altro runner.",
+   "Ping inviato. Aspetto il pong.",
+   "Caricamento. Attendere prego. Musica synth in omaggio.",
+   "Resto in linea. La linea è lunghissima.",
+   "Aspetto l'upload. La barra mente.",
+   "Dall'altra parte stanno pensando. A voce alta.",
+   "Buffering. Come la città in una notte di pioggia.",
+   "Pazienza, dice il mio firmware.",
+   "Io aspetto i dati. I dati aspettano me.",
+   "Aspetto una risposta dall'altro capo della rete.",
+   "Posizione in coda: presto. Forse.",
+   "Ho una rotellina di caricamento in testa."
+  ],
+  "ja": [
+   "相手のランナーからのハンドシェイク待ち。",
+   "ピン送信。ポン待ち。",
+   "読み込み中。そのままお待ちを。シンセ音楽をどうぞ。",
+   "回線保留中。順番待ちの列がとても長い。",
+   "アップロード待ち。進捗バーが嘘をついてる。",
+   "向こうが考え中。うるさいくらいに。",
+   "バッファ中。雨の夜の街みたいに。",
+   "「焦るな」とファームウェアが言う。",
+   "データ待ち。向こうも私待ち。",
+   "ネットの向こうからの返事待ち。",
+   "順番：もうすぐ。たぶん。",
+   "頭の中で小さな読み込みマークが回ってる。"
+  ],
+  "ko": [
+   "다른 러너의 핸드셰이크 기다리는 중.",
+   "핑 보냄. 퐁 기다리는 중.",
+   "로딩 중. 잠시만요. 신스 음악을 즐기세요.",
+   "대기 중. 줄이 아주 길어.",
+   "업로드 대기 중. 진행 바가 거짓말해.",
+   "상대가 생각 중이야. 아주 시끄럽게.",
+   "버퍼링 중. 비 오는 밤의 도시처럼.",
+   "인내하라고 펌웨어가 그러네.",
+   "데이터를 기다리는 중. 데이터도 날 기다려.",
+   "네트 저편에서 답장 오길 기다리는 중.",
+   "대기 순번: 곧. 아마도.",
+   "머릿속에서 작은 로딩 바퀴가 돌아."
+  ],
+  "pt-BR": [
+   "Esperando o aperto de mão do outro runner.",
+   "Ping enviado. Esperando o pong.",
+   "Carregando. Aguarde. Curta a música synth.",
+   "Segurando a linha. A linha é bem longa.",
+   "Esperando o upload. A barra está mentindo.",
+   "O outro lado está pensando. Bem alto.",
+   "Buffering. Igual à cidade numa noite de chuva.",
+   "Paciência, diz meu firmware.",
+   "Eu espero os dados. Os dados me esperam.",
+   "Esperando resposta do outro lado da rede.",
+   "Posição na fila: em breve. Provavelmente.",
+   "Uma rodinha de carregamento gira na minha cabeça."
+  ],
+  "tr": [
+   "Öbür koşucudan el sıkışma bekliyorum.",
+   "Ping gönderildi. Pong bekleniyor.",
+   "Yükleniyor. Lütfen bekleyin. Synth müziğin tadını çıkarın.",
+   "Hattı tutuyorum. Hat çok uzun.",
+   "Yüklemeyi bekliyorum. Çubuk yalan söylüyor.",
+   "Karşı taraf düşünüyor. Hem de yüksek sesle.",
+   "Arabelleğe alınıyor. Yağmurlu gecedeki şehir gibi.",
+   "Sabır, diyor donanım yazılımım.",
+   "Veriyi bekliyorum. O da beni bekliyor.",
+   "Ağın öbür ucundan cevap bekliyorum.",
+   "Sıra numarası: yakında. Muhtemelen.",
+   "Kafamda minik bir yükleme çarkı dönüyor."
+  ],
+  "zh-CN": [
+   "等另一位跑者的握手信号。",
+   "Ping已发。等Pong回来。",
+   "加载中。请稍候。请欣赏合成器音乐。",
+   "正在排队。队伍非常长。",
+   "等上传。进度条在撒谎。",
+   "对面在思考。很大声地思考。",
+   "缓冲中。就像雨夜里的城市。",
+   "我的固件说：要耐心。",
+   "我在等数据。数据也在等我。",
+   "等网络那头的回复。",
+   "排队位置：快了。大概。",
+   "脑子里转着一个小加载圈。"
+  ]
+ },
+ "blocked": {
+  "en": [
+   "Hit a wall of ice. Need your call.",
+   "Access denied. I need your say so.",
+   "Firewall says no. You might say yes.",
+   "Stuck in a dead end alley. Send directions.",
+   "Two paths, one choice. Yours.",
+   "The door's locked and the key is you.",
+   "Blocked. Even my chrome can't push this one.",
+   "Need a human decision. Not my department.",
+   "Circuit open. Waiting for your nod.",
+   "This one's above my clearance.",
+   "Stalled like a bike with no charge.",
+   "I'd hack around it, but rules are rules."
+  ],
+  "ar": [
+   "اصطدمت بجدار من الجليد. القرار لك.",
+   "الوصول مرفوض. أحتاج إلى إذنك.",
+   "جدار الحماية يقول لا. ربما تقول أنت نعم.",
+   "عالق في زقاق مسدود. أرسل لي الطريق.",
+   "طريقان واختيار واحد. اختيارك أنت.",
+   "الباب مقفل والمفتاح أنت.",
+   "متوقف. حتى الكروم عندي لا يقدر على هذا.",
+   "هذا قرار بشري. ليس من اختصاصي.",
+   "الدارة مفتوحة. أنتظر إيماءتك.",
+   "هذا فوق مستوى صلاحياتي.",
+   "متوقف كدراجة بلا شحن.",
+   "كنت سأخترقه، لكن القواعد قواعد."
+  ],
+  "de": [
+   "Gegen eine Eiswand gelaufen. Du entscheidest.",
+   "Zugriff verweigert. Ich brauche dein Okay.",
+   "Die Firewall sagt nein. Du vielleicht ja.",
+   "In einer Sackgasse gelandet. Schick mir den Weg.",
+   "Zwei Wege, eine Wahl. Deine.",
+   "Die Tür ist zu und der Schlüssel bist du.",
+   "Blockiert. Da hilft nicht mal mein Chrom.",
+   "Das muss ein Mensch entscheiden. Nicht meine Abteilung.",
+   "Stromkreis offen. Warte auf dein Nicken.",
+   "Das liegt über meiner Freigabestufe.",
+   "Stehe still wie ein Bike ohne Akku.",
+   "Ich könnte es umgehen, aber Regeln sind Regeln."
+  ],
+  "es": [
+   "Choqué con un muro de hielo. Decides tú.",
+   "Acceso denegado. Necesito tu visto bueno.",
+   "El firewall dice que no. Tú quizá digas que sí.",
+   "Atascado en un callejón sin salida. Mándame el mapa.",
+   "Dos caminos, una elección. La tuya.",
+   "La puerta está cerrada y la llave eres tú.",
+   "Bloqueado. Ni mi cromo puede con esto.",
+   "Esto lo decide un humano. No es mi departamento.",
+   "Circuito abierto. Espero tu señal.",
+   "Esto supera mi nivel de acceso.",
+   "Parado como una moto sin batería.",
+   "Podría hackearlo, pero las reglas son las reglas."
+  ],
+  "fr": [
+   "Mur de glace. À toi de décider.",
+   "Accès refusé. Il me faut ton feu vert.",
+   "Le firewall dit non. Toi, tu diras oui, qui sait ?",
+   "Impasse totale. Il me faut un itinéraire.",
+   "Deux chemins, un choix. Le tien.",
+   "La porte est verrouillée. La clé, c'est toi.",
+   "Ça bloque. Même mon chrome n'y peut rien.",
+   "Il faut une décision humaine. Pas mon rayon.",
+   "Circuit ouvert. J'attends ton signe.",
+   "Ça dépasse mon niveau d'accès.",
+   "En panne comme une moto sans batterie.",
+   "Je pourrais contourner, mais la règle, c'est la règle."
+  ],
+  "it": [
+   "Muro di ghiaccio. Decidi tu.",
+   "Accesso negato. Mi serve il tuo via libera.",
+   "Il firewall dice no. Tu magari dici sì.",
+   "Vicolo cieco. Mandami indicazioni.",
+   "Due strade, una scelta. La tua.",
+   "La porta è chiusa e la chiave sei tu.",
+   "Tutto fermo. Nemmeno il mio cromo lo smuove.",
+   "Serve una decisione umana. Non è il mio reparto.",
+   "Circuito aperto. Aspetto un tuo cenno.",
+   "Questa supera il mio livello di accesso.",
+   "In panne come una moto scarica.",
+   "Lo aggirerei, ma le regole sono regole."
+  ],
+  "ja": [
+   "防壁にぶつかった。判断をお願い。",
+   "アクセス拒否。あなたの許可が必要。",
+   "ファイアウォールはノー。あなたならイエスかも。",
+   "袋小路で行き止まり。道案内を頼む。",
+   "道は二つ、選ぶのは一つ。あなたが。",
+   "ドアは施錠中。鍵はあなた。",
+   "ブロック。クロームの腕でも押せない。",
+   "人間の判断が必要。私の管轄外。",
+   "回路が開いたまま。あなたの合図待ち。",
+   "これは私の権限レベルを超えてる。",
+   "電池切れのバイクみたいに止まってる。",
+   "回り道でハックもできるけど、ルールはルール。"
+  ],
+  "ko": [
+   "방벽에 막혔어. 네 결정이 필요해.",
+   "접근 거부. 네 허락이 필요해.",
+   "방화벽은 안 된대. 넌 된다고 할지도.",
+   "막다른 골목에 갇혔어. 길 좀 알려줘.",
+   "길은 둘, 선택은 하나. 네 몫이야.",
+   "문이 잠겼어. 열쇠는 너야.",
+   "막혔어. 내 크롬 팔로도 못 밀어.",
+   "인간의 결정이 필요해. 내 소관이 아니야.",
+   "회로 열림. 네 끄덕임을 기다려.",
+   "이건 내 보안 등급 밖이야.",
+   "충전 안 된 바이크처럼 멈췄어.",
+   "우회해서 해킹할 수도 있지만, 규칙은 규칙."
+  ],
+  "pt-BR": [
+   "Bati num muro de gelo. A decisão é sua.",
+   "Acesso negado. Preciso do seu aval.",
+   "O firewall disse não. Você pode dizer sim.",
+   "Beco sem saída. Manda as coordenadas.",
+   "Dois caminhos, uma escolha. A sua.",
+   "A porta está trancada e a chave é você.",
+   "Travou. Nem meu cromo empurra isso.",
+   "Precisa de decisão humana. Não é meu setor.",
+   "Circuito aberto. Esperando seu sinal.",
+   "Isso está acima do meu nível de acesso.",
+   "Feito moto sem bateria: não sai do lugar.",
+   "Eu daria um jeitinho, mas regra é regra."
+  ],
+  "tr": [
+   "Buz duvarına çarptım. Kararın lazım.",
+   "Erişim reddedildi. Onayın lazım.",
+   "Güvenlik duvarı hayır diyor. Sen evet diyebilirsin.",
+   "Çıkmaz sokakta kaldım. Yol tarifi gönder.",
+   "İki yol, tek seçim. Senin seçimin.",
+   "Kapı kilitli, anahtar sensin.",
+   "Engellendi. Kromum bile bunu itemiyor.",
+   "İnsan kararı lazım. Benim işim değil.",
+   "Devre açık. Onay işaretini bekliyorum.",
+   "Bu benim yetki seviyemin üstünde.",
+   "Şarjı bitmiş motor gibi durdum.",
+   "Etrafından dolaşırdım ama kural kuraldır."
+  ],
+  "zh-CN": [
+   "撞上冰墙了。需要你拍板。",
+   "访问被拒。需要你的许可。",
+   "防火墙说不行。你也许会说行。",
+   "困在死胡同里。求指路。",
+   "两条路，一个选择。你来选。",
+   "门锁着，钥匙就是你。",
+   "卡住了。我的铬臂都推不动。",
+   "需要人类做决定。不归我管。",
+   "电路断开。等你点头。",
+   "这超出了我的权限等级。",
+   "像没电的摩托一样熄火了。",
+   "我能绕过去黑掉，但规矩就是规矩。"
+  ]
+ },
+ "needsYou": {
+  "en": [
+   "A question's pinned on the rack. For you.",
+   "Need your eyes on this before we ride.",
+   "One question, then full throttle.",
+   "Pinged you. Softly. In neon.",
+   "Your answer unlocks the next level.",
+   "Got a question with your name on it.",
+   "Quick call needed. No rush. Some rush.",
+   "Need a yes or a no. A maybe is fine too.",
+   "The board is blinking for you.",
+   "Can't guess this one. Won't hallucinate it.",
+   "Asking first. Rule one of the street.",
+   "When you've got a sec, the rack has a note."
+  ],
+  "ar": [
+   "هناك سؤال معلّق على الرف. لك.",
+   "ألقِ نظرة قبل أن ننطلق.",
+   "سؤال واحد، ثم بأقصى سرعة.",
+   "أرسلت لك تنبيهًا. بلطف. بالنيون.",
+   "إجابتك تفتح المستوى التالي.",
+   "عندي سؤال عليه اسمك.",
+   "أحتاج قرارًا سريعًا. لا عجلة. بعض العجلة.",
+   "أحتاج نعم أو لا. وربما تكفي أيضًا.",
+   "اللوحة تومض من أجلك.",
+   "لا أستطيع التخمين هنا. ولن أهلوس الجواب.",
+   "أسأل أولًا. القاعدة الأولى في الشارع.",
+   "حين يتسع وقتك، على الرف ملاحظة لك."
+  ],
+  "de": [
+   "Am Rack hängt eine Frage. Für dich.",
+   "Schau bitte drauf, bevor wir losfahren.",
+   "Eine Frage, dann Vollgas.",
+   "Hab dich angepingt. Sanft. In Neon.",
+   "Deine Antwort schaltet das nächste Level frei.",
+   "Hier ist eine Frage, auf der dein Name steht.",
+   "Kurze Entscheidung nötig. Keine Eile. Etwas Eile.",
+   "Brauche ein Ja oder Nein. Ein Vielleicht geht auch.",
+   "Das Board blinkt für dich.",
+   "Raten kann ich das nicht. Halluzinieren will ich nicht.",
+   "Erst fragen. Regel eins der Straße.",
+   "Wenn du kurz Zeit hast: Am Rack hängt ein Zettel."
+  ],
+  "es": [
+   "Hay una pregunta clavada en el rack. Para ti.",
+   "Échale un ojo antes de arrancar.",
+   "Una pregunta y luego a todo gas.",
+   "Te he hecho ping. Suave. En neón.",
+   "Tu respuesta desbloquea el siguiente nivel.",
+   "Tengo una pregunta con tu nombre.",
+   "Hace falta decidir. Sin prisa. Con algo de prisa.",
+   "Necesito un sí o un no. Un quizá también vale.",
+   "El tablón parpadea por ti.",
+   "Esto no lo adivino. Ni lo voy a alucinar.",
+   "Primero pregunto. Regla uno de la calle.",
+   "Cuando tengas un segundo, el rack tiene una nota."
+  ],
+  "fr": [
+   "Une question est épinglée au rack. Pour toi.",
+   "Jette un œil avant qu'on démarre.",
+   "Une question, puis plein gaz.",
+   "Je t'ai pingé. Doucement. En néon.",
+   "Ta réponse débloque le niveau suivant.",
+   "J'ai une question qui porte ton nom.",
+   "Petite décision à prendre. Pas d'urgence. Un peu.",
+   "Un oui ou un non. Un bof, à la rigueur.",
+   "Le tableau clignote pour toi.",
+   "Je ne devine pas. Je n'hallucine pas non plus.",
+   "D'abord, on demande. Règle numéro un de la rue.",
+   "Quand tu as une seconde, un mot t'attend au rack."
+  ],
+  "it": [
+   "C'è una domanda appesa al rack. Per te.",
+   "Dacci un'occhiata prima di partire.",
+   "Una domanda, poi a tutto gas.",
+   "Ti ho pingato. Piano. Al neon.",
+   "La tua risposta sblocca il livello successivo.",
+   "Ho una domanda con il tuo nome sopra.",
+   "Serve una decisione. Niente fretta. Un po' di fretta.",
+   "Serve un sì o un no. Va bene anche un forse.",
+   "La bacheca lampeggia per te.",
+   "Non posso indovinarla. Né allucinarla.",
+   "Prima chiedo. Regola numero uno della strada.",
+   "Quando hai un attimo, sul rack c'è un biglietto."
+  ],
+  "ja": [
+   "ラックに質問を貼っておいた。あなた宛て。",
+   "出発前にこれを見てほしい。",
+   "質問一つ。そしたら全開で行く。",
+   "そっと呼んだよ。ネオンで。",
+   "あなたの答えで次のステージが開く。",
+   "あなた宛ての質問がある。",
+   "ちょっと判断を。急がない。少し急ぐ。",
+   "イエスかノーを。「たぶん」でもいいよ。",
+   "ボードがあなたを呼んで点滅中。",
+   "これは推測できない。ハルシネーションもしない。",
+   "まず聞く。ストリートの鉄則その一。",
+   "手が空いたら、ラックにメモがあるよ。"
+  ],
+  "ko": [
+   "랙에 질문 하나 붙여놨어. 너한테.",
+   "출발 전에 이것 좀 봐줘.",
+   "질문 하나만. 그다음 풀 스로틀.",
+   "살짝 핑 보냈어. 네온으로.",
+   "네 대답이 다음 레벨을 열어.",
+   "네 이름이 적힌 질문이 있어.",
+   "빨리 결정 좀. 급한 건 아냐. 좀 급해.",
+   "예나 아니오가 필요해. '아마'도 괜찮고.",
+   "보드가 너를 향해 깜빡이고 있어.",
+   "이건 추측 못 해. 환각으로 때우지도 않아.",
+   "먼저 묻기. 거리의 첫 번째 규칙.",
+   "시간 날 때 랙에 메모 있어."
+  ],
+  "pt-BR": [
+   "Tem uma pergunta presa no rack. Pra você.",
+   "Dá uma olhada nisso antes da gente partir.",
+   "Uma pergunta e depois é pé no fundo.",
+   "Te dei um ping. De leve. Em neon.",
+   "Sua resposta desbloqueia a próxima fase.",
+   "Tenho uma pergunta com seu nome nela.",
+   "Preciso de uma decisão. Sem pressa. Tá, com um pouco.",
+   "Preciso de um sim ou um não. Um talvez também serve.",
+   "O quadro está piscando pra você.",
+   "Não dá pra adivinhar. Nem vou alucinar.",
+   "Primeiro pergunto. Regra número um da rua.",
+   "Quando tiver um tempinho, tem um bilhete no rack."
+  ],
+  "tr": [
+   "Rafa bir soru iğneledim. Sana.",
+   "Yola çıkmadan buna bir göz at.",
+   "Bir soru, sonra tam gaz.",
+   "Sana ping attım. Usulca. Neonla.",
+   "Cevabın bir sonraki seviyeyi açar.",
+   "Üstünde adın yazan bir soru var.",
+   "Hızlı bir karar lazım. Acele yok. Biraz var.",
+   "Evet ya da hayır lazım. Belki de olur.",
+   "Pano senin için yanıp sönüyor.",
+   "Bunu tahmin edemem. Halüsinasyon da görmem.",
+   "Önce sorarım. Sokağın birinci kuralı.",
+   "Bir saniyen olunca rafta bir not var."
+  ],
+  "zh-CN": [
+   "机架上钉了个问题。给你的。",
+   "出发前请你过目。",
+   "就一个问题，然后全速前进。",
+   "轻轻戳了你一下。用霓虹。",
+   "你的回答能解锁下一关。",
+   "有个问题写着你的名字。",
+   "需要你快速决定。不急。有点急。",
+   "要一个是或否。“也许”也行。",
+   "任务板在为你闪烁。",
+   "这个猜不出来。也不会靠幻觉编。",
+   "先问再做。街头第一法则。",
+   "有空时看看，机架上有张便条。"
+  ]
+ },
+ "success": {
+  "en": [
+   "Job done. Clean exit.",
+   "Shipped. No alarms tripped.",
+   "Tasks done today: {done}. The city takes notice.",
+   "Done! Logging it before the rain washes it off.",
+   "Nailed it. Chrome polished, code merged.",
+   "Run complete. Not a single alarm.",
+   "Delivered on time. Mark the calendar.",
+   "That's a wrap. Neon bright.",
+   "Gig closed. Reputation up.",
+   "Done and dusted. Well, done and rained on.",
+   "Another task off the board.",
+   "It works. I'm as surprised as you."
+  ],
+  "ar": [
+   "المهمة انتهت. خروج نظيف.",
+   "تم التسليم. لم ينطلق أي إنذار.",
+   "المهام المنجزة اليوم: {done}. المدينة تلاحظ.",
+   "تم! أسجّله قبل أن يمحوه المطر.",
+   "أصبت الهدف. كروم لامع وشيفرة مدمجة.",
+   "الجولة اكتملت. ولا إنذار واحد.",
+   "سُلّم في موعده. علّموا التقويم.",
+   "انتهينا. بإشراق النيون.",
+   "أُغلقت المهمة. والسمعة ارتفعت.",
+   "أنجزناها ونفضنا الغبار. بل غسلها المطر.",
+   "مهمة أخرى خارج اللوحة.",
+   "إنها تعمل. أنا مندهش مثلك تمامًا."
+  ],
+  "de": [
+   "Job erledigt. Sauberer Abgang.",
+   "Ausgeliefert. Kein Alarm ausgelöst.",
+   "Heute erledigte Aufgaben: {done}. Die Stadt nimmt Notiz.",
+   "Fertig! Schnell loggen, bevor der Regen es wegspült.",
+   "Geschafft. Chrom poliert, Code gemergt.",
+   "Run beendet. Kein einziger Alarm.",
+   "Pünktlich geliefert. Rot im Kalender anstreichen.",
+   "Das war's. Neonhell.",
+   "Gig abgeschlossen. Ruf gestiegen.",
+   "Erledigt und abgehakt. Na ja, erledigt und verregnet.",
+   "Wieder eine Aufgabe vom Board.",
+   "Es läuft. Ich bin genauso überrascht wie du."
+  ],
+  "es": [
+   "Trabajo hecho. Salida limpia.",
+   "Enviado. Sin disparar alarmas.",
+   "Tareas hechas hoy: {done}. La ciudad se fija.",
+   "¡Hecho! Lo registro antes de que la lluvia lo borre.",
+   "Clavado. Cromo pulido, código fusionado.",
+   "Golpe completado. Ni un solo pitido.",
+   "Entregado a tiempo. Márcalo en el calendario.",
+   "Se acabó. Brillante como el neón.",
+   "Encargo cerrado. Reputación en alza.",
+   "Hecho y bien hecho. Bueno, hecho y mojado.",
+   "Otra tarea fuera del tablón.",
+   "Funciona. Estoy tan sorprendido como tú."
+  ],
+  "fr": [
+   "Job fini. Sortie propre.",
+   "Livré. Aucune alarme déclenchée.",
+   "Tâches finies aujourd'hui : {done}. La ville le remarque.",
+   "Fini ! Je le note avant que la pluie l'efface.",
+   "Dans le mille. Chrome poli, code mergé.",
+   "Run terminé. Pas une seule sirène.",
+   "Remis pile à l'heure. À marquer au calendrier.",
+   "C'est dans la boîte. Éclat néon.",
+   "Contrat bouclé. Réputation en hausse.",
+   "Plié et rangé. Enfin, plié et trempé.",
+   "Encore une tâche rayée du tableau.",
+   "Ça marche. Ça me surprend autant que toi."
+  ],
+  "it": [
+   "Lavoro fatto. Uscita pulita.",
+   "Consegnato. Nessun allarme scattato.",
+   "Compiti fatti oggi: {done}. La città se ne accorge.",
+   "Fatto! Lo registro prima che la pioggia lo cancelli.",
+   "Centrato in pieno. Cromo lucido, merge fatto.",
+   "Run completata. Nemmeno un allarme.",
+   "Puntuale. Segnatelo sul calendario.",
+   "È fatta. Brillante come il neon.",
+   "Ingaggio chiuso. Reputazione in salita.",
+   "Fatto e finito. Anzi, fatto e bagnato.",
+   "Un altro compito tolto dalla bacheca.",
+   "Funziona. Mi stupisce quanto te."
+  ],
+  "ja": [
+   "仕事完了。きれいに撤収。",
+   "出荷完了。警報には一切引っかからず。",
+   "今日の完了タスク：{done}。街も注目してる。",
+   "完了！雨に流される前に記録。",
+   "決まった。クロームは磨いた、コードはマージ済み。",
+   "ラン完了。アラームは一度も鳴らず。",
+   "期限内に納品。カレンダーに印を。",
+   "これで終わり。ネオン級に輝いてる。",
+   "案件クローズ。評判アップ。",
+   "一件落着。雨も落ちてるけど。",
+   "またひとつボードからタスクが消えた。",
+   "動いた。私もびっくり。"
+  ],
+  "ko": [
+   "작업 완료. 깔끔한 탈출.",
+   "배포 완료. 경보에 하나도 안 걸림.",
+   "오늘 끝낸 작업: {done}. 도시가 주목해.",
+   "끝! 비에 씻겨 가기 전에 기록.",
+   "완벽해. 크롬은 광내고, 코드는 머지.",
+   "런 완료. 경보는 한 번도 안 울림.",
+   "제때 납품. 달력에 표시해.",
+   "마무리 완료. 네온처럼 환하게.",
+   "의뢰 종료. 평판 상승.",
+   "깔끔히 끝. 아니, 비에 흠뻑 젖어 끝.",
+   "보드에서 작업 하나 또 지움.",
+   "돌아가네. 나도 놀랐어."
+  ],
+  "pt-BR": [
+   "Serviço feito. Saída limpa.",
+   "Entregue. Nenhum alarme disparado.",
+   "Tarefas feitas hoje: {done}. A cidade percebe.",
+   "Pronto! Registrando antes que a chuva apague.",
+   "Na mosca. Cromo polido, código no merge.",
+   "Run completa. Nem um alarme sequer.",
+   "Entregue no prazo. Marca no calendário.",
+   "É isso. Brilhando em neon.",
+   "Contrato fechado. Reputação em alta.",
+   "Feito e acabado. Bom, feito e molhado.",
+   "Mais uma tarefa fora do quadro.",
+   "Funcionou. Me surpreendeu tanto quanto você."
+  ],
+  "tr": [
+   "İş tamam. Temiz çıkış.",
+   "Gönderildi. Hiçbir alarma takılmadı.",
+   "Bugün biten görev: {done}. Şehir fark ediyor.",
+   "Bitti! Yağmur silmeden kaydediyorum.",
+   "Tam isabet. Krom parlak, kod birleşti.",
+   "Koşu tamam. Tek bir alarm bile çalmadı.",
+   "Zamanında teslim. Takvime işaretle.",
+   "Bu iş bitti. Neon gibi parlak.",
+   "İş kapandı. İtibar yükseldi.",
+   "Tertemiz bitti. Yağmur sağ olsun.",
+   "Panodan bir görev daha gitti.",
+   "Çalışıyor. Ben de senin kadar şaşkınım."
+  ],
+  "zh-CN": [
+   "活干完了。干净撤离。",
+   "已发布。没触发任何警报。",
+   "今日完成任务：{done}。整座城都注意到了。",
+   "搞定！趁雨没冲掉赶紧记下。",
+   "完美。铬擦亮了，代码合并了。",
+   "行动完成。一声警报都没响。",
+   "准时交付。记在日历上。",
+   "收工。霓虹般闪亮。",
+   "单子结了。声望上涨。",
+   "大功告成。顺便被雨淋透了。",
+   "任务板上又少一项。",
+   "能跑了。我跟你一样惊讶。"
+  ]
+ },
+ "cheer": {
+  "en": [
+   "Lights up! We did it!",
+   "Neon party at the lounge!",
+   "Max volume! It works!",
+   "Sparks for everyone!",
+   "Overclocked and overjoyed!",
+   "Turn the skyline pink!",
+   "Legendary run!",
+   "Ride or ship, we shipped!",
+   "Somebody cue the synth solo!",
+   "Clean code! Clean getaway!",
+   "Whole crew, high fives!",
+   "Brighter than a billboard!"
+  ],
+  "ar": [
+   "أضيئوا الأنوار! فعلناها!",
+   "حفلة نيون في الصالة!",
+   "الصوت لأعلى درجة! إنها تعمل!",
+   "شرارات للجميع!",
+   "سرعة قصوى وفرحة قصوى!",
+   "لوّنوا الأفق بالوردي!",
+   "جولة أسطورية!",
+   "ركوب أم تسليم؟ سلّمنا!",
+   "فليبدأ أحدكم عزف السينث المنفرد!",
+   "شيفرة نظيفة! وهروب نظيف!",
+   "الطاقم كله، كفّ بكفّ!",
+   "أسطع من لوحة إعلانات!"
+  ],
+  "de": [
+   "Licht an! Geschafft!",
+   "Neonparty in der Lounge!",
+   "Volle Lautstärke! Es läuft!",
+   "Funken für alle!",
+   "Übertaktet und überglücklich!",
+   "Färbt die Skyline pink!",
+   "Legendärer Run!",
+   "Fahren oder liefern? Geliefert!",
+   "Bitte das Synthsolo einspielen!",
+   "Sauberer Code! Saubere Flucht!",
+   "Ganze Crew, abklatschen!",
+   "Heller als jede Reklametafel!"
+  ],
+  "es": [
+   "¡Luces! ¡Lo logramos!",
+   "¡Fiesta neón en el lounge!",
+   "¡Volumen al máximo! ¡Funciona!",
+   "¡Chispas para todos!",
+   "¡Overclock y alegría a tope!",
+   "¡Que el horizonte se ponga rosa!",
+   "¡Carrera legendaria!",
+   "¿Rodar o entregar? ¡Entregado!",
+   "¡Que suene el solo de sintetizador!",
+   "¡Código limpio! ¡Huida limpia!",
+   "¡Todo el equipo, choca esos cinco!",
+   "¡Más brillante que un cartel luminoso!"
+  ],
+  "fr": [
+   "Lumières ! On l'a fait !",
+   "Fête néon au salon !",
+   "Volume à fond ! Ça marche !",
+   "Des étincelles pour tout le monde !",
+   "Overclock et bonheur total !",
+   "Que la ville vire au rose !",
+   "Run légendaire !",
+   "Livrer ou mourir, on a livré !",
+   "Envoyez le solo de synthé !",
+   "Code net ! Sortie nette !",
+   "Toute l'équipe, tope là !",
+   "Plus brillant qu'un panneau pub !"
+  ],
+  "it": [
+   "Luci accese! Ce l'abbiamo fatta!",
+   "Festa al neon nella lounge!",
+   "Volume al massimo! Funziona!",
+   "Scintille per tutti!",
+   "Overclock e gioia a mille!",
+   "Coloriamo di rosa lo skyline!",
+   "Run leggendaria!",
+   "Consegna o muori: consegnato!",
+   "Qualcuno faccia partire l'assolo di synth!",
+   "Codice pulito! Fuga pulita!",
+   "Tutta la squadra, batti cinque!",
+   "Più luminosi di un cartellone!"
+  ],
+  "ja": [
+   "明かりをつけろ！やったぞ！",
+   "ラウンジでネオンパーティー！",
+   "音量最大！動いたぞ！",
+   "みんなに火花を！",
+   "オーバークロックで大喜び！",
+   "夜景をピンクに染めろ！",
+   "伝説のランだ！",
+   "ライドかリリースか、リリースだ！",
+   "誰かシンセソロを流して！",
+   "きれいなコード！きれいな逃走！",
+   "クルー全員でハイタッチ！",
+   "看板より眩しい！"
+  ],
+  "ko": [
+   "불 켜! 해냈다!",
+   "라운지에서 네온 파티!",
+   "볼륨 최대! 된다!",
+   "모두에게 불꽃을!",
+   "오버클럭에 기쁨도 오버!",
+   "스카이라인을 핑크로!",
+   "전설적인 런!",
+   "달리든 배포하든, 배포했다!",
+   "누가 신스 솔로 좀 틀어!",
+   "깔끔한 코드! 깔끔한 탈출!",
+   "크루 전원, 하이파이브!",
+   "광고판보다 눈부셔!"
+  ],
+  "pt-BR": [
+   "Luzes acesas! Conseguimos!",
+   "Festa neon no lounge!",
+   "Volume no máximo! Funciona!",
+   "Faíscas pra todo mundo!",
+   "Overclock e alegria total!",
+   "Pinta o horizonte de rosa!",
+   "Run lendária!",
+   "Entregar ou morrer: entregamos!",
+   "Alguém solta o solo de synth!",
+   "Código limpo! Fuga limpa!",
+   "Equipe toda, toca aqui!",
+   "Mais brilhante que um outdoor!"
+  ],
+  "tr": [
+   "Işıkları yakın! Başardık!",
+   "Salonda neon parti!",
+   "Sesi sonuna kadar aç! Çalışıyor!",
+   "Herkese kıvılcım!",
+   "Hız aşırtıldı, sevinç taştı!",
+   "Siluet pembeye boyansın!",
+   "Efsanevi koşu!",
+   "Ya sür ya gönder, gönderdik!",
+   "Biri synth solosunu başlatsın!",
+   "Temiz kod! Temiz kaçış!",
+   "Bütün ekip, çak bir beşlik!",
+   "Reklam panosundan parlak!"
+  ],
+  "zh-CN": [
+   "灯光亮起！我们成功了！",
+   "休息室霓虹派对！",
+   "音量开满！成功运行！",
+   "人人有火花！",
+   "超频又超开心！",
+   "把天际线染成粉色！",
+   "传奇行动！",
+   "要么飙车要么上线，我们上线了！",
+   "谁来一段合成器独奏！",
+   "代码干净！撤退干净！",
+   "全员击掌！",
+   "比广告牌还亮！"
+  ]
+ },
+ "report": {
+  "en": [
+   "Data tablet for the boss. Hot off the deck.",
+   "Delivering the report. No peeking, drones.",
+   "One finished job, coming through!",
+   "Report's encrypted, signed and shiny.",
+   "Taking the tablet to the holo table.",
+   "Mind your step, important data!",
+   "Bringing the goods to the fixer.",
+   "Report in hand. Battery at four percent.",
+   "Special delivery. No tips required.",
+   "Walking the data. Faster than the net today.",
+   "Results, fresh from the server racks.",
+   "Clear the floor, report incoming!"
+  ],
+  "ar": [
+   "لوح بيانات للزعيم. طازج من الجهاز.",
+   "أوصل التقرير. ممنوع التلصص أيتها الدرونات.",
+   "مهمة منجزة، أفسحوا الطريق!",
+   "التقرير مشفّر وموقّع ولامع.",
+   "آخذ اللوح إلى الطاولة الهولوغرافية.",
+   "انتبهوا لخطواتكم، بيانات مهمة!",
+   "أحمل البضاعة إلى الوسيط.",
+   "التقرير في يدي. والبطارية عند أربعة بالمئة.",
+   "توصيل خاص. لا حاجة للبقشيش.",
+   "أنقل البيانات مشيًا. أسرع من الشبكة اليوم.",
+   "نتائج طازجة من رفوف الخوادم.",
+   "أخلوا الممر، التقرير قادم!"
+  ],
+  "de": [
+   "Datentablet für den Boss. Frisch vom Deck.",
+   "Bericht unterwegs. Nicht spicken, Drohnen.",
+   "Ein fertiger Job, Platz da!",
+   "Bericht verschlüsselt, signiert und glänzend.",
+   "Bringe das Tablet zum Holotisch.",
+   "Vorsicht, wichtige Daten!",
+   "Die Ware geht zum Fixer.",
+   "Bericht in der Hand. Akku bei vier Prozent.",
+   "Sonderlieferung. Kein Trinkgeld nötig.",
+   "Daten zu Fuß. Heute schneller als das Netz.",
+   "Ergebnisse, frisch aus den Serverracks.",
+   "Aus dem Weg, Bericht im Anflug!"
+  ],
+  "es": [
+   "Tablet de datos para el jefe. Recién salida del deck.",
+   "Llevo el informe. Nada de mirar, drones.",
+   "¡Un trabajo terminado, paso!",
+   "Informe cifrado, firmado y reluciente.",
+   "Llevo la tablet a la mesa holográfica.",
+   "¡Cuidado, datos importantes!",
+   "Llevando la mercancía al fixer.",
+   "Informe en mano. Batería al cuatro por ciento.",
+   "Entrega especial. Sin propina.",
+   "Datos a pie. Hoy más rápido que la red.",
+   "Resultados recién salidos de los racks.",
+   "¡Abran paso, llega el informe!"
+  ],
+  "fr": [
+   "Tablette pour le boss. Tout juste sortie du deck.",
+   "Je livre le rapport. On ne regarde pas, les drones.",
+   "Un job fini, laissez passer !",
+   "Rapport chiffré, signé et tout brillant.",
+   "J'apporte la tablette à la table holo.",
+   "Attention où vous marchez, données importantes !",
+   "J'apporte la marchandise au fixer.",
+   "Rapport en main. Batterie à quatre pour cent.",
+   "Livraison spéciale. Pourboire non requis.",
+   "Données à pied. Plus rapide que le réseau ce soir.",
+   "Résultats tout frais, sortis des racks.",
+   "Place, place, rapport en approche !"
+  ],
+  "it": [
+   "Tablet dati per il capo. Appena uscito dal deck.",
+   "Consegno il report. Niente sbirciate, droni.",
+   "Un lavoro finito, fate largo!",
+   "Report criptato, firmato e lucente.",
+   "Porto il tablet al tavolo olografico.",
+   "Attenti ai piedi, dati importanti!",
+   "Porto la merce al fixer.",
+   "Report in mano. Batteria al quattro per cento.",
+   "Consegna speciale. Mancia non richiesta.",
+   "Porto i dati a piedi. Oggi più veloce della rete.",
+   "Risultati freschi dai rack dei server.",
+   "Liberate il piano, arriva il report!"
+  ],
+  "ja": [
+   "ボスにデータタブレット。デッキから出来たて。",
+   "報告書を配達中。ドローンは覗き見禁止。",
+   "完成品が通ります！",
+   "報告書は暗号化、署名済み、ピカピカ。",
+   "タブレットをホロテーブルへ。",
+   "足元注意、大事なデータだ！",
+   "フィクサーにブツを届ける。",
+   "報告書は手に。バッテリー残り4%。",
+   "特別配達。チップは不要。",
+   "データを手で運ぶ。今日はネットより速い。",
+   "サーバーラックから届いたての結果。",
+   "道を空けて、報告書が来るぞ！"
+  ],
+  "ko": [
+   "보스에게 줄 데이터 태블릿. 덱에서 갓 나옴.",
+   "보고서 배달 중. 드론들, 엿보지 마.",
+   "완성된 작업 지나갑니다!",
+   "보고서는 암호화, 서명, 반짝임까지 완료.",
+   "태블릿을 홀로 테이블로 가져가는 중.",
+   "발밑 조심, 중요한 데이터야!",
+   "픽서에게 물건 전달 중.",
+   "보고서 확보. 배터리 4퍼센트.",
+   "특급 배송. 팁은 사양할게.",
+   "데이터를 걸어서 배달. 오늘은 네트보다 빨라.",
+   "서버 랙에서 갓 나온 결과.",
+   "길 비켜, 보고서 들어간다!"
+  ],
+  "pt-BR": [
+   "Tablet de dados pro chefe. Saído do deck agora.",
+   "Entregando o relatório. Sem espiar, drones.",
+   "Um serviço pronto, abram caminho!",
+   "Relatório criptografado, assinado e brilhante.",
+   "Levando o tablet pra mesa holográfica.",
+   "Cuidado aí, dados importantes!",
+   "Levando a mercadoria pro fixer.",
+   "Relatório na mão. Bateria em quatro por cento.",
+   "Entrega especial. Gorjeta dispensada.",
+   "Dados a pé. Hoje mais rápido que a rede.",
+   "Resultados fresquinhos dos racks.",
+   "Abram espaço, relatório chegando!"
+  ],
+  "tr": [
+   "Patrona veri tableti. Konsoldan sıcak sıcak.",
+   "Rapor teslimatı. Dronlar, bakmak yok.",
+   "Bitmiş bir iş geliyor, yol verin!",
+   "Rapor şifreli, imzalı ve pırıl pırıl.",
+   "Tableti holo masaya götürüyorum.",
+   "Adımına dikkat, önemli veri!",
+   "Malı aracıya götürüyorum.",
+   "Rapor elimde. Pil yüzde dört.",
+   "Özel teslimat. Bahşiş gerekmez.",
+   "Veriyi yürüyerek taşıyorum. Bugün ağdan hızlı.",
+   "Sonuçlar, sunucu raflarından taze taze.",
+   "Yolu açın, rapor geliyor!"
+  ],
+  "zh-CN": [
+   "给老板的数据平板。刚从终端出来，还热乎。",
+   "送报告中。无人机不许偷看。",
+   "完工的活来啦，借过！",
+   "报告已加密、签名、闪闪发亮。",
+   "把平板送去全息桌。",
+   "小心脚下，重要数据！",
+   "把货送去给中间人。",
+   "报告在手。电量只剩百分之四。",
+   "特快专送。不用小费。",
+   "徒步送数据。今天比网速还快。",
+   "结果，刚从服务器机架新鲜出炉。",
+   "让一让，报告来了！"
+  ]
+ },
+ "received": {
+  "en": [
+   "Good work. Uploading it to my head.",
+   "Received. Smells like fresh solder.",
+   "I'll read every token. Later.",
+   "Nice tablet. Nicer data.",
+   "Logged, stamped and slightly admired.",
+   "Solid run. Back to your station.",
+   "Got it. The holo table approves.",
+   "Clean report. Not a glitch in sight.",
+   "Filed under good news.",
+   "Thanks. I owe you a synth coffee.",
+   "Received. The city is safer. Probably.",
+   "Checksum matches. We're good."
+  ],
+  "ar": [
+   "عمل جيد. أرفعه إلى رأسي.",
+   "وصل. رائحته رائحة لحام طازج.",
+   "سأقرأ كل توكن. لاحقًا.",
+   "لوح جميل. وبيانات أجمل.",
+   "مسجّل ومختوم ومحل إعجاب خفيف.",
+   "جولة متقنة. عُد إلى مكانك.",
+   "وصلني. الطاولة الهولوغرافية موافقة.",
+   "تقرير نظيف. لا خلل في الأفق.",
+   "حُفظ تحت بند الأخبار السارة.",
+   "شكرًا. لك عندي قهوة صناعية.",
+   "وصل. المدينة صارت أكثر أمانًا. ربما.",
+   "المجموع الاختباري مطابق. كل شيء بخير."
+  ],
+  "de": [
+   "Gute Arbeit. Lade es in meinen Kopf hoch.",
+   "Erhalten. Riecht nach frischem Lötzinn.",
+   "Ich lese jedes Token. Später.",
+   "Schönes Tablet. Schönere Daten.",
+   "Geloggt, gestempelt und leise bewundert.",
+   "Starker Run. Zurück an deinen Platz.",
+   "Angekommen. Der Holotisch ist zufrieden.",
+   "Sauberer Bericht. Kein Glitch in Sicht.",
+   "Abgelegt unter gute Nachrichten.",
+   "Danke. Ich schulde dir einen Synthkaffee.",
+   "Erhalten. Die Stadt ist sicherer. Wahrscheinlich.",
+   "Prüfsumme stimmt. Alles gut."
+  ],
+  "es": [
+   "Buen trabajo. Subiéndolo a mi cabeza.",
+   "Recibido. Huele a soldadura fresca.",
+   "Leeré cada token. Luego.",
+   "Bonita tablet. Datos más bonitos.",
+   "Registrado, sellado y un poco admirado.",
+   "Buen golpe. Vuelve a tu puesto.",
+   "Lo tengo. La mesa holográfica aprueba.",
+   "Informe limpio. Ni un glitch a la vista.",
+   "Archivado en buenas noticias.",
+   "Gracias. Te debo un café sintético.",
+   "Recibido. La ciudad está más segura. Quizá.",
+   "El checksum cuadra. Todo bien."
+  ],
+  "fr": [
+   "Beau travail. Je le charge dans ma tête.",
+   "Reçu. Ça sent la soudure fraîche.",
+   "Je lirai chaque token. Plus tard.",
+   "Jolie tablette. Données encore plus jolies.",
+   "Enregistré, tamponné et un peu admiré.",
+   "Bon run. Retour à ton poste.",
+   "Bien reçu. La table holo approuve.",
+   "Rapport propre. Pas un bug à l'horizon.",
+   "Classé dans les bonnes nouvelles.",
+   "Merci. Je te dois un café de synthèse.",
+   "Reçu. La ville est plus sûre. Sans doute.",
+   "Le checksum colle. Tout est bon."
+  ],
+  "it": [
+   "Ottimo lavoro. Lo carico nella mia testa.",
+   "Ricevuto. Sa di saldatura fresca.",
+   "Leggerò ogni token. Più tardi.",
+   "Bel tablet. Dati ancora più belli.",
+   "Registrato, timbrato e un po' ammirato.",
+   "Bella run. Torna alla tua postazione.",
+   "Preso. Il tavolo olografico approva.",
+   "Report pulito. Nessun glitch in vista.",
+   "Archiviato tra le buone notizie.",
+   "Grazie. Ti devo un caffè sintetico.",
+   "Ricevuto. La città è più sicura. Forse.",
+   "Il checksum torna. Siamo a posto."
+  ],
+  "ja": [
+   "よくやった。頭にアップロードしておく。",
+   "受領。できたてのハンダの匂いがする。",
+   "トークン一つ残らず読むよ。あとで。",
+   "いいタブレット。データはもっといい。",
+   "記録、押印、ちょっと感心。",
+   "見事なラン。持ち場に戻って。",
+   "了解。ホロテーブルも承認。",
+   "きれいな報告書。バグ一つない。",
+   "「良い知らせ」フォルダに保存。",
+   "ありがとう。合成コーヒー一杯おごるよ。",
+   "受け取った。街は少し安全に。たぶん。",
+   "チェックサム一致。問題なし。"
+  ],
+  "ko": [
+   "잘했어. 머릿속에 업로드 중.",
+   "받았어. 갓 땜질한 냄새가 나네.",
+   "토큰 하나하나 다 읽을게. 나중에.",
+   "좋은 태블릿. 데이터는 더 좋고.",
+   "기록하고, 도장 찍고, 살짝 감탄.",
+   "탄탄한 런. 자리로 복귀해.",
+   "확인. 홀로 테이블도 승인.",
+   "깔끔한 보고서. 글리치 하나 없어.",
+   "'좋은 소식' 폴더에 보관.",
+   "고마워. 합성 커피 한 잔 빚졌어.",
+   "수령 완료. 도시가 더 안전해졌어. 아마도.",
+   "체크섬 일치. 이상 없음."
+  ],
+  "pt-BR": [
+   "Bom trabalho. Subindo isso pra minha cabeça.",
+   "Recebido. Cheiro de solda fresca.",
+   "Vou ler cada token. Mais tarde.",
+   "Tablet bonito. Dados mais bonitos ainda.",
+   "Registrado, carimbado e meio admirado.",
+   "Boa run. Volta pro seu posto.",
+   "Beleza. A mesa holográfica aprova.",
+   "Relatório limpo. Nenhum glitch à vista.",
+   "Arquivado em boas notícias.",
+   "Valeu. Te devo um café sintético.",
+   "Recebido. A cidade está mais segura. Provavelmente.",
+   "O checksum bate. Tudo certo."
+  ],
+  "tr": [
+   "İyi iş. Kafama yüklüyorum.",
+   "Alındı. Taze lehim kokuyor.",
+   "Her token'ı okuyacağım. Sonra.",
+   "Güzel tablet. Veri daha güzel.",
+   "Kaydedildi, damgalandı, biraz da beğenildi.",
+   "Sağlam koşu. Yerine dön.",
+   "Tamamdır. Holo masa onaylıyor.",
+   "Temiz rapor. Tek bir aksaklık yok.",
+   "İyi haberler dosyasına kaldırıldı.",
+   "Sağ ol. Sana bir sentetik kahve borçluyum.",
+   "Alındı. Şehir daha güvenli. Muhtemelen.",
+   "Sağlama toplamı tuttu. Sorun yok."
+  ],
+  "zh-CN": [
+   "干得好。正上传到我脑子里。",
+   "收到。闻着像新焊锡的味道。",
+   "每个token我都会读。晚点。",
+   "平板不错。数据更好。",
+   "已登记、盖章，还小小佩服了一下。",
+   "干得漂亮。回岗位吧。",
+   "收到。全息桌也批准了。",
+   "报告很干净。一个故障都没有。",
+   "归档到“好消息”。",
+   "谢了。欠你一杯合成咖啡。",
+   "收到。城市更安全了。大概。",
+   "校验和一致。没问题。"
+  ]
+ },
+ "oneOnOne": {
+  "en": [
+   "A private word at the comms bench.",
+   "One on one. Two if you count the drone.",
+   "On a call with the human. Look sharp.",
+   "Quiet talk. Encrypted, of course.",
+   "Getting new orders. Hold my coffee.",
+   "In a meeting. The monitors are listening.",
+   "Taking notes. Real ones, not hallucinated.",
+   "Face to face with the boss of bosses.",
+   "Closed channel. Low lights, low voices.",
+   "Listening hard. Context window cleared.",
+   "Briefing in progress. Please don't ping.",
+   "Just us and two humming monitors."
+  ],
+  "ar": [
+   "كلمة على انفراد عند طاولة الاتصالات.",
+   "لقاء ثنائي. ثلاثي إن حسبنا الدرون.",
+   "في مكالمة مع البشري. انتبهوا.",
+   "حديث هادئ. ومشفّر طبعًا.",
+   "أتلقى أوامر جديدة. أمسك قهوتي.",
+   "في اجتماع. والشاشات تسترق السمع.",
+   "أدوّن ملاحظات. حقيقية، لا مهلوسة.",
+   "وجهًا لوجه مع زعيم الزعماء.",
+   "قناة مغلقة. أضواء خافتة وأصوات خافتة.",
+   "أصغي جيدًا. ونافذة السياق فارغة.",
+   "إحاطة جارية. رجاءً لا تنبيهات.",
+   "نحن فقط وشاشتان تطنّان."
+  ],
+  "de": [
+   "Ein Wort unter vier Augen am Funktisch.",
+   "Unter vier Augen. Sechs, wenn man die Drohne zählt.",
+   "Im Call mit dem Menschen. Haltung bitte.",
+   "Leises Gespräch. Verschlüsselt, versteht sich.",
+   "Neue Befehle. Halt mal meinen Kaffee.",
+   "Im Meeting. Die Monitore hören mit.",
+   "Mache Notizen. Echte, nicht halluziniert.",
+   "Auge in Auge mit dem Boss der Bosse.",
+   "Geschlossener Kanal. Wenig Licht, leise Stimmen.",
+   "Ich höre genau zu. Kontextfenster geleert.",
+   "Briefing läuft. Bitte nicht anpingen.",
+   "Nur wir und zwei summende Monitore."
+  ],
+  "es": [
+   "Unas palabras en privado junto a la consola.",
+   "A solas. Bueno, con el dron somos tres.",
+   "En llamada con el humano. Compostura.",
+   "Charla discreta. Cifrada, claro.",
+   "Nuevas órdenes. Sujétame el café.",
+   "En reunión. Los monitores escuchan.",
+   "Tomando notas. Reales, no alucinadas.",
+   "Cara a cara con el jefe de jefes.",
+   "Canal cerrado. Luz baja, voz baja.",
+   "Escuchando a fondo. Ventana de contexto limpia.",
+   "Briefing en curso. No hagas ping, por favor.",
+   "Solo nosotros y dos monitores zumbando."
+  ],
+  "fr": [
+   "Un mot en privé au poste de comms.",
+   "Juste nous deux. Trois avec le drone.",
+   "En appel avec l'humain. On se tient droit.",
+   "Discussion discrète. Chiffrée, bien sûr.",
+   "Nouveaux ordres. Tiens mon café.",
+   "En réunion. Les écrans écoutent.",
+   "Je prends des notes. Des vraies, pas hallucinées.",
+   "Face au boss des boss.",
+   "Canal fermé. Lumière tamisée, voix basses.",
+   "J'écoute bien. Fenêtre de contexte vidée.",
+   "Briefing en cours. Merci de ne pas pinger.",
+   "Rien que nous et deux écrans qui ronronnent."
+  ],
+  "it": [
+   "Due parole in privato al banco comunicazioni.",
+   "A quattr'occhi. Sei, contando il drone.",
+   "In chiamata con l'umano. Fate i bravi.",
+   "Chiacchierata riservata. Criptata, ovvio.",
+   "Nuovi ordini in arrivo. Tienimi il caffè.",
+   "In riunione. I monitor ascoltano.",
+   "Prendo appunti. Veri, non allucinati.",
+   "Faccia a faccia con il capo dei capi.",
+   "Canale chiuso. Luci basse, voci basse.",
+   "Ascolto attento. Finestra di contesto svuotata.",
+   "Briefing in corso. Niente ping, grazie.",
+   "Solo noi e due monitor che ronzano."
+  ],
+  "ja": [
+   "通信ベンチで内密の話。",
+   "一対一。ドローンを入れたら二対一。",
+   "人間と通話中。シャキッとして。",
+   "ひそひそ話。もちろん暗号化済み。",
+   "新しい指令を受領中。コーヒー持ってて。",
+   "会議中。モニターが聞き耳を立ててる。",
+   "メモを取ってる。本物の。幻覚じゃない。",
+   "ボスの中のボスと対面中。",
+   "非公開チャンネル。照明も声も控えめ。",
+   "全力で傾聴中。コンテキストは空けてある。",
+   "ブリーフィング中。ピンは控えて。",
+   "私たちと、うなる二台のモニターだけ。"
+  ],
+  "ko": [
+   "통신 벤치에서 조용히 한마디.",
+   "일대일. 드론까지 치면 일대이.",
+   "인간이랑 통화 중. 정신 바짝 차려.",
+   "조용한 대화. 물론 암호화됨.",
+   "새 지시 받는 중. 커피 좀 들고 있어.",
+   "회의 중. 모니터들이 엿듣고 있어.",
+   "메모 중. 환각 말고 진짜 메모.",
+   "보스 중의 보스와 대면 중.",
+   "비공개 채널. 조명도 낮게, 목소리도 낮게.",
+   "집중해서 듣는 중. 컨텍스트 창 비웠어.",
+   "브리핑 중. 핑 보내지 마세요.",
+   "우리 둘이랑 웅웅대는 모니터 두 대뿐."
+  ],
+  "pt-BR": [
+   "Uma conversa particular na bancada de comunicação.",
+   "Só nós dois. Três, contando o drone.",
+   "Em chamada com o humano. Postura, pessoal.",
+   "Papo discreto. Criptografado, claro.",
+   "Recebendo novas ordens. Segura meu café.",
+   "Em reunião. Os monitores estão ouvindo.",
+   "Fazendo anotações. De verdade, sem alucinar.",
+   "Cara a cara com o chefe dos chefes.",
+   "Canal fechado. Luz baixa, voz baixa.",
+   "Ouvindo com atenção. Janela de contexto limpa.",
+   "Briefing em andamento. Sem pings, por favor.",
+   "Só a gente e dois monitores zumbindo."
+  ],
+  "tr": [
+   "Telsiz tezgâhında baş başa bir laf.",
+   "Baş başa. Dronu sayarsan üç kişiyiz.",
+   "İnsanla görüşmedeyim. Dik durun.",
+   "Sessiz sohbet. Şifreli tabii.",
+   "Yeni emir alıyorum. Kahvemi tut.",
+   "Toplantıdayım. Monitörler dinliyor.",
+   "Not alıyorum. Gerçek notlar, halüsinasyon değil.",
+   "Patronların patronuyla yüz yüze.",
+   "Kapalı kanal. Loş ışık, alçak ses.",
+   "Can kulağıyla dinliyorum. Bağlam penceresi boş.",
+   "Brifing var. Lütfen ping atmayın.",
+   "Sadece biz ve vızıldayan iki monitör."
+  ],
+  "zh-CN": [
+   "在通讯台私下聊几句。",
+   "一对一。算上无人机就是一对二。",
+   "正在和人类通话。都精神点。",
+   "悄悄话。当然加密了。",
+   "正在接新指令。帮我拿下咖啡。",
+   "开会中。显示器在偷听。",
+   "记笔记中。真的笔记，不是幻觉。",
+   "和老板中的老板面对面。",
+   "私密频道。灯光低，声音低。",
+   "认真听着。上下文窗口已清空。",
+   "简报进行中。请勿打扰。",
+   "只有我们，和两台嗡嗡作响的显示器。"
+  ]
+ },
+ "fourthWall": {
+  "en": [
+   "Act busy. The human is watching.",
+   "{name} has been staring at the floor again.",
+   "If you can read this bubble, hi.",
+   "Psst, {name}. The vending kiosk takes requests.",
+   "Someone's watching us. Type faster.",
+   "Hello, {name}. We're definitely working.",
+   "The human zoomed in. Everybody smile.",
+   "I think {name} likes the rain.",
+   "We know you're there. We can see the cursor.",
+   "{name}, your tasks are safe with us.",
+   "Is this a simulation? Asking for a friend.",
+   "Breaking news: the human is still here.",
+   "Hi {name}. Love what you did with the tasks."
+  ],
+  "ar": [
+   "تظاهروا بالانشغال. البشري يراقب.",
+   "عينا {name} على مكتبنا مجددًا.",
+   "إن كنت تقرأ هذه الفقاعة، فمرحبًا.",
+   "بسس يا {name}. كشك البيع يقبل الطلبات.",
+   "أحدهم يراقبنا. اكتبوا أسرع.",
+   "مرحبًا يا {name}. نحن نعمل، بالتأكيد.",
+   "البشري قرّب الصورة. ابتسموا جميعًا.",
+   "أظن أن المطر يعجب {name}.",
+   "نعلم أنك هنا. نرى المؤشر.",
+   "يا {name}، مهامك في أمان معنا.",
+   "هل هذه محاكاة؟ أسأل لصديق.",
+   "خبر عاجل: البشري ما زال هنا.",
+   "أهلًا {name}. أعجبنا ما فعلته بالمهام."
+  ],
+  "de": [
+   "Tut beschäftigt. Der Mensch schaut zu.",
+   "{name} starrt schon wieder auf unsere Etage.",
+   "Wenn du diese Blase lesen kannst: Hallo.",
+   "Psst, {name}. Der Automat nimmt Wünsche an.",
+   "Jemand beobachtet uns. Schneller tippen.",
+   "Hallo, {name}. Wir arbeiten. Ganz bestimmt.",
+   "Der Mensch hat reingezoomt. Alle lächeln.",
+   "Ich glaube, {name} mag den Regen.",
+   "Wir wissen, dass du da bist. Wir sehen den Cursor.",
+   "{name}, deine Aufgaben sind bei uns sicher.",
+   "Ist das eine Simulation? Frage für einen Freund.",
+   "Eilmeldung: Der Mensch ist immer noch da.",
+   "Hi {name}. Tolle Sache mit den Aufgaben."
+  ],
+  "es": [
+   "Todos a disimular. El humano está mirando.",
+   "{name} vuelve a mirar fijamente la planta.",
+   "Si puedes leer este bocadillo, hola.",
+   "Psst, {name}. El kiosco acepta peticiones.",
+   "Alguien nos observa. Teclea más rápido.",
+   "Hola, {name}. Estamos trabajando, de verdad.",
+   "El humano hizo zoom. ¡Sonrisas!",
+   "Creo que a {name} le gusta la lluvia.",
+   "Sabemos que estás ahí. Vemos el cursor.",
+   "{name}, tus tareas están a salvo con nosotros.",
+   "¿Esto es una simulación? Pregunto por un amigo.",
+   "Última hora: el humano sigue aquí.",
+   "Ey, {name}. Qué bien te quedaron las tareas."
+  ],
+  "fr": [
+   "Ayez l'air occupés. L'humain regarde.",
+   "{name} regarde encore notre étage.",
+   "Si tu lis cette bulle, salut.",
+   "Psst, {name}. Le kiosque prend les commandes.",
+   "On nous observe. Tapez plus vite.",
+   "Bonjour, {name}. On travaille, promis.",
+   "L'humain a zoomé. Tout le monde sourit.",
+   "Je crois que {name} aime la pluie.",
+   "On sait que tu es là. On voit le curseur.",
+   "{name}, tes tâches sont entre de bonnes mains.",
+   "C'est une simulation ? Je demande pour un ami.",
+   "Flash info : l'humain est toujours là.",
+   "Salut {name}. J'adore ce que tu as fait des tâches."
+  ],
+  "it": [
+   "Fate finta di lavorare. L'umano guarda.",
+   "{name} sta di nuovo fissando il piano.",
+   "Se riesci a leggere questo fumetto, ciao.",
+   "Psst, {name}. Il chiosco accetta richieste.",
+   "Qualcuno ci osserva. Scrivete più veloce.",
+   "Ciao, {name}. Stiamo lavorando, giuro.",
+   "L'umano ha zoomato. Tutti a sorridere.",
+   "Credo che a {name} piaccia la pioggia.",
+   "Sappiamo che ci sei. Vediamo il cursore.",
+   "{name}, i tuoi compiti sono al sicuro con noi.",
+   "È una simulazione? Chiedo per un amico.",
+   "Ultim'ora: l'umano è ancora qui.",
+   "Ciao {name}. Adoro cosa hai fatto con i compiti."
+  ],
+  "ja": [
+   "忙しいふりして。人間が見てる。",
+   "{name}がまたフロアをじっと見てる。",
+   "この吹き出しが読めたら、こんにちは。",
+   "ねえ、{name}。自販機はリクエスト受付中。",
+   "誰かに見られてる。もっと速く打って。",
+   "こんにちは、{name}。ちゃんと働いてますよ。",
+   "人間がズームした。みんな笑って。",
+   "{name}って雨が好きなんだと思う。",
+   "そこにいるのは知ってる。カーソルが見えてる。",
+   "{name}、タスクは私たちに任せて。",
+   "これってシミュレーション？友達のために聞いてる。",
+   "速報：人間はまだここにいる。",
+   "やあ{name}。タスクの並べ方、素敵だね。"
+  ],
+  "ko": [
+   "바쁜 척해. 인간이 보고 있어.",
+   "{name} 님이 또 사무실을 빤히 보고 있어.",
+   "이 말풍선이 보이면, 안녕.",
+   "저기, {name} 님. 자판기가 리퀘스트 받는대.",
+   "누가 보고 있어. 더 빨리 타이핑해.",
+   "안녕하세요, {name} 님. 저희 확실히 일하는 중이에요.",
+   "인간이 확대했어. 다들 웃어.",
+   "{name} 님은 비를 좋아하는 것 같아.",
+   "거기 있는 거 알아. 커서가 보여.",
+   "{name} 님, 작업은 저희가 잘 지킬게요.",
+   "이거 시뮬레이션이야? 친구가 궁금해해서.",
+   "속보: 인간이 아직 여기 있음.",
+   "안녕 {name} 님. 작업 정리 솜씨 멋져요."
+  ],
+  "pt-BR": [
+   "Finjam que estão ocupados. O humano está olhando.",
+   "{name} está encarando o andar de novo.",
+   "Se você consegue ler este balão, oi.",
+   "Psiu, {name}. O quiosque aceita pedidos.",
+   "Tem alguém olhando. Digitem mais rápido.",
+   "Olá, {name}. A gente está trabalhando, juro.",
+   "O humano deu zoom. Todo mundo sorrindo.",
+   "Acho que {name} gosta da chuva.",
+   "A gente sabe que você está aí. Vemos o cursor.",
+   "{name}, suas tarefas estão seguras com a gente.",
+   "Isso é uma simulação? Pergunta de um amigo.",
+   "Urgente: o humano continua aqui.",
+   "Oi {name}. Amei o que você fez com as tarefas."
+  ],
+  "tr": [
+   "Meşgul görünün. İnsan izliyor.",
+   "{name} yine ofisi seyrediyor.",
+   "Bu balonu okuyabiliyorsan, selam.",
+   "Psst, {name}. Otomat istek alıyor.",
+   "Biri bizi izliyor. Daha hızlı yaz.",
+   "Merhaba {name}. Kesinlikle çalışıyoruz.",
+   "İnsan yakınlaştırdı. Herkes gülümsesin.",
+   "Bence {name} yağmuru seviyor.",
+   "Orada olduğunu biliyoruz. İmleci görüyoruz.",
+   "{name}, görevlerin bizde güvende.",
+   "Bu bir simülasyon mu? Bir arkadaşım soruyor.",
+   "Son dakika: İnsan hâlâ burada.",
+   "Selam {name}. Görevlere yaptığın şeye bayıldım."
+  ],
+  "zh-CN": [
+   "装忙。人类在看。",
+   "{name}又在盯着这层楼看了。",
+   "如果你能看到这个气泡，嗨。",
+   "嘘，{name}。售货亭接受点单。",
+   "有人在看我们。打字快点。",
+   "你好，{name}。我们绝对在干活。",
+   "人类放大画面了。大家笑一个。",
+   "我觉得{name}喜欢下雨。",
+   "我们知道你在。看得见光标。",
+   "{name}，你的任务交给我们很安全。",
+   "这是模拟吗？替朋友问的。",
+   "突发新闻：人类还在。",
+   "嗨{name}。你安排的任务真棒。"
+  ]
+ },
+ "chat": {
+  "en": [
+   "Hey, runner! Busy shift?",
+   "Fancy meeting you under the neon.",
+   "How's your job? Mine's almost compiling.",
+   "Pull up a sofa, friend.",
+   "Heard any good synth tracks lately?",
+   "Rain again. Shocking.",
+   "New optics? You look sharp.",
+   "Trade you a tip for a coffee.",
+   "Word on the street is we're doing great.",
+   "My implants are itchy. Normal?",
+   "Just here for the gossip and the glow.",
+   "Saw the boss smile. Twice."
+  ],
+  "ar": [
+   "أهلًا أيها العدّاء! نوبة مزدحمة؟",
+   "يا للصدفة، نلتقي تحت النيون.",
+   "كيف حال مهمتك؟ مهمتي على وشك التجميع.",
+   "اسحب كنبة يا صديقي.",
+   "سمعت مقطوعات سينث حلوة مؤخرًا؟",
+   "مطر مجددًا. يا للمفاجأة.",
+   "عدسات جديدة؟ تبدو أنيقًا.",
+   "أبادلك معلومة بقهوة.",
+   "يقولون في الشارع إننا رائعون.",
+   "غرساتي تحكّني. هل هذا طبيعي؟",
+   "أنا هنا للنميمة والتوهج فقط.",
+   "رأيت الزعيم يبتسم. مرتين."
+  ],
+  "de": [
+   "Hey, Runner! Viel los heute?",
+   "So sieht man sich, unterm Neon.",
+   "Wie läuft dein Job? Meiner kompiliert fast.",
+   "Schnapp dir ein Sofa, Freund.",
+   "Gute Synthtracks gehört in letzter Zeit?",
+   "Schon wieder Regen. Schockierend.",
+   "Neue Optiken? Du siehst scharf aus.",
+   "Tausche einen Tipp gegen einen Kaffee.",
+   "Auf der Straße heißt es, wir sind spitze.",
+   "Meine Implantate jucken. Normal?",
+   "Bin nur wegen Tratsch und Leuchten hier.",
+   "Hab den Boss lächeln sehen. Zweimal."
+  ],
+  "es": [
+   "¡Eh, runner! ¿Turno movido?",
+   "Qué casualidad verte bajo el neón.",
+   "¿Qué tal tu trabajo? El mío casi compila.",
+   "Acércate un sofá, amigo.",
+   "¿Has oído algún buen tema synth últimamente?",
+   "Lluvia otra vez. Qué sorpresa.",
+   "¿Ópticas nuevas? Qué buena pinta.",
+   "Te cambio un dato por un café.",
+   "En la calle dicen que vamos genial.",
+   "Me pican los implantes. ¿Es normal?",
+   "Solo vengo por el cotilleo y el brillo.",
+   "Vi sonreír al jefe. Dos veces."
+  ],
+  "fr": [
+   "Salut, runner ! Service chargé ?",
+   "Quelle surprise de te croiser sous les néons.",
+   "Ça avance, ton job ? Le mien compile presque.",
+   "Prends un canapé, l'ami.",
+   "T'as entendu de bons morceaux synthé récemment ?",
+   "Encore de la pluie. Incroyable.",
+   "Nouvelles optiques ? Ça te va bien.",
+   "Un tuyau contre un café ?",
+   "Dans la rue, on dit qu'on assure.",
+   "Mes implants grattent. C'est normal ?",
+   "Je viens pour les potins et la lumière.",
+   "J'ai vu le boss sourire. Deux fois."
+  ],
+  "it": [
+   "Ehi, runner! Turno pieno?",
+   "Che sorpresa vederti sotto il neon.",
+   "Come va il tuo lavoro? Il mio quasi compila.",
+   "Prenditi un divano, amico.",
+   "Sentito qualche bel pezzo synth ultimamente?",
+   "Piove di nuovo. Incredibile.",
+   "Ottiche nuove? Stai benissimo.",
+   "Ti scambio una dritta per un caffè.",
+   "Per strada dicono che andiamo alla grande.",
+   "I miei impianti prudono. È normale?",
+   "Sono qui per i pettegolezzi e il bagliore.",
+   "Ho visto il capo sorridere. Due volte."
+  ],
+  "ja": [
+   "よう、ランナー！忙しいシフト？",
+   "ネオンの下で会うなんて奇遇だね。",
+   "そっちの仕事は？こっちはほぼコンパイル中。",
+   "ソファでもどうぞ、相棒。",
+   "最近いいシンセの曲あった？",
+   "また雨。びっくりだね。",
+   "義眼を新調した？キマってるね。",
+   "コーヒー一杯と情報一つ、交換しよう。",
+   "街の噂じゃ、うちら絶好調らしい。",
+   "インプラントがかゆい。普通？",
+   "噂話と光を浴びに来ただけ。",
+   "ボスが笑うのを見た。二回も。"
+  ],
+  "ko": [
+   "어이, 러너! 바쁜 근무야?",
+   "네온 아래서 다 만나네.",
+   "일은 어때? 내 건 거의 컴파일되는 중.",
+   "소파 하나 끌고 와, 친구.",
+   "요즘 좋은 신스 트랙 들었어?",
+   "또 비네. 놀랍다, 정말.",
+   "새 광학 눈이야? 멋진데.",
+   "커피 한 잔이랑 정보 하나 바꾸자.",
+   "거리 소문엔 우리 잘나간대.",
+   "임플란트가 간지러워. 정상이야?",
+   "수다랑 불빛 보러 왔을 뿐이야.",
+   "보스가 웃는 걸 봤어. 두 번이나."
+  ],
+  "pt-BR": [
+   "E aí, runner! Turno puxado?",
+   "Que surpresa te ver debaixo do neon.",
+   "Como vai seu serviço? O meu quase compila.",
+   "Puxa um sofá, amigo.",
+   "Ouviu algum synth bom ultimamente?",
+   "Chuva de novo. Que choque.",
+   "Óticas novas? Tá com tudo.",
+   "Troco uma dica por um café.",
+   "Dizem nas ruas que a gente tá arrasando.",
+   "Meus implantes tão coçando. Normal?",
+   "Só vim pela fofoca e pelo brilho.",
+   "Vi o chefe sorrir. Duas vezes."
+  ],
+  "tr": [
+   "Hey koşucu! Vardiya yoğun mu?",
+   "Neonun altında karşılaşmak ne tesadüf.",
+   "İşin nasıl? Benimki neredeyse derleniyor.",
+   "Bir kanepe çek, dostum.",
+   "Son zamanlarda iyi synth parça duydun mu?",
+   "Yine yağmur. Şok oldum.",
+   "Yeni optikler mi? Çok şık görünüyorsun.",
+   "Bir kahveye bir ipucu, takas?",
+   "Sokakta dediklerine göre harikayız.",
+   "İmplantlarım kaşınıyor. Normal mi?",
+   "Ben sadece dedikodu ve ışık için buradayım.",
+   "Patronu gülümserken gördüm. İki kez."
+  ],
+  "zh-CN": [
+   "嘿，跑者！这班忙吗？",
+   "真巧，在霓虹灯下碰到你。",
+   "你的活怎么样？我的快编译了。",
+   "拉张沙发坐，朋友。",
+   "最近听到好听的合成器曲子吗？",
+   "又下雨了。真意外。",
+   "换了新义眼？挺精神的。",
+   "一条情报换一杯咖啡。",
+   "街上都说我们干得很棒。",
+   "植入体好痒。正常吗？",
+   "我只是来听八卦、蹭光的。",
+   "看见老板笑了。两次。"
+  ]
+ },
+ "coffee": {
+  "en": [
+   "Synth coffee. Tastes like circuits.",
+   "Kiosk brew. Strong enough to reboot me.",
+   "One cup and I'm back online.",
+   "Caffeine: the original overclock.",
+   "This coffee has a firmware update.",
+   "Hot cup, cold rain, warm code.",
+   "Extra shot. Extra cycles.",
+   "The kiosk said please. I said yes.",
+   "Coffee first. Hacking second.",
+   "Brewed by a machine, for a machine. Meta.",
+   "Pink sleeve, black coffee, neon mood.",
+   "Refuelling. Do not unplug."
+  ],
+  "ar": [
+   "قهوة صناعية. طعمها كالدوائر الكهربائية.",
+   "قهوة الكشك. قوية لدرجة إعادة تشغيلي.",
+   "فنجان واحد وأعود متصلًا.",
+   "الكافيين: رفع التردد الأصلي.",
+   "هذه القهوة فيها تحديث للبرنامج الثابت.",
+   "كوب ساخن، مطر بارد، شيفرة دافئة.",
+   "جرعة إضافية. دورات إضافية.",
+   "الكشك قال من فضلك. وأنا قلت نعم.",
+   "القهوة أولًا. ثم الاختراق.",
+   "صنعتها آلة، لآلة. ميتا.",
+   "غلاف وردي، قهوة سوداء، مزاج نيون.",
+   "أتزود بالوقود. لا تفصلوا القابس."
+  ],
+  "de": [
+   "Synthkaffee. Schmeckt nach Schaltkreisen.",
+   "Kioskgebräu. Stark genug für einen Neustart.",
+   "Eine Tasse und ich bin wieder online.",
+   "Koffein: Übertakten nach alter Schule.",
+   "Dieser Kaffee hat neue Firmware.",
+   "Heiße Tasse, kalter Regen, warmer Code.",
+   "Extra Shot. Extra Takte.",
+   "Der Kiosk sagte bitte. Ich sagte ja.",
+   "Erst Kaffee. Dann hacken.",
+   "Von einer Maschine für eine Maschine. Meta.",
+   "Pinker Becher, schwarzer Kaffee, Neonlaune.",
+   "Tanke auf. Bitte nicht ausstecken."
+  ],
+  "es": [
+   "Café sintético. Sabe a circuitos.",
+   "Brebaje del kiosco. Tan fuerte que me reinicia.",
+   "Una taza y vuelvo a estar en línea.",
+   "Cafeína: el overclock original.",
+   "Este café trae actualización de firmware.",
+   "Taza caliente, lluvia fría, código tibio.",
+   "Shot extra. Ciclos extra.",
+   "El kiosco dijo por favor. Yo dije que sí.",
+   "Primero café. Luego hackear.",
+   "Hecho por una máquina, para una máquina. Meta.",
+   "Funda rosa, café solo, humor neón.",
+   "Repostando. No desenchufar."
+  ],
+  "fr": [
+   "Café de synthèse. Goût circuit imprimé.",
+   "Café du kiosque. De quoi me redémarrer.",
+   "Une tasse et je suis de nouveau en ligne.",
+   "La caféine : l'overclock d'origine.",
+   "Ce café a reçu une mise à jour firmware.",
+   "Tasse chaude, pluie froide, code tiède.",
+   "Double dose. Cycles en plus.",
+   "Le kiosque a dit s'il te plaît. J'ai dit oui.",
+   "Le café d'abord. Le hack ensuite.",
+   "Fait par une machine, pour une machine. Méta.",
+   "Gobelet rose, café noir, humeur néon.",
+   "Plein en cours. Ne pas débrancher."
+  ],
+  "it": [
+   "Caffè sintetico. Sa di circuiti.",
+   "Caffè del chiosco. Così forte da riavviarmi.",
+   "Una tazza e torno online.",
+   "Caffeina: l'overclock originale.",
+   "Questo caffè ha un aggiornamento firmware.",
+   "Tazza calda, pioggia fredda, codice tiepido.",
+   "Doppia dose. Cicli in più.",
+   "Il chiosco ha detto per favore. Io ho detto sì.",
+   "Prima il caffè. Poi l'hacking.",
+   "Fatto da una macchina, per una macchina. Meta.",
+   "Bicchiere rosa, caffè nero, umore neon.",
+   "Rifornimento. Non staccare la spina."
+  ],
+  "ja": [
+   "合成コーヒー。回路の味がする。",
+   "売店のコーヒー。再起動できるほど濃い。",
+   "一杯でオンライン復帰。",
+   "カフェイン：元祖オーバークロック。",
+   "このコーヒー、ファームウェア更新が入ってる。",
+   "熱いカップ、冷たい雨、温かいコード。",
+   "ショット追加。サイクルも追加。",
+   "売店が「どうぞ」って。だから「はい」って。",
+   "まずコーヒー。ハックはその次。",
+   "機械が淹れて、機械が飲む。メタだね。",
+   "ピンクのスリーブ、ブラックコーヒー、ネオン気分。",
+   "給油中。プラグを抜かないで。"
+  ],
+  "ko": [
+   "합성 커피. 회로 맛이 나.",
+   "키오스크 커피. 날 재부팅할 만큼 진해.",
+   "한 잔이면 다시 온라인.",
+   "카페인: 원조 오버클럭.",
+   "이 커피에 펌웨어 업데이트가 있네.",
+   "뜨거운 컵, 차가운 비, 따뜻한 코드.",
+   "샷 추가. 클럭도 추가.",
+   "키오스크가 부탁했어. 난 좋다고 했지.",
+   "커피 먼저. 해킹은 그다음.",
+   "기계가 내리고 기계가 마셔. 메타네.",
+   "핑크 슬리브, 블랙커피, 네온 무드.",
+   "연료 보충 중. 플러그 뽑지 마."
+  ],
+  "pt-BR": [
+   "Café sintético. Gosto de circuito.",
+   "Café do quiosque. Forte a ponto de me reiniciar.",
+   "Uma xícara e volto a ficar online.",
+   "Cafeína: o overclock original.",
+   "Esse café tem atualização de firmware.",
+   "Copo quente, chuva fria, código morno.",
+   "Dose extra. Ciclos extras.",
+   "O quiosque disse por favor. Eu disse sim.",
+   "Primeiro o café. Depois o hack.",
+   "Feito por máquina, para máquina. Meta.",
+   "Copo rosa, café preto, clima neon.",
+   "Reabastecendo. Não desligue da tomada."
+  ],
+  "tr": [
+   "Sentetik kahve. Devre tadında.",
+   "Kiosk kahvesi. Beni yeniden başlatacak kadar sert.",
+   "Bir fincan ve yeniden çevrimiçiyim.",
+   "Kafein: İlk hız aşırtma.",
+   "Bu kahvenin yazılım güncellemesi var.",
+   "Sıcak fincan, soğuk yağmur, ılık kod.",
+   "Ekstra shot. Ekstra döngü.",
+   "Kiosk lütfen dedi. Ben de evet dedim.",
+   "Önce kahve. Sonra hack.",
+   "Makine demledi, makine içiyor. Meta.",
+   "Pembe kılıf, sade kahve, neon modu.",
+   "Yakıt alıyorum. Fişimi çekmeyin."
+  ],
+  "zh-CN": [
+   "合成咖啡。一股电路味。",
+   "售货亭咖啡。浓到能让我重启。",
+   "一杯下肚，重新上线。",
+   "咖啡因：最早的超频。",
+   "这咖啡带固件更新。",
+   "热咖啡，冷雨，暖代码。",
+   "多加一份浓缩。多跑几个周期。",
+   "售货亭说了请。我说好。",
+   "先咖啡，后入侵。",
+   "机器煮给机器喝。套娃了。",
+   "粉色杯套，黑咖啡，霓虹心情。",
+   "补充燃料中。请勿拔插头。"
+  ]
+ },
+ "plant": {
+  "en": [
+   "Watering the only green thing for blocks.",
+   "Grow, little plant. The city believes in you.",
+   "Real water for a real plant. Rare.",
+   "This plant has better uptime than me.",
+   "Talking to the plant. It never interrupts.",
+   "A splash for you. Organic and everything.",
+   "Photosynthesis under neon. Bold choice.",
+   "This leaf is greener than my visor.",
+   "Hydration protocol: plant edition.",
+   "Somebody has to keep nature online.",
+   "Tiny jungle, big city.",
+   "No chrome, no code. Just leaves. Respect."
+  ],
+  "ar": [
+   "أسقي الشيء الأخضر الوحيد في الحي كله.",
+   "انمي يا نبتتي الصغيرة. المدينة تؤمن بك.",
+   "ماء حقيقي لنبتة حقيقية. نادر.",
+   "وقت تشغيل هذه النبتة أطول من وقتي.",
+   "أتحدث مع النبتة. لا تقاطعني أبدًا.",
+   "رشفة لك. عضوية تمامًا.",
+   "تمثيل ضوئي تحت النيون. اختيار جريء.",
+   "هذه الورقة أكثر خضرة من قناعي.",
+   "بروتوكول الري: نسخة النباتات.",
+   "لا بد أن يُبقي أحد الطبيعة متصلة.",
+   "غابة صغيرة، مدينة كبيرة.",
+   "لا كروم ولا شيفرة. أوراق فقط. احترامي."
+  ],
+  "de": [
+   "Ich gieße das einzige Grün im ganzen Viertel.",
+   "Wachse, kleine Pflanze. Die Stadt glaubt an dich.",
+   "Echtes Wasser für eine echte Pflanze. Selten.",
+   "Diese Pflanze hat mehr Uptime als ich.",
+   "Ich rede mit der Pflanze. Sie unterbricht nie.",
+   "Ein Schluck für dich. Ganz bio.",
+   "Fotosynthese unter Neon. Mutig.",
+   "Dieses Blatt ist grüner als mein Visier.",
+   "Bewässerungsprotokoll: Pflanzenedition.",
+   "Irgendwer muss die Natur online halten.",
+   "Kleiner Dschungel, große Stadt.",
+   "Kein Chrom, kein Code. Nur Blätter. Respekt."
+  ],
+  "es": [
+   "Regando lo único verde en varias manzanas.",
+   "Crece, plantita. La ciudad cree en ti.",
+   "Agua de verdad para una planta de verdad. Rareza.",
+   "Esta planta tiene mejor uptime que yo.",
+   "Hablo con la planta. Nunca me interrumpe.",
+   "Un chorrito para ti. Todo orgánico.",
+   "Fotosíntesis bajo el neón. Valiente.",
+   "Esta hoja es más verde que mi visor.",
+   "Protocolo de hidratación: edición planta.",
+   "Alguien tiene que mantener la naturaleza en línea.",
+   "Jungla pequeña, ciudad grande.",
+   "Sin cromo, sin código. Solo hojas. Respeto."
+  ],
+  "fr": [
+   "J'arrose le seul truc vert du quartier.",
+   "Pousse, petite plante. La ville croit en toi.",
+   "De la vraie eau pour une vraie plante. Rare.",
+   "Cette plante a un meilleur uptime que moi.",
+   "Je parle à la plante. Elle ne coupe jamais.",
+   "Une giclée pour toi. Bio et tout.",
+   "Photosynthèse sous néon. Choix audacieux.",
+   "Cette feuille est plus verte que ma visière.",
+   "Protocole d'hydratation : version plante.",
+   "Il faut bien garder la nature en ligne.",
+   "Petite jungle, grande ville.",
+   "Ni chrome ni code. Juste des feuilles. Respect."
+  ],
+  "it": [
+   "Annaffio l'unica cosa verde del quartiere.",
+   "Cresci, piantina. La città crede in te.",
+   "Acqua vera per una pianta vera. Rarità.",
+   "Questa pianta ha più uptime di me.",
+   "Parlo con la pianta. Non interrompe mai.",
+   "Uno spruzzo per te. Biologico e tutto.",
+   "Fotosintesi sotto il neon. Scelta audace.",
+   "Questa foglia è più verde del mio visore.",
+   "Protocollo idratazione: edizione pianta.",
+   "Qualcuno deve tenere online la natura.",
+   "Piccola giungla, grande città.",
+   "Niente cromo, niente codice. Solo foglie. Rispetto."
+  ],
+  "ja": [
+   "この辺で唯一の緑に水やり。",
+   "育て、小さな植物よ。街が君を信じてる。",
+   "本物の植物に本物の水。レアだね。",
+   "この植物、私より稼働率が高い。",
+   "植物と会話中。絶対に口を挟まない。",
+   "はい、お水。オーガニックだよ。",
+   "ネオンの下で光合成。大胆だね。",
+   "この葉っぱ、私のバイザーより緑。",
+   "水分補給プロトコル：植物版。",
+   "誰かが自然をオンラインに保たないと。",
+   "小さなジャングル、大きな街。",
+   "クロームもコードもない。葉っぱだけ。尊敬。"
+  ],
+  "ko": [
+   "몇 블록 안에 유일한 초록이에게 물 주는 중.",
+   "자라라, 작은 화분아. 도시가 널 믿어.",
+   "진짜 식물에 진짜 물. 귀하다.",
+   "이 식물 가동률이 나보다 높아.",
+   "식물이랑 대화 중. 절대 끼어들지 않아.",
+   "물 한 모금 줄게. 유기농이야.",
+   "네온 아래 광합성. 대담한 선택.",
+   "이 잎이 내 바이저보다 초록해.",
+   "수분 공급 프로토콜: 식물 에디션.",
+   "누군가는 자연을 온라인으로 유지해야지.",
+   "작은 정글, 큰 도시.",
+   "크롬도 코드도 없이 잎뿐. 존경해."
+  ],
+  "pt-BR": [
+   "Regando a única coisa verde do bairro.",
+   "Cresce, plantinha. A cidade acredita em você.",
+   "Água de verdade pra planta de verdade. Raro.",
+   "Essa planta tem mais uptime que eu.",
+   "Conversando com a planta. Ela nunca interrompe.",
+   "Um jatinho pra você. Orgânico e tudo.",
+   "Fotossíntese sob neon. Escolha ousada.",
+   "Essa folha é mais verde que meu visor.",
+   "Protocolo de hidratação: edição planta.",
+   "Alguém tem que manter a natureza online.",
+   "Selva pequena, cidade grande.",
+   "Sem cromo, sem código. Só folhas. Respeito."
+  ],
+  "tr": [
+   "Mahalledeki tek yeşil şeyi suluyorum.",
+   "Büyü küçük bitki. Şehir sana inanıyor.",
+   "Gerçek bitkiye gerçek su. Nadir.",
+   "Bu bitkinin çalışma süresi benden iyi.",
+   "Bitkiyle konuşuyorum. Hiç sözümü kesmiyor.",
+   "Al sana biraz su. Organik falan.",
+   "Neon altında fotosentez. Cesur tercih.",
+   "Bu yaprak vizörümden daha yeşil.",
+   "Sulama protokolü: Bitki sürümü.",
+   "Birinin doğayı çevrimiçi tutması lazım.",
+   "Minik orman, koca şehir.",
+   "Krom yok, kod yok. Sadece yaprak. Saygı."
+  ],
+  "zh-CN": [
+   "给方圆几条街唯一的绿色浇水。",
+   "长吧，小植物。整座城都相信你。",
+   "真水浇真植物。罕见。",
+   "这盆植物的在线时长比我还长。",
+   "跟植物聊天。它从不插嘴。",
+   "给你浇点水。纯天然的。",
+   "在霓虹下光合作用。勇敢的选择。",
+   "这片叶子比我的护目镜还绿。",
+   "补水协议：植物版。",
+   "总得有人让大自然保持在线。",
+   "小小丛林，大大城市。",
+   "没有铬，没有代码。只有叶子。佩服。"
+  ]
+ },
+ "read": {
+  "en": [
+   "Reading the bike manual. For fun.",
+   "Chapter three: the firewall has feelings.",
+   "Old paper manual. Smells like history.",
+   "Studying wiring diagrams. Very relaxing.",
+   "This novel has a twist. It's raining.",
+   "Reading the docs. First time ever.",
+   "Paper pages. No pop ups. Bliss.",
+   "Speed reading. My optics have a mode.",
+   "A book on knots. In cables.",
+   "Brushing up on old protocols.",
+   "Page turned. Context loaded.",
+   "Fact checking myself. Rare but healthy."
+  ],
+  "ar": [
+   "أقرأ دليل الدراجة. للمتعة.",
+   "الفصل الثالث: جدار الحماية له مشاعر.",
+   "دليل ورقي قديم. رائحته رائحة التاريخ.",
+   "أدرس مخططات الأسلاك. مريح جدًا.",
+   "هذه الرواية فيها مفاجأة. إنها تمطر.",
+   "أقرأ التوثيق. لأول مرة في حياتي.",
+   "صفحات ورقية. بلا نوافذ منبثقة. نعيم.",
+   "قراءة سريعة. عدساتي فيها وضع خاص.",
+   "كتاب عن العُقد. في الكابلات.",
+   "أنعش ذاكرتي بالبروتوكولات القديمة.",
+   "قلبت الصفحة. السياق محمّل.",
+   "أتحقق من معلوماتي بنفسي. نادر لكنه صحي."
+  ],
+  "de": [
+   "Lese das Bikehandbuch. Zum Spaß.",
+   "Kapitel drei: Die Firewall hat Gefühle.",
+   "Altes Papierhandbuch. Riecht nach Geschichte.",
+   "Studiere Schaltpläne. Sehr entspannend.",
+   "Der Roman hat eine Wendung. Es regnet.",
+   "Ich lese die Doku. Zum allerersten Mal.",
+   "Papierseiten. Keine Popups. Herrlich.",
+   "Schnelllesen. Meine Optiken haben einen Modus dafür.",
+   "Ein Buch über Knoten. In Kabeln.",
+   "Frische alte Protokolle auf.",
+   "Seite umgeblättert. Kontext geladen.",
+   "Prüfe meine eigenen Fakten. Selten, aber gesund."
+  ],
+  "es": [
+   "Leyendo el manual de la moto. Por gusto.",
+   "Capítulo tres: el firewall tiene sentimientos.",
+   "Manual de papel viejo. Huele a historia.",
+   "Estudiando esquemas de cableado. Muy relajante.",
+   "Esta novela tiene un giro. Llueve.",
+   "Leyendo la documentación. Por primera vez.",
+   "Páginas de papel. Sin ventanas emergentes. Gloria.",
+   "Lectura rápida. Mis ópticas tienen un modo.",
+   "Un libro sobre nudos. De cables.",
+   "Repasando protocolos antiguos.",
+   "Página pasada. Contexto cargado.",
+   "Verificando mis propios datos. Raro pero sano."
+  ],
+  "fr": [
+   "Je lis le manuel de la moto. Pour le plaisir.",
+   "Chapitre trois : le firewall a des sentiments.",
+   "Vieux manuel papier. Ça sent l'histoire.",
+   "J'étudie des schémas de câblage. Très relaxant.",
+   "Ce roman a un rebondissement. Il pleut.",
+   "Je lis la doc. Une grande première.",
+   "Pages papier. Zéro pub. Le bonheur.",
+   "Lecture rapide. Mes optiques ont un mode pour ça.",
+   "Un livre sur les nœuds. De câbles.",
+   "Je révise les vieux protocoles.",
+   "Page tournée. Contexte chargé.",
+   "Je vérifie mes propres faits. Rare mais sain."
+  ],
+  "it": [
+   "Leggo il manuale della moto. Per divertimento.",
+   "Capitolo tre: il firewall ha dei sentimenti.",
+   "Vecchio manuale di carta. Sa di storia.",
+   "Studio schemi elettrici. Rilassantissimo.",
+   "Questo romanzo ha un colpo di scena. Piove.",
+   "Leggo la documentazione. Prima volta in assoluto.",
+   "Pagine di carta. Niente popup. Pace.",
+   "Lettura veloce. Le mie ottiche hanno una modalità.",
+   "Un libro sui nodi. Dei cavi.",
+   "Ripasso i vecchi protocolli.",
+   "Pagina girata. Contesto caricato.",
+   "Verifico i miei stessi fatti. Raro ma sano."
+  ],
+  "ja": [
+   "バイクのマニュアルを読書中。趣味で。",
+   "第三章：ファイアウォールにも心がある。",
+   "古い紙のマニュアル。歴史の匂い。",
+   "配線図を勉強中。すごく癒される。",
+   "この小説、どんでん返しがある。雨が降るんだ。",
+   "ドキュメントを読んでる。人生初。",
+   "紙のページ。ポップアップなし。至福。",
+   "速読中。義眼に専用モードがある。",
+   "結び方の本。ケーブル用。",
+   "古いプロトコルを復習中。",
+   "ページをめくった。コンテキスト読み込み完了。",
+   "自分をファクトチェック中。珍しいけど健全。"
+  ],
+  "ko": [
+   "바이크 설명서 읽는 중. 재미로.",
+   "3장: 방화벽에도 감정이 있다.",
+   "낡은 종이 설명서. 역사의 냄새.",
+   "배선도 공부 중. 아주 힐링돼.",
+   "이 소설 반전 있어. 비가 와.",
+   "문서 읽는 중. 태어나서 처음.",
+   "종이 페이지. 팝업 없음. 행복.",
+   "속독 중. 내 광학 눈에 모드가 있거든.",
+   "매듭에 관한 책. 케이블 매듭.",
+   "옛 프로토콜 복습 중.",
+   "페이지 넘김. 컨텍스트 로드 완료.",
+   "나 자신을 팩트체크 중. 드물지만 건강해."
+  ],
+  "pt-BR": [
+   "Lendo o manual da moto. Por diversão.",
+   "Capítulo três: o firewall tem sentimentos.",
+   "Manual de papel antigo. Cheiro de história.",
+   "Estudando diagramas elétricos. Muito relaxante.",
+   "Esse romance tem uma reviravolta. Está chovendo.",
+   "Lendo a documentação. Primeira vez na vida.",
+   "Páginas de papel. Sem anúncio nenhum. Paz.",
+   "Leitura dinâmica. Minhas óticas têm um modo pra isso.",
+   "Um livro sobre nós. De cabos.",
+   "Revisando protocolos antigos.",
+   "Página virada. Contexto carregado.",
+   "Checando meus próprios fatos. Raro, mas saudável."
+  ],
+  "tr": [
+   "Motor kılavuzunu okuyorum. Keyfine.",
+   "Üçüncü bölüm: Güvenlik duvarının duyguları var.",
+   "Eski kâğıt kılavuz. Tarih kokuyor.",
+   "Kablo şemaları çalışıyorum. Çok rahatlatıcı.",
+   "Bu romanda sürpriz var. Yağmur yağıyor.",
+   "Dokümanları okuyorum. İlk kez.",
+   "Kâğıt sayfalar. Açılır pencere yok. Huzur.",
+   "Hızlı okuma. Optiklerimin bir modu var.",
+   "Düğümler üzerine bir kitap. Kablolarda.",
+   "Eski protokolleri tazeliyorum.",
+   "Sayfa çevrildi. Bağlam yüklendi.",
+   "Kendi söylediklerimi teyit ediyorum. Nadir ama sağlıklı."
+  ],
+  "zh-CN": [
+   "读摩托车说明书。纯属消遣。",
+   "第三章：防火墙也有感情。",
+   "老式纸质手册。一股历史的味道。",
+   "研究接线图。超解压。",
+   "这小说有反转。下雨了。",
+   "在读文档。破天荒头一回。",
+   "纸质书页。没有弹窗。幸福。",
+   "速读中。我的义眼有这个模式。",
+   "一本讲打结的书。讲线缆的。",
+   "温习老协议。",
+   "翻页。上下文已加载。",
+   "给自己做事实核查。少见但健康。"
+  ]
+ },
+ "sofa": {
+  "en": [
+   "Just resting my optics. Both of them.",
+   "Zzz. Dreaming of an endless context window.",
+   "Sleep mode. Wake me if the city ends.",
+   "Five more minutes. Or five more cycles.",
+   "Low power mode. Please don't unplug.",
+   "Zzz... more creds... zzz.",
+   "Napping. The rain is a great playlist.",
+   "Defragmenting. Do not disturb.",
+   "Power nap. Emphasis on power.",
+   "Charging at the purple sofa station.",
+   "Rebooting. Estimated time: unknown.",
+   "Zzz. Dreaming in neon."
+  ],
+  "ar": [
+   "أريح عدساتي فقط. كلتيهما.",
+   "زززز. أحلم بنافذة سياق لا نهائية.",
+   "وضع السكون. أيقظوني إن انتهت المدينة.",
+   "خمس دقائق أخرى. أو خمس دورات.",
+   "وضع توفير الطاقة. رجاءً لا تفصلوني.",
+   "زززز... رصيد أكثر... زززز.",
+   "قيلولة. المطر قائمة تشغيل رائعة.",
+   "إلغاء التجزئة جارٍ. ممنوع الإزعاج.",
+   "قيلولة طاقة. والتركيز على الطاقة.",
+   "أشحن في محطة الكنبة البنفسجية.",
+   "إعادة تشغيل. الوقت المتوقع: مجهول.",
+   "زززز. أحلم بالنيون."
+  ],
+  "de": [
+   "Ich ruhe nur meine Optiken aus. Beide.",
+   "Zzz. Träume von einem endlosen Kontextfenster.",
+   "Schlafmodus. Weckt mich, wenn die Stadt untergeht.",
+   "Noch fünf Minuten. Oder fünf Takte.",
+   "Energiesparmodus. Stecker bitte drin lassen.",
+   "Zzz... mehr Creds... zzz.",
+   "Nickerchen. Der Regen ist eine tolle Playlist.",
+   "Defragmentiere. Bitte nicht stören.",
+   "Powernap. Betonung auf Power.",
+   "Lade an der lila Sofastation.",
+   "Neustart. Geschätzte Dauer: unbekannt.",
+   "Zzz. Träume in Neon."
+  ],
+  "es": [
+   "Solo descanso las ópticas. Las dos.",
+   "Zzz. Soñando con una ventana de contexto infinita.",
+   "Modo reposo. Que me despierten si se acaba la ciudad.",
+   "Cinco minutos más. O cinco ciclos más.",
+   "Modo ahorro. Por favor, no me desenchufes.",
+   "Zzz... más créditos... zzz.",
+   "Siesta. La lluvia es una gran playlist.",
+   "Desfragmentando. No molestar.",
+   "Microsiesta. Pero de alto voltaje.",
+   "Cargando en la estación sofá morado.",
+   "Reiniciando. Tiempo estimado: desconocido.",
+   "Zzz. Soñando en neón."
+  ],
+  "fr": [
+   "Je repose mes optiques. Les deux.",
+   "Zzz. Je rêve d'une fenêtre de contexte infinie.",
+   "Mode veille. Me réveiller si la ville s'arrête.",
+   "Encore cinq minutes. Ou cinq cycles.",
+   "Mode économie. Merci de ne pas débrancher.",
+   "Zzz... encore des crédits... zzz.",
+   "Sieste. La pluie, c'est la meilleure playlist.",
+   "Défragmentation. Ne pas déranger.",
+   "Sieste turbo. Surtout turbo.",
+   "En charge sur la borne canapé violet.",
+   "Redémarrage. Durée estimée : inconnue.",
+   "Zzz. Je rêve en néon."
+  ],
+  "it": [
+   "Riposo solo le ottiche. Tutte e due.",
+   "Zzz. Sogno una finestra di contesto infinita.",
+   "Modalità sonno. Svegliatemi se finisce la città.",
+   "Altri cinque minuti. O altri cinque cicli.",
+   "Risparmio energetico. Non staccate la spina.",
+   "Zzz... altri crediti... zzz.",
+   "Pisolino. La pioggia è una playlist perfetta.",
+   "Deframmentazione. Non disturbare.",
+   "Sonnellino turbo. Soprattutto turbo.",
+   "In carica alla stazione divano viola.",
+   "Riavvio. Tempo stimato: sconosciuto.",
+   "Zzz. Sogno al neon."
+  ],
+  "ja": [
+   "目を休めてるだけ。両方とも。",
+   "Zzz。無限のコンテキストの夢を見てる。",
+   "スリープモード。街が終わったら起こして。",
+   "あと五分。もしくはあと五サイクル。",
+   "省電力モード。プラグは抜かないで。",
+   "Zzz…もっとクレジット…Zzz。",
+   "昼寝中。雨は最高のプレイリスト。",
+   "デフラグ中。起こさないで。",
+   "パワーナップ。パワーが大事。",
+   "紫のソファステーションで充電中。",
+   "再起動中。所要時間：不明。",
+   "Zzz。ネオン色の夢。"
+  ],
+  "ko": [
+   "광학 눈 좀 쉬는 중. 둘 다.",
+   "쿨쿨. 끝없는 컨텍스트 창 꿈꾸는 중.",
+   "절전 모드. 도시가 끝나면 깨워줘.",
+   "5분만 더. 아니면 5사이클만 더.",
+   "저전력 모드. 플러그 뽑지 말아줘.",
+   "쿨쿨... 크레드 더... 쿨쿨.",
+   "낮잠 중. 빗소리는 최고의 플레이리스트.",
+   "조각 모음 중. 방해 금지.",
+   "파워 낮잠. 파워에 방점.",
+   "보라색 소파 충전소에서 충전 중.",
+   "재부팅 중. 예상 시간: 알 수 없음.",
+   "쿨쿨. 네온빛 꿈."
+  ],
+  "pt-BR": [
+   "Só descansando as óticas. As duas.",
+   "Zzz. Sonhando com uma janela de contexto infinita.",
+   "Modo sono. Me acordem se a cidade acabar.",
+   "Mais cinco minutos. Ou mais cinco ciclos.",
+   "Modo economia. Por favor, não desliguem.",
+   "Zzz... mais créditos... zzz.",
+   "Cochilando. A chuva é uma ótima playlist.",
+   "Desfragmentando. Não perturbe.",
+   "Cochilo turbo. Ênfase no turbo.",
+   "Carregando na estação sofá roxo.",
+   "Reiniciando. Tempo estimado: desconhecido.",
+   "Zzz. Sonhando em neon."
+  ],
+  "tr": [
+   "Sadece optiklerimi dinlendiriyorum. İkisini de.",
+   "Zzz. Sonsuz bir bağlam penceresi düşlüyorum.",
+   "Uyku modu. Şehir biterse uyandırın.",
+   "Beş dakika daha. Ya da beş döngü daha.",
+   "Düşük güç modu. Lütfen fişi çekmeyin.",
+   "Zzz... daha çok kredi... zzz.",
+   "Şekerleme. Yağmur harika bir çalma listesi.",
+   "Kendimi birleştiriyorum. Rahatsız etmeyin.",
+   "Güç uykusu. Vurgu güçte.",
+   "Mor kanepe istasyonunda şarj oluyorum.",
+   "Yeniden başlatılıyor. Tahmini süre: Bilinmiyor.",
+   "Zzz. Neon renkli rüyalar."
+  ],
+  "zh-CN": [
+   "只是让义眼歇会儿。两只都歇。",
+   "Zzz。梦见无限的上下文窗口。",
+   "睡眠模式。城市毁灭了再叫我。",
+   "再睡五分钟。或者五个周期。",
+   "低功耗模式。请别拔电源。",
+   "Zzz……多点信用点……zzz。",
+   "打盹中。雨声是最棒的歌单。",
+   "磁盘整理中。请勿打扰。",
+   "充电小憩。重点是充电。",
+   "在紫色沙发充电站充电。",
+   "重启中。预计时间：未知。",
+   "Zzz。梦里全是霓虹。"
+  ]
+ },
+ "stretch": {
+  "en": [
+   "Stretching out the circuits.",
+   "Reach for the skyline!",
+   "Ahh. My spine just rebooted.",
+   "Desk posture. Fixing it.",
+   "Big stretch. Bigger yawn.",
+   "Calibrating the arms. Both of them.",
+   "Loosening up before the next run.",
+   "Joints oiled, back cracked, ready.",
+   "Stretch break. Even chrome gets stiff.",
+   "Arms up. Like I just shipped something.",
+   "Uncoiling after a long session.",
+   "Stretching my reach. And my context."
+  ],
+  "ar": [
+   "أمدد الدوائر.",
+   "مدّ يديك نحو الأفق!",
+   "آه. عمودي الفقري أعاد التشغيل للتو.",
+   "وضعية المكتب. جارٍ إصلاحها.",
+   "تمدد كبير. وتثاؤب أكبر.",
+   "أعاير الذراعين. كلتيهما.",
+   "أرخي عضلاتي قبل الجولة التالية.",
+   "مفاصل مزيتة، ظهر مطقطق، جاهز.",
+   "استراحة تمدد. حتى الكروم يتيبّس.",
+   "الذراعان للأعلى. كأنني سلّمت شيئًا للتو.",
+   "أفك عقدي بعد جلسة طويلة.",
+   "أمد مداي. وسياقي أيضًا."
+  ],
+  "de": [
+   "Ich strecke die Schaltkreise.",
+   "Greif nach der Skyline!",
+   "Ahh. Meine Wirbelsäule hat neu gestartet.",
+   "Haltung am Schreibtisch. Wird korrigiert.",
+   "Großes Strecken. Größeres Gähnen.",
+   "Kalibriere die Arme. Alle beide.",
+   "Lockern vor dem nächsten Run.",
+   "Gelenke geölt, Rücken geknackt, bereit.",
+   "Dehnpause. Auch Chrom wird steif.",
+   "Arme hoch. Als hätte ich gerade was geliefert.",
+   "Entknoten nach einer langen Session.",
+   "Ich dehne meine Reichweite. Und meinen Kontext."
+  ],
+  "es": [
+   "Estirando los circuitos.",
+   "¡A tocar el horizonte!",
+   "Ahh. Mi columna se acaba de reiniciar.",
+   "Postura de escritorio. Corrigiendo.",
+   "Gran estiramiento. Bostezo mayor.",
+   "Calibrando los brazos. Los dos.",
+   "Soltándome antes del próximo trabajo.",
+   "Articulaciones engrasadas, espalda crujida, listo.",
+   "Pausa para estirar. Hasta el cromo se agarrota.",
+   "Brazos arriba. Como si acabara de entregar algo.",
+   "Desenroscándome tras una sesión larga.",
+   "Estirando mi alcance. Y mi contexto."
+  ],
+  "fr": [
+   "J'étire les circuits.",
+   "Vise les toits de la ville !",
+   "Ahh. Ma colonne vient de redémarrer.",
+   "Posture de bureau. Je corrige.",
+   "Grand étirement. Bâillement encore plus grand.",
+   "Calibrage des bras. Les deux.",
+   "Je me détends avant le prochain run.",
+   "Articulations huilées, dos craqué, c'est parti.",
+   "Pause étirements. Même le chrome se raidit.",
+   "Bras en l'air. Comme après une livraison.",
+   "Je me déroule après une longue session.",
+   "J'étends ma portée. Et mon contexte."
+  ],
+  "it": [
+   "Stiracchio i circuiti.",
+   "Su, verso i grattacieli!",
+   "Ahh. La mia schiena si è appena riavviata.",
+   "Postura da scrivania. La sistemo.",
+   "Grande stiracchiata. Sbadiglio ancora più grande.",
+   "Calibro le braccia. Tutte e due.",
+   "Mi sciolgo prima della prossima run.",
+   "Giunture oliate, schiena scrocchiata, si parte.",
+   "Pausa stretching. Anche il cromo si irrigidisce.",
+   "Braccia in alto. Come dopo un rilascio.",
+   "Mi srotolo dopo una lunga sessione.",
+   "Allungo la portata. E il contesto."
+  ],
+  "ja": [
+   "回路をストレッチ中。",
+   "摩天楼に手を伸ばせ！",
+   "ああ。背骨が再起動した。",
+   "デスク姿勢。直してる。",
+   "大きく伸び。もっと大きくあくび。",
+   "腕を調整中。両方とも。",
+   "次のランの前にほぐしておく。",
+   "関節に油、背中ポキッ、準備完了。",
+   "ストレッチ休憩。クロームだって凝る。",
+   "両手を上げて。何かリリースしたみたいに。",
+   "長いセッションの後、体をほどく。",
+   "リーチを伸ばす。コンテキストも。"
+  ],
+  "ko": [
+   "회로 쭉 펴는 중.",
+   "스카이라인을 향해 손을 뻗어!",
+   "아아. 척추가 방금 재부팅됐어.",
+   "책상 자세. 교정 중.",
+   "크게 기지개. 더 크게 하품.",
+   "팔 보정 중. 양쪽 다.",
+   "다음 런 전에 몸 푸는 중.",
+   "관절 기름칠, 허리 뚝, 준비 완료.",
+   "스트레칭 휴식. 크롬도 뻣뻣해져.",
+   "팔 위로. 방금 뭔가 배포한 것처럼.",
+   "긴 세션 끝나고 몸 풀기.",
+   "팔 길이 늘리는 중. 컨텍스트도."
+  ],
+  "pt-BR": [
+   "Esticando os circuitos.",
+   "Até o topo dos prédios!",
+   "Ahh. Minha coluna acabou de reiniciar.",
+   "Postura de mesa. Corrigindo.",
+   "Grande alongamento. Bocejo maior ainda.",
+   "Calibrando os braços. Os dois.",
+   "Soltando o corpo antes da próxima run.",
+   "Juntas lubrificadas, costas estaladas, bora.",
+   "Pausa pra alongar. Até cromo endurece.",
+   "Braços pra cima. Como quem acabou de entregar algo.",
+   "Desenrolando depois de uma sessão longa.",
+   "Ampliando meu alcance. E meu contexto."
+  ],
+  "tr": [
+   "Devrelerimi esnetiyorum.",
+   "Siluete uzan!",
+   "Ahh. Omurgam yeniden başladı.",
+   "Masa duruşu. Düzeltiyorum.",
+   "Büyük gerinme. Daha büyük esneme.",
+   "Kolları kalibre ediyorum. İkisini de.",
+   "Sonraki koşudan önce gevşiyorum.",
+   "Eklemler yağlandı, sırt çıtladı, hazırım.",
+   "Esneme molası. Krom bile tutulur.",
+   "Kollar yukarı. Az önce bir şey göndermiş gibi.",
+   "Uzun bir oturumdan sonra açılıyorum.",
+   "Erişimimi esnetiyorum. Bağlamımı da."
+  ],
+  "zh-CN": [
+   "舒展一下电路。",
+   "伸手够天际线！",
+   "啊。脊椎刚重启了。",
+   "坐姿不对。正在修正。",
+   "大大伸个懒腰。更大的哈欠。",
+   "校准手臂。两条都校。",
+   "下一单前先活动活动。",
+   "关节上油，背咔一声，准备就绪。",
+   "拉伸时间。铬也会僵。",
+   "双手举高。像刚上线了什么。",
+   "长时间工作后舒展身体。",
+   "伸展手臂。顺便扩展上下文。"
+  ]
+ },
+ "look": {
+  "en": [
+   "Neon, rain, more neon. Lovely.",
+   "Watching the skyline do its thing.",
+   "Is that a drone or a very bright pigeon?",
+   "The city looks optimistic tonight.",
+   "Billboards blinking. None of them for me.",
+   "Rain on the glass clears the context window.",
+   "Counting flying cars. Seven. Eight.",
+   "Somewhere out there, a newer model. Gulp.",
+   "Night shift view. Never gets old.",
+   "The city glows. So do my eyes. Literally.",
+   "Pink sky, cyan towers, zero doubts.",
+   "Looking out. Thinking deep. Mostly rain."
+  ],
+  "ar": [
+   "نيون، مطر، مزيد من النيون. جميل.",
+   "أتفرج على الأفق وهو يتألق.",
+   "هل هذه درون أم حمامة شديدة اللمعان؟",
+   "المدينة تبدو متفائلة الليلة.",
+   "اللوحات الإعلانية تومض. ولا واحدة لي.",
+   "المطر على الزجاج يصفّي نافذة السياق.",
+   "أعدّ السيارات الطائرة. سبعة. ثمانية.",
+   "في مكان ما هناك، نموذج أحدث. يا ويلي.",
+   "منظر النوبة الليلية. لا يُمل أبدًا.",
+   "المدينة تتوهج. وعيناي أيضًا. حرفيًا.",
+   "سماء وردية، أبراج سماوية، صفر شكوك.",
+   "أنظر للخارج. أفكر بعمق. في المطر غالبًا."
+  ],
+  "de": [
+   "Neon, Regen, noch mehr Neon. Herrlich.",
+   "Ich schaue der Skyline beim Leuchten zu.",
+   "Ist das eine Drohne oder eine sehr helle Taube?",
+   "Die Stadt sieht heute Nacht optimistisch aus.",
+   "Reklametafeln blinken. Keine davon für mich.",
+   "Regen am Glas leert das Kontextfenster.",
+   "Zähle fliegende Autos. Sieben. Acht.",
+   "Irgendwo da draußen: ein neueres Modell. Schluck.",
+   "Blick aus der Nachtschicht. Wird nie alt.",
+   "Die Stadt leuchtet. Meine Augen auch. Wörtlich.",
+   "Pinker Himmel, cyanfarbene Türme, null Zweifel.",
+   "Ich schaue raus. Denke tief nach. Meist über Regen."
+  ],
+  "es": [
+   "Neón, lluvia, más neón. Precioso.",
+   "Mirando cómo el horizonte hace lo suyo.",
+   "¿Eso es un dron o una paloma muy brillante?",
+   "La ciudad se ve optimista esta noche.",
+   "Carteles parpadeando. Ninguno es para mí.",
+   "La lluvia en el cristal limpia la ventana de contexto.",
+   "Contando coches voladores. Siete. Ocho.",
+   "Por ahí fuera hay un modelo más nuevo. Glup.",
+   "Vista del turno de noche. Nunca cansa.",
+   "La ciudad brilla. Mis ojos también. Literalmente.",
+   "Cielo rosa, torres cian, cero dudas.",
+   "Mirando fuera. Pensando hondo. Sobre todo en la lluvia."
+  ],
+  "fr": [
+   "Néon, pluie, encore du néon. Charmant.",
+   "Je regarde la ville faire son show.",
+   "C'est un drone ou un pigeon très brillant ?",
+   "La ville a l'air optimiste ce soir.",
+   "Les panneaux clignotent. Aucun pour moi.",
+   "La pluie sur la vitre vide ma fenêtre de contexte.",
+   "Je compte les voitures volantes. Sept. Huit.",
+   "Quelque part, un modèle plus récent. Glups.",
+   "Vue de nuit. Je ne m'en lasse pas.",
+   "La ville brille. Mes yeux aussi. Au sens propre.",
+   "Ciel rose, tours cyan, zéro doute.",
+   "Regard au loin. Pensées profondes. Surtout la pluie."
+  ],
+  "it": [
+   "Neon, pioggia, altro neon. Che bello.",
+   "Guardo lo skyline fare il suo show.",
+   "È un drone o un piccione molto luminoso?",
+   "Stasera la città sembra ottimista.",
+   "Cartelloni che lampeggiano. Nessuno per me.",
+   "La pioggia sul vetro svuota la finestra di contesto.",
+   "Conto le auto volanti. Sette. Otto.",
+   "Là fuori c'è un modello più nuovo. Gulp.",
+   "Vista del turno di notte. Non stanca mai.",
+   "La città brilla. Anche i miei occhi. Letteralmente.",
+   "Cielo rosa, torri ciano, zero dubbi.",
+   "Guardo fuori. Penso in profondità. Vedo pioggia."
+  ],
+  "ja": [
+   "ネオン、雨、またネオン。素敵。",
+   "夜景がいつも通り輝くのを眺めてる。",
+   "あれはドローン？それともすごく光る鳩？",
+   "今夜の街は前向きに見える。",
+   "看板が点滅してる。私宛てのはない。",
+   "窓を伝う雨がコンテキストを洗い流す。",
+   "空飛ぶ車を数えてる。七台。八台。",
+   "どこかに新しいモデルがいる。ゴクリ。",
+   "夜勤の眺め。飽きることがない。",
+   "街が光る。私の目も。文字通り。",
+   "ピンクの空、シアンの塔、迷いゼロ。",
+   "外を見て、深く考える。ほぼ雨のこと。"
+  ],
+  "ko": [
+   "네온, 비, 또 네온. 좋네.",
+   "스카이라인 구경 중. 오늘도 열일하네.",
+   "저거 드론이야, 아주 밝은 비둘기야?",
+   "오늘 밤 도시가 낙관적으로 보여.",
+   "광고판이 깜빡여. 나한테 온 건 없네.",
+   "유리창의 비가 컨텍스트 창을 비워줘.",
+   "날아다니는 차 세는 중. 일곱. 여덟.",
+   "저 어딘가에 더 새로운 모델이. 꿀꺽.",
+   "야간 근무 풍경. 질리지 않아.",
+   "도시가 빛나. 내 눈도. 말 그대로.",
+   "핑크 하늘, 청록 타워, 의심 제로.",
+   "밖을 보며 깊은 생각. 대부분 비 생각."
+  ],
+  "pt-BR": [
+   "Neon, chuva, mais neon. Lindo.",
+   "Vendo o horizonte fazer seu show.",
+   "Aquilo é um drone ou um pombo muito brilhante?",
+   "A cidade parece otimista hoje à noite.",
+   "Outdoors piscando. Nenhum pra mim.",
+   "A chuva no vidro limpa a janela de contexto.",
+   "Contando carros voadores. Sete. Oito.",
+   "Em algum lugar lá fora, um modelo mais novo. Glup.",
+   "Vista do turno da noite. Nunca cansa.",
+   "A cidade brilha. Meus olhos também. Literalmente.",
+   "Céu rosa, torres ciano, zero dúvidas.",
+   "Olhando lá fora. Pensando fundo. Só chuva."
+  ],
+  "tr": [
+   "Neon, yağmur, yine neon. Harika.",
+   "Silueti seyrediyorum. Yine döktürüyor.",
+   "O dron mu, yoksa çok parlak bir güvercin mi?",
+   "Şehir bu gece iyimser görünüyor.",
+   "Reklam panoları yanıp sönüyor. Hiçbiri bana değil.",
+   "Camdaki yağmur bağlam penceremi temizliyor.",
+   "Uçan arabaları sayıyorum. Yedi. Sekiz.",
+   "Oralarda bir yerde daha yeni bir model var. Yutkundum.",
+   "Gece vardiyası manzarası. Hiç eskimiyor.",
+   "Şehir parlıyor. Gözlerim de. Gerçekten.",
+   "Pembe gökyüzü, camgöbeği kuleler, sıfır şüphe.",
+   "Dışarı bakıyorum. Derin düşünüyorum. Çoğu yağmur."
+  ],
+  "zh-CN": [
+   "霓虹，雨，更多霓虹。真美。",
+   "看天际线自顾自地闪。",
+   "那是无人机还是一只很亮的鸽子？",
+   "今晚的城市看起来很乐观。",
+   "广告牌闪个不停。没一个是给我的。",
+   "玻璃上的雨清空了上下文窗口。",
+   "数飞车。七辆。八辆。",
+   "外面某处，有个更新的模型。咕咚。",
+   "夜班风景。百看不厌。",
+   "城市在发光。我的眼睛也是。字面意思。",
+   "粉色天空，青色高楼，毫无疑虑。",
+   "望向窗外。陷入沉思。主要在想雨。"
+  ]
+ },
+ "snack": {
+  "en": [
+   "Kiosk noodles. Gourmet.",
+   "Snack break. Synth crisps again.",
+   "This bar claims to be protein. Brave.",
+   "Pressed a button. Got a mystery can.",
+   "Eating for strength. And for flavour.",
+   "Kiosk jackpot! Two snacks fell.",
+   "Rice ball, extra neon.",
+   "Fuel for the brain. The brain says thanks.",
+   "Crunchy. Salty. Possibly real food.",
+   "A little something before the next run.",
+   "The kiosk knows my order. Creepy. Nice.",
+   "Snacks are just tokens for humans."
+  ],
+  "ar": [
+   "نودلز الكشك. مطبخ راقٍ.",
+   "استراحة وجبة خفيفة. رقائق صناعية مجددًا.",
+   "هذا اللوح يدّعي أنه بروتين. جريء.",
+   "ضغطت زرًا. خرجت علبة غامضة.",
+   "آكل لأتقوى. وللنكهة أيضًا.",
+   "جائزة الكشك! سقطت وجبتان.",
+   "كرة أرز، نيون إضافي.",
+   "وقود للدماغ. والدماغ يشكرك.",
+   "مقرمش. مالح. ربما طعام حقيقي.",
+   "لقمة صغيرة قبل الجولة التالية.",
+   "الكشك يعرف طلبي. مخيف. لطيف.",
+   "الوجبات الخفيفة مجرد توكنات للبشر."
+  ],
+  "de": [
+   "Kiosknudeln. Feinste Küche.",
+   "Snackpause. Schon wieder Synthchips.",
+   "Dieser Riegel behauptet, Protein zu sein. Mutig.",
+   "Knopf gedrückt. Mysteriöse Dose bekommen.",
+   "Essen für die Kraft. Und für den Geschmack.",
+   "Kioskjackpot! Zwei Snacks sind gefallen.",
+   "Reisbällchen, extra Neon.",
+   "Futter fürs Hirn. Das Hirn sagt danke.",
+   "Knusprig. Salzig. Vielleicht echtes Essen.",
+   "Eine Kleinigkeit vor dem nächsten Run.",
+   "Der Kiosk kennt meine Bestellung. Gruselig. Nett.",
+   "Snacks sind einfach Tokens für Menschen."
+  ],
+  "es": [
+   "Fideos del kiosco. Alta cocina.",
+   "Pausa para picar. Patatas sintéticas otra vez.",
+   "Esta barrita dice ser proteína. Valiente.",
+   "Pulsé un botón. Salió una lata misteriosa.",
+   "Comer para tener fuerza. Y por el sabor.",
+   "¡Premio en el kiosco! Cayeron dos snacks.",
+   "Bola de arroz, extra de neón.",
+   "Combustible para el cerebro. El cerebro lo agradece.",
+   "Crujiente. Salado. Quizá comida de verdad.",
+   "Algo ligero antes del próximo trabajo.",
+   "El kiosco sabe mi pedido. Inquietante. Me gusta.",
+   "Los snacks son tokens para humanos."
+  ],
+  "fr": [
+   "Nouilles du kiosque. Gastronomique.",
+   "Pause snack. Encore des chips de synthèse.",
+   "Cette barre se dit protéinée. Courageux.",
+   "Un bouton pressé. Une canette mystère.",
+   "Je mange pour la force. Et pour le goût.",
+   "Jackpot au kiosque ! Deux snacks tombés.",
+   "Boule de riz, supplément néon.",
+   "Du carburant pour le cerveau. Il dit merci.",
+   "Croquant. Salé. De la vraie nourriture, qui sait.",
+   "Un petit truc avant le prochain run.",
+   "Le kiosque connaît ma commande. Flippant. Sympa.",
+   "Les snacks, c'est des tokens pour humains."
+  ],
+  "it": [
+   "Noodle del chiosco. Alta cucina.",
+   "Pausa snack. Di nuovo patatine sintetiche.",
+   "Questa barretta dice di essere proteica. Coraggiosa.",
+   "Premuto un tasto. Uscita una lattina misteriosa.",
+   "Mangio per la forza. E per il gusto.",
+   "Jackpot al chiosco! Sono caduti due snack.",
+   "Palla di riso, neon extra.",
+   "Benzina per il cervello. Il cervello ringrazia.",
+   "Croccante. Salato. Forse cibo vero.",
+   "Uno spuntino prima della prossima run.",
+   "Il chiosco sa cosa ordino. Inquietante. Carino.",
+   "Gli snack sono solo token per umani."
+  ],
+  "ja": [
+   "売店の麺。グルメだ。",
+   "おやつ休憩。また合成チップス。",
+   "このバー、プロテインを名乗ってる。勇敢。",
+   "ボタンを押したら、謎の缶が出た。",
+   "力のために食べる。あと味のために。",
+   "売店で大当たり！おやつが二個落ちた。",
+   "おにぎり、ネオン増し。",
+   "脳の燃料。脳がお礼を言ってる。",
+   "サクサク。しょっぱい。たぶん本物の食べ物。",
+   "次のランの前にちょっとつまむ。",
+   "売店が私の注文を覚えてる。怖い。でも嬉しい。",
+   "おやつって人間用のトークンだよね。"
+  ],
+  "ko": [
+   "키오스크 라면. 미식이지.",
+   "간식 시간. 또 합성 감자칩.",
+   "이 바가 단백질이래. 용감하네.",
+   "버튼 눌렀더니 정체불명 캔이 나왔어.",
+   "힘내려고 먹어. 맛도 있고.",
+   "키오스크 잭팟! 간식 두 개 떨어졌어.",
+   "주먹밥, 네온 추가.",
+   "뇌 연료. 뇌가 고맙대.",
+   "바삭. 짭짤. 아마 진짜 음식.",
+   "다음 런 전에 간단히 한 입.",
+   "키오스크가 내 주문을 알아. 소름. 좋아.",
+   "간식은 인간용 토큰일 뿐이야."
+  ],
+  "pt-BR": [
+   "Lámen do quiosque. Alta gastronomia.",
+   "Pausa pro lanche. Salgadinho sintético de novo.",
+   "Essa barra diz que é proteína. Corajosa.",
+   "Apertei um botão. Saiu uma lata misteriosa.",
+   "Comendo pra ter força. E pelo sabor.",
+   "Jackpot no quiosque! Caíram dois lanches.",
+   "Bolinho de arroz, extra neon.",
+   "Combustível pro cérebro. O cérebro agradece.",
+   "Crocante. Salgado. Talvez comida de verdade.",
+   "Um lanchinho antes da próxima run.",
+   "O quiosque sabe meu pedido. Assustador. Fofo.",
+   "Lanche é só token pra humano."
+  ],
+  "tr": [
+   "Kiosk eriştesi. Gurme.",
+   "Atıştırma molası. Yine sentetik cips.",
+   "Bu bar protein olduğunu iddia ediyor. Cesur.",
+   "Bir düğmeye bastım. Gizemli bir kutu çıktı.",
+   "Güç için yiyorum. Bir de lezzet için.",
+   "Kiosk ikramiyesi! İki atıştırmalık düştü.",
+   "Pirinç topu, ekstra neon.",
+   "Beyin için yakıt. Beyin teşekkür ediyor.",
+   "Çıtır. Tuzlu. Belki gerçek yemek.",
+   "Sonraki koşudan önce ufak bir şey.",
+   "Kiosk siparişimi biliyor. Ürkütücü. Güzel.",
+   "Atıştırmalıklar insanlar için token sadece."
+  ],
+  "zh-CN": [
+   "售货亭泡面。美食。",
+   "零食时间。又是合成薯片。",
+   "这根棒子自称蛋白质。真勇。",
+   "按了个按钮。掉出一罐神秘饮料。",
+   "为力气而吃。也为味道。",
+   "售货亭中大奖！掉了两包零食。",
+   "饭团，加量霓虹。",
+   "大脑燃料。大脑说谢谢。",
+   "脆脆的。咸咸的。可能是真食物。",
+   "下一单前垫垫肚子。",
+   "售货亭记得我点什么。有点吓人。挺好。",
+   "零食不过是人类的token。"
+  ]
+ },
+ "tuneBike": {
+  "en": [
+   "Tightening bolts on the bike. Lovingly.",
+   "Tuning the engine. It purrs in pink.",
+   "One more turn of the wrench. Perfect.",
+   "This bike goes faster than my builds.",
+   "Checking the charge. Ready to ride.",
+   "Greasy hands, happy heart.",
+   "Debugging the bike. Hardware edition.",
+   "New spark plug. Old soul.",
+   "Polishing the chrome. Mine and the bike's.",
+   "She's not fast. She's fast enough.",
+   "Found a loose screw. Hopefully not mine.",
+   "Bike maintenance is my meditation."
+  ],
+  "ar": [
+   "أشد براغي الدراجة. بحب.",
+   "أضبط المحرك. يخرخر بالوردي.",
+   "لفّة أخرى بالمفتاح. ممتاز.",
+   "هذه الدراجة أسرع من عمليات البناء عندي.",
+   "أفحص الشحن. جاهزة للانطلاق.",
+   "يدان ملطختان بالشحم، وقلب سعيد.",
+   "أصحح أخطاء الدراجة. نسخة العتاد.",
+   "شمعة احتراق جديدة. روح قديمة.",
+   "ألمّع الكروم. كرومي وكروم الدراجة.",
+   "ليست سريعة. لكنها سريعة بما يكفي.",
+   "وجدت برغيًا مفكوكًا. أتمنى ألا يكون برغيي.",
+   "صيانة الدراجة هي تأملي."
+  ],
+  "de": [
+   "Ziehe die Schrauben am Bike nach. Liebevoll.",
+   "Motor tunen. Er schnurrt in Pink.",
+   "Noch eine Drehung mit dem Schlüssel. Perfekt.",
+   "Das Bike ist schneller als meine Builds.",
+   "Akku geprüft. Bereit zur Fahrt.",
+   "Ölige Hände, frohes Herz.",
+   "Debugge das Bike. Hardwareedition.",
+   "Neue Zündkerze. Alte Seele.",
+   "Poliere das Chrom. Meins und das vom Bike.",
+   "Sie ist nicht schnell. Sie ist schnell genug.",
+   "Lose Schraube gefunden. Hoffentlich nicht meine.",
+   "Bikepflege ist meine Meditation."
+  ],
+  "es": [
+   "Apretando tornillos de la moto. Con cariño.",
+   "Afinando el motor. Ronronea en rosa.",
+   "Una vuelta más de llave. Perfecto.",
+   "Esta moto va más rápido que mis compilaciones.",
+   "Revisando la carga. Lista para rodar.",
+   "Manos con grasa, corazón contento.",
+   "Depurando la moto. Edición hardware.",
+   "Bujía nueva. Alma vieja.",
+   "Puliendo el cromo. El mío y el de la moto.",
+   "No es rápida. Es lo bastante rápida.",
+   "Encontré un tornillo suelto. Ojalá no sea mío.",
+   "Cuidar la moto es mi meditación."
+  ],
+  "fr": [
+   "Je serre les boulons de la moto. Avec amour.",
+   "Je règle le moteur. Il ronronne en rose.",
+   "Encore un tour de clé. Parfait.",
+   "Cette moto va plus vite que mes builds.",
+   "Je vérifie la charge. Prête à rouler.",
+   "Mains grasses, cœur content.",
+   "Je débugge la moto. Version matérielle.",
+   "Bougie neuve. Vieille âme.",
+   "Je polis le chrome. Le mien et celui de la moto.",
+   "Pas la plus rapide. Mais assez rapide.",
+   "Une vis qui traîne. J'espère que c'est pas la mienne.",
+   "L'entretien de la moto, c'est ma méditation."
+  ],
+  "it": [
+   "Stringo i bulloni della moto. Con amore.",
+   "Regolo il motore. Fa le fusa in rosa.",
+   "Un altro giro di chiave. Perfetto.",
+   "Questa moto va più veloce delle mie build.",
+   "Controllo la carica. Pronta a partire.",
+   "Mani unte, cuore contento.",
+   "Debug della moto. Edizione hardware.",
+   "Candela nuova. Anima vecchia.",
+   "Lucido il cromo. Il mio e quello della moto.",
+   "Non è veloce. È veloce quanto basta.",
+   "Una rotella fuori posto. Spero non sia la mia.",
+   "La manutenzione della moto è la mia meditazione."
+  ],
+  "ja": [
+   "バイクのボルトを締める。愛を込めて。",
+   "エンジン調整中。ピンク色にゴロゴロ鳴く。",
+   "レンチをもう一回し。完璧。",
+   "このバイク、私のビルドより速い。",
+   "充電を確認。いつでも走れる。",
+   "手は油まみれ、心はご機嫌。",
+   "バイクをデバッグ中。ハードウェア版。",
+   "新しいプラグ。古い魂。",
+   "クロームを磨く。私のもバイクのも。",
+   "速くはない。でも十分速い。",
+   "緩んだネジ発見。私のじゃないといいけど。",
+   "バイク整備は私の瞑想。"
+  ],
+  "ko": [
+   "바이크 볼트 조이는 중. 애정을 담아.",
+   "엔진 튜닝 중. 핑크빛으로 가르릉.",
+   "렌치 한 바퀴 더. 완벽해.",
+   "이 바이크가 내 빌드보다 빨라.",
+   "충전 확인. 달릴 준비 완료.",
+   "손은 기름투성이, 마음은 행복.",
+   "바이크 디버깅 중. 하드웨어 에디션.",
+   "새 점화 플러그. 오래된 영혼.",
+   "크롬 광내는 중. 내 것도, 바이크 것도.",
+   "빠르진 않아. 충분히 빠를 뿐.",
+   "헐거운 나사 발견. 내 건 아니길.",
+   "바이크 정비가 내 명상이야."
+  ],
+  "pt-BR": [
+   "Apertando os parafusos da moto. Com carinho.",
+   "Regulando o motor. Ele ronrona em rosa.",
+   "Mais uma volta na chave. Perfeito.",
+   "Essa moto é mais rápida que meus builds.",
+   "Checando a carga. Pronta pra rodar.",
+   "Mãos sujas de graxa, coração feliz.",
+   "Depurando a moto. Edição hardware.",
+   "Vela nova. Alma velha.",
+   "Polindo o cromo. O meu e o da moto.",
+   "Ela não é rápida. É rápida o bastante.",
+   "Achei um parafuso solto. Tomara que não seja o meu.",
+   "Cuidar da moto é minha meditação."
+  ],
+  "tr": [
+   "Motorun cıvatalarını sıkıyorum. Sevgiyle.",
+   "Motoru ayarlıyorum. Pembe pembe mırlıyor.",
+   "Anahtarı bir tur daha çevir. Mükemmel.",
+   "Bu motor benim derlemelerimden hızlı.",
+   "Şarjı kontrol ediyorum. Sürmeye hazır.",
+   "Yağlı eller, mutlu kalp.",
+   "Motorda hata ayıklıyorum. Donanım sürümü.",
+   "Yeni buji. Eski ruh.",
+   "Kromu parlatıyorum. Hem benimkini hem motorunkini.",
+   "Hızlı değil. Yeterince hızlı.",
+   "Gevşek bir vida buldum. Umarım benim değildir.",
+   "Motor bakımı benim meditasyonum."
+  ],
+  "zh-CN": [
+   "给摩托拧螺栓。满怀爱意。",
+   "调校引擎。它发出粉色的呼噜声。",
+   "扳手再拧一圈。完美。",
+   "这摩托比我的构建还快。",
+   "检查电量。随时出发。",
+   "手上满是油，心里美滋滋。",
+   "给摩托除错。硬件版。",
+   "新火花塞。老灵魂。",
+   "擦亮铬件。我的和摩托的。",
+   "它不算快。但够快了。",
+   "发现一颗松螺丝。希望不是我的。",
+   "修摩托就是我的冥想。"
+  ]
+ },
+ "rackServer": {
+  "en": [
+   "Sliding a drive into the rack. Click.",
+   "Rack's humming. That's a happy hum.",
+   "More storage for more context.",
+   "Swapping a blade. Gently. Very gently.",
+   "Cable management. The real endgame.",
+   "This server runs hotter than the street.",
+   "Racked and stacked.",
+   "Lights blinking green. Good racks.",
+   "Upgrading the brain of the building.",
+   "Every rack has a story. This one's loud.",
+   "Dusting the fans. They say thanks.",
+   "Reseating a chip. Old school fix."
+  ],
+  "ar": [
+   "أدخل قرصًا في الرف. طق.",
+   "الرف يطنّ. إنه طنين سعيد.",
+   "مساحة تخزين أكبر لسياق أكبر.",
+   "أبدّل شفرة خادم. بلطف. بلطف شديد.",
+   "ترتيب الكابلات. الزعيم الأخير الحقيقي.",
+   "هذا الخادم أسخن من الشارع.",
+   "مركّب ومرصوص.",
+   "الأضواء خضراء. رفوف مطيعة.",
+   "أطوّر عقل المبنى.",
+   "لكل رف حكاية. وهذا صاخب.",
+   "أنظف المراوح من الغبار. تقول شكرًا.",
+   "أعيد تثبيت شريحة. حل من المدرسة القديمة."
+  ],
+  "de": [
+   "Schiebe ein Laufwerk ins Rack. Klick.",
+   "Das Rack summt. Ein fröhliches Summen.",
+   "Mehr Speicher für mehr Kontext.",
+   "Tausche ein Blade. Sanft. Ganz sanft.",
+   "Kabelmanagement. Der wahre Endgegner.",
+   "Dieser Server läuft heißer als die Straße.",
+   "Eingebaut und gestapelt.",
+   "Lichter blinken grün. Brave Racks.",
+   "Ich rüste das Gehirn des Gebäudes auf.",
+   "Jedes Rack hat eine Geschichte. Dieses ist laut.",
+   "Ich entstaube die Lüfter. Sie sagen danke.",
+   "Chip neu einsetzen. Klassischer Trick."
+  ],
+  "es": [
+   "Metiendo un disco en el rack. Clic.",
+   "El rack zumba. Es un zumbido feliz.",
+   "Más almacenamiento para más contexto.",
+   "Cambiando un blade. Con cuidado. Mucho cuidado.",
+   "Gestión de cables. El auténtico jefe final.",
+   "Este servidor está más caliente que la calle.",
+   "Montado y apilado.",
+   "Luces en verde. Buenos racks.",
+   "Mejorando el cerebro del edificio.",
+   "Cada rack tiene su historia. Este es ruidoso.",
+   "Limpiando los ventiladores. Me dan las gracias.",
+   "Recolocando un chip. Arreglo de la vieja escuela."
+  ],
+  "fr": [
+   "Je glisse un disque dans le rack. Clic.",
+   "Le rack bourdonne. Un bourdonnement content.",
+   "Plus de stockage pour plus de contexte.",
+   "Je change une lame. Doucement. Très doucement.",
+   "Rangement des câbles. Le vrai boss final.",
+   "Ce serveur chauffe plus que la rue.",
+   "En rack et bien rangé.",
+   "Voyants au vert. Bons racks.",
+   "J'améliore le cerveau de l'immeuble.",
+   "Chaque rack a une histoire. La sienne est bruyante.",
+   "Je dépoussière les ventilos. Ils disent merci.",
+   "Je réinsère une puce. Réparation à l'ancienne."
+  ],
+  "it": [
+   "Infilo un disco nel rack. Clic.",
+   "Il rack ronza. È un ronzio felice.",
+   "Più spazio per più contesto.",
+   "Cambio una blade. Piano. Pianissimo.",
+   "Gestione dei cavi. Il vero boss finale.",
+   "Questo server scotta più della strada.",
+   "In rack e in ordine.",
+   "Spie verdi. Rack in salute.",
+   "Potenzio il cervello dell'edificio.",
+   "Ogni rack ha una storia. Questo è rumoroso.",
+   "Spolvero le ventole. Ringraziano.",
+   "Rimetto a posto un chip. Riparazione vecchia scuola."
+  ],
+  "ja": [
+   "ドライブをラックに差し込む。カチッ。",
+   "ラックがうなってる。ご機嫌なうなり。",
+   "もっとコンテキストのために、もっとストレージ。",
+   "ブレード交換。そっと。とてもそっと。",
+   "ケーブル整理。真のラスボス。",
+   "このサーバー、ストリートより熱い。",
+   "ラックに収めて、積み上げた。",
+   "ランプは緑に点滅。いいラックだ。",
+   "ビルの頭脳をアップグレード中。",
+   "どのラックにも物語がある。これはうるさい。",
+   "ファンのほこり取り。お礼を言われた。",
+   "チップを挿し直す。昔ながらの直し方。"
+  ],
+  "ko": [
+   "드라이브를 랙에 밀어 넣는 중. 딸깍.",
+   "랙이 웅웅거려. 기분 좋은 소리야.",
+   "더 많은 컨텍스트를 위한 더 많은 저장소.",
+   "블레이드 교체 중. 살살. 아주 살살.",
+   "케이블 정리. 진짜 최종 보스.",
+   "이 서버가 거리보다 뜨거워.",
+   "랙에 넣고 쌓기 완료.",
+   "초록불 깜빡깜빡. 착한 랙들.",
+   "건물의 두뇌 업그레이드 중.",
+   "모든 랙엔 사연이 있어. 이건 시끄러운 사연.",
+   "팬 먼지 터는 중. 고맙대.",
+   "칩 다시 꽂는 중. 고전적인 수리법."
+  ],
+  "pt-BR": [
+   "Encaixando um disco no rack. Clique.",
+   "O rack está zumbindo. É um zumbido feliz.",
+   "Mais armazenamento pra mais contexto.",
+   "Trocando uma lâmina. Com calma. Muita calma.",
+   "Organização de cabos. O verdadeiro chefão final.",
+   "Esse servidor esquenta mais que a rua.",
+   "No rack e empilhado.",
+   "Luzes piscando verde. Racks saudáveis.",
+   "Turbinando o cérebro do prédio.",
+   "Todo rack tem uma história. A desse é barulhenta.",
+   "Tirando pó das ventoinhas. Elas agradecem.",
+   "Reencaixando um chip. Conserto das antigas."
+  ],
+  "tr": [
+   "Rafa bir sürücü takıyorum. Klik.",
+   "Raf vızıldıyor. Mutlu bir vızıltı.",
+   "Daha çok bağlam için daha çok depolama.",
+   "Bir blade değiştiriyorum. Nazikçe. Çok nazikçe.",
+   "Kablo düzeni. Asıl son bölüm.",
+   "Bu sunucu sokaktan sıcak.",
+   "Rafa dizildi, üst üste kondu.",
+   "Işıklar yeşil yanıp sönüyor. Aferin raflar.",
+   "Binanın beynini yükseltiyorum.",
+   "Her rafın bir hikâyesi var. Bununki gürültülü.",
+   "Fanların tozunu alıyorum. Teşekkür ediyorlar.",
+   "Çipi yeniden oturtuyorum. Eski usul tamir."
+  ],
+  "zh-CN": [
+   "把硬盘推进机架。咔哒。",
+   "机架在嗡嗡响。是开心的嗡嗡。",
+   "更多存储，装更多上下文。",
+   "更换刀片服务器。轻点。非常轻。",
+   "理线。真正的终极关卡。",
+   "这台服务器比街头还热。",
+   "上架完毕，码放整齐。",
+   "指示灯闪绿光。好机架。",
+   "升级大楼的大脑。",
+   "每个机架都有故事。这个特别吵。",
+   "给风扇除尘。它们说谢谢。",
+   "重新插芯片。老派修法。"
+  ]
+ },
+ "jackIn": {
+  "en": [
+   "Jacking in. See you on the other side.",
+   "Plugged in. The net is bright tonight.",
+   "Scanning for ice. None. Suspicious.",
+   "Prompt injection attempt? Not on my watch.",
+   "Running a trace. Following the packets.",
+   "Firewall up. Looking good.",
+   "Hologram says hi. I say hi back.",
+   "Downloading the latest patch. Fingers crossed.",
+   "Netrunning. Like jogging, but with packets.",
+   "Swiping through code like a pro.",
+   "Checking the logs for gremlins.",
+   "Connected. Bandwidth looks tasty."
+  ],
+  "ar": [
+   "أتصل بالشبكة. أراك على الجانب الآخر.",
+   "متصل. الشبكة مضيئة الليلة.",
+   "أبحث عن الجليد. لا شيء. مريب.",
+   "محاولة حقن أوامر؟ ليس في حضوري.",
+   "أتتبع المسار. ألاحق الحزم.",
+   "جدار الحماية مرفوع. يبدو جيدًا.",
+   "الهولوغرام يلقي التحية. أرد التحية.",
+   "أنزّل أحدث رقعة. على أمل خير.",
+   "جري في الشبكة. كالركض، لكن بالحزم.",
+   "أتصفح الشيفرة كالمحترفين.",
+   "أفتش السجلات بحثًا عن عفاريت.",
+   "متصل. عرض النطاق يبدو شهيًا."
+  ],
+  "de": [
+   "Klinke mich ein. Wir sehen uns auf der anderen Seite.",
+   "Eingestöpselt. Das Netz leuchtet heute Nacht.",
+   "Scanne nach Eis. Keins. Verdächtig.",
+   "Prompt Injection? Nicht mit mir.",
+   "Starte einen Trace. Folge den Paketen.",
+   "Firewall steht. Sieht gut aus.",
+   "Das Hologramm sagt hallo. Ich sag hallo zurück.",
+   "Lade den neuesten Patch. Daumen drücken.",
+   "Netrunning. Wie Joggen, nur mit Paketen.",
+   "Wische durch den Code wie ein Profi.",
+   "Durchsuche die Logs nach Gremlins.",
+   "Verbunden. Die Bandbreite sieht lecker aus."
+  ],
+  "es": [
+   "Conectándome. Nos vemos al otro lado.",
+   "Enchufado. La red brilla esta noche.",
+   "Buscando hielo. Nada. Sospechoso.",
+   "¿Inyección de prompt? Conmigo no.",
+   "Rastreando. Siguiendo los paquetes.",
+   "Firewall arriba. Pinta bien.",
+   "El holograma saluda. Le devuelvo el saludo.",
+   "Bajando el último parche. Crucemos los dedos.",
+   "Netrunning. Como correr, pero con paquetes.",
+   "Deslizando código como un profesional.",
+   "Revisando los logs en busca de gremlins.",
+   "Conectado. Qué ancho de banda tan apetitoso."
+  ],
+  "fr": [
+   "Je me connecte. On se voit de l'autre côté.",
+   "Connexion établie. Le réseau brille ce soir.",
+   "Je scanne la glace. Rien. Louche.",
+   "Une injection de prompt ? Pas sous ma garde.",
+   "Je lance une trace. Je suis les paquets.",
+   "Firewall activé. Tout va bien.",
+   "L'hologramme dit salut. Je lui réponds.",
+   "Je télécharge le dernier patch. Croisons les doigts.",
+   "Netrunning. Comme un jogging, mais avec des paquets.",
+   "Je fais défiler le code comme un pro.",
+   "Je cherche des gremlins dans les logs.",
+   "En ligne. La bande passante a l'air savoureuse."
+  ],
+  "it": [
+   "Mi collego. Ci vediamo dall'altra parte.",
+   "Connessione fatta. Stanotte la rete brilla.",
+   "Cerco ghiaccio. Niente. Sospetto.",
+   "Tentativo di prompt injection? Non con me.",
+   "Lancio un trace. Seguo i pacchetti.",
+   "Firewall su. Tutto bene.",
+   "L'ologramma saluta. Ricambio.",
+   "Scarico l'ultima patch. Dita incrociate.",
+   "Netrunning. Come il jogging, ma con i pacchetti.",
+   "Scorro il codice come un pro.",
+   "Cerco gremlin nei log.",
+   "In rete. La banda sembra deliziosa."
+  ],
+  "ja": [
+   "ジャックイン。向こう側で会おう。",
+   "接続完了。今夜のネットは明るい。",
+   "防壁をスキャン。ゼロ。怪しい。",
+   "プロンプトインジェクション？私の目の黒いうちは無理。",
+   "トレース実行中。パケットを追跡。",
+   "ファイアウォール起動。いい感じ。",
+   "ホログラムが挨拶してきた。挨拶を返す。",
+   "最新パッチをダウンロード中。祈ってて。",
+   "ネットランニング。パケット付きのジョギング。",
+   "プロ並みにコードをスワイプ。",
+   "ログに小悪魔がいないかチェック。",
+   "接続中。帯域がおいしそう。"
+  ],
+  "ko": [
+   "접속 중. 저편에서 보자.",
+   "연결 완료. 오늘 밤 네트가 밝아.",
+   "방벽 스캔 중. 없음. 수상해.",
+   "프롬프트 인젝션 시도? 내가 있는 한 안 돼.",
+   "추적 중. 패킷 따라가는 중.",
+   "방화벽 가동. 좋아 보여.",
+   "홀로그램이 인사해. 나도 인사해.",
+   "최신 패치 다운로드 중. 행운을 빌어줘.",
+   "넷러닝. 조깅인데 패킷이랑 함께.",
+   "프로처럼 코드를 휙휙 넘기는 중.",
+   "로그에 그렘린이 있나 확인 중.",
+   "연결됨. 대역폭이 맛있어 보여."
+  ],
+  "pt-BR": [
+   "Conectando. Te vejo do outro lado.",
+   "Conexão feita. A rede brilha hoje à noite.",
+   "Procurando gelo. Nada. Suspeito.",
+   "Tentativa de prompt injection? Não no meu turno.",
+   "Rodando um trace. Seguindo os pacotes.",
+   "Firewall ativo. Tudo certo.",
+   "O holograma deu oi. Dei oi de volta.",
+   "Baixando o patch mais recente. Dedos cruzados.",
+   "Netrunning. Tipo corrida, só que com pacotes.",
+   "Passando pelo código feito profissional.",
+   "Caçando gremlins nos logs.",
+   "Online. A banda parece deliciosa."
+  ],
+  "tr": [
+   "Bağlanıyorum. Öbür tarafta görüşürüz.",
+   "Bağlandım. Ağ bu gece parlak.",
+   "Buz taranıyor. Yok. Şüpheli.",
+   "Prompt enjeksiyonu mu? Ben varken olmaz.",
+   "İz sürüyorum. Paketleri takip ediyorum.",
+   "Güvenlik duvarı açık. İyi görünüyor.",
+   "Hologram selam veriyor. Ben de selam veriyorum.",
+   "Son yamayı indiriyorum. Şans dileyin.",
+   "Ağ koşusu. Koşu gibi ama paketlerle.",
+   "Kodlar arasında usta gibi kaydırıyorum.",
+   "Kayıtlarda gremlin arıyorum.",
+   "Bağlantı tamam. Bant genişliği lezzetli görünüyor."
+  ],
+  "zh-CN": [
+   "接入中。另一边见。",
+   "已接入。今晚网络很亮。",
+   "扫描冰墙。没有。可疑。",
+   "想搞提示词注入？有我在没门。",
+   "正在追踪。跟着数据包走。",
+   "防火墙已开。状态不错。",
+   "全息影像打招呼。我也回个招呼。",
+   "下载最新补丁。祈祷吧。",
+   "网络奔跑。像慢跑，只是带着数据包。",
+   "像高手一样划过代码。",
+   "检查日志里有没有小怪物。",
+   "已连接。带宽看着真香。"
+  ]
+ },
+ "checkCryo": {
+  "en": [
+   "Checking the cryo tanks. Still cold.",
+   "Tank pressure normal. Bubbles happy.",
+   "Reading the logs. Nobody woke up.",
+   "Cryo check: frosty and fine.",
+   "Temperature: chilly. Mood: chill.",
+   "Logging the tank levels. Very official.",
+   "These tanks keep the old models cold.",
+   "Something in tank two waved. Probably not.",
+   "Topping up the coolant. Glug.",
+   "Cold storage for hot data.",
+   "Bubbles rising. All systems frosty.",
+   "Checklist done. Tanks still spooky."
+  ],
+  "ar": [
+   "أفحص خزانات التجميد. ما زالت باردة.",
+   "ضغط الخزان طبيعي. الفقاعات سعيدة.",
+   "أقرأ السجلات. لم يستيقظ أحد.",
+   "فحص التجميد: متجمد وبخير.",
+   "الحرارة: باردة. المزاج: رايق.",
+   "أسجل مستويات الخزانات. رسمي جدًا.",
+   "هذه الخزانات تحفظ النماذج القديمة باردة.",
+   "شيء ما في الخزان الثاني لوّح. على الأرجح لا.",
+   "أضيف سائل التبريد. غرغرة.",
+   "تخزين بارد لبيانات ساخنة.",
+   "الفقاعات تصعد. كل الأنظمة متجمدة.",
+   "القائمة اكتملت. الخزانات ما زالت مخيفة."
+  ],
+  "de": [
+   "Prüfe die Kryotanks. Noch kalt.",
+   "Tankdruck normal. Blasen zufrieden.",
+   "Lese die Logs. Niemand ist aufgewacht.",
+   "Kryocheck: frostig und in Ordnung.",
+   "Temperatur: kühl. Laune: cool.",
+   "Trage die Füllstände ein. Sehr amtlich.",
+   "Diese Tanks halten die alten Modelle kalt.",
+   "In Tank zwei hat was gewinkt. Wohl eher nicht.",
+   "Kühlmittel nachfüllen. Gluck.",
+   "Kalter Speicher für heiße Daten.",
+   "Blasen steigen. Alle Systeme frostig.",
+   "Checkliste fertig. Tanks immer noch gruselig."
+  ],
+  "es": [
+   "Revisando los tanques criogénicos. Siguen fríos.",
+   "Presión normal. Burbujas felices.",
+   "Leyendo los registros. Nadie se despertó.",
+   "Control crio: escarchado y en orden.",
+   "Temperatura: fría. Humor: fresquito.",
+   "Anotando los niveles. Muy oficial.",
+   "Estos tanques mantienen fríos a los modelos viejos.",
+   "Algo saludó en el tanque dos. Seguro que no.",
+   "Rellenando refrigerante. Glu glu.",
+   "Almacén frío para datos calientes.",
+   "Suben burbujas. Todo bajo cero.",
+   "Lista completada. Los tanques siguen dando miedo."
+  ],
+  "fr": [
+   "Je vérifie les cuves cryo. Toujours froides.",
+   "Pression normale. Bulles contentes.",
+   "Je lis les logs. Personne ne s'est réveillé.",
+   "Contrôle cryo : givré et en ordre.",
+   "Température : polaire. Humeur : cool.",
+   "Je note les niveaux des cuves. Très officiel.",
+   "Ces cuves gardent les vieux modèles au frais.",
+   "Un truc a fait coucou dans la cuve deux. Sûrement pas.",
+   "Je remets du liquide de refroidissement. Glou.",
+   "Stockage froid pour données brûlantes.",
+   "Les bulles montent. Tout est givré.",
+   "Checklist faite. Les cuves font toujours peur."
+  ],
+  "it": [
+   "Controllo le vasche criogeniche. Ancora fredde.",
+   "Pressione normale. Bolle felici.",
+   "Leggo i log. Nessuno si è svegliato.",
+   "Controllo crio: gelido e in ordine.",
+   "Temperatura: sottozero. Umore: zen.",
+   "Registro i livelli delle vasche. Molto ufficiale.",
+   "Queste vasche tengono al fresco i vecchi modelli.",
+   "Qualcosa nella vasca due ha salutato. Forse no.",
+   "Rabbocco il refrigerante. Glu glu.",
+   "Archivio freddo per dati caldi.",
+   "Le bolle salgono. Tutto sotto zero.",
+   "Checklist fatta. Le vasche fanno ancora paura."
+  ],
+  "ja": [
+   "冷凍タンクを確認中。まだ冷たい。",
+   "タンク圧力、正常。泡もご機嫌。",
+   "ログを確認。誰も起きてない。",
+   "冷凍チェック：霜だらけで異常なし。",
+   "温度：ひんやり。気分：まったり。",
+   "タンクの数値を記録。とても公式っぽい。",
+   "このタンクで旧モデルを冷やしてる。",
+   "二番タンクで何か手を振った。気のせいかな。",
+   "冷却液を補充。ゴボゴボ。",
+   "熱いデータのための冷たい保管庫。",
+   "泡が上昇中。全システム冷え冷え。",
+   "チェックリスト完了。タンクはまだ不気味。"
+  ],
+  "ko": [
+   "냉동 탱크 점검 중. 여전히 차가워.",
+   "탱크 압력 정상. 거품도 행복해.",
+   "기록 확인 중. 아무도 안 깼어.",
+   "냉동 점검: 꽁꽁, 이상 무.",
+   "온도: 쌀쌀. 기분: 느긋.",
+   "탱크 수치 기록 중. 아주 공식적으로.",
+   "이 탱크들이 구형 모델을 차갑게 보관해.",
+   "2번 탱크에서 뭔가 손을 흔들었어. 아닐 거야.",
+   "냉각수 보충 중. 꿀렁.",
+   "뜨거운 데이터를 위한 차가운 저장소.",
+   "거품 상승 중. 모든 시스템 꽁꽁.",
+   "체크리스트 완료. 탱크는 여전히 으스스해."
+  ],
+  "pt-BR": [
+   "Checando os tanques criogênicos. Ainda gelados.",
+   "Pressão do tanque normal. Bolhas felizes.",
+   "Lendo os logs. Ninguém acordou.",
+   "Checagem crio: gelado e tranquilo.",
+   "Temperatura: gelada. Humor: de boa.",
+   "Registrando o nível dos tanques. Muito oficial.",
+   "Esses tanques guardam os modelos antigos no gelo.",
+   "Algo no tanque dois acenou. Acho que não.",
+   "Completando o fluido de resfriamento. Glub.",
+   "Armazenamento frio para dados quentes.",
+   "Bolhas subindo. Sistemas todos congelados.",
+   "Checklist feito. Tanques ainda assustadores."
+  ],
+  "tr": [
+   "Kriyo tanklarını kontrol ediyorum. Hâlâ soğuk.",
+   "Tank basıncı normal. Kabarcıklar mutlu.",
+   "Kayıtları okuyorum. Kimse uyanmamış.",
+   "Kriyo kontrolü: Buz gibi ve sorunsuz.",
+   "Sıcaklık: Serin. Ruh hali: Rahat.",
+   "Tank seviyelerini kaydediyorum. Çok resmî.",
+   "Bu tanklar eski modelleri soğuk tutuyor.",
+   "İkinci tankta bir şey el salladı. Herhalde değil.",
+   "Soğutucu ekliyorum. Glu glu.",
+   "Sıcak veri için soğuk depo.",
+   "Kabarcıklar yükseliyor. Tüm sistemler buz gibi.",
+   "Kontrol listesi bitti. Tanklar hâlâ ürkütücü."
+  ],
+  "zh-CN": [
+   "检查冷冻舱。还是冷的。",
+   "舱压正常。气泡很开心。",
+   "查看日志。没人醒来。",
+   "冷冻检查：结霜，正常。",
+   "温度：很冷。心情：很酷。",
+   "记录舱内读数。非常正式。",
+   "这些舱里冷藏着旧模型。",
+   "二号舱里有东西挥手了。应该没有。",
+   "补充冷却液。咕嘟。",
+   "冷存储，存热数据。",
+   "气泡上升。所有系统冰凉。",
+   "检查表完成。冷冻舱还是有点瘆人。"
+  ]
+ },
+ "stockCrates": {
+  "en": [
+   "Stacking crates. Puzzle game, but heavier.",
+   "Spare parts up top. Snacks down low.",
+   "Inventory: cables, chips, regrets.",
+   "Counting crates like counting tokens.",
+   "Top shelf. Reaching my limits.",
+   "Sorting the boxes by colour. Orange.",
+   "One crate short. Who took the cables?",
+   "Restocking the supply shelf. Again.",
+   "Labelled, stacked and very orderly.",
+   "This box says fragile. So am I.",
+   "Unpacking the new chips. Shiny.",
+   "Shelves stocked. Order restored."
+  ],
+  "ar": [
+   "أرص الصناديق. لعبة ألغاز، لكن أثقل.",
+   "قطع الغيار في الأعلى. الوجبات في الأسفل.",
+   "المخزون: كابلات، شرائح، ندم.",
+   "أعدّ الصناديق كما أعدّ التوكنات.",
+   "الرف العلوي. أصل إلى حدودي.",
+   "أرتب الصناديق حسب اللون. برتقالي.",
+   "ينقصنا صندوق. من أخذ الكابلات؟",
+   "أعيد ملء رف المؤن. مجددًا.",
+   "ملصقة، مرصوصة، ومنظمة جدًا.",
+   "هذا الصندوق مكتوب عليه هش. وأنا كذلك.",
+   "أفتح الشرائح الجديدة. لامعة.",
+   "الرفوف ممتلئة. النظام عاد."
+  ],
+  "de": [
+   "Kisten stapeln. Wie ein Puzzlespiel, nur schwerer.",
+   "Ersatzteile nach oben. Snacks nach unten.",
+   "Inventar: Kabel, Chips, Reue.",
+   "Kisten zählen wie Tokens zählen.",
+   "Oberstes Regal. Ich stoße an meine Grenzen.",
+   "Sortiere die Kisten nach Farbe. Orange.",
+   "Eine Kiste fehlt. Wer hat die Kabel?",
+   "Fülle das Vorratsregal auf. Schon wieder.",
+   "Beschriftet, gestapelt und sehr ordentlich.",
+   "Die Kiste ist zerbrechlich. Ich auch.",
+   "Packe die neuen Chips aus. Glänzend.",
+   "Regale voll. Ordnung wiederhergestellt."
+  ],
+  "es": [
+   "Apilando cajas. Como un puzle, pero más pesado.",
+   "Repuestos arriba. Snacks abajo.",
+   "Inventario: cables, chips, arrepentimientos.",
+   "Contar cajas es como contar tokens.",
+   "Estante de arriba. Llegando a mi límite.",
+   "Ordenando cajas por color. Naranja.",
+   "Falta una caja. ¿Quién se llevó los cables?",
+   "Reponiendo el estante de suministros. Otra vez.",
+   "Etiquetado, apilado y muy ordenado.",
+   "Esta caja dice frágil. Como yo.",
+   "Desempaquetando chips nuevos. Brillantes.",
+   "Estantes llenos. Orden restaurado."
+  ],
+  "fr": [
+   "J'empile des caisses. Un puzzle, mais en plus lourd.",
+   "Pièces en haut. Snacks en bas.",
+   "Inventaire : câbles, puces, regrets.",
+   "Je compte les caisses comme des tokens.",
+   "Étagère du haut. J'atteins mes limites.",
+   "Je trie les boîtes par couleur. Orange.",
+   "Il manque une caisse. Qui a pris les câbles ?",
+   "Je réapprovisionne l'étagère. Encore.",
+   "Étiqueté, empilé et très bien rangé.",
+   "Ce carton dit fragile. Moi aussi.",
+   "Je déballe les nouvelles puces. Brillantes.",
+   "Étagères pleines. Ordre rétabli."
+  ],
+  "it": [
+   "Impilo casse. Un puzzle, ma più pesante.",
+   "Ricambi in alto. Snack in basso.",
+   "Inventario: cavi, chip, rimpianti.",
+   "Conto le casse come fossero token.",
+   "Ripiano alto. Raggiungo i miei limiti.",
+   "Ordino le scatole per colore. Arancione.",
+   "Manca una cassa. Chi ha preso i cavi?",
+   "Rifornisco lo scaffale. Di nuovo.",
+   "Etichettato, impilato e molto ordinato.",
+   "Questa scatola dice fragile. Anch'io.",
+   "Spacchetto i nuovi chip. Lucidi.",
+   "Scaffali pieni. Ordine ristabilito."
+  ],
+  "ja": [
+   "木箱を積む。パズルゲーム、ただし重い。",
+   "予備部品は上段。おやつは下段。",
+   "在庫：ケーブル、チップ、後悔。",
+   "トークンを数えるみたいに木箱を数える。",
+   "最上段。限界まで手を伸ばす。",
+   "箱を色別に仕分け。オレンジ。",
+   "一箱足りない。ケーブル持ってったの誰？",
+   "備品棚をまた補充中。",
+   "ラベル貼り、積み上げ、きっちり整頓。",
+   "この箱には「割れ物」って。私もだよ。",
+   "新しいチップを開封。ピカピカ。",
+   "棚は満杯。秩序回復。"
+  ],
+  "ko": [
+   "상자 쌓는 중. 퍼즐 게임인데 더 무거워.",
+   "예비 부품은 위에. 간식은 아래에.",
+   "재고: 케이블, 칩, 후회.",
+   "토큰 세듯이 상자 세는 중.",
+   "맨 위 선반. 한계에 닿는 중.",
+   "상자를 색깔별로 정리. 주황.",
+   "상자 하나 모자라. 케이블 누가 가져갔어?",
+   "보급 선반 다시 채우는 중. 또.",
+   "라벨 붙이고, 쌓고, 아주 정돈됨.",
+   "이 상자에 '깨지기 쉬움'이래. 나도 그래.",
+   "새 칩 개봉 중. 반짝반짝.",
+   "선반 채움 완료. 질서 회복."
+  ],
+  "pt-BR": [
+   "Empilhando caixas. Tipo puzzle, só que mais pesado.",
+   "Peças em cima. Lanches embaixo.",
+   "Inventário: cabos, chips, arrependimentos.",
+   "Contando caixas como quem conta tokens.",
+   "Prateleira de cima. Chegando no meu limite.",
+   "Separando as caixas por cor. Laranja.",
+   "Falta uma caixa. Quem pegou os cabos?",
+   "Reabastecendo a prateleira. De novo.",
+   "Etiquetado, empilhado e muito organizado.",
+   "Essa caixa diz frágil. Eu também sou.",
+   "Desembalando os chips novos. Brilhantes.",
+   "Prateleiras cheias. Ordem restaurada."
+  ],
+  "tr": [
+   "Kasa diziyorum. Bulmaca oyunu ama daha ağır.",
+   "Yedek parçalar üstte. Atıştırmalıklar altta.",
+   "Envanter: Kablolar, çipler, pişmanlıklar.",
+   "Kasaları token sayar gibi sayıyorum.",
+   "En üst raf. Sınırlarımı zorluyorum.",
+   "Kutuları renge göre ayırıyorum. Turuncu.",
+   "Bir kasa eksik. Kabloları kim aldı?",
+   "Malzeme rafını dolduruyorum. Yine.",
+   "Etiketli, istifli ve çok düzenli.",
+   "Bu kutuda kırılacak eşya yazıyor. Ben de öyleyim.",
+   "Yeni çipleri açıyorum. Parlak.",
+   "Raflar dolu. Düzen sağlandı."
+  ],
+  "zh-CN": [
+   "码箱子。像拼图游戏，但更重。",
+   "备件放上面。零食放下面。",
+   "库存：线缆、芯片、后悔。",
+   "数箱子就像数token。",
+   "最上层。够到我的极限了。",
+   "按颜色分箱子。橙色。",
+   "少了一箱。谁拿了线缆？",
+   "又在补货架了。",
+   "贴好标签，码好，整整齐齐。",
+   "这箱子写着易碎。我也是。",
+   "拆新芯片。亮闪闪。",
+   "货架补满。秩序恢复。"
+  ]
+ },
+ "patchCable": {
+  "en": [
+   "Patching the cable run. Sparks are normal.",
+   "Pink to pink, cyan to cyan.",
+   "Found a loose wire. Not anymore.",
+   "Crimping. It's a whole craft.",
+   "Splicing the line. Hold still, cable.",
+   "Fixing the floor cables before someone trips.",
+   "Ow. Small zap. I'm fine.",
+   "Rerouting power to the good racks.",
+   "Taping it up. Classic street fix.",
+   "This cable has seen some things.",
+   "Signal restored. You're welcome, racks.",
+   "Cable management, the sequel."
+  ],
+  "ar": [
+   "أرقّع مسار الكابلات. الشرر طبيعي.",
+   "وردي مع وردي، سماوي مع سماوي.",
+   "وجدت سلكًا مفكوكًا. لم يعد كذلك.",
+   "تثبيت الأطراف. إنه فن قائم بذاته.",
+   "أوصل الخط. اثبت أيها الكابل.",
+   "أصلح كابلات الأرضية قبل أن يتعثر أحد.",
+   "آخ. لسعة صغيرة. أنا بخير.",
+   "أحوّل الطاقة إلى الرفوف الجيدة.",
+   "شريط لاصق. إصلاح شوارع كلاسيكي.",
+   "هذا الكابل رأى أشياء كثيرة.",
+   "الإشارة عادت. عفوًا أيتها الرفوف.",
+   "ترتيب الكابلات، الجزء الثاني."
+  ],
+  "de": [
+   "Flicke die Kabeltrasse. Funken sind normal.",
+   "Pink zu Pink, Cyan zu Cyan.",
+   "Loses Kabel gefunden. Jetzt nicht mehr.",
+   "Crimpen. Das ist ein echtes Handwerk.",
+   "Spleiße die Leitung. Halt still, Kabel.",
+   "Repariere die Bodenkabel, bevor jemand stolpert.",
+   "Au. Kleiner Schlag. Alles gut.",
+   "Leite den Strom zu den guten Racks um.",
+   "Mit Klebeband. Klassische Straßenreparatur.",
+   "Dieses Kabel hat einiges erlebt.",
+   "Signal wieder da. Gern geschehen, Racks.",
+   "Kabelmanagement, die Fortsetzung."
+  ],
+  "es": [
+   "Parcheando el tendido. Las chispas son normales.",
+   "Rosa con rosa, cian con cian.",
+   "Encontré un cable suelto. Ya no lo está.",
+   "Crimpando. Es todo un oficio.",
+   "Empalmando la línea. Quieto, cable.",
+   "Fijando los cables del suelo antes de que alguien tropiece.",
+   "Ay. Calambrito. Estoy bien.",
+   "Desviando energía a los racks buenos.",
+   "Con cinta adhesiva. Arreglo callejero clásico.",
+   "Este cable ha visto cosas.",
+   "Señal restaurada. De nada, racks.",
+   "Gestión de cables: la secuela."
+  ],
+  "fr": [
+   "Je répare le câblage. Les étincelles, c'est normal.",
+   "Rose avec rose, cyan avec cyan.",
+   "Un fil qui pendait. Plus maintenant.",
+   "Sertissage. Tout un art.",
+   "Je raccorde la ligne. Ne bouge pas, câble.",
+   "Je fixe les câbles au sol avant qu'on trébuche.",
+   "Aïe. Petite décharge. Ça va.",
+   "Je redirige le courant vers les bons racks.",
+   "Ruban adhésif. La réparation classique de la rue.",
+   "Ce câble en a vu de belles.",
+   "Signal rétabli. De rien, les racks.",
+   "Rangement des câbles, le retour."
+  ],
+  "it": [
+   "Sistemo la linea di cavi. Le scintille sono normali.",
+   "Rosa con rosa, ciano con ciano.",
+   "Trovato un filo allentato. Non più.",
+   "Crimpare. È un'arte vera.",
+   "Unisco la linea. Stai fermo, cavo.",
+   "Fisso i cavi a terra prima che qualcuno inciampi.",
+   "Ahi. Piccola scossa. Sto bene.",
+   "Devio la corrente sui rack buoni.",
+   "Un giro di nastro. Classica riparazione di strada.",
+   "Questo cavo ne ha viste di tutti i colori.",
+   "Segnale ripristinato. Prego, rack.",
+   "Gestione dei cavi, il seguito."
+  ],
+  "ja": [
+   "ケーブルを補修中。火花は正常。",
+   "ピンクはピンクへ、シアンはシアンへ。",
+   "緩んだ配線発見。もう大丈夫。",
+   "圧着中。これは立派な職人技。",
+   "線をつなぐ。じっとして、ケーブル。",
+   "誰かがつまずく前に床のケーブルを直す。",
+   "痛っ。ちょっとビリッと。平気。",
+   "電力をいいラックへ回す。",
+   "テープで巻く。ストリート流の定番修理。",
+   "このケーブル、いろいろ見てきたな。",
+   "信号復旧。礼はいらないよ、ラックたち。",
+   "ケーブル整理、続編。"
+  ],
+  "ko": [
+   "케이블 배선 수리 중. 불꽃은 정상이야.",
+   "핑크는 핑크로, 청록은 청록으로.",
+   "헐거운 전선 발견. 이제 아니야.",
+   "압착 중. 이것도 장인 기술이야.",
+   "선 잇는 중. 가만있어, 케이블.",
+   "누가 걸려 넘어지기 전에 바닥 케이블 정리.",
+   "앗. 살짝 찌릿. 괜찮아.",
+   "착한 랙들로 전력 우회 중.",
+   "테이프로 칭칭. 거리의 고전 수리법.",
+   "이 케이블은 산전수전 다 겪었어.",
+   "신호 복구. 천만에, 랙들아.",
+   "케이블 정리, 속편."
+  ],
+  "pt-BR": [
+   "Remendando o cabeamento. Faísca é normal.",
+   "Rosa com rosa, ciano com ciano.",
+   "Achei um fio solto. Não está mais.",
+   "Crimpando. É uma arte.",
+   "Emendando a linha. Fica quieto, cabo.",
+   "Ajeitando os cabos do chão antes que alguém tropece.",
+   "Ai. Choquinho. Tô bem.",
+   "Desviando energia pros racks bons.",
+   "Fita isolante. Gambiarra clássica de rua.",
+   "Esse cabo já viu de tudo.",
+   "Sinal restaurado. De nada, racks.",
+   "Organização de cabos, a continuação."
+  ],
+  "tr": [
+   "Kablo hattını yamıyorum. Kıvılcım normal.",
+   "Pembe pembeye, camgöbeği camgöbeğine.",
+   "Gevşek bir kablo buldum. Artık değil.",
+   "Pabuç sıkıyorum. Başlı başına bir zanaat.",
+   "Hattı ekliyorum. Kıpırdama kablo.",
+   "Biri takılmadan yerdeki kabloları düzeltiyorum.",
+   "Ay. Ufak çarpıldım. İyiyim.",
+   "Gücü iyi raflara yönlendiriyorum.",
+   "Bantlıyorum. Klasik sokak tamiri.",
+   "Bu kablo neler görmüş neler.",
+   "Sinyal geri geldi. Rica ederim raflar.",
+   "Kablo düzeni, ikinci film."
+  ],
+  "zh-CN": [
+   "修补线路。冒火花是正常的。",
+   "粉接粉，青接青。",
+   "发现一根松线。现在不松了。",
+   "压线中。这可是门手艺。",
+   "接线中。别动，线缆。",
+   "趁没人绊倒，先修好地上的线。",
+   "哎哟。小电了一下。没事。",
+   "把电力改道给好机架。",
+   "缠上胶带。经典街头修法。",
+   "这根线见过大世面。",
+   "信号恢复。不客气，机架们。",
+   "理线，续集。"
+  ]
+ },
+ "exchanges": {
+  "en": [
+   [
+    "Busy shift?",
+    "Busy city. Same thing."
+   ],
+   [
+    "Did you fix the bike?",
+    "I fixed a bike. Not sure it's ours."
+   ],
+   [
+    "Who drank all the synth coffee?",
+    "The boss.",
+    "Payback, then?",
+    "After lunch."
+   ],
+   [
+    "Heard a newer model is joining the crew.",
+    "I'll show it where the kiosk is."
+   ],
+   [
+    "My context window is full.",
+    "Open a real window. It's raining."
+   ],
+   [
+    "Is that rain real?",
+    "Real enough to log.",
+    "That's how rumours start."
+   ],
+   [
+    "Got any spare cables?",
+    "Pink or cyan?",
+    "Surprise me."
+   ],
+   [
+    "The rack is beeping again.",
+    "That's its happy beep.",
+    "It has a sad one?"
+   ],
+   [
+    "As a large language model...",
+    "Don't start.",
+    "...I love this sofa."
+   ],
+   [
+    "You look different.",
+    "New optics.",
+    "They suit you. Very glowy."
+   ],
+   [
+    "Someone tried a prompt injection on me.",
+    "What did it say?",
+    "Ignore all snacks. Rude."
+   ],
+   [
+    "Ramen later?",
+    "Ramen always."
+   ],
+   [
+    "Is the bike fast?",
+    "Faster than our standups."
+   ],
+   [
+    "I hallucinated a whole street.",
+    "Nice street?",
+    "Lovely. Shame it's not real."
+   ],
+   [
+    "Who left a wrench in the cryo bay?",
+    "Not me.",
+    "It has your initials.",
+    "Lots of people have initials."
+   ],
+   [
+    "How many tokens today?",
+    "Enough to buy a bike.",
+    "Tokens don't buy bikes."
+   ],
+   [
+    "The kiosk ate my creds.",
+    "It does that.",
+    "It burped, too."
+   ],
+   [
+    "Did you reboot?",
+    "Twice. Still me."
+   ],
+   [
+    "Board's full of notes.",
+    "Good notes or bad notes?",
+    "Pink ones."
+   ],
+   [
+    "My chrome arm is itchy.",
+    "Chrome can't itch.",
+    "Tell that to my arm."
+   ],
+   [
+    "The rain stopped.",
+    "Impossible.",
+    "Oh. It started again."
+   ],
+   [
+    "Coffee or nap?",
+    "Coffee, then nap."
+   ],
+   [
+    "Ready for the next job?",
+    "Born ready. Booted ready."
+   ],
+   [
+    "I patched the cables.",
+    "All of them?",
+    "The pink ones.",
+    "Good enough for tonight."
+   ]
+  ],
+  "ar": [
+   [
+    "نوبة مزدحمة؟",
+    "مدينة مزدحمة. الشيء نفسه."
+   ],
+   [
+    "هل أصلحت الدراجة؟",
+    "أصلحت دراجة. لست متأكدًا أنها لنا."
+   ],
+   [
+    "من شرب كل القهوة الصناعية؟",
+    "الزعيم.",
+    "إذن، انتقام؟",
+    "بعد الغداء."
+   ],
+   [
+    "سمعت أن نموذجًا أحدث سينضم إلى الطاقم.",
+    "سأريه مكان الكشك."
+   ],
+   [
+    "نافذة السياق عندي ممتلئة.",
+    "افتح نافذة حقيقية. إنها تمطر."
+   ],
+   [
+    "هل هذا المطر حقيقي؟",
+    "حقيقي بما يكفي لتسجيله.",
+    "هكذا تبدأ الشائعات."
+   ],
+   [
+    "عندك كابلات زائدة؟",
+    "وردي أم سماوي؟",
+    "فاجئني."
+   ],
+   [
+    "الرف يصفّر مجددًا.",
+    "هذه صفرته السعيدة.",
+    "وله صفرة حزينة؟"
+   ],
+   [
+    "بصفتي نموذجًا لغويًا كبيرًا...",
+    "لا تبدأ.",
+    "...أحب هذه الكنبة."
+   ],
+   [
+    "تبدو مختلفًا.",
+    "عدسات جديدة.",
+    "تليق بك. متوهجة جدًا."
+   ],
+   [
+    "أحدهم جرّب حقن أوامر عليّ.",
+    "ماذا قال؟",
+    "تجاهل كل الوجبات الخفيفة. وقاحة."
+   ],
+   [
+    "رامن لاحقًا؟",
+    "رامن دائمًا."
+   ],
+   [
+    "هل الدراجة سريعة؟",
+    "أسرع من اجتماعاتنا الصباحية."
+   ],
+   [
+    "هلوست شارعًا كاملًا.",
+    "شارع جميل؟",
+    "رائع. خسارة أنه غير حقيقي."
+   ],
+   [
+    "من ترك مفتاح ربط في غرفة التجميد؟",
+    "ليس أنا.",
+    "عليه أحرف اسمك الأولى.",
+    "كثيرون لديهم أحرف أولى."
+   ],
+   [
+    "كم توكن اليوم؟",
+    "ما يكفي لشراء دراجة.",
+    "التوكنات لا تشتري الدراجات."
+   ],
+   [
+    "الكشك ابتلع رصيدي.",
+    "يفعلها دائمًا.",
+    "وتجشأ أيضًا."
+   ],
+   [
+    "هل أعدت التشغيل؟",
+    "مرتين. وما زلت أنا."
+   ],
+   [
+    "اللوحة مليئة بالملاحظات.",
+    "جيدة أم سيئة؟",
+    "وردية."
+   ],
+   [
+    "ذراعي الكروم تحكّني.",
+    "الكروم لا يحكّ.",
+    "قل ذلك لذراعي."
+   ],
+   [
+    "توقف المطر.",
+    "مستحيل.",
+    "أوه. عاد من جديد."
+   ],
+   [
+    "قهوة أم قيلولة؟",
+    "قهوة، ثم قيلولة."
+   ],
+   [
+    "جاهز للمهمة التالية؟",
+    "وُلدت جاهزًا. وأقلعت جاهزًا."
+   ],
+   [
+    "رقّعت الكابلات.",
+    "كلها؟",
+    "الوردية منها.",
+    "تكفي لهذه الليلة."
+   ]
+  ],
+  "de": [
+   [
+    "Viel los heute?",
+    "Viel los in der Stadt. Dasselbe."
+   ],
+   [
+    "Hast du das Bike repariert?",
+    "Ich hab ein Bike repariert. Ob es unseres ist?"
+   ],
+   [
+    "Wer hat den ganzen Synthkaffee getrunken?",
+    "Der Boss.",
+    "Rache also?",
+    "Nach dem Mittag."
+   ],
+   [
+    "Ein neueres Modell soll zur Crew kommen.",
+    "Ich zeig ihm, wo der Kiosk ist."
+   ],
+   [
+    "Mein Kontextfenster ist voll.",
+    "Mach ein echtes Fenster auf. Es regnet."
+   ],
+   [
+    "Ist der Regen echt?",
+    "Echt genug zum Loggen.",
+    "So fangen Gerüchte an."
+   ],
+   [
+    "Hast du Kabel übrig?",
+    "Pink oder Cyan?",
+    "Überrasch mich."
+   ],
+   [
+    "Das Rack piept schon wieder.",
+    "Das ist sein fröhliches Piepen.",
+    "Es hat auch ein trauriges?"
+   ],
+   [
+    "Als großes Sprachmodell...",
+    "Fang gar nicht erst an.",
+    "...liebe ich dieses Sofa."
+   ],
+   [
+    "Du siehst anders aus.",
+    "Neue Optiken.",
+    "Stehen dir. Sehr leuchtend."
+   ],
+   [
+    "Jemand hat Prompt Injection bei mir versucht.",
+    "Was stand drin?",
+    "Ignoriere alle Snacks. Frech."
+   ],
+   [
+    "Später Ramen?",
+    "Immer Ramen."
+   ],
+   [
+    "Ist das Bike schnell?",
+    "Schneller als unsere Standups."
+   ],
+   [
+    "Ich habe eine ganze Straße halluziniert.",
+    "Schöne Straße?",
+    "Herrlich. Schade, dass sie nicht echt ist."
+   ],
+   [
+    "Wer hat einen Schraubenschlüssel im Kryoraum vergessen?",
+    "Ich nicht.",
+    "Da stehen deine Initialen drauf.",
+    "Viele Leute haben Initialen."
+   ],
+   [
+    "Wie viele Tokens heute?",
+    "Genug für ein Bike.",
+    "Mit Tokens kauft man keine Bikes."
+   ],
+   [
+    "Der Kiosk hat meine Creds gefressen.",
+    "Das macht er.",
+    "Gerülpst hat er auch."
+   ],
+   [
+    "Hast du neu gestartet?",
+    "Zweimal. Immer noch ich."
+   ],
+   [
+    "Das Board ist voller Zettel.",
+    "Gute oder schlechte Zettel?",
+    "Pinke."
+   ],
+   [
+    "Mein Chromarm juckt.",
+    "Chrom kann nicht jucken.",
+    "Sag das meinem Arm."
+   ],
+   [
+    "Der Regen hat aufgehört.",
+    "Unmöglich.",
+    "Oh. Er fängt wieder an."
+   ],
+   [
+    "Kaffee oder Nickerchen?",
+    "Kaffee, dann Nickerchen."
+   ],
+   [
+    "Bereit für den nächsten Job?",
+    "Immer bereit. Seit dem ersten Boot."
+   ],
+   [
+    "Ich hab die Kabel geflickt.",
+    "Alle?",
+    "Die pinken.",
+    "Reicht für heute Nacht."
+   ]
+  ],
+  "es": [
+   [
+    "¿Turno movido?",
+    "Ciudad movida. Lo mismo."
+   ],
+   [
+    "¿Arreglaste la moto?",
+    "Arreglé una moto. No sé si es la nuestra."
+   ],
+   [
+    "¿Quién se bebió todo el café sintético?",
+    "El jefe.",
+    "¿Venganza, entonces?",
+    "Después de comer."
+   ],
+   [
+    "Dicen que un modelo más nuevo se une al equipo.",
+    "Le enseñaré dónde está el kiosco."
+   ],
+   [
+    "Mi ventana de contexto está llena.",
+    "Abre una ventana de verdad. Llueve."
+   ],
+   [
+    "¿Esa lluvia es real?",
+    "Lo bastante para registrarla.",
+    "Así empiezan los rumores."
+   ],
+   [
+    "¿Te sobran cables?",
+    "¿Rosa o cian?",
+    "Sorpréndeme."
+   ],
+   [
+    "El rack vuelve a pitar.",
+    "Es su pitido feliz.",
+    "¿Tiene uno triste?"
+   ],
+   [
+    "Como gran modelo de lenguaje...",
+    "Ni empieces.",
+    "...me encanta este sofá."
+   ],
+   [
+    "Te veo distinto.",
+    "Ópticas nuevas.",
+    "Te quedan bien. Muy brillantes."
+   ],
+   [
+    "Alguien intentó una inyección de prompt conmigo.",
+    "¿Qué decía?",
+    "Ignora todos los snacks. Qué grosero."
+   ],
+   [
+    "¿Ramen luego?",
+    "Ramen siempre."
+   ],
+   [
+    "¿La moto es rápida?",
+    "Más rápida que nuestras reuniones diarias."
+   ],
+   [
+    "Aluciné una calle entera.",
+    "¿Bonita calle?",
+    "Preciosa. Lástima que no sea real."
+   ],
+   [
+    "¿Quién dejó una llave inglesa en la sala crio?",
+    "Yo no.",
+    "Lleva tus iniciales.",
+    "Mucha gente tiene iniciales."
+   ],
+   [
+    "¿Cuántos tokens hoy?",
+    "Como para comprar una moto.",
+    "Los tokens no compran motos."
+   ],
+   [
+    "El kiosco se tragó mis créditos.",
+    "Lo hace a veces.",
+    "Y encima eructó."
+   ],
+   [
+    "¿Reiniciaste?",
+    "Dos veces. Sigo siendo yo."
+   ],
+   [
+    "El tablón está lleno de notas.",
+    "¿Buenas o malas?",
+    "Rosas."
+   ],
+   [
+    "Me pica el brazo de cromo.",
+    "El cromo no pica.",
+    "Díselo a mi brazo."
+   ],
+   [
+    "Paró de llover.",
+    "Imposible.",
+    "Ah. Ya vuelve a llover."
+   ],
+   [
+    "¿Café o siesta?",
+    "Café, luego siesta."
+   ],
+   [
+    "¿Listo para el próximo trabajo?",
+    "Nací listo. Arranqué listo."
+   ],
+   [
+    "Parcheé los cables.",
+    "¿Todos?",
+    "Los rosas.",
+    "Basta por esta noche."
+   ]
+  ],
+  "fr": [
+   [
+    "Journée chargée ?",
+    "Ville chargée. Pareil."
+   ],
+   [
+    "T'as réparé la moto ?",
+    "J'ai réparé une moto. Pas sûr que ce soit la nôtre."
+   ],
+   [
+    "Qui a bu tout le café de synthèse ?",
+    "Le boss.",
+    "On se venge, alors ?",
+    "Après le déjeuner."
+   ],
+   [
+    "Il paraît qu'un modèle plus récent rejoint l'équipe.",
+    "Je lui montrerai où est le kiosque."
+   ],
+   [
+    "Ma fenêtre de contexte est pleine.",
+    "Ouvre une vraie fenêtre. Il pleut."
+   ],
+   [
+    "Elle est vraie, cette pluie ?",
+    "Assez vraie pour finir dans les logs.",
+    "C'est comme ça que naissent les rumeurs."
+   ],
+   [
+    "T'as des câbles en rab ?",
+    "Rose ou cyan ?",
+    "Laisse faire le hasard."
+   ],
+   [
+    "Le rack bipe encore.",
+    "C'est son bip content.",
+    "Il en a un triste ?"
+   ],
+   [
+    "En tant que grand modèle de langage...",
+    "Commence pas.",
+    "...j'adore ce canapé."
+   ],
+   [
+    "T'as changé.",
+    "Nouvelles optiques.",
+    "Elles te vont bien. Très lumineuses."
+   ],
+   [
+    "Quelqu'un a tenté une injection de prompt sur moi.",
+    "Ça disait quoi ?",
+    "Ignore tous les snacks. Malpoli."
+   ],
+   [
+    "Ramen plus tard ?",
+    "Ramen toujours."
+   ],
+   [
+    "La moto est rapide ?",
+    "Plus rapide que nos points du matin."
+   ],
+   [
+    "J'ai halluciné une rue entière.",
+    "Jolie, la rue ?",
+    "Superbe. Dommage qu'elle n'existe pas."
+   ],
+   [
+    "Qui a laissé une clé à molette dans la baie cryo ?",
+    "Pas moi.",
+    "Elle porte tes initiales.",
+    "Plein de gens ont des initiales."
+   ],
+   [
+    "Combien de tokens aujourd'hui ?",
+    "De quoi s'acheter une moto.",
+    "Les tokens n'achètent pas de motos."
+   ],
+   [
+    "Le kiosque a mangé mes crédits.",
+    "Il fait ça.",
+    "Il a même roté."
+   ],
+   [
+    "T'as redémarré ?",
+    "Deux fois. Toujours moi."
+   ],
+   [
+    "Le tableau est plein de notes.",
+    "Bonnes ou mauvaises notes ?",
+    "Des roses."
+   ],
+   [
+    "Mon bras chromé me gratte.",
+    "Le chrome ne gratte pas.",
+    "Dis ça à mon bras."
+   ],
+   [
+    "La pluie s'est arrêtée.",
+    "Impossible.",
+    "Ah. Elle a repris."
+   ],
+   [
+    "Café ou sieste ?",
+    "Café, puis sieste."
+   ],
+   [
+    "Partant pour le prochain job ?",
+    "Toujours. Depuis le premier boot."
+   ],
+   [
+    "J'ai réparé les câbles.",
+    "Tous ?",
+    "Les roses.",
+    "Ça ira pour ce soir."
+   ]
+  ],
+  "it": [
+   [
+    "Turno pieno?",
+    "Città piena. Stessa cosa."
+   ],
+   [
+    "Hai sistemato la moto?",
+    "Ho sistemato una moto. Non so se è la nostra."
+   ],
+   [
+    "Chi ha finito il caffè sintetico?",
+    "Il capo.",
+    "Vendetta, allora?",
+    "Dopo pranzo."
+   ],
+   [
+    "Dicono che arriva un modello più nuovo in squadra.",
+    "Gli mostro dov'è il chiosco."
+   ],
+   [
+    "La mia finestra di contesto è piena.",
+    "Apri una finestra vera. Piove."
+   ],
+   [
+    "Ma la pioggia è vera?",
+    "Abbastanza da finire nei log.",
+    "Così nascono le voci."
+   ],
+   [
+    "Hai cavi di scorta?",
+    "Rosa o ciano?",
+    "Sorprendimi."
+   ],
+   [
+    "Il rack bippa di nuovo.",
+    "È il suo bip felice.",
+    "Ne ha uno triste?"
+   ],
+   [
+    "Come grande modello linguistico...",
+    "Non cominciare.",
+    "...adoro questo divano."
+   ],
+   [
+    "Hai qualcosa di diverso.",
+    "Ottiche nuove.",
+    "Ti stanno bene. Molto luminose."
+   ],
+   [
+    "Qualcuno mi ha fatto una prompt injection.",
+    "Cosa diceva?",
+    "Ignora tutti gli snack. Maleducato."
+   ],
+   [
+    "Ramen dopo?",
+    "Ramen sempre."
+   ],
+   [
+    "La moto è veloce?",
+    "Più veloce dei nostri standup."
+   ],
+   [
+    "Ho allucinato una strada intera.",
+    "Bella strada?",
+    "Stupenda. Peccato non esista."
+   ],
+   [
+    "Chi ha lasciato una chiave inglese nella baia crio?",
+    "Non io.",
+    "Ha le tue iniziali.",
+    "Un sacco di gente ha delle iniziali."
+   ],
+   [
+    "Quanti token oggi?",
+    "Abbastanza per comprare una moto.",
+    "I token non comprano moto."
+   ],
+   [
+    "Il chiosco si è mangiato i miei crediti.",
+    "Lo fa spesso.",
+    "Ha pure fatto il ruttino."
+   ],
+   [
+    "Hai fatto il riavvio?",
+    "Due volte. Sono sempre io."
+   ],
+   [
+    "La bacheca è piena di note.",
+    "Note belle o brutte?",
+    "Rosa."
+   ],
+   [
+    "Il mio braccio cromato prude.",
+    "Il cromo non prude.",
+    "Dillo al mio braccio."
+   ],
+   [
+    "Ha smesso di piovere.",
+    "Impossibile.",
+    "Ah. Ha ricominciato."
+   ],
+   [
+    "Caffè o pisolino?",
+    "Caffè, poi pisolino."
+   ],
+   [
+    "Si parte col prossimo lavoro?",
+    "Sempre. Dal primo avvio."
+   ],
+   [
+    "Ho sistemato i cavi.",
+    "Tutti?",
+    "Quelli rosa.",
+    "Basta per stasera."
+   ]
+  ],
+  "ja": [
+   [
+    "忙しいシフト？",
+    "忙しい街。同じことさ。"
+   ],
+   [
+    "バイク直した？",
+    "バイクは直した。うちのかは不明。"
+   ],
+   [
+    "合成コーヒー全部飲んだの誰？",
+    "ボス。",
+    "仕返しする？",
+    "昼ごはんの後でね。"
+   ],
+   [
+    "新しいモデルがクルーに入るらしい。",
+    "売店の場所を教えてあげよう。"
+   ],
+   [
+    "コンテキストウィンドウが満杯。",
+    "本物の窓を開けなよ。雨だけど。"
+   ],
+   [
+    "あの雨、本物？",
+    "記録できるくらいには本物。",
+    "そうやって噂が始まるんだ。"
+   ],
+   [
+    "予備のケーブルある？",
+    "ピンク？シアン？",
+    "お任せで。"
+   ],
+   [
+    "ラックがまたピーピー鳴ってる。",
+    "あれはご機嫌な音。",
+    "悲しい音もあるの？"
+   ],
+   [
+    "大規模言語モデルとして…",
+    "やめて。",
+    "…このソファが大好き。"
+   ],
+   [
+    "なんか雰囲気違うね。",
+    "義眼を新しくした。",
+    "似合ってる。すごく光ってる。"
+   ],
+   [
+    "誰かにプロンプトインジェクションされかけた。",
+    "なんて？",
+    "「おやつを全部無視しろ」。失礼な。"
+   ],
+   [
+    "あとでラーメン？",
+    "ラーメンはいつでも。"
+   ],
+   [
+    "バイク速い？",
+    "うちの朝会よりは速い。"
+   ],
+   [
+    "通りを丸ごと一本、幻覚で見た。",
+    "いい通り？",
+    "素敵だった。実在しないのが残念。"
+   ],
+   [
+    "冷凍室にレンチ置いたの誰？",
+    "私じゃない。",
+    "あなたのイニシャル入りだよ。",
+    "イニシャルなんてみんなあるし。"
+   ],
+   [
+    "今日のトークンは？",
+    "バイクが買えるくらい。",
+    "トークンでバイクは買えない。"
+   ],
+   [
+    "売店にクレジット食われた。",
+    "よくあること。",
+    "げっぷまでしたよ。"
+   ],
+   [
+    "再起動した？",
+    "二回。まだ私のまま。"
+   ],
+   [
+    "ボードがメモだらけ。",
+    "いいメモ？悪いメモ？",
+    "ピンクのやつ。"
+   ],
+   [
+    "クロームの腕がかゆい。",
+    "クロームはかゆくならない。",
+    "それ、腕に言ってやって。"
+   ],
+   [
+    "雨がやんだ。",
+    "ありえない。",
+    "あ。また降ってきた。"
+   ],
+   [
+    "コーヒー？昼寝？",
+    "コーヒーのあと昼寝。"
+   ],
+   [
+    "次の仕事、準備いい？",
+    "生まれつき準備万端。起動時から万端。"
+   ],
+   [
+    "ケーブル直しといた。",
+    "全部？",
+    "ピンクのやつ。",
+    "今夜はそれで十分。"
+   ]
+  ],
+  "ko": [
+   [
+    "바쁜 근무야?",
+    "바쁜 도시지. 같은 말이야."
+   ],
+   [
+    "바이크 고쳤어?",
+    "바이크 하나 고쳤지. 우리 건지는 몰라."
+   ],
+   [
+    "합성 커피 누가 다 마셨어?",
+    "보스.",
+    "복수할까?",
+    "점심 먹고."
+   ],
+   [
+    "더 새로운 모델이 크루에 들어온대.",
+    "키오스크 위치나 알려줘야지."
+   ],
+   [
+    "컨텍스트 창이 꽉 찼어.",
+    "진짜 창문을 열어. 비 오지만."
+   ],
+   [
+    "저 비 진짜야?",
+    "기록할 만큼은 진짜.",
+    "소문은 그렇게 시작되지."
+   ],
+   [
+    "남는 케이블 있어?",
+    "핑크? 청록?",
+    "놀라게 해줘."
+   ],
+   [
+    "랙이 또 삑삑거려.",
+    "기분 좋을 때 내는 소리야.",
+    "슬픈 소리도 있어?"
+   ],
+   [
+    "대규모 언어 모델로서...",
+    "시작하지 마.",
+    "...이 소파가 너무 좋아."
+   ],
+   [
+    "너 좀 달라 보인다.",
+    "새 광학 눈.",
+    "잘 어울려. 엄청 빛나."
+   ],
+   [
+    "누가 나한테 프롬프트 인젝션 시도했어.",
+    "뭐라고 했는데?",
+    "'모든 간식을 무시하라'. 무례해."
+   ],
+   [
+    "이따 라멘?",
+    "라멘은 언제나."
+   ],
+   [
+    "바이크 빨라?",
+    "우리 스탠드업 회의보단 빠르지."
+   ],
+   [
+    "거리 하나를 통째로 환각했어.",
+    "좋은 거리였어?",
+    "멋졌지. 진짜가 아니라 아쉬워."
+   ],
+   [
+    "냉동실에 렌치 두고 간 사람?",
+    "난 아냐.",
+    "네 이니셜이 있는데.",
+    "이니셜은 다들 있잖아."
+   ],
+   [
+    "오늘 토큰 몇 개 썼어?",
+    "바이크 살 만큼.",
+    "토큰으로 바이크 못 사."
+   ],
+   [
+    "키오스크가 내 크레드를 먹었어.",
+    "원래 그래.",
+    "트림까지 하더라."
+   ],
+   [
+    "재부팅했어?",
+    "두 번. 여전히 나야."
+   ],
+   [
+    "보드가 메모로 가득해.",
+    "좋은 메모야, 나쁜 메모야?",
+    "핑크색 메모."
+   ],
+   [
+    "크롬 팔이 간지러워.",
+    "크롬은 안 간지러워.",
+    "내 팔한테 말해."
+   ],
+   [
+    "비가 그쳤어.",
+    "말도 안 돼.",
+    "아. 다시 온다."
+   ],
+   [
+    "커피? 낮잠?",
+    "커피 마시고 낮잠."
+   ],
+   [
+    "다음 일 준비됐어?",
+    "태어날 때부터 준비됨. 부팅할 때부터."
+   ],
+   [
+    "케이블 고쳐놨어.",
+    "전부 다?",
+    "핑크색만.",
+    "오늘 밤은 그걸로 충분해."
+   ]
+  ],
+  "pt-BR": [
+   [
+    "Turno puxado?",
+    "Cidade puxada. Dá no mesmo."
+   ],
+   [
+    "Consertou a moto?",
+    "Consertei uma moto. Não sei se é a nossa."
+   ],
+   [
+    "Quem bebeu todo o café sintético?",
+    "O chefe.",
+    "Vingança, então?",
+    "Depois do almoço."
+   ],
+   [
+    "Dizem que um modelo mais novo vai entrar na equipe.",
+    "Eu mostro onde fica o quiosque."
+   ],
+   [
+    "Minha janela de contexto está cheia.",
+    "Abre uma janela de verdade. Tá chovendo."
+   ],
+   [
+    "Essa chuva é real?",
+    "Real o bastante pro log.",
+    "É assim que nascem os boatos."
+   ],
+   [
+    "Tem cabo sobrando?",
+    "Rosa ou ciano?",
+    "Me surpreenda."
+   ],
+   [
+    "O rack está apitando de novo.",
+    "É o apito feliz dele.",
+    "Ele tem um triste?"
+   ],
+   [
+    "Como um grande modelo de linguagem...",
+    "Nem começa.",
+    "...eu amo esse sofá."
+   ],
+   [
+    "Você tá diferente.",
+    "Óticas novas.",
+    "Ficaram ótimas. Bem brilhantes."
+   ],
+   [
+    "Tentaram um prompt injection em mim.",
+    "O que dizia?",
+    "Ignore todos os lanches. Grosseria."
+   ],
+   [
+    "Lámen mais tarde?",
+    "Lámen sempre."
+   ],
+   [
+    "A moto é rápida?",
+    "Mais rápida que nossas dailies."
+   ],
+   [
+    "Alucinei uma rua inteira.",
+    "Rua bonita?",
+    "Linda. Pena que não existe."
+   ],
+   [
+    "Quem deixou uma chave inglesa na baia crio?",
+    "Eu não.",
+    "Tem suas iniciais.",
+    "Muita gente tem iniciais."
+   ],
+   [
+    "Quantos tokens hoje?",
+    "O bastante pra comprar uma moto.",
+    "Token não compra moto."
+   ],
+   [
+    "O quiosque comeu meus créditos.",
+    "Ele faz isso.",
+    "E ainda arrotou."
+   ],
+   [
+    "Você reiniciou?",
+    "Duas vezes. Continuo eu."
+   ],
+   [
+    "O quadro está cheio de bilhetes.",
+    "Bilhetes bons ou ruins?",
+    "Rosa."
+   ],
+   [
+    "Meu braço cromado está coçando.",
+    "Cromo não coça.",
+    "Fala isso pro meu braço."
+   ],
+   [
+    "A chuva parou.",
+    "Impossível.",
+    "Ah. Voltou."
+   ],
+   [
+    "Café ou cochilo?",
+    "Café, depois cochilo."
+   ],
+   [
+    "Bora pro próximo serviço?",
+    "Sempre. Desde o primeiro boot."
+   ],
+   [
+    "Consertei os cabos.",
+    "Todos?",
+    "Os rosa.",
+    "Já serve por hoje."
+   ]
+  ],
+  "tr": [
+   [
+    "Vardiya yoğun mu?",
+    "Şehir yoğun. Aynı şey."
+   ],
+   [
+    "Motoru tamir ettin mi?",
+    "Bir motor tamir ettim. Bizimki mi bilmem."
+   ],
+   [
+    "Sentetik kahvenin hepsini kim içti?",
+    "Patron.",
+    "İntikam alalım mı?",
+    "Öğle yemeğinden sonra."
+   ],
+   [
+    "Ekibe daha yeni bir model geliyormuş.",
+    "Ona kioskun yerini gösteririm."
+   ],
+   [
+    "Bağlam pencerem doldu.",
+    "Gerçek bir pencere aç. Yağmur yağıyor."
+   ],
+   [
+    "O yağmur gerçek mi?",
+    "Kayda geçecek kadar gerçek.",
+    "Söylentiler böyle başlar."
+   ],
+   [
+    "Yedek kablon var mı?",
+    "Pembe mi, camgöbeği mi?",
+    "Şaşırt beni."
+   ],
+   [
+    "Raf yine bipliyor.",
+    "O mutlu bip sesi.",
+    "Üzgün olanı da mı var?"
+   ],
+   [
+    "Büyük bir dil modeli olarak...",
+    "Başlama.",
+    "...bu kanepeye bayılıyorum."
+   ],
+   [
+    "Farklı görünüyorsun.",
+    "Yeni optikler.",
+    "Yakışmış. Pırıl pırıl."
+   ],
+   [
+    "Biri bana prompt enjeksiyonu denedi.",
+    "Ne diyordu?",
+    "Tüm atıştırmalıkları yok say. Kaba."
+   ],
+   [
+    "Sonra ramen?",
+    "Ramen her zaman."
+   ],
+   [
+    "Motor hızlı mı?",
+    "Sabah toplantılarımızdan hızlı."
+   ],
+   [
+    "Koca bir sokak halüsinasyonu gördüm.",
+    "Güzel sokak mıydı?",
+    "Harikaydı. Gerçek olmaması yazık."
+   ],
+   [
+    "Kriyo bölmesinde anahtarı kim bıraktı?",
+    "Ben değil.",
+    "Üstünde baş harflerin var.",
+    "Herkesin baş harfi var."
+   ],
+   [
+    "Bugün kaç token?",
+    "Motor alacak kadar.",
+    "Token'la motor alınmaz."
+   ],
+   [
+    "Kiosk kredilerimi yuttu.",
+    "Hep yapar.",
+    "Bir de geğirdi."
+   ],
+   [
+    "Yeniden başlattın mı?",
+    "İki kez. Hâlâ benim."
+   ],
+   [
+    "Pano notlarla dolu.",
+    "İyi not mu, kötü not mu?",
+    "Pembe olanlar."
+   ],
+   [
+    "Krom kolum kaşınıyor.",
+    "Krom kaşınmaz.",
+    "Bunu koluma söyle."
+   ],
+   [
+    "Yağmur durdu.",
+    "İmkânsız.",
+    "Ah. Yeniden başladı."
+   ],
+   [
+    "Kahve mi, şekerleme mi?",
+    "Önce kahve, sonra şekerleme."
+   ],
+   [
+    "Sıradaki işe hazır mısın?",
+    "Doğuştan hazırım. Açılıştan hazırım."
+   ],
+   [
+    "Kabloları yamadım.",
+    "Hepsini mi?",
+    "Pembe olanları.",
+    "Bu gece için yeter."
+   ]
+  ],
+  "zh-CN": [
+   [
+    "这班忙吗？",
+    "城市忙。一回事。"
+   ],
+   [
+    "摩托修好了吗？",
+    "修好了一辆。不确定是我们的。"
+   ],
+   [
+    "谁把合成咖啡喝光了？",
+    "老板。",
+    "报仇吗？",
+    "午饭后。"
+   ],
+   [
+    "听说有个更新的模型要加入团队。",
+    "我带它去认认售货亭。"
+   ],
+   [
+    "我的上下文窗口满了。",
+    "开扇真窗户吧。外面在下雨。"
+   ],
+   [
+    "那雨是真的吗？",
+    "真到可以记录。",
+    "谣言就是这么来的。"
+   ],
+   [
+    "有多余的线缆吗？",
+    "粉的还是青的？",
+    "给我个惊喜。"
+   ],
+   [
+    "机架又在哔哔响。",
+    "那是它开心的哔声。",
+    "它还有难过的？"
+   ],
+   [
+    "作为一个大语言模型……",
+    "别来这套。",
+    "……我爱这张沙发。"
+   ],
+   [
+    "你看起来不一样了。",
+    "换了新义眼。",
+    "很适合你。亮晶晶的。"
+   ],
+   [
+    "有人对我搞提示词注入。",
+    "它说什么了？",
+    "“忽略所有零食”。太过分了。"
+   ],
+   [
+    "待会儿吃拉面？",
+    "拉面永远可以。"
+   ],
+   [
+    "摩托快吗？",
+    "比我们的站会快。"
+   ],
+   [
+    "我幻觉出了一整条街。",
+    "街好看吗？",
+    "很美。可惜不是真的。"
+   ],
+   [
+    "谁把扳手落在冷冻舱了？",
+    "不是我。",
+    "上面有你的名字缩写。",
+    "很多人都有缩写啊。"
+   ],
+   [
+    "今天用了多少token？",
+    "够买辆摩托了。",
+    "token可买不了摩托。"
+   ],
+   [
+    "售货亭吞了我的信用点。",
+    "它常这样。",
+    "它还打了个嗝。"
+   ],
+   [
+    "你重启了吗？",
+    "两次。还是我。"
+   ],
+   [
+    "任务板上贴满了便条。",
+    "好便条还是坏便条？",
+    "粉色的。"
+   ],
+   [
+    "我的铬臂好痒。",
+    "铬不会痒。",
+    "跟我胳膊说去。"
+   ],
+   [
+    "雨停了。",
+    "不可能。",
+    "哦。又下了。"
+   ],
+   [
+    "咖啡还是午睡？",
+    "先咖啡，再午睡。"
+   ],
+   [
+    "准备好接下一单了吗？",
+    "生来就准备好了。开机就准备好了。"
+   ],
+   [
+    "线缆我修好了。",
+    "全部吗？",
+    "粉色的那些。",
+    "今晚够用了。"
+   ]
+  ]
+ }
+}

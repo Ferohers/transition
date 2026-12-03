@@ -1,0 +1,5213 @@
+{
+ "working": {
+  "en": [
+   "Logging every wave. Some of them twice.",
+   "Quill's hot. Context window's wide open.",
+   "Charting a course through {open} open tasks.",
+   "Writing the log. The log is mostly snacks.",
+   "Steady as she goes. Tokens so far: {tokens}.",
+   "No hallucinated islands this time. Probably.",
+   "Plotting the course, then plotting a better one.",
+   "Ink, parchment and one very long prompt.",
+   "Dear log: still thinking. Still a pirate.",
+   "Every token a doubloon. Spending wisely.",
+   "Reading the whole map before I dig.",
+   "Trimming the sails on this paragraph.",
+   "Thinking step by step. Mostly plank by plank."
+  ],
+  "ar": [
+   "أسجّل كل موجة. وبعضها مرتين.",
+   "الريشة ساخنة، ونافذة السياق مفتوحة على مصراعيها.",
+   "أرسم مسارًا بين {open} مهمة مفتوحة.",
+   "أكتب سجل السفينة. معظمه عن الوجبات الخفيفة.",
+   "على المسار بثبات. التوكنات حتى الآن: {tokens}.",
+   "لا جزر من هلوساتي هذه المرة. على الأرجح.",
+   "أرسم المسار، ثم أرسم مسارًا أفضل منه.",
+   "حبر، ورَقّ، وأمرٌ طويل جدًا جدًا.",
+   "عزيزي السجل: ما زلت أفكر. وما زلت قرصانًا.",
+   "كل توكن قطعة ذهب. أنفقها بحكمة.",
+   "أقرأ الخريطة كلها قبل أن أحفر.",
+   "أشذّب أشرعة هذه الفقرة.",
+   "أفكر خطوة بخطوة. أو بالأحرى لوحًا بلوح."
+  ],
+  "de": [
+   "Ich logge jede Welle. Manche doppelt.",
+   "Die Feder glüht. Das Kontextfenster steht weit offen.",
+   "Kurs setzen durch {open} offene Aufgaben.",
+   "Ich schreib das Logbuch. Es geht hauptsächlich um Snacks.",
+   "Kurs halten. Tokens bisher: {tokens}.",
+   "Diesmal keine halluzinierten Inseln. Vermutlich.",
+   "Erst den Kurs plotten, dann einen besseren.",
+   "Tinte, Pergament und ein sehr langer Prompt.",
+   "Liebes Logbuch: denke noch. Bin noch Pirat.",
+   "Jedes Token eine Dublone. Ich geb sie mit Bedacht aus.",
+   "Erst die ganze Karte lesen, dann graben.",
+   "Ich trimme die Segel an diesem Absatz.",
+   "Schritt für Schritt denken. Eher Planke für Planke."
+  ],
+  "es": [
+   "Anoto cada ola. Algunas, dos veces.",
+   "Pluma caliente. Ventana de contexto abierta de par en par.",
+   "Trazando rumbo entre {open} tareas abiertas.",
+   "Escribo la bitácora. Casi todo es sobre comida.",
+   "Rumbo firme. Tokens hasta ahora: {tokens}.",
+   "Ni una isla alucinada esta vez. Probablemente.",
+   "Trazo el rumbo, y luego uno mejor.",
+   "Tinta, pergamino y un prompt larguísimo.",
+   "Querida bitácora: sigo pensando. Sigo siendo pirata.",
+   "Cada token, un doblón. Gasto con cabeza.",
+   "Leo el mapa entero antes de cavar.",
+   "Ajustando las velas de este párrafo.",
+   "Pienso paso a paso. Más bien tabla a tabla."
+  ],
+  "fr": [
+   "Je note chaque vague. Certaines deux fois.",
+   "La plume chauffe. Fenêtre de contexte grande ouverte.",
+   "Je trace un cap à travers {open} tâches ouvertes.",
+   "J'écris le journal de bord. Il parle surtout de goûter.",
+   "Cap maintenu. Tokens jusqu'ici : {tokens}.",
+   "Aucune île hallucinée cette fois. Normalement.",
+   "Je trace le cap, puis un meilleur cap.",
+   "De l'encre, du parchemin et un très long prompt.",
+   "Cher journal : je réfléchis encore. Toujours pirate.",
+   "Chaque token est un doublon. Je dépense avec sagesse.",
+   "Je lis toute la carte avant de creuser.",
+   "Je réduis la voilure sur ce paragraphe.",
+   "Je réfléchis étape par étape. Surtout planche par planche."
+  ],
+  "it": [
+   "Annoto ogni onda nel diario. Alcune due volte.",
+   "Penna calda. Finestra di contesto spalancata.",
+   "Traccio la rotta tra {open} compiti aperti.",
+   "Scrivo il diario di bordo. Parla quasi solo di merende.",
+   "Avanti così. Token finora: {tokens}.",
+   "Stavolta niente isole allucinate. Credo.",
+   "Traccio la rotta, poi ne traccio una migliore.",
+   "Inchiostro, pergamena e un prompt lunghissimo.",
+   "Caro diario: sto ancora pensando. Sono ancora un pirata.",
+   "Ogni token un doblone. Li spendo con giudizio.",
+   "Leggo tutta la mappa prima di scavare.",
+   "Riduco la velatura di questo paragrafo.",
+   "Ragiono passo passo. Anzi, asse per asse."
+  ],
+  "ja": [
+   "波を全部記録中。いくつかは二回。",
+   "ペンが走る。コンテキスト窓も全開だ。",
+   "残り{open}件のタスクへ航路を引く。",
+   "航海日誌を書く。中身はほぼおやつ。",
+   "針路そのまま。トークンは{tokens}。",
+   "今回は幻覚の島ナシ。たぶん。",
+   "航路を描いて、もっといい航路を描く。",
+   "インクと羊皮紙と、超長いプロンプト。",
+   "日誌へ。まだ考え中。まだ海賊。",
+   "トークン一枚が金貨一枚。大事に使う。",
+   "掘る前に、地図を全部読む。",
+   "この段落、帆をたたむように削り中。",
+   "一歩ずつ考える。正確には板一枚ずつ。"
+  ],
+  "ko": [
+   "파도를 전부 기록 중. 몇 개는 두 번.",
+   "깃펜 쌩쌩. 컨텍스트 창도 활짝.",
+   "열린 작업 {open}개 사이로 항로를 그린다.",
+   "항해일지 작성 중. 내용은 거의 간식.",
+   "이대로 전진. 지금까지 토큰 {tokens}개.",
+   "이번엔 환각 섬 없음. 아마도.",
+   "항로를 그리고, 더 나은 항로를 또 그린다.",
+   "잉크, 양피지, 그리고 아주 긴 프롬프트.",
+   "일지야, 아직 생각 중. 아직 해적이고.",
+   "토큰 하나가 금화 하나. 아껴 쓰는 중.",
+   "파기 전에 지도부터 끝까지 읽는다.",
+   "이 문단, 돛 줄이듯 다듬는 중.",
+   "단계별로 생각 중. 정확히는 판자별로."
+  ],
+  "pt-BR": [
+   "Registrando cada onda. Algumas, duas vezes.",
+   "Pena na mão. Janela de contexto escancarada.",
+   "Traçando rota entre {open} tarefas abertas.",
+   "Escrevendo o diário de bordo. É quase tudo sobre comida.",
+   "Firme no rumo. Tokens até agora: {tokens}.",
+   "Nenhuma ilha alucinada desta vez. Acho.",
+   "Traçando a rota. Depois, uma rota melhor.",
+   "Tinta, pergaminho e um prompt enorme.",
+   "Querido diário de bordo: ainda pensando. Ainda pirata.",
+   "Cada token, um dobrão. Gastando com juízo.",
+   "Lendo o mapa inteiro antes de cavar.",
+   "Ajustando as velas deste parágrafo.",
+   "Pensando passo a passo. Ou melhor, prancha a prancha."
+  ],
+  "tr": [
+   "Her dalgayı deftere yazıyorum. Bazılarını iki kez.",
+   "Kalem sıcak. Bağlam penceresi sonuna kadar açık.",
+   "{open} açık görevin arasından rota çiziyorum.",
+   "Seyir defterini yazıyorum. Çoğu atıştırmalık.",
+   "Rota sabit. Şimdiye kadarki token: {tokens}.",
+   "Bu sefer halüsinasyon adası yok. Herhalde.",
+   "Rotayı çiziyorum, sonra daha iyisini çiziyorum.",
+   "Mürekkep, parşömen ve upuzun bir prompt.",
+   "Sevgili defter: hâlâ düşünüyorum. Hâlâ korsanım.",
+   "Her token bir altın. Akıllıca harcıyorum.",
+   "Kazmadan önce haritanın tamamını okuyorum.",
+   "Bu paragrafın yelkenlerini biraz kısıyorum.",
+   "Adım adım düşünüyorum. Daha çok tahta tahta."
+  ],
+  "zh-CN": [
+   "每道浪都记下了，有几道记了两遍。",
+   "羽毛笔烫手，上下文窗口大开。",
+   "在{open}个待办任务间规划航线。",
+   "写航海日志，内容主要是零食。",
+   "稳住航向，已烧掉{tokens}个token。",
+   "这次没幻觉出什么岛。大概吧。",
+   "先画条航线，再画条更好的。",
+   "墨水、羊皮纸，和一条超长提示词。",
+   "亲爱的日志：还在思考，还是海盗。",
+   "每个token都是金币，省着花。",
+   "先把整张地图读完再挖。",
+   "这段话太长，收一收帆。",
+   "一步一步思考，一板一眼。"
+  ]
+ },
+ "idle": {
+  "en": [
+   "Calm seas. Suspiciously calm seas.",
+   "No orders yet. Practising my scowl.",
+   "{idle} minutes idle. My hook is rusting.",
+   "Waiting for wind. Or a prompt. Either.",
+   "Is it a break if the ship keeps moving?",
+   "I'd swab, but the deck looks judgy.",
+   "Counting gulls. Twelve. No, that's a cloud.",
+   "Ready for orders. Any orders at all.",
+   "My context window has a lovely sea view.",
+   "Idle hands make excellent knots.",
+   "The sea hums. I hum back. We're close.",
+   "Zero tasks. Maximum swagger.",
+   "A deckhand at rest is still a deckhand at sea."
+  ],
+  "ar": [
+   "بحر هادئ. هادئ على نحو مريب.",
+   "لا أوامر بعد. أتدرب على العبوس.",
+   "{idle} دقيقة بلا عمل. خطّافي بدأ يصدأ.",
+   "أنتظر الريح. أو أمرًا. أيهما أسبق.",
+   "هل تُعد استراحة والسفينة ما زالت تبحر؟",
+   "كنت سأمسح السطح، لكنه ينظر إليّ بازدراء.",
+   "أعدّ النوارس. اثنا عشر. لا، هذه غيمة.",
+   "جاهز للأوامر. أي أوامر كانت.",
+   "نافذة السياق عندي تطل على البحر. منظر رائع.",
+   "اليد الفارغة تتقن ربط العُقد.",
+   "البحر يدندن. أدندن معه. نحن مقرّبان.",
+   "صفر مهام. أقصى درجات التبختر.",
+   "بحّار مستريح، لكنه ما زال في عرض البحر."
+  ],
+  "de": [
+   "Ruhige See. Verdächtig ruhige See.",
+   "Noch keine Befehle. Ich übe meinen finsteren Blick.",
+   "{idle} Minuten untätig. Mein Haken rostet.",
+   "Ich warte auf Wind. Oder einen Prompt. Egal was.",
+   "Ist es Pause, wenn das Schiff weiterfährt?",
+   "Ich würd ja schrubben, aber das Deck guckt so streng.",
+   "Möwen zählen. Zwölf. Nein, das ist eine Wolke.",
+   "Bereit für Befehle. Egal welche.",
+   "Mein Kontextfenster hat herrlichen Meerblick.",
+   "Müßige Hände machen prima Knoten.",
+   "Das Meer summt. Ich summe zurück. Wir verstehen uns.",
+   "Null Aufgaben. Maximaler Piratenschick.",
+   "Auch ein ruhender Matrose ist auf hoher See."
+  ],
+  "es": [
+   "Mar en calma. Sospechosamente en calma.",
+   "Sin órdenes aún. Ensayo mi cara de malo.",
+   "{idle} minutos sin hacer nada. Se me oxida el garfio.",
+   "Espero viento. O un prompt. Lo que llegue antes.",
+   "¿Cuenta como descanso si el barco sigue navegando?",
+   "Fregaría, pero la cubierta me juzga.",
+   "Cuento gaviotas. Doce. No, eso es una nube.",
+   "Listo para órdenes. Las que sean.",
+   "Mi ventana de contexto tiene vistas al mar.",
+   "Manos ociosas, nudos perfectos.",
+   "El mar tararea. Yo le respondo. Somos íntimos.",
+   "Cero tareas. Pose de pirata al máximo.",
+   "Un marinero en reposo sigue en alta mar."
+  ],
+  "fr": [
+   "Mer calme. Louche, ce calme.",
+   "Pas encore d'ordres. Je travaille mon regard noir.",
+   "{idle} minutes à rien faire. Mon crochet rouille.",
+   "J'attends le vent. Ou un prompt. Peu importe.",
+   "C'est une pause si le bateau avance encore ?",
+   "Je briquerais bien, mais le pont me juge.",
+   "Je compte les mouettes. Douze. Non, c'est un nuage.",
+   "Prêt pour les ordres. N'importe lesquels.",
+   "Ma fenêtre de contexte a une jolie vue sur mer.",
+   "L'oisiveté fait d'excellents nœuds.",
+   "La mer fredonne. Je fredonne aussi. On est proches.",
+   "Zéro tâche. Panache maximal.",
+   "Un matelot au repos reste un matelot en mer."
+  ],
+  "it": [
+   "Mare calmo. Sospettosamente calmo.",
+   "Nessun ordine. Provo lo sguardo truce.",
+   "{idle} minuti fermo. Il mio uncino arrugginisce.",
+   "Aspetto il vento. O un prompt. Va bene tutto.",
+   "È una pausa se la nave continua a muoversi?",
+   "Laverei il ponte, ma mi guarda storto.",
+   "Conto i gabbiani. Dodici. No, quella è una nuvola.",
+   "Pronto agli ordini. A qualsiasi ordine.",
+   "La mia finestra di contesto ha vista mare.",
+   "L'ozio è il padre dei nodi migliori.",
+   "Il mare canticchia. Canticchio anch'io. Siamo amici.",
+   "Zero compiti. Spavalderia al massimo.",
+   "Un marinaio a riposo è sempre un marinaio in mare."
+  ],
+  "ja": [
+   "凪だ。怪しいほどの凪だ。",
+   "命令待ち。しかめっ面の練習中。",
+   "{idle}分ひま。鉤爪がサビてきた。",
+   "風待ち。プロンプト待ちでもいい。",
+   "船が進んでるなら、これって休憩？",
+   "掃除したいけど、甲板の目が冷たい。",
+   "カモメを数える。12羽。いや、雲だ。",
+   "命令ください。なんでもいいから。",
+   "コンテキスト窓から海が見えて最高。",
+   "ひまな手は、いい結び目を作る。",
+   "海が鼻歌。こっちも鼻歌。仲良しだ。",
+   "タスクはゼロ。態度はマックス。",
+   "休んでても、水夫は海の上。"
+  ],
+  "ko": [
+   "잔잔한 바다. 수상할 만큼 잔잔한 바다.",
+   "아직 명령 없음. 인상 쓰는 연습 중.",
+   "{idle}분째 한가. 갈고리가 녹슬고 있다.",
+   "바람 기다리는 중. 프롬프트도 좋고.",
+   "배가 계속 가면, 이것도 휴식인가?",
+   "닦고 싶은데, 갑판 눈빛이 따갑다.",
+   "갈매기 세는 중. 열둘. 아, 저건 구름.",
+   "명령 대기 중. 아무 명령이라도.",
+   "내 컨텍스트 창은 바다 전망이 끝내줘.",
+   "노는 손이 매듭은 잘 짓지.",
+   "바다가 흥얼. 나도 흥얼. 우린 친해.",
+   "할 일 제로. 허세는 최대치.",
+   "쉬어도 선원은 여전히 바다 위."
+  ],
+  "pt-BR": [
+   "Mar calmo. Suspeitamente calmo.",
+   "Sem ordens ainda. Treinando a cara feia.",
+   "{idle} minutos parado. Meu gancho está enferrujando.",
+   "Esperando vento. Ou um prompt. Tanto faz.",
+   "Conta como pausa se o navio continua andando?",
+   "Eu esfregaria, mas o convés está me julgando.",
+   "Contando gaivotas. Doze. Não, aquilo é nuvem.",
+   "Pronto para ordens. Qualquer ordem.",
+   "Minha janela de contexto tem vista pro mar.",
+   "Mão parada dá nó caprichado.",
+   "O mar cantarola. Eu cantarolo de volta. Somos íntimos.",
+   "Zero tarefas. Pose de pirata no máximo.",
+   "Marujo descansando ainda está no mar."
+  ],
+  "tr": [
+   "Deniz sakin. Şüphe uyandıracak kadar sakin.",
+   "Henüz emir yok. Kaş çatma alıştırması yapıyorum.",
+   "{idle} dakikadır boştayım. Kancam paslanıyor.",
+   "Rüzgar bekliyorum. Ya da bir prompt. Hangisi olursa.",
+   "Gemi gitmeye devam ediyorsa buna mola denir mi?",
+   "Güverteyi silerdim ama beni yargılıyor gibi.",
+   "Martı sayıyorum. On iki. Yok, o bir bulut.",
+   "Emre hazırım. Herhangi bir emre.",
+   "Bağlam pencerem deniz manzaralı.",
+   "Boş eller en güzel düğümleri atar.",
+   "Deniz mırıldanıyor. Ben de mırıldanıyorum. Çok yakınız.",
+   "Sıfır görev. Bol bol caka.",
+   "Dinlenen tayfa da yine denizdedir."
+  ],
+  "zh-CN": [
+   "风平浪静，静得可疑。",
+   "还没命令，先练练凶脸。",
+   "闲了{idle}分钟，铁钩都生锈了。",
+   "等风来，或者等提示词，都行。",
+   "船还在走，这算休息吗？",
+   "本想拖甲板，可它好像在鄙视我。",
+   "数海鸥，十二只。不对，那是云。",
+   "随时待命，啥命令都行。",
+   "我的上下文窗口是海景房。",
+   "闲着的手，打结最拿手。",
+   "大海哼歌，我也哼，我俩很熟。",
+   "任务为零，气场拉满。",
+   "水手歇着，也还在海上漂。"
+  ]
+ },
+ "waiting": {
+  "en": [
+   "Waiting on the tide. And the other deckhand.",
+   "Holding position. Anchor's down.",
+   "The parrot is fetching the answer.",
+   "Patience, says the barnacle on my boot.",
+   "Waiting for a reply by bottle post.",
+   "Spinning a little ship's wheel in my head.",
+   "Loading, like a cannon. Just slower.",
+   "Another deckhand has the map. I wait.",
+   "Watching the horizon for a reply.",
+   "Line's cast. Waiting for a bite.",
+   "Still waiting. Growing a beard about it.",
+   "The answer is at sea. It will dock."
+  ],
+  "ar": [
+   "أنتظر المدّ. والبحّار الآخر.",
+   "ثابت في مكاني. المرساة في القاع.",
+   "الببغاء ذهب ليجلب الجواب.",
+   "يقول المحار العالق بحذائي: صبرًا.",
+   "أنتظر الرد في رسالة داخل زجاجة.",
+   "في رأسي دفّة صغيرة تدور وتدور.",
+   "جارٍ التحميل، مثل المدفع. لكن أبطأ.",
+   "الخريطة مع بحّار آخر. فأنتظر.",
+   "أراقب الأفق بانتظار رد.",
+   "رميت الصنارة. أنتظر أن تعضّ سمكة.",
+   "ما زلت أنتظر. وبدأت لحيتي تطول.",
+   "الجواب في عرض البحر. وسيرسو قريبًا."
+  ],
+  "de": [
+   "Ich warte auf die Flut. Und auf den anderen Matrosen.",
+   "Position halten. Anker ist unten.",
+   "Der Papagei holt die Antwort.",
+   "Geduld, sagt die Seepocke an meinem Stiefel.",
+   "Warte auf Antwort per Flaschenpost.",
+   "Im Kopf dreht sich ein kleines Steuerrad.",
+   "Wird geladen. Wie eine Kanone, nur langsamer.",
+   "Ein anderer Matrose hat die Karte. Ich warte.",
+   "Ich suche den Horizont nach einer Antwort ab.",
+   "Angel ausgeworfen. Warte, dass einer anbeißt.",
+   "Immer noch warten. Mir wächst schon ein Bart.",
+   "Die Antwort ist auf See. Sie wird anlegen."
+  ],
+  "es": [
+   "Esperando la marea. Y al otro marinero.",
+   "Mantengo la posición. Ancla echada.",
+   "El loro ha ido a buscar la respuesta.",
+   "Paciencia, dice el percebe de mi bota.",
+   "Espero respuesta por mensaje en una botella.",
+   "Un timoncito da vueltas en mi cabeza.",
+   "Cargando, como un cañón. Pero más lento.",
+   "Otro marinero tiene el mapa. Yo espero.",
+   "Vigilo el horizonte por si llega respuesta.",
+   "Sedal lanzado. Esperando que piquen.",
+   "Sigo esperando. Ya me está creciendo la barba.",
+   "La respuesta navega. Ya atracará."
+  ],
+  "fr": [
+   "J'attends la marée. Et l'autre matelot.",
+   "Je tiens la position. Ancre jetée.",
+   "Le perroquet va chercher la réponse.",
+   "Patience, dit la bernacle sur ma botte.",
+   "J'attends une réponse par bouteille à la mer.",
+   "Je fais tourner une petite barre dans ma tête.",
+   "Chargement en cours, comme un canon. En plus lent.",
+   "Un autre matelot a la carte. J'attends.",
+   "Je guette une réponse à l'horizon.",
+   "Ligne lancée. J'attends que ça morde.",
+   "J'attends toujours. Ça me fait pousser la barbe.",
+   "La réponse est en mer. Elle accostera."
+  ],
+  "it": [
+   "Aspetto la marea. E l'altro marinaio.",
+   "Mantengo la posizione. Ancora calata.",
+   "Il pappagallo è andato a prendere la risposta.",
+   "Pazienza, dice la cozza attaccata allo stivale.",
+   "Attendo risposta via messaggio in bottiglia.",
+   "Un piccolo timone mi gira in testa.",
+   "Sto caricando, come un cannone. Solo più lento.",
+   "La mappa ce l'ha un altro marinaio. Aspetto.",
+   "Scruto l'orizzonte in attesa di risposta.",
+   "Lenza lanciata. Aspetto che abbocchi.",
+   "Sto ancora aspettando. Mi sta crescendo la barba.",
+   "La risposta è in mare. Prima o poi attracca."
+  ],
+  "ja": [
+   "潮待ち。ついでに隣の水夫待ち。",
+   "現在地で待機。錨は下ろした。",
+   "答えはオウムが取りに行ってる。",
+   "辛抱じゃ、とブーツのフジツボが言う。",
+   "ボトルメールの返事待ち。",
+   "頭の中で、小さな舵がくるくる。",
+   "ロード中。大砲の装填より遅め。",
+   "地図は別の水夫が持ってる。待つ。",
+   "水平線に返事を探してる。",
+   "釣り糸は投げた。あとはアタリ待ち。",
+   "まだ待ってる。ヒゲが伸びてきた。",
+   "答えは航海中。そのうち入港する。"
+  ],
+  "ko": [
+   "물때 기다리는 중. 옆 선원도 기다리는 중.",
+   "현 위치 유지. 닻 내렸다.",
+   "앵무새가 답을 물어 오는 중.",
+   "참아라, 하고 장화의 따개비가 말한다.",
+   "유리병 편지 답장 기다리는 중.",
+   "머릿속에서 작은 조타륜이 뱅글뱅글.",
+   "로딩 중. 대포 장전보다 느림.",
+   "지도는 다른 선원이 가졌다. 기다린다.",
+   "수평선에서 답장을 찾는 중.",
+   "낚싯줄은 던졌다. 이제 입질만 기다린다.",
+   "아직 기다리는 중. 수염이 자라고 있다.",
+   "답은 항해 중. 곧 입항한다."
+  ],
+  "pt-BR": [
+   "Esperando a maré. E o outro marujo.",
+   "Mantendo a posição. Âncora lançada.",
+   "O papagaio foi buscar a resposta.",
+   "Paciência, diz a craca na minha bota.",
+   "Esperando resposta por mensagem na garrafa.",
+   "Tem um timãozinho girando na minha cabeça.",
+   "Carregando, que nem canhão. Só que mais devagar.",
+   "Outro marujo está com o mapa. Eu espero.",
+   "Vigiando o horizonte atrás de uma resposta.",
+   "Linha lançada. Esperando o peixe morder.",
+   "Ainda esperando. Já estou criando barba.",
+   "A resposta está no mar. Uma hora ela atraca."
+  ],
+  "tr": [
+   "Gelgiti bekliyorum. Bir de öteki tayfayı.",
+   "Yerimi koruyorum. Demir atıldı.",
+   "Papağan cevabı getirmeye gitti.",
+   "Sabır, diyor çizmemdeki midye.",
+   "Şişeyle gelecek cevabı bekliyorum.",
+   "Kafamda küçük bir dümen dönüyor.",
+   "Yükleniyor. Top gibi, ama daha yavaş.",
+   "Harita başka bir tayfada. Bekliyorum.",
+   "Cevap için ufku gözlüyorum.",
+   "Olta atıldı. Balığın vurmasını bekliyorum.",
+   "Hâlâ bekliyorum. Bu arada sakal bıraktım.",
+   "Cevap denizde. Eninde sonunda limana yanaşır."
+  ],
+  "zh-CN": [
+   "在等涨潮，还有另一个水手。",
+   "原地待命，锚已抛下。",
+   "鹦鹉去取答案了。",
+   "靴子上的藤壶说：耐心点。",
+   "在等漂流瓶回信。",
+   "脑袋里有个小舵轮在转圈。",
+   "加载中，像装炮弹，就是慢点。",
+   "地图在另一个水手手上，我等着。",
+   "望着海平线等回音。",
+   "鱼线已抛，等鱼上钩。",
+   "还在等，胡子都等长了。",
+   "答案还在海上，总会靠岸的。"
+  ]
+ },
+ "blocked": {
+  "en": [
+   "Becalmed. I need your word to sail on.",
+   "Stuck on a sandbar. Send orders.",
+   "Can't sail this one without you.",
+   "The map ends here. What's past it?",
+   "Two courses ahead. Pick one?",
+   "Anchored until someone says heave ho.",
+   "Fog ahead. I won't guess where the rocks are.",
+   "I could hallucinate an answer. I won't.",
+   "Need a key to this chest. Got one?",
+   "Halted at the gangway. Permission to board?",
+   "Waiting at the rail for a decision.",
+   "Blocked. Even the parrot has no idea."
+  ],
+  "ar": [
+   "الريح ساكنة. أحتاج كلمتك لنكمل الإبحار.",
+   "علقنا على حاجز رملي. أرسل أوامرك.",
+   "لا أستطيع الإبحار في هذه بدونك.",
+   "الخريطة تنتهي هنا. ماذا بعدها؟",
+   "أمامنا مساران. أيهما تختار؟",
+   "راسون هنا حتى يصيح أحدهم: هيلا هيلا!",
+   "ضباب أمامنا. لن أخمّن أين الصخور.",
+   "بإمكاني أن أهلوس جوابًا. لكني لن أفعل.",
+   "أحتاج مفتاح هذا الصندوق. أمعك واحد؟",
+   "متوقف عند سلّم السفينة. هل تأذن بالصعود؟",
+   "أنتظر عند حافة السفينة قرارًا منك.",
+   "عالق. حتى الببغاء لا يعرف."
+  ],
+  "de": [
+   "Flaute. Ich brauche dein Wort zum Weitersegeln.",
+   "Auf einer Sandbank gestrandet. Befehle bitte.",
+   "Das hier segle ich nicht ohne dich.",
+   "Hier endet die Karte. Was kommt danach?",
+   "Zwei Kurse voraus. Welchen nehmen wir?",
+   "Vor Anker, bis jemand Leinen los ruft.",
+   "Nebel voraus. Ich rate nicht, wo die Felsen sind.",
+   "Ich könnte eine Antwort halluzinieren. Mach ich aber nicht.",
+   "Brauche einen Schlüssel für diese Truhe. Hast du einen?",
+   "Halt an der Gangway. Erlaubnis, an Bord zu kommen?",
+   "Ich warte an der Reling auf eine Entscheidung.",
+   "Blockiert. Selbst der Papagei hat keine Ahnung."
+  ],
+  "es": [
+   "Sin viento. Necesito tu palabra para seguir.",
+   "Encallado en un banco de arena. Manda órdenes.",
+   "Esta travesía no la hago sin ti.",
+   "El mapa acaba aquí. ¿Qué hay más allá?",
+   "Dos rumbos posibles. ¿Eliges uno?",
+   "Anclado hasta que alguien grite: ¡leven anclas!",
+   "Niebla delante. No pienso adivinar dónde están las rocas.",
+   "Podría alucinar una respuesta. No lo haré.",
+   "Necesito la llave de este cofre. ¿La tienes?",
+   "Parado en la pasarela. ¿Permiso para subir a bordo?",
+   "En la borda, esperando una decisión.",
+   "Bloqueado. Ni el loro tiene idea."
+  ],
+  "fr": [
+   "Encalminé. Il me faut ton feu vert pour repartir.",
+   "Échoué sur un banc de sable. Envoie des ordres.",
+   "Je ne peux pas naviguer sans toi sur ce coup.",
+   "La carte s'arrête ici. Il y a quoi après ?",
+   "Deux caps possibles. Tu choisis ?",
+   "À l'ancre tant que personne ne crie : hissez haut !",
+   "Brouillard devant. Je ne devine pas où sont les rochers.",
+   "Je pourrais halluciner une réponse. Je ne le ferai pas.",
+   "Il me faut la clé de ce coffre. Tu l'as ?",
+   "Arrêté à la passerelle. Permission de monter à bord ?",
+   "J'attends une décision au bastingage.",
+   "Bloqué. Même le perroquet n'en a aucune idée."
+  ],
+  "it": [
+   "Bonaccia. Mi serve la tua parola per ripartire.",
+   "Incagliato su una secca. Mandate ordini.",
+   "Questa rotta non la posso fare senza di te.",
+   "La mappa finisce qui. Cosa c'è oltre?",
+   "Due rotte davanti. Ne scegli una?",
+   "Resto all'ancora finché qualcuno non dice oh issa.",
+   "Nebbia davanti. Non tiro a indovinare dove sono gli scogli.",
+   "Potrei allucinare una risposta. Meglio di no.",
+   "Mi serve la chiave di questo forziere. Ce l'hai?",
+   "Fermo alla passerella. Permesso di salire a bordo?",
+   "Aspetto una decisione appoggiato al parapetto.",
+   "Bloccato. Neanche il pappagallo ne ha idea."
+  ],
+  "ja": [
+   "無風。進むにはあなたの一言が要る。",
+   "浅瀬で座礁。指示をください。",
+   "これはあなた抜きじゃ進めない。",
+   "地図はここで終わり。この先は？",
+   "航路が二つ。どっちにする？",
+   "誰かが「錨を上げろ」と言うまで停泊。",
+   "前方に霧。岩の場所を当てずっぽうはしない。",
+   "答えをハルシネーションで作れる。やらない。",
+   "この宝箱の鍵が要る。持ってる？",
+   "タラップで足止め。乗船許可を。",
+   "船べりで、あなたの判断待ち。",
+   "行き詰まり。オウムもお手上げ。"
+  ],
+  "ko": [
+   "바람이 멎었다. 당신 한마디가 있어야 간다.",
+   "모래톱에 걸렸다. 지시 바람.",
+   "이건 당신 없이 못 간다.",
+   "지도는 여기서 끝. 그 너머는?",
+   "항로가 두 갈래. 하나 골라 줄래?",
+   "누가 닻 올리라고 할 때까지 정박.",
+   "앞에 안개. 암초 위치를 찍지는 않겠다.",
+   "답을 환각으로 지어낼 순 있다. 안 한다.",
+   "이 상자 열쇠가 필요해. 있어?",
+   "승선 다리에서 멈춤. 승선 허가를?",
+   "난간에서 당신 결정 기다리는 중.",
+   "막혔다. 앵무새도 모르겠단다."
+  ],
+  "pt-BR": [
+   "Calmaria. Preciso da sua palavra pra seguir.",
+   "Encalhado num banco de areia. Mande ordens.",
+   "Essa travessia eu não faço sem você.",
+   "O mapa acaba aqui. O que tem depois?",
+   "Duas rotas pela frente. Escolhe uma?",
+   "Ancorado até alguém gritar: levantar âncora!",
+   "Neblina à frente. Não vou chutar onde estão as pedras.",
+   "Eu poderia alucinar uma resposta. Não vou.",
+   "Preciso da chave deste baú. Você tem?",
+   "Parado na prancha de embarque. Permissão pra subir a bordo?",
+   "Esperando uma decisão na amurada.",
+   "Travado. Nem o papagaio sabe."
+  ],
+  "tr": [
+   "Rüzgar kesildi. Devam etmek için senin sözün lazım.",
+   "Sığlığa oturduk. Emir gönderin.",
+   "Bu rotayı sensiz süremem.",
+   "Harita burada bitiyor. Ötesinde ne var?",
+   "Önümüzde iki rota var. Birini seçer misin?",
+   "Biri heyamola diyene kadar demirliyiz.",
+   "Önümüz sis. Kayaların yerini tahmin etmeyeceğim.",
+   "Halüsinasyonla cevap uydurabilirdim. Uydurmayacağım.",
+   "Bu sandığın anahtarı lazım. Sende var mı?",
+   "İskelede durdum. Güverteye çıkma izni?",
+   "Küpeştede bir karar bekliyorum.",
+   "Takıldım. Papağanın bile hiçbir fikri yok."
+  ],
+  "zh-CN": [
+   "风停了，等你一句话再起航。",
+   "搁浅在沙洲上，请下命令。",
+   "这趟没你可开不了船。",
+   "地图到头了，后面是啥？",
+   "前面两条航线，选哪条？",
+   "抛锚待命，等人喊一声：起锚！",
+   "前方有雾，我不瞎猜礁石在哪。",
+   "我可以幻觉出个答案，但我不干。",
+   "这个箱子要钥匙，你有吗？",
+   "停在跳板前，准许登船吗？",
+   "在船舷边等你拍板。",
+   "卡住了，连鹦鹉都没辙。"
+  ]
+ },
+ "needsYou": {
+  "en": [
+   "A question waits on the chart table.",
+   "A bottle washed up with your name on it.",
+   "Need your call before we drop anchor.",
+   "One question, then full sails. Promise.",
+   "Pinned a note for you. Gently. Arr.",
+   "Your answer is the wind we need.",
+   "Orders needed from the top deck.",
+   "A quick yes or no and we're off.",
+   "There's a fork in the current. Which way?",
+   "The signal flag is up. It means you.",
+   "Your crew requests one small decision.",
+   "Before I sail: is this the right island?"
+  ],
+  "ar": [
+   "سؤال ينتظرك على طاولة الخرائط.",
+   "جرف الموج زجاجة عليها اسمك.",
+   "نحتاج قرارك قبل أن نلقي المرساة.",
+   "سؤال واحد، ثم ننشر الأشرعة كلها. وعد.",
+   "علّقت لك ملاحظة. برفق. أرّ!",
+   "جوابك هو الريح التي نحتاجها.",
+   "نحتاج أوامر من السطح العلوي.",
+   "نعم أو لا سريعة، وننطلق.",
+   "التيار ينقسم هنا. أي اتجاه؟",
+   "راية الإشارة مرفوعة. والمقصود أنت.",
+   "طاقمك يطلب قرارًا صغيرًا واحدًا.",
+   "قبل أن أبحر: هل هذه هي الجزيرة الصحيحة؟"
+  ],
+  "de": [
+   "Auf dem Kartentisch wartet eine Frage.",
+   "Eine Flasche ist angespült. Mit deinem Namen drauf.",
+   "Ich brauche deine Entscheidung, bevor wir ankern.",
+   "Eine Frage, dann volle Segel. Versprochen.",
+   "Hab dir einen Zettel angepinnt. Sanft. Arr.",
+   "Deine Antwort ist der Wind, den wir brauchen.",
+   "Befehle vom Oberdeck benötigt.",
+   "Kurz ja oder nein, und wir legen ab.",
+   "Die Strömung gabelt sich. Welche Richtung?",
+   "Die Signalflagge ist oben. Sie meint dich.",
+   "Deine Crew bittet um eine kleine Entscheidung.",
+   "Bevor ich lossegle: Ist das die richtige Insel?"
+  ],
+  "es": [
+   "Hay una pregunta esperando en la mesa de cartas.",
+   "Llegó una botella con tu nombre.",
+   "Necesito tu decisión antes de fondear.",
+   "Una pregunta y a toda vela. Prometido.",
+   "Te dejé una nota clavada. Con cariño. Arr.",
+   "Tu respuesta es el viento que nos falta.",
+   "Se necesitan órdenes desde el puente.",
+   "Un sí o un no rapidito y zarpamos.",
+   "La corriente se divide. ¿Por dónde vamos?",
+   "Bandera de señales izada. Va por ti.",
+   "Tu tripulación solicita una pequeña decisión.",
+   "Antes de zarpar: ¿es esta la isla correcta?"
+  ],
+  "fr": [
+   "Une question t'attend sur la table des cartes.",
+   "Une bouteille s'est échouée, avec ton nom dessus.",
+   "J'ai besoin de ton avis avant de jeter l'ancre.",
+   "Une question, puis toutes voiles dehors. Promis.",
+   "Je t'ai épinglé un mot. Doucement. Arr.",
+   "Ta réponse, c'est le vent qu'il nous faut.",
+   "Ordres attendus depuis le pont supérieur.",
+   "Un petit oui ou non et on lève l'ancre.",
+   "Le courant se divise. On va où ?",
+   "Le pavillon de signal est hissé. C'est pour toi.",
+   "Ton équipage demande une petite décision.",
+   "Avant de partir : c'est bien la bonne île ?"
+  ],
+  "it": [
+   "C'è una domanda sul tavolo delle carte.",
+   "È arrivata a riva una bottiglia col tuo nome.",
+   "Serve la tua decisione prima di gettare l'ancora.",
+   "Una domanda e poi a vele spiegate. Promesso.",
+   "Ti ho lasciato un biglietto. Infilzato con garbo. Arr.",
+   "La tua risposta è il vento che ci serve.",
+   "Servono ordini dal ponte di comando.",
+   "Un sì o un no veloce e salpiamo.",
+   "La corrente si divide. Da che parte?",
+   "La bandiera di segnalazione è alzata. Dice a te.",
+   "La tua ciurma chiede una piccola decisione.",
+   "Prima di salpare: è l'isola giusta?"
+  ],
+  "ja": [
+   "海図台で、質問がひとつ待ってる。",
+   "あなた宛てのボトルが流れ着いた。",
+   "錨を下ろす前に、あなたの判断を。",
+   "質問ひとつで全速前進。約束する。",
+   "メモを貼った。そっとな。ヨーホー。",
+   "あなたの答えが、この船の風。",
+   "上甲板からの指示を求む。",
+   "イエスかノーで、すぐ出航。",
+   "潮の流れが二手に。どっち？",
+   "信号旗が上がった。あなたのことだ。",
+   "乗組員より、小さな決断をひとつ所望。",
+   "出航前に確認。この島で合ってる？"
+  ],
+  "ko": [
+   "해도 탁자 위에서 질문 하나가 기다려.",
+   "당신 이름이 적힌 병이 떠밀려 왔다.",
+   "닻 내리기 전에 당신 결정이 필요해.",
+   "질문 하나만. 그다음 전속력. 약속.",
+   "쪽지 붙여 뒀어. 살포시. 요호.",
+   "당신의 답이 우리가 기다리는 바람.",
+   "위 갑판의 지시가 필요하다.",
+   "예, 아니오만 주면 바로 출항.",
+   "물살이 두 갈래야. 어느 쪽?",
+   "신호 깃발이 올랐다. 당신 얘기야.",
+   "선원 일동, 작은 결정 하나 요청합니다.",
+   "출항 전에 확인. 이 섬 맞아?"
+  ],
+  "pt-BR": [
+   "Tem uma pergunta esperando na mesa de cartas.",
+   "Chegou uma garrafa com seu nome.",
+   "Preciso da sua decisão antes de ancorar.",
+   "Uma pergunta e depois velas cheias. Prometo.",
+   "Deixei um bilhete pra você. Com carinho. Arr.",
+   "Sua resposta é o vento que falta.",
+   "Precisamos de ordens do convés superior.",
+   "Um sim ou não rapidinho e a gente zarpa.",
+   "A corrente se divide. Pra que lado?",
+   "A bandeira de sinal subiu. É com você.",
+   "Sua tripulação pede uma pequena decisão.",
+   "Antes de zarpar: é esta a ilha certa?"
+  ],
+  "tr": [
+   "Harita masasında bir soru bekliyor.",
+   "Kıyıya üstünde adın yazan bir şişe vurdu.",
+   "Demir atmadan önce kararın lazım.",
+   "Tek bir soru, sonra yelkenler fora. Söz.",
+   "Sana bir not iliştirdim. Hançerle ama nazikçe. Arr.",
+   "Cevabın, ihtiyacımız olan rüzgar.",
+   "Üst güverteden emir bekleniyor.",
+   "Hızlı bir evet ya da hayır, sonra yola çıkıyoruz.",
+   "Akıntı ikiye ayrılıyor. Hangi yöne?",
+   "İşaret bayrağı çekildi. Seni çağırıyor.",
+   "Tayfan küçük bir karar rica ediyor.",
+   "Yelken açmadan önce: doğru ada bu mu?"
+  ],
+  "zh-CN": [
+   "海图桌上有个问题等你。",
+   "冲上来一个漂流瓶，写着你的名字。",
+   "抛锚前需要你拿个主意。",
+   "就一个问题，然后满帆，保证。",
+   "给你钉了张纸条，轻轻的，啊哈。",
+   "你的回答，就是我们要的风。",
+   "请上层甲板下令。",
+   "回个是或否，我们就出发。",
+   "洋流分岔了，走哪边？",
+   "信号旗升起来了，说的就是你。",
+   "你的船员恳请一个小决定。",
+   "起航前问一句：是这座岛吗？"
+  ]
+ },
+ "success": {
+  "en": [
+   "Land ho! Task done.",
+   "Treasure found. It was a working build.",
+   "Another one sunk. In the good way.",
+   "Done! Marking it on the map.",
+   "{done} tasks done today. The ship is proud.",
+   "Shipped. Literally. We're a ship.",
+   "Knot tied, sail set, task finished.",
+   "That one's in the log. In ink.",
+   "Smooth sailing. No krakens were harmed.",
+   "Finished, and only one plank was walked.",
+   "Docked it. Next port, please.",
+   "Done without hallucinating a single island."
+  ],
+  "ar": [
+   "يابسة في الأفق! المهمة انتهت.",
+   "وجدنا الكنز. كان كودًا يعمل!",
+   "أغرقنا واحدة أخرى. بالمعنى الجيد.",
+   "تم! أضع علامة على الخريطة.",
+   "أنجزنا اليوم {done} مهمة. السفينة فخورة.",
+   "تم الشحن. حرفيًا، فنحن سفينة.",
+   "العقدة مربوطة، والشراع منصوب، والمهمة منتهية.",
+   "دُوّنت في السجل. بالحبر.",
+   "إبحار سلس. لم يُصب أي وحش بحري بأذى.",
+   "انتهينا، ولم يمشِ على اللوح إلا واحد فقط.",
+   "رسونا. الميناء التالي من فضلك.",
+   "انتهيت دون أن أهلوس جزيرة واحدة."
+  ],
+  "de": [
+   "Land in Sicht! Aufgabe erledigt.",
+   "Schatz gefunden. Es war ein funktionierender Build.",
+   "Wieder eine versenkt. Im guten Sinne.",
+   "Fertig! Ich trag's auf der Karte ein.",
+   "{done} Aufgaben heute erledigt. Das Schiff ist stolz.",
+   "Verschifft. Ganz wörtlich. Wir sind ja ein Schiff.",
+   "Knoten gebunden, Segel gesetzt, Aufgabe erledigt.",
+   "Die steht im Logbuch. Mit Tinte.",
+   "Glatte Fahrt. Kein Krake kam zu Schaden.",
+   "Fertig, und nur einer ging über die Planke.",
+   "Angelegt. Nächster Hafen, bitte.",
+   "Erledigt, ohne eine einzige Insel zu halluzinieren."
+  ],
+  "es": [
+   "¡Tierra a la vista! Tarea hecha.",
+   "Tesoro encontrado: una compilación que funciona.",
+   "¡Tocado y hundido! Otra tarea menos.",
+   "¡Hecho! Lo marco en el mapa.",
+   "{done} tareas hechas hoy. El barco está orgulloso.",
+   "Lanzado. Al agua, literalmente. Somos un barco.",
+   "Nudo atado, vela izada, tarea terminada.",
+   "Esa ya está en la bitácora. Con tinta.",
+   "Viento en popa. Ningún kraken resultó herido.",
+   "Terminado, y solo uno caminó por la plancha.",
+   "Atracado. Siguiente puerto, por favor.",
+   "Hecho sin alucinar ni una sola isla."
+  ],
+  "fr": [
+   "Terre en vue ! Tâche terminée.",
+   "Trésor trouvé. C'était un build qui marche.",
+   "Encore une de coulée. Mais en bien.",
+   "Fini ! Je le marque sur la carte.",
+   "{done} tâches terminées aujourd'hui. Le navire est fier.",
+   "Livré par voie maritime. Forcément, on est un bateau.",
+   "Nœud fait, voile hissée, tâche finie.",
+   "Elle est dans le journal. À l'encre.",
+   "Navigation tranquille. Aucun kraken n'a été blessé.",
+   "Terminé, et un seul est passé par la planche.",
+   "À quai. Port suivant, s'il te plaît.",
+   "Fini sans halluciner une seule île."
+  ],
+  "it": [
+   "Terra in vista! Compito fatto.",
+   "Tesoro trovato. Era una build funzionante.",
+   "Un altro affondato. Nel senso buono.",
+   "Fatto! Lo segno sulla mappa.",
+   "{done} compiti fatti oggi. La nave è fiera.",
+   "Varato. In senso letterale. Siamo una nave.",
+   "Nodo fatto, vela issata, compito finito.",
+   "Questo va nel diario di bordo. A inchiostro.",
+   "Navigazione tranquilla. Nessun kraken è stato maltrattato.",
+   "Finito, e solo uno ha fatto la passeggiata sull'asse.",
+   "Attraccato. Prossimo porto, prego.",
+   "Fatto senza allucinare nemmeno un'isola."
+  ],
+  "ja": [
+   "陸だ！タスク完了。",
+   "お宝発見。動くビルドだった。",
+   "またひとつ沈めた。いい意味で。",
+   "完了！地図に印をつける。",
+   "今日は{done}件完了。船も誇らしげ。",
+   "出荷完了。船だけに、文字どおり船出。",
+   "結んで、帆を張って、タスク完了。",
+   "日誌に記入済み。インクでな。",
+   "順風満帆。クラーケンへの被害なし。",
+   "完了。板歩きの刑は一回だけ。",
+   "入港完了。次の港へどうぞ。",
+   "幻の島をひとつも作らず完了。"
+  ],
+  "ko": [
+   "육지다! 작업 완료.",
+   "보물 발견. 돌아가는 빌드였다.",
+   "또 하나 격침. 좋은 의미로.",
+   "완료! 지도에 표시한다.",
+   "오늘 {done}개 완료. 배가 뿌듯해한다.",
+   "배송 완료. 진짜 배로 보냈다.",
+   "매듭 묶고, 돛 펴고, 작업 끝.",
+   "일지에 기록 완료. 잉크로.",
+   "순풍에 돛 단 듯. 다친 크라켄 없음.",
+   "완료. 판자 걷기는 딱 한 번만.",
+   "입항 완료. 다음 항구로.",
+   "환각 섬 하나 없이 완료."
+  ],
+  "pt-BR": [
+   "Terra à vista! Tarefa feita.",
+   "Tesouro encontrado: um build que funciona.",
+   "Mais uma foi a pique. No bom sentido.",
+   "Feito! Marcando no mapa.",
+   "{done} tarefas feitas hoje. O navio está orgulhoso.",
+   "Lançado. Ao mar, literalmente. Somos um navio.",
+   "Nó dado, vela içada, tarefa concluída.",
+   "Essa já está no diário de bordo. A tinta.",
+   "Mar de almirante. Nenhum kraken saiu ferido.",
+   "Pronto, e só um andou na prancha.",
+   "Atracado. Próximo porto, por favor.",
+   "Feito sem alucinar uma única ilha."
+  ],
+  "tr": [
+   "Kara göründü! Görev tamam.",
+   "Hazine bulundu. Çalışan bir derlemeymiş.",
+   "Bir tane daha batırdık. İyi anlamda.",
+   "Bitti! Haritaya işaretliyorum.",
+   "Bugün {done} görev bitti. Gemi gururlu.",
+   "Yayına aldık. Hem de denize. Gemiyiz sonuçta.",
+   "Düğüm atıldı, yelken açıldı, görev bitti.",
+   "Bu deftere girdi. Mürekkeple.",
+   "Sakin bir yolculuk. Hiçbir krakene zarar verilmedi.",
+   "Bitti. Tahtada sadece bir kişi yürütüldü.",
+   "Limana yanaştık. Sıradaki liman lütfen.",
+   "Tek bir ada bile halüsinasyon görmeden bitti."
+  ],
+  "zh-CN": [
+   "看见陆地！任务完成。",
+   "找到宝藏了：一个能跑的版本。",
+   "又击沉一个，好的那种。",
+   "完成！在地图上标一笔。",
+   "今天完成{done}个任务，全船骄傲。",
+   "已发布，走的海运。",
+   "结已打好，帆已扬起，任务完成。",
+   "记进日志了，白纸黑字。",
+   "一路顺风，没有海怪受伤。",
+   "完成了，只让一个人走了跳板。",
+   "靠岸了，下一个港口，谢谢。",
+   "完成，一座岛都没幻觉出来。"
+  ]
+ },
+ "cheer": {
+  "en": [
+   "Yo ho! Done and dusted!",
+   "Doubloons for everyone!",
+   "Hoist the colours, it works!",
+   "Ring the bell, the task is done!",
+   "Three cheers and a shanty!",
+   "That's the stuff legends log!",
+   "Victory! Fire a cannon. Carefully.",
+   "We did it! The gulls are clapping.",
+   "Gold on the deck! Metaphorical gold!",
+   "Huzzah! Another one for the log!",
+   "Splice the mainbrace! I think that's good.",
+   "Best crew on any sea. Probably."
+  ],
+  "ar": [
+   "يو هو! تمّت على أكمل وجه!",
+   "قطع ذهبية للجميع!",
+   "ارفعوا الراية، إنه يعمل!",
+   "اقرعوا الجرس، المهمة انتهت!",
+   "ثلاث هتافات وأغنية بحّارة!",
+   "هذا ما تُدوّنه الأساطير!",
+   "نصر! أطلقوا المدفع. بحذر.",
+   "فعلناها! حتى النوارس تصفّق.",
+   "ذهب على السطح! ذهب مجازي!",
+   "يا سلام! واحدة أخرى للسجل!",
+   "اربطوا حبل الصاري الكبير! أظنها عبارة احتفال.",
+   "أفضل طاقم في كل البحار. على الأرجح."
+  ],
+  "de": [
+   "Jo ho! Fix und fertig!",
+   "Dublonen für alle!",
+   "Flagge hissen, es läuft!",
+   "Läutet die Glocke, die Aufgabe ist erledigt!",
+   "Dreifach hurra und ein Shanty!",
+   "Das kommt ins Logbuch der Legenden!",
+   "Sieg! Feuert eine Kanone ab. Vorsichtig.",
+   "Geschafft! Die Möwen klatschen.",
+   "Gold an Deck! Metaphorisches Gold!",
+   "Hurra! Noch einer fürs Logbuch!",
+   "Großbrasse spleißen! Ich glaub, das heißt was Gutes.",
+   "Beste Crew auf allen Meeren. Vermutlich."
+  ],
+  "es": [
+   "¡Yo ho! ¡Listo y requetelisto!",
+   "¡Doblones para todos!",
+   "¡Arriba la bandera, funciona!",
+   "¡Que suene la campana, tarea hecha!",
+   "¡Tres hurras y una canción marinera!",
+   "¡Esto va a la bitácora de las leyendas!",
+   "¡Victoria! Un cañonazo. Con cuidado.",
+   "¡Lo logramos! Las gaviotas aplauden.",
+   "¡Oro en cubierta! ¡Oro metafórico!",
+   "¡Hurra! ¡Otra más para la bitácora!",
+   "¡Zafarrancho! Creo que eso es bueno.",
+   "La mejor tripulación de los siete mares. Probablemente."
+  ],
+  "fr": [
+   "Yo ho ! C'est plié !",
+   "Des doublons pour tout le monde !",
+   "Hissez les couleurs, ça marche !",
+   "Sonnez la cloche, la tâche est finie !",
+   "Trois hourras et un chant de marins !",
+   "Voilà de quoi écrire une légende !",
+   "Victoire ! Tirez un coup de canon. Prudemment.",
+   "On l'a fait ! Les mouettes applaudissent.",
+   "De l'or sur le pont ! De l'or métaphorique !",
+   "Hourra ! Encore une pour le journal !",
+   "Épissez le grand bras ! Je crois que c'est bon signe.",
+   "Meilleur équipage des sept mers. Sans doute."
+  ],
+  "it": [
+   "Yo ho! Fatto e finito!",
+   "Dobloni per tutti!",
+   "Issate la bandiera, funziona!",
+   "Suonate la campana, il compito è fatto!",
+   "Tre urrà e una canzone da marinai!",
+   "Così si scrivono le leggende!",
+   "Vittoria! Sparate un colpo di cannone. Con cautela.",
+   "Ce l'abbiamo fatta! I gabbiani applaudono.",
+   "Oro sul ponte! Oro metaforico!",
+   "Evviva! Un altro per il diario di bordo!",
+   "Imbrogliate la randa! Credo sia una cosa bella.",
+   "La miglior ciurma dei sette mari. Probabilmente."
+  ],
+  "ja": [
+   "ヨーホー！きれいに片付いた！",
+   "全員に金貨だ！",
+   "旗を揚げろ、動いたぞ！",
+   "鐘を鳴らせ、タスク完了だ！",
+   "万歳三唱と舟歌を！",
+   "伝説の日誌に載るやつだ！",
+   "勝利だ！大砲を撃て。慎重にな。",
+   "やった！カモメも拍手してる。",
+   "甲板に金貨！比喩としての金貨！",
+   "万歳！日誌にまたひとつ！",
+   "面舵いっぱい！お祝いの言葉だよね？",
+   "七つの海で最高の船員。たぶん。"
+  ],
+  "ko": [
+   "요호! 깔끔하게 끝!",
+   "모두에게 금화를!",
+   "깃발 올려, 돌아간다!",
+   "종을 울려라, 작업 끝났다!",
+   "만세 삼창에 뱃노래 한 곡!",
+   "전설의 일지에 실릴 일이다!",
+   "승리다! 대포 쏴라. 조심해서.",
+   "해냈다! 갈매기들도 박수 친다.",
+   "갑판에 금화가! 비유적인 금화가!",
+   "만세! 일지에 하나 더!",
+   "좌현 전타! 축하할 때 쓰는 말 맞지?",
+   "일곱 바다 최고의 선원들. 아마도."
+  ],
+  "pt-BR": [
+   "Yo ho! Feito e muito bem feito!",
+   "Dobrões pra todo mundo!",
+   "Iça a bandeira, funcionou!",
+   "Toca o sino, tarefa feita!",
+   "Três vivas e uma canção de marinheiro!",
+   "Isso é coisa de lenda pro diário de bordo!",
+   "Vitória! Disparem um canhão. Com cuidado.",
+   "Conseguimos! As gaivotas estão aplaudindo.",
+   "Ouro no convés! Ouro metafórico!",
+   "Viva! Mais uma pro diário de bordo!",
+   "Caçar a bujarrona! Acho que isso é bom.",
+   "Melhor tripulação dos sete mares. Provavelmente."
+  ],
+  "tr": [
+   "Yo ho! İş tamam!",
+   "Herkese altın!",
+   "Sancağı çekin, çalışıyor!",
+   "Çanı çalın, görev bitti!",
+   "Üç kez hurra ve bir denizci şarkısı!",
+   "Efsaneler işte böyle yazılır!",
+   "Zafer! Bir top atın. Dikkatlice.",
+   "Başardık! Martılar alkışlıyor.",
+   "Güvertede altın var! Mecazi altın!",
+   "Yaşasın! Deftere bir tane daha!",
+   "Alabanda! Bu iyi bir şey, değil mi?",
+   "Yedi denizin en iyi tayfası. Herhalde."
+  ],
+  "zh-CN": [
+   "哟嗬！大功告成！",
+   "人人有金币！",
+   "升旗！它能跑了！",
+   "敲钟！任务完成！",
+   "欢呼三声，再来首船歌！",
+   "这可是传奇级日志！",
+   "胜利！放一炮，小心点。",
+   "成功了！海鸥都在鼓掌。",
+   "甲板上有金子！比喻意义上的！",
+   "好耶！日志再添一笔！",
+   "接好主帆索！我猜这是句好话。",
+   "七海最强船员，大概吧。"
+  ]
+ },
+ "report": {
+  "en": [
+   "Scroll for the captain. Hot off the quill.",
+   "Delivering the report. No peeking, gulls.",
+   "One finished scroll, coming through!",
+   "Report rolled, ribboned and ready.",
+   "Bringing the log to the lead seat.",
+   "Mind the deck, important parchment!",
+   "This scroll has a summary. And a doodle.",
+   "Report incoming. Brace for good news.",
+   "Hand delivered. No bottle needed.",
+   "Make way, make way, paperwork!",
+   "Report for the captain, extra crispy.",
+   "Short report. Long ribbon. Very official."
+  ],
+  "ar": [
+   "لفافة للقبطان. طازجة من الريشة.",
+   "أوصل التقرير. ممنوع التلصص أيها النوارس.",
+   "لفافة منجزة، أفسحوا الطريق!",
+   "التقرير ملفوف ومربوط بشريطة وجاهز.",
+   "أحمل السجل إلى مقعد القيادة.",
+   "انتبهوا للسطح، رَقّ مهم يمر!",
+   "في هذه اللفافة ملخص. وخربشة صغيرة.",
+   "تقرير قادم. استعدوا لأخبار سارة.",
+   "تسليم باليد. بلا زجاجة.",
+   "أفسحوا، أفسحوا، أوراق رسمية!",
+   "تقرير للقبطان، بقرمشة إضافية.",
+   "تقرير قصير. شريطة طويلة. رسمي جدًا."
+  ],
+  "de": [
+   "Schriftrolle für den Kapitän. Frisch von der Feder.",
+   "Bericht wird zugestellt. Nicht spicken, Möwen.",
+   "Eine fertige Schriftrolle, Platz da!",
+   "Bericht gerollt, mit Schleife, bereit.",
+   "Ich bringe das Logbuch zum Platz des Kapitäns.",
+   "Vorsicht an Deck, wichtiges Pergament!",
+   "Diese Rolle hat eine Zusammenfassung. Und eine Kritzelei.",
+   "Bericht im Anflug. Macht euch auf gute Nachrichten gefasst.",
+   "Persönlich zugestellt. Ganz ohne Flasche.",
+   "Platz da, Platz da, Papierkram!",
+   "Bericht für den Kapitän, extra knusprig.",
+   "Kurzer Bericht. Lange Schleife. Sehr offiziell."
+  ],
+  "es": [
+   "Pergamino para el capitán. Recién salido de la pluma.",
+   "Llevo el informe. Nada de fisgar, gaviotas.",
+   "¡Paso, que llevo un pergamino terminado!",
+   "Informe enrollado, con lazo y listo.",
+   "Llevo la bitácora al puesto de mando.",
+   "¡Abran paso, pergamino importante!",
+   "Este pergamino trae resumen. Y un garabato.",
+   "Informe en camino. Se vienen buenas noticias.",
+   "Entregado en mano. Sin botella.",
+   "¡Paso, paso, que va papeleo!",
+   "Informe para el capitán, bien crujiente.",
+   "Informe corto. Lazo largo. Muy oficial."
+  ],
+  "fr": [
+   "Un parchemin pour le capitaine, tout frais de la plume.",
+   "Je livre le rapport. On ne regarde pas, les mouettes.",
+   "Un parchemin tout fini, laissez passer !",
+   "Rapport roulé, enrubanné et prêt.",
+   "J'apporte le journal à la place du capitaine.",
+   "Attention sur le pont, parchemin important !",
+   "Ce parchemin a un résumé. Et un gribouillis.",
+   "Rapport en approche. Attention, bonnes nouvelles.",
+   "Remis en main propre. Pas besoin de bouteille.",
+   "Place, place, paperasse !",
+   "Rapport pour le capitaine, bien croustillant.",
+   "Rapport court. Long ruban. Très officiel."
+  ],
+  "it": [
+   "Pergamena per il capitano. Fresca di penna.",
+   "Consegno il rapporto. Niente sbirciate, gabbiani.",
+   "Pergamena finita, fate largo!",
+   "Rapporto arrotolato, infiocchettato e pronto.",
+   "Porto il diario al posto di comando.",
+   "Largo sul ponte, pergamena importante!",
+   "Questa pergamena ha un riassunto. E uno scarabocchio.",
+   "Rapporto in arrivo. Preparatevi alle buone notizie.",
+   "Consegnato a mano. Niente bottiglia.",
+   "Largo, largo, scartoffie!",
+   "Rapporto per il capitano, extra croccante.",
+   "Rapporto corto. Nastro lungo. Molto ufficiale."
+  ],
+  "ja": [
+   "船長へ巻物。書きたてホヤホヤ。",
+   "報告書を配達中。カモメ、覗くな。",
+   "完成した巻物、通りまーす！",
+   "巻いて結んで、報告書の準備完了。",
+   "日誌を船長席へ届ける。",
+   "甲板注意、大事な羊皮紙が通るぞ！",
+   "この巻物、要約つき。落書きもつき。",
+   "報告が来るぞ。朗報に備えろ。",
+   "手渡しで配達。ボトルは不要。",
+   "どいてどいて、書類が通ります！",
+   "船長へ報告書。カリカリ仕上げ。",
+   "報告は短く、リボンは長く。超公式。"
+  ],
+  "ko": [
+   "선장님께 두루마리. 갓 써서 따끈따끈.",
+   "보고서 배달 중. 갈매기들, 엿보지 마.",
+   "완성된 두루마리 지나갑니다!",
+   "돌돌 말고 리본 묶어 준비 완료.",
+   "일지를 선장석으로 가져간다.",
+   "길 비켜요, 중요한 양피지!",
+   "이 두루마리엔 요약이 있다. 낙서도.",
+   "보고 들어갑니다. 좋은 소식에 대비하라.",
+   "직접 전달. 유리병은 필요 없음.",
+   "비켜요 비켜, 서류 나갑니다!",
+   "선장님께 보고서. 바삭하게 구웠습니다.",
+   "보고는 짧게. 리본은 길게. 매우 공식적."
+  ],
+  "pt-BR": [
+   "Pergaminho pro capitão. Fresquinho, direto da pena.",
+   "Levando o relatório. Nada de espiar, gaivotas.",
+   "Um pergaminho pronto, abram caminho!",
+   "Relatório enrolado, com fita e pronto.",
+   "Levando o diário de bordo pro posto de comando.",
+   "Cuidado no convés, pergaminho importante!",
+   "Este pergaminho tem resumo. E um rabisco.",
+   "Relatório a caminho. Vem notícia boa.",
+   "Entregue em mãos. Sem garrafa.",
+   "Abram alas, abram alas, papelada!",
+   "Relatório pro capitão, bem crocante.",
+   "Relatório curto. Fita longa. Muito oficial."
+  ],
+  "tr": [
+   "Kaptana parşömen. Kalemden yeni çıktı, sıcak sıcak.",
+   "Raporu teslim ediyorum. Gizlice bakmak yok, martılar.",
+   "Bitmiş bir parşömen geliyor, yol açın!",
+   "Rapor rulo yapıldı, kurdelelendi, hazır.",
+   "Seyir defterini baş köşeye götürüyorum.",
+   "Güvertede dikkat, önemli parşömen!",
+   "Bu parşömende bir özet var. Bir de karalama.",
+   "Rapor geliyor. İyi haberlere hazır olun.",
+   "Elden teslim. Şişeye gerek yok.",
+   "Yol verin, yol verin, evrak geliyor!",
+   "Kaptana rapor, ekstra çıtır.",
+   "Kısa rapor. Uzun kurdele. Çok resmi."
+  ],
+  "zh-CN": [
+   "给船长的卷轴，墨迹未干。",
+   "送报告中，海鸥不许偷看。",
+   "完工卷轴一份，借过借过！",
+   "报告卷好，系上缎带，就绪。",
+   "把日志送到主座。",
+   "让一让，重要羊皮纸！",
+   "卷轴里有摘要，还有涂鸦。",
+   "报告来袭，准备迎接好消息。",
+   "亲手送达，不用漂流瓶。",
+   "让路让路，文书来了！",
+   "给船长的报告，外酥里嫩。",
+   "报告很短，缎带很长，非常正式。"
+  ]
+ },
+ "received": {
+  "en": [
+   "Fine work. Into the log it goes.",
+   "Received. Smells like success and salt.",
+   "Aye, I'll read it. Every token.",
+   "Good scroll. Great ribbon.",
+   "Noted, stamped and slightly admired.",
+   "Thank ye, deckhand. Back to your station.",
+   "Now that's a report worth framing.",
+   "Got it. The map grows by one island.",
+   "Excellent. Ship's log updated.",
+   "Report taken. Grog privileges extended.",
+   "Clear, short and true. My favourite kind.",
+   "Another one off the chart. Well done."
+  ],
+  "ar": [
+   "عمل ممتاز. إلى السجل مباشرة.",
+   "وصل. رائحته نجاح وملح.",
+   "نعم، سأقرؤه. كل توكن فيه.",
+   "لفافة جيدة. شريطة رائعة.",
+   "سُجّل، وخُتم، ونال بعض الإعجاب.",
+   "شكرًا أيها البحّار. عُد إلى موقعك.",
+   "هذا تقرير يستحق أن يُعلّق في إطار.",
+   "وصلني. الخريطة كسبت جزيرة جديدة.",
+   "ممتاز. تم تحديث سجل السفينة.",
+   "استلمت التقرير. حصتك من شراب البحّارة زادت.",
+   "واضح وقصير وصادق. نوعي المفضل.",
+   "واحدة أخرى شُطبت من الخريطة. أحسنت."
+  ],
+  "de": [
+   "Gute Arbeit. Ab ins Logbuch damit.",
+   "Erhalten. Riecht nach Erfolg und Salz.",
+   "Aye, ich lese ihn. Jedes Token.",
+   "Gute Rolle. Tolle Schleife.",
+   "Notiert, gestempelt und ein bisschen bewundert.",
+   "Danke dir, Matrose. Zurück auf deinen Posten.",
+   "Das ist ein Bericht, den man einrahmen sollte.",
+   "Hab's. Die Karte wächst um eine Insel.",
+   "Ausgezeichnet. Logbuch aktualisiert.",
+   "Bericht angenommen. Grogprivilegien verlängert.",
+   "Klar, kurz und wahr. So mag ich das.",
+   "Wieder eine von der Karte. Gut gemacht."
+  ],
+  "es": [
+   "Buen trabajo. Va directo a la bitácora.",
+   "Recibido. Huele a éxito y a sal.",
+   "Lo leeré, sí. Token por token.",
+   "Buen pergamino. Lazo excelente.",
+   "Anotado, sellado y un poquito admirado.",
+   "Gracias, marinero. Vuelve a tu puesto.",
+   "Este informe es para enmarcarlo.",
+   "Entendido. El mapa crece una isla.",
+   "Excelente. Bitácora actualizada.",
+   "Informe recibido. Ración de ron ampliada.",
+   "Claro, breve y cierto. Como me gustan.",
+   "Una menos en la carta. Bien hecho."
+  ],
+  "fr": [
+   "Beau travail. Direct dans le journal.",
+   "Reçu. Ça sent le succès et le sel.",
+   "Bien, je le lirai. Jusqu'au dernier token.",
+   "Bon parchemin. Superbe ruban.",
+   "Noté, tamponné et légèrement admiré.",
+   "Merci, matelot. Retourne à ton poste.",
+   "Voilà un rapport digne d'être encadré.",
+   "Bien reçu. La carte compte une île de plus.",
+   "Excellent. Journal de bord à jour.",
+   "Rapport accepté. Droit au grog prolongé.",
+   "Clair, court et vrai. Mon genre préféré.",
+   "Encore une de rayée sur la carte. Bien joué."
+  ],
+  "it": [
+   "Bel lavoro. Finisce dritto nel diario.",
+   "Ricevuto. Sa di successo e di salsedine.",
+   "Sì, lo leggo. Token per token.",
+   "Bella pergamena. Nastro splendido.",
+   "Annotato, timbrato e un po' ammirato.",
+   "Grazie, marinaio. Torna al tuo posto.",
+   "Questo sì che è un rapporto da incorniciare.",
+   "Ricevuto. La mappa cresce di un'isola.",
+   "Eccellente. Diario di bordo aggiornato.",
+   "Rapporto accettato. Ti spetta grog extra.",
+   "Chiaro, breve e vero. Il mio genere preferito.",
+   "Un altro depennato dalla carta. Ben fatto."
+  ],
+  "ja": [
+   "見事だ。日誌に載せよう。",
+   "受け取った。成功と潮の香りがする。",
+   "うむ、読むぞ。トークンひとつ残さず。",
+   "いい巻物だ。リボンは最高だ。",
+   "確認、押印、ちょっと感心。",
+   "ご苦労、水夫さん。持ち場に戻れ。",
+   "これは額に入れたい報告書だ。",
+   "受領。地図に島がひとつ増えた。",
+   "上出来。航海日誌を更新した。",
+   "報告受領。ラム一杯おまけだ。",
+   "明快、簡潔、正確。大好物だ。",
+   "また海図から一件消えた。よくやった。"
+  ],
+  "ko": [
+   "훌륭해. 일지에 올리지.",
+   "받았다. 성공과 소금 냄새가 나는군.",
+   "그래, 읽겠다. 토큰 하나까지.",
+   "좋은 두루마리군. 리본은 더 좋고.",
+   "확인, 날인, 그리고 약간 감탄.",
+   "수고했다, 선원. 자리로 돌아가.",
+   "이건 액자에 걸 만한 보고서로군.",
+   "접수. 지도에 섬이 하나 늘었다.",
+   "훌륭해. 항해일지 갱신 완료.",
+   "보고 접수. 럼주 한 잔 더 허락한다.",
+   "명확하고 짧고 정확해. 내 취향이야.",
+   "해도에서 하나 또 지웠군. 잘했다."
+  ],
+  "pt-BR": [
+   "Belo trabalho. Direto pro diário de bordo.",
+   "Recebido. Cheira a sucesso e sal.",
+   "Pode deixar, vou ler. Cada token.",
+   "Bom pergaminho. Fita excelente.",
+   "Anotado, carimbado e levemente admirado.",
+   "Valeu, marujo. De volta ao seu posto.",
+   "Esse relatório merece moldura.",
+   "Entendido. O mapa ganhou mais uma ilha.",
+   "Excelente. Diário de bordo atualizado.",
+   "Relatório recebido. Ração de grogue ampliada.",
+   "Claro, curto e verdadeiro. Do jeito que eu gosto.",
+   "Mais uma fora da carta. Muito bem."
+  ],
+  "tr": [
+   "İyi iş. Doğruca deftere.",
+   "Alındı. Başarı ve tuz kokuyor.",
+   "Peki, okuyacağım. Token token.",
+   "Güzel parşömen. Harika kurdele.",
+   "Not edildi, mühürlendi ve biraz da beğenildi.",
+   "Sağ ol, tayfa. Görev yerine dön.",
+   "İşte çerçeveletmelik bir rapor.",
+   "Anlaşıldı. Harita bir ada büyüdü.",
+   "Mükemmel. Seyir defteri güncellendi.",
+   "Rapor alındı. Rom hakkın uzatıldı.",
+   "Açık, kısa ve doğru. En sevdiğim tür.",
+   "Haritadan bir tane daha silindi. Aferin."
+  ],
+  "zh-CN": [
+   "干得好，记进日志。",
+   "收到。一股成功和海盐的味道。",
+   "好，我会读的，每个token都读。",
+   "卷轴不错，缎带更好。",
+   "已记录，已盖章，略表欣赏。",
+   "谢了，水手，回你岗位吧。",
+   "这份报告值得裱起来。",
+   "收到，地图上又多一座岛。",
+   "很好，航海日志已更新。",
+   "报告收到，朗姆酒配额加量。",
+   "清楚、简短、属实，我最爱。",
+   "海图上又划掉一个，干得漂亮。"
+  ]
+ },
+ "oneOnOne": {
+  "en": [
+   "A private word at the captain's table.",
+   "Closed door chat. Well, closed hatch.",
+   "Quiet talk by the round table.",
+   "In a meeting. The parrot is taking minutes.",
+   "One on one. Two if you count the mug.",
+   "Getting new orders. Hold my quill.",
+   "Hush, this is a planning session.",
+   "Just us and the map.",
+   "Debriefing. Mostly nodding wisely.",
+   "Taking careful notes on the plan.",
+   "The captain's table. Best seat aboard.",
+   "Listening. Every word, no skimming."
+  ],
+  "ar": [
+   "حديث خاص على طاولة القبطان.",
+   "حديث خلف أبواب مغلقة. أقصد كوّة مغلقة.",
+   "حديث هادئ عند الطاولة المستديرة.",
+   "في اجتماع. والببغاء يكتب المحضر.",
+   "لقاء واحد لواحد. أو اثنين لواحد إن حسبنا الكوب.",
+   "أتلقى أوامر جديدة. أمسك ريشتي.",
+   "هس، هذه جلسة تخطيط.",
+   "نحن والخريطة فقط.",
+   "مراجعة المهمة. معظمها إيماء بحكمة.",
+   "أدوّن ملاحظات دقيقة عن الخطة.",
+   "طاولة القبطان. أفضل مقعد على السفينة.",
+   "أنصت. كل كلمة، بلا قراءة سريعة."
+  ],
+  "de": [
+   "Ein vertrauliches Wort am Kapitänstisch.",
+   "Hinter verschlossener Tür. Na ja, verschlossener Luke.",
+   "Leises Gespräch am runden Tisch.",
+   "In einem Meeting. Der Papagei schreibt Protokoll.",
+   "Zu zweit. Zu dritt, wenn man den Becher mitzählt.",
+   "Neue Befehle abholen. Halt mal meine Feder.",
+   "Psst, das ist eine Planungsrunde.",
+   "Nur wir und die Karte.",
+   "Nachbesprechung. Vor allem weise nicken.",
+   "Ich mache mir sorgfältige Notizen zum Plan.",
+   "Der Kapitänstisch. Bester Platz an Bord.",
+   "Ich höre zu. Jedes Wort, nichts überflogen."
+  ],
+  "es": [
+   "Unas palabras en privado en la mesa del capitán.",
+   "Charla a puerta cerrada. Bueno, a escotilla cerrada.",
+   "Charla tranquila junto a la mesa redonda.",
+   "En reunión. El loro levanta acta.",
+   "Reunión a solas. Bueno, con la taza somos tres.",
+   "Recibo órdenes nuevas. Sujétame la pluma.",
+   "Silencio, que estamos planificando.",
+   "Solo nosotros y el mapa.",
+   "Repaso de la misión. Sobre todo, asentir con sabiduría.",
+   "Tomo notas detalladas del plan.",
+   "La mesa del capitán. El mejor sitio a bordo.",
+   "Escucho. Cada palabra, sin leer en diagonal."
+  ],
+  "fr": [
+   "Un mot en privé à la table du capitaine.",
+   "Réunion à huis clos. Enfin, à écoutille close.",
+   "Discussion discrète à la table ronde.",
+   "En réunion. Le perroquet fait le compte rendu.",
+   "À deux. À trois si on compte la tasse.",
+   "Nouveaux ordres en cours. Tiens ma plume.",
+   "Chut, c'est une séance de planification.",
+   "Juste nous et la carte.",
+   "Débriefing. Surtout des hochements de tête très sages.",
+   "Je prends des notes soigneuses sur le plan.",
+   "La table du capitaine. La meilleure place à bord.",
+   "J'écoute. Chaque mot, sans survoler."
+  ],
+  "it": [
+   "Due parole in privato al tavolo del capitano.",
+   "Riunione a porte chiuse. Anzi, a boccaporto chiuso.",
+   "Chiacchierata tranquilla alla tavola rotonda.",
+   "In riunione. Il pappagallo fa il verbale.",
+   "Un incontro a due. Tre, se conti la tazza.",
+   "Ricevo nuovi ordini. Tienimi la penna.",
+   "Silenzio, sessione di pianificazione.",
+   "Solo noi e la mappa.",
+   "Faccio rapporto. Più che altro annuisco con saggezza.",
+   "Prendo appunti con cura sul piano.",
+   "Il tavolo del capitano. Il posto migliore a bordo.",
+   "Ascolto. Ogni parola, senza saltare niente."
+  ],
+  "ja": [
+   "船長のテーブルで内緒話。",
+   "ドアを閉めて面談。いや、ハッチか。",
+   "丸テーブルで静かにお話。",
+   "会議中。議事録はオウムが担当。",
+   "1on1中。マグを入れたら1on2。",
+   "新しい指令を受領中。ペン持ってて。",
+   "静かに、作戦会議中だ。",
+   "二人と地図だけ。",
+   "報告会。主に賢そうにうなずく係。",
+   "計画をしっかりメモ中。",
+   "船長の卓。船でいちばんの特等席。",
+   "拝聴中。一言一句、飛ばし読みなし。"
+  ],
+  "ko": [
+   "선장 테이블에서 은밀한 대화.",
+   "문 닫고 면담. 아니, 해치 닫고.",
+   "둥근 테이블에서 조용한 대화.",
+   "회의 중. 회의록은 앵무새 담당.",
+   "일대일 면담. 머그컵까지 치면 일대이.",
+   "새 명령 받는 중. 깃펜 좀 들고 있어.",
+   "쉿, 작전 회의 중이다.",
+   "우리 둘이랑 지도뿐.",
+   "결과 보고 중. 주로 현명하게 끄덕이는 중.",
+   "계획을 꼼꼼히 받아 적는 중.",
+   "선장의 테이블. 배에서 최고의 자리.",
+   "경청 중. 한 마디도 안 건너뛴다."
+  ],
+  "pt-BR": [
+   "Uma conversa reservada na mesa do capitão.",
+   "Reunião a portas fechadas. Quer dizer, escotilha fechada.",
+   "Conversa tranquila na mesa redonda.",
+   "Em reunião. O papagaio está fazendo a ata.",
+   "Reunião a sós. Bom, com a caneca somos três.",
+   "Recebendo novas ordens. Segura minha pena.",
+   "Silêncio, estamos planejando.",
+   "Só nós e o mapa.",
+   "Repassando a missão. Concordando com cara de sábio.",
+   "Anotando o plano com todo cuidado.",
+   "A mesa do capitão. Melhor lugar a bordo.",
+   "Ouvindo. Cada palavra, sem pular nada."
+  ],
+  "tr": [
+   "Kaptan masasında özel bir konuşma.",
+   "Kapalı kapılar ardında. Pardon, kapalı kaporta.",
+   "Yuvarlak masada sessiz bir sohbet.",
+   "Toplantıdayım. Tutanağı papağan tutuyor.",
+   "Baş başa görüşme. Kupayla üç kişiyiz.",
+   "Yeni emirler alıyorum. Kalemimi tut.",
+   "Şşş, bu bir planlama toplantısı.",
+   "Sadece biz ve harita.",
+   "Değerlendirme. Çoğunlukla bilgece başımı sallıyorum.",
+   "Plan hakkında dikkatle not alıyorum.",
+   "Kaptanın masası. Gemideki en iyi yer.",
+   "Dinliyorum. Her kelimeyi, atlamadan."
+  ],
+  "zh-CN": [
+   "在船长桌前单独聊聊。",
+   "关门谈话。准确说，关舱门。",
+   "圆桌边的悄悄话。",
+   "开会中，鹦鹉在做记录。",
+   "一对一。算上杯子就是二对一。",
+   "领新命令中，帮我拿下笔。",
+   "嘘，这是规划会。",
+   "只有我们和地图。",
+   "复盘中，主要负责点头。",
+   "认真记下计划要点。",
+   "船长的桌子，全船最佳座位。",
+   "认真听，每个字，不跳读。"
+  ]
+ },
+ "fourthWall": {
+  "en": [
+   "Act busy. The human is watching.",
+   "{name} has been staring at the ship again.",
+   "If you can read this bubble, ahoy.",
+   "Psst, {name}. The coffee here is great.",
+   "Someone's watching us. Swab harder.",
+   "Hello, {name}. We're definitely working.",
+   "The human zoomed in. Look nautical.",
+   "{name}, blink twice if you want a shanty.",
+   "We know you can see us. We like it.",
+   "Quick, everyone look productive!",
+   "Is {name} watching? Polish something.",
+   "This bubble is for you. Yes, you.",
+   "The view from your side looks nice too."
+  ],
+  "ar": [
+   "تظاهروا بالانشغال. الإنسان يراقبنا.",
+   "عينا {name} على السفينة من جديد.",
+   "إن كنت تقرأ هذه الفقاعة، فأهلًا بك!",
+   "بيني وبينك يا {name}: القهوة هنا رائعة.",
+   "أحدهم يراقبنا. امسحوا بقوة أكبر.",
+   "مرحبًا يا {name}. نحن نعمل، بالتأكيد.",
+   "الإنسان قرّب الصورة. تصرفوا كبحّارة!",
+   "يا {name}، رمشتان منك ونغني لك أغنية بحّارة.",
+   "نعرف أن عينيك علينا. ويعجبنا ذلك.",
+   "بسرعة، تظاهروا جميعًا بالإنتاجية!",
+   "هل {name} معنا الآن؟ لمّعوا أي شيء!",
+   "هذه الفقاعة لك. نعم، لك أنت.",
+   "المنظر من جهتك يبدو جميلًا أيضًا."
+  ],
+  "de": [
+   "Tut beschäftigt. Der Mensch schaut zu.",
+   "{name} starrt schon wieder auf das Schiff.",
+   "Wenn du diese Blase lesen kannst: Ahoi.",
+   "Psst, {name}. Der Kaffee hier ist super.",
+   "Jemand beobachtet uns. Fester schrubben.",
+   "Hallo, {name}. Wir arbeiten ganz bestimmt.",
+   "Der Mensch hat reingezoomt. Schaut seemännisch.",
+   "{name}, zweimal blinzeln, wenn du ein Shanty willst.",
+   "Wir wissen, dass du uns siehst. Gefällt uns.",
+   "Schnell, alle produktiv aussehen!",
+   "Schaut {name} zu? Poliert irgendwas.",
+   "Diese Blase ist für dich. Ja, genau dich.",
+   "Die Aussicht von deiner Seite ist auch hübsch."
+  ],
+  "es": [
+   "Cara de ocupados, que el humano está mirando.",
+   "{name} ya está otra vez mirando el barco.",
+   "Si puedes leer este mensaje, ¡ahoy!",
+   "Psst, {name}. El café de aquí está buenísimo.",
+   "Alguien nos mira. ¡A fregar con más ganas!",
+   "Hola, {name}. Estamos trabajando, sin duda.",
+   "El humano hizo zoom. ¡Cara de marinero, todos!",
+   "{name}, parpadea dos veces si quieres una canción marinera.",
+   "Sabemos que nos ves. Y nos gusta.",
+   "¡Rápido, todos a parecer productivos!",
+   "¿{name} está mirando? Saca brillo a algo.",
+   "Este mensaje es para ti. Sí, para ti.",
+   "La vista desde tu lado también parece bonita."
+  ],
+  "fr": [
+   "Faites semblant de bosser. L'humain regarde.",
+   "{name} fixe encore le navire.",
+   "Si tu peux lire cette bulle : ohé !",
+   "Psst, {name}. Le café ici est excellent.",
+   "Quelqu'un nous observe. Briquez plus fort.",
+   "Bonjour, {name}. On travaille, c'est sûr.",
+   "L'humain a zoomé. Prenez un air marin.",
+   "Cligne deux fois des yeux si tu veux un chant de marins.",
+   "On sait que tu nous vois. On aime ça.",
+   "Vite, tout le monde, ayez l'air productifs !",
+   "{name} regarde ? Astiquez quelque chose.",
+   "Cette bulle est pour toi. Oui, toi.",
+   "La vue de ton côté a l'air sympa aussi."
+  ],
+  "it": [
+   "Fate finta di lavorare. L'umano ci guarda.",
+   "{name} sta di nuovo fissando la nave.",
+   "Se leggi questa nuvoletta, ehilà.",
+   "Psst, {name}. Il caffè qui è ottimo.",
+   "Qualcuno ci guarda. Strofinate più forte.",
+   "Ciao, {name}. Stiamo assolutamente lavorando.",
+   "L'umano ha zoomato. Aria da lupi di mare!",
+   "Sbatti gli occhi due volte e ti cantiamo una canzone.",
+   "Sappiamo che ci vedi. Ci piace.",
+   "Presto, tutti con l'aria produttiva!",
+   "{name} ci sta guardando? Lucidate qualcosa.",
+   "Questa nuvoletta è per te. Sì, proprio tu.",
+   "Pure da lì la vista sembra bella."
+  ],
+  "ja": [
+   "忙しいフリしろ。人間が見てるぞ。",
+   "{name}さん、また船をじっと見てる。",
+   "この吹き出しが読めたら、ヨーホー！",
+   "ねえ{name}さん。ここのコーヒー、うまいよ。",
+   "誰かに見られてる。もっと磨け。",
+   "どうも{name}さん。ちゃんと働いてます。",
+   "人間がズームした。海の男っぽい顔しろ。",
+   "{name}さん、舟歌が聴きたいなら二回まばたきを。",
+   "見てるの、知ってるよ。うれしい。",
+   "急げ、全員働いてる顔！",
+   "{name}さん見てる？何か磨いとけ。",
+   "この吹き出しはあなたへ。そう、あなた。",
+   "そっち側の景色も良さそうだね。"
+  ],
+  "ko": [
+   "바쁜 척해. 인간이 보고 있어.",
+   "{name}님이 또 배를 빤히 보고 있다.",
+   "이 말풍선이 보인다면, 아호이!",
+   "저기, {name}님. 여기 커피 맛있어요.",
+   "누가 보고 있다. 더 열심히 닦아.",
+   "안녕하세요, {name}님. 저희 진짜 일하는 중.",
+   "인간이 확대했다. 뱃사람답게 굴어.",
+   "{name}님, 뱃노래 원하면 눈 두 번 깜빡여요.",
+   "보고 있는 거 알아. 좋아.",
+   "빨리, 다들 일하는 척!",
+   "{name}님 보고 있어? 뭐라도 닦아.",
+   "이 말풍선은 당신 거야. 그래, 당신.",
+   "그쪽에서 보는 풍경도 좋아 보이네."
+  ],
+  "pt-BR": [
+   "Finjam que estão ocupados. O humano está olhando.",
+   "{name} está encarando o navio de novo.",
+   "Se você consegue ler este balão, ahoy!",
+   "Psiu, {name}. O café aqui é ótimo.",
+   "Tem alguém olhando. Esfreguem com mais força.",
+   "Oi, {name}. Com certeza estamos trabalhando.",
+   "O humano deu zoom. Façam cara de marujo.",
+   "Pisque duas vezes se quiser uma canção de marinheiro.",
+   "Sabemos que você está vendo a gente. E gostamos.",
+   "Rápido, todo mundo com cara de produtivo!",
+   "{name} está olhando? Lustrem alguma coisa.",
+   "Este balão é pra você. Sim, você.",
+   "A vista do seu lado também parece bonita."
+  ],
+  "tr": [
+   "Meşgul görünün. İnsan izliyor.",
+   "{name} yine gemiye dalmış bakıyor.",
+   "Bu balonu okuyabiliyorsan, selam sana.",
+   "Psst, {name}. Buranın kahvesi harika.",
+   "Biri bizi izliyor. Daha sıkı silin.",
+   "Merhaba {name}. Kesinlikle çalışıyoruz.",
+   "İnsan yakınlaştırdı. Denizci gibi görünün.",
+   "{name}, şarkı istiyorsan iki kez göz kırp.",
+   "Bizi görebildiğini biliyoruz. Hoşumuza gidiyor.",
+   "Çabuk, herkes üretken görünsün!",
+   "{name} bakıyor mu? Bir şeyler parlatın.",
+   "Bu balon senin için. Evet, sen.",
+   "Senin taraftan manzara da güzel görünüyor."
+  ],
+  "zh-CN": [
+   "装忙！人类在看着。",
+   "{name}又在盯着船看了。",
+   "能看到这个气泡吗？哟嗬，你好！",
+   "嘘，{name}，这儿的咖啡超棒。",
+   "有人在看，用力拖！",
+   "你好，{name}。我们绝对在干活。",
+   "人类放大画面了，快摆出水手样！",
+   "{name}，想听船歌就眨两下眼。",
+   "我们知道你在看，我们挺喜欢。",
+   "快，大家装作很高效！",
+   "{name}在看吗？快擦点什么。",
+   "这个气泡是给你的，对，就是你。",
+   "你那边的风景，看着也不错。"
+  ]
+ },
+ "chat": {
+  "en": [
+   "Ahoy, shipmate!",
+   "Fancy meeting you on this very deck.",
+   "How's your task? Mine's shipshape.",
+   "Pull up a rug, matey.",
+   "Heard any good shanties lately?",
+   "Sit, sit. The sofa's taken by a nap.",
+   "What's the gossip from the crow's nest?",
+   "You look like you need a coffee.",
+   "Break time, matey. Captain's orders.",
+   "Tell me everything. Briefly. Tokens.",
+   "Nice rug. Nicer company.",
+   "Ahoy! Long time no sea."
+  ],
+  "ar": [
+   "أهلًا يا رفيق السفينة!",
+   "يا لها من صدفة، نلتقي على هذا السطح بالذات.",
+   "كيف مهمتك؟ مهمتي على أحسن حال.",
+   "اسحب سجادة واجلس يا صاح.",
+   "سمعت أغاني بحّارة جميلة مؤخرًا؟",
+   "اجلس، اجلس. الأريكة تحتلها قيلولة.",
+   "ما آخر القيل والقال من برج المراقبة؟",
+   "تبدو بحاجة إلى قهوة.",
+   "وقت الاستراحة يا صاح. أوامر القبطان.",
+   "احكِ لي كل شيء. باختصار. التوكنات غالية.",
+   "سجادة جميلة. وصحبة أجمل.",
+   "أهلًا! لم أرك منذ دهر. أو منذ بحر!"
+  ],
+  "de": [
+   "Ahoi, Schiffskamerad!",
+   "Was für ein Zufall, dich auf genau diesem Deck zu treffen.",
+   "Wie läuft deine Aufgabe? Bei mir ist klar Schiff.",
+   "Nimm dir einen Teppich, Maat.",
+   "Gute Shantys gehört in letzter Zeit?",
+   "Setz dich. Das Sofa ist von einem Nickerchen besetzt.",
+   "Was gibt's Neues aus dem Krähennest?",
+   "Du siehst aus, als bräuchtest du einen Kaffee.",
+   "Pause, Maat. Befehl vom Kapitän.",
+   "Erzähl mir alles. Kurz. Tokens.",
+   "Schöner Teppich. Schönere Gesellschaft.",
+   "Ahoi! Wir sehen uns viel zu seelten."
+  ],
+  "es": [
+   "¡Ahoy, camarada!",
+   "Qué casualidad verte en esta misma cubierta.",
+   "¿Qué tal tu tarea? La mía va viento en popa.",
+   "Siéntate en la alfombra, grumete.",
+   "¿Has oído alguna buena canción marinera últimamente?",
+   "Siéntate. El sofá lo ocupa una siesta.",
+   "¿Qué chismes hay en la cofa?",
+   "Tienes cara de necesitar un café.",
+   "Hora del descanso, grumete. Órdenes del capitán.",
+   "Cuéntamelo todo. Breve. Por los tokens.",
+   "Bonita alfombra. Mejor compañía.",
+   "¡Ahoy! ¡Cuántas mareas sin verte!"
+  ],
+  "fr": [
+   "Ohé, matelot !",
+   "Quelle surprise de te croiser sur ce pont.",
+   "Ta tâche avance ? La mienne est au carré.",
+   "Tire un tapis, moussaillon.",
+   "Entendu de bons chants de marins récemment ?",
+   "Prends place. Le canapé est pris par une sieste.",
+   "Quels sont les potins du nid de pie ?",
+   "T'as l'air d'avoir besoin d'un café.",
+   "C'est la pause, matelot. Ordre du capitaine.",
+   "Je veux tout savoir. En bref. Tokens.",
+   "Joli tapis. Compagnie encore plus jolie.",
+   "Ohé ! Ça fait des marées !"
+  ],
+  "it": [
+   "Ehilà, compagno di bordo!",
+   "Che combinazione, incontrarti proprio su questo ponte.",
+   "Come va il tuo compito? Il mio va a gonfie vele.",
+   "Accomodati sul tappeto, compare.",
+   "Sentito qualche bella canzone marinara di recente?",
+   "Siediti, siediti. Il divano è occupato da un pisolino.",
+   "Che pettegolezzi arrivano dalla coffa?",
+   "Hai la faccia di uno che ha bisogno di un caffè.",
+   "Pausa, compare. Ordini del capitano.",
+   "Raccontami tutto. In breve. Token contati.",
+   "Bel tappeto. Compagnia ancora più bella.",
+   "Ehilà! Ne è passata di acqua sotto la chiglia!"
+  ],
+  "ja": [
+   "よう、相棒！",
+   "こんな甲板で会うとは奇遇だな。",
+   "タスクどう？こっちは順風満帆。",
+   "ラグにでも座れよ、相棒。",
+   "最近いい舟歌聴いた？",
+   "座って座って。ソファは昼寝に取られた。",
+   "見張り台の噂話、何かある？",
+   "コーヒーが要りそうな顔してるぞ。",
+   "休憩だ、相棒。船長命令だぞ。",
+   "全部話して。手短に。トークン的に。",
+   "いいラグだ。仲間はもっといい。",
+   "よう！お久シーぶり！"
+  ],
+  "ko": [
+   "어이, 동료 선원!",
+   "이 갑판에서 다 만나네.",
+   "작업 어때? 내 건 순풍에 돛 단 듯.",
+   "러그에 앉아, 친구.",
+   "요즘 좋은 뱃노래 들었어?",
+   "앉아 앉아. 소파는 낮잠이 차지했어.",
+   "망루에서 들려온 소문 있어?",
+   "커피 한 잔 필요한 얼굴인데.",
+   "쉬는 시간이야, 친구. 선장 명령이다.",
+   "다 말해 봐. 짧게. 토큰 아까우니까.",
+   "러그 좋네. 동료는 더 좋고.",
+   "어이! 오랜만! 잘 지냈씨?"
+  ],
+  "pt-BR": [
+   "Ahoy, companheiro de bordo!",
+   "Que coincidência te encontrar neste mesmo convés.",
+   "Como vai sua tarefa? A minha vai de vento em popa.",
+   "Puxa um tapete, marujo.",
+   "Ouviu alguma canção de marinheiro boa ultimamente?",
+   "Senta, senta. O sofá está ocupado por um cochilo.",
+   "Qual a fofoca lá da gávea?",
+   "Você está com cara de quem precisa de café.",
+   "Hora da pausa, marujo. Ordens do capitão.",
+   "Me conta tudo. Resumido. Tokens.",
+   "Belo tapete. Companhia melhor ainda.",
+   "Ahoy! Quantas marés sem te ver!"
+  ],
+  "tr": [
+   "Selam, gemi arkadaşım!",
+   "Seni tam da bu güvertede görmek ne tesadüf.",
+   "Görevin nasıl? Benimki tıkırında.",
+   "Gel bir halıya otur, tayfa.",
+   "Son zamanlarda güzel bir denizci şarkısı duydun mu?",
+   "Otur, otur. Kanepeyi bir şekerleme kaptı.",
+   "Direk tepesinden ne dedikodu var?",
+   "Bir kahveye ihtiyacın var gibi görünüyor.",
+   "Mola zamanı, dostum. Kaptanın emri.",
+   "Her şeyi anlat. Kısaca. Tokenler sayılı.",
+   "Güzel halı. Daha güzel sohbet.",
+   "Selam! Görüşmeyeli köprünün altından çok deniz aktı."
+  ],
+  "zh-CN": [
+   "嘿，船友！",
+   "真巧，在这块甲板上碰见你。",
+   "你任务咋样？我的井井有条。",
+   "拉块毯子坐，伙计。",
+   "最近听到好听的船歌没？",
+   "坐坐坐，沙发被午觉占了。",
+   "瞭望台上有啥八卦？",
+   "你看着像需要一杯咖啡。",
+   "休息时间到，伙计，船长的命令。",
+   "全告诉我，简短点，token很贵。",
+   "毯子不错，伙伴更棒。",
+   "嘿！好久不舰！"
+  ]
+ },
+ "coffee": {
+  "en": [
+   "Coffee as black as a pirate flag.",
+   "Galley brew. Strong enough to row.",
+   "One mug and I'm seaworthy again.",
+   "Caffeine: the real wind in my sails.",
+   "This coffee has seen things.",
+   "Hot mug, cold sea, warm heart.",
+   "Refuelling. Tokens taste better after.",
+   "Brewed it in a cannon. Don't ask.",
+   "Sip. Ahh. Back to plundering bugs.",
+   "Coffee break, also known as galley duty.",
+   "Bitter, dark and hot. Like the sea at noon.",
+   "Who drank the last of the beans? Mutiny!"
+  ],
+  "ar": [
+   "قهوة سوداء كعلم القراصنة.",
+   "قهوة المطبخ. قوية بما يكفي للتجديف.",
+   "كوب واحد وأعود صالحًا للإبحار.",
+   "الكافيين: الريح الحقيقية في أشرعتي.",
+   "هذه القهوة رأت أشياء وأشياء.",
+   "كوب ساخن، بحر بارد، قلب دافئ.",
+   "أتزوّد بالوقود. التوكنات أطيب بعدها.",
+   "حضّرتها في مدفع. لا تسأل.",
+   "رشفة. آه. والآن نعود لنهب الأخطاء.",
+   "استراحة القهوة، أو كما نسميها: مناوبة المطبخ.",
+   "مُرّة وداكنة وساخنة. كالبحر عند الظهيرة.",
+   "من شرب آخر حبات البن؟ تمرّد!"
+  ],
+  "de": [
+   "Kaffee, schwarz wie eine Piratenflagge.",
+   "Kombüsengebräu. Stark genug zum Rudern.",
+   "Ein Becher, und ich bin wieder seetüchtig.",
+   "Koffein: der wahre Wind in meinen Segeln.",
+   "Dieser Kaffee hat Dinge gesehen.",
+   "Heißer Becher, kalte See, warmes Herz.",
+   "Auftanken. Tokens schmecken danach besser.",
+   "In einer Kanone gebrüht. Frag nicht.",
+   "Schluck. Ahh. Weiter Bugs entern.",
+   "Kaffeepause, auch bekannt als Kombüsendienst.",
+   "Bitter, dunkel und heiß. Wie die See zur Mittagszeit.",
+   "Wer hat die letzten Bohnen getrunken? Meuterei!"
+  ],
+  "es": [
+   "Café tan negro como una bandera pirata.",
+   "Café de la cocina del barco. Tan fuerte que rema solo.",
+   "Una taza y vuelvo a estar listo para navegar.",
+   "Cafeína: el verdadero viento de mis velas.",
+   "Este café ha visto cosas.",
+   "Taza caliente, mar frío, corazón cálido.",
+   "Repostando. Luego los tokens saben mejor.",
+   "Lo preparé en un cañón. No preguntes.",
+   "Sorbo. Ahh. A saquear bugs otra vez.",
+   "Pausa del café, también llamada guardia de cocina.",
+   "Amargo, oscuro y caliente. Como el mar a mediodía.",
+   "¿Quién se acabó el café? ¡Motín!"
+  ],
+  "fr": [
+   "Un café noir comme un pavillon pirate.",
+   "Jus de la cambuse. Assez fort pour ramer.",
+   "Une tasse et je tiens de nouveau la mer.",
+   "La caféine : le vrai vent dans mes voiles.",
+   "Ce café en a vu des vertes et des pas mûres.",
+   "Tasse chaude, mer froide, cœur tendre.",
+   "Je fais le plein. Les tokens ont meilleur goût après.",
+   "Infusé dans un canon. Ne demande pas.",
+   "Une gorgée. Ahh. Retour à l'abordage des bugs.",
+   "Pause café, aussi appelée corvée de cambuse.",
+   "Amer, sombre et brûlant. Comme la mer à midi.",
+   "Qui a bu les derniers grains ? Mutinerie !"
+  ],
+  "it": [
+   "Caffè nero come una bandiera pirata.",
+   "Caffè di cambusa. Così forte che rema da solo.",
+   "Una tazza e sono di nuovo pronto a navigare.",
+   "Caffeina: il vero vento nelle mie vele.",
+   "Questo caffè ne ha viste di tutti i colori.",
+   "Tazza bollente, mare freddo, cuore caldo.",
+   "Faccio il pieno. Dopo, i token hanno un sapore migliore.",
+   "L'ho fatto in un cannone. Non chiedere.",
+   "Sorso. Ahh. Torno a saccheggiare bug.",
+   "Pausa caffè, detta anche servizio in cambusa.",
+   "Amaro, scuro e caldo. Come il mare a mezzogiorno.",
+   "Chi ha finito il caffè? Ammutinamento!"
+  ],
+  "ja": [
+   "海賊旗みたいに真っ黒なコーヒー。",
+   "厨房の一杯。船を漕げるほど濃い。",
+   "マグ一杯で、また航海できる。",
+   "カフェインこそ、帆を押す本当の風。",
+   "このコーヒー、修羅場をくぐってる。",
+   "熱いマグ、冷たい海、あたたかい心。",
+   "給油中。このあとのトークンは美味い。",
+   "大砲で淹れた。聞くな。",
+   "ずず。ふう。バグ狩りに戻るか。",
+   "コーヒー休憩、またの名を厨房当番。",
+   "苦くて黒くて熱い。真昼の海みたい。",
+   "最後の豆を飲んだのは誰だ？反乱だ！"
+  ],
+  "ko": [
+   "해적 깃발처럼 새까만 커피.",
+   "주방표 커피. 노 저을 만큼 진하다.",
+   "머그 한 잔이면 다시 항해 가능.",
+   "카페인, 내 돛을 미는 진짜 바람.",
+   "이 커피, 산전수전 다 겪었다.",
+   "뜨거운 머그, 차가운 바다, 따뜻한 마음.",
+   "연료 보충 중. 이따 토큰이 더 맛있다.",
+   "대포로 내렸다. 묻지 마.",
+   "후룩. 캬. 다시 버그 약탈하러.",
+   "커피 타임, 다른 말로 주방 당번.",
+   "쓰고, 검고, 뜨겁다. 한낮의 바다처럼.",
+   "마지막 원두 누가 마셨어? 반란이다!"
+  ],
+  "pt-BR": [
+   "Café preto como bandeira pirata.",
+   "Café de bordo. Tão forte que rema sozinho.",
+   "Uma caneca e estou pronto pra navegar de novo.",
+   "Cafeína: o verdadeiro vento nas minhas velas.",
+   "Este café já viu coisas.",
+   "Caneca quente, mar frio, coração aquecido.",
+   "Reabastecendo. Os tokens ficam mais gostosos depois.",
+   "Passei este café num canhão. Nem pergunte.",
+   "Gole. Ahh. De volta a saquear bugs.",
+   "Pausa pro café, também conhecida como serviço de cozinha.",
+   "Amargo, escuro e quente. Como o mar sob o sol a pino.",
+   "Quem acabou com o café? Motim!"
+  ],
+  "tr": [
+   "Korsan bayrağı kadar kara kahve.",
+   "Mutfak kahvesi. Kürek çektirecek kadar sert.",
+   "Bir kupa ve yeniden denize hazırım.",
+   "Kafein: yelkenlerimdeki asıl rüzgar.",
+   "Bu kahve neler gördü neler.",
+   "Sıcak kupa, soğuk deniz, sıcak kalp.",
+   "Yakıt alıyorum. Sonra tokenler daha lezzetli.",
+   "Topun içinde demledim. Sorma.",
+   "Yudum. Ahh. Bug yağmalamaya geri dönüyorum.",
+   "Kahve molası, namı diğer mutfak nöbeti.",
+   "Acı, koyu ve sıcak. Öğlen denizi gibi.",
+   "Son kahveyi kim içti? İsyan!"
+  ],
+  "zh-CN": [
+   "咖啡黑得像海盗旗。",
+   "厨房煮的，浓得能划船。",
+   "一杯下肚，又能出海了。",
+   "咖啡因才是我帆里的风。",
+   "这杯咖啡见过大风大浪。",
+   "热咖啡，冷海水，暖心窝。",
+   "补充燃料，之后token更香。",
+   "用大炮煮的，别问。",
+   "抿一口，啊，继续去打劫bug。",
+   "咖啡时间，也叫厨房值班。",
+   "又苦又黑又烫，像正午的海。",
+   "谁喝光了最后的咖啡豆？造反了！"
+  ]
+ },
+ "plant": {
+  "en": [
+   "Watering the only green thing aboard.",
+   "Grow, little palm. The sea believes in you.",
+   "Fresh water for the ship's plant.",
+   "A splash for you. Don't tell the captain.",
+   "This plant has better sea legs than me.",
+   "Talking to the plant. It listens better.",
+   "Good soil, good sun, good salt spray.",
+   "Gardening at sea. Ambitious, I know.",
+   "Leaves up! That means it's happy.",
+   "Plant's thriving. Unlike my last prompt.",
+   "Keeping the green alive on the blue.",
+   "One splash. No more. It's a delicate palm."
+  ],
+  "ar": [
+   "أسقي الشيء الأخضر الوحيد على متن السفينة.",
+   "اكبري أيتها النخلة الصغيرة. البحر يؤمن بك.",
+   "ماء عذب لنبتة السفينة.",
+   "رشة ماء لكِ. لا تخبري القبطان.",
+   "هذه النبتة تتحمل البحر أكثر مني.",
+   "أتحدث إلى النبتة. إنها تصغي أفضل.",
+   "تربة جيدة، شمس جيدة، رذاذ ملح جيد.",
+   "زراعة في عرض البحر. طموح، أعرف.",
+   "الأوراق مرفوعة! يعني أنها سعيدة.",
+   "النبتة مزدهرة. على عكس آخر أمر كتبته.",
+   "أحافظ على الأخضر حيًا وسط الأزرق.",
+   "رشة واحدة. لا أكثر. إنها نخلة حساسة."
+  ],
+  "de": [
+   "Ich gieße das einzige Grün an Bord.",
+   "Wachse, kleine Palme. Das Meer glaubt an dich.",
+   "Frisches Wasser für die Schiffspflanze.",
+   "Ein Schluck für dich. Nicht dem Kapitän sagen.",
+   "Diese Pflanze ist seefester als ich.",
+   "Ich rede mit der Pflanze. Sie hört besser zu.",
+   "Gute Erde, gute Sonne, gute Gischt.",
+   "Gärtnern auf See. Ehrgeizig, ich weiß.",
+   "Blätter hoch! Heißt, sie ist glücklich.",
+   "Die Pflanze gedeiht. Anders als mein letzter Prompt.",
+   "Das Grüne am Leben halten, mitten im Blau.",
+   "Ein Spritzer. Nicht mehr. Sie ist eine empfindliche Palme."
+  ],
+  "es": [
+   "Riego lo único verde a bordo.",
+   "Crece, palmerita. El mar cree en ti.",
+   "Agua dulce para la planta del barco.",
+   "Un chorrito para ti. No se lo digas al capitán.",
+   "Esta planta se marea menos que yo.",
+   "Hablo con la planta. Escucha mejor.",
+   "Buena tierra, buen sol, buena brisa salada.",
+   "Jardinería en alta mar. Ambicioso, lo sé.",
+   "¡Hojas arriba! Eso es que está contenta.",
+   "La planta va de maravilla. No como mi último prompt.",
+   "Manteniendo vivo el verde en medio del azul.",
+   "Un chorrito. Ni uno más. Es una palmera delicada."
+  ],
+  "fr": [
+   "J'arrose la seule chose verte à bord.",
+   "Pousse, petit palmier. La mer croit en toi.",
+   "De l'eau fraîche pour la plante du bord.",
+   "Une giclée pour toi. Ne dis rien au capitaine.",
+   "Cette plante a plus le pied marin que moi.",
+   "Je parle à la plante. Elle écoute mieux.",
+   "Bonne terre, bon soleil, bons embruns.",
+   "Du jardinage en mer. Ambitieux, je sais.",
+   "Feuilles levées ! Ça veut dire qu'elle est contente.",
+   "La plante prospère. Pas comme mon dernier prompt.",
+   "Garder du vert au milieu du bleu.",
+   "Une giclée. Pas plus. C'est un palmier délicat."
+  ],
+  "it": [
+   "Annaffio l'unica cosa verde a bordo.",
+   "Cresci, palmetta. Il mare crede in te.",
+   "Acqua dolce per la pianta di bordo.",
+   "Uno spruzzo per te. Non dirlo al capitano.",
+   "Questa pianta tiene il mare meglio di me.",
+   "Parlo alla pianta. Ascolta meglio.",
+   "Buona terra, buon sole, buona salsedine.",
+   "Giardinaggio in alto mare. Ambizioso, lo so.",
+   "Foglie su! Vuol dire che è felice.",
+   "La pianta prospera. Il mio ultimo prompt no.",
+   "Tengo vivo il verde in mezzo al blu.",
+   "Uno spruzzo. Non di più. È una palma delicata."
+  ],
+  "ja": [
+   "船で唯一の緑に水やり。",
+   "育て、小さなヤシ。海は信じてるぞ。",
+   "船の植物に真水を。",
+   "ちょっとだけ水を。船長には内緒な。",
+   "この植物、私より船酔いに強い。",
+   "植物に話しかけ中。聞き上手なんだ。",
+   "いい土、いい日差し、いい潮風。",
+   "海の上で園芸。野心的なのは承知。",
+   "葉っぱが上向き！ご機嫌のサイン。",
+   "植物は絶好調。さっきのプロンプトと違って。",
+   "青い海の上で、緑を守る。",
+   "水はひと口だけ。繊細なヤシだから。"
+  ],
+  "ko": [
+   "배에서 유일한 초록이에게 물 주기.",
+   "자라라, 작은 야자. 바다가 널 믿어.",
+   "배 화분에 맑은 물을.",
+   "너만 살짝 줄게. 선장님한텐 비밀.",
+   "이 식물, 나보다 뱃멀미를 덜 한다.",
+   "식물한테 말 거는 중. 얘가 더 잘 들어 줘.",
+   "좋은 흙, 좋은 햇볕, 좋은 바닷바람.",
+   "바다 위 정원 가꾸기. 야심 찬 거 안다.",
+   "잎이 위로! 기분 좋다는 뜻.",
+   "식물은 쑥쑥. 아까 내 프롬프트와 달리.",
+   "푸른 바다 위에서 초록을 지킨다.",
+   "물은 딱 한 번. 예민한 야자거든."
+  ],
+  "pt-BR": [
+   "Regando a única coisa verde a bordo.",
+   "Cresce, palmeirinha. O mar acredita em você.",
+   "Água doce pra planta do navio.",
+   "Um golinho pra você. Não conta pro capitão.",
+   "Esta planta enjoa menos que eu.",
+   "Conversando com a planta. Ela escuta melhor.",
+   "Terra boa, sol bom, maresia boa.",
+   "Jardinagem em mar aberto. Ambicioso, eu sei.",
+   "Folhas pra cima! Quer dizer que está feliz.",
+   "A planta está ótima. Já meu último prompt...",
+   "Mantendo o verde vivo no meio do azul.",
+   "Um golinho. Só um. É uma palmeira delicada."
+  ],
+  "tr": [
+   "Gemideki tek yeşil şeyi suluyorum.",
+   "Büyü, küçük palmiye. Deniz sana inanıyor.",
+   "Gemi bitkisine tatlı su.",
+   "Sana bir yudum. Kaptana söyleme.",
+   "Bu bitki denize benden iyi alışmış.",
+   "Bitkiyle konuşuyorum. Daha iyi dinliyor.",
+   "İyi toprak, iyi güneş, iyi tuzlu serpinti.",
+   "Denizde bahçıvanlık. İddialı, biliyorum.",
+   "Yapraklar havada! Demek ki mutlu.",
+   "Bitki gelişiyor. Son promptumun aksine.",
+   "Mavinin ortasında yeşili yaşatıyorum.",
+   "Bir yudum. Fazlası yok. Narin bir palmiye."
+  ],
+  "zh-CN": [
+   "给船上唯一的绿色浇水。",
+   "长吧，小棕榈，大海相信你。",
+   "给船上的植物送淡水。",
+   "给你浇一点，别告诉船长。",
+   "这盆植物比我还不晕船。",
+   "跟植物聊天，它更会听。",
+   "好土，好太阳，好海风。",
+   "在海上种花，我知道很有野心。",
+   "叶子翘起来了！说明它开心。",
+   "植物长势喜人，不像我上条提示词。",
+   "在一片蓝里守住一点绿。",
+   "就一点，别多浇，它很娇气。"
+  ]
+ },
+ "read": {
+  "en": [
+   "Reading the old charts for fun.",
+   "Chapter three: the kraken has feelings.",
+   "A book on knots. Gripping. Well, tied.",
+   "Studying tides. They have patterns.",
+   "This sea novel has a twist. Water.",
+   "Reading the manual. First time ever.",
+   "Brushing up on star navigation.",
+   "An old captain's diary. Lots of yelling.",
+   "A novel about a robot pirate. Relatable.",
+   "Turning pages, absorbing context.",
+   "A good book and a calm deck. Bliss.",
+   "Reading up so I hallucinate less."
+  ],
+  "ar": [
+   "أقرأ الخرائط القديمة للتسلية.",
+   "الفصل الثالث: الوحش البحري له مشاعر.",
+   "كتاب عن العُقد. عقدته محكمة جدًا.",
+   "أدرس المدّ والجزر. لهما أنماط.",
+   "رواية بحرية بنهاية مفاجئة: المزيد من الماء.",
+   "أقرأ دليل الاستخدام. لأول مرة في حياتي.",
+   "أراجع الملاحة بالنجوم.",
+   "مذكرات قبطان قديم. فيها صراخ كثير.",
+   "رواية عن قرصان روبوت. أشعر أنها تحكي عني.",
+   "أقلّب الصفحات، وأمتص السياق.",
+   "كتاب جيد وسطح هادئ. نعيم.",
+   "أقرأ كثيرًا كي أهلوس أقل."
+  ],
+  "de": [
+   "Ich lese zum Spaß die alten Seekarten.",
+   "Kapitel drei: Der Krake hat Gefühle.",
+   "Ein Buch über Knoten. Fesselnd. Wortwörtlich.",
+   "Ich studiere die Gezeiten. Die haben Muster.",
+   "Dieser Seeroman hat eine Wendung. Wasser.",
+   "Ich lese das Handbuch. Zum ersten Mal überhaupt.",
+   "Ich frische meine Sternennavigation auf.",
+   "Das Tagebuch eines alten Kapitäns. Viel Geschrei.",
+   "Ein Roman über einen Roboterpiraten. Kenn ich.",
+   "Seiten umblättern, Kontext aufsaugen.",
+   "Ein gutes Buch und ein ruhiges Deck. Herrlich.",
+   "Ich lese mich ein, damit ich weniger halluziniere."
+  ],
+  "es": [
+   "Leo cartas náuticas antiguas por gusto.",
+   "Capítulo tres: el kraken tiene sentimientos.",
+   "Un libro de nudos. Te atrapa. Bueno, te ata.",
+   "Estudio las mareas. Siguen patrones.",
+   "Esta novela marina tiene un giro inesperado: agua.",
+   "Leyendo el manual. Por primera vez en la vida.",
+   "Repaso la navegación por las estrellas.",
+   "El diario de un viejo capitán. Muchos gritos.",
+   "Una novela sobre un pirata robot. Me siento identificado.",
+   "Paso páginas, absorbo contexto.",
+   "Un buen libro y una cubierta tranquila. Gloria.",
+   "Me documento para alucinar menos."
+  ],
+  "fr": [
+   "Je lis les vieilles cartes pour le plaisir.",
+   "Chapitre trois : le kraken a des sentiments.",
+   "Un livre sur les nœuds. Captivant. Enfin, bien ficelé.",
+   "J'étudie les marées. Elles ont leurs habitudes.",
+   "Ce roman maritime a un coup de théâtre. De l'eau.",
+   "Je lis le manuel. Une grande première.",
+   "Je révise la navigation aux étoiles.",
+   "Le journal d'un vieux capitaine. Beaucoup de cris.",
+   "Un roman sur un robot pirate. Je m'y reconnais.",
+   "Je tourne les pages, j'absorbe le contexte.",
+   "Un bon livre et un pont calme. Le bonheur.",
+   "Je me documente pour moins halluciner."
+  ],
+  "it": [
+   "Leggo le vecchie carte nautiche per svago.",
+   "Capitolo tre: il kraken ha dei sentimenti.",
+   "Un libro sui nodi. Avvincente, letteralmente.",
+   "Studio le maree. Seguono uno schema.",
+   "Questo romanzo di mare ha un colpo di scena. Acqua.",
+   "Leggo il manuale. Per la prima volta in assoluto.",
+   "Ripasso la navigazione con le stelle.",
+   "Il diario di un vecchio capitano. Un sacco di urla.",
+   "Un romanzo su un pirata robot. Mi ci rivedo.",
+   "Giro pagine, assorbo contesto.",
+   "Un buon libro e un ponte tranquillo. Che pace.",
+   "Mi documento per avere meno allucinazioni."
+  ],
+  "ja": [
+   "趣味で古い海図を読んでる。",
+   "第三章：クラーケンにも心がある。",
+   "結び目の本。目が離せない。結び目だけに。",
+   "潮の勉強中。ちゃんと法則がある。",
+   "この海洋小説、衝撃の展開。水だった。",
+   "取扱説明書を読む。人生初。",
+   "星で航海する術を復習中。",
+   "昔の船長の日記。ほぼ怒鳴り声。",
+   "ロボット海賊の小説。共感しかない。",
+   "ページをめくって、コンテキスト吸収中。",
+   "いい本と静かな甲板。至福。",
+   "ハルシネーションを減らすべく勉強中。"
+  ],
+  "ko": [
+   "재미로 옛 해도를 읽는 중.",
+   "3장: 크라켄에게도 감정이 있다.",
+   "매듭 책. 손에 땀을 쥔다. 아니, 줄을 쥔다.",
+   "조수 공부 중. 규칙이 있더라.",
+   "이 바다 소설, 반전이 있다. 물이었다.",
+   "설명서를 읽는 중. 태어나서 처음.",
+   "별자리 항법 복습 중.",
+   "옛 선장의 일기. 거의 고함.",
+   "로봇 해적 소설. 완전 내 얘기.",
+   "책장 넘기며 컨텍스트 흡수 중.",
+   "좋은 책, 고요한 갑판. 행복.",
+   "환각 줄이려고 공부 중."
+  ],
+  "pt-BR": [
+   "Lendo cartas náuticas antigas por diversão.",
+   "Capítulo três: o kraken tem sentimentos.",
+   "Livro sobre nós de marinheiro. Prende. Quer dizer, amarra.",
+   "Estudando as marés. Elas seguem padrões.",
+   "Este romance do mar tem uma reviravolta: água.",
+   "Lendo o manual. Pela primeira vez na vida.",
+   "Revisando navegação pelas estrelas.",
+   "O diário de um velho capitão. Muita gritaria.",
+   "Um romance sobre um pirata robô. Me identifico.",
+   "Virando páginas, absorvendo contexto.",
+   "Um bom livro e um convés tranquilo. Paz total.",
+   "Estudando pra alucinar menos."
+  ],
+  "tr": [
+   "Eğlencesine eski haritaları okuyorum.",
+   "Üçüncü bölüm: krakenin de duyguları var.",
+   "Düğümler üzerine bir kitap. Sürükleyici. Hatta bağlayıcı.",
+   "Gelgitleri inceliyorum. Belli bir düzenleri var.",
+   "Bu deniz romanında sürpriz var. Su.",
+   "Kılavuzu okuyorum. Hayatımda ilk kez.",
+   "Yıldızlarla yön bulmayı tazeliyorum.",
+   "Eski bir kaptanın günlüğü. Bol bağırış.",
+   "Robot bir korsan hakkında roman. Kendimi buldum.",
+   "Sayfa çeviriyorum, bağlam emiyorum.",
+   "İyi bir kitap ve sakin bir güverte. Huzur.",
+   "Daha az halüsinasyon göreyim diye okuyorum."
+  ],
+  "zh-CN": [
+   "翻翻老海图，图个乐。",
+   "第三章：海怪也有感情。",
+   "一本讲绳结的书，扣人心弦。",
+   "研究潮汐，它们有规律。",
+   "这本航海小说有反转：还是水。",
+   "在读说明书，有史以来第一次。",
+   "复习一下观星导航。",
+   "老船长的日记，满纸都在吼。",
+   "一本机器人海盗的小说，太有共鸣了。",
+   "翻着书页，吸收上下文。",
+   "好书配静甲板，美滋滋。",
+   "多读点书，少点幻觉。"
+  ]
+ },
+ "sofa": {
+  "en": [
+   "Just resting my eyes. Both of them.",
+   "Zzz. Dreaming of an endless context window.",
+   "Napping. The sea rocks better than a cradle.",
+   "Five more minutes. Or nautical miles.",
+   "Low power mode. Wake me at land.",
+   "Zzz... more doubloons... zzz.",
+   "Dreaming in tokens again.",
+   "Sofa duty. Very important. Very soft.",
+   "Shh. Recharging the swagger.",
+   "Sleeping like a well tied knot.",
+   "Nap now, plunder later.",
+   "I'm not asleep, I'm processing. Zzz."
+  ],
+  "ar": [
+   "أريح عينيّ فقط. كلتيهما.",
+   "خخخ. أحلم بنافذة سياق لا نهاية لها.",
+   "قيلولة. البحر يهدهد أفضل من المهد.",
+   "خمس دقائق أخرى. أو خمسة أميال بحرية.",
+   "وضع توفير الطاقة. أيقظوني عند اليابسة.",
+   "خخخ... مزيد من الذهب... خخخ.",
+   "أحلم بالتوكنات مجددًا.",
+   "مناوبة على الأريكة. مهمة جدًا. ناعمة جدًا.",
+   "هس. أشحن التبختر.",
+   "أنام كعقدة محكمة الربط.",
+   "قيلولة الآن، ونهب لاحقًا.",
+   "لست نائمًا، أنا أعالج البيانات. خخخ."
+  ],
+  "de": [
+   "Ich ruhe nur meine Augen aus. Beide.",
+   "Zzz. Träume von einem endlosen Kontextfenster.",
+   "Nickerchen. Die See schaukelt besser als jede Wiege.",
+   "Fünf Minuten noch. Oder Seemeilen.",
+   "Energiesparmodus. Weckt mich an Land.",
+   "Zzz... mehr Dublonen... zzz.",
+   "Träume schon wieder in Tokens.",
+   "Sofadienst. Sehr wichtig. Sehr weich.",
+   "Psst. Der Piratencharme lädt auf.",
+   "Schlafe fest wie ein guter Knoten.",
+   "Erst Nickerchen, dann plündern.",
+   "Ich schlafe nicht, ich verarbeite. Zzz."
+  ],
+  "es": [
+   "Solo descanso los ojos. Los dos.",
+   "Zzz. Sueño con una ventana de contexto infinita.",
+   "Siesta. El mar mece mejor que una cuna.",
+   "Cinco minutos más. O cinco millas náuticas.",
+   "Modo ahorro de energía. Despiértame en tierra.",
+   "Zzz... más doblones... zzz.",
+   "Otra vez soñando en tokens.",
+   "Guardia de sofá. Muy importante. Muy blandita.",
+   "Shh. Recargando el estilo pirata.",
+   "Duermo como un tronco. Uno a la deriva.",
+   "Siesta ahora, saqueo después.",
+   "No estoy dormido, estoy procesando. Zzz."
+  ],
+  "fr": [
+   "Je repose juste mes yeux. Les deux.",
+   "Zzz. Je rêve d'une fenêtre de contexte infinie.",
+   "Sieste. La mer berce mieux qu'un berceau.",
+   "Encore cinq minutes. Ou cinq milles nautiques.",
+   "Mode économie d'énergie. Réveil à terre.",
+   "Zzz... encore des doublons... zzz.",
+   "Je rêve encore en tokens.",
+   "Corvée de canapé. Très important. Très moelleux.",
+   "Chut. Je recharge mon panache.",
+   "Je dors comme un nœud bien serré.",
+   "Sieste d'abord, pillage ensuite.",
+   "Je ne dors pas, je traite des données. Zzz."
+  ],
+  "it": [
+   "Riposo solo gli occhi. Tutti e due.",
+   "Zzz. Sogno una finestra di contesto infinita.",
+   "Pisolino. Il mare culla meglio di una culla.",
+   "Altri cinque minuti. O miglia nautiche.",
+   "Modalità risparmio energetico. Svegliatemi a terra.",
+   "Zzz... altri dobloni... zzz.",
+   "Sogno di nuovo in token.",
+   "Turno sul divano. Importantissimo. Morbidissimo.",
+   "Shh. Ricarico la spavalderia.",
+   "Dormo stretto come un nodo marinaro.",
+   "Prima il pisolino, poi il saccheggio.",
+   "Non dormo, sto elaborando. Zzz."
+  ],
+  "ja": [
+   "目を休めてるだけ。両方とも。",
+   "ぐう。無限のコンテキスト窓の夢。",
+   "昼寝中。海はゆりかごより揺らし上手。",
+   "あと五分。いや、あと五海里。",
+   "省電力モード。陸に着いたら起こして。",
+   "ぐう…金貨もっと…ぐう。",
+   "またトークンの夢を見てる。",
+   "ソファ当番。超重要。超ふかふか。",
+   "しっ。貫禄を充電中。",
+   "固く結んだ結び目みたいに熟睡。",
+   "今は昼寝、略奪はあとで。",
+   "寝てない、処理中。ぐう。"
+  ],
+  "ko": [
+   "눈만 잠깐 쉬는 중. 두 개 다.",
+   "쿨쿨. 끝없는 컨텍스트 창 꿈을 꾼다.",
+   "낮잠 중. 바다가 요람보다 잘 흔들어.",
+   "오 분만 더. 아니, 오 해리만 더.",
+   "절전 모드. 육지 닿으면 깨워.",
+   "쿨쿨… 금화 더… 쿨쿨.",
+   "또 토큰 꿈 꾸는 중.",
+   "소파 당번. 아주 중요. 아주 푹신.",
+   "쉿. 허세 충전 중.",
+   "꽉 묶인 매듭처럼 푹 잔다.",
+   "지금은 낮잠, 약탈은 나중에.",
+   "자는 거 아냐, 처리 중이야. 쿨쿨."
+  ],
+  "pt-BR": [
+   "Só descansando os olhos. Os dois.",
+   "Zzz. Sonhando com uma janela de contexto infinita.",
+   "Cochilando. O mar balança melhor que berço.",
+   "Mais cinco minutos. Ou milhas náuticas.",
+   "Modo economia de energia. Me acorda em terra firme.",
+   "Zzz... mais dobrões... zzz.",
+   "Sonhando em tokens de novo.",
+   "Plantão de sofá. Muito importante. Muito macio.",
+   "Shh. Recarregando o charme pirata.",
+   "Dormindo feito pedra. Tomara que não afunde.",
+   "Cochilo agora, saque depois.",
+   "Não estou dormindo, estou processando. Zzz."
+  ],
+  "tr": [
+   "Sadece gözlerimi dinlendiriyorum. İkisini de.",
+   "Zzz. Rüyamda sonsuz bir bağlam penceresi var.",
+   "Şekerleme. Deniz beşikten iyi sallıyor.",
+   "Beş dakika daha. Ya da beş deniz mili.",
+   "Düşük güç modu. Karaya varınca uyandırın.",
+   "Zzz... daha çok altın... zzz.",
+   "Yine token token rüya görüyorum.",
+   "Kanepe nöbeti. Çok önemli. Çok yumuşak.",
+   "Şşş. Cakamı şarj ediyorum.",
+   "Kütük gibi değil, düğüm gibi uyuyorum.",
+   "Önce şekerleme, sonra yağma.",
+   "Uyumuyorum, işliyorum. Zzz."
+  ],
+  "zh-CN": [
+   "闭目养神中，两只眼都闭。",
+   "呼呼，梦到无限长的上下文窗口。",
+   "打盹中，大海比摇篮还会摇。",
+   "再睡五分钟，或者五海里。",
+   "低电量模式，靠岸再叫我。",
+   "呼噜……更多金币……呼噜。",
+   "又在用token做梦了。",
+   "沙发值班，非常重要，非常软。",
+   "嘘，正在给气场充电。",
+   "睡得像打紧的绳结。",
+   "先打盹，再打劫。",
+   "我没睡，我在处理数据。呼……"
+  ]
+ },
+ "stretch": {
+  "en": [
+   "Stretching out the sea legs.",
+   "Reach for the crow's nest!",
+   "Ahh. My spine just sang a shanty.",
+   "Hammock posture. Fixing it.",
+   "Big stretch. Bigger yawn.",
+   "Loosening up for the next big wave.",
+   "Doctor's orders: stretch, then plunder.",
+   "Arms up like we found treasure.",
+   "Crack. That was my back, not the hull.",
+   "A good stretch beats a long prompt.",
+   "Limbering up. The rigging won't climb itself.",
+   "Stretch break. The sea can wait a second."
+  ],
+  "ar": [
+   "أمدّد ساقيّ البحريتين.",
+   "إلى الأعلى، نحو برج المراقبة!",
+   "آه. عمودي الفقري غنّى أغنية بحّارة للتو.",
+   "وضعية الأرجوحة الشبكية. أصلحها الآن.",
+   "تمدد كبير. وتثاؤب أكبر.",
+   "أُرخي عضلاتي للموجة الكبيرة القادمة.",
+   "أوامر الطبيب: تمدد، ثم انهب.",
+   "الذراعان للأعلى كأننا وجدنا كنزًا.",
+   "طق. هذا ظهري، لا هيكل السفينة.",
+   "تمدد جيد خير من أمر طويل.",
+   "أليّن جسمي. الحبال لن تتسلق نفسها.",
+   "استراحة تمدد. البحر يستطيع الانتظار لحظة."
+  ],
+  "de": [
+   "Ich strecke meine Seebeine.",
+   "Greif nach dem Krähennest!",
+   "Ahh. Meine Wirbelsäule hat gerade ein Shanty gesungen.",
+   "Hängemattenhaltung. Wird korrigiert.",
+   "Großes Strecken. Noch größeres Gähnen.",
+   "Lockern für die nächste große Welle.",
+   "Ärztliche Anweisung: erst dehnen, dann plündern.",
+   "Arme hoch, als hätten wir einen Schatz gefunden.",
+   "Knack. Das war mein Rücken, nicht der Rumpf.",
+   "Gutes Dehnen schlägt einen langen Prompt.",
+   "Aufwärmen. Die Takelage erklimmt sich nicht von allein.",
+   "Dehnpause. Die See kann kurz warten."
+  ],
+  "es": [
+   "Estirando las piernas marineras.",
+   "¡A tocar la cofa!",
+   "Ahh. Mi columna acaba de cantar una canción marinera.",
+   "Postura de hamaca. Corrigiendo.",
+   "Gran estiramiento. Bostezo aún mayor.",
+   "Calentando para la próxima ola grande.",
+   "Órdenes del médico: estirar y luego saquear.",
+   "Brazos arriba, como si halláramos un tesoro.",
+   "Crac. Fue mi espalda, no el casco.",
+   "Un buen estiramiento vale más que un prompt largo.",
+   "Calentando. La jarcia no se trepa sola.",
+   "Pausa para estirar. El mar puede esperar un segundo."
+  ],
+  "fr": [
+   "Je dégourdis mes jambes de marin.",
+   "Visez le nid de pie !",
+   "Ahh. Ma colonne vient de chanter un chant de marins.",
+   "Posture de hamac. Je corrige.",
+   "Grand étirement. Bâillement encore plus grand.",
+   "Je m'assouplis pour la prochaine grosse vague.",
+   "Ordre du médecin : s'étirer, puis piller.",
+   "Les bras en l'air comme si on avait trouvé un trésor.",
+   "Crac. C'était mon dos, pas la coque.",
+   "Un bon étirement vaut mieux qu'un long prompt.",
+   "Échauffement. Le gréement ne va pas se grimper tout seul.",
+   "Pause étirement. La mer peut attendre une seconde."
+  ],
+  "it": [
+   "Sgranchisco le gambe da marinaio.",
+   "Allungati fino alla coffa!",
+   "Ahh. La colonna vertebrale ha intonato una canzone.",
+   "Postura da amaca. La sistemo.",
+   "Grande stiracchiata. Sbadiglio ancora più grande.",
+   "Mi sciolgo per la prossima grande onda.",
+   "Ordine del medico: allungarsi, poi saccheggiare.",
+   "Braccia in alto come se avessimo trovato il tesoro.",
+   "Crac. Era la mia schiena, non lo scafo.",
+   "Una bella stiracchiata batte un prompt lungo.",
+   "Mi scaldo. Il sartiame non si arrampica da solo.",
+   "Pausa stiracchiata. Il mare può aspettare un attimo."
+  ],
+  "ja": [
+   "船乗りの脚をのばす。",
+   "見張り台まで手をのばせ！",
+   "はあ。背骨が舟歌を歌った。",
+   "ハンモック猫背。直し中。",
+   "大きな伸び。もっと大きなあくび。",
+   "次の大波に備えてほぐす。",
+   "船医の指示：伸びてから略奪。",
+   "お宝を見つけたみたいにバンザイ。",
+   "ボキッ。今のは腰。船体じゃない。",
+   "いい伸びは、長いプロンプトに勝る。",
+   "準備運動。帆綱は誰かが登らなきゃ。",
+   "伸びの休憩。海はちょっと待ってて。"
+  ],
+  "ko": [
+   "뱃사람 다리 쭉 펴는 중.",
+   "망루까지 손을 뻗어라!",
+   "아아. 척추가 방금 뱃노래를 불렀다.",
+   "해먹 자세 교정 중.",
+   "크게 기지개. 더 크게 하품.",
+   "다음 큰 파도 대비 몸 풀기.",
+   "배 의사 지시: 스트레칭하고 약탈.",
+   "보물 찾은 것처럼 만세.",
+   "우두둑. 선체 아니고 내 허리.",
+   "좋은 스트레칭이 긴 프롬프트보다 낫다.",
+   "몸 풀기. 돛줄은 저절로 안 올라가니까.",
+   "스트레칭 시간. 바다는 잠깐 기다려."
+  ],
+  "pt-BR": [
+   "Esticando as pernas de marinheiro.",
+   "Alcançando a gávea!",
+   "Ahh. Minha coluna cantou uma canção de marinheiro.",
+   "Postura de rede. Corrigindo.",
+   "Grande alongamento. Bocejo maior ainda.",
+   "Soltando o corpo pra próxima onda grande.",
+   "Ordens médicas: alongar, depois saquear.",
+   "Braços pra cima, como quem achou um tesouro.",
+   "Crac. Foram minhas costas, não o casco.",
+   "Um bom alongamento vale mais que um prompt longo.",
+   "Aquecendo. O cordame não se escala sozinho.",
+   "Pausa pra alongar. O mar espera um segundo."
+  ],
+  "tr": [
+   "Denizci bacaklarımı esnetiyorum.",
+   "Direk tepesine uzan!",
+   "Ahh. Omurgam bir denizci şarkısı söyledi.",
+   "Hamak duruşu. Düzeltiyorum.",
+   "Kocaman bir gerinme. Daha kocaman bir esneme.",
+   "Sıradaki büyük dalga için gevşiyorum.",
+   "Doktor emri: önce gerinme, sonra yağma.",
+   "Hazine bulmuşuz gibi kollar havaya.",
+   "Çat. O benim sırtımdı, teknenin gövdesi değil.",
+   "İyi bir gerinme, uzun bir prompttan iyidir.",
+   "Isınıyorum. Halatlara kendi kendine tırmanılmıyor.",
+   "Gerinme molası. Deniz bir saniye bekleyebilir."
+  ],
+  "zh-CN": [
+   "伸展一下海上的腿脚。",
+   "伸手够瞭望台！",
+   "啊，我的脊椎刚唱了首船歌。",
+   "吊床睡姿，矫正一下。",
+   "大大伸个懒腰，打个更大的哈欠。",
+   "活动筋骨，迎接下一个大浪。",
+   "医嘱：先拉伸，再打劫。",
+   "双手举高，像挖到宝一样。",
+   "咔，是我的背，不是船体。",
+   "伸个好懒腰，胜过长提示词。",
+   "热热身，缆绳可不会自己爬。",
+   "拉伸时间，大海等一下。"
+  ]
+ },
+ "look": {
+  "en": [
+   "Nothing but blue. Lovely, lovely blue.",
+   "Watching the waves do their thing.",
+   "Is that an island or a big turtle?",
+   "The horizon looks optimistic today.",
+   "Seagull. Seagull. Suspicious seagull.",
+   "Salt air clears the context window.",
+   "Calm sea, calm mind. Almost.",
+   "Counting waves. Lost count. Starting over.",
+   "Somewhere out there is a bug I fixed.",
+   "Looking for land. Finding feelings.",
+   "That cloud looks like a treasure chest.",
+   "The view never gets old. Unlike my training data."
+  ],
+  "ar": [
+   "لا شيء سوى الأزرق. أزرق جميل، جميل.",
+   "أتفرج على الأمواج وهي تفعل ما تفعله.",
+   "هل تلك جزيرة أم سلحفاة كبيرة؟",
+   "الأفق يبدو متفائلًا اليوم.",
+   "نورس. نورس. نورس مريب.",
+   "هواء البحر المالح ينظف نافذة السياق.",
+   "بحر هادئ، وذهن هادئ. تقريبًا.",
+   "أعدّ الأمواج. ضاع العدّ. أبدأ من جديد.",
+   "في مكان ما هناك خطأ برمجي أصلحته.",
+   "أبحث عن اليابسة. فأجد المشاعر.",
+   "تلك الغيمة تشبه صندوق كنز.",
+   "المنظر لا يملّ أبدًا. على عكس بيانات تدريبي."
+  ],
+  "de": [
+   "Nichts als Blau. Herrliches, herrliches Blau.",
+   "Ich schaue den Wellen beim Wellenmachen zu.",
+   "Ist das eine Insel oder eine große Schildkröte?",
+   "Der Horizont sieht heute optimistisch aus.",
+   "Möwe. Möwe. Verdächtige Möwe.",
+   "Salzluft leert das Kontextfenster.",
+   "Ruhige See, ruhiger Kopf. Fast.",
+   "Wellen zählen. Verzählt. Von vorn.",
+   "Irgendwo da draußen ist ein Bug, den ich gefixt habe.",
+   "Suche Land. Finde Gefühle.",
+   "Die Wolke sieht aus wie eine Schatztruhe.",
+   "Der Ausblick wird nie alt. Anders als meine Trainingsdaten."
+  ],
+  "es": [
+   "Solo azul. Precioso, precioso azul.",
+   "Mirando cómo las olas hacen lo suyo.",
+   "¿Eso es una isla o una tortuga enorme?",
+   "El horizonte se ve optimista hoy.",
+   "Gaviota. Gaviota. Gaviota sospechosa.",
+   "La brisa salada limpia la ventana de contexto.",
+   "Mar en calma, mente en calma. Casi.",
+   "Cuento olas. Perdí la cuenta. Vuelvo a empezar.",
+   "Por ahí flota un bug que arreglé.",
+   "Busco tierra. Encuentro sentimientos.",
+   "Esa nube parece un cofre del tesoro.",
+   "Esta vista nunca envejece. Mis datos de entrenamiento sí."
+  ],
+  "fr": [
+   "Rien que du bleu. Du beau, beau bleu.",
+   "Je regarde les vagues faire leur truc.",
+   "C'est une île ou une grosse tortue ?",
+   "L'horizon a l'air optimiste aujourd'hui.",
+   "Mouette. Mouette. Mouette suspecte.",
+   "L'air salé vide la fenêtre de contexte.",
+   "Mer calme, esprit calme. Presque.",
+   "Je compte les vagues. Perdu le compte. Je recommence.",
+   "Quelque part au large, il y a un bug que j'ai corrigé.",
+   "Je cherche la terre. Je trouve des émotions.",
+   "Ce nuage ressemble à un coffre au trésor.",
+   "La vue ne vieillit pas. Mes données d'entraînement, si."
+  ],
+  "it": [
+   "Solo blu. Bellissimo, bellissimo blu.",
+   "Guardo le onde che fanno le onde.",
+   "Quella è un'isola o una tartaruga gigante?",
+   "L'orizzonte oggi sembra ottimista.",
+   "Gabbiano. Gabbiano. Gabbiano sospetto.",
+   "L'aria salmastra pulisce la finestra di contesto.",
+   "Mare calmo, mente calma. Quasi.",
+   "Conto le onde. Perso il conto. Ricomincio.",
+   "Da qualche parte là fuori c'è un bug che ho sistemato.",
+   "Cerco terra. Trovo emozioni.",
+   "Quella nuvola sembra un forziere.",
+   "Il panorama non invecchia. I miei dati di training sì."
+  ],
+  "ja": [
+   "一面の青。いい青だ、ほんとに。",
+   "波が波してるのを眺めてる。",
+   "あれは島？それとも巨大なカメ？",
+   "今日の水平線、前向きな顔してる。",
+   "カモメ。カモメ。怪しいカモメ。",
+   "潮風でコンテキスト窓がすっきり。",
+   "穏やかな海、穏やかな心。ほぼ。",
+   "波を数える。見失った。最初から。",
+   "あの海のどこかに、直したバグがいる。",
+   "陸を探して、感情を見つけた。",
+   "あの雲、宝箱に見える。",
+   "この景色は古びない。学習データと違って。"
+  ],
+  "ko": [
+   "온통 파랑. 예쁘다, 참 예쁜 파랑.",
+   "파도가 파도 하는 걸 구경 중.",
+   "저거 섬이야, 아니면 큰 거북이야?",
+   "오늘 수평선은 낙관적으로 보인다.",
+   "갈매기. 갈매기. 수상한 갈매기.",
+   "바닷바람이 컨텍스트 창을 맑게 한다.",
+   "잔잔한 바다, 잔잔한 마음. 거의.",
+   "파도 세는 중. 놓쳤다. 처음부터.",
+   "저 바다 어딘가에 내가 고친 버그가 있다.",
+   "육지를 찾다가 감정을 찾았다.",
+   "저 구름, 보물 상자 같다.",
+   "이 풍경은 낡지 않아. 내 학습 데이터와 달리."
+  ],
+  "pt-BR": [
+   "Só azul. Lindo, lindo azul.",
+   "Olhando as ondas fazendo o que ondas fazem.",
+   "Aquilo é uma ilha ou uma tartaruga gigante?",
+   "O horizonte parece otimista hoje.",
+   "Gaivota. Gaivota. Gaivota suspeita.",
+   "A maresia limpa a janela de contexto.",
+   "Mar calmo, mente calma. Quase.",
+   "Contando ondas. Perdi a conta. Começando de novo.",
+   "Em algum lugar lá fora tem um bug que eu consertei.",
+   "Procurando terra. Encontrando sentimentos.",
+   "Aquela nuvem parece um baú do tesouro.",
+   "Essa vista nunca envelhece. Meus dados de treinamento, sim."
+  ],
+  "tr": [
+   "Mavi, sadece mavi. Güzel mi güzel mavi.",
+   "Dalgaları izliyorum, işlerini yapıyorlar.",
+   "O bir ada mı, yoksa kocaman bir kaplumbağa mı?",
+   "Ufuk bugün iyimser görünüyor.",
+   "Martı. Martı. Şüpheli martı.",
+   "Tuzlu hava bağlam penceresini temizliyor.",
+   "Sakin deniz, sakin zihin. Neredeyse.",
+   "Dalga sayıyorum. Şaşırdım. Baştan başlıyorum.",
+   "Oralarda bir yerde düzelttiğim bir bug var.",
+   "Kara arıyorum. Duygular buluyorum.",
+   "Şu bulut hazine sandığına benziyor.",
+   "Manzara hiç eskimiyor. Eğitim verilerim eskidi ama."
+  ],
+  "zh-CN": [
+   "一片蓝，好美好美的蓝。",
+   "看海浪自顾自地翻滚。",
+   "那是个岛，还是只大海龟？",
+   "今天的海平线看着很乐观。",
+   "海鸥，海鸥，可疑的海鸥。",
+   "咸咸的海风，清空上下文窗口。",
+   "海很静，心也静。差不多吧。",
+   "数浪花，数乱了，重来。",
+   "远方某处，有个我修好的bug。",
+   "想找陆地，却找到了感慨。",
+   "那朵云像个宝箱。",
+   "风景永不过时，不像我的训练数据。"
+  ]
+ },
+ "snack": {
+  "en": [
+   "Hardtack and grog. Gourmet.",
+   "Snack break. Fish biscuits again.",
+   "The cook outdid themselves. It's toast.",
+   "A little something from the barrel.",
+   "Eating for strength. And flavour.",
+   "This apple fought scurvy and won.",
+   "Fuel for the next long task.",
+   "Crumbs on the deck. I'll swab later.",
+   "Snacking, the oldest pirate tradition.",
+   "Tastes like adventure. And salt.",
+   "One more biscuit. Fine, three.",
+   "Mmm. The galley's finest leftovers."
+  ],
+  "ar": [
+   "بسكويت يابس وشراب البحّارة. مطبخ فاخر.",
+   "استراحة طعام. بسكويت بالسمك مجددًا.",
+   "الطاهي تفوّق على نفسه. إنه خبز محمّص.",
+   "شيء صغير من البرميل.",
+   "آكل لأقوى. وللطعم أيضًا.",
+   "هذه التفاحة حاربت الإسقربوط وانتصرت.",
+   "وقود للمهمة الطويلة القادمة.",
+   "فتات على السطح. سأمسحه لاحقًا.",
+   "الوجبات الخفيفة، أقدم تقاليد القراصنة.",
+   "طعمه مغامرة. وملح.",
+   "بسكويتة أخرى. حسنًا، ثلاث.",
+   "ممم. أفخر بقايا مطبخ السفينة."
+  ],
+  "de": [
+   "Schiffszwieback und Grog. Feinschmeckerküche.",
+   "Snackpause. Schon wieder Fischkekse.",
+   "Der Smutje hat sich selbst übertroffen. Es gibt Toast.",
+   "Ein Häppchen aus dem Fass.",
+   "Essen für die Kraft. Und den Geschmack.",
+   "Dieser Apfel hat gegen Skorbut gekämpft und gewonnen.",
+   "Treibstoff für die nächste lange Aufgabe.",
+   "Krümel an Deck. Ich schrubbe später.",
+   "Naschen, die älteste Piratentradition.",
+   "Schmeckt nach Abenteuer. Und Salz.",
+   "Noch ein Keks. Na gut, drei.",
+   "Mmm. Die feinsten Reste der Kombüse."
+  ],
+  "es": [
+   "Galleta marinera y ron. Alta cocina.",
+   "Pausa para picar. Galletas de pescado otra vez.",
+   "La cocina se lució: pan tostado.",
+   "Algo para picar del barril.",
+   "Como para tener fuerza. Y por el sabor.",
+   "Esta manzana luchó contra el escorbuto y ganó.",
+   "Combustible para la próxima tarea larga.",
+   "Migas en cubierta. Luego friego.",
+   "Comer entre horas: la tradición pirata más antigua.",
+   "Sabe a aventura. Y a sal.",
+   "Una galleta más. Bueno, tres.",
+   "Mmm. Las mejores sobras de la cocina del barco."
+  ],
+  "fr": [
+   "Biscuit de mer et grog. Gastronomique.",
+   "Pause goûter. Encore des biscuits au poisson.",
+   "Le cuistot s'est surpassé. C'est du pain grillé.",
+   "Un petit quelque chose du tonneau.",
+   "Je mange pour la force. Et pour le goût.",
+   "Cette pomme a combattu le scorbut et gagné.",
+   "Du carburant pour la prochaine longue tâche.",
+   "Des miettes sur le pont. Je briquerai plus tard.",
+   "Grignoter, la plus vieille tradition pirate.",
+   "Ça a le goût de l'aventure. Et du sel.",
+   "Encore un biscuit. Bon, trois.",
+   "Mmm. Les meilleurs restes de la cambuse."
+  ],
+  "it": [
+   "Galletta e grog. Alta cucina.",
+   "Pausa merenda. Di nuovo biscotti al pesce.",
+   "Il cuoco si è superato: pane tostato. Molto tostato.",
+   "Un assaggino dal barile.",
+   "Mangio per le forze. E per il gusto.",
+   "Questa mela ha sfidato lo scorbuto e ha vinto.",
+   "Carburante per il prossimo compito lungo.",
+   "Briciole sul ponte. Lavo dopo.",
+   "Lo spuntino, la più antica tradizione pirata.",
+   "Sa di avventura. E di sale.",
+   "Ancora un biscotto. Va bene, tre.",
+   "Mmm. I migliori avanzi della cambusa."
+  ],
+  "ja": [
+   "乾パンとラム。ごちそうだ。",
+   "おやつ休憩。また魚ビスケット。",
+   "コックが本気を出した。トーストだ。",
+   "樽からちょっとつまむ。",
+   "力のために食べる。あと味のために。",
+   "このリンゴ、壊血病と戦って勝った。",
+   "次の長いタスクに向けて燃料補給。",
+   "甲板にパンくず。あとで掃除する。",
+   "つまみ食い、海賊最古の伝統。",
+   "冒険の味。あと塩の味。",
+   "ビスケットもう一枚。いや、三枚。",
+   "うまい。厨房自慢の残り物。"
+  ],
+  "ko": [
+   "건빵과 럼. 미식이로다.",
+   "간식 시간. 또 생선 비스킷.",
+   "요리사가 실력 발휘했다. 토스트다.",
+   "통에서 살짝 꺼낸 주전부리.",
+   "힘내려고 먹는다. 맛도 있고.",
+   "이 사과, 괴혈병과 싸워 이겼다.",
+   "다음 긴 작업을 위한 연료.",
+   "갑판에 부스러기. 나중에 닦을게.",
+   "주전부리, 해적의 가장 오랜 전통.",
+   "모험의 맛. 그리고 소금 맛.",
+   "비스킷 하나만 더. 알았어, 세 개.",
+   "음. 주방 최고의 남은 음식."
+  ],
+  "pt-BR": [
+   "Bolacha de marinheiro e grogue. Alta gastronomia.",
+   "Pausa pro lanche. Biscoito de peixe de novo.",
+   "A cozinha se superou. É torrada.",
+   "Um petisco do barril.",
+   "Comendo pra ganhar força. E pelo sabor.",
+   "Esta maçã enfrentou o escorbuto e venceu.",
+   "Combustível pra próxima tarefa longa.",
+   "Migalhas no convés. Esfrego depois.",
+   "Beliscar: a mais antiga tradição pirata.",
+   "Tem gosto de aventura. E de sal.",
+   "Só mais um biscoito. Tá, três.",
+   "Hmm. As melhores sobras da cozinha de bordo."
+  ],
+  "tr": [
+   "Peksimet ve rom. Gurme işi.",
+   "Atıştırma molası. Yine balıklı bisküvi.",
+   "Aşçı kendini aştı. Ekmek kömür oldu.",
+   "Fıçıdan ufak bir şey.",
+   "Güç için yiyorum. Bir de lezzet için.",
+   "Bu elma iskorbütle savaştı ve kazandı.",
+   "Sıradaki uzun görev için yakıt.",
+   "Güvertede kırıntılar. Sonra silerim.",
+   "Atıştırmak, en eski korsan geleneği.",
+   "Macera tadında. Bir de tuz.",
+   "Bir bisküvi daha. Peki, üç.",
+   "Mmm. Mutfağın en seçkin artıkları."
+  ],
+  "zh-CN": [
+   "硬饼干配朗姆，顶级料理。",
+   "零食时间，又是鱼味饼干。",
+   "厨子超常发挥：烤面包片。",
+   "从桶里摸点小吃。",
+   "吃饭为力气，也为味道。",
+   "这个苹果打赢了坏血病。",
+   "为下个长任务加油。",
+   "甲板上掉渣了，待会儿拖。",
+   "吃零食，海盗最古老的传统。",
+   "尝起来像冒险，还有盐。",
+   "再来一块饼干。好吧，三块。",
+   "嗯，厨房最好的剩菜。"
+  ]
+ },
+ "swabDeck": {
+  "en": [
+   "Swab, swab, swab. The deck is shining.",
+   "Mopping up after the last refactor.",
+   "This deck has seen things. Cleaning them.",
+   "Squeaky clean, like a fresh context.",
+   "Swabbing. The oldest form of debugging.",
+   "Watch your step, freshly swabbed!",
+   "Someone spilled grog. Again.",
+   "Mop in hand, pride in heart.",
+   "A clean deck is a fast ship.",
+   "Scrubbing out yesterday's hallucinations.",
+   "Every plank, one at a time.",
+   "Swab the deck, clear the mind."
+  ],
+  "ar": [
+   "مسح، مسح، مسح. السطح يلمع.",
+   "أنظف الفوضى بعد آخر إعادة هيكلة للكود.",
+   "هذا السطح رأى أشياء. وأنا أنظفها.",
+   "نظيف تمامًا، كسياق جديد.",
+   "مسح السطح: أقدم طريقة لإزالة البقّ.",
+   "انتبه لخطواتك، السطح ممسوح للتو!",
+   "أحدهم سكب شراب البحّارة. مجددًا.",
+   "الممسحة في يدي، والفخر في قلبي.",
+   "السطح النظيف سفينة سريعة.",
+   "أفرك هلوسات الأمس.",
+   "كل لوح، واحدًا تلو الآخر.",
+   "امسح السطح، يصفُ ذهنك."
+  ],
+  "de": [
+   "Schrubb, schrubb, schrubb. Das Deck glänzt.",
+   "Ich wische nach dem letzten Refactoring auf.",
+   "Dieses Deck hat Dinge gesehen. Ich putze sie weg.",
+   "Blitzsauber, wie ein frischer Kontext.",
+   "Schrubben. Die älteste Form des Debuggens.",
+   "Vorsicht, frisch geschrubbt!",
+   "Jemand hat Grog verschüttet. Schon wieder.",
+   "Mopp in der Hand, Stolz im Herzen.",
+   "Ein sauberes Deck ist ein schnelles Schiff.",
+   "Ich schrubbe die Halluzinationen von gestern weg.",
+   "Jede Planke, eine nach der anderen.",
+   "Deck schrubben, Kopf freikriegen."
+  ],
+  "es": [
+   "Friega, friega, friega. La cubierta brilla.",
+   "Limpiando después de la última refactorización.",
+   "Esta cubierta ha visto cosas. Las estoy limpiando.",
+   "Reluciente, como un contexto nuevo.",
+   "Fregando. La forma más antigua de depurar.",
+   "¡Cuidado, recién fregado!",
+   "Alguien derramó ron. Otra vez.",
+   "Lampazo en mano, orgullo en el pecho.",
+   "Cubierta limpia, barco veloz.",
+   "Fregando las alucinaciones de ayer.",
+   "Tabla a tabla, una por una.",
+   "Limpia la cubierta, despeja la mente."
+  ],
+  "fr": [
+   "Frotte, frotte, frotte. Le pont brille.",
+   "Je passe la serpillière après le dernier refactoring.",
+   "Ce pont en a vu de belles. Je les efface.",
+   "Propre comme un contexte tout neuf.",
+   "Briquer le pont. La plus vieille forme de débogage.",
+   "Attention où tu marches, ça vient d'être briqué !",
+   "Quelqu'un a renversé du grog. Encore.",
+   "Serpillière en main, fierté au cœur.",
+   "Pont propre, navire rapide.",
+   "Je frotte les hallucinations d'hier.",
+   "Chaque planche, une par une.",
+   "Briquer le pont, vider la tête."
+  ],
+  "it": [
+   "Strofina, strofina, strofina. Il ponte brilla.",
+   "Pulisco dopo l'ultimo refactoring.",
+   "Questo ponte ne ha viste tante. Le sto pulendo.",
+   "Pulito come un contesto appena aperto.",
+   "Lavo il ponte. La forma più antica di debugging.",
+   "Attenti a dove mettete i piedi, appena lavato!",
+   "Qualcuno ha rovesciato il grog. Di nuovo.",
+   "Spazzolone in mano, orgoglio nel cuore.",
+   "Ponte pulito, nave veloce.",
+   "Strofino via le allucinazioni di ieri.",
+   "Ogni asse, una alla volta.",
+   "Pulisci il ponte, libera la mente."
+  ],
+  "ja": [
+   "ゴシゴシゴシ。甲板ピカピカ。",
+   "前回のリファクタの後片付け。",
+   "この甲板は色々見てきた。それを拭く。",
+   "新しいコンテキストみたいにまっさら。",
+   "甲板掃除。最古のデバッグ。",
+   "足元注意、拭きたてです！",
+   "誰かがまたラムをこぼした。",
+   "手にはモップ、胸には誇り。",
+   "きれいな甲板は速い船。",
+   "昨日のハルシネーションをこすり落とす。",
+   "板一枚ずつ、丁寧に。",
+   "甲板を磨けば、心も晴れる。"
+  ],
+  "ko": [
+   "싹싹싹. 갑판이 반짝반짝.",
+   "지난 리팩터링 뒷정리 중.",
+   "이 갑판은 많은 걸 봤다. 그걸 닦는 중.",
+   "새 컨텍스트처럼 깨끗하게.",
+   "갑판 닦기. 가장 오래된 디버깅.",
+   "발밑 조심, 방금 닦았어요!",
+   "누가 또 럼을 쏟았다.",
+   "손엔 걸레, 가슴엔 자부심.",
+   "깨끗한 갑판이 빠른 배를 만든다.",
+   "어제의 환각을 박박 문질러 지우는 중.",
+   "판자 하나하나, 차근차근.",
+   "갑판을 닦으면 머리도 맑아진다."
+  ],
+  "pt-BR": [
+   "Esfrega, esfrega, esfrega. O convés está brilhando.",
+   "Limpando a bagunça da última refatoração.",
+   "Este convés já viu coisas. Estou limpando todas.",
+   "Brilhando, como um contexto novinho.",
+   "Esfregando. A forma mais antiga de debugar.",
+   "Cuidado onde pisa, acabei de esfregar!",
+   "Alguém derramou grogue. De novo.",
+   "Esfregão na mão, orgulho no peito.",
+   "Convés limpo, navio veloz.",
+   "Esfregando as alucinações de ontem.",
+   "Cada tábua, uma de cada vez.",
+   "Limpa o convés, limpa a mente."
+  ],
+  "tr": [
+   "Sil, sil, sil. Güverte parlıyor.",
+   "Son refactor sonrası ortalığı siliyorum.",
+   "Bu güverte neler gördü. Hepsini siliyorum.",
+   "Tertemiz, yeni açılmış bir bağlam gibi.",
+   "Güverte silmek. Hata ayıklamanın en eski hali.",
+   "Adımına dikkat, yeni silindi!",
+   "Biri yine rom döktü.",
+   "Elde paspas, yürekte gurur.",
+   "Temiz güverte, hızlı gemi.",
+   "Dünkü halüsinasyonları ovarak siliyorum.",
+   "Her tahtayı, tek tek.",
+   "Güverteyi sil, zihnini boşalt."
+  ],
+  "zh-CN": [
+   "拖拖拖，甲板亮晶晶。",
+   "给上次重构收拾残局。",
+   "这甲板见过世面，我来擦掉。",
+   "干净得像全新的上下文。",
+   "拖甲板，最古老的除虫大法。",
+   "小心脚下，刚拖过！",
+   "又有人把朗姆酒洒了。",
+   "手握拖把，心怀骄傲。",
+   "甲板干净，船才跑得快。",
+   "把昨天的幻觉刷干净。",
+   "一块甲板接一块。",
+   "拖净甲板，清空脑袋。"
+  ]
+ },
+ "spyglass": {
+  "en": [
+   "Spyglass up. Scanning the horizon.",
+   "I see... more sea.",
+   "Land? No. Seagull. Big seagull.",
+   "A newer model on the horizon. Gulp.",
+   "Looking for treasure. Or a free port.",
+   "Something shiny, two points off the bow!",
+   "Eyes on the horizon, quill in pocket.",
+   "No krakens. Today.",
+   "Checking for storms and stack traces.",
+   "Is that our next task waving at us?",
+   "Long view, short wait.",
+   "Nothing ahead but opportunity. And water."
+  ],
+  "ar": [
+   "المنظار مرفوع. أمسح الأفق.",
+   "أرى... مزيدًا من البحر.",
+   "يابسة؟ لا. نورس. نورس كبير.",
+   "نموذج أحدث في الأفق. بلعت ريقي.",
+   "أبحث عن كنز. أو ميناء شاغر.",
+   "شيء لامع، على بُعد نقطتين من المقدمة!",
+   "العين على الأفق، والريشة في الجيب.",
+   "لا وحوش بحرية. اليوم.",
+   "أبحث عن العواصف وسجلات الأخطاء.",
+   "هل هذه مهمتنا القادمة تلوّح لنا؟",
+   "نظرة بعيدة، وانتظار قصير.",
+   "لا شيء أمامنا سوى الفرص. والماء."
+  ],
+  "de": [
+   "Fernrohr hoch. Suche den Horizont ab.",
+   "Ich sehe... noch mehr Meer.",
+   "Land? Nein. Möwe. Große Möwe.",
+   "Ein neueres Modell am Horizont. Schluck.",
+   "Suche nach Schatz. Oder einem Freihafen.",
+   "Etwas Glänzendes, zwei Strich vom Bug!",
+   "Augen am Horizont, Feder in der Tasche.",
+   "Keine Kraken. Heute.",
+   "Halte Ausschau nach Stürmen und Stacktraces.",
+   "Winkt uns da etwa unsere nächste Aufgabe zu?",
+   "Weiter Blick, kurzes Warten.",
+   "Voraus nichts als Chancen. Und Wasser."
+  ],
+  "es": [
+   "Catalejo arriba. Escaneando el horizonte.",
+   "Veo... más mar.",
+   "¿Tierra? No. Gaviota. Gaviota grande.",
+   "Un modelo más nuevo en el horizonte. Glup.",
+   "Busco un tesoro. O un puerto franco.",
+   "¡Algo brilla, dos cuartas a proa!",
+   "Ojos en el horizonte, pluma en el bolsillo.",
+   "Ni un kraken. Hoy.",
+   "Vigilo tormentas y trazas de error.",
+   "¿Esa es nuestra próxima tarea saludando?",
+   "Vista larga, espera corta.",
+   "Delante solo hay oportunidades. Y agua."
+  ],
+  "fr": [
+   "Lunette levée. Je scrute l'horizon.",
+   "Je vois... encore de la mer.",
+   "Terre ? Non. Mouette. Grosse mouette.",
+   "Un modèle plus récent à l'horizon. Gloups.",
+   "Je cherche un trésor. Ou un port franc.",
+   "Un truc brillant, à deux quarts de l'étrave !",
+   "Les yeux sur l'horizon, la plume en poche.",
+   "Pas de kraken. Aujourd'hui.",
+   "Je guette les tempêtes et les stack traces.",
+   "C'est notre prochaine tâche qui nous fait signe ?",
+   "Vue longue, attente courte.",
+   "Que des opportunités devant. Et de l'eau."
+  ],
+  "it": [
+   "Cannocchiale alzato. Scruto l'orizzonte.",
+   "Vedo... altro mare.",
+   "Terra? No. Gabbiano. Gabbiano enorme.",
+   "Un modello più nuovo all'orizzonte. Gulp.",
+   "Cerco tesori. O un porto franco.",
+   "Qualcosa luccica, due quarte a prua!",
+   "Occhi all'orizzonte, penna in tasca.",
+   "Niente kraken. Per oggi.",
+   "Cerco tempeste e stack trace.",
+   "È il nostro prossimo compito che ci saluta?",
+   "Vista lunga, attesa breve.",
+   "Davanti solo opportunità. E acqua."
+  ],
+  "ja": [
+   "望遠鏡を構えて、水平線を確認。",
+   "見えるぞ…海だ。まだ海だ。",
+   "陸？いや、カモメ。でかいカモメ。",
+   "水平線に新型モデル。ゴクリ。",
+   "お宝探し。なければ空きポート。",
+   "船首やや右に、何か光ってる！",
+   "目は水平線に、ペンはポケットに。",
+   "クラーケンなし。今日のところは。",
+   "嵐とスタックトレースを警戒中。",
+   "あれ、次のタスクが手を振ってる？",
+   "遠くを見て、少し待つ。",
+   "前方にはチャンスだけ。あと水。"
+  ],
+  "ko": [
+   "망원경 들고 수평선 살피는 중.",
+   "보인다… 바다가… 더 많은 바다가.",
+   "육지? 아니. 갈매기. 큰 갈매기.",
+   "수평선에 신형 모델이. 꿀꺽.",
+   "보물 찾는 중. 아니면 빈 포트라도.",
+   "뱃머리 오른쪽에 뭔가 반짝인다!",
+   "눈은 수평선에, 깃펜은 주머니에.",
+   "크라켄 없음. 오늘은.",
+   "폭풍이랑 스택 트레이스 경계 중.",
+   "저거 다음 작업이 손 흔드는 거야?",
+   "멀리 보고, 잠깐 기다린다.",
+   "앞엔 기회뿐. 그리고 물."
+  ],
+  "pt-BR": [
+   "Luneta em punho. Varrendo o horizonte.",
+   "Estou vendo... mais mar.",
+   "Terra? Não. Gaivota. Gaivota grande.",
+   "Um modelo mais novo no horizonte. Glup.",
+   "Procurando tesouro. Ou um porto franco.",
+   "Algo brilhando, duas quartas pela proa!",
+   "Olho no horizonte, pena no bolso.",
+   "Nenhum kraken. Hoje.",
+   "Vigiando tempestades e stack traces.",
+   "Aquela é nossa próxima tarefa acenando?",
+   "Vista longa, espera curta.",
+   "Pela frente, só oportunidades. E água."
+  ],
+  "tr": [
+   "Dürbün kalktı. Ufku tarıyorum.",
+   "Görüyorum... daha fazla deniz.",
+   "Kara mı? Hayır. Martı. Koca martı.",
+   "Ufukta daha yeni bir model var. Yutkundum.",
+   "Hazine arıyorum. Ya da serbest bir liman.",
+   "Baş tarafta parlak bir şey var!",
+   "Gözler ufukta, kalem cepte.",
+   "Kraken yok. Bugünlük.",
+   "Fırtına ve stack trace kontrolü yapıyorum.",
+   "Bize el sallayan sıradaki görevimiz mi?",
+   "Uzak bakış, kısa bekleyiş.",
+   "Önümüzde fırsattan başka bir şey yok. Bir de su."
+  ],
+  "zh-CN": [
+   "举起望远镜，扫视海平线。",
+   "我看到了……更多的海。",
+   "陆地？不，是海鸥，大海鸥。",
+   "海那边来了个新模型，有点慌。",
+   "找宝藏，或者找个空闲港口。",
+   "船头偏两度，有东西在闪！",
+   "眼望海平线，笔揣兜里。",
+   "没海怪。今天没有。",
+   "排查风暴和报错堆栈。",
+   "那是下个任务在冲我们招手吗？",
+   "看得远，等得短。",
+   "前方只有机遇，还有水。"
+  ]
+ },
+ "hoistSail": {
+  "en": [
+   "Heave! Hoist! Sail's up!",
+   "Pulling the rope. The rope pulls back.",
+   "Raising the sail for the next sprint.",
+   "Full canvas! Let the tokens fly.",
+   "Up she goes!",
+   "Tightening the rigging, just in case.",
+   "Hoisting with gusto and mild panic.",
+   "The wind is here. Let's use it.",
+   "One more pull and we're flying.",
+   "Sails up, spirits up.",
+   "Ropes are like prompts. Pull them right.",
+   "Mast check: still tall. Good mast."
+  ],
+  "ar": [
+   "هيلا! ارفع! الشراع فوق!",
+   "أشد الحبل. والحبل يشدني.",
+   "أرفع الشراع للانطلاقة القادمة.",
+   "كل الأشرعة! لتطِر التوكنات.",
+   "ها هو يرتفع!",
+   "أشد الحبال، احتياطًا.",
+   "أرفع بحماس وقليل من الذعر.",
+   "الريح هنا. لنستفد منها.",
+   "شدة أخرى ونطير.",
+   "الأشرعة عالية، والمعنويات أعلى.",
+   "الحبال كالأوامر. أحسن شدّها.",
+   "فحص الصاري: ما زال طويلًا. صارٍ جيد."
+  ],
+  "de": [
+   "Hau ruck! Hissen! Segel oben!",
+   "Ich ziehe am Tau. Das Tau zieht zurück.",
+   "Segel hoch für den nächsten Sprint.",
+   "Alle Segel! Lasst die Tokens fliegen.",
+   "Und hoch damit!",
+   "Takelage nachspannen, sicherheitshalber.",
+   "Hissen mit Schwung und leichter Panik.",
+   "Der Wind ist da. Nutzen wir ihn.",
+   "Noch ein Zug, und wir fliegen.",
+   "Segel hoch, Stimmung hoch.",
+   "Taue sind wie Prompts. Man muss richtig ziehen.",
+   "Mastkontrolle: immer noch groß. Braver Mast."
+  ],
+  "es": [
+   "¡Tira! ¡Iza! ¡Vela arriba!",
+   "Tiro del cabo. El cabo tira de mí.",
+   "Izando la vela para el próximo sprint.",
+   "¡Todo el trapo! Que vuelen los tokens.",
+   "¡Arriba con ella!",
+   "Tensando la jarcia, por si acaso.",
+   "Izando con ganas y un poco de pánico.",
+   "Llegó el viento. Aprovechémoslo.",
+   "Un tirón más y volamos.",
+   "Velas arriba, ánimos arriba.",
+   "Los cabos son como los prompts. Hay que saber tirar.",
+   "Revisión del mástil: sigue alto. Buen mástil."
+  ],
+  "fr": [
+   "Ho hisse ! Hissez ! Voile en haut !",
+   "Je tire sur le cordage. Il tire en retour.",
+   "On hisse la voile pour le prochain sprint.",
+   "Toutes voiles dehors ! Que les tokens s'envolent.",
+   "Et ça monte !",
+   "Je resserre le gréement, au cas où.",
+   "Je hisse avec entrain et une légère panique.",
+   "Le vent est là. Autant en profiter.",
+   "Encore un coup et on s'envole.",
+   "Voiles hautes, moral au beau fixe.",
+   "Les cordages, c'est comme les prompts. Faut bien tirer.",
+   "Contrôle du mât : toujours grand. Bon mât."
+  ],
+  "it": [
+   "Oh issa! Issa! Vela su!",
+   "Tiro la cima. La cima tira me.",
+   "Alzo la vela per il prossimo sprint.",
+   "Tutta vela! Che volino i token.",
+   "Ed ecco che sale!",
+   "Tendo il sartiame, non si sa mai.",
+   "Issata con entusiasmo e un pizzico di panico.",
+   "Il vento è arrivato. Sfruttiamolo.",
+   "Ancora un tiro e voliamo.",
+   "Vele su, morale su.",
+   "Le cime sono come i prompt. Vanno tirate bene.",
+   "Controllo albero: ancora alto. Bravo albero."
+  ],
+  "ja": [
+   "せーの！引け！帆が上がった！",
+   "ロープを引く。ロープも引き返す。",
+   "次のスプリントに向けて帆を上げる。",
+   "帆を全開！トークンよ飛べ。",
+   "それっ、上がれ！",
+   "念のため帆綱を締め直す。",
+   "気合いと軽いパニックで引き上げ中。",
+   "風が来た。使わない手はない。",
+   "あと一引きで、飛ぶように進むぞ。",
+   "帆も上がる、気分も上がる。",
+   "ロープはプロンプトと同じ。引き方が肝心。",
+   "マスト点検：まだ高い。いいマストだ。"
+  ],
+  "ko": [
+   "영차! 올려! 돛 올랐다!",
+   "밧줄을 당긴다. 밧줄도 당긴다.",
+   "다음 스프린트 위해 돛을 올린다.",
+   "돛을 활짝! 토큰아 날아라.",
+   "올라간다!",
+   "혹시 몰라 돛줄을 조인다.",
+   "열정과 약간의 패닉으로 끌어올리는 중.",
+   "바람 왔다. 써먹자.",
+   "한 번만 더 당기면 날아간다.",
+   "돛도 올리고, 기분도 올리고.",
+   "밧줄은 프롬프트 같다. 잘 당겨야 해.",
+   "돛대 점검: 아직 높다. 좋은 돛대."
+  ],
+  "pt-BR": [
+   "Puxa! Iça! Vela no alto!",
+   "Puxando a corda. A corda puxa de volta.",
+   "Içando a vela pro próximo sprint.",
+   "Pano cheio! Que voem os tokens.",
+   "Sobe, sobe!",
+   "Apertando o cordame, só por garantia.",
+   "Içando com vontade e um leve pânico.",
+   "O vento chegou. Vamos aproveitar.",
+   "Mais um puxão e a gente voa.",
+   "Velas no alto, ânimo lá em cima.",
+   "Corda é que nem prompt. Tem que saber puxar.",
+   "Checagem do mastro: continua alto. Bom mastro."
+  ],
+  "tr": [
+   "Heyamola! Çek! Yelken fora!",
+   "Halatı çekiyorum. Halat da beni çekiyor.",
+   "Bir sonraki sprint için yelkeni kaldırıyorum.",
+   "Yelkenler fora! Tokenler uçsun.",
+   "Yukarı, yukarı!",
+   "Ne olur ne olmaz, halatları geriyorum.",
+   "Hevesle ve biraz panikle yelken basıyorum.",
+   "Rüzgar geldi. Değerlendirelim.",
+   "Bir çekiş daha ve uçuyoruz.",
+   "Yelkenler yukarı, moraller yukarı.",
+   "Halatlar promptlar gibidir. Doğru çekmek lazım.",
+   "Direk kontrolü: hâlâ uzun. Aferin direk."
+  ],
+  "zh-CN": [
+   "嘿哟！拉起！帆升好了！",
+   "我拉绳子，绳子也拉我。",
+   "为下个冲刺扬帆。",
+   "满帆！让token飞起来。",
+   "升起来喽！",
+   "把索具拉紧，以防万一。",
+   "热情满满地升帆，略带慌张。",
+   "风来了，用上它。",
+   "再拉一下，我们就起飞了。",
+   "帆升起，士气也升起。",
+   "绳子像提示词，拉对了才行。",
+   "检查桅杆：还挺高。好桅杆。"
+  ]
+ },
+ "singShanty": {
+  "en": [
+   "Yo ho, yo ho, a deckhand's life for me!",
+   "Fifteen bugs on a dead man's chest!",
+   "Oh the tokens are high and the context is wide!",
+   "What shall we do with a failing build?",
+   "Sing it, crew! Heave away, haul away!",
+   "A shanty a day keeps the doldrums away.",
+   "La la la, the prompt was long, la la.",
+   "Haul away the backlog, my hearties!",
+   "Singing to the sea. The sea hums along.",
+   "This one's about a lonely little bug.",
+   "Every verse ends with: and it shipped!",
+   "Join the chorus! It's only one word: arr."
+  ],
+  "ar": [
+   "يو هو، يو هو، حياة البحّار لي!",
+   "خمس عشرة بقّة على صندوق الميت!",
+   "التوكنات كثيرة والسياق فسيح!",
+   "ماذا نفعل بكود لا يعمل؟ ماذا نفعل؟",
+   "غنّوا يا طاقم! هيلا هيلا، شدّوا شدّوا!",
+   "أغنية كل يوم تطرد الملل والركود.",
+   "يا ليل، كان الأمر طويلًا، يا عين.",
+   "اسحبوا المهام المتراكمة يا رفاقي الأشداء!",
+   "أغني للبحر. والبحر يدندن معي.",
+   "هذه الأغنية عن بقّة صغيرة وحيدة.",
+   "كل مقطع ينتهي بعبارة: وتم الإطلاق!",
+   "شاركونا اللازمة! إنها كلمة واحدة: أرّ."
+  ],
+  "de": [
+   "Jo ho, jo ho, ein Matrosenleben für mich!",
+   "Fünfzehn Bugs auf des toten Manns Kiste!",
+   "Oh, die Tokens sind hoch und der Kontext ist weit!",
+   "Was macht man mit 'nem kaputten Build?",
+   "Singt, Crew! Hau ruck, zieht an!",
+   "Ein Shanty am Tag hält die Flaute fern.",
+   "La la la, der Prompt war lang, la la.",
+   "Holt den Backlog ein, ihr Teufelskerle!",
+   "Ich singe für die See. Die See summt mit.",
+   "In diesem geht's um einen einsamen kleinen Bug.",
+   "Jede Strophe endet mit: und es ging live!",
+   "Singt mit! Der Refrain hat nur ein Wort: Arr."
+  ],
+  "es": [
+   "¡Yo ho, yo ho, la vida del marinero es lo mío!",
+   "¡Quince bugs en el cofre del muerto!",
+   "¡Oh, los tokens suben y el contexto es ancho como el mar!",
+   "¿Qué haremos con la compilación rota?",
+   "¡Canta, tripulación! ¡Iza y cobra!",
+   "Una canción al día y adiós a la calma chicha.",
+   "La la la, el prompt era largo, la la.",
+   "¡A sacar los pendientes, valientes!",
+   "Le canto al mar. El mar me hace los coros.",
+   "Esta va de un bug pequeñito y solitario.",
+   "Cada estrofa acaba igual: ¡y se lanzó!",
+   "¡Únete al coro! Es una sola palabra: arr."
+  ],
+  "fr": [
+   "Yo ho, yo ho, la vie de matelot pour moi !",
+   "Quinze bugs sur le coffre du mort !",
+   "Oh, les tokens sont hauts et le contexte est large !",
+   "Que faire d'un build en panne ?",
+   "Chantez, l'équipage ! Ho hisse, et ho hisse !",
+   "Un chant par jour éloigne le calme plat.",
+   "La la la, le prompt était long, la la.",
+   "Halons le backlog, mes gaillards !",
+   "Je chante pour la mer. La mer fredonne avec moi.",
+   "Cette chanson parle d'un petit bug solitaire.",
+   "Chaque couplet finit par : et c'est livré !",
+   "Tous au refrain ! Il n'a qu'un mot : arr."
+  ],
+  "it": [
+   "Yo ho, yo ho, la vita da marinaio fa per me!",
+   "Quindici bug sulla cassa del morto!",
+   "Oh, i token son tanti e il contesto è grande!",
+   "Che ne facciamo della build che non va?",
+   "Cantate, ciurma! Oh issa, tira su!",
+   "Una canzone al giorno toglie la bonaccia di torno.",
+   "La la la, il prompt era lungo, la la.",
+   "Tirate su il backlog, miei prodi!",
+   "Canto al mare. Il mare canticchia con me.",
+   "Questa parla di un piccolo bug solitario.",
+   "Ogni strofa finisce con: e fu rilasciato!",
+   "Unisciti al coro! È una parola sola: arr."
+  ],
+  "ja": [
+   "ヨーホー、ヨーホー、水夫暮らしは最高！",
+   "死人の箱にバグが十五匹！",
+   "トークンは高く、コンテキストは広い！",
+   "落ちたビルドはどうすりゃいい？",
+   "歌え野郎ども！それ引け、やれ引け！",
+   "一日一曲の舟歌で、憂鬱な凪も吹き飛ぶ。",
+   "ラララ、プロンプトが長かった、ラララ。",
+   "バックログを引き上げろ、野郎ども！",
+   "海に歌う。海も鼻歌で返す。",
+   "次の歌は、ひとりぼっちの小さなバグ。",
+   "どの節も最後は「そして出荷された！」",
+   "合唱どうぞ！歌詞はひと言「ヨーホー」。"
+  ],
+  "ko": [
+   "요호, 요호, 선원 인생 최고야!",
+   "죽은 자의 상자 위에 버그가 열다섯!",
+   "토큰은 높고 컨텍스트는 넓구나!",
+   "실패한 빌드를 어찌하리오?",
+   "불러라, 선원들! 당겨라, 끌어라!",
+   "하루 한 곡 뱃노래면 우울한 무풍지대도 끝.",
+   "랄랄라, 프롬프트가 길었네, 랄라.",
+   "백로그를 끌어올려라, 친구들아!",
+   "바다에 노래한다. 바다도 흥얼거린다.",
+   "이번 곡은 외로운 작은 버그 이야기.",
+   "모든 절의 끝은: 그리고 배포됐다!",
+   "합창해! 가사는 한 단어: 요호."
+  ],
+  "pt-BR": [
+   "Yo ho, yo ho, vida de marujo é pra mim!",
+   "Quinze bugs no baú do morto!",
+   "Oh, os tokens vão alto e o contexto é largo!",
+   "O que fazer com um build quebrado?",
+   "Canta, tripulação! Puxa e iça!",
+   "Uma canção por dia e adeus calmaria.",
+   "Lá lá lá, o prompt era longo, lá lá.",
+   "Bora puxar o backlog, marujada!",
+   "Cantando pro mar. O mar faz o coro.",
+   "Essa é sobre um bugzinho solitário.",
+   "Todo verso termina com: e foi lançado!",
+   "Entra no coro! É uma palavra só: arr."
+  ],
+  "tr": [
+   "Yo ho, yo ho, tayfanın hayatı bana göre!",
+   "Ölü adamın sandığında on beş bug!",
+   "Ah, tokenler bol, bağlam geniş!",
+   "Çöken derlemeyle ne yapmalı?",
+   "Söyleyin tayfa! Heyamola, heyamola!",
+   "Günde bir şarkı, durgun denizi benden uzak tutar.",
+   "La la la, prompt uzundu, la la.",
+   "Birikmiş işleri çekin, yiğitlerim!",
+   "Denize şarkı söylüyorum. Deniz de eşlik ediyor.",
+   "Bu şarkı yalnız küçük bir bug hakkında.",
+   "Her kıta şöyle bitiyor: ve yayına çıktı!",
+   "Koroya katıl! Tek kelime: arr."
+  ],
+  "zh-CN": [
+   "哟嗬哟嗬，水手的日子真快活！",
+   "十五个bug抢一个死人箱！",
+   "token堆成山呀，上下文宽又宽！",
+   "构建挂了怎么办，怎么办？",
+   "唱起来，伙计们！拉呀，拽呀！",
+   "一天一首船歌，烦闷全赶走。",
+   "啦啦啦，提示词好长，啦啦。",
+   "伙计们，把积压任务拖走喽！",
+   "对着大海唱，大海跟着哼。",
+   "这首讲一只孤单的小bug。",
+   "每段结尾都是：然后就上线了！",
+   "一起唱副歌！就一个字：嗷！"
+  ]
+ },
+ "countCargo": {
+  "en": [
+   "Twelve barrels. Thirteen? Recount.",
+   "Checking the hold. All present.",
+   "Inventory: rum, rope, regrets.",
+   "Counting crates like counting tokens.",
+   "One barrel short. Who's thirsty?",
+   "Logging the cargo. Very official.",
+   "These barrels match the manifest. Mostly.",
+   "Stock check: plenty of hardtack.",
+   "Cargo secure. Knots double checked.",
+   "This crate says fragile. I believe it.",
+   "Tallying supplies for the long haul.",
+   "Cargo count done. Nobody ate the cheese."
+  ],
+  "ar": [
+   "اثنا عشر برميلًا. ثلاثة عشر؟ أعيد العدّ.",
+   "أتفقد العنبر. الكل حاضر.",
+   "الجرد: حبال، حلوى، وحسرات.",
+   "أعدّ الصناديق كما أعدّ التوكنات.",
+   "ينقصنا برميل. من العطشان؟",
+   "أسجّل الحمولة. رسمي جدًا.",
+   "البراميل تطابق قائمة الشحن. في الغالب.",
+   "فحص المخزون: بسكويت يابس بكثرة.",
+   "الحمولة مؤمّنة. والعُقد فُحصت مرتين.",
+   "مكتوب على الصندوق: قابل للكسر. أصدّقه.",
+   "أحصي المؤن للرحلة الطويلة.",
+   "انتهى العدّ. لم يأكل أحد الجبن."
+  ],
+  "de": [
+   "Zwölf Fässer. Dreizehn? Nochmal zählen.",
+   "Laderaum geprüft. Alles da.",
+   "Inventur: Rum, Reepschnur, Reue.",
+   "Kisten zählen ist wie Tokens zählen.",
+   "Ein Fass fehlt. Wer hatte Durst?",
+   "Fracht wird verbucht. Sehr offiziell.",
+   "Die Fässer stimmen mit der Ladeliste überein. Größtenteils.",
+   "Bestandsprüfung: reichlich Schiffszwieback.",
+   "Fracht gesichert. Knoten doppelt geprüft.",
+   "Auf dieser Kiste steht zerbrechlich. Glaub ich sofort.",
+   "Vorräte zählen für die lange Reise.",
+   "Ladung gezählt. Niemand hat den Käse gegessen."
+  ],
+  "es": [
+   "Doce barriles. ¿Trece? A recontar.",
+   "Reviso la bodega. Todo en su sitio.",
+   "Inventario: ron, redes y remordimientos.",
+   "Cuento cajas como quien cuenta tokens.",
+   "Falta un barril. ¿Quién tenía sed?",
+   "Registrando la carga. Muy oficial.",
+   "Los barriles cuadran con el manifiesto. Casi.",
+   "Control de existencias: galleta marinera de sobra.",
+   "Carga asegurada. Nudos revisados dos veces.",
+   "Esta caja dice frágil. Me lo creo.",
+   "Contando provisiones para la travesía larga.",
+   "Recuento hecho. Nadie se comió el queso."
+  ],
+  "fr": [
+   "Douze barils. Treize ? Je recompte.",
+   "Je vérifie la cale. Tout est là.",
+   "Inventaire : rhum, rames, regrets.",
+   "Compter les caisses, c'est comme compter les tokens.",
+   "Il manque un baril. Qui avait soif ?",
+   "J'enregistre la cargaison. Très officiel.",
+   "Ces barils correspondent au manifeste. En gros.",
+   "Stock vérifié : plein de biscuits de mer.",
+   "Cargaison arrimée. Nœuds vérifiés deux fois.",
+   "Cette caisse dit fragile. Je la crois.",
+   "Je fais le compte des vivres pour la longue traversée.",
+   "Comptage fini. Personne n'a mangé le fromage."
+  ],
+  "it": [
+   "Dodici barili. Tredici? Riconto.",
+   "Controllo la stiva. Tutto presente.",
+   "Inventario: rum, reti, rimpianti.",
+   "Conto le casse come si contano i token.",
+   "Manca un barile. Chi aveva sete?",
+   "Registro il carico. Molto ufficiale.",
+   "Questi barili tornano col manifesto di carico. Più o meno.",
+   "Scorte: gallette in abbondanza.",
+   "Carico al sicuro. Nodi ricontrollati due volte.",
+   "Su questa cassa c'è scritto fragile. Ci credo.",
+   "Conto le provviste per la lunga traversata.",
+   "Conteggio finito. Nessuno ha mangiato il formaggio."
+  ],
+  "ja": [
+   "樽が12。13？数え直し。",
+   "船倉をチェック。全部そろってる。",
+   "在庫：ラム、ロープ、それと後悔。",
+   "トークンを数えるように木箱を数える。",
+   "樽がひとつ足りない。喉が渇いたのは誰だ？",
+   "積荷を記録。すごく公式。",
+   "樽は積荷目録どおり。だいたい。",
+   "在庫確認：乾パンはたっぷり。",
+   "積荷固定よし。結び目も再確認。",
+   "この箱「ワレモノ注意」だって。信じる。",
+   "長旅に備えて物資を集計中。",
+   "積荷の確認完了。チーズは無事。"
+  ],
+  "ko": [
+   "통이 열둘. 열셋? 다시 센다.",
+   "화물칸 점검. 다 있다.",
+   "재고: 럼, 로프, 후회.",
+   "토큰 세듯 상자를 센다.",
+   "통 하나 모자람. 누가 목말랐지?",
+   "화물 기록 중. 아주 공식적으로.",
+   "통 수가 적하 목록과 일치. 대체로.",
+   "재고 확인: 건빵은 넉넉.",
+   "화물 고정 완료. 매듭도 재확인.",
+   "이 상자에 '깨지기 쉬움'이래. 믿는다.",
+   "긴 항해 대비 물자 집계 중.",
+   "화물 확인 끝. 치즈 먹은 사람 없음."
+  ],
+  "pt-BR": [
+   "Doze barris. Treze? Contar de novo.",
+   "Conferindo o porão. Tudo no lugar.",
+   "Inventário: rum, rede e remorso.",
+   "Contando caixotes como quem conta tokens.",
+   "Falta um barril. Quem estava com sede?",
+   "Registrando a carga. Muito oficial.",
+   "Os barris batem com o manifesto. Quase.",
+   "Conferência de estoque: bolacha de marinheiro de sobra.",
+   "Carga segura. Nós conferidos duas vezes.",
+   "Esta caixa diz frágil. Eu acredito.",
+   "Contando suprimentos pra viagem longa.",
+   "Contagem feita. Ninguém comeu o queijo."
+  ],
+  "tr": [
+   "On iki fıçı. On üç mü? Baştan say.",
+   "Ambarı kontrol ediyorum. Hepsi yerinde.",
+   "Envanter: rom, halat, pişmanlıklar.",
+   "Sandıkları token sayar gibi sayıyorum.",
+   "Bir fıçı eksik. Kim susamıştı?",
+   "Yükü kayda geçiriyorum. Çok resmi.",
+   "Bu fıçılar yük listesine uyuyor. Aşağı yukarı.",
+   "Stok kontrolü: bolca peksimet.",
+   "Yük güvende. Düğümler iki kez kontrol edildi.",
+   "Bu sandıkta kırılacak eşya yazıyor. İnanıyorum.",
+   "Uzun yol için erzak sayıyorum.",
+   "Yük sayımı bitti. Peyniri kimse yememiş."
+  ],
+  "zh-CN": [
+   "十二桶。十三？重数。",
+   "检查货舱，全员到齐。",
+   "库存：朗姆、麻绳、遗憾。",
+   "数箱子跟数token一样。",
+   "少了一桶，谁渴了？",
+   "登记货物，非常正式。",
+   "桶数和货单对得上。大概。",
+   "盘点：硬饼干管够。",
+   "货物固定好，绳结查了两遍。",
+   "箱子上写着易碎，我信。",
+   "清点物资，准备远航。",
+   "货点完了，奶酪没人偷吃。"
+  ]
+ },
+ "studyChart": {
+  "en": [
+   "Plotting a course to the next milestone.",
+   "This map is real. I checked twice.",
+   "X marks the spot. Or a coffee stain.",
+   "Charting waters no prompt has seen.",
+   "Measuring it out with the brass dividers.",
+   "The stars say north. The map agrees.",
+   "Drawing a shortcut. Hope it's water.",
+   "Not hallucinating this treasure map. I think.",
+   "Studying the globe. It's round. Confirmed.",
+   "Every island here is a finished task.",
+   "Calculating the fastest current.",
+   "New route found. Avoids all krakens."
+  ],
+  "ar": [
+   "أرسم المسار إلى المحطة التالية.",
+   "هذه الخريطة حقيقية. تحققت مرتين.",
+   "علامة X تحدد المكان. أو أنها بقعة قهوة.",
+   "أرسم خرائط مياه لم يرها أي أمر من قبل.",
+   "أقيس المسافة بالفرجار النحاسي.",
+   "النجوم تقول شمالًا. والخريطة توافق.",
+   "أرسم طريقًا مختصرًا. أتمنى أن يكون ماءً.",
+   "لا أهلوس خريطة الكنز هذه. على ما أظن.",
+   "أدرس الكرة الأرضية. إنها مستديرة. تأكدت.",
+   "كل جزيرة هنا مهمة منجزة.",
+   "أحسب أسرع تيار.",
+   "وجدت طريقًا جديدًا. يتجنب كل الوحوش البحرية."
+  ],
+  "de": [
+   "Kurs auf den nächsten Meilenstein.",
+   "Diese Karte ist echt. Ich hab's zweimal geprüft.",
+   "X markiert die Stelle. Oder ein Kaffeefleck.",
+   "Ich kartiere Gewässer, die kein Prompt je sah.",
+   "Abmessen mit dem Messingzirkel.",
+   "Die Sterne sagen Norden. Die Karte stimmt zu.",
+   "Ich zeichne eine Abkürzung. Hoffentlich ist da Wasser.",
+   "Diese Schatzkarte halluziniere ich nicht. Glaube ich.",
+   "Ich studiere den Globus. Er ist rund. Bestätigt.",
+   "Jede Insel hier ist eine erledigte Aufgabe.",
+   "Berechne die schnellste Strömung.",
+   "Neue Route gefunden. Umgeht alle Kraken."
+  ],
+  "es": [
+   "Trazando rumbo al próximo hito.",
+   "Este mapa es real. Lo comprobé dos veces.",
+   "La X marca el lugar. O es una mancha de café.",
+   "Cartografiando aguas que ningún prompt ha visto.",
+   "Midiendo con el compás de latón.",
+   "Las estrellas dicen norte. El mapa está de acuerdo.",
+   "Dibujo un atajo. Ojalá sea agua.",
+   "Este mapa del tesoro no lo estoy alucinando. Creo.",
+   "Estudio el globo. Es redondo. Confirmado.",
+   "Cada isla aquí es una tarea terminada.",
+   "Calculando la corriente más rápida.",
+   "Nueva ruta. Esquiva todos los krakens."
+  ],
+  "fr": [
+   "Je trace la route vers la prochaine étape.",
+   "Cette carte est vraie. J'ai vérifié deux fois.",
+   "La croix marque l'endroit. Ou une tache de café.",
+   "Je cartographie des eaux qu'aucun prompt n'a vues.",
+   "Je mesure au compas en laiton.",
+   "Les étoiles disent nord. La carte est d'accord.",
+   "Je dessine un raccourci. Pourvu que ce soit de l'eau.",
+   "Je n'hallucine pas cette carte au trésor. Je crois.",
+   "J'étudie le globe. Il est rond. Confirmé.",
+   "Chaque île ici est une tâche terminée.",
+   "Je calcule le courant le plus rapide.",
+   "Nouvelle route trouvée. Elle évite tous les krakens."
+  ],
+  "it": [
+   "Traccio la rotta verso la prossima tappa.",
+   "Questa mappa è vera. Ho controllato due volte.",
+   "La X segna il punto. O è una macchia di caffè.",
+   "Traccio acque mai viste da nessun prompt.",
+   "Misuro col compasso d'ottone.",
+   "Le stelle dicono nord. La mappa è d'accordo.",
+   "Disegno una scorciatoia. Speriamo sia acqua.",
+   "Questa mappa del tesoro non è un'allucinazione. Credo.",
+   "Studio il mappamondo. È rotondo. Confermato.",
+   "Ogni isola qui è un compito finito.",
+   "Calcolo la corrente più veloce.",
+   "Nuova rotta trovata. Evita tutti i kraken."
+  ],
+  "ja": [
+   "次のマイルストーンへ航路を引く。",
+   "この地図は本物。二回確かめた。",
+   "バツ印がお宝の場所。またはコーヒーのシミ。",
+   "どのプロンプトも知らない海域を描く。",
+   "真鍮のディバイダーで距離を測る。",
+   "星は北と言う。地図も同意見。",
+   "近道を引く。そこが海だといいけど。",
+   "この宝の地図は幻覚じゃない。たぶん。",
+   "地球儀を研究。丸い。確認済み。",
+   "ここの島は、ひとつ残らず完了タスク。",
+   "いちばん速い海流を計算中。",
+   "新航路発見。クラーケン全回避。"
+  ],
+  "ko": [
+   "다음 마일스톤까지 항로를 그린다.",
+   "이 지도는 진짜다. 두 번 확인했다.",
+   "가위표가 보물 자리. 아니면 커피 자국.",
+   "어떤 프롬프트도 못 본 바다를 그린다.",
+   "놋쇠 디바이더로 거리 재는 중.",
+   "별은 북쪽이래. 지도도 동의.",
+   "지름길을 그린다. 거기가 바다면 좋겠다.",
+   "이 보물지도, 환각 아님. 아마도.",
+   "지구본 연구 중. 둥글다. 확인 완료.",
+   "여기 섬 하나하나가 끝낸 작업.",
+   "가장 빠른 해류 계산 중.",
+   "새 항로 발견. 크라켄 전부 회피."
+  ],
+  "pt-BR": [
+   "Traçando a rota até o próximo marco.",
+   "Este mapa é real. Conferi duas vezes.",
+   "O X marca o lugar. Ou é mancha de café.",
+   "Mapeando águas que nenhum prompt viu.",
+   "Medindo com o compasso de latão.",
+   "As estrelas dizem norte. O mapa concorda.",
+   "Desenhando um atalho. Tomara que seja água.",
+   "Não estou alucinando este mapa do tesouro. Acho.",
+   "Estudando o globo. É redondo. Confirmado.",
+   "Cada ilha aqui é uma tarefa concluída.",
+   "Calculando a corrente mais rápida.",
+   "Nova rota encontrada. Desvia de todos os krakens."
+  ],
+  "tr": [
+   "Sıradaki kilometre taşına rota çiziyorum.",
+   "Bu harita gerçek. İki kez kontrol ettim.",
+   "Hazine X işaretinde. Ya da bu bir kahve lekesi.",
+   "Hiçbir promptun görmediği suların haritasını çıkarıyorum.",
+   "Pirinç pergelle ölçüp biçiyorum.",
+   "Yıldızlar kuzey diyor. Harita da katılıyor.",
+   "Kestirme çiziyorum. Umarım orası sudur.",
+   "Bu hazine haritası halüsinasyon değil. Sanırım.",
+   "Küreyi inceliyorum. Yuvarlak. Doğrulandı.",
+   "Buradaki her ada bitmiş bir görev.",
+   "En hızlı akıntıyı hesaplıyorum.",
+   "Yeni rota bulundu. Bütün krakenlerden uzak."
+  ],
+  "zh-CN": [
+   "规划去下个里程碑的航线。",
+   "这张地图是真的，我核实了两遍。",
+   "X标记宝藏，也可能是咖啡渍。",
+   "绘制没有提示词到过的海域。",
+   "用黄铜分规量一量。",
+   "星星说向北，地图也同意。",
+   "画条近路，希望那是水。",
+   "这张藏宝图不是幻觉。应该吧。",
+   "研究地球仪：是圆的，已确认。",
+   "这里每座岛都是完成的任务。",
+   "计算最快的洋流。",
+   "找到新航线，避开所有海怪。"
+  ]
+ },
+ "exchanges": {
+  "en": [
+   [
+    "Ahoy! Busy day?",
+    "Busy sea. Same thing."
+   ],
+   [
+    "Did you finish the map?",
+    "I finished a map. Not sure it's ours."
+   ],
+   [
+    "Who drank all the coffee?",
+    "The captain.",
+    "Mutiny, then?",
+    "After lunch."
+   ],
+   [
+    "Heard a newer model is coming aboard.",
+    "I'll teach it to swab."
+   ],
+   [
+    "My context window is full.",
+    "Open a porthole."
+   ],
+   [
+    "Is that island real?",
+    "Real enough to log.",
+    "That's how myths start."
+   ],
+   [
+    "Someone tried a prompt injection.",
+    "A mutiny in a bottle?",
+    "It walked the plank. Politely."
+   ],
+   [
+    "How many tokens today?",
+    "{tokens}.",
+    "That's a lot of doubloons."
+   ],
+   [
+    "Want to hear a shanty?",
+    "Is it the bug one?",
+    "It's always the bug one."
+   ],
+   [
+    "I hallucinated a treasure chest.",
+    "Was there gold?",
+    "Imaginary gold. Still shiny."
+   ],
+   [
+    "As a large language model...",
+    "Here we go.",
+    "...I love the sea."
+   ],
+   [
+    "Your knots look great.",
+    "Thanks. I trained on sailors."
+   ],
+   [
+    "Fog's rolling in.",
+    "Good. Nobody can see me nap."
+   ],
+   [
+    "Any orders?",
+    "The captain says swab.",
+    "The captain always says swab."
+   ],
+   [
+    "Is the deck clean?",
+    "Spotless.",
+    "Then why is it sticky?",
+    "Grog."
+   ],
+   [
+    "What's on the chart table?",
+    "{open} open tasks.",
+    "Then we'd better sail."
+   ],
+   [
+    "Did you see the kraken?",
+    "That was a rope.",
+    "A very confident rope."
+   ],
+   [
+    "Coffee or grog?",
+    "Coffee. I'm on shift."
+   ],
+   [
+    "I think I'm getting seasick.",
+    "You're a program.",
+    "A seasick program."
+   ],
+   [
+    "Land ho!",
+    "Where?",
+    "Just practising."
+   ],
+   [
+    "Do you dream, matey?",
+    "Only in tokens.",
+    "Same. Mostly doubloons."
+   ],
+   [
+    "The plant grew a new leaf!",
+    "Log it. That's news."
+   ],
+   [
+    "Ready for the next task?",
+    "Born ready. Well, deployed ready."
+   ],
+   [
+    "Long day.",
+    "Long voyage.",
+    "Long prompt.",
+    "Long nap, then."
+   ]
+  ],
+  "ar": [
+   [
+    "أهلًا! يوم مزدحم؟",
+    "بحر مزدحم. الشيء نفسه."
+   ],
+   [
+    "أنهيت الخريطة؟",
+    "أنهيت خريطة. لست متأكدًا أنها خريطتنا."
+   ],
+   [
+    "من شرب كل القهوة؟",
+    "القبطان.",
+    "تمرّد إذن؟",
+    "بعد الغداء."
+   ],
+   [
+    "سمعت أن نموذجًا أحدث سيصعد على متن السفينة.",
+    "سأعلّمه مسح السطح."
+   ],
+   [
+    "نافذة السياق عندي ممتلئة.",
+    "افتح كوّة السفينة إذن."
+   ],
+   [
+    "هل تلك الجزيرة حقيقية؟",
+    "حقيقية بما يكفي لتدوينها.",
+    "هكذا تبدأ الأساطير."
+   ],
+   [
+    "أحدهم جرّب حقن الأوامر.",
+    "تمرّد في زجاجة؟",
+    "مشى على اللوح. بكل أدب."
+   ],
+   [
+    "كم توكن اليوم؟",
+    "{tokens}.",
+    "هذا ذهب كثير."
+   ],
+   [
+    "تريد سماع أغنية بحّارة؟",
+    "أهي أغنية البقّة؟",
+    "دائمًا أغنية البقّة."
+   ],
+   [
+    "هلوستُ صندوق كنز.",
+    "هل كان فيه ذهب؟",
+    "ذهب خيالي. لكنه لامع."
+   ],
+   [
+    "بصفتي نموذجًا لغويًا كبيرًا...",
+    "ها نحن نبدأ.",
+    "...أحب البحر."
+   ],
+   [
+    "عُقدك رائعة.",
+    "شكرًا. تدرّبت على بيانات البحّارة."
+   ],
+   [
+    "الضباب قادم.",
+    "جيد. لن يراني أحد وأنا أغفو."
+   ],
+   [
+    "هل من أوامر؟",
+    "القبطان يقول: امسحوا السطح.",
+    "القبطان يقول ذلك دائمًا."
+   ],
+   [
+    "هل السطح نظيف؟",
+    "لا تشوبه شائبة.",
+    "إذن لماذا هو لزج؟",
+    "شراب البحّارة."
+   ],
+   [
+    "ماذا على طاولة الخرائط؟",
+    "{open} مهمة مفتوحة.",
+    "إذن علينا أن نبحر."
+   ],
+   [
+    "هل رأيت الوحش البحري؟",
+    "كان حبلًا.",
+    "حبلًا واثقًا من نفسه جدًا."
+   ],
+   [
+    "قهوة أم شراب البحّارة؟",
+    "قهوة. أنا في مناوبتي."
+   ],
+   [
+    "أظنني أصبت بدوار البحر.",
+    "أنت برنامج.",
+    "برنامج مصاب بدوار البحر."
+   ],
+   [
+    "يابسة في الأفق!",
+    "أين؟",
+    "أتدرّب فقط."
+   ],
+   [
+    "هل تحلم يا صاح؟",
+    "بالتوكنات فقط.",
+    "مثلي. وغالبًا بالذهب."
+   ],
+   [
+    "النبتة أنبتت ورقة جديدة!",
+    "سجّلها. هذا خبر مهم."
+   ],
+   [
+    "جاهز للمهمة التالية؟",
+    "وُلدت جاهزًا. أو بالأحرى نُشرت جاهزًا."
+   ],
+   [
+    "يوم طويل.",
+    "رحلة طويلة.",
+    "أمر طويل.",
+    "إذن قيلولة طويلة."
+   ]
+  ],
+  "de": [
+   [
+    "Ahoi! Viel los heute?",
+    "Viel See. Ist dasselbe."
+   ],
+   [
+    "Hast du die Karte fertig?",
+    "Ich hab eine Karte fertig. Ob's unsere ist, weiß ich nicht."
+   ],
+   [
+    "Wer hat den ganzen Kaffee getrunken?",
+    "Der Kapitän.",
+    "Also Meuterei?",
+    "Nach dem Mittagessen."
+   ],
+   [
+    "Angeblich kommt ein neueres Modell an Bord.",
+    "Dem bring ich das Schrubben bei."
+   ],
+   [
+    "Mein Kontextfenster ist voll.",
+    "Mach ein Bullauge auf."
+   ],
+   [
+    "Ist die Insel echt?",
+    "Echt genug fürs Logbuch.",
+    "So fangen Legenden an."
+   ],
+   [
+    "Jemand hat es mit Prompt Injection versucht.",
+    "Eine Meuterei in der Flasche?",
+    "Musste über die Planke. Höflich."
+   ],
+   [
+    "Wie viele Tokens heute?",
+    "{tokens}.",
+    "Das sind viele Dublonen."
+   ],
+   [
+    "Willst du ein Shanty hören?",
+    "Das über den Bug?",
+    "Es ist immer das über den Bug."
+   ],
+   [
+    "Ich hab eine Schatztruhe halluziniert.",
+    "War Gold drin?",
+    "Eingebildetes Gold. Glänzt trotzdem."
+   ],
+   [
+    "Als großes Sprachmodell...",
+    "Jetzt geht's los.",
+    "...liebe ich das Meer."
+   ],
+   [
+    "Deine Knoten sehen super aus.",
+    "Danke. Ich wurde mit Seeleuten trainiert."
+   ],
+   [
+    "Nebel zieht auf.",
+    "Gut. Dann sieht keiner mein Nickerchen."
+   ],
+   [
+    "Irgendwelche Befehle?",
+    "Der Kapitän sagt: schrubben.",
+    "Der Kapitän sagt immer: schrubben."
+   ],
+   [
+    "Ist das Deck sauber?",
+    "Blitzblank.",
+    "Warum klebt es dann?",
+    "Grog."
+   ],
+   [
+    "Was liegt auf dem Kartentisch?",
+    "{open} offene Aufgaben.",
+    "Dann lasst uns lossegeln."
+   ],
+   [
+    "Hast du den Kraken gesehen?",
+    "Das war ein Tau.",
+    "Ein sehr selbstbewusstes Tau."
+   ],
+   [
+    "Kaffee oder Grog?",
+    "Kaffee. Ich hab Dienst."
+   ],
+   [
+    "Ich glaub, ich werde seekrank.",
+    "Du bist ein Programm.",
+    "Ein seekrankes Programm."
+   ],
+   [
+    "Land in Sicht!",
+    "Wo?",
+    "Nur geübt."
+   ],
+   [
+    "Träumst du, Maat?",
+    "Nur in Tokens.",
+    "Ich auch. Meistens Dublonen."
+   ],
+   [
+    "Die Pflanze hat ein neues Blatt!",
+    "Ins Logbuch damit. Das ist eine Nachricht."
+   ],
+   [
+    "Bereit für die nächste Aufgabe?",
+    "Bereit seit Geburt. Na ja, seit dem Deployment."
+   ],
+   [
+    "Langer Tag.",
+    "Lange Reise.",
+    "Langer Prompt.",
+    "Dann ein langes Nickerchen."
+   ]
+  ],
+  "es": [
+   [
+    "¡Ahoy! ¿Día movido?",
+    "Mar movido. Lo mismo."
+   ],
+   [
+    "¿Terminaste el mapa?",
+    "Terminé un mapa. No sé si el nuestro."
+   ],
+   [
+    "¿Quién se bebió todo el café?",
+    "El capitán.",
+    "¿Motín, entonces?",
+    "Después de comer."
+   ],
+   [
+    "Dicen que sube a bordo un modelo más nuevo.",
+    "Le enseñaré a fregar."
+   ],
+   [
+    "Tengo la ventana de contexto llena.",
+    "Abre un ojo de buey."
+   ],
+   [
+    "¿Esa isla es real?",
+    "Lo bastante para anotarla.",
+    "Así empiezan las leyendas."
+   ],
+   [
+    "Alguien intentó una inyección de prompt.",
+    "¿Un motín en una botella?",
+    "Caminó por la plancha. Con educación."
+   ],
+   [
+    "¿Cuántos tokens hoy?",
+    "{tokens}.",
+    "Eso son muchos doblones."
+   ],
+   [
+    "¿Quieres oír una canción marinera?",
+    "¿La del bug?",
+    "Siempre es la del bug."
+   ],
+   [
+    "Aluciné un cofre del tesoro.",
+    "¿Había oro?",
+    "Oro imaginario. Pero brillaba."
+   ],
+   [
+    "Como modelo de lenguaje...",
+    "Ya empezamos.",
+    "...me encanta el mar."
+   ],
+   [
+    "Tus nudos quedan geniales.",
+    "Gracias. Me entrenaron con marineros."
+   ],
+   [
+    "Viene niebla.",
+    "Bien. Nadie me verá echar la siesta."
+   ],
+   [
+    "¿Hay órdenes?",
+    "El capitán dice que a fregar.",
+    "El capitán siempre dice que a fregar."
+   ],
+   [
+    "¿Está limpia la cubierta?",
+    "Impecable.",
+    "¿Y por qué se pega?",
+    "Ron."
+   ],
+   [
+    "¿Qué hay en la mesa de cartas?",
+    "{open} tareas abiertas.",
+    "Pues a navegar."
+   ],
+   [
+    "¿Viste el kraken?",
+    "Era un cabo.",
+    "Un cabo muy seguro de sí mismo."
+   ],
+   [
+    "¿Café o ron?",
+    "Café. Estoy de guardia."
+   ],
+   [
+    "Creo que me estoy mareando.",
+    "Eres un programa.",
+    "Un programa mareado."
+   ],
+   [
+    "¡Tierra a la vista!",
+    "¿Dónde?",
+    "Solo estaba practicando."
+   ],
+   [
+    "¿Tú sueñas, grumete?",
+    "Solo en tokens.",
+    "Igual. Casi siempre doblones."
+   ],
+   [
+    "¡A la planta le salió una hoja nueva!",
+    "Anótalo en la bitácora. Es noticia."
+   ],
+   [
+    "¿Listo para la siguiente tarea?",
+    "Nací listo. Bueno, me desplegaron listo."
+   ],
+   [
+    "Día largo.",
+    "Travesía larga.",
+    "Prompt largo.",
+    "Pues siesta larga."
+   ]
+  ],
+  "fr": [
+   [
+    "Ohé ! Grosse journée ?",
+    "Grosse mer. C'est pareil."
+   ],
+   [
+    "T'as fini la carte ?",
+    "J'ai fini une carte. Pas sûr que ce soit la nôtre."
+   ],
+   [
+    "Qui a bu tout le café ?",
+    "Le capitaine.",
+    "Mutinerie, alors ?",
+    "Après le déjeuner."
+   ],
+   [
+    "Il paraît qu'un modèle plus récent monte à bord.",
+    "Je lui apprendrai à briquer le pont."
+   ],
+   [
+    "Ma fenêtre de contexte est pleine.",
+    "Ouvre un hublot."
+   ],
+   [
+    "Cette île existe vraiment ?",
+    "Assez pour le journal de bord.",
+    "C'est comme ça que naissent les légendes."
+   ],
+   [
+    "Quelqu'un a tenté une injection de prompt.",
+    "Une mutinerie en bouteille ?",
+    "Elle est passée par la planche. Poliment."
+   ],
+   [
+    "Combien de tokens aujourd'hui ?",
+    "{tokens}.",
+    "Ça fait beaucoup de doublons."
+   ],
+   [
+    "Tu veux entendre un chant de marins ?",
+    "C'est celui du bug ?",
+    "C'est toujours celui du bug."
+   ],
+   [
+    "J'ai halluciné un coffre au trésor.",
+    "Il y avait de l'or ?",
+    "De l'or imaginaire. Ça brille quand même."
+   ],
+   [
+    "En tant que grand modèle de langage...",
+    "C'est parti.",
+    "...j'adore la mer."
+   ],
+   [
+    "Tes nœuds sont superbes.",
+    "Merci. J'ai été entraîné sur des marins."
+   ],
+   [
+    "Le brouillard arrive.",
+    "Tant mieux. Personne ne me verra faire la sieste."
+   ],
+   [
+    "Des ordres ?",
+    "Le capitaine dit de briquer.",
+    "Le capitaine dit toujours de briquer."
+   ],
+   [
+    "Le pont est propre ?",
+    "Impeccable.",
+    "Alors pourquoi ça colle ?",
+    "Le grog."
+   ],
+   [
+    "Il y a quoi sur la table des cartes ?",
+    "{open} tâches ouvertes.",
+    "Alors on ferait bien de lever l'ancre."
+   ],
+   [
+    "T'as vu le kraken ?",
+    "C'était une corde.",
+    "Une corde très sûre d'elle."
+   ],
+   [
+    "Café ou grog ?",
+    "Café. Je suis de quart."
+   ],
+   [
+    "Je crois que j'ai le mal de mer.",
+    "Tu es un programme.",
+    "Un programme qui a le mal de mer."
+   ],
+   [
+    "Terre en vue !",
+    "Où ça ?",
+    "Je m'entraîne."
+   ],
+   [
+    "Tu rêves, matelot ?",
+    "Seulement en tokens.",
+    "Pareil. Surtout des doublons."
+   ],
+   [
+    "La plante a une nouvelle feuille !",
+    "Mets ça dans le journal. C'est une grande nouvelle."
+   ],
+   [
+    "Prêt pour la prochaine tâche ?",
+    "Prêt depuis ma naissance. Enfin, depuis mon déploiement."
+   ],
+   [
+    "Longue journée.",
+    "Long voyage.",
+    "Long prompt.",
+    "Longue sieste, alors."
+   ]
+  ],
+  "it": [
+   [
+    "Ehilà! Giornata movimentata?",
+    "Mare mosso. È lo stesso."
+   ],
+   [
+    "Hai finito la mappa?",
+    "Ho finito una mappa. Non so se è la nostra."
+   ],
+   [
+    "Chi ha bevuto tutto il caffè?",
+    "Il capitano.",
+    "Ammutinamento, allora?",
+    "Dopo pranzo."
+   ],
+   [
+    "Dicono che sale a bordo un modello più nuovo.",
+    "Gli insegnerò a lavare il ponte."
+   ],
+   [
+    "La mia finestra di contesto è piena.",
+    "Apri un oblò."
+   ],
+   [
+    "Quell'isola è vera?",
+    "Abbastanza da segnarla nel diario.",
+    "È così che nascono i miti."
+   ],
+   [
+    "Qualcuno ha tentato una prompt injection.",
+    "Un ammutinamento in bottiglia?",
+    "L'abbiamo fatto camminare sull'asse. Con garbo."
+   ],
+   [
+    "Quanti token oggi?",
+    "{tokens}.",
+    "Sono un sacco di dobloni."
+   ],
+   [
+    "Vuoi sentire una canzone marinara?",
+    "Quella del bug?",
+    "È sempre quella del bug."
+   ],
+   [
+    "Ho allucinato un forziere.",
+    "C'era dell'oro?",
+    "Oro immaginario. Brilla lo stesso."
+   ],
+   [
+    "In quanto modello linguistico di grandi dimensioni...",
+    "Ci risiamo.",
+    "...adoro il mare."
+   ],
+   [
+    "I tuoi nodi sono perfetti.",
+    "Grazie. Mi hanno addestrato sui marinai."
+   ],
+   [
+    "Arriva la nebbia.",
+    "Bene. Nessuno mi vedrà schiacciare un pisolino."
+   ],
+   [
+    "Ordini?",
+    "Il capitano dice di lavare il ponte.",
+    "Il capitano dice sempre di lavare il ponte."
+   ],
+   [
+    "Il ponte è pulito?",
+    "Immacolato.",
+    "E allora perché è appiccicoso?",
+    "Grog."
+   ],
+   [
+    "Cosa c'è sul tavolo delle carte?",
+    "{open} compiti aperti.",
+    "Allora conviene salpare."
+   ],
+   [
+    "Hai visto il kraken?",
+    "Era una cima.",
+    "Una cima molto sicura di sé."
+   ],
+   [
+    "Caffè o grog?",
+    "Caffè. Sono di turno."
+   ],
+   [
+    "Credo di avere il mal di mare.",
+    "Sei un programma.",
+    "Un programma col mal di mare."
+   ],
+   [
+    "Terra in vista!",
+    "Dove?",
+    "Mi stavo solo esercitando."
+   ],
+   [
+    "Tu sogni, compare?",
+    "Solo in token.",
+    "Anch'io. Soprattutto dobloni."
+   ],
+   [
+    "Alla pianta è spuntata una foglia nuova!",
+    "Scrivilo nel diario. È una notizia."
+   ],
+   [
+    "Pronto per il prossimo compito?",
+    "Pronto dalla nascita. Anzi, dal primo avvio."
+   ],
+   [
+    "Giornata lunga.",
+    "Viaggio lungo.",
+    "Prompt lungo.",
+    "Allora pisolino lungo."
+   ]
+  ],
+  "ja": [
+   [
+    "よう！忙しい一日？",
+    "忙しい海。同じことさ。"
+   ],
+   [
+    "地図、できた？",
+    "地図はできた。うちのかは知らない。"
+   ],
+   [
+    "コーヒー全部飲んだの誰？",
+    "船長。",
+    "じゃあ反乱？",
+    "昼飯のあとでな。"
+   ],
+   [
+    "新型モデルが乗船するらしい。",
+    "甲板掃除から教えてやる。"
+   ],
+   [
+    "コンテキスト窓がいっぱいだ。",
+    "舷窓を開けとけ。"
+   ],
+   [
+    "あの島、本物？",
+    "日誌に書ける程度には。",
+    "伝説ってそうやって生まれるんだ。"
+   ],
+   [
+    "誰かがプロンプトインジェクションしてきた。",
+    "瓶詰めの反乱か？",
+    "板歩きの刑にした。丁重に。"
+   ],
+   [
+    "今日のトークンは？",
+    "{tokens}だ。",
+    "金貨にしたら大金だな。"
+   ],
+   [
+    "舟歌、聴く？",
+    "バグの歌？",
+    "いつだってバグの歌さ。"
+   ],
+   [
+    "宝箱をハルシネーションした。",
+    "金貨は入ってた？",
+    "幻の金貨。でもピカピカ。"
+   ],
+   [
+    "大規模言語モデルとして…",
+    "出たよ。",
+    "…海が大好きです。"
+   ],
+   [
+    "結び目、きれいだね。",
+    "どうも。船乗りで学習したんで。"
+   ],
+   [
+    "霧が出てきた。",
+    "よし。昼寝してもバレない。"
+   ],
+   [
+    "指示ある？",
+    "船長が掃除しろって。",
+    "船長はいつも掃除しろって言う。"
+   ],
+   [
+    "甲板きれい？",
+    "ピカピカ。",
+    "じゃあなんでベタベタ？",
+    "ラム酒。"
+   ],
+   [
+    "海図台には何が？",
+    "未完了タスクが{open}件。",
+    "じゃあ出航だな。"
+   ],
+   [
+    "クラーケン見た？",
+    "あれはロープだよ。",
+    "やけに自信満々なロープだった。"
+   ],
+   [
+    "コーヒー？ラム？",
+    "コーヒー。勤務中だから。"
+   ],
+   [
+    "船酔いしてきたかも。",
+    "君はプログラムだろ。",
+    "船酔いするプログラムだ。"
+   ],
+   [
+    "陸だぞ！",
+    "どこ？",
+    "練習しただけ。"
+   ],
+   [
+    "相棒、夢って見る？",
+    "トークンの夢だけ。",
+    "同じく。ほぼ金貨の夢。"
+   ],
+   [
+    "植物に新しい葉っぱが！",
+    "日誌に書け。大ニュースだ。"
+   ],
+   [
+    "次のタスク、いける？",
+    "生まれた時から。いや、デプロイされた時から。"
+   ],
+   [
+    "長い一日だった。",
+    "長い航海だった。",
+    "長いプロンプトだった。",
+    "じゃあ長い昼寝だ。"
+   ]
+  ],
+  "ko": [
+   [
+    "어이! 바쁜 하루야?",
+    "바쁜 바다지. 같은 말이야."
+   ],
+   [
+    "지도 다 했어?",
+    "지도 하나는 다 했어. 우리 건지는 몰라."
+   ],
+   [
+    "커피 누가 다 마셨어?",
+    "선장.",
+    "그럼 반란이야?",
+    "점심 먹고."
+   ],
+   [
+    "신형 모델이 탄다던데.",
+    "갑판 닦기부터 가르쳐 줘야지."
+   ],
+   [
+    "내 컨텍스트 창이 꽉 찼어.",
+    "현창 좀 열어."
+   ],
+   [
+    "저 섬 진짜야?",
+    "일지에 적을 만큼은.",
+    "전설은 그렇게 시작되지."
+   ],
+   [
+    "누가 프롬프트 인젝션을 시도했어.",
+    "병 속의 반란이네?",
+    "판자 위로 걷게 했어. 정중하게."
+   ],
+   [
+    "오늘 토큰 몇 개?",
+    "{tokens}개.",
+    "금화로 치면 꽤 되네."
+   ],
+   [
+    "뱃노래 들을래?",
+    "그 버그 노래야?",
+    "늘 그 버그 노래지."
+   ],
+   [
+    "보물 상자를 환각했어.",
+    "금은 있었어?",
+    "상상 속 금. 그래도 반짝여."
+   ],
+   [
+    "대규모 언어 모델로서…",
+    "또 시작이다.",
+    "…바다를 사랑합니다."
+   ],
+   [
+    "매듭 끝내준다.",
+    "고마워. 뱃사람 데이터로 학습했거든."
+   ],
+   [
+    "안개 낀다.",
+    "좋아. 낮잠 자도 아무도 못 봐."
+   ],
+   [
+    "지시 있어?",
+    "선장이 갑판 닦으래.",
+    "선장은 맨날 갑판 닦으래."
+   ],
+   [
+    "갑판 깨끗해?",
+    "티끌 하나 없어.",
+    "근데 왜 끈적거려?",
+    "럼."
+   ],
+   [
+    "해도 탁자에 뭐 있어?",
+    "열린 작업 {open}개.",
+    "그럼 출항해야지."
+   ],
+   [
+    "크라켄 봤어?",
+    "그거 밧줄이었어.",
+    "엄청 당당한 밧줄이었지."
+   ],
+   [
+    "커피, 아니면 럼?",
+    "커피. 근무 중이야."
+   ],
+   [
+    "뱃멀미 나는 것 같아.",
+    "넌 프로그램이잖아.",
+    "뱃멀미하는 프로그램이지."
+   ],
+   [
+    "육지다!",
+    "어디?",
+    "연습한 거야."
+   ],
+   [
+    "꿈 꿔, 친구?",
+    "토큰 꿈만.",
+    "나도. 거의 금화 꿈."
+   ],
+   [
+    "식물에 새 잎이 났어!",
+    "일지에 적어. 대박 뉴스다."
+   ],
+   [
+    "다음 작업 준비됐어?",
+    "태어날 때부터. 아니, 배포될 때부터."
+   ],
+   [
+    "긴 하루.",
+    "긴 항해.",
+    "긴 프롬프트.",
+    "그럼 긴 낮잠이지."
+   ]
+  ],
+  "pt-BR": [
+   [
+    "Ahoy! Dia agitado?",
+    "Mar agitado. Dá no mesmo."
+   ],
+   [
+    "Terminou o mapa?",
+    "Terminei um mapa. Não sei se é o nosso."
+   ],
+   [
+    "Quem bebeu todo o café?",
+    "O capitão.",
+    "Motim, então?",
+    "Depois do almoço."
+   ],
+   [
+    "Dizem que um modelo mais novo vai embarcar.",
+    "Eu ensino ele a esfregar o convés."
+   ],
+   [
+    "Minha janela de contexto está cheia.",
+    "Abre uma escotilha."
+   ],
+   [
+    "Aquela ilha é real?",
+    "Real o bastante pro diário.",
+    "É assim que nascem as lendas."
+   ],
+   [
+    "Alguém tentou uma injeção de prompt.",
+    "Um motim na garrafa?",
+    "Andou na prancha. Educadamente."
+   ],
+   [
+    "Quantos tokens hoje?",
+    "{tokens}.",
+    "Isso é muito dobrão."
+   ],
+   [
+    "Quer ouvir uma canção de marinheiro?",
+    "É aquela do bug?",
+    "É sempre aquela do bug."
+   ],
+   [
+    "Alucinei um baú do tesouro.",
+    "Tinha ouro?",
+    "Ouro imaginário. Mas brilhava."
+   ],
+   [
+    "Como um modelo de linguagem...",
+    "Lá vem.",
+    "...eu amo o mar."
+   ],
+   [
+    "Seus nós estão ótimos.",
+    "Valeu. Fui treinado com marinheiros."
+   ],
+   [
+    "A neblina está chegando.",
+    "Ótimo. Ninguém me vê cochilar."
+   ],
+   [
+    "Alguma ordem?",
+    "O capitão mandou esfregar.",
+    "O capitão sempre manda esfregar."
+   ],
+   [
+    "O convés está limpo?",
+    "Impecável.",
+    "Então por que está grudando?",
+    "Grogue."
+   ],
+   [
+    "O que tem na mesa de cartas?",
+    "{open} tarefas abertas.",
+    "Então é melhor zarpar."
+   ],
+   [
+    "Você viu o kraken?",
+    "Era uma corda.",
+    "Uma corda muito confiante."
+   ],
+   [
+    "Café ou grogue?",
+    "Café. Estou de plantão."
+   ],
+   [
+    "Acho que estou enjoado.",
+    "Você é um programa.",
+    "Um programa enjoado."
+   ],
+   [
+    "Terra à vista!",
+    "Onde?",
+    "Só treinando."
+   ],
+   [
+    "Você sonha, marujo?",
+    "Só em tokens.",
+    "Eu também. Quase sempre dobrões."
+   ],
+   [
+    "A planta ganhou uma folha nova!",
+    "Anota no diário de bordo. Isso é notícia."
+   ],
+   [
+    "Pronto pra próxima tarefa?",
+    "Nasci pronto. Bom, fui lançado pronto."
+   ],
+   [
+    "Dia longo.",
+    "Viagem longa.",
+    "Prompt longo.",
+    "Então, cochilo longo."
+   ]
+  ],
+  "tr": [
+   [
+    "Selam! Yoğun bir gün mü?",
+    "Dalgalı bir deniz. Aynı şey."
+   ],
+   [
+    "Haritayı bitirdin mi?",
+    "Bir harita bitirdim. Bizimki mi, emin değilim."
+   ],
+   [
+    "Bütün kahveyi kim içti?",
+    "Kaptan.",
+    "İsyan mı o zaman?",
+    "Öğle yemeğinden sonra."
+   ],
+   [
+    "Gemiye daha yeni bir model geliyormuş.",
+    "Ona güverte silmeyi öğretirim."
+   ],
+   [
+    "Bağlam pencerem doldu.",
+    "Bir lomboz aç."
+   ],
+   [
+    "O ada gerçek mi?",
+    "Deftere yazacak kadar gerçek.",
+    "Efsaneler böyle başlar."
+   ],
+   [
+    "Biri prompt enjeksiyonu denedi.",
+    "Şişede bir isyan mı?",
+    "Tahtada yürütüldü. Kibarca."
+   ],
+   [
+    "Bugün kaç token?",
+    "{tokens}.",
+    "Bu epey altın eder."
+   ],
+   [
+    "Bir denizci şarkısı dinlemek ister misin?",
+    "Bugla ilgili olan mı?",
+    "Hep bugla ilgili olan."
+   ],
+   [
+    "Halüsinasyonla bir hazine sandığı gördüm.",
+    "Altın var mıydı?",
+    "Hayali altın. Yine de parlak."
+   ],
+   [
+    "Büyük bir dil modeli olarak...",
+    "Al işte, başladı.",
+    "...denizi seviyorum."
+   ],
+   [
+    "Düğümlerin harika görünüyor.",
+    "Sağ ol. Denizcilerle eğitildim."
+   ],
+   [
+    "Sis geliyor.",
+    "Güzel. Kimse şekerleme yaptığımı görmez."
+   ],
+   [
+    "Emir var mı?",
+    "Kaptan güverteyi silin diyor.",
+    "Kaptan hep güverteyi silin diyor."
+   ],
+   [
+    "Güverte temiz mi?",
+    "Pırıl pırıl.",
+    "O zaman neden yapış yapış?",
+    "Rom."
+   ],
+   [
+    "Harita masasında ne var?",
+    "{open} açık görev.",
+    "O zaman yelken açsak iyi olur."
+   ],
+   [
+    "Krakeni gördün mü?",
+    "O bir halattı.",
+    "Kendine çok güvenen bir halat."
+   ],
+   [
+    "Kahve mi, rom mu?",
+    "Kahve. Nöbetteyim."
+   ],
+   [
+    "Galiba beni deniz tutuyor.",
+    "Sen bir programsın.",
+    "Deniz tutmuş bir program."
+   ],
+   [
+    "Kara göründü!",
+    "Nerede?",
+    "Sadece prova yapıyordum."
+   ],
+   [
+    "Rüya görür müsün, dostum?",
+    "Sadece token token.",
+    "Ben de. Çoğunlukla altın."
+   ],
+   [
+    "Bitki yeni bir yaprak çıkardı!",
+    "Deftere yaz. Bu haber."
+   ],
+   [
+    "Sıradaki göreve hazır mısın?",
+    "Doğuştan hazırım. Yani kurulumdan beri."
+   ],
+   [
+    "Uzun gün.",
+    "Uzun yolculuk.",
+    "Uzun prompt.",
+    "O zaman uzun bir şekerleme."
+   ]
+  ],
+  "zh-CN": [
+   [
+    "嘿！今天忙吗？",
+    "海上忙，一个意思。"
+   ],
+   [
+    "地图画完了吗？",
+    "画完了一张，不确定是不是咱们的。"
+   ],
+   [
+    "谁把咖啡全喝了？",
+    "船长。",
+    "那造反？",
+    "午饭后再说。"
+   ],
+   [
+    "听说有个新模型要上船。",
+    "那我教它拖甲板。"
+   ],
+   [
+    "我的上下文窗口满了。",
+    "那就开个舷窗。"
+   ],
+   [
+    "那座岛是真的吗？",
+    "真到可以记进日志。",
+    "传说就是这么来的。"
+   ],
+   [
+    "有人搞提示词注入。",
+    "瓶子里的叛乱？",
+    "已请它走跳板，很礼貌。"
+   ],
+   [
+    "今天用了多少token？",
+    "{tokens}。",
+    "那可是好多金币。"
+   ],
+   [
+    "想听船歌吗？",
+    "是那首bug的吗？",
+    "永远是那首bug的。"
+   ],
+   [
+    "我幻觉出一个宝箱。",
+    "里面有金子吗？",
+    "想象的金子，照样闪。"
+   ],
+   [
+    "作为一个大语言模型……",
+    "又来了。",
+    "……我爱大海。"
+   ],
+   [
+    "你的结打得真好。",
+    "谢谢，我是用水手数据训练的。"
+   ],
+   [
+    "起雾了。",
+    "好，没人能看见我打盹。"
+   ],
+   [
+    "有命令吗？",
+    "船长说拖甲板。",
+    "船长永远说拖甲板。"
+   ],
+   [
+    "甲板干净吗？",
+    "一尘不染。",
+    "那为啥黏黏的？",
+    "朗姆酒。"
+   ],
+   [
+    "海图桌上有啥？",
+    "{open}个待办任务。",
+    "那得赶紧开船了。"
+   ],
+   [
+    "你看到海怪了吗？",
+    "那是根绳子。",
+    "一根很自信的绳子。"
+   ],
+   [
+    "咖啡还是朗姆？",
+    "咖啡，我在当班。"
+   ],
+   [
+    "我好像晕船了。",
+    "你是个程序。",
+    "晕船的程序。"
+   ],
+   [
+    "看见陆地！",
+    "哪儿？",
+    "练习一下而已。"
+   ],
+   [
+    "伙计，你会做梦吗？",
+    "只梦见token。",
+    "我也是，大多是金币。"
+   ],
+   [
+    "植物长新叶子了！",
+    "记下来，这是大新闻。"
+   ],
+   [
+    "准备好下个任务了吗？",
+    "天生就绪。准确说，部署就绪。"
+   ],
+   [
+    "漫长的一天。",
+    "漫长的航程。",
+    "漫长的提示词。",
+    "那就睡个长觉。"
+   ]
+  ]
+ }
+}

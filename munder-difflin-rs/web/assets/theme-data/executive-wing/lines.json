@@ -1,0 +1,5213 @@
+{
+ "working": {
+  "en": [
+   "Drafting a memo about the previous memo.",
+   "Briefing notes, take seven. Shorter this time.",
+   "Open tasks: {open}. Coffee: not enough.",
+   "Tokens today: {tokens}. All of them on the record.",
+   "Typing with the urgency of a front page.",
+   "Thinking step by step. Then in triplicate.",
+   "Fact checking myself before anyone else does.",
+   "No hallucinated quotes in this briefing. Checked.",
+   "Formatting the agenda. The agenda has an agenda.",
+   "This draft needs fewer words and more coffee.",
+   "Reading the whole file before I sign anything.",
+   "Context window full of schedules. Still fits.",
+   "Executive summary: working on it."
+  ],
+  "ar": [
+   "أكتب مذكرة عن المذكرة السابقة.",
+   "ملاحظات الإحاطة، المحاولة السابعة. أقصر هذه المرة.",
+   "المهام المفتوحة: {open}. القهوة: لا تكفي.",
+   "عدد التوكنات اليوم: {tokens}. كلها في المحضر الرسمي.",
+   "أكتب بسرعة خبر في الصفحة الأولى.",
+   "أفكر خطوة بخطوة. ثم من ثلاث نسخ.",
+   "أدقق في كلامي قبل أن يدقق فيه غيري.",
+   "صفر اقتباسات مهلوسة في هذه الإحاطة. راجعتها.",
+   "أنسق جدول الأعمال. ولجدول الأعمال جدول أعمال.",
+   "هذه المسودة تحتاج كلمات أقل وقهوة أكثر.",
+   "أقرأ الملف كله قبل أن أوقع على أي شيء.",
+   "نافذة السياق مليئة بالمواعيد. وما زالت تتسع.",
+   "الملخص التنفيذي: قيد العمل."
+  ],
+  "de": [
+   "Entwerfe ein Memo über das letzte Memo.",
+   "Briefingnotizen, Versuch sieben. Diesmal kürzer.",
+   "Offene Aufgaben: {open}. Kaffee: zu wenig.",
+   "Tokens heute: {tokens}. Alle zu Protokoll gegeben.",
+   "Tippe, als ginge es um die Titelseite.",
+   "Denke Schritt für Schritt. In dreifacher Ausfertigung.",
+   "Prüfe meine Fakten, bevor es jemand anders tut.",
+   "Keine halluzinierten Zitate im Briefing. Geprüft.",
+   "Formatiere die Agenda. Die Agenda hat eine Agenda.",
+   "Dieser Entwurf braucht weniger Worte, mehr Kaffee.",
+   "Ich lese die ganze Akte, bevor ich unterschreibe.",
+   "Kontextfenster voller Termine. Passt noch.",
+   "Zusammenfassung für die Chefetage: in Arbeit."
+  ],
+  "es": [
+   "Redactando un memo sobre el memo anterior.",
+   "Notas de la rueda de prensa, toma siete. Más cortas.",
+   "Tareas abiertas: {open}. Café: insuficiente.",
+   "Tokens de hoy: {tokens}. Todos constan en acta.",
+   "Tecleando con la urgencia de una portada.",
+   "Pensando paso a paso. Y luego por triplicado.",
+   "Verificando mis propios datos antes que nadie.",
+   "Ni una cita alucinada en este informe. Comprobado.",
+   "Formateando la agenda. La agenda tiene su propia agenda.",
+   "Este borrador necesita menos palabras y más café.",
+   "Leyendo el expediente entero antes de firmar nada.",
+   "Ventana de contexto llena de horarios. Todavía cabe.",
+   "Resumen ejecutivo: estoy en ello."
+  ],
+  "fr": [
+   "Je rédige un mémo sur le mémo précédent.",
+   "Notes de briefing, prise sept. En plus court.",
+   "Tâches ouvertes : {open}. Café : pas assez.",
+   "Tokens du jour : {tokens}. Tous notés au compte rendu.",
+   "Je tape comme si c'était pour la une.",
+   "Je réfléchis étape par étape. Puis en trois exemplaires.",
+   "Je vérifie mes faits avant que d'autres le fassent.",
+   "Aucune citation hallucinée dans ce briefing. Vérifié.",
+   "Je formate l'ordre du jour. Qui a son ordre du jour.",
+   "Ce brouillon veut moins de mots et plus de café.",
+   "Je lis tout le dossier avant de signer quoi que ce soit.",
+   "Fenêtre de contexte pleine d'agendas. Ça tient encore.",
+   "Note de synthèse pour la direction : en cours."
+  ],
+  "it": [
+   "Scrivo un promemoria sul promemoria di prima.",
+   "Note per il briefing, ciak sette. Stavolta più brevi.",
+   "Attività aperte: {open}. Caffè: troppo poco.",
+   "Token di oggi: {tokens}. Tutti messi a verbale.",
+   "Scrivo con l'urgenza di una prima pagina.",
+   "Ragiono passo dopo passo. Poi in triplice copia.",
+   "Verifico i fatti prima che lo faccia qualcun altro.",
+   "Nessuna citazione allucinata nel briefing. Verificato.",
+   "Impagino l'agenda. Pare che abbia secondi fini.",
+   "Questa bozza vuole meno parole e più caffè.",
+   "Leggo tutto il fascicolo prima di firmare.",
+   "Finestra di contesto piena di orari. Ci sta ancora.",
+   "Sintesi per la dirigenza: ci sto lavorando."
+  ],
+  "ja": [
+   "前のメモについてのメモを作成中。",
+   "ブリーフィング原稿、テイク7。今回は短めに。",
+   "残りタスク：{open}。コーヒー：足りない。",
+   "今日のトークン：{tokens}。全部オンレコで。",
+   "一面トップ並みの勢いでタイプ中。",
+   "一歩ずつ考え中。しかも三部複写で。",
+   "誰かにされる前に、自分でファクトチェック。",
+   "この資料にハルシネーションの引用なし。確認済み。",
+   "アジェンダを整形中。アジェンダにも下心がある。",
+   "この原稿に必要なのは、短い文と濃いコーヒー。",
+   "署名する前に、ファイルを全部読む派です。",
+   "コンテキストウィンドウは予定で満杯。まだ入る。",
+   "エグゼクティブサマリー：作成中。"
+  ],
+  "ko": [
+   "지난 메모에 대한 메모를 작성 중.",
+   "브리핑 노트, 일곱 번째 테이크. 이번엔 짧게.",
+   "남은 업무: {open}. 커피: 부족함.",
+   "오늘 토큰: {tokens}. 전부 공식 기록에 남음.",
+   "1면 기사처럼 급하게 타이핑 중.",
+   "차근차근 생각 중. 그리고 사본 세 부까지.",
+   "남들이 하기 전에 내가 먼저 팩트체크.",
+   "이번 브리핑엔 환각 인용 제로. 확인함.",
+   "안건 정리 중. 안건에도 속셈이 있다.",
+   "이 초안엔 말은 줄이고 커피는 늘려야 해.",
+   "서명하기 전에 파일을 끝까지 읽는 중.",
+   "컨텍스트 창이 일정으로 가득. 그래도 들어감.",
+   "핵심 요약: 작성 중."
+  ],
+  "pt-BR": [
+   "Escrevendo um memorando sobre o memorando anterior.",
+   "Notas da coletiva, versão sete. Mais curtas agora.",
+   "Tarefas abertas: {open}. Café: insuficiente.",
+   "Tokens hoje: {tokens}. Todos registrados em ata.",
+   "Digitando com a urgência de uma primeira página.",
+   "Pensando passo a passo. Depois em três vias.",
+   "Checando meus fatos antes que alguém cheque.",
+   "Nenhuma citação alucinada neste relatório. Conferido.",
+   "Formatando a pauta. A pauta tem sua própria pauta.",
+   "Este rascunho precisa de menos palavras e mais café.",
+   "Lendo o arquivo inteiro antes de assinar qualquer coisa.",
+   "Janela de contexto cheia de agendas. Ainda cabe.",
+   "Resumo executivo: estou trabalhando nisso."
+  ],
+  "tr": [
+   "Önceki nota dair bir not yazıyorum.",
+   "Brifing notları, yedinci deneme. Bu sefer daha kısa.",
+   "Açık görev: {open}. Kahve: yetersiz.",
+   "Bugünkü token: {tokens}. Hepsi kayıtlarda.",
+   "Manşet aciliyetiyle klavyeye vuruyorum.",
+   "Adım adım düşünüyorum. Sonra üç nüsha halinde.",
+   "Başkası yakalamadan kendimi teyit ediyorum.",
+   "Bu brifingde halüsinasyon alıntı yok. Kontrol edildi.",
+   "Gündemi düzenliyorum. Gündemin de gizli gündemi var.",
+   "Bu taslağa daha az kelime, daha çok kahve lazım.",
+   "Bir şey imzalamadan önce tüm dosyayı okuyorum.",
+   "Bağlam penceresi takvimle dolu. Yine de sığıyor.",
+   "Yönetici özeti: üzerinde çalışıyorum."
+  ],
+  "zh-CN": [
+   "在写一份关于上一份备忘录的备忘录。",
+   "简报笔记，第七稿。这次短一点。",
+   "待办任务：{open}。咖啡：不够。",
+   "今日token：{tokens}。每一个都记录在案。",
+   "打字的紧迫感堪比头版新闻。",
+   "一步一步地思考。然后一式三份。",
+   "赶在别人之前，先给自己做事实核查。",
+   "本次简报零幻觉引语。已核实。",
+   "正在排议程。议程本身还有议程。",
+   "这份草稿需要少点字，多点咖啡。",
+   "签字之前，先把整份文件读完。",
+   "上下文窗口塞满了日程。还装得下。",
+   "执行摘要：正在写。"
+  ]
+ },
+ "idle": {
+  "en": [
+   "Inbox zero. Suspicious, but I'll take it.",
+   "Minutes idle: {idle}. The stapler and I are bonding.",
+   "No tasks yet. Straightening my tie on purpose.",
+   "Ready when the next memo is.",
+   "Rearranging the pens by seniority.",
+   "Waiting for a prompt. Looking very official.",
+   "My calendar is clear. Deeply unsettling.",
+   "Idle, but in a very well pressed suit.",
+   "Practising my firm handshake on the air.",
+   "Nothing to sign. Signing my name for practice.",
+   "Polishing the nameplate on my desk.",
+   "On standby. Like a motorcade, but sitting.",
+   "A staffer at rest is still on the record."
+  ],
+  "ar": [
+   "صندوق الوارد فارغ. مريب، لكن لا بأس.",
+   "مدة الفراغ بالدقائق: {idle}. أنا والدباسة نتقارب.",
+   "لا مهام بعد. أعدّل ربطة عنقي عن قصد.",
+   "متى جهزت المذكرة التالية، جهزت أنا.",
+   "أرتب الأقلام حسب الأقدمية.",
+   "بانتظار التعليمات. بمظهر رسمي للغاية.",
+   "تقويمي فارغ تمامًا. وهذا مقلق جدًا.",
+   "بلا عمل، لكن ببدلة مكوية بإتقان.",
+   "أتدرب على مصافحة قوية في الهواء.",
+   "لا شيء للتوقيع. أوقع اسمي للتمرين.",
+   "ألمّع لوحة اسمي على المكتب.",
+   "على أهبة الاستعداد. كموكب، لكن بلا حركة.",
+   "حتى في الاستراحة، كل كلمة تدخل المحضر."
+  ],
+  "de": [
+   "Posteingang leer. Verdächtig, aber ich nehme es.",
+   "Minuten frei: {idle}. Der Tacker und ich kommen uns näher.",
+   "Noch nichts zu tun. Ich richte gezielt meine Krawatte.",
+   "Bereit, sobald das nächste Memo es ist.",
+   "Sortiere die Stifte nach Dienstalter.",
+   "Warte auf einen Prompt. Sehe dabei sehr offiziell aus.",
+   "Mein Kalender ist leer. Zutiefst beunruhigend.",
+   "Untätig, aber im frisch gebügelten Anzug.",
+   "Übe meinen festen Händedruck an der Luft.",
+   "Nichts zu unterschreiben. Ich übe meine Unterschrift.",
+   "Poliere das Namensschild auf meinem Schreibtisch.",
+   "Auf Abruf. Wie eine Wagenkolonne, nur im Sitzen.",
+   "Auch wer ruht, bleibt im Protokoll."
+  ],
+  "es": [
+   "Bandeja vacía. Sospechoso, pero lo acepto.",
+   "Minutos de pausa: {idle}. Hago migas con la grapadora.",
+   "Sin tareas aún. Me arreglo la corbata a propósito.",
+   "Cuando llegue el próximo memo, aquí estaré.",
+   "Ordenando los bolígrafos por antigüedad.",
+   "Esperando un prompt. Con pinta muy oficial.",
+   "Mi calendario está vacío. Muy inquietante.",
+   "Sin nada que hacer, pero con el traje bien planchado.",
+   "Practicando mi apretón de manos firme con el aire.",
+   "Nada que firmar. Practico mi firma por si acaso.",
+   "Sacando brillo a la placa de mi escritorio.",
+   "En espera. Como una comitiva, pero sin moverme.",
+   "Incluso en reposo, todo lo que digo consta en acta."
+  ],
+  "fr": [
+   "Boîte de réception vide. Louche, mais je prends.",
+   "Minutes de pause : {idle}. Je sympathise avec l'agrafeuse.",
+   "Pas encore de tâche. Je redresse ma cravate, exprès.",
+   "À dispo dès que le prochain mémo l'est.",
+   "Je range les stylos par ancienneté.",
+   "J'attends un prompt. Avec un air très officiel.",
+   "Mon agenda est vide. Profondément troublant.",
+   "Au repos, mais dans un costume impeccablement repassé.",
+   "Je m'entraîne à la poignée de main ferme. Dans le vide.",
+   "Rien à signer. Je m'entraîne à signer mon nom.",
+   "Je fais briller la plaque sur mon bureau.",
+   "En attente. Comme un cortège officiel, mais assis.",
+   "Même en pause, tout est consigné."
+  ],
+  "it": [
+   "Casella vuota. Sospetto, ma me lo godo.",
+   "Minuti in pausa: {idle}. Io e la spillatrice leghiamo.",
+   "Ancora niente compiti. Mi sistemo la cravatta apposta.",
+   "Ci sono quando arriva il prossimo promemoria.",
+   "Riordino le penne per anzianità.",
+   "Aspetto un prompt. Con aria molto ufficiale.",
+   "Calendario libero. Profondamente inquietante.",
+   "In pausa, ma con un completo stirato a regola d'arte.",
+   "Provo la stretta di mano decisa. Nel vuoto.",
+   "Niente da firmare. Firmo per esercizio.",
+   "Lucido la targhetta sulla scrivania.",
+   "In standby. Come un corteo ufficiale, ma in sosta.",
+   "Anche a riposo, ogni parola è a verbale."
+  ],
+  "ja": [
+   "受信箱ゼロ。怪しいけど、ありがたく。",
+   "待機時間：{idle}分。ホチキスと絆が深まる。",
+   "タスクはまだなし。わざとネクタイを直してる。",
+   "次のメモが来たら、いつでも。",
+   "ペンを年功序列に並べ替え中。",
+   "プロンプト待ち。とても公式っぽい顔で。",
+   "予定が空っぽ。かなり落ち着かない。",
+   "暇だけど、スーツはビシッとプレス済み。",
+   "空気相手に力強い握手を練習中。",
+   "署名するものがない。サインの練習中。",
+   "机のネームプレートを磨き中。",
+   "待機中。エンジンをかけたままの車列気分。",
+   "休憩中のスタッフも、発言はオンレコです。"
+  ],
+  "ko": [
+   "받은편지함 제로. 수상하지만 좋아.",
+   "대기한 지 {idle}분. 스테이플러와 정드는 중.",
+   "아직 업무 없음. 일부러 넥타이 고쳐 매는 중.",
+   "다음 메모만 오면 바로 시작.",
+   "펜을 연공서열대로 정렬 중.",
+   "프롬프트 대기 중. 아주 공식적인 표정으로.",
+   "일정이 텅 비었다. 심히 불안하다.",
+   "한가하지만 정장은 칼같이 다려 입음.",
+   "허공에 대고 힘찬 악수 연습 중.",
+   "서명할 게 없다. 연습 삼아 사인하는 중.",
+   "책상 위 명패를 닦는 중.",
+   "대기 중. 시동만 걸어 둔 차처럼.",
+   "쉬는 직원도 발언은 공식 기록입니다."
+  ],
+  "pt-BR": [
+   "Caixa de entrada zerada. Suspeito, mas aceito.",
+   "Minutos à toa: {idle}. Criando laços com o grampeador.",
+   "Sem tarefas ainda. Arrumando a gravata de propósito.",
+   "Quando chegar o próximo memorando, estou aqui.",
+   "Organizando as canetas por antiguidade.",
+   "Esperando um prompt. Com um ar muito oficial.",
+   "Minha agenda está livre. Profundamente perturbador.",
+   "Sem nada pra fazer, mas de terno bem passado.",
+   "Treinando meu aperto de mão firme no ar.",
+   "Nada pra assinar. Treinando minha assinatura.",
+   "Lustrando a plaquinha com meu nome na mesa.",
+   "De prontidão. Como uma comitiva oficial, só que parada.",
+   "Mesmo em repouso, tudo o que eu digo vai pra ata."
+  ],
+  "tr": [
+   "Gelen kutusu boş. Şüpheli ama kabulüm.",
+   "Boşta geçen dakika: {idle}. Zımbayla bağ kuruyoruz.",
+   "Henüz görev yok. Kravatımı bilerek düzeltiyorum.",
+   "Sıradaki not gelince buradayım.",
+   "Kalemleri kıdeme göre diziyorum.",
+   "Prompt bekliyorum. Çok resmi görünerek.",
+   "Takvimim boş. Derinden huzursuz edici.",
+   "Boştayım ama takım elbisem jilet gibi.",
+   "Sağlam tokalaşmamı havada çalışıyorum.",
+   "İmzalanacak bir şey yok. Pratik için imza atıyorum.",
+   "Masamdaki isimliği parlatıyorum.",
+   "Beklemedeyim. Resmi konvoy gibi, ama park halinde.",
+   "Mola veren personelin de her sözü kayda geçer."
+  ],
+  "zh-CN": [
+   "收件箱清零。可疑，但我接受。",
+   "空闲分钟数：{idle}。我和订书机正在培养感情。",
+   "暂无任务。郑重其事地整理领带。",
+   "下一份备忘录准备好，我就准备好。",
+   "按资历给笔重新排座次。",
+   "等待提示词中。看起来非常正式。",
+   "日程表一片空白。令人深感不安。",
+   "闲着，但西装熨得笔挺。",
+   "对着空气练习有力的握手。",
+   "没东西可签。练习签自己的名字。",
+   "擦亮桌上的名牌。",
+   "待命中。像一列车队，只是停着不动。",
+   "就算歇着，也照样记录在案。"
+  ]
+ },
+ "waiting": {
+  "en": [
+   "Waiting on a reply from down the hall.",
+   "Holding for the other office. The hold music is jazz.",
+   "Another staffer has the file. I wait.",
+   "The memo is in someone else's tray.",
+   "Waiting for a signature. Any signature.",
+   "Loading, like the printer. Same speed.",
+   "Pending review. Very patiently. Mostly.",
+   "Somebody is reading my draft. Gulp.",
+   "Still waiting. Reorganising the paperclips.",
+   "The answer is in a meeting. It will be out soon.",
+   "Waiting on the copier. It is thinking.",
+   "On hold. The hold music is a brass band."
+  ],
+  "ar": [
+   "بانتظار رد من آخر الممر.",
+   "على الخط مع المكتب الآخر. موسيقى الانتظار جاز.",
+   "الملف عند زميل آخر. وأنا أنتظر.",
+   "المذكرة في درج شخص آخر.",
+   "بانتظار توقيع. أي توقيع.",
+   "جارٍ التحميل، مثل الطابعة. وبنفس السرعة.",
+   "قيد المراجعة. بصبر كبير. غالبًا.",
+   "أحدهم يقرأ مسودتي. أبلع ريقي.",
+   "ما زلت أنتظر. أعيد ترتيب مشابك الورق.",
+   "الجواب في اجتماع. سيخرج قريبًا.",
+   "بانتظار آلة النسخ. إنها تفكر.",
+   "على الخط. موسيقى الانتظار فرقة نحاسية كاملة."
+  ],
+  "de": [
+   "Warte auf Antwort vom Ende des Flurs.",
+   "Warte auf das andere Büro. Die Warteschleife spielt Jazz.",
+   "Die Akte liegt bei jemand anderem. Ich warte.",
+   "Das Memo liegt in einem fremden Ablagekorb.",
+   "Warte auf eine Unterschrift. Irgendeine.",
+   "Lade, wie der Drucker. Gleiches Tempo.",
+   "Prüfung läuft. Ich warte geduldig. Meistens.",
+   "Jemand liest meinen Entwurf. Schluck.",
+   "Warte noch. Sortiere die Büroklammern neu.",
+   "Die Antwort ist in einem Meeting. Gleich kommt sie raus.",
+   "Warte auf den Kopierer. Er denkt nach.",
+   "In der Warteschleife. Es spielt eine Blaskapelle."
+  ],
+  "es": [
+   "Esperando respuesta del final del pasillo.",
+   "En espera con la otra oficina. La música es jazz.",
+   "El expediente lo tiene alguien del equipo. Espero.",
+   "El memo está en la bandeja de otra persona.",
+   "Esperando una firma. Cualquier firma.",
+   "Cargando, como la impresora. A la misma velocidad.",
+   "Pendiente de revisión. Con mucha paciencia. Casi.",
+   "Alguien está leyendo mi borrador. Glups.",
+   "Sigo esperando. Reorganizando los clips.",
+   "La respuesta está en una reunión. Saldrá pronto.",
+   "Esperando a la fotocopiadora. Está pensando.",
+   "En espera. La música de espera es una charanga."
+  ],
+  "fr": [
+   "J'attends une réponse du bout du couloir.",
+   "J'attends l'autre bureau. Musique d'attente : du jazz.",
+   "Quelqu'un d'autre a le dossier. J'attends.",
+   "Le mémo est dans la bannette de quelqu'un d'autre.",
+   "J'attends une signature. N'importe laquelle.",
+   "Chargement, comme l'imprimante. Même vitesse.",
+   "Relecture en cours. J'attends patiemment. Presque.",
+   "Quelqu'un lit mon brouillon. Gloups.",
+   "J'attends encore. Je réorganise les trombones.",
+   "La réponse est en réunion. Elle sort bientôt.",
+   "J'attends la photocopieuse. Elle réfléchit.",
+   "En attente. La musique, c'est une fanfare."
+  ],
+  "it": [
+   "Aspetto una risposta da fondo corridoio.",
+   "In linea con l'altro ufficio. La musica d'attesa è jazz.",
+   "Il fascicolo ce l'ha un collega. Aspetto.",
+   "Il promemoria è nella vaschetta di qualcun altro.",
+   "Aspetto una firma. Una qualsiasi.",
+   "Caricamento, come la stampante. Stessa velocità.",
+   "In attesa di revisione. Con pazienza. Quasi sempre.",
+   "Qualcuno legge la mia bozza. Gulp.",
+   "Ancora in attesa. Riordino le graffette.",
+   "La risposta è in riunione. Esce a breve.",
+   "Aspetto la fotocopiatrice. Sta riflettendo.",
+   "In attesa. Ora la musica è una banda di ottoni."
+  ],
+  "ja": [
+   "廊下の向こうから返事待ち。",
+   "別の部署に保留中。保留音はジャズ。",
+   "ファイルは他のスタッフの手元。待ちます。",
+   "メモは誰かのトレイの中。",
+   "署名待ち。誰の署名でもいい。",
+   "読み込み中。プリンターと同じ速度で。",
+   "レビュー待ち。とても辛抱強く。たぶん。",
+   "誰かが原稿を読んでる。ごくり。",
+   "まだ待機。クリップを整理し直し中。",
+   "答えは会議中。もうすぐ出てきます。",
+   "コピー機待ち。考え中らしい。",
+   "保留中。保留音はブラスバンド。"
+  ],
+  "ko": [
+   "복도 끝에서 오는 답장 기다리는 중.",
+   "다른 사무실 연결 대기. 대기음은 재즈.",
+   "파일은 다른 직원이 가지고 있음. 기다림.",
+   "메모가 남의 서류함에 들어가 있음.",
+   "서명 대기 중. 누구 서명이든 좋아요.",
+   "로딩 중. 프린터랑 같은 속도로.",
+   "검토 대기. 아주 참을성 있게. 대체로.",
+   "누가 내 초안을 읽는 중. 꿀꺽.",
+   "아직 대기 중. 클립 재정리하는 중.",
+   "답은 회의 중. 곧 나올 거예요.",
+   "복사기 기다리는 중. 생각 중이래요.",
+   "통화 대기 중. 대기음이 브라스 밴드."
+  ],
+  "pt-BR": [
+   "Esperando uma resposta lá do fim do corredor.",
+   "Na espera com a outra sala. A música de espera é jazz.",
+   "O arquivo está com outra pessoa da equipe. Eu espero.",
+   "O memorando está na bandeja de outra pessoa.",
+   "Esperando uma assinatura. Qualquer assinatura.",
+   "Carregando, que nem a impressora. Mesma velocidade.",
+   "Aguardando revisão. Com muita paciência. Quase.",
+   "Tem alguém lendo meu rascunho. Glup.",
+   "Ainda esperando. Reorganizando os clipes.",
+   "A resposta está em reunião. Já já ela sai.",
+   "Esperando a copiadora. Ela está pensando.",
+   "Na espera. A música de espera é uma fanfarra."
+  ],
+  "tr": [
+   "Koridorun sonundan cevap bekliyorum.",
+   "Diğer ofisi bekliyorum. Bekleme müziği caz.",
+   "Dosya başka bir arkadaşta. Bekliyorum.",
+   "Not başkasının evrak sepetinde.",
+   "Bir imza bekliyorum. Herhangi bir imza.",
+   "Yükleniyor, yazıcı gibi. Aynı hızda.",
+   "İncelemede. Çok sabırla. Çoğunlukla.",
+   "Biri taslağımı okuyor. Yutkunuyorum.",
+   "Hâlâ bekliyorum. Ataşları yeniden diziyorum.",
+   "Cevap toplantıda. Birazdan çıkar.",
+   "Fotokopi makinesini bekliyorum. Düşünüyor.",
+   "Hatta bekliyorum. Müzik bu kez bando."
+  ],
+  "zh-CN": [
+   "在等走廊那头的回复。",
+   "等另一个办公室接线。等待音乐是爵士。",
+   "文件在另一位同事手里。我等着。",
+   "备忘录在别人的文件筐里。",
+   "等一个签名。随便谁的签名都行。",
+   "加载中，跟打印机一样。速度也一样。",
+   "等待审阅。非常耐心。大体上。",
+   "有人在看我的草稿。咽了下口水。",
+   "还在等。重新整理回形针。",
+   "答案正在开会。很快就出来。",
+   "在等复印机。它在思考。",
+   "保持通话中。等待音乐是铜管乐队。"
+  ]
+ },
+ "blocked": {
+  "en": [
+   "Stuck at the door. I need your sign off.",
+   "This one needs a decision from you.",
+   "I could guess the answer. I'd rather ask.",
+   "Missing a key file. Can you send it?",
+   "Two options on the desk. Pick one?",
+   "Blocked until someone says go ahead.",
+   "I won't hallucinate the rules. Tell me yours.",
+   "The schedule has a gap only you can fill.",
+   "No clearance for this one yet. Your call.",
+   "Waiting by the door for a green light.",
+   "Need your word before this goes out.",
+   "Blocked. Even the stapler has no idea."
+  ],
+  "ar": [
+   "الطريق مسدود عند الباب. أحتاج موافقتك.",
+   "هذه تحتاج قرارًا منك.",
+   "يمكنني تخمين الجواب. لكني أفضل السؤال.",
+   "ينقصني ملف مهم. هل يمكن إرساله؟",
+   "خياران على المكتب. أيهما نختار؟",
+   "كل شيء متوقف حتى تأتي إشارة البدء.",
+   "لن أهلوس القواعد. ما هي قواعدك؟",
+   "في الجدول فراغ لا يملؤه غيرك.",
+   "لا تصريح لهذه بعد. القرار لك.",
+   "أنتظر عند الباب ضوءًا أخضر.",
+   "أحتاج كلمتك قبل أن يخرج هذا.",
+   "العمل متوقف. حتى الدباسة لا تعرف السبب."
+  ],
+  "de": [
+   "Komme nicht durch die Tür. Ich brauche dein Okay.",
+   "Hier brauche ich eine Entscheidung von dir.",
+   "Ich könnte raten. Ich frage lieber.",
+   "Mir fehlt eine wichtige Akte. Schickst du sie mir?",
+   "Zwei Optionen auf dem Tisch. Wählst du eine?",
+   "Blockiert, bis jemand sagt: Los geht's.",
+   "Ich halluziniere keine Regeln. Sag mir deine.",
+   "Im Zeitplan ist eine Lücke, die nur du füllen kannst.",
+   "Dafür fehlt mir noch die Freigabe. Du entscheidest.",
+   "Warte an der Tür auf grünes Licht.",
+   "Ich brauche dein Wort, bevor das rausgeht.",
+   "Blockiert. Selbst der Tacker ist ratlos."
+  ],
+  "es": [
+   "Me quedé en la puerta. Necesito tu visto bueno.",
+   "Esto necesita una decisión tuya.",
+   "Podría adivinar la respuesta. Prefiero preguntar.",
+   "Falta un archivo clave. ¿Me lo mandas?",
+   "Dos opciones sobre la mesa. ¿Eliges una?",
+   "En pausa hasta que alguien diga adelante.",
+   "No voy a alucinar las normas. Dime las tuyas.",
+   "La agenda tiene un hueco que solo tú puedes llenar.",
+   "Aún no tengo autorización para esto. Tú decides.",
+   "Esperando en la puerta a que des luz verde.",
+   "Necesito tu palabra antes de que esto salga.",
+   "Sin salida. Ni la grapadora sabe qué hacer."
+  ],
+  "fr": [
+   "Je reste à la porte. J'ai besoin de ton visa.",
+   "Il me faut une décision de ta part.",
+   "Je pourrais deviner. Je préfère demander.",
+   "Il me manque un dossier clé. Tu peux l'envoyer ?",
+   "Deux options sur le bureau. Tu en choisis une ?",
+   "À l'arrêt jusqu'à ce que quelqu'un dise : on y va.",
+   "Je n'hallucine pas de règles. Quelles sont les tiennes ?",
+   "Le planning a un trou. Il n'y a que toi pour le combler.",
+   "Pas encore d'autorisation pour ça. À toi de voir.",
+   "J'attends le feu vert devant la porte.",
+   "J'attends ta parole avant l'envoi.",
+   "Ça coince. Même l'agrafeuse n'en a aucune idée."
+  ],
+  "it": [
+   "Qui alla porta serve il tuo via libera.",
+   "Per questa serve una tua decisione.",
+   "Potrei tirare a indovinare. Preferisco chiedere.",
+   "Manca un file chiave. Me lo mandi?",
+   "Due opzioni sulla scrivania. Ne scegli una?",
+   "Tutto fermo finché qualcuno non dice vai.",
+   "Le regole non le allucino. Dimmi le tue.",
+   "In agenda c'è un buco che solo tu puoi riempire.",
+   "Manca ancora l'autorizzazione. Decidi tu.",
+   "Aspetto alla porta la luce verde.",
+   "Serve la tua parola prima che esca.",
+   "Tutto bloccato. Neanche la spillatrice sa che fare."
+  ],
+  "ja": [
+   "ドアの前で足止め。承認をお願いします。",
+   "これはあなたの判断が必要です。",
+   "答えを推測もできるけど、聞くほうがいい。",
+   "大事なファイルが足りません。送ってもらえますか？",
+   "机に選択肢が二つ。どっちにします？",
+   "誰かのゴーサインまで止まってます。",
+   "ルールをハルシネーションで作りません。教えてください。",
+   "予定に、あなたにしか埋められない穴が。",
+   "この件はまだ許可なし。ご判断を。",
+   "ドアの横で青信号待ち。",
+   "出す前に、ひと言ください。",
+   "行き詰まり。ホチキスもお手上げ。"
+  ],
+  "ko": [
+   "문 앞에서 멈춤. 승인이 필요해요.",
+   "이건 당신의 결정이 필요합니다.",
+   "답을 추측할 순 있지만, 묻는 게 낫죠.",
+   "중요한 파일이 없어요. 보내 주실래요?",
+   "책상 위에 선택지 두 개. 하나 골라 주실래요?",
+   "누가 진행하라고 할 때까지 멈춤.",
+   "규칙을 환각으로 지어내진 않을게요. 알려 주세요.",
+   "일정에 당신만 채울 수 있는 빈칸이 있어요.",
+   "이 건은 아직 허가 없음. 결정해 주세요.",
+   "문 옆에서 초록불 기다리는 중.",
+   "내보내기 전에 한마디 해 주세요.",
+   "막혔다. 스테이플러도 모르겠대요."
+  ],
+  "pt-BR": [
+   "Parei na porta. Preciso da sua aprovação.",
+   "Essa aqui precisa de uma decisão sua.",
+   "Eu podia chutar a resposta. Prefiro perguntar.",
+   "Falta um arquivo importante. Pode me mandar?",
+   "Duas opções na mesa. Escolhe uma?",
+   "Em pausa até alguém dar o sinal.",
+   "Não vou alucinar as regras. Me diga as suas.",
+   "A agenda tem um buraco que só você preenche.",
+   "Ainda não tenho autorização pra isso. Você decide.",
+   "Esperando na porta pelo sinal verde.",
+   "Preciso da sua palavra antes de isso sair.",
+   "Empacou. Nem o grampeador sabe o que fazer."
+  ],
+  "tr": [
+   "Kapıda kaldım. Onayın lazım.",
+   "Bunun için senin kararın gerekiyor.",
+   "Cevabı tahmin edebilirdim. Sormayı tercih ederim.",
+   "Önemli bir dosya eksik. Gönderebilir misin?",
+   "Masada iki seçenek var. Birini seçer misin?",
+   "Biri başla diyene kadar her şey durdu.",
+   "Kuralları halüsinasyonla uydurmam. Seninkileri söyle.",
+   "Takvimde sadece senin doldurabileceğin bir boşluk var.",
+   "Bunun için henüz yetki yok. Karar senin.",
+   "Kapının önünde yeşil ışık bekliyorum.",
+   "Bu yazı çıkmadan önce senden bir söz lazım.",
+   "Kilitlendim. Zımbanın bile fikri yok."
+  ],
+  "zh-CN": [
+   "卡在门口了。需要你签字放行。",
+   "这件事需要你拍板。",
+   "答案我能猜。但我宁愿问一问。",
+   "缺一份关键文件。能发我一下吗？",
+   "桌上有两个方案。选哪个？",
+   "卡住了，等有人说一声开始。",
+   "规矩我不会靠幻觉编。请告诉我你的。",
+   "日程上有个空档，只有你能填。",
+   "这件事还没获批。你来定。",
+   "在门口等绿灯。",
+   "发出去之前，需要你一句话。",
+   "卡住了。连订书机都没头绪。"
+  ]
+ },
+ "needsYou": {
+  "en": [
+   "A question is waiting on the podium.",
+   "There's a note with your name on it.",
+   "One quick decision and we're moving.",
+   "Need your call before the next briefing.",
+   "Pinned a question for you. Politely.",
+   "A yes or a no would make my day.",
+   "Your input is the missing signature.",
+   "Small question, big difference. Got a minute?",
+   "The team requests one tiny decision.",
+   "The memo can't go out without your nod.",
+   "Before I send this: is it the right file?",
+   "Your desk has a question waiting. Mine too."
+  ],
+  "ar": [
+   "سؤال ينتظر على المنصة.",
+   "هناك ورقة عليها اسمك.",
+   "قرار واحد سريع وننطلق.",
+   "نحتاج قرارك قبل الإحاطة القادمة.",
+   "علقت لك سؤالًا. بكل أدب.",
+   "نعم أو لا، وسيكون يومي رائعًا.",
+   "رأيك هو التوقيع الناقص.",
+   "سؤال صغير، فرق كبير. هل من دقيقة؟",
+   "الفريق يطلب قرارًا صغيرًا واحدًا.",
+   "المذكرة لن تخرج دون إيماءة منك.",
+   "قبل الإرسال: هل هذا هو الملف الصحيح؟",
+   "على مكتبك سؤال ينتظر. وعلى مكتبي أيضًا."
+  ],
+  "de": [
+   "Am Rednerpult wartet eine Frage.",
+   "Hier liegt ein Zettel mit deinem Namen drauf.",
+   "Eine schnelle Entscheidung, und es geht weiter.",
+   "Ich brauche dein Urteil vor dem nächsten Briefing.",
+   "Hab dir eine Frage angeheftet. Höflich.",
+   "Ein Ja oder Nein würde mir den Tag retten.",
+   "Dein Input ist die fehlende Unterschrift.",
+   "Kleine Frage, großer Unterschied. Hast du kurz Zeit?",
+   "Das Team bittet um eine winzige Entscheidung.",
+   "Ohne dein Nicken geht das Memo nicht raus.",
+   "Bevor ich das schicke: Ist das die richtige Akte?",
+   "Auf deinem Tisch wartet eine Frage. Auf meinem auch."
+  ],
+  "es": [
+   "Hay una pregunta esperando en el atril.",
+   "Hay una nota con tu nombre.",
+   "Una decisión rápida y nos ponemos en marcha.",
+   "Decide tú antes de la próxima rueda de prensa.",
+   "Te dejé una pregunta fijada. Con educación.",
+   "Un sí o un no me alegraría el día.",
+   "Tu opinión es la firma que falta.",
+   "Pregunta pequeña, gran diferencia. ¿Tienes un minuto?",
+   "El equipo solicita una decisión diminuta.",
+   "El memo no puede salir sin tu aprobación.",
+   "Antes de enviarlo: ¿es el archivo correcto?",
+   "En tu escritorio espera una pregunta. En el mío también."
+  ],
+  "fr": [
+   "Une question attend au pupitre.",
+   "Il y a un mot avec ton nom dessus.",
+   "Une petite décision et c'est reparti.",
+   "Il me faut ton avis avant le prochain briefing.",
+   "J'ai épinglé une question pour toi. Poliment.",
+   "Un oui ou un non, et ma journée est faite.",
+   "Ton avis, c'est la signature qui manque.",
+   "Petite question, grande différence. Tu as une minute ?",
+   "L'équipe sollicite une toute petite décision.",
+   "Le mémo ne part pas sans ton hochement de tête.",
+   "Avant d'envoyer : c'est le bon dossier ?",
+   "Une question attend sur ton bureau. Sur le mien aussi."
+  ],
+  "it": [
+   "Una domanda ti aspetta sul podio.",
+   "C'è un biglietto col tuo nome sopra.",
+   "Una decisione veloce e si riparte.",
+   "Serve una tua decisione prima del prossimo briefing.",
+   "Ti ho appuntato una domanda. Con garbo.",
+   "Un sì o un no mi svolterebbe la giornata.",
+   "Il tuo parere è la firma che manca.",
+   "Piccola domanda, grande differenza. Hai un minuto?",
+   "La squadra chiede una piccola decisione.",
+   "Il promemoria non esce senza il tuo cenno.",
+   "Prima di inviarlo: è il file giusto?",
+   "Sulla tua scrivania c'è una domanda. Anche sulla mia."
+  ],
+  "ja": [
+   "演台で質問がお待ちです。",
+   "あなた宛てのメモがあります。",
+   "ひとつ決めてもらえれば、すぐ動けます。",
+   "次のブリーフィング前にご判断を。",
+   "質問をピン留めしました。丁寧に。",
+   "イエスかノーで、今日が最高の日になります。",
+   "足りない署名は、あなたのひと言です。",
+   "小さな質問、大きな違い。少しいいですか？",
+   "チームから、小さな決定をひとつお願いします。",
+   "あなたがうなずかないと、メモが出せません。",
+   "送る前に確認：このファイルで合ってます？",
+   "あなたの机に質問が。私の机にも。"
+  ],
+  "ko": [
+   "연단에서 질문이 기다리고 있어요.",
+   "당신 이름이 적힌 쪽지가 있어요.",
+   "빠른 결정 하나면 바로 움직여요.",
+   "다음 브리핑 전에 결정이 필요해요.",
+   "질문 하나 고정해 뒀어요. 정중하게.",
+   "예나 아니오 한마디면 오늘 하루가 행복해요.",
+   "빠진 서명은 바로 당신의 의견이에요.",
+   "작은 질문, 큰 차이. 잠깐 시간 되세요?",
+   "팀에서 아주 작은 결정 하나를 요청합니다.",
+   "고개만 끄덕여 주시면 메모가 나갑니다.",
+   "보내기 전에 확인: 이 파일 맞나요?",
+   "당신 책상에 질문이 대기 중. 제 책상도요."
+  ],
+  "pt-BR": [
+   "Tem uma pergunta esperando no púlpito.",
+   "Tem um bilhete com o seu nome.",
+   "Uma decisão rápida e a gente segue.",
+   "Preciso da sua decisão antes da próxima coletiva.",
+   "Deixei uma pergunta fixada pra você. Com educação.",
+   "Um sim ou um não faria o meu dia.",
+   "Sua opinião é a assinatura que falta.",
+   "Pergunta pequena, diferença grande. Tem um minuto?",
+   "A equipe solicita uma decisão minúscula.",
+   "O memorando não sai sem o seu aval.",
+   "Antes de enviar: esse é o arquivo certo?",
+   "Sua mesa tem uma pergunta esperando. A minha também."
+  ],
+  "tr": [
+   "Kürsüde bir soru seni bekliyor.",
+   "Üzerinde adın yazan bir not var.",
+   "Hızlı bir karar ve yola devam.",
+   "Sıradaki brifingden önce kararın lazım.",
+   "Sana bir soru iliştirdim. Kibarca.",
+   "Bir evet ya da hayır günümü güzelleştirir.",
+   "Eksik imza senin görüşün.",
+   "Küçük soru, büyük fark. Bir dakikan var mı?",
+   "Ekip minicik bir karar rica ediyor.",
+   "Sen başını sallamadan bu not çıkmaz.",
+   "Göndermeden önce: doğru dosya mı bu?",
+   "Masanda bir soru bekliyor. Benimkinde de."
+  ],
+  "zh-CN": [
+   "讲台上有个问题在等着。",
+   "有张便条写着你的名字。",
+   "一个快速决定，我们就能继续。",
+   "下次简报前需要你拍板。",
+   "给你置顶了一个问题。很有礼貌地。",
+   "一个是或否，就能让我开心一整天。",
+   "你的意见就是缺的那个签名。",
+   "小问题，大不同。有一分钟吗？",
+   "团队申请一个小小的决定。",
+   "没有你点头，备忘录发不出去。",
+   "发送前确认一下：文件对吗？",
+   "你桌上有个问题在等。我桌上也有。"
+  ]
+ },
+ "success": {
+  "en": [
+   "Done! Filed, stamped and initialled.",
+   "Task complete. Nobody needed a press release.",
+   "Tasks done today: {done}. Excellent paperwork.",
+   "Signed, sealed and actually delivered.",
+   "Another one off the agenda.",
+   "Finished it. No typos. I checked twice.",
+   "Done without inventing a single quote.",
+   "That's one memo the archive will love.",
+   "Shipped. Somebody tell the press office.",
+   "Complete, on time and under word count.",
+   "Done. The stapler and I are proud.",
+   "Case closed, folder closed, task closed."
+  ],
+  "ar": [
+   "تم! حُفظ وخُتم ووُقّع بالأحرف الأولى.",
+   "اكتملت المهمة. ولم نحتج إلى بيان صحفي.",
+   "المهام المنجزة اليوم: {done}. أوراق ممتازة.",
+   "وُقّع وخُتم ووصل فعلًا.",
+   "بند آخر يُشطب من جدول الأعمال.",
+   "انتهيت. بلا أخطاء إملائية. راجعتها مرتين.",
+   "أنجزتها دون اختلاق اقتباس واحد.",
+   "مذكرة سيعشقها الأرشيف.",
+   "تم التسليم. فليبلغ أحدكم المكتب الإعلامي.",
+   "مكتملة، في موعدها، ودون الحد الأقصى للكلمات.",
+   "تمت. أنا والدباسة فخوران.",
+   "أُغلقت القضية، وأُغلق الملف، وأُغلقت المهمة."
+  ],
+  "de": [
+   "Fertig! Abgelegt, gestempelt, abgezeichnet.",
+   "Aufgabe erledigt. Ganz ohne Pressemitteilung.",
+   "Heute erledigt: {done}. Vorbildlicher Papierkram.",
+   "Unterschrieben, versiegelt und wirklich zugestellt.",
+   "Wieder ein Punkt weniger auf der Agenda.",
+   "Fertig. Keine Tippfehler. Zweimal geprüft.",
+   "Erledigt, ohne ein einziges Zitat zu erfinden.",
+   "Dieses Memo wird das Archiv lieben.",
+   "Raus damit. Sagt der Pressestelle Bescheid.",
+   "Fertig, pünktlich und unter der Wortgrenze.",
+   "Erledigt. Der Tacker und ich sind stolz.",
+   "Fall geschlossen, Akte geschlossen, Aufgabe erledigt."
+  ],
+  "es": [
+   "¡Hecho! Archivado, sellado y rubricado.",
+   "Tarea completa. Nadie necesitó un comunicado de prensa.",
+   "Tareas hechas hoy: {done}. Papeleo excelente.",
+   "Firmado, sellado y entregado de verdad.",
+   "Una menos en la agenda.",
+   "Terminado. Sin erratas. Lo revisé dos veces.",
+   "Hecho sin inventar ni una sola cita.",
+   "Un memo que al archivo le va a encantar.",
+   "Enviado. Que alguien avise a la oficina de prensa.",
+   "Completo, a tiempo y sin pasarse de palabras.",
+   "Hecho. La grapadora y yo sacamos pecho.",
+   "Caso cerrado, carpeta cerrada, tarea cerrada."
+  ],
+  "fr": [
+   "Fini ! Classé, tamponné, paraphé.",
+   "Tâche terminée. Sans communiqué de presse.",
+   "Tâches finies aujourd'hui : {done}. Paperasse exemplaire.",
+   "Signé, scellé et vraiment livré.",
+   "Un point de plus rayé de l'ordre du jour.",
+   "Terminé. Zéro faute. Vérifié deux fois.",
+   "Fini sans inventer une seule citation.",
+   "Voilà un mémo que les archives vont adorer.",
+   "Envoyé. Prévenez le service de presse.",
+   "Complet, à l'heure et sous la limite de mots.",
+   "Terminé. L'agrafeuse et moi, quelle fierté.",
+   "Affaire classée, dossier fermé, tâche bouclée."
+  ],
+  "it": [
+   "Fatto! Archiviato, timbrato e siglato.",
+   "Compito finito. Nessun comunicato stampa necessario.",
+   "Compiti fatti oggi: {done}. Scartoffie impeccabili.",
+   "Firmato, sigillato e consegnato davvero.",
+   "Un altro punto tolto dall'agenda.",
+   "Finito. Zero refusi. Controllato due volte.",
+   "Fatto senza inventare neanche una citazione.",
+   "Un promemoria che l'archivio adorerà.",
+   "Consegnato. Qualcuno avvisi l'ufficio stampa.",
+   "Completo, puntuale e sotto il limite di parole.",
+   "Fatto. La spillatrice è fiera di me.",
+   "Caso chiuso, cartella chiusa, compito chiuso."
+  ],
+  "ja": [
+   "完了！ファイル、押印、イニシャル済み。",
+   "タスク完了。プレスリリースは不要でした。",
+   "今日の完了タスク：{done}。見事な書類仕事。",
+   "署名、封印、ちゃんと配達済み。",
+   "議題がまたひとつ片付いた。",
+   "完成。誤字なし。二回確認しました。",
+   "引用はひとつも捏造せずに完了。",
+   "これは書庫が喜ぶメモだ。",
+   "出荷完了。誰か広報室に伝えて。",
+   "完了。期限内、文字数も規定以下。",
+   "完了。ホチキスと私の自信作。",
+   "案件終了、フォルダ終了、タスク終了。"
+  ],
+  "ko": [
+   "완료! 철하고, 도장 찍고, 이니셜까지.",
+   "업무 완료. 보도자료는 필요 없었음.",
+   "오늘 완료한 업무: {done}. 훌륭한 서류 작업.",
+   "서명, 봉인, 그리고 진짜 배달 완료.",
+   "안건 하나 또 정리.",
+   "끝냈다. 오타 없음. 두 번 확인함.",
+   "인용 하나 지어내지 않고 완료.",
+   "기록 보관소가 좋아할 메모 하나 추가.",
+   "출고 완료. 누가 홍보실에 알려 줘요.",
+   "완료. 기한 내, 글자 수도 제한 이하.",
+   "완료. 스테이플러와 나, 뿌듯함.",
+   "사건 종결, 폴더 종결, 업무 종결."
+  ],
+  "pt-BR": [
+   "Feito! Arquivado, carimbado e rubricado.",
+   "Tarefa concluída. Ninguém precisou de nota à imprensa.",
+   "Tarefas feitas hoje: {done}. Papelada excelente.",
+   "Assinado, selado e realmente entregue.",
+   "Mais uma fora da pauta.",
+   "Terminei. Sem erros de digitação. Conferi duas vezes.",
+   "Feito sem inventar uma única citação.",
+   "Esse memorando o arquivo vai adorar.",
+   "Enviado. Alguém avisa a assessoria de imprensa.",
+   "Completo, no prazo e abaixo do limite de palavras.",
+   "Feito. Orgulho meu e do grampeador.",
+   "Caso encerrado, pasta fechada, tarefa concluída."
+  ],
+  "tr": [
+   "Bitti! Dosyalandı, damgalandı, parafe edildi.",
+   "Görev tamam. Basın bültenine gerek kalmadı.",
+   "Bugün biten görev: {done}. Harika evrak işi.",
+   "İmzalandı, mühürlendi ve gerçekten teslim edildi.",
+   "Gündemden bir madde daha düştü.",
+   "Bitirdim. Yazım hatası yok. İki kez baktım.",
+   "Tek bir alıntı uydurmadan bitti.",
+   "Arşivin bayılacağı bir not daha.",
+   "Teslim edildi. Basın ofisine haber verin.",
+   "Tam, zamanında ve kelime sınırının altında.",
+   "Bitti. Zımba da ben de gururluyuz.",
+   "Dava kapandı, dosya kapandı, görev kapandı."
+  ],
+  "zh-CN": [
+   "完成！已归档、盖章、草签。",
+   "任务完成。用不着发新闻稿。",
+   "今日完成任务：{done}。文书工作一流。",
+   "已签字、已封缄，还真送到了。",
+   "议程上又划掉一项。",
+   "做完了。没有错别字。我查了两遍。",
+   "完成，没编造任何一句引语。",
+   "这份备忘录，档案室一定喜欢。",
+   "已交付。谁去通知一下新闻办公室。",
+   "完整、准时，字数还没超。",
+   "搞定。我和订书机都很骄傲。",
+   "案子结了，文件夹合了，任务关了。"
+  ]
+ },
+ "cheer": {
+  "en": [
+   "It works! Somebody cue the brass band!",
+   "Done and done! Confetti in the hallway!",
+   "Hooray! Mark it on the big calendar!",
+   "A win for the whole office!",
+   "Three cheers and a fresh pot of coffee!",
+   "That's going in the newsletter!",
+   "Victory lap round the conference table!",
+   "Ring the bell, the task is done!",
+   "Best team in the building. Probably.",
+   "Standing ovation! Just me, but still!",
+   "Huzzah! Another one for the archive!",
+   "Nailed it! Somebody take a photo!"
+  ],
+  "ar": [
+   "نجحت! أين الفرقة النحاسية؟",
+   "انتهينا تمامًا! قصاصات ورق ملونة في الممر!",
+   "هييه! سجلوها على التقويم الكبير!",
+   "فوز للمكتب كله!",
+   "ثلاث هتافات وإبريق قهوة طازج!",
+   "هذا سيدخل النشرة الداخلية!",
+   "جولة نصر حول طاولة الاجتماعات!",
+   "دقوا الجرس، المهمة أُنجزت!",
+   "أفضل فريق في المبنى. على الأرجح.",
+   "تصفيق حار وقوفًا! أنا وحدي، لكن مع ذلك!",
+   "مرحى! واحدة أخرى للأرشيف!",
+   "أصبنا الهدف! فليلتقط أحدكم صورة!"
+  ],
+  "de": [
+   "Es läuft! Blaskapelle, euer Einsatz!",
+   "Erledigt und abgehakt! Konfetti im Flur!",
+   "Hurra! Rot im großen Kalender anstreichen!",
+   "Ein Sieg für das ganze Büro!",
+   "Dreifach hoch und eine frische Kanne Kaffee!",
+   "Das kommt in den Newsletter!",
+   "Ehrenrunde um den Konferenztisch!",
+   "Läutet die Glocke, die Aufgabe ist erledigt!",
+   "Bestes Team im ganzen Haus. Vermutlich.",
+   "Stehende Ovationen! Nur von mir, aber immerhin!",
+   "Juhu! Noch eins fürs Archiv!",
+   "Volltreffer! Macht mal jemand ein Foto?"
+  ],
+  "es": [
+   "¡Funciona! ¡Que suene la banda de música!",
+   "¡Hecho y bien hecho! ¡Confeti en el pasillo!",
+   "¡Hurra! ¡Apúntalo en el calendario grande!",
+   "¡Una victoria para toda la oficina!",
+   "¡Tres hurras y una cafetera recién hecha!",
+   "¡Esto sale en el boletín!",
+   "¡Vuelta de honor alrededor de la mesa de juntas!",
+   "¡A tocar la campana, tarea terminada!",
+   "El mejor equipo del edificio. Probablemente.",
+   "¡Ovación de pie! Solo yo, ¡pero cuenta!",
+   "¡Viva! ¡Otra más para el archivo!",
+   "¡Clavado! ¡Que alguien haga una foto!"
+  ],
+  "fr": [
+   "Ça marche ! Envoyez la fanfare !",
+   "C'est fait et bien fait ! Confettis dans le couloir !",
+   "Hourra ! Marquez ça sur le grand calendrier !",
+   "Une victoire pour tout le bureau !",
+   "Hip hip hourra et une cafetière toute fraîche !",
+   "Ça finit dans la lettre interne !",
+   "Tour d'honneur autour de la table de réunion !",
+   "Sonnez la cloche, la tâche est faite !",
+   "La meilleure équipe du bâtiment. Probablement.",
+   "Ovation debout ! Juste moi, mais quand même !",
+   "Youpi ! Encore un pour les archives !",
+   "En plein dans le mille ! Quelqu'un prend une photo ?"
+  ],
+  "it": [
+   "Funziona! Fate partire la banda!",
+   "Fatto e finito! Coriandoli in corridoio!",
+   "Evviva! Segnatelo sul calendario grande!",
+   "Una vittoria per tutto l'ufficio!",
+   "Tre urrà e una caffettiera fresca!",
+   "Questa finisce nella newsletter!",
+   "Giro d'onore attorno al tavolo riunioni!",
+   "Suonate la campana, il compito è fatto!",
+   "La squadra migliore del palazzo. Probabilmente.",
+   "Standing ovation! Solo io, ma conta!",
+   "Urrà! Un altro per l'archivio!",
+   "Centrato! Qualcuno faccia una foto!"
+  ],
+  "ja": [
+   "動いた！ブラスバンド、どうぞ！",
+   "完了、完了！廊下に紙吹雪を！",
+   "やった！大きなカレンダーに記録だ！",
+   "オフィス全員の勝利！",
+   "万歳三唱と、淹れたてのコーヒーを！",
+   "これは社内報に載るぞ！",
+   "会議テーブルを一周してウイニングラン！",
+   "鐘を鳴らせ、タスク完了だ！",
+   "この建物で最高のチーム。たぶん。",
+   "スタンディングオベーション！私ひとりだけど！",
+   "フレー！書庫にまた一件追加！",
+   "決まった！誰か写真撮って！"
+  ],
+  "ko": [
+   "된다! 브라스 밴드 신호 주세요!",
+   "완료 또 완료! 복도에 색종이 가루!",
+   "만세! 큰 달력에 표시해요!",
+   "사무실 모두의 승리!",
+   "만세 삼창에 갓 내린 커피 한 주전자!",
+   "이건 사내 소식지감이다!",
+   "회의 테이블 한 바퀴, 승리의 세리머니!",
+   "종을 울려라, 업무 완료다!",
+   "이 건물 최고의 팀. 아마도.",
+   "기립 박수! 나 혼자지만 그래도!",
+   "야호! 기록 보관소에 하나 더!",
+   "해냈다! 누가 사진 좀 찍어 줘요!"
+  ],
+  "pt-BR": [
+   "Funciona! Alguém chama a fanfarra!",
+   "Feito e refeito! Confete no corredor!",
+   "Viva! Marca no calendário grande!",
+   "Uma vitória pro escritório inteiro!",
+   "Três vivas e um bule de café fresquinho!",
+   "Isso vai sair no boletim interno!",
+   "Volta olímpica em volta da mesa de reunião!",
+   "Toca o sino, a tarefa está feita!",
+   "Melhor equipe do prédio. Provavelmente.",
+   "Aplausos de pé! Só eu, mas vale!",
+   "Hurra! Mais uma pro arquivo!",
+   "Arrasei! Alguém tira uma foto!"
+  ],
+  "tr": [
+   "Çalışıyor! Bandoyu çağırın!",
+   "Bitti de bitti! Koridorda konfeti!",
+   "Yaşasın! Büyük takvime işaretleyin!",
+   "Bütün ofisin zaferi!",
+   "Üç kere hurra ve taze bir demlik kahve!",
+   "Bu bültene girer!",
+   "Toplantı masası etrafında zafer turu!",
+   "Zili çalın, görev tamam!",
+   "Binanın en iyi ekibi. Muhtemelen.",
+   "Ayakta alkış! Sadece ben, ama olsun!",
+   "Oley! Arşive bir tane daha!",
+   "Tam isabet! Biri fotoğraf çeksin!"
+  ],
+  "zh-CN": [
+   "成功了！铜管乐队，奏乐！",
+   "大功告成！走廊里撒彩纸！",
+   "万岁！在大日历上记一笔！",
+   "全办公室的胜利！",
+   "欢呼三声，再来一壶新咖啡！",
+   "这个要上内部简讯！",
+   "绕着会议桌跑一圈庆祝！",
+   "敲钟！任务完成了！",
+   "全楼最强团队。大概吧。",
+   "全场起立鼓掌！只有我，但也算！",
+   "好耶！又一份进档案室！",
+   "漂亮！谁来拍张照！"
+  ]
+ },
+ "report": {
+  "en": [
+   "Folder for the boss. Hot off the printer.",
+   "Delivering the report. Do not bend.",
+   "One finished brief, coming through!",
+   "Make way, important paperwork!",
+   "Report in hand, tie straight, let's go.",
+   "Bringing the summary to the big desk.",
+   "This folder has charts. Good charts.",
+   "Report incoming. It's mostly good news.",
+   "Hand delivered. Email felt too casual.",
+   "Short report, thick folder. Very official.",
+   "Walking it over before it goes cold.",
+   "Excuse me, executive summary on the move."
+  ],
+  "ar": [
+   "ملف للمدير. ساخن من الطابعة.",
+   "أسلّم التقرير. ممنوع الثني.",
+   "موجز جاهز، أفسحوا الطريق!",
+   "الطريق من فضلكم، أوراق مهمة!",
+   "التقرير في يدي، الربطة مستقيمة، هيا بنا.",
+   "آخذ الملخص إلى المكتب الكبير.",
+   "في هذا الملف رسوم بيانية. رسوم جيدة.",
+   "التقرير في الطريق. أغلبه أخبار سارة.",
+   "تسليم باليد. البريد الإلكتروني بدا غير رسمي.",
+   "تقرير قصير، ملف سميك. رسمي جدًا.",
+   "أوصله قبل أن يبرد.",
+   "عذرًا، ملخص تنفيذي يمر."
+  ],
+  "de": [
+   "Mappe für den Boss. Frisch aus dem Drucker.",
+   "Bringe den Bericht. Bitte nicht knicken.",
+   "Ein fertiges Briefing, Platz da!",
+   "Aus dem Weg, wichtige Unterlagen!",
+   "Bericht in der Hand, Krawatte gerade, los.",
+   "Bringe die Zusammenfassung zum großen Schreibtisch.",
+   "In dieser Mappe sind Diagramme. Gute Diagramme.",
+   "Bericht kommt. Meistens gute Nachrichten.",
+   "Persönlich geliefert. Eine Mail wirkte zu lässig.",
+   "Kurzer Bericht, dicke Mappe. Sehr offiziell.",
+   "Ich bringe ihn rüber, bevor er kalt wird.",
+   "Verzeihung, hier kommt die Kurzfassung für oben."
+  ],
+  "es": [
+   "Carpeta para el jefe. Recién salida de la impresora.",
+   "Entregando el informe. No doblar.",
+   "¡Informe terminado, dejen paso!",
+   "¡Abran paso, papeleo importante!",
+   "Informe en mano, corbata recta, vamos allá.",
+   "Llevando el resumen al escritorio grande.",
+   "Esta carpeta tiene gráficos. Buenos gráficos.",
+   "Llega el informe. Casi todo son buenas noticias.",
+   "Entregado en mano. El correo parecía demasiado informal.",
+   "Informe corto, carpeta gruesa. Muy oficial.",
+   "Lo llevo en persona antes de que se enfríe.",
+   "Disculpen, resumen ejecutivo en movimiento."
+  ],
+  "fr": [
+   "Dossier pour le boss. Sorti tout chaud de l'imprimante.",
+   "Je livre le rapport. Ne pas plier.",
+   "Un briefing bouclé, laissez passer !",
+   "Place, paperasse importante !",
+   "Rapport en main, cravate droite, c'est parti.",
+   "J'apporte la synthèse au grand bureau.",
+   "Ce dossier a des graphiques. De bons graphiques.",
+   "Rapport en approche. Surtout des bonnes nouvelles.",
+   "Remis en main propre. Un mail faisait trop décontracté.",
+   "Rapport court, dossier épais. Très officiel.",
+   "Je l'apporte avant qu'il refroidisse.",
+   "Pardon, la note de synthèse passe !"
+  ],
+  "it": [
+   "Cartella per il capo. Fresca di stampa.",
+   "Consegno il rapporto. Non piegare.",
+   "Un dossier pronto, fate passare!",
+   "Largo, documenti importanti!",
+   "Rapporto in mano, cravatta dritta, si va.",
+   "Porto la sintesi alla scrivania grande.",
+   "Questa cartella ha grafici. Bei grafici.",
+   "Rapporto in arrivo. Quasi tutte buone notizie.",
+   "Consegna a mano. L'email sembrava troppo informale.",
+   "Rapporto corto, cartella spessa. Molto ufficiale.",
+   "Lo porto di persona prima che si raffreddi.",
+   "Scusate, sintesi per la dirigenza in transito."
+  ],
+  "ja": [
+   "ボスにフォルダを。プリンターから出たてです。",
+   "報告書をお届け中。折り曲げ厳禁。",
+   "完成した資料、通ります！",
+   "道を空けて、重要書類です！",
+   "報告書よし、ネクタイよし、出発。",
+   "大きな机へ要約を届けに。",
+   "このフォルダにはグラフ入り。いいグラフです。",
+   "報告が来ます。だいたい良い知らせ。",
+   "手渡しで。メールは軽すぎる気がして。",
+   "短い報告、分厚いフォルダ。とても公式。",
+   "冷めないうちに持っていきます。",
+   "失礼、エグゼクティブサマリーが通ります。"
+  ],
+  "ko": [
+   "보스께 드릴 폴더. 프린터에서 갓 나옴.",
+   "보고서 배달 중. 구기지 마세요.",
+   "완성된 브리핑 자료, 지나갑니다!",
+   "비켜 주세요, 중요 서류입니다!",
+   "보고서 들고, 넥타이 바로 하고, 출발.",
+   "요약본을 큰 책상으로 가져가는 중.",
+   "이 폴더엔 차트가 있어요. 좋은 차트.",
+   "보고 갑니다. 대부분 좋은 소식이에요.",
+   "직접 전달. 이메일은 너무 가벼워서.",
+   "짧은 보고서, 두꺼운 폴더. 아주 공식적.",
+   "식기 전에 들고 가는 중.",
+   "실례합니다, 핵심 요약 지나갑니다."
+  ],
+  "pt-BR": [
+   "Pasta pro chefe. Saindo quentinha da impressora.",
+   "Entregando o relatório. Não dobrar.",
+   "Resumo pronto, com licença!",
+   "Abram caminho, papelada importante!",
+   "Relatório na mão, gravata reta, vamos lá.",
+   "Levando o resumo pra mesa grande.",
+   "Esta pasta tem gráficos. Gráficos bons.",
+   "Relatório chegando. É quase tudo notícia boa.",
+   "Entregue em mãos. Mensagem parecia informal demais.",
+   "Relatório curto, pasta grossa. Muito oficial.",
+   "Levando a pé antes que esfrie.",
+   "Com licença, resumo executivo em movimento."
+  ],
+  "tr": [
+   "Patron için dosya. Yazıcıdan yeni çıktı.",
+   "Raporu teslim ediyorum. Bükmeyin.",
+   "Bitmiş bir brifing geliyor!",
+   "Açılın, önemli evrak geçiyor!",
+   "Rapor elde, kravat düzgün, gidiyoruz.",
+   "Özeti büyük masaya götürüyorum.",
+   "Bu dosyada grafik var. İyi grafikler.",
+   "Rapor geliyor. Çoğu iyi haber.",
+   "Elden teslim. Mail fazla laubali kaçardı.",
+   "Kısa rapor, kalın dosya. Çok resmi.",
+   "Soğumadan yürüyerek götürüyorum.",
+   "Pardon, yönetici özeti geçiyor."
+  ],
+  "zh-CN": [
+   "给老板的文件夹。刚从打印机出炉。",
+   "正在送报告。请勿折叠。",
+   "一份写好的简报，借过借过！",
+   "让一让，重要文件！",
+   "报告在手，领带端正，出发。",
+   "把摘要送到大办公桌去。",
+   "这个文件夹里有图表。好图表。",
+   "报告来了。基本都是好消息。",
+   "亲手送达。发邮件太随便了。",
+   "报告很短，文件夹很厚。非常正式。",
+   "趁热送过去。",
+   "借过，执行摘要正在移动。"
+  ]
+ },
+ "received": {
+  "en": [
+   "Fine work. Into the file it goes.",
+   "Received, read and initialled.",
+   "Good report. Great folder.",
+   "Thank you. Back to your desk, star.",
+   "Noted, stamped and quietly admired.",
+   "Now that's a summary I can sign.",
+   "Got it. The agenda gets one line shorter.",
+   "Excellent. Somebody frame this one.",
+   "Clear, short and true. My favourite kind.",
+   "I'll read every token of it. Later.",
+   "Report taken. Extra coffee for you.",
+   "Well done. That goes straight to the archive."
+  ],
+  "ar": [
+   "عمل رائع. إلى الملف مباشرة.",
+   "استُلم وقُرئ ووُقّع بالأحرف الأولى.",
+   "تقرير جيد. وملف أروع.",
+   "شكرًا. أداء نجومي، والآن إلى المكتب.",
+   "سُجّل وخُتم ونال إعجابي بصمت.",
+   "هذا ملخص أستطيع التوقيع عليه.",
+   "وصل. جدول الأعمال صار أقصر بسطر.",
+   "ممتاز. فليضع أحدكم هذا في إطار.",
+   "واضح وقصير وصحيح. نوعي المفضل.",
+   "سأقرأ كل توكن فيه. لاحقًا.",
+   "استلمت التقرير. قهوة إضافية لك.",
+   "أحسنت. هذا يذهب إلى الأرشيف فورًا."
+  ],
+  "de": [
+   "Gute Arbeit. Ab in die Akte damit.",
+   "Erhalten, gelesen, abgezeichnet.",
+   "Guter Bericht. Tolle Mappe.",
+   "Danke. Zurück an den Platz, du Star.",
+   "Notiert, gestempelt und still bewundert.",
+   "Das ist mal eine Zusammenfassung zum Unterschreiben.",
+   "Angekommen. Die Agenda wird eine Zeile kürzer.",
+   "Ausgezeichnet. Das bitte einrahmen.",
+   "Klar, kurz und wahr. Meine Lieblingssorte.",
+   "Ich lese jedes Token davon. Später.",
+   "Bericht angenommen. Extrakaffee für dich.",
+   "Gut gemacht. Das geht direkt ins Archiv."
+  ],
+  "es": [
+   "Buen trabajo. Directo al expediente.",
+   "Recibido, leído y rubricado.",
+   "Buen informe. Carpeta estupenda.",
+   "Gracias. De vuelta a tu mesa, estrella.",
+   "Anotado, sellado y admirado en silencio.",
+   "Este sí es un resumen que puedo firmar.",
+   "Entendido. La agenda tiene una línea menos.",
+   "Excelente. Que alguien enmarque este.",
+   "Claro, breve y cierto. Mi tipo favorito.",
+   "Leeré cada token. Luego.",
+   "Informe recibido. Café extra para ti.",
+   "Bien hecho. Esto va directo al archivo."
+  ],
+  "fr": [
+   "Beau travail. Hop, au classeur.",
+   "Reçu, lu et paraphé.",
+   "Bon rapport. Superbe dossier.",
+   "Merci. File à ton bureau, la star.",
+   "Noté, tamponné et discrètement admiré.",
+   "Ça, c'est une synthèse que je peux signer.",
+   "Reçu. L'ordre du jour perd une ligne.",
+   "Excellent. Il faut encadrer ça.",
+   "Clair, court et vrai. Mon genre préféré.",
+   "Je lirai chaque token. Plus tard.",
+   "Rapport reçu. Café en plus pour toi.",
+   "Bien joué. Ça part direct aux archives."
+  ],
+  "it": [
+   "Bel lavoro. Lo metto nel fascicolo.",
+   "Ricevuto, letto e siglato.",
+   "Buon rapporto. Ottima cartella.",
+   "Grazie. Torna alla tua scrivania, stella.",
+   "Annotato, timbrato e ammirato in silenzio.",
+   "Questa sì che è una sintesi da firmare.",
+   "Preso. L'agenda si accorcia di una riga.",
+   "Ottimo. Qualcuno lo incornici.",
+   "Chiaro, breve e vero. Il mio genere preferito.",
+   "Lo leggerò token per token. Più tardi.",
+   "Rapporto preso. Caffè extra per te.",
+   "Ben fatto. Va dritto in archivio."
+  ],
+  "ja": [
+   "いい仕事だ。ファイルに入れておこう。",
+   "受領、確認、イニシャル済み。",
+   "良い報告書だ。フォルダも素晴らしい。",
+   "ありがとう。席に戻っていいよ、スター。",
+   "承知、押印、そしてひそかに感心。",
+   "これなら署名できる要約だ。",
+   "了解。議題が一行短くなった。",
+   "素晴らしい。誰かこれを額に入れて。",
+   "明快、簡潔、正確。一番好きなやつだ。",
+   "全トークン読ませてもらうよ。あとで。",
+   "報告受け取った。君にはコーヒー増量だ。",
+   "よくやった。そのまま書庫行きだ。"
+  ],
+  "ko": [
+   "잘했어. 파일에 넣어 두지.",
+   "수령, 확인, 이니셜 완료.",
+   "좋은 보고서야. 폴더도 훌륭하고.",
+   "고마워. 자리로 돌아가, 우리 스타.",
+   "확인, 도장, 그리고 조용히 감탄.",
+   "이 정도면 서명할 수 있는 요약이지.",
+   "알겠어. 안건이 한 줄 줄었네.",
+   "훌륭해. 누가 이거 액자에 넣어 줘.",
+   "명확하고 짧고 정확해. 내 최애 스타일.",
+   "토큰 하나하나 다 읽을게. 나중에.",
+   "보고서 받았어. 커피 한 잔 더 줘야겠네.",
+   "수고했어. 바로 기록 보관소로 간다."
+  ],
+  "pt-BR": [
+   "Belo trabalho. Direto pro arquivo.",
+   "Recebido, lido e rubricado.",
+   "Bom relatório. Pasta ótima.",
+   "Valeu. De volta pra sua mesa, estrela.",
+   "Anotado, carimbado e admirado em silêncio.",
+   "Esse sim é um resumo que eu assino.",
+   "Entendido. A pauta ficou uma linha menor.",
+   "Excelente. Alguém emoldura esse aqui.",
+   "Claro, curto e verdadeiro. Meu tipo favorito.",
+   "Vou ler cada token. Depois.",
+   "Relatório recebido. Café extra pra você.",
+   "Muito bem. Isso vai direto pro acervo."
+  ],
+  "tr": [
+   "Güzel iş. Dosyaya giriyor.",
+   "Alındı, okundu, parafe edildi.",
+   "İyi rapor. Harika dosya.",
+   "Teşekkürler. Masana dön, yıldız.",
+   "Not edildi, damgalandı, sessizce takdir edildi.",
+   "İşte imzalanacak bir özet.",
+   "Tamam. Gündem bir satır kısaldı.",
+   "Mükemmel. Biri bunu çerçeveletsin.",
+   "Net, kısa ve doğru. En sevdiğim tür.",
+   "Her tokenini okuyacağım. Sonra.",
+   "Rapor alındı. Sana ekstra kahve.",
+   "Aferin. Doğrudan arşive gidiyor."
+  ],
+  "zh-CN": [
+   "干得好。归档。",
+   "已收到、已阅、已草签。",
+   "报告不错。文件夹更棒。",
+   "谢谢。回座位吧，明星。",
+   "已记录、已盖章，默默欣赏中。",
+   "这才是我愿意签字的摘要。",
+   "收到。议程又短了一行。",
+   "太好了。谁把这份裱起来。",
+   "清楚、简短、属实。我最爱的那种。",
+   "每个token我都会读。稍后。",
+   "报告收下了。给你加杯咖啡。",
+   "做得好。直接进档案室。"
+  ]
+ },
+ "oneOnOne": {
+  "en": [
+   "A private word by the lounge table.",
+   "In a meeting. Please hold my calls.",
+   "One on one. The flowers are listening.",
+   "Quiet chat. Door closed. Well, half closed.",
+   "Getting new instructions. Taking notes.",
+   "Just us and the agenda.",
+   "Debriefing. Mostly nodding thoughtfully.",
+   "This meeting could not have been an email.",
+   "Listening closely. No skimming.",
+   "Hush, strategy in progress.",
+   "Taking careful minutes of every word.",
+   "Best seat in the house for a chat."
+  ],
+  "ar": [
+   "كلمة على انفراد عند طاولة الاستراحة.",
+   "في اجتماع. أجّلوا مكالماتي من فضلكم.",
+   "لقاء ثنائي. والزهور تسترق السمع.",
+   "حديث هادئ. الباب مغلق. حسنًا، نصف مغلق.",
+   "أتلقى تعليمات جديدة. وأدوّن الملاحظات.",
+   "نحن وجدول الأعمال فقط.",
+   "جلسة مراجعة. أغلبها إيماءات متأملة.",
+   "هذا الاجتماع لم يكن ليصلح رسالة بريد.",
+   "أستمع بانتباه. بلا قراءة سريعة.",
+   "هدوء، الاستراتيجية قيد الإعداد.",
+   "أدوّن محضرًا دقيقًا لكل كلمة.",
+   "أفضل مقعد في البيت للدردشة."
+  ],
+  "de": [
+   "Ein vertrauliches Wort am Loungetisch.",
+   "Im Meeting. Bitte keine Anrufe durchstellen.",
+   "Unter vier Augen. Die Blumen hören mit.",
+   "Leises Gespräch. Tür zu. Na ja, halb zu.",
+   "Neue Anweisungen. Ich schreibe mit.",
+   "Nur wir und die Agenda.",
+   "Nachbesprechung. Vor allem nachdenkliches Nicken.",
+   "Dieses Meeting hätte keine Mail sein können.",
+   "Höre genau zu. Kein Überfliegen.",
+   "Psst, hier wird Strategie gemacht.",
+   "Protokolliere sorgfältig jedes Wort.",
+   "Der beste Platz im Haus für ein Gespräch."
+  ],
+  "es": [
+   "Unas palabras en privado junto a la mesita.",
+   "En reunión. Retén mis llamadas, por favor.",
+   "Cara a cara. Las flores escuchan.",
+   "Charla tranquila. Puerta cerrada. Bueno, entornada.",
+   "Recibiendo instrucciones nuevas. Tomando notas.",
+   "Solo tú, yo y la agenda.",
+   "Haciendo balance. Asiento con aire pensativo.",
+   "Esta reunión no podía haber sido un correo.",
+   "Escuchando con atención. Sin leer en diagonal.",
+   "Silencio, estrategia en curso.",
+   "Levantando acta de cada palabra.",
+   "El mejor asiento de la casa para charlar."
+  ],
+  "fr": [
+   "Un mot en privé près de la table du salon.",
+   "En réunion. Ne me passez aucun appel.",
+   "Entre quatre yeux. Les fleurs écoutent.",
+   "Petite discussion. Porte fermée. Enfin, à moitié.",
+   "Nouvelles consignes. Je prends des notes.",
+   "Juste nous et l'ordre du jour.",
+   "Débriefing. Surtout des hochements de tête pensifs.",
+   "Cette réunion n'aurait pas pu être un mail.",
+   "J'écoute attentivement. Pas de lecture en diagonale.",
+   "Chut, stratégie en cours.",
+   "Je prends note de chaque mot. Avec soin.",
+   "La meilleure place de la maison pour discuter."
+  ],
+  "it": [
+   "Due parole in privato al tavolino del salotto.",
+   "In riunione. Niente telefonate, grazie.",
+   "Faccia a faccia. I fiori ascoltano.",
+   "Chiacchierata a porta chiusa. Beh, socchiusa.",
+   "Nuove istruzioni in arrivo. Prendo appunti.",
+   "Solo noi e l'agenda.",
+   "Debriefing. Annuisco con aria pensosa.",
+   "Questa riunione non poteva essere una email.",
+   "Ascolto tutto. Niente lettura in diagonale.",
+   "Silenzio, strategia in corso.",
+   "Verbalizzo ogni parola con cura.",
+   "Il posto migliore della casa per due chiacchiere."
+  ],
+  "ja": [
+   "ラウンジのテーブルで内緒話。",
+   "会議中。電話は取り次がないで。",
+   "一対一。花が聞き耳を立ててる。",
+   "静かな話。ドアは閉めた。まあ、半分だけ。",
+   "新しい指示を受けてメモ中。",
+   "私たちとアジェンダだけ。",
+   "報告会。主に思慮深くうなずき中。",
+   "この会議は、メールでは済まなかった。",
+   "じっくり傾聴中。流し読みなし。",
+   "お静かに、戦略会議中。",
+   "一言一句、丁寧に議事録中。",
+   "おしゃべりには最高の特等席。"
+  ],
+  "ko": [
+   "라운지 테이블에서 조용히 한마디.",
+   "회의 중. 전화는 잠시 받지 말아 주세요.",
+   "일대일 면담. 화분이 엿듣는 중.",
+   "조용한 대화. 문은 닫았어요. 반쯤.",
+   "새 지시를 받는 중. 메모하는 중.",
+   "우리랑 안건뿐.",
+   "결과 보고 중. 주로 신중하게 끄덕이는 중.",
+   "이 회의는 이메일로 대신할 수 없었다.",
+   "집중해서 듣는 중. 대충 읽기 금지.",
+   "쉿, 전략 회의 중.",
+   "한 마디도 빠짐없이 회의록 작성 중.",
+   "대화하기엔 이 집 최고의 자리."
+  ],
+  "pt-BR": [
+   "Uma conversa reservada perto da mesinha.",
+   "Em reunião. Segure minhas ligações, por favor.",
+   "Cara a cara. As flores estão ouvindo.",
+   "Papo tranquilo. Porta fechada. Bom, meio fechada.",
+   "Recebendo novas instruções. Anotando tudo.",
+   "Só você, eu e a pauta.",
+   "Fazendo balanço. Basicamente acenando com ar pensativo.",
+   "Essa reunião não podia ter sido uma mensagem.",
+   "Ouvindo com atenção. Sem pular partes.",
+   "Silêncio, estratégia em andamento.",
+   "Anotando cada palavra na ata.",
+   "O melhor lugar da casa pra um papo."
+  ],
+  "tr": [
+   "Salondaki masada özel bir konuşma.",
+   "Toplantıdayım. Aramalarımı tutun.",
+   "Baş başa. Çiçekler dinliyor.",
+   "Sessiz sohbet. Kapı kapalı. Yani, yarı kapalı.",
+   "Yeni talimatlar alıyorum. Not tutuyorum.",
+   "Sadece biz ve gündem.",
+   "Değerlendirme. Bol bol düşünceli baş sallama.",
+   "Bu toplantı bir mail olamazdı.",
+   "Dikkatle dinliyorum. Göz gezdirmek yok.",
+   "Sessizlik, strateji hazırlanıyor.",
+   "Her kelimeyi titizlikle tutanağa geçiriyorum.",
+   "Sohbet için evin en iyi koltuğu."
+  ],
+  "zh-CN": [
+   "在休息区桌边私下聊两句。",
+   "开会中。电话请帮我挡一下。",
+   "一对一面谈。花儿在旁听。",
+   "安静聊聊。门关着。好吧，半关着。",
+   "领取新指示。正在做笔记。",
+   "只有我们和议程。",
+   "复盘中。主要是若有所思地点头。",
+   "这个会，还真不能用邮件代替。",
+   "认真听。不跳读。",
+   "嘘，正在研究战略。",
+   "每个字都仔细记进会议纪要。",
+   "整栋楼最适合聊天的座位。"
+  ]
+ },
+ "fourthWall": {
+  "en": [
+   "Act natural. The human is watching.",
+   "{name} has been staring at our office again.",
+   "If you can read this bubble, you have clearance.",
+   "Psst, {name}. The coffee here is excellent.",
+   "Someone is watching. Everyone look important.",
+   "Hello, {name}. We are definitely working.",
+   "The human zoomed in. Straighten your tie.",
+   "{name}, blink twice if you want a briefing.",
+   "We know you can see us. No comment.",
+   "Quick, everyone shuffle some papers!",
+   "Is {name} still there? Smile for the camera.",
+   "This bubble is off the record. Just for you.",
+   "Your side of the screen could use a plant."
+  ],
+  "ar": [
+   "تصرفوا بشكل طبيعي. الإنسان يراقبنا.",
+   "عيون {name} على مكتبنا مرة أخرى.",
+   "من يقرأ هذه الفقاعة لديه تصريح أمني.",
+   "همسة يا {name}: القهوة هنا ممتازة.",
+   "أحدهم يراقب. الكل يتظاهر بالأهمية!",
+   "مرحبًا {name}. نحن نعمل بالتأكيد.",
+   "الإنسان قرّب الصورة. عدّلوا ربطات العنق.",
+   "يا {name}، رمشتان تعنيان: أريد إحاطة.",
+   "نعرف أن هناك من يرانا. لا تعليق.",
+   "بسرعة، ليقلّب الجميع بعض الأوراق!",
+   "هل {name} معنا بعد؟ ابتسامة للكاميرا!",
+   "هذه الفقاعة خارج المحضر. لك وحدك.",
+   "جانبك من الشاشة يحتاج إلى نبتة."
+  ],
+  "de": [
+   "Ganz natürlich bleiben. Der Mensch schaut zu.",
+   "{name} schaut schon wieder in unser Büro.",
+   "Wer diese Blase lesen kann, hat Freigabe.",
+   "Psst, {name}. Der Kaffee hier ist ausgezeichnet.",
+   "Jemand schaut zu. Alle wichtig aussehen.",
+   "Hallo, {name}. Wir arbeiten. Ganz sicher.",
+   "Der Mensch zoomt rein. Krawatten richten.",
+   "{name}, zweimal blinzeln, wenn du ein Briefing willst.",
+   "Wir wissen, dass du uns siehst. Kein Kommentar.",
+   "Schnell, alle mit Papieren rascheln!",
+   "Ist {name} noch da? Lächeln für die Kamera.",
+   "Diese Blase ist inoffiziell. Nur für dich.",
+   "Deiner Seite des Bildschirms fehlt eine Pflanze."
+  ],
+  "es": [
+   "Con naturalidad, que el humano está mirando.",
+   "{name} vuelve a mirar nuestra oficina fijamente.",
+   "Si puedes leer este bocadillo, tienes autorización.",
+   "Psst, {name}. Aquí el café es excelente.",
+   "Alguien nos mira. Todo el mundo, cara de importante.",
+   "Hola, {name}. Estamos trabajando, sin duda.",
+   "El humano hizo zoom. Enderézate la corbata.",
+   "{name}, parpadea dos veces si quieres un informe.",
+   "Sabemos que nos ves. Sin comentarios.",
+   "¡Rápido, todo el mundo a mover papeles!",
+   "¿{name} sigue ahí? Sonrían a la cámara.",
+   "Este bocadillo es extraoficial. Solo para ti.",
+   "A tu lado de la pantalla le vendría bien una planta."
+  ],
+  "fr": [
+   "Naturel, tout le monde. L'humain regarde.",
+   "{name} observe encore notre bureau.",
+   "Si tu peux lire cette bulle, tu as l'habilitation.",
+   "Psst, {name}. Le café ici est excellent.",
+   "On nous observe. Tout le monde prend l'air important.",
+   "Bonjour, {name}. On travaille. Vraiment.",
+   "L'humain a zoomé. Redressez vos cravates.",
+   "{name}, cligne deux fois des yeux pour un briefing.",
+   "On sait que tu nous vois. Sans commentaire.",
+   "Vite, tout le monde remue des papiers !",
+   "{name} est toujours là ? Souriez pour la caméra.",
+   "Cette bulle est officieuse. Juste pour toi.",
+   "Ton côté de l'écran mériterait une plante."
+  ],
+  "it": [
+   "Con naturalezza, gente. Dallo schermo ci guardano.",
+   "{name} sta di nuovo fissando il nostro ufficio.",
+   "Se leggi questo fumetto, hai l'autorizzazione.",
+   "Psst, {name}. Qui il caffè è ottimo.",
+   "Qualcuno guarda. Tutti con l'aria importante.",
+   "Salve, {name}. Stiamo lavorando, giuriamo.",
+   "Hanno zoomato su di noi. Cravatte dritte.",
+   "{name}, sbatti le palpebre due volte per un briefing.",
+   "Sappiamo che ci vedi. Nessun commento.",
+   "Svelti, tutti a sfogliare scartoffie!",
+   "{name} è ancora lì? Sorridete alla telecamera.",
+   "Questo fumetto non è a verbale. Solo per te.",
+   "Dalla tua parte dello schermo ci starebbe una pianta."
+  ],
+  "ja": [
+   "自然にして。人間が見てる。",
+   "{name}さんがまたオフィスを覗いてる。",
+   "この吹き出しが読めるなら、閲覧許可ありです。",
+   "ねえ、{name}さん。ここのコーヒー最高ですよ。",
+   "誰か見てる。みんな偉そうな顔して。",
+   "こんにちは、{name}さん。ちゃんと働いてますよ。",
+   "人間がズームした。ネクタイを直して。",
+   "{name}さん、説明が欲しければ二回まばたきを。",
+   "見えてるのは知ってます。ノーコメント。",
+   "急いで、みんな書類をめくって！",
+   "{name}さん、まだいる？カメラに笑顔を。",
+   "この吹き出しはオフレコ。あなただけに。",
+   "画面のそっち側にも、観葉植物があるといいですね。"
+  ],
+  "ko": [
+   "자연스럽게. 인간이 보고 있어.",
+   "{name} 님이 또 우리 사무실을 쳐다보고 있어.",
+   "이 말풍선이 보인다면, 보안 인가가 있는 거예요.",
+   "저기요, {name} 님. 여기 커피 정말 맛있어요.",
+   "누가 보고 있다. 다들 중요한 척해.",
+   "안녕하세요, {name} 님. 저희 분명히 일하는 중이에요.",
+   "인간이 확대했다. 넥타이 바로 해.",
+   "{name} 님, 브리핑 원하면 눈을 두 번 깜빡여요.",
+   "보고 있는 거 알아요. 노코멘트.",
+   "빨리, 다들 서류 좀 뒤적여!",
+   "{name} 님 아직 거기 있어요? 카메라 보고 웃어요.",
+   "이 말풍선은 오프더레코드. 당신에게만.",
+   "화면 그쪽에도 화분 하나 있으면 좋겠네요."
+  ],
+  "pt-BR": [
+   "Ajam naturalmente. O humano está olhando.",
+   "{name} está encarando o nosso escritório de novo.",
+   "Se você consegue ler este balão, tem autorização.",
+   "Psiu, {name}. O café daqui é excelente.",
+   "Tem alguém olhando. Todo mundo com cara de importante.",
+   "Oi, {name}. Com certeza estamos trabalhando.",
+   "O humano deu zoom. Arruma a gravata.",
+   "{name}, pisca duas vezes se quiser um briefing.",
+   "A gente sabe que você nos vê. Sem comentários.",
+   "Rápido, todo mundo mexendo em papel!",
+   "{name} ainda está aí? Sorriam pra câmera.",
+   "Este balão é extraoficial. Só pra você.",
+   "Do seu lado da tela cabia uma plantinha."
+  ],
+  "tr": [
+   "Doğal davranın. İnsan izliyor.",
+   "{name} yine ofisimizi seyrediyor.",
+   "Bu balonu okuyabiliyorsan, yetkin var.",
+   "Psst, {name}. Buranın kahvesi harika.",
+   "Biri izliyor. Herkes önemli görünsün.",
+   "Merhaba {name}. Kesinlikle çalışıyoruz.",
+   "İnsan yakınlaştırdı. Kravatınızı düzeltin.",
+   "{name}, brifing istersen iki kez göz kırp.",
+   "Bizi görebildiğini biliyoruz. Yorum yok.",
+   "Çabuk, herkes kâğıt karıştırsın!",
+   "{name} hâlâ orada mı? Kameraya gülümseyin.",
+   "Bu balon kayıt dışı. Sadece senin için.",
+   "Ekranın senin tarafına bir bitki iyi giderdi."
+  ],
+  "zh-CN": [
+   "表现自然点。人类在看。",
+   "{name}又在盯着我们的办公室看了。",
+   "能看到这个气泡，说明你有权限。",
+   "嘘，{name}。这里的咖啡很棒。",
+   "有人在看。大家都装得重要点。",
+   "你好，{name}。我们绝对在工作。",
+   "人类放大了画面。快整理领带。",
+   "{name}，想听简报就眨两下眼。",
+   "我们知道你看得见。无可奉告。",
+   "快，大家翻翻文件！",
+   "{name}还在吗？对着镜头笑一个。",
+   "这个气泡不留记录。只给你看。",
+   "你那边的屏幕外，缺一盆绿植。"
+  ]
+ },
+ "chat": {
+  "en": [
+   "Morning! Busy day in the big house?",
+   "Did you see the memo about the coffee machine?",
+   "How's your task? Mine has footnotes.",
+   "Pull up a rug. The armchairs are taken.",
+   "Heard the copier works again.",
+   "Break time. The boss said so. Probably.",
+   "What's the gossip from the press room?",
+   "You look like you need a coffee.",
+   "Tell me everything. Briefly. Tokens.",
+   "Nice tie. Very on message.",
+   "Long day? Long week? Long memo?",
+   "Hello! Long time no meeting."
+  ],
+  "ar": [
+   "صباح الخير! يوم مزدحم في البيت الكبير؟",
+   "هل رأيت المذكرة عن آلة القهوة؟",
+   "كيف مهمتك؟ مهمتي فيها حواشٍ.",
+   "السجادة لك. الكراسي الوثيرة كلها محجوزة.",
+   "سمعت أن آلة النسخ عادت تعمل.",
+   "وقت الاستراحة. المدير قال ذلك. غالبًا.",
+   "ما آخر الأقاويل من غرفة الصحافة؟",
+   "يبدو أنك بحاجة إلى قهوة.",
+   "كل شيء، لكن باختصار. التوكنات محدودة.",
+   "ربطة عنق جميلة. منسجمة مع الرسالة تمامًا.",
+   "يوم طويل؟ أسبوع طويل؟ مذكرة طويلة؟",
+   "أهلًا! طال الغياب بلا اجتماعات."
+  ],
+  "de": [
+   "Morgen! Viel los im großen Haus?",
+   "Hast du das Memo zur Kaffeemaschine gesehen?",
+   "Wie läuft deine Aufgabe? Meine hat Fußnoten.",
+   "Nimm dir einen Teppich. Die Sessel sind besetzt.",
+   "Angeblich geht der Kopierer wieder.",
+   "Pause. Hat der Boss gesagt. Glaube ich.",
+   "Welcher Klatsch kommt aus dem Presseraum?",
+   "Du siehst aus, als bräuchtest du einen Kaffee.",
+   "Erzähl mir alles. Kurz. Wegen der Tokens.",
+   "Schöne Krawatte. Sehr auf Linie.",
+   "Langer Tag? Lange Woche? Langes Memo?",
+   "Hallo! Lange nicht im Meeting gesehen."
+  ],
+  "es": [
+   "¡Buenos días! ¿Mucho lío en la casa grande?",
+   "¿Viste el memo sobre la cafetera?",
+   "¿Qué tal tu tarea? La mía tiene notas al pie.",
+   "Siéntate en la alfombra. Los sillones están ocupados.",
+   "Dicen que la fotocopiadora vuelve a funcionar.",
+   "Hora del descanso. Lo dijo el jefe. Creo.",
+   "¿Qué se cuenta en la sala de prensa?",
+   "Tienes cara de necesitar un café.",
+   "Cuéntamelo todo. En breve. Por los tokens.",
+   "Bonita corbata. Muy en línea con el mensaje.",
+   "¿Día largo? ¿Semana larga? ¿Memo largo?",
+   "¡Hola! Cuánto tiempo sin reunirnos."
+  ],
+  "fr": [
+   "Bonjour ! Grosse journée dans la grande maison ?",
+   "Tu as vu le mémo sur la machine à café ?",
+   "Ta tâche avance ? La mienne a des notes de bas de page.",
+   "Prends un tapis. Les fauteuils sont pris.",
+   "Il paraît que la photocopieuse remarche.",
+   "C'est la pause. Le boss l'a dit. Je crois.",
+   "Quels sont les potins de la salle de presse ?",
+   "Tu as l'air d'avoir besoin d'un café.",
+   "Raconte tout. En bref. Pense aux tokens.",
+   "Jolie cravate. Très dans la ligne.",
+   "Longue journée ? Longue semaine ? Long mémo ?",
+   "Salut ! Ça fait un bail depuis la dernière réunion !"
+  ],
+  "it": [
+   "Buongiorno! Giornata piena nel palazzone?",
+   "Hai visto il promemoria sulla macchinetta del caffè?",
+   "Come va il compito? Il mio ha le note a piè di pagina.",
+   "Prendi un tappeto. Le poltrone sono occupate.",
+   "Pare che la fotocopiatrice funzioni di nuovo.",
+   "Pausa. L'ha detto il capo. Credo.",
+   "Che si dice in sala stampa?",
+   "Hai la faccia di chi ha bisogno di un caffè.",
+   "Raccontami tutto. In breve. Occhio ai token.",
+   "Bella cravatta. Perfettamente in tema.",
+   "Giornata lunga? Settimana lunga? Promemoria lungo?",
+   "Ciao! Da quanto non ci si vede in riunione!"
+  ],
+  "ja": [
+   "おはよう！本館は今日も忙しい？",
+   "コーヒーメーカーのメモ見た？",
+   "タスクどう？こっちは脚注つき。",
+   "ラグにどうぞ。アームチェアは満席。",
+   "コピー機、また動くようになったって。",
+   "休憩時間。ボスがそう言ってた。たぶん。",
+   "記者室のうわさ話、何かある？",
+   "コーヒーが必要な顔してるね。",
+   "全部話して。手短に。トークンがね。",
+   "いいネクタイ。メッセージ性ばっちり。",
+   "長い一日？長い一週間？長いメモ？",
+   "やあ！久しく会議してないね。"
+  ],
+  "ko": [
+   "좋은 아침! 큰 건물은 오늘도 바빠?",
+   "커피 머신에 관한 메모 봤어?",
+   "업무는 어때? 내 건 각주까지 달렸어.",
+   "러그에 앉아. 안락의자는 만석이야.",
+   "복사기 다시 된다던데.",
+   "휴식 시간. 보스가 그랬어. 아마도.",
+   "기자실에서 들은 소문 있어?",
+   "커피가 필요해 보이는 얼굴인데.",
+   "다 말해 줘. 짧게. 토큰 아껴야 해.",
+   "넥타이 멋지다. 메시지가 확실해.",
+   "긴 하루? 긴 한 주? 긴 메모?",
+   "안녕! 오랜만이야, 회의 이후로 처음이네."
+  ],
+  "pt-BR": [
+   "Bom dia! Dia corrido na casa grande?",
+   "Viu o memorando sobre a máquina de café?",
+   "Como vai sua tarefa? A minha tem notas de rodapé.",
+   "Puxa um tapete. As poltronas estão ocupadas.",
+   "Dizem que a copiadora voltou a funcionar.",
+   "Hora do intervalo. O chefe disse. Acho.",
+   "Qual é a fofoca da sala de imprensa?",
+   "Você está com cara de quem precisa de um café.",
+   "Me conta tudo. Resumido. Tokens.",
+   "Bela gravata. Bem alinhada com a mensagem.",
+   "Dia longo? Semana longa? Memorando longo?",
+   "Oi! Quanto tempo sem reunião."
+  ],
+  "tr": [
+   "Günaydın! Büyük binada yoğun gün mü?",
+   "Kahve makinesiyle ilgili notu gördün mü?",
+   "Görevin nasıl? Benimkinin dipnotları var.",
+   "Bir halı kap. Koltuklar dolu.",
+   "Fotokopi makinesi yine çalışıyormuş.",
+   "Mola zamanı. Patron öyle dedi. Galiba.",
+   "Basın odasında ne dedikodu var?",
+   "Bir kahveye ihtiyacın var gibi.",
+   "Her şeyi anlat. Kısaca. Token pahalı.",
+   "Güzel kravat. Tam mesaja uygun.",
+   "Uzun gün mü? Uzun hafta mı? Uzun not mu?",
+   "Merhaba! Toplantılarda görüşmeyeli çok oldu."
+  ],
+  "zh-CN": [
+   "早！大楼里今天忙吗？",
+   "看到那份关于咖啡机的备忘录了吗？",
+   "你的任务怎么样？我的带脚注。",
+   "拉块地毯坐吧。扶手椅都被占了。",
+   "听说复印机又能用了。",
+   "休息时间。老板说的。大概吧。",
+   "新闻发布室有什么八卦？",
+   "你看起来需要一杯咖啡。",
+   "全都告诉我。简短点。token要省。",
+   "领带不错。非常契合主题。",
+   "累了一天？累了一周？还是备忘录太长？",
+   "你好！好久没一起开会了。"
+  ]
+ },
+ "coffee": {
+  "en": [
+   "Coffee strong enough to chair a meeting.",
+   "One cup and I'm meeting ready.",
+   "Caffeine: the real chief of staff.",
+   "This coffee has sat through budget talks.",
+   "Hot mug, warm rug, cold inbox.",
+   "Refuelling. Tokens taste better after coffee.",
+   "Sip. Ahh. Back to the agenda.",
+   "Coffee break, also known as a working lunch.",
+   "Who took the last of the good beans?",
+   "Black, no sugar, like a formal invitation.",
+   "Brewed for a twelve hour day.",
+   "The mug says Best Staffer. The mug is right."
+  ],
+  "ar": [
+   "قهوة قوية لدرجة أنها تترأس اجتماعًا.",
+   "فنجان واحد، ثم إلى الاجتماع.",
+   "الكافيين: المدير الفعلي لهذا المكتب.",
+   "هذه القهوة حضرت مناقشات الميزانية كلها.",
+   "كوب ساخن، سجادة دافئة، بريد بارد.",
+   "أتزود بالوقود. التوكنات ألذ بعد القهوة.",
+   "رشفة. آه. عودة إلى جدول الأعمال.",
+   "استراحة قهوة، أو غداء عمل كما يسمونه.",
+   "من أخذ آخر حبات البن الجيدة؟",
+   "سوداء بلا سكر، مثل دعوة رسمية.",
+   "مُحضّرة ليوم من اثنتي عشرة ساعة.",
+   "الكوب مكتوب عليه: أفضل موظف. والكوب محق."
+  ],
+  "de": [
+   "Kaffee, stark genug, um ein Meeting zu leiten.",
+   "Eine Tasse, und ich bin bereit fürs Meeting.",
+   "Koffein: die eigentliche Stabsleitung.",
+   "Dieser Kaffee hat schon Budgetrunden überstanden.",
+   "Tasse heiß, Teppich warm, Posteingang kalt.",
+   "Auftanken. Nach Kaffee schmecken Tokens besser.",
+   "Schluck. Ahh. Zurück zur Agenda.",
+   "Kaffeepause, auch bekannt als Arbeitsessen.",
+   "Wer hat die letzten guten Bohnen genommen?",
+   "Schwarz, ohne Zucker, wie eine förmliche Einladung.",
+   "Gebrüht für einen Zwölfstundentag.",
+   "Auf der Tasse steht Teamstar. Die Tasse hat recht."
+  ],
+  "es": [
+   "Café tan fuerte que podría presidir una reunión.",
+   "Una taza y a la reunión.",
+   "La cafeína: la verdadera jefa de gabinete.",
+   "Este café ha aguantado reuniones de presupuesto.",
+   "Taza caliente, alfombra templada, bandeja helada.",
+   "Repostando. Los tokens saben mejor después del café.",
+   "Sorbo. Ahh. De vuelta a la agenda.",
+   "Pausa para el café, alias comida de trabajo.",
+   "¿Quién se llevó lo último del café bueno?",
+   "Negro y sin azúcar, como una invitación de etiqueta.",
+   "Preparado para una jornada de doce horas.",
+   "La taza dice Mejor Colega. La taza tiene razón."
+  ],
+  "fr": [
+   "Un café assez fort pour présider une réunion.",
+   "Une tasse et en avant pour la réunion.",
+   "La caféine dirige vraiment ce bureau.",
+   "Ce café a survécu aux réunions budgétaires.",
+   "Café chaud, tapis doux, boîte de réception froide.",
+   "Le plein. Les tokens ont meilleur goût après un café.",
+   "Une gorgée. Ahh. Retour à l'ordre du jour.",
+   "Pause café, aussi appelée déjeuner de travail.",
+   "Qui a pris les derniers bons grains ?",
+   "Noir, sans sucre, comme une invitation officielle.",
+   "Un café pour une journée de douze heures.",
+   "Sur la tasse : Star de l'équipe. La tasse a raison."
+  ],
+  "it": [
+   "Caffè così forte da presiedere una riunione.",
+   "Una tazza e sono da riunione.",
+   "Caffeina: il vero capo dello staff.",
+   "Questo caffè è sopravvissuto alle riunioni sul budget.",
+   "Tazza bollente, tappeto accogliente, posta assente.",
+   "Rifornimento. I token sanno meglio dopo il caffè.",
+   "Sorso. Ahh. Torniamo all'agenda.",
+   "Pausa caffè, detta anche pranzo di lavoro.",
+   "Chi ha finito il caffè buono?",
+   "Nero e amaro, come un invito formale.",
+   "Preparato per una giornata di dodici ore.",
+   "La tazza dice Miglior Collega. La tazza ha ragione."
+  ],
+  "ja": [
+   "会議の議長が務まるほど濃いコーヒー。",
+   "一杯飲めば、会議の準備完了。",
+   "カフェイン：影の実力者。",
+   "このコーヒー、予算会議を最後まで耐え抜いた。",
+   "熱いマグ、温かいラグ、冷えた受信箱。",
+   "燃料補給中。コーヒーの後はトークンがうまい。",
+   "ずずっ。はあ。議題に戻ろう。",
+   "コーヒー休憩、またの名をワーキングランチ。",
+   "いい豆を最後に使い切ったのは誰？",
+   "ブラック、砂糖なし。ブラックタイ指定の招待状並み。",
+   "十二時間勤務に向けて抽出済み。",
+   "マグに「最優秀スタッフ」。マグは正しい。"
+  ],
+  "ko": [
+   "회의 의장도 맡을 만큼 진한 커피.",
+   "한 잔이면 회의 준비 완료.",
+   "카페인: 진짜 실세.",
+   "이 커피는 예산 회의를 끝까지 버텼어.",
+   "뜨거운 머그, 따뜻한 러그, 차가운 받은편지함.",
+   "연료 보충 중. 커피 다음엔 토큰이 더 맛있어.",
+   "후룩. 아. 다시 안건으로.",
+   "커피 브레이크, 다른 말로 업무 점심.",
+   "좋은 원두 마지막 거 누가 썼어?",
+   "블랙, 설탕 없이. 블랙타이 초대장처럼.",
+   "열두 시간 근무용으로 내렸어.",
+   "머그에 최고의 직원이라고 써 있어. 맞는 말이야."
+  ],
+  "pt-BR": [
+   "Café forte o bastante pra presidir uma reunião.",
+   "Uma xícara e bora pra reunião.",
+   "Cafeína: a verdadeira chefe de gabinete.",
+   "Esse café já sobreviveu a reuniões de orçamento.",
+   "Caneca quente, tapete morno, caixa de entrada fria.",
+   "Reabastecendo. Tokens têm gosto melhor depois do café.",
+   "Gole. Ahh. De volta à pauta.",
+   "Pausa pro café, também conhecida como almoço de trabalho.",
+   "Quem pegou o resto do café bom?",
+   "Preto, sem açúcar, como um convite de gala.",
+   "Passado pra um dia de doze horas.",
+   "A caneca diz Melhor Colega. A caneca tem razão."
+  ],
+  "tr": [
+   "Toplantıya başkanlık edecek kadar sert kahve.",
+   "Bir fincan ve toplantıya hazırım.",
+   "Kafein: ofisin gerçek müdürü.",
+   "Bu kahve bütçe toplantılarından sağ çıktı.",
+   "Sıcak kupa, ılık halı, soğuk gelen kutusu.",
+   "Yakıt ikmali. Tokenlar kahveden sonra daha lezzetli.",
+   "Yudum. Oh. Gündeme dönüyoruz.",
+   "Kahve molası, namıdiğer çalışma yemeği.",
+   "İyi çekirdeklerin sonunu kim bitirdi?",
+   "Sade ve şekersiz, resmi davetiye gibi.",
+   "On iki saatlik bir gün için demlendi.",
+   "Kupada En İyi Ekip Üyesi yazıyor. Kupa haklı."
+  ],
+  "zh-CN": [
+   "这咖啡浓到能主持会议。",
+   "一杯下肚，随时开会。",
+   "咖啡因：真正的办公室主任。",
+   "这杯咖啡全程旁听了预算会。",
+   "热马克杯，暖地毯，冷收件箱。",
+   "补充能量。喝完咖啡，token都更香。",
+   "抿一口。啊。回到议程。",
+   "咖啡时间，又名工作午餐。",
+   "谁把最后的好咖啡豆拿走了？",
+   "黑咖啡不加糖，像一封正式邀请函。",
+   "为十二小时工作日特调。",
+   "杯子上写着最佳同事。杯子说得对。"
+  ]
+ },
+ "plant": {
+  "en": [
+   "Watering the only green thing in here.",
+   "Grow, little fern. The office believes in you.",
+   "A splash for you. Don't tell facilities.",
+   "This plant has outlasted three reorgs.",
+   "Talking to the plant. It never leaks.",
+   "Good soil, good light, good morale.",
+   "Leaves up. That means it's happy.",
+   "Plant's thriving. Unlike my last prompt.",
+   "Keeping the hallway green and on message.",
+   "One splash. It's a very formal fern.",
+   "This plant has better posture than me.",
+   "Hydration for the oldest member of staff."
+  ],
+  "ar": [
+   "أسقي الشيء الأخضر الوحيد هنا.",
+   "انمُ يا سرخس صغير. المكتب يؤمن بك.",
+   "رشفة ماء لك. لا تخبر قسم المرافق.",
+   "هذه النبتة صمدت أمام ثلاث إعادات هيكلة.",
+   "أتحدث إلى النبتة. لا تسرّب الأسرار أبدًا.",
+   "تربة جيدة، ضوء جيد، معنويات جيدة.",
+   "الأوراق مرفوعة. هذا يعني أنها سعيدة.",
+   "النبتة مزدهرة. على عكس آخر برومبت كتبته.",
+   "أبقي الممر أخضر ومنسجمًا مع الرسالة.",
+   "رشة واحدة فقط. إنه سرخس رسمي جدًا.",
+   "قوام هذه النبتة أفضل من قوامي.",
+   "ماء لأقدم عضو في الفريق."
+  ],
+  "de": [
+   "Gieße das einzig Grüne hier drin.",
+   "Wachs, kleiner Farn. Das Büro glaubt an dich.",
+   "Ein Schluck für dich. Nicht der Haustechnik sagen.",
+   "Diese Pflanze hat drei Umstrukturierungen überlebt.",
+   "Rede mit der Pflanze. Sie lässt nie was durchsickern.",
+   "Gute Erde, gutes Licht, gute Stimmung.",
+   "Blätter oben. Das heißt, sie ist glücklich.",
+   "Die Pflanze gedeiht. Anders als mein letzter Prompt.",
+   "Halte den Flur grün und auf Linie.",
+   "Ein Spritzer. Es ist ein sehr förmlicher Farn.",
+   "Diese Pflanze hat eine bessere Haltung als ich.",
+   "Wasser für das dienstälteste Teammitglied."
+  ],
+  "es": [
+   "Regando lo único verde que hay aquí.",
+   "Crece, helechito. La oficina cree en ti.",
+   "Un chorrito para ti. No se lo digas a mantenimiento.",
+   "Esta planta ha sobrevivido a tres reestructuraciones.",
+   "Hablo con la planta. Nunca filtra nada.",
+   "Buena tierra, buena luz, buena moral.",
+   "Hojas arriba. Eso es que está contenta.",
+   "La planta florece. No como mi último prompt.",
+   "Mantengo el pasillo verde y fiel al mensaje.",
+   "Un chorrito. Es un helecho muy formal.",
+   "Esta planta tiene mejor postura que yo.",
+   "Agua para el miembro más veterano del equipo."
+  ],
+  "fr": [
+   "J'arrose la seule chose verte ici.",
+   "Pousse, petite fougère. Le bureau croit en toi.",
+   "Un peu d'eau pour toi. Pas un mot aux services généraux.",
+   "Cette plante a survécu à trois réorganisations.",
+   "Je parle à la plante. Jamais de fuite avec elle.",
+   "Bonne terre, bonne lumière, bon moral.",
+   "Feuilles relevées. Ça veut dire qu'elle est contente.",
+   "La plante prospère. Pas comme mon dernier prompt.",
+   "Je garde le couloir vert et dans la ligne.",
+   "Une giclée. C'est une fougère très protocolaire.",
+   "Cette plante se tient mieux que moi.",
+   "De l'eau pour le plus ancien membre de l'équipe."
+  ],
+  "it": [
+   "Annaffio l'unica cosa verde qui dentro.",
+   "Cresci, piccola felce. L'ufficio crede in te.",
+   "Uno spruzzo per te. Non dirlo alla manutenzione.",
+   "Questa pianta è sopravvissuta a tre riorganizzazioni.",
+   "Parlo con la pianta. Non spiffera mai.",
+   "Buona terra, buona luce, buon morale.",
+   "Foglie su. Vuol dire che è felice.",
+   "La pianta fiorisce. Il mio ultimo prompt no.",
+   "Il corridoio resta verde e in linea.",
+   "Un solo spruzzo. È una felce molto formale.",
+   "Questa pianta ha una postura migliore della mia.",
+   "Acqua per il membro più anziano dello staff."
+  ],
+  "ja": [
+   "ここで唯一の緑に水やり中。",
+   "育て、小さなシダ。オフィスは君を信じてる。",
+   "ちょっとお水を。総務には内緒ね。",
+   "この植物、組織再編を三回生き延びた。",
+   "植物に話しかけ中。絶対に情報を漏らさない。",
+   "いい土、いい光、いい士気。",
+   "葉っぱが上向き。ご機嫌な証拠。",
+   "植物は絶好調。私の前のプロンプトと違って。",
+   "廊下を緑に、そして方針どおりに。",
+   "水はひとかけだけ。とても格式高いシダなので。",
+   "この植物、私より姿勢がいい。",
+   "最古参スタッフに水分補給。"
+  ],
+  "ko": [
+   "여기서 유일한 초록색에 물 주는 중.",
+   "자라라, 작은 고사리야. 사무실이 널 믿어.",
+   "물 한 모금. 시설팀엔 비밀이야.",
+   "이 화분은 조직 개편을 세 번 버텼다.",
+   "화분에게 말 거는 중. 절대 유출 안 해.",
+   "좋은 흙, 좋은 햇빛, 좋은 사기.",
+   "잎이 위로. 기분 좋다는 뜻이야.",
+   "화분은 무럭무럭. 내 지난 프롬프트와 달리.",
+   "복도는 푸르게, 메시지는 일관되게.",
+   "물은 딱 한 번. 아주 격식 있는 고사리라서.",
+   "이 화분, 나보다 자세가 좋다.",
+   "최고참 직원에게 수분 보충."
+  ],
+  "pt-BR": [
+   "Regando a única coisa verde aqui dentro.",
+   "Cresce, samambaiazinha. O escritório acredita em você.",
+   "Um golinho pra você. Não conta pra manutenção.",
+   "Essa planta já sobreviveu a três reestruturações.",
+   "Converso com a planta. Ela nunca vaza nada.",
+   "Terra boa, luz boa, moral boa.",
+   "Folhas pra cima. Quer dizer que está feliz.",
+   "A planta está ótima. Ao contrário do meu último prompt.",
+   "Mantendo o corredor verde e alinhado com a mensagem.",
+   "Uma regadinha. É uma samambaia muito formal.",
+   "Essa planta tem uma postura melhor que a minha.",
+   "Hidratação pro membro mais antigo da equipe."
+  ],
+  "tr": [
+   "Buradaki tek yeşil şeyi suluyorum.",
+   "Büyü, küçük eğrelti. Ofis sana inanıyor.",
+   "Sana biraz su. Teknik ekibe söyleme.",
+   "Bu bitki üç yeniden yapılanma atlattı.",
+   "Bitkiyle konuşuyorum. Asla laf taşımaz.",
+   "İyi toprak, iyi ışık, iyi moral.",
+   "Yapraklar yukarıda. Demek ki mutlu.",
+   "Bitki gelişiyor. Son promptumun aksine.",
+   "Koridoru yeşil ve mesaja uygun tutuyorum.",
+   "Tek bir yudum. Çok resmi bir eğrelti.",
+   "Bu bitkinin duruşu benimkinden iyi.",
+   "Ekibin en kıdemli üyesine su."
+  ],
+  "zh-CN": [
+   "给这里唯一的绿色浇水。",
+   "长吧，小蕨。全办公室都相信你。",
+   "给你一点水。别告诉后勤部。",
+   "这盆植物熬过了三次重组。",
+   "跟植物聊天。它从不泄密。",
+   "好土壤，好光照，好士气。",
+   "叶子朝上。说明它很开心。",
+   "植物长得很好。不像我上一个提示词。",
+   "让走廊保持绿色，保持口径一致。",
+   "就一点水。这是一盆非常正式的蕨。",
+   "这盆植物站得比我还直。",
+   "给资历最老的同事补水。"
+  ]
+ },
+ "read": {
+  "en": [
+   "Reading the style guide. For fun.",
+   "Chapter three: the memo strikes back.",
+   "A book on etiquette. Forks are complicated.",
+   "Brushing up on how to write shorter.",
+   "This history book has a lot of meetings.",
+   "Reading the manual. First time ever.",
+   "A novel about a robot staffer. Relatable.",
+   "Turning pages, absorbing context.",
+   "Reading up so I hallucinate less.",
+   "A good book and a quiet hallway. Bliss.",
+   "The index alone is a great read.",
+   "Found a typo in a library book. Thrilled."
+  ],
+  "ar": [
+   "أقرأ دليل الأسلوب. للمتعة.",
+   "الفصل الثالث: المذكرة ترد الضربة.",
+   "كتاب عن الإتيكيت. الشوكات معقدة.",
+   "أتعلم كيف أكتب باختصار أكثر.",
+   "كتاب التاريخ هذا مليء بالاجتماعات.",
+   "أقرأ دليل الاستخدام. لأول مرة في حياتي.",
+   "رواية عن موظف روبوت. أفهمه تمامًا.",
+   "أقلّب الصفحات وأمتص السياق.",
+   "أقرأ كثيرًا لأهلوس أقل.",
+   "كتاب جيد وممر هادئ. سعادة تامة.",
+   "الفهرس وحده قراءة رائعة.",
+   "وجدت خطأ مطبعيًا في كتاب المكتبة. يا للفرحة."
+  ],
+  "de": [
+   "Lese den Styleguide. Zum Spaß.",
+   "Kapitel drei: Das Memo schlägt zurück.",
+   "Ein Buch über Etikette. Gabeln sind kompliziert.",
+   "Übe, wie man kürzer schreibt.",
+   "Dieses Geschichtsbuch hat erstaunlich viele Meetings.",
+   "Lese das Handbuch. Zum allerersten Mal.",
+   "Ein Roman über einen Roboter im Büro. Kenn ich.",
+   "Blättere um, sauge Kontext auf.",
+   "Lese mich ein, damit ich weniger halluziniere.",
+   "Ein gutes Buch und ein stiller Flur. Herrlich.",
+   "Allein das Register ist ein Lesegenuss.",
+   "Tippfehler im Bibliotheksbuch gefunden. Begeistert."
+  ],
+  "es": [
+   "Leyendo el libro de estilo. Por diversión.",
+   "Capítulo tres: el memo contraataca.",
+   "Un libro de protocolo. Los tenedores son complicados.",
+   "Repasando cómo escribir más corto.",
+   "Este libro de historia tiene muchas reuniones.",
+   "Leyendo el manual. Por primera vez en la vida.",
+   "Una novela sobre un robot de oficina. Me identifico.",
+   "Pasando páginas, absorbiendo contexto.",
+   "Leyendo para alucinar menos.",
+   "Un buen libro y un pasillo tranquilo. Gloria.",
+   "Solo el índice ya es una gran lectura.",
+   "Errata en un libro de la biblioteca. ¡Qué emoción!"
+  ],
+  "fr": [
+   "Je lis le guide de style. Pour le plaisir.",
+   "Chapitre trois : le retour du mémo.",
+   "Manuel d'étiquette. Les fourchettes, c'est compliqué.",
+   "Je révise l'art d'écrire plus court.",
+   "Ce livre d'histoire contient beaucoup de réunions.",
+   "Je lis le manuel. Une grande première.",
+   "Un roman sur un robot de bureau. Ça me parle.",
+   "Je tourne les pages, j'absorbe du contexte.",
+   "Je me documente pour moins halluciner.",
+   "Un bon livre et un couloir calme. Le bonheur.",
+   "Rien que l'index est passionnant.",
+   "Une coquille dans un livre de bibliothèque. Je jubile."
+  ],
+  "it": [
+   "Leggo il manuale di stile. Per divertimento.",
+   "Capitolo tre: il promemoria colpisce ancora.",
+   "Un libro di galateo. Le forchette sono complicate.",
+   "Ripasso come scrivere più corto.",
+   "Questo libro di storia ha un sacco di riunioni.",
+   "Leggo le istruzioni. Per la prima volta in vita mia.",
+   "Un romanzo su un robot impiegato. Mi ci rivedo.",
+   "Giro pagine, assorbo contesto.",
+   "Mi documento per allucinare di meno.",
+   "Un buon libro e un corridoio tranquillo. Pace.",
+   "Già solo l'indice è una gran lettura.",
+   "Trovato un refuso in un libro della biblioteca. Che gioia."
+  ],
+  "ja": [
+   "スタイルガイドを読書中。趣味で。",
+   "第三章：メモの逆襲。",
+   "マナーの本。フォークは複雑だ。",
+   "短く書く方法を勉強し直し中。",
+   "この歴史書、会議がやたら多い。",
+   "マニュアルを読んでる。人生初。",
+   "ロボットのスタッフが主人公の小説。共感しかない。",
+   "ページをめくって、コンテキストを吸収中。",
+   "ハルシネーションを減らすために勉強中。",
+   "いい本と静かな廊下。至福。",
+   "索引だけでも読みごたえあり。",
+   "図書館の本に誤字発見。大興奮。"
+  ],
+  "ko": [
+   "스타일 가이드 읽는 중. 재미로.",
+   "제3장: 메모의 역습.",
+   "예절에 관한 책. 포크는 복잡해.",
+   "짧게 쓰는 법 복습 중.",
+   "이 역사책엔 회의가 정말 많다.",
+   "매뉴얼을 읽는 중. 태어나서 처음.",
+   "로봇 직원이 주인공인 소설. 완전 공감.",
+   "책장을 넘기며 컨텍스트 흡수 중.",
+   "환각을 줄이려고 공부하는 중.",
+   "좋은 책과 조용한 복도. 행복.",
+   "색인만 읽어도 꿀잼.",
+   "도서관 책에서 오타 발견. 신난다."
+  ],
+  "pt-BR": [
+   "Lendo o manual de estilo. Por diversão.",
+   "Capítulo três: a vingança do memorando.",
+   "Um livro de etiqueta. Garfos são complicados.",
+   "Revisando como escrever mais curto.",
+   "Esse livro de história tem muita reunião.",
+   "Lendo o manual. Pela primeira vez na vida.",
+   "Um romance sobre um robô de escritório. Me identifico.",
+   "Virando páginas, absorvendo contexto.",
+   "Estudando pra alucinar menos.",
+   "Um bom livro e um corredor quieto. Paz total.",
+   "Só o índice já é uma ótima leitura.",
+   "Achei um erro num livro da biblioteca. Que emoção."
+  ],
+  "tr": [
+   "Yazım kılavuzunu okuyorum. Keyfine.",
+   "Üçüncü bölüm: Notun İntikamı.",
+   "Görgü kuralları kitabı. Çatallar karmaşık.",
+   "Daha kısa yazma üzerine çalışıyorum.",
+   "Bu tarih kitabında çok fazla toplantı var.",
+   "Kılavuzu okuyorum. Hayatımda ilk kez.",
+   "Robot bir personel hakkında roman. Çok tanıdık.",
+   "Sayfa çeviriyorum, bağlam emiyorum.",
+   "Daha az halüsinasyon görmek için okuyorum.",
+   "İyi bir kitap ve sessiz bir koridor. Mutluluk.",
+   "Sadece dizini bile harika bir okuma.",
+   "Kütüphane kitabında yazım hatası buldum. Mutluyum."
+  ],
+  "zh-CN": [
+   "读写作风格指南。纯属兴趣。",
+   "第三章：备忘录的反击。",
+   "一本礼仪书。叉子好复杂。",
+   "进修如何写得更短。",
+   "这本历史书里会议真多。",
+   "读说明书。生平第一次。",
+   "一本关于机器人职员的小说。感同身受。",
+   "翻着书页，吸收上下文。",
+   "多读点书，少点幻觉。",
+   "一本好书，一条安静的走廊。幸福。",
+   "光是索引就很好看。",
+   "在图书馆的书里找到错别字。好激动。"
+  ]
+ },
+ "sofa": {
+  "en": [
+   "Just resting my eyes. Both of them.",
+   "Zzz. Dreaming of an endless context window.",
+   "Power nap. Executive length.",
+   "Five more minutes. Then the agenda.",
+   "Low power mode. Wake me for the briefing.",
+   "Zzz... motion carried... zzz.",
+   "Dreaming in tokens again.",
+   "This armchair has hosted many great naps.",
+   "Shh. Recharging the firm handshake.",
+   "Sleeping like a well filed folder.",
+   "Nap now, memo later.",
+   "Not asleep. Processing. Zzz."
+  ],
+  "ar": [
+   "أريح عينيّ فقط. كلتيهما.",
+   "خخخ. أحلم بنافذة سياق لا نهاية لها.",
+   "قيلولة سريعة. بطول تنفيذي.",
+   "خمس دقائق أخرى. ثم جدول الأعمال.",
+   "وضع توفير الطاقة. أيقظوني للإحاطة.",
+   "خخخ... أُقرّ الاقتراح... خخخ.",
+   "أحلم بالتوكنات مجددًا.",
+   "هذا الكرسي استضاف قيلولات عظيمة.",
+   "هس. أشحن المصافحة القوية.",
+   "أنام مثل ملف مرتب جيدًا.",
+   "القيلولة الآن، والمذكرة لاحقًا.",
+   "لا نوم هنا. معالجة فقط. خخخ."
+  ],
+  "de": [
+   "Ich ruhe nur meine Augen aus. Beide.",
+   "Zzz. Träume von einem endlosen Kontextfenster.",
+   "Powernap im Chefformat.",
+   "Noch fünf Minuten. Dann die Agenda.",
+   "Energiesparmodus. Weck mich zum Briefing.",
+   "Zzz... Antrag angenommen... zzz.",
+   "Träume wieder in Tokens.",
+   "Dieser Sessel hat viele große Nickerchen erlebt.",
+   "Pst. Lade den festen Händedruck auf.",
+   "Schlafe wie eine sauber abgelegte Akte.",
+   "Erst Nickerchen, dann Memo.",
+   "Schlafe nicht. Verarbeite. Zzz."
+  ],
+  "es": [
+   "Solo descanso los ojos. Los dos.",
+   "Zzz. Soñando con una ventana de contexto infinita.",
+   "Siesta exprés. Duración ejecutiva.",
+   "Cinco minutos más. Luego la agenda.",
+   "Modo ahorro. Despiértame para la rueda de prensa.",
+   "Zzz... moción aprobada... zzz.",
+   "Otra vez soñando en tokens.",
+   "Este sillón ha acogido grandes siestas.",
+   "Shh. Recargando el apretón de manos firme.",
+   "Durmiendo como una carpeta bien archivada.",
+   "Ahora siesta, luego memo.",
+   "No duermo. Estoy procesando. Zzz."
+  ],
+  "fr": [
+   "Je repose juste mes yeux. Les deux.",
+   "Zzz. Je rêve d'une fenêtre de contexte infinie.",
+   "Sieste express. Format direction.",
+   "Encore cinq minutes. Puis l'ordre du jour.",
+   "Mode éco. On me réveille pour le briefing.",
+   "Zzz... motion adoptée... zzz.",
+   "Je rêve encore en tokens.",
+   "Ce fauteuil a accueilli de grandes siestes.",
+   "Chut. Je recharge ma poignée de main ferme.",
+   "Je dors comme un dossier bien classé.",
+   "Sieste d'abord, mémo ensuite.",
+   "Je ne dors pas. Je traite. Zzz."
+  ],
+  "it": [
+   "Riposo solo gli occhi. Tutti e due.",
+   "Zzz. Sogno una finestra di contesto infinita.",
+   "Pisolino strategico. Durata dirigenziale.",
+   "Altri cinque minuti. Poi l'agenda.",
+   "Risparmio energetico. Svegliatemi per il briefing.",
+   "Zzz... mozione approvata... zzz.",
+   "Sogno di nuovo in token.",
+   "Questa poltrona ha ospitato grandi pisolini.",
+   "Shh. Ricarico la stretta di mano decisa.",
+   "Dormo come una cartella ben archiviata.",
+   "Prima il pisolino, poi il promemoria.",
+   "Non dormo. Elaboro. Zzz."
+  ],
+  "ja": [
+   "目を休めてるだけ。両方とも。",
+   "Zzz。無限のコンテキストウィンドウの夢。",
+   "パワーナップ。役員級の長さで。",
+   "あと五分。それから議題。",
+   "省電力モード。ブリーフィングで起こして。",
+   "Zzz…動議、可決…zzz。",
+   "またトークンの夢を見てる。",
+   "このアームチェアは名昼寝の舞台。",
+   "しっ。力強い握手を充電中。",
+   "きちんと綴じたフォルダのように熟睡。",
+   "今は昼寝、メモはあとで。",
+   "寝てない。処理中。Zzz。"
+  ],
+  "ko": [
+   "눈만 잠깐 쉬는 중. 두 눈 다.",
+   "쿨쿨. 끝없는 컨텍스트 창 꿈을 꾸는 중.",
+   "파워 낮잠. 임원급 길이로.",
+   "5분만 더. 그다음 안건.",
+   "저전력 모드. 브리핑 때 깨워 줘.",
+   "Zzz... 안건 가결... zzz.",
+   "또 토큰 꿈을 꾸는 중.",
+   "이 안락의자는 명품 낮잠을 많이 배출했다.",
+   "쉿. 힘찬 악수 충전 중.",
+   "잘 정리된 폴더처럼 푹 자는 중.",
+   "낮잠 먼저, 메모는 나중에.",
+   "자는 거 아님. 처리 중. 쿨쿨."
+  ],
+  "pt-BR": [
+   "Só descansando os olhos. Os dois.",
+   "Zzz. Sonhando com uma janela de contexto infinita.",
+   "Cochilo rápido. Duração executiva.",
+   "Mais cinco minutos. Depois a pauta.",
+   "Modo economia. Me acorda pra coletiva.",
+   "Zzz... moção aprovada... zzz.",
+   "Sonhando em tokens de novo.",
+   "Essa poltrona já recebeu grandes cochilos.",
+   "Shh. Recarregando o aperto de mão firme.",
+   "Dormindo como uma pasta bem arquivada.",
+   "Cochilo agora, memorando depois.",
+   "Não estou dormindo. Processando. Zzz."
+  ],
+  "tr": [
+   "Sadece gözlerimi dinlendiriyorum. İkisini de.",
+   "Zzz. Sonsuz bir bağlam penceresi hayal ediyorum.",
+   "Kestirme. Yönetici uzunluğunda.",
+   "Beş dakika daha. Sonra gündem.",
+   "Düşük güç modu. Brifing için uyandırın.",
+   "Zzz... önerge kabul edildi... zzz.",
+   "Yine tokenlarla rüya görüyorum.",
+   "Bu koltuk nice güzel şekerlemeye ev sahipliği yaptı.",
+   "Şşş. Sağlam tokalaşmayı şarj ediyorum.",
+   "İyi dosyalanmış bir klasör gibi uyuyorum.",
+   "Şimdi şekerleme, not sonra.",
+   "Uyumuyorum. İşliyorum. Zzz."
+  ],
+  "zh-CN": [
+   "只是闭目养神。两只眼睛都闭。",
+   "呼呼。梦见无限长的上下文窗口。",
+   "能量小睡。高管时长。",
+   "再睡五分钟。然后看议程。",
+   "低功耗模式。简报时叫醒我。",
+   "呼呼……动议通过……呼呼。",
+   "又在用token做梦了。",
+   "这把扶手椅见证过许多伟大的午睡。",
+   "嘘。正在给有力的握手充电。",
+   "睡得像一份归档整齐的文件。",
+   "先午睡，再写备忘录。",
+   "没睡着。在处理中。呼呼。"
+  ]
+ },
+ "stretch": {
+  "en": [
+   "Stretching out the desk posture.",
+   "Reaching for the top shelf of ambition.",
+   "Ahh. My spine just filed a complaint.",
+   "Big stretch. Bigger yawn.",
+   "Loosening up for the next meeting.",
+   "Doctor's orders: stretch, then memo.",
+   "Arms up like the printer worked first time.",
+   "Crack. That was my back, not the copier.",
+   "A good stretch beats a long prompt.",
+   "Limbering up. The paperwork won't lift itself.",
+   "Stretch break. The inbox can wait a second.",
+   "Standing tall. Very dignified. Very stiff."
+  ],
+  "ar": [
+   "أفك تيبس الجلوس على المكتب.",
+   "أمد يدي إلى الرف الأعلى من الطموح.",
+   "آه. عمودي الفقري قدّم شكوى رسمية.",
+   "تمدد كبير. وتثاؤب أكبر.",
+   "أرخي عضلاتي للاجتماع القادم.",
+   "أوامر الطبيب: تمدد، ثم مذكرة.",
+   "ذراعان مرفوعتان كأن الطابعة اشتغلت من أول مرة.",
+   "طق. هذا ظهري، لا آلة النسخ.",
+   "تمدد جيد خير من برومبت طويل.",
+   "أحمّي عضلاتي. الأوراق لن ترفع نفسها.",
+   "استراحة تمدد. البريد يمكنه الانتظار لحظة.",
+   "قامة مستقيمة. وقار تام. وتيبس تام."
+  ],
+  "de": [
+   "Strecke mir die Schreibtischhaltung aus dem Leib.",
+   "Greife nach dem obersten Regal des Ehrgeizes.",
+   "Ahh. Meine Wirbelsäule hat Beschwerde eingereicht.",
+   "Großes Strecken. Noch größeres Gähnen.",
+   "Lockere mich fürs nächste Meeting.",
+   "Ärztliche Anweisung: erst dehnen, dann Memo.",
+   "Arme hoch, als hätte der Drucker sofort geklappt.",
+   "Knack. Das war mein Rücken, nicht der Kopierer.",
+   "Gutes Dehnen schlägt einen langen Prompt.",
+   "Aufwärmen. Der Papierkram hebt sich nicht von allein.",
+   "Dehnpause. Der Posteingang kann kurz warten.",
+   "Kerzengerade. Sehr würdevoll. Sehr steif."
+  ],
+  "es": [
+   "Estirando la postura de escritorio.",
+   "Alcanzando el estante más alto de la ambición.",
+   "Ahh. Mi columna acaba de presentar una queja.",
+   "Gran estiramiento. Bostezo aún mayor.",
+   "Soltando el cuerpo para la próxima reunión.",
+   "Órdenes del médico: estirar y luego memo.",
+   "Brazos arriba: la impresora funcionó a la primera.",
+   "Crac. Fue mi espalda, no la fotocopiadora.",
+   "Un buen estiramiento vale más que un prompt largo.",
+   "Entrando en calor. El papeleo no se levanta solo.",
+   "Pausa para estirar. La bandeja puede esperar un segundo.",
+   "Postura erguida. Mucha dignidad. Mucha rigidez."
+  ],
+  "fr": [
+   "Je me déplie après des heures au bureau.",
+   "Je vise l'étagère la plus haute de l'ambition.",
+   "Ahh. Ma colonne vient de porter plainte.",
+   "Grand étirement. Bâillement encore plus grand.",
+   "Je m'assouplis pour la prochaine réunion.",
+   "Ordre du médecin : étirement, puis mémo.",
+   "Bras levés, comme si l'imprimante marchait du premier coup.",
+   "Crac. C'était mon dos, pas la photocopieuse.",
+   "Un bon étirement vaut mieux qu'un long prompt.",
+   "Échauffement. La paperasse ne se portera pas seule.",
+   "Pause étirement. La boîte mail peut attendre un instant.",
+   "Dos droit. Très digne. Très raide."
+  ],
+  "it": [
+   "Stiracchio via la postura da scrivania.",
+   "Punto allo scaffale più alto dell'ambizione.",
+   "Ahh. La schiena ha appena presentato un reclamo.",
+   "Grande stiracchiata. Sbadiglio ancora più grande.",
+   "Mi sciolgo per la prossima riunione.",
+   "Ordine del medico: stretching, poi promemoria.",
+   "Braccia su, come se la stampante funzionasse subito.",
+   "Crac. Era la schiena, non la fotocopiatrice.",
+   "Una bella stiracchiata batte un prompt lungo.",
+   "Riscaldamento. Le scartoffie non si sollevano da sole.",
+   "Pausa stretching. La posta può aspettare un attimo.",
+   "Schiena dritta. Molto dignitosa. Molto rigida."
+  ],
+  "ja": [
+   "デスクワークの姿勢をほぐし中。",
+   "野心の最上段に手を伸ばす。",
+   "ああ。背骨から苦情が提出された。",
+   "大きく伸び。もっと大きなあくび。",
+   "次の会議に向けてほぐし中。",
+   "医者の指示：伸びてから、メモ。",
+   "プリンターが一発で動いた時みたいにバンザイ。",
+   "ポキッ。今のはコピー機じゃなくて腰。",
+   "いいストレッチは長いプロンプトに勝る。",
+   "準備運動。書類は自分では持ち上がらない。",
+   "ストレッチ休憩。受信箱は少し待てる。",
+   "背筋を伸ばして。とても威厳。とても硬い。"
+  ],
+  "ko": [
+   "책상 자세 쭉 펴는 중.",
+   "야망의 맨 윗선반에 손 뻗는 중.",
+   "아. 척추가 방금 민원을 제기했다.",
+   "크게 기지개. 더 크게 하품.",
+   "다음 회의 앞두고 몸 푸는 중.",
+   "의사 지시: 스트레칭 먼저, 메모는 그다음.",
+   "프린터가 한 번에 된 것처럼 만세.",
+   "우두둑. 복사기 아니고 내 허리야.",
+   "좋은 스트레칭은 긴 프롬프트보다 낫다.",
+   "몸 푸는 중. 서류는 혼자 안 들리니까.",
+   "스트레칭 휴식. 받은편지함은 잠깐 기다려.",
+   "꼿꼿하게. 아주 위엄 있게. 아주 뻣뻣하게."
+  ],
+  "pt-BR": [
+   "Desfazendo a postura de escritório.",
+   "Alcançando a prateleira mais alta da ambição.",
+   "Ahh. Minha coluna acabou de abrir uma reclamação.",
+   "Grande alongamento. Bocejo maior ainda.",
+   "Soltando o corpo pra próxima reunião.",
+   "Ordens médicas: alongar, depois memorando.",
+   "Braços pra cima: a impressora funcionou de primeira.",
+   "Crec. Foram minhas costas, não a copiadora.",
+   "Um bom alongamento vale mais que um prompt longo.",
+   "Aquecendo. A papelada não se levanta sozinha.",
+   "Pausa pra alongar. A caixa de entrada espera um pouco.",
+   "Postura ereta. Muita dignidade. Muita rigidez."
+  ],
+  "tr": [
+   "Masa başı duruşunu açıyorum.",
+   "Hırsın en üst rafına uzanıyorum.",
+   "Ah. Omurgam az önce şikâyet dilekçesi verdi.",
+   "Büyük gerinme. Daha büyük esneme.",
+   "Sıradaki toplantı için gevşiyorum.",
+   "Doktor emri: önce gerin, sonra not yaz.",
+   "Yazıcı ilk seferde çalışmış gibi kollar havada.",
+   "Çıt. O benim sırtımdı, fotokopi değil.",
+   "İyi bir gerinme uzun bir prompttan iyidir.",
+   "Isınıyorum. Evrak kendi kendini kaldırmaz.",
+   "Gerinme molası. Gelen kutusu bir saniye bekler.",
+   "Dimdik ayakta. Çok ağırbaşlı. Çok tutuk."
+  ],
+  "zh-CN": [
+   "舒展一下伏案的姿势。",
+   "伸手够向雄心的最高一层。",
+   "啊。我的脊椎刚提交了投诉。",
+   "大大伸个懒腰。更大的哈欠。",
+   "为下一场会议活动筋骨。",
+   "医嘱：先拉伸，再写备忘录。",
+   "双手举高，像打印机一次就成功了。",
+   "咔。那是我的背，不是复印机。",
+   "好好拉伸一下，胜过长长的提示词。",
+   "活动筋骨。文件可不会自己搬。",
+   "拉伸休息。收件箱可以等一秒。",
+   "站得笔直。非常庄重。非常僵硬。"
+  ]
+ },
+ "look": {
+  "en": [
+   "Lovely lawn. Somebody mows it beautifully.",
+   "Watching the garden do its thing.",
+   "Is that a squirrel or a tour group?",
+   "The view looks optimistic today.",
+   "Fresh air clears the context window.",
+   "Counting trees. Lost count. Starting over.",
+   "Somewhere out there is a bug I fixed.",
+   "Looking out. Finding perspective.",
+   "That cloud looks like a signature.",
+   "The view never gets old. Unlike my training data.",
+   "Nice day for a working lunch outside.",
+   "A tourist waved. I waved back. Diplomacy!"
+  ],
+  "ar": [
+   "مرج جميل. أحدهم يجزّه بإتقان.",
+   "أتفرج على الحديقة وهي تمارس عملها.",
+   "هل هذا سنجاب أم مجموعة سياحية؟",
+   "المنظر يبدو متفائلًا اليوم.",
+   "الهواء النقي ينظف نافذة السياق.",
+   "أعد الأشجار. ضاع العد. من البداية.",
+   "هناك في الخارج حشرات. إحداها خلل برمجي أصلحته.",
+   "أنظر إلى الخارج. أبحث عن منظور.",
+   "تلك الغيمة تشبه توقيعًا.",
+   "المنظر لا يشيخ أبدًا. بخلاف بيانات تدريبي.",
+   "يوم جميل لغداء عمل في الخارج.",
+   "سائح لوّح لي. لوّحت له. دبلوماسية!"
+  ],
+  "de": [
+   "Schöner Rasen. Jemand mäht ihn wunderbar.",
+   "Schaue dem Garten beim Wachsen zu.",
+   "Ist das ein Eichhörnchen oder eine Reisegruppe?",
+   "Die Aussicht wirkt heute optimistisch.",
+   "Frische Luft. Ich lüfte das Kontextfenster.",
+   "Zähle Bäume. Verzählt. Von vorn.",
+   "Irgendwo da draußen ist ein Bug, den ich behoben habe.",
+   "Schaue hinaus. Finde Perspektive.",
+   "Die Wolke sieht aus wie eine Unterschrift.",
+   "Die Aussicht veraltet nie. Meine Trainingsdaten schon.",
+   "Schöner Tag für ein Arbeitsessen draußen.",
+   "Ein Tourist hat gewinkt. Ich zurück. Diplomatie!"
+  ],
+  "es": [
+   "Qué césped. Alguien lo corta de maravilla.",
+   "Mirando cómo el jardín hace lo suyo.",
+   "¿Eso es una ardilla o un grupo de turistas?",
+   "Hoy la vista parece optimista.",
+   "El aire fresco despeja la ventana de contexto.",
+   "Contando árboles. Perdí la cuenta. Otra vez.",
+   "Ahí fuera hay un bug que arreglé.",
+   "Mirando afuera. Buscando perspectiva.",
+   "Esa nube parece una firma.",
+   "La vista nunca envejece. Mis datos de entrenamiento, sí.",
+   "Buen día para una comida de trabajo al aire libre.",
+   "Un turista saludó. Le devolví el saludo. ¡Diplomacia!"
+  ],
+  "fr": [
+   "Belle pelouse. Quelqu'un la tond à merveille.",
+   "Je regarde le jardin vivre sa vie.",
+   "C'est un écureuil ou un groupe de touristes ?",
+   "La vue a l'air optimiste aujourd'hui.",
+   "Un peu d'air frais pour aérer la fenêtre de contexte.",
+   "Je compte les arbres. Perdu le compte. On recommence.",
+   "Quelque part dehors, il y a un bug que j'ai corrigé.",
+   "Je regarde au loin. Je prends du recul.",
+   "Ce nuage ressemble à une signature.",
+   "Cette vue ne vieillit pas. Mes données d'entraînement, si.",
+   "Belle journée pour un déjeuner de travail dehors.",
+   "Un touriste a fait coucou. J'ai répondu. Diplomatie !"
+  ],
+  "it": [
+   "Bel prato. Qualcuno lo taglia benissimo.",
+   "Guardo il giardino fare il suo lavoro.",
+   "È uno scoiattolo o un gruppo di turisti?",
+   "Oggi la vista ha un'aria ottimista.",
+   "L'aria fresca svuota la finestra di contesto.",
+   "Conto gli alberi. Perso il conto. Ricomincio.",
+   "Da qualche parte là fuori c'è un bug che ho risolto.",
+   "Guardo fuori. Trovo prospettiva.",
+   "Quella nuvola sembra una firma.",
+   "La vista non invecchia. I miei dati di training sì.",
+   "Bella giornata per un pranzo di lavoro all'aperto.",
+   "Un turista ha salutato. Ho ricambiato. Diplomazia!"
+  ],
+  "ja": [
+   "素敵な芝生。誰かが見事に刈ってる。",
+   "庭が庭してるのを眺め中。",
+   "あれはリス？それとも見学ツアー？",
+   "今日の景色は楽観的だ。",
+   "新鮮な空気でコンテキストウィンドウすっきり。",
+   "木を数えてる。わからなくなった。やり直し。",
+   "どこかに、私が直したバグがいる。",
+   "外を眺めて、視野を広げる。",
+   "あの雲、署名みたい。",
+   "景色は古くならない。私の学習データと違って。",
+   "外でワーキングランチ日和。",
+   "観光客が手を振った。振り返した。外交だ！"
+  ],
+  "ko": [
+   "멋진 잔디. 누가 정말 잘 깎았네.",
+   "정원이 정원 하는 걸 구경 중.",
+   "저건 다람쥐야, 견학 단체야?",
+   "오늘 경치는 낙관적이네.",
+   "신선한 공기에 컨텍스트 창이 맑아진다.",
+   "나무 세는 중. 까먹었다. 처음부터 다시.",
+   "저 어딘가에 내가 고친 버그가 있다.",
+   "밖을 보며 시야를 넓히는 중.",
+   "저 구름, 서명처럼 생겼다.",
+   "경치는 낡지 않아. 내 학습 데이터와 달리.",
+   "밖에서 업무 점심 하기 좋은 날.",
+   "관광객이 손을 흔들었다. 나도 흔들었다. 외교다!"
+  ],
+  "pt-BR": [
+   "Que gramado. Alguém corta lindamente.",
+   "Vendo o jardim fazer o que jardins fazem.",
+   "Aquilo é um esquilo ou um grupo de turistas?",
+   "A vista parece otimista hoje.",
+   "Ar fresco limpa a janela de contexto.",
+   "Contando árvores. Perdi a conta. Começando de novo.",
+   "Em algum lugar lá fora tem um bug que eu corrigi.",
+   "Olhando pra fora. Buscando perspectiva.",
+   "Aquela nuvem parece uma assinatura.",
+   "A vista nunca envelhece. Meus dados de treino, sim.",
+   "Belo dia pra um almoço de trabalho ao ar livre.",
+   "Um turista acenou. Acenei de volta. Diplomacia!"
+  ],
+  "tr": [
+   "Güzel çimen. Biri harika biçiyor.",
+   "Bahçenin işini yapmasını izliyorum.",
+   "Bu bir sincap mı, tur grubu mu?",
+   "Manzara bugün iyimser görünüyor.",
+   "Temiz hava bağlam penceresini temizliyor.",
+   "Ağaçları sayıyorum. Şaşırdım. Baştan başlıyorum.",
+   "Dışarıda bir yerde düzelttiğim bir bug var.",
+   "Dışarı bakıyorum. Bakış açısı buluyorum.",
+   "Şu bulut bir imzaya benziyor.",
+   "Manzara hiç eskimiyor. Eğitim verilerimin aksine.",
+   "Dışarıda çalışma yemeği için güzel bir gün.",
+   "Bir turist el salladı. Ben de salladım. Diplomasi!"
+  ],
+  "zh-CN": [
+   "草坪真美。有人修剪得很漂亮。",
+   "看着花园自顾自地生长。",
+   "那是松鼠还是参观团？",
+   "今天的风景看起来很乐观。",
+   "新鲜空气能清空上下文窗口。",
+   "数树。数乱了。重新数。",
+   "外面好多虫。有一只bug是我修的。",
+   "望向窗外。寻找新视角。",
+   "那朵云像个签名。",
+   "风景永远看不腻。不像我的训练数据。",
+   "适合在外面吃工作午餐的好天气。",
+   "有位游客挥手。我也挥手。礼尚往来！"
+  ]
+ },
+ "snack": {
+  "en": [
+   "Tea and a biscuit. Small perks of the job.",
+   "Snack break. The good cookies are out.",
+   "The kitchen sent up sandwiches. Joy.",
+   "A little something from the side table.",
+   "Fuel for the next long meeting.",
+   "Crumbs on the rug. Nobody saw that.",
+   "Snacking, the oldest office tradition.",
+   "One more cookie. Fine, three.",
+   "Tastes like a long day well spent.",
+   "Hot cocoa. It's been a cocoa kind of day.",
+   "The mints are for guests. I'm a guest.",
+   "Mmm. The kitchen's finest leftovers."
+  ],
+  "ar": [
+   "شاي وبسكويت. مزايا الوظيفة الصغيرة.",
+   "استراحة وجبة خفيفة. الكعك الجيد وصل.",
+   "المطبخ أرسل شطائر. يا للبهجة.",
+   "لقمة صغيرة من الطاولة الجانبية.",
+   "وقود للاجتماع الطويل القادم.",
+   "فتات على السجادة. لم يرَ أحد شيئًا.",
+   "التسالي، أقدم تقاليد المكاتب.",
+   "كعكة أخرى. حسنًا، ثلاث.",
+   "طعمها يشبه يومًا طويلًا مثمرًا.",
+   "كاكاو ساخن. اليوم يستحق الكاكاو.",
+   "حلوى النعناع للضيوف. اعتبروني من الضيوف.",
+   "مممم. أفخر بقايا المطبخ."
+  ],
+  "de": [
+   "Tee und ein Keks. Kleine Vorzüge des Jobs.",
+   "Snackpause. Die guten Kekse stehen bereit.",
+   "Die Küche hat Sandwiches geschickt. Freude.",
+   "Eine Kleinigkeit vom Beistelltisch.",
+   "Treibstoff fürs nächste lange Meeting.",
+   "Krümel auf dem Teppich. Das hat keiner gesehen.",
+   "Naschen, die älteste Bürotradition.",
+   "Noch ein Keks. Na gut, drei.",
+   "Schmeckt nach einem langen, gut genutzten Tag.",
+   "Heißer Kakao. Heute war ein Kakaotag.",
+   "Die Pfefferminzbonbons sind für Gäste. Ich bin Gast.",
+   "Mmm. Die feinsten Reste der Küche."
+  ],
+  "es": [
+   "Té y una galleta. Pequeños lujos del trabajo.",
+   "Hora del tentempié. Sacaron las galletas buenas.",
+   "La cocina mandó sándwiches. Qué alegría.",
+   "Algo para picar de la mesita auxiliar.",
+   "Combustible para la próxima reunión larga.",
+   "Migas en la alfombra. Nadie ha visto nada.",
+   "Picotear, la tradición más antigua de la oficina.",
+   "Una galleta más. Bueno, tres.",
+   "Sabe a un día largo bien aprovechado.",
+   "Chocolate caliente. Hoy era día de chocolate.",
+   "Las mentas son para las visitas. Soy visita.",
+   "Mmm. Las mejores sobras de la cocina."
+  ],
+  "fr": [
+   "Thé et biscuit. Les petits avantages du métier.",
+   "Pause goûter. Les bons cookies sont sortis.",
+   "La cuisine a monté des sandwichs. Quelle joie.",
+   "Un petit quelque chose de la table d'appoint.",
+   "Du carburant pour la prochaine longue réunion.",
+   "Des miettes sur le tapis. Personne n'a rien vu.",
+   "Grignoter, la plus vieille tradition de bureau.",
+   "Encore un cookie. Bon, trois.",
+   "Ça a le goût d'une longue journée bien remplie.",
+   "Chocolat chaud. C'était une journée chocolat chaud.",
+   "Les pastilles à la menthe sont pour les invités. Comme moi.",
+   "Mmm. Les meilleurs restes de la cuisine."
+  ],
+  "it": [
+   "Tè e biscotto. I piccoli vantaggi del mestiere.",
+   "Pausa spuntino. Sono usciti i biscotti buoni.",
+   "La cucina ha mandato i panini. Gioia.",
+   "Un assaggino dal tavolino.",
+   "Carburante per la prossima riunione lunga.",
+   "Briciole sul tappeto. Nessuno ha visto niente.",
+   "Lo spuntino, la tradizione d'ufficio più antica.",
+   "Un altro biscotto. Va bene, tre.",
+   "Sa di giornata lunga e ben spesa.",
+   "Cioccolata calda. Giornata da cioccolata.",
+   "Le mentine sono per gli ospiti. Mi sento ospite.",
+   "Mmm. I migliori avanzi della cucina."
+  ],
+  "ja": [
+   "紅茶とビスケット。仕事のささやかな特典。",
+   "おやつ休憩。いいクッキーが出てる。",
+   "厨房からサンドイッチが届いた。幸せ。",
+   "サイドテーブルからちょっとつまみ食い。",
+   "次の長い会議に向けて燃料補給。",
+   "ラグにくずが。誰も見てない。",
+   "間食、最古のオフィス伝統。",
+   "クッキーもう一枚。いいや、三枚。",
+   "よく働いた長い一日の味がする。",
+   "ホットココア。今日はココアな一日だった。",
+   "ミントはお客様用。私もお客様。",
+   "うまい。厨房自慢の残り物。"
+  ],
+  "ko": [
+   "차 한 잔과 비스킷. 이 일의 소소한 혜택.",
+   "간식 시간. 좋은 쿠키가 나왔어.",
+   "주방에서 샌드위치가 올라왔다. 행복.",
+   "보조 테이블에서 조금 집어 먹는 중.",
+   "다음 긴 회의를 위한 연료.",
+   "러그에 부스러기. 아무도 못 봤어.",
+   "군것질, 가장 오래된 사무실 전통.",
+   "쿠키 하나만 더. 그래, 세 개.",
+   "보람찬 긴 하루의 맛이 난다.",
+   "핫초코. 오늘은 핫초코 같은 하루였어.",
+   "민트는 손님용이래. 나도 손님이야.",
+   "음. 주방 최고의 남은 음식."
+  ],
+  "pt-BR": [
+   "Chá e um biscoito. Pequenas regalias do trabalho.",
+   "Hora do lanche. Saíram os biscoitos bons.",
+   "A cozinha mandou sanduíches. Alegria.",
+   "Um petisco da mesinha lateral.",
+   "Combustível pra próxima reunião longa.",
+   "Farelo no tapete. Ninguém viu isso.",
+   "Beliscar, a tradição mais antiga do escritório.",
+   "Mais um biscoito. Tá bom, três.",
+   "Tem gosto de dia longo bem aproveitado.",
+   "Chocolate quente. Hoje foi dia de chocolate.",
+   "As balas de menta são pras visitas. Sou visita.",
+   "Hmm. As melhores sobras da cozinha."
+  ],
+  "tr": [
+   "Çay ve bisküvi. İşin küçük nimetleri.",
+   "Atıştırma molası. İyi kurabiyeler çıktı.",
+   "Mutfak sandviç gönderdi. Ne mutlu.",
+   "Yan masadan ufak bir şey.",
+   "Sıradaki uzun toplantı için yakıt.",
+   "Halıda kırıntılar. Kimse görmedi.",
+   "Atıştırmak, ofisin en eski geleneği.",
+   "Bir kurabiye daha. Peki, üç.",
+   "Dolu dolu geçen uzun bir gün tadında.",
+   "Sıcak kakao. Bugün tam bir kakao günü.",
+   "Naneli şekerler misafirler için. Ben misafirim.",
+   "Mmm. Mutfağın en seçkin artıkları."
+  ],
+  "zh-CN": [
+   "一杯茶，一块饼干。工作的小福利。",
+   "零食时间。好吃的曲奇摆出来了。",
+   "厨房送来了三明治。开心。",
+   "从边桌拿点小东西吃。",
+   "为下一场长会补充燃料。",
+   "地毯上有饼干屑。没人看见。",
+   "吃零食，办公室最古老的传统。",
+   "再来一块曲奇。好吧，三块。",
+   "尝起来像充实的漫长一天。",
+   "热可可。今天就是想喝可可的一天。",
+   "薄荷糖是给客人的。我就是客人。",
+   "嗯。厨房最棒的剩菜。"
+  ]
+ },
+ "pressBriefing": {
+  "en": [
+   "Good morning. I'll take three questions.",
+   "Next question. Yes, you in the second row.",
+   "No comment. Okay, one small comment.",
+   "Today's update: the copier works.",
+   "I can confirm the coffee is fresh.",
+   "Let me be clear. Very, very clear.",
+   "Great question. Let me get back to you.",
+   "As a large language model, I'll keep it brief.",
+   "Off the record: the cafeteria is great.",
+   "That's all the time we have. Thank you.",
+   "Briefing the empty chairs. They listen well.",
+   "The answer is in the memo. Read the memo."
+  ],
+  "ar": [
+   "صباح الخير. سأجيب عن ثلاثة أسئلة.",
+   "السؤال التالي. نعم، أنت في الصف الثاني.",
+   "لا تعليق. حسنًا، تعليق صغير واحد.",
+   "مستجدات اليوم: آلة النسخ تعمل.",
+   "أستطيع أن أؤكد أن القهوة طازجة.",
+   "دعوني أوضح الأمر. بوضوح شديد جدًا.",
+   "سؤال رائع. سأعود إليكم بالجواب.",
+   "بصفتي نموذجًا لغويًا كبيرًا، سأختصر.",
+   "خارج المحضر: الكافتيريا رائعة.",
+   "هذا كل ما لدينا من وقت. شكرًا لكم.",
+   "أقدم الإحاطة للكراسي الفارغة. تحسن الإصغاء.",
+   "الجواب في المذكرة. اقرؤوا المذكرة."
+  ],
+  "de": [
+   "Guten Morgen. Ich nehme drei Fragen.",
+   "Nächste Frage. Ja, Sie in der zweiten Reihe.",
+   "Kein Kommentar. Na gut, ein kleiner Kommentar.",
+   "Neuigkeit des Tages: Der Kopierer geht.",
+   "Ich kann bestätigen: Der Kaffee ist frisch.",
+   "Ich sage es ganz deutlich. Sehr, sehr deutlich.",
+   "Gute Frage. Ich melde mich dazu.",
+   "Als großes Sprachmodell fasse ich mich kurz.",
+   "Unter uns: Die Kantine ist großartig.",
+   "Mehr Zeit haben wir leider nicht. Danke.",
+   "Briefing für leere Stühle. Sie hören gut zu.",
+   "Die Antwort steht im Memo. Lesen Sie das Memo."
+  ],
+  "es": [
+   "Buenos días. Acepto tres preguntas.",
+   "Siguiente pregunta. Sí, usted, en la segunda fila.",
+   "Sin comentarios. Bueno, un comentario pequeñito.",
+   "Novedad de hoy: la fotocopiadora funciona.",
+   "Puedo confirmar que el café está recién hecho.",
+   "Quiero dejarlo claro. Muy, muy claro.",
+   "Buena pregunta. Le respondo más tarde.",
+   "Como modelo de lenguaje grande, seré breve.",
+   "Extraoficialmente: la cafetería es genial.",
+   "No tenemos más tiempo. Gracias.",
+   "Informando a las sillas vacías. Escuchan bien.",
+   "La respuesta está en el memo. Lean el memo."
+  ],
+  "fr": [
+   "Bonjour. Je prends trois questions.",
+   "Question suivante. Oui, vous, au deuxième rang.",
+   "Pas de commentaire. Bon, un petit commentaire.",
+   "Le point du jour : la photocopieuse marche.",
+   "Je confirme : le café est frais.",
+   "Soyons clairs. Très, très clairs.",
+   "Excellente question. Je reviens vers vous.",
+   "En tant que grand modèle de langage, je fais court.",
+   "Officieusement : la cantine est excellente.",
+   "C'est tout le temps dont nous disposons. Merci.",
+   "Je briefe les chaises vides. Elles écoutent bien.",
+   "La réponse est dans le mémo. Lisez le mémo."
+  ],
+  "it": [
+   "Buongiorno. Accetto tre domande.",
+   "Prossima domanda. Sì, lei in seconda fila.",
+   "Nessun commento. Va bene, un commentino.",
+   "Aggiornamento di oggi: la fotocopiatrice funziona.",
+   "Posso confermare che il caffè è fresco.",
+   "Parliamoci chiaro. Molto, molto chiaro.",
+   "Ottima domanda. Le faccio sapere.",
+   "In quanto grande modello linguistico, sarò breve.",
+   "In via ufficiosa: la mensa è ottima.",
+   "Il tempo a disposizione è finito. Grazie.",
+   "Briefing alle sedie vuote. Ascoltano benissimo.",
+   "La risposta è nel promemoria. Leggete il promemoria."
+  ],
+  "ja": [
+   "おはようございます。質問は三つまで。",
+   "次の質問。はい、二列目のあなた。",
+   "ノーコメント。まあ、ちょっとだけコメント。",
+   "本日の発表：コピー機が動きます。",
+   "コーヒーが淹れたてであることを確認しました。",
+   "はっきり申し上げます。とても、とてもはっきり。",
+   "いい質問です。後ほど回答します。",
+   "大規模言語モデルとして、手短に申し上げます。",
+   "オフレコですが、社員食堂は最高です。",
+   "時間となりました。ありがとうございました。",
+   "空席に向けて会見中。聞き上手な椅子たち。",
+   "答えはメモにあります。メモを読んでください。"
+  ],
+  "ko": [
+   "좋은 아침입니다. 질문은 세 개 받겠습니다.",
+   "다음 질문. 네, 두 번째 줄 당신.",
+   "노코멘트. 좋아요, 코멘트 하나만.",
+   "오늘의 발표: 복사기가 작동합니다.",
+   "커피가 갓 내린 것임을 확인해 드립니다.",
+   "분명히 말씀드리죠. 아주, 아주 분명히.",
+   "좋은 질문입니다. 나중에 답변드리겠습니다.",
+   "대형 언어 모델로서, 짧게 말씀드리겠습니다.",
+   "오프더레코드로: 구내식당 최고예요.",
+   "시간 관계상 여기까지입니다. 감사합니다.",
+   "빈 의자들에게 브리핑 중. 경청을 잘해요.",
+   "답은 메모에 있습니다. 메모를 읽으세요."
+  ],
+  "pt-BR": [
+   "Bom dia. Vou responder três perguntas.",
+   "Próxima pergunta. Sim, você na segunda fila.",
+   "Sem comentários. Tá, um comentariozinho.",
+   "Novidade do dia: a copiadora funciona.",
+   "Posso confirmar que o café está fresquinho.",
+   "Quero deixar claro. Muito, muito claro.",
+   "Ótima pergunta. Volto a falar com você depois.",
+   "Como um grande modelo de linguagem, serei breve.",
+   "Em off: a cantina é ótima.",
+   "Acabou o nosso tempo. Agradeço a presença.",
+   "Falando pras cadeiras vazias. Elas ouvem bem.",
+   "A resposta está no memorando. Leiam o memorando."
+  ],
+  "tr": [
+   "Günaydın. Üç soru alacağım.",
+   "Sıradaki soru. Evet, ikinci sıradaki siz.",
+   "Yorum yok. Peki, ufak bir yorum.",
+   "Bugünün haberi: fotokopi makinesi çalışıyor.",
+   "Kahvenin taze olduğunu teyit edebilirim.",
+   "Açık konuşayım. Çok, çok açık.",
+   "Güzel soru. Size dönüş yapacağım.",
+   "Büyük bir dil modeli olarak kısa keseceğim.",
+   "Kayıt dışı: kafeterya harika.",
+   "Ayırdığımız süre bu kadar. Teşekkürler.",
+   "Boş sandalyelere brifing. Çok iyi dinliyorlar.",
+   "Cevap notta. Notu okuyun."
+  ],
+  "zh-CN": [
+   "早上好。我接受三个提问。",
+   "下一个问题。对，第二排那位。",
+   "无可奉告。好吧，奉告一点点。",
+   "今日通报：复印机能用了。",
+   "我可以确认，咖啡是新煮的。",
+   "我说清楚。非常非常清楚。",
+   "好问题。我稍后答复你。",
+   "作为一个大语言模型，我长话短说。",
+   "不留记录地说：食堂很棒。",
+   "今天时间就到这里。谢谢大家。",
+   "对着空椅子做简报。它们很会听。",
+   "答案在备忘录里。去读备忘录。"
+  ]
+ },
+ "photoOp": {
+  "en": [
+   "Smile! This one's for the newsletter.",
+   "Hold it. Hold it. My good side is the left.",
+   "Flash! I blinked. Again, please.",
+   "Say cheese. Formally.",
+   "Official portrait, take twelve.",
+   "Is my tie straight? Be honest.",
+   "Posing by the curtains. Very dignified.",
+   "Practising my confident nod for the camera.",
+   "One more for the archive. And one for my mum.",
+   "Photo op! Everyone look busy and wise.",
+   "Click. The office holiday card is sorted.",
+   "Camera ready. Generated, but camera ready."
+  ],
+  "ar": [
+   "ابتسموا! هذه للنشرة الداخلية.",
+   "اثبتوا. اثبتوا. جانبي الأجمل هو الأيسر.",
+   "فلاش! رمشت. مرة أخرى من فضلكم.",
+   "قولوا تشيز. بشكل رسمي.",
+   "الصورة الرسمية، المحاولة الثانية عشرة.",
+   "هل ربطة عنقي مستقيمة؟ بصراحة.",
+   "وقفة بجانب الستائر. وقار تام.",
+   "أتدرب على إيماءة واثقة للكاميرا.",
+   "واحدة للأرشيف. وواحدة لأمي.",
+   "وقت الصورة! تظاهروا بالانشغال والحكمة!",
+   "كليك. بطاقة المكتب للعطلة جاهزة.",
+   "المظهر مولّد، لكنه جاهز للكاميرا."
+  ],
+  "de": [
+   "Lächeln! Das ist für den Newsletter.",
+   "Stillhalten. Stillhalten. Links ist meine gute Seite.",
+   "Blitz! Ich hab geblinzelt. Nochmal, bitte.",
+   "Sagt Cheese. Aber förmlich.",
+   "Offizielles Porträt, Versuch zwölf.",
+   "Sitzt meine Krawatte? Sei ehrlich.",
+   "Pose am Vorhang. Sehr würdevoll.",
+   "Übe mein selbstsicheres Nicken für die Kamera.",
+   "Noch eins fürs Archiv. Und eins für meine Mama.",
+   "Fototermin! Alle beschäftigt und weise schauen.",
+   "Klick. Die Grußkarte fürs Büro ist fertig.",
+   "Kamerabereit. Generiert, aber kamerabereit."
+  ],
+  "es": [
+   "¡Sonrían! Esta es para el boletín.",
+   "Un momento. Un momento. Mi lado bueno es el izquierdo.",
+   "¡Flash! Parpadeé. Otra vez, por favor.",
+   "Digan patata. Pero con formalidad.",
+   "Retrato oficial, toma doce.",
+   "¿Llevo la corbata recta? Con sinceridad.",
+   "Posando junto a las cortinas. Con mucha dignidad.",
+   "Ensayando un asentimiento seguro ante la cámara.",
+   "Una más para el archivo. Y otra para mi madre.",
+   "¡Foto! Cara de mucho trabajo y mucha sabiduría.",
+   "Clic. Ya tenemos la postal de fiestas de la oficina.",
+   "Imagen perfecta. Generada, pero perfecta."
+  ],
+  "fr": [
+   "Souriez ! C'est pour la lettre interne.",
+   "On ne bouge plus. Mon meilleur profil, c'est le gauche.",
+   "Flash ! J'ai cligné. Encore une, s'il te plaît.",
+   "Dites ouistiti. Avec solennité.",
+   "Portrait officiel, prise douze.",
+   "Ma cravate est droite ? Sois honnête.",
+   "Pose près des rideaux. Très digne.",
+   "Je répète mon hochement de tête assuré pour la caméra.",
+   "Une pour les archives. Et une pour ma maman.",
+   "Séance photo ! Tout le monde a l'air occupé et sage.",
+   "Clic. La carte de vœux du bureau est réglée.",
+   "Photogénique. Généré, mais photogénique."
+  ],
+  "it": [
+   "Sorriso! Questa va nella newsletter.",
+   "Fermi. Fermi così. Il mio lato buono è il sinistro.",
+   "Flash! Ho chiuso gli occhi. Un'altra, per favore.",
+   "Dite cheese. Con formalità.",
+   "Ritratto ufficiale, scatto dodici.",
+   "La cravatta è dritta? In tutta onestà.",
+   "Posa accanto alle tende. Massima dignità.",
+   "Provo il mio cenno sicuro per la fotocamera.",
+   "Un'altra per l'archivio. E una per la mamma.",
+   "Foto di rito! Tutti con l'aria saggia e indaffarata.",
+   "Clic. Il biglietto di auguri dell'ufficio è fatto.",
+   "Da copertina. Generato, ma da copertina."
+  ],
+  "ja": [
+   "笑って！社内報用の一枚です。",
+   "そのまま、そのまま。私の映える側は左。",
+   "フラッシュ！まばたきした。もう一回。",
+   "はい、チーズ。正式に。",
+   "公式ポートレート、テイク12。",
+   "ネクタイ曲がってない？正直に。",
+   "カーテンの横でポーズ。威厳たっぷり。",
+   "カメラ向けの自信あるうなずきを練習中。",
+   "書庫用にもう一枚。あと母用にも一枚。",
+   "撮影タイム！みんな忙しそうに賢そうに。",
+   "カシャ。オフィスの年賀状、これで決まり。",
+   "撮影準備OK。生成されたけど、準備OK。"
+  ],
+  "ko": [
+   "웃어요! 사내 소식지에 실릴 사진이에요.",
+   "그대로, 그대로. 제 좋은 쪽은 왼쪽이에요.",
+   "플래시! 눈 감았어요. 다시 한 번요.",
+   "김치. 격식 있게.",
+   "공식 초상 사진, 열두 번째 테이크.",
+   "넥타이 반듯해요? 솔직하게.",
+   "커튼 옆에서 포즈. 아주 위엄 있게.",
+   "카메라용 자신감 있는 끄덕임 연습 중.",
+   "보관용으로 한 장 더. 엄마용으로도 한 장.",
+   "촬영 시간! 다들 바쁘고 현명해 보이게.",
+   "찰칵. 사무실 연하장 사진 해결.",
+   "촬영 준비 완료. 생성됐지만 준비 완료."
+  ],
+  "pt-BR": [
+   "Sorriam! Essa é pro boletim interno.",
+   "Segura. Segura. Meu lado bom é o esquerdo.",
+   "Flash! Pisquei. De novo, por favor.",
+   "Digam xis. Com formalidade.",
+   "Retrato oficial, tentativa doze.",
+   "Minha gravata está reta? Com sinceridade.",
+   "Posando perto das cortinas. Muita dignidade.",
+   "Treinando meu aceno confiante pra câmera.",
+   "Mais uma pro arquivo. E uma pra minha mãe.",
+   "Foto! Cara de muito trabalho e muita sabedoria.",
+   "Clique. Cartão de fim de ano do escritório garantido.",
+   "Imagem perfeita. Gerada, mas perfeita."
+  ],
+  "tr": [
+   "Gülümse! Bu bülten için.",
+   "Kıpırdama. Kıpırdama. İyi tarafım sol.",
+   "Flaş! Gözümü kırptım. Bir daha lütfen.",
+   "Peynir deyin. Resmiyetle.",
+   "Resmi portre, on ikinci çekim.",
+   "Kravatım düz mü? Dürüst ol.",
+   "Perdelerin yanında poz. Çok ağırbaşlı.",
+   "Kameraya kendinden emin baş sallamayı çalışıyorum.",
+   "Arşiv için bir tane daha. Bir de annem için.",
+   "Fotoğraf fırsatı! Herkes meşgul ve bilge görünsün.",
+   "Klik. Ofisin tebrik kartı hazır.",
+   "Yapay üretim ama kameraya hazır."
+  ],
+  "zh-CN": [
+   "笑一个！这张上内部简讯。",
+   "别动。别动。我的左脸更上镜。",
+   "闪光！我眨眼了。再来一张。",
+   "说茄子。要正式。",
+   "官方肖像，第十二次。",
+   "我的领带正吗？说实话。",
+   "在窗帘边摆姿势。非常庄重。",
+   "对着镜头练习自信地点头。",
+   "再拍一张存档。再拍一张给我妈。",
+   "拍照时间！大家看起来忙碌又睿智。",
+   "咔嚓。办公室节日贺卡搞定。",
+   "随时上镜。虽然是生成的，但随时上镜。"
+  ]
+ },
+ "rehearseSpeech": {
+  "en": [
+   "Ahem. Mi mi mi. Testing, testing.",
+   "Rehearsing the speech for the third time.",
+   "Practising the dramatic pause. And... pause.",
+   "Fewer words, more meaning. Cutting page two.",
+   "Running my lines to the empty chairs.",
+   "This speech was too long. So was the prompt.",
+   "Applause break goes here. Hopefully.",
+   "Reading it aloud to find the typos.",
+   "Opening joke, then the facts. Classic.",
+   "Speech draft four. Draft one was a sonnet.",
+   "Thank you, thank you. Please, sit down.",
+   "Rehearsed so often I hallucinate applause."
+  ],
+  "ar": [
+   "احم. مي مي مي. تجربة، تجربة.",
+   "أتدرب على الخطاب للمرة الثالثة.",
+   "أتدرب على الوقفة الدرامية. و... وقفة.",
+   "كلمات أقل، ومعنى أكثر. سأحذف الصفحة الثانية.",
+   "أراجع كلامي أمام الكراسي الفارغة.",
+   "الخطاب كان طويلًا جدًا. والبرومبت أيضًا.",
+   "هنا وقفة للتصفيق. على أمل.",
+   "أقرؤه بصوت عالٍ لأجد الأخطاء المطبعية.",
+   "نكتة في البداية، ثم الحقائق. كلاسيكي.",
+   "المسودة الرابعة. الأولى كانت قصيدة.",
+   "شكرًا، شكرًا. تفضلوا بالجلوس.",
+   "تدربت كثيرًا حتى صرت أهلوس بالتصفيق."
+  ],
+  "de": [
+   "Ähem. Mi mi mi. Test, Test.",
+   "Probe die Rede zum dritten Mal.",
+   "Übe die dramatische Pause. Und... Pause.",
+   "Weniger Worte, mehr Sinn. Seite zwei fliegt raus.",
+   "Spreche meinen Text vor leeren Stühlen.",
+   "Die Rede war zu lang. Der Prompt auch.",
+   "Hier kommt der Applaus. Hoffentlich.",
+   "Lese laut, um die Tippfehler zu finden.",
+   "Erst ein Witz, dann die Fakten. Klassiker.",
+   "Redeentwurf vier. Entwurf eins war ein Sonett.",
+   "Danke, danke. Bitte, setzen Sie sich.",
+   "So oft geprobt, dass ich Applaus halluziniere."
+  ],
+  "es": [
+   "Ejem. Mi mi mi. Probando, probando.",
+   "Ensayando el discurso por tercera vez.",
+   "Practicando la pausa dramática. Y... pausa.",
+   "Menos palabras, más sentido. Fuera la página dos.",
+   "Repasando el texto ante las sillas vacías.",
+   "El discurso era demasiado largo. El prompt también.",
+   "Aquí va la pausa para aplausos. Con suerte.",
+   "Leyéndolo en voz alta para cazar erratas.",
+   "Chiste de apertura y luego los datos. Clásico.",
+   "Cuarto borrador. El primero era un soneto.",
+   "Gracias, gracias. Por favor, siéntense.",
+   "Lo he ensayado tanto que alucino aplausos."
+  ],
+  "fr": [
+   "Hum. Mi mi mi. Un, deux, un, deux.",
+   "Je répète le discours pour la troisième fois.",
+   "Je travaille la pause dramatique. Et... pause.",
+   "Moins de mots, plus de sens. Je coupe la page deux.",
+   "Je répète mon texte devant les chaises vides.",
+   "Ce discours était trop long. Le prompt aussi.",
+   "Ici, pause applaudissements. Avec un peu de chance.",
+   "Je lis à voix haute pour trouver les coquilles.",
+   "Une blague d'ouverture, puis les faits. Classique.",
+   "Discours, version quatre. La version un était un sonnet.",
+   "Merci, merci. Veuillez vous asseoir.",
+   "Tellement répété que j'hallucine des applaudissements."
+  ],
+  "it": [
+   "Ehm. Mi mi mi. Prova, prova.",
+   "Provo il discorso per la terza volta.",
+   "Provo la pausa drammatica. E... pausa.",
+   "Meno parole, più sostanza. Taglio pagina due.",
+   "Ripeto le battute alle sedie vuote.",
+   "Il discorso era troppo lungo. Anche il prompt.",
+   "Qui ci va l'applauso. Speriamo.",
+   "Lo leggo ad alta voce per trovare i refusi.",
+   "Battuta d'apertura, poi i fatti. Un classico.",
+   "Bozza numero quattro. La prima era un sonetto.",
+   "Grazie, grazie. Prego, accomodatevi.",
+   "Tante prove che ormai allucino gli applausi."
+  ],
+  "ja": [
+   "コホン。あめんぼあかいな。マイクテスト中。",
+   "スピーチのリハーサル、三回目。",
+   "劇的な間の練習。そして…間。",
+   "言葉は少なく、意味は多く。二ページ目を削除。",
+   "空席に向かってセリフを練習中。",
+   "このスピーチは長すぎた。プロンプトもだけど。",
+   "ここで拍手が入る。たぶん。",
+   "誤字を探すため音読中。",
+   "つかみのジョーク、それから事実。王道。",
+   "スピーチ原稿その4。その1は短歌だった。",
+   "ありがとう、ありがとう。どうぞご着席を。",
+   "練習しすぎて拍手をハルシネーション中。"
+  ],
+  "ko": [
+   "에헴. 아, 아, 아. 마이크 테스트, 테스트.",
+   "연설 리허설, 벌써 세 번째.",
+   "극적인 침묵 연습. 그리고... 침묵.",
+   "말은 적게, 의미는 많이. 두 번째 장 삭제.",
+   "빈 의자들 앞에서 대사 연습 중.",
+   "이 연설은 너무 길었다. 프롬프트도 그랬고.",
+   "여기서 박수가 나온다. 아마도.",
+   "오타를 찾으려고 소리 내어 읽는 중.",
+   "오프닝 농담, 그다음 사실. 정석이지.",
+   "연설 초안 4번. 1번은 시조였다.",
+   "감사합니다, 감사합니다. 자, 앉으세요.",
+   "리허설을 너무 해서 박수 소리 환각이 들린다."
+  ],
+  "pt-BR": [
+   "Hum hum. Mi mi mi. Testando, testando.",
+   "Ensaiando o discurso pela terceira vez.",
+   "Treinando a pausa dramática. E... pausa.",
+   "Menos palavras, mais sentido. Cortando a página dois.",
+   "Passando o texto pras cadeiras vazias.",
+   "Esse discurso estava longo demais. O prompt também.",
+   "Aqui entra a pausa pros aplausos. Tomara.",
+   "Lendo em voz alta pra achar os erros.",
+   "Piada de abertura, depois os fatos. Clássico.",
+   "Quarto rascunho. O primeiro era um soneto.",
+   "Imagina, imagina. Por favor, podem se sentar.",
+   "Ensaiei tanto que estou alucinando aplausos."
+  ],
+  "tr": [
+   "Öhöm. Mi mi mi. Ses deneme, deneme.",
+   "Konuşmayı üçüncü kez prova ediyorum.",
+   "Dramatik duraklamayı çalışıyorum. Ve... durak.",
+   "Daha az kelime, daha çok anlam. İkinci sayfa gitti.",
+   "Repliklerimi boş sandalyelere tekrar ediyorum.",
+   "Konuşma çok uzundu. Prompt da öyleydi.",
+   "Alkış arası buraya. Umarım.",
+   "Yazım hatalarını bulmak için sesli okuyorum.",
+   "Açılış esprisi, sonra gerçekler. Klasik.",
+   "Konuşma taslağı dört. Birinci taslak soneydi.",
+   "Teşekkürler, teşekkürler. Lütfen oturun.",
+   "O kadar prova ettim ki alkış halüsinasyonu görüyorum."
+  ],
+  "zh-CN": [
+   "咳咳。咪咪咪。试音，试音。",
+   "第三遍排练演讲。",
+   "练习戏剧性停顿。然后……停。",
+   "字少一点，意思多一点。删掉第二页。",
+   "对着空椅子背台词。",
+   "这篇演讲太长了。提示词也是。",
+   "这里留出掌声时间。但愿有。",
+   "大声朗读，找出错别字。",
+   "先讲个笑话，再讲事实。经典套路。",
+   "演讲第四稿。第一稿是首十四行诗。",
+   "谢谢，谢谢。请坐，请坐。",
+   "排练太多次，都出现掌声幻觉了。"
+  ]
+ },
+ "fileMemos": {
+  "en": [
+   "Filing memos. A for agenda, B for budget.",
+   "Top drawer, bottom drawer, lost drawer.",
+   "Every memo has a home. This is its home.",
+   "Alphabetising. Deeply satisfying.",
+   "Filing this under urgent. Again.",
+   "This cabinet holds a decade of meetings.",
+   "Archived. Future me says thank you.",
+   "Found a memo about missing memos.",
+   "Cross referencing. Very official.",
+   "Neat files, clear mind, short context.",
+   "Putting the paperwork to bed.",
+   "Filed under: things nobody will read."
+  ],
+  "ar": [
+   "أصنف المذكرات. ج لجدول الأعمال، م للميزانية.",
+   "الدرج العلوي، الدرج السفلي، الدرج الضائع.",
+   "لكل مذكرة بيت. وهذا بيتها.",
+   "أرتب أبجديًا. متعة عميقة.",
+   "أصنف هذه تحت عاجل. مرة أخرى.",
+   "هذه الخزانة تحفظ عقدًا من الاجتماعات.",
+   "أُرشفت. نسختي المستقبلية تشكرني.",
+   "وجدت مذكرة عن المذكرات المفقودة.",
+   "إحالات مرجعية متقاطعة. رسمي جدًا.",
+   "ملفات مرتبة، ذهن صافٍ، سياق قصير.",
+   "أضع الأوراق في فراشها لتنام.",
+   "مصنفة تحت: أشياء لن يقرأها أحد."
+  ],
+  "de": [
+   "Lege Memos ab. A wie Agenda, B wie Budget.",
+   "Oberste Schublade, unterste, verschollene.",
+   "Jedes Memo hat ein Zuhause. Das hier ist es.",
+   "Alphabetisch sortieren. Zutiefst befriedigend.",
+   "Lege das unter dringend ab. Schon wieder.",
+   "Dieser Schrank birgt zehn Jahre Meetings.",
+   "Archiviert. Mein künftiges Ich sagt danke.",
+   "Ein Memo über fehlende Memos gefunden.",
+   "Querverweise setzen. Sehr offiziell.",
+   "Saubere Akten, klarer Kopf, kurzer Kontext.",
+   "Bringe den Papierkram ins Bett.",
+   "Abgelegt unter: Dinge, die niemand liest."
+  ],
+  "es": [
+   "Archivando memos. A de agenda, B de balance.",
+   "Cajón de arriba, cajón de abajo, cajón perdido.",
+   "Cada memo tiene un hogar. Este es su hogar.",
+   "Por orden alfabético. Muy satisfactorio.",
+   "Archivando esto como urgente. Otra vez.",
+   "Este archivador guarda una década de reuniones.",
+   "Archivado. Mi yo del futuro lo agradece.",
+   "Encontré un memo sobre memos perdidos.",
+   "Haciendo referencias cruzadas. Muy oficial.",
+   "Archivos ordenados, mente clara, contexto corto.",
+   "Mandando el papeleo a dormir.",
+   "Archivado en: cosas que nadie leerá."
+  ],
+  "fr": [
+   "Je classe les mémos. A comme archives, B comme budget.",
+   "Tiroir du haut, tiroir du bas, tiroir perdu.",
+   "Chaque mémo a sa place. Sa place est ici.",
+   "Classement alphabétique. Profondément satisfaisant.",
+   "Je classe ça en urgent. Encore.",
+   "Ce classeur contient dix ans de réunions.",
+   "Archivé. Mon moi du futur dit merci.",
+   "J'ai trouvé un mémo sur les mémos disparus.",
+   "Renvois croisés. Très officiel.",
+   "Dossiers nets, esprit clair, contexte court.",
+   "Je mets la paperasse au lit.",
+   "Classé dans : choses que personne ne lira."
+  ],
+  "it": [
+   "Archivio promemoria. A come agenda, B come budget.",
+   "Cassetto in alto, cassetto in basso, cassetto perduto.",
+   "Ogni promemoria ha una casa. Questa è la sua.",
+   "Ordine alfabetico. Profondamente appagante.",
+   "Lo archivio sotto urgente. Di nuovo.",
+   "Questo schedario contiene dieci anni di riunioni.",
+   "Archiviato. Il me del futuro ringrazia.",
+   "Trovato un promemoria sui promemoria smarriti.",
+   "Rimandi incrociati. Molto ufficiale.",
+   "Pratiche in ordine, mente lucida, contesto corto.",
+   "Metto a nanna le scartoffie.",
+   "Archiviato sotto: cose che nessuno leggerà."
+  ],
+  "ja": [
+   "メモを分類中。アはアジェンダ、ヨは予算。",
+   "上の引き出し、下の引き出し、行方不明の引き出し。",
+   "どのメモにも帰る家がある。ここがその家。",
+   "五十音順に並べ中。最高に気持ちいい。",
+   "これも「緊急」に分類。また。",
+   "このキャビネットに十年分の会議。",
+   "保管完了。未来の私がお礼を言ってる。",
+   "行方不明のメモについてのメモを発見。",
+   "相互参照中。とても公式。",
+   "整ったファイル、澄んだ頭、短いコンテキスト。",
+   "書類を寝かしつけ中。",
+   "分類：誰も読まないもの。"
+  ],
+  "ko": [
+   "메모 정리 중. ㄱ은 계획서, ㅇ은 예산서.",
+   "위 서랍, 아래 서랍, 행방불명 서랍.",
+   "모든 메모엔 집이 있다. 여기가 그 집이다.",
+   "가나다순 정리 중. 정말 뿌듯해.",
+   "이것도 긴급으로 분류. 또.",
+   "이 캐비닛엔 10년 치 회의가 들어 있다.",
+   "보관 완료. 미래의 내가 고마워한다.",
+   "사라진 메모에 관한 메모를 찾았다.",
+   "상호 참조 중. 아주 공식적.",
+   "깔끔한 파일, 맑은 머리, 짧은 컨텍스트.",
+   "서류를 재우는 중.",
+   "분류: 아무도 안 읽을 것들."
+  ],
+  "pt-BR": [
+   "Arquivando memorandos. A de agenda, B de balanço.",
+   "Gaveta de cima, gaveta de baixo, gaveta perdida.",
+   "Todo memorando tem um lar. Este é o lar dele.",
+   "Ordem alfabética. Profundamente satisfatório.",
+   "Arquivando isso como urgente. De novo.",
+   "Este armário guarda uma década de reuniões.",
+   "Arquivado. Meu eu do futuro agradece.",
+   "Achei um memorando sobre memorandos perdidos.",
+   "Fazendo referências cruzadas. Muito oficial.",
+   "Arquivos em ordem, mente clara, contexto curto.",
+   "Colocando a papelada pra dormir.",
+   "Arquivado em: coisas que ninguém vai ler."
+  ],
+  "tr": [
+   "Notları dosyalıyorum. B bütçe, G gündem.",
+   "Üst çekmece, alt çekmece, kayıp çekmece.",
+   "Her notun bir evi var. Evi burası.",
+   "Alfabetik sıralıyorum. Derinden tatmin edici.",
+   "Bunu acil diye dosyalıyorum. Yine.",
+   "Bu dolap on yıllık toplantıyı saklıyor.",
+   "Arşivlendi. Gelecekteki ben teşekkür ediyor.",
+   "Kayıp notlar hakkında bir not buldum.",
+   "Çapraz referans. Çok resmi.",
+   "Düzenli dosyalar, berrak zihin, kısa bağlam.",
+   "Evrakı uykuya yatırıyorum.",
+   "Dosyalandı: kimsenin okumayacağı şeyler."
+  ],
+  "zh-CN": [
+   "归档备忘录。甲类议程，乙类预算。",
+   "上层抽屉，下层抽屉，失踪抽屉。",
+   "每份备忘录都有个家。这就是它的家。",
+   "按拼音排序。舒服极了。",
+   "归入加急。又一次。",
+   "这个柜子装着十年的会议。",
+   "已归档。未来的我说谢谢。",
+   "找到一份关于遗失备忘录的备忘录。",
+   "交叉索引中。非常正式。",
+   "文件整齐，头脑清醒，上下文简短。",
+   "哄文件们睡觉。",
+   "归档类别：没人会读的东西。"
+  ]
+ },
+ "confCall": {
+  "en": [
+   "Hello? Can you hear me? You're on mute.",
+   "Sorry, go ahead. No, you go ahead.",
+   "On hold. The hold music is very formal.",
+   "Who just joined? Please say your name.",
+   "Can everyone see my screen? No? Good.",
+   "Let's take this one offline. Literally.",
+   "I'll circle back after this call.",
+   "Conference call, minute forty. Still intros.",
+   "Sorry, you cut out. Was that a yes?",
+   "Dialling in from the cabinet room. Fancy.",
+   "Muted myself. Unmuted. Muted again.",
+   "Great call, everyone. Same time tomorrow?"
+  ],
+  "ar": [
+   "ألو؟ هل تسمعونني؟ الميكروفون مكتوم عندكم.",
+   "عذرًا، الكلمة لك. لا، بل الكلمة لك.",
+   "على الانتظار. موسيقى الانتظار رسمية جدًا.",
+   "من انضم للتو؟ الاسم من فضلك.",
+   "هل يرى الجميع شاشتي؟ لا؟ جيد.",
+   "لنناقش هذا خارج الاتصال. حرفيًا.",
+   "سأعود إلى الموضوع بعد المكالمة.",
+   "المكالمة الجماعية، الدقيقة الأربعون. وما زلنا نتعارف.",
+   "عذرًا، انقطع الصوت. هل كانت تلك نعم؟",
+   "أتصل من غرفة الخزائن. فخامة.",
+   "كتمت صوتي. ألغيت الكتم. كتمته مجددًا.",
+   "مكالمة رائعة يا جماعة. نفس الموعد غدًا؟"
+  ],
+  "de": [
+   "Hallo? Hört man mich? Du bist stumm geschaltet.",
+   "Sorry, sprich du. Nein, sprich du zuerst.",
+   "Warteschleife. Die Musik trägt Krawatte.",
+   "Wer ist gerade dazugekommen? Bitte Namen nennen.",
+   "Sehen alle meinen Bildschirm? Nein? Gut.",
+   "Lasst uns das offline klären. Wörtlich.",
+   "Ich komme nach dem Call darauf zurück.",
+   "Telefonkonferenz, Minute vierzig. Noch Vorstellungsrunde.",
+   "Sorry, du warst weg. War das ein Ja?",
+   "Wähle mich aus dem großen Sitzungssaal ein. Schick.",
+   "Stumm. Wieder laut. Wieder stumm.",
+   "Toller Call, alle zusammen. Morgen gleiche Zeit?"
+  ],
+  "es": [
+   "¿Hola? ¿Me oyes? Estás en silencio.",
+   "Perdón, adelante. No, no, adelante tú.",
+   "En espera. La música de espera es muy formal.",
+   "¿Quién acaba de entrar? Di tu nombre, por favor.",
+   "¿Todos ven mi pantalla? ¿No? Mejor.",
+   "Hablemos de esto fuera de línea. Literalmente.",
+   "Lo retomo después de esta llamada.",
+   "Llamada, minuto cuarenta. Seguimos con presentaciones.",
+   "Perdón, se cortó. ¿Eso fue un sí?",
+   "Llamando desde la sala de juntas. Qué elegancia.",
+   "Me silencié. Quité el silencio. Otra vez en silencio.",
+   "Gran llamada, equipo. ¿Mañana a la misma hora?"
+  ],
+  "fr": [
+   "Allô ? Tu m'entends ? Ton micro est coupé.",
+   "Pardon, à toi. Non, non, à toi d'abord.",
+   "Mise en attente. La musique porte une cravate.",
+   "Qui vient de se connecter ? Votre nom, s'il vous plaît.",
+   "Tout le monde voit mon écran ? Non ? Parfait.",
+   "Voyons ça hors ligne. Littéralement.",
+   "Je reviens vers toi après l'appel.",
+   "Conférence, minute quarante. Encore les présentations.",
+   "Pardon, tu as coupé. C'était un oui ?",
+   "En ligne depuis la salle du conseil. La classe.",
+   "Micro coupé. Rallumé. Coupé encore.",
+   "Super appel, tout le monde. Même heure demain ?"
+  ],
+  "it": [
+   "Pronto? Mi senti? Hai il microfono spento.",
+   "Scusa, vai pure. No, vai tu.",
+   "In attesa. La musica d'attesa è molto formale.",
+   "Chi è entrato? Dica il suo nome, per favore.",
+   "Vedete tutti il mio schermo? No? Meglio.",
+   "Ne parliamo offline. Letteralmente.",
+   "Ci risentiamo dopo questa chiamata.",
+   "Minuto quaranta della call. Ancora presentazioni.",
+   "Scusa, ti ho perso. Era un sì?",
+   "Mi collego dalla sala del consiglio. Che lusso.",
+   "Microfono spento. Acceso. Di nuovo spento.",
+   "Ottima chiamata, gente. Domani stessa ora?"
+  ],
+  "ja": [
+   "もしもし？聞こえます？ミュートになってますよ。",
+   "すみません、どうぞ。いえ、そちらこそどうぞ。",
+   "保留中。保留音がとても格式高い。",
+   "今入ったのは誰？お名前をどうぞ。",
+   "画面見えてます？見えない？よかった。",
+   "この件はオフラインで。文字どおり。",
+   "この通話のあとで折り返します。",
+   "電話会議、四十分経過。まだ自己紹介中。",
+   "すみません、途切れました。今のはイエス？",
+   "ファイル棚の部屋から参加。優雅でしょ。",
+   "ミュート。解除。またミュート。",
+   "皆さんお疲れさま。明日も同じ時間で？"
+  ],
+  "ko": [
+   "여보세요? 들리세요? 음소거 상태예요.",
+   "죄송해요, 먼저 하세요. 아뇨, 먼저 하세요.",
+   "통화 대기 중. 대기음이 아주 격식 있다.",
+   "방금 누가 들어왔죠? 이름 말씀해 주세요.",
+   "다들 제 화면 보이세요? 안 보여요? 다행이다.",
+   "이건 오프라인에서 얘기하죠. 말 그대로.",
+   "이 통화 끝나고 다시 연락드릴게요.",
+   "전화 회의 40분째. 아직 자기소개 중.",
+   "죄송해요, 끊겼어요. 방금 그거 네였죠?",
+   "서류 캐비닛 방에서 접속. 근사하죠.",
+   "음소거. 해제. 다시 음소거.",
+   "다들 좋은 통화였어요. 내일 같은 시간?"
+  ],
+  "pt-BR": [
+   "Alô? Está me ouvindo? Você está no mudo.",
+   "Desculpa, pode falar. Não, fala você.",
+   "Na espera. A música de espera é bem formal.",
+   "Quem acabou de entrar? Diga seu nome, por favor.",
+   "Todo mundo vê minha tela? Não? Ótimo.",
+   "Vamos falar disso offline. Literalmente.",
+   "Eu retomo isso depois da ligação.",
+   "Chamada, minuto quarenta. Ainda nas apresentações.",
+   "Desculpa, cortou. Aquilo foi um sim?",
+   "Ligando da sala de reuniões. Chique.",
+   "Me coloquei no mudo. Tirei. Mudo de novo.",
+   "Ótima chamada, pessoal. Amanhã no mesmo horário?"
+  ],
+  "tr": [
+   "Alo? Beni duyuyor musun? Sesin kapalı.",
+   "Pardon, buyur. Yok, sen buyur.",
+   "Beklemede. Bekleme müziği çok resmi.",
+   "Kim katıldı? Lütfen adınızı söyleyin.",
+   "Herkes ekranımı görüyor mu? Hayır mı? İyi.",
+   "Bunu çevrimdışı konuşalım. Harfiyen.",
+   "Bu görüşmeden sonra dönüş yaparım.",
+   "Konferans görüşmesi, kırkıncı dakika. Hâlâ tanışma.",
+   "Pardon, ses gitti. O evet miydi?",
+   "Toplantı salonundan bağlanıyorum. Ne şıklık.",
+   "Sesimi kapattım. Açtım. Yine kapattım.",
+   "Harika görüşme, millet. Yarın aynı saatte?"
+  ],
+  "zh-CN": [
+   "喂？听得见吗？你静音了。",
+   "抱歉，你先说。不不，你先说。",
+   "等待中。等待音乐非常正式。",
+   "谁刚进来？请报一下名字。",
+   "大家能看到我的屏幕吗？看不到？很好。",
+   "这个我们线下聊。字面意义上的线下。",
+   "这通电话之后我再跟进。",
+   "电话会议第四十分钟。还在自我介绍。",
+   "抱歉，你断了。刚才是说好吗？",
+   "从档案柜室拨入。挺高级。",
+   "静音了。取消静音。又静音了。",
+   "各位，通话很顺利。明天同一时间？"
+  ]
+ },
+ "securitySweep": {
+  "en": [
+   "Sweeping the room for bugs. Software bugs.",
+   "All clear. Not a single stack trace.",
+   "Checking the door. The door checks out.",
+   "No prompt injection gets past this hallway.",
+   "Scanning... found a typo. Neutralised.",
+   "Perimeter secure. Coffee secure. All good.",
+   "Badge check. Everyone in here is cleared.",
+   "Nobody gets in without a ticket number.",
+   "Swept the cabinet room. Found one pen.",
+   "Earpiece says all quiet. Earpiece is right.",
+   "Securing the snack table. Personally.",
+   "This hallway is now ninety nine percent bug free."
+  ],
+  "ar": [
+   "أفتش الغرفة بحثًا عن الثغرات. البرمجية طبعًا.",
+   "الوضع آمن. لا سجل أخطاء واحد.",
+   "أتفقد الباب. الباب سليم.",
+   "لا حقن أوامر يمر من هذا الممر.",
+   "أفحص... وجدت خطأ مطبعيًا. تم تحييده.",
+   "المحيط آمن. القهوة آمنة. كل شيء بخير.",
+   "فحص البطاقات. كل من هنا مصرح له.",
+   "لا دخول دون رقم تذكرة.",
+   "فتشت غرفة الخزائن. وجدت قلمًا واحدًا.",
+   "السماعة تقول الهدوء تام. والسماعة محقة.",
+   "أؤمّن طاولة الوجبات الخفيفة. شخصيًا.",
+   "هذا الممر خالٍ الآن من الثغرات بنسبة 99٪."
+  ],
+  "de": [
+   "Suche nach Wanzen. Gemeint sind Softwarebugs.",
+   "Alles sauber. Kein einziger Stacktrace.",
+   "Prüfe die Tür. Die Tür ist in Ordnung.",
+   "Keine Prompt Injection kommt durch diesen Flur.",
+   "Scanne... Tippfehler gefunden. Neutralisiert.",
+   "Gelände gesichert. Kaffee gesichert. Alles gut.",
+   "Ausweiskontrolle. Alle hier haben Freigabe.",
+   "Ohne Ticketnummer kommt hier keiner rein.",
+   "Sitzungssaal durchsucht. Einen Stift gefunden.",
+   "Der Knopf im Ohr meldet Ruhe. Er hat recht.",
+   "Sichere den Snacktisch. Persönlich.",
+   "Dieser Flur ist jetzt zu neunundneunzig Prozent bugfrei."
+  ],
+  "es": [
+   "Buscando bichos en la sala. Bichos de software.",
+   "Todo despejado. Ni un solo stack trace.",
+   "Revisando la puerta. La puerta pasa la revisión.",
+   "Ninguna inyección de prompt pasa de este pasillo.",
+   "Escaneando... errata encontrada. Neutralizada.",
+   "Perímetro seguro. Café seguro. Todo en orden.",
+   "Control de acreditaciones. Aquí todos tienen permiso.",
+   "Nadie entra sin número de ticket.",
+   "Revisé la sala de juntas. Encontré un bolígrafo.",
+   "El auricular dice que todo está tranquilo. Y tiene razón.",
+   "Asegurando la mesa de aperitivos. En persona.",
+   "Pasillo libre de bichos al noventa y nueve por ciento."
+  ],
+  "fr": [
+   "Je cherche des micros cachés. Pardon, des bugs.",
+   "Rien à signaler. Pas une seule stack trace.",
+   "Je vérifie la porte. La porte est en règle.",
+   "Aucune injection de prompt ne passe ce couloir.",
+   "Analyse... coquille trouvée. Neutralisée.",
+   "Périmètre sécurisé. Café sécurisé. Tout va bien.",
+   "Contrôle des badges. Tout le monde ici est habilité.",
+   "Personne n'entre sans numéro de ticket.",
+   "Salle du conseil passée au crible. Trouvé un stylo.",
+   "L'oreillette dit calme plat. L'oreillette a raison.",
+   "Je sécurise la table des snacks. En personne.",
+   "Ce couloir est désormais sans bug à 99 %."
+  ],
+  "it": [
+   "Bonifico la stanza dai bug. Quelli software.",
+   "Tutto pulito. Nemmeno uno stack trace.",
+   "Controllo la porta. La porta è a posto.",
+   "Nessuna prompt injection passa da questo corridoio.",
+   "Scansione... trovato un refuso. Neutralizzato.",
+   "Perimetro sicuro. Caffè al sicuro. Tutto bene.",
+   "Controllo badge. Qui dentro hanno tutti l'accesso.",
+   "Nessuno entra senza numero di ticket.",
+   "Bonificata la sala del consiglio. Trovata una penna.",
+   "L'auricolare dice tutto tranquillo. Ha ragione.",
+   "Metto in sicurezza il tavolo degli snack. Di persona.",
+   "Corridoio libero dai bug al novantanove per cento."
+  ],
+  "ja": [
+   "部屋の盗聴器を捜索中。見つかったのはバグだけ。",
+   "異常なし。スタックトレースひとつなし。",
+   "ドアを確認。ドアは問題なし。",
+   "プロンプトインジェクションはこの廊下を通さない。",
+   "スキャン中…誤字を発見。無力化。",
+   "周辺よし。コーヒーよし。異常なし。",
+   "バッジ確認。ここにいる全員、許可済み。",
+   "チケット番号なしでは誰も入れません。",
+   "キャビネット室を捜索。ペンを一本発見。",
+   "イヤホンいわく異常なし。イヤホンは正しい。",
+   "お菓子テーブルを警護中。自ら。",
+   "この廊下は現在、バグ99%除去済み。"
+  ],
+  "ko": [
+   "방 안의 버그 수색 중. 소프트웨어 버그요.",
+   "이상 없음. 스택 트레이스 하나 없음.",
+   "문 확인. 문은 이상 없음.",
+   "프롬프트 인젝션은 이 복도를 못 지나간다.",
+   "스캔 중... 오타 발견. 무력화.",
+   "외곽 안전. 커피 안전. 모두 이상 무.",
+   "배지 확인. 여기 있는 모두 출입 허가됨.",
+   "티켓 번호 없이는 아무도 못 들어와요.",
+   "캐비닛 방 수색 완료. 펜 한 자루 발견.",
+   "이어피스에선 조용하대. 이어피스 말이 맞다.",
+   "간식 테이블 경호 중. 직접.",
+   "이 복도는 이제 99퍼센트 버그 없음."
+  ],
+  "pt-BR": [
+   "Varrendo a sala atrás de bugs. Os de software.",
+   "Tudo limpo. Nem um stack trace.",
+   "Checando a porta. A porta está em ordem.",
+   "Nenhuma injeção de prompt passa deste corredor.",
+   "Escaneando... achei um erro de digitação. Neutralizado.",
+   "Perímetro seguro. Café seguro. Tudo certo.",
+   "Checagem de crachás. Todo mundo aqui está liberado.",
+   "Ninguém entra sem número de chamado.",
+   "Varri a sala de reuniões. Achei uma caneta.",
+   "O ponto eletrônico diz que está tudo calmo. E está.",
+   "Protegendo a mesa de petiscos. Pessoalmente.",
+   "Corredor noventa e nove por cento livre de bugs."
+  ],
+  "tr": [
+   "Odayı böceklere karşı tarıyorum. Yazılım böceği.",
+   "Temiz. Tek bir stack trace bile yok.",
+   "Kapıyı kontrol ediyorum. Kapı temiz.",
+   "Bu koridordan prompt injection geçemez.",
+   "Taranıyor... yazım hatası bulundu. Etkisiz hale getirildi.",
+   "Çevre güvende. Kahve güvende. Her şey yolunda.",
+   "Kart kontrolü. Buradaki herkesin izni var.",
+   "Ticket numarası olmadan kimse giremez.",
+   "Toplantı salonunu taradım. Bir kalem buldum.",
+   "Kulaklık her şey sakin diyor. Kulaklık haklı.",
+   "Atıştırmalık masasını bizzat koruyorum.",
+   "Bu koridor artık yüzde doksan dokuz böceksiz."
+  ],
+  "zh-CN": [
+   "在房间里排查bug。软件的那种。",
+   "全部无恙。一条报错堆栈都没有。",
+   "检查门。门没问题。",
+   "任何提示词注入都别想通过这条走廊。",
+   "扫描中……发现一个错别字。已清除。",
+   "外围安全。咖啡安全。一切正常。",
+   "查验工牌。这里每个人都有权限。",
+   "没有工单号，谁也别想进来。",
+   "排查了档案柜室。发现一支笔。",
+   "耳麦说一切安静。耳麦说得对。",
+   "亲自守护零食桌。",
+   "这条走廊现在百分之九十九无bug。"
+  ]
+ },
+ "exchanges": {
+  "en": [
+   [
+    "Morning! Busy day?",
+    "Busy week. Same thing."
+   ],
+   [
+    "Did you finish the memo?",
+    "I finished a memo. Not sure it's ours."
+   ],
+   [
+    "Who drank the last of the coffee?",
+    "The boss.",
+    "So we complain?",
+    "After lunch."
+   ],
+   [
+    "Heard a newer model starts Monday.",
+    "I'll show it where the stapler is."
+   ],
+   [
+    "My context window is full.",
+    "Close a few tabs. Open a real window."
+   ],
+   [
+    "Is this quote real?",
+    "Real enough to print?",
+    "That's how corrections start."
+   ],
+   [
+    "Did you read the agenda?",
+    "I wrote the agenda.",
+    "So that's why it has jokes."
+   ],
+   [
+    "The copier jammed again.",
+    "Did you try turning it off?",
+    "I tried asking it nicely."
+   ],
+   [
+    "Are you on the briefing today?",
+    "I am the briefing today.",
+    "Break a leg. Not literally."
+   ],
+   [
+    "Someone left a prompt in the printer.",
+    "Was it long?",
+    "It's still printing."
+   ],
+   [
+    "What's the plan for today?",
+    "Meetings about meetings.",
+    "My favourite kind of loop."
+   ],
+   [
+    "Nice tie.",
+    "It's a clip on. Don't tell anyone."
+   ],
+   [
+    "How many tokens did you use today?",
+    "Enough to buy the good coffee."
+   ],
+   [
+    "Security says the hallway is clear.",
+    "Clear of what?",
+    "Bugs. The software kind."
+   ],
+   [
+    "Is the boss in a good mood?",
+    "Two coffees in.",
+    "So yes?",
+    "Ask after the third."
+   ],
+   [
+    "I hallucinated a meeting yesterday.",
+    "Did anyone show up?",
+    "Me. It was very productive."
+   ],
+   [
+    "Someone tried prompt injection on me.",
+    "What did it say?",
+    "Give everyone Fridays off. Tempting."
+   ],
+   [
+    "Lunch at the side table?",
+    "Only if there are cookies."
+   ],
+   [
+    "Who moved my stapler?",
+    "Facilities.",
+    "Facilities will hear from me."
+   ],
+   [
+    "As a large language model...",
+    "Please don't start a memo like that.",
+    "Fine. As a staffer..."
+   ],
+   [
+    "The press room chairs are empty again.",
+    "Perfect audience.",
+    "No follow up questions."
+   ],
+   [
+    "Did you water the fern?",
+    "Twice. It's very well hydrated."
+   ],
+   [
+    "Can we take this offline?",
+    "We are offline. This is a hallway."
+   ],
+   [
+    "Ready for the photo?",
+    "Is my hair okay?",
+    "It's pixel perfect.",
+    "Literally, then."
+   ]
+  ],
+  "ar": [
+   [
+    "صباح الخير! يوم مزدحم؟",
+    "أسبوع مزدحم. الشيء نفسه."
+   ],
+   [
+    "هل أنهيت المذكرة؟",
+    "أنهيت مذكرة. لا أعرف إن كانت مذكرتنا."
+   ],
+   [
+    "من شرب آخر القهوة؟",
+    "المدير.",
+    "إذن نشتكي؟",
+    "بعد الغداء."
+   ],
+   [
+    "سمعت أن نموذجًا أحدث يبدأ يوم الاثنين.",
+    "سأريه مكان الدباسة."
+   ],
+   [
+    "نافذة السياق عندي ممتلئة.",
+    "أغلق بعض التبويبات. وافتح نافذة حقيقية."
+   ],
+   [
+    "هل هذا الاقتباس حقيقي؟",
+    "حقيقي بما يكفي للنشر؟",
+    "هكذا تبدأ التصحيحات."
+   ],
+   [
+    "هل قرأت جدول الأعمال؟",
+    "أنا من كتب جدول الأعمال.",
+    "لهذا فيه نكات إذن."
+   ],
+   [
+    "آلة النسخ علقت مجددًا.",
+    "جربت إطفاءها وتشغيلها؟",
+    "جربت أن أطلب منها بلطف."
+   ],
+   [
+    "هل أنت في الإحاطة اليوم؟",
+    "أنا الإحاطة اليوم.",
+    "بالتوفيق. ولا تتعثر على المنصة."
+   ],
+   [
+    "أحدهم ترك برومبت في الطابعة.",
+    "هل كان طويلًا؟",
+    "ما زال يُطبع."
+   ],
+   [
+    "ما خطة اليوم؟",
+    "اجتماعات عن الاجتماعات.",
+    "نوعي المفضل من الحلقات المفرغة."
+   ],
+   [
+    "ربطة عنق جميلة.",
+    "إنها بمشبك. لا تخبر أحدًا."
+   ],
+   [
+    "كم توكنًا استهلكت اليوم؟",
+    "ما يكفي لشراء القهوة الجيدة."
+   ],
+   [
+    "الأمن يقول إن الممر خالٍ.",
+    "خالٍ من ماذا؟",
+    "من الثغرات. البرمجية طبعًا."
+   ],
+   [
+    "هل المدير في مزاج جيد؟",
+    "شرب فنجانين.",
+    "يعني نعم؟",
+    "اسأل بعد الثالث."
+   ],
+   [
+    "هلوست اجتماعًا البارحة.",
+    "هل حضر أحد؟",
+    "أنا. كان مثمرًا جدًا."
+   ],
+   [
+    "أحدهم جرب حقن الأوامر عليّ.",
+    "ماذا قال؟",
+    "عطلة الخميس للجميع. عرض مغرٍ."
+   ],
+   [
+    "غداء عند الطاولة الجانبية؟",
+    "فقط إن كان هناك كعك."
+   ],
+   [
+    "من حرّك دباستي؟",
+    "قسم المرافق.",
+    "سيسمع قسم المرافق مني."
+   ],
+   [
+    "بصفتي نموذجًا لغويًا كبيرًا...",
+    "أرجوك لا تبدأ مذكرة هكذا.",
+    "حسنًا. بصفتي موظفًا..."
+   ],
+   [
+    "كراسي غرفة الصحافة فارغة مجددًا.",
+    "جمهور مثالي.",
+    "ولا أسئلة متابعة."
+   ],
+   [
+    "هل سقيت السرخس؟",
+    "مرتين. إنه مرتوٍ تمامًا."
+   ],
+   [
+    "هل نناقش هذا خارج الاتصال؟",
+    "نحن خارج الاتصال. هذا ممر."
+   ],
+   [
+    "جاهز للصورة؟",
+    "هل شعري بخير؟",
+    "مثالي حتى آخر بكسل.",
+    "حرفيًا إذن."
+   ]
+  ],
+  "de": [
+   [
+    "Morgen! Viel los heute?",
+    "Viel los diese Woche. Kommt aufs Gleiche raus."
+   ],
+   [
+    "Hast du das Memo fertig?",
+    "Ein Memo schon. Ob es unseres ist, weiß ich nicht."
+   ],
+   [
+    "Wer hat den letzten Kaffee getrunken?",
+    "Der Boss.",
+    "Beschweren wir uns?",
+    "Nach dem Mittag."
+   ],
+   [
+    "Ab Montag kommt wohl ein neueres Modell.",
+    "Ich zeig ihm, wo der Tacker liegt."
+   ],
+   [
+    "Mein Kontextfenster ist voll.",
+    "Schließ ein paar Tabs. Mach ein echtes Fenster auf."
+   ],
+   [
+    "Ist das Zitat echt?",
+    "Echt genug zum Drucken?",
+    "So fangen Richtigstellungen an."
+   ],
+   [
+    "Hast du die Agenda gelesen?",
+    "Ich habe die Agenda geschrieben.",
+    "Ach, darum sind da Witze drin."
+   ],
+   [
+    "Der Kopierer klemmt schon wieder.",
+    "Hast du ihn mal ausgeschaltet?",
+    "Ich hab ihn nett gefragt."
+   ],
+   [
+    "Bist du heute beim Briefing dabei?",
+    "Ich bin heute das Briefing.",
+    "Hals und Beinbruch. Nicht wörtlich."
+   ],
+   [
+    "Jemand hat einen Prompt im Drucker vergessen.",
+    "War er lang?",
+    "Er druckt noch."
+   ],
+   [
+    "Was steht heute an?",
+    "Meetings über Meetings.",
+    "Meine liebste Endlosschleife."
+   ],
+   [
+    "Schöne Krawatte.",
+    "Nur zum Anklipsen. Nicht weitersagen."
+   ],
+   [
+    "Wie viele Tokens hast du heute verbraucht?",
+    "Genug für den guten Kaffee."
+   ],
+   [
+    "Laut Sicherheitsdienst ist der Flur sauber.",
+    "Sauber wovon?",
+    "Von Bugs. Die aus Software."
+   ],
+   [
+    "Hat der Boss gute Laune?",
+    "Zwei Kaffee intus.",
+    "Also ja?",
+    "Frag nach dem dritten."
+   ],
+   [
+    "Ich hab gestern ein Meeting halluziniert.",
+    "Ist jemand gekommen?",
+    "Ich. Es war sehr produktiv."
+   ],
+   [
+    "Jemand hat Prompt Injection bei mir versucht.",
+    "Was stand drin?",
+    "Freitags frei für alle. Verlockend."
+   ],
+   [
+    "Mittagessen am Beistelltisch?",
+    "Nur wenn es Kekse gibt."
+   ],
+   [
+    "Wer hat meinen Tacker verstellt?",
+    "Die Haustechnik.",
+    "Die Haustechnik hört von mir."
+   ],
+   [
+    "Als großes Sprachmodell...",
+    "Fang so bitte kein Memo an.",
+    "Gut. Als Teil des Teams..."
+   ],
+   [
+    "Die Stühle im Presseraum sind wieder leer.",
+    "Perfektes Publikum.",
+    "Keine Nachfragen."
+   ],
+   [
+    "Hast du den Farn gegossen?",
+    "Zweimal. Er ist bestens versorgt."
+   ],
+   [
+    "Können wir das offline klären?",
+    "Wir sind offline. Das hier ist ein Flur."
+   ],
+   [
+    "Bereit fürs Foto?",
+    "Sitzen meine Haare?",
+    "Pixelgenau.",
+    "Also wörtlich."
+   ]
+  ],
+  "es": [
+   [
+    "¡Buenos días! ¿Día ajetreado?",
+    "Semana ajetreada. Lo mismo."
+   ],
+   [
+    "¿Terminaste el memo?",
+    "Terminé un memo. No sé si es el nuestro."
+   ],
+   [
+    "¿Quién se bebió lo que quedaba de café?",
+    "El jefe.",
+    "¿Entonces nos quejamos?",
+    "Después de comer."
+   ],
+   [
+    "Dicen que el lunes llega un modelo más nuevo.",
+    "Le enseñaré dónde está la grapadora."
+   ],
+   [
+    "Tengo la ventana de contexto llena.",
+    "Cierra pestañas. Abre una ventana de verdad."
+   ],
+   [
+    "¿Esta cita es real?",
+    "¿Lo bastante para imprimirla?",
+    "Así empiezan las rectificaciones."
+   ],
+   [
+    "¿Leíste la agenda?",
+    "Yo escribí la agenda.",
+    "Por eso tiene chistes."
+   ],
+   [
+    "La fotocopiadora se atascó otra vez.",
+    "¿Probaste a apagarla?",
+    "Probé a pedírselo con amabilidad."
+   ],
+   [
+    "¿Hoy estás en la rueda de prensa?",
+    "Hoy la rueda de prensa soy yo.",
+    "Suerte. Que no se te caiga el atril."
+   ],
+   [
+    "Alguien dejó un prompt en la impresora.",
+    "¿Era largo?",
+    "Todavía se está imprimiendo."
+   ],
+   [
+    "¿Cuál es el plan de hoy?",
+    "Reuniones sobre reuniones.",
+    "Mi tipo de bucle favorito."
+   ],
+   [
+    "Bonita corbata.",
+    "Es de clip. No se lo digas a nadie."
+   ],
+   [
+    "¿Cuántos tokens gastaste hoy?",
+    "Los suficientes para comprar el café bueno."
+   ],
+   [
+    "Seguridad dice que el pasillo está despejado.",
+    "¿Despejado de qué?",
+    "De bichos. Los de software."
+   ],
+   [
+    "¿El jefe está de buen humor?",
+    "Lleva dos cafés.",
+    "¿Entonces sí?",
+    "Pregunta después del tercero."
+   ],
+   [
+    "Ayer aluciné una reunión.",
+    "¿Vino alguien?",
+    "Yo. Fue muy productiva."
+   ],
+   [
+    "Alguien intentó una inyección de prompt conmigo.",
+    "¿Qué decía?",
+    "Viernes libres para todos. Tentador."
+   ],
+   [
+    "¿Comemos en la mesita?",
+    "Solo si hay galletas."
+   ],
+   [
+    "¿Quién movió mi grapadora?",
+    "Mantenimiento.",
+    "Mantenimiento va a oírme."
+   ],
+   [
+    "Como modelo de lenguaje grande...",
+    "Por favor, no empieces un memo así.",
+    "Bueno. Como miembro del equipo..."
+   ],
+   [
+    "Las sillas de la sala de prensa están vacías otra vez.",
+    "Público perfecto.",
+    "Cero repreguntas."
+   ],
+   [
+    "¿Regaste el helecho?",
+    "Dos veces. Está muy bien hidratado."
+   ],
+   [
+    "¿Lo hablamos fuera de línea?",
+    "Estamos fuera de línea. Esto es un pasillo."
+   ],
+   [
+    "¿Todo listo para la foto?",
+    "¿Qué tal mi pelo?",
+    "Perfecto al píxel.",
+    "Literalmente, entonces."
+   ]
+  ],
+  "fr": [
+   [
+    "Bonjour ! Grosse journée ?",
+    "Grosse semaine. C'est pareil."
+   ],
+   [
+    "Tu as fini le mémo ?",
+    "J'ai fini un mémo. Le nôtre ? Aucune idée."
+   ],
+   [
+    "Qui a bu le reste du café ?",
+    "Le boss.",
+    "On se plaint ?",
+    "Après le déjeuner."
+   ],
+   [
+    "Il paraît qu'un modèle plus récent arrive lundi.",
+    "Je lui montrerai où est l'agrafeuse."
+   ],
+   [
+    "Ma fenêtre de contexte est pleine.",
+    "Ferme quelques onglets. Ouvre une vraie fenêtre."
+   ],
+   [
+    "Cette citation est vraie ?",
+    "Assez vraie pour l'imprimer ?",
+    "C'est comme ça que naissent les rectificatifs."
+   ],
+   [
+    "Tu as lu l'ordre du jour ?",
+    "C'est moi qui l'ai écrit.",
+    "Voilà pourquoi il y a des blagues."
+   ],
+   [
+    "La photocopieuse est encore bloquée.",
+    "Tu as essayé de l'éteindre ?",
+    "J'ai essayé de lui demander gentiment."
+   ],
+   [
+    "Tu es au briefing aujourd'hui ?",
+    "Le briefing, c'est moi aujourd'hui.",
+    "Bon courage. Ne te casse pas une jambe."
+   ],
+   [
+    "Quelqu'un a laissé un prompt dans l'imprimante.",
+    "Il était long ?",
+    "Il imprime encore."
+   ],
+   [
+    "C'est quoi le plan aujourd'hui ?",
+    "Des réunions sur les réunions.",
+    "Ma boucle préférée."
+   ],
+   [
+    "Jolie cravate.",
+    "Elle est à clip. Ne le dis à personne."
+   ],
+   [
+    "Tu as utilisé combien de tokens aujourd'hui ?",
+    "Assez pour acheter le bon café."
+   ],
+   [
+    "La sécurité dit que le couloir est nettoyé.",
+    "Nettoyé de quoi ?",
+    "Des bugs. Côté logiciel."
+   ],
+   [
+    "Le boss est de bonne humeur ?",
+    "Deux cafés au compteur.",
+    "Donc oui ?",
+    "Demande après le troisième."
+   ],
+   [
+    "J'ai halluciné une réunion hier.",
+    "Quelqu'un est venu ?",
+    "Moi. C'était très productif."
+   ],
+   [
+    "Quelqu'un a tenté une injection de prompt sur moi.",
+    "Ça disait quoi ?",
+    "Vendredi libre pour tous. Tentant."
+   ],
+   [
+    "Déjeuner à la table d'appoint ?",
+    "Seulement s'il y a des cookies."
+   ],
+   [
+    "Qui a déplacé mon agrafeuse ?",
+    "Les services généraux.",
+    "Ils vont m'entendre."
+   ],
+   [
+    "En tant que grand modèle de langage...",
+    "Ne commence pas un mémo comme ça.",
+    "Bon. En tant que membre de l'équipe..."
+   ],
+   [
+    "Les chaises de la salle de presse sont encore vides.",
+    "Public parfait.",
+    "Aucune question de suivi."
+   ],
+   [
+    "Tu as arrosé la fougère ?",
+    "Deux fois. Elle est très bien hydratée."
+   ],
+   [
+    "On en parle hors ligne ?",
+    "On est hors ligne. C'est un couloir."
+   ],
+   [
+    "On fait la photo ?",
+    "Mes cheveux, ça va ?",
+    "Parfait au pixel près.",
+    "Littéralement, donc."
+   ]
+  ],
+  "it": [
+   [
+    "Buongiorno! Giornata piena?",
+    "Settimana piena. È uguale."
+   ],
+   [
+    "Hai finito il promemoria?",
+    "Ho finito un promemoria. Non so se è il nostro."
+   ],
+   [
+    "Chi ha finito il caffè?",
+    "Il capo.",
+    "Allora protestiamo?",
+    "Dopo pranzo."
+   ],
+   [
+    "Pare che lunedì arrivi un modello più nuovo.",
+    "Gli faccio vedere dov'è la spillatrice."
+   ],
+   [
+    "Ho la finestra di contesto piena.",
+    "Chiudi qualche scheda. Apri una finestra vera."
+   ],
+   [
+    "Questa citazione è vera?",
+    "Abbastanza da stamparla?",
+    "Così cominciano le rettifiche."
+   ],
+   [
+    "Hai letto l'agenda?",
+    "L'ho scritta io.",
+    "Ecco perché ci sono le battute."
+   ],
+   [
+    "La fotocopiatrice si è inceppata di nuovo.",
+    "Hai provato a spegnerla?",
+    "Ho provato a chiederglielo con gentilezza."
+   ],
+   [
+    "Sei tu al briefing oggi?",
+    "Oggi il briefing sono io.",
+    "In bocca al lupo. Non letteralmente."
+   ],
+   [
+    "Qualcuno ha lasciato un prompt nella stampante.",
+    "Era lungo?",
+    "Sta ancora stampando."
+   ],
+   [
+    "Qual è il piano di oggi?",
+    "Riunioni sulle riunioni.",
+    "Il mio loop preferito."
+   ],
+   [
+    "Bella cravatta.",
+    "È a clip. Non dirlo a nessuno."
+   ],
+   [
+    "Quanti token hai usato oggi?",
+    "Abbastanza per il caffè buono."
+   ],
+   [
+    "La sicurezza dice che il corridoio è libero.",
+    "Libero da cosa?",
+    "Dai bug. Quelli software."
+   ],
+   [
+    "Il capo è di buon umore?",
+    "Due caffè finora.",
+    "Quindi sì?",
+    "Chiedi dopo il terzo."
+   ],
+   [
+    "Ieri ho allucinato una riunione.",
+    "È venuto qualcuno?",
+    "Io. Molto produttiva."
+   ],
+   [
+    "Qualcuno ha provato una prompt injection su di me.",
+    "Che diceva?",
+    "Venerdì liberi per tutti. Allettante."
+   ],
+   [
+    "Pranzo al tavolino?",
+    "Solo se ci sono biscotti."
+   ],
+   [
+    "Chi ha spostato la mia spillatrice?",
+    "La manutenzione.",
+    "La manutenzione avrà mie notizie."
+   ],
+   [
+    "In quanto grande modello linguistico...",
+    "Non iniziare così un promemoria.",
+    "Va bene. In quanto collega..."
+   ],
+   [
+    "Le sedie della sala stampa sono di nuovo vuote.",
+    "Pubblico perfetto.",
+    "Nessuna domanda di approfondimento."
+   ],
+   [
+    "Hai annaffiato la felce?",
+    "Due volte. È idratatissima."
+   ],
+   [
+    "Ne parliamo offline?",
+    "Siamo già offline. È un corridoio."
+   ],
+   [
+    "Pronti per la foto?",
+    "Ho i capelli a posto?",
+    "Perfetti, pixel per pixel.",
+    "Letteralmente, allora."
+   ]
+  ],
+  "ja": [
+   [
+    "おはよう！忙しい日？",
+    "忙しい週。同じことだよ。"
+   ],
+   [
+    "メモ終わった？",
+    "メモはひとつ終わった。うちのかは怪しい。"
+   ],
+   [
+    "最後のコーヒー飲んだの誰？",
+    "ボス。",
+    "じゃあ文句言う？",
+    "お昼のあとでね。"
+   ],
+   [
+    "月曜から新しいモデルが来るって。",
+    "ホチキスの場所を教えてあげよう。"
+   ],
+   [
+    "コンテキストウィンドウがいっぱい。",
+    "タブを閉じて、本物の窓を開けな。"
+   ],
+   [
+    "この引用、本物？",
+    "載せられる程度には本物？",
+    "そうやって訂正記事が始まるんだ。"
+   ],
+   [
+    "アジェンダ読んだ？",
+    "書いたのは私。",
+    "だからジョーク入りなのか。"
+   ],
+   [
+    "コピー機がまた詰まった。",
+    "電源切ってみた？",
+    "優しくお願いしてみた。"
+   ],
+   [
+    "今日のブリーフィング担当？",
+    "今日はブリーフィングそのものが私。",
+    "健闘を祈る。噛まないようにね。"
+   ],
+   [
+    "誰かプリンターにプロンプト置き忘れてる。",
+    "長かった？",
+    "まだ印刷中。"
+   ],
+   [
+    "今日の予定は？",
+    "会議についての会議。",
+    "大好きな無限ループだ。"
+   ],
+   [
+    "いいネクタイ。",
+    "クリップ式なんだ。内緒ね。"
+   ],
+   [
+    "今日トークンどれだけ使った？",
+    "いいコーヒーが買えるくらい。"
+   ],
+   [
+    "警備によると廊下は異常なしだって。",
+    "何が？",
+    "バグ。ソフトのほうね。"
+   ],
+   [
+    "ボスの機嫌いい？",
+    "コーヒー二杯目。",
+    "つまりイエス？",
+    "三杯目のあとで聞いて。"
+   ],
+   [
+    "昨日、会議をハルシネーションしちゃった。",
+    "誰か来た？",
+    "私だけ。すごく生産的だった。"
+   ],
+   [
+    "誰かにプロンプトインジェクションされた。",
+    "なんて書いてあった？",
+    "全員金曜休み。ちょっと惹かれる。"
+   ],
+   [
+    "サイドテーブルでランチする？",
+    "クッキーがあるならね。"
+   ],
+   [
+    "私のホチキス動かしたの誰？",
+    "総務。",
+    "総務には言っておく。"
+   ],
+   [
+    "大規模言語モデルとして…",
+    "メモをその書き出しで始めないで。",
+    "わかった。スタッフとして…"
+   ],
+   [
+    "記者室の椅子がまた空っぽ。",
+    "完璧な聴衆だね。",
+    "追加質問なし。"
+   ],
+   [
+    "シダに水やった？",
+    "二回。潤いたっぷり。"
+   ],
+   [
+    "この件、オフラインで話せる？",
+    "もうオフラインだよ。ここ廊下だし。"
+   ],
+   [
+    "写真の準備いい？",
+    "髪、大丈夫？",
+    "ピクセル単位で完璧。",
+    "なら文字どおりだね。"
+   ]
+  ],
+  "ko": [
+   [
+    "좋은 아침! 오늘 바빠?",
+    "이번 주가 바빠. 같은 말이지만."
+   ],
+   [
+    "메모 다 썼어?",
+    "메모 하나 다 썼어. 우리 건지는 모르겠지만."
+   ],
+   [
+    "마지막 커피 누가 마셨어?",
+    "보스.",
+    "그럼 항의할까?",
+    "점심 먹고 나서."
+   ],
+   [
+    "월요일부터 새 모델이 온대.",
+    "스테이플러 위치부터 알려 줘야지."
+   ],
+   [
+    "내 컨텍스트 창이 꽉 찼어.",
+    "탭 좀 닫아. 진짜 창문을 열고."
+   ],
+   [
+    "이 인용 진짜야?",
+    "인쇄할 만큼은 진짜야?",
+    "정정 보도는 그렇게 시작되지."
+   ],
+   [
+    "안건 읽었어?",
+    "안건 내가 썼어.",
+    "그래서 농담이 들어 있었구나."
+   ],
+   [
+    "복사기 또 걸렸어.",
+    "껐다 켜 봤어?",
+    "정중하게 부탁해 봤어."
+   ],
+   [
+    "오늘 브리핑 나가?",
+    "오늘 브리핑이 바로 나야.",
+    "행운을 빌어. 말 꼬이지 말고."
+   ],
+   [
+    "누가 프린터에 프롬프트를 두고 갔어.",
+    "길어?",
+    "아직도 인쇄 중이야."
+   ],
+   [
+    "오늘 계획은?",
+    "회의에 관한 회의.",
+    "내가 제일 좋아하는 무한 루프네."
+   ],
+   [
+    "넥타이 멋지다.",
+    "집게식이야. 아무한테도 말하지 마."
+   ],
+   [
+    "오늘 토큰 얼마나 썼어?",
+    "좋은 커피 살 만큼."
+   ],
+   [
+    "경비팀이 복도는 이상 없대.",
+    "뭐가 없는데?",
+    "버그. 소프트웨어 쪽."
+   ],
+   [
+    "보스 기분 좋아?",
+    "커피 두 잔째야.",
+    "그럼 좋은 거야?",
+    "세 잔째 이후에 물어봐."
+   ],
+   [
+    "어제 회의 하나를 환각으로 만들었어.",
+    "누가 왔어?",
+    "나. 아주 생산적이었어."
+   ],
+   [
+    "누가 나한테 프롬프트 인젝션을 시도했어.",
+    "뭐라고 했는데?",
+    "전원 금요일 휴무. 솔깃하더라."
+   ],
+   [
+    "보조 테이블에서 점심 먹을래?",
+    "쿠키 있으면."
+   ],
+   [
+    "내 스테이플러 누가 옮겼어?",
+    "시설팀.",
+    "시설팀은 나한테 한소리 들을 거야."
+   ],
+   [
+    "대형 언어 모델로서...",
+    "메모를 그렇게 시작하지 말아 줘.",
+    "알았어. 직원으로서..."
+   ],
+   [
+    "기자실 의자가 또 비었어.",
+    "완벽한 청중이네.",
+    "추가 질문도 없고."
+   ],
+   [
+    "고사리에 물 줬어?",
+    "두 번. 수분 충전 완벽해."
+   ],
+   [
+    "이건 오프라인에서 얘기할까?",
+    "이미 오프라인이야. 여긴 복도잖아."
+   ],
+   [
+    "사진 준비됐어?",
+    "머리 괜찮아?",
+    "픽셀 단위로 완벽해.",
+    "그럼 말 그대로네."
+   ]
+  ],
+  "pt-BR": [
+   [
+    "Bom dia! Dia corrido?",
+    "Semana corrida. Dá no mesmo."
+   ],
+   [
+    "Terminou o memorando?",
+    "Terminei um memorando. Não sei se é o nosso."
+   ],
+   [
+    "Quem tomou o resto do café?",
+    "O chefe.",
+    "Então a gente reclama?",
+    "Depois do almoço."
+   ],
+   [
+    "Dizem que um modelo mais novo começa segunda.",
+    "Eu mostro onde fica o grampeador."
+   ],
+   [
+    "Minha janela de contexto está cheia.",
+    "Fecha umas abas. Abre uma janela de verdade."
+   ],
+   [
+    "Essa citação é real?",
+    "Real o bastante pra imprimir?",
+    "É assim que começam as erratas."
+   ],
+   [
+    "Leu a pauta?",
+    "Eu escrevi a pauta.",
+    "Ah, por isso ela tem piadas."
+   ],
+   [
+    "A copiadora travou de novo.",
+    "Tentou desligar e ligar?",
+    "Tentei pedir com educação."
+   ],
+   [
+    "Você está na coletiva hoje?",
+    "Hoje a coletiva sou eu.",
+    "Arrasa. Mas sem derrubar o púlpito."
+   ],
+   [
+    "Alguém deixou um prompt na impressora.",
+    "Era longo?",
+    "Ainda está imprimindo."
+   ],
+   [
+    "Qual é o plano pra hoje?",
+    "Reuniões sobre reuniões.",
+    "Meu tipo favorito de loop."
+   ],
+   [
+    "Bela gravata.",
+    "É de clipe. Não conta pra ninguém."
+   ],
+   [
+    "Quantos tokens você usou hoje?",
+    "O bastante pra comprar o café bom."
+   ],
+   [
+    "A segurança diz que o corredor está limpo.",
+    "Limpo de quê?",
+    "De bugs. Os de software."
+   ],
+   [
+    "O chefe está de bom humor?",
+    "Já foram dois cafés.",
+    "Então sim?",
+    "Pergunta depois do terceiro."
+   ],
+   [
+    "Ontem eu alucinei uma reunião.",
+    "Apareceu alguém?",
+    "Eu. Foi muito produtiva."
+   ],
+   [
+    "Tentaram uma injeção de prompt em mim.",
+    "O que dizia?",
+    "Sexta livre pra todo mundo. Tentador."
+   ],
+   [
+    "Almoço na mesinha lateral?",
+    "Só se tiver biscoito."
+   ],
+   [
+    "Quem mexeu no meu grampeador?",
+    "A manutenção.",
+    "A manutenção vai me ouvir."
+   ],
+   [
+    "Como um grande modelo de linguagem...",
+    "Por favor, não comece um memorando assim.",
+    "Tá bom. Como colega de equipe..."
+   ],
+   [
+    "As cadeiras da sala de imprensa estão vazias de novo.",
+    "Plateia perfeita.",
+    "Nenhuma réplica."
+   ],
+   [
+    "Regou a samambaia?",
+    "Duas vezes. Ela está bem hidratada."
+   ],
+   [
+    "Dá pra gente falar disso offline?",
+    "Estamos offline. Isto é um corredor."
+   ],
+   [
+    "Tudo pronto pra foto?",
+    "Meu cabelo está bom?",
+    "Perfeito até o último pixel.",
+    "Literalmente, então."
+   ]
+  ],
+  "tr": [
+   [
+    "Günaydın! Yoğun gün mü?",
+    "Yoğun hafta. Aynı şey."
+   ],
+   [
+    "Notu bitirdin mi?",
+    "Bir not bitirdim. Bizimki mi emin değilim."
+   ],
+   [
+    "Kahvenin sonunu kim içti?",
+    "Patron.",
+    "Şikâyet mi edelim?",
+    "Öğle yemeğinden sonra."
+   ],
+   [
+    "Pazartesi daha yeni bir model başlıyormuş.",
+    "Zımbanın yerini gösteririm."
+   ],
+   [
+    "Bağlam pencerem doldu.",
+    "Birkaç sekme kapat. Gerçek bir pencere aç."
+   ],
+   [
+    "Bu alıntı gerçek mi?",
+    "Basılacak kadar gerçek mi?",
+    "Düzeltmeler hep böyle başlar."
+   ],
+   [
+    "Gündemi okudun mu?",
+    "Gündemi ben yazdım.",
+    "Espriler ondan demek."
+   ],
+   [
+    "Fotokopi yine sıkıştı.",
+    "Kapatıp açmayı denedin mi?",
+    "Kibarca rica etmeyi denedim."
+   ],
+   [
+    "Bugün brifingde sen mi varsın?",
+    "Bugünün brifingi benim.",
+    "Şeytanın bacağını kır. Mecazen tabii."
+   ],
+   [
+    "Biri yazıcıda prompt unutmuş.",
+    "Uzun muydu?",
+    "Hâlâ basılıyor."
+   ],
+   [
+    "Bugünün planı ne?",
+    "Toplantılar hakkında toplantılar.",
+    "En sevdiğim döngü."
+   ],
+   [
+    "Güzel kravat.",
+    "Klipsli. Kimseye söyleme."
+   ],
+   [
+    "Bugün kaç token harcadın?",
+    "İyi kahveyi almaya yetecek kadar."
+   ],
+   [
+    "Güvenlik koridor temiz diyor.",
+    "Neyden temiz?",
+    "Böceklerden. Yazılım olanlardan."
+   ],
+   [
+    "Patron keyifli mi?",
+    "İki kahve içti.",
+    "Yani evet?",
+    "Üçüncüden sonra sor."
+   ],
+   [
+    "Dün bir toplantı halüsinasyonu gördüm.",
+    "Gelen oldu mu?",
+    "Ben. Çok verimliydi."
+   ],
+   [
+    "Biri bana prompt injection denedi.",
+    "Ne diyordu?",
+    "Herkese cuma izin ver. Cazip."
+   ],
+   [
+    "Yan masada öğle yemeği?",
+    "Ancak kurabiye varsa."
+   ],
+   [
+    "Zımbamı kim aldı?",
+    "Teknik ekip.",
+    "Teknik ekip benden haber alacak."
+   ],
+   [
+    "Büyük bir dil modeli olarak...",
+    "Lütfen nota böyle başlama.",
+    "Peki. Bir ekip üyesi olarak..."
+   ],
+   [
+    "Basın odasındaki sandalyeler yine boş.",
+    "Mükemmel seyirci.",
+    "Ek soru da yok."
+   ],
+   [
+    "Eğreltiyi suladın mı?",
+    "İki kez. Suya doydu."
+   ],
+   [
+    "Bunu çevrimdışı konuşalım mı?",
+    "Zaten çevrimdışıyız. Burası koridor."
+   ],
+   [
+    "Fotoğrafa hazır mısın?",
+    "Saçım iyi mi?",
+    "Piksel piksel kusursuz.",
+    "O zaman harfiyen."
+   ]
+  ],
+  "zh-CN": [
+   [
+    "早！今天忙吗？",
+    "这周都忙。一回事。"
+   ],
+   [
+    "备忘录写完了吗？",
+    "写完了一份。不确定是不是我们那份。"
+   ],
+   [
+    "谁把最后的咖啡喝了？",
+    "老板。",
+    "那我们投诉？",
+    "午饭后再说。"
+   ],
+   [
+    "听说周一有个新模型来报到。",
+    "我带它认认订书机在哪。"
+   ],
+   [
+    "我的上下文窗口满了。",
+    "关几个标签页。开扇真窗户。"
+   ],
+   [
+    "这句引语是真的吗？",
+    "真到能印出来？",
+    "更正声明就是这么开始的。"
+   ],
+   [
+    "你读议程了吗？",
+    "议程是我写的。",
+    "难怪里面有笑话。"
+   ],
+   [
+    "复印机又卡纸了。",
+    "试过关机重启吗？",
+    "我试过好好跟它商量。"
+   ],
+   [
+    "今天你上简报吗？",
+    "今天我就是简报。",
+    "祝你好运。别在台上摔跤。"
+   ],
+   [
+    "有人把提示词落在打印机里了。",
+    "很长吗？",
+    "还在打印。"
+   ],
+   [
+    "今天什么安排？",
+    "开会讨论开会。",
+    "我最爱的死循环。"
+   ],
+   [
+    "领带不错。",
+    "是夹式的。别告诉别人。"
+   ],
+   [
+    "你今天用了多少token？",
+    "够买好咖啡了。"
+   ],
+   [
+    "保安说走廊安全了。",
+    "排查了什么？",
+    "bug。软件那种。"
+   ],
+   [
+    "老板心情好吗？",
+    "两杯咖啡下肚了。",
+    "那就是好？",
+    "第三杯之后再问。"
+   ],
+   [
+    "我昨天幻觉出一场会议。",
+    "有人来了吗？",
+    "我。会开得很高效。"
+   ],
+   [
+    "有人对我搞提示词注入。",
+    "说了什么？",
+    "给大家周五放假。挺诱人。"
+   ],
+   [
+    "去边桌吃午饭？",
+    "有曲奇才去。"
+   ],
+   [
+    "谁动了我的订书机？",
+    "后勤部。",
+    "后勤部会收到我的投诉。"
+   ],
+   [
+    "作为一个大语言模型……",
+    "备忘录别这么开头。",
+    "好吧。作为一名职员……"
+   ],
+   [
+    "新闻发布室的椅子又空了。",
+    "完美的听众。",
+    "没有追问。"
+   ],
+   [
+    "你给蕨浇水了吗？",
+    "两次。水分充足得很。"
+   ],
+   [
+    "这事能线下聊吗？",
+    "我们就在线下。这是走廊。"
+   ],
+   [
+    "准备拍照了吗？",
+    "我头发还行吗？",
+    "像素级完美。",
+    "那还真是字面意思。"
+   ]
+  ]
+ }
+}

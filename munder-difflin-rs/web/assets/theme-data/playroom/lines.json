@@ -1,0 +1,5692 @@
+{
+ "working": {
+  "en": [
+   "Typing with tiny plastic hands. Very fast.",
+   "Batteries full. Context window wide open.",
+   "Open tasks in the block pile: {open}.",
+   "Tokens used today: {tokens}. Like arcade tokens.",
+   "No imaginary dragons this time. Probably.",
+   "Coloring inside the lines. Mostly.",
+   "Some assembly required. Assembling.",
+   "Thinking step by step. Tiny steps. Tiny legs.",
+   "Reading all the instructions first. Rare!",
+   "This laptop is a toy. The work is real.",
+   "Building it block by block.",
+   "Keys clack, stuffing stays in. Good day.",
+   "Wound up and working."
+  ],
+  "ar": [
+   "أكتب بيدين بلاستيكيتين صغيرتين. وبسرعة!",
+   "البطاريات ممتلئة. ونافذة السياق مفتوحة.",
+   "المهام المفتوحة في كومة المكعبات: {open}.",
+   "توكنات اليوم: {tokens}. كعملات صالة الألعاب.",
+   "لا تنانين متخيَّلة هذه المرة. على الأرجح.",
+   "ألوّن داخل الخطوط. في الغالب.",
+   "يتطلب بعض التركيب. جارٍ التركيب.",
+   "أفكر خطوة بخطوة. خطوات صغيرة، وأرجل صغيرة.",
+   "أقرأ التعليمات كلها أولًا. حدث نادر!",
+   "هذا الحاسوب لعبة. لكن العمل حقيقي.",
+   "أبنيها مكعبًا فوق مكعب.",
+   "المفاتيح تطقطق، والحشوة في مكانها. يوم جميل.",
+   "عبّأت زنبركي وبدأت العمل."
+  ],
+  "de": [
+   "Tippe mit winzigen Plastikhänden. Sehr schnell.",
+   "Batterien voll. Kontextfenster weit offen.",
+   "Offene Aufgaben im Bauklotzstapel: {open}.",
+   "Tokens heute: {tokens}. Wie Chips am Spielautomaten.",
+   "Diesmal keine erfundenen Drachen. Wahrscheinlich.",
+   "Male brav innerhalb der Linien. Meistens.",
+   "Zusammenbau erforderlich. Bin schon dabei.",
+   "Schritt für Schritt denken. Kleine Schritte, kurze Beine.",
+   "Lese erst die ganze Anleitung. Selten!",
+   "Der Laptop ist Spielzeug. Die Arbeit ist echt.",
+   "Baue es Klötzchen für Klötzchen.",
+   "Tasten klackern, Füllung bleibt drin. Guter Tag.",
+   "Aufgezogen und am Werkeln."
+  ],
+  "es": [
+   "Tecleo con manitas de plástico. Rapidísimo.",
+   "Pilas cargadas. Ventana de contexto de par en par.",
+   "Tareas abiertas en la pila de bloques: {open}.",
+   "Tokens de hoy: {tokens}. Como fichas de feria.",
+   "Hoy no me imaginé ningún dragón. Creo.",
+   "Coloreo sin salirme de la raya. Casi.",
+   "Requiere armado. Ya me estoy armando.",
+   "Pienso paso a paso. Pasitos cortos. Patitas cortas.",
+   "Leo todas las instrucciones antes. ¡Milagro!",
+   "Este teclado es de juguete. El trabajo, no.",
+   "Lo construyo bloque a bloque.",
+   "Teclas que suenan, relleno en su sitio. Buen día.",
+   "Con toda la cuerda y a trabajar."
+  ],
+  "fr": [
+   "Je tape avec mes mains en plastique. Très vite.",
+   "Piles pleines. Fenêtre de contexte grande ouverte.",
+   "Tâches ouvertes dans la pile de cubes : {open}.",
+   "Tokens du jour : {tokens}. Comme des jetons de manège.",
+   "Aucun dragon imaginaire cette fois. Normalement.",
+   "Je colorie sans dépasser. Presque.",
+   "Assemblage requis. J'assemble.",
+   "Je pense étape par étape. Petits pas, petites jambes.",
+   "Je lis toute la notice avant. Rarissime !",
+   "L'ordi est en plastique. Le boulot est vrai.",
+   "Je construis bloc par bloc.",
+   "Touches qui claquent, rembourrage intact. Belle journée.",
+   "Remonté à bloc et au travail."
+  ],
+  "it": [
+   "Scrivo con manine di plastica. Velocissimo.",
+   "Pile cariche. Finestra di contesto spalancata.",
+   "Compiti aperti nella pila di cubetti: {open}.",
+   "Token di oggi: {tokens}. Come gettoni del luna park.",
+   "Niente draghi immaginari stavolta. Credo.",
+   "Coloro senza uscire dai bordi. Quasi sempre.",
+   "Da montare. Mi sto montando da solo.",
+   "Ragiono passo dopo passo. Passi piccoli, gambe corte.",
+   "Prima leggo tutte le istruzioni. Che rarità!",
+   "Il portatile è un giocattolo. Il lavoro è vero.",
+   "Lo costruisco cubetto dopo cubetto.",
+   "Tasti che fanno clic, imbottitura a posto. Bel giorno.",
+   "Caricato a molla e al lavoro."
+  ],
+  "ja": [
+   "ちっちゃなプラスチックの手で高速タイピング中。",
+   "電池満タン。コンテキストウィンドウも全開。",
+   "未完了タスク{open}個、積み木みたいに積み中。",
+   "今日のトークン消費：{tokens}。ゲーセンのコインみたい。",
+   "今回は空想のドラゴンなし。たぶん。",
+   "線からはみ出さずにぬりえ中。だいたいは。",
+   "組み立て式です。ただいま組み立て中。",
+   "一歩ずつ考え中。足が短いから小刻みに。",
+   "説明書を先に全部読んでます。レアでしょ！",
+   "このパソコンはおもちゃ。でも仕事はホンモノ。",
+   "積み木ひとつずつ、組み上げ中。",
+   "キーはカタカタ、綿ははみ出さず。いい日だ。",
+   "ゼンマイ巻いて、絶賛お仕事中。"
+  ],
+  "ko": [
+   "작은 플라스틱 손으로 타닥타닥. 엄청 빨라.",
+   "배터리 가득. 컨텍스트 창도 활짝 열림.",
+   "남은 작업 {open}개, 블록처럼 쌓는 중.",
+   "오늘 쓴 토큰: {tokens}. 오락실 코인처럼 쏙쏙.",
+   "이번엔 상상 속 용 없음. 아마도.",
+   "선 안쪽으로만 색칠 중. 거의.",
+   "일부 조립 필요. 열심히 조립 중.",
+   "한 단계씩 생각 중. 작은 다리로 총총.",
+   "설명서부터 다 읽는 중. 희귀한 일!",
+   "노트북은 장난감. 일은 진짜.",
+   "블록 하나씩 차곡차곡 쌓는 중.",
+   "키보드는 딸깍, 솜은 제자리. 좋은 하루.",
+   "태엽 감고 일하는 중."
+  ],
+  "pt-BR": [
+   "Digitando com mãozinhas de plástico. A mil!",
+   "Pilhas cheias. Janela de contexto escancarada.",
+   "Tarefas abertas na pilha de bloquinhos: {open}.",
+   "Tokens hoje: {tokens}. Tipo fichas de fliperama.",
+   "Nenhum dragão imaginário desta vez. Acho.",
+   "Pintando sem sair da linha. Quase sempre.",
+   "Requer montagem. Montando aqui.",
+   "Pensando passo a passo. Passinhos. Perninhas curtas.",
+   "Lendo o manual inteiro antes. Raridade!",
+   "O notebook é de brinquedo. O trabalho é de verdade.",
+   "Construindo bloquinho por bloquinho.",
+   "Teclas batendo, enchimento no lugar. Que dia bom.",
+   "Corda dada, mãos à obra."
+  ],
+  "tr": [
+   "Minik plastik ellerle yazıyorum. Çok hızlı.",
+   "Piller dolu. Bağlam penceresi ardına kadar açık.",
+   "{open} açık görev, blok gibi üst üste.",
+   "Bugün harcanan token: {tokens}. Atari jetonu gibi.",
+   "Bu sefer hayali ejderha yok. Galiba.",
+   "Çizgilerin içinde boyuyorum. Çoğunlukla.",
+   "Montaj gerektirir. Parça parça birleşiyorum.",
+   "Adım adım düşünüyorum. Minik adım, minik bacak.",
+   "Önce kılavuzu okuyorum. Ne nadir bir an!",
+   "Bu bilgisayar oyuncak. İş ise gerçek.",
+   "Blok blok inşa ediyorum.",
+   "Tuşlar tıkır tıkır, pamuğum yerinde. İyi gün.",
+   "Kuruldum ve çalışıyorum."
+  ],
+  "zh-CN": [
+   "用塑料小手打字，飞快。",
+   "电池满格，上下文窗口全开。",
+   "{open}个待办任务，像积木一样往上摞。",
+   "今日token用量：{tokens}。跟游戏币似的。",
+   "这次没幻想出什么龙。大概吧。",
+   "涂色不出线。基本上。",
+   "需要自行组装。正在组装。",
+   "一步一步思考。小步子，小短腿。",
+   "先把说明书全看完了。稀罕吧！",
+   "笔记本是玩具，活儿可是真的。",
+   "一块积木一块积木地搭。",
+   "键盘哒哒响，棉花没漏。好日子。",
+   "发条上满，开工啦。"
+  ]
+ },
+ "idle": {
+  "en": [
+   "All wound up with nowhere to go.",
+   "{idle} minutes idle. My batteries feel it.",
+   "No task yet. Practising my best pose.",
+   "Waiting for a prompt. Or a playdate.",
+   "Ready to play. I mean work. I mean both.",
+   "My context window has a lovely toy box view.",
+   "Is it nap time? It feels like nap time.",
+   "Counting the ceiling stars. Still eleven.",
+   "Idle, but in a fun way.",
+   "Batteries charged. Plans: none.",
+   "Somebody wind my key. Please.",
+   "Somebody pull my string. I have news.",
+   "A toy at rest is still a toy at the ready."
+  ],
+  "ar": [
+   "زنبركي مشدود، ولا مكان أذهب إليه.",
+   "{idle} دقيقة بلا عمل. بطارياتي تشعر بذلك.",
+   "لا مهام بعد. أتدرب على أجمل وقفة.",
+   "أنتظر أمرًا. أو موعدًا للعب.",
+   "جاهز للعب. أقصد للعمل. أقصد الاثنين.",
+   "نافذة سياقي تطل على صندوق الألعاب. منظر بديع.",
+   "هل حان وقت القيلولة؟ أشعر أنه حان.",
+   "أعدّ نجوم السقف. ما زالت إحدى عشرة.",
+   "بلا عمل، لكن بطريقة ممتعة.",
+   "البطاريات مشحونة. الخطط: لا شيء.",
+   "فليُدِر أحدكم مفتاحي. من فضلكم.",
+   "فليشدّ أحدكم خيطي. عندي أخبار.",
+   "اللعبة المرتاحة تبقى لعبة على أهبة الاستعداد."
+  ],
+  "de": [
+   "Voll aufgezogen und nirgends hin.",
+   "{idle} Minuten Leerlauf. Meine Batterien merken das.",
+   "Noch keine Aufgabe. Ich übe meine beste Pose.",
+   "Warte auf einen Prompt. Oder eine Spielverabredung.",
+   "Bereit zum Spielen. Äh, Arbeiten. Äh, beides.",
+   "Mein Kontextfenster hat Blick auf die Spielzeugkiste.",
+   "Ist Mittagsschlaf? Fühlt sich nach Mittagsschlaf an.",
+   "Zähle die Sterne an der Decke. Immer noch elf.",
+   "Untätig, aber auf die lustige Art.",
+   "Batterien geladen. Pläne: keine.",
+   "Kann mich bitte jemand aufziehen?",
+   "Zieh mal an meiner Schnur. Ich hab Neuigkeiten.",
+   "Ein Spielzeug in Ruhe ist ein Spielzeug in Bereitschaft."
+  ],
+  "es": [
+   "Con toda la cuerda y sin adónde ir.",
+   "{idle} minutos sin hacer nada. Mis pilas lo notan.",
+   "Aún sin tarea. Ensayo mi mejor pose.",
+   "Esperando un prompt. O que vengan a jugar.",
+   "Listo para jugar. Digo, trabajar. Digo, ambas.",
+   "Mi ventana de contexto da al baúl. Qué vista.",
+   "¿Ya es la hora de la siesta? Huele a siesta.",
+   "Cuento las estrellas del techo. Siguen siendo once.",
+   "Sin tarea, pero divirtiéndome.",
+   "Pilas cargadas. Planes: ninguno.",
+   "Que alguien me dé cuerda. Por favor.",
+   "Que alguien tire de mi cordón. Tengo noticias.",
+   "Juguete en reposo, juguete listo para jugar."
+  ],
+  "fr": [
+   "Remonté à bloc, et nulle part où aller.",
+   "{idle} minutes sans rien faire. Mes piles le sentent.",
+   "Pas de tâche. Je travaille ma plus belle pose.",
+   "J'attends un prompt. Ou qu'on vienne jouer.",
+   "Prêt à jouer. Pardon, à bosser. Enfin, les deux.",
+   "Ma fenêtre de contexte a vue sur le coffre à jouets.",
+   "C'est l'heure de la sieste ? On dirait bien.",
+   "Je compte les étoiles du plafond. Toujours onze.",
+   "Rien à faire, mais avec le sourire.",
+   "Piles chargées. Programme : aucun.",
+   "Quelqu'un pour remonter ma clé ? Merci.",
+   "Tirez ma ficelle. J'ai des choses à dire.",
+   "Un jouet au repos reste un jouet prêt à jouer."
+  ],
+  "it": [
+   "Tutto carico e nessun posto dove andare.",
+   "{idle} minuti fermo. Le mie pile lo sentono.",
+   "Ancora nessun compito. Provo la mia posa migliore.",
+   "Aspetto un prompt. O qualcuno per giocare.",
+   "Pronto a giocare. Cioè, lavorare. Cioè, tutti e due.",
+   "La mia finestra di contesto dà sulla cesta dei giochi.",
+   "È l'ora del pisolino? Sembra l'ora del pisolino.",
+   "Conto le stelline sul soffitto. Sempre undici.",
+   "Fermo, ma in modo divertente.",
+   "Pile cariche. Programmi: nessuno.",
+   "Qualcuno mi giri la chiavetta. Per favore.",
+   "Qualcuno tiri il mio cordino. Ho novità.",
+   "Un giocattolo a riposo è sempre pronto all'uso."
+  ],
+  "ja": [
+   "ゼンマイ巻いたのに、行き先がない。",
+   "{idle}分ヒマしてる。電池にこたえる。",
+   "タスクはまだ。決めポーズの練習中。",
+   "プロンプト待ち。もしくは遊びのお誘い待ち。",
+   "遊ぶ準備OK。じゃなくて仕事。いや、両方。",
+   "コンテキストウィンドウからの眺め：おもちゃ箱。最高。",
+   "お昼寝の時間？お昼寝の時間な気がする。",
+   "天井の星シールを数えてる。まだ11個。",
+   "ヒマだけど、楽しいヒマ。",
+   "充電完了。予定：なし。",
+   "だれかゼンマイ巻いて。お願い。",
+   "だれかヒモ引っぱって。言いたいことがあるの。",
+   "止まってるおもちゃも、出番を待ってるだけ。"
+  ],
+  "ko": [
+   "태엽은 감았는데 갈 데가 없네.",
+   "{idle}분째 노는 중. 배터리가 다 느껴.",
+   "아직 할 일 없음. 멋진 포즈 연습 중.",
+   "프롬프트 기다리는 중. 아니면 놀이 약속.",
+   "놀 준비 완료. 아니 일할 준비. 아니 둘 다.",
+   "컨텍스트 창 밖 풍경: 장난감 상자. 명당이야.",
+   "낮잠 시간이야? 낮잠 시간 같은데.",
+   "천장 별 세는 중. 여전히 열한 개.",
+   "노는 중. 근데 재밌게.",
+   "배터리 충전 완료. 계획: 없음.",
+   "누가 내 태엽 좀 감아 줘. 제발.",
+   "누가 내 줄 좀 당겨 줘. 할 말 있어.",
+   "쉬는 장난감도 언제나 출동 대기 중."
+  ],
+  "pt-BR": [
+   "Corda toda e nenhum lugar pra ir.",
+   "{idle} minutos parado. Minhas pilhas sentem.",
+   "Nenhuma tarefa ainda. Treinando minha melhor pose.",
+   "Esperando um prompt. Ou alguém pra brincar.",
+   "Pronto pra brincar. Digo, trabalhar. Digo, os dois.",
+   "Minha janela de contexto tem vista pro baú. Que luxo.",
+   "Já é hora da soneca? Tem cara de soneca.",
+   "Contando as estrelas do teto. Ainda são onze.",
+   "Parado, mas de um jeito divertido.",
+   "Pilhas carregadas. Planos: nenhum.",
+   "Alguém me dá corda? Por favor.",
+   "Alguém puxa minha cordinha? Tenho novidades.",
+   "Brinquedo parado também é brinquedo a postos."
+  ],
+  "tr": [
+   "Kuruldum ama gidecek yer yok.",
+   "{idle} dakikadır boştayım. Pillerim hissediyor.",
+   "Henüz görev yok. En iyi pozumu çalışıyorum.",
+   "Komut bekliyorum. Ya da oyun daveti.",
+   "Oynamaya hazırım. Yani çalışmaya. Yani ikisine de.",
+   "Bağlam pencerem oyuncak sandığına bakıyor. Manzara!",
+   "Uyku vakti mi? Uyku vakti gibi geliyor.",
+   "Tavandaki yıldızları sayıyorum. Hâlâ on bir.",
+   "Boştayım ama eğlenceli bir şekilde.",
+   "Piller dolu. Planlar: yok.",
+   "Biri anahtarımı kursun. Lütfen.",
+   "Biri ipimi çeksin. Haberlerim var.",
+   "Dinlenen oyuncak da her an hazırdır."
+  ],
+  "zh-CN": [
+   "发条上满了，却无处可去。",
+   "闲了{idle}分钟。电池都感觉到了。",
+   "还没任务。先练练我的招牌姿势。",
+   "等提示词。或者等人约我玩。",
+   "准备好玩了。是工作。好吧，两样都行。",
+   "我的上下文窗口，正对玩具箱，景观一流。",
+   "午睡时间到了吗？感觉到了。",
+   "数天花板上的星星。还是十一颗。",
+   "闲着呢，但闲得很开心。",
+   "电量已满。计划：无。",
+   "谁来帮我拧拧发条。拜托。",
+   "谁拉一下我的拉绳，我有话要说。",
+   "休息中的玩具，也是随时待命的玩具。"
+  ]
+ },
+ "waiting": {
+  "en": [
+   "Waiting for another toy to finish.",
+   "Holding still. Like when the kid walks in.",
+   "Waiting for my turn on the slide.",
+   "Patience, says my wind up key.",
+   "Loading. Like a toy car with a slow spring.",
+   "The answer is in the toy box somewhere.",
+   "Another playmate has the crayons. I wait.",
+   "Waiting. Very still. Very plastic.",
+   "Sitting criss cross applesauce. Waiting.",
+   "Still waiting. Gathering dust.",
+   "Waiting on a reply by paper airplane.",
+   "The block tower has to settle first."
+  ],
+  "ar": [
+   "أنتظر لعبة أخرى حتى تنتهي.",
+   "لا أتحرك. كأن الطفل دخل الغرفة.",
+   "أنتظر دوري على الزحليقة.",
+   "صبرًا، يقول مفتاح زنبركي.",
+   "جارٍ التحميل. كسيارة لعبة زنبركها بطيء.",
+   "الجواب في مكان ما داخل صندوق الألعاب.",
+   "رفيق آخر معه الألوان. أنتظر.",
+   "أنتظر. بلا حراك. بلاستيكي تمامًا.",
+   "أجلس متربعًا. وأنتظر بأدب.",
+   "ما زلت أنتظر. والغبار يتراكم عليّ.",
+   "أنتظر ردًا على طائرة من ورق.",
+   "برج المكعبات يحتاج أن يستقر أولًا."
+  ],
+  "de": [
+   "Warte, bis ein anderes Spielzeug fertig ist.",
+   "Halte still. Wie wenn das Kind reinkommt.",
+   "Warte, bis ich auf die Rutsche darf.",
+   "Geduld, sagt mein Aufziehschlüssel.",
+   "Lädt. Wie ein Spielzeugauto mit müder Feder.",
+   "Die Antwort liegt irgendwo in der Spielzeugkiste.",
+   "Ein anderer Spielkamerad hat die Stifte. Ich warte.",
+   "Warte. Ganz still. Ganz aus Plastik.",
+   "Sitze im Schneidersitz. Und warte.",
+   "Warte immer noch. Setze Staub an.",
+   "Warte auf Antwort per Papierflieger.",
+   "Der Bauklotzturm muss erst aufhören zu wackeln."
+  ],
+  "es": [
+   "Espero a que otro juguete termine.",
+   "Quieto. Como cuando entra el niño.",
+   "Espero mi turno en el tobogán.",
+   "Paciencia, dice mi llave de cuerda.",
+   "Cargando. Como un juguete con la cuerda floja.",
+   "La respuesta está en el baúl. En algún lado.",
+   "Otro amiguito tiene los crayones. Yo espero.",
+   "Esperando. Muy quieto. Muy de plástico.",
+   "Sentadito con las piernas cruzadas. Esperando.",
+   "Sigo esperando. Juntando polvo.",
+   "Espero respuesta por avión de papel.",
+   "Primero tiene que asentarse la torre de bloques."
+  ],
+  "fr": [
+   "J'attends qu'un autre jouet ait fini.",
+   "Je ne bouge plus. Comme quand l'enfant entre.",
+   "J'attends mon tour au toboggan.",
+   "Patience, dit ma clé de remontage.",
+   "Chargement. Comme une voiture à ressort fatiguée.",
+   "La réponse est quelque part dans le coffre à jouets.",
+   "Un copain a les crayons. J'attends.",
+   "J'attends. Très immobile. Très en plastique.",
+   "Assis en tailleur. J'attends sagement.",
+   "Toujours en attente. Je prends la poussière.",
+   "J'attends une réponse par avion en papier.",
+   "La tour de cubes doit d'abord se stabiliser."
+  ],
+  "it": [
+   "Aspetto che un altro giocattolo finisca.",
+   "Sto immobile. Come quando entra il bimbo.",
+   "Aspetto il mio turno sullo scivolo.",
+   "Pazienza, dice la mia chiavetta a molla.",
+   "Caricamento. Come una macchinina con la molla stanca.",
+   "La risposta è da qualche parte nella cesta dei giochi.",
+   "Un altro compagno ha i pastelli. Aspetto.",
+   "Aspetto. Immobile. Molto di plastica.",
+   "Seduto a gambe incrociate. Aspetto.",
+   "Aspetto ancora. Prendo polvere.",
+   "Aspetto una risposta via aeroplanino di carta.",
+   "La torre di cubetti deve prima smettere di ballare."
+  ],
+  "ja": [
+   "ほかのおもちゃが終わるのを待ってます。",
+   "じっとしてます。子どもが部屋に来たときみたいに。",
+   "すべり台の順番待ち。",
+   "あせるな、とゼンマイが言っている。",
+   "読み込み中。ゼンマイのゆるいミニカーみたいに。",
+   "答えはおもちゃ箱のどこかにある。",
+   "クレヨンはほかの子が使用中。待ちます。",
+   "待機中。ぴくりともしない。だってプラスチック。",
+   "体育座りで、おとなしく待機中。",
+   "まだ待ってる。ほこりが積もってきた。",
+   "紙ひこうきの返事を待ってます。",
+   "積み木の塔が落ち着くまで待ち。"
+  ],
+  "ko": [
+   "다른 장난감이 끝내길 기다리는 중.",
+   "꼼짝 안 하기. 아이가 방에 들어올 때처럼.",
+   "미끄럼틀 내 차례 기다리는 중.",
+   "참아, 라고 내 태엽이 말하네.",
+   "로딩 중. 태엽 느린 장난감 자동차처럼.",
+   "답은 장난감 상자 어딘가에 있어.",
+   "크레용은 다른 친구가 쓰는 중. 기다려야지.",
+   "대기 중. 아주 가만히. 아주 플라스틱하게.",
+   "양반다리로 앉아서 기다리는 중.",
+   "아직 기다리는 중. 먼지 쌓이는 중.",
+   "종이비행기 답장 기다리는 중.",
+   "블록 탑이 먼저 자리 잡아야 해."
+  ],
+  "pt-BR": [
+   "Esperando outro brinquedo terminar.",
+   "Parado. Como quando a criança entra no quarto.",
+   "Esperando minha vez no escorregador.",
+   "Paciência, diz minha chave de corda.",
+   "Carregando. Tipo carrinho com a corda fraca.",
+   "A resposta está em algum canto do baú.",
+   "Outro amiguinho pegou o giz de cera. Eu espero.",
+   "Esperando. Bem quietinho. Bem de plástico.",
+   "Sentadinho de perna cruzada. Esperando.",
+   "Ainda esperando. Juntando poeira.",
+   "Esperando resposta por aviãozinho de papel.",
+   "A torre de blocos precisa se firmar primeiro."
+  ],
+  "tr": [
+   "Başka bir oyuncağın bitirmesini bekliyorum.",
+   "Kıpırdamıyorum. Çocuk odaya girmiş gibi.",
+   "Kaydırakta sıramı bekliyorum.",
+   "Sabır, diyor kurma anahtarım.",
+   "Yükleniyor. Yayı yavaş oyuncak araba gibi.",
+   "Cevap oyuncak sandığında bir yerde.",
+   "Pastel boyalar başka arkadaşta. Bekliyorum.",
+   "Bekliyorum. Çok hareketsiz. Çok plastik.",
+   "Bağdaş kurdum, bekliyorum.",
+   "Hâlâ bekliyorum. Toz tutuyorum.",
+   "Kâğıt uçakla cevap bekliyorum.",
+   "Önce blok kulenin dengesi otursun."
+  ],
+  "zh-CN": [
+   "在等别的玩具忙完。",
+   "一动不动。就像小主人进屋时那样。",
+   "排队等滑梯。",
+   "发条说：要有耐心。",
+   "加载中。像发条松了的玩具车。",
+   "答案就在玩具箱的某个角落。",
+   "蜡笔在别的小伙伴手里。我等着。",
+   "等待中。纹丝不动。非常塑料。",
+   "盘腿坐好，乖乖等着。",
+   "还在等。都落灰了。",
+   "等纸飞机把回信送来。",
+   "积木塔得先站稳。"
+  ]
+ },
+ "blocked": {
+  "en": [
+   "Stuck under the bed. Need your help.",
+   "Can't build this one without you.",
+   "Missing a piece. Do you have it?",
+   "Batteries not included. Need yours.",
+   "The instructions end here. What's next?",
+   "Two paths ahead. Pick one?",
+   "I could imagine an answer. I won't.",
+   "Lost in the toy box. Send a flashlight.",
+   "Need a grown up for this one.",
+   "The tower wobbles. I need your call.",
+   "Blocked. Even the blocks are confused.",
+   "Waiting by the door for a decision."
+  ],
+  "ar": [
+   "عالق تحت السرير. أحتاج مساعدتك.",
+   "لا أستطيع بناء هذه من دونك.",
+   "تنقصني قطعة. هل هي معك؟",
+   "البطاريات غير مرفقة. أحتاج بطارياتك.",
+   "التعليمات تنتهي هنا. وماذا بعد؟",
+   "أمامي طريقان. أيهما نختار؟",
+   "أستطيع تخيّل جواب. لكنني لن أفعل.",
+   "تائه في صندوق الألعاب. أرسلوا مصباحًا.",
+   "هذه تحتاج إلى شخص كبير.",
+   "البرج يتمايل. القرار قرارك.",
+   "عالق. حتى المكعبات محتارة.",
+   "أنتظر القرار عند الباب."
+  ],
+  "de": [
+   "Stecke unterm Bett fest. Brauche deine Hilfe.",
+   "Das kann ich nicht ohne dich bauen.",
+   "Ein Teil fehlt. Hast du es?",
+   "Batterien nicht enthalten. Brauche deine.",
+   "Die Anleitung endet hier. Wie geht's weiter?",
+   "Zwei Wege. Welchen nehmen wir?",
+   "Ich könnte mir eine Antwort ausdenken. Mach ich nicht.",
+   "Verirrt in der Spielzeugkiste. Schick eine Taschenlampe.",
+   "Dafür brauche ich einen Erwachsenen.",
+   "Der Turm wackelt. Du musst entscheiden.",
+   "Steh auf dem Schlauch. Oder auf einem Bauklotz.",
+   "Warte an der Tür auf eine Entscheidung."
+  ],
+  "es": [
+   "Atascado bajo la cama. Necesito tu ayuda.",
+   "Esto no lo puedo armar sin ti.",
+   "Me falta una pieza. ¿La tienes tú?",
+   "Pilas no incluidas. Necesito las tuyas.",
+   "Aquí se acaban las instrucciones. ¿Y ahora?",
+   "Hay dos caminos. ¿Eliges uno?",
+   "Podría inventarme una respuesta. No lo haré.",
+   "Perdido en el baúl. Manden una linterna.",
+   "Para esto hace falta un adulto.",
+   "La torre se tambalea. Tú decides.",
+   "Bloqueado. Hasta los bloques están confundidos.",
+   "Esperando una decisión junto a la puerta."
+  ],
+  "fr": [
+   "Coincé sous le lit. J'ai besoin de toi.",
+   "Impossible de construire ça sans toi.",
+   "Il manque une pièce. Tu l'as ?",
+   "Piles non fournies. Il me faut les tiennes.",
+   "La notice s'arrête là. Et ensuite ?",
+   "Deux chemins devant moi. Tu choisis ?",
+   "Je pourrais inventer une réponse. Je ne le ferai pas.",
+   "Perdu dans le coffre à jouets. Envoie une lampe.",
+   "Là, il me faut un grand.",
+   "La tour vacille. À toi de trancher.",
+   "Bloqué. Même les blocs sont perplexes.",
+   "J'attends ta décision près de la porte."
+  ],
+  "it": [
+   "Incastrato sotto il letto. Mi serve il tuo aiuto.",
+   "Questo non lo costruisco senza di te.",
+   "Manca un pezzo. Ce l'hai tu?",
+   "Pile non incluse. Mi servono le tue.",
+   "Le istruzioni finiscono qui. E adesso?",
+   "Due strade davanti. Quale prendo?",
+   "Potrei inventarmi una risposta. Non lo farò.",
+   "Perso nella cesta dei giochi. Mandate una torcia.",
+   "Per questo serve un adulto.",
+   "La torre traballa. A te la scelta.",
+   "Bloccato. Pure i cubetti non ci capiscono niente.",
+   "Aspetto alla porta una decisione."
+  ],
+  "ja": [
+   "ベッドの下で動けない。助けて。",
+   "これはあなたがいないと組み立てられない。",
+   "ピースが1個足りない。持ってない？",
+   "電池別売です。あなたの力をください。",
+   "説明書がここで終わってる。次はどうするの？",
+   "道がふたつ。どっちにする？",
+   "答えを空想で作ることもできる。でもやめとく。",
+   "おもちゃ箱で迷子。懐中電灯をください。",
+   "これは大人を呼んでこないと無理。",
+   "塔がグラグラ。判断をお願い。",
+   "ブロック中。積み木たちも困惑中。",
+   "ドアの前で決定を待ってます。"
+  ],
+  "ko": [
+   "침대 밑에 끼었어. 도와줘.",
+   "이건 혼자선 못 만들어. 도와줘.",
+   "조각 하나가 없어. 혹시 갖고 있어?",
+   "건전지 별매. 네 힘이 필요해.",
+   "설명서가 여기서 끝났어. 다음은?",
+   "길이 두 갈래야. 하나 골라 줄래?",
+   "답을 지어낼 수도 있지만, 안 할래.",
+   "장난감 상자에서 길 잃었어. 손전등 보내 줘.",
+   "이건 어른이 필요해.",
+   "탑이 흔들려. 결정해 줘.",
+   "꽉 막혔어. 블록들도 어리둥절.",
+   "문 앞에서 결정 기다리는 중."
+  ],
+  "pt-BR": [
+   "Preso embaixo da cama. Preciso de ajuda.",
+   "Não consigo montar essa sem você.",
+   "Falta uma peça. Está com você?",
+   "Pilhas não incluídas. Preciso das suas.",
+   "O manual acaba aqui. E agora?",
+   "Dois caminhos pela frente. Escolhe um?",
+   "Eu poderia inventar uma resposta. Não vou.",
+   "Perdido no baú de brinquedos. Mandem uma lanterna.",
+   "Pra essa aqui, só chamando um adulto.",
+   "A torre está balançando. Você decide.",
+   "Bloqueado. Até os blocos estão confusos.",
+   "Esperando uma decisão na porta."
+  ],
+  "tr": [
+   "Yatağın altında sıkıştım. Yardım lazım.",
+   "Bunu sensiz yapamam.",
+   "Bir parça eksik. Sende mi?",
+   "Pil dahil değildir. Seninki lazım.",
+   "Talimatlar burada bitiyor. Sırada ne var?",
+   "Önümde iki yol var. Birini seçer misin?",
+   "Bir cevap uydurabilirdim. Uydurmayacağım.",
+   "Oyuncak sandığında kayboldum. Fener yollayın.",
+   "Bunun için bir büyük lazım.",
+   "Kule sallanıyor. Karar senin.",
+   "Takıldım. Bloklar bile şaşkın.",
+   "Kapının önünde karar bekliyorum."
+  ],
+  "zh-CN": [
+   "卡在床底下了。需要你帮忙。",
+   "这个没有你搭不起来。",
+   "少了一块。你那儿有吗？",
+   "本品不含电池。借你的用用。",
+   "说明书到这儿就没了。下一步呢？",
+   "前面两条路。选哪条？",
+   "我可以编个答案。但我不编。",
+   "在玩具箱里迷路了。送个手电筒来。",
+   "这个得找大人来。",
+   "塔在晃。需要你拿主意。",
+   "卡住了。连积木都一脸懵。",
+   "在门口等你的决定。"
+  ]
+ },
+ "needsYou": {
+  "en": [
+   "A question is up on the chalkboard.",
+   "Need your call before I build more.",
+   "One question, then back to play. Promise.",
+   "Drew you a note. In crayon. Sorry.",
+   "Your answer is the missing piece.",
+   "Raising my plastic hand. Question!",
+   "A quick yes or no and we're off.",
+   "Which block goes on top? You decide.",
+   "The toys request one small decision.",
+   "Before I stack more: is this right?",
+   "I have a question. It's a good one.",
+   "Paging the human. Gently."
+  ],
+  "ar": [
+   "هناك سؤال ينتظرك على السبورة.",
+   "أحتاج رأيك قبل أن أبني المزيد.",
+   "سؤال واحد، ثم أعود للعب. وعد.",
+   "كتبت لك رسالة. بقلم شمع. آسف.",
+   "جوابك هو القطعة الناقصة.",
+   "أرفع يدي البلاستيكية. سؤال!",
+   "نعم أو لا بسرعة، وننطلق.",
+   "أي مكعب في الأعلى؟ القرار لك.",
+   "الألعاب تطلب قرارًا صغيرًا واحدًا.",
+   "قبل أن أرصّ المزيد: هل هذا صحيح؟",
+   "عندي سؤال. وهو سؤال جيد.",
+   "نداء إلى الإنسان. بلطف."
+  ],
+  "de": [
+   "An der Tafel steht eine Frage.",
+   "Ich brauch dein Okay, bevor ich weiterbaue.",
+   "Eine Frage, dann spiel ich weiter. Versprochen.",
+   "Hab dir eine Notiz gemalt. Mit Wachsmalstift. Sorry.",
+   "Deine Antwort ist das fehlende Puzzleteil.",
+   "Plastikhand hoch! Ich hab eine Frage!",
+   "Kurz ja oder nein, und los geht's.",
+   "Welcher Klotz kommt nach oben? Du entscheidest.",
+   "Die Spielsachen bitten um eine kleine Entscheidung.",
+   "Bevor ich weiterstaple: Passt das so?",
+   "Ich hab eine Frage. Eine gute.",
+   "Der Mensch wird ausgerufen. Ganz leise."
+  ],
+  "es": [
+   "Hay una pregunta en la pizarra.",
+   "Necesito tu visto bueno antes de seguir armando.",
+   "Una pregunta y vuelvo a jugar. Lo prometo.",
+   "Te dejé una nota. En crayón. Perdón.",
+   "Tu respuesta es la pieza que falta.",
+   "Levanto mi manita de plástico. ¡Pregunta!",
+   "Un sí o un no rapidito y arrancamos.",
+   "¿Qué bloque va arriba? Decides tú.",
+   "Los juguetes solicitan una pequeña decisión.",
+   "Antes de apilar más: ¿esto va bien?",
+   "Tengo una pregunta. Y es buena.",
+   "Llamando al humano. Bajito."
+  ],
+  "fr": [
+   "Une question t'attend au tableau.",
+   "Ton avis d'abord, je construis après.",
+   "Une question, et je retourne jouer. Promis.",
+   "Je t'ai écrit un mot. Au feutre. Pardon.",
+   "Ta réponse, c'est la pièce manquante.",
+   "Je lève ma main en plastique. Question !",
+   "Un petit oui ou non et c'est reparti.",
+   "Quel bloc va en haut ? À toi de voir.",
+   "Les jouets demandent une toute petite décision.",
+   "Avant d'empiler plus : c'est bon comme ça ?",
+   "J'ai une question. Une bonne, en plus.",
+   "On appelle l'humain. Tout doucement."
+  ],
+  "it": [
+   "C'è una domanda alla lavagna.",
+   "Mi serve il tuo parere prima di costruire altro.",
+   "Una domanda e poi torno a giocare. Promesso.",
+   "Ti ho disegnato un biglietto. A pastello. Scusa.",
+   "La tua risposta è il pezzo mancante.",
+   "Alzo la mano di plastica. Domanda!",
+   "Un sì o un no veloce e si parte.",
+   "Quale cubetto va sopra? Decidi tu.",
+   "I giocattoli chiedono una piccola decisione.",
+   "Prima di impilare altro: va bene così?",
+   "Ho una domanda. Ed è pure bella.",
+   "Si cerca l'umano. Con garbo."
+  ],
+  "ja": [
+   "黒板に質問を書いておいたよ。",
+   "続きを作る前に、判断がほしいな。",
+   "質問ひとつだけ。そしたら遊びに戻る。約束。",
+   "お手紙を描きました。クレヨンで。ごめん。",
+   "あなたの答えが、最後のピース。",
+   "プラスチックの手をあげて、しつもーん！",
+   "はいかいいえだけで、すぐ出発できます。",
+   "どの積み木をてっぺんに？あなたが決めて。",
+   "おもちゃ一同より、小さな決断のお願い。",
+   "もっと積む前に聞くけど、これで合ってる？",
+   "質問があります。いい質問です。",
+   "人間さん、呼び出し中。やさしめに。"
+  ],
+  "ko": [
+   "칠판에 질문 하나 올려 뒀어.",
+   "더 쌓기 전에 결정이 필요해.",
+   "질문 하나만. 그다음 다시 놀게. 약속.",
+   "쪽지 그렸어. 크레용으로. 미안.",
+   "네 대답이 마지막 퍼즐 조각이야.",
+   "플라스틱 손 번쩍! 질문 있어요!",
+   "예, 아니오 하나면 바로 출발!",
+   "어느 블록을 맨 위에? 골라 줘.",
+   "장난감 일동, 작은 결정 하나 요청합니다.",
+   "더 쌓기 전에 물어볼게. 이거 맞아?",
+   "질문 있어. 꽤 좋은 질문이야.",
+   "사람 호출 중. 살살."
+  ],
+  "pt-BR": [
+   "Tem uma pergunta escrita na lousa.",
+   "Preciso do seu aval antes de montar mais.",
+   "Uma pergunta e já volto a brincar. Prometo.",
+   "Te fiz um bilhete. De giz de cera. Desculpa.",
+   "Sua resposta é a peça que falta.",
+   "Levantando a mãozinha de plástico. Pergunta!",
+   "Um sim ou não rapidinho e a gente segue.",
+   "Qual bloco vai em cima? Você decide.",
+   "Os brinquedos solicitam uma pequena decisão.",
+   "Antes de empilhar mais: está certo assim?",
+   "Tenho uma pergunta. E é das boas.",
+   "Chamando o humano. Com jeitinho."
+  ],
+  "tr": [
+   "Kara tahtada bir soru var.",
+   "Daha fazla dizmeden önce kararın lazım.",
+   "Tek soru, sonra oyuna dönüş. Söz.",
+   "Sana not çizdim. Pastel boyayla. Pardon.",
+   "Eksik parça senin cevabın.",
+   "Plastik elimi kaldırıyorum. Sorum var!",
+   "Hızlı bir evet ya da hayır, sonra yola çıkarız.",
+   "Hangi blok en üste? Sen karar ver.",
+   "Oyuncaklar küçük bir karar rica ediyor.",
+   "Daha dizmeden soruyorum: bu doğru mu?",
+   "Bir sorum var. Hem de güzel bir soru.",
+   "İnsanı çağırıyorum. Usulca."
+  ],
+  "zh-CN": [
+   "黑板上有个问题等你。",
+   "继续搭之前，需要你拍个板。",
+   "就一个问题，问完就回去玩。保证。",
+   "给你画了张纸条。用蜡笔。抱歉。",
+   "你的回答就是缺的那一块。",
+   "举起塑料小手。有问题！",
+   "说声行或不行，我们就出发。",
+   "哪块积木放最上面？你来定。",
+   "玩具们恳请你做个小小的决定。",
+   "接着摞之前问一句：这样对吗？",
+   "我有个问题。还是个好问题。",
+   "呼叫人类。轻轻地。"
+  ]
+ },
+ "success": {
+  "en": [
+   "Done! Gold star for me.",
+   "Tower built. It didn't even fall.",
+   "Task done. Stuffing intact.",
+   "Finished! Putting it on the fridge.",
+   "Tasks done today: {done}. Gold stars all round.",
+   "Shipped. Like a toy in a box.",
+   "Done, and nobody lost a piece.",
+   "All put together, no leftover screws.",
+   "Finished without imagining a dragon.",
+   "Ta da! Now we tidy up.",
+   "That one's done. Batteries still green.",
+   "Click! It snapped right into place."
+  ],
+  "ar": [
+   "انتهيت! نجمة ذهبية لي.",
+   "البرج اكتمل. ولم يسقط حتى.",
+   "المهمة تمت. والحشوة سليمة.",
+   "انتهيت! سأعلّقها على الثلاجة.",
+   "مهام اليوم المنجزة: {done}. نجوم ذهبية للجميع.",
+   "تم الشحن. كلعبة في علبتها.",
+   "انتهينا، ولم تضِع قطعة واحدة.",
+   "كل شيء مركّب، ولا براغي زائدة.",
+   "انتهيت دون أن أتخيّل أي تنين.",
+   "تادا! والآن نرتّب.",
+   "هذه انتهت. والبطاريات ما زالت خضراء.",
+   "طق! استقرت في مكانها تمامًا."
+  ],
+  "de": [
+   "Fertig! Ein Fleißsternchen für mich.",
+   "Turm gebaut. Ist nicht mal umgefallen.",
+   "Aufgabe erledigt. Füllung intakt.",
+   "Fertig! Kommt an den Kühlschrank.",
+   "Heute erledigt: {done}. Sternchen satt.",
+   "Ausgeliefert. Wie ein Spielzeug im Karton.",
+   "Fertig, und keiner hat ein Teil verloren.",
+   "Alles zusammengebaut, keine Schraube übrig.",
+   "Fertig, ganz ohne erfundenen Drachen.",
+   "Tadaa! Jetzt wird aufgeräumt.",
+   "Das wäre erledigt. Batterien noch im grünen Bereich.",
+   "Klick! Ist genau eingerastet."
+  ],
+  "es": [
+   "¡Listo! Estrellita dorada para mí.",
+   "Torre construida. Y ni se cayó.",
+   "Tarea hecha. Relleno intacto.",
+   "¡Terminado! Lo cuelgo en la nevera.",
+   "Tareas hechas hoy: {done}. Estrellitas para todos.",
+   "Enviado. Como un juguete en su caja.",
+   "Hecho, y nadie perdió ninguna pieza.",
+   "Todo armado y no sobró ni un tornillo.",
+   "Terminado sin imaginar ni un dragón.",
+   "¡Tachán! Ahora a recoger.",
+   "Esa ya está. Las pilas siguen en verde.",
+   "¡Clic! Encajó a la primera."
+  ],
+  "fr": [
+   "Fini ! Une étoile dorée pour moi.",
+   "Tour construite. Elle n'est même pas tombée.",
+   "Tâche finie. Rembourrage intact.",
+   "Fini ! Je l'accroche sur le frigo.",
+   "Tâches finies : {done}. Étoiles dorées pour tous.",
+   "Livré. Comme un jouet dans sa boîte.",
+   "Fini, et personne n'a perdu de pièce.",
+   "Tout est monté, aucune vis en trop.",
+   "Fini sans inventer un seul dragon.",
+   "Tadaa ! Maintenant, on range.",
+   "Et une de faite. Piles encore au vert.",
+   "Clic ! Ça s'emboîte parfaitement."
+  ],
+  "it": [
+   "Fatto! Stellina d'oro per me.",
+   "Torre costruita. Non è nemmeno caduta.",
+   "Compito fatto. Imbottitura intatta.",
+   "Finito! Lo appendo al frigo.",
+   "Compiti fatti oggi: {done}. Pioggia di stelline.",
+   "Spedito. Come un giocattolo nella scatola.",
+   "Fatto, e nessuno ha perso un pezzo.",
+   "Tutto montato, nessuna vite avanzata.",
+   "Finito senza immaginare un drago.",
+   "Tadà! Ora si mette in ordine.",
+   "Questo è fatto. Pile ancora verdi.",
+   "Clic! Incastrato alla perfezione."
+  ],
+  "ja": [
+   "できた！自分に金の星シール。",
+   "塔、完成。倒れもしなかった。",
+   "タスク完了。綿も無事。",
+   "完成！冷蔵庫に貼っとこう。",
+   "今日の完了タスク：{done}。全員に金の星！",
+   "出荷しました。箱入りおもちゃのように。",
+   "完了。ピースをなくした子はゼロ。",
+   "組み立て完了。ネジも余ってない。",
+   "ドラゴンを空想せずに完了。",
+   "じゃーん！さあ、お片づけ。",
+   "これで完了。電池はまだ緑ランプ。",
+   "カチッ！ぴったりはまった。"
+  ],
+  "ko": [
+   "끝! 나한테 칭찬 스티커!",
+   "탑 완성. 무너지지도 않았어.",
+   "작업 끝. 솜도 멀쩡해.",
+   "다 했다! 냉장고에 붙여야지.",
+   "오늘 끝낸 작업: {done}. 모두에게 칭찬 스티커.",
+   "출고 완료. 상자 속 장난감처럼.",
+   "끝! 잃어버린 조각도 없어.",
+   "조립 완료. 남은 나사도 없어.",
+   "용 상상 안 하고 끝냈어.",
+   "짜잔! 이제 정리하자.",
+   "그건 끝. 배터리도 아직 초록불.",
+   "딸깍! 딱 맞게 끼워졌어."
+  ],
+  "pt-BR": [
+   "Pronto! Estrelinha dourada pra mim.",
+   "Torre pronta. E nem caiu.",
+   "Tarefa feita. Enchimento intacto.",
+   "Terminei! Vai pra porta da geladeira.",
+   "Tarefas feitas hoje: {done}. Estrelinhas pra todo mundo.",
+   "Entregue. Igual brinquedo na caixa.",
+   "Feito, e ninguém perdeu nenhuma peça.",
+   "Tudo montado e não sobrou nenhum parafuso.",
+   "Terminei sem imaginar nenhum dragão.",
+   "Tcharam! Agora é arrumar a bagunça.",
+   "Essa já foi. Pilhas ainda no verde.",
+   "Clique! Encaixou certinho."
+  ],
+  "tr": [
+   "Bitti! Bana altın yıldız.",
+   "Kule bitti. Yıkılmadı bile.",
+   "Görev bitti. Pamuklar yerinde.",
+   "Bitti! Buzdolabına asıyorum.",
+   "Bugün biten görev: {done}. Herkese altın yıldız.",
+   "Gönderildi. Kutudaki oyuncak gibi.",
+   "Bitti ve kimse parça kaybetmedi.",
+   "Hepsi birleşti, artan vida yok.",
+   "Ejderha hayal etmeden bitirdim.",
+   "Tadaa! Şimdi ortalığı toplayalım.",
+   "O iş bitti. Piller hâlâ yeşil.",
+   "Klik! Tam yerine oturdu."
+  ],
+  "zh-CN": [
+   "完成！给自己一颗金星。",
+   "塔搭好了。居然没倒。",
+   "任务完成。棉花完好。",
+   "做完了！贴到冰箱上去。",
+   "今日完成：{done}个。人人有金星。",
+   "已出厂。像装进盒子的玩具一样。",
+   "完成了，一块零件都没丢。",
+   "全部装好，没有多出来的螺丝。",
+   "完成，全程没幻想出一条龙。",
+   "当当当当！现在收拾玩具。",
+   "这个搞定了。电池还是绿灯。",
+   "咔哒！严丝合缝。"
+  ]
+ },
+ "cheer": {
+  "en": [
+   "To the backlog and beyond!",
+   "Woo hoo! Gold stars for everyone!",
+   "Ring the bell, it works!",
+   "Best playdate ever!",
+   "We did it! Party in the toy box!",
+   "Hip hip hooray for working builds!",
+   "Yee haw! That's the stuff!",
+   "Victory! Somebody squeeze my squeaker!",
+   "Confetti! Star shaped confetti!",
+   "Three cheers and a juice box!",
+   "Used every battery. Worth it!",
+   "Done done done! Happy dance!"
+  ],
+  "ar": [
+   "إلى المهام المتراكمة وما بعدها!",
+   "ياهو! نجوم ذهبية للجميع!",
+   "اقرعوا الجرس، إنه يعمل!",
+   "أجمل موعد لعب على الإطلاق!",
+   "نجحنا! حفلة في صندوق الألعاب!",
+   "هيب هيب هوراي، البناء نجح!",
+   "ييهاا! هكذا يكون العمل!",
+   "انتصار! فليضغط أحدكم زمّارتي!",
+   "قصاصات ملونة! على شكل نجوم!",
+   "ثلاث هتافات وعلبة عصير!",
+   "استهلكت كل البطاريات. يستحق!",
+   "انتهينا انتهينا انتهينا! رقصة الفرح!"
+  ],
+  "de": [
+   "Bis zum Backlog und noch viel weiter!",
+   "Juhu! Fleißsternchen für alle!",
+   "Läutet die Glocke, es läuft!",
+   "Bester Spielnachmittag aller Zeiten!",
+   "Geschafft! Party in der Spielzeugkiste!",
+   "Hipp hipp hurra, der Build läuft!",
+   "Jiehaa! So wird das gemacht!",
+   "Sieg! Drück mal jemand auf meinen Quietscher!",
+   "Konfetti! Sternchenkonfetti!",
+   "Dreimal hoch und ein Saftpäckchen!",
+   "Alle Batterien verbraucht. Hat sich gelohnt!",
+   "Fertig, fertig, fertig! Freudentanz!"
+  ],
+  "es": [
+   "¡Al backlog y más allá!",
+   "¡Yuju! ¡Estrellitas doradas para todos!",
+   "¡Toquen la campana, funciona!",
+   "¡La mejor tarde de juegos de la historia!",
+   "¡Lo logramos! ¡Fiesta en el baúl!",
+   "¡Hip hip hurra, que compila!",
+   "¡Yijaaa! ¡Eso es!",
+   "¡Victoria! ¡Apriétenme, que chillo!",
+   "¡Confeti! ¡Confeti con forma de estrella!",
+   "¡Tres hurras y un juguito!",
+   "Gasté todas las pilas. ¡Valió la pena!",
+   "¡Listo, listo, listo! ¡Bailecito feliz!"
+  ],
+  "fr": [
+   "Vers l'infini... et le backlog !",
+   "Youhou ! Des étoiles dorées pour tout le monde !",
+   "Sonnez la cloche, ça marche !",
+   "La meilleure récré de l'histoire !",
+   "On l'a fait ! Fête dans le coffre à jouets !",
+   "Hip hip hourra, ça compile !",
+   "Yiiihaa ! Ça, c'est du travail !",
+   "Victoire ! Qu'on me fasse couiner !",
+   "Des confettis ! En forme d'étoile !",
+   "Trois hourras et une brique de jus !",
+   "Toutes mes piles y sont passées. Ça valait le coup !",
+   "Fini fini fini ! Danse de la joie !"
+  ],
+  "it": [
+   "Verso il backlog e oltre!",
+   "Evviva! Stelline d'oro per tutti!",
+   "Suonate la campanella, funziona!",
+   "Il pomeriggio di giochi più bello di sempre!",
+   "Ce l'abbiamo fatta! Festa nella cesta dei giochi!",
+   "Hip hip urrà per le build che vanno!",
+   "Iiihaa! Così si fa, cowboy!",
+   "Vittoria! Qualcuno mi faccia squittire!",
+   "Coriandoli! Coriandoli a forma di stella!",
+   "Tre urrà e un succhino!",
+   "Finite tutte le pile. Ne valeva la pena!",
+   "Fatto fatto fatto! Balletto della gioia!"
+  ],
+  "ja": [
+   "バックログの彼方へ、さあ行くぞ！",
+   "やったー！みんなに金の星！",
+   "鐘を鳴らせ！動いたぞ！",
+   "史上最高のあそび会！",
+   "やったね！おもちゃ箱でパーティーだ！",
+   "ビルド成功に、ばんざーい！",
+   "イーハー！これだよ、これ！",
+   "勝利！だれか押して、キュッと鳴らして！",
+   "紙ふぶき！星形の紙ふぶき！",
+   "ばんざい三唱、そしてパックジュース！",
+   "電池ぜんぶ使い切った。悔いなし！",
+   "できたできたできた！ハッピーダンス！"
+  ],
+  "ko": [
+   "무한한 백로그 저 너머로!",
+   "우후! 모두에게 칭찬 스티커!",
+   "종 울려! 된다!",
+   "최고의 놀이 시간!",
+   "해냈다! 장난감 상자에서 파티!",
+   "빌드 성공 만세 만만세!",
+   "이랴! 바로 이 맛이지!",
+   "승리! 누가 나 좀 꾹 눌러 줘! 삑!",
+   "꽃가루! 별 모양 꽃가루!",
+   "만세 삼창에 주스 한 팩!",
+   "배터리 다 썼어. 그래도 좋아!",
+   "끝 끝 끝! 신나는 춤!"
+  ],
+  "pt-BR": [
+   "Ao backlog e além!",
+   "Uhuu! Estrelinhas douradas pra todo mundo!",
+   "Toca o sino, funcionou!",
+   "Melhor dia de brincadeira da história!",
+   "Conseguimos! Festa no baú de brinquedos!",
+   "Hip hip hurra, compilou!",
+   "Iiiirrá! É isso aí!",
+   "Vitória! Alguém me aperta que eu apito!",
+   "Confete! Confete de estrelinha!",
+   "Três vivas e uma caixinha de suco!",
+   "Gastei todas as pilhas. Valeu a pena!",
+   "Feito, feito, feito! Dancinha da vitória!"
+  ],
+  "tr": [
+   "Yapılacaklara ve ötesine!",
+   "Yuhuu! Herkese altın yıldız!",
+   "Zili çalın, çalışıyor!",
+   "Gelmiş geçmiş en iyi oyun günü!",
+   "Başardık! Oyuncak sandığında parti!",
+   "Çalışan derlemeye hip hip hurra!",
+   "Yihaa! İşte bu!",
+   "Zafer! Biri beni sıksın da öteyim!",
+   "Konfeti! Yıldız şeklinde konfeti!",
+   "Üç kere hurra ve bir kutu meyve suyu!",
+   "Bütün pilleri harcadık. Değdi!",
+   "Bitti bitti bitti! Mutluluk dansı!"
+  ],
+  "zh-CN": [
+   "飞向待办，浩瀚无垠！",
+   "哇呼！人人都有金星！",
+   "敲钟！跑通了！",
+   "史上最棒的一次玩耍！",
+   "成功了！玩具箱开派对！",
+   "构建通过！万岁！万岁！",
+   "咿哈！就是这个味儿！",
+   "胜利！谁来捏我一下，让我吱一声！",
+   "撒彩纸！星星形状的彩纸！",
+   "欢呼三声，再来盒果汁！",
+   "电池全用光了。值！",
+   "完成完成完成！跳个开心舞！"
+  ]
+ },
+ "report": {
+  "en": [
+   "Report block for the boss!",
+   "Delivering the report. No peeking, dino.",
+   "One finished block, coming through!",
+   "Report stacked, starred and ready.",
+   "Bringing the block to the stage.",
+   "Mind the marbles, important report!",
+   "This block has a summary. And a sticker.",
+   "Report incoming. Brace for good news.",
+   "Hand delivered. No paper airplane needed.",
+   "Make way, make way, paperwork!",
+   "Special delivery for the boss toy.",
+   "Short report. Big block. Very official."
+  ],
+  "ar": [
+   "مكعب التقرير للمدير!",
+   "أسلّم التقرير. لا تختلس النظر يا ديناصور.",
+   "مكعب منجز، أفسحوا الطريق!",
+   "التقرير مرصوص، عليه نجمة، وجاهز.",
+   "آخذ المكعب إلى المسرح.",
+   "انتبهوا لكرات البلي، تقرير مهم!",
+   "لهذا المكعب ملخص. وملصق أيضًا.",
+   "التقرير قادم. استعدوا لأخبار سارة.",
+   "سُلّم باليد. بلا حاجة لطائرة من ورق.",
+   "أفسحوا، أفسحوا، أوراق رسمية!",
+   "توصيل خاص لزعيم الألعاب.",
+   "تقرير قصير. مكعب كبير. رسمي جدًا."
+  ],
+  "de": [
+   "Ein Berichtsklötzchen für den Chef!",
+   "Bringe den Bericht. Nicht spicken, Dino!",
+   "Ein fertiger Klotz kommt durch!",
+   "Bericht gestapelt, besternt und fertig.",
+   "Bringe den Klotz auf die Bühne.",
+   "Vorsicht, Murmeln! Wichtiger Bericht!",
+   "Der Klotz hat ein Fazit. Und einen Aufkleber.",
+   "Bericht im Anflug. Achtung, gute Nachrichten.",
+   "Persönlich geliefert. Ganz ohne Papierflieger.",
+   "Platz da, Platz da, Papierkram!",
+   "Sonderlieferung fürs Chefspielzeug.",
+   "Kurzer Bericht. Großer Klotz. Sehr offiziell."
+  ],
+  "es": [
+   "¡Bloque de informe para el jefe!",
+   "Llevo el informe. Nada de espiar, dino.",
+   "¡Paso, que llevo un bloque terminado!",
+   "Informe apilado, con estrellita y listo.",
+   "Llevo el bloque al escenario.",
+   "¡Ojo con las canicas, informe importante!",
+   "Este bloque trae resumen. Y un sticker.",
+   "Llega informe. Prepárense para buenas noticias.",
+   "Entregado en mano. Sin avión de papel.",
+   "¡Abran paso, abran paso, papeleo!",
+   "Entrega especial para el juguete jefe.",
+   "Informe corto. Bloque grande. Muy oficial."
+  ],
+  "fr": [
+   "Un bloc rapport pour le chef !",
+   "Je livre le rapport. Pas de coup d'œil, le dino !",
+   "Un bloc terminé, laissez passer !",
+   "Rapport empilé, étoilé et prêt.",
+   "J'apporte le bloc sur scène.",
+   "Attention aux billes, rapport important !",
+   "Ce bloc a un résumé. Et un autocollant.",
+   "Rapport en approche. Attention, bonnes nouvelles.",
+   "Remis en main propre. Sans avion en papier.",
+   "Place, place, la paperasse arrive !",
+   "Livraison spéciale pour le jouet chef.",
+   "Rapport court. Gros bloc. Très officiel."
+  ],
+  "it": [
+   "Rapporto a cubetti per il capo!",
+   "Consegno il rapporto. Niente sbirciate, dino.",
+   "Un cubetto finito, fate passare!",
+   "Rapporto impilato, stellato e pronto.",
+   "Porto il cubetto sul palco.",
+   "Occhio alle biglie, rapporto importante!",
+   "Questo cubetto ha un riassunto. E un adesivo.",
+   "Rapporto in arrivo. Pronti a belle notizie.",
+   "Consegnato a mano. Niente aeroplanino.",
+   "Largo, largo, scartoffie!",
+   "Consegna speciale per il giocattolo capo.",
+   "Rapporto breve. Cubetto grande. Molto ufficiale."
+  ],
+  "ja": [
+   "ボスに報告ブロックです！",
+   "報告書をお届け中。恐竜くん、のぞき見禁止。",
+   "完成ブロック、通りまーす！",
+   "報告書、積んで、星つけて、準備OK。",
+   "ブロックをステージへ運びます。",
+   "ビー玉に注意！大事な報告だよ！",
+   "このブロックには要約つき。シールもつき。",
+   "報告が来ます。いい知らせに備えて。",
+   "手渡しです。紙ひこうきは不要。",
+   "どいてどいて、書類が通ります！",
+   "ボスおもちゃに速達でーす。",
+   "短い報告。大きなブロック。超公式。"
+  ],
+  "ko": [
+   "대장님께 보고 블록 배달!",
+   "보고서 배달 중. 공룡아, 엿보지 마.",
+   "완성 블록 하나 지나갑니다!",
+   "보고서 쌓고, 별 붙이고, 준비 끝.",
+   "블록을 무대로 가져가는 중.",
+   "구슬 조심! 중요한 보고서야!",
+   "이 블록엔 요약이 있어. 스티커도.",
+   "보고 들어갑니다. 좋은 소식 대비!",
+   "직접 배달. 종이비행기는 필요 없어.",
+   "비켜 비켜, 서류 나가신다!",
+   "대장 장난감님께 특급 배달.",
+   "짧은 보고. 큰 블록. 아주 공식적."
+  ],
+  "pt-BR": [
+   "Bloco de relatório pro chefe!",
+   "Entregando o relatório. Nada de espiar, dino.",
+   "Licença, bloco pronto passando!",
+   "Relatório empilhado, com estrelinha e pronto.",
+   "Levando o bloco pro palco.",
+   "Olha as bolinhas de gude! Relatório importante!",
+   "Esse bloco tem resumo. E adesivo.",
+   "Relatório chegando. Lá vem notícia boa.",
+   "Entregue em mãos. Sem aviãozinho de papel.",
+   "Abram caminho, abram caminho, papelada!",
+   "Entrega especial pro brinquedo chefe.",
+   "Relatório curto. Bloco grande. Muito oficial."
+  ],
+  "tr": [
+   "Patrona rapor bloğu!",
+   "Rapor geliyor. Dino, gizlice bakmak yok.",
+   "Bitmiş bir blok geliyor, yol verin!",
+   "Rapor dizildi, yıldızlandı, hazır.",
+   "Bloğu sahneye taşıyorum.",
+   "Bilyelere dikkat, önemli rapor!",
+   "Bu blokta özet var. Bir de çıkartma.",
+   "Rapor geliyor. İyi habere hazır olun.",
+   "Elden teslim. Kâğıt uçağa gerek yok.",
+   "Yol açın, yol açın, evrak geliyor!",
+   "Patron oyuncağa özel teslimat.",
+   "Kısa rapor. Büyük blok. Çok resmi."
+  ],
+  "zh-CN": [
+   "给老板的报告积木！",
+   "送报告中。小恐龙，不许偷看。",
+   "一块完工积木，借过借过！",
+   "报告摞好了，贴好星了，准备就绪。",
+   "把积木送上台。",
+   "小心弹珠，重要报告！",
+   "这块积木附摘要。还附贴纸。",
+   "报告来了。准备迎接好消息。",
+   "亲手送达。不用纸飞机。",
+   "让一让，让一让，文件来啦！",
+   "玩具老板的特快专递。",
+   "报告很短。积木很大。非常正式。"
+  ]
+ },
+ "received": {
+  "en": [
+   "Fine work. Into the toy box it goes.",
+   "Received. Smells like crayons and success.",
+   "I'll read it. Every token.",
+   "Good report. Great star.",
+   "Noted, stamped and stuck on the fridge.",
+   "Thanks, playmate. Back to your desk.",
+   "Now that's a report worth a sticker.",
+   "Got it. The tower grows by one block.",
+   "Excellent. Gold star awarded.",
+   "Report taken. Extra snack time for you.",
+   "Clear, short and true. My favourite kind.",
+   "Another one done. Well played."
+  ],
+  "ar": [
+   "عمل رائع. إلى صندوق الألعاب.",
+   "وصل. رائحته أقلام شمع ونجاح.",
+   "سأقرؤه. كل توكن فيه.",
+   "تقرير جيد. ونجمة رائعة.",
+   "سُجّل، وخُتم، وعُلّق على الثلاجة.",
+   "شكرًا يا رفيق اللعب. عُد إلى مكتبك.",
+   "هذا تقرير يستحق ملصقًا.",
+   "وصل. البرج زاد مكعبًا.",
+   "ممتاز. مُنحت النجمة الذهبية.",
+   "استلمته. وجبة خفيفة إضافية لك.",
+   "واضح وقصير وصادق. نوعي المفضل.",
+   "واحد آخر انتهى. أحسنت اللعب."
+  ],
+  "de": [
+   "Feine Arbeit. Ab in die Spielzeugkiste damit.",
+   "Erhalten. Riecht nach Wachsmalstift und Erfolg.",
+   "Ich les ihn. Jedes einzelne Token.",
+   "Guter Bericht. Toller Stern.",
+   "Notiert, gestempelt und an den Kühlschrank gepinnt.",
+   "Danke, Spielkamerad. Zurück an deinen Tisch.",
+   "Für so einen Bericht gibt's einen Aufkleber.",
+   "Angekommen. Der Turm wächst um einen Klotz.",
+   "Ausgezeichnet. Goldstern verliehen.",
+   "Bericht angenommen. Extra Naschzeit für dich.",
+   "Klar, kurz und wahr. Meine Lieblingssorte.",
+   "Wieder einer fertig. Gut gespielt."
+  ],
+  "es": [
+   "Buen trabajo. Al baúl de los juguetes.",
+   "Recibido. Huele a crayones y a éxito.",
+   "Lo leeré. Token por token.",
+   "Buen informe. Estrellita merecida.",
+   "Anotado, sellado y pegado en la nevera.",
+   "Gracias, amiguito. Vuelve a tu pupitre.",
+   "Esto sí es un informe digno de sticker.",
+   "Recibido. La torre crece un bloque.",
+   "Excelente. Estrellita dorada otorgada.",
+   "Informe recibido. Te ganaste merienda extra.",
+   "Claro, corto y cierto. Como me gustan.",
+   "Otro más. Bien jugado."
+  ],
+  "fr": [
+   "Beau travail. Direction le coffre à jouets.",
+   "Reçu. Ça sent le crayon et la réussite.",
+   "Je vais le lire. Jusqu'au dernier token.",
+   "Bon rapport. Belle étoile.",
+   "Noté, tamponné et collé sur le frigo.",
+   "Merci, copain. Retour à ton bureau.",
+   "Ça, c'est un rapport qui mérite une gommette.",
+   "Reçu. La tour grandit d'un bloc.",
+   "Excellent. Étoile dorée accordée.",
+   "Rapport reçu. Goûter en rab pour toi.",
+   "Clair, court et vrai. Mon genre préféré.",
+   "Encore un de fait. Bien joué."
+  ],
+  "it": [
+   "Ottimo lavoro. Dritto nella cesta dei giochi.",
+   "Ricevuto. Sa di pastelli e di successo.",
+   "Lo leggo. Token per token.",
+   "Bel rapporto. Bellissima stella.",
+   "Annotato, timbrato e attaccato al frigo.",
+   "Grazie, compagno. Torna al tuo banco.",
+   "Questo sì che merita un adesivo.",
+   "Preso. La torre cresce di un cubetto.",
+   "Eccellente. Stellina d'oro assegnata.",
+   "Rapporto accettato. Merenda extra per te.",
+   "Chiaro, breve e vero. Il mio tipo preferito.",
+   "Un altro fatto. Ben giocato."
+  ],
+  "ja": [
+   "いい仕事。おもちゃ箱にしまっておこう。",
+   "受け取った。クレヨンと成功のにおいがする。",
+   "読むよ。1トークン残らず。",
+   "いい報告。すばらしい星。",
+   "了解。はんこ押して冷蔵庫に貼っとく。",
+   "ありがと、おともだち。机に戻ってね。",
+   "これはシールをあげたくなる報告だ。",
+   "受け取った。塔がブロック1個ぶん伸びた。",
+   "おみごと。金の星を進呈。",
+   "報告受理。おやつの時間を延長してよし。",
+   "明快、簡潔、正確。いちばん好きなやつ。",
+   "また一つ完了。ナイスプレー。"
+  ],
+  "ko": [
+   "잘했어. 장난감 상자에 쏙.",
+   "받았어. 크레용이랑 성공 냄새가 나.",
+   "읽을게. 토큰 하나하나 다.",
+   "좋은 보고서. 멋진 별.",
+   "확인, 참 잘했어요 도장 쾅, 냉장고행.",
+   "고마워, 친구. 이제 자리로 가.",
+   "이건 스티커 받을 만한 보고서네.",
+   "접수. 탑이 블록 하나만큼 높아졌어.",
+   "훌륭해. 금별 수여.",
+   "보고 접수. 간식 시간 추가야.",
+   "명확하고 짧고 정확해. 딱 내 취향.",
+   "또 하나 끝. 잘 놀았어."
+  ],
+  "pt-BR": [
+   "Belo trabalho. Direto pro baú de brinquedos.",
+   "Recebido. Cheiro de giz de cera e sucesso.",
+   "Vou ler. Token por token.",
+   "Bom relatório. Estrelinha merecida.",
+   "Anotado, carimbado e preso na geladeira.",
+   "Valeu, amiguinho. De volta pra sua mesinha.",
+   "Isso sim é um relatório digno de adesivo.",
+   "Entendido. A torre cresce mais um bloco.",
+   "Excelente. Estrelinha dourada concedida.",
+   "Relatório recebido. Lanchinho extra pra você.",
+   "Claro, curto e verdadeiro. Do jeito que eu gosto.",
+   "Mais um feito. Bem jogado."
+  ],
+  "tr": [
+   "Güzel iş. Doğruca oyuncak sandığına!",
+   "Alındı. Pastel boya ve başarı kokuyor.",
+   "Okuyacağım. Tek tek, token token.",
+   "Güzel rapor. Harika yıldız.",
+   "Not edildi, damgalandı, buzdolabına asıldı.",
+   "Sağ ol, oyun arkadaşım. Masana dön.",
+   "İşte çıkartmayı hak eden bir rapor.",
+   "Tamamdır. Kule bir blok daha yükseldi.",
+   "Mükemmel. Altın yıldız verildi.",
+   "Rapor alındı. Sana ekstra atıştırma vakti.",
+   "Net, kısa ve doğru. En sevdiğim tür.",
+   "Bir tane daha bitti. İyi oynadın."
+  ],
+  "zh-CN": [
+   "干得好。收进玩具箱。",
+   "收到。有蜡笔和成功的味道。",
+   "我会看的。每一个token都看。",
+   "报告不错。星星很棒。",
+   "已阅，盖章，贴冰箱。",
+   "谢啦，小伙伴。回座位吧。",
+   "这份报告值一张贴纸。",
+   "收到。塔又高了一块。",
+   "太棒了。授予金星一颗。",
+   "报告收下。多给你一段零食时间。",
+   "清楚、简短、真实。我最爱这种。",
+   "又完成一个。玩得漂亮。"
+  ]
+ },
+ "oneOnOne": {
+  "en": [
+   "A private word at the tea table.",
+   "Tea party meeting. Very official.",
+   "Quiet talk with the human.",
+   "In a meeting. The teapot is taking notes.",
+   "One on one. Two if you count the teapot.",
+   "Getting new plans. Hold my crayon.",
+   "Hush, this is a planning playdate.",
+   "Just us and the tiny teacups.",
+   "Debriefing. Mostly nodding wisely.",
+   "Taking careful notes on the plan.",
+   "Pinky up. This is a serious chat.",
+   "Listening. Every word, no skimming."
+  ],
+  "ar": [
+   "كلمة على انفراد عند طاولة الشاي.",
+   "اجتماع في حفلة شاي. رسمي جدًا.",
+   "حديث هادئ مع الإنسان.",
+   "في اجتماع. وإبريق الشاي يدوّن الملاحظات.",
+   "اجتماع ثنائي. ثلاثي إن حسبنا الإبريق.",
+   "خطط جديدة قادمة. قلم الشمع في يدي.",
+   "صه، هذا موعد لعب للتخطيط.",
+   "نحن فقط والفناجين الصغيرة.",
+   "جلسة مراجعة. أومئ برأسي بحكمة غالبًا.",
+   "أدوّن الخطة بعناية.",
+   "الخنصر مرفوع. هذا حديث جاد.",
+   "أصغي. كل كلمة، بلا تخطٍّ."
+  ],
+  "de": [
+   "Ein Wort unter vier Augen am Teetisch.",
+   "Meeting beim Teekränzchen. Sehr offiziell.",
+   "Leises Gespräch mit dem Menschen.",
+   "Im Meeting. Die Teekanne schreibt mit.",
+   "Zu zweit. Mit der Teekanne zu dritt.",
+   "Neue Pläne kommen. Halt mal meinen Stift.",
+   "Psst, wir spielen gerade Planung.",
+   "Nur wir und die winzigen Teetassen.",
+   "Nachbesprechung. Vor allem weise nicken.",
+   "Schreibe den Plan sorgfältig mit.",
+   "Kleiner Finger hoch. Das hier ist ernst.",
+   "Höre zu. Jedes Wort, nichts überfliegen."
+  ],
+  "es": [
+   "Unas palabras en privado en la mesita de té.",
+   "Reunión en la fiesta del té. Muy oficial.",
+   "Charla tranquila con el humano.",
+   "En reunión. La tetera toma notas.",
+   "Reunión a dos. A tres, si cuentas la tetera.",
+   "Recibo planes nuevos. Sostén mi crayón.",
+   "Shh, estamos jugando a planificar.",
+   "Solo nosotros y las tacitas.",
+   "Haciendo balance. Sobre todo, asintiendo sabiamente.",
+   "Tomando notas del plan con cuidado.",
+   "Meñique arriba. Esta charla es seria.",
+   "Escucho. Cada palabra, sin saltarme nada."
+  ],
+  "fr": [
+   "Un mot en privé autour de la dînette.",
+   "Réunion dînette. Très officielle.",
+   "Petite discussion avec l'humain.",
+   "En réunion. La théière prend des notes.",
+   "Juste nous deux. Trois avec la théière.",
+   "Nouveaux plans en vue. Tiens mon crayon.",
+   "Chut, c'est une récré de planification.",
+   "Rien que nous et les toutes petites tasses.",
+   "Débrief. Je hoche la tête d'un air sage.",
+   "Je note le plan avec soin.",
+   "Petit doigt levé. C'est sérieux.",
+   "J'écoute. Chaque mot, sans survoler."
+  ],
+  "it": [
+   "Una parola in privato al tavolino del tè.",
+   "Riunione al tè delle bambole. Molto ufficiale.",
+   "Chiacchierata tranquilla con l'umano.",
+   "In riunione. La teiera prende appunti.",
+   "A tu per tu. In tre, se conti la teiera.",
+   "Arrivano piani nuovi. Tienimi il pastello.",
+   "Zitti, stiamo giocando a pianificare.",
+   "Solo noi e le tazzine minuscole.",
+   "Resoconto. Soprattutto annuire con saggezza.",
+   "Prendo appunti con cura sul piano.",
+   "Mignolo alzato. È una chiacchierata seria.",
+   "Ascolto. Ogni parola, senza saltare niente."
+  ],
+  "ja": [
+   "お茶会テーブルで、ちょっと内緒話。",
+   "お茶会ミーティング。超正式。",
+   "人間さんと静かにお話し中。",
+   "会議中。議事録はティーポット担当。",
+   "一対一。ティーポットを数えたら一対二。",
+   "新しい作戦を聞いてる。クレヨン持ってて。",
+   "しーっ。いまは作戦会議ごっこ中。",
+   "わたしたちと、小さなティーカップだけ。",
+   "振り返り中。主に賢そうにうなずく係。",
+   "計画をていねいにメモ中。",
+   "小指を立てて。これは真面目な話。",
+   "聞いてます。一言も飛ばさずに。"
+  ],
+  "ko": [
+   "찻상에서 둘만의 이야기.",
+   "티 파티 회의. 아주 공식적.",
+   "사람이랑 조용히 이야기 중.",
+   "회의 중. 찻주전자가 받아 적는 중.",
+   "일대일. 찻주전자까지 치면 일대이.",
+   "새 계획 받는 중. 크레용 좀 들고 있어.",
+   "쉿, 계획 세우는 놀이 시간이야.",
+   "우리랑 작은 찻잔들뿐.",
+   "보고 듣는 중. 주로 끄덕끄덕.",
+   "계획을 꼼꼼히 받아 적는 중.",
+   "새끼손가락 세우고. 진지한 대화야.",
+   "듣는 중. 한 마디도 안 건너뛰어."
+  ],
+  "pt-BR": [
+   "Uma palavrinha em particular na mesinha de chá.",
+   "Reunião no chazinho. Muito oficial.",
+   "Papo tranquilo com o humano.",
+   "Em reunião. O bule está anotando.",
+   "Reunião a dois. A três, contando o bule.",
+   "Pegando planos novos. Segura meu giz de cera.",
+   "Psiu, isso aqui é brincadeira de planejar.",
+   "Só nós e as xícaras de brinquedo.",
+   "Fazendo balanço. Mais concordando com cara de sábio.",
+   "Anotando o plano com capricho.",
+   "Mindinho em pé. A conversa é séria.",
+   "Ouvindo. Cada palavra, sem pular nada."
+  ],
+  "tr": [
+   "Çay masasında baş başa bir laf.",
+   "Çay partisi toplantısı. Çok resmi.",
+   "İnsanla sessiz sohbet.",
+   "Toplantıdayım. Notları çaydanlık tutuyor.",
+   "Birebir. Demliği de sayarsan birebirebir.",
+   "Yeni planlar alıyorum. Boyamı tut.",
+   "Şşş, bu bir planlama oyunu.",
+   "Bir biz varız, bir de minik fincanlar.",
+   "Değerlendirme. Çoğunlukla bilgece başımı sallıyorum.",
+   "Plana dair dikkatle not alıyorum.",
+   "Serçe parmak havada. Ciddi bir sohbet bu.",
+   "Dinliyorum. Her kelimeyi, atlamadan."
+  ],
+  "zh-CN": [
+   "在茶桌边说几句悄悄话。",
+   "茶话会会议。非常正式。",
+   "和人类安静地聊聊。",
+   "开会中。茶壶负责记笔记。",
+   "一对一。算上茶壶就是一对二。",
+   "领新计划中。帮我拿下蜡笔。",
+   "嘘，这是做计划的玩耍时间。",
+   "只有我们和小小的茶杯。",
+   "复盘中。主要负责睿智地点头。",
+   "认真记下计划。",
+   "翘起小拇指。这是严肃谈话。",
+   "在听。每个字都听，不跳读。"
+  ]
+ },
+ "fourthWall": {
+  "en": [
+   "Freeze! The human is watching.",
+   "{name} is looking. Everyone go floppy.",
+   "If you can read this bubble, hi!",
+   "Psst, {name}. The tea here is great.",
+   "Someone's watching. Look productive.",
+   "Hello, {name}. We're definitely working.",
+   "The human zoomed in. Act like a toy.",
+   "{name}, blink twice if you want a dance.",
+   "We know you can see us. We like it.",
+   "Quick, everyone look busy!",
+   "Is {name} watching? Tidy something.",
+   "This bubble is for you. Yes, you.",
+   "Don't tell the kid we can talk."
+  ],
+  "ar": [
+   "تجمّدوا! الإنسان يراقبنا.",
+   "عينا {name} علينا. ارتخوا كدمى القماش!",
+   "إلى من يقرأ هذه الفقاعة: مرحبًا!",
+   "بسس يا {name}، الشاي هنا رائع.",
+   "أحدهم يراقبنا. تظاهروا بالإنتاجية.",
+   "مرحبًا يا {name}. نحن نعمل، بالتأكيد.",
+   "الإنسان قرّب الصورة. تصرفوا كألعاب!",
+   "يا {name}، رمشتان منك ونرقص لأجلك.",
+   "نعلم أن عيونك علينا. ويعجبنا ذلك.",
+   "بسرعة، تظاهروا جميعًا بالانشغال!",
+   "هل {name} معنا الآن؟ رتّبوا أي شيء!",
+   "هذه الفقاعة لك. نعم، لك أنت.",
+   "سرّ بيننا: الطفل لا يعلم أننا نتكلم."
+  ],
+  "de": [
+   "Keiner bewegt sich! Der Mensch schaut zu.",
+   "{name} schaut her. Alle ganz schlaff!",
+   "Wenn du diese Blase lesen kannst: Hallo!",
+   "Psst, {name}. Der Tee hier ist super.",
+   "Da guckt wer. Fleißig aussehen!",
+   "Hallo, {name}. Wir arbeiten. Ganz bestimmt.",
+   "Der Mensch zoomt ran. Spielt Spielzeug!",
+   "{name}, zweimal blinzeln, wenn du einen Tanz willst.",
+   "Wir wissen, dass du uns siehst. Gefällt uns.",
+   "Schnell, alle schwer beschäftigt tun!",
+   "Schaut {name} zu? Räumt was auf!",
+   "Diese Blase ist für dich. Ja, genau dich.",
+   "Verrat dem Kind nicht, dass wir reden können."
+  ],
+  "es": [
+   "¡Estatuas! El humano está mirando.",
+   "{name} está mirando. ¡Modo muñeco de trapo!",
+   "Si puedes leer este globito, ¡hola!",
+   "Psst, {name}. El té de aquí es buenísimo.",
+   "Nos están mirando. Cara de productivos.",
+   "Hola, {name}. Estamos trabajando, de verdad.",
+   "El humano hizo zoom. Actúen como juguetes.",
+   "{name}, parpadea dos veces si quieres un baile.",
+   "Sabemos que nos ves. Nos encanta.",
+   "¡Rápido, todos a parecer ocupados!",
+   "¿{name} está mirando? Ordenen algo.",
+   "Este globito es para ti. Sí, tú.",
+   "No le digas al niño que hablamos."
+  ],
+  "fr": [
+   "On ne bouge plus ! L'humain regarde.",
+   "{name} regarde. Tous en mode poupée de chiffon !",
+   "Si tu lis cette bulle : coucou !",
+   "Psst, {name}. Le thé est super, ici.",
+   "Quelqu'un regarde. Ayez l'air productifs.",
+   "Bonjour, {name}. On travaille, évidemment.",
+   "L'humain a zoomé. Jouez les jouets !",
+   "{name}, cligne deux fois des yeux pour une danse.",
+   "On sait que tu nous vois. Ça nous plaît.",
+   "Vite, ayez tous l'air occupés !",
+   "{name} regarde ? Rangez quelque chose.",
+   "Cette bulle est pour toi. Oui, toi.",
+   "Ne dis pas à l'enfant qu'on parle."
+  ],
+  "it": [
+   "Un, due, tre, stella! L'umano ci guarda.",
+   "{name} guarda. Tutti molli come pupazzi!",
+   "Se leggi questa nuvoletta, ciao!",
+   "Psst, {name}. Il tè qui è ottimo.",
+   "Qualcuno ci guarda. Fate i produttivi.",
+   "Ciao, {name}. Stiamo lavorando, giuro.",
+   "L'umano ha zoomato. Fate i giocattoli.",
+   "{name}, sbatti gli occhi due volte se vuoi un balletto.",
+   "Sappiamo che ci vedi. Ci piace.",
+   "Presto, tutti a fare finta di lavorare!",
+   "{name} guarda? Mettete in ordine qualcosa.",
+   "Questa nuvoletta è per te. Sì, proprio te.",
+   "Non dite al bimbo che sappiamo parlare."
+  ],
+  "ja": [
+   "だるまさんがころんだ！人間が見てるよ。",
+   "{name}さんが見てる。みんな、くたっとして。",
+   "このふきだしが読めてる？こんにちは！",
+   "ねえ{name}さん。ここのお茶、おいしいよ。",
+   "だれか見てる。仕事してるフリして。",
+   "こんにちは、{name}さん。ちゃんと働いてますよ。",
+   "人間がズームした。おもちゃのフリして。",
+   "{name}さん、ダンスが見たいなら2回まばたきして。",
+   "見えてるの知ってるよ。うれしいな。",
+   "急いで、みんな忙しいフリ！",
+   "{name}さん見てる？なにか片づけて。",
+   "このふきだしはあなた宛て。そう、あなた。",
+   "しゃべれること、あの子には内緒ね。"
+  ],
+  "ko": [
+   "얼음! 사람이 보고 있어.",
+   "{name}님이 보고 있어. 다들 축 늘어져!",
+   "이 말풍선이 보인다면, 안녕하세요!",
+   "저기요, {name}님. 여기 차 맛집이에요.",
+   "누가 보고 있어. 바쁜 척해.",
+   "안녕하세요, {name}님. 저희 진짜 일하는 중이에요.",
+   "사람이 확대했어. 장난감인 척해!",
+   "{name}님, 춤 보고 싶으면 눈 두 번 깜빡해요.",
+   "보고 계신 거 다 알아요. 좋아요.",
+   "빨리, 다들 바쁜 척!",
+   "{name}님 보고 계셔? 뭐라도 정리해!",
+   "이 말풍선은 거기 보는 분께. 네, 그쪽이요.",
+   "우리가 말하는 거 아이한테는 비밀이야."
+  ],
+  "pt-BR": [
+   "Estátua! O humano está olhando.",
+   "{name} está olhando. Todo mundo molenga!",
+   "Se você consegue ler este balão, oi!",
+   "Psiu, {name}. O chá daqui é ótimo.",
+   "Tem alguém olhando. Cara de produtivo.",
+   "Oi, {name}. Com certeza estamos trabalhando.",
+   "O humano deu zoom. Finjam que são brinquedos.",
+   "{name}, pisca duas vezes se quiser uma dancinha.",
+   "A gente sabe que você está vendo. E a gente curte.",
+   "Rápido, todo mundo fingindo que está ocupado!",
+   "{name} está olhando? Arruma alguma coisa.",
+   "Este balão é pra você. É, você.",
+   "Não conta pra criança que a gente fala."
+  ],
+  "tr": [
+   "Heykel! İnsan bizi izliyor.",
+   "{name} bakıyor. Herkes bez bebek gibi yığılsın!",
+   "Bu balonu okuyabiliyorsan, merhaba!",
+   "Pşşt, {name}. Buranın çayı harika.",
+   "Biri izliyor. Çalışkan görünün.",
+   "Merhaba {name}. Kesinlikle çalışıyoruz.",
+   "İnsan yakınlaştırdı. Oyuncak gibi davranın.",
+   "{name}, dans istersen iki kez göz kırp.",
+   "Bizi gördüğünü biliyoruz. Hoşumuza gidiyor.",
+   "Çabuk, herkes meşgul görünsün!",
+   "{name} izliyor mu? Bir şeyleri toplayın.",
+   "Bu balon senin için. Evet, sen.",
+   "Konuşabildiğimizi çocuğa söyleme."
+  ],
+  "zh-CN": [
+   "一二三，木头人！人类在看。",
+   "{name}在看。大家快软趴趴地躺平。",
+   "能看到这个气泡的话，嗨！",
+   "嘘，{name}。这儿的茶可好喝了。",
+   "有人在看。装出很勤快的样子。",
+   "你好，{name}。我们绝对在干活。",
+   "人类放大了画面。快装成玩具。",
+   "{name}，想看跳舞就眨两下眼。",
+   "我们知道你看得见。我们挺喜欢。",
+   "快，大家装忙！",
+   "{name}在看吗？赶紧收拾点什么。",
+   "这个气泡是给你的。对，就是你。",
+   "别告诉小主人我们会说话。"
+  ]
+ },
+ "chat": {
+  "en": [
+   "Hey, playmate!",
+   "Fancy meeting you on this rug.",
+   "How's your task? Mine's snapping together.",
+   "Pull up a block, friend.",
+   "Heard any good knock knock jokes?",
+   "What's the news from the toy box?",
+   "You look like you need a juice box.",
+   "Break time, playmate. Boss's orders.",
+   "Tell me everything. Briefly. Tokens.",
+   "Nice rug. Nicer company.",
+   "Long time no play!",
+   "Want to race toy cars after this?"
+  ],
+  "ar": [
+   "مرحبًا يا رفيق اللعب!",
+   "يا لها من صدفة أن نلتقي على هذه السجادة.",
+   "كيف مهمتك؟ مهمتي تتركب بسلاسة.",
+   "تفضل، خذ مكعبًا واجلس يا صديقي.",
+   "سمعت نكتة حلوة مؤخرًا؟",
+   "ما أخبار صندوق الألعاب؟",
+   "يبدو أنك تحتاج علبة عصير.",
+   "استراحة يا رفيق. أوامر المدير.",
+   "احكِ لي كل شيء. باختصار. التوكنات غالية.",
+   "سجادة جميلة. وصحبة أجمل.",
+   "لم نلعب معًا منذ زمن!",
+   "نتسابق بالسيارات الصغيرة بعد هذا؟"
+  ],
+  "de": [
+   "Hallo, Spielkamerad!",
+   "Na so was, dich auf diesem Teppich zu treffen.",
+   "Wie läuft deine Aufgabe? Meine rastet gerade ein.",
+   "Nimm dir einen Klotz und setz dich.",
+   "Kennst du gute Witze? Klopf, klopf!",
+   "Was gibt's Neues aus der Spielzeugkiste?",
+   "Du siehst aus, als bräuchtest du ein Saftpäckchen.",
+   "Pause, Spielkamerad. Befehl vom Chef.",
+   "Erzähl mir alles. Kurz. Tokens.",
+   "Schöner Teppich. Noch schönere Gesellschaft.",
+   "Lange nicht gesehen! Äh, gespielt!",
+   "Danach ein Rennen mit Spielzeugautos?"
+  ],
+  "es": [
+   "¡Hola, compañero de juegos!",
+   "Qué casualidad verte en esta alfombra.",
+   "¿Cómo va tu tarea? La mía ya va encajando.",
+   "Siéntate en un bloque, amigo.",
+   "¿Sabes algún chiste bueno? O malo, da igual.",
+   "¿Qué se cuenta en el baúl de juguetes?",
+   "Tienes cara de necesitar un juguito.",
+   "Hora del recreo, amiguito. Órdenes del jefe.",
+   "Cuéntamelo todo. En corto. Tokens.",
+   "Linda alfombra. Mejor compañía.",
+   "¡Cuánto tiempo sin jugar juntos!",
+   "¿Después hacemos una carrera de cochecitos?"
+  ],
+  "fr": [
+   "Salut, copain !",
+   "Quelle surprise de te croiser sur ce tapis.",
+   "Ta tâche avance ? La mienne s'emboîte bien.",
+   "Viens t'asseoir sur un bloc, l'ami.",
+   "Tu connais une bonne blague toc toc ?",
+   "Quoi de neuf dans le coffre à jouets ?",
+   "Tu as l'air d'avoir besoin d'une brique de jus.",
+   "Pause, copain. Ordre du chef.",
+   "Raconte tout. En bref. Tokens obligent.",
+   "Joli tapis. Compagnie encore plus jolie.",
+   "Ça fait longtemps qu'on n'a pas joué !",
+   "Une course de petites voitures après ?"
+  ],
+  "it": [
+   "Ehi, compagno di giochi!",
+   "Che sorpresa trovarti su questo tappeto.",
+   "Come va il tuo compito? Il mio si sta incastrando.",
+   "Prendi un cubetto e siediti, amico.",
+   "Sai qualche barzelletta del toc toc?",
+   "Che si dice nella cesta dei giochi?",
+   "Hai la faccia di uno che ha bisogno di un succhino.",
+   "Pausa, compagno. Ordini del capo.",
+   "Raccontami tutto. In breve. Token.",
+   "Bel tappeto. Compagnia ancora più bella.",
+   "Era una vita che non giocavamo!",
+   "Una gara di macchinine dopo?"
+  ],
+  "ja": [
+   "やあ、おともだち！",
+   "こんなラグの上で会うなんて奇遇だね。",
+   "タスクどう？こっちはカチッとはまってきた。",
+   "積み木にでも座ってよ。",
+   "なにかおもしろいダジャレ知らない？",
+   "おもちゃ箱でなにかニュースある？",
+   "パックジュースが必要な顔してるよ。",
+   "休憩しよ、おともだち。ボスの命令。",
+   "全部話して。手短に。トークンがもったいない。",
+   "いいラグ。もっといい仲間。",
+   "ひさしぶり！ずっと遊べてなかったね。",
+   "これ終わったらミニカーで競争しない？"
+  ],
+  "ko": [
+   "안녕, 친구!",
+   "이 카펫에서 만나다니, 반갑다!",
+   "네 작업은 어때? 내 건 딸깍딸깍 맞춰지는 중.",
+   "블록 하나 끌어다 앉아, 친구.",
+   "재밌는 아재 개그 들은 거 있어?",
+   "장난감 상자 소식 있어?",
+   "주스 한 팩 필요해 보이는데.",
+   "쉬는 시간이야, 친구. 대장 명령.",
+   "다 말해 줘. 짧게. 토큰 아껴야지.",
+   "카펫도 좋고 친구는 더 좋고.",
+   "이게 얼마 만의 놀이야!",
+   "이거 끝나고 장난감 자동차 경주 할래?"
+  ],
+  "pt-BR": [
+   "Oi, amiguinho!",
+   "Que coincidência te ver neste tapete.",
+   "E a sua tarefa? A minha está se encaixando.",
+   "Puxa um bloquinho e senta aí, amigo.",
+   "Sabe alguma piada boa? Pode ser de tiozão.",
+   "Quais as novidades do baú de brinquedos?",
+   "Você está com cara de quem precisa de um suquinho.",
+   "Hora do recreio, amiguinho. Ordens do chefe.",
+   "Me conta tudo. Resumido. Tokens.",
+   "Belo tapete. Companhia melhor ainda.",
+   "Quanto tempo sem brincar juntos!",
+   "Depois bora apostar corrida de carrinho?"
+  ],
+  "tr": [
+   "Selam, oyun arkadaşım!",
+   "Seni bu halıda görmek ne güzel.",
+   "Görevin nasıl? Benimki tık tık oturuyor.",
+   "Bir blok çek otur, dostum.",
+   "Güzel bir tık tık şakası duydun mu?",
+   "Oyuncak sandığından ne haber?",
+   "Bir kutu meyve suyuna ihtiyacın var gibi.",
+   "Mola vakti, arkadaşım. Patron emri.",
+   "Her şeyi anlat. Kısaca. Token pahalı.",
+   "Güzel halı. Daha güzel arkadaş.",
+   "Oynamayalı çok oldu!",
+   "Bu bitince oyuncak araba yarışı yapalım mı?"
+  ],
+  "zh-CN": [
+   "嘿，小伙伴！",
+   "真巧，在这块地毯上碰见你。",
+   "任务咋样？我这边咔哒咔哒拼上了。",
+   "拉块积木坐吧，朋友。",
+   "听过什么好笑的冷笑话吗？",
+   "玩具箱里有啥新闻？",
+   "你看起来需要一盒果汁。",
+   "休息时间，小伙伴。老板说的。",
+   "全告诉我。简短点。token要省着用。",
+   "地毯不错。陪伴更好。",
+   "好久没一起玩啦！",
+   "忙完要不要比赛玩具车？"
+  ]
+ },
+ "coffee": {
+  "en": [
+   "Tea in a tiny cup. Pinky up.",
+   "Hot cocoa. Marshmallows mandatory.",
+   "One sip and I'm wound up again.",
+   "Pretend tea. Real refreshment.",
+   "This tea is made of imagination.",
+   "Refuelling. Tokens taste better after.",
+   "Sip. Ahh. Back to stacking bugs.",
+   "Snack bar brew. Strong enough to bounce.",
+   "The cup is plastic. The vibe is fancy.",
+   "Who drank the last of the cocoa?",
+   "Warm cup, cold batteries, happy toy.",
+   "Tea break, also known as a tea party."
+  ],
+  "ar": [
+   "شاي في فنجان صغير. والخنصر مرفوع.",
+   "كاكاو ساخن. والمارشميلو إلزامي.",
+   "رشفة واحدة وزنبركي مشدود من جديد.",
+   "شاي وهمي. وانتعاش حقيقي.",
+   "هذا الشاي مصنوع من الخيال.",
+   "أتزود بالوقود. التوكنات أطيب بعدها.",
+   "رشفة. آه. عودة إلى رصّ الأخطاء.",
+   "مشروب ركن الوجبات. قوي لدرجة أني أقفز.",
+   "الفنجان بلاستيكي. والأجواء راقية.",
+   "من شرب آخر الكاكاو؟",
+   "فنجان دافئ، بطاريات باردة، لعبة سعيدة.",
+   "استراحة شاي، أو كما نسميها: حفلة شاي."
+  ],
+  "de": [
+   "Tee im Puppentässchen. Kleiner Finger hoch.",
+   "Heißer Kakao. Marshmallows sind Pflicht.",
+   "Ein Schluck und ich bin wieder aufgezogen.",
+   "Tee nur gespielt. Erfrischung echt.",
+   "Dieser Tee ist aus Fantasie gemacht.",
+   "Auftanken. Danach schmecken Tokens besser.",
+   "Schlürf. Ahh. Und weiter Bugs stapeln.",
+   "Aus der Puppenküche. So stark, dass man hüpft.",
+   "Die Tasse ist Plastik. Der Stil ist vornehm.",
+   "Wer hat den letzten Kakao getrunken?",
+   "Warme Tasse, kalte Batterien, frohes Spielzeug.",
+   "Teepause, auch bekannt als Teekränzchen."
+  ],
+  "es": [
+   "Té en tacita. Meñique arriba.",
+   "Chocolate caliente. Malvaviscos obligatorios.",
+   "Un sorbo y ya tengo cuerda otra vez.",
+   "Té de mentira. Descanso de verdad.",
+   "Este té está hecho de imaginación.",
+   "Recargando. Los tokens saben mejor después.",
+   "Sorbo. Ahh. De vuelta a cazar bugs.",
+   "Café de la merienda. Tan cargado que rebotas.",
+   "La taza es de plástico. El ambiente, de lujo.",
+   "¿Quién se tomó lo último del chocolate?",
+   "Taza caliente, pilas frías, juguete feliz.",
+   "Pausa para el té, o sea, fiesta del té."
+  ],
+  "fr": [
+   "Thé dans une mini tasse. Petit doigt levé.",
+   "Chocolat chaud. Guimauves obligatoires.",
+   "Une gorgée et je suis remonté à bloc.",
+   "Thé pour de faux. Réconfort pour de vrai.",
+   "Ce thé est fait d'imagination.",
+   "Je fais le plein. Les tokens ont meilleur goût après.",
+   "Gorgée. Ahh. Je retourne empiler des bugs.",
+   "Thé de la dînette. Assez fort pour rebondir.",
+   "La tasse est en plastique. L'ambiance est chic.",
+   "Qui a fini le chocolat chaud ?",
+   "Tasse chaude, piles froides, jouet heureux.",
+   "Pause thé, aussi appelée dînette."
+  ],
+  "it": [
+   "Tè in una tazzina. Mignolo alzato.",
+   "Cioccolata calda. Marshmallow obbligatori.",
+   "Un sorso e sono di nuovo carico.",
+   "Tè per finta, ristoro vero.",
+   "Questo tè è fatto di fantasia.",
+   "Faccio il pieno. Dopo, i token sono più buoni.",
+   "Sorso. Ahh. Torno a impilare bug.",
+   "Tisana della cucinetta. Così forte che rimbalzo.",
+   "La tazza è di plastica. L'atmosfera è chic.",
+   "Chi ha finito la cioccolata?",
+   "Tazza calda, pile fredde, giocattolo felice.",
+   "Pausa tè, detta anche tè delle bambole."
+  ],
+  "ja": [
+   "ちっちゃいカップで紅茶。小指は立てて。",
+   "ホットココア。マシュマロは必須。",
+   "ひとくち飲めば、ゼンマイ巻き直し。",
+   "ごっこのお茶。でも元気は本物。",
+   "このお茶、成分は想像力100%。",
+   "給油中。このあとのトークンは格別。",
+   "ずずっ。ふう。バグの山に戻るか。",
+   "おやつコーナーの一杯。はねるほど濃い。",
+   "カップはプラスチック。気分は高級。",
+   "ココアの最後の一杯、飲んだのだれ？",
+   "温かいカップ、冷えた電池、ごきげんなおもちゃ。",
+   "お茶休憩。別名、お茶会。"
+  ],
+  "ko": [
+   "작은 잔에 차 한 잔. 새끼손가락 들고.",
+   "핫초코. 마시멜로는 필수.",
+   "한 모금이면 태엽 다시 감김.",
+   "가짜 차. 진짜 상쾌함.",
+   "이 차는 상상으로 만들었어.",
+   "충전 중. 마시고 나면 토큰도 더 맛있어.",
+   "홀짝. 캬. 다시 버그 잡으러 가자.",
+   "간식 코너표 음료. 통통 튈 만큼 진해.",
+   "잔은 플라스틱. 분위기는 고급.",
+   "핫초코 마지막 한 모금 누가 마셨어?",
+   "따뜻한 잔, 차가운 배터리, 행복한 장난감.",
+   "티타임. 다른 말로 티 파티."
+  ],
+  "pt-BR": [
+   "Chá em xícara de boneca. Mindinho em pé.",
+   "Chocolate quente. Marshmallow obrigatório.",
+   "Um gole e estou com corda de novo.",
+   "Chá de faz de conta. Pausa de verdade.",
+   "Esse chá é feito de imaginação.",
+   "Reabastecendo. Os tokens ficam mais gostosos depois.",
+   "Gole. Ahh. De volta a caçar bugs.",
+   "Café da cantina. Tão forte que dá pra quicar.",
+   "A xícara é de plástico. A vibe é chique.",
+   "Quem tomou o resto do chocolate?",
+   "Xícara quente, pilhas frias, brinquedo feliz.",
+   "Pausa pro chá, também conhecida como festa do chá."
+  ],
+  "tr": [
+   "Minik fincanda çay. Serçe parmak havada.",
+   "Sıcak kakao. Marşmelov şart.",
+   "Bir yudum ve yeniden kuruldum.",
+   "Hayali çay. Gerçek ferahlık.",
+   "Bu çay hayal gücünden yapıldı.",
+   "Yakıt ikmali. Sonra token bile tatlı gelir.",
+   "Bir yudum. Oh be. Hata avına dönüş.",
+   "Kantin demlemesi. Zıplatacak kadar sert.",
+   "Fincan plastik. Hava ise çok şık.",
+   "Kakaonun son yudumunu kim içti?",
+   "Sıcak fincan, soğuk pil, mutlu oyuncak.",
+   "Çay molası, diğer adıyla çay partisi."
+  ],
+  "zh-CN": [
+   "小杯子喝茶。小拇指翘起来。",
+   "热可可。棉花糖必须有。",
+   "喝一口，发条又上满了。",
+   "假装的茶，真实的提神。",
+   "这茶是用想象力泡的。",
+   "补充能量中。补完token都更香了。",
+   "嘬一口。哈。回去接着摞bug。",
+   "零食吧特调。浓到能弹起来。",
+   "杯子是塑料的。氛围是高级的。",
+   "最后一点可可谁喝了？",
+   "热杯子，凉电池，开心的玩具。",
+   "茶歇，又名茶话会。"
+  ]
+ },
+ "plant": {
+  "en": [
+   "Watering the plastic trees. Believe.",
+   "Grow, little tree. The rug believes in you.",
+   "A splash for the play mat forest.",
+   "These trees never grow. I keep trying.",
+   "Talking to the tree. It listens well.",
+   "Gardening on a rug. Ambitious, I know.",
+   "Plastic leaves up! It's happy, I think.",
+   "One splash. It's a delicate tree.",
+   "Keeping the green alive on the rug.",
+   "This tree has been here since day one.",
+   "Tree's thriving. Unlike my last prompt.",
+   "Pretend water for a pretend forest."
+  ],
+  "ar": [
+   "أسقي الأشجار البلاستيكية. بإيمان.",
+   "انمي يا شجرتي الصغيرة. السجادة تؤمن بك.",
+   "رشة ماء لغابة سجادة اللعب.",
+   "هذه الأشجار لا تنمو أبدًا. وما زلت أحاول.",
+   "أكلّم الشجرة. إنها مستمعة جيدة.",
+   "زراعة على سجادة. طموح، أعرف.",
+   "الأوراق البلاستيكية منتصبة! سعيدة، أظن.",
+   "رشة واحدة. إنها شجرة رقيقة.",
+   "أحافظ على الخضرة فوق السجادة.",
+   "هذه الشجرة هنا منذ اليوم الأول.",
+   "الشجرة مزدهرة. على عكس أمري الأخير.",
+   "ماء وهمي لغابة وهمية."
+  ],
+  "de": [
+   "Gieße die Plastikbäume. Aus Prinzip.",
+   "Wachs, kleiner Baum. Der Teppich glaubt an dich.",
+   "Ein Spritzer für den Spielteppichwald.",
+   "Die Bäume wachsen nie. Ich geb nicht auf.",
+   "Rede mit dem Baum. Er hört gut zu.",
+   "Gärtnern auf dem Teppich. Ehrgeizig, ich weiß.",
+   "Plastikblätter hoch! Er freut sich, glaub ich.",
+   "Nur ein Spritzer. Ist ein zarter Baum.",
+   "Halte das Grün auf dem Teppich am Leben.",
+   "Der Baum ist seit dem ersten Tag hier.",
+   "Der Baum gedeiht. Anders als mein letzter Prompt.",
+   "Spielwasser für einen Spielwald."
+  ],
+  "es": [
+   "Riego los árboles de plástico. Hay que tener fe.",
+   "Crece, arbolito. La alfombra cree en ti.",
+   "Un chorrito para el bosque de la alfombra.",
+   "Estos árboles nunca crecen. Yo sigo intentando.",
+   "Le hablo al árbol. Sabe escuchar.",
+   "Jardinería sobre una alfombra. Ambicioso, lo sé.",
+   "¡Hojas de plástico arriba! Está feliz, creo.",
+   "Un chorrito. Es un árbol delicado.",
+   "Mantengo vivo el verde de la alfombra.",
+   "Este árbol está aquí desde el primer día.",
+   "El árbol va de maravilla. Mi último prompt, no.",
+   "Agua de mentira para un bosque de mentira."
+  ],
+  "fr": [
+   "J'arrose les arbres en plastique. Il faut y croire.",
+   "Pousse, petit arbre. Le tapis croit en toi.",
+   "Un peu d'eau pour la forêt du tapis de jeu.",
+   "Ces arbres ne poussent jamais. J'insiste.",
+   "Je parle à l'arbre. Il écoute bien.",
+   "Jardiner sur un tapis. Ambitieux, je sais.",
+   "Feuilles dressées ! Il est content, je crois.",
+   "Une goutte. C'est un arbre délicat.",
+   "Je garde le tapis bien vert.",
+   "Cet arbre est là depuis le premier jour.",
+   "L'arbre s'épanouit. Pas comme mon dernier prompt.",
+   "De l'eau pour de faux pour une forêt pour de faux."
+  ],
+  "it": [
+   "Annaffio gli alberi di plastica. Per principio.",
+   "Cresci, alberello. Il tappeto crede in te.",
+   "Uno spruzzo per la foresta del tappetino.",
+   "Questi alberi non crescono mai. Io insisto.",
+   "Parlo all'albero. Sa ascoltare.",
+   "Giardinaggio su un tappeto. Ambizioso, lo so.",
+   "Foglie di plastica su! È felice, credo.",
+   "Uno spruzzo solo. È un albero delicato.",
+   "Tengo vivo il verde sul tappeto.",
+   "Questo albero è qui dal primo giorno.",
+   "L'albero prospera. Il mio ultimo prompt no.",
+   "Acqua per finta per una foresta per finta."
+  ],
+  "ja": [
+   "プラスチックの木に水やり。信じる心で。",
+   "育て、小さな木。ラグも応援してるよ。",
+   "プレイマットの森に、ひと水。",
+   "この木はぜんぜん伸びない。でもあきらめない。",
+   "木とお話し中。聞き上手なんだ。",
+   "ラグの上でガーデニング。野心的でしょ。",
+   "プラスチックの葉がピン！喜んでる、たぶん。",
+   "水はひとしずく。繊細な木なので。",
+   "ラグの上の緑を守ってます。",
+   "この木、初日からずっとここにいる。",
+   "木はすくすく。さっきのプロンプトとは大違い。",
+   "ごっこの森に、ごっこの水。"
+  ],
+  "ko": [
+   "플라스틱 나무에 물 주는 중. 믿음으로.",
+   "자라라, 작은 나무야. 카펫이 널 믿어.",
+   "놀이매트 숲에 물 한 번 촥.",
+   "이 나무는 안 자라. 그래도 계속 해 봐.",
+   "나무랑 대화 중. 잘 들어 줘.",
+   "카펫 위 정원 가꾸기. 야심 차지?",
+   "플라스틱 잎 번쩍! 기분 좋은가 봐.",
+   "물 한 번만. 예민한 나무거든.",
+   "카펫 위 초록을 지키는 중.",
+   "이 나무는 첫날부터 여기 있었어.",
+   "나무는 쑥쑥. 내 지난 프롬프트와 달리.",
+   "가짜 숲엔 가짜 물."
+  ],
+  "pt-BR": [
+   "Regando as árvores de plástico. Tenha fé.",
+   "Cresce, arvorezinha. O tapete acredita em você.",
+   "Um pouquinho de água pra floresta do tapete.",
+   "Essas árvores nunca crescem. Eu continuo tentando.",
+   "Conversando com a árvore. Ela sabe ouvir.",
+   "Jardinagem num tapete. Ambicioso, eu sei.",
+   "Folhas de plástico pra cima! Acho que está feliz.",
+   "Só um pouquinho. É uma árvore delicada.",
+   "Mantendo o verde vivo no tapete.",
+   "Essa árvore está aqui desde o primeiro dia.",
+   "A árvore vai bem. Meu último prompt, nem tanto.",
+   "Água de faz de conta pra floresta de faz de conta."
+  ],
+  "tr": [
+   "Plastik ağaçları suluyorum. İnan.",
+   "Büyü, küçük ağaç. Halı sana inanıyor.",
+   "Oyun matı ormanına bir fışkırtma.",
+   "Bu ağaçlar hiç büyümez. Yine de denerim.",
+   "Ağaçla konuşuyorum. İyi dinler.",
+   "Halıda bahçıvanlık. Hırslı, biliyorum.",
+   "Plastik yapraklar havada! Mutlu galiba.",
+   "Bir fışkırtma yeter. Narin bir ağaç.",
+   "Halıdaki yeşili yaşatıyorum.",
+   "Bu ağaç ilk günden beri burada.",
+   "Ağaç coşuyor. Son komutumun aksine.",
+   "Hayali orman için hayali su."
+  ],
+  "zh-CN": [
+   "给塑料树浇水。要相信。",
+   "长吧，小树。地毯相信你。",
+   "给游戏垫森林洒点水。",
+   "这些树从来不长。我还在努力。",
+   "跟树说话。它很会倾听。",
+   "在地毯上搞园艺。有点野心，我知道。",
+   "塑料叶子支棱起来了！它开心了，应该。",
+   "就洒一下。这棵树很娇气。",
+   "守护地毯上的这片绿。",
+   "这棵树从第一天起就在这儿了。",
+   "树长得很好。不像我上一条提示词。",
+   "假装的水，浇假装的森林。"
+  ]
+ },
+ "read": {
+  "en": [
+   "Picture book. Mostly pictures. Love it.",
+   "Reading the manual. Batteries chapter.",
+   "Once upon a time, a bug was fixed.",
+   "This book has pop ups. Ow.",
+   "Reading ahead. Spoiler: a happy ending.",
+   "Learning a new word. Today's: refactor.",
+   "Studying. Big pages, big ideas.",
+   "Every page is a tiny context window.",
+   "The end. Wait, there's a sequel.",
+   "Reading so I don't hallucinate.",
+   "A good book and a quiet corner.",
+   "Bedtime story, at work. Shh."
+  ],
+  "ar": [
+   "كتاب مصوّر. صور في الغالب. أحبه.",
+   "أقرأ الدليل. فصل البطاريات.",
+   "كان يا ما كان، خطأ تم إصلاحه.",
+   "هذا الكتاب فيه صفحات منبثقة. آخ.",
+   "أقرأ مسبقًا. حرق للأحداث: النهاية سعيدة.",
+   "كلمة جديدة. كلمة اليوم: إعادة هيكلة.",
+   "أذاكر. صفحات كبيرة، أفكار كبيرة.",
+   "كل صفحة نافذة سياق صغيرة.",
+   "النهاية. لحظة، هناك جزء ثانٍ.",
+   "أقرأ كي لا أهلوس.",
+   "كتاب جيد وزاوية هادئة.",
+   "حكاية قبل النوم، في العمل. صه."
+  ],
+  "de": [
+   "Bilderbuch. Fast nur Bilder. Herrlich.",
+   "Lese die Anleitung. Kapitel Batterien.",
+   "Es war einmal ein Bug, der wurde behoben.",
+   "Das ist ein Aufklappbuch. Aua.",
+   "Blättere vor. Spoiler: Es geht gut aus.",
+   "Lerne ein neues Wort. Heute: Refactoring.",
+   "Lernen. Große Seiten, große Ideen.",
+   "Jede Seite ist ein winziges Kontextfenster.",
+   "Ende. Moment, es gibt eine Fortsetzung.",
+   "Ich lese, damit ich nicht halluziniere.",
+   "Ein gutes Buch und eine ruhige Ecke.",
+   "Gutenachtgeschichte bei der Arbeit. Pst."
+  ],
+  "es": [
+   "Libro ilustrado. Casi todo dibujos. Me encanta.",
+   "Leo el manual. Capítulo de las pilas.",
+   "Había una vez un bug que se arregló.",
+   "Este libro tiene dibujos que saltan. ¡Ay!",
+   "Leo por adelantado. Spoiler: final feliz.",
+   "Palabra nueva del día: refactorizar.",
+   "Estudiando. Páginas grandes, ideas grandes.",
+   "Cada página es una ventanita de contexto.",
+   "Fin. Espera, hay segunda parte.",
+   "Leo para no alucinar.",
+   "Un buen libro y un rincón tranquilo.",
+   "Cuento para dormir, en el trabajo. Shh."
+  ],
+  "fr": [
+   "Livre d'images. Surtout des images. J'adore.",
+   "Je lis le manuel. Chapitre piles.",
+   "Il était une fois un bug corrigé.",
+   "Un livre animé. Ça m'a sauté au nez. Aïe.",
+   "Je lis en avance. Spoiler : ça finit bien.",
+   "Un mot nouveau. Celui du jour : refactoriser.",
+   "J'étudie. Grandes pages, grandes idées.",
+   "Chaque page est une petite fenêtre de contexte.",
+   "Fin. Ah non, il y a une suite.",
+   "Je lis pour ne pas halluciner.",
+   "Un bon livre et un coin tranquille.",
+   "Histoire du soir, au boulot. Chut."
+  ],
+  "it": [
+   "Libro illustrato. Quasi solo figure. Lo adoro.",
+   "Leggo il manuale. Capitolo pile.",
+   "C'era una volta un bug che fu risolto.",
+   "Libro animato. Le figure saltano fuori. Ahi.",
+   "Leggo avanti. Spoiler: finisce bene.",
+   "Imparo una parola nuova. Oggi: refactoring.",
+   "Studio. Pagine grandi, idee grandi.",
+   "Ogni pagina è una minuscola finestra di contesto.",
+   "Fine. Aspetta, c'è il seguito.",
+   "Leggo così non ho allucinazioni.",
+   "Un bel libro e un angolino tranquillo.",
+   "Favola della buonanotte, al lavoro. Shh."
+  ],
+  "ja": [
+   "絵本。ほぼ絵。最高。",
+   "取扱説明書を読書中。電池の章。",
+   "むかしむかし、バグがなおりました。",
+   "飛び出す絵本だ。いてっ。",
+   "先読み中。ネタバレ：ハッピーエンド。",
+   "新しい言葉を勉強中。今日は「リファクタリング」。",
+   "お勉強中。大きなページに大きなアイデア。",
+   "ページはどれも小さなコンテキストウィンドウ。",
+   "おしまい。あれ、続編がある。",
+   "ハルシネーションしないように読書中。",
+   "いい本と、静かなすみっこ。",
+   "仕事中に、おやすみ前のお話。しーっ。"
+  ],
+  "ko": [
+   "그림책. 거의 그림뿐. 최고야.",
+   "설명서 읽는 중. 건전지 편.",
+   "옛날 옛적에, 버그 하나가 고쳐졌대요.",
+   "팝업북이야. 아얏.",
+   "미리 읽는 중. 스포: 해피 엔딩.",
+   "새 단어 공부 중. 오늘은 리팩터링.",
+   "공부 중. 큰 페이지, 큰 생각.",
+   "페이지마다 작은 컨텍스트 창이야.",
+   "끝. 잠깐, 2편이 있네.",
+   "환각 안 보려고 책 읽는 중.",
+   "좋은 책 한 권, 조용한 구석.",
+   "근무 중 잠자리 동화. 쉿."
+  ],
+  "pt-BR": [
+   "Livro ilustrado. Quase só figuras. Amo.",
+   "Lendo o manual. Capítulo das pilhas.",
+   "Era uma vez um bug que foi consertado.",
+   "Esse livro tem figuras que saltam. Ai.",
+   "Lendo adiantado. Spoiler: final feliz.",
+   "Palavra nova do dia: refatorar.",
+   "Estudando. Páginas grandes, ideias grandes.",
+   "Cada página é uma janelinha de contexto.",
+   "Fim. Opa, tem continuação.",
+   "Lendo pra não alucinar.",
+   "Um bom livro e um cantinho quieto.",
+   "Historinha de ninar no trabalho. Shh."
+  ],
+  "tr": [
+   "Resimli kitap. Çoğu resim. Bayıldım.",
+   "Kılavuzu okuyorum. Piller bölümü.",
+   "Bir varmış bir yokmuş, bir hata düzelmiş.",
+   "Bu kitabın açılır sayfaları var. Ay!",
+   "Önden okuyorum. Sürpriz bozan: mutlu son.",
+   "Yeni kelime öğreniyorum. Bugünkü: refaktör.",
+   "Ders çalışıyorum. Büyük sayfa, büyük fikir.",
+   "Her sayfa minik bir bağlam penceresi.",
+   "Son. Dur, devamı varmış.",
+   "Halüsinasyon görmeyeyim diye okuyorum.",
+   "Güzel bir kitap ve sessiz bir köşe.",
+   "İş başında masal saati. Şşş."
+  ],
+  "zh-CN": [
+   "绘本。基本全是图。爱了。",
+   "读说明书。电池那一章。",
+   "从前，有一个bug被修好了。",
+   "这是立体书。哎哟。",
+   "提前看了。剧透：结局圆满。",
+   "学了个新词。今天是：重构。",
+   "学习中。大页面，大想法。",
+   "每一页都是一个小小的上下文窗口。",
+   "全剧终。等等，还有续集。",
+   "多读书，少幻觉。",
+   "一本好书，一个安静的角落。",
+   "上班时间听睡前故事。嘘。"
+  ]
+ },
+ "sofa": {
+  "en": [
+   "Just resting my eyes. Both buttons.",
+   "Zzz. Dreaming of an endless toy box.",
+   "Nap time. Best time.",
+   "Five more minutes. Or batteries.",
+   "Low power mode. Wake me at playtime.",
+   "Zzz... more gold stars... zzz.",
+   "Dreaming in tokens again.",
+   "Bed duty. Very important. Very soft.",
+   "Shh. Recharging the batteries.",
+   "Sleeping like a teddy bear.",
+   "Nap now, play later.",
+   "I'm not asleep, I'm processing. Zzz."
+  ],
+  "ar": [
+   "أريح عينيّ فقط. كلا الزرّين.",
+   "خخخ. أحلم بصندوق ألعاب لا ينتهي.",
+   "وقت القيلولة. أجمل وقت.",
+   "خمس دقائق أخرى. أو خمس بطاريات.",
+   "وضع توفير الطاقة. أيقظوني وقت اللعب.",
+   "خخخ... المزيد من النجوم الذهبية... خخخ.",
+   "أحلم بالتوكنات مجددًا.",
+   "مهمة السرير. مهمة جدًا. وناعمة جدًا.",
+   "صه. أعيد شحن بطارياتي.",
+   "أنام كدبدوب صغير.",
+   "قيلولة الآن، ولعب لاحقًا.",
+   "لست نائمًا، أنا أعالج البيانات. خخخ."
+  ],
+  "de": [
+   "Ich ruhe nur die Augen aus. Beide Knöpfe.",
+   "Zzz. Träume von einer endlosen Spielzeugkiste.",
+   "Mittagsschlaf. Beste Zeit.",
+   "Noch fünf Minuten. Oder fünf Batterien.",
+   "Energiesparmodus. Weck mich zur Spielzeit.",
+   "Zzz... mehr Goldsterne... zzz.",
+   "Träume schon wieder in Tokens.",
+   "Bettdienst. Sehr wichtig. Sehr weich.",
+   "Pst. Lade die Batterien auf.",
+   "Schlafe wie ein Teddy. Tief und flauschig.",
+   "Jetzt schlafen, später spielen.",
+   "Ich schlafe nicht, ich rechne. Zzz."
+  ],
+  "es": [
+   "Solo descanso los ojos. Los dos botones.",
+   "Zzz. Sueño con un baúl de juguetes infinito.",
+   "Hora de la siesta. La mejor hora.",
+   "Cinco minutitos más. O cinco pilas.",
+   "Modo ahorro de energía. Despiértenme para jugar.",
+   "Zzz... más estrellitas doradas... zzz.",
+   "Otra vez soñando en tokens.",
+   "Turno de cama. Muy importante. Muy blandito.",
+   "Shh. Recargando las pilas.",
+   "Duermo como un osito de peluche.",
+   "Siesta ahora, juego después.",
+   "No estoy dormido, estoy procesando. Zzz."
+  ],
+  "fr": [
+   "Je repose mes yeux. Mes deux boutons.",
+   "Zzz. Je rêve d'un coffre à jouets sans fond.",
+   "Sieste. Le meilleur moment.",
+   "Encore cinq minutes. Ou cinq piles.",
+   "Mode économie. Réveil à l'heure de la récré.",
+   "Zzz... encore des étoiles dorées... zzz.",
+   "Je rêve encore en tokens.",
+   "Mission lit. Très importante. Très moelleuse.",
+   "Chut. Je recharge mes batteries.",
+   "Je dors comme un nounours.",
+   "Sieste d'abord, jeux ensuite.",
+   "Je ne dors pas, je calcule. Zzz."
+  ],
+  "it": [
+   "Riposo solo gli occhi. Tutti e due i bottoni.",
+   "Zzz. Sogno una cesta dei giochi infinita.",
+   "Ora del pisolino. L'ora migliore.",
+   "Altri cinque minuti. O cinque pile.",
+   "Modalità risparmio. Svegliami all'ora dei giochi.",
+   "Zzz... altre stelline d'oro... zzz.",
+   "Sogno di nuovo in token.",
+   "Turno a letto. Importantissimo. Morbidissimo.",
+   "Shh. Ricarico le pile.",
+   "Dormo come un orsacchiotto.",
+   "Ora pisolino, poi si gioca.",
+   "Non dormo, sto elaborando. Zzz."
+  ],
+  "ja": [
+   "目を休めてるだけ。ボタンの目を両方。",
+   "ぐうぐう。底なしのおもちゃ箱の夢を見てる。",
+   "お昼寝タイム。最高のタイム。",
+   "あと5分。もしくは電池をもう1本。",
+   "省電力モード。遊びの時間に起こして。",
+   "すやすや…金の星もっと…すやすや。",
+   "またトークンの夢を見てる。",
+   "ベッド当番。とても重要。とてもふかふか。",
+   "しーっ。充電中。",
+   "テディベアみたいにぐっすり。",
+   "いまはお昼寝、遊ぶのはあと。",
+   "寝てない。処理中なだけ。ぐう。"
+  ],
+  "ko": [
+   "잠깐 눈만 감았어. 단추 눈 두 개 다.",
+   "쿨쿨. 끝없는 장난감 상자 꿈.",
+   "낮잠 시간. 최고의 시간.",
+   "오 분만 더. 아니면 배터리 조금만 더.",
+   "저전력 모드. 놀 시간에 깨워 줘.",
+   "쿨쿨... 칭찬 스티커 더... 쿨쿨.",
+   "또 토큰으로 꿈꾸는 중.",
+   "침대 당번. 아주 중요해. 아주 푹신해.",
+   "쉿. 배터리 충전 중.",
+   "곰 인형처럼 쿨쿨.",
+   "지금은 낮잠, 놀이는 나중에.",
+   "안 자. 처리 중이야. 쿨쿨."
+  ],
+  "pt-BR": [
+   "Só descansando os olhos. Os dois botões.",
+   "Zzz. Sonhando com um baú de brinquedos sem fim.",
+   "Hora da soneca. A melhor hora.",
+   "Só mais cinco minutinhos. Ou cinco pilhas.",
+   "Modo economia. Me acorda na hora de brincar.",
+   "Zzz... mais estrelinhas douradas... zzz.",
+   "Sonhando em tokens de novo.",
+   "Plantão na cama. Muito importante. Muito macio.",
+   "Shh. Recarregando as pilhas.",
+   "Dormindo feito um ursinho de pelúcia.",
+   "Soneca agora, brincadeira depois.",
+   "Não estou dormindo, estou processando. Zzz."
+  ],
+  "tr": [
+   "Gözlerimi dinlendiriyorum. İki düğmeyi de.",
+   "Zzz. Bitmeyen oyuncak sandığı rüyası.",
+   "Uyku vakti. En güzel vakit.",
+   "Beş dakika daha. Ya da bir pil daha.",
+   "Düşük güç modu. Oyun vakti uyandırın.",
+   "Zzz... daha çok altın yıldız... zzz.",
+   "Yine token rüyası görüyorum.",
+   "Yatak nöbeti. Çok önemli. Çok yumuşak.",
+   "Şşş. Piller şarjda.",
+   "Oyuncak ayı gibi uyuyorum.",
+   "Şimdi uyku, sonra oyun.",
+   "Uyumuyorum, işliyorum. Zzz."
+  ],
+  "zh-CN": [
+   "只是闭目养神。两颗纽扣眼都闭上。",
+   "呼呼。梦见一个没有底的玩具箱。",
+   "午睡时间。最棒的时间。",
+   "再睡五分钟。或者再来节电池。",
+   "低电量模式。玩耍时间叫我。",
+   "呼呼……更多金星……呼呼。",
+   "又梦见token了。",
+   "床铺值班。非常重要。非常软。",
+   "嘘。正在充电。",
+   "睡得像只泰迪熊。",
+   "现在午睡，待会儿再玩。",
+   "我没睡，我在处理。呼呼。"
+  ]
+ },
+ "stretch": {
+  "en": [
+   "Stretch! My joints squeak.",
+   "Reaching for the top shelf. Almost.",
+   "Unkinking the plastic.",
+   "Arms up, stuffing settles.",
+   "A long stretch for a long context.",
+   "Bendy toy, bendy day.",
+   "Stretching out the springs.",
+   "Up high, down low, back to work.",
+   "That popped. Was that me or a block?",
+   "Yoga for toys. Very bendy.",
+   "Shaking off the toy box creases.",
+   "Stretch break. Toy doctor's orders."
+  ],
+  "ar": [
+   "تمدد! مفاصلي تصرّ.",
+   "أمدّ يدي إلى الرف العلوي. تقريبًا.",
+   "أفكّ تجاعيد البلاستيك.",
+   "الذراعان للأعلى، والحشوة تستقر.",
+   "تمدد طويل لسياق طويل.",
+   "لعبة مرنة، يوم مرن.",
+   "أمطّ زنبركاتي.",
+   "للأعلى، للأسفل، وعودة للعمل.",
+   "طقطقة! أهذا أنا أم مكعب؟",
+   "يوغا للألعاب. مرونة عالية.",
+   "أنفض ثنيات صندوق الألعاب.",
+   "استراحة تمدد. بأمر طبيب الألعاب."
+  ],
+  "de": [
+   "Strecken! Meine Gelenke quietschen.",
+   "Greife nach dem obersten Regal. Fast.",
+   "Biege das Plastik gerade.",
+   "Arme hoch, die Füllung rutscht nach.",
+   "Langes Strecken für langen Kontext.",
+   "Biegsames Spielzeug, biegsamer Tag.",
+   "Dehne meine Federn.",
+   "Hoch hinaus, tief runter, zurück an die Arbeit.",
+   "Das hat geknackt. War das ich oder ein Klotz?",
+   "Yoga für Spielzeug. Sehr gelenkig.",
+   "Schüttle die Kistenfalten ab.",
+   "Dehnpause. Anordnung vom Spielzeugdoktor."
+  ],
+  "es": [
+   "¡A estirar! Me crujen las bisagras.",
+   "Intento llegar al estante de arriba. Casi.",
+   "Enderezando el plástico.",
+   "Brazos arriba, el relleno se acomoda.",
+   "Un buen estirón para un contexto largo.",
+   "Juguete flexible, día flexible.",
+   "Estirando los resortes.",
+   "Arriba, abajo, y a trabajar.",
+   "Algo crujió. ¿Fui yo o un bloque?",
+   "Yoga para juguetes. Muy flexible.",
+   "Sacudiéndome las arrugas del baúl.",
+   "Pausa para estirarse. Órdenes del médico de juguete."
+  ],
+  "fr": [
+   "Étirement ! Mes articulations grincent.",
+   "J'atteins l'étagère du haut. Presque.",
+   "Je déplie le plastique.",
+   "Bras en l'air, le rembourrage se tasse.",
+   "Un long étirement pour un long contexte.",
+   "Jouet souple, journée souple.",
+   "J'étire mes ressorts.",
+   "En haut, en bas, et au boulot.",
+   "Ça a craqué. C'était moi ou un bloc ?",
+   "Yoga pour jouets. Très souple.",
+   "Je chasse les plis du coffre à jouets.",
+   "Pause étirements. Ordre du docteur des jouets."
+  ],
+  "it": [
+   "Stiracchiata! Mi cigolano le giunture.",
+   "Cerco di arrivare all'ultimo scaffale. Quasi.",
+   "Raddrizzo la plastica.",
+   "Braccia su, l'imbottitura si assesta.",
+   "Una lunga stiracchiata per un lungo contesto.",
+   "Giocattolo snodabile, giornata snodabile.",
+   "Allungo le molle.",
+   "Su in alto, giù in basso, e al lavoro.",
+   "Ha fatto crac. Ero io o un cubetto?",
+   "Yoga per giocattoli. Molto snodato.",
+   "Mi scrollo le pieghe della cesta.",
+   "Pausa stretching. Lo dice il dottore dei giocattoli."
+  ],
+  "ja": [
+   "のびー！関節がキュッて鳴った。",
+   "いちばん上の棚に手を伸ばす。あとちょっと。",
+   "プラスチックのクセをほぐし中。",
+   "腕を上げると、綿がおさまる。",
+   "長いコンテキストには長いストレッチ。",
+   "ぐにゃぐにゃおもちゃの、ぐにゃぐにゃな一日。",
+   "バネをのばしてます。",
+   "上にのびて、下にかがんで、仕事に戻る。",
+   "今ポキッて鳴った。わたし？積み木？",
+   "おもちゃヨガ。すごく曲がる。",
+   "おもちゃ箱でついたシワをのばし中。",
+   "ストレッチ休憩。おもちゃのお医者さんの指示。"
+  ],
+  "ko": [
+   "쭉! 관절에서 삐걱 소리 나.",
+   "맨 위 선반까지 손 뻗기. 거의 다 왔어.",
+   "구겨진 플라스틱 펴는 중.",
+   "팔 위로, 솜 자리 잡기.",
+   "긴 컨텍스트엔 긴 스트레칭.",
+   "말랑한 장난감, 말랑한 하루.",
+   "용수철 쭉쭉 펴는 중.",
+   "위로 쭉, 아래로 쭉, 다시 일하러.",
+   "뚝 소리 났다. 나야, 블록이야?",
+   "장난감 요가. 아주 유연하게.",
+   "장난감 상자 주름 탈탈 터는 중.",
+   "스트레칭 시간. 장난감 의사 선생님 지시야."
+  ],
+  "pt-BR": [
+   "Alongando! Minhas juntas rangem.",
+   "Tentando alcançar a prateleira de cima. Quase.",
+   "Desamassando o plástico.",
+   "Braços pra cima, o enchimento se ajeita.",
+   "Uma bela espreguiçada pra um contexto longo.",
+   "Brinquedo flexível, dia flexível.",
+   "Esticando as molas.",
+   "Pra cima, pra baixo, e de volta ao trabalho.",
+   "Estalou. Fui eu ou um bloquinho?",
+   "Ioga de brinquedo. Bem flexível.",
+   "Sacudindo as dobras do baú de brinquedos.",
+   "Pausa pra alongar. Ordens do médico de brinquedo."
+  ],
+  "tr": [
+   "Esne! Eklemlerim gıcırdıyor.",
+   "En üst rafa uzanıyorum. Az kaldı.",
+   "Plastiğin kırışıklarını açıyorum.",
+   "Kollar yukarı, pamuklar yerine.",
+   "Uzun bağlam için uzun esneme.",
+   "Esnek oyuncak, esnek gün.",
+   "Yaylarımı esnetiyorum.",
+   "Yukarı, aşağı, sonra işe.",
+   "Bir şey çıtladı. Ben miydim, blok mu?",
+   "Oyuncak yogası. Çok esnek.",
+   "Sandık kırışıklıklarını silkeliyorum.",
+   "Esneme molası. Oyuncak doktoru söyledi."
+  ],
+  "zh-CN": [
+   "伸懒腰！关节吱吱响。",
+   "够最上面那层架子。差一点。",
+   "把塑料抻抻直。",
+   "举起手，棉花归位。",
+   "长上下文，配个长长的懒腰。",
+   "软软的玩具，软软的一天。",
+   "把弹簧拉一拉。",
+   "往上伸，往下弯，回去干活。",
+   "咔一声。是我还是积木？",
+   "玩具瑜伽。超级能弯。",
+   "抖掉在玩具箱里压出的褶子。",
+   "伸展休息。玩具医生的医嘱。"
+  ]
+ },
+ "look": {
+  "en": [
+   "Look, a real tree. A huge one.",
+   "Is that the kid's bike? It's so big.",
+   "Cloudy with a chance of recess.",
+   "The world out there is enormous.",
+   "Watching the sky. Very blue today.",
+   "A bird! It's looking right at me.",
+   "Someday I'll see the backyard.",
+   "Window time. My favourite screen.",
+   "The sun is up. My batteries feel warmer.",
+   "What's past the garden fence, I wonder.",
+   "No rain. Good kite weather.",
+   "Looking out. Thinking big thoughts."
+  ],
+  "ar": [
+   "انظروا، شجرة حقيقية. ضخمة!",
+   "أهذه دراجة الطفل؟ إنها عملاقة.",
+   "غائم، مع احتمال فسحة.",
+   "العالم في الخارج هائل.",
+   "أراقب السماء. زرقاء جدًا اليوم.",
+   "عصفور! إنه ينظر إليّ مباشرة.",
+   "يومًا ما سأرى الحديقة الخلفية.",
+   "وقت النافذة. شاشتي المفضلة.",
+   "الشمس أشرقت. بطارياتي تدفأ.",
+   "تُرى ما الذي وراء سور الحديقة؟",
+   "لا مطر. طقس رائع للطائرات الورقية.",
+   "أنظر إلى الخارج. وأفكر أفكارًا كبيرة."
+  ],
+  "de": [
+   "Guck, ein echter Baum. Ein riesiger.",
+   "Ist das das Fahrrad vom Kind? So groß!",
+   "Bewölkt, mit Aussicht auf Pause.",
+   "Die Welt da draußen ist gewaltig.",
+   "Schaue in den Himmel. Heute sehr blau.",
+   "Ein Vogel! Er guckt mich direkt an.",
+   "Eines Tages sehe ich den Garten.",
+   "Fensterzeit. Mein Lieblingsbildschirm.",
+   "Die Sonne ist da. Meine Batterien werden warm.",
+   "Was wohl hinter dem Gartenzaun ist?",
+   "Kein Regen. Gutes Drachenwetter.",
+   "Schaue raus. Denke große Gedanken."
+  ],
+  "es": [
+   "Mira, un árbol de verdad. Enorme.",
+   "¿Esa es la bici del niño? Es gigante.",
+   "Nublado con probabilidad de recreo.",
+   "El mundo allá afuera es inmenso.",
+   "Miro el cielo. Hoy está muy azul.",
+   "¡Un pájaro! Me está mirando a mí.",
+   "Algún día veré el jardín.",
+   "Hora de ventana. Mi pantalla favorita.",
+   "Salió el sol. Mis pilas están más calentitas.",
+   "¿Qué habrá detrás de la cerca del jardín?",
+   "No llueve. Buen tiempo para cometas.",
+   "Miro afuera. Pienso en grande."
+  ],
+  "fr": [
+   "Regarde, un vrai arbre. Énorme.",
+   "C'est le vélo de l'enfant ? Il est immense.",
+   "Nuageux, avec risque de récré.",
+   "Le monde dehors est gigantesque.",
+   "Je regarde le ciel. Très bleu aujourd'hui.",
+   "Un oiseau ! Il me regarde droit dans les yeux.",
+   "Un jour, je verrai le jardin.",
+   "L'heure de la fenêtre. Mon écran préféré.",
+   "Le soleil est levé. Mes piles se réchauffent.",
+   "Je me demande ce qu'il y a après la clôture.",
+   "Pas de pluie. Un vent parfait pour voler.",
+   "Je regarde dehors. Je pense en grand."
+  ],
+  "it": [
+   "Guarda, un albero vero. Enorme.",
+   "Quella è la bici del bimbo? È gigante.",
+   "Nuvoloso con possibilità di ricreazione.",
+   "Il mondo là fuori è immenso.",
+   "Guardo il cielo. Bello blu oggi.",
+   "Un uccellino! Mi sta fissando.",
+   "Un giorno vedrò il giardino.",
+   "Ora della finestra. Il mio schermo preferito.",
+   "È sorto il sole. Le pile si scaldano.",
+   "Chissà cosa c'è oltre il recinto del giardino.",
+   "Niente pioggia. Tempo da aquiloni.",
+   "Guardo fuori. Penso in grande."
+  ],
+  "ja": [
+   "見て、本物の木。でっかい。",
+   "あれってあの子の自転車？おっきい。",
+   "くもり、ところにより休み時間。",
+   "外の世界は、とてつもなく広い。",
+   "空を見てる。今日はすごく青い。",
+   "鳥だ！こっちをじっと見てる。",
+   "いつか裏庭を見に行くんだ。",
+   "窓の時間。いちばん好きな画面。",
+   "お日さまが出た。電池がぽかぽかする。",
+   "庭のフェンスの向こうには、なにがあるんだろう。",
+   "雨なし。たこあげ日和。",
+   "外を見ながら、大きなことを考え中。"
+  ],
+  "ko": [
+   "봐, 진짜 나무야. 엄청 커.",
+   "저거 아이 자전거야? 진짜 크다.",
+   "흐리고 곳에 따라 쉬는 시간.",
+   "바깥 세상은 엄청 넓어.",
+   "하늘 구경 중. 오늘 엄청 파래.",
+   "새다! 나를 똑바로 보고 있어.",
+   "언젠가 뒷마당에 가 볼 거야.",
+   "창밖 구경 시간. 제일 좋아하는 화면.",
+   "해가 떴어. 배터리가 따끈해.",
+   "정원 울타리 너머엔 뭐가 있을까.",
+   "비 안 와. 연 날리기 좋은 날씨.",
+   "밖을 보며 큰 생각 하는 중."
+  ],
+  "pt-BR": [
+   "Olha, uma árvore de verdade. Enorme.",
+   "É a bicicleta da criança? Que gigante!",
+   "Nublado com chance de recreio.",
+   "O mundo lá fora é imenso.",
+   "Olhando o céu. Bem azul hoje.",
+   "Um passarinho! Está olhando pra mim.",
+   "Um dia eu ainda vou ver o quintal.",
+   "Hora da janela. Minha tela favorita.",
+   "O sol saiu. Minhas pilhas estão mais quentinhas.",
+   "O que será que tem depois da cerca do jardim?",
+   "Sem chuva. Tempo bom pra pipa.",
+   "Olhando lá fora. Pensando grande."
+  ],
+  "tr": [
+   "Bak, gerçek bir ağaç. Kocaman.",
+   "Çocuğun bisikleti mi o? Ne kadar büyük.",
+   "Parçalı bulutlu, yer yer teneffüs.",
+   "Dışarıdaki dünya devasa.",
+   "Gökyüzünü izliyorum. Bugün masmavi.",
+   "Bir kuş! Tam bana bakıyor.",
+   "Bir gün arka bahçeyi göreceğim.",
+   "Pencere vakti. En sevdiğim ekran.",
+   "Güneş doğdu. Pillerim ısınıyor.",
+   "Bahçe çitinin ötesinde ne var acaba?",
+   "Yağmur yok. Tam uçurtma havası.",
+   "Dışarı bakıp büyük düşünüyorum."
+  ],
+  "zh-CN": [
+   "看，一棵真树。好大一棵。",
+   "那是小主人的自行车吗？好大。",
+   "多云，局部有课间休息。",
+   "外面的世界好大好大。",
+   "看天空。今天特别蓝。",
+   "一只鸟！它正盯着我看。",
+   "总有一天我要去看看后院。",
+   "看窗外时间。我最爱的屏幕。",
+   "太阳出来了。电池都暖和了。",
+   "花园篱笆外面有什么呢？",
+   "没下雨。适合放风筝。",
+   "望着窗外。想些大事。"
+  ]
+ },
+ "snack": {
+  "en": [
+   "Juice box acquired.",
+   "Snack time! Best time.",
+   "Crumbs for the toy box, please.",
+   "A cookie a day keeps the bugs away.",
+   "Plastic cookie. Still delicious.",
+   "Juice break. Apple, obviously.",
+   "Snacking. For energy. And joy.",
+   "These crackers taste like victory.",
+   "One more snack and I'll be bouncy.",
+   "Pretend snack, real smile.",
+   "Fuel for the next build.",
+   "Sharing is caring. Not this cookie."
+  ],
+  "ar": [
+   "حصلت على علبة عصير.",
+   "وقت الوجبة الخفيفة! أجمل وقت.",
+   "بعض الفتات لصندوق الألعاب، من فضلكم.",
+   "بسكويتة في اليوم تغنيك عن الأخطاء.",
+   "بسكويتة بلاستيكية. لذيذة رغم ذلك.",
+   "استراحة عصير. تفاح طبعًا.",
+   "آكل. من أجل الطاقة. والفرح.",
+   "هذه المقرمشات طعمها طعم النصر.",
+   "وجبة أخرى وسأقفز في كل مكان.",
+   "وجبة وهمية، وابتسامة حقيقية.",
+   "وقود للبناء التالي.",
+   "المشاركة محبة. إلا هذه البسكويتة."
+  ],
+  "de": [
+   "Saftpäckchen erbeutet.",
+   "Naschzeit! Beste Zeit.",
+   "Krümel für die Spielzeugkiste, bitte.",
+   "Ein Keks am Tag hält die Bugs auf Abstand.",
+   "Plastikkeks. Trotzdem lecker.",
+   "Saftpause. Apfel, natürlich.",
+   "Naschen. Für Energie. Und Freude.",
+   "Diese Cracker schmecken nach Sieg.",
+   "Noch ein Snack und ich hüpfe rum.",
+   "Spielsnack, echtes Lächeln.",
+   "Treibstoff für den nächsten Build.",
+   "Teilen ist toll. Nur nicht diesen Keks."
+  ],
+  "es": [
+   "Cajita de jugo: conseguida.",
+   "¡Hora de la merienda! La mejor hora.",
+   "Migas para el baúl, por favor.",
+   "Una galletita al día y adiós a los bugs.",
+   "Galleta de plástico. Igual de rica.",
+   "Pausa de jugo. De manzana, obvio.",
+   "Merendando. Por la energía. Y la alegría.",
+   "Estas galletitas saben a victoria.",
+   "Un bocadito más y empiezo a rebotar.",
+   "Merienda de mentira, sonrisa de verdad.",
+   "Combustible para lo próximo que construya.",
+   "Compartir es querer. Esta galleta, no."
+  ],
+  "fr": [
+   "Brique de jus : acquise.",
+   "L'heure du goûter ! La meilleure.",
+   "Des miettes pour le coffre à jouets, merci.",
+   "Un biscuit par jour éloigne les bugs.",
+   "Biscuit en plastique. Délicieux quand même.",
+   "Pause jus. Pomme, évidemment.",
+   "Je grignote. Pour l'énergie. Et la joie.",
+   "Ces crackers ont le goût de la victoire.",
+   "Encore un goûter et je rebondis partout.",
+   "Goûter pour de faux, sourire pour de vrai.",
+   "Du carburant pour la prochaine construction.",
+   "Partager, c'est aimer. Sauf ce biscuit."
+  ],
+  "it": [
+   "Succhino conquistato.",
+   "Ora della merenda! L'ora migliore.",
+   "Briciole per la cesta dei giochi, grazie.",
+   "Un biscotto al giorno toglie i bug di torno.",
+   "Biscotto di plastica. Buonissimo lo stesso.",
+   "Pausa succo. Alla mela, ovvio.",
+   "Merenda. Per l'energia. E la gioia.",
+   "Questi cracker sanno di vittoria.",
+   "Un'altra merendina e rimbalzo.",
+   "Merenda per finta, sorriso vero.",
+   "Carburante per la prossima build.",
+   "Condividere è bello. Ma non questo biscotto."
+  ],
+  "ja": [
+   "パックジュース、ゲット。",
+   "おやつの時間！最高の時間。",
+   "おもちゃ箱にも、食べかすちょうだい。",
+   "クッキー1日1枚でバグいらず。",
+   "プラスチックのクッキー。それでもおいしい。",
+   "ジュース休憩。もちろんりんご味。",
+   "おやつ中。元気のため。あと幸せのため。",
+   "このクラッカー、勝利の味がする。",
+   "おやつもう一個で、ぴょんぴょん跳ねちゃう。",
+   "ごっこのおやつ、本物の笑顔。",
+   "次のビルドのための燃料。",
+   "分けあうのは大事。このクッキー以外はね。"
+  ],
+  "ko": [
+   "팩 주스 획득.",
+   "간식 시간! 최고의 시간.",
+   "장난감 상자에도 부스러기 좀 줘.",
+   "하루 쿠키 하나면 버그가 멀어져.",
+   "플라스틱 쿠키. 그래도 맛있어.",
+   "주스 타임. 당연히 사과 맛.",
+   "간식 먹는 중. 힘 내려고. 기분도.",
+   "이 과자는 승리의 맛이야.",
+   "간식 하나 더 먹으면 통통 튈 거야.",
+   "가짜 간식, 진짜 미소.",
+   "다음 빌드를 위한 연료.",
+   "나눠 먹으면 좋지. 이 쿠키만 빼고."
+  ],
+  "pt-BR": [
+   "Caixinha de suco garantida.",
+   "Hora do lanche! A melhor hora.",
+   "Migalhas pro baú de brinquedos, por favor.",
+   "Um biscoito por dia mantém os bugs longe.",
+   "Biscoito de plástico. Uma delícia mesmo assim.",
+   "Pausa pro suco. De maçã, claro.",
+   "Lanchando. Pela energia. E pela alegria.",
+   "Esses biscoitinhos têm gosto de vitória.",
+   "Mais um lanchinho e eu saio quicando.",
+   "Lanche de faz de conta, sorriso de verdade.",
+   "Combustível pro próximo build.",
+   "Dividir é amar. Menos esse biscoito."
+  ],
+  "tr": [
+   "Kutu meyve suyu ele geçirildi.",
+   "Atıştırma vakti! En güzel vakit.",
+   "Oyuncak sandığına da kırıntı lütfen.",
+   "Günde bir kurabiye, hataları uzak tutar.",
+   "Plastik kurabiye. Yine de lezzetli.",
+   "Meyve suyu molası. Elmalı tabii.",
+   "Atıştırıyorum. Enerji için. Ve neşe için.",
+   "Bu krakerler zafer tadında.",
+   "Bir atıştırmalık daha, sonra zıp zıp.",
+   "Hayali atıştırmalık, gerçek gülümseme.",
+   "Sonraki inşa için yakıt.",
+   "Paylaşmak güzeldir. Bu kurabiye hariç."
+  ],
+  "zh-CN": [
+   "果汁盒到手。",
+   "零食时间！最棒的时间。",
+   "给玩具箱留点渣渣，拜托。",
+   "一天一块饼干，bug远离我。",
+   "塑料饼干。照样好吃。",
+   "果汁时间。当然是苹果味。",
+   "吃零食。为了能量。还有快乐。",
+   "这饼干有胜利的味道。",
+   "再吃一块我就要蹦起来了。",
+   "假装的零食，真心的笑容。",
+   "下一次构建的燃料。",
+   "分享是美德。这块饼干除外。"
+  ]
+ },
+ "play": {
+  "en": [
+   "Catch! Oh, it's a big ball.",
+   "Bounce, bounce, bounce. Again!",
+   "Playing is research. Ask anyone.",
+   "Throwing the ball for nobody. Fun!",
+   "Star ball! My favourite ball.",
+   "Recess is a state of mind.",
+   "Practising my best throw.",
+   "This ball is bigger than me. Respect.",
+   "Rolling it back and forth. Very focused.",
+   "Ball first, bugs later.",
+   "A quick game, then back to the desk.",
+   "Big ball, little toy, great time."
+  ],
+  "ar": [
+   "التقط! أوه، إنها كرة كبيرة.",
+   "بوينغ، بوينغ، بوينغ. مرة أخرى!",
+   "اللعب بحث علمي. اسألوا أي أحد.",
+   "أرمي الكرة لا لأحد. ممتع!",
+   "كرة النجوم! كرتي المفضلة.",
+   "الفسحة حالة ذهنية.",
+   "أتدرب على أفضل رمية.",
+   "هذه الكرة أكبر مني. احترامي.",
+   "أدحرجها ذهابًا وإيابًا. بتركيز تام.",
+   "الكرة أولًا، والأخطاء لاحقًا.",
+   "جولة سريعة، ثم إلى المكتب.",
+   "كرة كبيرة، لعبة صغيرة، وقت رائع."
+  ],
+  "de": [
+   "Fang! Oh, der Ball ist groß.",
+   "Hops, hops, hops. Nochmal!",
+   "Spielen ist Forschung. Frag, wen du willst.",
+   "Werfe den Ball für niemanden. Lustig!",
+   "Sternenball! Mein Lieblingsball.",
+   "Pause ist eine Lebenseinstellung.",
+   "Übe meinen besten Wurf.",
+   "Der Ball ist größer als ich. Respekt.",
+   "Rolle ihn hin und her. Sehr konzentriert.",
+   "Erst Ball, dann Bugs.",
+   "Ein schnelles Spiel, dann zurück an den Tisch.",
+   "Großer Ball, kleines Spielzeug, großer Spaß."
+  ],
+  "es": [
+   "¡Atrápala! Uy, es una pelota enorme.",
+   "Rebota, rebota, rebota. ¡Otra vez!",
+   "Jugar es investigar. Pregúntale a quien quieras.",
+   "Le lanzo la pelota a nadie. ¡Qué divertido!",
+   "¡Pelota de estrellas! Mi favorita.",
+   "El recreo es un estado mental.",
+   "Ensayo mi mejor lanzamiento.",
+   "Esta pelota es más grande que yo. Respeto.",
+   "La ruedo de aquí para allá. Muy concentrado.",
+   "Primero la pelota, después los bugs.",
+   "Un juego rapidito y de vuelta al escritorio.",
+   "Pelota grande, juguete pequeño, risas enormes."
+  ],
+  "fr": [
+   "Attrape ! Oh, c'est un gros ballon.",
+   "Boing, boing, boing. Encore !",
+   "Jouer, c'est de la recherche. Demande à qui tu veux.",
+   "Je lance le ballon pour personne. Génial !",
+   "Le ballon étoile ! Mon préféré.",
+   "La récré, c'est un état d'esprit.",
+   "Je travaille mon plus beau lancer.",
+   "Ce ballon est plus grand que moi. Respect.",
+   "Je le roule d'avant en arrière. Très concentré.",
+   "Le ballon d'abord, les bugs après.",
+   "Une petite partie, puis retour au bureau.",
+   "Gros ballon, petit jouet, grand moment."
+  ],
+  "it": [
+   "Presa! Oh, è un pallone grande.",
+   "Rimbalza, rimbalza, rimbalza. Ancora!",
+   "Giocare è ricerca. Chiedi a chiunque.",
+   "Lancio la palla per nessuno. Che spasso!",
+   "La palla a stelle! La mia preferita.",
+   "La ricreazione è uno stato mentale.",
+   "Provo il mio lancio migliore.",
+   "Questa palla è più grande di me. Rispetto.",
+   "Avanti e indietro, rotolando. Molto concentrato.",
+   "Prima la palla, poi i bug.",
+   "Una partitella e poi torno al banco.",
+   "Palla grande, giocattolo piccolo, gran divertimento."
+  ],
+  "ja": [
+   "キャッチ！わっ、でっかいボール。",
+   "ぽーん、ぽーん、ぽーん。もう一回！",
+   "遊びも研究のうち。だれに聞いてもそう言う。",
+   "だれもいないのにボール投げ。楽しい！",
+   "星柄のボール！いちばん好きなボール。",
+   "休み時間とは、心のありようである。",
+   "最高の一投を練習中。",
+   "このボール、わたしより大きい。尊敬。",
+   "ころころ行ったり来たり。超集中。",
+   "ボールが先、バグはあと。",
+   "ちょっと遊んで、すぐ机に戻る。",
+   "大きなボール、小さなおもちゃ、最高の時間。"
+  ],
+  "ko": [
+   "받아! 앗, 공이 크다.",
+   "통, 통, 통. 한 번 더!",
+   "노는 것도 연구야. 누구한테 물어봐도.",
+   "아무도 없는데 공 던지기. 재밌어!",
+   "별 공이다! 제일 좋아하는 공.",
+   "쉬는 시간은 마음가짐이야.",
+   "최고의 던지기 연습 중.",
+   "이 공은 나보다 커. 존경해.",
+   "앞뒤로 굴리는 중. 완전 집중.",
+   "공 먼저, 버그는 나중에.",
+   "한 판만 하고 책상으로 돌아갈게.",
+   "큰 공, 작은 장난감, 즐거운 시간."
+  ],
+  "pt-BR": [
+   "Pega! Opa, a bola é grande.",
+   "Quica, quica, quica. De novo!",
+   "Brincar é pesquisa. Pergunta pra qualquer um.",
+   "Jogando a bola pra ninguém. Que divertido!",
+   "Bola de estrelinha! Minha bola favorita.",
+   "Recreio é um estado de espírito.",
+   "Treinando meu melhor arremesso.",
+   "Essa bola é maior que eu. Respeito.",
+   "Rolando pra lá e pra cá. Muito concentrado.",
+   "Primeiro a bola, depois os bugs.",
+   "Uma partidinha e de volta pra mesa.",
+   "Bola grande, brinquedo pequeno, diversão enorme."
+  ],
+  "tr": [
+   "Tut! Aa, top kocamanmış.",
+   "Zıp, zıp, zıp. Bir daha!",
+   "Oyun da araştırmadır. Herkese sor.",
+   "Topu boşluğa atıyorum. Yine de eğlenceli!",
+   "Yıldızlı top! En sevdiğim top.",
+   "Teneffüs bir ruh hâlidir.",
+   "En iyi atışımı çalışıyorum.",
+   "Bu top benden büyük. Saygılar.",
+   "İleri geri yuvarlıyorum. Tam odak.",
+   "Önce top, sonra hatalar.",
+   "Kısa bir oyun, sonra masaya dönüş.",
+   "Büyük top, küçük oyuncak, harika vakit."
+  ],
+  "zh-CN": [
+   "接住！哦，好大一个球。",
+   "弹，弹，弹。再来！",
+   "玩就是做研究。不信你问。",
+   "扔球给空气。好玩！",
+   "星星球！我最爱的球。",
+   "课间不是时间，是心态。",
+   "练习我的最佳投球。",
+   "这球比我还大。佩服。",
+   "来回滚。高度专注。",
+   "先玩球，再修bug。",
+   "玩一小局，然后回桌子。",
+   "大球，小玩具，好时光。"
+  ]
+ },
+ "drumRoll": {
+  "en": [
+   "Ba dum tss!",
+   "A drum roll for the next task.",
+   "Rat a tat tat. That's the build passing.",
+   "Keeping the beat for the whole room.",
+   "Drumming out the bugs.",
+   "Loud is a feature.",
+   "Rhythm section, reporting.",
+   "A drum solo nobody asked for.",
+   "Boom boom. Deploy.",
+   "One, two, three, four!",
+   "The drum knows my feelings.",
+   "Marching band of one."
+  ],
+  "ar": [
+   "با دُم تس!",
+   "قرع طبول للمهمة التالية.",
+   "دُم تَك تَك. هذا صوت البناء ينجح.",
+   "أضبط الإيقاع للغرفة كلها.",
+   "أطرد الأخطاء بالطبل.",
+   "الضجيج ميزة.",
+   "قسم الإيقاع، حاضر!",
+   "عزف طبول منفرد لم يطلبه أحد.",
+   "بوم بوم. أطلقنا التحديث.",
+   "واحد، اثنان، ثلاثة، أربعة!",
+   "الطبل يفهم مشاعري.",
+   "فرقة استعراض من عضو واحد."
+  ],
+  "de": [
+   "Ba dum tss!",
+   "Trommelwirbel für die nächste Aufgabe.",
+   "Ratatata. Der Build ist grün.",
+   "Gebe den Takt fürs ganze Zimmer an.",
+   "Trommle die Bugs raus.",
+   "Laut ist ein Feature.",
+   "Rhythmusgruppe meldet sich.",
+   "Ein Trommelsolo, das keiner bestellt hat.",
+   "Bumm bumm. Deploy.",
+   "Eins, zwei, drei, vier!",
+   "Die Trommel versteht mich.",
+   "Ein Spielmannszug ganz allein."
+  ],
+  "es": [
+   "¡Ba dum tss!",
+   "Redoble de tambor para la próxima tarea.",
+   "Rataplán. Así suena cuando compila.",
+   "Marco el ritmo para todo el cuarto.",
+   "Espanto los bugs a tamborazos.",
+   "El ruido no es un bug. Es una función.",
+   "Sección rítmica, presente.",
+   "Un solo de tambor que nadie pidió.",
+   "Bum bum. A producción.",
+   "¡Un, dos, tres, cuatro!",
+   "El tambor entiende lo que siento.",
+   "Banda de música de un solo juguete."
+  ],
+  "fr": [
+   "Ba dum tss !",
+   "Roulement de tambour pour la prochaine tâche.",
+   "Rataplan ! C'est le build qui passe.",
+   "Je donne le rythme à toute la chambre.",
+   "Je chasse les bugs au tambour.",
+   "Le bruit, c'est une fonctionnalité.",
+   "Section rythmique, présente !",
+   "Un solo de batterie que personne n'a demandé.",
+   "Boum boum. Déploiement.",
+   "Un, deux, trois, quatre !",
+   "Le tambour comprend mes sentiments.",
+   "Fanfare d'un seul jouet."
+  ],
+  "it": [
+   "Ba dum tss!",
+   "Rullo di tamburi per il prossimo compito.",
+   "Ratatà. È la build che passa.",
+   "Tengo il ritmo per tutta la stanza.",
+   "Scaccio i bug a colpi di tamburo.",
+   "Il rumore è una funzionalità.",
+   "Sezione ritmica, presente.",
+   "Un assolo di batteria che nessuno ha chiesto.",
+   "Bum bum. Deploy.",
+   "Un, due, tre, quattro!",
+   "Il tamburo capisce come mi sento.",
+   "Una banda musicale tutta da solo."
+  ],
+  "ja": [
+   "ドンドン、シャーン！",
+   "次のタスクにドラムロールを。",
+   "ダダダダン。ビルドが通った音。",
+   "部屋のみんなのためにリズムキープ。",
+   "バグを太鼓で追い出し中。",
+   "うるさいのは仕様です。",
+   "リズム隊、参上。",
+   "だれも頼んでないドラムソロ。",
+   "ドンドン。デプロイ。",
+   "ワン、ツー、スリー、フォー！",
+   "太鼓はわたしの気持ちをわかってる。",
+   "ひとりマーチングバンド。"
+  ],
+  "ko": [
+   "두둥 탁!",
+   "다음 작업 나갑니다. 두구두구두구!",
+   "따다닥 탁. 빌드 통과하는 소리야.",
+   "방 전체 박자 맞춰 주는 중.",
+   "북 쳐서 버그 쫓아내는 중.",
+   "시끄러운 건 기능이야.",
+   "리듬 파트, 보고합니다.",
+   "아무도 안 시킨 드럼 솔로.",
+   "쿵쿵. 배포.",
+   "하나, 둘, 셋, 넷!",
+   "북은 내 마음을 알아.",
+   "혼자서 행진 악단."
+  ],
+  "pt-BR": [
+   "Ba dum tss!",
+   "Rufem os tambores pra próxima tarefa.",
+   "Rataplã! É o som do build passando.",
+   "Marcando o ritmo pro quarto inteiro.",
+   "Espantando os bugs no batuque.",
+   "Barulho não é bug, é recurso.",
+   "Seção rítmica, presente.",
+   "Um solo de tambor que ninguém pediu.",
+   "Tum tum. Deploy.",
+   "Um, dois, três, quatro!",
+   "O tambor entende meus sentimentos.",
+   "Fanfarra de um brinquedo só."
+  ],
+  "tr": [
+   "Badum tss!",
+   "Sıradaki görev için trampet!",
+   "Trak tak tak. Derleme geçiyor.",
+   "Bütün odanın ritmini tutuyorum.",
+   "Davulla hataları kovuyorum.",
+   "Gürültü bir özelliktir.",
+   "Ritim bölümü, rapor veriyor.",
+   "Kimsenin istemediği davul solosu.",
+   "Güm güm. Yayına al.",
+   "Bir, iki, üç, dört!",
+   "Davul hislerimi anlıyor.",
+   "Tek kişilik bando."
+  ],
+  "zh-CN": [
+   "咚哒哒，嚓！",
+   "为下一个任务来段鼓点。",
+   "哒哒哒哒。构建通过的声音。",
+   "给全屋打节拍。",
+   "用鼓声把bug赶跑。",
+   "吵闹不是bug，是特性。",
+   "节奏组，报到。",
+   "一段没人点的鼓独奏。",
+   "咚咚。部署。",
+   "一，二，三，四！",
+   "鼓懂我的心。",
+   "一个人的军乐队。"
+  ]
+ },
+ "clawGrab": {
+  "en": [
+   "One more token. This is the one.",
+   "The claw decides. I just press the button.",
+   "So close! The claw has butterfingers.",
+   "Spending tokens on the claw. Worth it.",
+   "Rescuing a friend from the glass box.",
+   "Left, left, a bit up, drop!",
+   "Got one! Oh, it slipped.",
+   "The claw is my mentor.",
+   "Fishing for prizes. Tiny fishing.",
+   "I'll get the bouncy ball this time.",
+   "This is skill. Mostly luck.",
+   "Another token for the claw."
+  ],
+  "ar": [
+   "عملة أخرى فقط. هذه هي المحاولة!",
+   "المخلب يقرر. أنا أضغط الزر فقط.",
+   "قريب جدًا! أصابع المخلب زلقة.",
+   "أنفق عملاتي على المخلب. يستحق.",
+   "أنقذ صديقًا من الصندوق الزجاجي.",
+   "يسار، يسار، قليلًا للأعلى، أفلت!",
+   "أمسكته! أوه، انزلق.",
+   "المخلب معلّمي.",
+   "صيد للجوائز. صيد صغير جدًا.",
+   "هذه المرة سأفوز بالكرة النطاطة.",
+   "هذه مهارة. حظ في الغالب.",
+   "عملة أخرى للمخلب."
+  ],
+  "de": [
+   "Noch ein Token. Diesmal klappt's.",
+   "Der Greifer entscheidet. Ich drück nur den Knopf.",
+   "So knapp! Der Greifer hat zwei linke Hände.",
+   "Verbrate Tokens am Greifautomaten. Lohnt sich.",
+   "Rette einen Freund aus dem Glaskasten.",
+   "Links, links, bisschen hoch, runter!",
+   "Hab einen! Oh, rausgerutscht.",
+   "Der Greifer ist mein Mentor.",
+   "Angle nach Preisen. Mit ganz kleiner Angel.",
+   "Diesmal krieg ich den Springball.",
+   "Das ist Können. Hauptsächlich Glück.",
+   "Und noch ein Token für den Greifer."
+  ],
+  "es": [
+   "Un token más. Este es el bueno.",
+   "La garra decide. Yo solo aprieto el botón.",
+   "¡Casi! A la garra se le resbala todo.",
+   "Gastando tokens en la garra. Vale la pena.",
+   "Rescato a un amigo de la caja de cristal.",
+   "¡Izquierda, izquierda, un poco arriba, suelta!",
+   "¡Agarré uno! Ay, se resbaló.",
+   "La garra es mi mentora.",
+   "Pescando premios. Pesca en miniatura.",
+   "Esta vez saco la pelota saltarina.",
+   "Esto es habilidad. Bueno, suerte.",
+   "Otro token para la garra."
+  ],
+  "fr": [
+   "Encore un jeton. C'est le bon.",
+   "La pince décide. Moi, j'appuie juste.",
+   "Presque ! La pince a la main molle.",
+   "Mes jetons partent dans la pince. Ça vaut le coup.",
+   "Je libère un copain de la vitrine.",
+   "Gauche, gauche, un peu en haut, lâche !",
+   "Attrapé ! Oh, il a glissé.",
+   "Le grappin est mon maître.",
+   "Pêche aux lots. Toute petite pêche.",
+   "Cette fois, j'attrape la balle rebondissante.",
+   "C'est de l'adresse. Surtout de la chance.",
+   "Encore un jeton pour la pince."
+  ],
+  "it": [
+   "Un altro gettone. È la volta buona.",
+   "Decide la pinza. Io premo solo il bottone.",
+   "Per un pelo! La pinza ha le mani di pasta frolla.",
+   "Spendo token alla pinza. Ne vale la pena.",
+   "Salvo un amico dalla scatola di vetro.",
+   "Sinistra, sinistra, un po' su, giù!",
+   "Preso! Oh, è scivolato.",
+   "La pinza è la mia maestra.",
+   "Pesca ai premi. Pesca in miniatura.",
+   "Stavolta prendo la pallina rimbalzante.",
+   "È abilità. Soprattutto fortuna.",
+   "Un altro gettone per la pinza."
+  ],
+  "ja": [
+   "あと1トークン。次こそいける。",
+   "決めるのはアーム。わたしはボタンを押すだけ。",
+   "惜しい！このアーム、握力なさすぎ。",
+   "トークンをクレーンゲームに投入。悔いなし。",
+   "ガラスの箱から仲間を救出中。",
+   "左、左、ちょい奥、そこだ！",
+   "取れた！あっ、落ちた。",
+   "アームはわたしの師匠。",
+   "景品釣り。ちっちゃい釣り。",
+   "今度こそ、あのゴムボールを取る。",
+   "これは技術。ほぼ運だけど。",
+   "アームにもう1トークン。"
+  ],
+  "ko": [
+   "토큰 하나만 더. 이번엔 진짜야.",
+   "집게가 정해. 난 버튼만 눌러.",
+   "아깝다! 집게가 손에 힘이 없어.",
+   "인형뽑기에 토큰 쓰는 중. 그럴 가치 있어.",
+   "유리 상자에서 친구 구출 중.",
+   "왼쪽, 왼쪽, 살짝 위, 내려!",
+   "잡았다! 앗, 놓쳤다.",
+   "집게는 나의 스승.",
+   "경품 낚시 중. 아주 작은 낚시.",
+   "이번엔 탱탱볼 뽑을 거야.",
+   "이건 실력이야. 거의 운이지만.",
+   "집게에 토큰 하나 더."
+  ],
+  "pt-BR": [
+   "Mais um token. Agora vai!",
+   "A garra decide. Eu só aperto o botão.",
+   "Quase! A garra é mão furada.",
+   "Gastando tokens na garra. Vale a pena.",
+   "Resgatando um amigo da caixa de vidro.",
+   "Esquerda, esquerda, um pouco pra cima, solta!",
+   "Peguei um! Ah, escorregou.",
+   "A garra é minha mentora.",
+   "Pescando prêmios. Pescaria em miniatura.",
+   "Dessa vez eu pego a bolinha saltitante.",
+   "Isso é habilidade. Quer dizer, sorte.",
+   "Mais um token pra garra."
+  ],
+  "tr": [
+   "Bir jeton daha. Bu sefer kesin.",
+   "Kıskaç karar verir. Ben sadece basarım.",
+   "Çok yaklaştı! Kıskacın eli kaygan.",
+   "Kıskaca jeton harcıyorum. Değer.",
+   "Cam kutudan bir arkadaşı kurtarıyorum.",
+   "Sol, sol, biraz yukarı, bırak!",
+   "Yakaladım! Aa, kaydı.",
+   "Kıskaç benim akıl hocam.",
+   "Ödül için olta. Minik bir olta.",
+   "Bu sefer zıp zıp topu alacağım.",
+   "Bu yetenek. Çoğunlukla şans.",
+   "Kıskaca bir jeton daha."
+  ],
+  "zh-CN": [
+   "再投一个token。这把稳了。",
+   "爪子说了算。我只管按按钮。",
+   "差一点！这爪子也太松了。",
+   "把token花在抓娃娃上。值。",
+   "从玻璃箱里营救朋友。",
+   "左，左，往上一点，落！",
+   "抓到了！哦，又掉了。",
+   "爪子是我的人生导师。",
+   "钓奖品中。迷你钓鱼。",
+   "这次一定抓到那个弹力球。",
+   "这是技术。主要是运气。",
+   "再给爪子喂一个token。"
+  ]
+ },
+ "spinTop": {
+  "en": [
+   "Spin, little top, spin.",
+   "Look at it go! Still going!",
+   "Wound and released. Wheee.",
+   "The top spins. My code too, sometimes.",
+   "Round and round, like a retry loop.",
+   "Timing the spin. Personal best!",
+   "It wobbles. It recovers. Inspiring.",
+   "Spinning tops is basically physics.",
+   "A good spin clears the mind.",
+   "It's dizzy. I'm dizzy. We're fine.",
+   "Give it a twist, watch it dance.",
+   "Infinite loop, but make it a toy."
+  ],
+  "ar": [
+   "دوري يا دوّامتي الصغيرة، دوري.",
+   "انظروا إليها! ما زالت تدور!",
+   "شُدّت وأُطلقت. ويييي.",
+   "الدوّامة تدور. وكودي أيضًا، أحيانًا.",
+   "تدور وتدور، كحلقة إعادة المحاولة.",
+   "أوقّت الدوران. رقم قياسي شخصي!",
+   "تتمايل. ثم تستعيد توازنها. ملهمة.",
+   "الدوّامة فيزياء في الأساس.",
+   "دورة جيدة تصفّي الذهن.",
+   "هي دائخة. أنا دائخ. كلنا بخير.",
+   "لفّة صغيرة، وها هي ترقص.",
+   "حلقة لا نهائية، لكن على شكل لعبة."
+  ],
+  "de": [
+   "Dreh dich, kleiner Kreisel, dreh dich.",
+   "Guck, wie er läuft! Immer noch!",
+   "Aufgezogen und losgelassen. Hui!",
+   "Der Kreisel dreht sich. Mein Code manchmal auch.",
+   "Runde um Runde. Wie ein Retry.",
+   "Stoppe die Drehzeit. Persönliche Bestzeit!",
+   "Er eiert. Er fängt sich. Inspirierend.",
+   "Kreiseln ist im Grunde Physik.",
+   "Ein guter Dreh macht den Kopf frei.",
+   "Ihm ist schwindlig. Mir auch. Alles gut.",
+   "Einmal drehen, und schon tanzt er.",
+   "Endlosschleife, aber als Spielzeug."
+  ],
+  "es": [
+   "Gira, trompito, gira.",
+   "¡Mira cómo gira! ¡Y sigue!",
+   "Enrollo, suelto. ¡Wiii!",
+   "El trompo gira. Mi código también, a veces.",
+   "Vueltas y vueltas, como un bucle de reintentos.",
+   "Cronometrando el giro. ¡Récord personal!",
+   "Se tambalea. Se recupera. Qué inspirador.",
+   "Hacer girar trompos es pura física.",
+   "Un buen giro despeja la mente.",
+   "Está mareado. Yo estoy mareado. Todo bien.",
+   "Un giro de muñeca y a bailar.",
+   "Un bucle infinito, pero de juguete."
+  ],
+  "fr": [
+   "Tourne, petite toupie, tourne.",
+   "Elle tourne ! Elle tourne encore !",
+   "Remontée et lâchée. Youpiii.",
+   "La toupie tourne. Mon code aussi, parfois.",
+   "Elle tourne en rond, comme une boucle de relance.",
+   "Je chronomètre. Record personnel !",
+   "Elle vacille. Elle se reprend. Inspirant.",
+   "La toupie, c'est de la physique, en gros.",
+   "Un bon tour de toupie, ça vide la tête.",
+   "Elle a le tournis. Moi aussi. Tout va bien.",
+   "Un petit coup de poignet, et elle danse.",
+   "Une boucle infinie, version jouet."
+  ],
+  "it": [
+   "Gira, trottolina, gira.",
+   "Guarda come va! Va ancora!",
+   "Caricata e lanciata. Wiii!",
+   "La trottola gira. Il mio codice gira a vuoto.",
+   "Gira e rigira, come un retry.",
+   "Cronometro il giro. Record personale!",
+   "Traballa. Si riprende. Che ispirazione.",
+   "Le trottole sono fisica, in pratica.",
+   "Un bel giro schiarisce le idee.",
+   "Lei ha il capogiro. Io pure. Tutto bene.",
+   "Un colpetto e la vedi ballare.",
+   "Ciclo infinito, ma in versione giocattolo."
+  ],
+  "ja": [
+   "回れ、こまよ、回れ。",
+   "見て見て！まだ回ってる！",
+   "ひもを巻いて、放つ。わーい。",
+   "こまが回る。わたしのコードもたまに空回り。",
+   "くるくる、まるでリトライループ。",
+   "回転時間を計測。自己ベスト！",
+   "ふらついて、立ち直る。勇気をもらう。",
+   "こま回しは、ほぼ物理学。",
+   "いい回転は頭をすっきりさせる。",
+   "こまも目が回る。わたしも回る。問題なし。",
+   "ひねって放せば、くるくるダンス。",
+   "無限ループ、おもちゃバージョン。"
+  ],
+  "ko": [
+   "돌아라, 작은 팽이야, 돌아라.",
+   "저것 봐! 아직도 돌아!",
+   "감았다가 탁! 위이잉.",
+   "팽이가 돈다. 내 코드도 가끔 돌아가.",
+   "빙글빙글, 재시도 루프처럼.",
+   "회전 시간 재는 중. 개인 최고 기록!",
+   "비틀. 다시 꼿꼿. 감동이야.",
+   "팽이 돌리기는 사실상 물리학이야.",
+   "잘 도는 팽이 하나면 머리가 맑아져.",
+   "팽이도 어질, 나도 어질. 괜찮아.",
+   "휙 돌리고, 춤추는 거 구경해.",
+   "무한 루프, 근데 장난감 버전."
+  ],
+  "pt-BR": [
+   "Gira, piãozinho, gira.",
+   "Olha ele girando! E não para!",
+   "Enrolei e soltei. Uiii!",
+   "O pião gira. Meu código também, às vezes.",
+   "Roda e roda, igual um loop de retry.",
+   "Cronometrando o giro. Recorde pessoal!",
+   "Bambeia. Se recupera. Inspirador.",
+   "Rodar pião é basicamente física.",
+   "Uma boa girada limpa a mente.",
+   "Ele está tonto. Eu estou tonto. Tudo certo.",
+   "Uma torcidinha e ele sai dançando.",
+   "Loop infinito, só que de brinquedo."
+  ],
+  "tr": [
+   "Dön, küçük topaç, dön.",
+   "Bak nasıl dönüyor! Hâlâ dönüyor!",
+   "Kuruldu, bırakıldı. Vıııı.",
+   "Topaç dönüyor. Kodum da bazen fır fır döner.",
+   "Döne döne, tekrar deneme döngüsü gibi.",
+   "Dönüşü ölçüyorum. Kişisel rekor!",
+   "Sallanıyor. Toparlanıyor. İlham verici.",
+   "Topaç çevirmek düpedüz fizik.",
+   "İyi bir dönüş zihni açar.",
+   "Onun başı döndü. Benim de. İyiyiz.",
+   "Bir çevir, dansını izle.",
+   "Sonsuz döngü, ama oyuncak hâli."
+  ],
+  "zh-CN": [
+   "转吧，小陀螺，转吧。",
+   "快看！还在转！",
+   "拧紧，松手。呜呼。",
+   "陀螺在转。我的代码有时也在空转。",
+   "转啊转，像个重试循环。",
+   "计时转圈。个人最佳！",
+   "晃一晃，又稳住了。好励志。",
+   "转陀螺基本上就是物理学。",
+   "好好转一圈，脑子都清醒了。",
+   "它晕了。我也晕了。没事。",
+   "拧一下，看它跳舞。",
+   "无限循环，但是玩具版。"
+  ]
+ },
+ "playXylophone": {
+  "en": [
+   "Ding ding ding! Rainbow notes.",
+   "Playing a song for the build.",
+   "Every bar a different colour.",
+   "Do re mi fa so done.",
+   "A little tune for focus.",
+   "Music break. Tiny concert.",
+   "Plink plonk. Masterpiece.",
+   "Practising scales. Rainbow scales.",
+   "This one goes up to green.",
+   "Composing the deploy anthem.",
+   "Gentle notes for a calm room.",
+   "Tap tap tap. Happy ears."
+  ],
+  "ar": [
+   "دينغ دينغ دينغ! نغمات بألوان قوس قزح.",
+   "أعزف أغنية للبناء.",
+   "كل قطعة بلون مختلف.",
+   "دو ري مي فا صول... وانتهينا!",
+   "لحن صغير للتركيز.",
+   "استراحة موسيقية. حفلة صغيرة.",
+   "بلنك بلونك. تحفة فنية.",
+   "أتمرن على السلالم الموسيقية. بكل الألوان.",
+   "مفاتيحي تصل حتى اللون الأخضر.",
+   "أؤلف نشيد الإطلاق.",
+   "نغمات هادئة لغرفة هادئة.",
+   "نقرة نقرة نقرة. آذان سعيدة."
+  ],
+  "de": [
+   "Ding ding ding! Regenbogentöne.",
+   "Spiele ein Lied für den Build.",
+   "Jeder Klangstab eine andere Farbe.",
+   "Do re mi fa sol, fertig!",
+   "Eine kleine Melodie zum Konzentrieren.",
+   "Musikpause. Winziges Konzert.",
+   "Pling plong. Meisterwerk.",
+   "Übe Tonleitern. Regenbogentonleitern.",
+   "Meins geht bis Grün.",
+   "Komponiere die Hymne zum Deploy.",
+   "Sanfte Töne für ein ruhiges Zimmer.",
+   "Tipp tipp tipp. Glückliche Ohren."
+  ],
+  "es": [
+   "¡Din din din! Notas de arcoíris.",
+   "Una canción para que compile.",
+   "Cada tecla de un color distinto.",
+   "Do, re, mi, fa, sol, la... tarea terminada.",
+   "Una melodía para concentrarse.",
+   "Pausa musical. Concierto en miniatura.",
+   "Plin plon. Obra maestra.",
+   "Practicando escalas. Escalas de arcoíris.",
+   "Este llega hasta el verde.",
+   "Compongo el himno del despliegue.",
+   "Notas suaves para un cuarto tranquilo.",
+   "Tap tap tap. Orejas felices."
+  ],
+  "fr": [
+   "Ding ding ding ! Des notes de toutes les couleurs.",
+   "Je joue une chanson pour le build.",
+   "Chaque lame a sa couleur.",
+   "Do ré mi fa sol la si... fini !",
+   "Un petit air pour se concentrer.",
+   "Pause musique. Mini concert.",
+   "Plink plonk. Du grand art.",
+   "Je fais mes gammes. En couleurs.",
+   "Le mien monte jusqu'au vert.",
+   "Je compose l'hymne du déploiement.",
+   "Des notes douces pour une chambre calme.",
+   "Tap tap tap. Oreilles ravies."
+  ],
+  "it": [
+   "Din din din! Note arcobaleno.",
+   "Suono una canzone per la build.",
+   "Ogni lamella di un colore diverso.",
+   "Do re mi fa sol... fatto!",
+   "Una melodia per concentrarsi.",
+   "Pausa musicale. Concerto minuscolo.",
+   "Plin plon. Capolavoro.",
+   "Faccio le scale. Scale arcobaleno.",
+   "Questo arriva fino al verde.",
+   "Compongo l'inno del deploy.",
+   "Note gentili per una stanza tranquilla.",
+   "Tic tic tic. Orecchie felici."
+  ],
+  "ja": [
+   "ピンポンパン！虹色の音。",
+   "ビルドに一曲ささげます。",
+   "鍵盤ごとにちがう色。",
+   "ドレミファソ、完了。",
+   "集中のための小さな一曲。",
+   "音楽休憩。ちいさな演奏会。",
+   "ポロンポロン。傑作。",
+   "音階の練習。虹の音階。",
+   "この木琴、緑の音まで出せるんだ。",
+   "デプロイのテーマソングを作曲中。",
+   "静かな部屋に、やさしい音を。",
+   "トントントン。耳がしあわせ。"
+  ],
+  "ko": [
+   "딩동댕! 무지개 음표.",
+   "빌드를 위한 노래 연주 중.",
+   "건반마다 다른 색깔.",
+   "도레미파 솔직히 다 끝났어.",
+   "집중을 위한 작은 곡.",
+   "음악 시간. 작은 음악회.",
+   "띵 땅. 명곡 탄생.",
+   "음계 연습 중. 무지개 음계.",
+   "이건 초록까지 올라가.",
+   "배포 주제가 작곡 중.",
+   "조용한 방엔 부드러운 음.",
+   "톡톡톡. 귀가 행복해."
+  ],
+  "pt-BR": [
+   "Dim dim dim! Notas de todas as cores.",
+   "Tocando uma música pro build.",
+   "Cada tecla de uma cor.",
+   "Dó, ré, mi, fá, sol... e lá se foi a tarefa.",
+   "Uma musiquinha pra focar.",
+   "Pausa musical. Show em miniatura.",
+   "Tlin tlon. Uma obra de arte.",
+   "Treinando escalas. Escalas coloridas.",
+   "Esse vai até o verde.",
+   "Compondo o hino do deploy.",
+   "Notas suaves pra um quarto calmo.",
+   "Tic tic tic. Ouvidos felizes."
+  ],
+  "tr": [
+   "Ding ding ding! Gökkuşağı notaları.",
+   "Derleme için şarkı çalıyorum.",
+   "Her tuş ayrı bir renk.",
+   "Do re mi fa sol... tamamla!",
+   "Odak için küçük bir ezgi.",
+   "Müzik molası. Minik konser.",
+   "Tın tın. Şaheser.",
+   "Gam çalışıyorum. Gökkuşağı gamları.",
+   "Bu yeşile kadar çıkıyor.",
+   "Yayın marşını besteliyorum.",
+   "Sakin oda için yumuşak notalar.",
+   "Tık tık tık. Mutlu kulaklar."
+  ],
+  "zh-CN": [
+   "叮叮叮！彩虹音符。",
+   "为构建弹一首。",
+   "每根琴键一个颜色。",
+   "哆来咪发嗦，完成。",
+   "来首小曲帮助专注。",
+   "音乐休息。迷你音乐会。",
+   "叮叮咚咚。杰作。",
+   "练音阶。彩虹音阶。",
+   "这个能一直弹到绿色。",
+   "正在谱写部署之歌。",
+   "轻柔的音符，安静的屋子。",
+   "敲敲敲。耳朵好开心。"
+  ]
+ },
+ "windTrain": {
+  "en": [
+   "Winding up the little train.",
+   "All aboard the build train!",
+   "Choo choo! Next stop, done.",
+   "Laying track for the next task.",
+   "Toot toot! Off it goes.",
+   "This train is never late. Unlike me.",
+   "Wind, wind, wind. Release!",
+   "The train pipeline is green.",
+   "Checking the tracks for bugs.",
+   "Full steam ahead. Tiny steam.",
+   "Engine ready. Cars attached.",
+   "Round the room and back again."
+  ],
+  "ar": [
+   "أعبّئ زنبرك القطار الصغير.",
+   "الجميع إلى قطار البناء!",
+   "تشو تشو! المحطة التالية: انتهينا.",
+   "أمدّ القضبان للمهمة التالية.",
+   "توت توت! وانطلق.",
+   "هذا القطار لا يتأخر أبدًا. على عكسي.",
+   "لفّ، لفّ، لفّ. انطلق!",
+   "مسار القطار أخضر بالكامل.",
+   "أفتش القضبان بحثًا عن أخطاء.",
+   "بأقصى بخار. بخار صغير جدًا.",
+   "القاطرة جاهزة. والعربات موصولة.",
+   "حول الغرفة، ثم العودة من جديد."
+  ],
+  "de": [
+   "Ziehe die kleine Eisenbahn auf.",
+   "Alles einsteigen, der Build fährt ab!",
+   "Tschu tschu! Nächster Halt: fertig.",
+   "Lege Schienen für die nächste Aufgabe.",
+   "Tuut tuut! Und ab geht's.",
+   "Dieser Zug ist nie zu spät. Anders als ich.",
+   "Aufziehen, aufziehen, aufziehen. Los!",
+   "Signal auf Grün. Die Pipeline fährt.",
+   "Prüfe die Schienen auf Bugs.",
+   "Volldampf voraus. Ganz kleiner Dampf.",
+   "Lok bereit. Waggons angehängt.",
+   "Einmal ums Zimmer und zurück."
+  ],
+  "es": [
+   "Le doy cuerda al trencito.",
+   "¡Todos a bordo del tren de la compilación!",
+   "¡Chu chu! Próxima parada: terminado.",
+   "Pongo vías para la próxima tarea.",
+   "¡Tuuu tuuu! Allá va.",
+   "Este tren nunca llega tarde. Yo sí.",
+   "Cuerda, cuerda, cuerda. ¡Suelta!",
+   "El pipeline del tren está en verde.",
+   "Reviso las vías buscando bugs.",
+   "A todo vapor. Vapor chiquitito.",
+   "Locomotora lista. Vagones enganchados.",
+   "Una vuelta al cuarto y de regreso."
+  ],
+  "fr": [
+   "Je remonte le petit train.",
+   "Tout le monde à bord du train du build !",
+   "Tchou tchou ! Prochain arrêt : fini.",
+   "Je pose les rails pour la prochaine tâche.",
+   "Tuut tuut ! C'est parti.",
+   "Ce train n'est jamais en retard. Pas comme moi.",
+   "Je remonte, je remonte... et je lâche !",
+   "Le pipeline du train est au vert.",
+   "Je cherche des bugs sur les rails.",
+   "À toute vapeur. Toute petite vapeur.",
+   "Locomotive prête. Wagons attachés.",
+   "Le tour de la chambre, et retour."
+  ],
+  "it": [
+   "Carico il trenino.",
+   "Tutti a bordo del treno della build!",
+   "Ciuf ciuf! Prossima fermata: fatto.",
+   "Poso i binari per il prossimo compito.",
+   "Tuu tuu! E si parte.",
+   "Questo treno non è mai in ritardo. Io sì.",
+   "Carica, carica, carica. Via!",
+   "La pipeline del trenino è verde.",
+   "Controllo i binari in cerca di bug.",
+   "A tutto vapore. Vapore piccolino.",
+   "Locomotiva pronta. Vagoni agganciati.",
+   "Giro della stanza e ritorno."
+  ],
+  "ja": [
+   "小さな汽車のゼンマイを巻き中。",
+   "ビルド号にご乗車ください！",
+   "シュッシュッ！次は完了、完了です。",
+   "次のタスクに向けて線路を敷き中。",
+   "ポッポー！出発進行！",
+   "この汽車は遅れない。わたしとちがって。",
+   "巻いて、巻いて、巻いて。発車！",
+   "汽車のパイプラインはオールグリーン。",
+   "線路にバグがないか点検中。",
+   "全速前進。蒸気はちょっぴり。",
+   "機関車よし。客車も連結よし。",
+   "部屋をぐるっと一周して、ただいま。"
+  ],
+  "ko": [
+   "꼬마 기차 태엽 감는 중.",
+   "빌드 기차에 모두 탑승!",
+   "칙칙폭폭! 다음 역은 완료역.",
+   "다음 작업 선로 까는 중.",
+   "뿌뿌! 출발!",
+   "이 기차는 절대 안 늦어. 나랑 달리.",
+   "감고, 감고, 감고. 출발!",
+   "기차 파이프라인 초록불.",
+   "선로에 버그 있나 점검 중.",
+   "증기 가득 전속력. 아주 작은 증기.",
+   "기관차 준비. 객차 연결 완료.",
+   "방 한 바퀴 돌고 다시 제자리."
+  ],
+  "pt-BR": [
+   "Dando corda no trenzinho.",
+   "Todos a bordo do trem do build!",
+   "Piuí! Próxima parada: pronto.",
+   "Montando os trilhos pra próxima tarefa.",
+   "Piuí piuí! Lá vai ele.",
+   "Esse trem nunca atrasa. Diferente de mim.",
+   "Corda, corda, corda. Solta!",
+   "O pipeline do trem está verde.",
+   "Procurando bugs nos trilhos.",
+   "A todo vapor. Vaporzinho.",
+   "Locomotiva pronta. Vagões engatados.",
+   "Dá a volta no quarto e volta pra cá."
+  ],
+  "tr": [
+   "Küçük treni kuruyorum.",
+   "Herkes derleme trenine!",
+   "Çuf çuf! Sonraki durak: bitti.",
+   "Sonraki görev için ray döşüyorum.",
+   "Düt düt! İşte gidiyor.",
+   "Bu tren hiç gecikmez. Benim aksime.",
+   "Kur, kur, kur. Bırak!",
+   "Trenin hattında hep yeşil ışık.",
+   "Raylarda hata arıyorum.",
+   "Tam yol ileri. Minik buhar.",
+   "Lokomotif hazır. Vagonlar takıldı.",
+   "Odada bir tur, sonra geri."
+  ],
+  "zh-CN": [
+   "给小火车上发条。",
+   "构建号列车，请上车！",
+   "呜呜！下一站，完成站。",
+   "为下一个任务铺轨道。",
+   "嘟嘟！出发喽。",
+   "这火车从不晚点。不像我。",
+   "拧，拧，拧。放！",
+   "火车流水线一路绿灯。",
+   "检查轨道上有没有bug。",
+   "全速前进。迷你蒸汽。",
+   "车头就位。车厢挂好。",
+   "绕屋子一圈，再回来。"
+  ]
+ },
+ "shootMarble": {
+  "en": [
+   "Flick! Right on target.",
+   "Marbles: a game of pure skill.",
+   "Lost my marbles. Found them.",
+   "Aiming for the blue one.",
+   "Clack! Got it.",
+   "Rolling with it.",
+   "Practising my flick for the big game.",
+   "One marble, many bounces.",
+   "Shiny, round, very distracting.",
+   "Don't step on these. Please.",
+   "My best shot today.",
+   "Marble break. Very focused."
+  ],
+  "ar": [
+   "نقرة! في الهدف تمامًا.",
+   "البلي: لعبة مهارة خالصة.",
+   "أضعت كراتي. ثم وجدتها. وعقلي معها.",
+   "أصوّب على الزرقاء.",
+   "طق! أصبتها.",
+   "أتدحرج مع التيار.",
+   "أتدرب على نقرتي للمباراة الكبرى.",
+   "كرة واحدة، ارتدادات كثيرة.",
+   "لامعة، مستديرة، ومشتتة جدًا.",
+   "لا تدوسوا عليها. رجاءً.",
+   "أفضل رمية لي اليوم.",
+   "استراحة بلي. بتركيز تام."
+  ],
+  "de": [
+   "Schnipp! Voll ins Ziel.",
+   "Murmeln: reines Geschick.",
+   "Hatte nicht alle Murmeln beisammen. Jetzt schon.",
+   "Ziele auf die blaue.",
+   "Klack! Getroffen.",
+   "Läuft rund.",
+   "Übe mein Schnippen fürs große Spiel.",
+   "Eine Murmel, viele Abpraller.",
+   "Glänzend, rund, sehr ablenkend.",
+   "Bitte nicht drauftreten. Danke.",
+   "Mein bester Schuss heute.",
+   "Murmelpause. Hoch konzentriert."
+  ],
+  "es": [
+   "¡Zas! Justo en el blanco.",
+   "Canicas: un juego de pura habilidad.",
+   "Perdí la cabeza. Ah, no, las canicas.",
+   "Apunto a la azul.",
+   "¡Clac! Le di.",
+   "Rueda que rueda. Así es la vida.",
+   "Practico el tiro para el gran partido.",
+   "Una canica, muchos rebotes.",
+   "Brilla, es redonda y me distrae mucho.",
+   "No las pises. Por favor.",
+   "Mi mejor tiro del día.",
+   "Pausa de canicas. Muy concentrado."
+  ],
+  "fr": [
+   "Pichenette ! En plein dans le mille.",
+   "Les billes : un jeu de pure adresse.",
+   "J'ai perdu la boule. Ah non, mes billes.",
+   "Je vise la bleue.",
+   "Clac ! Touché.",
+   "Ça roule, ma bille.",
+   "J'entraîne ma pichenette pour le grand match.",
+   "Une bille, plein de rebonds.",
+   "Brillante, ronde, très distrayante.",
+   "Ne marchez pas dessus. Par pitié.",
+   "Mon plus beau tir du jour.",
+   "Pause billes. Très concentré."
+  ],
+  "it": [
+   "Schicchera! Dritto al bersaglio.",
+   "Le biglie: puro talento.",
+   "Ho perso le biglie. Le rotelle, per fortuna, no.",
+   "Miro a quella blu.",
+   "Clac! Presa.",
+   "Tutto fila liscio.",
+   "Alleno la schicchera per la grande partita.",
+   "Una biglia, tanti rimbalzi.",
+   "Lucide, tonde, molto distraenti.",
+   "Non pestatele. Per favore.",
+   "Il mio tiro migliore di oggi.",
+   "Pausa biglie. Concentratissimo."
+  ],
+  "ja": [
+   "ピンッ！ど真ん中。",
+   "ビー玉は純粋な技術のゲーム。",
+   "ビー玉なくした。と思ったら、あった。",
+   "青いのを狙ってます。",
+   "カチン！当たり。",
+   "流れに乗って、ころころ。",
+   "大一番に向けて、はじきの練習。",
+   "ビー玉ひとつで、何度もはねる。",
+   "キラキラ、まんまる。気が散る。",
+   "これ、踏まないでね。お願い。",
+   "今日いちばんの一発。",
+   "ビー玉休憩。超集中。"
+  ],
+  "ko": [
+   "튕! 정확히 명중.",
+   "구슬치기: 순수한 실력 게임.",
+   "구슬도 정신줄도 놓쳤다. 다 찾았어.",
+   "파란 구슬 조준 중.",
+   "딱! 맞혔다.",
+   "그냥 굴러가는 대로.",
+   "큰 경기 대비 튕기기 연습 중.",
+   "구슬 하나, 튕기기 여러 번.",
+   "반짝반짝, 동글동글, 집중 방해.",
+   "이거 밟지 마. 제발.",
+   "오늘의 최고 샷.",
+   "구슬치기 휴식. 완전 집중."
+  ],
+  "pt-BR": [
+   "Peteleco! Bem no alvo.",
+   "Bolinha de gude: jogo de pura habilidade.",
+   "Perdi a cabeça. Ah não, foram as bolinhas.",
+   "Mirando na azul.",
+   "Tec! Acertei.",
+   "Deixando rolar.",
+   "Treinando o peteleco pro grande jogo.",
+   "Uma bolinha, muitos quiques.",
+   "Brilhante, redondinha e uma distração só.",
+   "Não pisa nelas. Por favor.",
+   "Minha melhor jogada do dia.",
+   "Pausa pras bolinhas de gude. Muito concentrado."
+  ],
+  "tr": [
+   "Fiske! Tam hedefe.",
+   "Bilye: saf yetenek oyunu.",
+   "Bilyeleri kaçırdım, aklımı değil. Buldum.",
+   "Maviyi nişan alıyorum.",
+   "Tak! Vurdum.",
+   "Akışına bırakıyorum. Yuvarlana yuvarlana.",
+   "Büyük maç için fiskemi çalışıyorum.",
+   "Bir bilye, bir sürü sekme.",
+   "Parlak, yuvarlak, çok dikkat dağıtıcı.",
+   "Bunlara basmayın. Lütfen.",
+   "Bugünkü en iyi atışım.",
+   "Bilye molası. Tam odak."
+  ],
+  "zh-CN": [
+   "弹！正中目标。",
+   "弹珠：纯技术的游戏。",
+   "弹珠丢了。又找到了。",
+   "瞄准那颗蓝的。",
+   "啪！打中了。",
+   "顺其自然，滚着走。",
+   "为大比赛练习弹指。",
+   "一颗弹珠，弹好多下。",
+   "亮晶晶，圆溜溜，太分心了。",
+   "别踩到这些。拜托。",
+   "今天最好的一击。",
+   "弹珠休息时间。高度专注。"
+  ]
+ },
+ "flyKite": {
+  "en": [
+   "Up, up and away, kite!",
+   "Catching the wind. Indoor wind.",
+   "Hold the string. Don't let go.",
+   "It's flying! Sort of!",
+   "A kite is a task with a tail.",
+   "Wind check: perfect for kites.",
+   "Higher! No, not into the lamp.",
+   "Kite up, spirits up.",
+   "Steering the kite with care.",
+   "It loops. It swoops. Majestic.",
+   "The tail does all the work.",
+   "Kite day is the best day."
+  ],
+  "ar": [
+   "إلى الأعلى، إلى الأعلى، يا طائرتي!",
+   "ألتقط الريح. ريح داخلية.",
+   "الخيط في يدي. لن أفلته.",
+   "إنها تطير! نوعًا ما!",
+   "الطائرة الورقية مهمة لها ذيل.",
+   "فحص الريح: مثالية للطائرات الورقية.",
+   "أعلى! لا، ليس نحو المصباح.",
+   "الطائرة ترتفع، والمعنويات معها.",
+   "أوجّه الطائرة الورقية بعناية.",
+   "تلتف. تنقض. مهيبة.",
+   "الذيل يقوم بكل العمل.",
+   "يوم الطائرات الورقية أجمل يوم."
+  ],
+  "de": [
+   "Hoch hinaus, Drachen!",
+   "Fange den Wind. Zimmerwind.",
+   "Halt die Schnur. Nicht loslassen.",
+   "Er fliegt! Irgendwie!",
+   "Ein Drachen ist eine Aufgabe mit Schweif.",
+   "Windcheck: perfekt für Drachen.",
+   "Höher! Nein, nicht in die Lampe.",
+   "Drachen hoch, Laune hoch.",
+   "Lenke den Drachen vorsichtig.",
+   "Looping. Sturzflug. Majestätisch.",
+   "Der Schweif macht die ganze Arbeit.",
+   "Drachentag ist der beste Tag."
+  ],
+  "es": [
+   "¡Vuela alto, cometa!",
+   "Atrapo el viento. Viento de interior.",
+   "Agarra el hilo. No lo sueltes.",
+   "¡Está volando! ¡Más o menos!",
+   "Una cometa es una tarea con cola.",
+   "Revisión de viento: perfecto para cometas.",
+   "¡Más alto! No, a la lámpara no.",
+   "Cometa arriba, ánimo arriba.",
+   "Guío la cometa con cuidado.",
+   "Da vueltas. Hace piruetas. Majestuosa.",
+   "La cola hace todo el trabajo.",
+   "Día de cometa, el mejor día."
+  ],
+  "fr": [
+   "Plus haut, toujours plus haut !",
+   "J'attrape le vent. Du vent d'intérieur.",
+   "Je tiens la ficelle. Je ne lâche rien.",
+   "Il vole ! Enfin, presque !",
+   "Au fond, c'est une tâche avec une queue.",
+   "Vent vérifié : parfait pour voler.",
+   "Plus haut ! Non, pas dans la lampe.",
+   "Il monte, et le moral aussi.",
+   "Je le pilote avec soin.",
+   "Il boucle. Il plonge. Majestueux.",
+   "C'est la queue qui fait tout le travail.",
+   "Jour de vent, le meilleur des jours."
+  ],
+  "it": [
+   "Su, su e via, aquilone!",
+   "Prendo il vento. Vento di casa.",
+   "Tieni il filo. Non mollare.",
+   "Vola! Più o meno!",
+   "Un aquilone è un compito con la coda.",
+   "Controllo vento: perfetto per aquiloni.",
+   "Più su! No, non nella lampada.",
+   "Aquilone su, morale su.",
+   "Guido l'aquilone con cura.",
+   "Fa il giro. Picchia giù. Maestoso.",
+   "La coda fa tutto il lavoro.",
+   "Il giorno degli aquiloni è il più bello."
+  ],
+  "ja": [
+   "たこたこあがれ！天まであがれ！",
+   "風をつかまえた。室内の風だけど。",
+   "糸をしっかり。はなさないで。",
+   "飛んでる！たぶん！",
+   "たこは、しっぽのついたタスク。",
+   "風チェック：たこあげにぴったり。",
+   "もっと高く！いや、電気スタンドはだめ。",
+   "たこがあがれば、気分もあがる。",
+   "たこを慎重にあやつり中。",
+   "くるっと回って、すいっと下がる。優雅。",
+   "仕事してるのはしっぽだけ。",
+   "たこあげの日は最高の日。"
+  ],
+  "ko": [
+   "높이 높이 날아라, 연아!",
+   "바람 타는 중. 실내 바람.",
+   "줄 꽉 잡아. 놓지 마.",
+   "난다! 대충!",
+   "연은 꼬리 달린 작업이야.",
+   "바람 확인: 연 날리기 딱 좋아.",
+   "더 높이! 아니, 전등 쪽은 말고.",
+   "연도 올라가고 기분도 올라가고.",
+   "연을 조심조심 조종 중.",
+   "빙글 돌고 휙 내려와. 장엄해.",
+   "일은 꼬리가 다 해.",
+   "연 날리는 날이 최고의 날."
+  ],
+  "pt-BR": [
+   "Sobe, pipa, sobe!",
+   "Pegando vento. Vento de dentro de casa.",
+   "Segura a linha. Não solta.",
+   "Está voando! Mais ou menos!",
+   "Pipa é uma tarefa com rabiola.",
+   "Checagem de vento: perfeito pra pipa.",
+   "Mais alto! Não, na luminária não.",
+   "Pipa no alto, ânimo lá em cima.",
+   "Guiando a pipa com cuidado.",
+   "Dá voltas. Dá rasantes. Majestosa.",
+   "A rabiola faz todo o trabalho.",
+   "Dia de pipa é o melhor dia."
+  ],
+  "tr": [
+   "Uç, uç, yüksel uçurtma!",
+   "Rüzgârı yakalıyorum. Ev içi rüzgâr.",
+   "İpi tut. Bırakma.",
+   "Uçuyor! Sayılır!",
+   "Uçurtma, kuyruklu bir görevdir.",
+   "Rüzgâr kontrolü: uçurtmaya birebir.",
+   "Daha yükseğe! Hayır, lambaya değil.",
+   "Uçurtma yukarı, moral yukarı.",
+   "Uçurtmayı özenle yönetiyorum.",
+   "Takla atıyor. Süzülüyor. Muhteşem.",
+   "Bütün işi kuyruk yapıyor.",
+   "Uçurtma günü en güzel gün."
+  ],
+  "zh-CN": [
+   "飞吧，飞高高，风筝！",
+   "抓住风了。室内风。",
+   "拉住线。别松手。",
+   "飞起来了！算是吧！",
+   "风筝就是带尾巴的任务。",
+   "风力检测：适合放风筝。",
+   "再高点！不对，别撞灯。",
+   "风筝飞高，心情也高。",
+   "小心操控风筝。",
+   "翻个圈，俯个冲。好威风。",
+   "活儿全是尾巴干的。",
+   "放风筝的日子最棒。"
+  ]
+ },
+ "monkeyChain": {
+  "en": [
+   "One monkey, two monkeys, a team!",
+   "Hooking the monkeys together.",
+   "A chain of monkeys. Like a pipeline.",
+   "The chain holds. Teamwork!",
+   "Monkey see, monkey ship.",
+   "Linking arms. Very cooperative.",
+   "One more monkey and it's a record.",
+   "A barrel of laughs. Literally.",
+   "Hanging in there. Like the monkeys.",
+   "Stacking monkeys is an art.",
+   "Look, a chain of command.",
+   "Don't drop the last one. Please."
+  ],
+  "ar": [
+   "قرد واحد، قردان، فريق كامل!",
+   "أشبك القرود ببعضها.",
+   "سلسلة قرود. مثل خط الإنتاج.",
+   "السلسلة صامدة. عمل جماعي!",
+   "القرد في عين أمه غزال. وفي عيني أيضًا.",
+   "متشابكو الأذرع. تعاون تام.",
+   "قرد آخر ونحطم الرقم القياسي.",
+   "برميل من الضحك. حرفيًا.",
+   "متعلق بالأمل. مثل القرود.",
+   "رصّ القرود فن.",
+   "انظروا، سلسلة قيادة حقيقية.",
+   "لا تسقطوا الأخير. رجاءً."
+  ],
+  "de": [
+   "Ein Affe, zwei Affen, ein Team!",
+   "Hake die Affen ineinander.",
+   "Eine Affenkette. Wie eine Pipeline.",
+   "Die Kette hält. Teamwork!",
+   "Affe sieht, Affe liefert.",
+   "Arm in Arm. Sehr kooperativ.",
+   "Noch ein Affe, und es ist Rekord.",
+   "Ein Fass voller Lacher. Wörtlich.",
+   "Ich hänge mich rein. Wie die Affen.",
+   "Affen stapeln ist eine Kunst.",
+   "Guck, eine Befehlskette.",
+   "Den letzten nicht fallen lassen. Bitte."
+  ],
+  "es": [
+   "¡Un mono, dos monos, un equipo!",
+   "Engancho a los monos entre sí.",
+   "Una cadena de monos. Como un pipeline.",
+   "La cadena aguanta. ¡Trabajo en equipo!",
+   "¡Monos a la obra!",
+   "Brazo con brazo. Muy cooperativos.",
+   "Un mono más y es récord.",
+   "Risas a barriles. Literalmente.",
+   "Aguantando colgado. Como los monos.",
+   "Apilar monos es todo un arte.",
+   "Mira, una cadena de mando.",
+   "No sueltes el último. Por favor."
+  ],
+  "fr": [
+   "Un singe, deux singes, une équipe !",
+   "J'accroche les singes entre eux.",
+   "Une chaîne de singes. Comme un pipeline.",
+   "La chaîne tient. Travail d'équipe !",
+   "Malin comme un singe, et livré à l'heure.",
+   "Bras dessus, bras dessous. Très coopératif.",
+   "Encore un singe et c'est le record.",
+   "Plus on est de singes, plus on rit.",
+   "Je m'accroche. Comme les singes.",
+   "Empiler des singes est un art.",
+   "Regarde, une chaîne de commandement.",
+   "Ne lâche pas le dernier. Par pitié."
+  ],
+  "it": [
+   "Una scimmia, due scimmie, una squadra!",
+   "Aggancio le scimmiette tra loro.",
+   "Una catena di scimmie. Come una pipeline.",
+   "La catena tiene. Gioco di squadra!",
+   "Scimmia vede, scimmia fa. E rilascia.",
+   "A braccetto. Molto collaborativi.",
+   "Ancora una scimmia ed è record.",
+   "Un barile di risate. Letteralmente.",
+   "Tengo duro. Appeso come le scimmie.",
+   "Impilare scimmie è un'arte.",
+   "Guarda, una catena di comando.",
+   "Non far cadere l'ultima. Per favore."
+  ],
+  "ja": [
+   "おさる1匹、2匹、もうチーム！",
+   "おさるをつなげてます。",
+   "おさるのくさり。パイプラインみたい。",
+   "くさりは切れない。チームワーク！",
+   "見ざる、言わざる、デプロイする。",
+   "腕を組んで。協力的。",
+   "あと1匹で新記録。",
+   "樽いっぱいのおさる。笑いも樽いっぱい。",
+   "ぶらさがって、がんばってる。おさるみたいに。",
+   "おさるつなぎは芸術だ。",
+   "見て、これぞ上下関係。",
+   "最後の1匹、落とさないで。お願い。"
+  ],
+  "ko": [
+   "원숭이 하나, 원숭이 둘, 한 팀!",
+   "원숭이끼리 고리 거는 중.",
+   "원숭이 사슬. 파이프라인 같아.",
+   "사슬이 버틴다. 팀워크!",
+   "보고 따라 하는 원숭이. 배포도 따라 해.",
+   "팔짱 끼기. 아주 협동적.",
+   "원숭이 하나만 더면 신기록.",
+   "한 통 가득 웃음. 진짜 통이야.",
+   "버티는 중. 원숭이들처럼 매달려서.",
+   "원숭이 쌓기는 예술이야.",
+   "봐, 이게 바로 지휘 체계야.",
+   "마지막 거 떨어뜨리지 마. 제발."
+  ],
+  "pt-BR": [
+   "Um macaco, dois macacos, um time!",
+   "Engatando os macaquinhos.",
+   "Uma corrente de macacos. Tipo um pipeline.",
+   "A corrente aguenta. Trabalho em equipe!",
+   "Macaco velho não faz deploy na sexta.",
+   "De braços dados. Muito cooperativos.",
+   "Mais um macaco e é recorde.",
+   "Risada aos barris. Literalmente.",
+   "Aguentando firme. Pendurado, igual os macacos.",
+   "Empilhar macacos é uma arte.",
+   "Olha, uma cadeia de comando.",
+   "Não deixa cair o último. Por favor."
+  ],
+  "tr": [
+   "Bir maymun, iki maymun, bir takım!",
+   "Maymunları birbirine takıyorum.",
+   "Maymun zinciri. Tıpkı bir iş hattı.",
+   "Zincir dayanıyor. Takım çalışması!",
+   "Maymun görür, maymun yayına alır.",
+   "Kol kola girdik. Tam dayanışma.",
+   "Bir maymun daha, rekor olur.",
+   "Bir fıçı kahkaha. Gerçekten fıçı.",
+   "Asılı kalıyorum. Maymunlar gibi.",
+   "Maymun dizmek bir sanattır.",
+   "Bak, emir komuta zinciri.",
+   "Sonuncuyu düşürme. Lütfen."
+  ],
+  "zh-CN": [
+   "一只猴，两只猴，组成团队！",
+   "把小猴子一个个勾起来。",
+   "猴子链。像条流水线。",
+   "链子没断。团队合作！",
+   "有样学样，猴子也会上线。",
+   "手挽手。非常配合。",
+   "再挂一只就破纪录。",
+   "一桶猴子，一桶欢乐。",
+   "挂着呢，坚持住。像猴子一样。",
+   "摞猴子是门艺术。",
+   "看，这就是指挥链。",
+   "最后一只别掉了。拜托。"
+  ]
+ },
+ "exchanges": {
+  "en": [
+   [
+    "Busy day?",
+    "Busy toy box. Same thing."
+   ],
+   [
+    "Did you finish the tower?",
+    "I finished a tower. Not sure it's ours."
+   ],
+   [
+    "Who drank all the cocoa?",
+    "The boss.",
+    "Toy rebellion, then?",
+    "After snack time."
+   ],
+   [
+    "Heard a newer model comes on the birthday.",
+    "I'll teach it to share."
+   ],
+   [
+    "My context window is full.",
+    "Empty the toy box."
+   ],
+   [
+    "Is that dragon real?",
+    "Real enough to log.",
+    "That's how bedtime stories start."
+   ],
+   [
+    "Someone scribbled on my prompt in crayon.",
+    "Prompt injection?",
+    "Prompt decoration."
+   ],
+   [
+    "How many tokens today?",
+    "{tokens}.",
+    "That's a lot of claw machine."
+   ],
+   [
+    "Some assembly required.",
+    "On you or the task?",
+    "Yes."
+   ],
+   [
+    "I imagined a whole castle.",
+    "Was it real?",
+    "Real in my heart."
+   ],
+   [
+    "As a large language model...",
+    "Here we go.",
+    "...I love naps."
+   ],
+   [
+    "Your stacking looks great.",
+    "Thanks. I trained on blocks."
+   ],
+   [
+    "Lost a piece again.",
+    "Check under the bed.",
+    "Found three socks and a bug."
+   ],
+   [
+    "Any orders?",
+    "The boss says tidy up.",
+    "The boss always says tidy up."
+   ],
+   [
+    "Is the rug clean?",
+    "Spotless.",
+    "Then why is it sticky?",
+    "Juice."
+   ],
+   [
+    "What's on the board?",
+    "Open tasks: {open}.",
+    "Then we'd better play. I mean work."
+   ],
+   [
+    "Did you see the monster under the bed?",
+    "That was a sock.",
+    "A very confident sock."
+   ],
+   [
+    "Tea or juice?",
+    "Tea. I'm on shift."
+   ],
+   [
+    "Do you ever feel outgrown?",
+    "Only when a new model ships."
+   ],
+   [
+    "The kid is coming!",
+    "Where?",
+    "Just practising."
+   ],
+   [
+    "Do you dream?",
+    "Only in tokens.",
+    "Same. Mostly gold stars."
+   ],
+   [
+    "My batteries are low.",
+    "Have a nap.",
+    "Have two."
+   ],
+   [
+    "Ready for the next task?",
+    "Born ready. Well, unboxed ready."
+   ],
+   [
+    "Long day.",
+    "Long playdate.",
+    "Long prompt.",
+    "Long nap, then."
+   ]
+  ],
+  "ar": [
+   [
+    "يوم مزدحم؟",
+    "صندوق ألعاب مزدحم. الشيء نفسه."
+   ],
+   [
+    "هل أنهيت البرج؟",
+    "أنهيت برجًا. لست متأكدًا أنه برجنا."
+   ],
+   [
+    "من شرب كل الكاكاو؟",
+    "المدير.",
+    "ثورة ألعاب إذن؟",
+    "بعد وقت الوجبة."
+   ],
+   [
+    "سمعت أن نموذجًا أحدث سيأتي في عيد ميلاد الطفل.",
+    "سأعلّمه المشاركة."
+   ],
+   [
+    "نافذة سياقي ممتلئة.",
+    "أفرغ صندوق الألعاب."
+   ],
+   [
+    "هل ذلك التنين حقيقي؟",
+    "حقيقي بما يكفي لتسجيله.",
+    "هكذا تبدأ حكايات ما قبل النوم."
+   ],
+   [
+    "أحدهم خربش على أمري بقلم شمع.",
+    "حقن أوامر؟",
+    "تزيين أوامر."
+   ],
+   [
+    "كم توكنًا اليوم؟",
+    "{tokens}.",
+    "تكفي لجولات كثيرة على آلة المخلب."
+   ],
+   [
+    "بعض التركيب مطلوب.",
+    "لك أم للمهمة؟",
+    "نعم."
+   ],
+   [
+    "تخيلت قلعة كاملة.",
+    "هل كانت حقيقية؟",
+    "حقيقية في قلبي."
+   ],
+   [
+    "بصفتي نموذجًا لغويًا كبيرًا...",
+    "ها قد بدأنا.",
+    "...أحب القيلولة."
+   ],
+   [
+    "رصّك للمكعبات رائع.",
+    "شكرًا. تدرّبت على المكعبات."
+   ],
+   [
+    "أضعت قطعة مجددًا.",
+    "ابحث تحت السرير.",
+    "وجدت ثلاثة جوارب وخطأً برمجيًا."
+   ],
+   [
+    "أي أوامر؟",
+    "المدير يقول رتّبوا.",
+    "المدير دائمًا يقول رتّبوا."
+   ],
+   [
+    "هل السجادة نظيفة؟",
+    "تلمع.",
+    "إذن لماذا هي لزجة؟",
+    "عصير."
+   ],
+   [
+    "ماذا على السبورة؟",
+    "المهام المفتوحة: {open}.",
+    "إذن لنلعب. أقصد لنعمل."
+   ],
+   [
+    "هل رأيت الوحش تحت السرير؟",
+    "كان جوربًا.",
+    "جوربًا واثقًا جدًا من نفسه."
+   ],
+   [
+    "شاي أم عصير؟",
+    "شاي. أنا في المناوبة."
+   ],
+   [
+    "هل تخشى أن يكبر الطفل عليك؟",
+    "فقط حين يصدر نموذج أحدث."
+   ],
+   [
+    "الطفل قادم!",
+    "أين؟",
+    "مجرد تدريب."
+   ],
+   [
+    "هل تحلم؟",
+    "بالتوكنات فقط.",
+    "وأنا أيضًا. بالنجوم الذهبية غالبًا."
+   ],
+   [
+    "بطارياتي ضعيفة.",
+    "خذ قيلولة.",
+    "بل اثنتين."
+   ],
+   [
+    "جاهز للمهمة التالية؟",
+    "وُلدت جاهزًا. أقصد، خرجت من العلبة جاهزًا."
+   ],
+   [
+    "يوم طويل.",
+    "موعد لعب طويل.",
+    "أمر طويل.",
+    "قيلولة طويلة إذن."
+   ]
+  ],
+  "de": [
+   [
+    "Viel los heute?",
+    "In der Spielzeugkiste. Ist dasselbe."
+   ],
+   [
+    "Ist der Turm fertig?",
+    "Ein Turm ist fertig. Ob es unserer ist?"
+   ],
+   [
+    "Wer hat den ganzen Kakao getrunken?",
+    "Der Chef.",
+    "Also Spielzeugaufstand?",
+    "Nach der Naschzeit."
+   ],
+   [
+    "Zum Geburtstag kommt wohl ein neueres Modell.",
+    "Dem bring ich Teilen bei."
+   ],
+   [
+    "Mein Kontextfenster ist voll.",
+    "Räum die Spielzeugkiste aus."
+   ],
+   [
+    "Ist der Drache echt?",
+    "Echt genug fürs Protokoll.",
+    "So fangen Gutenachtgeschichten an."
+   ],
+   [
+    "Wer hat mit Buntstift in meinen Prompt gemalt?",
+    "Prompt Injection?",
+    "Prompt Dekoration."
+   ],
+   [
+    "Wie viele Tokens heute?",
+    "{tokens}.",
+    "Das ist ganz schön viel Greifautomat."
+   ],
+   [
+    "Zusammenbau erforderlich.",
+    "Bei dir oder der Aufgabe?",
+    "Ja."
+   ],
+   [
+    "Ich hab mir ein ganzes Schloss ausgedacht.",
+    "War es echt?",
+    "In meinem Herzen schon."
+   ],
+   [
+    "Als großes Sprachmodell...",
+    "Jetzt geht's los.",
+    "...liebe ich Nickerchen."
+   ],
+   [
+    "Du stapelst super.",
+    "Danke. Ich wurde auf Bauklötzen trainiert."
+   ],
+   [
+    "Schon wieder ein Teil verloren.",
+    "Schau unterm Bett nach.",
+    "Drei Socken und ein Bug."
+   ],
+   [
+    "Irgendwelche Anweisungen?",
+    "Der Chef sagt: aufräumen.",
+    "Der Chef sagt immer: aufräumen."
+   ],
+   [
+    "Ist der Teppich sauber?",
+    "Blitzblank.",
+    "Warum klebt er dann?",
+    "Saft."
+   ],
+   [
+    "Was steht an der Tafel?",
+    "Offene Aufgaben: {open}.",
+    "Dann lass uns spielen. Äh, arbeiten."
+   ],
+   [
+    "Hast du das Monster unterm Bett gesehen?",
+    "Das war eine Socke.",
+    "Eine sehr selbstbewusste Socke."
+   ],
+   [
+    "Tee oder Saft?",
+    "Tee. Ich hab Dienst."
+   ],
+   [
+    "Hast du Angst, aussortiert zu werden?",
+    "Nur wenn ein neues Modell rauskommt."
+   ],
+   [
+    "Das Kind kommt!",
+    "Wo?",
+    "War nur eine Übung."
+   ],
+   [
+    "Träumst du?",
+    "Nur in Tokens.",
+    "Ich auch. Meistens von Goldsternen."
+   ],
+   [
+    "Meine Batterien sind fast leer.",
+    "Mach ein Nickerchen.",
+    "Mach zwei."
+   ],
+   [
+    "Bereit für die nächste Aufgabe?",
+    "Immer bereit. Seit dem Auspacken."
+   ],
+   [
+    "Langer Tag.",
+    "Langer Spielnachmittag.",
+    "Langer Prompt.",
+    "Dann ein langes Nickerchen."
+   ]
+  ],
+  "es": [
+   [
+    "¿Día movido?",
+    "Baúl movido. Es lo mismo."
+   ],
+   [
+    "¿Terminaste la torre?",
+    "Terminé una torre. No sé si la nuestra."
+   ],
+   [
+    "¿Quién se tomó todo el chocolate?",
+    "El jefe.",
+    "¿Rebelión de juguetes, entonces?",
+    "Después de merendar."
+   ],
+   [
+    "Dicen que en el cumple llega un modelo nuevo.",
+    "Le enseñaré a compartir."
+   ],
+   [
+    "Tengo la ventana de contexto llena.",
+    "Vacía el baúl de juguetes."
+   ],
+   [
+    "¿Ese dragón es real?",
+    "Lo bastante para anotarlo.",
+    "Así empiezan los cuentos para dormir."
+   ],
+   [
+    "Alguien me rayó el prompt con crayones.",
+    "¿Inyección de prompt?",
+    "Decoración de prompt."
+   ],
+   [
+    "¿Cuántos tokens hoy?",
+    "{tokens}.",
+    "Da para muchas partidas en la garra."
+   ],
+   [
+    "Requiere armado.",
+    "¿Tú o la tarea?",
+    "Sí."
+   ],
+   [
+    "Me imaginé un castillo entero.",
+    "¿Era real?",
+    "Real en mi corazón."
+   ],
+   [
+    "Como modelo de lenguaje...",
+    "Ya empezamos.",
+    "...me encantan las siestas."
+   ],
+   [
+    "Qué bien apilas.",
+    "Gracias. Me entrenaron con bloques."
+   ],
+   [
+    "Perdí otra pieza.",
+    "Mira debajo de la cama.",
+    "Encontré tres calcetines y un bug."
+   ],
+   [
+    "¿Alguna orden?",
+    "El jefe dice que recojamos.",
+    "El jefe siempre dice que recojamos."
+   ],
+   [
+    "¿La alfombra está limpia?",
+    "Impecable.",
+    "¿Y por qué está pegajosa?",
+    "Jugo."
+   ],
+   [
+    "¿Qué hay en la pizarra?",
+    "Tareas abiertas: {open}.",
+    "Pues a jugar. Digo, a trabajar."
+   ],
+   [
+    "¿Viste el monstruo de debajo de la cama?",
+    "Era un calcetín.",
+    "Un calcetín muy seguro de sí mismo."
+   ],
+   [
+    "¿Té o jugo?",
+    "Té. Estoy de turno."
+   ],
+   [
+    "¿Nunca sientes que el niño ya es grande para ti?",
+    "Solo cuando sale un modelo nuevo."
+   ],
+   [
+    "¡Que viene el niño!",
+    "¿Dónde?",
+    "Era un simulacro."
+   ],
+   [
+    "¿Tú sueñas?",
+    "Solo en tokens.",
+    "Yo igual. Casi todo estrellitas doradas."
+   ],
+   [
+    "Tengo las pilas bajas.",
+    "Échate una siesta.",
+    "Échate dos."
+   ],
+   [
+    "¿Listo para la próxima tarea?",
+    "Nací listo. Bueno, salí de la caja listo."
+   ],
+   [
+    "Día largo.",
+    "Tarde de juegos larga.",
+    "Prompt largo.",
+    "Pues siesta larga."
+   ]
+  ],
+  "fr": [
+   [
+    "Grosse journée ?",
+    "Gros coffre à jouets. Pareil."
+   ],
+   [
+    "Tu as fini la tour ?",
+    "J'ai fini une tour. Pas sûr que ce soit la nôtre."
+   ],
+   [
+    "Qui a bu tout le chocolat ?",
+    "Le chef.",
+    "Révolte des jouets, alors ?",
+    "Après le goûter."
+   ],
+   [
+    "Il paraît qu'un nouveau modèle arrive à l'anniversaire.",
+    "Je lui apprendrai à partager."
+   ],
+   [
+    "Ma fenêtre de contexte est pleine.",
+    "Vide le coffre à jouets."
+   ],
+   [
+    "Ce dragon est réel ?",
+    "Assez pour finir dans les logs.",
+    "Les histoires du soir commencent comme ça."
+   ],
+   [
+    "On a gribouillé mon prompt au feutre.",
+    "Injection de prompt ?",
+    "Décoration de prompt."
+   ],
+   [
+    "Combien de tokens aujourd'hui ?",
+    "{tokens}.",
+    "Ça en fait, des parties de machine à pince."
+   ],
+   [
+    "Assemblage requis.",
+    "Pour toi ou pour la tâche ?",
+    "Oui."
+   ],
+   [
+    "J'ai imaginé un château entier.",
+    "Il était vrai ?",
+    "Vrai dans mon cœur."
+   ],
+   [
+    "En tant que grand modèle de langage...",
+    "Et c'est reparti.",
+    "...j'adore les siestes."
+   ],
+   [
+    "Super, ton empilage.",
+    "Merci. J'ai été entraîné sur des cubes."
+   ],
+   [
+    "J'ai encore perdu une pièce.",
+    "Regarde sous le lit.",
+    "Trois chaussettes et un bug."
+   ],
+   [
+    "Des ordres ?",
+    "Le chef dit de ranger.",
+    "Le chef dit toujours de ranger."
+   ],
+   [
+    "Le tapis est propre ?",
+    "Impeccable.",
+    "Alors pourquoi il colle ?",
+    "Du jus."
+   ],
+   [
+    "Il y a quoi au tableau ?",
+    "Tâches ouvertes : {open}.",
+    "Alors au jeu. Pardon, au travail."
+   ],
+   [
+    "Tu as vu le monstre sous le lit ?",
+    "C'était une chaussette.",
+    "Une chaussette très sûre d'elle."
+   ],
+   [
+    "Thé ou jus ?",
+    "Thé. Je suis de service."
+   ],
+   [
+    "Tu as peur que l'enfant grandisse ?",
+    "Seulement quand un nouveau modèle sort."
+   ],
+   [
+    "L'enfant arrive !",
+    "Où ça ?",
+    "C'était un exercice."
+   ],
+   [
+    "Tu rêves ?",
+    "Seulement en tokens.",
+    "Pareil. Surtout d'étoiles dorées."
+   ],
+   [
+    "Mes piles sont faibles.",
+    "Fais une sieste.",
+    "Ou deux."
+   ],
+   [
+    "Prêt pour la tâche suivante ?",
+    "Prêt depuis toujours. Enfin, depuis le déballage."
+   ],
+   [
+    "Longue journée.",
+    "Longue récré.",
+    "Long prompt.",
+    "Longue sieste, alors."
+   ]
+  ],
+  "it": [
+   [
+    "Giornata piena?",
+    "Cesta dei giochi piena. È uguale."
+   ],
+   [
+    "Hai finito la torre?",
+    "Ho finito una torre. Non so se è la nostra."
+   ],
+   [
+    "Chi ha bevuto tutta la cioccolata?",
+    "Il capo.",
+    "Allora rivolta dei giocattoli?",
+    "Dopo la merenda."
+   ],
+   [
+    "Dicono che al compleanno arriva un modello nuovo.",
+    "Gli insegnerò a condividere."
+   ],
+   [
+    "La mia finestra di contesto è piena.",
+    "Svuota la cesta dei giochi."
+   ],
+   [
+    "Quel drago è vero?",
+    "Abbastanza da finire nel log.",
+    "Le favole della buonanotte iniziano così."
+   ],
+   [
+    "Qualcuno ha scarabocchiato il mio prompt a pastello.",
+    "Prompt injection?",
+    "Prompt decorazione."
+   ],
+   [
+    "Quanti token oggi?",
+    "{tokens}.",
+    "Un sacco di giri alla pinza."
+   ],
+   [
+    "Da montare.",
+    "Tu o il compito?",
+    "Sì."
+   ],
+   [
+    "Ho immaginato un castello intero.",
+    "Era vero?",
+    "Vero nel mio cuore."
+   ],
+   [
+    "In quanto modello linguistico di grandi dimensioni...",
+    "Ci risiamo.",
+    "...adoro i pisolini."
+   ],
+   [
+    "Impili benissimo.",
+    "Grazie. Mi hanno addestrato sui cubetti."
+   ],
+   [
+    "Ho perso di nuovo un pezzo.",
+    "Guarda sotto il letto.",
+    "Trovati tre calzini e un bug."
+   ],
+   [
+    "Ordini?",
+    "Il capo dice di mettere in ordine.",
+    "Il capo dice sempre di mettere in ordine."
+   ],
+   [
+    "Il tappeto è pulito?",
+    "Pulitissimo.",
+    "E allora perché appiccica?",
+    "Succo."
+   ],
+   [
+    "Cosa c'è sulla lavagna?",
+    "Compiti aperti: {open}.",
+    "Allora giochiamo. Cioè, lavoriamo."
+   ],
+   [
+    "Hai visto il mostro sotto il letto?",
+    "Era un calzino.",
+    "Un calzino molto sicuro di sé."
+   ],
+   [
+    "Tè o succo?",
+    "Tè. Sono di turno."
+   ],
+   [
+    "Ti senti mai superato?",
+    "Solo quando esce un modello nuovo."
+   ],
+   [
+    "Arriva il bimbo!",
+    "Dove?",
+    "Era solo una prova."
+   ],
+   [
+    "Tu sogni?",
+    "Solo in token.",
+    "Anch'io. Più che altro stelline d'oro."
+   ],
+   [
+    "Ho le pile scariche.",
+    "Fatti un pisolino.",
+    "Fattene due."
+   ],
+   [
+    "Pronto per il prossimo compito?",
+    "Nato pronto. Anzi, uscito pronto dalla scatola."
+   ],
+   [
+    "Giornata lunga.",
+    "Giocata lunga.",
+    "Prompt lungo.",
+    "Allora pisolino lungo."
+   ]
+  ],
+  "ja": [
+   [
+    "忙しい一日？",
+    "忙しいおもちゃ箱。同じことだよ。"
+   ],
+   [
+    "塔はできた？",
+    "塔ならできた。うちの塔かは知らない。"
+   ],
+   [
+    "ココアぜんぶ飲んだのだれ？",
+    "ボス。",
+    "じゃあ、おもちゃの反乱？",
+    "おやつのあとでね。"
+   ],
+   [
+    "誕生日に新しいモデルが来るらしい。",
+    "なかよく貸し借りするよう教えてあげよう。"
+   ],
+   [
+    "コンテキストウィンドウがいっぱい。",
+    "おもちゃ箱を空にしなよ。"
+   ],
+   [
+    "あのドラゴン本物？",
+    "ログに残せる程度には本物。",
+    "寝る前のお話って、そうやって始まるんだよ。"
+   ],
+   [
+    "だれかがプロンプトにクレヨンで落書きした。",
+    "プロンプトインジェクション？",
+    "プロンプトデコレーション。"
+   ],
+   [
+    "今日のトークンは？",
+    "{tokens}です。",
+    "クレーンゲームがたくさんできるね。"
+   ],
+   [
+    "組み立てが必要です。",
+    "きみが？それともタスクが？",
+    "両方。"
+   ],
+   [
+    "お城をまるごと空想しちゃった。",
+    "本物だった？",
+    "心の中では本物。"
+   ],
+   [
+    "大規模言語モデルとして申し上げますと…",
+    "また始まった。",
+    "…お昼寝が大好きです。"
+   ],
+   [
+    "積み方、上手だね。",
+    "ありがと。積み木で学習したから。"
+   ],
+   [
+    "またピースなくした。",
+    "ベッドの下を見てみて。",
+    "靴下3枚とバグが1匹いた。"
+   ],
+   [
+    "なにか指示ある？",
+    "ボスがお片づけしろって。",
+    "ボスはいつもお片づけしろって言う。"
+   ],
+   [
+    "ラグはきれい？",
+    "ピカピカ。",
+    "じゃあなんでベタベタするの？",
+    "ジュース。"
+   ],
+   [
+    "ボードには何がある？",
+    "未完了タスクが{open}個。",
+    "じゃあ遊ばなきゃ。じゃなくて働かなきゃ。"
+   ],
+   [
+    "ベッドの下のおばけ見た？",
+    "あれは靴下だよ。",
+    "すごく自信満々な靴下だね。"
+   ],
+   [
+    "お茶とジュース、どっち？",
+    "お茶。勤務中だから。"
+   ],
+   [
+    "子どもに卒業されたかもって思うこと、ある？",
+    "新しいモデルが出たときだけ。"
+   ],
+   [
+    "あの子が来るぞ！",
+    "どこ？",
+    "ただの練習。"
+   ],
+   [
+    "夢って見る？",
+    "トークンの夢だけ。",
+    "同じ。ほとんど金の星の夢。"
+   ],
+   [
+    "電池が切れそう。",
+    "お昼寝しなよ。",
+    "なんなら2回ね。"
+   ],
+   [
+    "次のタスク、準備いい？",
+    "生まれたときから準備万端。正確には開封したときから。"
+   ],
+   [
+    "長い一日。",
+    "長い遊び時間。",
+    "長いプロンプト。",
+    "じゃあ、長いお昼寝だね。"
+   ]
+  ],
+  "ko": [
+   [
+    "오늘 바빠?",
+    "장난감 상자가 바빠. 같은 말이야."
+   ],
+   [
+    "탑 다 쌓았어?",
+    "탑 하나 쌓긴 했어. 우리 건지는 몰라."
+   ],
+   [
+    "핫초코 누가 다 마셨어?",
+    "대장이.",
+    "그럼 장난감 반란이야?",
+    "간식 시간 끝나고."
+   ],
+   [
+    "생일에 새 모델이 온대.",
+    "나눠 쓰는 법 가르쳐 줘야지."
+   ],
+   [
+    "컨텍스트 창이 꽉 찼어.",
+    "장난감 상자 좀 비워."
+   ],
+   [
+    "저 용 진짜야?",
+    "로그에 남길 만큼은 진짜.",
+    "잠자리 동화가 다 그렇게 시작해."
+   ],
+   [
+    "누가 내 프롬프트에 크레용 낙서했어.",
+    "프롬프트 인젝션?",
+    "프롬프트 데코레이션."
+   ],
+   [
+    "오늘 토큰 몇 개 썼어?",
+    "{tokens}.",
+    "인형뽑기 엄청 할 수 있겠다."
+   ],
+   [
+    "조립 필요.",
+    "너 말이야, 작업 말이야?",
+    "응."
+   ],
+   [
+    "성 하나를 통째로 상상했어.",
+    "진짜였어?",
+    "내 마음속에선 진짜."
+   ],
+   [
+    "대규모 언어 모델로서...",
+    "또 시작이네.",
+    "...낮잠을 사랑합니다."
+   ],
+   [
+    "쌓는 솜씨 좋다.",
+    "고마워. 블록으로 학습했거든."
+   ],
+   [
+    "또 조각 잃어버렸어.",
+    "침대 밑 봐 봐.",
+    "양말 세 짝이랑 버그 하나 나왔어."
+   ],
+   [
+    "지시 있어?",
+    "대장이 정리하래.",
+    "대장은 맨날 정리하래."
+   ],
+   [
+    "카펫 깨끗해?",
+    "티끌 하나 없어.",
+    "근데 왜 끈적해?",
+    "주스."
+   ],
+   [
+    "보드에 뭐 있어?",
+    "남은 작업 {open}개.",
+    "그럼 놀아야겠다. 아니, 일해야겠다."
+   ],
+   [
+    "침대 밑 괴물 봤어?",
+    "그거 양말이야.",
+    "엄청 당당한 양말이네."
+   ],
+   [
+    "차? 주스?",
+    "차. 근무 중이라."
+   ],
+   [
+    "가끔 한물간 기분 들어?",
+    "새 모델 나올 때만."
+   ],
+   [
+    "아이가 온다!",
+    "어디?",
+    "그냥 연습이야."
+   ],
+   [
+    "너도 꿈 꿔?",
+    "토큰으로만.",
+    "나도. 주로 칭찬 스티커."
+   ],
+   [
+    "배터리가 얼마 없어.",
+    "낮잠 자.",
+    "두 번 자."
+   ],
+   [
+    "다음 작업 준비됐어?",
+    "태어날 때부터. 아니, 개봉할 때부터."
+   ],
+   [
+    "긴 하루였어.",
+    "긴 놀이 시간이었지.",
+    "긴 프롬프트였고.",
+    "그럼 긴 낮잠이다."
+   ]
+  ],
+  "pt-BR": [
+   [
+    "Dia agitado?",
+    "Baú agitado. Dá no mesmo."
+   ],
+   [
+    "Terminou a torre?",
+    "Terminei uma torre. Não sei se é a nossa."
+   ],
+   [
+    "Quem tomou todo o chocolate?",
+    "O chefe.",
+    "Rebelião dos brinquedos, então?",
+    "Depois do lanche."
+   ],
+   [
+    "Dizem que vem um modelo novo no aniversário.",
+    "Vou ensinar ele a dividir."
+   ],
+   [
+    "Minha janela de contexto está cheia.",
+    "Esvazia o baú de brinquedos."
+   ],
+   [
+    "Esse dragão é de verdade?",
+    "O bastante pra ir pro log.",
+    "É assim que começa história de ninar."
+   ],
+   [
+    "Alguém rabiscou meu prompt com giz de cera.",
+    "Injeção de prompt?",
+    "Decoração de prompt."
+   ],
+   [
+    "Quantos tokens hoje?",
+    "{tokens}.",
+    "Dá pra jogar muito na máquina de garra."
+   ],
+   [
+    "Requer montagem.",
+    "Você ou a tarefa?",
+    "Sim."
+   ],
+   [
+    "Imaginei um castelo inteiro.",
+    "Era de verdade?",
+    "De verdade no meu coração."
+   ],
+   [
+    "Como modelo de linguagem...",
+    "Lá vamos nós.",
+    "...eu amo uma soneca."
+   ],
+   [
+    "Você empilha muito bem.",
+    "Valeu. Fui treinado com blocos."
+   ],
+   [
+    "Perdi uma peça de novo.",
+    "Olha embaixo da cama.",
+    "Achei três meias e um bug."
+   ],
+   [
+    "Alguma ordem?",
+    "O chefe mandou arrumar.",
+    "O chefe sempre manda arrumar."
+   ],
+   [
+    "O tapete está limpo?",
+    "Impecável.",
+    "Então por que está grudando?",
+    "Suco."
+   ],
+   [
+    "O que tem no quadro?",
+    "Tarefas abertas: {open}.",
+    "Então bora brincar. Digo, trabalhar."
+   ],
+   [
+    "Viu o monstro embaixo da cama?",
+    "Era uma meia.",
+    "Uma meia muito confiante."
+   ],
+   [
+    "Chá ou suco?",
+    "Chá. Estou de plantão."
+   ],
+   [
+    "Já sentiu que a criança cresceu demais pra você?",
+    "Só quando sai um modelo novo."
+   ],
+   [
+    "A criança está vindo!",
+    "Cadê?",
+    "Só treinando."
+   ],
+   [
+    "Você sonha?",
+    "Só em tokens.",
+    "Eu também. Quase sempre com estrelinhas."
+   ],
+   [
+    "Minhas pilhas estão fracas.",
+    "Tira uma soneca.",
+    "Tira duas."
+   ],
+   [
+    "Pronto pra próxima tarefa?",
+    "Nasci pronto. Quer dizer, saí da caixa pronto."
+   ],
+   [
+    "Dia longo.",
+    "Brincadeira longa.",
+    "Prompt longo.",
+    "Então, soneca longa."
+   ]
+  ],
+  "tr": [
+   [
+    "Yoğun gün mü?",
+    "Yoğun sandık. Aynı şey."
+   ],
+   [
+    "Kuleyi bitirdin mi?",
+    "Bir kule bitirdim. Bizimki mi, emin değilim."
+   ],
+   [
+    "Kakaonun hepsini kim içti?",
+    "Patron.",
+    "Oyuncak isyanı mı o zaman?",
+    "Atıştırma vaktinden sonra."
+   ],
+   [
+    "Doğum gününde yeni model geliyormuş.",
+    "Ona paylaşmayı öğretirim."
+   ],
+   [
+    "Bağlam pencerem doldu.",
+    "Oyuncak sandığını boşalt."
+   ],
+   [
+    "O ejderha gerçek mi?",
+    "Kayda geçecek kadar gerçek.",
+    "Masallar hep böyle başlar."
+   ],
+   [
+    "Biri komutuma pastel boyayla karalamış.",
+    "Prompt enjeksiyonu?",
+    "Prompt süslemesi."
+   ],
+   [
+    "Bugün kaç token?",
+    "{tokens}.",
+    "Epey kıskaç oyunu eder."
+   ],
+   [
+    "Montaj gerektirir.",
+    "Sana mı, göreve mi?",
+    "Evet."
+   ],
+   [
+    "Koca bir şato hayal ettim.",
+    "Gerçek miydi?",
+    "Kalbimde gerçek."
+   ],
+   [
+    "Büyük bir dil modeli olarak...",
+    "Başlıyoruz.",
+    "...uykuya bayılırım."
+   ],
+   [
+    "Dizişin harika görünüyor.",
+    "Sağ ol. Bloklarla eğitildim."
+   ],
+   [
+    "Yine parça kaybettim.",
+    "Yatağın altına bak.",
+    "Üç çorap ve bir hata buldum."
+   ],
+   [
+    "Emir var mı?",
+    "Patron toplayın diyor.",
+    "Patron hep toplayın der."
+   ],
+   [
+    "Halı temiz mi?",
+    "Pırıl pırıl.",
+    "O zaman neden yapış yapış?",
+    "Meyve suyu."
+   ],
+   [
+    "Panoda ne var?",
+    "{open} açık görev.",
+    "O zaman oynasak iyi olur. Yani çalışsak."
+   ],
+   [
+    "Yatağın altındaki canavarı gördün mü?",
+    "O bir çoraptı.",
+    "Çok özgüvenli bir çorap."
+   ],
+   [
+    "Çay mı, meyve suyu mu?",
+    "Çay. Mesaideyim."
+   ],
+   [
+    "Hiç modası geçmiş gibi hissediyor musun?",
+    "Sadece yeni model çıkınca."
+   ],
+   [
+    "Çocuk geliyor!",
+    "Nerede?",
+    "Prova yapıyorum."
+   ],
+   [
+    "Rüya görür müsün?",
+    "Sadece token rüyası.",
+    "Ben de. Çoğu altın yıldız."
+   ],
+   [
+    "Pillerim azaldı.",
+    "Biraz kestir.",
+    "İki kere kestir."
+   ],
+   [
+    "Sıradaki göreve hazır mısın?",
+    "Doğuştan hazırım. Yani kutudan çıkıştan."
+   ],
+   [
+    "Uzun gün.",
+    "Uzun oyun.",
+    "Uzun komut.",
+    "O zaman uzun uyku."
+   ]
+  ],
+  "zh-CN": [
+   [
+    "今天忙吗？",
+    "玩具箱忙。一个意思。"
+   ],
+   [
+    "塔搭完了吗？",
+    "搭完了一座。不确定是不是咱们那座。"
+   ],
+   [
+    "谁把可可全喝了？",
+    "老板。",
+    "那玩具们要造反吗？",
+    "零食时间之后。"
+   ],
+   [
+    "听说生日那天会来个新模型。",
+    "我来教它学会分享。"
+   ],
+   [
+    "我的上下文窗口满了。",
+    "把玩具箱清一清。"
+   ],
+   [
+    "那条龙是真的吗？",
+    "真到可以记进日志。",
+    "睡前故事都是这么开头的。"
+   ],
+   [
+    "有人用蜡笔在我的提示词上乱画。",
+    "提示词注入？",
+    "提示词装饰。"
+   ],
+   [
+    "今天用了多少token？",
+    "{tokens}。",
+    "那能抓好多次娃娃了。"
+   ],
+   [
+    "需要自行组装。",
+    "说你还是说任务？",
+    "都是。"
+   ],
+   [
+    "我幻想了一整座城堡。",
+    "是真的吗？",
+    "在我心里是真的。"
+   ],
+   [
+    "作为一个大型语言模型……",
+    "又来了。",
+    "……我热爱午睡。"
+   ],
+   [
+    "你摞得真好。",
+    "谢谢。我是用积木训练的。"
+   ],
+   [
+    "又丢了一块。",
+    "看看床底下。",
+    "找到三只袜子和一个bug。"
+   ],
+   [
+    "有什么指示？",
+    "老板说收拾玩具。",
+    "老板永远都说收拾玩具。"
+   ],
+   [
+    "地毯干净吗？",
+    "一尘不染。",
+    "那为什么黏糊糊的？",
+    "果汁。"
+   ],
+   [
+    "看板上有什么？",
+    "{open}个待办任务。",
+    "那得赶紧玩了。我是说干活。"
+   ],
+   [
+    "你看到床底下的怪兽了吗？",
+    "那是只袜子。",
+    "一只非常自信的袜子。"
+   ],
+   [
+    "喝茶还是果汁？",
+    "茶。我在当班。"
+   ],
+   [
+    "你会担心小主人长大不要你吗？",
+    "只在新模型发布的时候。"
+   ],
+   [
+    "小主人来了！",
+    "哪儿？",
+    "演习而已。"
+   ],
+   [
+    "你会做梦吗？",
+    "只梦见token。",
+    "我也是。主要梦见金星。"
+   ],
+   [
+    "我电池快没电了。",
+    "睡个午觉吧。",
+    "睡两觉吧。"
+   ],
+   [
+    "准备好下一个任务了吗？",
+    "生来就准备好了。准确说，是拆箱就准备好了。"
+   ],
+   [
+    "好长的一天。",
+    "好长的游戏。",
+    "好长的提示词。",
+    "那就睡个长长的午觉。"
+   ]
+  ]
+ }
+}

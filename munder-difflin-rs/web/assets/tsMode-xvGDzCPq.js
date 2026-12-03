@@ -1,4 +1,4 @@
-import { p as typescriptDefaults, m as monaco_editor_core_star } from "./global-DYy7uepk.js";
+import { p as typescriptDefaults, m as monaco_editor_core_star } from "./office-monaco.js";
 import "./ui-CyUfM8WT.js";
 import "./index-ChdtDDPz.js";
 /*!-----------------------------------------------------------------------------

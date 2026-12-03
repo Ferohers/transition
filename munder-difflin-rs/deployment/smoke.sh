@@ -18,21 +18,22 @@ base=$(loopback_base)
 test "$(compose ps --services --filter status=running)" = app
 curl -fsS "$base/health" >/dev/null
 html=$(curl -fsS "$base/")
-bundle=$(printf '%s\n' "$html" | sed -n 's@.*type="module"[^>]*src="\(\./assets[^/"]*/[^"]*\)".*@\1@p')
+bundle=$(printf '%s\n' "$html" | sed -n 's@.*type="module"[^>]*src="\(/office-static/[^/"]*/assets/[^"]*\)".*@\1@p')
 case "$bundle" in
   *\?*|*\#*|'') echo "Invalid frontend module URL: $bundle" >&2; exit 1 ;;
 esac
 printf 'Checking frontend bundle %s\n' "$bundle"
 bundle_file=${bundle##*/}
 compose exec -T app sh -eu -c 'test -r "$MD_WEB_DIR/assets/$1" || { ls -ld "$MD_WEB_DIR/assets" "$MD_WEB_DIR/assets/$1"; exit 1; }' sh "$bundle_file"
-curl -fsS "$base/${bundle#./}" >/dev/null
-bridge=$(printf '%s\n' "$html" | sed -n 's@.*src="\(/cth-web[^"]*\.js\)".*@\1@p')
+curl -fsS "$base$bundle" >/dev/null
+bridge=$(printf '%s\n' "$html" | sed -n 's@.*src="\(/office-static/[^/"]*/cth-web\.js\)".*@\1@p')
 test -n "$bridge"
 for path in / "$bridge"; do
   headers=$(curl -fsSI "$base$path")
   printf '%s\n' "$headers" | grep -qi '^cache-control: no-store'
 done
 test -n "$(curl -fsS "$base$bridge")"
+curl -fsSI "$base$bundle" | grep -qi '^cache-control: public, max-age=31536000, immutable'
 
 for mod in /src/app.js /src/capability-catalog.js /src/provider-registry.js; do
   curl -fsS "$base$mod" >/dev/null

@@ -290,19 +290,23 @@ fn web_root() -> PathBuf {
     cwd_web
 }
 
-async fn index_html() -> impl IntoResponse {
+mod web_release;
+
+async fn index_html(axum::Extension(release): axum::Extension<Option<web_release::WebRelease>>) -> impl IntoResponse {
     let p = web_root().join("index.html");
     let html = tokio::fs::read_to_string(&p)
         .await
         .unwrap_or_else(|_| include_str!("../static/index.html").to_string());
+    let html = release.as_ref().map(|release| release.render(&html)).unwrap_or(html);
     ([(axum::http::header::CACHE_CONTROL, "no-store")], Html(html))
 }
 
-async fn ide_html() -> impl IntoResponse {
+async fn ide_html(axum::Extension(release): axum::Extension<Option<web_release::WebRelease>>) -> impl IntoResponse {
     let p = web_root().join("ide.html");
     let html = tokio::fs::read_to_string(&p)
         .await
         .unwrap_or_else(|_| "<!doctype html><body>IDE bundle missing</body>".to_string());
+    let html = release.as_ref().map(|release| release.render(&html)).unwrap_or(html);
     ([(axum::http::header::CACHE_CONTROL, "no-store")], Html(html))
 }
 
@@ -387,12 +391,13 @@ async fn workspace_maintenance_guard(
 }
 
 pub fn build_router(state: AppState) -> Router {
-    build_router_with_origin(state, None)
+    build_router_with_origin(state, None, None)
 }
 
 fn build_router_with_origin(
     state: AppState,
     trusted_origin: Option<security::TrustedOrigin>,
+    published_web: Option<web_release::WebRelease>,
 ) -> Router {
     let web_dir = web_root();
     let assets_dir = web_dir.join("assets");
@@ -402,6 +407,7 @@ fn build_router_with_origin(
         .route("/", get(index_html))
         .route("/ide", get(ide_html))
         .route("/ide.html", get(ide_html))
+        .route("/office-static/{revision}/{*name}", get(web_release::asset))
         .route("/cth-web.js", get(cth_web_js))
         .route("/cth-web-20261202-1.js", get(cth_web_js))
         .route("/cth-web-20261201-1.js", get(cth_web_js))
@@ -475,6 +481,7 @@ fn build_router_with_origin(
             workspace_maintenance_guard,
         ))
         .with_state(state)
+        .layer(axum::Extension(published_web))
         .layer(axum::middleware::from_fn_with_state(
             trusted_origin,
             security::origin_guard,
@@ -630,7 +637,14 @@ pub async fn run_server() -> anyhow::Result<()> {
     let addr = SocketAddr::new(bind_ip, port);
     tracing::info!("listening on http://{addr}");
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    let service = build_router_with_origin(state, trusted_origin).into_make_service_with_connect_info::<SocketAddr>();
+    let published_web = match web_release::WebRelease::prepare(&web_root(), &state.data_dir) {
+        Ok(release) => Some(release),
+        Err(error) => {
+            tracing::warn!(%error, "could not publish content-addressed Office assets");
+            None
+        }
+    };
+    let service = build_router_with_origin(state, trusted_origin, published_web).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, service)
         .with_graceful_shutdown(shutdown_signal(shutdown_pty, browser_data_dir))
         .await?;

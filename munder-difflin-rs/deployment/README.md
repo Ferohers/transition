@@ -175,7 +175,28 @@ Advance → Roles & Skills shows the shared skill's installed content revision a
 the revision bundled with the app. **Install** adds a shared copy. **Update** is
 explicit and retains the previous files in a hidden backup beside the skill.
 A restart picks up updates for agent copies that match a previous shared revision.
-Advance **Refresh** reads the inventory and diagnostics without changing files.
+In **Advance → Roles & Skills**, **Refresh** checks the original publishers of
+bundled role skills and approved GitHub skills against the pinned revision.
+Refresh leaves skill files untouched. If GitHub limits its API, the Office
+reads the same public publisher trees through Git over HTTPS. Use **Review
+upstream changes** to inspect the publisher's comparison and **Apply update**
+to confirm that revision. If the publisher advances before confirmation,
+refresh and review again. **Roll back**
+restores the revision that preceded the last apply. Restart agents after either
+action to load the restored or updated shared files.
+
+Shared skills and their backups live in `~/.agents/skills`. Publisher revision
+records live in `~/.agents/office-skill-revisions`. With the supplied Compose
+file both directories live in the mounted Office home and persist across image
+replacements. Keep both directories when migrating the Office home.
+
+For a missing skill, workers check the shared inventory, then search skills.sh
+with generic keywords using the procedure in the Office's `hive/COMMANDS.md`.
+God reviews the proposal against the assigned task. Forwarded proposals
+appear under **Skill proposals** in **Advance → Roles & Skills** with the pinned
+GitHub source. An operator approves the installation. God coordinates any
+agent restart. The Office keeps proposal records in `hive/skill-proposals`.
+
 For an active OpenCode agent, **Connection seen** means the office log recorded
 a connection during that agent's current process. **Unverified** means the
 office lacks that evidence. **Sign-in required** means OpenCode reported that
@@ -183,8 +204,9 @@ the hosted server needs authorization. Complete sign-in from the provider termin
 MCP rows show the configured package pin when available. Update those pins through
 a tested image release. Hosted MCP services manage their own versions.
 Template **Connections** refer to Settings → Integrations. Provider MCP
-authorization happens separately in the provider. Agy reads skills and MCPs from
-the project, so workspace entries can be visible to multiple workers.
+authorization happens separately in the provider. Agy reads Office-managed
+skills from an agent-specific discovery workspace. Workers on the same project
+also see that project's own skills and MCP configuration.
 For a task with `requiresMcp`, use the server ID shown in the agent's settings.
 Dispatch checks the office-managed configuration for that agent, including any
 selected temp template. The receiving CLI still reports whether the server is

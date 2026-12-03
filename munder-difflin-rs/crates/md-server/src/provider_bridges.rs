@@ -448,16 +448,13 @@ fn mirror_non_hidden_skills(src_root: &Path, dst_skills: &Path, off: &HashSet<St
 
 fn sync_skills_from_roots(
     dst_skills: &Path,
-    remove_disabled: bool,
     auto_roots: &[PathBuf],
     requested_roots: &[PathBuf],
     requested: &[String],
     off: &HashSet<String>,
 ) {
-    if remove_disabled {
-        for disabled in off {
-            remove_skill_path(&dst_skills.join(disabled));
-        }
+    for disabled in off {
+        remove_skill_path(&dst_skills.join(disabled));
     }
     for root in auto_roots {
         mirror_non_hidden_skills(root, dst_skills, off);
@@ -495,10 +492,11 @@ pub(crate) fn sync_agent_skills(
     agent_dir: &Path,
     provider: &str,
     codex_dir: Option<&Path>,
-    workspace_cwd: Option<&Path>,
     requested: &[String],
     off: &HashSet<String>,
-) {
+    orchestrator: bool,
+    args: &mut Vec<String>,
+) -> std::io::Result<()> {
     let res_root = crate::routes_catalog::resources_root();
     let mut auto_roots: Vec<PathBuf> = res_root
         .as_ref()
@@ -506,11 +504,10 @@ pub(crate) fn sync_agent_skills(
         .filter(|p| p.is_dir())
         .into_iter()
         .collect();
-    let mut requested_roots: Vec<PathBuf> = res_root
+    let role_skills_root = res_root
         .map(|r| r.join("role-skills"))
-        .filter(|p| p.is_dir())
-        .into_iter()
-        .collect();
+        .filter(|p| p.is_dir());
+    let mut requested_roots: Vec<PathBuf> = role_skills_root.iter().cloned().collect();
     let user_home = dirs::home_dir();
     if let Some(ref uh) = user_home {
         let (provider_auto, all_req) = provider_user_skill_roots(uh, provider);
@@ -519,26 +516,20 @@ pub(crate) fn sync_agent_skills(
     }
 
     let caps = md_providers::capabilities_for(provider, None);
-    let mut targets = Vec::new();
-    if let Some(subpath) = caps.agent_skill_subpath.as_deref() {
-        let base = if caps.id == "codex" {
-            codex_dir
-        } else {
-            Some(agent_dir)
-        };
-        if let Some(root) = base {
-            targets.push((root.join(subpath), true));
-        }
-        if caps.id == "antigravity"
-            && let Some(cwd) = workspace_cwd
-            && user_home.as_deref() != Some(cwd)
-        {
-            targets.push((cwd.join(subpath), false));
+    let base = if caps.id == "codex" {
+        codex_dir
+    } else {
+        Some(agent_dir)
+    };
+    if let (Some(root), Some(subpath)) = (base, caps.agent_skill_subpath.as_deref()) {
+        let dst = root.join(subpath);
+        sync_skills_from_roots(&dst, &auto_roots, &requested_roots, requested, off);
+        if caps.id == "antigravity" {
+            let bundled = role_skills_root.as_deref().filter(|_| !orchestrator);
+            md_providers::configure_antigravity_skill_workspace(agent_dir, &dst, bundled, off, args)?;
         }
     }
-    for (dst, remove_disabled) in targets {
-        sync_skills_from_roots(&dst, remove_disabled, &auto_roots, &requested_roots, requested, off);
-    }
+    Ok(())
 }
 
 pub(crate) fn install_claude_hooks_settings(
@@ -936,12 +927,22 @@ mod tests {
         )
         .unwrap();
         let oc_val: Value = serde_json::from_str(&oc_raw).unwrap();
+        let bundled_role_skills = fs::canonicalize(
+            crate::routes_catalog::resources_root().unwrap().join("role-skills"),
+        )
+        .unwrap();
+        let private_skills = fs::canonicalize(&agent_dir).unwrap().join(".opencode/skills");
+        assert_eq!(
+            oc_val["skills"],
+            json!([bundled_role_skills, private_skills])
+        );
         assert_eq!(oc_val["policies"], json!([
             { "action": "skill.use", "resource": "temporal", "effect": "deny" }
         ]));
         let god_config: Value = serde_json::from_str(&install_opencode_config_content(
             &agent_dir, &hive_root, None, true, &[], &allowed_dirs, &HashSet::new(), true,
         ).unwrap()).unwrap();
+        assert_eq!(god_config["skills"], json!([private_skills]));
         assert_eq!(god_config["policies"], json!([
             { "action": "mcp.use", "resource": "*", "effect": "deny" }
         ]));
@@ -1019,7 +1020,6 @@ mod tests {
         off.insert("hallmark".to_string());
         super::sync_skills_from_roots(
             &dst,
-            true,
             &[bundled.clone(), agents_skills.clone(), codex_skills.clone()],
             &[],
             &[],
@@ -1035,7 +1035,6 @@ mod tests {
         fs::write(bundled.join("md-audit/SKILL.md"), "# audit updated\n").unwrap();
         super::sync_skills_from_roots(
             &dst,
-            true,
             &[bundled, agents_skills, codex_skills],
             &[],
             &[],
@@ -1052,6 +1051,68 @@ mod tests {
             "disabled skill should be removed"
         );
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn antigravity_skill_discovery_keeps_exclusions_private() {
+        let tmp = crate::routes_backup::ScratchDir::new(&std::env::temp_dir(), "agy-skills").unwrap();
+        let bundled = tmp.0.join("bundled");
+        fs::create_dir_all(&bundled).unwrap();
+        let worker = tmp.0.join("worker");
+        let private = worker.join(".agents/skills/customer-research");
+        fs::create_dir_all(&private).unwrap();
+        fs::write(private.join("SKILL.md"), "# Pinned revision").unwrap();
+        let mut args = vec!["--add-dir=/existing-workspace".to_string()];
+        let disabled = HashSet::from(["signup".to_string()]);
+        for _ in 0..2 {
+            md_providers::configure_antigravity_skill_workspace(
+                &worker,
+                private.parent().unwrap(),
+                Some(&bundled),
+                &disabled,
+                &mut args,
+            )
+            .unwrap();
+        }
+        let workspace = fs::canonicalize(worker.join("agy-skill-workspace")).unwrap();
+        assert_eq!(
+            args,
+            [
+                "--add-dir=/existing-workspace".to_string(),
+                format!("--add-dir={}", workspace.display()),
+            ]
+        );
+        let manifest: Value =
+            serde_json::from_slice(&fs::read(workspace.join(".agents/skills.json")).unwrap())
+                .unwrap();
+        assert_eq!(manifest["exclude"], json!(["signup"]));
+        assert_eq!(
+            manifest["entries"][0]["exclude"],
+            json!(["customer-research", "signup"])
+        );
+        assert_eq!(
+            manifest["entries"][1]["path"],
+            json!(fs::canonicalize(private.parent().unwrap()).unwrap())
+        );
+
+        let other = tmp.0.join("other-worker");
+        md_providers::configure_antigravity_skill_workspace(
+            &other,
+            &other.join(".agents/skills"),
+            Some(&bundled),
+            &HashSet::new(),
+            &mut Vec::new(),
+        )
+        .unwrap();
+        let other_manifest: Value = serde_json::from_slice(
+            &fs::read(other.join("agy-skill-workspace/.agents/skills.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(other_manifest["exclude"], json!([]));
+        assert_eq!(
+            other_manifest["entries"][0]["path"],
+            json!(fs::canonicalize(&bundled).unwrap())
+        );
     }
 
     #[test]

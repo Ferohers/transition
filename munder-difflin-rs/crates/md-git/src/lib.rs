@@ -8,6 +8,9 @@ use std::process::Stdio;
 use std::time::Duration;
 use tokio::process::Command;
 
+mod publisher;
+pub use publisher::{PublisherTreeEntry, github_publisher_tree};
+
 const GIT_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_DIFF_BYTES: usize = 2 * 1024 * 1024;
 

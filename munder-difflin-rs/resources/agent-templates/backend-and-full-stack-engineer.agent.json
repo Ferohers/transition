@@ -92,10 +92,8 @@
       },
       "skills": {
         "catalog": [
-          "rust-anything",
           "md-audit",
-          "md-hive-sync",
-          "c-bounds-safety"
+          "md-hive-sync"
         ],
         "custom": []
       },
@@ -135,10 +133,8 @@
       },
       "skills": {
         "catalog": [
-          "rust-anything",
           "md-audit",
-          "md-hive-sync",
-          "c-bounds-safety"
+          "md-hive-sync"
         ],
         "custom": []
       },

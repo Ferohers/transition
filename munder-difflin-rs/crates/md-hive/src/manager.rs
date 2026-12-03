@@ -490,6 +490,7 @@ fn ensure_tasks_array(ledger: &mut Value) -> &mut Vec<Value> {
 pub const HIVE_IGNORE_LINES: &[&str] = &[
     "fleet.json",
     "/projects/",
+    "/skill-proposals/",
     "runs.json",
     "hooks.sock",
     ".floor-lock",

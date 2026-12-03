@@ -91,9 +91,6 @@
       },
       "skills": {
         "catalog": [
-          "audit-xcode-security-settings",
-          "c-bounds-safety",
-          "reverse-engineer-anything",
           "md-audit"
         ],
         "custom": []
@@ -138,9 +135,6 @@
       },
       "skills": {
         "catalog": [
-          "audit-xcode-security-settings",
-          "c-bounds-safety",
-          "reverse-engineer-anything",
           "md-audit"
         ],
         "custom": []

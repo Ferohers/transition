@@ -166,7 +166,9 @@ async function postHook(payload, decisionRequired = false) {
   if (!url || !tok) return;
   payload.agent_id = payload.agent_id || process.env.AGENT_ID || undefined;
   try {
-    const response = await loopbackJsonFetch(url, {
+    const target = new URL(url);
+    if (payload.hook_event_name === "SkillLoaded") target.searchParams.set("format", "opencode");
+    const response = await loopbackJsonFetch(target.toString(), {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -440,14 +442,29 @@ export const HiveBridge = async (ctx) => {
     const preTool = eventName === "PreToolUse";
     if (preTool) lastStopAt = 0;
     const toolArgs = args ?? input?.args ?? input?.input ?? {};
+    const toolName = input?.tool || input?.info?.name || input?.name || "tool";
     const answer = await postHook({
       hook_event_name: eventName,
       session_id: sid,
-      tool_name: input?.tool || input?.info?.name || input?.name || "tool",
+      tool_name: toolName,
       tool_input: toolArgs,
       tool_cwd: toolArgs.workdir ?? input?.directory ?? ctx.directory ?? process.cwd(),
       ...(preTool ? { tool_approval_version: 1 } : {}),
     }, preTool);
+    if (
+      !preTool && toolName === "skill" && input?.status === "completed" &&
+      typeof toolArgs.id === "string" && typeof input?.id === "string" &&
+      typeof input?.sessionID === "string" &&
+      input?.result?.metadata?.name === toolArgs.id &&
+      typeof input.result.metadata.directory === "string"
+    ) {
+      await postHook({
+        hook_event_name: "SkillLoaded",
+        skill_id: toolArgs.id,
+        session_id: input.sessionID,
+        tool_use_id: input.id,
+      });
+    }
     if (!preTool || !answer) return;
     const decision = answer.hookSpecificOutput;
     if (decision?.permissionDecision === "deny") {
@@ -502,6 +519,20 @@ export default {
 
     let mut cfg = Map::new();
     cfg.insert("autoupdate".to_string(), Value::Bool(false));
+    let mut skill_sources = Vec::new();
+    if !orchestrator
+        && let Some(bundled) = crate::routes_catalog::resources_root()
+            .and_then(|root| fs::canonicalize(root.join("role-skills")).ok())
+            .filter(|path| path.is_dir())
+    {
+        skill_sources.push(bundled);
+    }
+    // OpenCode gives later explicit sources precedence. Preserve private
+    // copies, including installed revisions, over the shared bundled fallback.
+    // Canonicalize the existing parent before the skill mirror is populated.
+    let private_root = fs::canonicalize(agent_dir).unwrap_or_else(|_| agent_dir.to_path_buf());
+    skill_sources.push(private_root.join(".opencode/skills"));
+    cfg.insert("skills".to_string(), json!(skill_sources));
     if let Some(model) = model.map(str::trim).filter(|model| !model.is_empty()) {
         cfg.insert("model".to_string(), Value::String(model.to_string()));
     }

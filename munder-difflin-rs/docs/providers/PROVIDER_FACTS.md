@@ -200,6 +200,7 @@ Observed output of `opencode debug paths` on host:
   - **Official warning:** *"Hooks in `~/.gemini/antigravity-cli/settings.json` aren’t loaded."*
 - **MCP Servers:** `~/.gemini/config/mcp_config.json` (global) or `<workspace>/.agents/mcp_config.json` (workspace) or `<plugin-root>/mcp_config.json`.
 - **Skills / Plugins:** `.agents/skills/<name>/SKILL.md`, `~/.gemini/config/plugins/<plugin>/`, `<workspace>/.agents/plugins/<plugin>/`.
+  Repeatable `--add-dir=<path>` includes an additional workspace's `.agents/skills.json`. The manifest supports absolute paths and exclusions. See [Antigravity customization discovery](https://antigravity.google/docs/customization-discovery/).
 - **CLI Runtime State (`<app_data_dir>` = `~/.gemini/antigravity-cli`):**
   - `brain/<conversationId>/.system_generated/logs/transcript.jsonl`
   - `conversation_summaries.db` (**6.1 MB observed**), `conversations/`, `log/` + `cli.log`, `mcp/<server>/<tool>.json` (lazy schema cache), `mcp_oauth_tokens.json` (stored in `~/.gemini/antigravity/`).

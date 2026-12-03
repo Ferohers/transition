@@ -351,37 +351,42 @@ async fn hive_send(
     State(state): State<AppState>,
     Json(req): Json<HiveSendReq>,
 ) -> Json<Value> {
-    state.sync_hive_home();
     let from = req.from.as_deref().unwrap_or("human");
-    let send_res = state.hive.lock().save_message(req.msg, from);
-    match send_res {
-        Ok((saved, false)) => Json(serde_json::json!({ "ok": true, "message": saved })),
-        Ok((saved, true)) => {
-            state.emit("hive:message", saved.clone());
-            crate::hive_poller::escalate_human_ask_from_message(&state, &saved);
-            let act = saved.get("act").and_then(|v| v.as_str()).unwrap_or("inform");
-            let subject = saved.get("subject").and_then(|v| v.as_str()).unwrap_or("");
-            let body = saved.get("body").and_then(|v| v.as_str()).unwrap_or("");
-            let to_str = saved.get("to").and_then(|v| v.as_str()).unwrap_or("");
-            if to_str != "human"
-                && let Some(targets) = saved.get("targets").and_then(|v| v.as_array())
-            {
-                let text = format!("[HIVE {act} from {from}] {subject}\n{body}")
-                    .trim()
-                    .to_string();
-                for t in targets {
-                    if let Some(tid) = t.as_str()
-                        && tid != "human"
-                    {
-                        deliver_or_enqueue_inner(&state, tid, text.clone(), None, true);
-                    }
-                }
-            }
-            crate::hive_bootstrap::sync_fleet_json(&state);
-            Json(serde_json::json!({ "ok": true, "message": saved }))
-        }
+    match send_hive_message(&state, req.msg, from) {
+        Ok(saved) => Json(serde_json::json!({ "ok": true, "message": saved })),
         Err(e) => Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
     }
+}
+
+pub(crate) fn send_hive_message(
+    state: &AppState, message: Value, from: &str,
+) -> Result<Value, md_core::CoreError> {
+    state.sync_hive_home();
+    let (saved, delivered) = state.hive.lock().save_message(message, from)?;
+    if delivered {
+        state.emit("hive:message", saved.clone());
+        crate::hive_poller::escalate_human_ask_from_message(state, &saved);
+        let act = saved.get("act").and_then(|v| v.as_str()).unwrap_or("inform");
+        let subject = saved.get("subject").and_then(|v| v.as_str()).unwrap_or("");
+        let body = saved.get("body").and_then(|v| v.as_str()).unwrap_or("");
+        let to_str = saved.get("to").and_then(|v| v.as_str()).unwrap_or("");
+        if to_str != "human"
+            && let Some(targets) = saved.get("targets").and_then(|v| v.as_array())
+        {
+            let text = format!("[HIVE {act} from {from}] {subject}\n{body}")
+                .trim()
+                .to_string();
+            for t in targets {
+                if let Some(tid) = t.as_str()
+                    && tid != "human"
+                {
+                    deliver_or_enqueue_inner(state, tid, text.clone(), None, true);
+                }
+            }
+        }
+        crate::hive_bootstrap::sync_fleet_json(state);
+    }
+    Ok(saved)
 }
 
 async fn hive_messages(

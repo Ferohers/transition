@@ -24,6 +24,7 @@ Hive root (`$HIVE_ROOT`): `{root_str}`.
 3. **Tasks (`$HIVE_ROOT/tasks.json`)**: track every unit of work cleanly. Set `"assignee"` to the owning agent id immediately on dispatch and update `"status"` (`todo`, `doing`, `done`, `blocked`). To request user input/action on a blocked card, push `{{"q":"...","askedAt":"<iso>","from":"$AGENT_ID","options":[{{"label":"...","detail":"..."}}]}}` to its `"humanQA"` array (`"options"` must be a flat array of objects with `"label"`, never a keyed object).
 4. **Board (`$HIVE_ROOT/board.md`)**: shared plans and status. `god` is the primary scribe of `board.md`.
 5. **Memory**: record durable facts and rules in `$HIVE_ROOT/agents/$AGENT_ID/memory.md` (`# Rules` section for invariants). Read siblings' `$HIVE_ROOT/agents/<id>/memory.md` (indexed in `$HIVE_ROOT/memory-index.md`) when work touches their area.
+6. **Skills**: Role defaults are suggestions. Use relevant skills already available in your runtime as the task develops. A skill supplies a method while the assignment and tool permissions define what you may do. If the Office lacks a skill needed for your assigned task, use Skill discovery in COMMANDS.md to search and propose it. God checks task scope and forwards suitable proposals to the operator. Send changes outside your assignment to God as follow-up work for dispatch.
 "#
     );
 
@@ -105,6 +106,19 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
   - `<METHOD> $MD_BROKER_URL/i/<id>/<path>` — call a configured REST API integration; the broker injects credentials upstream without revealing secrets.
   - `GET $MD_BROKER_URL/secrets` and `POST $MD_BROKER_URL/secrets/read` (`{{"name":"..."}}`) — list/read secrets if permitted; custom user secrets are also injected directly into your environment.
 - Full protocol rules: `$HIVE_ROOT/PROTOCOL.md`.
+
+## 4. Skill discovery and proposals
+
+- Check the approved Office inventory first with `GET $MD_SERVER_URL/api/v1/skills/catalog` and `GET $MD_SERVER_URL/api/v1/skills/local`. Use a relevant available skill through your provider. Flag a provider or permissions problem to God if an approved skill cannot be loaded.
+- For a missing method on a task assigned to you, use the task card ID and generic keywords. Send only public search terms to discovery. Keep task details in the proposal.
+```sh
+curl -sS --get "$MD_SERVER_URL/api/v1/skills/discover" \
+  -H "Authorization: Bearer $MD_BROKER_TOKEN" \
+  --data-urlencode 'taskId=YOUR_TASK_ID' --data-urlencode 'q=bookkeeping reconciliation'
+```
+- Propose a candidate with `POST $MD_SERVER_URL/api/v1/skills/proposals`, using the same bearer token and JSON `{{"taskId":"YOUR_TASK_ID","repository":"OWNER/REPO","name":"SKILL_NAME","reason":"Why this method helps the assigned task"}}`. Choose a result whose `inInventory` value is false. You can also propose a known public GitHub skill.
+- God receives the proposal ID in the normal Inbox. Check the scope and consider using an available skill or routing follow-up work to the right owner. To forward a suitable proposal, use `POST $MD_SERVER_URL/api/v1/skills/proposals/PROPOSAL_ID/triage` with God's broker token and JSON `{{"decision":"forward"}}`. Use `"dismiss"` to close it instead. Repeat forward after a publisher revision changes to pin a fresh source for review.
+- The operator reviews the pinned source and approves the shared install in **Advance → Roles & Skills**. God schedules any relevant agent restart when safe. Skill proposals and installations leave assignments, task status, and tool permissions as they are.
 "#,
     );
 

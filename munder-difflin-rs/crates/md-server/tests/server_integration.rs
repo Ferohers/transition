@@ -89,6 +89,83 @@ fn test_state(dir: &std::path::Path) -> AppState {
 }
 
 #[tokio::test]
+async fn skill_history_records_only_provider_reports_and_keeps_recent_calls() {
+    let root = std::env::temp_dir().join(format!("md-skill-history-{}", uuid::Uuid::new_v4()));
+    let state = test_state(&root);
+    state.config.lock().update(serde_json::json!({ "harnessHome": root })).unwrap();
+    for agent in ["researcher", "designer"] {
+        std::fs::create_dir_all(root.join("hive/agents").join(agent)).unwrap();
+    }
+    let app = build_router(state.clone());
+    let report_skill = |uri: &'static str, auth: &'static str, id: usize| {
+        let app = app.clone();
+        async move {
+            app.oneshot(
+                Request::post(uri)
+                    .header("content-type", "application/json")
+                    .header("authorization", auth)
+                    .body(Body::from(serde_json::json!({
+                        "hook_event_name": "SkillLoaded",
+                        "agent_id": "designer",
+                        "skill_id": if id == 21 { "signup" } else { "customer-research" },
+                        "session_id": "ses_research",
+                        "tool_use_id": format!("call_{id}"),
+                    }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+            .status()
+        }
+    };
+    let read_history = |id: &'static str| {
+        let app = app.clone();
+        async move {
+            let response = app.oneshot(
+                Request::get(format!("/api/v1/agents/{id}/skill-history"))
+                    .body(Body::empty())
+                    .unwrap(),
+            ).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = axum::body::to_bytes(response.into_body(), 32_768).await.unwrap();
+            serde_json::from_slice::<Vec<serde_json::Value>>(&body).unwrap()
+        }
+    };
+    let hook = "/hook/researcher?format=opencode";
+    let auth = "Bearer test-hook-token";
+    assert_eq!(report_skill(hook, "Bearer invalid", 0).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(report_skill("/hook/researcher?format=agy", auth, 0).await, StatusCode::OK);
+    assert!(read_history("researcher").await.is_empty());
+
+    let mut events = state.events_tx.subscribe();
+    for id in 0..22 {
+        assert_eq!(report_skill(hook, auth, id).await, StatusCode::OK);
+    }
+    assert_eq!(report_skill(hook, auth, 21).await, StatusCode::OK);
+    let recorded: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
+        .filter(|event| event.channel == "agent:skillHistoryChanged")
+        .collect();
+    assert_eq!(recorded.len(), 22);
+    assert!(recorded.iter().all(|event| event.payload["agentId"] == "researcher"));
+    let history = read_history("researcher").await;
+    assert_eq!(history.len(), 20);
+    assert_eq!(history[0]["skillId"], "signup");
+    assert_eq!(history[0]["sessionId"], "ses_research");
+    assert_eq!(history[0]["toolUseId"], "call_21");
+    assert_eq!(history[19]["toolUseId"], "call_2");
+    assert!(read_history("designer").await.is_empty());
+    assert_eq!(
+        app.oneshot(
+            Request::get("/api/v1/agents/missing/skill-history")
+                .body(Body::empty())
+                .unwrap(),
+        ).await.unwrap().status(),
+        StatusCode::NOT_FOUND,
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[tokio::test]
 async fn stale_browser_roster_preserves_new_looks_but_accepts_a_deliberate_edit() {
     let dir = std::env::temp_dir().join(format!("md-roster-look-{}", uuid::Uuid::new_v4()));
     let state = test_state(&dir);
@@ -4677,6 +4754,14 @@ for line in sys.stdin:
                 .is_some_and(|p| std::path::Path::new(p).starts_with(&home)),
             "XDG_DATA_HOME must stay inside harness home"
         );
+        let private_skill = home.join("hive/agents/tier2-oc/.opencode/skills/copywriting");
+        std::fs::create_dir_all(&private_skill).unwrap();
+        std::fs::write(
+            private_skill.join("SKILL.md"),
+            "---\nname: copywriting\ndescription: Private copywriting test revision.\n---\n\nPrivate revision fixture.\n",
+        )
+        .unwrap();
+        assert!(!home.join("hive/agents/tier2-oc/.opencode/skills/customer-research").exists());
 
         // A cold OpenCode location can report an empty MCP registry before its
         // connections finish starting. Poll the same private service throughout.
@@ -4727,8 +4812,36 @@ for line in sys.stdin:
                 tokio::time::sleep(std::time::Duration::from_millis(250)).await;
             }
         }).await;
-        service.kill().await.unwrap();
         connected.expect("OpenCode never reported the fixture MCP connected");
+
+        for (skill, expected) in [
+            ("customer-research", "Customer Research"),
+            ("signup", "Signup"),
+            ("copywriting", "Private revision fixture."),
+        ] {
+            let path = format!("/api/experimental/skill/{skill}/file/SKILL.md");
+            let output = tokio::time::timeout(
+                std::time::Duration::from_secs(8),
+                tokio::process::Command::new(&oc_bin)
+                    .args(["api", "--server", &url, "GET", &path])
+                    .current_dir(&proj)
+                    .envs(&oc_opts.env)
+                    .env("OPENCODE_PASSWORD", &password)
+                    .kill_on_drop(true)
+                    .output(),
+            )
+            .await
+            .expect("OpenCode skill request timed out")
+            .expect("OpenCode skill request failed");
+            assert!(output.status.success(), "OpenCode could not load {skill}");
+            let body = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                body.contains(expected),
+                "OpenCode did not return the expected revision of {skill}: {}",
+                body.lines().take(5).collect::<Vec<_>>().join("\n")
+            );
+        }
+        service.kill().await.unwrap();
 
         let after_size = global_log
             .as_ref()
@@ -4739,7 +4852,7 @@ for line in sys.stdin:
         }
     }
 
-    // 2. Antigravity workspace hooks/MCP/skills injection check.
+    // 2. Agy project hooks/MCP and private skill discovery wiring.
     let mut agy_opts = md_pty::manager::SpawnOptions {
         id: "pty-tier2-agy".into(),
         cwd: proj.to_string_lossy().into_owned(),
@@ -4765,7 +4878,20 @@ for line in sys.stdin:
     .unwrap();
     assert!(proj.join(".agents/mcp_config.json").is_file());
     assert!(proj.join(".agents/hooks.json").is_file());
-    assert!(proj.join(".agents/skills").is_dir());
+    assert!(!proj.join(".agents/skills").exists());
+    assert!(!proj.join(".agents/skills.json").exists());
+    let skill_workspace = home.join("hive/agents/tier2-agy/agy-skill-workspace");
+    let manifest: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(skill_workspace.join(".agents/skills.json")).unwrap(),
+    )
+    .unwrap();
+    let bundled_role_skills = manifest["entries"][0]["path"].as_str().unwrap();
+    assert!(std::path::Path::new(bundled_role_skills).join("customer-research/SKILL.md").is_file());
+    assert!(std::path::Path::new(bundled_role_skills).join("signup/SKILL.md").is_file());
+    assert!(agy_opts.args.contains(&format!(
+        "--add-dir={}",
+        skill_workspace.canonicalize().unwrap().display(),
+    )));
 
     let workspace_mcp: serde_json::Value =
         serde_json::from_slice(&std::fs::read(proj.join(".agents/mcp_config.json")).unwrap()).unwrap();
@@ -4776,7 +4902,7 @@ for line in sys.stdin:
     // 3. Structured-runner CLI flag presence checks against installed binaries.
     for (bin, args, expected_flags) in [
         ("opencode", &["run", "--help"][..], &["--format", "--auto", "--standalone"][..]),
-        ("agy", &["--help"][..], &["--output-format", "--mode"][..]),
+        ("agy", &["--help"][..], &["--output-format", "--mode", "--add-dir"][..]),
     ] {
         if let Some(exe) = md_pty::manager::resolve_command(bin) {
             let out = tokio::process::Command::new(&exe)

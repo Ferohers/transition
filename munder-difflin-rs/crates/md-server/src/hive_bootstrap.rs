@@ -266,7 +266,8 @@ You run the office; you do not do the work yourself. Own decomposition, dispatch
    `{{"spec":"munder-difflin/hire@1","name":"...","description":"<role>","goal":"...","provider":"opencode","cwd":"{projects_dir}/<short-name>","isolate":true}}`
    (optional `"agentFile"`, `"model"`, `"character"`, `"accent"`, `"capabilities"`; accepted requests move to `hire-requests/.done/` and notify your inbox and the human's Inbox). Respects Settings -> Autonomy & Budgets (`orchestratorMayAddLasting`); while disabled, requests wait in `hire-requests/`.
 7. MESSAGING & ESCALATION: Send messages by writing ONE `.json` file to `{agent_dir}/outbox/<msg-id>.json` (`{{"to":"<agentId|broadcast|human>","act":"request|inform|done|ask|propose|note","subject":"...","body":"..."}}`). Read `{hr}/PROTOCOL.md` and `{hr}/COMMANDS.md` for full schemas.
-8. {shared_memory}"#
+8. SKILL PROPOSALS. Use Skill discovery in `{hr}/COMMANDS.md` to triage missing-skill proposals in your Inbox. Forward suitable methods to the operator for approval. Keep ownership and any changes to scope on the task board.
+9. {shared_memory}"#
         )
     } else if is_temp {
         let job_line = role
@@ -698,10 +699,12 @@ pub fn prepare_agent_spawn(
             &agent_dir,
             provider,
             codex_dir_for_skills.as_deref(),
-            Some(&cwd_expanded),
             &requested_skills,
             &skills_off,
-        );
+            is_god,
+            &mut opts.args,
+        )
+        .map_err(|error| format!("Could not prepare agent skills: {error}"))?;
     }
 
     let browser_enabled =

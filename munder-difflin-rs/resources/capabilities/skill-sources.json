@@ -1,0 +1,92 @@
+{
+  "publishers": [
+    {
+      "repository": "coreyhaines31/marketingskills",
+      "branch": "main",
+      "baselineCommit": "68882ca594fc09dccb6385118df4b06ded66a26e",
+      "skillRoot": "skills",
+      "versionsPath": "VERSIONS.md",
+      "skills": {
+        "ab-testing": {"object": "eef5c79d26f529708a68f2668a1ad870c0261e3a", "bundledRevision": "95c899c7348105d85c2e3e35ea54c6b5be049c29a30bcae491f1c7519ccc8c4d"},
+        "ad-creative": {"object": "ed3a71b893d9a442fcc4624d892b6eb20454e25f", "bundledRevision": "e9ef4a5fecaa4b29ae0b3a485f4ad6a13e637003648125d91015df08a89d46a7"},
+        "ads": {"object": "8ea908ef6ae7de190c3097a059661df6c804f797", "bundledRevision": "09d5e7b2217c5c0a0a45745d0ccb5197faf38c36fbf344e274f7970dc18dfd47"},
+        "ai-seo": {"object": "c1229d03e77865320ab3463b96b3636f601b5e18", "bundledRevision": "2e36a2282cb81f47c8fa480ee9f5a33413bcf37be938359fce3d763a2e49c6b4"},
+        "analytics": {"object": "bef89b10d95dda6593e082c145a496f8bc5f287a", "bundledRevision": "27acfdcd89814fc9034bc9eba46c8a4b2150d2424b7ec2fcfb14d27f98aef9f8"},
+        "aso": {"object": "eecd7ec63d84c1554d331c264e0751e52ba7e1cc", "bundledRevision": "d4d883b08f10b4fa146a60df1c56c9230dfbb12d44a80f701db4e2fc3e31b420"},
+        "attribution": {"object": "4ac2d0f97ea3d593232213341e249c5e2222cdbf", "bundledRevision": "6a5b7d1fa108c39bb833c63b37a9ad4b1b5c20c9d91ac3848b3835286e5a6930"},
+        "churn-prevention": {"object": "50e63d905475c26aa18eb27c2975087dcc31f39a", "bundledRevision": "9b60c1a15181bff83f01c10d748b782e978cb9be5bade14b30cf8755f7399a16"},
+        "co-marketing": {"object": "234f6e767888d6a88ed137917745cc2b00a52169", "bundledRevision": "86c641376985566bf194739983c652e04df91e93c6fac79ce611acc7593758db"},
+        "cold-email": {"object": "7989f64050fbf758a9776d5d2b84e5deced01c32", "bundledRevision": "0cb15513c50555aee45825b1a275ca0600a4f80d57d6ac13a0035edd65fdeb04"},
+        "community-marketing": {"object": "02f209b0acbf18329ec03631f53aa0ddf63b49c6", "bundledRevision": "4161ba74859f4fd4499779c71cf8dbc1a69c5ae1ece841b2897f0cf5da40ecba"},
+        "competitor-profiling": {"object": "6fa9dccb8b7a84ab9c4ca7a6f81361c07b19582a", "bundledRevision": "c71c31f72fe28bfecdfbbe4d69383daa41406e4ce1c46d3c55da6aa7dfffdf4c"},
+        "content-strategy": {"object": "d6bf4cc907dab82bde0b567192e8678329f26abf", "bundledRevision": "d8476eaebc2e8080a36fef84679e3abe2d013bef7bd97e9eb7af9c3bcc1b070f"},
+        "conversion-tracking": {"object": "29777c654e3bce1d1aabd04a05fd4ba1bc01d5e8", "bundledRevision": "e446ce4009f9f802b7f816a5c1bc3ff58c689c7c8c7333a6e5f0dfa6929919c3", "baselineCommit": "6d123b4fae5f9160005f75a8870349e4df5a31aa"},
+        "copy-editing": {"object": "971a1693d4c7e667d90191eef0de01327a5c4769", "bundledRevision": "93aa47c2efae6e3159f28371f00e0376ecc85a7880fd6ccb039a6566ef4bfbf2"},
+        "copywriting": {"object": "1987bb2691c0de702a0563bc805be6185c9bf683", "bundledRevision": "b082001c920a6ad8c6bf032102fc3f5393c8a78a32742b0d21a3562f946d486f"},
+        "cro": {"object": "6d0838b0f09bae5d0e9fc971d81eacf874a862df", "bundledRevision": "1cde19c7fe81e8c248b5934419d775b8d440a551de40319121da13986d7367ad"},
+        "customer-research": {"object": "7be9add56ad031dc4e33819009b29ac49b3f186a", "bundledRevision": "0cfe71988fa5d06d43b0ba631370e13d7e202bf52b8330573f440fb1f52b20e1"},
+        "emails": {"object": "23d6fa4777b4ed5f5a392b55072cc8ba13f1271f", "bundledRevision": "9bc9c465ba52810c17e4425b701be252ede0290201ae2bb6ad8cbac4c48f8110"},
+        "events": {"object": "7ac3387aeccb31687d966d225caca50eaf800930", "bundledRevision": "fe41eb7bef0c72f5c02702161aad79289992e2c0ed3a74aa5dafa97b2d45afed"},
+        "image": {"object": "d730daf24ea32893c8455396b2b34d2dea7f947e", "bundledRevision": "36b2e333cd5c3582009bc6853abffae50ae67b90069e0d3e0d225304637fffef"},
+        "influencer-marketing": {"object": "2e50b4a8aa8c66d161ca223e89220a053af37ab2", "bundledRevision": "e3ac34df981fce5d07c22257a8442f63257c1edce95255f5a404f02719140e23"},
+        "launch": {"object": "23e69b3f4eb4293d77ae1d07a8550613d5f028eb", "bundledRevision": "c240f4c3d945ab85a4a7195aae25349a1565dd9fddd3c434562801e42f8ee452"},
+        "link-building": {"object": "1c5928e8f9e5cbf9c27967f132b9da15657bea97", "bundledRevision": "49a719190879b18ce51447f2eaeb24e40e805235ad333400943e9543790379c2"},
+        "marketing-ideas": {"object": "718c11675d5bb5b57dbf02ad41cc2aa7f301ba26", "bundledRevision": "163e60c0517bbda6246879747eb44a7c196c55670af033885165324040ec21d1"},
+        "marketing-loops": {"object": "05d5ce0fb9a79ae538f0ca8fe5dbcc49319ffc2a", "bundledRevision": "99190319894b79e839e45a92c84542e0a807ca26c391b514d3366cdbd47cd66d"},
+        "marketing-plan": {"object": "d371b79db4112aa5ea4fa6ce1a96d55ebb91d99b", "bundledRevision": "77a06313cdc433a2d2f2b050644f53c90e6b9028051e2f97022f2a10b670c162"},
+        "marketing-psychology": {"object": "d3c5aeebbb07e6cf3a03a228b58b6da8d18612bf", "bundledRevision": "75fed24ac77dcdd6ce7f4f468754d0d7462e4293d604377d821aed9257af8512"},
+        "offers": {"object": "599b891d5b5a00c7bb07d52197d0886f753cedf0", "bundledRevision": "d3cdf13fbfc35c4dabc73b56c74f96a2925816f42e6c59fba46bfbb5d6023926"},
+        "onboarding": {"object": "82964566cecd74f192ef90f4ce7f00e6bbf1ff28", "bundledRevision": "a80bd4217f5ac59f4f263c47a8b691dcb78a16b394668d7022db966de836a1a6"},
+        "paywalls": {"object": "b08dbbbcbbda66f2f67b1d663bef60d740586b49", "bundledRevision": "5340d74b9263660f9d980647f461339bf36c0159a25d5118ea249924defda5c4"},
+        "popups": {"object": "410020ff9e5eaea0ea7daa738f1b9bdaecd13ef0", "bundledRevision": "5981f254c333d8ff6fe9589f8dc67275b649590b479e6d1be1e6a0aaeba4f525"},
+        "pricing": {"object": "a6d93645c27dc365130a513a82560eb4b69ff22e", "bundledRevision": "ec773c9fa84cb8bfdefe8fc6f109964d01aa7a61064b91ed423a50cd60d50993"},
+        "product-marketing": {"object": "83d3948ee037cc84b07f07b71aaa89b446f20424", "bundledRevision": "a2aaf3f81e35d69b852863828a5736348ac841afd427f501b414f1ba0f51182e"},
+        "programmatic-seo": {"object": "05102e82b5a9e25bad16eb772980fe21275b8943", "bundledRevision": "0be8acf87490542d045bddff70df3f9c7ca58069a959426a75dd50f3604d68a2"},
+        "prospecting": {"object": "bddf3d5ab1a34fa2c953a5c56ea3a0b3d7647ef8", "bundledRevision": "890e71d8067382729c750389f57abbe7fe19b676dbfb0dbd36360a5a06acffb7"},
+        "referrals": {"object": "501614c05f4f2069fc54d006430a0af1e77f7388", "bundledRevision": "ce3284e64c56eacbab542dd6c2777dfad9627c94db53b6c919c8e9af51ad63a6"},
+        "reverse-engineer-marketing": {"object": "51471b09c97e11d80ba1e7cbd4a14c465fee4bc7", "bundledRevision": "a7fd8d5389f4898530b1dccb0b515dcb27452f74657cde5b8fb88ef373197cee"},
+        "revops": {"object": "c54eca8abae51072c168dab6f9c4eb254f95f6d3", "bundledRevision": "4332f64ffc4d95ff4b34dc7a5728b4d13c9c4f30a7afb6316577c93be5bee2cb"},
+        "sales-enablement": {"object": "715eca7bf73212cbe293394bdc1d477c983fa00f", "bundledRevision": "40b2e04db7062ffd0bab9558bd49b9635a42b1f792281187c8dc2548c5fe7a1a"},
+        "schema": {"object": "f9df5c473fe4c26afdb9777cb2f811c11375ea1a", "bundledRevision": "31c3a485fa6c50f67f8d0b3fe890af88a3d058a8d82f70a58438ffae0b7b5e17"},
+        "seo-audit": {"object": "721d7d7de5c90f03a2bce42c7dc03b3681432a57", "bundledRevision": "e0f5f3fed872bbacfb246766a53e95231672ef23efd78de7cc62cdb9ee90d05f"},
+        "signup": {"object": "ddc6486719103677724473c7d50141a5fdffd510", "bundledRevision": "6cd0900dd233f6d5e27a2eef7211751590767ebb3d46b469ed64142bf69500a9"},
+        "site-architecture": {"object": "de326b9e37ddbc579e9fe49f5331316c9dcf864c", "bundledRevision": "9ff9d2fbba2de2d76329668b9635709e6fcf2287e863514fb9c7535f00f6b18d"},
+        "sms": {"object": "0cb1ca7481d7a1b1dd24992dca15f98d7c8b48d5", "bundledRevision": "43cfc42cd2e0cafee741cba2a388119adf6e891b4f99d52c0137965dfd822d01"},
+        "social": {"object": "626361ee6813c9b2ecc7696f0c85d131cd0db398", "bundledRevision": "823ceb0b6577e97153bc87086ba3c570f79305730230bb3b638a697c461912bf"},
+        "video": {"object": "23b2f9ae08707c558c1925885aa41943f05fd355", "bundledRevision": "ac63ec00b0ace255e879b8d5b7ec35ca39db08aeb7e4603d4c00a23a90895f6f"}
+      }
+    },
+    {
+      "repository": "Nutlope/hallmark",
+      "branch": "main",
+      "baselineCommit": "4f6a46c6dc325d40ab268c93e25c7b96676ebccd",
+      "skills": {
+        "hallmark": {"object": "4d374666c460b7b4bdfd591301976c15a2f2c19b", "bundledRevision": "49c0efb44df5c7e5f4a10a78f2e60c10a532433c7d5c80ec9e55e33c57b0f398", "path": "skills/hallmark"}
+      }
+    },
+    {
+      "repository": "jakubkrehel/make-interfaces-feel-better",
+      "branch": "main",
+      "baselineCommit": "384562064fcdd99778fcbafd8729626fe6aab02f",
+      "skills": {
+        "make-interfaces-feel-better": {"object": "320672d06e899682d8923286d864efe3719d9c77", "bundledRevision": "87c0f0fce32bcffb7474dd44d96c80cd24fb977bbfce975f01b9e8e018767072", "path": "skills/make-interfaces-feel-better"}
+      }
+    },
+    {
+      "repository": "openai/skills",
+      "branch": "main",
+      "baselineCommit": "49f948faa9258a0c61caceaf225e179651397431",
+      "skills": {
+        "playwright": {"object": "74888f3c1d5581aea6415e78d5fbd760a8ab2a41", "bundledRevision": "a0a9483cf11ae81448dd6221c8db6f525d87ce5a701f60769c3fdd276f1c90cb", "path": "skills/.curated/playwright"}
+      }
+    },
+    {
+      "repository": "cyxzdev/Uncodixfy",
+      "branch": "main",
+      "baselineCommit": "e0e028058b5259debdd94b78147c6d6c77bf7da2",
+      "skills": {
+        "uncodixfy": {"object": "c4fdb52f992fce4bd3de92df6e336e3a861e9835", "bundledRevision": "82ce1b002b225f5c1985254f696cd5ccd66298fb30413908d35443ecb971f3c6", "path": "SKILL.md"}
+      }
+    }
+  ]
+}

@@ -975,6 +975,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -1056,9 +1057,11 @@ dependencies = [
  "parking_lot",
  "png",
  "regex",
+ "reqwest",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha1",
  "sha2",
  "tokio",
  "tokio-util",

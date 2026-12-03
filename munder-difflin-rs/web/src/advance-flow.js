@@ -72,7 +72,10 @@ export function normalizeSkillEntry(sk) {
     ...(sk?.version ? { version: sk.version } : {}),
     ...(sk?.installed ? { installed: true } : {}),
     ...(sk?.defaultOn ? { defaultOn: true } : {}),
+    ...(sk?.sharedForWorkers === true ? { sharedForWorkers: true } : {}),
     ...(sk?.installedVersion ? { installedVersion: sk.installedVersion } : {}),
+    ...(sk?.source?.url ? { source: sk.source } : {}),
+    ...(sk?.publisher?.commit ? { publisher: sk.publisher } : {}),
   };
 }
 

@@ -105,6 +105,14 @@ async fn handle_hook(
         return Err(StatusCode::UNAUTHORIZED);
     }
 
+    if query.format.as_deref() == Some("opencode")
+        && payload["hook_event_name"] == "SkillLoaded"
+    {
+        let report = serde_json::from_value(payload).map_err(|_| StatusCode::BAD_REQUEST)?;
+        crate::routes_skill_history::record_skill_load(&state, &agent_id, report)?;
+        return Ok(Json(serde_json::json!({ "ok": true })));
+    }
+
     normalize_hook_payload(&mut payload, query.event.as_deref());
     let eff_agent_id = payload
         .get("agent_id")
@@ -444,6 +452,7 @@ async fn breaker_set_state(
 pub(crate) fn hive_hook_control_router() -> Router<AppState> {
     Router::new()
         .route("/hook/{agent_id}", post(handle_hook))
+        .route("/api/v1/agents/{id}/skill-history", get(crate::routes_skill_history::get_skill_history))
         .route("/api/v1/control/pause", post(control_pause))
         .route("/api/v1/control/auto-delivery", post(control_auto_delivery))
         .route("/api/v1/control/resume", post(control_resume))

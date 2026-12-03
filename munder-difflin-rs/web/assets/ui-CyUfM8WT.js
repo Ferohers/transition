@@ -7331,9 +7331,10 @@ function ProToastHost() {
     ] }, x.id)) })
   ] });
 }
-function Kv({ rows, labelMin }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("dl", { style: { margin: 0, display: "grid", gridTemplateColumns: labelMin ? `minmax(${labelMin}px, auto) 1fr` : "auto 1fr", columnGap: 12, rowGap: 6, fontSize: 12.5 }, children: rows.map((r) => /* @__PURE__ */ jsxRuntimeExports.jsxs(reactExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("dt", { style: { color: "var(--cth-ink-500)", whiteSpace: "nowrap" }, children: r.k }),
+function Kv({ rows, labelMin, wrapLabels = false }) {
+  const columns = wrapLabels ? "minmax(0, 1fr) auto" : labelMin ? `minmax(${labelMin}px, auto) 1fr` : "auto 1fr";
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("dl", { style: { margin: 0, display: "grid", gridTemplateColumns: columns, columnGap: 12, rowGap: 6, fontSize: 12.5 }, children: rows.map((r) => /* @__PURE__ */ jsxRuntimeExports.jsxs(reactExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("dt", { style: { color: "var(--cth-ink-500)", whiteSpace: wrapLabels ? "normal" : "nowrap", overflowWrap: wrapLabels ? "anywhere" : void 0 }, children: r.k }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("dd", { style: { margin: 0, color: "var(--cth-ink-900)", minWidth: 0, overflowWrap: "anywhere", fontFamily: r.mono ? "var(--cth-font-mono)" : void 0, fontSize: r.mono ? 12 : void 0 }, children: r.v })
   ] }, r.k)) });
 }

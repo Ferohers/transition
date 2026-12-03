@@ -19,7 +19,8 @@ FROM debian:bookworm-slim
 LABEL org.opencontainers.image.title="Duman Office"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-       bash ca-certificates chromium curl git libstdc++6 openssh-client unzip zip \
+       bash ca-certificates chromium curl fontconfig fonts-noto-cjk git \
+       libstdc++6 openssh-client unzip zip \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=uv /uv /uvx /usr/local/bin/

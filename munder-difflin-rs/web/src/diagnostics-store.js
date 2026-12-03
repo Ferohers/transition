@@ -8,6 +8,8 @@ import {
   getRoster,
   getConfig,
   getSkills,
+  getSkillProposals,
+  checkSkillUpdates as fetchSkillUpdates,
   getMcpBuiltins,
   getProTemplates,
   applyAgentRole,
@@ -29,6 +31,10 @@ export function createDiagnosticsStore() {
     rosterAgents: [],
     config: null,
     skills: [],
+    skillProposals: [],
+    skillUpdateCheck: null,
+    skillUpdateError: null,
+    checkingSkillUpdates: false,
     mcpBuiltins: [],
     roleTemplates: [],
     selectedRoleTemplateId: '',
@@ -64,8 +70,14 @@ export function createDiagnosticsStore() {
     if (inFlightPoll || state.loading) return;
     inFlightPoll = true;
     try {
-      const flow = await getFlowHealth();
-      if (applyFlowSnapshot(flow)) {
+      const [flow, skillProposals] = await Promise.all([
+        getFlowHealth(),
+        getSkillProposals().catch(() => null),
+      ]);
+      const proposalsChanged = Array.isArray(skillProposals)
+        && JSON.stringify(skillProposals) !== JSON.stringify(state.skillProposals);
+      if (proposalsChanged) state.skillProposals = skillProposals;
+      if (applyFlowSnapshot(flow) || proposalsChanged) {
         emit();
       }
     } catch {
@@ -89,13 +101,14 @@ export function createDiagnosticsStore() {
     state.loading = true;
     emit();
     try {
-      const [flow, prov, roster, cfg, skills, builtins] = await Promise.all([
+      const [flow, prov, roster, cfg, skills, builtins, proposals] = await Promise.all([
         getFlowHealth(),
         getProviders().catch(() => state.providers),
         getRoster().catch(() => null),
         getConfig().catch(() => state.config),
         getSkills().catch(() => state.skills),
         getMcpBuiltins().catch(() => null),
+        getSkillProposals().catch(() => null),
       ]);
       applyFlowSnapshot(flow);
       state.providers = prov;
@@ -111,6 +124,7 @@ export function createDiagnosticsStore() {
       }
       if (cfg && typeof cfg === 'object') state.config = cfg;
       if (Array.isArray(skills)) state.skills = skills;
+      if (Array.isArray(proposals)) state.skillProposals = proposals;
       if (builtins && Array.isArray(builtins.entries)) state.mcpBuiltins = builtins.entries;
       state.error = null;
       if (includeCatalog || state.roleTemplates.length === 0) {
@@ -126,6 +140,25 @@ export function createDiagnosticsStore() {
       state.error = String(err?.message || err);
     } finally {
       state.loading = false;
+      emit();
+    }
+  }
+
+  async function checkSkillUpdates() {
+    if (state.checkingSkillUpdates) return;
+    state.checkingSkillUpdates = true;
+    state.skillUpdateError = null;
+    emit();
+    try {
+      const result = await fetchSkillUpdates();
+      if (!Number.isFinite(result?.checkedAtMs) || !Array.isArray(result?.skills)) {
+        throw new Error('The publisher check returned an invalid result.');
+      }
+      state.skillUpdateCheck = result;
+    } catch (err) {
+      state.skillUpdateError = String(err?.message || err);
+    } finally {
+      state.checkingSkillUpdates = false;
       emit();
     }
   }
@@ -285,6 +318,7 @@ export function createDiagnosticsStore() {
     start,
     stop,
     refresh,
+    checkSkillUpdates,
     setOpen,
     selectNode,
     selectTrace,

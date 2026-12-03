@@ -222,7 +222,7 @@ import {
 } from "../src/advance-flow.js";
 import { createDiagnosticsStore } from "../src/diagnostics-store.js";
 import { agentFileForProvider, officeMcpRows, mcpEvidenceBadge } from "../src/agent-capabilities.js";
-import { getMcpEvidence } from "../src/api-client.js";
+import { applySkillUpstream, decideSkillProposal, getMcpEvidence, rollbackSkillUpstream } from "../src/api-client.js";
 import { receiptDismissDelay } from "../src/receipt-policy.js";
 import { submitGodBootSeed } from "../src/hive-policy.js";
 let shown$2 = false;
@@ -111391,8 +111391,48 @@ function detailsActivityText(agent, last, t2, technical) {
   const activityText = last ? describeEntry(last, t2, technical)?.trim() : null;
   return activityText && activityText !== role ? activityText : null;
 }
+function recentSkillLoads(history) {
+  const seen = new Set();
+  return history
+    .filter((item) => typeof item?.skillId === "string" && item.skillId && Number.isFinite(item.atMs) && Number.isFinite(new Date(item.atMs).getTime()))
+    .sort((a, b) => b.atMs - a.atMs)
+    .filter((item) => {
+      if (seen.has(item.skillId)) return false;
+      seen.add(item.skillId);
+      return true;
+    })
+    .slice(0, 5);
+}
+function useRecentSkillLoads(agentId, enabled) {
+  const [snapshot, setSnapshot] = reactExports.useState(null);
+  reactExports.useEffect(() => {
+    setSnapshot(null);
+    if (!enabled) return;
+    let request = 0;
+    const refresh = async () => {
+      const next = ++request;
+      let history = null;
+      try {
+        history = await window.cth.agentSkillHistory(agentId);
+      } catch {
+      }
+      if (next === request) {
+        setSnapshot({ agentId, rows: Array.isArray(history) ? recentSkillLoads(history) : null });
+      }
+    };
+    const unsubscribe = window.cth.onAgentSkillHistoryChanged(({ agentId: changed } = {}) => {
+      if (changed === agentId) void refresh();
+    });
+    void refresh();
+    return () => {
+      request++;
+      unsubscribe();
+    };
+  }, [agentId, enabled]);
+  return enabled && snapshot?.agentId === agentId ? snapshot : null;
+}
 function DetailsPanel({ agent, config: config2 }) {
-  const { t: t2 } = useTranslation();
+  const { t: t2, i18n } = useTranslation();
   const moving = useAgentMoving(agent.id);
   const technical = useTechnical();
   const nav2 = usePaneNav();
@@ -111407,6 +111447,9 @@ function DetailsPanel({ agent, config: config2 }) {
   const ticket = ticketFor(agent.id, tasks);
   const activity = useAgentActivity(agent.id, 50);
   const last = activity.length ? activity[activity.length - 1] : void 0;
+  const canReadSkillHistory = window.cth?.isWeb && !!window.cth.agentSkillHistory && !!window.cth.onAgentSkillHistoryChanged &&
+    agent.provider === "opencode" && !OFFICE_WINDOW.inOffice && !cloudPtyOf(agent.ptyId ?? "");
+  const skillHistory = useRecentSkillLoads(agent.id, canReadSkillHistory);
   const [archiveAsk, setArchiveAsk] = reactExports.useState(false);
   const limitable = !agent.isGod && !agent.isAssistant;
   const limitIds = reactExports.useMemo(() => limitable ? [agent.id] : [], [limitable, agent.id]);
@@ -111522,6 +111565,16 @@ function DetailsPanel({ agent, config: config2 }) {
       conns.map((c) => c.status === "reconnect" ? /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "warn", title: t2("pro.caps.conn.rowOnBroken", { name: agent.name }), children: c.label }, c.provider) : /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "outline", children: c.label }, c.provider)),
       mcps.length === 0 && conns.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$4, { children: t2("pro.agent.noMcp") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "ghost", size: "sm", onClick: () => nav2.go("capabilities"), style: { height: 24 }, children: t2("pro.agent.manage") })
+    ] }),
+    skillHistory && /* @__PURE__ */ jsxRuntimeExports.jsxs(reactExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.recentSkillLoads") }),
+      skillHistory.rows?.length ? /* @__PURE__ */ jsxRuntimeExports.jsx(Kv, { wrapLabels: true, rows: skillHistory.rows.map(({ skillId, atMs }) => {
+        const iso = new Date(atMs).toISOString();
+        return {
+          k: skillId,
+          v: /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: iso, title: new Date(atMs).toLocaleString(i18n.language), children: fmtWhen(iso, i18n.language) })
+        };
+      }) }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$4, { children: t2(skillHistory.rows ? "pro.agent.skillHistoryEmpty" : "pro.agent.skillHistoryUnavailable") })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.budget") }),
     limitable && /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2("pro.tokenLimit.agentLabel"), hint: t2("pro.tokenLimit.agentHint"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(TokenLimitEditor, { scope: agent.id, row: limits?.agents[agent.id], label: agent.name, onSaved: refreshLimits }) }),
@@ -137418,13 +137471,27 @@ function AdvanceScreen() {
   }, [railW]);
   const [skillAction, setSkillAction] = reactExports.useState(null);
   const [skillUpdate, setSkillUpdate] = reactExports.useState(null);
-  const installSkill = async (skill, expectedVersion) => {
+  const [proposalDecision, setProposalDecision] = reactExports.useState(null);
+  const resolveProposal = async ({ proposal, decision }) => {
+    setProposalDecision(null);
+    setSkillAction(proposal.id);
+    try {
+      await decideSkillProposal(proposal.id, decision, proposal.pin?.commit);
+      proToast(decision === "approve" ? "Skill installed. Restart agents to load it." : "Skill proposal dismissed.", { tone: "ok" });
+      await store.refresh();
+    } catch (error) {
+      proToast(error.message || "Could not save the skill decision.", { tone: "bad" });
+    } finally {
+      setSkillAction(null);
+    }
+  };
+  const saveSkill = async (skill, action, message) => {
     setSkillUpdate(null);
     setSkillAction(skill.folder);
     try {
-      const result = await window.cth.skillsInstall(skill.url, skill.name, expectedVersion);
+      const result = await action();
       if (!result?.ok) throw new Error(result?.error || "Skill could not be saved.");
-      proToast(expectedVersion ? "Skill updated. Restart agents to load the new version." : "Skill installed. Restart agents to load it.", { tone: "ok" });
+      proToast(message, { tone: "ok" });
       await store.refresh();
     } catch (error) {
       proToast(error.message || "Skill could not be saved.", { tone: "bad" });
@@ -137432,6 +137499,10 @@ function AdvanceScreen() {
       setSkillAction(null);
     }
   };
+  const installSkill = (skill, expectedVersion) => saveSkill(
+    skill, () => window.cth.skillsInstall(skill.url, skill.name, expectedVersion),
+    expectedVersion ? "Skill updated. Restart agents to load the new version." : "Skill installed. Restart agents to load it."
+  );
   const snapshot = st.snapshot;
   const nodes = reactExports.useMemo(() => {
     const raw2 = Array.isArray(snapshot?.nodes) ? snapshot.nodes : [];
@@ -137471,6 +137542,10 @@ function AdvanceScreen() {
     const normalized = (Array.isArray(st.skills) ? st.skills : []).map(normalizeSkillEntry).filter((sk) => sk.name);
     return filterAdvanceItems(normalized, q, (sk) => [sk.name, sk.folder, sk.description, sk.provider, sk.path]);
   }, [st.skills, q]);
+  const updatesBySkill = reactExports.useMemo(() => new Map((st.skillUpdateCheck?.skills || []).map((result) => [result.name, result])), [st.skillUpdateCheck]);
+  const publisherCheckIncomplete = st.skillUpdateCheck?.skills?.some((skill) => skill.status === "checkFailed");
+  const skillCheckDate = st.skillUpdateCheck && new Date(st.skillUpdateCheck.checkedAtMs).toLocaleString();
+  const refreshing = st.loading || st.checkingSkillUpdates;
   const mcpIds = reactExports.useMemo(() => {
     return filterAdvanceItems(officeMcpRows(st.mcpBuiltins, st.config?.mcpDefaults), q, (m) => [m.id, m.name, m.desc]);
   }, [st.mcpBuiltins, st.config?.mcpDefaults, q]);
@@ -137551,14 +137626,17 @@ function AdvanceScreen() {
             ]
           }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, {
-            style: { minWidth: 74, justifyContent: "center", flexShrink: 0, opacity: st.loading ? 0.65 : 1 },
+            style: { minWidth: 74, justifyContent: "center", flexShrink: 0 },
+            disabled: refreshing,
             onClick: async () => {
-              if (st.loading) return;
+              if (refreshing) return;
               refreshEvidence();
-              await Promise.all([store.refresh({ includeCatalog: true }), refreshModelCatalog(true)]);
+              const tasks = [store.refresh({ includeCatalog: true }), refreshModelCatalog(true)];
+              if (view2 === "config") tasks.push(store.checkSkillUpdates());
+              await Promise.all(tasks);
               if (store.state.error) proToast(store.state.error, { tone: "bad" });
             },
-            title: st.loading ? "Refreshing telemetry…" : "Refresh live telemetry",
+            title: view2 === "config" ? "Refresh inventory and check skill publishers" : "Refresh live telemetry",
             children: "Refresh"
           })
         ] })
@@ -137679,47 +137757,142 @@ function AdvanceScreen() {
                 onChange: (next) => void runToastAction(() => store.updateAgentSetting({ kind: "mcp", agentId: configAgent.id, key: m.id, value: next }, `${m.name} ${next ? "enabled" : "disabled"} for ${configAgent.name || configAgent.id}`), "Updated MCP setting.")
               })
             ] }, m.id);
-          }) }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { right: `${filteredSkills.length} skills`, children: "Skills" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, color: "var(--cth-ink-500)", fontSize: 12 }, children: "Install a shared copy, or enable a bundled skill for this agent. Agent settings take effect after restart." }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: filteredSkills.map((sk) => {
-            const folder = sk.folder;
-            const isOff = skillOffFor(st.config?.agentSkillsOff, configAgent.id, folder);
-            const selected = st.config?.agentSkills?.[configAgent.id]?.includes(folder) === true;
-            const canUpdate = sk.installedVersion && sk.version && sk.installedVersion !== sk.version;
-            const enabled = !isOff && (selected || sk.installed || sk.defaultOn);
-            return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: "8px 10px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", display: "flex", alignItems: "center", gap: 10 }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minWidth: 0 }, children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6 }, children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, fontWeight: 600, color: "var(--cth-ink-900)" }, children: sk.name }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, {
-                    tone: "muted",
-                    children: sk.installed ? `Installed ${sk.installedVersion?.slice(0, 12) || "· version unknown"}` : `Bundled ${sk.version?.slice(0, 12) || ""}`
-                  })
-                ] }),
-                sk.description && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11.5, color: "var(--cth-ink-500)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: sk.description })
+          }) })
+        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { color: "var(--cth-ink-500)", fontSize: 13 }, children: "No active agents found." }),
+        st.skillProposals.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: "Skill proposals" }),
+          ...st.skillProposals.map((proposal) => {
+            const proposer = agents.find((agent) => agent.id === proposal.worker)?.name || proposal.worker;
+            const reviewUrl = proposal.pin?.reviewUrl;
+            const ready = proposal.stage === "ready" && reviewUrl?.startsWith("https://github.com/");
+            return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: "8px 10px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: "1 1 220px", minWidth: 0, overflowWrap: "anywhere", fontSize: 12 }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: proposal.name }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { color: "var(--cth-ink-500)" }, children: `${proposer} · Task ${proposal.taskId} · ${proposal.repository}` }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: proposal.reason }),
+                ready ? /* @__PURE__ */ jsxRuntimeExports.jsx("a", { href: reviewUrl, target: "_blank", rel: "noreferrer", style: { color: "var(--cth-accent-text)", textDecoration: "underline" }, children: `Review publisher revision ${proposal.pin.commit.slice(0, 12)}` })
+                  : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { color: "var(--cth-ink-500)" }, children: "Awaiting God’s review" })
               ] }),
-              sk.url && (!sk.installed || canUpdate) && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, {
-                size: "sm",
-                disabled: skillAction !== null,
-                onClick: () => canUpdate ? setSkillUpdate(sk) : void installSkill(sk),
-                children: canUpdate ? "Update" : "Install"
-              }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, {
-                on: enabled,
-                label: `Toggle ${sk.name}`,
-                onChange: (next) => void runToastAction(() => store.updateAgentSetting({ kind: "skillOff", agentId: configAgent.id, key: folder, value: !next }, `${sk.name} ${next ? "enabled" : "disabled"} for ${configAgent.name || configAgent.id}`), "Updated skill setting.")
-              })
-            ] }, `${sk.provider || "any"}-${sk.path || folder}`);
-          }) }),
-          skillUpdate && /* @__PURE__ */ jsxRuntimeExports.jsx(ConfirmDialog, {
-            title: `Update ${skillUpdate.name}?`,
-            body: `Install bundled revision ${skillUpdate.version.slice(0, 12)}. The previous shared files are kept as a backup.`,
-            confirmLabel: "Update skill",
-            onClose: () => setSkillUpdate(null),
-            onConfirm: () => void installSkill(skillUpdate, skillUpdate.installedVersion)
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: skillAction !== null, onClick: () => setProposalDecision({ proposal, decision: "dismiss" }), children: "Dismiss proposal" }),
+              ready && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: skillAction !== null, onClick: () => setProposalDecision({ proposal, decision: "approve" }), children: "Approve skill" })
+            ] }, proposal.id);
           })
-        ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { color: "var(--cth-ink-500)", fontSize: 13 }, children: "No active agents found." })
+        ] }),
+        proposalDecision && /* @__PURE__ */ jsxRuntimeExports.jsx(ConfirmDialog, {
+          title: proposalDecision.decision === "approve" ? `Install ${proposalDecision.proposal.name}?` : `Dismiss ${proposalDecision.proposal.name}?`,
+          body: proposalDecision.decision === "approve"
+            ? `Add the reviewed revision ${proposalDecision.proposal.pin.commit.slice(0, 12)} to the shared Office inventory. Agents can load it after restart.`
+            : `Close this skill proposal for task ${proposalDecision.proposal.taskId}.`,
+          confirmLabel: proposalDecision.decision === "approve" ? "Install skill" : "Dismiss proposal",
+          onClose: () => setProposalDecision(null),
+          onConfirm: () => void resolveProposal(proposalDecision)
+        }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { right: `${filteredSkills.length} skills`, children: "Skills" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, color: "var(--cth-ink-500)", fontSize: 12 }, children: configAgent ? "Bundled role skills are available to workers. Agent settings take effect after restart." : "Install skills for the shared Office inventory." }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", {
+          role: "status",
+          style: { margin: 0, color: st.skillUpdateError || publisherCheckIncomplete ? "var(--cth-status-blocked)" : "var(--cth-ink-500)", fontSize: 12 },
+          title: st.skillUpdateError || void 0,
+          children: st.checkingSkillUpdates ? "Checking skill publishers…"
+            : st.skillUpdateError ? (skillCheckDate ? `Publisher check failed. Showing results from ${skillCheckDate}.` : "Publisher check failed. Use Refresh to try again.")
+            : publisherCheckIncomplete ? `Publisher check incomplete (${skillCheckDate}). Use Refresh to try again.`
+            : skillCheckDate ? `Publishers checked ${skillCheckDate}.`
+            : "Use Refresh to check publishers for changes."
+        }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: filteredSkills.map((sk) => {
+          const folder = sk.folder;
+          const agentId = configAgent?.id;
+          const isOff = agentId && skillOffFor(st.config?.agentSkillsOff, agentId, folder);
+          const selected = agentId && st.config?.agentSkills?.[agentId]?.includes(folder);
+          const canUpdate = sk.installedVersion && sk.version && sk.installedVersion !== sk.version;
+          const shared = sk.sharedForWorkers && !configAgent?.isGod && agentId !== "god";
+          const enabled = !isOff && (selected || sk.installed || sk.defaultOn || shared);
+          const lastCheck = sk.source && updatesBySkill.get(sk.name);
+          const upstream = lastCheck && (lastCheck.installedVersion ?? null) === (sk.installedVersion ?? null) ? lastCheck : null;
+          const canApply = upstream?.status === "updateAvailable" && upstream.upstreamCommit && upstream.upstreamObject && !sk.source.bundledVariant;
+          const upstreamLabel = {
+            current: "Publisher unchanged",
+            updateAvailable: "Upstream update available",
+            sourceMissing: "Skill missing upstream",
+            checkFailed: "Publisher check failed"
+          }[upstream?.status];
+          const sourceLinks = sk.source && [
+            { label: "Source", url: sk.source.url },
+            { label: "Versions", url: sk.source.versionsUrl },
+            { label: "Review upstream changes", url: upstream?.status === "updateAvailable" ? upstream.reviewUrl : null }
+          ];
+          return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: "8px 10px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", display: "flex", alignItems: "center", gap: 10 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minWidth: 0 }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6 }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, fontWeight: 600, color: "var(--cth-ink-900)" }, children: sk.name }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, {
+                  tone: "muted",
+                  children: sk.publisher ? `Publisher ${sk.publisher.commit.slice(0, 12)}` : sk.installed ? `Installed ${sk.installedVersion?.slice(0, 12) || "· version unknown"}` : `Bundled ${sk.version?.slice(0, 12) || ""}`
+                })
+              ] }),
+              sk.description && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11.5, color: "var(--cth-ink-500)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: sk.description }),
+              sourceLinks && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { marginTop: 4, display: "flex", alignItems: "baseline", flexWrap: "wrap", gap: "2px 8px", fontSize: 11.5, color: "var(--cth-ink-500)" }, children: [
+                ...sourceLinks.filter(({ url }) => typeof url === "string" && url.startsWith("https://")).map(({ label, url }) => /* @__PURE__ */ jsxRuntimeExports.jsx("a", {
+                  href: url,
+                  target: "_blank",
+                  rel: "noreferrer",
+                  "aria-label": `${label} for ${sk.name}`,
+                  style: { color: "var(--cth-accent-text)", textDecoration: "underline" },
+                  children: label
+                }, label)),
+                (upstreamLabel || lastCheck) && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { color: "var(--cth-ink-700)", fontWeight: upstream?.status === "updateAvailable" ? 600 : 400 }, children: upstreamLabel || "Refresh to check this revision" }),
+                sk.source.bundledVariant && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Bundled copy differs from publisher baseline" })
+              ] })
+            ] }),
+            canApply && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, {
+              size: "sm",
+              disabled: skillAction !== null,
+              onClick: () => setSkillUpdate({ skill: sk, upstream }),
+              children: "Apply update"
+            }),
+            sk.publisher?.previousVersion && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, {
+              size: "sm",
+              disabled: skillAction !== null,
+              onClick: () => setSkillUpdate({ skill: sk, rollback: true }),
+              children: "Roll back"
+            }),
+            !sk.publisher && sk.url && (!sk.installed || (canUpdate && !canApply)) && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, {
+              size: "sm",
+              disabled: skillAction !== null,
+              onClick: () => canUpdate ? setSkillUpdate({ skill: sk }) : void installSkill(sk),
+              title: canUpdate ? "Update from the bundled snapshot" : "Install the bundled snapshot",
+              children: canUpdate ? "Update from bundle" : "Install"
+            }),
+            configAgent && /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, {
+              on: enabled,
+              label: `Toggle ${sk.name}`,
+              onChange: (next) => void runToastAction(() => store.updateAgentSetting({ kind: "skillOff", agentId: configAgent.id, key: folder, value: !next }, `${sk.name} ${next ? "enabled" : "disabled"} for ${configAgent.name || configAgent.id}`), "Updated skill setting.")
+            })
+          ] }, `${sk.provider || "any"}-${sk.path || folder}`);
+        }) }),
+        skillUpdate && /* @__PURE__ */ jsxRuntimeExports.jsx(ConfirmDialog, {
+          title: skillUpdate.rollback ? `Roll back ${skillUpdate.skill.name}?` : `Update ${skillUpdate.skill.name}?`,
+          body: skillUpdate.rollback
+            ? `Restore revision ${skillUpdate.skill.publisher.previousVersion.slice(0, 12)} from the Office backup. Restart agents to load it.`
+            : skillUpdate.upstream
+              ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("a", { href: skillUpdate.upstream.reviewUrl, target: "_blank", rel: "noreferrer", children: `Review publisher revision ${skillUpdate.upstream.upstreamCommit.slice(0, 12)}` }),
+                  ". The Office keeps a backup of the previous revision. Restart agents to load the update."
+                ] })
+              : `Install bundled revision ${skillUpdate.skill.version.slice(0, 12)}. The previous shared files are kept as a backup.`,
+          confirmLabel: skillUpdate.rollback ? "Restore revision" : skillUpdate.upstream ? "Apply update" : "Update skill",
+          onClose: () => setSkillUpdate(null),
+          onConfirm: () => {
+            const { skill, upstream, rollback } = skillUpdate;
+            if (rollback) {
+              return saveSkill(skill, () => rollbackSkillUpstream(skill.name, skill.installedVersion), "Skill restored. Restart agents to load it.");
+            }
+            if (upstream) {
+              return saveSkill(skill, () => applySkillUpstream(skill.name, upstream.upstreamCommit, upstream.upstreamObject, skill.installedVersion), "Publisher update applied. Restart agents to load it.");
+            }
+            return installSkill(skill, skill.installedVersion);
+          }
+        })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Splitter, {
         width: railW,

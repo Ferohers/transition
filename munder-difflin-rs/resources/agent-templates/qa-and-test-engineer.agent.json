@@ -85,9 +85,6 @@
       "skills": {
         "catalog": [
           "playwright",
-          "test-modernizer",
-          "device-interaction",
-          "audit-xcode-security-settings",
           "md-audit"
         ],
         "custom": []
@@ -128,9 +125,6 @@
       "skills": {
         "catalog": [
           "playwright",
-          "test-modernizer",
-          "device-interaction",
-          "audit-xcode-security-settings",
           "md-audit"
         ],
         "custom": []

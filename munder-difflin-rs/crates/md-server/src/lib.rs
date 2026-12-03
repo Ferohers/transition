@@ -34,11 +34,14 @@ mod routes_share;
 mod routes_sign_in;
 mod routes_silenced;
 mod routes_simulation;
+mod routes_skill_history;
+mod routes_skill_proposals;
 mod routes_tool_approvals;
 mod routes_usage_memory_kg;
 mod routes_workbench;
 mod routes_workspaces;
 mod security;
+mod skills_upstream;
 pub mod state;
 pub mod worker_lifecycle;
 mod worker_runner;
@@ -448,6 +451,7 @@ fn build_router_with_origin(
         .merge(codex_folders::router())
         .merge(routes_avatars::router())
         .merge(routes_hive::hive_router())
+        .merge(routes_skill_proposals::router())
         .merge(routes_tool_approvals::router())
         .merge(routes_fs_git::fs_git_router())
         .merge(routes_silenced::silenced_router())

@@ -27,6 +27,15 @@ mkdir -p "$project"
 printf '{"harnessHome":"%s"}\n' "$MD_BROWSER_FLOOR" > "$MD_BROWSER_DATA/config.json"
 cd "$project"
 
+step=font-coverage
+for language in ja zh-cn zh-tw; do
+  fonts=$(fc-list ":lang=$language" family)
+  if [ -z "$fonts" ]; then
+    printf 'Fontconfig found no fonts for %s.\n' "$language" >&2
+    exit 1
+  fi
+done
+
 step=help
 browse help
 step=open

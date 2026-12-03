@@ -25,8 +25,9 @@ pub fn is_supported_office_provider(provider: &str) -> bool {
     )
 }
 pub use isolation::{
-    IsolationPlan, apply_isolation_plan, global_opencode_db_path, opencode_log_path_for,
-    plan_antigravity_isolation, plan_codex_isolation, plan_opencode_isolation,
+    IsolationPlan, apply_isolation_plan, configure_antigravity_skill_workspace,
+    global_opencode_db_path, opencode_log_path_for, plan_antigravity_isolation,
+    plan_codex_isolation, plan_opencode_isolation,
 };
 pub use log_hygiene::{
     DEFAULT_KEEP_CRASH_LOGS, DEFAULT_KEEP_ROTATIONS, DEFAULT_MAX_LOG_BYTES, LogFileReport,

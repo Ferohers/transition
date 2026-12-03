@@ -85,8 +85,7 @@
         "catalog": [
           "md-audit",
           "capabilities",
-          "simulation-builder",
-          "rust-anything"
+          "simulation-builder"
         ],
         "custom": []
       },
@@ -131,8 +130,7 @@
         "catalog": [
           "md-audit",
           "capabilities",
-          "simulation-builder",
-          "rust-anything"
+          "simulation-builder"
         ],
         "custom": []
       },

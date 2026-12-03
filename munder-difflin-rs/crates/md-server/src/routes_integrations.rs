@@ -95,7 +95,7 @@ struct MintRealtimeReq {
     model: Option<String>,
 }
 
-fn extract_broker_token(headers: &HeaderMap) -> Option<&str> {
+pub(crate) fn extract_broker_token(headers: &HeaderMap) -> Option<&str> {
     if let Some(v) = headers.get("x-md-broker-token").and_then(|h| h.to_str().ok()) {
         return Some(v.trim());
     }

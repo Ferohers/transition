@@ -93,7 +93,6 @@
         "catalog": [
           "md-cloud",
           "md-audit",
-          "rust-anything",
           "md-hive-sync"
         ],
         "custom": []
@@ -148,7 +147,6 @@
         "catalog": [
           "md-cloud",
           "md-audit",
-          "rust-anything",
           "md-hive-sync"
         ],
         "custom": []

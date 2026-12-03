@@ -1620,6 +1620,8 @@ scrubWakeSpamQueues();
     capabilitiesUnavailable: () => Promise.resolve([]),
     setAgentMcp: (agentId, serverId, value) => req('/api/v1/agents/settings', { method: 'POST', body: JSON.stringify({ agentId, kind: 'mcp', key: serverId, value }) }),
     setAgentSkillOff: (agentId, folder, off) => req('/api/v1/agents/settings', { method: 'POST', body: JSON.stringify({ agentId, kind: 'skillOff', key: folder, value: !!off }) }),
+    agentSkillHistory: (agentId) => req(`/api/v1/agents/${encodeURIComponent(agentId)}/skill-history`, { cache: 'no-store' }),
+    onAgentSkillHistoryChanged: (fn) => addListener('agent:skillHistoryChanged', fn),
     skillsOffAtLaunch: () => req('/api/v1/config').then((c) => c?.agentSkillsOff || {}).catch(() => ({})),
     setAgentCodexMemory: (agentId, on) => req('/api/v1/agents/settings', { method: 'POST', body: JSON.stringify({ agentId, kind: 'codexMemory', value: !!on }) }),
     setAgentBrowser: (agentId, value) => req('/api/v1/agents/settings', { method: 'POST', body: JSON.stringify({ agentId, kind: 'browser', value }) }),

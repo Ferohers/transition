@@ -60,9 +60,11 @@ export async function getSkills() {
     byName.delete(skill.name);
     return {
       ...skill,
+      description: local?.description || skill.description,
       path: local?.path,
       installed: Boolean(local),
       installedVersion: local?.version,
+      publisher: local?.publisher,
     };
   }).concat([...byName.values()].map((skill) => ({
     ...skill,
@@ -70,6 +72,36 @@ export async function getSkills() {
     installedVersion: skill.version,
     version: null,
   })));
+}
+
+export function checkSkillUpdates() {
+  return jsonFetch('/api/v1/skills/check-updates', { method: 'POST', cache: 'no-store' });
+}
+
+export function getSkillProposals() {
+  return jsonFetch('/api/v1/skills/proposals', { cache: 'no-store' });
+}
+
+export function decideSkillProposal(id, decision, commit) {
+  const path = decision === 'approve' ? 'approve' : 'dismiss';
+  return jsonFetch(`/api/v1/skills/proposals/${encodeURIComponent(id)}/${path}`, {
+    method: 'POST',
+    body: JSON.stringify({ commit }),
+  });
+}
+
+export function applySkillUpstream(name, commit, object, expectedVersion) {
+  return jsonFetch('/api/v1/skills/apply-upstream', {
+    method: 'POST',
+    body: JSON.stringify({ name, commit, object, expectedVersion }),
+  });
+}
+
+export function rollbackSkillUpstream(name, expectedVersion) {
+  return jsonFetch('/api/v1/skills/rollback-upstream', {
+    method: 'POST',
+    body: JSON.stringify({ name, expectedVersion }),
+  });
 }
 
 export function getMcpBuiltins() {

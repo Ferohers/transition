@@ -511,9 +511,32 @@ impl PtySubmitter {
                 && req.provider == "opencode"
                 && !req.press_only
                 && self.timings.boot_wait_ms >= 1_000
-                && !opencode_screen_ready_in_tail(&self.pty.tail(&req.pty_id))
             {
-                booted = false;
+                let already_submitted = self.recent_submits.lock().contains_key(&req.pty_id);
+                let hooks_ready = eff_agent.is_some_and(|a| {
+                    hooks.activity_seen(a, pty_started_at)
+                        || hooks.event_seen(
+                            a,
+                            pty_started_at,
+                            &["SessionStart", "ToolControlsReady"],
+                        )
+                });
+                let tail_ready = already_submitted
+                    || hooks_ready
+                    || opencode_screen_ready_in_tail(&self.pty.tail(&req.pty_id));
+                let probe_ready = if tail_ready {
+                    true
+                } else if let Some(p) = probe
+                    && let Some(reply) = p.probe(&req.pty_id).await
+                    && let Some(ref lines) = reply.lines
+                {
+                    opencode_screen_ready_in_tail(&lines.join("\n"))
+                } else {
+                    false
+                };
+                if !probe_ready {
+                    booted = false;
+                }
             }
             let compacting = !req.press_only
                 && eff_agent.is_some_and(|a| {
@@ -665,8 +688,23 @@ impl PtySubmitter {
         on_began(req);
 
         if !req.press_only && !encoding.payload.is_empty() {
-            self.pty.write(&req.pty_id, &encoding.payload).await?;
-            tokio::time::sleep(Duration::from_millis(self.timings.submit_delay_ms)).await;
+            let chunks = split_payload_chunks(&encoding.payload, 2048);
+            let total_chunks = chunks.len();
+            for (idx, chunk) in chunks.into_iter().enumerate() {
+                self.pty.write(&req.pty_id, chunk).await?;
+                if total_chunks > 1
+                    && idx + 1 < total_chunks
+                    && self.timings.submit_delay_ms >= 50
+                {
+                    tokio::time::sleep(Duration::from_millis(8)).await;
+                }
+            }
+            let settle = scaled_submit_settle_ms(
+                self.timings.submit_delay_ms,
+                encoding.payload.len(),
+                encoding.pastes,
+            );
+            tokio::time::sleep(Duration::from_millis(settle)).await;
         }
 
         if self.is_withdrawn(req.ref_id.as_deref()) {

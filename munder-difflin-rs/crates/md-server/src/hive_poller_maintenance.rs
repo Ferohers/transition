@@ -1,10 +1,9 @@
 //! Background hive maintenance ticks: circuit breaker evaluation, compact/clear
 //! request queue processing, scheduled missions, and context-trigger ticks.
 
-use crate::routes_hive::{
-    deliver_or_enqueue, deliver_or_enqueue_inner, now_ms, submit_pty_in_background, wake_agent_pty,
-};
+use crate::routes_hive::{deliver_or_enqueue, deliver_or_enqueue_inner, now_ms, wake_agent_pty};
 use crate::state::AppState;
+use md_db::{EnqueueRequest, QueueItemKind};
 use md_hive::switch_clear::{clear_command_for_provider, compaction_command_for_provider};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -304,10 +303,16 @@ pub fn run_compact_and_clear_requests(state: &AppState) {
                     "context:trigger",
                     serde_json::json!({ "action": "clear", "rule": ct_clear_rule }),
                 );
-                if state.events_tx.receiver_count() == 0
-                    && let Some(cmd) = clear_command_for_provider(provider)
-                {
-                    deliver_or_enqueue(state, agent_id, cmd.to_string(), Some(provider));
+                if let Some(cmd) = clear_command_for_provider(provider) {
+                    enqueue_maintenance_command(
+                        state,
+                        agent_id,
+                        provider,
+                        cmd.to_string(),
+                        QueueItemKind::SwitchClear,
+                        true,
+                        now,
+                    );
                 }
             }
         }
@@ -319,16 +324,20 @@ pub fn run_compact_and_clear_requests(state: &AppState) {
         if !can_background_compact_now(state, &agent_id, agent_entry, compact_force, now) {
             continue;
         }
-        state.emit(
-            "hive:compactStatus",
-            serde_json::json!({ "agentId": agent_id }),
-        );
         let provider_str = state
             .resolve_agent_provider(None, &agent_id)
             .unwrap_or_else(|| "unknown".to_string());
         let provider = provider_str.as_str();
         if let Some(cmd) = compaction_command_for_provider(provider, &compact_focus) {
-            submit_pty_in_background(state, &agent_id, cmd, Some(provider), "server-compact");
+            enqueue_maintenance_command(
+                state,
+                &agent_id,
+                provider,
+                cmd,
+                QueueItemKind::Compact,
+                compact_force,
+                now,
+            );
         }
     }
 }
@@ -435,6 +444,9 @@ pub(crate) fn run_scheduled_missions(state: &AppState) {
                 "context:trigger",
                 serde_json::json!({ "action": "compact", "rule": rule }),
             );
+            let only_target = (kind == "compact" && to != "temp" && !to.starts_with("temp:"))
+                .then_some(to);
+            execute_context_trigger(state, "compact", &rule, only_target, now);
         }
     }
 
@@ -455,7 +467,7 @@ const PRESSURE_COMPACT_COOLDOWN_MS: u64 = 120_000;
 const COMPACT_UNAVAILABLE_BACKOFF_MS: u64 = 15 * 60_000;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct PressureCompactRecord {
+pub struct PressureCompactRecord {
     pub attempted_at: u64,
     pub snap_ts: u64,
     pub tokens: u64,
@@ -496,7 +508,140 @@ fn should_pressure_compact(
     true
 }
 
-pub(crate) fn run_context_trigger_tick(
+fn enqueue_maintenance_command(
+    state: &AppState,
+    agent_id: &str,
+    provider: &str,
+    command: String,
+    kind: QueueItemKind,
+    front: bool,
+    now: u64,
+) {
+    if kind == QueueItemKind::Compact {
+        state.emit(
+            "hive:compactStatus",
+            serde_json::json!({ "agentId": agent_id }),
+        );
+    }
+    let tag = if kind == QueueItemKind::Compact {
+        "compact"
+    } else {
+        "clear"
+    };
+    let source = if kind == QueueItemKind::Compact {
+        "server-compact"
+    } else {
+        "server-clear"
+    };
+    let _ = state.delivery.enqueue_and_notify(
+        state,
+        EnqueueRequest {
+            agent_id: agent_id.to_string(),
+            kind,
+            priority: if front { Some(1) } else { None },
+            text: command,
+            source: source.to_string(),
+            provider_hint: Some(provider.to_string()),
+            precondition: None,
+            dedupe_key: Some(format!("{tag}:{agent_id}")),
+            meta_json: None,
+            now_ms: now as i64,
+        },
+    );
+}
+
+fn execute_context_trigger(
+    state: &AppState,
+    action: &str,
+    rule: &Value,
+    only_agent: Option<&str>,
+    now: u64,
+) {
+    let pct_std = rule.get("minContextPct").and_then(Value::as_u64).unwrap_or(50);
+    let pct_large = rule
+        .get("minContextPctLargeWindow")
+        .and_then(Value::as_u64)
+        .unwrap_or(30);
+    let focus_msg = rule.get("message").and_then(Value::as_str).unwrap_or("");
+    let force = rule.get("force").and_then(Value::as_bool).unwrap_or(false);
+
+    state.sync_hive_home();
+    let reg = state.hive.lock().registry();
+    let agents_map = reg.get("agents").and_then(Value::as_object);
+    let contexts = state.hooks.context_by_id.lock().clone();
+    let ptys = state.pty.list();
+
+    for pty in ptys {
+        let Some(aid) = pty.id.strip_prefix("pty-") else {
+            continue;
+        };
+        if let Some(only) = only_agent
+            && aid != only
+        {
+            continue;
+        }
+        let agent_entry = agents_map.and_then(|m| m.get(aid));
+        if agent_entry
+            .and_then(|a| a.get("sleeping"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            continue;
+        }
+        let provider_str = state
+            .resolve_agent_provider(None, aid)
+            .unwrap_or_else(|| "unknown".to_string());
+        let provider = provider_str.as_str();
+
+        if let Some(snap) = contexts.get(aid)
+            && snap.limit > 0
+        {
+            let bar_pct = if snap.limit >= 600_000 { pct_large } else { pct_std };
+            if bar_pct > 0 && snap.tokens.saturating_mul(100) < snap.limit.saturating_mul(bar_pct)
+            {
+                continue;
+            }
+        }
+
+        if action == "compact" {
+            if !can_background_compact_now(state, aid, agent_entry, force, now) {
+                continue;
+            }
+            let Some(cmd) = compaction_command_for_provider(provider, focus_msg) else {
+                continue;
+            };
+            enqueue_maintenance_command(
+                state,
+                aid,
+                provider,
+                cmd,
+                QueueItemKind::Compact,
+                force,
+                now,
+            );
+        } else if action == "clear" {
+            if state.supervisor.lock().blocks_maintenance_or_wake(aid)
+                || state.hooks.proof.lock().ask_open(aid)
+            {
+                continue;
+            }
+            let Some(cmd) = clear_command_for_provider(provider) else {
+                continue;
+            };
+            enqueue_maintenance_command(
+                state,
+                aid,
+                provider,
+                cmd.to_string(),
+                QueueItemKind::SwitchClear,
+                force,
+                now,
+            );
+        }
+    }
+}
+
+pub fn run_context_trigger_tick(
     state: &AppState,
     last_cadence_run: &mut HashMap<&'static str, u64>,
     last_pressure_compact: &mut HashMap<String, PressureCompactRecord>,
@@ -521,6 +666,7 @@ pub(crate) fn run_context_trigger_tick(
                 "context:trigger",
                 serde_json::json!({ "action": action, "rule": rule }),
             );
+            execute_context_trigger(state, action, rule, None, now);
         }
     }
 
@@ -590,12 +736,139 @@ pub(crate) fn run_context_trigger_tick(
                         tokens: snap.tokens,
                     },
                 );
-                state.emit(
-                    "hive:compactStatus",
-                    serde_json::json!({ "agentId": aid }),
+                enqueue_maintenance_command(
+                    state,
+                    &aid,
+                    provider,
+                    cmd,
+                    QueueItemKind::Compact,
+                    compact_force,
+                    now,
                 );
-                submit_pty_in_background(state, &aid, cmd, Some(provider), "server-compact");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use md_pty::manager::SpawnOptions;
+
+    #[tokio::test]
+    async fn cadence_context_trigger_and_clear_requests_enqueue_via_delivery_actor() {
+        let root = std::env::temp_dir().join(format!("md-phase4-maint-{}", uuid::Uuid::new_v4()));
+        let ws = root.join("workspace");
+        std::fs::create_dir_all(&ws).unwrap();
+        let state = AppState::test_in(&root);
+        state
+            .config
+            .lock()
+            .update(serde_json::json!({
+                "harnessHome": root,
+                "contextTrigger": {
+                    "compact": {
+                        "enabled": true,
+                        "everyMs": 1_000,
+                        "minContextPct": 40,
+                        "force": true
+                    },
+                    "clear": {
+                        "enabled": true,
+                        "everyMs": 0
+                    }
+                }
+            }))
+            .unwrap();
+        state.sync_hive_home();
+        state
+            .hive
+            .lock()
+            .sync_roster(
+                &[serde_json::json!({
+                    "id": "god",
+                    "name": "Michael",
+                    "isGod": true,
+                    "provider": "opencode",
+                    "cwd": ws.to_string_lossy().into_owned(),
+                    "sleeping": false
+                })],
+                &[],
+            )
+            .unwrap();
+
+        state.pty.spawn(SpawnOptions {
+            id: "pty-god".into(),
+            cwd: ws.to_string_lossy().into_owned(),
+            command: "/bin/sh".into(),
+            args: vec!["-c".into(), "echo ready; sleep 5".into()],
+            cols: Some(80),
+            rows: Some(24),
+            env: HashMap::new(),
+            provider: Some("opencode".into()),
+            resume: None,
+            shell_script: None,
+            hive: None,
+        });
+        state.hooks.handle_hook(
+            "god",
+            &serde_json::json!({
+                "hook_event_name": "Stop",
+                "session_id": "ses-1",
+                "context_tokens": 120_000,
+                "context_limit": 200_000
+            }),
+            None,
+            None,
+            None,
+            None,
+        );
+
+        let mut last_cadence = HashMap::new();
+        let now = now_ms();
+        last_cadence.insert("compact", now.saturating_sub(5_000));
+        let mut last_pressure = HashMap::new();
+        // Prevent pressure branch from masking the cadence branch by setting last attempted_at.
+        last_pressure.insert(
+            "god".to_string(),
+            PressureCompactRecord {
+                attempted_at: now,
+                snap_ts: u64::MAX,
+                tokens: 120_000,
+            },
+        );
+
+        run_context_trigger_tick(&state, &mut last_cadence, &mut last_pressure);
+        let active = state.db.lock().list_outbound(Some("god"), false).unwrap();
+        assert!(
+            active
+                .iter()
+                .any(|it| it.kind == md_db::QueueItemKind::Compact && it.text.starts_with("/compact")),
+            "cadence contextTrigger must enqueue /compact directly in SQLite outbound_queue"
+        );
+
+        // Subscribe a WS client: clear-requests/ must still enqueue via DeliveryActor regardless of UI listeners.
+        let _rx = state.events_tx.subscribe();
+        let _ = state.db.lock().clear_all();
+        let cr_dir = root.join("hive/clear-requests");
+        std::fs::create_dir_all(&cr_dir).unwrap();
+        std::fs::write(
+            cr_dir.join("c1.json"),
+            serde_json::json!({ "agentId": "god", "action": "clear", "reason": "rotate" }).to_string(),
+        )
+        .unwrap();
+        run_compact_and_clear_requests(&state);
+
+        let after_clear = state.db.lock().list_outbound(Some("god"), false).unwrap();
+        assert!(
+            after_clear
+                .iter()
+                .any(|it| it.kind == md_db::QueueItemKind::SwitchClear && it.text == "/new"),
+            "clear-requests must enqueue /new via DeliveryActor regardless of WS listeners"
+        );
+
+        state.delivery.clear_all();
+        state.pty.kill_all();
+        std::fs::remove_dir_all(&root).ok();
     }
 }

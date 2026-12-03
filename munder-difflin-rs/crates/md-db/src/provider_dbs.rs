@@ -81,14 +81,73 @@ pub fn find_opencode_session_cwd(db_path: &Path, session_id: &str) -> Option<Str
 
 /// Reads rendered chat message items from the most recent OpenCode v1 or v2 session for `cwd`.
 pub fn read_opencode_session_items(db_path: &Path, cwd: &str) -> Option<(String, Vec<Value>)> {
+    read_opencode_session_items_for(db_path, cwd, None, true, &HashSet::new())
+}
+
+/// Reads rendered chat message items for a specific OpenCode `session_id` or, when
+/// `allow_cwd_fallback` is true, the latest unclaimed session matching `cwd`.
+pub fn read_opencode_session_items_for(
+    db_path: &Path,
+    cwd: &str,
+    session_id: Option<&str>,
+    allow_cwd_fallback: bool,
+    exclude_sids: &HashSet<String>,
+) -> Option<(String, Vec<Value>)> {
     if !db_path.is_file() {
         return None;
     }
     let conn = open_readonly(db_path).ok()?;
-    let v2_ses = pick_latest_session(&conn, "session_v2", cwd);
-    let v1_ses = pick_latest_session(&conn, "session", cwd);
+    let has_v2 = sqlite_has_table(&conn, "session_v2") && sqlite_has_table(&conn, "session_message");
+    let has_v1 = sqlite_has_table(&conn, "session") && sqlite_has_table(&conn, "message");
 
-    let (use_v2, session_id) = match (v2_ses, v1_ses) {
+    if let Some(sid) = session_id.filter(|s| !s.is_empty()) {
+        if has_v2
+            && conn
+                .query_row("SELECT 1 FROM session_v2 WHERE id = ?1 LIMIT 1", [sid], |_| {
+                    Ok(())
+                })
+                .is_ok()
+        {
+            return read_v2_session_items(&conn, sid.to_string());
+        }
+        if has_v1
+            && conn
+                .query_row("SELECT 1 FROM session WHERE id = ?1 LIMIT 1", [sid], |_| {
+                    Ok(())
+                })
+                .is_ok()
+        {
+            return read_v1_session_items(&conn, sid.to_string());
+        }
+        return None;
+    }
+
+    if !allow_cwd_fallback || cwd.is_empty() {
+        return None;
+    }
+
+    let v2_ses = query_cwd_session_candidates(
+        &conn,
+        has_v2,
+        "session_v2",
+        false,
+        cwd,
+        None,
+        exclude_sids,
+    )
+    .map(|(id, ts, _)| (id, ts));
+    let v1_ses = query_cwd_session_candidates(
+        &conn,
+        has_v1,
+        "session",
+        false,
+        cwd,
+        None,
+        exclude_sids,
+    )
+    .map(|(id, ts, _)| (id, ts));
+
+    let (use_v2, picked_id) = match (v2_ses, v1_ses) {
         (Some((id2, ts2)), Some((id1, ts1))) => {
             if ts2 >= ts1 { (true, id2) } else { (false, id1) }
         }
@@ -98,21 +157,10 @@ pub fn read_opencode_session_items(db_path: &Path, cwd: &str) -> Option<(String,
     };
 
     if use_v2 {
-        read_v2_session_items(&conn, session_id)
+        read_v2_session_items(&conn, picked_id)
     } else {
-        read_v1_session_items(&conn, session_id)
+        read_v1_session_items(&conn, picked_id)
     }
-}
-
-fn pick_latest_session(conn: &Connection, table: &str, cwd: &str) -> Option<(String, i64)> {
-    if !sqlite_has_table(conn, table) {
-        return None;
-    }
-    let sql = format!(
-        "SELECT id, time_updated FROM {table} WHERE directory = ?1 ORDER BY time_updated DESC LIMIT 1"
-    );
-    conn.query_row(&sql, [cwd], |r| Ok((r.get(0)?, r.get(1)?)))
-        .ok()
 }
 
 fn read_v2_session_items(conn: &Connection, session_id: String) -> Option<(String, Vec<Value>)> {
@@ -400,6 +448,53 @@ mod tests {
         drop(conn);
         let mems = read_codex_stage1_memories(&cx_db).unwrap();
         assert_eq!(mems, vec!["brand palette note".to_string()]);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn opencode_session_items_for_respects_sleeping_and_excluded_sibling_sessions() {
+        let tmp = std::env::temp_dir().join(format!("md-db-ses-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let oc_db = tmp.join("opencode.db");
+        let conn = Connection::open(&oc_db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT, time_updated INTEGER, model TEXT);
+             CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, data TEXT);
+             CREATE TABLE session_part (id TEXT, session_id TEXT, message_id TEXT, type TEXT, ordinal INTEGER, time_created INTEGER, data TEXT);
+             INSERT INTO session_v2 VALUES ('ses-dwight', '/tmp/shared', 3000, '{\"id\":\"m1\"}');
+             INSERT INTO session_v2 VALUES ('ses-designer', '/tmp/shared', 2000, '{\"id\":\"m1\"}');
+             INSERT INTO session_message VALUES ('m-dw', 'ses-dwight', 'user', 1, 3000, '{\"text\":\"dwight prompt\"}');
+             INSERT INTO session_message VALUES ('m-ds', 'ses-designer', 'user', 1, 2000, '{\"text\":\"designer prompt\"}');",
+        )
+        .unwrap();
+        drop(conn);
+
+        let mut exclude = HashSet::new();
+        exclude.insert("ses-dwight".to_string());
+
+        // Sleeping agent without own session_id must NOT fall back to sibling's shared CWD session.
+        assert!(read_opencode_session_items_for(&oc_db, "/tmp/shared", None, false, &exclude).is_none());
+
+        // Sleeping agent WITH own session_id gets its own session.
+        let (ds_id, ds_items) =
+            read_opencode_session_items_for(&oc_db, "/tmp/shared", Some("ses-designer"), false, &exclude)
+                .unwrap();
+        assert_eq!(ds_id, "ses-designer");
+        assert_eq!(ds_items[0]["text"], "designer prompt");
+
+        // Awake agent without session_id excludes sibling-claimed sessions during CWD fallback.
+        let (picked_id, _) =
+            read_opencode_session_items_for(&oc_db, "/tmp/shared", None, true, &exclude).unwrap();
+        assert_eq!(picked_id, "ses-designer");
+
+        // Unknown explicit session_id must NOT leak sibling CWD session even if fallback enabled.
+        assert!(
+            read_opencode_session_items_for(&oc_db, "/tmp/shared", Some("ses-missing"), true, &exclude)
+                .is_none()
+        );
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

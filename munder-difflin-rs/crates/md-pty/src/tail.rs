@@ -164,20 +164,7 @@ pub fn resolve_command(command: &str) -> Option<PathBuf> {
             }
         }
     }
-    let mut extra = vec![
-        PathBuf::from("/opt/homebrew/bin"),
-        PathBuf::from("/home/linuxbrew/.linuxbrew/bin"),
-        PathBuf::from("/usr/local/bin"),
-        PathBuf::from("/usr/bin"),
-        PathBuf::from("/bin"),
-    ];
-    if let Some(home) = dirs::home_dir() {
-        extra.push(home.join(".local/bin"));
-        extra.push(home.join(".cargo/bin"));
-        extra.push(home.join(".bun/bin"));
-        extra.push(home.join(".npm-global/bin"));
-        extra.push(home.join(".grok/bin"));
-    }
+    let extra = extra_bin_dirs(dirs::home_dir().as_deref());
     for dir in extra {
         let candidate = dir.join(command);
         if is_executable(&candidate) {
@@ -185,6 +172,25 @@ pub fn resolve_command(command: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+fn extra_bin_dirs(home: Option<&std::path::Path>) -> Vec<PathBuf> {
+    let mut extra = vec![
+        PathBuf::from("/opt/homebrew/bin"),
+        PathBuf::from("/home/linuxbrew/.linuxbrew/bin"),
+        PathBuf::from("/usr/local/bin"),
+        PathBuf::from("/usr/bin"),
+        PathBuf::from("/bin"),
+    ];
+    if let Some(home) = home {
+        extra.push(home.join(".local/bin"));
+        extra.push(home.join(".cargo/bin"));
+        extra.push(home.join(".bun/bin"));
+        extra.push(home.join(".npm-global/bin"));
+        extra.push(home.join(".grok/bin"));
+        extra.push(home.join(".opencode/bin"));
+    }
+    extra
 }
 
 #[cfg(test)]
@@ -211,5 +217,12 @@ mod tests {
             &tail[..tail.len().min(64)]
         );
         assert!(tail.ends_with("Hello TUI"));
+    }
+
+    #[test]
+    fn extra_bin_dirs_include_opencode_bin() {
+        let home = PathBuf::from("/tmp/example-home");
+        let dirs = extra_bin_dirs(Some(&home));
+        assert!(dirs.contains(&home.join(".opencode/bin")));
     }
 }

@@ -8,7 +8,7 @@ use crate::state::AppState;
 use crate::worker_lifecycle::finish_worker_record;
 use md_hive::switch_clear::{
     SwitchClearRule, WakeFacts, WakeStep, handoff_request_text, oldest_waking_work,
-    switch_clear_command, with_cleared_lead,
+    size_handoff_request_text, switch_clear_command, with_cleared_lead,
 };
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -167,6 +167,40 @@ pub(crate) fn run_codex_size_beat(state: &AppState) {
                 "hive:codexSizeClear",
                 serde_json::json!({ "agentId": agent_id }),
             );
+            let (phase, open_bg, on_work) = {
+                let sc = state.switch_clear.lock();
+                (
+                    sc.phase(agent_id),
+                    sc.background.open(agent_id, now),
+                    sc.on_work(agent_id).map(ToString::to_string),
+                )
+            };
+            if state.codex_size.lock().handoff_due(
+                agent_id,
+                phase,
+                open_bg,
+                md_hive::switch_clear::switch_clear_command("codex").is_some(),
+            ) {
+                let text = size_handoff_request_text(
+                    on_work.as_deref(),
+                    &crate::hive_poller::handoff_path_for(state, agent_id),
+                );
+                let _ = state.delivery.enqueue_and_notify(
+                    state,
+                    md_db::EnqueueRequest {
+                        agent_id: agent_id.to_string(),
+                        kind: md_db::QueueItemKind::SwitchClear,
+                        priority: None,
+                        text,
+                        source: "codex-size-clear".to_string(),
+                        provider_hint: Some("codex".to_string()),
+                        precondition: None,
+                        dedupe_key: Some(format!("codex-size-clear:{agent_id}")),
+                        meta_json: None,
+                        now_ms: now as i64,
+                    },
+                );
+            }
         }
     }
 }
@@ -176,6 +210,22 @@ pub(crate) fn run_worker_wake_tick(
     last_wake_by_agent: &mut HashMap<String, u64>,
     wake_failures: &std::sync::Arc<parking_lot::Mutex<HashMap<String, (u64, u32)>>>,
     quota_notified: &std::collections::HashSet<(String, String)>,
+) {
+    run_worker_wake_tick_with(
+        state,
+        last_wake_by_agent,
+        wake_failures,
+        quota_notified,
+        None,
+    );
+}
+
+pub fn run_worker_wake_tick_with(
+    state: &AppState,
+    last_wake_by_agent: &mut HashMap<String, u64>,
+    wake_failures: &std::sync::Arc<parking_lot::Mutex<HashMap<String, (u64, u32)>>>,
+    quota_notified: &std::collections::HashSet<(String, String)>,
+    cmd_override: Option<(String, Vec<String>)>,
 ) {
     const BOOT_GRACE_MS: u64 = 35_000;
     const QUIESCE_IDLE_MS: u64 = 12_000;
@@ -203,11 +253,23 @@ pub(crate) fn run_worker_wake_tick(
         state.wake_filing.lock().waiting().into_iter().collect();
 
     for (agent_id, info) in agents {
-        if info.get("archived").and_then(|v| v.as_bool()).unwrap_or(false)
-            || info.get("onHold").and_then(|v| v.as_bool()).unwrap_or(false)
-            || info.get("sleeping").and_then(|v| v.as_bool()).unwrap_or(false)
-            || info.get("stopped").and_then(|v| v.as_bool()).unwrap_or(false)
-            || info.get("status").and_then(|v| v.as_str()) == Some("stopped")
+        let is_temp = info.get("isTemp").and_then(Value::as_bool).unwrap_or(false)
+            || agent_id.starts_with("temp-")
+            || agent_id.starts_with("worker-");
+        let is_sleeping = info.get("sleeping").and_then(Value::as_bool).unwrap_or(false);
+        let is_stopped = info.get("stopped").and_then(Value::as_bool).unwrap_or(false)
+            || info.get("status").and_then(Value::as_str) == Some("stopped");
+        let manual_wake = info
+            .get("manualWakeOnly")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+            || info
+                .get("sleepLocked")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+        if info.get("archived").and_then(Value::as_bool).unwrap_or(false)
+            || info.get("onHold").and_then(Value::as_bool).unwrap_or(false)
+            || manual_wake
         {
             continue;
         }
@@ -224,14 +286,65 @@ pub(crate) fn run_worker_wake_tick(
         {
             continue;
         }
+        {
+            let ctl = state.control.lock();
+            let snap = ctl.snapshot(agent_id);
+            if snap.paused || snap.halted || snap.auto_delivery_paused {
+                continue;
+            }
+        }
+        if state.hooks.proof.lock().ask_open(agent_id) {
+            continue;
+        }
         let prev_wake = last_wake_by_agent.get(agent_id).copied().unwrap_or(0);
         if now.saturating_sub(prev_wake) < WAKE_COOLDOWN_MS {
             continue;
         }
         let pty_id = format!("pty-{agent_id}");
+        let active_sid = state
+            .hooks
+            .session_by_id
+            .lock()
+            .get(agent_id)
+            .cloned()
+            .or_else(|| {
+                info.get("sessionId")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(ToString::to_string)
+            });
+        if active_sid
+            .as_ref()
+            .is_some_and(|sid| quota_notified.contains(&(agent_id.clone(), sid.clone())))
+        {
+            continue;
+        }
+
         let Some(pty_info) = state.pty.info(&pty_id) else {
+            // Auto-wake sleeping lasting agents when wake-worthy inbox mail arrives
+            // (regardless of whether any browser tab is open).
+            if !is_temp
+                && !(is_stopped && !is_sleeping)
+                && let Some(info_obj) = info.as_object()
+            {
+                let inbox = state.hive.lock().inbox(agent_id);
+                let pending = state.wake_filing.lock().pending(agent_id, &inbox);
+                if !pending.is_empty()
+                    && crate::routes_hive_delivery::wake_agent_pty_with(
+                        state,
+                        agent_id,
+                        info_obj,
+                        cmd_override.clone(),
+                    )
+                {
+                    last_wake_by_agent.insert(agent_id.clone(), now);
+                }
+            }
             continue;
         };
+        if is_sleeping || is_stopped {
+            continue;
+        }
         if now.saturating_sub(pty_info.started_at) < BOOT_GRACE_MS {
             continue;
         }
@@ -244,18 +357,6 @@ pub(crate) fn run_worker_wake_tick(
                 continue;
             }
         }
-        let active_sid = state
-            .hooks
-            .session_by_id
-            .lock()
-            .get(agent_id)
-            .cloned();
-        if active_sid
-            .as_ref()
-            .is_some_and(|sid| quota_notified.contains(&(agent_id.clone(), sid.clone())))
-        {
-            continue;
-        }
         if md_pty::submitter::credit_exhausted_in_tail(&state.pty.tail(&pty_id)).is_some() {
             continue;
         }
@@ -265,16 +366,6 @@ pub(crate) fn run_worker_wake_tick(
             .map(|p| p.last_output_at)
             .unwrap_or(0);
         if last_output_at == 0 || now.saturating_sub(last_output_at) < QUIESCE_IDLE_MS {
-            continue;
-        }
-        {
-            let ctl = state.control.lock();
-            let snap = ctl.snapshot(agent_id);
-            if snap.paused || snap.halted || snap.auto_delivery_paused {
-                continue;
-            }
-        }
-        if state.hooks.proof.lock().ask_open(agent_id) {
             continue;
         }
 
@@ -625,5 +716,172 @@ pub fn process_outboxes_tick(state: &AppState) {
                 crate::hive_bootstrap::sync_fleet_json(state);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn worker_wake_tick_auto_wakes_sleeping_agent_on_pending_inbox_and_respects_guards() {
+        let root = std::env::temp_dir().join(format!("md-autowake-{}", uuid::Uuid::new_v4()));
+        let ws = root.join("workspace");
+        std::fs::create_dir_all(&ws).unwrap();
+        let state = AppState::test_in(&root);
+        state
+            .config
+            .lock()
+            .update(serde_json::json!({ "harnessHome": root }))
+            .unwrap();
+        state.sync_hive_home();
+
+        let agents = vec![
+            serde_json::json!({
+                "id": "designer",
+                "name": "Designer",
+                "provider": "opencode",
+                "cwd": ws.to_string_lossy().into_owned(),
+                "role": "Designer",
+                "sleeping": true
+            }),
+            serde_json::json!({
+                "id": "held-agent",
+                "name": "Held",
+                "provider": "opencode",
+                "cwd": ws.to_string_lossy().into_owned(),
+                "sleeping": true,
+                "onHold": true
+            }),
+            serde_json::json!({
+                "id": "manual-agent",
+                "name": "Manual",
+                "provider": "opencode",
+                "cwd": ws.to_string_lossy().into_owned(),
+                "sleeping": true,
+                "manualWakeOnly": true
+            }),
+            serde_json::json!({
+                "id": "sleep-idle",
+                "name": "SleepIdle",
+                "provider": "opencode",
+                "cwd": ws.to_string_lossy().into_owned(),
+                "sleeping": true
+            }),
+        ];
+        state.hive.lock().sync_roster(&agents, &[]).unwrap();
+        for target in ["designer", "held-agent", "manual-agent"] {
+            state
+                .hive
+                .lock()
+                .send_message(
+                    serde_json::json!({
+                        "to": target,
+                        "act": "delegate",
+                        "subject": "Create launch poster",
+                        "body": "Prepare assets."
+                    }),
+                    "god",
+                )
+                .unwrap();
+        }
+
+        let mut last_wake = HashMap::new();
+        let wake_failures = std::sync::Arc::new(parking_lot::Mutex::new(HashMap::new()));
+        let quota_notified = std::collections::HashSet::new();
+
+        run_worker_wake_tick_with(
+            &state,
+            &mut last_wake,
+            &wake_failures,
+            &quota_notified,
+            Some(("/bin/sh".into(), vec!["-c".into(), "sleep 2".into()])),
+        );
+
+        assert!(
+            state.pty.info("pty-designer").is_some(),
+            "sleeping lasting agent with pending inbox mail must auto-wake headlessly"
+        );
+        assert!(state.pty.info("pty-held-agent").is_none(), "onHold agent must stay asleep");
+        assert!(
+            state.pty.info("pty-manual-agent").is_none(),
+            "manualWakeOnly agent must stay asleep"
+        );
+        assert!(
+            state.pty.info("pty-sleep-idle").is_none(),
+            "sleeping agent with empty inbox must stay asleep"
+        );
+
+        state.pty.kill_all();
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn codex_size_beat_enqueues_switch_clear_handoff_via_delivery_actor() {
+        let root = std::env::temp_dir().join(format!(
+            "md-codex-size-beat-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let ws = root.join("ws");
+        std::fs::create_dir_all(&ws).unwrap();
+        let rollout = root.join("codex-rollout.jsonl");
+        let f = std::fs::File::create(&rollout).unwrap();
+        f.set_len(md_hive::switch_clear::CODEX_ROLLOUT_CLEAR_BYTES + 1024)
+            .unwrap();
+        drop(f);
+
+        let state = AppState::test_in(&root);
+        state
+            .config
+            .lock()
+            .update(serde_json::json!({ "harnessHome": root }))
+            .unwrap();
+        state.sync_hive_home();
+
+        let agents = vec![serde_json::json!({
+            "id": "codex1",
+            "name": "CodexWorker",
+            "provider": "codex",
+            "cwd": ws.to_string_lossy().into_owned(),
+            "sleeping": false
+        })];
+        state.hive.lock().sync_roster(&agents, &[]).unwrap();
+
+        let spawn_res = state.pty.spawn(md_pty::manager::SpawnOptions {
+            id: "pty-codex1".to_string(),
+            cwd: ws.to_string_lossy().into_owned(),
+            command: "/bin/sh".to_string(),
+            args: vec!["-c".into(), "sleep 2".into()],
+            cols: Some(80),
+            rows: Some(24),
+            env: HashMap::new(),
+            shell_script: None,
+            provider: Some("codex".to_string()),
+            resume: None,
+            hive: None,
+        });
+        assert!(spawn_res.ok, "pty spawn should succeed: {:?}", spawn_res.error);
+        state
+            .hooks
+            .transcript_paths
+            .lock()
+            .insert("codex1".to_string(), rollout.to_string_lossy().into_owned());
+
+        run_codex_size_beat(&state);
+
+        let queued = state.db.lock().list_outbound(Some("codex1"), false).unwrap();
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0].kind, md_db::QueueItemKind::SwitchClear);
+        assert_eq!(queued[0].source, "codex-size-clear");
+        assert_eq!(
+            queued[0].dedupe_key.as_deref(),
+            Some("codex-size-clear:codex1")
+        );
+
+        state.pty.kill_all();
+        std::fs::remove_dir_all(&root).ok();
     }
 }

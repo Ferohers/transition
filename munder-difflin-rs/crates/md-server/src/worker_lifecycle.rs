@@ -821,6 +821,8 @@ mod tests {
             )),
             wake_failures: std::sync::Arc::new(parking_lot::Mutex::new(HashMap::new())),
             memory: crate::memory_automation::Automation::default(),
+            delivery: crate::delivery_actor::DeliveryCoordinator::new(),
+            fleet_sync: crate::fleet_sync::FleetSyncCoordinator::new(),
             maintenance: std::sync::Arc::new(tokio::sync::RwLock::new(())),
             events_tx,
         };

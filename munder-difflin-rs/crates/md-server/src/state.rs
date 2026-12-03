@@ -139,6 +139,8 @@ pub struct AppState {
     pub hire_inflight: Arc<Mutex<Option<HireInflight>>>,
     pub reset_epoch: Arc<AtomicU64>,
     pub maintenance: Arc<tokio::sync::RwLock<()>>,
+    pub delivery: crate::delivery_actor::DeliveryCoordinator,
+    pub fleet_sync: crate::fleet_sync::FleetSyncCoordinator,
     pub memory: crate::memory_automation::Automation,
     pub events_tx: broadcast::Sender<ServerEvent>,
 }
@@ -221,5 +223,65 @@ impl AppState {
         self.control
             .lock()
             .replace_auto_delivery_pauses(&paused_ids);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_in(dir: &Path) -> Self {
+        let pty = PtyManager::new();
+        let submitter = PtySubmitter::with_timings(
+            pty.clone(),
+            md_pty::submitter::SubmitTimings::fast_for_test(),
+        );
+        let control = Arc::new(Mutex::new(ControlRegistry::new()));
+        let breaker = Arc::new(Mutex::new(CircuitBreaker::new()));
+        let hooks = HookEngine::new(control.clone(), breaker.clone(), "test-hook-token".into());
+        let (events_tx, _) = broadcast::channel(32);
+        Self {
+            opencode_ui_flag: Some("--mini"),
+            provider_registry: Arc::new(md_providers::ProviderRegistry::default()),
+            mounted_home: None,
+            port: 3110,
+            data_dir: dir.to_path_buf(),
+            config: Arc::new(Mutex::new(ConfigStore::new(dir))),
+            db: Arc::new(Mutex::new(PersistStore::open_in_memory().unwrap())),
+            roster: Arc::new(Mutex::new(RosterStore::new())),
+            hive: Arc::new(Mutex::new(HiveManager::new(None))),
+            control,
+            breaker,
+            wake_filing: Arc::new(Mutex::new(WakeFiling::new())),
+            switch_clear: Arc::new(Mutex::new(SwitchClear::new())),
+            codex_size: Arc::new(Mutex::new(CodexSizeClear::new())),
+            codex_waiting: Arc::new(Mutex::new(HashMap::new())),
+            asked_compact: Arc::new(Mutex::new(AskedCompact::new())),
+            hooks,
+            pty,
+            submitter,
+            probes: TerminalProbes::new(),
+            ide: Arc::new(Mutex::new(IdeState {
+                unsaved_count: 0,
+                open_files: Vec::new(),
+            })),
+            secrets: Arc::new(Mutex::new(md_integrations::secrets::SecretStore::open_in_memory())),
+            broker: Arc::new(Mutex::new(md_integrations::secrets::IntegrationBroker::new())),
+            webhooks: Arc::new(Mutex::new(md_integrations::webhooks::WebhookRegistry::open(None))),
+            file_share: Arc::new(Mutex::new(md_integrations::file_share::FileShareRegistry::new())),
+            workers: Arc::new(Mutex::new(Vec::new())),
+            workers_history: Arc::new(Mutex::new(Vec::new())),
+            preserved_worktrees: Arc::new(Mutex::new(HashMap::new())),
+            waiting_spawn_notices: Arc::new(Mutex::new(std::collections::HashSet::new())),
+            ended_agents: Arc::new(Mutex::new(HashMap::new())),
+            integrations_activity: Arc::new(Mutex::new(Vec::new())),
+            hire_runner_ready: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            hire_inflight: Arc::new(Mutex::new(None)),
+            reset_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            supervisor: Arc::new(Mutex::new(md_hive::supervisor::AgentSupervisor::new())),
+            quota_paused_sessions: Arc::new(Mutex::new(std::collections::HashSet::new())),
+            wake_failures: Arc::new(Mutex::new(HashMap::new())),
+            maintenance: Arc::new(tokio::sync::RwLock::new(())),
+            delivery: crate::delivery_actor::DeliveryCoordinator::new(),
+            fleet_sync: crate::fleet_sync::FleetSyncCoordinator::new(),
+            memory: crate::memory_automation::Automation::default(),
+            events_tx,
+        }
     }
 }

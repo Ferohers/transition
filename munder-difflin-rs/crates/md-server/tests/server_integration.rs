@@ -83,6 +83,8 @@ fn test_state(dir: &std::path::Path) -> AppState {
             quota_paused_sessions: Arc::new(Mutex::new(std::collections::HashSet::new())),
             wake_failures: Arc::new(Mutex::new(HashMap::new())),
         maintenance: Arc::new(tokio::sync::RwLock::new(())),
+        delivery: md_server::delivery_actor::DeliveryCoordinator::new(),
+        fleet_sync: md_server::fleet_sync::FleetSyncCoordinator::new(),
         memory: memory_automation::Automation::default(),
         events_tx,
     }
@@ -1924,6 +1926,24 @@ async fn hive_bootstrap_hooks_temp_comms_and_wake_work() {
         hook_json.get("decision").is_none(),
         "opencode Stop hook should never return blocking decision (avoids UI idle deadlock): {hook_json}"
     );
+
+    // Wait for any in-flight step-2 DeliveryActor submit to settle and clear queued background wake
+    // before step 2b exercises `/api/v1/pty/submit` directly in isolation.
+    for _ in 0..40 {
+        let active = state.db.lock().list_outbound(Some("god"), false).unwrap();
+        let delivering = active
+            .iter()
+            .any(|i| i.state == md_db::QueueItemState::Delivering);
+        for item in &active {
+            if item.state != md_db::QueueItemState::Delivering {
+                let _ = state.db.lock().cancel_outbound(&item.id);
+            }
+        }
+        if !delivering {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
 
     // 2b. wake-text returns structured wake -> pty_submit + Stop auto-files inbox to inbox/.done
     let wake_text_res = app
@@ -5406,3 +5426,595 @@ async fn tier3_multi_step_dag_mcp_humanqa_quota_recovery_e2e() {
     state.pty.kill_all();
     std::fs::remove_dir_all(&root).ok();
 }
+
+#[tokio::test]
+async fn history_page_reports_live_false_without_active_pty() {
+    let root = std::env::temp_dir().join(format!("md-hist-live-{}", uuid::Uuid::new_v4()));
+    let agent_dir = root.join("hive/agents/designer");
+    std::fs::create_dir_all(&agent_dir).unwrap();
+    let state = test_state(&root);
+    state.config.lock().update(serde_json::json!({ "harnessHome": root })).unwrap();
+
+    // Sleeping / non-PTY agent must report live=false on /api/v1/history/page.
+    let app = build_router(state.clone());
+    let resp = app
+        .oneshot(
+            Request::get("/api/v1/history/page?agentId=designer")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body_bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+    let hist: serde_json::Value = serde_json::from_slice(&body_bytes).unwrap();
+    assert_eq!(
+        hist["live"], false,
+        "history/page must report live=false when agent PTY is not running"
+    );
+
+    state.pty.kill_all();
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[tokio::test]
+async fn roster_put_protects_live_runtime_fields_and_agent_patch_updates_metadata() {
+    let root = std::env::temp_dir().join(format!("md-roster-guard-{}", uuid::Uuid::new_v4()));
+    let ws = root.join("workspace");
+    std::fs::create_dir_all(&ws).unwrap();
+    let state = test_state(&root);
+    state
+        .config
+        .lock()
+        .update(serde_json::json!({ "harnessHome": root }))
+        .unwrap();
+    state.sync_hive_home();
+
+    // Seed initial roster and spawn a live PTY + active sessionId for designer.
+    let init_snap = serde_json::json!({
+        "version": 1,
+        "agents": [{
+            "id": "designer",
+            "name": "Designer",
+            "provider": "opencode",
+            "cwd": ws.to_string_lossy().into_owned(),
+            "sleeping": false,
+            "status": "working",
+            "sessionId": "ses-live-123"
+        }],
+        "archived": [],
+        "restorable": []
+    });
+    let app = build_router(state.clone());
+    let put_init = app
+        .clone()
+        .oneshot(
+            Request::put("/api/v1/roster")
+                .header("content-type", "application/json")
+                .body(Body::from(init_snap.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(put_init.status(), StatusCode::OK);
+
+    state.pty.spawn(SpawnOptions {
+        id: "pty-designer".into(),
+        cwd: ws.to_string_lossy().into_owned(),
+        command: "/bin/sh".into(),
+        args: vec!["-c".into(), "sleep 5".into()],
+        cols: Some(80),
+        rows: Some(24),
+        env: HashMap::new(),
+        provider: Some("opencode".into()),
+        resume: None,
+        shell_script: None,
+        hive: None,
+    });
+    state.hooks.handle_hook(
+        "designer",
+        &serde_json::json!({ "hook_event_name": "SessionStart", "session_id": "ses-live-123" }),
+        None,
+        None,
+        None,
+        None,
+    );
+
+    // A stale browser tab pushes PUT /api/v1/roster trying to mark live designer as sleeping and wiping sessionId.
+    let stale_snap = serde_json::json!({
+        "version": 1,
+        "agents": [{
+            "id": "designer",
+            "name": "Brand Designer",
+            "provider": "opencode",
+            "cwd": ws.to_string_lossy().into_owned(),
+            "sleeping": true,
+            "status": "sleeping",
+            "sessionId": null
+        }],
+        "archived": [],
+        "restorable": []
+    });
+    let put_stale = app
+        .clone()
+        .oneshot(
+            Request::put("/api/v1/roster")
+                .header("content-type", "application/json")
+                .body(Body::from(stale_snap.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(put_stale.status(), StatusCode::OK);
+
+    let saved = state.roster.lock().read(Some(&root)).unwrap();
+    let d = &saved.agents[0];
+    assert_eq!(d["name"], "Brand Designer", "metadata edits still apply");
+    assert_eq!(d["sleeping"], false, "stale browser PUT must not sleep a live PTY");
+    assert_eq!(
+        d["sessionId"], "ses-live-123",
+        "stale browser PUT must preserve server-owned sessionId"
+    );
+
+    // Narrow PATCH /api/v1/roster/agents/{id} updates metadata cleanly.
+    let patch_res = app
+        .clone()
+        .oneshot(
+            Request::patch("/api/v1/roster/agents/designer")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "name": "Lead Designer",
+                        "manualWakeOnly": true,
+                        "role": "Brand"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(patch_res.status(), StatusCode::OK);
+    let after_patch = state.roster.lock().read(Some(&root)).unwrap();
+    assert_eq!(after_patch.agents[0]["name"], "Lead Designer");
+    assert_eq!(after_patch.agents[0]["manualWakeOnly"], true);
+    assert_eq!(after_patch.agents[0]["sessionId"], "ses-live-123");
+
+    state.pty.kill_all();
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[tokio::test]
+async fn server_outbound_queue_http_crud_and_ws_parity_work() {
+    let root = std::env::temp_dir().join(format!("md-srv-queue-{}", uuid::Uuid::new_v4()));
+    let state = test_state(&root);
+    state
+        .config
+        .lock()
+        .update(serde_json::json!({ "harnessHome": root }))
+        .unwrap();
+    let app = build_router(state.clone());
+
+    // Subscribe one WS client to verify 1-client and 0-client parity + `queue:changed` events.
+    let mut rx = state.events_tx.subscribe();
+
+    // POST /api/v1/agents/designer/messages persists to SQLite outbound_queue even without a PTY yet.
+    let post_res = app
+        .clone()
+        .oneshot(
+            Request::post("/api/v1/agents/designer/messages")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "text": "Design CRAZY 7 launch hero",
+                        "kind": "human"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(post_res.status(), StatusCode::OK);
+    let post_json: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(post_res.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let qid = post_json["item"]["id"].as_str().unwrap().to_string();
+    assert_eq!(post_json["item"]["agentId"], "designer");
+
+    // Verify GET /api/v1/queues and GET /api/v1/agents/designer/queue show the persisted item.
+    let list_res = app
+        .clone()
+        .oneshot(Request::get("/api/v1/queues").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(list_res.status(), StatusCode::OK);
+    let list_json: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(list_res.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(list_json["queues"]["designer"][0]["id"], qid);
+
+    // Edit text via PATCH /api/v1/queues/{id}.
+    let edit_res = app
+        .clone()
+        .oneshot(
+            Request::patch(format!("/api/v1/queues/{qid}"))
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"text":"Updated hero prompt"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(edit_res.status(), StatusCode::OK);
+
+    // Promote via POST /api/v1/queues/{id}/send-now.
+    let promo_res = app
+        .clone()
+        .oneshot(
+            Request::post(format!("/api/v1/queues/{qid}/send-now"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(promo_res.status(), StatusCode::OK);
+
+    let agent_q_res = app
+        .clone()
+        .oneshot(
+            Request::get("/api/v1/agents/designer/queue")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let agent_q_json: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(agent_q_res.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(agent_q_json["items"][0]["text"], "Updated hero prompt");
+    assert_eq!(agent_q_json["items"][0]["priority"], 0);
+
+    // Cancel via DELETE /api/v1/queues/{id}.
+    let del_res = app
+        .clone()
+        .oneshot(
+            Request::delete(format!("/api/v1/queues/{qid}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(del_res.status(), StatusCode::OK);
+    assert!(
+        state
+            .db
+            .lock()
+            .list_outbound(Some("designer"), false)
+            .unwrap()
+            .is_empty()
+    );
+
+    let mut saw_queue_changed = false;
+    while let Ok(ev) = rx.try_recv() {
+        if ev.channel == "queue:changed" && ev.payload["agentId"] == "designer" {
+            saw_queue_changed = true;
+            break;
+        }
+    }
+    assert!(saw_queue_changed, "queue mutations must broadcast queue:changed events");
+
+    state.delivery.clear_all();
+    state.pty.kill_all();
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[tokio::test]
+async fn headless_standalone_boot_outbox_wake_large_prompt_cadence_and_recovery_e2e() {
+    let root = std::env::temp_dir().join(format!("md-headless-e2e-{}", uuid::Uuid::new_v4()));
+    let ws_god = root.join("ws-god");
+    let ws_designer = root.join("ws-designer");
+    std::fs::create_dir_all(&ws_god).unwrap();
+    std::fs::create_dir_all(&ws_designer).unwrap();
+    let db_path = root.join("harness.db");
+
+    let mut state = test_state(&root);
+    state.db = Arc::new(Mutex::new(PersistStore::open(&db_path).unwrap()));
+    state
+        .config
+        .lock()
+        .update(serde_json::json!({
+            "harnessHome": root,
+            "onboardingComplete": true,
+            "contextTrigger": {
+                "compact": { "enabled": true, "everyMs": 1_000, "thresholdPct": 85 },
+                "clear": { "enabled": false }
+            }
+        }))
+        .unwrap();
+    state.sync_hive_home();
+
+    let agents = vec![
+        serde_json::json!({
+            "id": "god",
+            "isGod": true,
+            "name": "Michael",
+            "provider": "opencode",
+            "cwd": ws_god.to_string_lossy().into_owned(),
+            "status": "idle",
+            "sleeping": false,
+            "autoStart": true
+        }),
+        serde_json::json!({
+            "id": "designer",
+            "name": "Designer",
+            "provider": "opencode",
+            "cwd": ws_designer.to_string_lossy().into_owned(),
+            "role": "Designer",
+            "status": "sleeping",
+            "sleeping": true
+        }),
+    ];
+    let snap = RosterSnapshot {
+        version: 1,
+        saved_at: None,
+        agents: agents.clone(),
+        archived: Vec::new(),
+        restorable: Vec::new(),
+        queues: HashMap::new(),
+        selected_id: None,
+    };
+    assert!(state.roster.lock().write(Some(&root), &snap).ok);
+    state.hive.lock().sync_roster(&agents, &[]).unwrap();
+    state.hive.lock().ensure_hive().unwrap();
+
+    // 0 browsers / WS clients connected throughout the entire flow.
+    assert_eq!(state.events_tx.receiver_count(), 0);
+
+    let fake_cli: (String, Vec<String>) = (
+        "/bin/sh".to_string(),
+        vec![
+            "-c".to_string(),
+            "stty raw -echo 2>/dev/null; printf '\\r\\n> \\r\\n'; exec cat >> ./pty-transcript.txt"
+                .to_string(),
+        ],
+    );
+
+    // 1. Headless boot spawns `god` and delivers [HIVE BOOTSTRAP] via DeliveryActor with 0 WS clients.
+    let booted = md_server::routes_hive_delivery::reconcile_floor_boot_with(
+        &state,
+        Some(fake_cli.clone()),
+    );
+    assert!(booted.iter().any(|id| id == "god"), "expected god to boot headlessly: {booted:?}");
+    assert!(state.pty.info("pty-god").is_some());
+
+    let god_tx_path = ws_god.join("pty-transcript.txt");
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(6);
+    loop {
+        if let Ok(tx) = std::fs::read_to_string(&god_tx_path)
+            && tx.contains("YOU ARE THE ORCHESTRATOR")
+        {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "god did not receive headless boot seed: {:?}",
+            std::fs::read_to_string(&god_tx_path)
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+
+    // 2. Outbox message (>12KB body) wakes sleeping `designer` headlessly and delivers
+    // [HIVE BOOTSTRAP] (priority 0) BEFORE the inbox wake / >12KB task.
+    let big_body = format!("DESIGN_SPEC_START {} DESIGN_SPEC_END", "A".repeat(12_500));
+    let god_outbox = root.join("hive/agents/god/outbox/001-delegate.json");
+    std::fs::create_dir_all(god_outbox.parent().unwrap()).unwrap();
+    std::fs::write(
+        &god_outbox,
+        serde_json::json!({
+            "to": "designer",
+            "act": "delegate",
+            "subject": "Brand audit",
+            "body": big_body,
+        })
+        .to_string(),
+    )
+    .unwrap();
+    md_server::hive_poller::process_outboxes_tick(&state);
+    assert_eq!(state.hive.lock().inbox("designer").len(), 1);
+
+    let mut last_wake = HashMap::new();
+    let wake_failures = Arc::new(Mutex::new(HashMap::new()));
+    let quota_notified = std::collections::HashSet::new();
+    md_server::hive_poller::run_worker_wake_tick_with(
+        &state,
+        &mut last_wake,
+        &wake_failures,
+        &quota_notified,
+        Some(fake_cli.clone()),
+    );
+    assert!(
+        state.pty.info("pty-designer").is_some(),
+        "sleeping opencode agent with inbox mail must wake headlessly"
+    );
+
+    // Enqueue a >12KB prompt right alongside the priority-0 boot seed; strict priority
+    // ordering must deliver [HIVE BOOTSTRAP] first and the full 12KB+ payload intact second.
+    let large_payload = format!("BIG_PROMPT_HEAD {} BIG_PROMPT_TAIL", "B".repeat(12_500));
+    let _ = state.delivery.enqueue_and_notify(
+        &state,
+        md_db::EnqueueRequest {
+            agent_id: "designer".to_string(),
+            kind: md_db::QueueItemKind::Human,
+            priority: Some(2),
+            text: large_payload.clone(),
+            source: "headless-large-prompt".to_string(),
+            provider_hint: Some("opencode".to_string()),
+            precondition: None,
+            dedupe_key: None,
+            meta_json: None,
+            now_ms: md_core::time::now_ms() as i64,
+        },
+    );
+
+    let des_tx_path = ws_designer.join("pty-transcript.txt");
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(8);
+    let des_tx = loop {
+        if let Ok(tx) = std::fs::read_to_string(&des_tx_path)
+            && tx.contains("HIVE BOOTSTRAP")
+            && tx.contains("BIG_PROMPT_TAIL")
+        {
+            break tx;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "designer missing boot seed or full >12KB prompt (len={:?}): tail={:?}",
+            std::fs::read_to_string(&des_tx_path).map(|s| s.len()),
+            std::fs::read_to_string(&des_tx_path)
+                .map(|s| s.chars().rev().take(120).collect::<String>())
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
+    let boot_idx = des_tx.find("HIVE BOOTSTRAP").unwrap();
+    let big_head_idx = des_tx.find("BIG_PROMPT_HEAD").unwrap();
+    let big_tail_idx = des_tx.find("BIG_PROMPT_TAIL").unwrap();
+    assert!(boot_idx < big_head_idx, "[HIVE BOOTSTRAP] must arrive before queued work");
+    assert!(big_head_idx < big_tail_idx);
+    assert!(
+        des_tx.contains(&"B".repeat(12_500)),
+        "12KB+ prompt payload must be written in full without truncation"
+    );
+
+    // 3. Cadence compaction (`everyMs`) triggers directly via DeliveryActor with 0 WS clients.
+    // Simulate a `Stop` hook completing the active turn so `AgentSupervisor` transitions `designer` to `Idle`.
+    let stop_ts = md_core::time::now_ms();
+    state
+        .hive
+        .lock()
+        .patch_agent_field("designer", "status", Some(serde_json::json!("idle")))
+        .unwrap();
+    state
+        .supervisor
+        .lock()
+        .note_hook("designer", "Stop", None, false, stop_ts);
+    state
+        .hooks
+        .proof
+        .lock()
+        .note(Some("designer"), "Stop", None, None, None, stop_ts);
+    let mut last_cadence = HashMap::new();
+    last_cadence.insert("compact", 1u64);
+    let mut last_pressure = HashMap::new();
+    md_server::hive_poller::run_context_trigger_tick(&state, &mut last_cadence, &mut last_pressure);
+
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(6);
+    loop {
+        if let Ok(tx) = std::fs::read_to_string(&des_tx_path)
+            && tx.contains("/compact")
+        {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "cadence /compact was not delivered to designer PTY"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+
+    // 4. Simulated restart recovery: seed a `delivering` row in SQLite (as if the server
+    // crashed mid-submit), spin up fresh AppState pointing at the same harness.db, and
+    // assert recover_and_notify_all resets & completes delivery with a sent_receipt row.
+    state.delivery.clear_all();
+    state.pty.kill_all();
+    let crashed_item = state
+        .db
+        .lock()
+        .enqueue_outbound(md_db::EnqueueRequest {
+            agent_id: "designer".to_string(),
+            kind: md_db::QueueItemKind::Human,
+            priority: Some(2),
+            text: "POST_RESTART_RECOVERY_MARKER".to_string(),
+            source: "recovery-test".to_string(),
+            provider_hint: Some("opencode".to_string()),
+            precondition: None,
+            dedupe_key: Some("restart-recovery-key".to_string()),
+            meta_json: None,
+            now_ms: md_core::time::now_ms() as i64,
+        })
+        .unwrap();
+    let claimed = state
+        .db
+        .lock()
+        .claim_next_outbound("designer", md_core::time::now_ms() as i64)
+        .unwrap()
+        .unwrap();
+    assert_eq!(claimed.id, crashed_item.id);
+    assert_eq!(claimed.state, md_db::QueueItemState::Delivering);
+    drop(state);
+
+    let mut state2 = test_state(&root);
+    state2.db = Arc::new(Mutex::new(PersistStore::open(&db_path).unwrap()));
+    state2
+        .config
+        .lock()
+        .update(serde_json::json!({ "harnessHome": root, "onboardingComplete": true }))
+        .unwrap();
+    state2.sync_hive_home();
+    let respawn = state2.pty.spawn(SpawnOptions {
+        id: "pty-designer".to_string(),
+        cwd: ws_designer.to_string_lossy().into_owned(),
+        command: fake_cli.0,
+        args: fake_cli.1,
+        cols: Some(80),
+        rows: Some(24),
+        env: HashMap::new(),
+        shell_script: None,
+        provider: Some("opencode".to_string()),
+        resume: None,
+        hive: None,
+    });
+    assert!(respawn.ok, "respawn failed: {:?}", respawn.error);
+    state2.delivery.recover_and_notify_all(&state2);
+
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(6);
+    loop {
+        if let Ok(tx) = std::fs::read_to_string(&des_tx_path)
+            && tx.contains("POST_RESTART_RECOVERY_MARKER")
+        {
+            let receipts = state2
+                .db
+                .lock()
+                .list_sent_receipts("designer", 20)
+                .unwrap();
+            if receipts.iter().any(|r| {
+                r.dedupe_key.as_deref() == Some("restart-recovery-key")
+                    && r.chars == "POST_RESTART_RECOVERY_MARKER".len()
+            }) {
+                break;
+            }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            let tx_has = std::fs::read_to_string(&des_tx_path)
+                .map(|s| s.contains("POST_RESTART_RECOVERY_MARKER"));
+            let out_dbg = state2.db.lock().list_outbound(Some("designer"), true);
+            let rec_dbg = state2.db.lock().list_sent_receipts("designer", 10);
+            panic!(
+                "restart recovery did not deliver mid-flight item: tx_has_marker={tx_has:?} outbound={out_dbg:?} receipts={rec_dbg:?}"
+            );
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+
+    state2.delivery.clear_all();
+    state2.pty.kill_all();
+    std::fs::remove_dir_all(&root).ok();
+}
+

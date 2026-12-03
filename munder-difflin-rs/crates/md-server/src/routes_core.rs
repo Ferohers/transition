@@ -4,10 +4,10 @@ use crate::error;
 use crate::state::AppState;
 use axum::{
     Json, Router,
-    extract::{Query, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::IntoResponse,
-    routing::{get, post},
+    routing::{get, patch, post},
 };
 use md_core::{
     AppInfo,
@@ -61,6 +61,7 @@ async fn health() -> Json<serde_json::Value> {
 }
 
 fn clear_floor_runtime(state: &AppState) {
+    state.delivery.clear_all();
     state.workers.lock().clear();
     state.workers_history.lock().clear();
     state.ended_agents.lock().clear();
@@ -268,7 +269,7 @@ async fn floor_switch(
             .hive
             .lock()
             .sync_roster(&snap.agents, &snap.archived);
-        crate::hive_bootstrap::sync_fleet_json(&state);
+        state.fleet_sync.notify_dirty(&state, false);
     }
 
     let epoch = state
@@ -279,6 +280,10 @@ async fn floor_switch(
         state.emit("config:changed", val);
     }
     state.emit("app:reset", serde_json::json!({ "epoch": epoch, "harnessHome": next_home }));
+    let boot_state = state.clone();
+    tokio::task::spawn_blocking(move || {
+        crate::routes_hive_delivery::reconcile_floor_boot(&boot_state);
+    });
 
     Json(serde_json::json!({ "ok": true, "epoch": epoch, "harnessHome": next_home }))
 }
@@ -363,7 +368,7 @@ async fn config_update(
         Ok(cfg) => {
             state.sync_hive_home();
             state.sync_config_runtime(&cfg);
-            crate::hive_bootstrap::sync_fleet_json(&state);
+            state.fleet_sync.notify_dirty(&state, false);
             let cfg = with_merged_context_trigger(cfg);
             if let Ok(val) = serde_json::to_value(&cfg) {
                 state.emit("config:changed", val);
@@ -418,6 +423,69 @@ struct RosterWriteRequest {
     look_changes: Option<HashMap<String, Vec<String>>>,
 }
 
+fn protect_server_owned_agent_fields(
+    state: &AppState,
+    row: &mut serde_json::Map<String, serde_json::Value>,
+    reg_entry: Option<&serde_json::Map<String, serde_json::Value>>,
+    previous: Option<&serde_json::Value>,
+    hook_sid: Option<&str>,
+) {
+    let Some(id) = row.get("id").and_then(serde_json::Value::as_str).map(str::to_string) else {
+        return;
+    };
+    let pty_live = !id.is_empty() && state.pty.info(&format!("pty-{id}")).is_some();
+
+    let lookup = |key: &str| -> Option<serde_json::Value> {
+        reg_entry
+            .and_then(|m| m.get(key))
+            .filter(|v| !v.is_null() && !matches!(v, serde_json::Value::String(s) if s.is_empty()))
+            .cloned()
+            .or_else(|| {
+                previous
+                    .and_then(|p| p.get(key))
+                    .filter(|v| {
+                        !v.is_null() && !matches!(v, serde_json::Value::String(s) if s.is_empty())
+                    })
+                    .cloned()
+            })
+    };
+
+    if let Some(sid) = hook_sid
+        .filter(|s| !s.is_empty())
+        .map(|s| serde_json::Value::String(s.to_string()))
+        .or_else(|| lookup("sessionId"))
+    {
+        let incoming_missing = row
+            .get("sessionId")
+            .is_none_or(|v| v.is_null() || matches!(v, serde_json::Value::String(s) if s.is_empty()));
+        if pty_live || incoming_missing {
+            row.insert("sessionId".to_string(), sid);
+        }
+    }
+
+    for key in ["contextTokens", "startedAt", "usd", "tokens"] {
+        let incoming_missing = row.get(key).is_none_or(serde_json::Value::is_null);
+        if (pty_live || incoming_missing)
+            && let Some(val) = lookup(key)
+        {
+            row.insert(key.to_string(), val);
+        }
+    }
+
+    if pty_live {
+        row.insert("sleeping".to_string(), serde_json::Value::Bool(false));
+        row.insert("stopped".to_string(), serde_json::Value::Bool(false));
+        for key in ["status", "action", "ptyId", "exit", "pid"] {
+            if let Some(val) = lookup(key) {
+                row.insert(key.to_string(), val);
+            }
+        }
+        if row.get("status").and_then(serde_json::Value::as_str) == Some("sleeping") {
+            row.insert("status".to_string(), serde_json::json!("idle"));
+        }
+    }
+}
+
 async fn roster_put(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -442,21 +510,39 @@ async fn roster_put(
         }
     }
     let home = state.harness_home();
+    let hook_sessions = state.hooks.session_by_id.lock().clone();
     let res = {
+        let reg_val = {
+            let mut hive = state.hive.lock();
+            hive.set_home(home.clone());
+            hive.registry()
+        };
+        let reg_agents = reg_val.get("agents").and_then(serde_json::Value::as_object);
         let mut store = state.roster.lock();
-        if let Some(existing) = store.read(home.as_deref()) {
-            // A queued or before-unload roster save can carry an old portrait
-            // even when the browser only changed the inbox or selected agent.
-            let previous_agents: HashMap<_, _> = existing.agents.iter()
-                .chain(&existing.archived)
-                .chain(&existing.restorable)
-                .filter_map(|agent| Some((agent.get("id")?.as_str()?, agent)))
-                .collect();
-            for agent in snap.agents.iter_mut().chain(&mut snap.archived).chain(&mut snap.restorable) {
-                let Some(row) = agent.as_object_mut() else { continue };
-                let Some(id) = row.get("id").and_then(serde_json::Value::as_str) else { continue };
-                let Some(previous) = previous_agents.get(id) else { continue };
-                let changes = look_changes.as_ref().and_then(|changes| changes.get(id));
+        let existing = store.read(home.as_deref());
+        let previous_agents: HashMap<String, serde_json::Value> = existing
+            .as_ref()
+            .map(|ex| {
+                ex.agents
+                    .iter()
+                    .chain(&ex.archived)
+                    .chain(&ex.restorable)
+                    .filter_map(|agent| {
+                        Some((agent.get("id")?.as_str()?.to_string(), agent.clone()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        for agent in snap.agents.iter_mut().chain(&mut snap.archived).chain(&mut snap.restorable) {
+            let Some(row) = agent.as_object_mut() else { continue };
+            let Some(id) = row.get("id").and_then(serde_json::Value::as_str).map(str::to_string) else {
+                continue;
+            };
+            let prev = previous_agents.get(&id);
+            let reg_entry = reg_agents.and_then(|m| m.get(&id)).and_then(serde_json::Value::as_object);
+            if let Some(previous) = prev {
+                let changes = look_changes.as_ref().and_then(|changes| changes.get(&id));
                 for field in ["character", "accent", "appearanceByTheme"] {
                     let edited = if look_changes.is_some() {
                         changes.is_some_and(|changes| changes.iter().any(|key| key == field))
@@ -472,6 +558,15 @@ async fn roster_put(
                     }
                 }
             }
+            protect_server_owned_agent_fields(
+                &state,
+                row,
+                reg_entry,
+                prev,
+                hook_sessions.get(&id).map(String::as_str),
+            );
+        }
+        if let Some(ref existing) = existing {
             let mut prev_models: std::collections::HashMap<String, (Option<String>, serde_json::Value)> =
                 std::collections::HashMap::new();
             for a in existing.agents.iter().chain(existing.archived.iter()) {
@@ -505,13 +600,112 @@ async fn roster_put(
         res
     };
     if res.ok {
-        crate::hive_bootstrap::sync_fleet_json(&state);
+        state.fleet_sync.notify_dirty(&state, false);
         state.emit(
             "roster:updated",
             serde_json::json!({ "count": snap.entry_count() }),
         );
     }
     Json(res).into_response()
+}
+
+async fn roster_agent_patch(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    Json(patch_val): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let Some(patch_obj) = patch_val.as_object() else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": "expected object patch" })),
+        )
+            .into_response();
+    };
+    let home = state.harness_home();
+    let hook_sessions = state.hooks.session_by_id.lock().clone();
+    let mut store = state.roster.lock();
+    let Some(mut snap) = store.read(home.as_deref()) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "ok": false, "error": "roster not found" })),
+        )
+            .into_response();
+    };
+
+    const ALLOWED_KEYS: &[&str] = &[
+        "name",
+        "character",
+        "accent",
+        "appearanceByTheme",
+        "role",
+        "goal",
+        "provider",
+        "model",
+        "cwd",
+        "sleeping",
+        "onHold",
+        "manualWakeOnly",
+        "sleepLocked",
+        "autoStart",
+    ];
+    let Some(target) = snap
+        .agents
+        .iter_mut()
+        .chain(&mut snap.archived)
+        .find(|a| a.get("id").and_then(serde_json::Value::as_str) == Some(id.as_str()))
+    else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "ok": false, "error": "agent not found" })),
+        )
+            .into_response();
+    };
+    let Some(row) = target.as_object_mut() else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let prev = serde_json::Value::Object(row.clone());
+    for (k, v) in patch_obj {
+        if ALLOWED_KEYS.contains(&k.as_str()) {
+            if v.is_null() {
+                row.remove(k);
+            } else {
+                row.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    let reg_val = {
+        let mut hive = state.hive.lock();
+        hive.set_home(home.clone());
+        hive.registry()
+    };
+    let reg_entry = reg_val
+        .get("agents")
+        .and_then(|a| a.get(&id))
+        .and_then(serde_json::Value::as_object);
+    protect_server_owned_agent_fields(
+        &state,
+        row,
+        reg_entry,
+        Some(&prev),
+        hook_sessions.get(&id).map(String::as_str),
+    );
+    let updated_agent = serde_json::Value::Object(row.clone());
+
+    let write_res = store.write(home.as_deref(), &snap);
+    if write_res.ok {
+        let mut hive = state.hive.lock();
+        hive.set_home(home.clone());
+        let _ = hive.sync_roster(&snap.agents, &snap.archived);
+    }
+    drop(store);
+    if write_res.ok {
+        state.fleet_sync.notify_dirty(&state, false);
+        state.emit(
+            "roster:updated",
+            serde_json::json!({ "count": snap.entry_count(), "agentId": id }),
+        );
+    }
+    Json(serde_json::json!({ "ok": write_res.ok, "agent": updated_agent })).into_response()
 }
 
 async fn history_add(
@@ -551,5 +745,6 @@ pub(crate) fn core_router() -> Router<AppState> {
         .route("/api/v1/config/ensure-home", post(config_ensure_home))
         .route("/api/v1/integrity/issues", get(integrity_issues))
         .route("/api/v1/roster", get(roster_get).put(roster_put))
+        .route("/api/v1/roster/agents/{id}", patch(roster_agent_patch))
         .route("/api/v1/history", get(history_list).post(history_add))
 }

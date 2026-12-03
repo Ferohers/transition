@@ -96,7 +96,19 @@ async fn handle_hook(
     Query(query): Query<HookQuery>,
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(mut payload): Json<Value>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    tokio::task::spawn_blocking(move || handle_hook_sync(agent_id, query, state, headers, payload))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+}
+
+fn handle_hook_sync(
+    agent_id: String,
+    query: HookQuery,
+    state: AppState,
+    headers: HeaderMap,
+    mut payload: Value,
 ) -> Result<Json<Value>, StatusCode> {
     let auth = headers
         .get(axum::http::header::AUTHORIZATION)
@@ -321,8 +333,7 @@ async fn handle_hook(
         event_name,
         "SessionStart" | "Stop" | "Status" | "PostToolUse" | "PreToolUse" | "UserPromptSubmit"
     ) {
-        crate::hive_bootstrap::sync_fleet_json(&state);
-        crate::routes_diagnostics::emit_flow_health(&state);
+        state.fleet_sync.notify_dirty(&state, true);
     }
     if event_name == "PreToolUse" && query.format.as_deref() == Some("agy") {
         reply = crate::provider_bridges::agy_pre_tool_reply(&reply);
@@ -371,7 +382,7 @@ async fn control_auto_delivery(
     {
         state.emit("config:changed", val);
     }
-    crate::hive_bootstrap::sync_fleet_json(&state);
+    state.fleet_sync.notify_dirty(&state, false);
     Json(serde_json::json!({ "ok": true, "snapshot": snap }))
 }
 

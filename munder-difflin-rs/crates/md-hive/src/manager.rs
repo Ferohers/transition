@@ -116,8 +116,18 @@ impl HiveManager {
                     // Preserve backend hook-driven `status` once present so lagged UI roster saves
                     // cannot clobber `Stop` -> `idle` transitions back to `working`.
                     for k in [
-                        "name", "provider", "cwd", "isGod", "sleeping", "onHold",
-                        "character", "accent", "appearanceByTheme",
+                        "name",
+                        "provider",
+                        "cwd",
+                        "isGod",
+                        "sleeping",
+                        "onHold",
+                        "manualWakeOnly",
+                        "sleepLocked",
+                        "autoStart",
+                        "character",
+                        "accent",
+                        "appearanceByTheme",
                     ] {
                         if let Some(v) = obj.get(k).cloned()
                             && existing.get(k) != Some(&v)
@@ -166,7 +176,17 @@ impl HiveManager {
                     entry.insert("role".to_string(), role);
                 }
                 for k in [
-                    "provider", "cwd", "isGod", "sleeping", "status", "character", "accent",
+                    "provider",
+                    "cwd",
+                    "isGod",
+                    "sleeping",
+                    "onHold",
+                    "manualWakeOnly",
+                    "sleepLocked",
+                    "autoStart",
+                    "status",
+                    "character",
+                    "accent",
                     "appearanceByTheme",
                 ] {
                     if let Some(v) = obj.get(k).cloned() {

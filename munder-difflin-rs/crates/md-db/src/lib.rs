@@ -4,10 +4,18 @@ pub mod provider_dbs;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use thiserror::Error;
 
 pub const COMMAND_HISTORY_LIMIT: usize = 5000;
+static ID_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn next_id(prefix: &str, now_ms: i64) -> String {
+    let seq = ID_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("{prefix}-{now_ms}-{seq}")
+}
 
 #[derive(Debug, Error)]
 pub enum DbError {
@@ -25,6 +33,145 @@ pub struct CommandHistoryEntry {
     pub cwd: Option<String>,
     pub text: String,
     pub ts: i64,
+}
+
+/// Delivery item category determining default queue ordering.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum QueueItemKind {
+    Seed,
+    Control,
+    SwitchClear,
+    Compact,
+    Human,
+    Webhook,
+    Slack,
+    InboxWake,
+}
+
+impl QueueItemKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Seed => "seed",
+            Self::Control => "control",
+            Self::SwitchClear => "switch_clear",
+            Self::Compact => "compact",
+            Self::Human => "human",
+            Self::Webhook => "webhook",
+            Self::Slack => "slack",
+            Self::InboxWake => "inbox_wake",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "seed" => Self::Seed,
+            "control" => Self::Control,
+            "switch_clear" => Self::SwitchClear,
+            "compact" => Self::Compact,
+            "human" => Self::Human,
+            "webhook" => Self::Webhook,
+            "slack" => Self::Slack,
+            _ => Self::InboxWake,
+        }
+    }
+
+    pub fn default_priority(self) -> i64 {
+        match self {
+            Self::Seed => 10,
+            Self::Control => 20,
+            Self::SwitchClear => 30,
+            Self::Compact => 40,
+            Self::Human => 50,
+            Self::Webhook => 60,
+            Self::Slack => 70,
+            Self::InboxWake => 80,
+        }
+    }
+}
+
+/// Lifecycle state of an `outbound_queue` row.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum QueueItemState {
+    Queued,
+    Delivering,
+    Stuck,
+    Delivered,
+    Failed,
+}
+
+impl QueueItemState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Queued => "queued",
+            Self::Delivering => "delivering",
+            Self::Stuck => "stuck",
+            Self::Delivered => "delivered",
+            Self::Failed => "failed",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "delivering" => Self::Delivering,
+            "stuck" => Self::Stuck,
+            "delivered" => Self::Delivered,
+            "failed" => Self::Failed,
+            _ => Self::Queued,
+        }
+    }
+}
+
+/// Parameters for inserting an item into `outbound_queue`.
+#[derive(Debug, Clone)]
+pub struct EnqueueRequest {
+    pub agent_id: String,
+    pub kind: QueueItemKind,
+    pub priority: Option<i64>,
+    pub text: String,
+    pub source: String,
+    pub provider_hint: Option<String>,
+    pub precondition: Option<String>,
+    pub dedupe_key: Option<String>,
+    pub meta_json: Option<Value>,
+    pub now_ms: i64,
+}
+
+/// Durable outbound message row persisted in SQLite.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OutboundQueueItem {
+    pub id: String,
+    pub agent_id: String,
+    pub kind: QueueItemKind,
+    pub priority: i64,
+    pub text: String,
+    pub source: String,
+    pub provider_hint: Option<String>,
+    pub precondition: Option<String>,
+    pub dedupe_key: Option<String>,
+    pub state: QueueItemState,
+    pub attempts: i64,
+    pub next_attempt_at: i64,
+    pub last_error: Option<String>,
+    pub meta_json: Option<Value>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// Delivery receipt recorded when an outbound item is accepted by a PTY.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SentReceipt {
+    pub id: String,
+    pub agent_id: String,
+    pub dedupe_key: Option<String>,
+    pub kind: QueueItemKind,
+    pub outcome: String,
+    pub proof: String,
+    pub chars: usize,
+    pub created_at: i64,
 }
 
 pub struct PersistStore {
@@ -70,6 +217,58 @@ impl PersistStore {
                 );
                 CREATE INDEX IF NOT EXISTS idx_ch_agent_ts ON command_history(agent_id, ts DESC);
                 PRAGMA user_version = 1;
+                COMMIT;
+                ",
+            )?;
+        }
+        if version < 2 {
+            conn.execute_batch(
+                "
+                BEGIN;
+                CREATE TABLE IF NOT EXISTS outbound_queue (
+                    id              TEXT PRIMARY KEY,
+                    agent_id        TEXT NOT NULL,
+                    kind            TEXT NOT NULL,
+                    priority        INTEGER NOT NULL DEFAULT 50,
+                    text            TEXT NOT NULL,
+                    source          TEXT NOT NULL DEFAULT 'server',
+                    provider_hint   TEXT,
+                    precondition    TEXT,
+                    dedupe_key      TEXT,
+                    state           TEXT NOT NULL DEFAULT 'queued',
+                    attempts        INTEGER NOT NULL DEFAULT 0,
+                    next_attempt_at INTEGER NOT NULL DEFAULT 0,
+                    last_error      TEXT,
+                    meta_json       TEXT,
+                    created_at      INTEGER NOT NULL,
+                    updated_at      INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_oq_agent_state_prio
+                    ON outbound_queue(agent_id, state, priority ASC, next_attempt_at ASC, created_at ASC);
+                CREATE INDEX IF NOT EXISTS idx_oq_dedupe
+                    ON outbound_queue(agent_id, dedupe_key);
+
+                CREATE TABLE IF NOT EXISTS sent_receipts (
+                    id         TEXT PRIMARY KEY,
+                    agent_id   TEXT NOT NULL,
+                    dedupe_key TEXT,
+                    kind       TEXT NOT NULL,
+                    outcome    TEXT NOT NULL,
+                    proof      TEXT NOT NULL,
+                    chars      INTEGER NOT NULL DEFAULT 0,
+                    created_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_sr_agent_created
+                    ON sent_receipts(agent_id, created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS agent_ephemeral_state (
+                    agent_id   TEXT NOT NULL,
+                    key        TEXT NOT NULL,
+                    value_json TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY (agent_id, key)
+                );
+                PRAGMA user_version = 2;
                 COMMIT;
                 ",
             )?;
@@ -214,6 +413,392 @@ impl PersistStore {
     pub fn clear_all(&self) -> Result<(), DbError> {
         self.conn.execute("DELETE FROM kv", [])?;
         self.conn.execute("DELETE FROM command_history", [])?;
+        self.conn.execute("DELETE FROM outbound_queue", [])?;
+        self.conn.execute("DELETE FROM sent_receipts", [])?;
+        self.conn.execute("DELETE FROM agent_ephemeral_state", [])?;
+        Ok(())
+    }
+
+    pub fn schema_version(&self) -> Result<i64, DbError> {
+        Ok(self.conn.pragma_query_value(None, "user_version", |r| r.get(0))?)
+    }
+
+    /// Inserts a durable outbound delivery item, coalescing active duplicates with matching `dedupe_key`.
+    pub fn enqueue_outbound(&self, req: EnqueueRequest) -> Result<OutboundQueueItem, DbError> {
+        if let Some(ref dk) = req.dedupe_key
+            && !dk.is_empty()
+            && let Some(existing) = self
+                .conn
+                .query_row(
+                    "SELECT id, agent_id, kind, priority, text, source, provider_hint, precondition,
+                            dedupe_key, state, attempts, next_attempt_at, last_error, meta_json,
+                            created_at, updated_at
+                     FROM outbound_queue
+                     WHERE agent_id = ?1 AND dedupe_key = ?2
+                       AND state IN ('queued', 'delivering', 'stuck')
+                     ORDER BY created_at DESC LIMIT 1",
+                    params![&req.agent_id, dk],
+                    map_outbound_row,
+                )
+                .optional()?
+        {
+            return Ok(existing);
+        }
+
+        let id = next_id("oq", req.now_ms);
+        let priority = req.priority.unwrap_or_else(|| req.kind.default_priority());
+        let meta_str = req.meta_json.as_ref().map(serde_json::to_string).transpose()?;
+        self.conn.execute(
+            "INSERT INTO outbound_queue (
+                id, agent_id, kind, priority, text, source, provider_hint, precondition,
+                dedupe_key, state, attempts, next_attempt_at, last_error, meta_json,
+                created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'queued', 0, ?10, NULL, ?11, ?12, ?12)",
+            params![
+                &id,
+                &req.agent_id,
+                req.kind.as_str(),
+                priority,
+                &req.text,
+                &req.source,
+                req.provider_hint.as_deref(),
+                req.precondition.as_deref(),
+                req.dedupe_key.as_deref(),
+                req.now_ms,
+                meta_str.as_deref(),
+                req.now_ms,
+            ],
+        )?;
+        Ok(OutboundQueueItem {
+            id,
+            agent_id: req.agent_id,
+            kind: req.kind,
+            priority,
+            text: req.text,
+            source: req.source,
+            provider_hint: req.provider_hint,
+            precondition: req.precondition,
+            dedupe_key: req.dedupe_key,
+            state: QueueItemState::Queued,
+            attempts: 0,
+            next_attempt_at: req.now_ms,
+            last_error: None,
+            meta_json: req.meta_json,
+            created_at: req.now_ms,
+            updated_at: req.now_ms,
+        })
+    }
+
+    /// Returns the earliest `next_attempt_at` timestamp for active queued items on `agent_id`.
+    pub fn next_ready_at(&self, agent_id: &str) -> Result<Option<i64>, DbError> {
+        let ts = self
+            .conn
+            .query_row(
+                "SELECT MIN(next_attempt_at) FROM outbound_queue WHERE agent_id = ?1 AND state = 'queued'",
+                [agent_id],
+                |r| r.get::<_, Option<i64>>(0),
+            )
+            .optional()?
+            .flatten();
+        Ok(ts)
+    }
+
+    /// Lists distinct `agent_id`s that currently have active queued items.
+    pub fn pending_outbound_agents(&self) -> Result<Vec<String>, DbError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT DISTINCT agent_id FROM outbound_queue WHERE state = 'queued'")?;
+        let rows = stmt
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    /// Atomically claims the highest-priority ready `queued` item for `agent_id`.
+    pub fn claim_next_outbound(
+        &self,
+        agent_id: &str,
+        now_ms: i64,
+    ) -> Result<Option<OutboundQueueItem>, DbError> {
+        self.conn.execute_batch("BEGIN IMMEDIATE;")?;
+        let claimed = (|| -> Result<Option<OutboundQueueItem>, DbError> {
+            let candidate_id: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT id FROM outbound_queue
+                     WHERE agent_id = ?1 AND state = 'queued' AND next_attempt_at <= ?2
+                     ORDER BY priority ASC, created_at ASC, id ASC
+                     LIMIT 1",
+                    params![agent_id, now_ms],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(cid) = candidate_id else {
+                return Ok(None);
+            };
+            self.conn.execute(
+                "UPDATE outbound_queue
+                 SET state = 'delivering', attempts = attempts + 1, updated_at = ?2
+                 WHERE id = ?1",
+                params![&cid, now_ms],
+            )?;
+            let item = self.conn.query_row(
+                "SELECT id, agent_id, kind, priority, text, source, provider_hint, precondition,
+                        dedupe_key, state, attempts, next_attempt_at, last_error, meta_json,
+                        created_at, updated_at
+                 FROM outbound_queue WHERE id = ?1",
+                [&cid],
+                map_outbound_row,
+            )?;
+            Ok(Some(item))
+        })();
+        match claimed {
+            Ok(res) => {
+                self.conn.execute_batch("COMMIT;")?;
+                Ok(res)
+            }
+            Err(err) => {
+                let _ = self.conn.execute_batch("ROLLBACK;");
+                Err(err)
+            }
+        }
+    }
+
+    /// Lists outbound queue items globally or filtered to a single agent.
+    pub fn list_outbound(
+        &self,
+        agent_id: Option<&str>,
+        include_terminal: bool,
+    ) -> Result<Vec<OutboundQueueItem>, DbError> {
+        let state_clause = if include_terminal {
+            ""
+        } else {
+            "state IN ('queued', 'delivering', 'stuck')"
+        };
+        let sql = match (agent_id, include_terminal) {
+            (Some(_), true) => {
+                "SELECT id, agent_id, kind, priority, text, source, provider_hint, precondition,
+                        dedupe_key, state, attempts, next_attempt_at, last_error, meta_json,
+                        created_at, updated_at
+                 FROM outbound_queue WHERE agent_id = ?1
+                 ORDER BY priority ASC, created_at ASC"
+            }
+            (Some(_), false) => {
+                "SELECT id, agent_id, kind, priority, text, source, provider_hint, precondition,
+                        dedupe_key, state, attempts, next_attempt_at, last_error, meta_json,
+                        created_at, updated_at
+                 FROM outbound_queue
+                 WHERE agent_id = ?1 AND state IN ('queued', 'delivering', 'stuck')
+                 ORDER BY priority ASC, created_at ASC"
+            }
+            (None, _) if !state_clause.is_empty() => {
+                "SELECT id, agent_id, kind, priority, text, source, provider_hint, precondition,
+                        dedupe_key, state, attempts, next_attempt_at, last_error, meta_json,
+                        created_at, updated_at
+                 FROM outbound_queue
+                 WHERE state IN ('queued', 'delivering', 'stuck')
+                 ORDER BY priority ASC, created_at ASC"
+            }
+            (None, _) => {
+                "SELECT id, agent_id, kind, priority, text, source, provider_hint, precondition,
+                        dedupe_key, state, attempts, next_attempt_at, last_error, meta_json,
+                        created_at, updated_at
+                 FROM outbound_queue
+                 ORDER BY created_at DESC LIMIT 500"
+            }
+        };
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = if let Some(aid) = agent_id {
+            stmt.query_map([aid], map_outbound_row)?
+                .collect::<Result<Vec<_>, _>>()?
+        } else {
+            stmt.query_map([], map_outbound_row)?
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        Ok(rows)
+    }
+
+    pub fn mark_outbound_delivered(
+        &self,
+        id: &str,
+        outcome: &str,
+        proof: &str,
+        now_ms: i64,
+    ) -> Result<(), DbError> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT agent_id, dedupe_key, kind, text FROM outbound_queue WHERE id = ?1",
+                [id],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                    ))
+                },
+            )
+            .optional()?;
+        self.conn.execute(
+            "UPDATE outbound_queue SET state = 'delivered', last_error = NULL, updated_at = ?2 WHERE id = ?1",
+            params![id, now_ms],
+        )?;
+        if let Some((agent_id, dedupe_key, kind, text)) = row {
+            let rcpt_id = next_id("rcpt", now_ms);
+            let chars = text.chars().count() as i64;
+            self.conn.execute(
+                "INSERT INTO sent_receipts (id, agent_id, dedupe_key, kind, outcome, proof, chars, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![rcpt_id, agent_id, dedupe_key, kind, outcome, proof, chars, now_ms],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn reschedule_outbound(
+        &self,
+        id: &str,
+        next_attempt_at: i64,
+        reason: Option<&str>,
+        stuck: bool,
+        now_ms: i64,
+    ) -> Result<(), DbError> {
+        let state = if stuck { "stuck" } else { "queued" };
+        self.conn.execute(
+            "UPDATE outbound_queue
+             SET state = ?2, next_attempt_at = ?3, last_error = ?4, updated_at = ?5
+             WHERE id = ?1",
+            params![id, state, next_attempt_at, reason, now_ms],
+        )?;
+        Ok(())
+    }
+
+    pub fn fail_outbound(
+        &self,
+        id: &str,
+        reason: Option<&str>,
+        now_ms: i64,
+    ) -> Result<(), DbError> {
+        self.conn.execute(
+            "UPDATE outbound_queue SET state = 'failed', last_error = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, reason, now_ms],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_outbound_text(
+        &self,
+        id: &str,
+        new_text: &str,
+        now_ms: i64,
+    ) -> Result<bool, DbError> {
+        let changed = self.conn.execute(
+            "UPDATE outbound_queue
+             SET text = ?2, state = 'queued', next_attempt_at = ?3, last_error = NULL, updated_at = ?3
+             WHERE id = ?1 AND state IN ('queued', 'stuck')",
+            params![id, new_text, now_ms],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn promote_outbound_now(&self, id: &str, now_ms: i64) -> Result<bool, DbError> {
+        let changed = self.conn.execute(
+            "UPDATE outbound_queue
+             SET priority = 0, state = 'queued', next_attempt_at = ?2, updated_at = ?2
+             WHERE id = ?1 AND state IN ('queued', 'stuck')",
+            params![id, now_ms],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn cancel_outbound(&self, id: &str) -> Result<bool, DbError> {
+        let changed = self
+            .conn
+            .execute("DELETE FROM outbound_queue WHERE id = ?1", [id])?;
+        Ok(changed > 0)
+    }
+
+    /// Re-queues any rows left in `delivering` state after an unclean server restart.
+    pub fn recover_inflight_outbound(&self, now_ms: i64) -> Result<usize, DbError> {
+        let changed = self.conn.execute(
+            "UPDATE outbound_queue
+             SET state = 'queued', next_attempt_at = ?1, updated_at = ?1
+             WHERE state = 'delivering'",
+            [now_ms],
+        )?;
+        Ok(changed)
+    }
+
+    pub fn list_sent_receipts(
+        &self,
+        agent_id: &str,
+        limit: usize,
+    ) -> Result<Vec<SentReceipt>, DbError> {
+        let lim = limit.clamp(1, 500) as i64;
+        let mut stmt = self.conn.prepare(
+            "SELECT id, agent_id, dedupe_key, kind, outcome, proof, chars, created_at
+             FROM sent_receipts WHERE agent_id = ?1
+             ORDER BY created_at DESC LIMIT ?2",
+        )?;
+        let rows = stmt
+            .query_map(params![agent_id, lim], |r| {
+                Ok(SentReceipt {
+                    id: r.get(0)?,
+                    agent_id: r.get(1)?,
+                    dedupe_key: r.get(2)?,
+                    kind: QueueItemKind::parse(&r.get::<_, String>(3)?),
+                    outcome: r.get(4)?,
+                    proof: r.get(5)?,
+                    chars: r.get::<_, i64>(6)?.max(0) as usize,
+                    created_at: r.get(7)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn set_agent_ephemeral(
+        &self,
+        agent_id: &str,
+        key: &str,
+        val: &Value,
+    ) -> Result<(), DbError> {
+        let encoded = serde_json::to_string(val)?;
+        let now = chrono_now_ms();
+        self.conn.execute(
+            "INSERT INTO agent_ephemeral_state (agent_id, key, value_json, updated_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(agent_id, key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
+            params![agent_id, key, encoded, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_agent_ephemeral(
+        &self,
+        agent_id: &str,
+        key: &str,
+    ) -> Result<Option<Value>, DbError> {
+        let raw: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value_json FROM agent_ephemeral_state WHERE agent_id = ?1 AND key = ?2",
+                params![agent_id, key],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match raw {
+            Some(s) => Ok(Some(serde_json::from_str(&s)?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn delete_agent_ephemeral(&self, agent_id: &str, key: &str) -> Result<(), DbError> {
+        self.conn.execute(
+            "DELETE FROM agent_ephemeral_state WHERE agent_id = ?1 AND key = ?2",
+            params![agent_id, key],
+        )?;
         Ok(())
     }
 
@@ -221,6 +806,31 @@ impl PersistStore {
         self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
         Ok(())
     }
+}
+
+fn map_outbound_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OutboundQueueItem> {
+    let kind_str: String = row.get(2)?;
+    let state_str: String = row.get(9)?;
+    let meta_str: Option<String> = row.get(13)?;
+    let meta_json = meta_str.and_then(|s| serde_json::from_str(&s).ok());
+    Ok(OutboundQueueItem {
+        id: row.get(0)?,
+        agent_id: row.get(1)?,
+        kind: QueueItemKind::parse(&kind_str),
+        priority: row.get(3)?,
+        text: row.get(4)?,
+        source: row.get(5)?,
+        provider_hint: row.get(6)?,
+        precondition: row.get(7)?,
+        dedupe_key: row.get(8)?,
+        state: QueueItemState::parse(&state_str),
+        attempts: row.get(10)?,
+        next_attempt_at: row.get(11)?,
+        last_error: row.get(12)?,
+        meta_json,
+        created_at: row.get(14)?,
+        updated_at: row.get(15)?,
+    })
 }
 
 fn map_history_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CommandHistoryEntry> {
@@ -269,5 +879,100 @@ mod tests {
             .set_kv("custom.endpoint", &serde_json::json!("https://app.harnessmd.com/api"))
             .unwrap();
         assert_eq!(store.get_kv("custom.endpoint").unwrap(), None);
+    }
+
+    #[test]
+    fn queue_v2_migration_enqueue_claim_dedupe_edit_cancel_and_ephemeral() {
+        let store = PersistStore::open_in_memory().unwrap();
+        assert_eq!(store.schema_version().unwrap(), 2);
+
+        // Priority ordering + dedupe_key deduplication.
+        let low_prio = store
+            .enqueue_outbound(EnqueueRequest {
+                agent_id: "designer".into(),
+                kind: QueueItemKind::InboxWake,
+                priority: None,
+                text: "Check inbox".into(),
+                source: "poller".into(),
+                provider_hint: Some("opencode".into()),
+                precondition: Some("inbox-nonempty".into()),
+                dedupe_key: Some("inbox:designer".into()),
+                meta_json: None,
+                now_ms: 1000,
+            })
+            .unwrap();
+        let dup_wake = store
+            .enqueue_outbound(EnqueueRequest {
+                agent_id: "designer".into(),
+                kind: QueueItemKind::InboxWake,
+                priority: None,
+                text: "Check inbox again".into(),
+                source: "poller".into(),
+                provider_hint: Some("opencode".into()),
+                precondition: Some("inbox-nonempty".into()),
+                dedupe_key: Some("inbox:designer".into()),
+                meta_json: None,
+                now_ms: 1100,
+            })
+            .unwrap();
+        assert_eq!(dup_wake.id, low_prio.id, "duplicate active dedupe_key must coalesce");
+
+        let seed = store
+            .enqueue_outbound(EnqueueRequest {
+                agent_id: "designer".into(),
+                kind: QueueItemKind::Seed,
+                priority: Some(1),
+                text: "[HIVE BOOTSTRAP]".into(),
+                source: "wake-seed".into(),
+                provider_hint: Some("opencode".into()),
+                precondition: None,
+                dedupe_key: None,
+                meta_json: None,
+                now_ms: 1200,
+            })
+            .unwrap();
+
+        // Seed (priority 1) claims before InboxWake (default 80).
+        let first_claim = store.claim_next_outbound("designer", 1300).unwrap().unwrap();
+        assert_eq!(first_claim.id, seed.id);
+        assert_eq!(first_claim.state, QueueItemState::Delivering);
+        assert_eq!(first_claim.attempts, 1);
+
+        // Simulate crash recovery while `delivering`: resets back to `queued`.
+        assert_eq!(store.recover_inflight_outbound(1350).unwrap(), 1);
+        let reclaimed = store.claim_next_outbound("designer", 1400).unwrap().unwrap();
+        assert_eq!(reclaimed.id, seed.id);
+        assert_eq!(reclaimed.attempts, 2);
+
+        store
+            .mark_outbound_delivered(&reclaimed.id, "submitted", "hook", 1500)
+            .unwrap();
+        let receipts = store.list_sent_receipts("designer", 10).unwrap();
+        assert_eq!(receipts.len(), 1);
+        assert_eq!(receipts[0].outcome, "submitted");
+
+        // Reschedule as stuck -> Edit -> Promote -> Cancel.
+        let second = store.claim_next_outbound("designer", 1600).unwrap().unwrap();
+        store
+            .reschedule_outbound(&second.id, 9999, Some("turn-open"), true, 1650)
+            .unwrap();
+        assert!(store.claim_next_outbound("designer", 1700).unwrap().is_none());
+        assert!(store.update_outbound_text(&second.id, "Updated check inbox", 1750).unwrap());
+        assert!(store.promote_outbound_now(&second.id, 1800).unwrap());
+        let active = store.list_outbound(Some("designer"), false).unwrap();
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].text, "Updated check inbox");
+        assert_eq!(active[0].state, QueueItemState::Queued);
+        assert!(store.cancel_outbound(&second.id).unwrap());
+        assert!(store.list_outbound(Some("designer"), false).unwrap().is_empty());
+
+        // Agent ephemeral state round-trip.
+        store
+            .set_agent_ephemeral("designer", "compact_typed_at", &serde_json::json!(12345))
+            .unwrap();
+        assert_eq!(
+            store.get_agent_ephemeral("designer", "compact_typed_at").unwrap(),
+            Some(serde_json::json!(12345))
+        );
     }
 }

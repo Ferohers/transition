@@ -426,3 +426,161 @@ async fn holds_submission_while_compacting_past_ready_deadline() {
     assert_eq!(res.reason.as_deref(), Some("compacting"));
     let _ = mgr.kill("pty-compact");
 }
+
+#[tokio::test]
+async fn opencode_does_not_stall_boot_wait_when_hooks_or_prior_submit_confirm_ready() {
+    let mgr = PtyManager::new();
+    mgr.spawn(SpawnOptions {
+        id: "pty-oc-ready".into(),
+        cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+        command: "/bin/sh".into(),
+        args: vec!["-c".into(), "echo ready; sleep 10".into()],
+        cols: Some(80),
+        rows: Some(24),
+        env: HashMap::new(),
+        shell_script: None,
+        provider: Some("opencode".into()),
+        resume: None,
+        hive: None,
+    });
+    tokio::time::sleep(Duration::from_millis(60)).await;
+
+    let timings = SubmitTimings {
+        boot_wait_ms: 1_500,
+        boot_min_ms: 0,
+        ready_poll_ms: 20,
+        ..SubmitTimings::fast_for_test()
+    };
+    let submitter = PtySubmitter::with_timings(mgr.clone(), timings);
+    let hooks = MockHooks::new();
+    *hooks.activity_at.lock() = u64::MAX;
+    hooks
+        .prompts
+        .lock()
+        .push((u64::MAX, prompt_tail("first task")));
+
+    let first = tokio::time::timeout(
+        Duration::from_secs(2),
+        submitter.submit_with_context(
+            PtySubmitRequest {
+                pty_id: "pty-oc-ready".into(),
+                agent_id: Some("oc-ready".into()),
+                provider: "opencode".into(),
+                text: "first task".into(),
+                source: "queue".into(),
+                settle_ms: None,
+                press_only: false,
+                idle: Some(true),
+                ref_id: None,
+            },
+            None,
+            &hooks,
+            |_| {},
+        ),
+    )
+    .await
+    .expect("opencode submit stalled in boot_wait despite hook activity")
+    .unwrap();
+    assert_eq!(first.outcome, "submitted");
+    assert!(first.ms < 1_000, "unexpected boot stall: {}ms", first.ms);
+
+    // Even if hook activity timestamp is no longer used, prior successful submit on this PTY
+    // proves OpenCode already booted so follow-up submits must not wait 15s again.
+    *hooks.activity_at.lock() = 0;
+    hooks
+        .prompts
+        .lock()
+        .push((u64::MAX, prompt_tail("second task")));
+    let second = tokio::time::timeout(
+        Duration::from_secs(2),
+        submitter.submit_with_context(
+            PtySubmitRequest {
+                pty_id: "pty-oc-ready".into(),
+                agent_id: Some("oc-ready".into()),
+                provider: "opencode".into(),
+                text: "second task".into(),
+                source: "queue".into(),
+                settle_ms: None,
+                press_only: false,
+                idle: Some(true),
+                ref_id: None,
+            },
+            None,
+            &hooks,
+            |_| {},
+        ),
+    )
+    .await
+    .expect("opencode follow-up submit stalled in boot_wait")
+    .unwrap();
+    assert_eq!(second.outcome, "submitted");
+    assert!(second.ms < 1_000, "unexpected follow-up stall: {}ms", second.ms);
+    let _ = mgr.kill("pty-oc-ready");
+}
+
+#[tokio::test]
+async fn submits_large_multikb_prompt_via_chunked_writes() {
+    let tmp = std::env::temp_dir().join(format!("md-huge-prompt-{}", uuid::Uuid::new_v4()));
+    let _ = std::fs::create_dir_all(&tmp);
+    let cap_file = tmp.join("captured.txt");
+    let mgr = PtyManager::new();
+    mgr.spawn(SpawnOptions {
+        id: "pty-huge".into(),
+        cwd: tmp.to_string_lossy().into_owned(),
+        command: "/bin/sh".into(),
+        args: vec![
+            "-c".into(),
+            format!("stty raw -echo; cat > \"{}\"", cap_file.to_string_lossy()),
+        ],
+        cols: Some(80),
+        rows: Some(24),
+        env: HashMap::new(),
+        shell_script: None,
+        provider: Some("opencode".into()),
+        resume: None,
+        hive: None,
+    });
+    tokio::time::sleep(Duration::from_millis(40)).await;
+
+    let huge = format!("BEGIN-{}\nEND-MARKER", "x".repeat(12_000));
+    let hooks = MockHooks::new();
+    hooks.prompts.lock().push((u64::MAX, prompt_tail(&huge)));
+    let submitter = PtySubmitter::with_timings(mgr.clone(), SubmitTimings::fast_for_test());
+    let res = submitter
+        .submit_with_context(
+            PtySubmitRequest {
+                pty_id: "pty-huge".into(),
+                agent_id: Some("huge".into()),
+                provider: "opencode".into(),
+                text: huge.clone(),
+                source: "queue".into(),
+                settle_ms: None,
+                press_only: false,
+                idle: Some(true),
+                ref_id: None,
+            },
+            None,
+            &hooks,
+            |_| {},
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.outcome, "submitted");
+    assert_eq!(res.chars, huge.chars().count());
+
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Ok(bytes) = std::fs::read(&cap_file)
+                && String::from_utf8_lossy(&bytes).contains("END-MARKER")
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("chunked write must deliver entire 12KB payload including END-MARKER");
+
+    let _ = mgr.kill("pty-huge");
+    let _ = std::fs::remove_dir_all(&tmp);
+}

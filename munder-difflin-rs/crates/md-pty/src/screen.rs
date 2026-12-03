@@ -212,12 +212,12 @@ pub fn is_box_rule(line: &str) -> bool {
 
 pub fn input_box_text(lines: &[String]) -> Option<String> {
     let limit = lines.len();
-    let start_scan = limit.saturating_sub(24);
+    let start_scan = limit.saturating_sub(48);
     let rules: Vec<usize> = (start_scan..limit).filter(|&i| is_box_rule(&lines[i])).collect();
     if rules.len() >= 2 {
         let top = rules[rules.len() - 2];
         let bot = rules[rules.len() - 1];
-        if bot > top + 1 && bot - top <= 14 {
+        if bot > top + 1 && bot - top <= 40 {
             let inner: Vec<String> = lines[top + 1..bot]
                 .iter()
                 .map(|l| strip_prompt_chrome(l))
@@ -265,6 +265,13 @@ fn is_placeholder_draft(text: &str) -> bool {
         || lower == "? for shortcuts"
 }
 
+pub fn is_paste_pill(text: &str) -> bool {
+    let lower = text.trim().to_ascii_lowercase();
+    lower.contains("[pasted ~")
+        || lower.contains("[pasted content")
+        || lower.contains("[pasted text")
+}
+
 pub fn box_has_unsent_draft(lines: &[String]) -> bool {
     input_box_text(lines).is_some_and(|t| !is_placeholder_draft(&t))
 }
@@ -278,6 +285,9 @@ pub fn submit_still_pending(lines: &[String], expected_text: &str) -> Option<boo
     if box_compact.is_empty() || is_placeholder_draft(&box_txt) {
         return Some(false);
     }
+    if is_paste_pill(&box_txt) {
+        return Some(true);
+    }
     let tail = prompt_tail(expected_text);
     if tail.is_empty() {
         return Some(false);
@@ -288,6 +298,44 @@ pub fn submit_still_pending(lines: &[String], expected_text: &str) -> Option<boo
         .skip(tail.chars().count().saturating_sub(needle_len))
         .collect();
     Some(tail_matches(&box_compact, &tail) || box_compact.contains(&needle))
+}
+
+/// Splits a UTF-8 PTY write payload into valid UTF-8 chunks bounded by `max_bytes`.
+pub fn split_payload_chunks(payload: &str, max_bytes: usize) -> Vec<&str> {
+    if payload.is_empty() {
+        return Vec::new();
+    }
+    let max_b = max_bytes.max(64);
+    if payload.len() <= max_b {
+        return vec![payload];
+    }
+    let mut chunks = Vec::new();
+    let mut start = 0;
+    while start < payload.len() {
+        let target = (start + max_b).min(payload.len());
+        let mut end = target;
+        while end > start && !payload.is_char_boundary(end) {
+            end -= 1;
+        }
+        if end == start {
+            end = payload.ceil_char_boundary(start + 1);
+        }
+        chunks.push(&payload[start..end]);
+        start = end;
+    }
+    chunks
+}
+
+/// Scales post-paste settle wait proportionally to payload size while keeping fast test timings low.
+pub fn scaled_submit_settle_ms(base_ms: u64, payload_bytes: usize, pastes: usize) -> u64 {
+    if base_ms < 50 {
+        return base_ms;
+    }
+    let kb_bonus = ((payload_bytes / 1024) as u64).saturating_mul(25).min(2_500);
+    let chunk_bonus = ((pastes.saturating_sub(1)) as u64)
+        .saturating_mul(40)
+        .min(800);
+    base_ms.saturating_add(kb_bonus).saturating_add(chunk_bonus)
 }
 
 pub fn opencode_screen_ready_in_tail(raw: &str) -> bool {
@@ -514,5 +562,36 @@ Trust  New hook - review required";
         assert!(opencode_screen_ready_in_tail(
             "\x1b[2JOpenCode\nAsk anything... \"Fix a TODO\"\nBeam Free · ctrl+p cmd"
         ));
+    }
+
+    #[test]
+    fn supports_large_multiline_box_paste_pills_and_utf8_chunk_scaling() {
+        let mut tall_box = vec!["╭────────────────────────╮".to_string()];
+        for i in 0..20 {
+            tall_box.push(format!("│ line {i} content         │"));
+        }
+        tall_box.push("╰────────────────────────╯".to_string());
+        let extracted = input_box_text(&tall_box).expect("20-row input box must be parsed");
+        assert!(extracted.contains("line 0 content"));
+        assert!(extracted.contains("line 19 content"));
+
+        let pill_box = vec![
+            "╭────────────────────────╮".to_string(),
+            "│ ❯ [Pasted ~45 lines]   │".to_string(),
+            "╰────────────────────────╯".to_string(),
+        ];
+        assert_eq!(
+            submit_still_pending(&pill_box, &"long line\n".repeat(45)),
+            Some(true),
+            "collapsed paste pill must count as pending until box clears"
+        );
+
+        let multi = "αβγ".repeat(500);
+        let chunks = split_payload_chunks(&multi, 256);
+        assert!(chunks.len() > 4);
+        assert_eq!(chunks.concat(), multi);
+
+        assert_eq!(scaled_submit_settle_ms(10, 50_000, 10), 10);
+        assert!(scaled_submit_settle_ms(240, 20_480, 4) > 240);
     }
 }

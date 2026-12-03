@@ -292,7 +292,7 @@ async fn hive_patch_task(
                 .supervisor
                 .lock()
                 .note_waiting_human(a, q, now_ms());
-            crate::routes_diagnostics::emit_flow_health(&state);
+            state.fleet_sync.notify_dirty(&state, true);
         } else if had_open_qa && now_open_qa == 0 {
             if let Some(ref a) = assignee {
                 state.supervisor.lock().recover_agent(
@@ -317,7 +317,7 @@ async fn hive_patch_task(
                     true,
                 );
             }
-            crate::routes_diagnostics::emit_flow_health(&state);
+            state.fleet_sync.notify_dirty(&state, true);
         }
     }
 
@@ -384,7 +384,7 @@ pub(crate) fn send_hive_message(
                 }
             }
         }
-        crate::hive_bootstrap::sync_fleet_json(state);
+        state.fleet_sync.notify_dirty(state, false);
     }
     Ok(saved)
 }
@@ -412,106 +412,122 @@ async fn hive_search(State(state): State<AppState>, Query(q): Query<SearchQuery>
 }
 
 async fn hive_context(Path(id): Path<String>, State(state): State<AppState>) -> Json<Value> {
-    let mut ctx = state.hooks.context_by_id.lock().get(&id).cloned();
-    let mut model = state.hooks.model_by_id.lock().get(&id).cloned();
-    if ctx.is_none() {
-        state.sync_hive_home();
-        let reg = state.hive.lock().registry();
-        if let Some(info) = reg.get("agents").and_then(|v| v.get(&id))
-            && info.get("provider").and_then(|v| v.as_str()) == Some("opencode")
-        {
-            let cwd_str = info.get("cwd").and_then(|v| v.as_str()).unwrap_or("");
-            let expanded = if cwd_str.is_empty() {
-                String::new()
-            } else {
-                expand_tilde(cwd_str).to_string_lossy().into_owned()
-            };
-            let hook_sid = state.hooks.session_by_id.lock().get(&id).cloned();
-            let started_at = info.get("startedAt").and_then(|v| v.as_u64());
-            let sleeping = info.get("sleeping").and_then(|v| v.as_bool()).unwrap_or(false);
-            if (!expanded.is_empty() || hook_sid.is_some())
-                && let Some((oc_u, Some(tok))) = crate::routes_usage_memory_kg::read_opencode_usage_for_since(
-                    &expanded,
-                    hook_sid.as_deref(),
-                    !sleeping,
-                    started_at,
-                )
+    crate::error::run_blocking_json(move || {
+        let mut ctx = state.hooks.context_by_id.lock().get(&id).cloned();
+        let mut model = state.hooks.model_by_id.lock().get(&id).cloned();
+        if ctx.is_none() {
+            state.sync_hive_home();
+            let reg = state.hive.lock().registry();
+            if let Some(info) = reg.get("agents").and_then(|v| v.get(&id))
+                && info.get("provider").and_then(|v| v.as_str()) == Some("opencode")
             {
-                let m = model
-                    .clone()
-                    .or(oc_u.model)
-                    .or_else(|| info.get("model").and_then(|v| v.as_str()).map(ToString::to_string));
-                let limit = crate::routes_usage_memory_kg::opencode_model_context_limit(
-                    None,
-                    m.as_deref().unwrap_or(""),
-                );
-                model = m;
-                ctx = Some(md_hive::hooks::ContextSnapshot {
-                    agent_id: id,
-                    tokens: tok,
-                    limit,
-                    ts: now_ms(),
-                });
+                let cwd_str = info.get("cwd").and_then(|v| v.as_str()).unwrap_or("");
+                let expanded = if cwd_str.is_empty() {
+                    String::new()
+                } else {
+                    expand_tilde(cwd_str).to_string_lossy().into_owned()
+                };
+                let hook_sid = state.hooks.session_by_id.lock().get(&id).cloned();
+                let started_at = info.get("startedAt").and_then(|v| v.as_u64());
+                let sleeping = info.get("sleeping").and_then(|v| v.as_bool()).unwrap_or(false);
+                if (!expanded.is_empty() || hook_sid.is_some())
+                    && let Some((oc_u, Some(tok))) = crate::routes_usage_memory_kg::read_opencode_usage_for_since(
+                        &expanded,
+                        hook_sid.as_deref(),
+                        !sleeping,
+                        started_at,
+                    )
+                {
+                    let m = model
+                        .clone()
+                        .or(oc_u.model)
+                        .or_else(|| info.get("model").and_then(|v| v.as_str()).map(ToString::to_string));
+                    let limit = crate::routes_usage_memory_kg::opencode_model_context_limit(
+                        None,
+                        m.as_deref().unwrap_or(""),
+                    );
+                    model = m;
+                    ctx = Some(md_hive::hooks::ContextSnapshot {
+                        agent_id: id,
+                        tokens: tok,
+                        limit,
+                        ts: now_ms(),
+                    });
+                }
             }
         }
-    }
-    Json(serde_json::json!({ "context": ctx, "model": model }))
+        Json(serde_json::json!({ "context": ctx, "model": model }))
+    })
+    .await
 }
 
 async fn hive_directory(State(state): State<AppState>) -> Json<Value> {
-    state.sync_hive_home();
-    let reg = state.hive.lock().registry();
-    let mut god_id: Option<String> = None;
-    let mut rows = Vec::new();
-    let contexts = state.hooks.context_by_id.lock().clone();
-    let models = state.hooks.model_by_id.lock().clone();
-    let breakers = state.breaker.lock();
-    let ptys = state.pty.list();
-
-    if let Some(agents) = reg.get("agents").and_then(|v| v.as_object()) {
-        for (id, info) in agents {
-            let is_god = info.get("isGod").and_then(|v| v.as_bool()).unwrap_or(false) || id == "god";
-            if is_god && god_id.is_none() {
-                god_id = Some(id.clone());
-            }
-            let cwd = info.get("cwd").and_then(|v| v.as_str()).map(ToString::to_string);
-            let cwd_valid = cwd.as_deref().map(|c| expand_tilde(c).is_dir());
-            let ctx = contexts.get(id);
-            let ctx_pct = ctx.and_then(|c| {
-                if c.limit > 0 {
-                    Some(((c.tokens as f64 / c.limit as f64) * 100.0).round() as u64)
-                } else {
-                    None
+    crate::error::run_blocking_json(move || {
+        state.sync_hive_home();
+        let (reg, inbox_backlogs) = {
+            let mut hive = state.hive.lock();
+            let reg = hive.registry();
+            let mut backlogs = std::collections::HashMap::new();
+            if let Some(agents) = reg.get("agents").and_then(|v| v.as_object()) {
+                for id in agents.keys() {
+                    backlogs.insert(id.clone(), hive.inbox(id).len());
                 }
-            });
-            let sleeping = info.get("sleeping").and_then(|v| v.as_bool()).unwrap_or(false);
-            let pty_running = ptys.iter().any(|p| p.id == format!("pty-{id}"));
-            let stopped = !pty_running && !sleeping;
-            let inbox_backlog = state.hive.lock().inbox(id).len();
-            let eff_prov = state
-                .resolve_agent_provider(info.get("provider").and_then(|v| v.as_str()), id)
-                .unwrap_or_else(|| "unknown".to_string());
-            rows.push(serde_json::json!({
-                "id": id,
-                "name": info.get("name").and_then(|v| v.as_str()).unwrap_or(id),
-                "role": info.get("role").and_then(|v| v.as_str()).unwrap_or(if is_god { "orchestrator" } else { "agent" }),
-                "provider": eff_prov,
-                "model": models.get(id).cloned().or_else(|| info.get("model").and_then(|v| v.as_str()).map(ToString::to_string)),
-                "status": info.get("status").and_then(|v| v.as_str()).unwrap_or("idle"),
-                "cwd": cwd,
-                "cwdValid": cwd_valid,
-                "archived": info.get("archived").and_then(|v| v.as_bool()).unwrap_or(false),
-                "stopped": stopped,
-                "isGod": is_god,
-                "inboxBacklog": inbox_backlog,
-                "breaker": breakers.state_for(id).level,
-                "contextTokens": ctx.map(|c| c.tokens),
-                "contextLimit": ctx.map(|c| c.limit),
-                "contextPct": ctx_pct,
-            }));
+            }
+            (reg, backlogs)
+        };
+        let mut god_id: Option<String> = None;
+        let mut rows = Vec::new();
+        let contexts = state.hooks.context_by_id.lock().clone();
+        let models = state.hooks.model_by_id.lock().clone();
+        let breakers = state.breaker.lock();
+        let ptys = state.pty.list();
+
+        if let Some(agents) = reg.get("agents").and_then(|v| v.as_object()) {
+            for (id, info) in agents {
+                let is_god = info.get("isGod").and_then(|v| v.as_bool()).unwrap_or(false) || id == "god";
+                if is_god && god_id.is_none() {
+                    god_id = Some(id.clone());
+                }
+                let cwd = info.get("cwd").and_then(|v| v.as_str()).map(ToString::to_string);
+                let cwd_valid = cwd.as_deref().map(|c| expand_tilde(c).is_dir());
+                let ctx = contexts.get(id);
+                let ctx_pct = ctx.and_then(|c| {
+                    if c.limit > 0 {
+                        Some(((c.tokens as f64 / c.limit as f64) * 100.0).round() as u64)
+                    } else {
+                        None
+                    }
+                });
+                let sleeping = info.get("sleeping").and_then(|v| v.as_bool()).unwrap_or(false);
+                let pty_running = ptys.iter().any(|p| p.id == format!("pty-{id}"));
+                let stopped = !pty_running && !sleeping;
+                let inbox_backlog = inbox_backlogs.get(id).copied().unwrap_or(0);
+                let eff_prov = state
+                    .resolve_agent_provider(info.get("provider").and_then(|v| v.as_str()), id)
+                    .unwrap_or_else(|| "unknown".to_string());
+                rows.push(serde_json::json!({
+                    "id": id,
+                    "name": info.get("name").and_then(|v| v.as_str()).unwrap_or(id),
+                    "role": info.get("role").and_then(|v| v.as_str()).unwrap_or(if is_god { "orchestrator" } else { "agent" }),
+                    "provider": eff_prov,
+                    "model": models.get(id).cloned().or_else(|| info.get("model").and_then(|v| v.as_str()).map(ToString::to_string)),
+                    "status": info.get("status").and_then(|v| v.as_str()).unwrap_or("idle"),
+                    "cwd": cwd,
+                    "cwdValid": cwd_valid,
+                    "archived": info.get("archived").and_then(|v| v.as_bool()).unwrap_or(false),
+                    "stopped": stopped,
+                    "isGod": is_god,
+                    "inboxBacklog": inbox_backlog,
+                    "breaker": breakers.state_for(id).level,
+                    "contextTokens": ctx.map(|c| c.tokens),
+                    "contextLimit": ctx.map(|c| c.limit),
+                    "contextPct": ctx_pct,
+                }));
+            }
         }
-    }
-    Json(serde_json::json!({ "godId": god_id, "agents": rows }))
+        Json(serde_json::json!({ "godId": god_id, "agents": rows }))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -658,7 +674,7 @@ async fn worker_stop(
         return Json(serde_json::json!({ "ok": false, "error": "not found" }));
     };
     finish_worker_record(&state, w, "stopped", true, None);
-    crate::hive_bootstrap::sync_fleet_json(&state);
+    state.fleet_sync.notify_dirty(&state, false);
     Json(serde_json::json!({ "ok": true }))
 }
 
@@ -669,7 +685,7 @@ pub(crate) use crate::hive_poller::{AppScreenProbe, AppSubmitHooks, probe_termin
 pub use crate::hive_spawn_hire::{process_hire_requests, process_spawn_requests};
 pub use crate::routes_hive_delivery::note_agent_prompt_submitted;
 pub(crate) use crate::routes_hive_delivery::{
-    deliver_or_enqueue, deliver_or_enqueue_inner, submit_pty_in_background, wake_agent_pty,
+    deliver_or_enqueue, deliver_or_enqueue_inner, wake_agent_pty,
 };
 
 pub fn hive_router() -> Router<AppState> {

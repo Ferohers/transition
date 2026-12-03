@@ -35,18 +35,15 @@ scrubWakeSpamQueues();
         return false;
       }
       void dispatchUserNotification(channel, payload);
-      if (channel === 'hive:enqueue' && payload) {
-        if (payload.fromInbox) return false;
-        const key = `${payload.targetId || ''}:${payload.text || ''}`;
-        const now = Date.now();
-        const prev = recentEnqueues.get(key) || 0;
-        if (now - prev < 5000) return false;
-        recentEnqueues.set(key, now);
-        if (recentEnqueues.size > 200) {
-          for (const [k, t] of recentEnqueues) {
-            if (now - t > 10000) recentEnqueues.delete(k);
-          }
-        }
+      if (
+        channel === 'hive:enqueue'
+        || channel === 'terminal:probe'
+        || channel === 'hive:codexSizeClear'
+        || channel === 'hive:compactAsked'
+        || channel === 'context:trigger'
+        || channel === 'hive:terminalHandoff'
+      ) {
+        return false;
       }
       return true;
     },
@@ -662,13 +659,21 @@ scrubWakeSpamQueues();
       const ptyId = typeof v === 'string' ? v : v?.ptyId;
       if (typeof ptyId === 'string' && typeof fn === 'function') fn(ptyId);
     }),
-    onTerminalProbe: (fn) => addListener('terminal:probe', (probeReq) => {
-      if (!probeReq || typeof fn !== 'function') return;
-      let out = null;
-      try { out = fn(probeReq); } catch { out = null; }
-      const reply = { id: probeReq.id, ...(out || { lines: null, safe: false, pooled: true }) };
-      void req('/api/v1/terminal/probe-reply', { method: 'POST', body: JSON.stringify(reply) }).catch(() => {});
-    }),
+    onTerminalProbe: () => () => {},
+    onHiveEnqueue: () => () => {},
+    onCodexSizeClear: () => () => {},
+    onCompactAsked: () => () => {},
+    onHiveTerminalHandoff: () => () => {},
+    listQueues: (includeTerminal = false) => req(`/api/v1/queues${includeTerminal ? '?includeTerminal=true' : ''}`).then((r) => (r?.ok && Array.isArray(r.items) ? r.items : [])),
+    agentQueue: (agentId, includeTerminal = false) => req(`/api/v1/agents/${encodeURIComponent(agentId)}/queue${includeTerminal ? '?includeTerminal=true' : ''}`).then((r) => (r?.ok && Array.isArray(r.items) ? r.items : [])),
+    enqueueAgentMessage: (agentId, body) => req(`/api/v1/agents/${encodeURIComponent(agentId)}/messages`, {
+      method: 'POST',
+      body: JSON.stringify(body && typeof body === 'object' ? body : { text: String(body ?? '') }),
+    }).then((r) => r || { ok: false, error: 'request failed' }),
+    sendQueueItemNow: (id) => req(`/api/v1/queues/${encodeURIComponent(id)}/send-now`, { method: 'POST', body: '{}' }).then((r) => r || { ok: false }),
+    updateQueueItem: (id, text) => req(`/api/v1/queues/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ text }) }).then((r) => r || { ok: false }),
+    cancelQueueItem: (id) => req(`/api/v1/queues/${encodeURIComponent(id)}`, { method: 'DELETE' }).then((r) => r || { ok: false }),
+    onQueueChanged: (fn) => addListener('queue:changed', fn),
     onPtyData: (id, fn) => onPtyEvent('data', id, fn),
     onPtyExit: (id, fn) => onPtyEvent('exit', id, fn),
     onPtyCliMissing: (id, fn) => addListener(`pty:cliMissing:${id}`, fn),
@@ -714,7 +719,7 @@ scrubWakeSpamQueues();
     hiveTicketPrefix: () => startupSnapshots.get('config').then((c) => (typeof c?.ticketPrefix === 'string' ? c.ticketPrefix : '')).catch(() => ''),
     getContextTrigger: () => req('/api/v1/context-trigger').then((r) => (r && typeof r === 'object' ? r : {})),
     setContextTrigger: (cfg) => req('/api/v1/context-trigger', { method: 'POST', body: JSON.stringify(cfg || {}) }).then((r) => r || { ok: false }),
-    onContextTrigger: (fn) => addListener('context:trigger', fn),
+    onContextTrigger: () => () => {},
     historyPage: async (arg = {}) => {
       const params = new URLSearchParams();
       if (typeof arg === 'string') params.set('agentId', arg);

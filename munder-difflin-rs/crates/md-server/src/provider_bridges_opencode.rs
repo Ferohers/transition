@@ -192,13 +192,23 @@ async function waitForOfficeToolApproval(approval) {
   const url = new URL(process.env.MD_HOOK_URL);
   url.pathname = approval.path;
   url.search = "";
+  let consecutiveErrors = 0;
   while (Date.now() < approval.expiresAt) {
     const response = await loopbackJsonFetch(url.toString(), {
       method: "GET",
       headers: { "authorization": `Bearer ${process.env.MD_HOOK_TOKEN}` },
       timeoutMs: 4000,
     }).catch(() => null);
-    if (!response?.ok) throw new Error("Could not confirm the office approval. Retry the tool if still needed.");
+    if (!response || response.status >= 500) {
+      consecutiveErrors += 1;
+      if (consecutiveErrors >= 5) {
+        throw new Error("Could not confirm the office approval. Retry the tool if still needed.");
+      }
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      continue;
+    }
+    if (!response.ok) throw new Error("Could not confirm the office approval. Retry the tool if still needed.");
+    consecutiveErrors = 0;
     const result = await response.json();
     if (result.state === "once") return;
     if (result.state === "reject") throw new Error("Tool rejected by the office.");
@@ -302,6 +312,7 @@ export const HiveBridge = async (ctx) => {
         }
       } else if (t === "session.step.started") {
         clearStopTimer();
+        lastStopAt = 0;
         if (d?.model?.id || d?.modelID) {
           modelBySession.set(sid || "", {
             providerID: d?.model?.providerID || d?.providerID,
@@ -367,6 +378,7 @@ export const HiveBridge = async (ctx) => {
         await emitStop(sid);
       } else if (t === "session.status" && d?.status?.type !== "idle") {
         clearStopTimer();
+        lastStopAt = 0;
       } else if (t === "message.updated") {
         const info = d?.info;
         if (info?.error?.type === "compaction.unavailable") {
@@ -435,9 +447,23 @@ export const HiveBridge = async (ctx) => {
     })();
   }
 
+  const seenToolEvents = new Map();
   const reportTool = async (eventName, input, args) => {
     const sid = sidOf(input);
     if (isIgnoredSession(sid, input?.agent)) return;
+    const callId = input?.callID || input?.id || input?.tool_use_id;
+    if (callId) {
+      const dedupeKey = `${eventName}:${callId}`;
+      const nowMs = Date.now();
+      const prevMs = seenToolEvents.get(dedupeKey);
+      if (prevMs && nowMs - prevMs < 2000) return;
+      seenToolEvents.set(dedupeKey, nowMs);
+      if (seenToolEvents.size > 200) {
+        for (const [k, ts] of seenToolEvents) {
+          if (nowMs - ts >= 2000) seenToolEvents.delete(k);
+        }
+      }
+    }
     clearStopTimer();
     const preTool = eventName === "PreToolUse";
     if (preTool) lastStopAt = 0;
@@ -501,7 +527,7 @@ export const HiveBridge = async (ctx) => {
 export default {
   id: "munder-difflin-hive",
   server: HiveBridge,
-  setup: async (ctx) => { await HiveBridge(ctx); },
+  setup: async (ctx) => HiveBridge(ctx),
 };
 "#;
     let _ = atomic_write_string(&pkg_json_path, pkg_src);
@@ -649,5 +675,57 @@ mod tests {
             obj.get("/tmp/harness-workspace/**").and_then(Value::as_str),
             Some("allow")
         );
+    }
+
+    #[test]
+    fn opencode_bridge_returns_setup_hooks_dedupes_tool_calls_and_resets_stop_throttle() {
+        let dir = std::env::temp_dir().join(format!(
+            "md-oc-bridge-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let agent_dir = dir.join("agents/designer");
+        let hive_root = dir.join("hive");
+        std::fs::create_dir_all(&agent_dir).unwrap();
+        std::fs::create_dir_all(&hive_root).unwrap();
+
+        let _cfg = super::install_opencode_config_content(
+            &agent_dir,
+            &hive_root,
+            None,
+            true,
+            &[],
+            std::slice::from_ref(&dir),
+            &std::collections::HashSet::new(),
+            false,
+        )
+        .unwrap();
+
+        let src = std::fs::read_to_string(agent_dir.join("hive-plugin/index.mjs")).unwrap();
+        assert!(
+            src.contains("setup: async (ctx) => HiveBridge(ctx)")
+                || src.contains("setup: async (ctx) => return HiveBridge(ctx)")
+                || src.contains("setup: HiveBridge"),
+            "plugin setup must return HiveBridge hooks instead of discarding them"
+        );
+        assert!(
+            src.contains("seenToolEvents"),
+            "reportTool must deduplicate double-fired PreToolUse/PostToolUse hooks"
+        );
+        assert!(
+            src.contains("consecutiveErrors"),
+            "waitForOfficeToolApproval must retry transient poll failures before aborting"
+        );
+        // If `node` is present in this environment, syntax-check and exercise the JS module invariants.
+        if let Ok(status) = std::process::Command::new("node")
+            .arg("--check")
+            .arg(agent_dir.join("hive-plugin/index.mjs"))
+            .status()
+        {
+            assert!(status.success(), "generated OpenCode index.mjs failed node --check");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

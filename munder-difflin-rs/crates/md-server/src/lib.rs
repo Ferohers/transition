@@ -1,5 +1,7 @@
 pub mod codex_folders;
+pub mod delivery_actor;
 pub mod error;
+pub mod fleet_sync;
 pub mod hive_bootstrap;
 mod hive_commands_md;
 mod hive_hire;
@@ -24,7 +26,7 @@ mod routes_core;
 pub mod routes_diagnostics;
 mod routes_fs_git;
 pub mod routes_hive;
-mod routes_hive_delivery;
+pub mod routes_hive_delivery;
 mod routes_hive_hooks;
 mod routes_integrations;
 mod routes_memory_kg;
@@ -604,9 +606,12 @@ pub async fn run_server() -> anyhow::Result<()> {
         hire_inflight: Arc::new(Mutex::new(None)),
         reset_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         maintenance: Arc::new(tokio::sync::RwLock::new(())),
+        delivery: delivery_actor::DeliveryCoordinator::new(),
+        fleet_sync: fleet_sync::FleetSyncCoordinator::new(),
         memory: memory_automation::Automation::default(),
         events_tx,
     };
+    state.fleet_sync.ensure_worker_started(&state);
     if let Some(floor) = state.harness_home() {
         state.mounted_floor_path(&floor).map_err(anyhow::Error::msg)?;
     }
@@ -628,6 +633,11 @@ pub async fn run_server() -> anyhow::Result<()> {
         crate::hive_bootstrap::sync_fleet_json(&state);
     }
     routes_hive::spawn_hive_poller(state.clone());
+    state.delivery.recover_and_notify_all(&state);
+    let boot_state = state.clone();
+    tokio::task::spawn_blocking(move || {
+        crate::routes_hive_delivery::reconcile_floor_boot(&boot_state);
+    });
     routes_integrations::spawn_share_cleanup(state.clone());
     memory_automation::spawn_poller(state.clone());
     routes_simulation::spawn_poller(state.clone());

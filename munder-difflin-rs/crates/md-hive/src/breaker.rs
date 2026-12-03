@@ -272,10 +272,20 @@ impl CircuitBreaker {
         None
     }
 
-    pub fn clear_error_streak(&mut self, agent_id: &str) {
-        if let Some(s) = self.agents.get_mut(agent_id) {
-            s.error_count = 0;
+    pub fn clear_error_streak(&mut self, agent_id: &str, now: u64) -> Option<BreakerState> {
+        let s = self.agents.get_mut(agent_id)?;
+        s.error_count = 0;
+        if s.level != BreakerLevel::Healthy
+            && s.level != BreakerLevel::Stopped
+            && s.cause == Some(BreakerCause::Other)
+        {
+            s.level = BreakerLevel::Healthy;
+            s.reason.clear();
+            s.cause = None;
+            s.ts = now;
+            return Some(self.state_for(agent_id));
         }
+        None
     }
 
     pub fn record_error(&mut self, agent_id: &str, now: u64) -> Option<BreakerState> {
@@ -577,5 +587,29 @@ mod tests {
         );
         assert_eq!(d2.len(), 1);
         assert_eq!(d2[0].state.level, BreakerLevel::Steering);
+    }
+
+    #[test]
+    fn error_storm_recovers_on_clear_error_streak() {
+        let mut cb = CircuitBreaker::new();
+        let cfg: md_core::config::HarnessConfig = serde_json::from_value(serde_json::json!({
+            "circuitBreaker": { "enabled": true, "errorStormLimit": 3 }
+        }))
+        .unwrap();
+        cb.configure_from_harness(&cfg);
+
+        assert!(cb.record_error("a1", 100).is_none());
+        assert!(cb.record_error("a1", 200).is_none());
+        let tripped = cb.record_error("a1", 300).unwrap();
+        assert_eq!(tripped.level, BreakerLevel::Steering);
+        assert_eq!(tripped.cause, Some(BreakerCause::Other));
+
+        let cleared = cb
+            .clear_error_streak("a1", 400)
+            .expect("clearing an ErrorStorm should emit Healthy recovery state");
+        assert_eq!(cleared.level, BreakerLevel::Healthy);
+        assert_eq!(cleared.cause, None);
+        assert!(cleared.reason.is_empty());
+        assert_eq!(cb.state_for("a1").level, BreakerLevel::Healthy);
     }
 }

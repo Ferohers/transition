@@ -48,8 +48,23 @@ struct PtyWithdrawReq {
 
 async fn pty_spawn(
     State(state): State<AppState>,
-    Json(mut opts): Json<SpawnOptions>,
+    Json(opts): Json<SpawnOptions>,
 ) -> Json<SpawnResult> {
+    match tokio::task::spawn_blocking(move || pty_spawn_sync(&state, opts)).await {
+        Ok(res) => Json(res),
+        Err(err) => Json(SpawnResult {
+            ok: false,
+            cwd: None,
+            cli_missing: None,
+            error: Some(err.to_string()),
+            seed_prompt: None,
+            resumed: None,
+            resume_not_found: None,
+        }),
+    }
+}
+
+fn pty_spawn_sync(state: &AppState, mut opts: SpawnOptions) -> SpawnResult {
     let hive_meta = opts.hive.as_ref().and_then(|v| v.as_object());
     let agent_id = hive_meta
         .and_then(|m| m.get("id").and_then(|v| v.as_str()))
@@ -110,7 +125,7 @@ async fn pty_spawn(
     }
 
     let seed_prompt = match crate::hive_bootstrap::prepare_agent_spawn(
-        &state,
+        state,
         &mut opts,
         &agent_id,
         &name,
@@ -120,7 +135,7 @@ async fn pty_spawn(
     ) {
         Ok(seed) => seed,
         Err(error) => {
-            return Json(SpawnResult {
+            return SpawnResult {
                 ok: false,
                 cwd: None,
                 cli_missing: None,
@@ -128,7 +143,7 @@ async fn pty_spawn(
                 seed_prompt: None,
                 resumed: None,
                 resume_not_found: None,
-            });
+            };
         }
     };
     let mut res = state.pty.spawn(opts);
@@ -141,12 +156,23 @@ async fn pty_spawn(
             .supervisor
             .lock()
             .note_spawn(&agent_id, Some(&provider), now);
-        crate::hive_bootstrap::sync_fleet_json(&state);
-        crate::routes_diagnostics::emit_flow_health(&state);
+        crate::hive_bootstrap::sync_fleet_json(state);
+        state.fleet_sync.notify_dirty(state, true);
+        if state.events_tx.receiver_count() == 0
+            && let Some(ref seed) = seed_prompt
+        {
+            crate::routes_hive_delivery::submit_pty_in_background(
+                state,
+                &agent_id,
+                seed.clone(),
+                Some(&provider),
+                "pty-spawn-seed",
+            );
+        }
         res.seed_prompt = seed_prompt;
         res.resumed = Some(false);
     }
-    Json(res)
+    res
 }
 
 async fn pty_write(
@@ -315,15 +341,17 @@ async fn terminal_probe(
     State(state): State<AppState>,
     Json(req): Json<PtyIdReq>,
 ) -> Json<serde_json::Value> {
-    let Some(info) = state.pty.info(&req.id) else {
+    let Some(lines) = state.pty.screen_lines(&req.id) else {
         return Json(serde_json::json!({ "ok": false, "error": "no pty" }));
     };
-    let (probe_req, rx) = state.probes.register(&req.id, info.cols, info.rows);
-    let probe_id = probe_req.id.clone();
-    if let Ok(val) = serde_json::to_value(&probe_req) {
-        state.emit("terminal:probe", val);
-    }
-    let reply = state.probes.wait_with_timeout(&probe_id, rx).await;
+    let safe = !md_pty::screen::prompt_on_screen(&lines)
+        && !md_pty::screen::box_has_unsent_draft(&lines);
+    let reply = md_pty::submitter::TerminalProbeReply {
+        id: "in-process".to_string(),
+        lines: Some(lines),
+        safe,
+        pooled: false,
+    };
     Json(serde_json::json!({ "ok": true, "reply": reply }))
 }
 

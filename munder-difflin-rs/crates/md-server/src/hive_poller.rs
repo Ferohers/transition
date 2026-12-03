@@ -2,11 +2,12 @@
 //! circuit-breaker & stall watchdogs, quota detector, log hygiene, and compaction.
 
 pub use crate::hive_poller_maintenance::run_compact_and_clear_requests;
-pub(crate) use crate::hive_poller_maintenance::{
+pub use crate::hive_poller_maintenance::{
     PressureCompactRecord, run_context_trigger_tick,
 };
 pub use crate::hive_poller_wake::{
     handoff_path_for, inbox_wake_for, last_session_kept, process_outboxes_tick,
+    run_worker_wake_tick_with,
 };
 pub(crate) use crate::hive_poller_wake::{escalate_human_ask_from_message, reconcile_human_qa_states};
 
@@ -77,16 +78,16 @@ impl md_pty::submitter::SubmitHooks for AppSubmitHooks<'_> {
 }
 
 pub(crate) struct AppScreenProbe<'a> {
-    state: &'a AppState,
-    timed_out: std::sync::atomic::AtomicBool,
+    pty: &'a md_pty::manager::PtyManager,
 }
 
 impl<'a> AppScreenProbe<'a> {
     pub(crate) fn new(state: &'a AppState) -> Self {
-        Self {
-            state,
-            timed_out: std::sync::atomic::AtomicBool::new(false),
-        }
+        Self::from_pty(&state.pty)
+    }
+
+    pub(crate) fn from_pty(pty: &'a md_pty::manager::PtyManager) -> Self {
+        Self { pty }
     }
 }
 
@@ -95,48 +96,31 @@ impl md_pty::submitter::ScreenProbe for AppScreenProbe<'_> {
         &'a self,
         pty_id: &'a str,
     ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Option<md_pty::submitter::TerminalProbeReply>> + Send + 'a>,
+        Box<
+            dyn std::future::Future<Output = Option<md_pty::submitter::TerminalProbeReply>>
+                + Send
+                + 'a,
+        >,
     > {
-        Box::pin(async move {
-            if self.state.events_tx.receiver_count() == 0
-                || self.timed_out.load(std::sync::atomic::Ordering::Relaxed)
-            {
-                return None;
+        let reply = self.pty.screen_lines(pty_id).map(|lines| {
+            let safe = !md_pty::screen::prompt_on_screen(&lines)
+                && !md_pty::screen::box_has_unsent_draft(&lines);
+            md_pty::submitter::TerminalProbeReply {
+                id: "in-process".to_string(),
+                lines: Some(lines),
+                safe,
+                pooled: false,
             }
-            let info = self.state.pty.info(pty_id)?;
-            let (probe_req, rx) = self.state.probes.register(pty_id, info.cols, info.rows);
-            let probe_id = probe_req.id.clone();
-            if let Ok(val) = serde_json::to_value(&probe_req) {
-                self.state.emit("terminal:probe", val);
-            }
-            let reply = self.state.probes.wait_with_timeout(&probe_id, rx).await;
-            if reply.is_none() {
-                self.timed_out
-                    .store(true, std::sync::atomic::Ordering::Relaxed);
-            }
-            reply
-        })
+        });
+        Box::pin(async move { reply })
     }
 }
 
 pub(crate) async fn probe_terminal_safe(state: &AppState, pty_id: &str) -> bool {
-    if state.events_tx.receiver_count() == 0 {
-        return true;
-    }
-    let Some(info) = state.pty.info(pty_id) else {
+    let Some(lines) = state.pty.screen_lines(pty_id) else {
         return true;
     };
-    let (probe_req, rx) = state.probes.register(pty_id, info.cols, info.rows);
-    let probe_id = probe_req.id.clone();
-    if let Ok(val) = serde_json::to_value(&probe_req) {
-        state.emit("terminal:probe", val);
-    }
-    state
-        .probes
-        .wait_with_timeout(&probe_id, rx)
-        .await
-        .map(|reply| reply.safe)
-        .unwrap_or(true)
+    !md_pty::screen::prompt_on_screen(&lines) && !md_pty::screen::box_has_unsent_draft(&lines)
 }
 
 pub fn opencode_log_path(state: &AppState) -> PathBuf {
@@ -469,4 +453,52 @@ pub fn spawn_hive_poller(state: AppState) {
             .unwrap_or_else(|_| PollerState::new());
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AppScreenProbe;
+    use md_pty::manager::{PtyManager, SpawnOptions};
+    use md_pty::submitter::ScreenProbe;
+
+    #[tokio::test]
+    async fn screen_probe_reads_in_process_vt_grid_headlessly() {
+        let pty = PtyManager::new();
+        pty.spawn(SpawnOptions {
+            id: "pty-probe".into(),
+            cwd: "/tmp".into(),
+            command: "/bin/sh".into(),
+            args: vec![
+                "-c".into(),
+                "printf '\\033[?1049h\\033[2;1HWould you like to run rm -rf?\\033[3;1HPress enter to confirm or esc to cancel'; sleep 5".into(),
+            ],
+            cols: Some(80),
+            rows: Some(24),
+            env: std::collections::HashMap::new(),
+            provider: None,
+            resume: None,
+            shell_script: None,
+            hive: None,
+        });
+        let probe = AppScreenProbe::from_pty(&pty);
+
+        let reply = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                if let Some(r) = probe.probe("pty-probe").await
+                    && !r.safe
+                {
+                    return r;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("in-process AppScreenProbe should detect rendered approval dialog without WS client");
+        assert!(!reply.safe);
+        assert!(reply
+            .lines
+            .as_ref()
+            .is_some_and(|ls| md_pty::screen::prompt_on_screen(ls)));
+        let _ = pty.kill("pty-probe");
+    }
 }

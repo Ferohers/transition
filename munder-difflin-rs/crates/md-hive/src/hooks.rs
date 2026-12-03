@@ -259,13 +259,11 @@ impl HookEngine {
             let mut br = self.breaker.lock();
             match event {
                 "PostToolUse" => {
-                    br.clear_error_streak(agent_id);
+                    let cleared = br.clear_error_streak(agent_id, now);
                     br.record_tool_use(agent_id, tool_name, tool_input, now)
+                        .or(cleared)
                 }
-                "Stop" => {
-                    br.clear_error_streak(agent_id);
-                    None
-                }
+                "Stop" => br.clear_error_streak(agent_id, now),
                 "StopFailure" => br.record_error(agent_id, now),
                 "UserPromptSubmit" => {
                     br.record_user_prompt(agent_id, now);
@@ -576,6 +574,85 @@ mod tests {
         assert_eq!(
             br.lock().state_for("dwight").level,
             crate::breaker::BreakerLevel::Healthy
+        );
+    }
+
+    #[test]
+    fn stop_and_post_tool_use_recover_error_storm_breaker() {
+        let ctl = Arc::new(Mutex::new(ControlRegistry::new()));
+        let br = Arc::new(Mutex::new(CircuitBreaker::new()));
+        let cfg: md_core::config::HarnessConfig = serde_json::from_value(serde_json::json!({
+            "circuitBreaker": { "enabled": true, "errorStormLimit": 2 }
+        }))
+        .unwrap();
+        br.lock().configure_from_harness(&cfg);
+        let eng = HookEngine::new(ctl, br.clone(), "tok".into());
+
+        for _ in 0..2 {
+            eng.handle_hook(
+                "dwight",
+                &serde_json::json!({ "hook_event_name": "StopFailure" }),
+                None,
+                None,
+                None,
+                None,
+            );
+        }
+        assert_eq!(
+            br.lock().state_for("dwight").level,
+            crate::breaker::BreakerLevel::Steering
+        );
+
+        let (_, side) = eng.handle_hook(
+            "dwight",
+            &serde_json::json!({ "hook_event_name": "Stop" }),
+            None,
+            None,
+            None,
+            None,
+        );
+        assert_eq!(
+            br.lock().state_for("dwight").level,
+            crate::breaker::BreakerLevel::Healthy
+        );
+        assert!(
+            side.events
+                .iter()
+                .any(|(ch, v)| ch == "control:breakerState" && v["level"] == "healthy")
+        );
+
+        // Also recovers via PostToolUse after another error storm.
+        for _ in 0..2 {
+            eng.handle_hook(
+                "dwight",
+                &serde_json::json!({ "hook_event_name": "StopFailure" }),
+                None,
+                None,
+                None,
+                None,
+            );
+        }
+        assert_eq!(
+            br.lock().state_for("dwight").level,
+            crate::breaker::BreakerLevel::Steering
+        );
+        let (_, side2) = eng.handle_hook(
+            "dwight",
+            &serde_json::json!({ "hook_event_name": "PostToolUse", "tool_name": "Read" }),
+            None,
+            None,
+            None,
+            None,
+        );
+        assert_eq!(
+            br.lock().state_for("dwight").level,
+            crate::breaker::BreakerLevel::Healthy
+        );
+        assert!(
+            side2
+                .events
+                .iter()
+                .any(|(ch, v)| ch == "control:breakerState" && v["level"] == "healthy")
         );
     }
 }

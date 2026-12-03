@@ -143,9 +143,38 @@ struct HistoryPageQuery {
     before: Option<usize>,
 }
 
-fn read_opencode_session_items(cwd: &str) -> Option<(String, Vec<Value>)> {
-    let db_path = dirs::home_dir()?.join(".local/share/opencode/opencode.db");
-    md_db::provider_dbs::read_opencode_session_items(&db_path, cwd)
+fn resolve_opencode_db_path_with(
+    opencode_db: Option<&std::ffi::OsStr>,
+    xdg_data_home: Option<&std::ffi::OsStr>,
+    user_home: Option<&std::path::Path>,
+) -> Option<PathBuf> {
+    if let Some(p) = opencode_db.filter(|v| !v.is_empty()) {
+        let path = PathBuf::from(p);
+        if path.is_absolute() {
+            return Some(path);
+        }
+        if let Some(home) = user_home {
+            return Some(home.join(path));
+        }
+        return Some(path);
+    }
+    if let Some(xdg) = xdg_data_home.filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(xdg).join("opencode").join("opencode.db"));
+    }
+    user_home.map(|h| {
+        h.join(".local")
+            .join("share")
+            .join("opencode")
+            .join("opencode.db")
+    })
+}
+
+fn resolve_opencode_db_path() -> Option<PathBuf> {
+    resolve_opencode_db_path_with(
+        std::env::var_os("OPENCODE_DB").as_deref(),
+        std::env::var_os("XDG_DATA_HOME").as_deref(),
+        dirs::home_dir().as_deref(),
+    )
 }
 
 use crate::error::run_blocking_json;
@@ -161,28 +190,74 @@ fn history_page_inner(state: &AppState, q: &HistoryPageQuery) -> Json<Value> {
     let agent_id = q.agent_id.as_deref().unwrap_or("");
     let limit = q.limit.unwrap_or(150).clamp(1, 500);
     let home = state.harness_home();
+    let hook_sessions = state.hooks.session_by_id.lock().clone();
 
-    let (cwd, provider) = {
+    let (cwd, provider, eff_sid, sleeping, exclude_sids) = {
         let mut found_cwd = None;
         let mut found_prov = None;
+        let mut found_sid = None;
+        let mut found_sleeping = false;
+        let mut claimed: std::collections::HashSet<String> = hook_sessions
+            .iter()
+            .filter(|(k, v)| k.as_str() != agent_id && !v.is_empty())
+            .map(|(_, v)| v.clone())
+            .collect();
         if let Some(snap) = state.roster.lock().read(home.as_deref()) {
             for a in snap.agents.iter().chain(snap.archived.iter()) {
-                if a.get("id").and_then(|v| v.as_str()) == Some(agent_id) {
-                    found_cwd = a.get("cwd").and_then(|v| v.as_str()).map(ToString::to_string);
-                    found_prov = a.get("provider").and_then(|v| v.as_str()).map(ToString::to_string);
-                    break;
+                let id = a.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let a_sid = a
+                    .get("sessionId")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty());
+                if id == agent_id && !agent_id.is_empty() {
+                    if found_cwd.is_none() {
+                        found_cwd = a
+                            .get("cwd")
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.is_empty())
+                            .map(|s| expand_tilde(s).to_string_lossy().into_owned());
+                        found_prov = a
+                            .get("provider")
+                            .and_then(|v| v.as_str())
+                            .map(ToString::to_string);
+                        found_sid = a_sid.map(ToString::to_string);
+                        found_sleeping = a
+                            .get("sleeping")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false);
+                    }
+                } else if let Some(sid) = a_sid {
+                    claimed.insert(sid.to_string());
                 }
             }
+        }
+        let hook_sid = (!agent_id.is_empty())
+            .then(|| hook_sessions.get(agent_id).cloned())
+            .flatten()
+            .filter(|s| !s.is_empty());
+        let eff_sid = found_sid.or(hook_sid);
+        if let Some(ref own) = eff_sid {
+            claimed.remove(own);
         }
         (
             found_cwd.or_else(|| home.as_ref().map(|h| h.to_string_lossy().into_owned())),
             found_prov.unwrap_or_default(),
+            eff_sid,
+            found_sleeping,
+            claimed,
         )
     };
 
     let (file_id, prov_name, all_items) = if (provider == "opencode" || provider.is_empty())
-        && let Some(ref c) = cwd
-        && let Some((sid, items)) = read_opencode_session_items(c)
+        && (eff_sid.is_some() || cwd.is_some())
+        && let Some(db_path) = resolve_opencode_db_path()
+        && let Some((sid, items)) = md_db::provider_dbs::read_opencode_session_items_for(
+            &db_path,
+            cwd.as_deref().unwrap_or(""),
+            eff_sid.as_deref(),
+            !sleeping,
+            &exclude_sids,
+        )
     {
         (sid, "opencode".to_string(), items)
     } else {
@@ -222,6 +297,7 @@ fn history_page_inner(state: &AppState, q: &HistoryPageQuery) -> Json<Value> {
         let s = total.saturating_sub(limit);
         (s, total, all_items[s..].to_vec())
     };
+    let pty_live = !agent_id.is_empty() && state.pty.info(&format!("pty-{agent_id}")).is_some();
 
     Json(json!({
         "ok": true,
@@ -231,7 +307,7 @@ fn history_page_inner(state: &AppState, q: &HistoryPageQuery) -> Json<Value> {
         "start": start,
         "end": end,
         "atStart": start == 0,
-        "live": true,
+        "live": pty_live,
         "items": slice,
         "hasMore": start > 0,
     }))
@@ -255,8 +331,7 @@ pub(crate) fn read_opencode_usage_for_since_excluding(
     min_updated_ms: Option<u64>,
     exclude_sids: &std::collections::HashSet<String>,
 ) -> Option<(String, md_hive::usage::AgentUsage, Option<u64>)> {
-    let home = dirs::home_dir()?;
-    let db_path = home.join(".local").join("share").join("opencode").join("opencode.db");
+    let db_path = resolve_opencode_db_path()?;
     read_opencode_usage_from_db_excluding(
         &db_path,
         cwd,
@@ -424,6 +499,23 @@ fn usage_agent_inner(state: &AppState, q: &UsageQuery) -> Json<Value> {
 pub(crate) fn collect_agent_usage_rows(
     state: &AppState,
 ) -> Vec<(String, md_hive::usage::AgentUsage)> {
+    collect_agent_usage_and_context_rows(state)
+        .into_iter()
+        .map(|(id, usage, _)| (id, usage))
+        .collect()
+}
+
+pub(crate) fn collect_agent_usage_and_context_rows(
+    state: &AppState,
+) -> Vec<(String, md_hive::usage::AgentUsage, Option<u64>)> {
+    let oc_db = resolve_opencode_db_path();
+    collect_agent_usage_and_context_rows_with_opencode_db(state, oc_db.as_deref())
+}
+
+pub(crate) fn collect_agent_usage_and_context_rows_with_opencode_db(
+    state: &AppState,
+    opencode_db: Option<&std::path::Path>,
+) -> Vec<(String, md_hive::usage::AgentUsage, Option<u64>)> {
     let home = state.harness_home();
     let root = default_projects_root();
     let snap = state.roster.lock().read(home.as_deref());
@@ -470,27 +562,30 @@ pub(crate) fn collect_agent_usage_rows(
                 .and_then(|info| info.get("startedAt"))
                 .and_then(|v| v.as_u64());
             let eff_sid = sid.or(hook_sid.as_deref());
-            let u = if provider == "opencode" {
+            let (u, oc_ctx) = if provider == "opencode" {
                 let mut exclude = claimed_sids.clone();
                 if let Some(own) = eff_sid {
                     exclude.remove(own);
                 }
-                if let Some((picked_sid, oc, _)) = read_opencode_usage_for_since_excluding(
-                    &cwd,
-                    eff_sid,
-                    !sleeping,
-                    started_at,
-                    &exclude,
-                ) {
+                if let Some(db_path) = opencode_db
+                    && let Some((picked_sid, oc, latest)) = read_opencode_usage_from_db_excluding(
+                        db_path,
+                        &cwd,
+                        eff_sid,
+                        !sleeping,
+                        started_at,
+                        &exclude,
+                    )
+                {
                     claimed_sids.insert(picked_sid);
-                    oc
+                    (oc, latest)
                 } else {
-                    md_hive::usage::AgentUsage::default()
+                    (md_hive::usage::AgentUsage::default(), None)
                 }
             } else {
-                read_agent_usage_in(&root, &cwd, eff_sid)
+                (read_agent_usage_in(&root, &cwd, eff_sid), None)
             };
-            rows.push((id.to_string(), u));
+            rows.push((id.to_string(), u, oc_ctx));
         }
     }
     rows
@@ -709,7 +804,7 @@ fn find_claude_session_cwd(session_id: &str) -> Option<String> {
 }
 
 fn find_opencode_session_cwd(session_id: &str) -> Option<String> {
-    let db_path = dirs::home_dir()?.join(".local/share/opencode/opencode.db");
+    let db_path = resolve_opencode_db_path()?;
     md_db::provider_dbs::find_opencode_session_cwd(&db_path, session_id)
 }
 

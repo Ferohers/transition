@@ -235,6 +235,7 @@ struct PtySession {
     last_output_at: u64,
     has_output: bool,
     tail: String,
+    screen: crate::vt_screen::VtScreen,
     stream_id: String,
     offset: u64,
     master: Box<dyn MasterPty + Send>,
@@ -473,6 +474,7 @@ impl PtyManager {
                     last_output_at: now,
                     has_output: false,
                     tail: String::new(),
+                    screen: crate::vt_screen::VtScreen::new(cols, rows),
                     stream_id: uuid::Uuid::new_v4().simple().to_string(),
                     offset: 0,
                     master: pair.master,
@@ -513,6 +515,7 @@ impl PtyManager {
                             sess.last_output_at = now_ms();
                             sess.offset += chunk.len() as u64;
                             append_tail(&mut sess.tail, &chunk);
+                            sess.screen.feed(&chunk);
                             let _ = tx_reader.send(PtyEvent::Data {
                                 id: id_reader.clone(),
                                 data: chunk,
@@ -615,6 +618,15 @@ impl PtyManager {
         .map_err(|error| PtyError::Pty(error.to_string()))?
     }
 
+    /// Returns the live rendered in-memory VT viewport rows for `id`.
+    pub fn screen_lines(&self, id: &str) -> Option<Vec<String>> {
+        self.inner
+            .lock()
+            .sessions
+            .get(id)
+            .map(|sess| sess.screen.lines())
+    }
+
     pub fn resize(&self, id: &str, cols: u16, rows: u16) -> Result<bool, PtyError> {
         if cols == 0 || rows == 0 {
             return Err(PtyError::BadGrid(cols, rows));
@@ -637,6 +649,7 @@ impl PtyManager {
             .map_err(|e| PtyError::Pty(e.to_string()))?;
         sess.cols = cols;
         sess.rows = rows;
+        sess.screen.resize(cols, rows);
         Ok(false)
     }
 
@@ -902,5 +915,43 @@ mod tests {
         }
         assert!(saw_hello, "did not observe PTY output");
         assert!(saw_exit, "did not observe PTY exit");
+    }
+
+    #[tokio::test]
+    async fn screen_lines_tracks_rendered_vt_grid_from_live_pty() {
+        let mgr = PtyManager::new();
+        let res = mgr.spawn(SpawnOptions {
+            id: "pty-vt".into(),
+            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            command: "/bin/sh".into(),
+            args: vec![
+                "-c".into(),
+                "printf '\\033[?1049h\\033[2;1H╭──────────╮\\033[3;1H│ ❯ hi vt  │\\033[4;1H╰──────────╯'; sleep 2".into(),
+            ],
+            cols: Some(40),
+            rows: Some(8),
+            env: HashMap::new(),
+            shell_script: None,
+            provider: None,
+            resume: None,
+            hive: None,
+        });
+        assert!(res.ok);
+
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                if let Some(lines) = mgr.screen_lines("pty-vt")
+                    && lines.get(2).is_some_and(|l| l.contains("hi vt"))
+                {
+                    assert_eq!(lines[1], "╭──────────╮");
+                    assert_eq!(lines[3], "╰──────────╯");
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("screen_lines should reflect rendered ANSI output");
+        let _ = mgr.kill("pty-vt");
     }
 }

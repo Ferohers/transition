@@ -55,17 +55,29 @@ pub fn sync_fleet_json(state: &AppState) {
     }
     write_commands_md(&hive_root);
 
-    let reg = state.hive.lock().registry();
+    let (reg, inbox_backlogs) = {
+        let mut hive = state.hive.lock();
+        let reg = hive.registry();
+        let mut backlogs = std::collections::HashMap::new();
+        if let Some(agents) = reg.get("agents").and_then(|v| v.as_object()) {
+            for id in agents.keys() {
+                backlogs.insert(id.clone(), hive.inbox(id).len());
+            }
+        }
+        (reg, backlogs)
+    };
     let contexts = state.hooks.context_by_id.lock().clone();
     let models = state.hooks.model_by_id.lock().clone();
-    let sessions = state.hooks.session_by_id.lock().clone();
     let last_active_map = state.hooks.last_active_ts_by_id.lock().clone();
-    let breakers = state.breaker.lock();
     let ptys = state.pty.list();
-    let usage_by_id: std::collections::HashMap<String, md_hive::usage::AgentUsage> =
-        crate::routes_usage_memory_kg::collect_agent_usage_rows(state)
-            .into_iter()
-            .collect();
+    let usage_and_ctx_by_id: std::collections::HashMap<
+        String,
+        (md_hive::usage::AgentUsage, Option<u64>),
+    > = crate::routes_usage_memory_kg::collect_agent_usage_and_context_rows(state)
+        .into_iter()
+        .map(|(id, u, ctx)| (id, (u, ctx)))
+        .collect();
+    let breakers = state.breaker.lock();
     let now_ms = md_core::time::now_ms();
 
     let mut god_id: Option<String> = None;
@@ -109,32 +121,10 @@ pub fn sync_fleet_json(state: &AppState) {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .unwrap_or("unknown");
-            let cwd_str = info.get("cwd").and_then(|v| v.as_str()).unwrap_or("");
-            let hook_sid = sessions.get(id).map(String::as_str);
-            let started_at = info.get("startedAt").and_then(|v| v.as_u64());
-            let mut u = usage_by_id.get(id).cloned();
-            let mut oc_ctx: Option<u64> = None;
-            if provider == "opencode" && (!cwd_str.is_empty() || hook_sid.is_some()) {
-                let expanded = if cwd_str.is_empty() {
-                    String::new()
-                } else {
-                    expand_tilde(cwd_str).to_string_lossy().into_owned()
-                };
-                if let Some((_, oc_u, latest)) =
-                    crate::routes_usage_memory_kg::read_opencode_usage_for_since_excluding(
-                        &expanded,
-                        hook_sid,
-                        u.is_none() && !sleeping,
-                        started_at,
-                        &std::collections::HashSet::new(),
-                    )
-                {
-                    oc_ctx = latest;
-                    if u.is_none() {
-                        u = Some(oc_u);
-                    }
-                }
-            }
+            let (u, oc_ctx) = usage_and_ctx_by_id
+                .get(id)
+                .map(|(u, ctx)| (Some(u.clone()), *ctx))
+                .unwrap_or((None, None));
             let tokens = u
                 .as_ref()
                 .map(|x| {
@@ -171,7 +161,7 @@ pub fn sync_fleet_json(state: &AppState) {
                     None
                 }
             });
-            let inbox_backlog = state.hive.lock().inbox(id).len();
+            let inbox_backlog = inbox_backlogs.get(id).copied().unwrap_or(0);
             let last_ts = match (
                 u.as_ref().map(|x| x.as_of).filter(|&t| t > 0),
                 last_active_map.get(id).copied(),
@@ -929,6 +919,7 @@ pub fn ensure_extra_path_entries(existing: Option<String>) -> String {
             ".bun/bin",
             ".npm-global/bin",
             ".grok/bin",
+            ".opencode/bin",
         ] {
             push_dir(home.join(rel));
         }

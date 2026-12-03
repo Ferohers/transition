@@ -853,5 +853,29 @@ test('submitGodBootSeed retries held seedPrompt instead of falling back', async 
   assert.deepEqual(goneSent, ['FULL SEED']);
 });
 
+test('cth-web suppresses legacy client orchestration listeners and exposes server queue endpoints', () => {
+  const bridge = readFileSync(new URL('../cth-web.js', import.meta.url), 'utf8');
+  for (const listener of [
+    'onTerminalProbe: () => () => {}',
+    'onHiveEnqueue: () => () => {}',
+    'onCodexSizeClear: () => () => {}',
+    'onCompactAsked: () => () => {}',
+    'onContextTrigger: () => () => {}',
+    'onHiveTerminalHandoff: () => () => {}',
+  ]) {
+    assert.ok(bridge.includes(listener), `missing suppressed orchestration listener: ${listener}`);
+  }
+  for (const route of [
+    '/api/v1/queues',
+    '/queue',
+    '/messages',
+    '/send-now',
+    'queue:changed',
+  ]) {
+    assert.ok(bridge.includes(route), `missing server queue API wiring: ${route}`);
+  }
+});
+
+
 
 

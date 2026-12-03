@@ -194,3 +194,113 @@ fn opencode_usage_respects_min_updated_ms_and_session_id() {
 
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn resolve_opencode_db_path_prefers_opencode_db_then_xdg_then_home() {
+    use std::ffi::OsStr;
+    use std::path::PathBuf;
+
+    let home = std::path::Path::new("/Users/tester");
+    assert_eq!(
+        resolve_opencode_db_path_with(
+            Some(OsStr::new("/custom/opencode.db")),
+            Some(OsStr::new("/xdg/data")),
+            Some(home),
+        ),
+        Some(PathBuf::from("/custom/opencode.db"))
+    );
+    assert_eq!(
+        resolve_opencode_db_path_with(
+            Some(OsStr::new("rel/opencode.db")),
+            Some(OsStr::new("/xdg/data")),
+            Some(home),
+        ),
+        Some(PathBuf::from("/Users/tester/rel/opencode.db"))
+    );
+    assert_eq!(
+        resolve_opencode_db_path_with(None, Some(OsStr::new("/xdg/data")), Some(home)),
+        Some(PathBuf::from("/xdg/data/opencode/opencode.db"))
+    );
+    assert_eq!(
+        resolve_opencode_db_path_with(Some(OsStr::new("")), Some(OsStr::new("")), Some(home)),
+        Some(PathBuf::from("/Users/tester/.local/share/opencode/opencode.db"))
+    );
+}
+
+#[test]
+fn collect_agent_usage_and_context_rows_returns_single_pass_usage_and_context() {
+    let dir = std::env::temp_dir().join(format!(
+        "md-usage-single-pass-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let ws = dir.join("acme");
+    std::fs::create_dir_all(&ws).unwrap();
+    let db_path = dir.join("opencode.db");
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT, model TEXT, time_updated INTEGER);
+         CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, data TEXT);",
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO session_v2 (id, directory, model, time_updated) VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![
+            "ses-single",
+            ws.to_string_lossy().into_owned(),
+            r#"{"id":"hy4-flash-free","providerID":"opencode"}"#,
+            2_020_000i64
+        ],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO session_message (id, session_id, type, seq, time_created, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        rusqlite::params![
+            "msg-1",
+            "ses-single",
+            "assistant",
+            1i64,
+            2_020_000i64,
+            r#"{"time":{"created":2020000,"completed":2020500},"model":{"id":"hy4-flash-free","providerID":"opencode"},"finish":"stop","cost":0.12,"tokens":{"input":800,"output":150,"reasoning":0,"cache":{"read":12000,"write":0}}}"#
+        ],
+    )
+    .unwrap();
+    drop(conn);
+
+    let state = AppState::test_in(&dir);
+    state
+        .config
+        .lock()
+        .update(serde_json::json!({ "harnessHome": dir }))
+        .unwrap();
+    state.sync_hive_home();
+    let snap = md_hive::roster::RosterSnapshot {
+        version: 1,
+        saved_at: None,
+        agents: vec![serde_json::json!({
+            "id": "writer",
+            "name": "Writer",
+            "provider": "opencode",
+            "cwd": ws.to_string_lossy().into_owned(),
+            "sessionId": "ses-single",
+            "sleeping": false
+        })],
+        archived: Vec::new(),
+        restorable: Vec::new(),
+        queues: std::collections::HashMap::new(),
+        selected_id: None,
+    };
+    state.roster.lock().write(Some(&dir), &snap);
+
+    let rows = collect_agent_usage_and_context_rows_with_opencode_db(&state, Some(&db_path));
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].0, "writer");
+    assert_eq!(rows[0].1.input_tokens, 800);
+    assert_eq!(rows[0].1.output_tokens, 150);
+    assert_eq!(rows[0].1.cache_read_tokens, 12_000);
+    assert_eq!(rows[0].2, Some(12_950));
+
+    std::fs::remove_dir_all(&dir).ok();
+}

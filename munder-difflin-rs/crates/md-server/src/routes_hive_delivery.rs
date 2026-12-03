@@ -4,10 +4,13 @@ use crate::state::AppState;
 use crate::worker_lifecycle::provider_default_command;
 use axum::{
     Json, Router,
-    extract::{Path, State},
-    routing::{get, post},
+    extract::{Path, Query, State},
+    http::StatusCode,
+    response::IntoResponse,
+    routing::{get, patch, post},
 };
 use md_core::time::now_ms;
+use md_db::{EnqueueRequest, QueueItemKind};
 use md_hive::switch_clear::{
     ClearGate, is_compaction_command, oldest_waking_work, size_handoff_request_text,
     switch_clear_command, typed_kind,
@@ -59,6 +62,26 @@ pub(crate) fn deliver_or_enqueue_inner(
     provider_hint: Option<&str>,
     from_inbox: bool,
 ) {
+    deliver_or_enqueue_opts(
+        state,
+        target_id,
+        text,
+        provider_hint,
+        from_inbox,
+        false,
+        "server-enqueue",
+    );
+}
+
+fn deliver_or_enqueue_opts(
+    state: &AppState,
+    target_id: &str,
+    text: String,
+    provider_hint: Option<&str>,
+    from_inbox: bool,
+    front: bool,
+    source: &'static str,
+) {
     let is_archived = target_id != "god"
         && (state.ended_agents.lock().contains_key(target_id)
             || state
@@ -82,15 +105,47 @@ pub(crate) fn deliver_or_enqueue_inner(
     if state.supervisor.lock().blocks_maintenance_or_wake(target_id) {
         return;
     }
-    let payload = if from_inbox {
-        serde_json::json!({ "targetId": target_id, "text": text, "fromInbox": true })
+    let (kind, dedupe_key, precondition) = if source == "wake-seed" {
+        (QueueItemKind::Seed, None, None)
+    } else if from_inbox {
+        (
+            QueueItemKind::InboxWake,
+            Some(format!("inbox:{target_id}")),
+            Some("inbox-nonempty".to_string()),
+        )
     } else {
-        serde_json::json!({ "targetId": target_id, "text": text })
+        (QueueItemKind::Control, None, None)
     };
-    state.emit("hive:enqueue", payload);
-    if state.events_tx.receiver_count() == 0 {
-        submit_pty_in_background(state, target_id, text, provider_hint, "server-enqueue");
+    let priority = if front { Some(1) } else { None };
+    let queued = state.delivery.enqueue_and_notify(
+        state,
+        EnqueueRequest {
+            agent_id: target_id.to_string(),
+            kind,
+            priority,
+            text: text.clone(),
+            source: source.to_string(),
+            provider_hint: provider_hint.map(ToString::to_string),
+            precondition,
+            dedupe_key,
+            meta_json: None,
+            now_ms: now_ms() as i64,
+        },
+    );
+    let mut payload = serde_json::Map::new();
+    payload.insert("targetId".to_string(), serde_json::json!(target_id));
+    payload.insert("text".to_string(), serde_json::json!(text));
+    payload.insert("serverHandled".to_string(), serde_json::json!(true));
+    if let Ok(ref item) = queued {
+        payload.insert("queueId".to_string(), serde_json::json!(item.id));
     }
+    if from_inbox {
+        payload.insert("fromInbox".to_string(), serde_json::json!(true));
+    }
+    if front {
+        payload.insert("front".to_string(), serde_json::json!(true));
+    }
+    state.emit("hive:enqueue", Value::Object(payload));
 }
 
 pub(crate) fn submit_pty_in_background(
@@ -240,6 +295,129 @@ pub fn note_agent_prompt_submitted(
 }
 
 pub(crate) fn wake_agent_pty(state: &AppState, agent_id: &str, info: &Map<String, Value>) -> bool {
+    wake_agent_pty_with(state, agent_id, info, None)
+}
+
+pub fn reconcile_floor_boot(state: &AppState) -> Vec<String> {
+    reconcile_floor_boot_with(state, None)
+}
+
+pub fn reconcile_floor_boot_with(
+    state: &AppState,
+    cmd_override: Option<(String, Vec<String>)>,
+) -> Vec<String> {
+    let cfg = state.config.lock().read();
+    let Some(home) = cfg
+        .harness_home
+        .as_deref()
+        .map(md_core::config::expand_tilde)
+        .filter(|p| !p.as_os_str().is_empty())
+    else {
+        return Vec::new();
+    };
+    let onboarding_complete = cfg
+        .extra
+        .get("onboardingComplete")
+        .and_then(Value::as_bool)
+        == Some(true);
+
+    let roster_snap = state.roster.lock().read(Some(&home));
+    state.sync_hive_home();
+    if let Some(ref snap) = roster_snap {
+        let _ = state.hive.lock().sync_roster(&snap.agents, &snap.archived);
+    }
+    let reg = state.hive.lock().registry();
+
+    let mut candidates: std::collections::BTreeMap<String, Map<String, Value>> =
+        std::collections::BTreeMap::new();
+    if let Some(ref snap) = roster_snap {
+        for item in &snap.agents {
+            if let Some(obj) = item.as_object()
+                && let Some(id) = obj.get("id").and_then(Value::as_str).filter(|s| !s.is_empty())
+            {
+                candidates.insert(id.to_string(), obj.clone());
+            }
+        }
+    }
+    if let Some(reg_agents) = reg.get("agents").and_then(Value::as_object) {
+        for (id, val) in reg_agents {
+            if let Some(reg_obj) = val.as_object() {
+                let entry = candidates.entry(id.clone()).or_default();
+                for (k, v) in reg_obj {
+                    entry.insert(k.clone(), v.clone());
+                }
+            }
+        }
+    }
+
+    let has_god = candidates.iter().any(|(id, info)| {
+        id == "god" || info.get("isGod").and_then(Value::as_bool).unwrap_or(false)
+    });
+    if !onboarding_complete && !has_god {
+        return Vec::new();
+    }
+
+    let mut ordered_ids: Vec<String> = candidates.keys().cloned().collect();
+    ordered_ids.sort_by_key(|id| {
+        let is_god = id == "god"
+            || candidates
+                .get(id)
+                .and_then(|m| m.get("isGod"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+        (!is_god, id.clone())
+    });
+
+    let mut woken = Vec::new();
+    for id in ordered_ids {
+        let Some(info) = candidates.get(&id) else {
+            continue;
+        };
+        let is_god = id == "god"
+            || info.get("isGod").and_then(Value::as_bool).unwrap_or(false);
+        let is_temp = info.get("isTemp").and_then(Value::as_bool).unwrap_or(false)
+            || id.starts_with("temp-")
+            || id.starts_with("worker-");
+        let archived = info.get("archived").and_then(Value::as_bool).unwrap_or(false);
+        let on_hold = info.get("onHold").and_then(Value::as_bool).unwrap_or(false);
+        let sleeping = info.get("sleeping").and_then(Value::as_bool).unwrap_or(false);
+        let manual_wake = info
+            .get("manualWakeOnly")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+            || info
+                .get("sleepLocked")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+        let auto_start = info
+            .get("autoStart")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if is_temp || archived || on_hold || manual_wake {
+            continue;
+        }
+        if !is_god && (!auto_start || sleeping) {
+            continue;
+        }
+        if state.pty.info(&format!("pty-{id}")).is_some() {
+            continue;
+        }
+        if wake_agent_pty_with(state, &id, info, cmd_override.clone()) {
+            woken.push(id);
+        }
+    }
+    if !woken.is_empty() {
+        crate::hive_bootstrap::sync_fleet_json(state);
+    }
+    woken
+}
+
+pub(crate) fn wake_agent_pty_with(
+    state: &AppState,
+    agent_id: &str,
+    info: &Map<String, Value>,
+    cmd_override: Option<(String, Vec<String>)>,
+) -> bool {
     let pty_id = format!("pty-{agent_id}");
     if state.pty.info(&pty_id).is_some() {
         return true;
@@ -262,7 +440,7 @@ pub(crate) fn wake_agent_pty(state: &AppState, agent_id: &str, info: &Map<String
         .unwrap_or(agent_id)
         .to_string();
     let role = info.get("role").and_then(|v| v.as_str());
-    let (cmd_bin, cmd_args) = provider_default_command(&provider, model);
+    let (cmd_bin, cmd_args) = cmd_override.unwrap_or_else(|| provider_default_command(&provider, model));
     let cmd_str = if cmd_args.is_empty() {
         cmd_bin.clone()
     } else {
@@ -325,24 +503,15 @@ pub(crate) fn wake_agent_pty(state: &AppState, agent_id: &str, info: &Map<String
         }),
     );
     if let Some(s) = seed {
-        let st_clone = state.clone();
-        let aid = agent_id.to_string();
-        let prov = provider;
-        let epoch = state.reset_epoch.load(std::sync::atomic::Ordering::SeqCst);
-        tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(2000)).await;
-            let Ok(_maintenance) = st_clone.maintenance.try_read() else {
-                return;
-            };
-            if st_clone
-                .reset_epoch
-                .load(std::sync::atomic::Ordering::SeqCst)
-                != epoch
-            {
-                return;
-            }
-            deliver_or_enqueue(&st_clone, &aid, s, Some(&prov));
-        });
+        deliver_or_enqueue_opts(
+            state,
+            agent_id,
+            s,
+            Some(&provider),
+            false,
+            true,
+            "wake-seed",
+        );
     }
     true
 }
@@ -405,32 +574,45 @@ async fn hive_wake(State(state): State<AppState>, Json(req): Json<WakeReq>) -> J
         return Json(serde_json::json!({ "ok": false, "skipped": "archived" }));
     }
 
-    if !was_live
+    let _woke_pty = if !was_live
         && let Some(ref info) = agent_info
     {
-        wake_agent_pty(&state, &req.agent_id, info);
-    }
+        wake_agent_pty(&state, &req.agent_id, info)
+    } else {
+        false
+    };
 
-    // When called by a connected UI (`enqueueMessage` calls `wakeAgent` unconditionally),
-    // do NOT echo `hive:enqueue` back over WebSocket or it triggers an enqueue<->wake loop.
-    // Headless mode (no WS listeners) still wakes unread inbox directly via submitter.
-    if state.events_tx.receiver_count() == 0 {
-        let inbox = state.hive.lock().inbox(&req.agent_id);
-        if !inbox.is_empty() {
-            let p = state
-                .harness_home()
-                .map(|h| h.join("hive/agents").join(&req.agent_id).join("inbox"))
-                .map(|d| d.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let text = format!(
-                "You have {} unread hive message(s) in {}. Please read, act on them, and move processed files to inbox/.done.",
-                inbox.len(),
-                p
-            );
-            deliver_or_enqueue(&state, &req.agent_id, text, None);
-        }
+    // Unconditionally enqueue unread inbox wake into the SQLite DeliveryActor queue
+    // without echoing `hive:enqueue` back over WebSocket (prevents client queue loops).
+    let inbox = state.hive.lock().inbox(&req.agent_id);
+    if !inbox.is_empty() {
+        let p = state
+            .harness_home()
+            .map(|h| h.join("hive/agents").join(&req.agent_id).join("inbox"))
+            .map(|d| d.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let text = format!(
+            "You have {} unread hive message(s) in {}. Please read, act on them, and move processed files to inbox/.done.",
+            inbox.len(),
+            p
+        );
+        let _ = state.delivery.enqueue_and_notify(
+            &state,
+            EnqueueRequest {
+                agent_id: req.agent_id.clone(),
+                kind: QueueItemKind::InboxWake,
+                priority: None,
+                text,
+                source: "hive-wake".to_string(),
+                provider_hint: None,
+                precondition: Some("inbox-nonempty".to_string()),
+                dedupe_key: Some(format!("inbox:{}", req.agent_id)),
+                meta_json: None,
+                now_ms: now_ms() as i64,
+            },
+        );
     }
-    crate::hive_bootstrap::sync_fleet_json(&state);
+    state.fleet_sync.notify_dirty(&state, false);
     Json(serde_json::json!({ "ok": true }))
 }
 
@@ -625,6 +807,177 @@ async fn hire_request_done(
     Json(serde_json::json!({ "ok": true }))
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QueuesQuery {
+    agent_id: Option<String>,
+    include_terminal: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentMessageReq {
+    text: String,
+    kind: Option<String>,
+    front: Option<bool>,
+    now: Option<bool>,
+    dedupe_key: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QueueEditReq {
+    text: String,
+}
+
+async fn list_queues(
+    State(state): State<AppState>,
+    Query(q): Query<QueuesQuery>,
+) -> Json<Value> {
+    let items = state
+        .db
+        .lock()
+        .list_outbound(q.agent_id.as_deref(), q.include_terminal.unwrap_or(false))
+        .unwrap_or_default();
+    let mut by_agent: Map<String, Value> = Map::new();
+    for item in &items {
+        let entry = by_agent
+            .entry(item.agent_id.clone())
+            .or_insert_with(|| Value::Array(Vec::new()));
+        if let Some(arr) = entry.as_array_mut()
+            && let Ok(val) = serde_json::to_value(item)
+        {
+            arr.push(val);
+        }
+    }
+    Json(serde_json::json!({
+        "ok": true,
+        "items": items,
+        "queues": Value::Object(by_agent),
+    }))
+}
+
+async fn agent_queue(Path(id): Path<String>, State(state): State<AppState>) -> Json<Value> {
+    let db = state.db.lock();
+    let items = db.list_outbound(Some(&id), false).unwrap_or_default();
+    let receipts = db.list_sent_receipts(&id, 50).unwrap_or_default();
+    Json(serde_json::json!({
+        "ok": true,
+        "agentId": id,
+        "items": items,
+        "receipts": receipts,
+    }))
+}
+
+async fn enqueue_agent_message(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    Json(req): Json<AgentMessageReq>,
+) -> axum::response::Response {
+    if req.text.trim().is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": "empty message" })),
+        )
+            .into_response();
+    }
+    let kind = req
+        .kind
+        .as_deref()
+        .map(QueueItemKind::parse)
+        .unwrap_or(QueueItemKind::Human);
+    let urgent = req.now.unwrap_or(false) || req.front.unwrap_or(false);
+    let source = if req.now.unwrap_or(false) {
+        "human-now"
+    } else {
+        "human"
+    };
+    let priority = if urgent { Some(0) } else { None };
+    match state.delivery.enqueue_and_notify(
+        &state,
+        EnqueueRequest {
+            agent_id: id,
+            kind,
+            priority,
+            text: req.text,
+            source: source.to_string(),
+            provider_hint: None,
+            precondition: None,
+            dedupe_key: req.dedupe_key,
+            meta_json: None,
+            now_ms: now_ms() as i64,
+        },
+    ) {
+        Ok(item) => Json(serde_json::json!({ "ok": true, "item": item })).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+fn find_queue_agent_id(state: &AppState, queue_id: &str) -> Option<String> {
+    state
+        .db
+        .lock()
+        .list_outbound(None, true)
+        .ok()?
+        .into_iter()
+        .find(|i| i.id == queue_id)
+        .map(|i| i.agent_id)
+}
+
+async fn queue_send_now(Path(id): Path<String>, State(state): State<AppState>) -> Json<Value> {
+    let agent_id = find_queue_agent_id(&state, &id);
+    let ok = state
+        .db
+        .lock()
+        .promote_outbound_now(&id, now_ms() as i64)
+        .unwrap_or(false);
+    if ok && let Some(ref aid) = agent_id {
+        state.emit(
+            "queue:changed",
+            serde_json::json!({ "agentId": aid, "itemId": id }),
+        );
+        state.delivery.notify(&state, aid);
+    }
+    Json(serde_json::json!({ "ok": ok }))
+}
+
+async fn queue_edit(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    Json(req): Json<QueueEditReq>,
+) -> Json<Value> {
+    let agent_id = find_queue_agent_id(&state, &id);
+    let ok = state
+        .db
+        .lock()
+        .update_outbound_text(&id, &req.text, now_ms() as i64)
+        .unwrap_or(false);
+    if ok && let Some(ref aid) = agent_id {
+        state.emit(
+            "queue:changed",
+            serde_json::json!({ "agentId": aid, "itemId": id }),
+        );
+        state.delivery.notify(&state, aid);
+    }
+    Json(serde_json::json!({ "ok": ok }))
+}
+
+async fn queue_cancel(Path(id): Path<String>, State(state): State<AppState>) -> Json<Value> {
+    let agent_id = find_queue_agent_id(&state, &id);
+    let ok = state.db.lock().cancel_outbound(&id).unwrap_or(false);
+    if ok && let Some(ref aid) = agent_id {
+        state.emit(
+            "queue:changed",
+            serde_json::json!({ "agentId": aid, "cancelledId": id }),
+        );
+    }
+    Json(serde_json::json!({ "ok": ok }))
+}
+
 /// Routes handling PTY wake delivery, switch-clear gates, screen tail reading, and hire runner callbacks.
 pub(crate) fn hive_delivery_router() -> Router<AppState> {
     Router::new()
@@ -638,4 +991,141 @@ pub(crate) fn hive_delivery_router() -> Router<AppState> {
         .route("/api/v1/pty/screen-lines", post(pty_screen_lines))
         .route("/api/v1/hive/hire-runner-ready", post(hire_runner_ready))
         .route("/api/v1/hive/hire-done", post(hire_request_done))
+        .route("/api/v1/queues", get(list_queues))
+        .route("/api/v1/agents/{id}/queue", get(agent_queue))
+        .route("/api/v1/agents/{id}/messages", post(enqueue_agent_message))
+        .route("/api/v1/queues/{id}/send-now", post(queue_send_now))
+        .route("/api/v1/queues/{id}", patch(queue_edit).delete(queue_cancel))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn wake_agent_pty_with_emits_front_seed_synchronously_and_spawns_pty() {
+        let root = std::env::temp_dir().join(format!("md-wake-unit-{}", uuid::Uuid::new_v4()));
+        let ws = root.join("workspace");
+        std::fs::create_dir_all(&ws).unwrap();
+        let state = AppState::test_in(&root);
+        state
+            .config
+            .lock()
+            .update(serde_json::json!({ "harnessHome": root }))
+            .unwrap();
+        let mut rx = state.events_tx.subscribe();
+
+        let mut info = Map::new();
+        info.insert("name".into(), serde_json::json!("Designer"));
+        info.insert("cwd".into(), serde_json::json!(ws.to_string_lossy().into_owned()));
+        info.insert("provider".into(), serde_json::json!("opencode"));
+        info.insert("role".into(), serde_json::json!("Designer"));
+
+        let woke = wake_agent_pty_with(
+            &state,
+            "designer",
+            &info,
+            Some(("/bin/sh".into(), vec!["-c".into(), "sleep 2".into()])),
+        );
+        assert!(woke, "wake_agent_pty_with should succeed for opencode");
+        assert!(state.pty.info("pty-designer").is_some());
+
+        let mut found_front_seed = false;
+        while let Ok(ev) = rx.try_recv() {
+            if ev.channel == "hive:enqueue"
+                && ev.payload["targetId"] == "designer"
+                && ev.payload["front"] == true
+                && ev.payload["text"]
+                    .as_str()
+                    .is_some_and(|t| t.contains("[HIVE BOOTSTRAP]"))
+            {
+                found_front_seed = true;
+                break;
+            }
+        }
+        assert!(
+            found_front_seed,
+            "wake_agent_pty must synchronously emit front-prioritized [HIVE BOOTSTRAP] enqueue"
+        );
+
+        state.pty.kill_all();
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[tokio::test]
+    async fn reconcile_floor_boot_boots_god_headlessly_and_skips_manual_or_held() {
+        let root = std::env::temp_dir().join(format!("md-boot-god-{}", uuid::Uuid::new_v4()));
+        let ws = root.join("workspace");
+        std::fs::create_dir_all(&ws).unwrap();
+        let state = AppState::test_in(&root);
+        state
+            .config
+            .lock()
+            .update(serde_json::json!({
+                "harnessHome": root,
+                "onboardingComplete": true
+            }))
+            .unwrap();
+
+        let snap = md_hive::roster::RosterSnapshot {
+            version: 1,
+            saved_at: None,
+            agents: vec![serde_json::json!({
+                "id": "god",
+                "name": "Michael",
+                "isGod": true,
+                "provider": "opencode",
+                "cwd": ws.to_string_lossy().into_owned(),
+                "sleeping": true,
+                "stopped": true
+            })],
+            archived: vec![],
+            restorable: vec![],
+            queues: std::collections::HashMap::new(),
+            selected_id: None,
+        };
+        assert!(state.roster.lock().write(Some(&root), &snap).ok);
+
+        let woken = reconcile_floor_boot_with(
+            &state,
+            Some(("/bin/sh".into(), vec!["-c".into(), "sleep 2".into()])),
+        );
+        assert_eq!(woken, vec!["god".to_string()]);
+        assert!(state.pty.info("pty-god").is_some(), "god PTY must boot headlessly on startup");
+
+        // Second reconcile while god is already live is idempotent.
+        let woken_again = reconcile_floor_boot_with(
+            &state,
+            Some(("/bin/sh".into(), vec!["-c".into(), "sleep 2".into()])),
+        );
+        assert!(woken_again.is_empty());
+
+        // When god has manualWakeOnly=true and is stopped, reconcile does not force-wake.
+        state.pty.kill_all();
+        let snap_manual = md_hive::roster::RosterSnapshot {
+            agents: vec![serde_json::json!({
+                "id": "god",
+                "name": "Michael",
+                "isGod": true,
+                "provider": "opencode",
+                "cwd": ws.to_string_lossy().into_owned(),
+                "manualWakeOnly": true
+            })],
+            ..snap
+        };
+        assert!(state.roster.lock().write(Some(&root), &snap_manual).ok);
+        {
+            let mut hive = state.hive.lock();
+            hive.set_home(Some(root.clone()));
+            let _ = hive.sync_roster(&snap_manual.agents, &snap_manual.archived);
+        }
+        let woken_manual = reconcile_floor_boot_with(
+            &state,
+            Some(("/bin/sh".into(), vec!["-c".into(), "sleep 2".into()])),
+        );
+        assert!(woken_manual.is_empty());
+
+        state.pty.kill_all();
+        std::fs::remove_dir_all(&root).ok();
+    }
 }

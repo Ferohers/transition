@@ -500,11 +500,20 @@ pub async fn run_server() -> anyhow::Result<()> {
         Err(std::env::VarError::NotPresent) => Ipv4Addr::LOCALHOST.into(),
         Err(err) => return Err(err).context("read MD_BIND_ADDR"),
     };
-    let trusted_origin = match std::env::var("MD_TRUSTED_ORIGIN") {
+    let mut trusted_origin = match std::env::var("MD_TRUSTED_ORIGIN") {
         Ok(raw) if !raw.is_empty() => Some(raw.parse::<security::TrustedOrigin>()?),
         Ok(_) | Err(std::env::VarError::NotPresent) => None,
         Err(err) => return Err(err).context("read MD_TRUSTED_ORIGIN"),
     };
+    match std::env::var("MD_TRUSTED_SHARE_PROXY_IP") {
+        Ok(raw) if !raw.is_empty() => {
+            let ip: IpAddr = raw.parse().context("MD_TRUSTED_SHARE_PROXY_IP must be an IP address")?;
+            trusted_origin.as_mut().context("MD_TRUSTED_SHARE_PROXY_IP requires MD_TRUSTED_ORIGIN")?
+                .share_proxy_ip = Some(ip.to_canonical());
+        }
+        Ok(_) | Err(std::env::VarError::NotPresent) => {}
+        Err(err) => return Err(err).context("read MD_TRUSTED_SHARE_PROXY_IP"),
+    }
     let data_dir = default_data_dir();
     let mounted_home = std::env::var_os("MD_MOUNTED_HOME")
         .map(|path| std::fs::canonicalize(PathBuf::from(path)))
@@ -621,7 +630,8 @@ pub async fn run_server() -> anyhow::Result<()> {
     let addr = SocketAddr::new(bind_ip, port);
     tracing::info!("listening on http://{addr}");
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    axum::serve(listener, build_router_with_origin(state, trusted_origin))
+    let service = build_router_with_origin(state, trusted_origin).into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, service)
         .with_graceful_shutdown(shutdown_signal(shutdown_pty, browser_data_dir))
         .await?;
     Ok(())

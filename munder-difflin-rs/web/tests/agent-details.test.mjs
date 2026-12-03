@@ -11,6 +11,20 @@ function bundledFunction(name) {
   return bundle.slice(start, bundle.indexOf('\n}', start) + 2);
 }
 
+test('the theme editor can read its model snapshot before and after discovery', () => {
+  let live = false;
+  const models = [{ id: 'fixture-model' }];
+  const snapshot = runInNewContext(`(${bundledFunction('workbenchCodexModels')})`, {
+    hasLiveModelCatalog: () => live,
+    catalogProviders: () => ({ codex: models }),
+  });
+
+  assert.equal(snapshot(), null);
+  live = true;
+  assert.equal(snapshot(), models);
+  assert.equal(snapshot(), models);
+});
+
 test('the Engine editor and tool controls have distinct sibling keys for the same agent', () => {
   const panel = bundledFunction('DetailsPanel');
   function keyFor(component) {

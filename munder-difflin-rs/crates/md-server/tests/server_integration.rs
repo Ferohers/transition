@@ -154,6 +154,27 @@ async fn skill_history_records_only_provider_reports_and_keeps_recent_calls() {
     assert_eq!(history[0]["toolUseId"], "call_21");
     assert_eq!(history[19]["toolUseId"], "call_2");
     assert!(read_history("designer").await.is_empty());
+    let office_skill = root.join("hive/agents/designer/agy-skill-workspace/.agents/skills/hallmark/SKILL.md");
+    std::fs::create_dir_all(office_skill.parent().unwrap()).unwrap();
+    std::fs::write(&office_skill, "fixture skill").unwrap();
+    let agy_report = serde_json::json!({
+        "hookEventName": "PostToolUse", "conversationId": "agy-session",
+        "error": "", "result": "fixture skill", "agent_id": "researcher",
+        "toolCall": { "name": "read_file", "id": "call_agy", "args": { "Path": office_skill } },
+    });
+    for _ in 0..2 {
+        let response = app.clone().oneshot(
+            Request::post("/hook/designer?format=agy")
+                .header("content-type", "application/json")
+                .header("authorization", auth)
+                .body(Body::from(agy_report.to_string())).unwrap(),
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    let agy_history = read_history("designer").await;
+    assert_eq!(agy_history.len(), 1);
+    assert_eq!(agy_history[0]["skillId"], "hallmark");
+    assert_eq!(read_history("researcher").await[0]["skillId"], "signup");
     assert_eq!(
         app.oneshot(
             Request::get("/api/v1/agents/missing/skill-history")
@@ -466,6 +487,137 @@ async fn health_config_roster_history_pty_and_hooks_work() {
 }
 
 #[tokio::test]
+async fn broker_reuses_a_connection_without_reusing_credentials() {
+    use axum::extract::ConnectInfo;
+    use axum::http::{HeaderMap, header};
+    use md_integrations::secrets::{BrokerForwardRequest, IntegrationBroker, IntegrationRecord};
+    use std::net::SocketAddr;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let upstream = axum::Router::new().route("/record", axum::routing::get(
+        |ConnectInfo(remote): ConnectInfo<SocketAddr>, headers: HeaderMap| async move {
+            format!("{} {}", remote.port(), headers[header::AUTHORIZATION].to_str().unwrap())
+        },
+    ));
+    let server = tokio::spawn(async move {
+        axum::serve(listener, upstream.into_make_service_with_connect_info::<SocketAddr>()).await.unwrap();
+    });
+    let record: IntegrationRecord = serde_json::from_value(serde_json::json!({
+        "id": "pool-fixture", "baseUrl": format!("http://{address}"), "authType": "bearer",
+    })).unwrap();
+    let mut ports = Vec::new();
+    for secret in ["test-token-one", "test-token-two"] {
+        let response = IntegrationBroker::forward_call(&record, Some(secret), BrokerForwardRequest {
+            method: "GET".into(), path: "record".into(), query: None,
+            headers: vec![("authorization".into(), "untrusted request header".into())], body: Vec::new(),
+        }).await.unwrap();
+        assert_eq!(response.status, 200);
+        let body = String::from_utf8(response.body).unwrap();
+        let (port, value) = body.split_once(' ').unwrap();
+        assert_eq!(value, format!("Bearer {secret}"));
+        ports.push(port.to_owned());
+    }
+    assert_eq!(ports[0], ports[1]);
+    server.abort();
+}
+
+#[tokio::test]
+async fn share_form_and_raw_download_share_a_password_attempt_limit() {
+    use axum::{extract::ConnectInfo, http::header};
+    use md_integrations::file_share::SharedUpload;
+    use std::net::SocketAddr;
+
+    let dir = std::env::temp_dir().join(format!("md-share-retry-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("fixture.txt");
+    std::fs::write(&path, "fixture").unwrap();
+    let state = test_state(&dir);
+    let id = state.file_share.lock().create_upload(SharedUpload(path), "fixture.txt".into(), 7, "VALID").unwrap().id;
+    let app = build_router(state);
+    let request = |peer: &str| Request::builder().uri(format!("/share/{id}"))
+        .extension(ConnectInfo(peer.parse::<SocketAddr>().unwrap()));
+    let source = "192.0.2.21:1234";
+
+    for _ in 0..6 {
+        let response = app.clone().oneshot(request(source).header(header::ACCEPT, "text/html")
+            .body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    for _ in 0..5 {
+        let response = app.clone().oneshot(request(source).header("x-md-share-password", "wrong")
+            .body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+    let blocked = app.clone().oneshot(request(source).method("POST")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from("password=VALID")).unwrap()).await.unwrap();
+    assert_eq!(blocked.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(blocked.headers()[header::CACHE_CONTROL], "no-store");
+    let wait = blocked.headers()[header::RETRY_AFTER].to_str().unwrap().parse::<u8>().unwrap();
+    assert!((1..=30).contains(&wait));
+    let body = axum::body::to_bytes(blocked.into_body(), 32 * 1024).await.unwrap();
+    assert!(String::from_utf8_lossy(&body).contains("Too many password attempts"));
+    let different_source = app.oneshot(request("192.0.2.22:1234").header("x-md-share-password", "VALID")
+        .body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(different_source.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(different_source.into_body(), 1024).await.unwrap();
+    assert_eq!(body.as_ref(), b"fixture");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn workspace_file_policy_is_scoped_and_keeps_application_state_private() {
+    let base = std::env::temp_dir().join(format!("md-fs-scope-{}", uuid::Uuid::new_v4()));
+    let mount = base.join("mount");
+    let floor = mount.join("floor");
+    let sibling = mount.join("other-floor");
+    let private = floor.join("state");
+    let project = floor.join("hive/projects/design");
+    let worktree = floor.join("worktrees/designer");
+    let registered = mount.join("registered");
+    let outside = base.join("worktrees/outside");
+    for path in [&private, &project, &worktree, &registered, &sibling, &outside] {
+        std::fs::create_dir_all(path).unwrap();
+        std::fs::write(path.join("notes.txt"), "scope-fixture").unwrap();
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, floor.join("outside-link")).unwrap();
+
+    let mut state = test_state(&private);
+    state.mounted_home = Some(mount.canonicalize().unwrap());
+    state.config.lock().update(serde_json::json!({
+        "harnessHome": floor, "registeredRepos": [registered, outside],
+    })).unwrap();
+    let app = build_router(state);
+    let post = |route: &str, input: serde_json::Value| {
+        app.clone().oneshot(Request::post(format!("/api/v1/fs/{route}"))
+            .header("content-type", "application/json")
+            .body(Body::from(input.to_string())).unwrap())
+    };
+    let read = |root: &std::path::Path, rel: &str| post("read", serde_json::json!({ "root": root, "rel": rel }));
+    for root in [&project, &worktree, &registered] {
+        assert_eq!(read(root, "notes.txt").await.unwrap().status(), StatusCode::OK);
+    }
+    for root in [&private, &outside, &sibling] {
+        assert_eq!(read(root, "notes.txt").await.unwrap().status(), StatusCode::FORBIDDEN);
+    }
+    assert_eq!(read(&floor, "state/notes.txt").await.unwrap().status(), StatusCode::FORBIDDEN);
+    assert_eq!(read(&floor, "../other-floor/notes.txt").await.unwrap().status(), StatusCode::FORBIDDEN);
+    #[cfg(unix)]
+    assert_eq!(read(&floor, "outside-link/notes.txt").await.unwrap().status(), StatusCode::FORBIDDEN);
+    assert_eq!(post("write", serde_json::json!({ "root": floor, "rel": "state/notes.txt", "content": "edited" })).await.unwrap().status(), StatusCode::FORBIDDEN);
+    assert_eq!(post("rename", serde_json::json!({ "root": floor, "from": "state", "to": "moved" })).await.unwrap().status(), StatusCode::FORBIDDEN);
+    assert_eq!(std::fs::read_to_string(private.join("notes.txt")).unwrap(), "scope-fixture");
+    let result = post("search", serde_json::json!({ "root": floor, "query": "scope-fixture" })).await.unwrap();
+    let result: serde_json::Value = serde_json::from_slice(&axum::body::to_bytes(result.into_body(), 32_768).await.unwrap()).unwrap();
+    let hits = result["hits"].as_array().unwrap();
+    assert!(hits.iter().any(|hit| hit["rel"] == "hive/projects/design/notes.txt"));
+    assert!(hits.iter().all(|hit| !hit["rel"].as_str().unwrap().starts_with("state/")));
+    std::fs::remove_dir_all(base).unwrap();
+}
+
+#[tokio::test]
 async fn fs_git_and_ide_routes_work() {
     let dir = std::env::temp_dir().join(format!(
         "md-srv-fs-{}",
@@ -475,7 +627,11 @@ async fn fs_git_and_ide_routes_work() {
             .as_nanos()
     ));
     std::fs::create_dir_all(&dir).unwrap();
-    let app = build_router(test_state(&dir));
+    let floor = dir.join("floor");
+    std::fs::create_dir_all(&floor).unwrap();
+    let state = test_state(&dir.join("state"));
+    state.config.lock().update(serde_json::json!({ "harnessHome": floor })).unwrap();
+    let app = build_router(state);
 
     let create_res = app
         .clone()
@@ -486,7 +642,7 @@ async fn fs_git_and_ide_routes_work() {
                 .header("content-type", "application/json")
                 .body(Body::from(
                     serde_json::json!({
-                        "root": dir.to_string_lossy(),
+                        "root": floor.to_string_lossy(),
                         "rel": "hello.txt"
                     })
                     .to_string(),
@@ -506,7 +662,7 @@ async fn fs_git_and_ide_routes_work() {
                 .header("content-type", "application/json")
                 .body(Body::from(
                     serde_json::json!({
-                        "root": dir.to_string_lossy(),
+                        "root": floor.to_string_lossy(),
                         "rel": "hello.txt",
                         "content": "phase-4-ok"
                     })
@@ -527,7 +683,7 @@ async fn fs_git_and_ide_routes_work() {
                 .header("content-type", "application/json")
                 .body(Body::from(
                     serde_json::json!({
-                        "root": dir.to_string_lossy(),
+                        "root": floor.to_string_lossy(),
                         "rel": "hello.txt"
                     })
                     .to_string(),
@@ -828,6 +984,20 @@ async fn integrations_webhooks_share_and_realtime_work() {
         .unwrap();
     let share_json: serde_json::Value = serde_json::from_slice(&share_bytes).unwrap();
     let share_id = share_json["share"]["id"].as_str().unwrap();
+    for endpoint in ["/api/v1/share/for-path", "/api/v1/share"] {
+        let response = app.clone().oneshot(
+            Request::builder().method("POST").uri(endpoint)
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "root": dir.to_string_lossy(),
+                    "rel": "hive/projects/report.txt",
+                }).to_string())).unwrap(),
+        ).await.unwrap();
+        let result: serde_json::Value =
+            serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 8192).await.unwrap()).unwrap();
+        assert_eq!(result["share"]["id"], share_id);
+        assert!(result.get("password").is_none());
+    }
     let bad_pass = app
         .clone()
         .oneshot(
@@ -1274,7 +1444,7 @@ async fn fixes_regression_suite_works() {
 async fn agent_file_templates_and_extended_endpoints_work() {
     let dir = std::env::temp_dir().join(format!("md-server-ext-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
-    let state = test_state(&dir);
+    let state = test_state(&dir.join(".office-state"));
     state.config.lock().update(serde_json::json!({
         "harnessHome": dir.to_string_lossy().into_owned(),
         "registeredRepos": [dir.to_string_lossy().into_owned()]
@@ -4885,9 +5055,10 @@ for line in sys.stdin:
         &std::fs::read(skill_workspace.join(".agents/skills.json")).unwrap(),
     )
     .unwrap();
-    let bundled_role_skills = manifest["entries"][0]["path"].as_str().unwrap();
-    assert!(std::path::Path::new(bundled_role_skills).join("customer-research/SKILL.md").is_file());
-    assert!(std::path::Path::new(bundled_role_skills).join("signup/SKILL.md").is_file());
+    assert_eq!(manifest["exclude"], serde_json::json!([]));
+    let shared_skills = skill_workspace.join(".agents/skills");
+    assert!(shared_skills.join("customer-research/SKILL.md").is_file());
+    assert!(shared_skills.join("signup/SKILL.md").is_file());
     assert!(agy_opts.args.contains(&format!(
         "--add-dir={}",
         skill_workspace.canonicalize().unwrap().display(),

@@ -15,6 +15,8 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::Duration;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -416,6 +418,13 @@ pub struct IntegrationBroker {
     tokens: HashMap<String, BrokerCapability>,
 }
 
+fn broker_http_client() -> Result<&'static reqwest::Client, &'static reqwest::Error> {
+    static CLIENT: OnceLock<Result<reqwest::Client, reqwest::Error>> = OnceLock::new();
+    CLIENT.get_or_init(|| reqwest::Client::builder()
+        .pool_max_idle_per_host(8)
+        .build()).as_ref()
+}
+
 impl IntegrationBroker {
     pub fn new() -> Self {
         Self::default()
@@ -494,21 +503,18 @@ impl IntegrationBroker {
             Ok(u) => u,
             Err(e) => return serde_json::json!({ "ok": false, "error": e }),
         };
-        let client = match reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(12))
-            .build()
-        {
+        let client = match broker_http_client() {
             Ok(c) => c,
             Err(e) => return serde_json::json!({ "ok": false, "error": e.to_string() }),
         };
-        let builder = match apply_auth_to_request(&client, reqwest::Method::GET, record, url, secret)
+        let builder = match apply_auth_to_request(client, reqwest::Method::GET, record, url, secret)
         {
             Ok(b) => b,
             Err((status, msg)) => {
                 return serde_json::json!({ "ok": false, "status": status, "error": msg });
             }
         };
-        match builder.send().await {
+        match builder.timeout(Duration::from_secs(12)).send().await {
             Ok(resp) => {
                 let status = resp.status().as_u16();
                 let ok = resp.status().is_success();
@@ -535,11 +541,9 @@ impl IntegrationBroker {
             .map_err(|_| (405, "unsupported method".to_string()))?;
         let url = resolve_upstream_url(&record.base_url, &req.path, req.query.as_deref())
             .map_err(|e| (400, e))?;
-        let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(25))
-            .build()
-            .map_err(|e| (500, e.to_string()))?;
-        let mut builder = apply_auth_to_request(&client, method, record, url, secret)?;
+        let client = broker_http_client().map_err(|e| (500, e.to_string()))?;
+        let mut builder = apply_auth_to_request(client, method, record, url, secret)?
+            .timeout(Duration::from_secs(25));
         for (k, v) in req.headers {
             let lower = k.to_ascii_lowercase();
             if matches!(

@@ -526,7 +526,10 @@ pub(crate) fn sync_agent_skills(
         sync_skills_from_roots(&dst, &auto_roots, &requested_roots, requested, off);
         if caps.id == "antigravity" {
             let bundled = role_skills_root.as_deref().filter(|_| !orchestrator);
-            md_providers::configure_antigravity_skill_workspace(agent_dir, &dst, bundled, off, args)?;
+            md_providers::configure_antigravity_skill_workspace(
+                agent_dir, &dst, bundled, off, args,
+                |source, destination| crate::routes_catalog_capabilities::skill_revision(source, Some(destination)).map(|_| ()),
+            )?;
         }
     }
     Ok(())
@@ -757,15 +760,11 @@ fn agy_hook_events_value() -> Value {
         } else {
             format!(r#"if [ -n "$MD_HOOK_URL" ] && [ -n "$MD_HOOK_TOKEN" ]; then {curl} >/dev/null || true; fi"#)
         };
-        let mut m = Map::new();
-        if let Some(pat) = matcher {
-            m.insert("matcher".to_string(), json!(pat));
+        let handler = json!({ "type": "command", "command": cmd, "timeout": 30 });
+        match matcher {
+            Some(pat) => json!({ "matcher": pat, "hooks": [handler] }),
+            None => handler,
         }
-        m.insert(
-            "hooks".to_string(),
-            json!([{ "type": "command", "command": cmd, "timeout": 30 }]),
-        );
-        Value::Object(m)
     };
     json!({
         "PreToolUse": [agy_hook_entry("PreToolUse", Some("*"))],
@@ -839,9 +838,14 @@ pub fn sanitize_stale_electron_hooks() {
 
     let agy_path = home.join(".gemini/config/hooks.json");
     if let Ok(raw) = fs::read_to_string(&agy_path)
-        && command_references_stale_electron(&raw)
         && let Ok(mut doc) = serde_json::from_str::<Value>(&raw)
         && let Some(obj) = doc.as_object_mut()
+        && let Some(office_hooks) = obj.get("munder-hive")
+        && (command_references_stale_electron(&office_hooks.to_string())
+            || ["PreInvocation", "PostInvocation", "Stop"].iter().any(|name| {
+                office_hooks[*name][0]["hooks"][0]["command"].as_str()
+                    .is_some_and(|command| command.contains("MD_HOOK_URL"))
+            }))
     {
         obj.insert("munder-hive".to_string(), agy_hook_events_value());
         if let Ok(text) = serde_json::to_string_pretty(&doc) {
@@ -1057,7 +1061,10 @@ mod tests {
     fn antigravity_skill_discovery_keeps_exclusions_private() {
         let tmp = crate::routes_backup::ScratchDir::new(&std::env::temp_dir(), "agy-skills").unwrap();
         let bundled = tmp.0.join("bundled");
-        fs::create_dir_all(&bundled).unwrap();
+        for name in ["customer-research", "signup"] {
+            fs::create_dir_all(bundled.join(name)).unwrap();
+            fs::write(bundled.join(name).join("SKILL.md"), "# Bundled").unwrap();
+        }
         let worker = tmp.0.join("worker");
         let private = worker.join(".agents/skills/customer-research");
         fs::create_dir_all(&private).unwrap();
@@ -1071,6 +1078,7 @@ mod tests {
                 Some(&bundled),
                 &disabled,
                 &mut args,
+                |source, destination| crate::routes_catalog_capabilities::skill_revision(source, Some(destination)).map(|_| ()),
             )
             .unwrap();
         }
@@ -1086,14 +1094,9 @@ mod tests {
             serde_json::from_slice(&fs::read(workspace.join(".agents/skills.json")).unwrap())
                 .unwrap();
         assert_eq!(manifest["exclude"], json!(["signup"]));
-        assert_eq!(
-            manifest["entries"][0]["exclude"],
-            json!(["customer-research", "signup"])
-        );
-        assert_eq!(
-            manifest["entries"][1]["path"],
-            json!(fs::canonicalize(private.parent().unwrap()).unwrap())
-        );
+        let visible = workspace.join(".agents/skills");
+        assert_eq!(fs::read_to_string(visible.join("customer-research/SKILL.md")).unwrap(), "# Pinned revision");
+        assert!(!visible.join("signup").exists());
 
         let other = tmp.0.join("other-worker");
         md_providers::configure_antigravity_skill_workspace(
@@ -1102,6 +1105,7 @@ mod tests {
             Some(&bundled),
             &HashSet::new(),
             &mut Vec::new(),
+            |source, destination| crate::routes_catalog_capabilities::skill_revision(source, Some(destination)).map(|_| ()),
         )
         .unwrap();
         let other_manifest: Value = serde_json::from_slice(
@@ -1109,10 +1113,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(other_manifest["exclude"], json!([]));
-        assert_eq!(
-            other_manifest["entries"][0]["path"],
-            json!(fs::canonicalize(&bundled).unwrap())
-        );
+        assert_eq!(fs::read_to_string(other.join("agy-skill-workspace/.agents/skills/signup/SKILL.md")).unwrap(), "# Bundled");
     }
 
     #[test]
@@ -1158,8 +1159,14 @@ mod tests {
         let hooks_doc: Value =
             serde_json::from_str(&fs::read_to_string(agents_dir.join("hooks.json")).unwrap())
                 .unwrap();
-        assert!(hooks_doc["munder-hive"]["PreToolUse"].is_array());
-        assert!(hooks_doc["munder-hive"]["Stop"].is_array());
+        let events = &hooks_doc["munder-hive"];
+        assert!(events["PreToolUse"][0]["hooks"][0]["command"].is_string());
+        assert!(events["PostToolUse"][0]["hooks"][0]["command"].is_string());
+        for name in ["PreInvocation", "PostInvocation", "Stop"] {
+            let handler = &events[name][0];
+            assert!(handler["command"].is_string(), "{name}");
+            assert!(handler.get("hooks").is_none(), "{name}");
+        }
         let _ = fs::remove_dir_all(&tmp);
     }
 }

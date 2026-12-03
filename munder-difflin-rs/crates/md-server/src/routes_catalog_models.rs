@@ -137,29 +137,31 @@ type OpenCodeModelCache = tokio::sync::Mutex<Option<(std::time::Instant, Vec<Val
 async fn opencode_model_list(refresh: bool) -> Option<Vec<Value>> {
     static CACHE: std::sync::OnceLock<OpenCodeModelCache> = std::sync::OnceLock::new();
     let cache = CACHE.get_or_init(|| tokio::sync::Mutex::new(None));
-    if !refresh {
-        let guard = cache.lock().await;
-        if let Some((fetched_at, list)) = guard.as_ref()
-            && fetched_at.elapsed() < std::time::Duration::from_secs(300)
-        {
-            return Some(list.clone());
+    let mut guard = cache.lock().await;
+    if !refresh && let Some((fetched_at, list)) = guard.as_ref()
+        && fetched_at.elapsed() < std::time::Duration::from_secs(300)
+    {
+        return Some(list.clone());
+    }
+    let result = async {
+        let opencode = md_pty::manager::resolve_command("opencode")?;
+        let mut command = tokio::process::Command::new(opencode);
+        command.args(["models", "--standalone"]).kill_on_drop(true);
+        let output = tokio::time::timeout(std::time::Duration::from_secs(5), command.output())
+            .await.ok()?.ok()?;
+        if !output.status.success() {
+            return None;
         }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let default_model = read_opencode_default_model();
+        opencode_picker_list(&stdout, default_model.as_deref())
+    }.await;
+    if let Some(list) = result {
+        *guard = Some((std::time::Instant::now(), list.clone()));
+        Some(list)
+    } else {
+        guard.as_ref().map(|(_, list)| list.clone())
     }
-    let opencode = md_pty::manager::resolve_command("opencode")?;
-    let mut command = tokio::process::Command::new(opencode);
-    command.arg("models").kill_on_drop(true);
-    let output = tokio::time::timeout(std::time::Duration::from_secs(5), command.output())
-        .await
-        .ok()?
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let default_model = read_opencode_default_model();
-    let list = opencode_picker_list(&stdout, default_model.as_deref())?;
-    *cache.lock().await = Some((std::time::Instant::now(), list.clone()));
-    Some(list)
 }
 
 async fn model_catalog(Query(q): Query<ModelCatalogQuery>) -> Json<Value> {

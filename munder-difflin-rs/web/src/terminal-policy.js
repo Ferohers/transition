@@ -360,7 +360,7 @@ export function cliMissingAction(state) {
 }
 
 export function isTerminalReport(data) {
-  return /^(?:\x1b\[(?:[?>=]?[0-9;:]*[cn]|[0-9]+;[0-9]+R|\?[0-9;]*u|[IO])|\x1b\](?:4|10|11);[^\x07]*(?:\x07|\x1b\\))$/.test(
+  return /^(?:\x1b\[(?:[?>=]?[0-9;:]*[cn]|[0-9]+;[0-9]+R|\?[0-9;]*u|[IO]|<\d+;\d+;\d+[mM]|\d+;\d+;\d+M|M[\s\S]{3})|\x1b\](?:4|10|11);[^\x07]*(?:\x07|\x1b\\))$/.test(
     data,
   );
 }

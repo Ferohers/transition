@@ -42,10 +42,14 @@ export function pruneLogs() {
 }
 
 export function getRoster() {
+  const bridge = globalThis.window?.cth;
+  if (bridge?.isWeb && bridge.getRoster) return bridge.getRoster();
   return jsonFetch('/api/v1/roster', { cache: 'no-store' });
 }
 
 export function getConfig() {
+  const bridge = globalThis.window?.cth;
+  if (bridge?.isWeb && bridge.getConfig) return bridge.getConfig();
   return jsonFetch('/api/v1/config', { cache: 'no-store' });
 }
 

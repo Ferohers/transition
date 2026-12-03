@@ -20,7 +20,7 @@ use md_hive::{
     manager::HiveManager,
     roster::{RosterSnapshot, RosterStore},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 #[derive(Debug, Deserialize)]
@@ -284,6 +284,10 @@ async fn floor_switch(
 }
 
 async fn app_info(State(state): State<AppState>) -> Json<serde_json::Value> {
+    Json(app_info_value(&state))
+}
+
+fn app_info_value(state: &AppState) -> serde_json::Value {
     let mut val = serde_json::to_value(AppInfo::default()).unwrap_or_else(|_| serde_json::json!({}));
     if let Some(obj) = val.as_object_mut() {
         obj.insert(
@@ -291,7 +295,24 @@ async fn app_info(State(state): State<AppState>) -> Json<serde_json::Value> {
             serde_json::json!(state.reset_epoch.load(std::sync::atomic::Ordering::SeqCst)),
         );
     }
-    Json(val)
+    val
+}
+
+#[derive(Serialize)]
+struct StartupSnapshot {
+    info: serde_json::Value,
+    config: HarnessConfig,
+    roster: Option<RosterSnapshot>,
+}
+
+async fn startup_snapshot(State(state): State<AppState>) -> impl IntoResponse {
+    let config = with_merged_context_trigger(state.config.lock().read());
+    let home = config.harness_home.as_deref().map(std::path::Path::new);
+    let roster = state.roster.lock().read(home);
+    (
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(StartupSnapshot { info: app_info_value(&state), config, roster }),
+    )
 }
 
 async fn floor_box(Query(q): Query<FloorBoxQuery>) -> Json<HomeBox> {
@@ -522,6 +543,7 @@ pub(crate) fn core_router() -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
         .route("/api/v1/info", get(app_info))
+        .route("/api/v1/startup", get(startup_snapshot))
         .route("/api/v1/floor/box", get(floor_box))
         .route("/api/v1/floor/switch", post(floor_switch))
         .route("/api/v1/reset", post(reset_all))

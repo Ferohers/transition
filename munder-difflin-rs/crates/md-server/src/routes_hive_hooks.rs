@@ -113,6 +113,10 @@ async fn handle_hook(
         return Ok(Json(serde_json::json!({ "ok": true })));
     }
 
+    if query.format.as_deref() == Some("agy") {
+        crate::routes_skill_history::record_agy_hook(&state, &agent_id, &payload);
+    }
+
     normalize_hook_payload(&mut payload, query.event.as_deref());
     let eff_agent_id = payload
         .get("agent_id")

@@ -1,6 +1,6 @@
 //! Per-office environment & filesystem isolation plans grounded in verified CLI rules.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::{fs, io};
 use std::path::{Path, PathBuf};
 
@@ -128,47 +128,81 @@ pub fn plan_antigravity_isolation(harness_home: &Path, agent_id: &str) -> Isolat
     }
 }
 
-/// Expose Office skills through an agent-specific discovery manifest. The
-/// extra workspace contains only that manifest, separate from project files.
+/// Expose Office skills through Agy's standard workspace skill layout.
+/// Agy 1.5.22 discovers regular skill files in an additional workspace,
+/// while manifest entries and symlinks there can be skipped by the CLI.
 pub fn configure_antigravity_skill_workspace(
     agent_dir: &Path,
     private_skills: &Path,
     bundled_role_skills: Option<&Path>,
     disabled: &HashSet<String>,
     args: &mut Vec<String>,
+    copy_tree: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<()> {
+    static SYNC: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = SYNC.lock().map_err(|_| io::Error::other("Agy skill sync lock failed"))?;
     let workspace = agent_dir.join("agy-skill-workspace");
     let manifest_dir = workspace.join(".agents");
     fs::create_dir_all(&manifest_dir)?;
 
-    let mut entries = Vec::new();
-    if let Some(bundled) = bundled_role_skills {
-        // Resolve overlaps here so provider workspace ordering cannot hide a
-        // private pinned revision behind the bundled fallback.
-        let mut excluded: BTreeSet<_> = disabled.iter().cloned().collect();
-        if private_skills.is_dir() {
-            for item in fs::read_dir(private_skills)? {
-                let item = item?;
-                if item.path().join("SKILL.md").is_file() {
-                    excluded.insert(item.file_name().to_string_lossy().into_owned());
-                }
+    let mut skills = BTreeMap::new();
+    for root in bundled_role_skills.into_iter().chain(std::iter::once(private_skills)) {
+        if !root.is_dir() {
+            continue;
+        }
+        for entry in fs::read_dir(root)? {
+            let entry = entry?;
+            let Some(name) = entry.file_name().into_string().ok() else { continue; };
+            if md_core::repo_fs::is_safe_id(&name) && !disabled.contains(&name)
+                && entry.file_type()?.is_dir() && entry.path().join("SKILL.md").is_file()
+            {
+                skills.insert(name, entry.path());
             }
         }
-        entries.push(serde_json::json!({
-            "path": fs::canonicalize(bundled)?,
-            "exclude": excluded,
-        }));
     }
-    if private_skills.is_dir() {
-        entries.push(serde_json::json!({ "path": fs::canonicalize(private_skills)? }));
+
+    let target = manifest_dir.join("skills");
+    let staging = manifest_dir.join("skills.stage");
+    let backup = manifest_dir.join("skills.previous");
+    // Recover the last complete set if the server stopped during replacement.
+    if backup.is_dir() {
+        if target.exists() {
+            fs::remove_dir_all(&backup)?;
+        } else {
+            fs::rename(&backup, &target)?;
+        }
     }
-    let disabled: BTreeSet<_> = disabled.iter().collect();
-    let manifest = serde_json::json!({ "entries": entries, "exclude": disabled });
-    let manifest = serde_json::to_string_pretty(&manifest).map_err(io::Error::other)?;
-    let manifest_path = manifest_dir.join("skills.json");
-    if fs::read_to_string(&manifest_path).ok().as_deref() != Some(&manifest) {
-        md_core::repo_fs::atomic_write_string(&manifest_path, &manifest)?;
+    if staging.is_dir() {
+        fs::remove_dir_all(&staging)?;
     }
+    fs::create_dir(&staging)?;
+    let result = (|| {
+        for (name, source) in skills {
+            copy_tree(&source, &staging.join(name))?;
+        }
+        let disabled: BTreeSet<_> = disabled.iter().collect();
+        let manifest = serde_json::to_string_pretty(&serde_json::json!({ "exclude": disabled }))
+            .map_err(io::Error::other)?;
+        md_core::repo_fs::atomic_write_string(&manifest_dir.join("skills.json"), &manifest)?;
+        let had_target = target.exists();
+        if had_target {
+            fs::rename(&target, &backup)?;
+        }
+        if let Err(error) = fs::rename(&staging, &target) {
+            if had_target {
+                fs::rename(&backup, &target)?;
+            }
+            return Err(error);
+        }
+        if had_target {
+            fs::remove_dir_all(&backup)?;
+        }
+        Ok(())
+    })();
+    if result.is_err() && staging.is_dir() {
+        let _ = fs::remove_dir_all(&staging);
+    }
+    result?;
 
     let workspace = fs::canonicalize(&workspace)?;
     let flag = format!("--add-dir={}", workspace.display());

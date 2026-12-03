@@ -12,8 +12,8 @@ use axum::{
 };
 use base64::Engine;
 use md_core::repo_fs::{
-    SearchOptions, create_file_in, is_safe_id, list_dir, make_dir_in, read_file_binary,
-    read_file_text, rename_in, search_in_root, trash_in, write_file_text,
+    SearchOptions, create_file_in, list_dir, make_dir_in, read_file_binary, read_file_text,
+    rename_in, safe_resolve, search_in_root_filtered, trash_in, write_file_text,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -124,55 +124,104 @@ struct IdeOpenReq {
 
 use crate::error::run_blocking_json;
 
-async fn fs_list(Json(req): Json<RootRelReq>) -> Json<Value> {
-    run_blocking_json(move || match list_dir(&req.root, &req.rel) {
-        Ok((entries, path)) => {
-            Json(serde_json::json!({ "ok": true, "entries": entries, "path": path }))
+const FS_FORBIDDEN: &str = "Path is outside the active Office workspace.";
+
+async fn with_workspace_files(
+    state: AppState,
+    root: String,
+    operation: impl FnOnce(WorkspaceFiles, String) -> Result<Json<Value>, StatusCode> + Send + 'static,
+) -> Response {
+    // Canonicalization and file operations stay off the async executor.
+    tokio::task::spawn_blocking(move || {
+        let scope = WorkspaceFiles::new(&state);
+        let Some(root) = scope.existing_path(&root).filter(|path| path.is_dir()) else {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(json!({ "ok": false, "error": FS_FORBIDDEN })),
+            )
+                .into_response();
+        };
+        match operation(scope, root.to_string_lossy().into_owned()) {
+            Ok(payload) => payload.into_response(),
+            Err(status) => {
+                (status, Json(json!({ "ok": false, "error": FS_FORBIDDEN }))).into_response()
+            }
         }
-        Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
+    })
+    .await
+    .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+async fn fs_list(State(state): State<AppState>, Json(req): Json<RootRelReq>) -> Response {
+    with_workspace_files(state, req.root, move |scope, root| {
+        if !scope.visible_path(&root, &req.rel) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        Ok(match list_dir(&root, &req.rel) {
+            Ok((mut entries, path)) => {
+                entries.retain(|entry| {
+                    scope.visible_path(&root, &path.join(&entry.name).to_string_lossy())
+                });
+                Json(serde_json::json!({ "ok": true, "entries": entries, "path": path }))
+            }
+            Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
+        })
     })
     .await
 }
 
-async fn fs_read(Json(req): Json<RootRelReq>) -> Json<Value> {
-    run_blocking_json(move || match read_file_text(&req.root, &req.rel) {
-        Ok((content, path, size)) => {
-            Json(serde_json::json!({ "ok": true, "content": content, "path": path, "size": size }))
+async fn fs_read(State(state): State<AppState>, Json(req): Json<RootRelReq>) -> Response {
+    with_workspace_files(state, req.root, move |scope, root| {
+        if !scope.visible_path(&root, &req.rel) {
+            return Err(StatusCode::FORBIDDEN);
         }
-        Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
+        Ok(match read_file_text(&root, &req.rel) {
+            Ok((content, path, size)) => Json(
+                serde_json::json!({ "ok": true, "content": content, "path": path, "size": size }),
+            ),
+            Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
+        })
     })
     .await
 }
 
-async fn fs_read_binary(Json(req): Json<RootRelReq>) -> Json<Value> {
-    run_blocking_json(move || match read_file_binary(&req.root, &req.rel) {
-        Ok((bytes, mime, path)) => {
-            let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
-            Json(serde_json::json!({
-                "ok": true,
-                "base64": b64,
-                "mime": mime,
-                "path": path,
-                "size": bytes.len()
-            }))
+async fn fs_read_binary(State(state): State<AppState>, Json(req): Json<RootRelReq>) -> Response {
+    with_workspace_files(state, req.root, move |scope, root| {
+        if !scope.visible_path(&root, &req.rel) {
+            return Err(StatusCode::FORBIDDEN);
         }
-        Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
+        Ok(match read_file_binary(&root, &req.rel) {
+            Ok((bytes, mime, path)) => {
+                let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+                Json(serde_json::json!({
+                    "ok": true,
+                    "base64": b64,
+                    "mime": mime,
+                    "path": path,
+                    "size": bytes.len()
+                }))
+            }
+            Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
+        })
     })
     .await
 }
 
-async fn fs_write(Json(req): Json<WriteFileReq>) -> Json<Value> {
-    run_blocking_json(
-        move || match write_file_text(&req.root, &req.rel, &req.content) {
+async fn fs_write(State(state): State<AppState>, Json(req): Json<WriteFileReq>) -> Response {
+    with_workspace_files(state, req.root, move |scope, root| {
+        if !scope.mutable_path(&root, &req.rel) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        Ok(match write_file_text(&root, &req.rel, &req.content) {
             Ok(path) => Json(serde_json::json!({ "ok": true, "path": path })),
             Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
-        },
-    )
+        })
+    })
     .await
 }
 
-async fn fs_search(Json(req): Json<SearchReq>) -> Json<Value> {
-    run_blocking_json(move || {
+async fn fs_search(State(state): State<AppState>, Json(req): Json<SearchReq>) -> Response {
+    with_workspace_files(state, req.root, move |scope, root| {
         let opts = req.opts.unwrap_or(SearchOptions {
             regex: false,
             case_sensitive: false,
@@ -180,40 +229,63 @@ async fn fs_search(Json(req): Json<SearchReq>) -> Json<Value> {
             max_hits: None,
             time_budget_ms: None,
         });
-        let res = search_in_root(&req.root, &req.query, &opts);
-        Json(serde_json::to_value(res).unwrap_or(Value::Null))
+        let res = search_in_root_filtered(&root, &req.query, &opts, &|path| scope.visible(path));
+        Ok(Json(serde_json::to_value(res).unwrap_or(Value::Null)))
     })
     .await
 }
 
-async fn fs_mkdir(Json(req): Json<RootRelReq>) -> Json<Value> {
-    run_blocking_json(move || match make_dir_in(&req.root, &req.rel) {
-        Ok(path) => Json(serde_json::json!({ "ok": true, "path": path, "rel": req.rel })),
-        Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
+async fn fs_mkdir(State(state): State<AppState>, Json(req): Json<RootRelReq>) -> Response {
+    with_workspace_files(state, req.root, move |scope, root| {
+        if !scope.mutable_path(&root, &req.rel) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        Ok(match make_dir_in(&root, &req.rel) {
+            Ok(path) => Json(serde_json::json!({ "ok": true, "path": path, "rel": req.rel })),
+            Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
+        })
     })
     .await
 }
 
-async fn fs_create(Json(req): Json<RootRelReq>) -> Json<Value> {
-    run_blocking_json(move || match create_file_in(&req.root, &req.rel) {
-        Ok(path) => Json(serde_json::json!({ "ok": true, "path": path, "rel": req.rel })),
-        Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
+async fn fs_create(State(state): State<AppState>, Json(req): Json<RootRelReq>) -> Response {
+    with_workspace_files(state, req.root, move |scope, root| {
+        if !scope.mutable_path(&root, &req.rel) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        Ok(match create_file_in(&root, &req.rel) {
+            Ok(path) => Json(serde_json::json!({ "ok": true, "path": path, "rel": req.rel })),
+            Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
+        })
     })
     .await
 }
 
-async fn fs_rename(Json(req): Json<RenameReq>) -> Json<Value> {
-    run_blocking_json(move || match rename_in(&req.root, &req.from, &req.to) {
-        Ok(path) => Json(serde_json::json!({ "ok": true, "path": path, "rel": req.to })),
-        Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
+async fn fs_rename(State(state): State<AppState>, Json(req): Json<RenameReq>) -> Response {
+    with_workspace_files(state, req.root, move |scope, root| {
+        if ![&req.from, &req.to]
+            .into_iter()
+            .all(|rel| scope.mutable_path(&root, rel))
+        {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        Ok(match rename_in(&root, &req.from, &req.to) {
+            Ok(path) => Json(serde_json::json!({ "ok": true, "path": path, "rel": req.to })),
+            Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
+        })
     })
     .await
 }
 
-async fn fs_trash(Json(req): Json<RootRelReq>) -> Json<Value> {
-    run_blocking_json(move || match trash_in(&req.root, &req.rel) {
-        Ok(path) => Json(serde_json::json!({ "ok": true, "path": path, "rel": req.rel })),
-        Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
+async fn fs_trash(State(state): State<AppState>, Json(req): Json<RootRelReq>) -> Response {
+    with_workspace_files(state, req.root, move |scope, root| {
+        if !scope.mutable_path(&root, &req.rel) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        Ok(match trash_in(&root, &req.rel) {
+            Ok(path) => Json(serde_json::json!({ "ok": true, "path": path, "rel": req.rel })),
+            Err(error) => Json(serde_json::json!({ "ok": false, "error": error })),
+        })
     })
     .await
 }
@@ -309,9 +381,12 @@ async fn git_compare_refs(Query(q): Query<GitCompareRefsQuery>) -> Json<Value> {
     }
 }
 
-async fn fs_folder_state(Json(req): Json<PathReq>) -> Json<Value> {
+async fn fs_folder_state(State(state): State<AppState>, Json(req): Json<PathReq>) -> Json<Value> {
     run_blocking_json(move || {
-        let p = md_core::config::expand_tilde(&req.path);
+        let original = md_core::config::expand_tilde(&req.path);
+        let Some(p) = floor_metadata_path(&state, &original) else {
+            return Json(json!({ "exists": false, "empty": true, "path": original }));
+        };
         if !p.is_dir() {
             return Json(serde_json::json!({
                 "exists": false,
@@ -376,9 +451,25 @@ async fn worktrees_size(
     Json(bytes)
 }
 
-async fn fs_stat_abs(Json(req): Json<PathReq>) -> Json<Value> {
+// Files use the workspace scope. Directory metadata also serves the configured floor picker,
+// which must identify a prospective floor before it becomes the active workspace.
+fn floor_metadata_path(state: &AppState, path: &Path) -> Option<PathBuf> {
+    let scope = WorkspaceFiles::new(state);
+    if let Some(path) = scope.existing_path(path.to_str()?) {
+        return Some(path);
+    }
+    let candidate = state.mounted_floor_path(path).ok()?.canonicalize().ok()?;
+    (candidate.is_dir() && scope.visible(&candidate)).then_some(candidate)
+}
+
+async fn fs_stat_abs(State(state): State<AppState>, Json(req): Json<PathReq>) -> Json<Value> {
     run_blocking_json(move || {
-        let p = md_core::config::expand_tilde(&req.path);
+        let original = md_core::config::expand_tilde(&req.path);
+        let Some(p) = floor_metadata_path(&state, &original) else {
+            return Json(
+                json!({ "exists": false, "isFile": false, "isDir": false, "path": original }),
+            );
+        };
         match std::fs::metadata(&p) {
             Ok(m) => Json(serde_json::json!({
                 "exists": true,
@@ -596,30 +687,87 @@ struct GithubIssuesQuery {
     cwd: Option<String>,
 }
 
-fn allowed_fs_roots(state: &AppState) -> Vec<PathBuf> {
-    let mut roots = Vec::new();
-    if let Some(h) = state.harness_home() {
-        roots.push(h);
-    }
-    roots.push(state.data_dir.clone());
-    let cfg = state.config.lock().read();
-    for r in &cfg.registered_repos {
-        roots.push(md_core::config::expand_tilde(r));
-    }
-    roots
+struct WorkspaceFiles {
+    roots: Vec<PathBuf>,
+    private: Vec<PathBuf>,
 }
 
-fn is_within_allowed_roots(state: &AppState, raw_path: &str) -> Option<PathBuf> {
-    let expanded = md_core::config::expand_tilde(raw_path);
-    let canon = std::fs::canonicalize(&expanded).ok()?;
-    for root in allowed_fs_roots(state) {
-        if let Ok(root_canon) = std::fs::canonicalize(&root)
-            && canon.starts_with(&root_canon)
-        {
-            return Some(canon);
+impl WorkspaceFiles {
+    fn new(state: &AppState) -> Self {
+        let config = state.config.lock().read();
+        let workspace_root = |path: &str| {
+            let canonical = md_core::config::expand_tilde(path).canonicalize().ok()?;
+            state.mounted_floor_path(&canonical).ok()
+        };
+        let mut private = vec![
+            state
+                .data_dir
+                .canonicalize()
+                .unwrap_or_else(|_| state.data_dir.clone()),
+        ];
+        let mut roots = Vec::new();
+        if let Some(floor) = config.harness_home.as_deref().and_then(workspace_root) {
+            private.push(floor.join(".runtime"));
+            roots.push(floor);
         }
+        roots.extend(config.registered_repos.iter().filter_map(|path| workspace_root(path)));
+        Self { roots, private }
     }
-    None
+
+    fn visible(&self, path: &Path) -> bool {
+        !self.private.iter().any(|private| path.starts_with(private))
+    }
+
+    fn existing_path(&self, path: &str) -> Option<PathBuf> {
+        let path = md_core::config::expand_tilde(path).canonicalize().ok()?;
+        (self.visible(&path) && self.roots.iter().any(|root| path.starts_with(root)))
+            .then_some(path)
+    }
+
+    fn visible_path(&self, root: &str, rel: &str) -> bool {
+        safe_resolve(root, rel).is_some_and(|path| self.visible(&path))
+    }
+
+    fn mutable_path(&self, root: &str, rel: &str) -> bool {
+        safe_resolve(root, rel).is_some_and(|path| {
+            self.visible(&path)
+                && !self
+                    .private
+                    .iter()
+                    .any(|private| private.starts_with(&path))
+                && !self.roots.iter().any(|root| root.starts_with(&path))
+        })
+    }
+
+    fn missing_path_is_in_scope(&self, raw: &str) -> bool {
+        let candidate = md_core::config::expand_tilde(raw);
+        self.roots.iter().any(|root| {
+            let Some(path) = safe_resolve(&root.to_string_lossy(), &candidate.to_string_lossy()) else {
+                return false;
+            };
+            self.visible(&path)
+                && matches!(std::fs::symlink_metadata(path), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+        })
+    }
+}
+
+// Before a floor is selected, the existing upload API stages attachments in data_dir.
+// Only its dedicated upload folders are eligible for delivery through the raw-file route.
+fn raw_file_path(state: &AppState, raw: &str) -> Option<PathBuf> {
+    if let Some(path) = WorkspaceFiles::new(state).existing_path(raw) {
+        return Some(path);
+    }
+    if state.harness_home().is_some() {
+        return None;
+    }
+    let root = state.data_dir.canonicalize().ok()?;
+    let absolute = md_core::config::expand_tilde(raw).canonicalize().ok()?;
+    let rel = absolute.strip_prefix(&root).ok()?;
+    let folder = rel.components().next()?.as_os_str().to_str()?;
+    if !matches!(folder, "uploads" | "attachments" | "drops" | "clipboard") {
+        return None;
+    }
+    safe_resolve(root.to_str()?, rel.to_str()?)
 }
 
 async fn worktrees_work(Json(req): Json<WorktreeWorkReq>) -> Json<Value> {
@@ -656,17 +804,14 @@ async fn worktrees_remove(
     State(state): State<AppState>,
     Json(req): Json<WorktreeRemoveReq>,
 ) -> Json<Value> {
-    let wt_path = md_core::config::expand_tilde(&req.path);
-    let wt_str = wt_path.to_string_lossy().into_owned();
-    let allowed = is_within_allowed_roots(&state, &wt_str).is_some()
-        || wt_str.contains("/worktrees/")
-        || wt_str.contains("/.worktrees/");
-    if !allowed {
+    let workspace = WorkspaceFiles::new(&state);
+    let Some(wt_path) = workspace.existing_path(&req.path).filter(|path| path.is_dir()) else {
+        if workspace.missing_path_is_in_scope(&req.path) {
+            return Json(json!({ "ok": true, "alreadyMissing": true }));
+        }
         return Json(json!({ "ok": false, "error": "path is outside allowed workspace roots" }));
-    }
-    if !wt_path.exists() {
-        return Json(json!({ "ok": true, "alreadyMissing": true }));
-    }
+    };
+    let wt_str = wt_path.to_string_lossy().into_owned();
     if !req.confirmed
         && let Ok(st) = md_git::get_status(&wt_str).await
     {
@@ -684,9 +829,12 @@ async fn worktrees_remove(
         .await
         .ok()
         .and_then(|b| b.current);
-    let main = md_git::main_repo(&wt_str)
-        .await
-        .unwrap_or_else(|| wt_str.clone());
+    let Some(main) = md_git::main_repo(&wt_str).await
+        .and_then(|path| workspace.existing_path(&path))
+        .filter(|main| *main != wt_path)
+    else {
+        return Json(json!({ "ok": false, "error": "worktree must belong to an allowed repository" }));
+    };
     let mut cmd = tokio::process::Command::new("git");
     cmd.arg("-C").arg(&main).arg("worktree").arg("remove");
     if req.confirmed {
@@ -701,7 +849,7 @@ async fn worktrees_remove(
                 && br != "master"
             {
                 let _ = tokio::process::Command::new("git")
-                    .args(["-C", &main, "branch", "-D", &br])
+                    .arg("-C").arg(&main).args(["branch", "-D", &br])
                     .output()
                     .await;
             }
@@ -757,7 +905,7 @@ fn fs_upload_inner(state: &AppState, req: FsUploadReq) -> Json<Value> {
     let sub = req
         .scope
         .as_deref()
-        .filter(|s| is_safe_id(s))
+        .filter(|s| matches!(*s, "uploads" | "attachments" | "drops" | "clipboard"))
         .unwrap_or("uploads");
     let dir = state
         .harness_home()
@@ -804,13 +952,14 @@ fn content_type_for_path(path: &Path) -> &'static str {
 }
 
 async fn fs_raw(State(state): State<AppState>, Query(q): Query<FsRawQuery>) -> Response {
-    let Some(canon) = is_within_allowed_roots(&state, &q.path) else {
+    let Some(canon) = raw_file_path(&state, &q.path) else {
         return StatusCode::FORBIDDEN.into_response();
     };
     let Ok(bytes) = tokio::fs::read(&canon).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let mut resp = Response::new(Body::from(bytes));
+    resp.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     if let Ok(val) = HeaderValue::from_str(content_type_for_path(&canon)) {
         resp.headers_mut().insert(header::CONTENT_TYPE, val);
     }

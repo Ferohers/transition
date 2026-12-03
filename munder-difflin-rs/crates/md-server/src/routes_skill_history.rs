@@ -45,6 +45,37 @@ fn read_history(path: &FsPath) -> io::Result<Vec<SkillLoad>> {
     }
 }
 
+pub(crate) fn record_agy_hook(state: &AppState, agent_id: &str, payload: &serde_json::Value) {
+    if !is_safe_id(agent_id)
+        || !matches!(payload["hookEventName"].as_str(), Some("Stop" | "PostToolUse"))
+    {
+        return;
+    }
+    let Some(home) = state.harness_home() else {
+        return;
+    };
+    let root = home.join("hive/agents");
+    let Some(agent_dir) = root.to_str().and_then(|root| safe_resolve(root, agent_id)) else {
+        return;
+    };
+    let Some(load) = md_providers::antigravity_skills::observed_skill_load(
+        payload,
+        &agent_dir,
+        dirs::home_dir().as_deref(),
+    ) else {
+        return;
+    };
+    // History is observational. A write failure must not change a provider's hook decision.
+    let report = SkillLoadReport {
+        skill_id: load.skill_id,
+        session_id: load.session_id,
+        tool_use_id: load.tool_use_id,
+    };
+    if let Err(status) = record_skill_load(state, agent_id, report) {
+        tracing::warn!(agent_id, %status, "could not record Agy skill history");
+    }
+}
+
 pub(crate) fn record_skill_load(
     state: &AppState,
     agent_id: &str,

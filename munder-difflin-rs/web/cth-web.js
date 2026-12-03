@@ -1,5 +1,6 @@
 import { scrubWakeSpamQueues } from './src/queue-guard.js';
 import { createWsClient } from './src/ws-client.js';
+import { createStartupSnapshots } from './src/startup-snapshot.js';
 
 const missingCliByPty = new Map();
 const sharePasswordsById = new Map();
@@ -10,7 +11,11 @@ scrubWakeSpamQueues();
 
   const wsClient = createWsClient({
     onEventMessage: (channel, payload) => {
-      if (channel === 'config:changed') refreshNotificationSetting(payload);
+      if (channel === 'config:changed') {
+        startupSnapshots.invalidate('config');
+        refreshNotificationSetting(payload);
+      }
+      if (channel === 'roster:updated') startupSnapshots.invalidate('roster');
       if (channel === 'backup:pausing' && Array.isArray(payload?.ptys)) {
         for (const p of payload.ptys) {
           const aid = String(p || '').replace(/^pty-/, '');
@@ -58,6 +63,11 @@ scrubWakeSpamQueues();
     if (!res.ok) return null;
     const ct = res.headers.get('content-type') || '';
     return ct.includes('application/json') ? res.json() : res.text();
+  }
+
+  function webhookForUi(hook) {
+    const mode = { 'awaiting-approval': 'strict', 'auto-dispatch': 'allow-all' }[hook.mode];
+    return mode ? { ...hook, mode } : hook;
   }
 
   function webShare(share) {
@@ -186,7 +196,7 @@ scrubWakeSpamQueues();
   function refreshAgentNames() {
     if (agentNamesRefresh) return agentNamesRefresh;
     agentNamesRefresh = Promise.all([
-      req('/api/v1/roster').then(recordAgentSnapshot).catch(() => {}),
+      startupSnapshots.get('roster').then(recordAgentSnapshot).catch(() => {}),
       req('/api/v1/hive/registry').then(recordAgentSnapshot).catch(() => {}),
     ]).finally(() => {
       agentNamesRefresh = null;
@@ -286,10 +296,6 @@ scrubWakeSpamQueues();
       } catch {}
     }
   }
-
-  wsClient.connectEventsWs();
-  req('/api/v1/config').then(refreshNotificationSetting).catch(() => {});
-  void refreshAgentNames();
 
   function buildTranscribeStatus(cfg) {
     const t = cfg && typeof cfg === 'object' ? cfg : {};
@@ -524,7 +530,16 @@ scrubWakeSpamQueues();
     }
   }
 
-  const bootInfo = syncGetJson('/api/v1/info', null);
+  const initial = syncGetJson('/api/v1/startup', null) ?? {
+    info: syncGetJson('/api/v1/info', null),
+    config: syncGetJson('/api/v1/config', null),
+    roster: syncGetJson('/api/v1/roster', null),
+  };
+  const startupSnapshots = createStartupSnapshots(initial, (key) => req('/api/v1/' + key, { cache: 'no-store' }));
+  const bootInfo = initial.info;
+  refreshNotificationSetting(initial.config);
+  recordAgentSnapshot(initial.roster);
+  wsClient.connectEventsWs();
   let resetEpoch = typeof bootInfo?.resetEpoch === 'number' ? bootInfo.resetEpoch : null;
   let resettingLocally = false;
 
@@ -550,19 +565,20 @@ scrubWakeSpamQueues();
       setControls: async () => {},
       popupMenu: async () => {},
     },
-    appInfo: () => req('/api/v1/info'),
+    appInfo: () => startupSnapshots.get('info'),
     usageNoticeNeeded: () => Promise.resolve(false),
     usageAcceptNotice: () => Promise.resolve(true),
     npsDue: () => Promise.resolve(false),
     npsAnswer: () => Promise.resolve(true),
     npsDismiss: () => Promise.resolve(true),
     windowOfficeSync: () => null,
-    harnessHomeSync: () => syncGetJson('/api/v1/config', {})?.harnessHome ?? null,
-    getConfig: () => req('/api/v1/config'),
+    harnessHomeSync: () => startupSnapshots.peek('config')?.harnessHome ?? null,
+    getConfig: () => startupSnapshots.get('config'),
     saveAvatar: (avatar) => changeAvatar('/api/v1/avatars', { method: 'POST', body: JSON.stringify(avatar) }),
     deleteAvatar: (id) => changeAvatar(`/api/v1/avatars/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     updateConfig: (patch) => req('/api/v1/config', { method: 'PATCH', body: JSON.stringify(patch || {}) }).then((c) => {
       if (c && !c.error) {
+        startupSnapshots.invalidate('config');
         refreshNotificationSetting(c);
         emitLocal('configChanged', c);
       }
@@ -570,8 +586,9 @@ scrubWakeSpamQueues();
     }),
     ensureHarnessHome: (path) => req('/api/v1/config/ensure-home', { method: 'POST', body: JSON.stringify({ path }) }).then((r) => r || { ok: false, error: 'request failed' }),
     integrityIssues: () => req('/api/v1/integrity/issues').then((r) => (Array.isArray(r) ? r : [])),
+    getRoster: () => startupSnapshots.get('roster'),
     rosterReadSync: () => {
-      const snapshot = syncGetJson('/api/v1/roster', null);
+      const snapshot = startupSnapshots.peek('roster') ?? null;
       rosterLooks ??= agentLooks(snapshot);
       return snapshot;
     },
@@ -599,6 +616,7 @@ scrubWakeSpamQueues();
         if (!res.ok) return { ok: false, error: 'request failed' };
         const result = await res.json();
         if (result.ok && seq > savedRosterSeq) {
+          startupSnapshots.invalidate('roster');
           savedRosterSeq = seq;
           rosterLooks = newLooks;
         }
@@ -690,10 +708,10 @@ scrubWakeSpamQueues();
     hiveHumanMailSince: (since) => req('/api/v1/hive/human-mail-since', { method: 'POST', body: JSON.stringify(since && typeof since === 'object' ? since : {}) }).then((r) => (r && typeof r === 'object' ? r : {})),
     hiveAgentDirectory: () => req('/api/v1/hive/directory').then((r) => (r && Array.isArray(r.agents) ? r : { godId: null, agents: [] })),
     hiveInboxPath: async (agentId) => {
-      const cfg = await req('/api/v1/config').catch(() => null);
+      const cfg = await startupSnapshots.get('config').catch(() => null);
       return cfg?.harnessHome && agentId ? `${cfg.harnessHome}/hive/agents/${agentId}/inbox` : null;
     },
-    hiveTicketPrefix: () => req('/api/v1/config').then((c) => (typeof c?.ticketPrefix === 'string' ? c.ticketPrefix : '')).catch(() => ''),
+    hiveTicketPrefix: () => startupSnapshots.get('config').then((c) => (typeof c?.ticketPrefix === 'string' ? c.ticketPrefix : '')).catch(() => ''),
     getContextTrigger: () => req('/api/v1/context-trigger').then((r) => (r && typeof r === 'object' ? r : {})),
     setContextTrigger: (cfg) => req('/api/v1/context-trigger', { method: 'POST', body: JSON.stringify(cfg || {}) }).then((r) => r || { ok: false }),
     onContextTrigger: (fn) => addListener('context:trigger', fn),
@@ -768,7 +786,7 @@ scrubWakeSpamQueues();
       const stored = readIdeStoredState();
       const [ide, roster] = await Promise.all([
         stored?.handoff ? Promise.resolve(null) : req('/api/v1/ide/state').catch(() => null),
-        req('/api/v1/roster').catch(() => null),
+        startupSnapshots.get('roster').catch(() => null),
       ]);
       let handoff = stored?.handoff || null;
       if (!handoff) {
@@ -1103,7 +1121,7 @@ scrubWakeSpamQueues();
     },
     onCompactAsked: (fn) => addListener('hive:compactAsked', fn),
     toolsStatus: () => req('/api/v1/tools/status'),
-    hiveTheme: () => req('/api/v1/config').then((c) => c?.officeTheme ?? null),
+    hiveTheme: () => startupSnapshots.get('config').then((c) => c?.officeTheme ?? null),
     setHiveTheme: (_home, officeTheme) => req('/api/v1/config', { method: 'PATCH', body: JSON.stringify({ officeTheme }) }).then((c) => ({ ok: !!c })),
     teamsSetBossName: async (name) => {
       const trimmed = typeof name === 'string' ? name.trim() : '';
@@ -1151,7 +1169,7 @@ scrubWakeSpamQueues();
     folderState: (path) => req('/api/v1/fs/folder-state', { method: 'POST', body: JSON.stringify({ path }) }).then((r) => r || { exists: false, empty: true, path }),
     floorProbe: async (paths) => {
       const list = Array.isArray(paths) ? paths : [];
-      const cfg = await req('/api/v1/config').catch(() => null);
+      const cfg = await startupSnapshots.get('config').catch(() => null);
       const currentHome = String(cfg?.harnessHome || '').replace(/\/+$/, '');
       return Promise.all(list.map(async (p) => {
         const norm = String(p || '').replace(/\/+$/, '');
@@ -1491,7 +1509,14 @@ scrubWakeSpamQueues();
     slackHistory: () => Promise.resolve([]),
     slackAnswersIn: () => Promise.resolve([]),
     slackAnswerIn: () => Promise.resolve([]),
-    webhooksStatus: () => req('/api/v1/webhooks/status').then((r) => r || { running: false, endpoints: [], port: null }),
+    webhooksStatus: () => req('/api/v1/webhooks/status').then((r) => r ? {
+      ...r,
+      url: window.location.origin,
+      endpoints: (r.endpoints ?? []).map((entry) => ({
+        ...entry,
+        url: new URL('/webhooks/' + encodeURIComponent(entry.id), window.location.origin).href,
+      })),
+    } : { running: false, endpoints: [], port: null }),
     webhookStatus: () => req('/api/v1/webhooks/status').then((r) => r || { running: false, endpoints: [], port: null }),
     webhooksRetry: () => req('/api/v1/webhooks/retry', { method: 'POST', body: '{}' }).then((r) => r || { ok: false }),
     generateWebhookSecret: () => req('/api/v1/webhooks/generate-secret', { method: 'POST', body: '{}' }).then((r) => r?.secret || null),
@@ -1539,9 +1564,9 @@ scrubWakeSpamQueues();
     stopWorker: (workerId) => req(`/api/v1/workers/${encodeURIComponent(workerId)}/stop`, { method: 'POST', body: '{}' }).then((r) => r || { ok: false }),
     listMissions: () => req('/api/v1/missions').then((r) => (Array.isArray(r) ? r : [])),
     saveMissions: (missions) => req('/api/v1/missions', { method: 'POST', body: JSON.stringify(Array.isArray(missions) ? missions : []) }).then((r) => r || { ok: false }),
-    listWebhooks: () => req('/api/v1/webhooks/endpoints').then((r) => (Array.isArray(r) ? r : [])),
-    saveWebhooks: (list) => req('/api/v1/webhooks/save', { method: 'POST', body: JSON.stringify(Array.isArray(list) ? list : []) }).then((r) => (Array.isArray(r) ? r : null)),
-    deleteWebhook: (id) => req(`/api/v1/webhooks/endpoints/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(() => req('/api/v1/webhooks/endpoints')),
+    listWebhooks: () => req('/api/v1/webhooks/endpoints').then((r) => (Array.isArray(r) ? r.map(webhookForUi) : [])),
+    saveWebhooks: (list) => req('/api/v1/webhooks/save', { method: 'POST', body: JSON.stringify(Array.isArray(list) ? list : []) }).then((r) => (Array.isArray(r) ? r.map(webhookForUi) : null)),
+    deleteWebhook: (id) => req(`/api/v1/webhooks/endpoints/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(() => req('/api/v1/webhooks/endpoints')).then((r) => Array.isArray(r) ? r.map(webhookForUi) : null),
     telegramSetWebhook: (webhookUrl, token) => req('/api/v1/webhooks/telegram-set', { method: 'POST', body: JSON.stringify({ webhookUrl, token }) }).then((r) => r || { ok: false }),
     listTriggerHistory: () => req('/api/v1/triggers/history').then((r) => (Array.isArray(r) ? r : [])),
     clearTriggerHistory: async (source) => {
@@ -1622,7 +1647,7 @@ scrubWakeSpamQueues();
     setAgentSkillOff: (agentId, folder, off) => req('/api/v1/agents/settings', { method: 'POST', body: JSON.stringify({ agentId, kind: 'skillOff', key: folder, value: !!off }) }),
     agentSkillHistory: (agentId) => req(`/api/v1/agents/${encodeURIComponent(agentId)}/skill-history`, { cache: 'no-store' }),
     onAgentSkillHistoryChanged: (fn) => addListener('agent:skillHistoryChanged', fn),
-    skillsOffAtLaunch: () => req('/api/v1/config').then((c) => c?.agentSkillsOff || {}).catch(() => ({})),
+    skillsOffAtLaunch: () => startupSnapshots.get('config').then((c) => c?.agentSkillsOff || {}).catch(() => ({})),
     setAgentCodexMemory: (agentId, on) => req('/api/v1/agents/settings', { method: 'POST', body: JSON.stringify({ agentId, kind: 'codexMemory', value: !!on }) }),
     setAgentBrowser: (agentId, value) => req('/api/v1/agents/settings', { method: 'POST', body: JSON.stringify({ agentId, kind: 'browser', value }) }),
     browserStatus: () => req('/api/v1/browser/status', { cache: 'no-store' }),
@@ -1679,7 +1704,16 @@ scrubWakeSpamQueues();
       rememberSharePassword(result.share, result.password);
       const share = webShare({ ...result.share, password: result.password });
       emitLocal('share:changed', share);
-      return { ok: true, share };
+      return { ok: true, share, alreadyShared: !!result.alreadyShared };
+    },
+    fileShareForPath: async (root, rel) => {
+      const result = await req('/api/v1/share/for-path', {
+        method: 'POST',
+        body: JSON.stringify({ root, rel }),
+        cache: 'no-store',
+      });
+      if (!result?.ok) throw new Error('Could not check sharing status.');
+      return result.share ? webShare(result.share) : null;
     },
     fileShareProject: async (key) => {
       const result = await req('/api/v1/share/project', {
@@ -1788,7 +1822,7 @@ scrubWakeSpamQueues();
         try { ideChannel?.postMessage({ type: 'ide:agents', list }); } catch {}
         return Promise.resolve(list);
       }
-      return req('/api/v1/roster').then((r) => (Array.isArray(r?.agents) ? r.agents : []));
+      return startupSnapshots.get('roster').then((r) => (Array.isArray(r?.agents) ? r.agents : []));
     },
     heroPayload: () => Promise.resolve({ hero: null }),
     getWindowVisibility: () => Promise.resolve(!document.hidden),
@@ -1807,9 +1841,9 @@ scrubWakeSpamQueues();
     hiveArchivedAtBoot: () => Promise.resolve([]),
     hiveHeldAtBoot: () => Promise.resolve([]),
     drainPendingHires: () => Promise.resolve([]),
-    transcribeStatus: () => req('/api/v1/config').then((c) => buildTranscribeStatus(c?.transcribe)).catch(() => buildTranscribeStatus(null)),
+    transcribeStatus: () => startupSnapshots.get('config').then((c) => buildTranscribeStatus(c?.transcribe)).catch(() => buildTranscribeStatus(null)),
     transcribeSetConfig: async (patch) => {
-      const cur = await req('/api/v1/config').catch(() => null);
+      const cur = await startupSnapshots.get('config').catch(() => null);
       const nextTranscribe = { ...(cur?.transcribe || {}), ...(patch || {}) };
       const updated = await baseApi.updateConfig({ transcribe: nextTranscribe });
       return { ok: !!updated, status: buildTranscribeStatus(updated?.transcribe || nextTranscribe) };

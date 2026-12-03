@@ -550,9 +550,14 @@ async fn webhooks_save(
     State(state): State<AppState>,
     Json(list): Json<Vec<WebhookEndpointInput>>,
 ) -> Json<Value> {
-    let saved = state.webhooks.lock().replace_endpoints(list);
-    state.emit("webhooks:changed", json!({ "count": saved.len() }));
-    Json(serde_json::to_value(saved).unwrap_or(Value::Array(Vec::new())))
+    let result = state.webhooks.lock().replace_endpoints(list);
+    match result {
+        Ok(saved) => {
+            state.emit("webhooks:changed", json!({ "count": saved.len() }));
+            Json(json!(saved))
+        }
+        Err(error) => Json(json!({ "ok": false, "error": error })),
+    }
 }
 
 async fn webhooks_status(State(state): State<AppState>) -> Json<Value> {

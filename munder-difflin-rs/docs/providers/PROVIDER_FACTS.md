@@ -200,7 +200,7 @@ Observed output of `opencode debug paths` on host:
   - **Official warning:** *"Hooks in `~/.gemini/antigravity-cli/settings.json` aren’t loaded."*
 - **MCP Servers:** `~/.gemini/config/mcp_config.json` (global) or `<workspace>/.agents/mcp_config.json` (workspace) or `<plugin-root>/mcp_config.json`.
 - **Skills / Plugins:** `.agents/skills/<name>/SKILL.md`, `~/.gemini/config/plugins/<plugin>/`, `<workspace>/.agents/plugins/<plugin>/`.
-  Repeatable `--add-dir=<path>` includes an additional workspace's `.agents/skills.json`. The manifest supports absolute paths and exclusions. See [Antigravity customization discovery](https://antigravity.google/docs/customization-discovery/).
+  For repeatable `--add-dir=<path>`, the signed-in Agy 1.5.22 smoke required regular files at the standard `.agents/skills/<name>/SKILL.md` path in the additional workspace. It skipped skill entries listed only in that workspace's manifest and symlinked entries. The Office prepares a private copy of the effective skills for each agent launch. See [Antigravity customization discovery](https://antigravity.google/docs/customization-discovery/).
 - **CLI Runtime State (`<app_data_dir>` = `~/.gemini/antigravity-cli`):**
   - `brain/<conversationId>/.system_generated/logs/transcript.jsonl`
   - `conversation_summaries.db` (**6.1 MB observed**), `conversations/`, `log/` + `cli.log`, `mcp/<server>/<tool>.json` (lazy schema cache), `mcp_oauth_tokens.json` (stored in `~/.gemini/antigravity/`).
@@ -227,6 +227,8 @@ Observed output of `opencode debug paths` on host:
   - `PreToolUse` (receives `toolCall.{id,name,args}`, `stepIdx`; returns **required** `decision`: `"allow"|"auto_approve"|"deny"|"ask"|"force_ask"|"deny_unless_prior_grant"`, optional `reason`, `overwrite`, `permissionOverrides`)
   - `PostToolUse` (receives `toolCall`, `stepIdx`, `error`; returns `{}`)
   - `Stop` (receives `executionNum`, `terminationReason`, `error`, `fullyIdle`, `continuationActive`; returns **required** `decision`: `"continue"` | anything else to stop, optional `reason` injected as system message)
+- **Handler layout:** Agy 1.5.22 accepts matcher/`hooks` groups for tool events. Lifecycle entries put `command` directly in each array item. A lifecycle handler wrapped in a `hooks` group rejects the named hook file, including its tool hooks.
+- **Observed skill loads:** Successful `PostToolUse` events for `read_file` carry `toolCall.{id,name,args.Path}`, `error`, and `result`. Explicit `/skill-name` expansion was observed in the latest `USER_INPUT` entry's additional metadata in the `Stop` hook's `transcript_full.jsonl`. The Office records only evidence pointing to the agent's Office skill copy, with no prompt, transcript text, or tool output retained in skill history.
 - **Common `stdin` Fields (`camelCase`):** `conversationId`, `workspacePaths`, `transcriptPath`, `artifactDirectoryPath`, `modelName`, `lastUserInput`, `hookEventName`, `cwd`.
 - **Canonical Tool Names Matched Verbatim:** `read_file`, `write_file`, `edit_file`, `run_command`, `manage_task`, `schedule`, `search_web`, `call_mcp_tool` (lazy) or `mcp_<server>_<tool>` (eager), `list_resources`, `read_resource`, `invoke_subagent`, `define_subagent`, `send_message`, `manage_subagents`, `ask_question`, `generate_image`.
 

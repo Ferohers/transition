@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createStartupSnapshots } from '../src/startup-snapshot.js';
 
 import {
   applyProviderCapabilities,
@@ -11,6 +13,7 @@ import {
   supportsMidTurnInput,
 } from '../src/provider-capabilities.js';
 import { createProviderRegistry, submitEncodingFor } from '../src/provider-registry.js';
+
 import {
   createModelCatalogStore,
   createProviderCommandHelpers,
@@ -123,6 +126,44 @@ import {
   snapshotFingerprint,
 } from '../src/advance-flow.js';
 
+test('startup shares snapshots, coalesces refreshes, and retries reads invalidated by a change', async () => {
+  let time = 0;
+  const requests = [];
+  const snapshots = createStartupSnapshots({ config: { name: 'initial' }, roster: null }, (key) => new Promise((resolve) => {
+    requests.push({ key, resolve });
+  }), () => time);
+
+  assert.equal((await snapshots.get('config')).name, 'initial');
+  assert.equal(await snapshots.get('roster'), null);
+  assert.equal(requests.length, 0);
+  time = 3500;
+  const stale = snapshots.get('config');
+  assert.equal(snapshots.get('config'), stale);
+  snapshots.invalidate('config');
+  const current = snapshots.get('config');
+  requests[0].resolve({ name: 'stale' });
+  requests[1].resolve({ name: 'current' });
+  assert.equal((await current).name, 'current');
+  assert.equal((await stale).name, 'current');
+  assert.equal(snapshots.peek('config').name, 'current');
+  assert.deepEqual(requests.map(({ key }) => key), ['config', 'config']);
+});
+
+test('Office and IDE use a credentialed manifest and share the bridge module directory', () => {
+  const html = ['index.html', 'ide.html'].map((name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8'));
+  for (const page of html) {
+    assert.match(page, /<link rel="manifest" href="\/site\.webmanifest" crossorigin="use-credentials"/);
+  }
+  const moduleRoot = html[0].match(/\.\/(src[^/]*)\/app\.js/)[1];
+  const bridge = readFileSync(new URL('../cth-web.js', import.meta.url), 'utf8');
+  for (const match of bridge.matchAll(/from '\.\/(src[^/]*)\/.*?\.js'/g)) {
+    assert.equal(match[1], moduleRoot);
+  }
+  const shell = readFileSync(new URL('../assets/index--nBMM_aP.js', import.meta.url), 'utf8');
+  for (const match of shell.matchAll(/from "\.\.\/(src[^/]*)\/.*?\.js"/g)) {
+    assert.equal(match[1], moduleRoot);
+  }
+});
 test('provider-capabilities drives mid-turn and force-compact from backend list', () => {
   resetProviderCapabilitiesForTests();
   applyProviderCapabilities([
@@ -713,6 +754,7 @@ test('terminal-policy resize coalescer, OSC52/color helpers, and CLI missing act
 
   assert.equal(isTerminalReport('\x1b[12;34R'), true);
   assert.equal(isTerminalReport('\x1b[?62;1;2c'), true);
+  assert.equal(isTerminalReport('\x1b[<64;5;10M'), true);
   assert.equal(isTerminalReport('\x1b]10;rgb:ffff/ffff/ffff\x07'), true);
   assert.equal(isTerminalReport('hello world'), false);
 });

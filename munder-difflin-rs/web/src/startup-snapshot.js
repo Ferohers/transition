@@ -1,0 +1,33 @@
+// Share the initial server snapshot, then coalesce overlapping GETs until they complete.
+export function createStartupSnapshots(seed, fetchSnapshot, now = Date.now) {
+  const startupUntil = now() + 3000;
+  const entries = new Map();
+  for (const key of ['info', 'config', 'roster']) {
+    entries.set(key, { value: seed?.[key], revision: 0, pending: null });
+  }
+
+  function get(key) {
+    const entry = entries.get(key);
+    if (entry.revision === 0 && entry.value !== undefined && now() < startupUntil) {
+      return Promise.resolve(entry.value);
+    }
+    if (entry.pending) return entry.pending;
+    const revision = entry.revision;
+    const pending = fetchSnapshot(key).then((value) => {
+      if (entry.revision === revision) entry.value = value;
+      return entry.revision === revision ? value : get(key);
+    }).finally(() => {
+      if (entry.pending === pending) entry.pending = null;
+    });
+    entry.pending = pending;
+    return pending;
+  }
+
+  function invalidate(key) {
+    const entry = entries.get(key);
+    entry.revision++;
+    entry.pending = null;
+  }
+
+  return { get, peek: (key) => entries.get(key).value, invalidate };
+}

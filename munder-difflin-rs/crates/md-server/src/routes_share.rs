@@ -1,17 +1,18 @@
 //! HTTP file-sharing endpoints, streaming uploads, and password-gated download pages.
 
-use crate::state::AppState;
+use crate::{security::ShareClientIp, state::AppState};
 use axum::{
-    Form, Json, Router,
+    Extension, Form, Json, Router,
     body::Body,
     extract::{Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Response},
     routing::{delete, get, post},
 };
-use md_integrations::file_share::{MAX_SHARE_BYTES, ShareCreateReq, SharedUpload};
+use md_integrations::file_share::{MAX_SHARE_BYTES, ShareAccessError, ShareCreateReq, SharedUpload};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::{net::IpAddr, time::Duration};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -75,6 +76,12 @@ async fn share_list(State(state): State<AppState>) -> Json<Value> {
     Json(serde_json::to_value(list).unwrap_or(Value::Null))
 }
 
+async fn share_for_path(State(state): State<AppState>, Json(req): Json<ShareCreateReq>) -> Json<Value> {
+    let share = resolve_allowed_share_file(&state, &req.root, &req.rel)
+        .and_then(|path| state.file_share.lock().active_for_path(&path));
+    Json(json!({ "ok": true, "share": share }))
+}
+
 async fn share_create(
     State(state): State<AppState>,
     Json(req): Json<ShareCreateReq>,
@@ -103,6 +110,13 @@ async fn share_create(
         .map(str::trim)
         .filter(|p| !p.is_empty())
         .map(ToOwned::to_owned);
+    let mut shares = state.file_share.lock();
+    if let Some(entry) = shares.active_for_path(&path) {
+        return (
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(json!({ "ok": true, "share": entry, "alreadyShared": true })),
+        ).into_response();
+    }
     if let Some(password) = custom_password {
         let Some(parent) = path.parent() else {
             return Json(json!({ "ok": false, "error": "invalid file path" })).into_response();
@@ -112,7 +126,7 @@ async fn share_create(
             rel: file_name,
             password: Some(password.clone()),
         };
-        return match state.file_share.lock().create_share(&req) {
+        return match shares.create_share(&req) {
             Ok(entry) => (
                 [(header::CACHE_CONTROL, "no-store")],
                 Json(json!({ "ok": true, "share": entry, "password": password })),
@@ -122,10 +136,7 @@ async fn share_create(
         };
     }
     let password = generate_share_password();
-    match state
-        .file_share
-        .lock()
-        .create_generated_share(path, file_name, meta.len(), &password)
+    match shares.create_generated_share(path, file_name, meta.len(), &password)
     {
         Ok(entry) => (
             [(header::CACHE_CONTROL, "no-store")],
@@ -313,6 +324,7 @@ async fn share_stop_all(State(state): State<AppState>) -> Json<Value> {
 async fn share_download(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    client: Option<Extension<ShareClientIp>>,
     headers: HeaderMap,
     Query(q): Query<SharePasswordQuery>,
 ) -> Response {
@@ -324,15 +336,16 @@ async fn share_download(
         .get(header::ACCEPT)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.contains("text/html"));
-    download(&state, &id, pass, html).await
+    download(&state, &id, pass, html, client.map(|Extension(client)| client.0)).await
 }
 
 async fn share_download_form(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    client: Option<Extension<ShareClientIp>>,
     Form(input): Form<SharePasswordQuery>,
 ) -> Response {
-    download(&state, &id, input.password.as_deref(), true).await
+    download(&state, &id, input.password.as_deref(), true, client.map(|Extension(client)| client.0)).await
 }
 
 fn escape_html(raw: &str) -> String {
@@ -568,30 +581,24 @@ button[type="submit"]:focus-visible {
 }
 "#;
 
-async fn download(state: &AppState, id: &str, password: Option<&str>, html: bool) -> Response {
-    let meta_preview = {
-        let reg = state.file_share.lock();
-        reg.get_share(id).map(|entry| {
-            (
-                entry.file_name.clone(),
-                entry.bytes,
-                entry.expires_at,
-            )
-        })
+async fn download(state: &AppState, id: &str, password: Option<&str>, html: bool, client: Option<IpAddr>) -> Response {
+    let (share, meta_preview) = {
+        let mut reg = state.file_share.lock();
+        let share = reg.authorize(id, password, client);
+        let preview = (html && share.is_err()).then(|| reg.get_share(id)).flatten()
+            .map(|entry| (entry.file_name.clone(), entry.bytes, entry.expires_at));
+        (share, preview)
     };
-    let share = state
-        .file_share
-        .lock()
-        .authorize(id, password)
-        .cloned();
     let share = match share {
         Ok(share) => share,
-        Err("unauthorized") if html => {
+        Err(access @ (ShareAccessError::Unauthorized | ShareAccessError::RetryAfter(_))) if html => {
             let attempted = password.is_some();
-            let error = if attempted {
-                "<p class=\"alert\" role=\"alert\">Incorrect share password. Check the code and try again.</p>"
-            } else {
-                ""
+            let (status, error) = match access {
+                ShareAccessError::RetryAfter(_) => (StatusCode::TOO_MANY_REQUESTS,
+                    "<p class=\"alert\" role=\"alert\">Too many password attempts. Wait a moment and try again.</p>"),
+                _ if attempted => (StatusCode::UNAUTHORIZED,
+                    "<p class=\"alert\" role=\"alert\">Incorrect share password. Check the code and try again.</p>"),
+                _ => (StatusCode::OK, ""),
             };
             let (name_html, sub_html) = match meta_preview {
                 Some((name, bytes, expires_at)) => (
@@ -624,16 +631,16 @@ async fn download(state: &AppState, id: &str, password: Option<&str>, html: bool
 </form>
 </main></body></html>"#
             );
-            return share_page(
-                if attempted {
-                    StatusCode::UNAUTHORIZED
-                } else {
-                    StatusCode::OK
-                },
-                page,
-            );
+            let response = share_page(status, page);
+            return match access {
+                ShareAccessError::RetryAfter(wait) => with_retry_after(response, wait),
+                _ => response,
+            };
         }
-        Err("unauthorized") => return StatusCode::UNAUTHORIZED.into_response(),
+        Err(ShareAccessError::Unauthorized) => return StatusCode::UNAUTHORIZED.into_response(),
+        Err(ShareAccessError::RetryAfter(wait)) => {
+            return with_retry_after(StatusCode::TOO_MANY_REQUESTS.into_response(), wait);
+        }
         Err(_) if html => {
             let page = format!(
                 r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -689,6 +696,14 @@ async fn download(state: &AppState, id: &str, password: Option<&str>, html: bool
     );
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     resp
+}
+
+fn with_retry_after(mut response: Response, wait: Duration) -> Response {
+    let seconds = wait.as_millis().div_ceil(1000).max(1);
+    if let Ok(value) = HeaderValue::from_str(&seconds.to_string()) {
+        response.headers_mut().insert(header::RETRY_AFTER, value);
+    }
+    response
 }
 
 fn share_page(status: StatusCode, page: String) -> Response {
@@ -758,11 +773,13 @@ async fn share_status(State(state): State<AppState>) -> Json<Value> {
 pub(crate) fn share_router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/share", get(share_list).post(share_create))
+        .route("/api/v1/share/for-path", post(share_for_path))
         .route("/api/v1/share/project", post(share_project))
         .route("/api/v1/share/upload", post(share_upload))
         .route("/api/v1/share/inspect", post(share_inspect))
         .route("/api/v1/share/status", post(share_status).get(share_status))
         .route("/api/v1/share/stop-all", post(share_stop_all))
         .route("/api/v1/share/{id}", delete(share_stop))
-        .route("/share/{id}", get(share_download).post(share_download_form))
+        .route("/share/{id}", get(share_download).post(share_download_form)
+            .layer(axum::middleware::from_fn(crate::no_store_response)))
 }

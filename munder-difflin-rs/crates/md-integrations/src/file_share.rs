@@ -5,13 +5,18 @@ use md_core::repo_fs::safe_resolve;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 pub const MAX_SHARE_BYTES: u64 = 100 * 1024 * 1024;
 const SHARE_LIFETIME_MS: i64 = 24 * 60 * 60 * 1000;
 pub const MAX_ACTIVE_SHARES: usize = 20;
+const SHARE_ATTEMPT_WINDOW: Duration = Duration::from_secs(30);
+const MAX_FAILED_ATTEMPTS: u8 = 5;
+const MAX_TRACKED_CLIENTS_PER_SHARE: usize = 256;
 
 #[derive(Debug)]
 pub struct SharedUpload(pub PathBuf);
@@ -58,9 +63,29 @@ pub struct ShareCreateReq {
 #[derive(Default)]
 pub struct FileShareRegistry {
     shares: HashMap<String, SharedFileEntry>,
+    failures: HashMap<String, HashMap<Option<IpAddr>, FailedAttempts>>,
+}
+
+struct FailedAttempts {
+    count: u8,
+    expires: Instant,
+}
+
+pub enum ShareAccessError {
+    Missing,
+    Unauthorized,
+    RetryAfter(Duration),
 }
 
 impl FileShareRegistry {
+    pub fn active_for_path(&self, path: &std::path::Path) -> Option<SharedFileEntry> {
+        let now = chrono::Utc::now().timestamp_millis();
+        self.shares.values().filter(|entry| !entry.is_upload()
+            && entry.abs_path == path && entry.expires_at > now)
+            .max_by_key(|entry| entry.created_at)
+            .cloned()
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -146,6 +171,11 @@ impl FileShareRegistry {
     pub fn prune_expired(&mut self) {
         let now = chrono::Utc::now().timestamp_millis();
         self.shares.retain(|_, entry| entry.expires_at > now);
+        let now = Instant::now();
+        self.failures.retain(|id, clients| {
+            clients.retain(|_, attempts| attempts.expires > now);
+            self.shares.contains_key(id) && !clients.is_empty()
+        });
     }
 
     pub fn list_shares(&self) -> Vec<SharedFileEntry> {
@@ -161,12 +191,14 @@ impl FileShareRegistry {
     }
 
     pub fn stop_share(&mut self, id: &str) -> bool {
+        self.failures.remove(id);
         self.shares.remove(id).is_some()
     }
 
     pub fn stop_all(&mut self) -> usize {
         let n = self.shares.len();
         self.shares.clear();
+        self.failures.clear();
         n
     }
 
@@ -177,23 +209,53 @@ impl FileShareRegistry {
     }
 
     pub fn authorize(
-        &self,
+        &mut self,
         id: &str,
         password: Option<&str>,
-    ) -> Result<&SharedFileEntry, &'static str> {
-        let entry = self.get_share(id).ok_or("not_found")?;
-        if let Some(expected) = entry.password_hash {
-            let mut provided = password.unwrap_or("").to_owned();
-            if entry.normalize_code {
-                provided.retain(|ch| !ch.is_ascii_whitespace() && ch != '-');
-                provided.make_ascii_uppercase();
+        client: Option<IpAddr>,
+    ) -> Result<SharedFileEntry, ShareAccessError> {
+        self.authorize_at(id, password, client, Instant::now())
+    }
+
+    fn authorize_at(
+        &mut self,
+        id: &str,
+        password: Option<&str>,
+        client: Option<IpAddr>,
+        now: Instant,
+    ) -> Result<SharedFileEntry, ShareAccessError> {
+        let entry = self.get_share(id).cloned().ok_or(ShareAccessError::Missing)?;
+        let Some(expected) = entry.password_hash else { return Ok(entry) };
+        let Some(password) = password else { return Err(ShareAccessError::Unauthorized) };
+        let clients = self.failures.entry(id.to_owned()).or_default();
+        match clients.get(&client) {
+            Some(attempts) if attempts.expires > now && attempts.count >= MAX_FAILED_ATTEMPTS => {
+                return Err(ShareAccessError::RetryAfter(attempts.expires - now));
             }
-            let got = Sha256::digest(provided.as_bytes());
-            if !constant_time_eq(&expected, &got) {
-                return Err("unauthorized");
+            Some(attempts) if attempts.expires <= now => { clients.remove(&client); }
+            None if clients.len() >= MAX_TRACKED_CLIENTS_PER_SHARE => {
+                clients.retain(|_, attempts| attempts.expires > now);
+                if clients.len() >= MAX_TRACKED_CLIENTS_PER_SHARE {
+                    return Err(ShareAccessError::RetryAfter(SHARE_ATTEMPT_WINDOW));
+                }
             }
+            _ => {}
         }
-        Ok(entry)
+        let mut provided = password.to_owned();
+        if entry.normalize_code {
+            provided.retain(|ch| !ch.is_ascii_whitespace() && ch != '-');
+            provided.make_ascii_uppercase();
+        }
+        let got = Sha256::digest(provided.as_bytes());
+        if constant_time_eq(&expected, &got) {
+            clients.remove(&client);
+            return Ok(entry);
+        }
+        clients.entry(client).or_insert(FailedAttempts {
+            count: 0,
+            expires: now + SHARE_ATTEMPT_WINDOW,
+        }).count += 1;
+        Err(ShareAccessError::Unauthorized)
     }
 }
 
@@ -221,9 +283,36 @@ mod tests {
                 password: Some("pass123".into()),
             })
             .unwrap();
-        assert!(reg.authorize(&entry.id, Some("wrong")).is_err());
-        assert!(reg.authorize(&entry.id, Some("pass123")).is_ok());
+        assert!(reg.authorize(&entry.id, Some("wrong"), None).is_err());
+        assert!(reg.authorize(&entry.id, Some("pass123"), None).is_ok());
         assert!(reg.stop_share(&entry.id));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn cooldown_is_transient_and_scoped_to_the_client_and_share() {
+        let mut registry = FileShareRegistry::new();
+        let one = registry.create_generated_share(PathBuf::new(), "first".into(), 0, "VALID").unwrap();
+        let two = registry.create_generated_share(PathBuf::new(), "second".into(), 0, "VALID").unwrap();
+        let client = Some("192.0.2.100".parse().unwrap());
+        let neighbor = Some("192.0.2.101".parse().unwrap());
+        let now = Instant::now();
+
+        for _ in 0..10 {
+            assert!(matches!(registry.authorize_at(&one.id, None, client, now), Err(ShareAccessError::Unauthorized)));
+        }
+        assert!(registry.failures.is_empty());
+        for _ in 0..MAX_FAILED_ATTEMPTS {
+            assert!(matches!(registry.authorize_at(&one.id, Some("wrong"), client, now), Err(ShareAccessError::Unauthorized)));
+        }
+        assert!(matches!(registry.authorize_at(&one.id, Some("VALID"), client, now), Err(ShareAccessError::RetryAfter(wait)) if wait == SHARE_ATTEMPT_WINDOW));
+        assert!(registry.authorize_at(&one.id, Some("VALID"), neighbor, now).is_ok());
+        assert!(registry.authorize_at(&two.id, Some("VALID"), client, now).is_ok());
+        assert!(registry.authorize_at(&one.id, Some("VALID"), client, now + SHARE_ATTEMPT_WINDOW).is_ok());
+
+        let _ = registry.authorize_at(&one.id, Some("wrong"), client, now);
+        assert!(registry.failures.contains_key(&one.id));
+        registry.stop_share(&one.id);
+        assert!(!registry.failures.contains_key(&one.id));
     }
 }

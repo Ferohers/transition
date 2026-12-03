@@ -273,7 +273,9 @@ export function createDiagnosticsStore() {
   }
 
   function start() {
-    void refresh({ includeCatalog: true });
+    void getFlowHealth().then((flow) => {
+      if (applyFlowSnapshot(flow)) emit();
+    }).catch(() => {});
     unsubscribeWs = subscribeFlowHealth((payload) => {
       if (applyFlowSnapshot(payload)) {
         emit();
@@ -293,7 +295,7 @@ export function createDiagnosticsStore() {
     const nextOpen = !!next;
     if (state.open === nextOpen) return;
     state.open = nextOpen;
-    if (state.open) void pollFlowQuiet();
+    if (state.open) void refresh({ includeCatalog: true });
   }
 
   function selectNode(nodeId) {

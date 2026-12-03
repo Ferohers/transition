@@ -112,7 +112,6 @@ import {
   requestInitialPtyRedraw,
   scheduleWebglRecovery,
   opensInteractiveTerminalUi,
-  shouldFollowTerminalOutput,
   settleDraft,
   isStaleTerminalPicker,
   terminalAutomationBlock,
@@ -1797,7 +1796,9 @@ const hasLiveModelCatalog = (provider) => modelCatalogStore.hasLive(provider);
 const refreshModelCatalog = (force = false) => modelCatalogStore.refresh(force);
 const modelsForProviderAtVersion = (provider, appVersion, providers) => modelCatalogStore.modelsForProviderAtVersion(provider, appVersion, providers);
 const catalogProviders = () => modelCatalogStore.catalogProviders();
-const modelsForProvider = (provider) => modelCatalogStore.modelsForProvider(provider);
+const modelsForProvider = (provider) => window.cth?.isWeb && provider === "opencode" && !hasLiveModelCatalog(provider)
+  ? [{ label: "CLI default" }]
+  : modelCatalogStore.modelsForProvider(provider);
 function useModelCatalogVersion() {
   return reactExports.useSyncExternalStore(
     (listener) => {
@@ -12321,16 +12322,7 @@ function acquireTerminal(ptyId, theme2, fontSize = 14) {
       entry.onData?.(chunk);
       return;
     }
-    const active = term.buffer.active;
-    const follow = shouldFollowTerminalOutput(active.viewportY, active.baseY);
-    term.write(chunk, () => {
-      if (follow) {
-        try {
-          term.scrollToBottom();
-        } catch {
-        }
-      }
-    });
+    term.write(chunk);
     entry.onData?.(chunk);
   }));
   entry.unsub.push(window.cth.onPtyExit(ptyId, ({ exitCode, signal }) => {
@@ -12449,7 +12441,6 @@ function acquireTerminal(ptyId, theme2, fontSize = 14) {
   term.parser.registerOscHandler(10, oscColorReply(10));
   term.parser.registerOscHandler(11, oscColorReply(11));
   if (cloudPtyOf(ptyId) !== null) {
-    term.attachCustomWheelEventHandler(() => term.buffer.active.type !== "alternate");
     let pressed = false;
     let touchedAt = 0;
     host.addEventListener("pointerdown", () => {
@@ -12488,8 +12479,10 @@ function acquireTerminal(ptyId, theme2, fontSize = 14) {
   });
   term.onData((data) => {
     if (!mouseLinkGate.forward(data)) return;
-    if (entry.exited && isTerminalReport(data)) return;
-    window.cth.writePty(ptyId, data, !isTerminalReport(data));
+    const report = isTerminalReport(data);
+    if (entry.exited && report) return;
+    window.cth.writePty(ptyId, data, !report);
+    if (report) return;
     if (data === "\x1B" || data === "") {
       releasePickerBlock(entry);
       entry.lineBuf = "";
@@ -15476,15 +15469,8 @@ function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen
         initialFitDone = true;
       } catch {
       }
-      if (place === "keep") {
+      if (place === "end" && !readingHistory(entry.term)) {
         try {
-          entry.term.scrollLines(1);
-          entry.term.scrollLines(-1);
-        } catch {
-        }
-      } else if (place === "end") {
-        try {
-          entry.term.scrollLines(-1);
           entry.term.scrollToBottom();
         } catch {
         }
@@ -111448,7 +111434,7 @@ function DetailsPanel({ agent, config: config2 }) {
   const activity = useAgentActivity(agent.id, 50);
   const last = activity.length ? activity[activity.length - 1] : void 0;
   const canReadSkillHistory = window.cth?.isWeb && !!window.cth.agentSkillHistory && !!window.cth.onAgentSkillHistoryChanged &&
-    agent.provider === "opencode" && !OFFICE_WINDOW.inOffice && !cloudPtyOf(agent.ptyId ?? "");
+    (agent.provider === "opencode" || agent.provider === "antigravity") && !OFFICE_WINDOW.inOffice && !cloudPtyOf(agent.ptyId ?? "");
   const skillHistory = useRecentSkillLoads(agent.id, canReadSkillHistory);
   const [archiveAsk, setArchiveAsk] = reactExports.useState(false);
   const limitable = !agent.isGod && !agent.isAssistant;
@@ -111546,7 +111532,7 @@ function DetailsPanel({ agent, config: config2 }) {
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$4, { children: t2("pro.room.autosave") }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.engine") }),
-    config2 ? /* @__PURE__ */ jsxRuntimeExports.jsx(EngineEditor, { agent, config: config2 }, `engine-${agent.id}`) : /* @__PURE__ */ jsxRuntimeExports.jsx(Kv, { rows: [{ k: t2("pro.agent.provider"), v: agent.provider ?? "—" }, { k: t2("pro.agent.model"), v: agent.model ?? "—", mono: technical }] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-agent-engine-editor": true, style: { display: "flex", flexDirection: "column", gap: "inherit" }, children: config2 ? /* @__PURE__ */ jsxRuntimeExports.jsx(EngineEditor, { agent, config: config2 }, `engine-${agent.id}`) : /* @__PURE__ */ jsxRuntimeExports.jsx(Kv, { rows: [{ k: t2("pro.agent.provider"), v: agent.provider ?? "—" }, { k: t2("pro.agent.model"), v: agent.model ?? "—", mono: technical }] }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => openAgentSheet({ mode: "edit", agentId: agent.id }), style: { alignSelf: "flex-start" }, children: t2("pro.room.editAgentConfig") }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.workspace") }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(Kv, { rows: [
@@ -112950,6 +112936,8 @@ function BoardTab({ agent, config: config2 }) {
 }
 function OfficeConfigTab({ agent }) {
   const { t: t2 } = useTranslation();
+  useModelCatalogVersion();
+  reactExports.useEffect(() => { void refreshModelCatalog(); }, []);
   const office2 = useGodOffice();
   const { config: config2, reached: reached2, save } = useGodConfig(null);
   const name2 = agent?.name ?? t2("pro.room.theOrchestrator");
@@ -139555,6 +139543,16 @@ const SIM_BTN_CSS = `.cth-simbtn{width:28px;height:28px;box-sizing:border-box;bo
 [data-home-chat-toggle]:focus-visible{outline:2px solid var(--cth-ink-700);outline-offset:2px}
 [data-home-chat-unread]{position:absolute;inset-block-start:4px;inset-inline-end:4px;width:6px;height:6px;border-radius:50%;background:var(--cth-status-thinking);box-shadow:0 0 0 2px var(--cth-paper-100)}`;
 const HOME_CSS = `
+[data-home-top-inset]{min-height:3px;flex:none}
+.cth-home{position:relative}
+.cth-home .home-limit-board{position:absolute;z-index:58;left:calc(var(--fb-x,5%) + var(--fb-w,90%) * .025);top:calc(var(--fb-y,16px) + 12px)}
+.cth-home .home-limit-board[data-floor-map="true"]{top:calc(var(--fb-y,16px) + var(--fb-h,80%) * .44)}
+.cth-home .home-limit-board .cth-lim-chip{min-height:28px;height:auto;padding:4px 6px;border:2px solid #51483a;border-radius:0;background:#302e29;color:#ffe2a1;box-shadow:inset 0 0 0 1px #887451}
+.cth-home .home-limit-readings{display:grid;gap:1px;font:500 clamp(8px,1.05cqw,12px)/1.15 var(--cth-font-mono);white-space:nowrap;text-align:start}
+.cth-home .chat-toggle{position:relative;display:grid;place-items:center;margin:0 max(16px,calc((100% - var(--chat-width)) / 2 + 12px)) 0 auto;width:42px;height:26px;border:0;background:transparent;color:var(--i7)}
+.cth-home .chat-toggle:hover{color:var(--i9)}
+.cth-home .chat-toggle:focus-visible{outline:2px solid var(--i7);outline-offset:-2px}
+.cth-home .chat-dock[data-home-chat="hidden"] .chat-toggle{margin-block-end:3px}
 [data-pro-topbar]{
   position:relative;inset-block-start:var(--pro-toolbar-offset,0px);z-index:60;
   box-sizing:border-box;min-height:44px;flex:none;display:flex;flex-wrap:wrap;
@@ -139798,11 +139796,10 @@ ${SIM_BTN_CSS}
     width:min(var(--pw,404px),100%);max-width:calc(100vw - 16px);
     max-height:calc(100dvh - max(8px,env(safe-area-inset-top)) - max(8px,env(safe-area-inset-bottom)))
   }
-  [data-pro-home-main] .cth-home .stage{padding-block:8px 12px;padding-inline-end:var(--pro-phone-controls)}
-  [data-pro-home-main] .cth-home .chat-dock{margin-inline-end:var(--pro-phone-controls)}
+  [data-pro-home-main] .cth-home .stage{padding-block:3px 12px}
   [data-pro-home-main] .cth-home .dd{
-    top:8px;inset-inline-end:calc(var(--pro-phone-controls) + 4px);
-    max-width:calc(100% - var(--pro-phone-controls) - 12px);max-height:calc(100% - 16px)
+    top:8px;inset-inline-end:8px;
+    max-width:calc(100% - 16px);max-height:calc(100% - 16px)
   }
 }
 `;
@@ -140941,7 +140938,7 @@ const OfficeFloor$1 = reactExports.lazy(async () => ({
     return { OfficeFloor: OfficeFloor2 };
   }, true ? __vite__mapDeps([13,1,14,0,2,11,10,4,5,6,7,8,9]) : void 0, import.meta.url)).OfficeFloor
 }));
-function HomeScreen({ config: config2, chat, chatId, onChatReply }) {
+function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat }) {
   const { t: t2 } = useTranslation();
   const agents = useStore((s) => s.agents);
   const godStatus = useStore((s) => s.godStatus);
@@ -141058,9 +141055,37 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply }) {
       ] }) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(HomeThemeUi, { config: config2, agents, hideGear: listOnly, fallback, fallbackNamed })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "chat-dock", "data-home-chat": chat.hidden ? "hidden" : "open", children:
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "home-limit-board", "data-floor-map": boxKind === "floor" && !listOnly, children: /* @__PURE__ */ jsxRuntimeExports.jsx(LimitsChip, { skin: "professional", wall: true }) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "chat-dock", "data-home-chat": chat.hidden ? "hidden" : "open", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
+          type: "button",
+          className: "chat-toggle",
+          "data-home-chat-toggle": true,
+          "aria-controls": chatId,
+          "aria-expanded": !chat.hidden,
+          "aria-label": t2(chat.hidden ? chat.unread ? "pro.home.input.showChatUnread" : "pro.home.input.showChat" : "pro.home.input.hideChat"),
+          title: t2(chat.hidden ? "pro.home.input.showChat" : "pro.home.input.hideChat"),
+          onClick: onToggleChat,
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("svg", {
+              width: 15,
+              height: 15,
+              viewBox: "0 0 24 24",
+              fill: "none",
+              stroke: "currentColor",
+              strokeWidth: 1.7,
+              strokeLinecap: "round",
+              strokeLinejoin: "round",
+              "aria-hidden": true,
+              children: /* @__PURE__ */ jsxRuntimeExports.jsx("path", {
+                d: chat.hidden ? "M6 20h12M12 15V4m-4 4 4-4 4 4" : "M6 4h12M12 9v11m-4-4 4 4 4-4"
+              })
+            }),
+            chat.unread && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-home-chat-unread": true, "aria-hidden": true })
+          ]
+        }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { id: chatId, className: "chat-body", inert: chat.hidden ? "" : void 0, children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "chat-clip", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HomeInput, { agents, onTo: setToId, onSent, hidden: chat.hidden, onReply: onChatReply }) }) })
-    })
+    ] })
   ] });
 }
 function useHomeBox(homeRef, stageRef, kind, theme2) {
@@ -141236,9 +141261,7 @@ function subscribeWorkbenchModels(listener) {
   return () => window.removeEventListener(MODEL_CATALOG_EVENT, listener);
 }
 function workbenchCodexModels() {
-  const models = catalogProviders().codex;
-  // The built-in catalog predates the installed CLI's available models.
-  return models === BAKED.providers.codex ? null : models ?? null;
+  return hasLiveModelCatalog("codex") ? catalogProviders().codex ?? null : null;
 }
 function compareWorkbenchModelVersions(a, b) {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -143989,7 +144012,7 @@ function ProShell({
       case "agents":
         return agentsScreen;
       case "home":
-        return /* @__PURE__ */ jsxRuntimeExports.jsx(HomeScreen, { config: config2, chat: homeChat, chatId, onChatReply: noteHomeChatReply });
+        return /* @__PURE__ */ jsxRuntimeExports.jsx(HomeScreen, { config: config2, chat: homeChat, chatId, onChatReply: noteHomeChatReply, onToggleChat: toggleHomeChat });
       case "tasks":
         return /* @__PURE__ */ jsxRuntimeExports.jsx(TasksScreen, {});
       case "inbox":
@@ -144015,7 +144038,7 @@ function ProShell({
       case "billing":
         return /* @__PURE__ */ jsxRuntimeExports.jsx(BillingScreen, {});
       case "workbench":
-        return OFFICE_WINDOW.inOffice ? /* @__PURE__ */ jsxRuntimeExports.jsx(HomeScreen, { config: config2, chat: homeChat, chatId, onChatReply: noteHomeChatReply }) : /* @__PURE__ */ jsxRuntimeExports.jsx(WorkbenchScreen, { onHome: goHome });
+        return OFFICE_WINDOW.inOffice ? /* @__PURE__ */ jsxRuntimeExports.jsx(HomeScreen, { config: config2, chat: homeChat, chatId, onChatReply: noteHomeChatReply, onToggleChat: toggleHomeChat }) : /* @__PURE__ */ jsxRuntimeExports.jsx(WorkbenchScreen, { onHome: goHome });
     }
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-pro-home-shell": screen === PRO_HOME || void 0, style: { flex: 1, minHeight: 0, display: "flex", gap: 0, position: "relative", background: "var(--cth-cream-50)" }, children: [
@@ -144037,39 +144060,9 @@ function ProShell({
       }
     ),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-pro-main": true, "data-pro-home-main": screen === PRO_HOME || void 0, style: { "--pro-home-gutter": "clamp(12px, 2vw, 18px)", "--pro-home-edge": "max(var(--pro-home-gutter), var(--pro-floor-inset, 0px))", flex: 1, minWidth: 0, minHeight: 0, position: "relative", background: "var(--cth-cream-50)", display: "flex", flexDirection: "column" }, children: [
-      screen === PRO_HOME && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-pro-topbar": true, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(SharingChip, {}),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(AppChromeSlot, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProConnectionChip, {}) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(LimitsChip, { skin: "professional" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
-          type: "button",
-          className: "cth-simbtn",
-          "data-home-chat-toggle": true,
-          "aria-controls": chatId,
-          "aria-expanded": !homeChat.hidden,
-          "aria-label": t2(homeChat.hidden ? homeChat.unread ? "pro.home.input.showChatUnread" : "pro.home.input.showChat" : "pro.home.input.hideChat"),
-          title: t2(homeChat.hidden ? "pro.home.input.showChat" : "pro.home.input.hideChat"),
-          onClick: toggleHomeChat,
-          children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("svg", {
-              width: 15,
-              height: 15,
-              viewBox: "0 0 24 24",
-              fill: "none",
-              stroke: "currentColor",
-              strokeWidth: 1.7,
-              strokeLinecap: "round",
-              strokeLinejoin: "round",
-              "aria-hidden": true,
-              children: /* @__PURE__ */ jsxRuntimeExports.jsx("path", {
-                d: homeChat.hidden ? "M20 4L14 10m0-5v5h5M4 20l6-6m-5 0h5v5" : "M14 10l6-6m-6 0h6v6M10 14l-6 6m0-6v6h6"
-              })
-            }),
-            homeChat.unread && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-home-chat-unread": true, "aria-hidden": true })
-          ]
-        }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-sim-picker-slot": true, style: { display: "contents" } }),
-      ] }),
+      screen === PRO_HOME && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-home-top-inset": true, children:
+        /* @__PURE__ */ jsxRuntimeExports.jsx(AppChromeSlot, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProConnectionChip, {}) })
+      }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { flex: 1, minWidth: 0, minHeight: 0, position: "relative" }, children: /* @__PURE__ */ jsxRuntimeExports.jsxs(PaneNavProvider, { value: nav2, children: [
         body2,
         /* @__PURE__ */ jsxRuntimeExports.jsx(TaskSheetHost, {}),
@@ -144540,7 +144533,7 @@ function AllowanceRow({ a, offer }) {
     !full && offer && topupOffered(a) && /* @__PURE__ */ jsxRuntimeExports.jsx(MdTopup, { offer })
   ] }) });
 }
-function LimitsChip({ skin }) {
+function LimitsChip({ skin, wall = false }) {
   const { t: t2, i18n } = useTranslation();
   const windowOffice = useWindowOffice();
   const [prefs, setPrefsState] = reactExports.useState(() => readLimitsPrefs());
@@ -144647,6 +144640,7 @@ function LimitsChip({ skin }) {
     (panel.current?.querySelector("[data-row]") ?? panel.current?.querySelector(".cth-lim-btn"))?.focus();
   }, [open2]);
   const fitNow = reactExports.useCallback(() => {
+    if (wall) return;
     const topbar = root2.current?.closest("[data-pro-topbar]");
     if (topbar && getComputedStyle(topbar).flexDirection === "column") {
       setFit("icon");
@@ -144658,7 +144652,7 @@ function LimitsChip({ skin }) {
     const fits = (el2) => !!el2 && el2.getBoundingClientRect().width <= room;
     const want = prefs.look;
     setFit(want === "all" && fits(measureAll.current) ? "all" : want !== "icon" && fits(measureClosest.current) ? "closest" : "icon");
-  }, [prefs.look]);
+  }, [prefs.look, wall]);
   reactExports.useLayoutEffect(fitNow);
   reactExports.useEffect(() => {
     const bar = root2.current?.closest("[data-pro-topbar]");
@@ -144822,8 +144816,11 @@ function LimitsChip({ skin }) {
           toggleOpen();
         },
         children: [
-          chipBody(fit),
-          chipEnd
+          wall ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "home-limit-readings", children: shown2.flatMap((e) => {
+            const reading = fullestWindow(e, now2);
+            return reading ? [/* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [engineName(e.engine), " ", pctText(reading.usedPercent), "%"] }, e.engine)] : [];
+          }).concat(shown2.some((e) => fullestWindow(e, now2)) ? [] : [t2("pro.limits.title")]) }) : chipBody(fit),
+          wall ? null : chipEnd
         ]
       }
     ),

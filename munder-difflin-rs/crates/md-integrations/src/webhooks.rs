@@ -16,8 +16,11 @@ pub const TRIGGER_HISTORY_LIMIT: usize = 200;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum TriggerMode {
+    #[serde(alias = "allow-all")]
     AutoDispatch,
+    #[serde(alias = "strict")]
     AwaitingApproval,
+    CommunicationOnly,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -161,11 +164,11 @@ impl WebhookRegistry {
         Ok(ep)
     }
 
-    pub fn replace_endpoints(&mut self, incoming: Vec<WebhookEndpointInput>) -> Vec<WebhookEndpoint> {
+    pub fn replace_endpoints(&mut self, incoming: Vec<WebhookEndpointInput>) -> Result<Vec<WebhookEndpoint>, String> {
         let mut next = HashMap::new();
         for input in incoming {
             if !is_safe_id(&input.id) || next.contains_key(&input.id) {
-                continue;
+                return Err("Invalid or duplicate webhook ID.".into());
             }
             let secret = if input.secret.trim().is_empty() {
                 self.endpoints
@@ -176,7 +179,7 @@ impl WebhookRegistry {
                 input.secret
             };
             if secret.trim().is_empty() {
-                continue;
+                return Err(format!("Webhook {} needs a secret.", input.id));
             }
             let name = if input.name.trim().is_empty() {
                 input.id.clone()
@@ -194,9 +197,9 @@ impl WebhookRegistry {
                 },
             );
         }
+        self.persist_endpoint_set(&next).map_err(|error| error.to_string())?;
         self.endpoints = next;
-        self.persist_endpoints();
-        self.list_endpoints()
+        Ok(self.list_endpoints())
     }
 
     pub fn list_endpoints(&self) -> Vec<WebhookEndpoint> {
@@ -221,14 +224,14 @@ impl WebhookRegistry {
     }
 
     fn persist_endpoints(&self) {
+        let _ = self.persist_endpoint_set(&self.endpoints);
+    }
+
+    fn persist_endpoint_set(&self, endpoints: &HashMap<String, WebhookEndpoint>) -> Result<(), md_core::CoreError> {
         let Some(ref p) = self.endpoints_path else {
-            return;
+            return Ok(());
         };
-        if let Some(parent) = p.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        let mut rows: Vec<StoredWebhookEndpoint> = self
-            .endpoints
+        let mut rows: Vec<StoredWebhookEndpoint> = endpoints
             .values()
             .map(|e| StoredWebhookEndpoint {
                 id: e.id.clone(),
@@ -239,9 +242,7 @@ impl WebhookRegistry {
             })
             .collect();
         rows.sort_by(|a, b| a.id.cmp(&b.id));
-        if let Ok(json) = serde_json::to_string_pretty(&rows) {
-            let _ = fs::write(p, json);
-        }
+        write_private_json(p, &rows)
     }
 
     pub fn accept_inbound(
@@ -263,7 +264,7 @@ impl WebhookRegistry {
         let token = Uuid::new_v4().simple().to_string();
         let decision = match ep.mode {
             TriggerMode::AutoDispatch => "approved",
-            TriggerMode::AwaitingApproval => "pending",
+            TriggerMode::AwaitingApproval | TriggerMode::CommunicationOnly => "pending",
         };
         let entry = TriggerHistoryEntry {
             id: Uuid::new_v4().simple().to_string()[..16].to_string(),
@@ -320,32 +321,55 @@ impl WebhookRegistry {
         let Some(ref p) = self.history_path else {
             return Ok(());
         };
-        let json = serde_json::to_vec_pretty(history)?;
-        if let Some(parent) = p.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let tmp = p.with_extension(format!("{}.tmp", Uuid::new_v4().simple()));
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(&tmp)?;
-        let written = file.write_all(&json);
-        drop(file);
-        let saved = written.and_then(|()| fs::rename(&tmp, p));
-        if saved.is_err() {
-            let _ = fs::remove_file(&tmp);
-        }
-        saved.map_err(Into::into)
+        write_private_json(p, history)
     }
+}
+
+fn write_private_json(p: &Path, value: &(impl Serialize + ?Sized)) -> Result<(), md_core::CoreError> {
+    let json = serde_json::to_vec_pretty(value)?;
+    if let Some(parent) = p.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = p.with_extension(format!("{}.tmp", Uuid::new_v4().simple()));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&tmp)?;
+    let written = file.write_all(&json);
+    drop(file);
+    let saved = written.and_then(|()| fs::rename(&tmp, p));
+    if saved.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    saved.map_err(Into::into)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn webhook_gate_from_the_ui_saves_atomically_and_reopens() {
+        let dir = std::env::temp_dir().join(format!("md-webhook-save-{}", Uuid::new_v4()));
+        let mut registry = WebhookRegistry::open(Some(&dir));
+        let read = |id, mode| serde_json::from_value(serde_json::json!({
+            "id": id, "name": "Muse", "secret": "fixture-secret", "mode": mode, "enabled": false,
+        })).unwrap();
+        assert!(registry.replace_endpoints(vec![read("muse", "strict")]).is_ok());
+        assert!(registry.replace_endpoints(vec![read("invalid/id", "allow-all")]).is_err());
+        let mut reopened = WebhookRegistry::open(Some(&dir));
+        assert_eq!(reopened.list_endpoints()[0].mode, TriggerMode::AwaitingApproval);
+        assert_eq!(reopened.list_endpoints()[0].extra["enabled"], false);
+        fs::remove_file(dir.join("webhook-endpoints.json")).unwrap();
+        fs::create_dir(dir.join("webhook-endpoints.json")).unwrap();
+        assert!(reopened.replace_endpoints(vec![read("new", "communication-only")]).is_err());
+        assert_eq!(reopened.list_endpoints()[0].id, "muse");
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn webhook_constant_time_auth_and_approval_ledger_work() {

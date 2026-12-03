@@ -150,6 +150,14 @@ the container stay the same when the workspace was already under
 
 ### Memory automation and file sharing
 
+Share downloads allow five failed password attempts per source and link in a
+30-second window. The server uses the socket peer by default. To track each
+Cloudflare visitor separately, set `MD_TRUSTED_SHARE_PROXY_IP` to the fixed
+private IP of the cloudflared connector as seen by the app. The server then
+accepts `CF-Connecting-IP` only from that peer and on `MD_TRUSTED_ORIGIN`.
+Keep the connector private, preserve Access JWT validation, and use Cloudflare
+rate limiting for the download path before enabling external sharing.
+
 **Settings → Memory & Knowledge** shows the last automation run. It archives
 older sections of oversized notes and refreshes the local MemPalace index every
 ten minutes. The panel also offers manual runs and the MemPalace wake-up digest.

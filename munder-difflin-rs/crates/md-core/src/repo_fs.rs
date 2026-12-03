@@ -373,6 +373,15 @@ pub fn trash_in(root: &str, rel: &str) -> Result<PathBuf, String> {
 }
 
 pub fn search_in_root(root: &str, query: &str, opts: &SearchOptions) -> SearchResult {
+    search_in_root_filtered(root, query, opts, &|_| true)
+}
+
+pub fn search_in_root_filtered(
+    root: &str,
+    query: &str,
+    opts: &SearchOptions,
+    include: &impl Fn(&Path) -> bool,
+) -> SearchResult {
     let Some(abs_root) = safe_resolve(root, "") else {
         return SearchResult {
             ok: false,
@@ -435,6 +444,7 @@ pub fn search_in_root(root: &str, query: &str, opts: &SearchOptions) -> SearchRe
         &mut hits,
         &mut files_scanned,
         &mut truncated,
+        include,
     );
 
     SearchResult {
@@ -456,6 +466,7 @@ fn walk_search(
     hits: &mut Vec<SearchHit>,
     files_scanned: &mut usize,
     truncated: &mut bool,
+    include: &impl Fn(&Path) -> bool,
 ) {
     if *truncated {
         return;
@@ -472,7 +483,7 @@ fn walk_search(
         let Ok(ft) = entry.file_type() else {
             continue;
         };
-        if ft.is_symlink() {
+        if ft.is_symlink() || !include(&entry.path()) {
             continue;
         }
         let rel = if dir_rel.is_empty() {
@@ -493,6 +504,7 @@ fn walk_search(
                 hits,
                 files_scanned,
                 truncated,
+                include,
             );
             continue;
         }

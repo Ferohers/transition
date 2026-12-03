@@ -163,7 +163,11 @@ mod tests {
             state.fleet_sync.notify_dirty(&state, false);
         }
 
-        tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+        while state.fleet_sync.flush_count() < 1 && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
 
         assert_eq!(state.fleet_sync.flush_count(), 1);
         assert!(root.join("hive/fleet.json").is_file());

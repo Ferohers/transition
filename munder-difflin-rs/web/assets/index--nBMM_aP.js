@@ -141057,7 +141057,7 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat }
       ] }) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(HomeThemeUi, { config: config2, agents, hideGear: listOnly, fallback, fallbackNamed })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(HomeUsageBoard, { onWall: boxKind === "floor" && !!spots && officeThemeBaseOf(floorTheme) === "office" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(HomeUsageBoard, { onWall: boxKind === "floor" && !!spots && (floorTheme === "office" || officeThemeBaseOf(floorTheme) === "office") }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "chat-dock", "data-home-chat": chat.hidden ? "hidden" : "open", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
           type: "button",

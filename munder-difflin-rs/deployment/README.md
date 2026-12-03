@@ -9,18 +9,19 @@ Claude Code are not installed in the office image.
 
 Run **Duman Office image** manually from GitHub Actions. After the smoke test,
 the workflow publishes `ghcr.io/ferohers/duman-office:sha-<commit>` and advances
-`ghcr.io/ferohers/duman-office:amd64` for the default branch. Both tags refer
-to the same image for that release. Ordinary pushes do
-not build images. Use an exact SHA tag for upgrades and rollbacks. New GitHub
+`ghcr.io/ferohers/duman-office:latest`. Builds from the default branch also
+advance the compatibility tag `amd64`. The workflow's optional `promote_run`
+input can publish a previously successful build as `latest` without rebuilding.
+Ordinary pushes do not build images. Use the previous SHA tag for rollback. New GitHub
 Container Registry packages are private by default. Build images in GitHub
 Actions and pull the published image on the deployment host. A host without
 registry credentials can load an image exported from another machine with
 `docker load`.
 
 Put `compose.yaml` and `.env.example` in `~/remote-ai` on the Docker host.
-Create `.env` with mode 600 and set `MD_IMAGE` to your available image tag.
-For an existing installation, update the image reference in `.env` when the
-Duman Office image is available. Keep the same mount and Compose project name
+Create `.env` with mode 600 and set `MD_IMAGE=ghcr.io/ferohers/duman-office:latest`.
+Run `docker compose pull app` followed by `docker compose up -d --wait app`
+to download and start the current release. Keep the same mount and Compose project name
 to retain existing office data.
 Set `MD_OFFICE_HOME` to an existing directory on the Docker host if using
 a location other than `./office-home`. The app runs as UID and GID 10001.
@@ -168,8 +169,9 @@ The first semantic run may download the selected local embedding model.
 Engine updates are deliberate image updates. Change the pinned package/release
 versions in the root `Dockerfile`, build and smoke-test a new image, then
 publish it through the manual **Remote AI image** workflow. On the office host,
-run `sh update-image.sh ghcr.io/OWNER/REPO:sha-<full-commit>` from the deployment
-directory. Record the previous tag before switching so the same script can restore that image.
+run `docker compose pull app` followed by `docker compose up -d --wait app` from
+the deployment directory. Record the previous commit tag before switching so
+`sh update-image.sh ghcr.io/OWNER/REPO:sha-<full-commit>` can restore that image.
 The app home is a bind mount,
 so replacing the image does not overwrite installed skills, MCP credentials,
 agent records, or projects stored there. OpenCode MCP configuration and selected

@@ -1,6 +1,6 @@
 services:
   app:
-    image: ${MD_IMAGE:-ghcr.io/ferohers/duman-office:amd64}
+    image: ${MD_IMAGE:-ghcr.io/ferohers/duman-office:latest}
     platform: linux/amd64
     init: true
     restart: unless-stopped

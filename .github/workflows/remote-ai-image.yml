@@ -2,13 +2,24 @@ name: Duman Office image
 
 on:
   workflow_dispatch:
+    inputs:
+      promote_run:
+        description: Successful image build run ID to publish as latest without rebuilding
+        type: string
+        required: false
+
+concurrency:
+  group: duman-office-image-publish
+  cancel-in-progress: false
 
 permissions:
   contents: read
+  actions: read
   packages: write
 
 jobs:
   build:
+    if: inputs.promote_run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -54,7 +65,30 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker tag "$MD_IMAGE" "$image:sha-$GITHUB_SHA"
           docker push "$image:sha-$GITHUB_SHA"
+          docker tag "$MD_IMAGE" "$image:latest"
+          docker push "$image:latest"
           if [ "$GITHUB_REF_NAME" = "$DEFAULT_BRANCH" ]; then
             docker tag "$MD_IMAGE" "$image:amd64"
             docker push "$image:amd64"
           fi
+
+  promote:
+    if: inputs.promote_run != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Publish a previously tested image as latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILD_RUN: ${{ inputs.promote_run }}
+        run: |
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
+          revision=$(gh run view "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" \
+            --json conclusion,headSha,jobs,workflowName | jq -er '
+              select(.workflowName == "Duman Office image" and .conclusion == "success")
+              | select(any(.jobs[].steps[]; .name == "Publish image to GitHub Container Registry" and .conclusion == "success"))
+              | .headSha | select(test("^[0-9a-f]{40}$"))')
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/duman-office"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create --prefer-index=false --tag "$image:latest" "$image:sha-$revision"
+          printf 'Promoted tested image sha-%s to latest\n' "$revision"

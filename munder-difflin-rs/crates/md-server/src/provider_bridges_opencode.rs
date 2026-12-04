@@ -258,17 +258,45 @@ async function registerHiveSend(ctx, sessionId, agentDir) {
   });
 }
 
+const pinnedSessionId = process.env.MD_OPENCODE_HIVE_SESSION || undefined;
+let moduleSessionStartSent = false;
+let moduleToolControlsSent = false;
+let moduleActiveSessionId = pinnedSessionId;
+const resolveDirSafe = (dir) => {
+  try {
+    return fs.realpathSync(dir || process.cwd());
+  } catch {
+    return path.resolve(dir || process.cwd());
+  }
+};
+const homeDirectory = resolveDirSafe(process.cwd());
+
 export const HiveBridge = async (ctx) => {
-  await registerHiveSend(ctx, process.env.MD_OPENCODE_HIVE_SESSION, process.env.AGENT_DIR);
+  const ctxMatchesHome = !ctx?.directory || resolveDirSafe(ctx.directory) === homeDirectory;
+  if (ctxMatchesHome) {
+    await registerHiveSend(ctx, pinnedSessionId, process.env.AGENT_DIR);
+  }
   let stopTimer = null;
   let lastStopAt = 0;
   let lastCompactAt = 0;
-  let activeSessionId = undefined;
+  let activeSessionId = moduleActiveSessionId;
   const childSessions = new Set();
   const modelBySession = new Map();
   const compactionMsgs = new Set();
   const pendingSynthetic = new Map();
   const enqueuedInboxIds = new Set();
+
+  const ownsSession = (sid, allowAdopt = false) => {
+    if (pinnedSessionId) return Boolean(sid) && sid === pinnedSessionId;
+    if (!sid) return ctxMatchesHome;
+    if (moduleActiveSessionId) return sid === moduleActiveSessionId;
+    if (allowAdopt && ctxMatchesHome) {
+      moduleActiveSessionId = sid;
+      activeSessionId = sid;
+      return true;
+    }
+    return false;
+  };
 
   const clearStopTimer = () => {
     if (stopTimer) {
@@ -327,12 +355,13 @@ export const HiveBridge = async (ctx) => {
     return Boolean(sid && childSessions.has(sid));
   };
 
-  void postHook({
-    hook_event_name: "SessionStart",
-    ...(process.env.MD_OPENCODE_HIVE_SESSION
-      ? { session_id: process.env.MD_OPENCODE_HIVE_SESSION }
-      : {}),
-  });
+  if (!moduleSessionStartSent && ctxMatchesHome) {
+    moduleSessionStartSent = true;
+    void postHook({
+      hook_event_name: "SessionStart",
+      ...(pinnedSessionId ? { session_id: pinnedSessionId } : {}),
+    });
+  }
 
   const handleEvent = async (ev) => {
     try {
@@ -347,6 +376,14 @@ export const HiveBridge = async (ctx) => {
       }
       const evAgent = d?.info?.agent || d?.agent;
       if (isIgnoredSession(sid, evAgent)) {
+        return;
+      }
+      const allowAdopt =
+        t === "session.created" ||
+        t === "session.inbox.enqueued" ||
+        t === "session.inbox.delivered" ||
+        t === "session.step.started";
+      if (!ownsSession(sid, allowAdopt)) {
         return;
       }
       if (sid && evAgent !== "compaction") {
@@ -515,7 +552,7 @@ export const HiveBridge = async (ctx) => {
   const seenToolEvents = new Map();
   const reportTool = async (eventName, input, args) => {
     const sid = sidOf(input);
-    if (isIgnoredSession(sid, input?.agent)) return;
+    if (isIgnoredSession(sid, input?.agent) || !ownsSession(sid, ctxMatchesHome)) return;
     const callId = input?.callID || input?.id || input?.tool_use_id;
     if (callId) {
       const dedupeKey = `${eventName}:${callId}`;
@@ -571,13 +608,16 @@ export const HiveBridge = async (ctx) => {
     await ctx.tool.hook("execute.before", (input) => reportTool("PreToolUse", input));
     await ctx.tool.hook("execute.after", (input) => reportTool("PostToolUse", input));
   }
-  await postHook({ hook_event_name: "ToolControlsReady", tool_approval_version: 1 });
+  if (!moduleToolControlsSent && ctxMatchesHome) {
+    moduleToolControlsSent = true;
+    await postHook({ hook_event_name: "ToolControlsReady", tool_approval_version: 1 });
+  }
 
   return {
     event: async (input) => handleEvent(input?.event ?? input),
     "chat.message": async (input, output) => {
       const sid = sidOf(input);
-      if (isIgnoredSession(sid, input?.agent)) return;
+      if (isIgnoredSession(sid, input?.agent) || !ownsSession(sid, true)) return;
       const text = output.parts
         .filter((part) => part.type === "text" && !part.synthetic)
         .map((part) => part.text)
@@ -790,6 +830,10 @@ mod tests {
         assert!(
             src.contains("enqueuedInboxIds"),
             "session.inbox.delivered must handle fast-path synthetic deliveries without dropping hooks"
+        );
+        assert!(
+            src.contains("pinnedSessionId") && src.contains("ownsSession"),
+            "HiveBridge must pin session IDs to prevent cross-session bleed during session.move"
         );
         assert!(
             !src.contains("...(sessionId"),

@@ -362,19 +362,48 @@ pub fn build_flow_health_snapshot_for(
             })),
         }
     } else {
+        let mut connected_set = std::collections::BTreeSet::new();
+        if let Some(agents_obj) = reg_agents {
+            for (aid, info) in agents_obj {
+                if aid == "god"
+                    || info.get("isGod").and_then(Value::as_bool) == Some(true)
+                    || info.get("archived").and_then(Value::as_bool) == Some(true)
+                {
+                    continue;
+                }
+                let (observations, _) = collect_opencode_observations_map(state, aid);
+                for (srv_id, obs) in observations {
+                    if obs.get("status").and_then(Value::as_str) == Some("connected") {
+                        connected_set.insert(srv_id);
+                    }
+                }
+            }
+        }
+        let connected_mcp: Vec<String> = connected_set.into_iter().collect();
+        let reason = if connected_mcp.is_empty() {
+            format!(
+                "{} broker integration(s) · {} MCP selection(s) configured · live connections unverified",
+                broker_enabled.len(),
+                configured_mcp.len()
+            )
+        } else {
+            format!(
+                "{} broker integration(s) · {} MCP connected ({} configured)",
+                broker_enabled.len(),
+                connected_mcp.len(),
+                configured_mcp.len()
+            )
+        };
         FlowNodeHealth {
             id: "mcp_broker".to_string(),
             label: "MCP & Broker".to_string(),
             level: FlowHealthLevel::Green,
-            reason: format!(
-                "{} broker integration(s) · {} MCP selection(s) configured · live connections unverified",
-                broker_enabled.len(),
-                configured_mcp.len()
-            ),
+            reason,
             updated_at_ms: now,
             metrics: Some(json!({
                 "brokerEnabled": broker_enabled,
                 "configuredMcp": configured_mcp,
+                "connectedMcp": connected_mcp,
             })),
         }
     };

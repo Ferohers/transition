@@ -159,21 +159,30 @@ scrubWakeSpamQueues();
   const backupPausedIds = new Set();
   let agentNamesRefresh = null;
   const rosterLookFields = ['character', 'accent', 'appearanceByTheme'];
+  const rosterDurableFields = ['cwd', 'model', 'provider'];
   let rosterLooks = null;
+  let rosterDurable = null;
   let rosterWriteSeq = 0;
   let savedRosterSeq = 0;
 
-  function agentLooks(snapshot) {
-    const looks = new Map();
+  function agentFieldValues(snapshot, fields) {
+    const map = new Map();
     for (const list of [snapshot?.agents, snapshot?.archived, snapshot?.restorable]) {
       if (!Array.isArray(list)) continue;
       for (const agent of list) {
         if (typeof agent?.id === 'string') {
-          looks.set(agent.id, rosterLookFields.map(field => JSON.stringify(agent[field])));
+          map.set(agent.id, fields.map((field) => JSON.stringify(agent[field])));
         }
       }
     }
-    return looks;
+    return map;
+  }
+
+  function diffFieldChanges(nextMap, beforeMap, fields) {
+    return Object.fromEntries(Array.from(nextMap, ([id, parts]) => {
+      const before = beforeMap?.get(id);
+      return [id, fields.filter((_, index) => parts[index] !== before?.[index])];
+    }).filter(([, changed]) => changed.length));
   }
 
   function recordAgentEntry(entry) {
@@ -598,7 +607,8 @@ scrubWakeSpamQueues();
     getRoster: () => startupSnapshots.get('roster'),
     rosterReadSync: () => {
       const snapshot = startupSnapshots.peek('roster') ?? null;
-      rosterLooks ??= agentLooks(snapshot);
+      rosterLooks ??= agentFieldValues(snapshot, rosterLookFields);
+      rosterDurable ??= agentFieldValues(snapshot, rosterDurableFields);
       return snapshot;
     },
     rosterWrite: async (snap) => {
@@ -607,16 +617,15 @@ scrubWakeSpamQueues();
       const headers = { 'content-type': 'application/json' };
       if (resetEpoch !== null) headers['x-md-epoch'] = String(resetEpoch);
       const seq = ++rosterWriteSeq;
-      const newLooks = agentLooks(snap);
-      const lookChanges = Object.fromEntries(Array.from(newLooks, ([id, parts]) => {
-        const before = rosterLooks?.get(id);
-        return [id, rosterLookFields.filter((_, index) => parts[index] !== before?.[index])];
-      }).filter(([, fields]) => fields.length));
+      const newLooks = agentFieldValues(snap, rosterLookFields);
+      const newDurable = agentFieldValues(snap, rosterDurableFields);
+      const lookChanges = diffFieldChanges(newLooks, rosterLooks, rosterLookFields);
+      const agentChanges = diffFieldChanges(newDurable, rosterDurable, rosterDurableFields);
       try {
         const res = await fetch('/api/v1/roster', {
           method: 'PUT',
           headers,
-          body: JSON.stringify({ ...snap, lookChanges }),
+          body: JSON.stringify({ ...snap, lookChanges, agentChanges }),
         });
         if (res.status === 409) {
           clearLocalStorageAndReload();
@@ -628,6 +637,7 @@ scrubWakeSpamQueues();
           startupSnapshots.invalidate('roster');
           savedRosterSeq = seq;
           rosterLooks = newLooks;
+          rosterDurable = newDurable;
         }
         return result;
       } catch {

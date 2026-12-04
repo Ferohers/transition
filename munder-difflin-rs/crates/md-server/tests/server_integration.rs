@@ -5634,6 +5634,97 @@ async fn roster_put_protects_live_runtime_fields_and_agent_patch_updates_metadat
     assert_eq!(after_patch.agents[0]["manualWakeOnly"], true);
     assert_eq!(after_patch.agents[0]["sessionId"], "ses-live-123");
 
+    // Stale UI PUT with `agentChanges` omitting `cwd` must NOT overwrite PATCH-ed `cwd`.
+    let patched_ws = root.join("projects/brand-kit");
+    std::fs::create_dir_all(&patched_ws).unwrap();
+    let patch_cwd = app
+        .clone()
+        .oneshot(
+            Request::patch("/api/v1/roster/agents/designer")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "cwd": patched_ws.to_string_lossy(),
+                        "model": "evren/deepseek-v4.1-flash"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(patch_cwd.status(), StatusCode::OK);
+
+    let stale_ui_put = serde_json::json!({
+        "version": 1,
+        "agents": [{
+            "id": "designer",
+            "name": "Lead Designer",
+            "provider": "opencode",
+            "cwd": "/stale/ui/brace/{",
+            "model": "stale-free-model",
+            "sleeping": false
+        }],
+        "archived": [],
+        "restorable": [],
+        "lookChanges": {},
+        "agentChanges": {}
+    });
+    let put_stale_ui = app
+        .clone()
+        .oneshot(
+            Request::put("/api/v1/roster")
+                .header("content-type", "application/json")
+                .body(Body::from(stale_ui_put.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(put_stale_ui.status(), StatusCode::OK);
+    let preserved = state.roster.lock().read(Some(&root)).unwrap();
+    assert_eq!(
+        preserved.agents[0]["cwd"],
+        patched_ws.to_string_lossy().as_ref(),
+        "stale UI PUT without cwd in agentChanges must preserve PATCH-ed cwd"
+    );
+    assert_eq!(
+        preserved.agents[0]["model"],
+        "evren/deepseek-v4.1-flash",
+        "stale UI PUT without model in agentChanges must preserve PATCH-ed model"
+    );
+
+    // Explicit UI edit (cwd listed in agentChanges) still updates cwd cleanly.
+    let explicit_ws = root.join("projects/brand-kit-v2");
+    std::fs::create_dir_all(&explicit_ws).unwrap();
+    let explicit_ui_put = serde_json::json!({
+        "version": 1,
+        "agents": [{
+            "id": "designer",
+            "name": "Lead Designer",
+            "provider": "opencode",
+            "cwd": explicit_ws.to_string_lossy(),
+            "model": "evren/deepseek-v4.1-flash",
+            "sleeping": false
+        }],
+        "archived": [],
+        "restorable": [],
+        "lookChanges": {},
+        "agentChanges": { "designer": ["cwd"] }
+    });
+    let put_explicit_ui = app
+        .clone()
+        .oneshot(
+            Request::put("/api/v1/roster")
+                .header("content-type", "application/json")
+                .body(Body::from(explicit_ui_put.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(put_explicit_ui.status(), StatusCode::OK);
+    let updated = state.roster.lock().read(Some(&root)).unwrap();
+    assert_eq!(updated.agents[0]["cwd"], explicit_ws.to_string_lossy().as_ref());
+
     state.pty.kill_all();
     std::fs::remove_dir_all(&root).ok();
 }

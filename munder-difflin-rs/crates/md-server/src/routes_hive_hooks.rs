@@ -136,6 +136,28 @@ fn handle_hook_sync(
         .filter(|s| !s.is_empty())
         .unwrap_or(&agent_id)
         .to_string();
+    if let Some(sid) = payload
+        .get("session_id")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let foreign_conflict = {
+            let sessions = state.hooks.session_by_id.lock();
+            let own_sid = sessions.get(&eff_agent_id).cloned();
+            let foreign_owner = sessions
+                .iter()
+                .find(|(aid, s)| *aid != &eff_agent_id && s.as_str() == sid)
+                .map(|(aid, _)| aid.clone());
+            foreign_owner.is_some_and(|other| {
+                own_sid.as_deref().is_some_and(|mine| mine != sid)
+                    || state.pty.info(&format!("pty-{other}")).is_some()
+            })
+        };
+        if foreign_conflict {
+            return Ok(Json(serde_json::json!({})));
+        }
+    }
     let event_name = md_hive::hooks::normalize_hook_event(
         payload
             .get("hook_event_name")
@@ -517,5 +539,53 @@ mod tests {
         assert_eq!(agy_payload["hook_event_name"], "PreToolUse");
         assert_eq!(agy_payload["tool_name"], "bash");
         assert_eq!(agy_payload["session_id"], "conv-9");
+    }
+
+    #[test]
+    fn foreign_session_id_hook_is_ignored_without_overwriting_god_session() {
+        use axum::{Router, body::Body, http::Request};
+        use tower::ServiceExt;
+
+        let tmp = std::env::temp_dir().join(format!("md-hook-iso-{}", uuid::Uuid::new_v4()));
+        let (_tmp, _home, state) = crate::routes_hive::tests::hive_test_state("hook-iso");
+        state.hooks.session_by_id.lock().insert("god".into(), "ses-god-1".into());
+        state.hooks.session_by_id.lock().insert("designer".into(), "ses-des-1".into());
+        let app: Router = hive_hook_control_router().with_state(state.clone());
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let resp = app
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/hook/god?format=opencode")
+                        .header("authorization", format!("Bearer {}", state.hooks.http_token))
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            serde_json::json!({
+                                "hook_event_name": "UserPromptSubmit",
+                                "agent_id": "god",
+                                "session_id": "ses-des-1",
+                                "prompt": "re-homed session bleed"
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+        });
+
+        assert_eq!(
+            state.hooks.session_by_id.lock().get("god").map(String::as_str),
+            Some("ses-god-1"),
+            "foreign session hook must not rebind god's session_id"
+        );
+        assert!(
+            state.supervisor.lock().agent_state("god").is_none(),
+            "ignored foreign session hook must not mark god Working"
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

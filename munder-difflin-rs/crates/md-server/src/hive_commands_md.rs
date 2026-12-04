@@ -52,7 +52,7 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
   "needsHuman": false
 }}
 ```
-- The server drains `outbox/*.json` every 750ms, routes to the recipient's `inbox/`, and wakes their terminal.
+- The server drains `outbox/*.json` every 750ms, routes to the recipient's `inbox/`, and wakes their terminal. Yield your turn after dispatching work instead of sleeping in a shell poll loop.
 
 ## 2. Starting a Temp Worker (`spawn-requests/`)
 - Orchestrator (`god`) writes ONE `.json` file into `$HIVE_ROOT/spawn-requests/<id>.json` (any lasting agent can also write to `$HIVE_ROOT/agents/$AGENT_ID/spawn-requests/<id>.json`):

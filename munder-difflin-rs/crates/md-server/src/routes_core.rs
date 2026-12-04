@@ -463,6 +463,34 @@ struct RosterWriteRequest {
     #[serde(flatten)]
     snapshot: RosterSnapshot,
     look_changes: Option<HashMap<String, Vec<String>>>,
+    agent_changes: Option<HashMap<String, Vec<String>>>,
+}
+
+fn preserve_unchanged_fields(
+    row: &mut serde_json::Map<String, serde_json::Value>,
+    previous: &serde_json::Value,
+    fields: &[&str],
+    changes_map: Option<&HashMap<String, Vec<String>>>,
+    agent_id: &str,
+    require_present_when_untracked: bool,
+) {
+    let changes = changes_map.and_then(|c| c.get(agent_id));
+    for &field in fields {
+        let edited = if changes_map.is_some() {
+            changes.is_some_and(|c| c.iter().any(|key| key == field))
+        } else if require_present_when_untracked {
+            row.contains_key(field)
+        } else {
+            true
+        };
+        if !edited {
+            if let Some(value) = previous.get(field) {
+                row.insert(field.to_string(), value.clone());
+            } else {
+                row.remove(field);
+            }
+        }
+    }
 }
 
 fn protect_server_owned_agent_fields(
@@ -531,7 +559,7 @@ fn protect_server_owned_agent_fields(
 async fn roster_put(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
-    Json(RosterWriteRequest { snapshot: mut snap, look_changes }): Json<RosterWriteRequest>,
+    Json(RosterWriteRequest { snapshot: mut snap, look_changes, agent_changes }): Json<RosterWriteRequest>,
 ) -> axum::response::Response {
     if let Some(raw_epoch) = headers.get("x-md-epoch").and_then(|v| v.to_str().ok())
         && let Ok(client_epoch) = raw_epoch.trim().parse::<u64>()
@@ -584,21 +612,22 @@ async fn roster_put(
             let prev = previous_agents.get(&id);
             let reg_entry = reg_agents.and_then(|m| m.get(&id)).and_then(serde_json::Value::as_object);
             if let Some(previous) = prev {
-                let changes = look_changes.as_ref().and_then(|changes| changes.get(&id));
-                for field in ["character", "accent", "appearanceByTheme"] {
-                    let edited = if look_changes.is_some() {
-                        changes.is_some_and(|changes| changes.iter().any(|key| key == field))
-                    } else {
-                        row.contains_key(field)
-                    };
-                    if !edited {
-                        if let Some(value) = previous.get(field) {
-                            row.insert(field.to_string(), value.clone());
-                        } else {
-                            row.remove(field);
-                        }
-                    }
-                }
+                preserve_unchanged_fields(
+                    row,
+                    previous,
+                    &["character", "accent", "appearanceByTheme"],
+                    look_changes.as_ref(),
+                    &id,
+                    true,
+                );
+                preserve_unchanged_fields(
+                    row,
+                    previous,
+                    &["cwd", "model", "provider"],
+                    agent_changes.as_ref(),
+                    &id,
+                    false,
+                );
             }
             protect_server_owned_agent_fields(
                 &state,

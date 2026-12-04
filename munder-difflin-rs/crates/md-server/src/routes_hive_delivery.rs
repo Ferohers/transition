@@ -123,6 +123,10 @@ fn deliver_or_enqueue_opts(
     source: &'static str,
     msg_id: Option<&str>,
 ) {
+    let trimmed_target = target_id.trim();
+    if trimmed_target.is_empty() || trimmed_target.eq_ignore_ascii_case("human") {
+        return;
+    }
     let is_archived = target_id != "god"
         && (state.ended_agents.lock().contains_key(target_id)
             || state

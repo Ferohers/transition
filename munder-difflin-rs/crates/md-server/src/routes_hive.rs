@@ -234,6 +234,49 @@ async fn hive_add_task(
     Ok(Json(serde_json::json!({ "ok": ok })))
 }
 
+fn format_answered_qa_summary(entry: &Value) -> Option<String> {
+    let q = entry.get("q").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let a = entry.get("a").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let dismissed = entry.get("dismissedAt").and_then(Value::as_str).filter(|s| !s.trim().is_empty());
+    if a.is_none() && dismissed.is_none() {
+        return None;
+    }
+    let mut lines = Vec::new();
+    if let Some(q_text) = q {
+        lines.push(format!("Q: {q_text}"));
+    }
+    if let Some(chosen) = entry.get("chosen").and_then(Value::as_array) {
+        let options = entry.get("options").and_then(Value::as_array);
+        let picked: Vec<String> = chosen
+            .iter()
+            .filter_map(|idx| idx.as_u64())
+            .map(|i| {
+                let lbl = options
+                    .and_then(|opts| opts.get(i as usize))
+                    .and_then(|o| o.get("label"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                if lbl.is_empty() {
+                    format!("#{i}")
+                } else {
+                    format!("#{i} {lbl:?}")
+                }
+            })
+            .collect();
+        if !picked.is_empty() {
+            lines.push(format!("CHOSE: {}", picked.join(", ")));
+        }
+    }
+    if let Some(ans) = a {
+        lines.push(format!("A: {ans}"));
+    } else if let Some(ts) = dismissed {
+        lines.push(format!("Dismissed at {ts}."));
+    }
+    lines.push("The answer is also recorded in the card's humanQA. Act on it and continue the work.".to_string());
+    Some(lines.join("\n"))
+}
+
 async fn hive_patch_task(
     Path(id): Path<String>,
     State(state): State<AppState>,
@@ -314,44 +357,101 @@ async fn hive_patch_task(
     let ok = state.hive.lock().patch_task(&id, &patch)?;
 
     if ok {
+        let qa_entries = merged_candidate
+            .get("humanQA")
+            .and_then(Value::as_array);
+        let prev_qa_entries = existing
+            .as_ref()
+            .and_then(|t| t.get("humanQA"))
+            .and_then(Value::as_array);
+        let is_routable = |id: &str| {
+            let trimmed = id.trim();
+            !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("human")
+        };
         let assignee = merged_candidate
             .get("assignee")
             .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| is_routable(s))
             .map(ToString::to_string);
-        if !had_open_qa && now_open_qa > 0
-            && let Some(ref a) = assignee
-        {
-            let q = merged_candidate
-                .get("humanQA")
-                .and_then(Value::as_array)
-                .and_then(|arr| arr.last())
-                .and_then(|item| item.get("q"))
+        let qa_from = |entry: &Value| {
+            entry
+                .get("from")
                 .and_then(Value::as_str)
-                .unwrap_or("Awaiting human answer");
-            state
-                .supervisor
-                .lock()
-                .note_waiting_human(a, q, now_ms());
-            state.fleet_sync.notify_dirty(&state, true);
+                .map(str::trim)
+                .filter(|s| is_routable(s))
+                .map(ToString::to_string)
+        };
+        if !had_open_qa && now_open_qa > 0 {
+            let open_entry = qa_entries.and_then(|arr| {
+                arr.iter()
+                    .rev()
+                    .find(|item| md_hive::dag::qa_entry_is_open(item))
+            });
+            if let Some(target) = open_entry.and_then(qa_from).or_else(|| assignee.clone()) {
+                let q = open_entry
+                    .and_then(|item| item.get("q"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("Awaiting human answer");
+                state
+                    .supervisor
+                    .lock()
+                    .note_waiting_human(&target, q, now_ms());
+                state.fleet_sync.notify_dirty(&state, true);
+            }
         } else if had_open_qa && now_open_qa == 0 {
-            if let Some(ref a) = assignee {
-                state.supervisor.lock().recover_agent(
-                    a,
-                    &format!("humanQA resolved on `{id}`"),
-                    now_ms(),
-                );
+            let answered_entry = qa_entries.and_then(|arr| {
+                arr.iter()
+                    .enumerate()
+                    .rev()
+                    .find(|(idx, item)| {
+                        !md_hive::dag::qa_entry_is_open(item)
+                            && prev_qa_entries
+                                .and_then(|prev| prev.get(*idx))
+                                .is_some_and(md_hive::dag::qa_entry_is_open)
+                    })
+                    .map(|(_, item)| item)
+                    .or_else(|| arr.last())
+            });
+            let asker = answered_entry.and_then(qa_from);
+            let mut recover_targets = Vec::new();
+            if let Some(ref who) = asker {
+                recover_targets.push(who.clone());
+            }
+            if let Some(ref who) = assignee
+                && !recover_targets.contains(who)
+            {
+                recover_targets.push(who.clone());
+            }
+            if !recover_targets.is_empty() {
+                let mut sup = state.supervisor.lock();
+                let ts = now_ms();
+                for who in &recover_targets {
+                    sup.recover_agent(who, &format!("humanQA resolved on `{id}`"), ts);
+                }
+            }
+            // Prefer the agent who asked the question (fallback to assignee if routable).
+            // Never wake "human" when a card is assigned to "human".
+            if let Some(target) = asker.or(assignee) {
+                let answer_detail = answered_entry
+                    .and_then(format_answered_qa_summary)
+                    .unwrap_or_else(|| {
+                        format!(
+                            "Your humanQA question on task `{id}` was answered/resolved. You can continue work."
+                        )
+                    });
                 let _ = state.hive.lock().send_message(
                     serde_json::json!({
-                        "to": a,
+                        "to": target,
                         "act": "inform",
                         "subject": format!("[humanQA answered] {id}"),
-                        "body": format!("Your humanQA question on task `{id}` was answered/resolved. You can continue work."),
+                        "body": answer_detail,
                     }),
                     "human",
                 );
                 deliver_or_enqueue_inner(
                     &state,
-                    a,
+                    &target,
                     format!("[HIVE humanQA answered on {id}] Read tasks.json and resume work."),
                     None,
                     true,

@@ -471,3 +471,128 @@ fn outbox_ask_human_populates_human_qa_and_marks_waiting_human() {
 
     std::fs::remove_dir_all(&tmp).ok();
 }
+
+#[tokio::test]
+async fn hive_patch_task_routes_human_qa_to_asker_and_never_enqueues_human() {
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt;
+
+    let (tmp, _home, state) = hive_test_state("qa-routing");
+    let app = router().with_state(state.clone());
+
+    // Case 1: assignee is "human", question asked by "god".
+    state
+        .hive
+        .lock()
+        .add_task(serde_json::json!({
+            "id": "t-human-assignee",
+            "title": "Persist designer cwd",
+            "status": "blocked",
+            "assignee": "human",
+            "humanQA": [{
+                "q": "Should I set folder in app UI?",
+                "askedAt": "2026-12-04T11:38:00Z",
+                "from": "god",
+                "options": [{ "label": "Yes" }]
+            }]
+        }))
+        .unwrap();
+    state
+        .supervisor
+        .lock()
+        .note_waiting_human("god", "Should I set folder in app UI?", md_core::time::now_ms());
+
+    let res1 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/v1/hive/tasks/t-human-assignee")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "status": "todo",
+                        "humanQA": [{
+                            "q": "Should I set folder in app UI?",
+                            "askedAt": "2026-12-04T11:38:00Z",
+                            "from": "god",
+                            "options": [{ "label": "Yes" }],
+                            "chosen": [0],
+                            "a": "sure do it",
+                            "answeredAt": "2026-12-04T11:40:00Z"
+                        }]
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res1.status(), axum::http::StatusCode::OK);
+
+    assert!(
+        state.hive.lock().inbox("human").is_empty(),
+        "must never deliver [humanQA answered] mail to human inbox"
+    );
+    assert!(
+        state.db.lock().list_outbound(Some("human"), false).unwrap().is_empty(),
+        "must never enqueue inbox_wake for human"
+    );
+    let god_mail = state.hive.lock().inbox("god");
+    assert_eq!(god_mail.len(), 1);
+    let body = god_mail[0]["body"].as_str().unwrap();
+    assert!(body.contains("A: sure do it"), "woken asker mail must include answer text: {body}");
+    assert!(body.contains("CHOSE: #0 \"Yes\""), "woken asker mail must include chosen label: {body}");
+    assert_eq!(
+        state.supervisor.lock().agent_state("god").unwrap().fsm,
+        md_core::domain::AgentFsmState::Ready
+    );
+
+    // Case 2: card assigned to "designer", but question asked by "god".
+    state
+        .hive
+        .lock()
+        .add_task(serde_json::json!({
+            "id": "t-delegated-qa",
+            "title": "Brand kit question",
+            "status": "blocked",
+            "assignee": "designer",
+            "humanQA": [{
+                "q": "Use wordmark only?",
+                "askedAt": "2026-12-04T11:32:00Z",
+                "from": "god"
+            }]
+        }))
+        .unwrap();
+    let res2 = app
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri("/api/v1/hive/tasks/t-delegated-qa")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "status": "todo",
+                        "humanQA": [{
+                            "q": "Use wordmark only?",
+                            "askedAt": "2026-12-04T11:32:00Z",
+                            "from": "god",
+                            "a": "Use Kuku Inc. as text",
+                            "answeredAt": "2026-12-04T11:33:00Z"
+                        }]
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res2.status(), axum::http::StatusCode::OK);
+    assert!(
+        state.hive.lock().inbox("designer").is_empty(),
+        "must not wake assignee with empty stub when asker (god) owns the question"
+    );
+    assert_eq!(state.hive.lock().inbox("god").len(), 2);
+
+    std::fs::remove_dir_all(&tmp).ok();
+}

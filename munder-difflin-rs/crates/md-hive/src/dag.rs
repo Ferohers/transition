@@ -37,14 +37,15 @@ pub fn extract_string_list(val: &Value, keys: &[&str]) -> Vec<String> {
     out
 }
 
+/// Returns `true` when a `humanQA` entry is still awaiting a response or dismissal.
+pub fn qa_entry_is_open(entry: &Value) -> bool {
+    entry.get("a").is_none() && entry.get("dismissedAt").is_none()
+}
+
 pub fn open_human_qa_count(task: &Value) -> usize {
     task.get("humanQA")
         .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter(|q| q.get("a").is_none() && q.get("dismissedAt").is_none())
-                .count()
-        })
+        .map(|arr| arr.iter().filter(|q| qa_entry_is_open(q)).count())
         .unwrap_or(0)
 }
 

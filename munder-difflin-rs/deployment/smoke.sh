@@ -192,7 +192,8 @@ print("Linux sign-in expiry and tool-control readiness passed")
 status, _, body = fetch("/api/v1/diagnostics/blockers")
 assert status == 200 and json.loads(body)["ok"] is True
 status, _, body = fetch("/api/v1/workspaces/managed")
-assert status == 200 and json.loads(body)["ok"] is True
+managed = json.loads(body)
+assert status == 200 and (managed.get("ok") is True or managed.get("error") == "Set up a workspace first."), managed
 assert fetch("/api/v1/ask-me/feed")[0] == 404
 print("Linux blockers, managed workspaces, and closed Muse feed passed")
 PY

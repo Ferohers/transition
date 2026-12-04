@@ -43,6 +43,8 @@ pub struct AgentRuntimeState {
     pub breaker_reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub crash_reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sign_in_reason: Option<String>,
     pub updated_at_ms: u64,
 }
 
@@ -123,6 +125,7 @@ impl AgentSupervisor {
                 quota_reset_at: None,
                 breaker_reason: None,
                 crash_reason: None,
+                sign_in_reason: None,
                 updated_at_ms: now_ms,
             })
     }
@@ -153,6 +156,7 @@ impl AgentSupervisor {
         st.quota_reset_at = None;
         st.breaker_reason = None;
         st.crash_reason = None;
+        st.sign_in_reason = None;
         st.updated_at_ms = now_ms;
     }
 
@@ -199,6 +203,7 @@ impl AgentSupervisor {
                     let mcp = crate::control::is_mcp_tool(&tname);
                     st.quota_reason = None;
                     st.quota_reset_at = None;
+                    st.sign_in_reason = None;
                     st.fsm = if mcp {
                         AgentFsmState::WaitingMcp
                     } else {
@@ -225,6 +230,7 @@ impl AgentSupervisor {
                         .or_else(|| tool.map(ToString::to_string));
                     st.quota_reason = None;
                     st.quota_reset_at = None;
+                    st.sign_in_reason = None;
                     if st.fsm != AgentFsmState::BreakerHalted {
                         st.fsm = AgentFsmState::Working;
                     }
@@ -291,6 +297,55 @@ impl AgentSupervisor {
             format!("Paused waiting for human answer: {}", question.chars().take(80).collect::<String>()),
             now_ms,
         );
+    }
+
+    pub fn note_sign_in_required(
+        &mut self,
+        agent_id: &str,
+        provider: Option<&str>,
+        reason: &str,
+        now_ms: u64,
+    ) {
+        {
+            let st = self.ensure_agent(agent_id, now_ms);
+            st.fsm = AgentFsmState::WaitingHuman;
+            if let Some(p) = provider.filter(|s| !s.is_empty()) {
+                st.provider = Some(p.to_string());
+            }
+            st.sign_in_reason = Some(reason.to_string());
+            st.active_tool = None;
+            st.updated_at_ms = now_ms;
+        }
+        if let Some(tid) = self.active_trace_by_agent.get(agent_id).cloned() {
+            self.advance_trace(
+                &tid,
+                "Provider Sign-in",
+                FlowHopStatus::Waiting,
+                Some(reason.to_string()),
+                now_ms,
+            );
+        }
+        self.push_policy(agent_id, "sign_in_required", reason.to_string(), now_ms);
+    }
+
+    pub fn clear_sign_in_for_provider(&mut self, provider: &str, now_ms: u64) -> Vec<String> {
+        let mut resumed = Vec::new();
+        for (id, st) in self.agents.iter_mut() {
+            if st.sign_in_reason.is_some()
+                && st.provider.as_deref().is_none_or(|p| p.eq_ignore_ascii_case(provider))
+            {
+                st.sign_in_reason = None;
+                if st.fsm == AgentFsmState::WaitingHuman {
+                    st.fsm = AgentFsmState::Ready;
+                }
+                st.updated_at_ms = now_ms;
+                resumed.push(id.clone());
+            }
+        }
+        for id in &resumed {
+            self.push_policy(id, "sign_in_resolved", format!("{provider} signed in"), now_ms);
+        }
+        resumed
     }
 
     pub fn clear_quota_pause(&mut self, agent_id: &str, now_ms: u64) {
@@ -407,6 +462,7 @@ impl AgentSupervisor {
         st.quota_reset_at = None;
         st.breaker_reason = None;
         st.crash_reason = None;
+        st.sign_in_reason = None;
         st.active_tool = None;
         st.updated_at_ms = now_ms;
         self.push_policy(agent_id, "recovered", note.to_string(), now_ms);

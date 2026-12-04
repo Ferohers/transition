@@ -6218,3 +6218,142 @@ async fn headless_standalone_boot_outbox_wake_large_prompt_cadence_and_recovery_
     std::fs::remove_dir_all(&root).ok();
 }
 
+
+#[tokio::test]
+async fn automatic_agent_folders_brandkit_and_safe_cleanup_work() {
+    let dir = std::env::temp_dir().join(format!("md-auto-folders-{}", uuid::Uuid::new_v4()));
+    let home = dir.join("workspace");
+    let state = test_state(&dir);
+    state
+        .config
+        .lock()
+        .update(serde_json::json!({ "harnessHome": home }))
+        .unwrap();
+    state.sync_hive_home();
+    state.hive.lock().ensure_hive().unwrap();
+    let app = build_router(state.clone());
+    let call = |method: &'static str, uri: &'static str, body: serde_json::Value| {
+        let app = app.clone();
+        async move {
+            let res = app
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(uri)
+                        .header("content-type", "application/json")
+                        .body(Body::from(body.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            serde_json::from_slice::<serde_json::Value>(
+                &axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap(),
+            )
+            .unwrap()
+        }
+    };
+
+    // The brand kit exists before any agent does, with its sub-folders.
+    let kit = home.join("hive/projects/brandkit");
+    assert!(kit.join("logo").is_dir() && kit.join("guidelines").is_dir());
+    std::fs::write(kit.join("logo/mark.svg"), "<svg/>").unwrap();
+
+    // Two manual agents with no folder each get a different private one
+    // (spawn is refused afterwards because the engine is unsupported).
+    for id in ["pty-auto-pam", "pty-auto-jim"] {
+        let res = call("POST", "/api/v1/pty/spawn", serde_json::json!({
+            "id": id, "cwd": "@auto", "provider": "codex", "command": "codex", "args": []
+        }))
+        .await;
+        assert_eq!(res["ok"], false);
+    }
+    let listed = call("GET", "/api/v1/workspaces/managed", serde_json::json!({})).await;
+    let mut names: Vec<&str> = listed["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["name"].as_str().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["auto-jim", "auto-pam"]);
+    assert!(listed["workspaces"][0]["inUse"] == false);
+
+    // Cleanup archives the unused folders, never the brand kit or user projects.
+    std::fs::create_dir_all(home.join("hive/projects/my-repo")).unwrap();
+    let cleaned = call("POST", "/api/v1/workspaces/managed/cleanup", serde_json::json!({})).await;
+    assert_eq!(cleaned["archived"].as_array().unwrap().len(), 2);
+    assert_eq!(cleaned["trashCount"], 2);
+    assert!(kit.join("logo/mark.svg").is_file());
+    assert!(home.join("hive/projects/my-repo").is_dir());
+    assert!(!home.join("hive/projects/auto-pam").exists());
+
+    let purged = call("POST", "/api/v1/workspaces/managed/purge-trash", serde_json::json!({})).await;
+    assert_eq!(purged["purged"], 2);
+    assert_eq!(std::fs::read_dir(home.join("hive/.trash/projects")).unwrap().count(), 0);
+
+    state.pty.kill_all();
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[tokio::test]
+async fn human_blockers_are_listed_without_a_browser_and_clear_when_answered() {
+    let dir = std::env::temp_dir().join(format!("md-blockers-{}", uuid::Uuid::new_v4()));
+    let home = dir.join("workspace");
+    let state = test_state(&dir);
+    state
+        .config
+        .lock()
+        .update(serde_json::json!({ "harnessHome": home }))
+        .unwrap();
+    state.sync_hive_home();
+    state.hive.lock().ensure_hive().unwrap();
+    let tasks = |qa_answer: Option<&str>| {
+        let mut q = serde_json::json!({ "q": "Which logo should we use?", "from": "pam" });
+        if let Some(a) = qa_answer {
+            q["a"] = a.into();
+        }
+        serde_json::json!({ "tasks": [
+            { "id": "t-blocked", "title": "Launch page", "assignee": "pam", "status": "doing", "humanQA": [q] },
+            { "id": "t-free", "title": "Write docs", "assignee": "jim", "status": "doing" }
+        ]})
+    };
+    let write = |v: serde_json::Value| {
+        std::fs::write(home.join("hive/tasks.json"), v.to_string()).unwrap();
+    };
+    let app = build_router(state.clone());
+    let get = |uri: &'static str| {
+        let app = app.clone();
+        async move {
+            let res = app
+                .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            serde_json::from_slice::<serde_json::Value>(
+                &axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap(),
+            )
+            .unwrap()
+        }
+    };
+
+    write(tasks(None));
+    let first = get("/api/v1/diagnostics/blockers?markSeen=true").await;
+    assert_eq!(first["count"], 1);
+    let b = &first["blockers"][0];
+    assert_eq!(b["kind"], "human-question");
+    assert_eq!(b["taskId"], "t-blocked");
+    assert_eq!(b["agentId"], "pam");
+    assert_eq!(b["isNew"], true);
+    assert!(b["resumesWhen"].as_str().unwrap().contains("woken"));
+
+    // Already notified: a later login does not announce it again, but it is still listed.
+    let again = get("/api/v1/diagnostics/blockers").await;
+    assert_eq!(again["count"], 1);
+    assert_eq!(again["blockers"][0]["isNew"], false);
+
+    // Resolving it removes the blocker; the unrelated task was never listed as blocked.
+    write(tasks(Some("Use the blue one")));
+    assert_eq!(get("/api/v1/diagnostics/blockers").await["count"], 0);
+
+    state.pty.kill_all();
+    std::fs::remove_dir_all(&dir).ok();
+}

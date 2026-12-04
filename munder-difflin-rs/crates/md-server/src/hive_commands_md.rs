@@ -73,6 +73,8 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
 ```
 - Omit `"model"` (or leave empty) to use the default configured model. Omit `"provider"` to use the floor default.
 - If a project folder does not exist yet, create one under `{projects_hint}/<short-name>` (`mkdir -p`) and pass that path in `"cwd"`.
+- Omit `"cwd"` when hiring to give the new agent its own private folder under `{projects_hint}`; the app creates it and logs it in Advance.
+- The shared brand kit is always at `{projects_hint}/brandkit` (logo/, colors/, fonts/, guidelines/, assets/). It already exists; never create another one.
 - The harness spawns `worker-<id>`, briefs it with the objective, moves accepted requests to `.done/` and rejected ones to `.failed/` with `{{"error": "..."}}`.
 - NEVER use CLI-internal subagent tools (`Task`, `Agent`, `General Task`) for delegated floor work — internal subagents are invisible on the office floor and bypass token caps, circuit breakers, and worker history. Always start managed temps via `spawn-requests/<id>.json`.
 - Note: Respects Settings -> Autonomy & Budgets (`orchestratorMaySpawn` & `maxConcurrentWorkers`). While `orchestratorMaySpawn` is off, requests wait in `spawn-requests/`.

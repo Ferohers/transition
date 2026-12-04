@@ -206,6 +206,16 @@ async fn start(
             .unwrap_or("expired");
         if matches!(phase, "connected" | "unverified") {
             limits.clear().await;
+            let resumed = state
+                .supervisor
+                .lock()
+                .clear_sign_in_for_provider("antigravity", md_core::time::now_ms());
+            for agent_id in resumed {
+                state.delivery.notify(&state, &agent_id);
+            }
+            if phase == "connected" {
+                crate::routes_diagnostics::emit_flow_health(&state);
+            }
         }
         sign_in.update(id, Status::new(phase));
     });

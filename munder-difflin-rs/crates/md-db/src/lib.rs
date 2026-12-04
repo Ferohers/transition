@@ -274,6 +274,25 @@ impl PersistStore {
             )?;
         }
 
+        if version < 3 {
+            conn.execute_batch(
+                "
+                BEGIN;
+                CREATE TABLE IF NOT EXISTS scheduled_occurrences (
+                    id          TEXT PRIMARY KEY,
+                    mission_id  TEXT NOT NULL,
+                    due_at      INTEGER NOT NULL,
+                    target      TEXT NOT NULL,
+                    outcome     TEXT NOT NULL,
+                    accepted_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_so_mission ON scheduled_occurrences(mission_id, due_at DESC);
+                PRAGMA user_version = 3;
+                COMMIT;
+                ",
+            )?;
+        }
+
         let store = Self { conn };
         store.scrub_external_services()?;
         store.trim_history()?;
@@ -416,7 +435,76 @@ impl PersistStore {
         self.conn.execute("DELETE FROM outbound_queue", [])?;
         self.conn.execute("DELETE FROM sent_receipts", [])?;
         self.conn.execute("DELETE FROM agent_ephemeral_state", [])?;
+        self.conn.execute("DELETE FROM scheduled_occurrences", [])?;
         Ok(())
+    }
+
+    /// Looks up a scheduled occurrence ledger row as `(outcome, accepted_at)`.
+    pub fn scheduled_occurrence(&self, id: &str) -> Result<Option<(String, i64)>, DbError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT outcome, accepted_at FROM scheduled_occurrences WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    /// True while an earlier occurrence of `mission_id` is still queued, being delivered, or stuck.
+    pub fn mission_has_active_item(&self, agent_id: &str, mission_id: &str) -> Result<bool, DbError> {
+        let pattern = format!("mission-{mission_id}-%");
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM outbound_queue
+                           WHERE agent_id = ?1 AND dedupe_key LIKE ?2
+                             AND state IN ('queued', 'delivering', 'stuck'))",
+            params![agent_id, pattern],
+            |r| r.get::<_, bool>(0),
+        )?)
+    }
+
+    /// Atomically records a scheduled occurrence as dispatched. When `enqueue` is given the
+    /// queue row and the ledger row commit together, so an occurrence is never recorded
+    /// without its queue item and never queued twice. Returns `Ok(None)` when the
+    /// occurrence was already recorded, otherwise the new queue item (if any).
+    pub fn accept_scheduled_occurrence(
+        &self,
+        id: &str,
+        mission_id: &str,
+        due_at: i64,
+        target: &str,
+        outcome: &str,
+        enqueue: Option<EnqueueRequest>,
+        now_ms: i64,
+    ) -> Result<Option<Option<OutboundQueueItem>>, DbError> {
+        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        let result = (|| -> Result<Option<Option<OutboundQueueItem>>, DbError> {
+            if self.scheduled_occurrence(id)?.is_some() {
+                return Ok(None);
+            }
+            let item = enqueue.map(|req| self.enqueue_outbound(req)).transpose()?;
+            self.conn.execute(
+                "INSERT INTO scheduled_occurrences (id, mission_id, due_at, target, outcome, accepted_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![id, mission_id, due_at, target, outcome, now_ms],
+            )?;
+            Ok(Some(item))
+        })();
+        match &result {
+            Ok(_) => self.conn.execute_batch("COMMIT")?,
+            Err(_) => {
+                let _ = self.conn.execute_batch("ROLLBACK");
+            }
+        }
+        result
+    }
+
+    /// Forgets ledger rows older than `before_ms` so the table stays bounded.
+    pub fn prune_scheduled_occurrences(&self, before_ms: i64) -> Result<usize, DbError> {
+        Ok(self.conn.execute(
+            "DELETE FROM scheduled_occurrences WHERE accepted_at < ?1",
+            [before_ms],
+        )?)
     }
 
     pub fn schema_version(&self) -> Result<i64, DbError> {
@@ -923,7 +1011,7 @@ mod tests {
     #[test]
     fn queue_v2_migration_enqueue_claim_dedupe_edit_cancel_and_ephemeral() {
         let store = PersistStore::open_in_memory().unwrap();
-        assert_eq!(store.schema_version().unwrap(), 2);
+        assert_eq!(store.schema_version().unwrap(), 3);
 
         // Priority ordering + dedupe_key deduplication.
         let low_prio = store
@@ -1025,5 +1113,34 @@ mod tests {
             store.get_agent_ephemeral("designer", "compact_typed_at").unwrap(),
             Some(serde_json::json!(12345))
         );
+    }
+
+    #[test]
+    fn scheduled_occurrence_is_recorded_with_its_queue_item_exactly_once() {
+        let store = PersistStore::open_in_memory().unwrap();
+        let req = |text: &str| EnqueueRequest {
+            agent_id: "god".into(),
+            kind: QueueItemKind::InboxWake,
+            priority: Some(1),
+            text: text.into(),
+            source: "scheduler".into(),
+            provider_hint: None,
+            precondition: Some("inbox-nonempty".into()),
+            dedupe_key: Some("mission-daily-100".into()),
+            meta_json: None,
+            now_ms: 5,
+        };
+        let first = store
+            .accept_scheduled_occurrence("mission-daily-100", "daily", 100, "god", "queued", Some(req("a")), 5)
+            .unwrap();
+        assert!(matches!(first, Some(Some(_))));
+        assert!(store.mission_has_active_item("god", "daily").unwrap());
+        // A retry (restart, failed follow-up write) neither re-queues nor errors.
+        let again = store
+            .accept_scheduled_occurrence("mission-daily-100", "daily", 100, "god", "queued", Some(req("a")), 9)
+            .unwrap();
+        assert!(again.is_none());
+        assert_eq!(store.scheduled_occurrence("mission-daily-100").unwrap(), Some(("queued".into(), 5)));
+        assert_eq!(store.prune_scheduled_occurrences(6).unwrap(), 1);
     }
 }

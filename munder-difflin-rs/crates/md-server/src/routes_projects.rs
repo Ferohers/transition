@@ -526,6 +526,7 @@ async fn project_management_download(
 pub(crate) fn projects_router() -> Router<AppState> {
     Router::new()
         .merge(crate::routes_workspaces::workspaces_router())
+        .merge(crate::routes_agent_workspaces::agent_workspaces_router())
         .route("/api/v1/projects/list", get(projects_list))
         .route("/api/v1/projects/manage", get(project_management_list))
         .route(

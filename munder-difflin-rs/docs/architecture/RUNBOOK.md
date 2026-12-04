@@ -52,3 +52,10 @@ Use this lookup guide when an office agent stalls, queues stack up, MCPs fail, o
   1. Check `hive/agents/god/inbox/` for `[worker worktree preserved]` notice (meaning unmerged commits exist on branch in worker worktree).
   2. Inspect `/api/v1/worktrees/list` and git branches (`git branch --list`, `git status`).
 - **Recovery:** Integrate/merge the preserved branch into the base branch; `gc_preserved_worktrees` reclaims the worktree once merged.
+
+## A job is waiting and nobody is online
+1. `GET /api/v1/diagnostics/blockers`: each entry names the agent/task, what it waits for (`resumesWhen`), and `resolve` (task, approval, or agent). `independentWorking` counts agents that are still running unaffected.
+2. Resolve it (answer the question, `POST /api/v1/control/{agent}/approvals/{id}`, switch model after a quota pause, or recover the agent). The affected agent is woken by the server; other tasks never paused.
+
+## A scheduled mission fired twice, or not at all
+Check the `scheduled_occurrences` ledger row `mission-<id>-<dueAt>` and the queue item with the same `dedupe_key`. A `coalesced` outcome means the agent still had the previous run queued. Never hand-edit `lastFiredAt` to force a run; delete the ledger row instead.

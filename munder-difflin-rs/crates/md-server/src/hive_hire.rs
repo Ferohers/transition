@@ -315,7 +315,7 @@ pub fn process_hire_requests(state: &AppState) {
         }
     };
     let cfg_obj = raw_val.get("configs");
-    let mut folder: Option<String> = None;
+    let folder: Option<String>;
     if let Some(cwd_str) = raw_val.get("cwd").and_then(|v| v.as_str()).map(str::trim)
         && !cwd_str.is_empty()
     {
@@ -347,9 +347,11 @@ pub fn process_hire_requests(state: &AppState) {
             }
         }
         folder = Some(expanded.to_string_lossy().into_owned());
-    } else if registered_repos.is_empty() {
+    } else {
+        // No folder requested: every hired agent gets its own private folder.
         let projects = hive_root.join("projects");
-        let default_dir = projects.join(&agent_id);
+        let default_dir = md_hive::workspace::ensure_agent_workspace(&hive_root, &agent_id, now_ms())
+            .unwrap_or_else(|_| projects.join(&agent_id));
         if state.mounted_home.is_some()
             && let Err(error) = state.mounted_project_path(&projects, &default_dir)
         {
@@ -361,6 +363,12 @@ pub fn process_hire_requests(state: &AppState) {
         }
         let _ = std::fs::create_dir_all(&default_dir);
         let _ = md_git::init_repo_sync(&default_dir, Some("Project folder made by Munder Difflin"));
+        crate::routes_agent_workspaces::log_workspace_event(
+            state,
+            &agent_id,
+            "Private folder assigned",
+            format!("{agent_id} works in {}", default_dir.display()),
+        );
         folder = Some(default_dir.to_string_lossy().into_owned());
     }
 

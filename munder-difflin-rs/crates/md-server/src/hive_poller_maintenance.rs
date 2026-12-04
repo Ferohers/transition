@@ -1,7 +1,7 @@
 //! Background hive maintenance ticks: circuit breaker evaluation, compact/clear
 //! request queue processing, scheduled missions, and context-trigger ticks.
 
-use crate::routes_hive::{deliver_or_enqueue, deliver_or_enqueue_inner, now_ms, wake_agent_pty};
+use crate::routes_hive::{deliver_or_enqueue, now_ms, wake_agent_pty};
 use crate::state::AppState;
 use md_db::{EnqueueRequest, QueueItemKind};
 use md_hive::switch_clear::{clear_command_for_provider, compaction_command_for_provider};
@@ -345,124 +345,7 @@ pub fn run_compact_and_clear_requests(state: &AppState) {
 }
 
 pub(crate) fn run_scheduled_missions(state: &AppState) {
-    let now = now_ms();
-    let (missions, ctx_trigger) = {
-        let mut cfg_store = state.config.lock();
-        let cfg = cfg_store.read();
-        let list = cfg
-            .extra
-            .get("missions")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default();
-        let ct = crate::routes_catalog::merged_context_trigger(cfg.extra.get("contextTrigger"));
-        (list, ct)
-    };
-    if missions.is_empty() {
-        return;
-    }
-
-    let mut updated_missions = missions.clone();
-    let mut fired_any = false;
-
-    for (idx, m) in missions.iter().enumerate() {
-        if !m.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false) {
-            continue;
-        }
-        let interval_ms = m
-            .get("intervalMs")
-            .and_then(|v| v.as_u64())
-            .filter(|&n| n > 0)
-            .or_else(|| {
-                m.get("intervalMinutes")
-                    .and_then(|v| v.as_u64())
-                    .filter(|&n| n > 0)
-                    .map(|mins| mins * 60_000)
-            })
-            .unwrap_or(0);
-        if interval_ms == 0 {
-            continue;
-        }
-        let last_fired = m.get("lastFiredAt").and_then(|v| v.as_u64()).unwrap_or(0);
-        if now.saturating_sub(last_fired) < interval_ms {
-            continue;
-        }
-
-        fired_any = true;
-        if let Some(obj) = updated_missions.get_mut(idx).and_then(|v| v.as_object_mut()) {
-            obj.insert("lastFiredAt".to_string(), serde_json::json!(now));
-        }
-
-        let id = m.get("id").and_then(|v| v.as_str()).unwrap_or("mission");
-        let kind = m.get("kind").and_then(|v| v.as_str()).unwrap_or("");
-        let auto_compact = m.get("autoCompact").and_then(|v| v.as_bool()).unwrap_or(false);
-        let label = m.get("label").and_then(|v| v.as_str()).unwrap_or(id);
-        let body = m.get("body").and_then(|v| v.as_str()).unwrap_or("");
-        let to = m
-            .get("to")
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("god");
-
-        if kind != "compact" {
-            state.sync_hive_home();
-            if (to == "temp" || to.starts_with("temp:"))
-                && let Some(home) = state.harness_home()
-            {
-                let sr_dir = home.join("hive").join("spawn-requests");
-                let _ = std::fs::create_dir_all(&sr_dir);
-                let slug = format!("mission-{id}-{now}");
-                let cwd = home.join("hive").join("projects").join(&slug);
-                let doc = serde_json::json!({
-                    "name": label,
-                    "objective": body,
-                    "cwd": cwd.to_string_lossy().into_owned(),
-                    "cloneOf": to.strip_prefix("temp:").filter(|s| !s.is_empty()),
-                });
-                let _ = std::fs::write(sr_dir.join(format!("{slug}.json")), doc.to_string());
-            } else {
-                let target = if to == "temp" || to.starts_with("temp:") { "god" } else { to };
-                let msg = serde_json::json!({
-                    "to": target,
-                    "act": "request",
-                    "subject": label,
-                    "body": body,
-                });
-                if let Ok(saved) = state.hive.lock().send_message(msg, "scheduler") {
-                    state.emit("hive:message", saved);
-                    let text = format!("[SCHEDULED MISSION: {label}]\n{body}");
-                    deliver_or_enqueue_inner(state, target, text, None, true);
-                }
-            }
-        }
-
-        if kind == "compact" || auto_compact {
-            let rule = ctx_trigger
-                .get("compact")
-                .cloned()
-                .unwrap_or_else(|| serde_json::json!({ "enabled": true }));
-            state.emit(
-                "context:trigger",
-                serde_json::json!({ "action": "compact", "rule": rule }),
-            );
-            let only_target = (kind == "compact" && to != "temp" && !to.starts_with("temp:"))
-                .then_some(to);
-            execute_context_trigger(state, "compact", &rule, only_target, now);
-        }
-    }
-
-    if fired_any
-        && let Ok(next_cfg) = state
-            .config
-            .lock()
-            .update(serde_json::json!({ "missions": updated_missions }))
-    {
-        state.emit("missions:updated", serde_json::json!({ "ok": true }));
-        if let Ok(val) = serde_json::to_value(&next_cfg) {
-            state.emit("config:changed", val);
-        }
-    }
+    crate::mission_schedule::run(state);
 }
 
 const PRESSURE_COMPACT_COOLDOWN_MS: u64 = 120_000;
@@ -552,7 +435,7 @@ fn enqueue_maintenance_command(
     );
 }
 
-fn execute_context_trigger(
+pub(crate) fn execute_context_trigger(
     state: &AppState,
     action: &str,
     rule: &Value,

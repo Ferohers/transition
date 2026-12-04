@@ -8,6 +8,7 @@ const start = bundle.indexOf('\nfunction HomeUsageBoard(');
 assert.ok(start >= 0, 'Home uses a dedicated read-only usage display');
 const component = bundle.slice(start, bundle.indexOf('\n}', start) + 2);
 const element = (type, props) => ({ type, ...props });
+const text = node => (node?.children === undefined ? String(node ?? '') : [].concat(node.children).map(text).join(''));
 const renderBoard = (own) => runInNewContext(`(${component})({ onWall: true })`, {
   useTranslation: () => ({ t: key => key }),
   useLimits: () => ({ own }),
@@ -17,7 +18,7 @@ const renderBoard = (own) => runInNewContext(`(${component})({ onWall: true })`,
   jsxRuntimeExports: { jsx: element, jsxs: element },
 });
 
-test('Home wall lists both engine readings without an interaction to reveal them', () => {
+test('Home wall lists non-zero readings and renders blank paper at zero', () => {
   const board = renderBoard({ engines: [
     { engine: 'antigravity', windows: [{ usedPercent: 20 }] },
     { engine: 'opencode', windows: [{ usedPercent: 0 }] },
@@ -26,17 +27,20 @@ test('Home wall lists both engine readings without an interaction to reveal them
   assert.equal(board['data-floor-map'], true);
   assert.equal(board.onClick, undefined);
   assert.equal(board.children.map(row => row.type).join(' '), 'li li');
-  assert.equal(board.children.map(row => row.children.join('')).join(' / '), 'OpenCode 0% / Antigravity 20%');
+  assert.equal(board.children[0]['data-usage-blank'], true);
+  assert.equal(board.children[0].children, null);
+  assert.equal(text(board.children[1]), 'AG 20%');
+  assert.equal(board.children.map(row => row.title).join(' / '), 'OpenCode 0% / Antigravity 20%');
 });
 
-test('Home wall keeps unread or unavailable usage distinct from zero', () => {
+test('Home wall keeps unread or unavailable usage distinct in aria-label', () => {
   for (const [snapshot, label] of [
     [null, 'pro.limits.checking'],
     [{ engines: [{ engine: 'opencode', failed: true, windows: [{ usedPercent: 10 }] }] }, 'pro.limits.notAvailable'],
   ]) {
     const board = renderBoard(snapshot);
-    assert.equal(board.children.map(row => row.children[2].children).join(' '), '— —');
-    assert.ok(board.children.every(row => row.children[2]['aria-label'] === label));
+    assert.ok(board.children.every(row => row['data-usage-blank'] === true && row.children === null));
+    assert.ok(board.children.every(row => row['aria-label'].endsWith(label)));
   }
 });
 

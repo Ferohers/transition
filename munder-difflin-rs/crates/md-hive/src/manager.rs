@@ -46,6 +46,7 @@ impl HiveManager {
             .ok_or_else(|| CoreError::InvalidPath("no harnessHome configured".to_string()))?;
         fs::create_dir_all(root.join("agents"))?;
         fs::create_dir_all(root.join("projects"))?;
+        crate::workspace::ensure_brandkit(&root)?;
         fs::create_dir_all(root.join("bin"))?;
         let board = root.join("board.md");
         if !board.exists() {

@@ -298,6 +298,10 @@ scrubWakeSpamQueues();
       const who = await resolveAgentName(payload.agentId, payload.agentName);
       title = `${who || 'Agent'} finished (exit ${payload.exitCode ?? 0})`;
       body = payload.exitCode === 0 ? 'Task completed' : 'Exited with non-zero status';
+    } else if (channel === 'diagnostics:blocker') {
+      const who = payload.agentId ? await resolveAgentName(payload.agentId, payload.agentName) : '';
+      title = `Waiting for you: ${payload.title || who || 'a task'}`;
+      body = payload.detail || payload.resumesWhen || 'Open the app to resolve it.';
     } else if (channel === 'triggers:inbound' && payload.pending) {
       title = 'Webhook trigger awaiting approval';
       body = payload.title || payload.endpointId || 'Review pending webhook';
@@ -307,9 +311,71 @@ scrubWakeSpamQueues();
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       try {
         const n = new Notification(title, { body: String(body).slice(0, 180), tag: `${channel}:${payload.agentId || payload.from || payload.id || ''}` });
-        n.onclick = () => { try { window.focus(); n.close(); } catch {} };
+        n.onclick = () => {
+          try {
+            window.focus();
+            if (channel === 'diagnostics:blocker') navigateToBlocker(payload);
+            n.close();
+          } catch {}
+        };
       } catch {}
     }
+  }
+
+  function blockerScreen(blocker) {
+    const r = blocker?.resolve;
+    if (r?.type === 'task') return 'tasks';
+    if ((r?.type === 'approval' || r?.type === 'agent') && r?.agentId) return `teammate:${r.agentId}`;
+    return 'advance';
+  }
+
+  function navigateToBlocker(blocker) {
+    try {
+      window.dispatchEvent(new CustomEvent('cth:pro-navigate', { detail: { screen: blockerScreen(blocker) } }));
+    } catch {}
+  }
+
+  function showLoginBlockerBanner(blockers) {
+    if (typeof document === 'undefined' || !Array.isArray(blockers) || blockers.length === 0) return;
+    const mount = () => {
+      if (!document.body || document.getElementById('md-login-blockers')) return;
+      const first = blockers[0];
+      const extra = blockers.length - 1;
+      const box = document.createElement('div');
+      box.id = 'md-login-blockers';
+      box.setAttribute('role', 'status');
+      box.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99990;max-width:360px;background:var(--cth-paper-100,#f6f4ef);color:var(--cth-ink-900,#1d1b18);border:1px solid var(--cth-ink-300,#c8c2b6);border-radius:10px;padding:12px 14px;box-shadow:0 12px 32px rgba(0,0,0,0.22);font-family:var(--cth-font-ui,system-ui,sans-serif);display:flex;flex-direction:column;gap:8px;';
+      const head = document.createElement('div');
+      head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:600;font-size:13px;';
+      head.textContent = extra > 0 ? `Waiting for you (${blockers.length} items)` : `Waiting for you: ${first.title || 'a task'}`;
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.textContent = '×';
+      closeBtn.setAttribute('aria-label', 'Dismiss');
+      closeBtn.style.cssText = 'border:none;background:transparent;color:inherit;font-size:16px;line-height:1;cursor:pointer;padding:0 4px;opacity:0.7;';
+      closeBtn.onclick = () => box.remove();
+      head.appendChild(closeBtn);
+      const detail = document.createElement('div');
+      detail.style.cssText = 'font-size:12px;opacity:0.82;line-height:1.4;';
+      detail.textContent = extra > 0
+        ? `${first.title || 'Task'}${first.detail ? ` — ${String(first.detail).slice(0, 100)}` : ''} (+${extra} more)`
+        : String(first.detail || first.resumesWhen || 'Open the waiting task to continue.').slice(0, 160);
+      const actions = document.createElement('div');
+      actions.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;';
+      const goBtn = document.createElement('button');
+      goBtn.type = 'button';
+      goBtn.textContent = first.resolve?.type === 'task' ? 'Open waiting task' : 'Review blocker';
+      goBtn.style.cssText = 'padding:5px 10px;border-radius:6px;border:none;background:var(--cth-ink-900,#1d1b18);color:var(--cth-cream-100,#fff);font-size:12px;font-weight:500;cursor:pointer;';
+      goBtn.onclick = () => {
+        navigateToBlocker(first);
+        box.remove();
+      };
+      actions.appendChild(goBtn);
+      box.append(head, detail, actions);
+      document.body.appendChild(box);
+    };
+    if (document.body) mount();
+    else window.addEventListener('DOMContentLoaded', mount, { once: true });
   }
 
   function buildTranscribeStatus(cfg) {
@@ -558,6 +624,16 @@ scrubWakeSpamQueues();
   refreshNotificationSetting(initial.config);
   recordAgentSnapshot(initial.roster);
   wsClient.connectEventsWs();
+  // On login, announce anything the office has been waiting on while nobody was here.
+  req('/api/v1/diagnostics/blockers?markSeen=true', { cache: 'no-store' })
+    .then((res) => {
+      const list = Array.isArray(res?.blockers) ? res.blockers : [];
+      if (list.length > 0) showLoginBlockerBanner(list);
+      for (const b of list) {
+        if (b.isNew) void dispatchUserNotification('diagnostics:blocker', b);
+      }
+    })
+    .catch(() => {});
   let resetEpoch = typeof bootInfo?.resetEpoch === 'number' ? bootInfo.resetEpoch : null;
   let resettingLocally = false;
 

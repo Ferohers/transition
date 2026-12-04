@@ -42,6 +42,9 @@ mod routes_skill_proposals;
 mod routes_tool_approvals;
 mod routes_usage_memory_kg;
 mod routes_workbench;
+mod blockers;
+mod mission_schedule;
+mod routes_agent_workspaces;
 mod routes_workspaces;
 mod security;
 mod skills_upstream;
@@ -477,6 +480,7 @@ fn build_router_with_origin(
         .merge(routes_integrations::integrations_router())
         .merge(routes_catalog::catalog_router())
         .merge(routes_diagnostics::router())
+        .merge(blockers::router())
         .merge(routes_workbench::router())
         .merge(routes_simulation::router())
         .merge(routes_agent_file::agent_file_router())

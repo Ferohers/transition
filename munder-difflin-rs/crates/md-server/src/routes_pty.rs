@@ -100,6 +100,35 @@ fn pty_spawn_sync(state: &AppState, mut opts: SpawnOptions) -> SpawnResult {
         .and_then(|m| m.get("role").and_then(|v| v.as_str()))
         .map(ToString::to_string);
 
+    // An empty or `@auto` folder means "give this agent its own private folder".
+    let was_auto = md_hive::workspace::is_auto_cwd(&opts.cwd);
+    match crate::routes_agent_workspaces::resolve_spawn_cwd(state, &agent_id, &opts.cwd) {
+        Ok(cwd) => {
+            if let Some(hive) = opts.hive.as_mut().and_then(|v| v.as_object_mut()) {
+                hive.insert("cwd".to_string(), serde_json::Value::String(cwd.clone()));
+            }
+            opts.cwd = cwd;
+        }
+        Err(error) => {
+            return SpawnResult {
+                ok: false,
+                cwd: None,
+                cli_missing: None,
+                error: Some(error),
+                seed_prompt: None,
+                resumed: None,
+                resume_not_found: None,
+            };
+        }
+    }
+    if !was_auto {
+        crate::routes_agent_workspaces::warn_if_shared(
+            state,
+            &agent_id,
+            &md_core::config::expand_tilde(&opts.cwd),
+        );
+    }
+
     // On web, allow creating new workspace subfolders inside configured `harnessHome`
     // (e.g. `<harnessHome>/Projects`) when adding an agent.
     if let Some(home) = state.harness_home() {

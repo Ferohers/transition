@@ -12,3 +12,4 @@ pub mod supervisor;
 pub mod switch_clear;
 pub mod usage;
 pub mod wake_filing;
+pub mod workspace;

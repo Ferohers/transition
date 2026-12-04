@@ -85710,7 +85710,7 @@ function AddAgentModal({ onClose, config: config2, onConfigChange }) {
   const [character, setCharacter] = reactExports.useState(knownCharacter2(pendingHire?.character));
   const [accent, setAccent] = reactExports.useState(knownAccent2(pendingHire?.accent));
   const initialRepos = filterRealRepos(config2.registeredRepos, config2.harnessHome);
-  const [cwd, setCwd] = reactExports.useState(initialRepos[0] ?? "");
+  const [cwd, setCwd] = reactExports.useState("");
   const [repos, setRepos] = reactExports.useState(initialRepos);
   const [provider, setProvider] = reactExports.useState(pendingHire?.provider ?? initialProvider);
   const workspaceModels = useWorkspaceOpenCodeModels(provider, cwd);
@@ -85870,11 +85870,8 @@ function AddAgentModal({ onClose, config: config2, onConfigChange }) {
       setSection("identity");
       return;
     }
-    if (!cwd) {
-      setError(tr2("addAgent.errFolder"));
-      setSection("workspace");
-      return;
-    }
+    const autoFolder = !cwd.trim();
+    const effCwd = autoFolder ? "@auto" : cwd;
     if (!command2.trim()) {
       setError(tr2("addAgent.errCommand"));
       setSection("engine");
@@ -85892,19 +85889,19 @@ function AddAgentModal({ onClose, config: config2, onConfigChange }) {
       ...looks && draft ? { appearanceByTheme: { [looks.themeId]: draftToLook(draft) } } : {},
       accent,
       description: description.trim() || "a fresh harness",
-      cwd,
+      cwd: effCwd,
       goal: goal.trim() || void 0,
       command: command2.trim(),
       provider,
       model,
-      isolate,
+      isolate: autoFolder ? false : isolate,
       resuming,
       resumeSessionId: resumeSessionId.trim()
     };
     const [exe, ...args] = tokenizeCommand(command2.trim());
     const spawnRes = await window.cth.spawnPty({
       id: ptyId,
-      cwd,
+      cwd: effCwd,
       command: exe,
       provider,
       args,
@@ -85913,7 +85910,7 @@ function AddAgentModal({ onClose, config: config2, onConfigChange }) {
       // When set, the main process spawns this agent in its own git worktree.
       // Forced OFF when resuming a session — `--resume` needs the real cwd's
       // transcript, not a fresh worktree with a different (empty) project dir.
-      isolate: resuming ? false : isolate,
+      isolate: resuming || autoFolder ? false : isolate,
       // #2 — continue an existing Claude session in this agent's cwd.
       resumeSessionId: resuming ? resumeSessionId.trim() : void 0,
       // Provision this agent in the hive (memory + mailbox + identity/protocol).
@@ -85921,7 +85918,7 @@ function AddAgentModal({ onClose, config: config2, onConfigChange }) {
         id,
         name: name2.trim(),
         provider,
-        cwd,
+        cwd: effCwd,
         role: description.trim() || void 0,
         // A hire manifest may carry validated capability tags (routing hints).
         capabilities: hireMeta?.capabilities
@@ -130756,7 +130753,7 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
   const [description, setDescription] = reactExports.useState(edit ? agent.description === PLACEHOLDER_ROLE$1 ? "" : agent.description : pendingHire?.description ?? "");
   const [goal, setGoal] = reactExports.useState(edit ? agent.goal ?? "" : pendingHire?.goal ?? "");
   const initialSheetRepos = filterRealRepos(config2.registeredRepos, config2.harnessHome);
-  const [cwd, setCwd] = reactExports.useState(edit ? agent.cwd : office2 ? "" : initialSheetRepos[0] ?? "");
+  const [cwd, setCwd] = reactExports.useState(edit ? agent.cwd : "");
   const [repos, setRepos] = reactExports.useState(initialSheetRepos);
   const [isolation, setIsolation] = reactExports.useState(edit ? agent.worktreePath ? "worktree" : "direct" : pendingHire?.isolate ?? true ? "worktree" : "direct");
   const [resumeSessionId, setResumeSessionId] = reactExports.useState("");
@@ -130905,10 +130902,8 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
       addInOffice(office2);
       return;
     }
-    if (!cwd.trim()) {
-      setError(t2("pro.sheet.errFolder"));
-      return;
-    }
+    const autoFolder = !cwd.trim();
+    const effCwd = autoFolder ? "@auto" : cwd;
     if (!command2.trim()) {
       setError(t2("pro.sheet.errCommand"));
       return;
@@ -130924,7 +130919,7 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
     const ptyId = `pty-${id}`;
     const launch = fileStart.command;
     const [exe, ...args] = tokenizeCommand(launch);
-    const wantIsolate = resuming ? false : isolate;
+    const wantIsolate = resuming || autoFolder ? false : isolate;
     const attempt = {
       id,
       ptyId,
@@ -130933,7 +130928,7 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
       ...crewChosen ? { appearanceByTheme: crewChosen.look.appearanceByTheme } : {},
       accent,
       description: description.trim() || PLACEHOLDER_ROLE$1,
-      cwd,
+      cwd: effCwd,
       goal: goal.trim() || void 0,
       ...fileStart.note ? { note: fileStart.note } : {},
       notices: fileStart.notices,
@@ -130949,7 +130944,7 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
     try {
       spawnRes = await window.cth.spawnPty({
         id: ptyId,
-        cwd,
+        cwd: effCwd,
         command: exe,
         provider,
         args,
@@ -130963,7 +130958,7 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
           id,
           name: name2.trim(),
           provider,
-          cwd,
+          cwd: effCwd,
           role: description.trim() || void 0,
           model: model ?? null,
           capabilities: hireMeta?.capabilities
@@ -139633,15 +139628,15 @@ const HOME_CSS = `
 [data-home-top-inset]{min-height:3px;flex:none}
 .cth-home{position:relative}
 .cth-home .home-limit-board{position:absolute;z-index:58;left:calc(var(--fb-x,5%) + 12px);top:calc(var(--fb-y,16px) + 12px);display:grid;gap:2px;margin:0;padding:4px 6px;list-style:none;background:#302e29;color:#ffe2a1;font:600 11px/1.25 var(--cth-font-mono);white-space:nowrap;pointer-events:none}
-.cth-home .home-limit-board[data-floor-map="true"]{left:calc(var(--fb-x,5%) + var(--fb-w,90%) * .081);top:calc(var(--fb-y,16px) + var(--fb-h,80%) * .49);transform:translate(-50%,-50%);padding:0;background:none;color:#5d392b;text-align:center;font-size:clamp(7px,calc(var(--fb-w,700px) * .0115),13px)}
-@container (max-width:760px){
-.cth-home .home-limit-board[data-floor-map="true"]{top:calc(var(--fb-y,16px) + var(--fb-h,80%) * .45)}
-}
-@container (max-width:510px){
-.cth-home .home-limit-board[data-floor-map="true"]{transform:translate(-50%,-50%) scaleX(.68)}
-}
-.cth-home .home-limit-board[data-floor-map="true"] [data-usage-engine="opencode"]{color:#822d27}
-.cth-home .home-limit-board[data-floor-map="true"] [data-usage-engine="antigravity"]{color:#704518}
+.cth-home .home-limit-board[data-floor-map="true"]{--em:clamp(4px,calc(var(--fb-w,700px) * .0056),8px);left:calc(var(--fb-x,5%) + var(--fb-w,700px) * .193);top:calc(var(--fb-y,16px) + var(--fb-h,420px) * .452);display:flex;align-items:flex-start;gap:calc(var(--em) * .45);padding:0;background:none;font-size:var(--em);line-height:1;text-align:center}
+.cth-home .home-limit-board[data-floor-map="true"] li{position:relative;display:grid;grid-template-rows:auto auto;place-content:center;gap:.15em;box-sizing:border-box;width:4.1em;height:4.6em;padding:.95em .18em .2em;color:#3b2a1c;box-shadow:.12em .18em 0 rgba(40,30,20,.32);transform:rotate(-2deg)}
+.cth-home .home-limit-board[data-floor-map="true"] li::before{content:"";position:absolute;top:.22em;left:50%;transform:translateX(-50%);width:.58em;height:.58em;border-radius:50%;background:#c0392b;box-shadow:inset .12em .12em 0 rgba(255,255,255,.45),0 .12em 0 rgba(35,20,10,.4)}
+.cth-home .home-limit-board[data-floor-map="true"] li+li{transform:rotate(1.5deg)}
+.cth-home .home-limit-board[data-floor-map="true"] li+li::before{background:#2f6f9f}
+.cth-home .home-limit-board[data-floor-map="true"] [data-usage-engine="opencode"]{background:#f6e27a}
+.cth-home .home-limit-board[data-floor-map="true"] [data-usage-engine="antigravity"]{background:#f5a9bb}
+.cth-home .home-limit-board [data-usage-code]{font-weight:700;letter-spacing:.06em;font-size:.82em}
+.cth-home .home-limit-board [data-usage-value]{font-weight:700;font-size:1.05em;white-space:nowrap}
 .cth-home .chat-toggle[data-home-chat-toggle]{position:absolute;z-index:52;inset-block-start:var(--chat-top);inset-inline-end:calc((100% - var(--chat-card-width))/2 + 12px);transform:translateY(-50%);display:grid;place-items:center;width:44px;height:20px;padding:0;border:1px solid var(--bd);border-radius:10px;background:var(--p);color:var(--i7)}
 .cth-home .chat-toggle:hover{color:var(--i9);border-color:var(--i5)}
 .cth-home .chat-toggle:focus-visible{outline:2px solid var(--i7);outline-offset:2px}
@@ -144637,17 +144632,25 @@ function HomeUsageBoard({ onWall }) {
     className: "home-limit-board",
     "data-floor-map": onWall,
     "aria-label": t2("pro.limits.title"),
-    children: [["opencode", "OpenCode"], ["antigravity", "Antigravity"]].map(([id, label]) => {
+    children: [["opencode", "OpenCode", "OC"], ["antigravity", "Antigravity", "AG"]].map(([id, label, code]) => {
       const engine = readings.find((entry) => entry.engine === id);
       const window2 = engine && !engine.failed ? fullestWindow(engine, now2) : null;
+      const pct = window2 ? Number(window2.usedPercent) || 0 : 0;
+      const reading = window2 ? pctText(window2.usedPercent) + "%" : null;
+      const blankPaper = !!onWall && (!window2 || pct <= 0);
+      const emptyLabel = t2(own === null ? "pro.limits.checking" : "pro.limits.notAvailable");
       return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", {
         "data-usage-engine": id,
-        children: [
-          label,
+        "data-usage-blank": blankPaper || void 0,
+        title: reading ? label + " " + reading : label,
+        "aria-label": reading ? label + " " + reading : label + " " + emptyLabel,
+        children: blankPaper ? null : [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-usage-code": true, "aria-hidden": true, children: code }),
           " ",
-          window2 ? pctText(window2.usedPercent) + "%" : /* @__PURE__ */ jsxRuntimeExports.jsx("span", {
+          reading ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-usage-value": true, "aria-label": label + " " + reading, children: reading }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", {
+            "data-usage-value": true,
             role: "img",
-            "aria-label": t2(own === null ? "pro.limits.checking" : "pro.limits.notAvailable"),
+            "aria-label": emptyLabel,
             children: "—"
           })
         ]

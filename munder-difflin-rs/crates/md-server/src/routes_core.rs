@@ -777,6 +777,7 @@ async fn roster_agent_patch(
     let updated_agent = serde_json::Value::Object(row.clone());
 
     let write_res = store.write(home.as_deref(), &snap);
+    drop(store);
     if write_res.ok {
         if model_or_provider_changed {
             state.clear_quota_pause_for(&id);
@@ -793,7 +794,6 @@ async fn roster_agent_patch(
         }
         let _ = hive.sync_roster(&snap.agents, &snap.archived);
     }
-    drop(store);
     if write_res.ok {
         state.fleet_sync.notify_dirty(&state, false);
         state.emit(

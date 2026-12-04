@@ -478,7 +478,7 @@ async fn hive_patch_task_routes_human_qa_to_asker_and_never_enqueues_human() {
     use tower::ServiceExt;
 
     let (tmp, _home, state) = hive_test_state("qa-routing");
-    let app = router().with_state(state.clone());
+    let app = hive_router().with_state(state.clone());
 
     // Case 1: assignee is "human", question asked by "god".
     state

@@ -546,8 +546,7 @@ mod tests {
         use axum::{Router, body::Body, http::Request};
         use tower::ServiceExt;
 
-        let tmp = std::env::temp_dir().join(format!("md-hook-iso-{}", uuid::Uuid::new_v4()));
-        let (_tmp, _home, state) = crate::routes_hive::tests::hive_test_state("hook-iso");
+        let (tmp, _home, state) = crate::routes_hive::tests::hive_test_state("hook-iso");
         state.hooks.session_by_id.lock().insert("god".into(), "ses-god-1".into());
         state.hooks.session_by_id.lock().insert("designer".into(), "ses-des-1".into());
         let app: Router = hive_hook_control_router().with_state(state.clone());

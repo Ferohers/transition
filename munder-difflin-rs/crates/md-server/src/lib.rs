@@ -445,9 +445,7 @@ fn build_router_with_origin(
         .nest_service("/assets-20261129-2", ServeDir::new(&assets_dir))
         .nest_service("/assets", ServeDir::new(assets_dir))
         .nest("/src-20261202-1", no_store_dir(web_dir.join("src")))
-        .nest("/src", no_store_dir(web_dir.join("src")))
-        .route_service("/next/", ServeFile::new(web_dir.join("dist-next/index.html")))
-        .nest("/next", no_store_dir(web_dir.join("dist-next")));
+        .nest("/src", no_store_dir(web_dir.join("src")));
     for file in [
         "favicon.ico",
         "favicon-16x16.png",

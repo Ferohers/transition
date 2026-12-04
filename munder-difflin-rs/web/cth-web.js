@@ -11,11 +11,6 @@ const serverSeededPtys = new Set();
 let usageLimitsRequest = null;
 
 scrubWakeSpamQueues();
-try {
-  if (typeof document !== 'undefined' && typeof window !== 'undefined' && new URLSearchParams(window.location.search || '').get('embed') === 'floor') {
-    document.documentElement.dataset.embed = 'floor';
-  }
-} catch {}
 
   const wsClient = createWsClient({
     onEventMessage: (channel, payload) => {

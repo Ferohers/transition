@@ -189,14 +189,12 @@ assert headers.get("Cache-Control") == "no-store"
 assert not request("control/gate-tool", {"agentId": "linux-smoke", "tool": "shell", "on": True})["ok"]
 print("Linux sign-in expiry and tool-control readiness passed")
 
-status, _, body = fetch("/next/")
-assert status == 200 and b"/next/assets/next-" in body, status
 status, _, body = fetch("/api/v1/diagnostics/blockers")
 assert status == 200 and json.loads(body)["ok"] is True
 status, _, body = fetch("/api/v1/workspaces/managed")
 assert status == 200 and json.loads(body)["ok"] is True
 assert fetch("/api/v1/ask-me/feed")[0] == 404
-print("Linux /next preview, blockers, managed workspaces, and closed Muse feed passed")
+print("Linux blockers, managed workspaces, and closed Muse feed passed")
 PY
 
 

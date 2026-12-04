@@ -586,7 +586,12 @@ pub(crate) fn handle_agent_pty_exit_with_mode(
     let Some(home) = state.harness_home() else {
         return;
     };
-    if intentional && state.pty.has(&format!("pty-{agent_id}")) {
+    if intentional
+        && state
+            .pty
+            .info(&format!("pty-{agent_id}"))
+            .is_some()
+    {
         return;
     }
     let hive_root = home.join("hive");

@@ -77,7 +77,7 @@ fn opencode_picker_list(stdout: &str, default_model: Option<&str>) -> Option<Vec
 }
 
 fn antigravity_picker_list(stdout: &str) -> Option<Vec<Value>> {
-    let cleaned = md_pty::tail::strip_ansi(&stdout.replace('\r', "\n"));
+    let cleaned = md_pty::screen::strip_ansi(&stdout.replace('\r', "\n"));
     let mut visible: Vec<(String, String)> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for raw_line in cleaned.lines() {

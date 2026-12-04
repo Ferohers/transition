@@ -993,21 +993,17 @@ mod tests {
             hive: None,
         });
         assert!(res.ok, "spawn failed: {:?}", res.error);
+        let snap = mgr.stream_snapshot("test-kill", false).expect("active snapshot");
         mgr.kill("test-kill").expect("kill should succeed");
-
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
-        let mut killed_gen = None;
-        while tokio::time::Instant::now() < deadline && killed_gen.is_none() {
-            if let Ok(Ok(PtyEvent::Exit { id, generation, .. })) =
-                tokio::time::timeout(std::time::Duration::from_millis(500), rx.recv()).await
-                && id == "test-kill"
-            {
-                killed_gen = Some(generation);
-            }
+        assert!(mgr.info("test-kill").is_none());
+        assert!(mgr.take_intentional_kill("test-kill", snap.generation));
+        assert!(!mgr.take_intentional_kill("test-kill", snap.generation));
+        // `kill` removes the session synchronously so no asynchronous Crash/Exit event fires.
+        if let Ok(Ok(PtyEvent::Exit { id, .. })) =
+            tokio::time::timeout(std::time::Duration::from_millis(250), rx.recv()).await
+        {
+            assert_ne!(id, "test-kill", "killed PTY should not emit spurious Exit event");
         }
-        let kgen = killed_gen.expect("expected Exit event after kill");
-        assert!(mgr.take_intentional_kill("test-kill", kgen));
-        assert!(!mgr.take_intentional_kill("test-kill", kgen));
 
         // A natural exit must not be flagged intentional.
         let res2 = mgr.spawn(SpawnOptions {

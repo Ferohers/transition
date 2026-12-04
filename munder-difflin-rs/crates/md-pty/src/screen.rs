@@ -208,20 +208,50 @@ pub fn is_box_rule(line: &str) -> bool {
     horiz >= 8 && (other == 0 || (corners > 0 && other <= 16))
 }
 
+fn has_composer_prompt_prefix(line: &str) -> bool {
+    let mut s = line.trim();
+    for border in ['│', '┃', '║'] {
+        s = s.trim_start_matches(border).trim_end_matches(border).trim();
+    }
+    ["❯", "›", ">"].iter().any(|m| s.starts_with(m))
+}
+
+fn is_background_task_bar(lines: &[String]) -> bool {
+    !lines.is_empty()
+        && lines.iter().all(|l| {
+            let t = l.trim();
+            (t.starts_with('●') || t.starts_with('○'))
+                && t.contains("] ")
+                && (t.ends_with("running") || t.contains("timer") || t.contains("task"))
+        })
+}
+
+fn extract_box_inner(lines: &[String], top: usize, bot: usize) -> Vec<String> {
+    lines[top + 1..bot]
+        .iter()
+        .map(|l| strip_prompt_chrome(l))
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
 pub fn input_box_text(lines: &[String]) -> Option<String> {
     let limit = lines.len();
     let start_scan = limit.saturating_sub(48);
     let rules: Vec<usize> = (start_scan..limit).filter(|&i| is_box_rule(&lines[i])).collect();
     if rules.len() >= 2 {
-        let top = rules[rules.len() - 2];
-        let bot = rules[rules.len() - 1];
-        if bot > top + 1 && bot - top <= 40 {
-            let inner: Vec<String> = lines[top + 1..bot]
-                .iter()
-                .map(|l| strip_prompt_chrome(l))
-                .filter(|s| !s.is_empty())
-                .collect();
-            return Some(inner.join(" "));
+        // Prefer the lowest rule pair containing an actual composer prompt marker (`❯` / `›` / `>`),
+        // skipping Agy's bottom background-task bar (`● [HH:MM:SS] ... running`) below the composer.
+        for pair in rules.windows(2).rev() {
+            let (top, bot) = (pair[0], pair[1]);
+            if bot > top + 1 && bot - top <= 40 && lines[top + 1..bot].iter().any(|l| has_composer_prompt_prefix(l)) {
+                return Some(extract_box_inner(lines, top, bot).join(" "));
+            }
+        }
+        for pair in rules.windows(2).rev() {
+            let (top, bot) = (pair[0], pair[1]);
+            if bot > top + 1 && bot - top <= 40 && !is_background_task_bar(&lines[top + 1..bot]) {
+                return Some(extract_box_inner(lines, top, bot).join(" "));
+            }
         }
     }
     // Single bottom prompt marker fallback (`❯ ...` / `› ...`) inside last 6 lines.
@@ -515,6 +545,26 @@ mod tests {
         assert!(antigravity_composer_ready(&lines));
         assert!(!box_has_unsent_draft(&lines));
         lines[5] = "> Save this unsent draft".into();
+        assert!(box_has_unsent_draft(&lines));
+    }
+
+    #[test]
+    fn antigravity_background_task_bar_below_composer_is_not_treated_as_draft() {
+        let mut lines = [
+            "──────────────────────────────",
+            "> ",
+            "──────────────────────────────",
+            "  ● [11:56:47] 1m timer running",
+            "──────────────────────────────",
+            "? for shortcuts   auto · Gemini 4 Hydrogen · high · 1 task(s) · /tasks",
+        ]
+        .map(str::to_string)
+        .to_vec();
+        assert_eq!(input_box_text(&lines).as_deref(), Some(""));
+        assert!(!box_has_unsent_draft(&lines));
+
+        lines[1] = "> Check inbox later".into();
+        assert_eq!(input_box_text(&lines).as_deref(), Some("Check inbox later"));
         assert!(box_has_unsent_draft(&lines));
     }
 

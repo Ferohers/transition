@@ -596,6 +596,9 @@ pub fn process_spawn_requests(state: &AppState) {
                 .or_else(|| clone_meta.as_ref().and_then(|(_, _, _, m, _)| m.as_deref()))
                 .or(tpl_model.as_deref())
                 .or_else(|| crate::worker_lifecycle::default_temp_model(&config, &provider, &default_provider));
+            let has_explicit_cmd = explicit_req_cmd
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty());
             let (cmd_bin, cmd_args, command_str) = match explicit_req_cmd {
                 Some(raw_cmd) if !raw_cmd.trim().is_empty() => {
                     let mut parts = raw_cmd.split_whitespace();
@@ -684,15 +687,23 @@ pub fn process_spawn_requests(state: &AppState) {
             } else {
                 ""
             };
-            let structured_mode = req
-                .get("structured")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false)
-                || req.get("mode").and_then(|v| v.as_str()) == Some("structured");
+            let structured_mode = match req.get("structured").and_then(|v| v.as_bool()) {
+                Some(explicit) => explicit,
+                None => {
+                    req.get("mode").and_then(|v| v.as_str()) == Some("structured")
+                        || (provider == "antigravity"
+                            && !has_explicit_cmd
+                            && md_providers::capabilities_for(
+                                &provider,
+                                state.provider_registry.version(&provider),
+                            )
+                            .supports_structured_run)
+                }
+            };
             let auto_mode_cfg = {
                 let mut cs = state.config.lock();
                 let c = cs.read();
-                c.extra.get("autoMode").and_then(|v| v.as_bool()).unwrap_or(false)
+                c.extra.get("autoMode").and_then(|v| v.as_bool()).unwrap_or(true)
             };
             let hr_str = hive_root.to_string_lossy().into_owned();
             let cwd_disp = cwd_path.to_string_lossy().into_owned();
@@ -896,6 +907,16 @@ pub fn process_spawn_requests(state: &AppState) {
                 if let Some(mid) = temp_msg_id {
                     let _ = state.hive.lock().file_inbox_messages(&worker_id, &[mid]);
                 }
+            } else if state
+                .pty
+                .active_generation(&pty_id)
+                .and_then(|generation| state.delivery.native.inbox(&pty_id, generation))
+                .is_some()
+            {
+                if let Some(mid) = temp_msg_id {
+                    let _ = state.hive.lock().file_inbox_messages(&worker_id, &[mid]);
+                }
+                deliver_or_enqueue(state, &worker_id, job_prompt, Some(&provider));
             } else {
                 let st_delayed = state.clone();
                 let tid_delayed = worker_id.clone();

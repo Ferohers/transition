@@ -68,7 +68,9 @@ pub(crate) fn evaluate_circuit_breaker_tick(state: &AppState) {
         match dec.action {
             md_hive::breaker::BreakerAction::Stop => {
                 state.control.lock().halt(&dec.state.agent_id);
-                let _ = state.pty.kill(&format!("pty-{}", dec.state.agent_id));
+                let pty_id = format!("pty-{}", dec.state.agent_id);
+                state.delivery.native.remove(&pty_id);
+                let _ = state.pty.kill(&pty_id);
                 state.supervisor.lock().note_breaker_stop(
                     &dec.state.agent_id,
                     &dec.state.reason,

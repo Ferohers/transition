@@ -268,6 +268,7 @@ export const HiveBridge = async (ctx) => {
   const modelBySession = new Map();
   const compactionMsgs = new Set();
   const pendingSynthetic = new Map();
+  const enqueuedInboxIds = new Set();
 
   const clearStopTimer = () => {
     if (stopTimer) {
@@ -326,7 +327,12 @@ export const HiveBridge = async (ctx) => {
     return Boolean(sid && childSessions.has(sid));
   };
 
-  void postHook({ hook_event_name: "SessionStart" });
+  void postHook({
+    hook_event_name: "SessionStart",
+    ...(process.env.MD_OPENCODE_HIVE_SESSION
+      ? { session_id: process.env.MD_OPENCODE_HIVE_SESSION }
+      : {}),
+  });
 
   const handleEvent = async (ev) => {
     try {
@@ -349,16 +355,26 @@ export const HiveBridge = async (ctx) => {
 
       if (t === "session.inbox.enqueued") {
         const item = d?.item;
+        const inboxId = d?.inboxID || item?.id;
         if (item?.type === "user") {
+          if (inboxId) {
+            enqueuedInboxIds.add(inboxId);
+            if (enqueuedInboxIds.size > 256) enqueuedInboxIds.delete(enqueuedInboxIds.keys().next().value);
+          }
           await promptSubmitted(sid, item?.payload?.text);
-        } else if (item?.type === "synthetic" && item.payload?.metadata?.officeQueueId) {
-          pendingSynthetic.set(item.id, item.payload.text);
+        } else if (item?.type === "synthetic" && inboxId && item.payload?.metadata?.officeQueueId) {
+          pendingSynthetic.set(inboxId, item.payload.text);
           if (pendingSynthetic.size > 256) pendingSynthetic.delete(pendingSynthetic.keys().next().value);
         }
-      } else if (t === "session.inbox.delivered" && pendingSynthetic.has(d.inboxID)) {
-        const text = pendingSynthetic.get(d.inboxID);
-        pendingSynthetic.delete(d.inboxID);
-        await promptSubmitted(sid, text);
+      } else if (t === "session.inbox.delivered") {
+        const inboxId = d?.inboxID;
+        if (inboxId && pendingSynthetic.has(inboxId)) {
+          const text = pendingSynthetic.get(inboxId);
+          pendingSynthetic.delete(inboxId);
+          await promptSubmitted(sid, text);
+        } else if (inboxId && !enqueuedInboxIds.delete(inboxId)) {
+          await promptSubmitted(sid, "[HIVE inbox delivery]");
+        }
       } else if (t === "session.step.started") {
         clearStopTimer();
         lastStopAt = 0;
@@ -767,13 +783,35 @@ mod tests {
             src.contains("consecutiveErrors"),
             "waitForOfficeToolApproval must retry transient poll failures before aborting"
         );
-        // If `node` is present in this environment, syntax-check and exercise the JS module invariants.
+        assert!(
+            src.contains("d?.inboxID || item?.id"),
+            "session.inbox.enqueued must key pendingSynthetic by d.inboxID"
+        );
+        assert!(
+            src.contains("enqueuedInboxIds"),
+            "session.inbox.delivered must handle fast-path synthetic deliveries without dropping hooks"
+        );
+        assert!(
+            !src.contains("...(sessionId"),
+            "SessionStart hook must not reference undefined sessionId"
+        );
+        // If `node` is present in this environment, syntax-check and invoke HiveBridge to catch runtime ReferenceErrors.
         if let Ok(status) = std::process::Command::new("node")
             .arg("--check")
             .arg(agent_dir.join("hive-plugin/index.mjs"))
             .status()
         {
             assert!(status.success(), "generated OpenCode index.mjs failed node --check");
+            let invoke = std::process::Command::new("node")
+                .arg("--input-type=module")
+                .arg("-e")
+                .arg(format!(
+                    "import {{ HiveBridge }} from {:?}; const hooks = await HiveBridge({{}}); if (!hooks || typeof hooks.event !== 'function') process.exit(2);",
+                    agent_dir.join("hive-plugin/index.mjs").to_string_lossy()
+                ))
+                .status()
+                .unwrap();
+            assert!(invoke.success(), "HiveBridge({{}}) threw or returned invalid hooks");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

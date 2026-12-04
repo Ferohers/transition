@@ -1,9 +1,7 @@
 //! Background hive wake, outbox delivery, codex size-clear, and humanQA escalation ticks.
 
 use crate::hive_poller::{AppScreenProbe, AppSubmitHooks, probe_terminal_safe};
-use crate::routes_hive::{
-    deliver_or_enqueue_inner, note_agent_prompt_submitted, now_ms,
-};
+use crate::routes_hive::{deliver_or_enqueue_message, note_agent_prompt_submitted, now_ms};
 use crate::state::AppState;
 use crate::worker_lifecycle::finish_worker_record;
 use md_db::{QueueItemKind, QueueItemState};
@@ -335,8 +333,13 @@ pub fn run_worker_wake_tick_with(
                 let queued_prompt = is_sleeping
                     && state.db.lock().list_outbound(Some(agent_id), false).is_ok_and(|items| {
                         items.iter().any(|item| {
-                            item.kind == QueueItemKind::Human
-                                && item.state == QueueItemState::Queued
+                            matches!(
+                                item.kind,
+                                QueueItemKind::Human
+                                    | QueueItemKind::Slack
+                                    | QueueItemKind::Webhook
+                                    | QueueItemKind::Control
+                            ) && item.state == QueueItemState::Queued
                                 && item.next_attempt_at <= now as i64
                         })
                     });
@@ -410,6 +413,31 @@ pub fn run_worker_wake_tick_with(
         let Some(wake_text) = inbox_wake_for(state, agent_id, &provider, &inbox) else {
             continue;
         };
+
+        let has_native_inbox = state
+            .pty
+            .active_generation(&pty_id)
+            .and_then(|generation| state.delivery.native.inbox(&pty_id, generation))
+            .is_some();
+        if has_native_inbox {
+            last_wake_by_agent.insert(agent_id.clone(), now);
+            let _ = state.delivery.enqueue_and_notify(
+                state,
+                md_db::EnqueueRequest {
+                    agent_id: agent_id.clone(),
+                    kind: QueueItemKind::InboxWake,
+                    priority: None,
+                    text: wake_text,
+                    source: "nudge".to_string(),
+                    provider_hint: Some(provider),
+                    precondition: Some("inbox-nonempty".to_string()),
+                    dedupe_key: Some(format!("inbox:{agent_id}")),
+                    meta_json: None,
+                    now_ms: now as i64,
+                },
+            );
+            continue;
+        }
 
         last_wake_by_agent.insert(agent_id.clone(), now);
         let st_clone = state.clone();
@@ -704,13 +732,14 @@ pub fn process_outboxes_tick(state: &AppState) {
         let act = msg.get("act").and_then(|v| v.as_str()).unwrap_or("inform");
         let subject = msg.get("subject").and_then(|v| v.as_str()).unwrap_or("");
         let body = msg.get("body").and_then(|v| v.as_str()).unwrap_or("");
+        let msg_id = msg.get("id").and_then(|v| v.as_str());
         if let Some(targets) = msg.get("targets").and_then(|v| v.as_array()) {
             for t in targets {
                 if let Some(tid) = t.as_str() {
                     let text = format!("[HIVE {act} from {from}] {subject}\n{body}")
                         .trim()
                         .to_string();
-                    deliver_or_enqueue_inner(state, tid, text, None, true);
+                    deliver_or_enqueue_message(state, tid, text, None, msg_id);
                 }
             }
         }

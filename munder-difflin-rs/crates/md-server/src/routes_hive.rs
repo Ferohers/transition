@@ -370,6 +370,7 @@ pub(crate) fn send_hive_message(
         let subject = saved.get("subject").and_then(|v| v.as_str()).unwrap_or("");
         let body = saved.get("body").and_then(|v| v.as_str()).unwrap_or("");
         let to_str = saved.get("to").and_then(|v| v.as_str()).unwrap_or("");
+        let msg_id = saved.get("id").and_then(|v| v.as_str());
         if to_str != "human"
             && let Some(targets) = saved.get("targets").and_then(|v| v.as_array())
         {
@@ -380,7 +381,13 @@ pub(crate) fn send_hive_message(
                 if let Some(tid) = t.as_str()
                     && tid != "human"
                 {
-                    deliver_or_enqueue_inner(state, tid, text.clone(), None, true);
+                    crate::routes_hive_delivery::deliver_or_enqueue_message(
+                        state,
+                        tid,
+                        text.clone(),
+                        None,
+                        msg_id,
+                    );
                 }
             }
         }
@@ -696,7 +703,7 @@ pub(crate) use crate::hive_poller::{AppScreenProbe, AppSubmitHooks, probe_termin
 pub use crate::hive_spawn_hire::{process_hire_requests, process_spawn_requests};
 pub use crate::routes_hive_delivery::note_agent_prompt_submitted;
 pub(crate) use crate::routes_hive_delivery::{
-    deliver_or_enqueue, deliver_or_enqueue_inner, wake_agent_pty,
+    deliver_or_enqueue, deliver_or_enqueue_inner, deliver_or_enqueue_message, wake_agent_pty,
 };
 
 pub fn hive_router() -> Router<AppState> {

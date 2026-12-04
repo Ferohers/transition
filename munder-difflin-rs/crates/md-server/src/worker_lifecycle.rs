@@ -59,6 +59,7 @@ pub(crate) fn stop_archived_agent_terminal(state: &AppState, agent_id: &str) {
     if hive.registry()["agents"][agent_id]["archived"].as_bool() != Some(true) {
         return;
     }
+    state.delivery.native.remove(&pty_id);
     let result = state.pty.kill(&pty_id);
     state.pty.forget_pty(&pty_id);
     state.submitter.forget_pty(&pty_id);
@@ -192,6 +193,7 @@ pub(crate) fn finish_worker_record(
         .map(|b| Value::String(b.chars().take(1200).collect()))
         .unwrap_or_else(|| extract_final_response(state, &w.pty_id));
     if kill_pty {
+        state.delivery.native.remove(&w.pty_id);
         let _ = state.pty.kill(&w.pty_id);
     }
     state.asked_compact.lock().forget(&w.worker_id);
@@ -402,6 +404,8 @@ pub(crate) fn finish_worker_record(
     state.ended_agents.lock().remove(&w.worker_id);
     state.pty.forget_pty(&w.pty_id);
     state.submitter.forget_pty(&w.pty_id);
+    let _ = state.db.lock().cancel_agent_outbound(&w.worker_id);
+    state.delivery.notify(state, &w.worker_id);
     if !w.command.starts_with("structured:") {
         state.supervisor.lock().note_exit(
             &w.worker_id,

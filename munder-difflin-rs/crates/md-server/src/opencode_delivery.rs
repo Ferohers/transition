@@ -84,6 +84,11 @@ impl NativeDelivery {
         (running, unavailable)
     }
 
+    pub(crate) fn remove(&self, pty_id: &str) {
+        let service = self.services.lock().remove(pty_id);
+        drop(service);
+    }
+
     pub(crate) fn clear(&self) {
         let services = std::mem::take(&mut *self.services.lock());
         drop(services);
@@ -109,7 +114,7 @@ pub(crate) fn spawn_terminal(state: &AppState, opts: SpawnOptions) -> SpawnResul
 }
 
 fn pilot_enabled(state: &AppState, opts: &SpawnOptions) -> bool {
-    std::env::var("MD_OPENCODE_NATIVE_DELIVERY").as_deref() == Ok("1")
+    std::env::var("MD_OPENCODE_NATIVE_DELIVERY").as_deref() != Ok("0")
         && opts.provider.as_deref() == Some("opencode")
         && state
             .provider_registry
@@ -146,14 +151,17 @@ fn start_attached_terminal(
     let location_hash = format!("{:x}", Sha256::digest(cwd.as_os_str().as_encoded_bytes()));
     let session_path = agent_dir.join(format!("opencode-session-{location_hash}"));
     let session_id = match std::fs::read_to_string(&session_path) {
-        Ok(previous)
-            if previous
+        Ok(previous) => {
+            let trimmed = previous.trim();
+            if trimmed
                 .strip_prefix("ses_")
-                .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok()) =>
-        {
-            previous
+                .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+            {
+                trimmed.to_string()
+            } else {
+                anyhow::bail!("Invalid saved OpenCode session ID")
+            }
         }
-        Ok(_) => anyhow::bail!("Invalid saved OpenCode session ID"),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             let id = format!("ses_{}", uuid::Uuid::new_v4().simple());
             md_core::repo_fs::atomic_write_string(&session_path, &id)?;
@@ -202,7 +210,7 @@ fn start_attached_terminal(
     opts.args.retain(|arg| arg != "--standalone");
     opts.args.splice(
         0..0,
-        ["--server".into(), endpoint, "--session".into(), session_id],
+        ["--server".into(), endpoint, "--session".into(), session_id.clone()],
     );
     opts.env.insert("OPENCODE_PASSWORD".into(), password);
     let pty_id = opts.id.clone();
@@ -213,6 +221,15 @@ fn start_attached_terminal(
             .pty
             .active_generation(&pty_id)
             .ok_or_else(|| anyhow::anyhow!("OpenCode terminal exited during attach"))?;
+        if let Some(agent_id) = pty_id.strip_prefix("pty-")
+            && md_core::repo_fs::is_safe_id(agent_id)
+        {
+            state
+                .hooks
+                .session_by_id
+                .lock()
+                .insert(agent_id.to_string(), session_id);
+        }
         let process = starting
             .0
             .take()

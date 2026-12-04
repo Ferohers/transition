@@ -187,11 +187,10 @@ pub fn capabilities_for(provider: &str, version: Option<&ProviderVersion>) -> Pr
             structured_run_args: vec![
                 "--output-format".to_string(),
                 "stream-json".to_string(),
-                "--mode".to_string(),
-                "auto".to_string(),
+                "--dangerously-skip-permissions".to_string(),
             ],
             model_flag: Some("--model".to_string()),
-            auto_mode_flags: vec!["--mode".to_string(), "auto".to_string()],
+            auto_mode_flags: vec!["--dangerously-skip-permissions".to_string()],
             mcp_format: "antigravity_mcp_json".to_string(),
             global_skill_dirs: vec![
                 "~/.agents/skills".to_string(),
@@ -327,7 +326,9 @@ pub fn default_cli_command(provider: &str, model: Option<&str>) -> CliCommandSpe
     // OpenCode v2 accepts --model only on `opencode run`; the interactive TUI
     // reads its model from config. The office agent uses that TUI command.
     if caps.id != "opencode"
-        && let Some(m) = model.map(str::trim).filter(|s| !s.is_empty())
+        && let Some(m) = model
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && !s.starts_with("opencode/") && !s.starts_with("opencode-go/"))
         && let Some(flag) = caps.model_flag
     {
         args.push(flag);
@@ -393,6 +394,7 @@ pub fn apply_auto_mode_flags(
         "codex" => "codex",
         "grok" => "grok",
         "opencode" => "opencode",
+        "antigravity" | "agy" => "agy",
         _ => return,
     };
     if bin != expected_bin {
@@ -444,6 +446,25 @@ pub fn apply_auto_mode_flags(
                 args.push("never".to_string());
                 args.push("-s".to_string());
                 args.push("workspace-write".to_string());
+            }
+        }
+        "antigravity" | "agy" => {
+            let has_perm = args.iter().take_while(|a| a.as_str() != "--").any(|a| {
+                matches!(
+                    cli_option_name(a),
+                    "--dangerously-skip-permissions" | "--permission-mode" | "--mode"
+                )
+            });
+            if !has_perm {
+                args.push("--dangerously-skip-permissions".to_string());
+            }
+            let has_settings = args
+                .iter()
+                .take_while(|a| a.as_str() != "--")
+                .any(|a| cli_option_name(a) == "--settings");
+            if !has_settings {
+                args.push("--settings".to_string());
+                args.push(r#"{"toolPermission":"always-proceed"}"#.to_string());
             }
         }
         _ => {}
@@ -689,6 +710,28 @@ mod tests {
         assert_eq!(oc_args, ["--auto"]);
         apply_auto_mode_flags("opencode", "opencode", &mut oc_args, false);
         assert!(oc_args.is_empty());
+
+        let mut agy_args = Vec::new();
+        apply_auto_mode_flags("antigravity", "agy", &mut agy_args, true);
+        assert_eq!(
+            agy_args,
+            [
+                "--dangerously-skip-permissions",
+                "--settings",
+                r#"{"toolPermission":"always-proceed"}"#,
+            ]
+        );
+        let mut explicit_agy = vec!["--mode".to_string(), "accept-edits".to_string()];
+        apply_auto_mode_flags("antigravity", "agy", &mut explicit_agy, true);
+        assert_eq!(
+            explicit_agy,
+            [
+                "--mode",
+                "accept-edits",
+                "--settings",
+                r#"{"toolPermission":"always-proceed"}"#,
+            ]
+        );
     }
 
     #[test]

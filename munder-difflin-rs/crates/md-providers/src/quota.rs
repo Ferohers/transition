@@ -28,7 +28,9 @@ fn extract_reset_hint(line: &str) -> String {
 /// Parses one `opencode.log` line for primary-session quota exhaustion.
 /// Ignores benign background title-generator errors (`small=true` / `agent=title`).
 pub fn parse_opencode_quota_error_line(line: &str) -> Option<QuotaAlert> {
-    if !line.contains("level=ERROR") || !line.contains("stream error") {
+    if !line.contains("level=ERROR")
+        || (!line.contains("stream error") && !line.contains("Failed to drain Session"))
+    {
         return None;
     }
     if line.contains("small=true") || line.contains("agent=title") {
@@ -43,7 +45,10 @@ pub fn parse_opencode_quota_error_line(line: &str) -> Option<QuotaAlert> {
     if !is_quota {
         return None;
     }
-    let sid_raw = line.split("session.id=").nth(1)?;
+    let sid_raw = line
+        .split("session.id=")
+        .nth(1)
+        .or_else(|| line.split("sessionID=").nth(1))?;
     let session_id = sid_raw
         .split_whitespace()
         .next()
@@ -91,5 +96,9 @@ mod tests {
         let deprecated = r#"timestamp=2026-12-01T19:26:46.131Z level=ERROR run=4b3d7aa4 message="stream error" providerID=opencode modelID=beam-free session.id=ses_dccf61d9d small=false agent=build mode=primary error.error="AI_APICallError: Model beam-free has been deprecated.""#;
         let dep_parsed = parse_opencode_quota_error_line(deprecated).unwrap();
         assert_eq!(dep_parsed.session_id, "ses_dccf61d9d");
+
+        let drain_err = r#"timestamp=2026-12-04T08:26:08.409Z level=ERROR run=be91b7e9 message="Failed to drain Session" cause="AI.Error: Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go" role=server sessionID=ses_657a4ef794424e348ce8039c56b94aef"#;
+        let drain_parsed = parse_opencode_quota_error_line(drain_err).unwrap();
+        assert_eq!(drain_parsed.session_id, "ses_657a4ef794424e348ce8039c56b94aef");
     }
 }

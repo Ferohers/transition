@@ -418,11 +418,34 @@ pub struct IntegrationBroker {
     tokens: HashMap<String, BrokerCapability>,
 }
 
-fn broker_http_client() -> Result<&'static reqwest::Client, &'static reqwest::Error> {
+fn broker_http_client(loopback: bool) -> Result<&'static reqwest::Client, &'static reqwest::Error> {
     static CLIENT: OnceLock<Result<reqwest::Client, reqwest::Error>> = OnceLock::new();
-    CLIENT.get_or_init(|| reqwest::Client::builder()
-        .pool_max_idle_per_host(8)
-        .build()).as_ref()
+    static LOOPBACK_CLIENT: OnceLock<Result<reqwest::Client, reqwest::Error>> = OnceLock::new();
+    if loopback {
+        LOOPBACK_CLIENT
+            .get_or_init(|| {
+                reqwest::Client::builder()
+                    .no_proxy()
+                    .pool_max_idle_per_host(8)
+                    .build()
+            })
+            .as_ref()
+    } else {
+        CLIENT
+            .get_or_init(|| {
+                reqwest::Client::builder()
+                    .pool_max_idle_per_host(8)
+                    .build()
+            })
+            .as_ref()
+    }
+}
+
+fn is_loopback_url(url: &reqwest::Url) -> bool {
+    matches!(
+        url.host_str(),
+        Some("127.0.0.1" | "localhost" | "::1" | "[::1]")
+    )
 }
 
 impl IntegrationBroker {
@@ -503,7 +526,7 @@ impl IntegrationBroker {
             Ok(u) => u,
             Err(e) => return serde_json::json!({ "ok": false, "error": e }),
         };
-        let client = match broker_http_client() {
+        let client = match broker_http_client(is_loopback_url(&url)) {
             Ok(c) => c,
             Err(e) => return serde_json::json!({ "ok": false, "error": e.to_string() }),
         };
@@ -541,7 +564,7 @@ impl IntegrationBroker {
             .map_err(|_| (405, "unsupported method".to_string()))?;
         let url = resolve_upstream_url(&record.base_url, &req.path, req.query.as_deref())
             .map_err(|e| (400, e))?;
-        let client = broker_http_client().map_err(|e| (500, e.to_string()))?;
+        let client = broker_http_client(is_loopback_url(&url)).map_err(|e| (500, e.to_string()))?;
         let mut builder = apply_auth_to_request(client, method, record, url, secret)?
             .timeout(Duration::from_secs(25));
         for (k, v) in req.headers {

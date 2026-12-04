@@ -175,6 +175,8 @@ fn pty_spawn_sync(state: &AppState, mut opts: SpawnOptions) -> SpawnResult {
                     now_ms: now as i64,
                 },
             );
+        } else {
+            state.delivery.notify(state, &agent_id);
         }
         res.seed_prompt = seed_prompt;
         res.resumed = Some(false);
@@ -222,6 +224,7 @@ async fn pty_kill(
     State(state): State<AppState>,
     Json(req): Json<PtyIdReq>,
 ) -> Json<serde_json::Value> {
+    state.delivery.native.remove(&req.id);
     match state.pty.kill(&req.id) {
         Ok(()) => {
             state.pty.forget_pty(&req.id);
@@ -280,6 +283,62 @@ async fn pty_submit(
     State(state): State<AppState>,
     Json(req): Json<PtySubmitRequest>,
 ) -> Json<serde_json::Value> {
+    let eff_agent_id = req
+        .agent_id
+        .clone()
+        .or_else(|| req.pty_id.strip_prefix("pty-").map(ToString::to_string));
+    if !req.press_only
+        && !req.text.trim_start().starts_with('/')
+        && let Some(generation) = state.pty.active_generation(&req.pty_id)
+        && let Some(inbox) = state.delivery.native.inbox(&req.pty_id, generation)
+    {
+        let started = std::time::Instant::now();
+        let queue_id = req
+            .ref_id
+            .clone()
+            .filter(|r| !r.is_empty())
+            .unwrap_or_else(|| format!("pty-submit-{}", md_core::time::now_ms()));
+        let source = if req.source.is_empty() {
+            "pty-submit"
+        } else {
+            req.source.as_str()
+        };
+        if let Err(err) = inbox.ensure_session().await {
+            return Json(serde_json::json!({ "ok": false, "error": err.to_string() }));
+        }
+        if let Err(err) = inbox.submit(&queue_id, source, &req.text, false).await {
+            return Json(serde_json::json!({ "ok": false, "error": err.to_string() }));
+        }
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        if let Some(ref aid) = eff_agent_id {
+            routes_hive::note_agent_prompt_submitted(
+                &state,
+                aid,
+                &req.text,
+                "submitted",
+                elapsed_ms,
+                false,
+                Some(&req.provider),
+            );
+        }
+        return Json(serde_json::json!({
+            "ok": true,
+            "sent": true,
+            "result": md_pty::submitter::SubmitResult {
+                ok: true,
+                outcome: "submitted".into(),
+                proof: crate::delivery_actor::NATIVE_ADMISSION_PROOF.into(),
+                presses: 0,
+                ms: elapsed_ms,
+                reason: None,
+                chars: req.text.chars().count(),
+                behind: false,
+                moved: false,
+                left: false,
+            },
+        }));
+    }
+
     if !req.press_only
         && req.source != "queue"
         && !routes_hive::probe_terminal_safe(&state, &req.pty_id).await
@@ -299,10 +358,6 @@ async fn pty_submit(
         }));
     }
     let state_clone = state.clone();
-    let eff_agent_id = req
-        .agent_id
-        .clone()
-        .or_else(|| req.pty_id.strip_prefix("pty-").map(ToString::to_string));
     let provider = req.provider.clone();
     let text = req.text.clone();
     let press_only = req.press_only;

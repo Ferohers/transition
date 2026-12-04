@@ -48,7 +48,7 @@ impl DeliveryCoordinator {
         Ok(item)
     }
 
-    /// Wakes an agent's delivery actor (spawning it if absent or previously exited).
+    /// Wakes an agent's delivery actor (spawning it if absent or previously exited) and recovers transient holds.
     pub fn notify(&self, state: &AppState, agent_id: &str) {
         if agent_id.is_empty() {
             return;
@@ -56,6 +56,7 @@ impl DeliveryCoordinator {
         let Ok(handle) = tokio::runtime::Handle::try_current() else {
             return;
         };
+        let _ = state.db.lock().recover_stuck_for_agent(agent_id, now_ms() as i64);
         let mut guard = self.actors.lock();
         if let Some(tx) = guard.get(agent_id)
             && tx.send(()).is_ok()
@@ -137,15 +138,26 @@ fn fail_all_active_items(state: &AppState, agent_id: &str, reason: &str) {
 
 fn backoff_ms_for(attempts: i64, reason: Option<&str>) -> i64 {
     if matches!(reason, Some("turn-open" | "compacting" | "ask-open")) {
-        return 1_000;
+        return 5_000;
     }
     let exp = (attempts.saturating_sub(1)).clamp(0, 4) as u32;
     (500_i64 * (1_i64 << exp)).min(15_000)
 }
 
+fn is_transient_wait_hold(outcome: &str, reason: Option<&str>) -> bool {
+    outcome == "held"
+        && matches!(
+            reason,
+            Some("turn-open" | "compacting" | "ask-open" | "workspace-trust")
+        )
+}
+
 fn delivery_is_stuck(attempts: i64, reason: Option<&str>) -> bool {
     attempts >= 8
-        && !matches!(reason, Some("turn-open" | "compacting" | "ask-open" | "workspace-trust"))
+        && !matches!(
+            reason,
+            Some("turn-open" | "compacting" | "ask-open" | "workspace-trust" | "terminal-not-ready")
+        )
 }
 
 fn blocks_item_delivery(state: &AppState, agent_id: &str, kind: QueueItemKind) -> bool {
@@ -272,7 +284,7 @@ async fn run_agent_actor(
 
         let pty_id = format!("pty-{agent_id}");
         let Some(generation) = state.pty.active_generation(&pty_id) else {
-            if !sleep_or_wake(&mut rx, Duration::from_millis(300)).await {
+            if !sleep_or_wake(&mut rx, Duration::from_millis(2_500)).await {
                 return;
             }
             continue;
@@ -299,8 +311,12 @@ async fn run_agent_actor(
             .unwrap_or_default();
         let submit_text = prepare_submission_payload(&state, &claimed);
         let inbox = match claimed.kind {
-            QueueItemKind::Seed | QueueItemKind::InboxWake | QueueItemKind::Human
-            | QueueItemKind::Slack | QueueItemKind::Webhook
+            QueueItemKind::Seed
+            | QueueItemKind::Control
+            | QueueItemKind::InboxWake
+            | QueueItemKind::Human
+            | QueueItemKind::Slack
+            | QueueItemKind::Webhook
                 if !submit_text.trim_start().starts_with('/') =>
             {
                 state.delivery.native.inbox(&pty_id, generation)
@@ -354,15 +370,22 @@ async fn run_agent_actor(
         });
         match submit_res {
             Ok(res) => {
-                note_agent_prompt_submitted(
-                    &state,
-                    &agent_id,
-                    &claimed.text,
-                    &res.outcome,
-                    res.ms,
-                    false,
-                    claimed.provider_hint.as_deref(),
-                );
+                let reason = res.reason.as_deref();
+                let transient_hold = is_transient_wait_hold(&res.outcome, reason);
+                if !transient_hold {
+                    let active_provider = state
+                        .resolve_agent_provider(None, &agent_id)
+                        .or_else(|| claimed.provider_hint.clone());
+                    note_agent_prompt_submitted(
+                        &state,
+                        &agent_id,
+                        &claimed.text,
+                        &res.outcome,
+                        res.ms,
+                        false,
+                        active_provider.as_deref(),
+                    );
+                }
                 let accepted = res.outcome == "submitted" || res.outcome == "unconfirmed";
                 if accepted {
                     state.emit(
@@ -375,8 +398,16 @@ async fn run_agent_actor(
                             "proof": res.proof,
                         }),
                     );
+                    state.emit(
+                        "queue:changed",
+                        serde_json::json!({
+                            "agentId": agent_id,
+                            "itemId": claimed.id,
+                            "deliveredId": claimed.id,
+                            "outcome": res.outcome,
+                        }),
+                    );
                 } else {
-                    let reason = res.reason.as_deref();
                     let stuck = delivery_is_stuck(claimed.attempts, reason);
                     let delay = backoff_ms_for(claimed.attempts, reason);
                     let _ = state.db.lock().reschedule_outbound(
@@ -386,22 +417,24 @@ async fn run_agent_actor(
                         stuck,
                         done_now,
                     );
-                    state.emit(
-                        "delivery:updated",
-                        serde_json::json!({
-                            "agentId": agent_id,
-                            "itemId": claimed.id,
-                            "state": if stuck { "stuck" } else { "queued" },
-                            "reason": reason,
-                        }),
-                    );
+                    let same_transient_hold =
+                        transient_hold && !stuck && claimed.last_error.as_deref() == reason;
+                    if !same_transient_hold {
+                        state.emit(
+                            "delivery:updated",
+                            serde_json::json!({
+                                "agentId": agent_id,
+                                "itemId": claimed.id,
+                                "state": if stuck { "stuck" } else { "queued" },
+                                "reason": reason,
+                            }),
+                        );
+                        state.emit(
+                            "queue:changed",
+                            serde_json::json!({ "agentId": agent_id, "itemId": claimed.id }),
+                        );
+                    }
                 }
-                let mut qc = serde_json::json!({ "agentId": agent_id, "itemId": claimed.id });
-                if accepted {
-                    qc["deliveredId"] = serde_json::json!(claimed.id);
-                    qc["outcome"] = serde_json::json!(res.outcome);
-                }
-                state.emit("queue:changed", qc);
             }
             Err(err) => {
                 let err_str = err.to_string();
@@ -683,6 +716,50 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&expected_file).unwrap(), huge_body);
         assert!(pointed.contains("oq-huge-1.md"));
         assert!(pointed.len() < 512);
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn concurrent_hive_messages_with_distinct_ids_do_not_drop_payloads() {
+        let root = std::env::temp_dir().join(format!("md-msg-dedupe-{}", now_ms()));
+        std::fs::create_dir_all(&root).unwrap();
+        let state = AppState::test_in(&root);
+        state
+            .config
+            .lock()
+            .update(serde_json::json!({ "harnessHome": root }))
+            .unwrap();
+        state.sync_hive_home();
+        state.hive.lock().ensure_hive().unwrap();
+
+        crate::routes_hive::deliver_or_enqueue_message(
+            &state,
+            "god",
+            "First message".into(),
+            None,
+            Some("msg-1"),
+        );
+        crate::routes_hive::deliver_or_enqueue_message(
+            &state,
+            "god",
+            "Second message".into(),
+            None,
+            Some("msg-2"),
+        );
+        // Duplicate msg-2 must still coalesce cleanly.
+        crate::routes_hive::deliver_or_enqueue_message(
+            &state,
+            "god",
+            "Second message".into(),
+            None,
+            Some("msg-2"),
+        );
+
+        let items = state.db.lock().list_outbound(Some("god"), false).unwrap();
+        assert_eq!(items.len(), 2);
+        assert!(items.iter().any(|i| i.text == "First message"));
+        assert!(items.iter().any(|i| i.text == "Second message"));
 
         std::fs::remove_dir_all(&root).ok();
     }

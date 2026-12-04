@@ -335,6 +335,12 @@ fn handle_hook_sync(
     ) {
         state.fleet_sync.notify_dirty(&state, true);
     }
+    if matches!(
+        event_name,
+        "SessionStart" | "ToolControlsReady" | "Stop" | "SubagentStop" | "PostCompact" | "PostToolUse" | "PostToolUseFailure"
+    ) {
+        state.delivery.notify(&state, &eff_agent_id);
+    }
     if event_name == "PreToolUse" && query.format.as_deref() == Some("agy") {
         reply = crate::provider_bridges::agy_pre_tool_reply(&reply);
     }

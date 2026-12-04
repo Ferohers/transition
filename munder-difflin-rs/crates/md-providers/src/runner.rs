@@ -121,12 +121,16 @@ pub fn build_structured_command(
                 "--output-format".to_string(),
                 "stream-json".to_string(),
             ];
-            if let Some(m) = model_clean {
+            if let Some(m) = model_clean
+                .filter(|s| !s.starts_with("opencode/") && !s.starts_with("opencode-go/"))
+            {
                 args.push("--model".to_string());
                 args.push(m.to_string());
             }
             if auto_mode {
                 args.push("--dangerously-skip-permissions".to_string());
+                args.push("--settings".to_string());
+                args.push(r#"{"toolPermission":"always-proceed"}"#.to_string());
             }
             args.push(format!("--print={prompt}"));
             Some(StructuredRunSpec {

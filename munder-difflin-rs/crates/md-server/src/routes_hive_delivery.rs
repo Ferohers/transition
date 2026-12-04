@@ -70,9 +70,30 @@ pub(crate) fn deliver_or_enqueue_inner(
         from_inbox,
         false,
         "server-enqueue",
+        None,
     );
 }
 
+pub(crate) fn deliver_or_enqueue_message(
+    state: &AppState,
+    target_id: &str,
+    text: String,
+    provider_hint: Option<&str>,
+    msg_id: Option<&str>,
+) {
+    deliver_or_enqueue_opts(
+        state,
+        target_id,
+        text,
+        provider_hint,
+        true,
+        false,
+        "server-enqueue",
+        msg_id,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
 fn deliver_or_enqueue_opts(
     state: &AppState,
     target_id: &str,
@@ -81,6 +102,7 @@ fn deliver_or_enqueue_opts(
     from_inbox: bool,
     front: bool,
     source: &'static str,
+    msg_id: Option<&str>,
 ) {
     let is_archived = target_id != "god"
         && (state.ended_agents.lock().contains_key(target_id)
@@ -108,9 +130,14 @@ fn deliver_or_enqueue_opts(
     let (kind, dedupe_key, precondition) = if source == "wake-seed" {
         (QueueItemKind::Seed, None, None)
     } else if from_inbox {
+        let key = msg_id
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(|id| format!("inbox:{target_id}:{id}"))
+            .unwrap_or_else(|| format!("inbox:{target_id}"));
         (
             QueueItemKind::InboxWake,
-            Some(format!("inbox:{target_id}")),
+            Some(key),
             Some("inbox-nonempty".to_string()),
         )
     } else {
@@ -448,7 +475,10 @@ pub(crate) fn wake_agent_pty_with(
             false,
             true,
             "wake-seed",
+            None,
         );
+    } else {
+        state.delivery.notify(state, agent_id);
     }
     true
 }

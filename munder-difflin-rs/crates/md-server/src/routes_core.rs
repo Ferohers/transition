@@ -699,6 +699,19 @@ async fn roster_agent_patch(
             }
         }
     }
+    let clear_model = patch_obj
+        .get("model")
+        .is_some_and(|v| v.is_null() || v.as_str().is_some_and(|s| s.trim().is_empty()));
+    let provider_changed = patch_obj.contains_key("provider")
+        && prev.get("provider") != row.get("provider");
+    if clear_model || (provider_changed && !patch_obj.contains_key("model")) {
+        row.remove("model");
+    }
+    if provider_changed {
+        row.remove("sessionId");
+        row.remove("spawnedProvider");
+        row.remove("command");
+    }
     let reg_val = {
         let mut hive = state.hive.lock();
         hive.set_home(home.clone());
@@ -721,6 +734,9 @@ async fn roster_agent_patch(
     if write_res.ok {
         let mut hive = state.hive.lock();
         hive.set_home(home.clone());
+        if clear_model || (provider_changed && !patch_obj.contains_key("model")) {
+            let _ = hive.patch_agent_field(&id, "model", None);
+        }
         let _ = hive.sync_roster(&snap.agents, &snap.archived);
     }
     drop(store);

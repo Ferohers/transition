@@ -741,8 +741,30 @@ impl PersistStore {
             "UPDATE outbound_queue
              SET state = 'queued', next_attempt_at = ?1, updated_at = ?1
              WHERE state = 'delivering'
-                OR (state = 'stuck' AND last_error IN ('turn-open', 'compacting', 'ask-open', 'workspace-trust'))",
+                OR (state = 'stuck' AND last_error IN ('turn-open', 'compacting', 'ask-open', 'workspace-trust', 'terminal-not-ready', 'draft-in-box'))",
             [now_ms],
+        )?;
+        Ok(changed)
+    }
+
+    /// Re-queues transient `'stuck'` items for `agent_id` when the turn/terminal recovers.
+    pub fn recover_stuck_for_agent(&self, agent_id: &str, now_ms: i64) -> Result<usize, DbError> {
+        let changed = self.conn.execute(
+            "UPDATE outbound_queue
+             SET state = 'queued', next_attempt_at = ?2, updated_at = ?2
+             WHERE agent_id = ?1
+               AND state = 'stuck'
+               AND last_error IN ('turn-open', 'compacting', 'ask-open', 'workspace-trust', 'terminal-not-ready', 'draft-in-box')",
+            params![agent_id, now_ms],
+        )?;
+        Ok(changed)
+    }
+
+    /// Deletes all queued/stuck items for `agent_id` once a temp/agent finishes and archives.
+    pub fn cancel_agent_outbound(&self, agent_id: &str) -> Result<usize, DbError> {
+        let changed = self.conn.execute(
+            "DELETE FROM outbound_queue WHERE agent_id = ?1 AND state IN ('queued', 'stuck')",
+            [agent_id],
         )?;
         Ok(changed)
     }

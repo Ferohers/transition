@@ -670,6 +670,7 @@ async fn post_recover_agent(
     }
 
     emit_flow_health(&state);
+    state.delivery.notify(&state, &agent_id);
     Json(json!({
         "ok": true,
         "agentId": agent_id,
@@ -691,8 +692,17 @@ async fn get_mcp_evidence(
         if agent_id == "god" {
             return empty("delegates");
         }
-        if state.resolve_agent_provider(None, &agent_id).as_deref() != Some("opencode") {
-            return empty("provider_unavailable");
+        let provider = state.resolve_agent_provider(None, &agent_id);
+        if provider.as_deref() != Some("opencode") {
+            let Some(prov) = provider.filter(|p| state.provider_registry.version(p).is_some()) else {
+                return empty("provider_unavailable");
+            };
+            let configured = crate::routes_hive::dispatch_mcp_ids(&state, &agent_id, &[]);
+            let mut observations = serde_json::Map::new();
+            for id in configured {
+                observations.insert(id, json!({ "status": "configured", "provider": prov }));
+            }
+            return Json(json!({ "observations": observations, "reason": "configured_only" }));
         }
         let started_at = state.pty.info(&format!("pty-{agent_id}"))
             .map(|pty| pty.started_at)

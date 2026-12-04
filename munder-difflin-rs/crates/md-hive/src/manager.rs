@@ -113,6 +113,10 @@ impl HiveManager {
                 let is_god = obj.get("isGod").and_then(|v| v.as_bool()).unwrap_or(false)
                     || id == "god";
                 if let Some(existing) = agents_map.get_mut(id).and_then(|v| v.as_object_mut()) {
+                    let prev_provider = existing
+                        .get("provider")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string);
                     // Preserve backend hook-driven `status` once present so lagged UI roster saves
                     // cannot clobber `Stop` -> `idle` transitions back to `working`.
                     for k in [
@@ -135,6 +139,26 @@ impl HiveManager {
                             existing.insert(k.to_string(), v);
                             changed = true;
                         }
+                    }
+                    let next_provider = obj
+                        .get("provider")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string);
+                    let next_model = obj
+                        .get("model")
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty());
+                    if let Some(m) = next_model {
+                        let m_val = Value::String(m.to_string());
+                        if existing.get("model") != Some(&m_val) {
+                            existing.insert("model".to_string(), m_val);
+                            changed = true;
+                        }
+                    } else if (obj.contains_key("model") || prev_provider != next_provider)
+                        && existing.remove("model").is_some()
+                    {
+                        changed = true;
                     }
                     if !existing.contains_key("status")
                         && let Some(v) = obj.get("status").cloned()
@@ -177,6 +201,7 @@ impl HiveManager {
                 }
                 for k in [
                     "provider",
+                    "model",
                     "cwd",
                     "isGod",
                     "sleeping",
@@ -850,16 +875,19 @@ mod tests {
             "id": "god",
             "name": "Michael",
             "isGod": true,
-            "provider": "opencode",
+            "provider": "antigravity",
             "status": "working",
             "character": "custom:abcd",
             "accent": "lilac",
             "appearanceByTheme": { "classic": { "bodyId": "captain" } }
         })];
+        mgr.patch_agent_field("god", "model", Some(Value::String("opencode/flint-40b-free".into()))).unwrap();
         mgr.sync_roster(&stale_roster, &[]).unwrap();
         let updated = mgr.registry();
         let god = &updated["agents"]["god"];
         assert_eq!(god["status"], "idle");
+        assert_eq!(god["provider"], "antigravity");
+        assert!(god.get("model").is_none(), "provider change without model must clear stale model");
         assert_eq!(god["character"], "custom:abcd");
         assert_eq!(god["accent"], "lilac");
         assert_eq!(god["appearanceByTheme"]["classic"]["bodyId"], "captain");

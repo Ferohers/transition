@@ -92,6 +92,8 @@ fn agy(exe: &FsPath, cwd: &FsPath) -> tokio::process::Command {
         .current_dir(cwd)
         .kill_on_drop(true)
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+        .env("BROWSER", "/usr/bin/true")
+        .env("NO_BROWSER", "1")
         .env_remove("GEMINI_API_KEY")
         .env_remove("GOOGLE_API_KEY");
     command

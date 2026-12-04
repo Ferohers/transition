@@ -126,7 +126,7 @@ fn antigravity_picker_list(stdout: &str) -> Option<Vec<Value>> {
 
 struct AntigravityModelSnapshot {
     fetched_at: std::time::Instant,
-    models: Vec<Value>,
+    models: Option<Vec<Value>>,
 }
 
 async fn antigravity_model_list(refresh: bool) -> Option<Vec<Value>> {
@@ -138,12 +138,18 @@ async fn antigravity_model_list(refresh: bool) -> Option<Vec<Value>> {
         && let Some(entry) = guard.as_ref()
         && entry.fetched_at.elapsed() < std::time::Duration::from_secs(300)
     {
-        return Some(entry.models.clone());
+        return entry.models.clone();
     }
     let result = async {
         let agy = md_pty::manager::resolve_command("agy")?;
         let mut command = tokio::process::Command::new(agy);
-        command.arg("models").kill_on_drop(true);
+        command
+            .arg("models")
+            .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+            .env("BROWSER", "/usr/bin/true")
+            .env("NO_BROWSER", "1")
+            .stdin(std::process::Stdio::null())
+            .kill_on_drop(true);
         let output = tokio::time::timeout(std::time::Duration::from_secs(8), command.output())
             .await
             .ok()?
@@ -155,15 +161,12 @@ async fn antigravity_model_list(refresh: bool) -> Option<Vec<Value>> {
         antigravity_picker_list(&stdout)
     }
     .await;
-    if let Some(list) = result {
-        *guard = Some(AntigravityModelSnapshot {
-            fetched_at: std::time::Instant::now(),
-            models: list.clone(),
-        });
-        Some(list)
-    } else {
-        guard.as_ref().map(|entry| entry.models.clone())
-    }
+    let cached = result.or_else(|| guard.as_ref().and_then(|entry| entry.models.clone()));
+    *guard = Some(AntigravityModelSnapshot {
+        fetched_at: std::time::Instant::now(),
+        models: cached.clone(),
+    });
+    cached
 }
 
 struct OpenCodeModelSnapshot {

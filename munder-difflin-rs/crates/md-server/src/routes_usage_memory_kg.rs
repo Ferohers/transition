@@ -1002,6 +1002,9 @@ async fn read_antigravity_limits(exe: &FsPath, cwd: &FsPath) -> Option<Vec<Value
     command
         .current_dir(cwd)
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+        .env("BROWSER", "/usr/bin/true")
+        .env("NO_BROWSER", "1")
+        .stdin(std::process::Stdio::null())
         .kill_on_drop(true);
     let version = command.arg("--version").output().await.ok()?;
     if !version.status.success() {
@@ -1024,6 +1027,9 @@ async fn read_antigravity_limits(exe: &FsPath, cwd: &FsPath) -> Option<Vec<Value
     let output = tokio::process::Command::new(exe)
         .current_dir(cwd)
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+        .env("BROWSER", "/usr/bin/true")
+        .env("NO_BROWSER", "1")
+        .stdin(std::process::Stdio::null())
         .kill_on_drop(true)
         .args([
             "-p", "/usage", "--output-format", "json", "--settings", r#"{"useG1Credits":false}"#,
@@ -1105,7 +1111,7 @@ async fn usage_limits(
     let (as_of, agy_windows) = if let (Some(exe), Some(cwd)) = (&agy, &home) {
         let mut cache = antigravity_cache.0.lock().await;
         if !cache.as_ref().is_some_and(|entry| {
-            let validity = if entry.windows.is_empty() { 60 } else { 300 };
+            let validity = if entry.windows.is_empty() { 900 } else { 300 };
             entry.executable == *exe && entry.read_at.elapsed() < Duration::from_secs(validity)
         }) {
             let windows = tokio::time::timeout(Duration::from_secs(5), read_antigravity_limits(exe, cwd))

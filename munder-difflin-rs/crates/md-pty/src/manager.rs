@@ -7,7 +7,7 @@ use md_core::config::expand_tilde;
 use md_core::time::now_ms;
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Write};
 #[cfg(unix)]
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
@@ -250,6 +250,7 @@ struct Inner {
     sessions: HashMap<String, PtySession>,
     exited: HashMap<String, PtyStreamSnapshot>,
     wanted: HashMap<String, (u16, u16)>,
+    intentional_kills: HashSet<(String, u64)>,
 }
 
 #[derive(Clone)]
@@ -703,10 +704,14 @@ impl PtyManager {
     pub fn kill(&self, id: &str) -> Result<(), PtyError> {
         let removed = {
             let mut guard = self.inner.lock();
-            guard
+            let removed = guard
                 .sessions
                 .remove(id)
-                .ok_or_else(|| PtyError::NotFound(id.to_string()))?
+                .ok_or_else(|| PtyError::NotFound(id.to_string()))?;
+            guard
+                .intentional_kills
+                .insert((id.to_string(), removed.generation));
+            removed
         };
         kill_session_tree(removed)
     }
@@ -716,11 +721,22 @@ impl PtyManager {
             let mut guard = self.inner.lock();
             guard.wanted.clear();
             guard.exited.clear();
-            guard.sessions.drain().map(|(_, s)| s).collect()
+            let drained: Vec<_> = guard.sessions.drain().collect();
+            for (id, s) in &drained {
+                guard.intentional_kills.insert((id.clone(), s.generation));
+            }
+            drained.into_iter().map(|(_, s)| s).collect()
         };
         for session in sessions {
             let _ = kill_session_tree(session);
         }
+    }
+
+    pub fn take_intentional_kill(&self, id: &str, generation: u64) -> bool {
+        self.inner
+            .lock()
+            .intentional_kills
+            .remove(&(id.to_string(), generation))
     }
 
     pub fn forget_pty(&self, id: &str) {
@@ -957,5 +973,68 @@ mod tests {
         .await
         .expect("screen_lines should reflect rendered ANSI output");
         let _ = mgr.kill("pty-vt");
+    }
+
+    #[tokio::test]
+    async fn take_intentional_kill_tracks_killed_generation_only() {
+        let mgr = PtyManager::new();
+        let mut rx = mgr.subscribe();
+        let res = mgr.spawn(SpawnOptions {
+            id: "test-kill".to_string(),
+            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            command: "/bin/sh".to_string(),
+            args: vec!["-c".to_string(), "sleep 30".to_string()],
+            cols: Some(80),
+            rows: Some(24),
+            env: HashMap::new(),
+            shell_script: None,
+            provider: None,
+            resume: None,
+            hive: None,
+        });
+        assert!(res.ok, "spawn failed: {:?}", res.error);
+        mgr.kill("test-kill").expect("kill should succeed");
+
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+        let mut killed_gen = None;
+        while tokio::time::Instant::now() < deadline && killed_gen.is_none() {
+            if let Ok(Ok(PtyEvent::Exit { id, generation, .. })) =
+                tokio::time::timeout(std::time::Duration::from_millis(500), rx.recv()).await
+                && id == "test-kill"
+            {
+                killed_gen = Some(generation);
+            }
+        }
+        let kgen = killed_gen.expect("expected Exit event after kill");
+        assert!(mgr.take_intentional_kill("test-kill", kgen));
+        assert!(!mgr.take_intentional_kill("test-kill", kgen));
+
+        // A natural exit must not be flagged intentional.
+        let res2 = mgr.spawn(SpawnOptions {
+            id: "test-natural".to_string(),
+            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            command: "/bin/sh".to_string(),
+            args: vec!["-c".to_string(), "exit 1".to_string()],
+            cols: Some(80),
+            rows: Some(24),
+            env: HashMap::new(),
+            shell_script: None,
+            provider: None,
+            resume: None,
+            hive: None,
+        });
+        assert!(res2.ok);
+        let deadline2 = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+        let mut natural_gen = None;
+        while tokio::time::Instant::now() < deadline2 && natural_gen.is_none() {
+            if let Ok(Ok(PtyEvent::Exit { id, generation, .. })) =
+                tokio::time::timeout(std::time::Duration::from_millis(500), rx.recv()).await
+                && id == "test-natural"
+            {
+                natural_gen = Some(generation);
+            }
+        }
+        let ngen = natural_gen.expect("expected natural Exit event");
+        assert!(!mgr.take_intentional_kill("test-natural", ngen));
     }
 }

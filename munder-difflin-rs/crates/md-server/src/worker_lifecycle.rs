@@ -572,16 +572,30 @@ pub(crate) fn handle_agent_pty_exit(
     signal: Option<&str>,
     tail: &str,
 ) {
+    handle_agent_pty_exit_with_mode(state, agent_id, exit_code, signal, tail, false);
+}
+
+pub(crate) fn handle_agent_pty_exit_with_mode(
+    state: &AppState,
+    agent_id: &str,
+    exit_code: u32,
+    signal: Option<&str>,
+    tail: &str,
+    intentional: bool,
+) {
     let Some(home) = state.harness_home() else {
         return;
     };
+    if intentional && state.pty.has(&format!("pty-{agent_id}")) {
+        return;
+    }
     let hive_root = home.join("hive");
     if md_core::repo_fs::is_safe_id(agent_id) {
         crate::provider_bridges::kill_orphan_codex_daemons_under(
             &hive_root.join("agents").join(agent_id).join("codex-home"),
         );
     }
-    let crashed = exit_code != 0 || signal.is_some();
+    let crashed = !intentional && (exit_code != 0 || signal.is_some());
     let ts = now_ms();
     let mut crash_log_path: Option<String> = None;
     if crashed && md_core::repo_fs::is_safe_id(agent_id) {
@@ -702,7 +716,10 @@ pub(crate) fn handle_agent_pty_exit(
 
     crate::routes_diagnostics::emit_flow_health(state);
 
-    if agent_id != "god" && (crashed || unread_count > 0 || !doing_tasks.is_empty()) {
+    if !intentional
+        && agent_id != "god"
+        && (crashed || unread_count > 0 || !doing_tasks.is_empty())
+    {
         let subj = format!("[agent {reg_status}] {agent_id} exited (code {exit_code})");
         let mut details = vec![format!(
             "Agent `{agent_id}` exited unexpectedly (exitCode={exit_code}, signal={}).",
@@ -1044,6 +1061,99 @@ mod tests {
         );
         let hist = state.workers_history.lock();
         assert_eq!(hist.last().and_then(|v| v["result"].as_str()), Some("done"));
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn intentional_god_kill_does_not_mark_crashed_or_degraded() {
+        let (tmp, home_dir, state) =
+            crate::routes_hive::tests::hive_test_state("intentional-god-kill");
+        {
+            let mut hive = state.hive.lock();
+            hive.ensure_hive().unwrap();
+            let _ = hive.register_worker(
+                "god",
+                serde_json::json!({
+                    "id": "god",
+                    "name": "god",
+                    "role": "god",
+                    "provider": "opencode",
+                    "status": "working",
+                    "stopped": false
+                })
+                .as_object()
+                .cloned()
+                .unwrap(),
+            );
+        }
+
+        handle_agent_pty_exit_with_mode(&state, "god", 143, Some("SIGTERM"), "terminated", true);
+
+        let crashes_dir = home_dir.join("hive/crashes");
+        let crash_files: Vec<_> = std::fs::read_dir(&crashes_dir)
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .collect();
+        assert!(crash_files.is_empty(), "planned kill must not create crash log");
+        assert_eq!(state.supervisor.lock().god_degraded_reason(), None);
+        assert!(state.hive.lock().inbox("human").is_empty());
+
+        let reg = state.hive.lock().registry();
+        assert_eq!(reg["agents"]["god"]["status"], "idle");
+        assert_eq!(reg["agents"]["god"]["stopped"], true);
+
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn clear_quota_pause_and_reset_clear_runtime_state() {
+        let (tmp, _home_dir, state) =
+            crate::routes_hive::tests::hive_test_state("clear-quota-and-reset");
+        let now = now_ms();
+        state
+            .quota_paused_sessions
+            .lock()
+            .insert(("god".to_string(), "ses_1".to_string()));
+        state
+            .quota_paused_sessions
+            .lock()
+            .insert(("designer-1".to_string(), "ses_2".to_string()));
+        state
+            .supervisor
+            .lock()
+            .note_quota_exhausted("god", "Free usage limit reached", None, now);
+        state
+            .supervisor
+            .lock()
+            .note_spawn("designer-1", Some("opencode"), now);
+        state
+            .wake_failures
+            .lock()
+            .insert("god".to_string(), (now, 2));
+        state
+            .waiting_spawn_notices
+            .lock()
+            .insert("worker-1".to_string());
+
+        state.clear_quota_pause_for("god");
+        assert!(!state.quota_paused_sessions.lock().contains(&("god".into(), "ses_1".into())));
+        assert!(state.quota_paused_sessions.lock().contains(&("designer-1".into(), "ses_2".into())));
+        {
+            let sup = state.supervisor.lock();
+            let god = sup.agent_state("god").unwrap();
+            assert_eq!(god.fsm, md_core::domain::AgentFsmState::Ready);
+            assert!(god.quota_reason.is_none());
+        }
+
+        crate::routes_core::clear_floor_runtime(&state);
+        assert!(state.supervisor.lock().agent_states().is_empty());
+        assert!(state.quota_paused_sessions.lock().is_empty());
+        assert!(state.wake_failures.lock().is_empty());
+        assert!(state.waiting_spawn_notices.lock().is_empty());
+        assert!(state.preserved_worktrees.lock().is_empty());
+
         std::fs::remove_dir_all(&tmp).ok();
     }
 }

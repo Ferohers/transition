@@ -64,7 +64,7 @@ export function createModelCatalogStore(bakedCatalog, appVersion = '0.5.10') {
     if (remote?.providers) {
       for (const [name, list] of Object.entries(remote.providers)) {
         providers[name] =
-          (name === 'codex' || name === 'opencode') && Array.isArray(list) && list.length
+          (name === 'codex' || name === 'opencode' || name === 'antigravity') && Array.isArray(list) && list.length
             ? list
             : mergeCatalogModels(bakedCatalog.providers[name] ?? [], Array.isArray(list) ? list : []);
       }

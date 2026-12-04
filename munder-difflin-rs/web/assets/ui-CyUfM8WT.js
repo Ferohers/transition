@@ -958,8 +958,8 @@ const AGENT_PROVIDER_PRESETS = [
     // via the agy-hook bridge (Stop→drain); verified agy honors hook decisions
     initialPromptFlag: "-i",
     // agy --prompt-interactive: orient the session, then continue
-    recommendedOrchestratorModel: "Gemini 3.1 Pro (High)",
-    // agy takes the display-name label
+    recommendedOrchestratorModel: "gemini-4-hydrogen-high",
+    // agy accepts the model ID returned by `agy models`
     resumeFlag: "--conversation",
     // agy: resume a previous conversation by ID
     // Google's own installer, a standalone binary into ~/.local/bin, no Node
@@ -2230,86 +2230,26 @@ const providers = {
       maxAppVersion: null
     },
     {
-      id: "Gemini 3.1 Pro (High)",
-      label: "Gemini 3.1 Pro · High",
+      id: "gemini-4-hydrogen-high",
+      label: "Gemini 4 Hydrogen (High)",
       minAppVersion: null,
       maxAppVersion: null
     },
     {
-      id: "Gemini 3.1 Pro (Low)",
-      label: "Gemini 3.1 Pro · Low",
+      id: "gemini-4-hydrogen-xhigh",
+      label: "Gemini 4 Hydrogen (XHigh)",
       minAppVersion: null,
       maxAppVersion: null
     },
     {
-      id: "Gemini 3.8 Flash (High)",
-      label: "Gemini 3.8 Flash · High",
+      id: "gemini-4-hydrogen-medium",
+      label: "Gemini 4 Hydrogen (Medium)",
       minAppVersion: null,
       maxAppVersion: null
     },
     {
-      id: "Gemini 3.8 Flash (Medium)",
-      label: "Gemini 3.8 Flash · Med",
-      minAppVersion: null,
-      maxAppVersion: null
-    },
-    {
-      id: "Gemini 3.8 Flash (Low)",
-      label: "Gemini 3.8 Flash · Low",
-      minAppVersion: null,
-      maxAppVersion: null
-    },
-    {
-      id: "Gemini 3.7 Flash (High)",
-      label: "Gemini 3.7 Flash · High",
-      minAppVersion: null,
-      maxAppVersion: null
-    },
-    {
-      id: "Gemini 3.7 Flash (Medium)",
-      label: "Gemini 3.7 Flash · Med",
-      minAppVersion: null,
-      maxAppVersion: null
-    },
-    {
-      id: "Gemini 3.7 Flash (Low)",
-      label: "Gemini 3.7 Flash · Low",
-      minAppVersion: null,
-      maxAppVersion: null
-    },
-    {
-      id: "Gemini 3.5 Flash (High)",
-      label: "Gemini 3.5 Flash · High",
-      minAppVersion: null,
-      maxAppVersion: null
-    },
-    {
-      id: "Gemini 3.5 Flash (Medium)",
-      label: "Gemini 3.5 Flash · Med",
-      minAppVersion: null,
-      maxAppVersion: null
-    },
-    {
-      id: "Gemini 3.5 Flash (Low)",
-      label: "Gemini 3.5 Flash · Low",
-      minAppVersion: null,
-      maxAppVersion: null
-    },
-    {
-      id: "Claude Sonnet 4.6 (Thinking)",
-      label: "Claude Sonnet 4.6",
-      minAppVersion: null,
-      maxAppVersion: null
-    },
-    {
-      id: "Claude Opus 4.6 (Thinking)",
-      label: "Claude Opus 4.6",
-      minAppVersion: null,
-      maxAppVersion: null
-    },
-    {
-      id: "GPT-OSS 120B (Medium)",
-      label: "GPT-OSS 120B",
+      id: "gemini-4-hydrogen-low",
+      label: "Gemini 4 Hydrogen (Low)",
       minAppVersion: null,
       maxAppVersion: null
     }

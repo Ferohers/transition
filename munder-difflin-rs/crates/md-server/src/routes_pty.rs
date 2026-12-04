@@ -151,6 +151,7 @@ fn pty_spawn_sync(state: &AppState, mut opts: SpawnOptions) -> SpawnResult {
     if res.ok {
         let now = md_core::time::now_ms();
         state.ended_agents.lock().remove(&agent_id);
+        state.clear_quota_pause_for(&agent_id);
         state.switch_clear.lock().note_spawn(&agent_id, now);
         state.codex_size.lock().forget(&agent_id);
         state
@@ -230,6 +231,7 @@ async fn pty_kill(
             state.pty.forget_pty(&req.id);
             state.submitter.forget_pty(&req.id);
             let agent_id = req.id.strip_prefix("pty-").unwrap_or(&req.id);
+            state.clear_quota_pause_for(agent_id);
             if md_core::repo_fs::is_safe_id(agent_id)
                 && let Some(home) = state.harness_home()
             {

@@ -60,7 +60,7 @@ async fn health() -> Json<serde_json::Value> {
     }))
 }
 
-fn clear_floor_runtime(state: &AppState) {
+pub(crate) fn clear_floor_runtime(state: &AppState) {
     state.delivery.clear_all();
     state.workers.lock().clear();
     state.workers_history.lock().clear();
@@ -70,6 +70,11 @@ fn clear_floor_runtime(state: &AppState) {
     state.control.lock().clear_all();
     state.breaker.lock().clear_all();
     state.hooks.clear_all();
+    *state.supervisor.lock() = md_hive::supervisor::AgentSupervisor::new();
+    state.quota_paused_sessions.lock().clear();
+    state.wake_failures.lock().clear();
+    state.waiting_spawn_notices.lock().clear();
+    state.preserved_worktrees.lock().clear();
     *state.wake_filing.lock() = md_hive::wake_filing::WakeFiling::new();
     *state.switch_clear.lock() = md_hive::switch_clear::SwitchClear::new();
     *state.codex_size.lock() = md_hive::switch_clear::CodexSizeClear::new();
@@ -386,6 +391,9 @@ async fn config_update(
             })?;
         patch["harnessHome"] = serde_json::json!(path);
     }
+    let god_model_or_provider_changed = patch
+        .as_object()
+        .is_some_and(|obj| obj.contains_key("godModel") || obj.contains_key("godProvider"));
     let next = {
         let mut store = state.config.lock();
         store.update(patch)
@@ -394,6 +402,9 @@ async fn config_update(
         Ok(cfg) => {
             state.sync_hive_home();
             state.sync_config_runtime(&cfg);
+            if god_model_or_provider_changed {
+                state.clear_quota_pause_for("god");
+            }
             state.fleet_sync.notify_dirty(&state, false);
             let cfg = with_merged_context_trigger(cfg);
             if let Ok(val) = serde_json::to_value(&cfg) {
@@ -728,10 +739,14 @@ async fn roster_agent_patch(
         Some(&prev),
         hook_sessions.get(&id).map(String::as_str),
     );
+    let model_or_provider_changed = patch_obj.contains_key("model") || provider_changed;
     let updated_agent = serde_json::Value::Object(row.clone());
 
     let write_res = store.write(home.as_deref(), &snap);
     if write_res.ok {
+        if model_or_provider_changed {
+            state.clear_quota_pause_for(&id);
+        }
         let mut hive = state.hive.lock();
         hive.set_home(home.clone());
         if clear_model || (provider_changed && !patch_obj.contains_key("model")) {

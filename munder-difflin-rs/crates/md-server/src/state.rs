@@ -225,6 +225,15 @@ impl AppState {
             .replace_auto_delivery_pauses(&paused_ids);
     }
 
+    pub fn clear_quota_pause_for(&self, agent_id: &str) {
+        self.quota_paused_sessions
+            .lock()
+            .retain(|(aid, _)| aid != agent_id);
+        self.supervisor
+            .lock()
+            .clear_quota_pause(agent_id, md_core::time::now_ms());
+    }
+
     #[cfg(test)]
     pub(crate) fn test_in(dir: &Path) -> Self {
         let pty = PtyManager::new();

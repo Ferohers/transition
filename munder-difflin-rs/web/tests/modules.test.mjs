@@ -264,6 +264,12 @@ test('the shared provider catalog keeps every qualified model ID in server order
   assert.deepEqual(store.modelsForProvider('antigravity'), [
     { id: 'gemini-pro', label: 'Gemini Pro' },
   ]);
+  const liveAgy = [
+    { label: 'CLI default' },
+    { id: 'gemini-4-hydrogen-high', label: 'Gemini 4 Hydrogen (High)' },
+  ];
+  store.applyRemote({ providers: { opencode: live, antigravity: liveAgy } });
+  assert.deepEqual(store.modelsForProvider('antigravity'), liveAgy);
 });
 
 test('receiver-routing and response style helpers normalize safely', () => {

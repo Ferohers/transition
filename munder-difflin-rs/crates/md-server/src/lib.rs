@@ -181,6 +181,7 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                 }) => {
                     hook_review_notified.remove(&id);
                     credit_notified.remove(&id);
+                    let intentional = pty.take_intentional_kill(&id, generation);
                     if pty
                         .stream_snapshot(&id, false)
                         .is_some_and(|active| active.generation > generation)
@@ -229,12 +230,13 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                             ended.remove(&oldest);
                         }
                         drop(ended);
-                        crate::worker_lifecycle::handle_agent_pty_exit(
+                        crate::worker_lifecycle::handle_agent_pty_exit_with_mode(
                             &st,
                             &agent_id,
                             exit_code,
                             signal.as_deref(),
                             &tail,
+                            intentional,
                         );
                     }
                     let payload = serde_json::json!({

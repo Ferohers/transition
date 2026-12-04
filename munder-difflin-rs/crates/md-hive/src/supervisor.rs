@@ -149,6 +149,9 @@ impl AgentSupervisor {
             st.provider = Some(p.to_string());
         }
         st.active_tool = None;
+        st.quota_reason = None;
+        st.quota_reset_at = None;
+        st.breaker_reason = None;
         st.crash_reason = None;
         st.updated_at_ms = now_ms;
     }
@@ -287,6 +290,17 @@ impl AgentSupervisor {
             format!("Paused waiting for human answer: {}", question.chars().take(80).collect::<String>()),
             now_ms,
         );
+    }
+
+    pub fn clear_quota_pause(&mut self, agent_id: &str, now_ms: u64) {
+        if let Some(st) = self.agents.get_mut(agent_id) {
+            st.quota_reason = None;
+            st.quota_reset_at = None;
+            if st.fsm == AgentFsmState::QuotaPaused {
+                st.fsm = AgentFsmState::Ready;
+            }
+            st.updated_at_ms = now_ms;
+        }
     }
 
     pub fn note_quota_exhausted(

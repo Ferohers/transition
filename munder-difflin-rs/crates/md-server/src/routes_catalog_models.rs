@@ -76,6 +76,96 @@ fn opencode_picker_list(stdout: &str, default_model: Option<&str>) -> Option<Vec
         .collect())
 }
 
+fn antigravity_picker_list(stdout: &str) -> Option<Vec<Value>> {
+    let cleaned = md_pty::tail::strip_ansi(&stdout.replace('\r', "\n"));
+    let mut visible: Vec<(String, String)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for raw_line in cleaned.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with("Fetching") {
+            continue;
+        }
+        let Some((raw_id, raw_label)) = line.split_once('\t').or_else(|| line.split_once("  "))
+        else {
+            continue;
+        };
+        let id = raw_id.trim();
+        let label = raw_label.trim();
+        if id.is_empty()
+            || id.len() > 200
+            || id.chars().any(char::is_whitespace)
+            || !id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | ':'))
+            || !seen.insert(id.to_string())
+        {
+            continue;
+        }
+        visible.push((
+            id.to_string(),
+            if label.is_empty() {
+                id.to_string()
+            } else {
+                label.to_string()
+            },
+        ));
+    }
+    if visible.is_empty() {
+        return None;
+    }
+    Some(
+        std::iter::once(json!({ "label": "CLI default" }))
+            .chain(
+                visible
+                    .into_iter()
+                    .map(|(id, label)| json!({ "id": id, "label": label })),
+            )
+            .collect(),
+    )
+}
+
+struct AntigravityModelSnapshot {
+    fetched_at: std::time::Instant,
+    models: Vec<Value>,
+}
+
+async fn antigravity_model_list(refresh: bool) -> Option<Vec<Value>> {
+    static CACHE: std::sync::OnceLock<tokio::sync::Mutex<Option<AntigravityModelSnapshot>>> =
+        std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(|| tokio::sync::Mutex::new(None));
+    let mut guard = cache.lock().await;
+    if !refresh
+        && let Some(entry) = guard.as_ref()
+        && entry.fetched_at.elapsed() < std::time::Duration::from_secs(300)
+    {
+        return Some(entry.models.clone());
+    }
+    let result = async {
+        let agy = md_pty::manager::resolve_command("agy")?;
+        let mut command = tokio::process::Command::new(agy);
+        command.arg("models").kill_on_drop(true);
+        let output = tokio::time::timeout(std::time::Duration::from_secs(8), command.output())
+            .await
+            .ok()?
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        antigravity_picker_list(&stdout)
+    }
+    .await;
+    if let Some(list) = result {
+        *guard = Some(AntigravityModelSnapshot {
+            fetched_at: std::time::Instant::now(),
+            models: list.clone(),
+        });
+        Some(list)
+    } else {
+        guard.as_ref().map(|entry| entry.models.clone())
+    }
+}
+
 struct OpenCodeModelSnapshot {
     config_stamps: Vec<ConfigStamp>,
     fetched_at: std::time::Instant,
@@ -185,11 +275,20 @@ async fn model_catalog(
             state.mounted_floor_path(&expanded).ok()
         })
     };
+    let (opencode, antigravity) = tokio::join!(
+        opencode_model_list(workspace.as_deref(), &state.data_dir, q.refresh),
+        antigravity_model_list(q.refresh),
+    );
     let mut providers = serde_json::Map::new();
-    if let Some(opencode) = opencode_model_list(workspace.as_deref(), &state.data_dir, q.refresh).await
+    if let Some(opencode) = opencode
         && !opencode.is_empty()
     {
         providers.insert("opencode".to_string(), Value::Array(opencode));
+    }
+    if let Some(antigravity) = antigravity
+        && !antigravity.is_empty()
+    {
+        providers.insert("antigravity".to_string(), Value::Array(antigravity));
     }
     let catalog = (!providers.is_empty()).then_some(json!({ "providers": providers }));
     Json(json!({ "catalog": catalog }))
@@ -334,7 +433,7 @@ pub(crate) fn catalog_models_router() -> Router<AppState> {
 
 #[cfg(test)]
 mod tests {
-    use super::opencode_picker_list;
+    use super::{antigravity_picker_list, opencode_picker_list};
     use serde_json::json;
 
     #[test]
@@ -363,5 +462,34 @@ mod tests {
         );
         assert_eq!(list[4]["id"], "omlx/Inkling-2-Mini-oQ4e-mtp");
         assert_eq!(list[5]["id"], "opencode/gpt-6.1-sol");
+    }
+
+    #[test]
+    fn parses_antigravity_models_cli_output() {
+        let raw = "\x1b[2K\rFetching available models...\n\
+                   gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\n\
+                   gemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)\n\
+                   gemini-4-hydrogen-medium\tGemini 4 Hydrogen (Medium)\n\
+                   gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n\
+                   gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n";
+        let list = antigravity_picker_list(raw).expect("expected antigravity models");
+        assert_eq!(list.len(), 5);
+        assert_eq!(list[0], json!({"label": "CLI default"}));
+        assert_eq!(
+            list[1],
+            json!({"id": "gemini-4-hydrogen-high", "label": "Gemini 4 Hydrogen (High)"})
+        );
+        assert_eq!(
+            list[2],
+            json!({"id": "gemini-4-hydrogen-xhigh", "label": "Gemini 4 Hydrogen (XHigh)"})
+        );
+        assert_eq!(
+            list[3],
+            json!({"id": "gemini-4-hydrogen-medium", "label": "Gemini 4 Hydrogen (Medium)"})
+        );
+        assert_eq!(
+            list[4],
+            json!({"id": "gemini-4-hydrogen-low", "label": "Gemini 4 Hydrogen (Low)"})
+        );
     }
 }

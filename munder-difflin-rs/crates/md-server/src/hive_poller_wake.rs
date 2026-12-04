@@ -528,20 +528,78 @@ fn normalize_human_qa_options(raw: Option<&Value>) -> Vec<Value> {
         .collect()
 }
 
-fn first_open_qa(card: &Value) -> Option<&Value> {
+fn open_qa_entries(card: &Value) -> Vec<&Value> {
     card.get("humanQA")
-        .and_then(Value::as_array)?
-        .iter()
-        .rev()
-        .find(|q| {
-            q.get("q").and_then(Value::as_str).is_some()
-                && q.get("a").and_then(Value::as_str).is_none_or(str::is_empty)
-                && q.get("dismissedAt").and_then(Value::as_str).is_none_or(str::is_empty)
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .rev()
+                .filter(|q| {
+                    q.get("q").and_then(Value::as_str).is_some()
+                        && q.get("a").and_then(Value::as_str).is_none_or(str::is_empty)
+                        && q.get("dismissedAt").and_then(Value::as_str).is_none_or(str::is_empty)
+                })
+                .collect()
         })
+        .unwrap_or_default()
+}
+
+fn first_open_qa(card: &Value) -> Option<&Value> {
+    open_qa_entries(card).into_iter().next()
+}
+
+fn mentions_card_id(text: &str, card_id: &str) -> bool {
+    if card_id.len() < 4 {
+        return false;
+    }
+    let lower = text.to_ascii_lowercase();
+    let needle = card_id.to_ascii_lowercase();
+    lower.match_indices(&needle).any(|(idx, _)| {
+        let before = lower[..idx].chars().next_back();
+        let after = lower[idx + needle.len()..].chars().next();
+        let boundary = |c: Option<char>| c.is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '-' && ch != '_');
+        boundary(before) && boundary(after)
+    })
 }
 
 /// Ensures `"to": "human"` messages with `act: "ask" | "propose"` appear in the UI `Ask me`
 /// queue (`tasks.json` `humanQA`) and transition the sender's supervisor FSM to `WaitingHuman`.
+fn normalize_question_line(raw: &str) -> String {
+    raw.chars()
+        .map(|c| {
+            if c.is_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                ' '
+            }
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn same_open_question(existing_q: &str, new_q: &str) -> bool {
+    let a = normalize_question_line(existing_q);
+    let b = normalize_question_line(new_q);
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    if a == b {
+        return true;
+    }
+    existing_q
+        .lines()
+        .map(normalize_question_line)
+        .filter(|line| line.len() >= 8)
+        .any(|line| b.contains(&line))
+        || new_q
+            .lines()
+            .map(normalize_question_line)
+            .filter(|line| line.len() >= 8)
+            .any(|line| a.contains(&line))
+}
+
 pub(crate) fn escalate_human_ask_from_message(state: &AppState, msg: &Value) {
     let to_human = msg.get("to").and_then(Value::as_str) == Some("human")
         || msg.get("needsHuman").and_then(Value::as_bool) == Some(true);
@@ -567,12 +625,13 @@ pub(crate) fn escalate_human_ask_from_message(state: &AppState, msg: &Value) {
     }
 
     let options = normalize_human_qa_options(msg.get("options"));
+    let has_options = !options.is_empty();
     let mut qa_entry = serde_json::json!({
         "q": q,
         "askedAt": chrono::Utc::now().to_rfc3339(),
         "from": from,
     });
-    if !options.is_empty() {
+    if has_options {
         qa_entry["options"] = Value::Array(options);
     }
 
@@ -583,27 +642,49 @@ pub(crate) fn escalate_human_ask_from_message(state: &AppState, msg: &Value) {
         let ledger = hive.tasks();
         let list = ledger.get("tasks").and_then(Value::as_array).cloned().unwrap_or_default();
 
-        let duplicate_open = list.iter().any(|t| {
-            t.get("status").and_then(Value::as_str) != Some("done")
-                && first_open_qa(t).is_some_and(|e| {
-                    e.get("q").and_then(Value::as_str) == Some(q.as_str())
-                        && e.get("from").and_then(Value::as_str) == Some(from)
+        let target_card_id = req_task_id
+            .and_then(|tid| {
+                list.iter().find(|t| {
+                    t.get("id").and_then(Value::as_str) == Some(tid)
+                        && t.get("status").and_then(Value::as_str) != Some("done")
                 })
+            })
+            .or_else(|| {
+                list.iter().find(|t| {
+                    t.get("assignee").and_then(Value::as_str) == Some(from)
+                        && matches!(t.get("status").and_then(Value::as_str), Some("doing" | "blocked"))
+                })
+            })
+            .and_then(|card| card.get("id").and_then(Value::as_str))
+            .map(ToString::to_string);
+
+        let duplicate_open = list.iter().any(|t| {
+            if t.get("status").and_then(Value::as_str) == Some("done") {
+                return false;
+            }
+            let tid = t.get("id").and_then(Value::as_str).unwrap_or("");
+            let open_from: Vec<&Value> = open_qa_entries(t)
+                .into_iter()
+                .filter(|e| e.get("from").and_then(Value::as_str) == Some(from))
+                .collect();
+            if open_from.is_empty() {
+                return false;
+            }
+            if open_from.iter().any(|e| {
+                e.get("q")
+                    .and_then(Value::as_str)
+                    .is_some_and(|existing| same_open_question(existing, &q))
+            }) {
+                return true;
+            }
+            !has_options
+                && (mentions_card_id(&q, tid)
+                    || (open_from.len() >= 2 && target_card_id.as_deref() == Some(tid)))
         });
         if !duplicate_open {
-            let target_card = req_task_id
-                .and_then(|tid| {
-                    list.iter().find(|t| {
-                        t.get("id").and_then(Value::as_str) == Some(tid)
-                            && t.get("status").and_then(Value::as_str) != Some("done")
-                    })
-                })
-                .or_else(|| {
-                    list.iter().find(|t| {
-                        t.get("assignee").and_then(Value::as_str) == Some(from)
-                            && matches!(t.get("status").and_then(Value::as_str), Some("doing" | "blocked"))
-                    })
-                });
+            let target_card = target_card_id
+                .as_deref()
+                .and_then(|tid| list.iter().find(|t| t.get("id").and_then(Value::as_str) == Some(tid)));
             if let Some(card) = target_card
                 && let Some(tid) = card.get("id").and_then(Value::as_str)
             {
@@ -947,5 +1028,126 @@ mod tests {
 
         state.pty.kill_all();
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn escalate_human_ask_deduplicates_reworded_card_question_and_human_answer_wakes_waiting_agent() {
+        let dir = std::env::temp_dir().join(format!(
+            "md-humanqa-dedup-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = AppState::test_in(&dir);
+        state
+            .config
+            .lock()
+            .update(serde_json::json!({ "harnessHome": dir }))
+            .unwrap();
+        state.sync_hive_home();
+        state.hive.lock().ensure_hive().unwrap();
+        state
+            .hive
+            .lock()
+            .add_task(serde_json::json!({
+                "id": "t1-color",
+                "title": "Ask human: Red or Blue?",
+                "status": "blocked",
+                "assignee": "god",
+                "humanQA": [{
+                    "q": "Do you like Red or Blue?",
+                    "askedAt": "2026-12-04T10:20:00Z",
+                    "from": "god"
+                }]
+            }))
+            .unwrap();
+
+        // Agent echoes the same question via `act: "ask"` mail -> must not duplicate humanQA.
+        escalate_human_ask_from_message(
+            &state,
+            &serde_json::json!({
+                "id": "out-dup",
+                "from": "god",
+                "to": "human",
+                "act": "ask",
+                "subject": "Quick question: Red or Blue?",
+                "body": "Do you like Red or Blue? Pick one and I'll take it from there."
+            }),
+        );
+        let tasks = state.hive.lock().tasks();
+        assert_eq!(
+            tasks["tasks"][0]["humanQA"].as_array().unwrap().len(),
+            1,
+            "duplicate ask mail must not append second open humanQA"
+        );
+
+        // Even while agent is in WaitingHuman, a human reply must enqueue as QueueItemKind::Human.
+        state
+            .supervisor
+            .lock()
+            .note_waiting_human("god", "Do you like Red or Blue?", now_ms());
+        let saved = crate::routes_hive::send_hive_message(
+            &state,
+            serde_json::json!({
+                "to": "god",
+                "act": "inform",
+                "subject": "HUMAN ANSWER",
+                "body": "Red"
+            }),
+            "human",
+        )
+        .unwrap();
+        let msg_id = saved["id"].as_str().unwrap();
+        let queued = state.db.lock().list_outbound(Some("god"), false).unwrap();
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0].kind, md_db::QueueItemKind::Human);
+        assert_eq!(
+            queued[0].dedupe_key.as_deref(),
+            Some(format!("inbox:god:{msg_id}").as_str())
+        );
+
+        // Multi-question card (`kuku-00-clarify`) + batched summary `ask` mail must NOT add a 4th item.
+        state
+            .hive
+            .lock()
+            .add_task(serde_json::json!({
+                "id": "kuku-00-clarify",
+                "title": "Client clarifications",
+                "status": "blocked",
+                "assignee": "god",
+                "humanQA": [
+                    { "q": "Clock: 6 GHz or 6800 MHz?", "askedAt": "2026-12-04T11:05:00Z", "from": "god", "options": [{"label": "6 GHz"}] },
+                    { "q": "Thermals: 35 C full load or idle?", "askedAt": "2026-12-04T11:05:00Z", "from": "god", "options": [{"label": "Load"}] },
+                    { "q": "Product naming: Kuku or Crazy 6?", "askedAt": "2026-12-04T11:05:00Z", "from": "god", "options": [{"label": "Kuku Crazy 6"}] }
+                ]
+            }))
+            .unwrap();
+        escalate_human_ask_from_message(
+            &state,
+            &serde_json::json!({
+                "id": "out-batch-summary",
+                "from": "god",
+                "to": "human",
+                "act": "ask",
+                "subject": "Kuku Crazy 6 — 3 blocking questions before we write a word",
+                "body": "1. Clock\n2. Thermals\n3. Naming\nAll three questions are on the card `kuku-00-clarify` with buttons."
+            }),
+        );
+        let tasks_after = state.hive.lock().tasks();
+        let clarify = tasks_after["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == "kuku-00-clarify")
+            .unwrap();
+        assert_eq!(
+            clarify["humanQA"].as_array().unwrap().len(),
+            3,
+            "batched summary ask citing multi-question blocked card must not append a duplicate 4th item"
+        );
+
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

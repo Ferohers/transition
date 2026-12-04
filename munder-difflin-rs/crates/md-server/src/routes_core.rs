@@ -404,6 +404,11 @@ async fn config_update(
             state.sync_config_runtime(&cfg);
             if god_model_or_provider_changed {
                 state.clear_quota_pause_for("god");
+                if let Some(home) = state.harness_home() {
+                    crate::opencode_delivery::clear_saved_opencode_sessions(
+                        &home.join("hive/agents/god"),
+                    );
+                }
             }
             state.fleet_sync.notify_dirty(&state, false);
             let cfg = with_merged_context_trigger(cfg);
@@ -746,6 +751,11 @@ async fn roster_agent_patch(
     if write_res.ok {
         if model_or_provider_changed {
             state.clear_quota_pause_for(&id);
+            if let Some(ref h) = home {
+                crate::opencode_delivery::clear_saved_opencode_sessions(
+                    &h.join("hive/agents").join(&id),
+                );
+            }
         }
         let mut hive = state.hive.lock();
         hive.set_home(home.clone());

@@ -197,7 +197,7 @@ pub(crate) fn finish_worker_record(
         let _ = state.pty.kill(&w.pty_id);
     }
     state.asked_compact.lock().forget(&w.worker_id);
-    if w.template_applied {
+    if w.template_applied || w.clone_of.is_some() {
         crate::routes_agent_file::forget_template_temp_rows(state, &w.worker_id);
     }
     let recipient = if w.requested_by.is_empty() {

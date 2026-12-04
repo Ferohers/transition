@@ -5,7 +5,7 @@ pub use crate::hive_hire::process_hire_requests;
 pub(crate) use crate::hive_hire::{file_hire_result, inform_god_hire};
 
 use crate::routes_hive::{
-    deliver_or_enqueue, dispatch_mcp_ids, now_ms, preserved_unmerged_keys,
+    deliver_or_enqueue, dispatch_mcp_ids_with_clone, now_ms, preserved_unmerged_keys,
 };
 use crate::routes_hive_delivery::deliver_or_enqueue_inner;
 use crate::state::{AppState, WorkerRecord};
@@ -18,6 +18,29 @@ use md_pty::manager::SpawnOptions;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
+
+fn inherit_clone_config_rows(state: &AppState, src_id: &str, dst_id: &str) -> bool {
+    let mut cfg_store = state.config.lock();
+    let cur = cfg_store.read();
+    let mut patch = Map::new();
+    for key in ["agentMcp", "agentCustomMcp", "agentSkills", "agentSkillsOff"] {
+        let Some(mut map) = cur.extra.get(key).and_then(Value::as_object).cloned() else {
+            continue;
+        };
+        let Some(src_val) = map.get(src_id).cloned() else {
+            continue;
+        };
+        if !map.contains_key(dst_id) {
+            map.insert(dst_id.to_string(), src_val);
+            patch.insert(key.to_string(), Value::Object(map));
+        }
+    }
+    if patch.is_empty() {
+        false
+    } else {
+        cfg_store.update(Value::Object(patch)).is_ok()
+    }
+}
 
 fn spawn_request_origin(req: &Value) -> Option<&str> {
     req.get("origin")
@@ -510,7 +533,13 @@ pub fn process_spawn_requests(state: &AppState) {
             }).unwrap_or_default();
 
             let unmerged_keys = preserved_unmerged_keys(state);
-            let avail_mcps = dispatch_mcp_ids(state, &worker_id, &accepted_template_parts);
+            let clone_src_id = clone_meta.as_ref().map(|(cid, _, _, _, _)| cid.as_str());
+            let avail_mcps = dispatch_mcp_ids_with_clone(
+                state,
+                &worker_id,
+                clone_src_id,
+                &accepted_template_parts,
+            );
             match md_hive::dag::evaluate_dispatch_preflight(
                 &req,
                 linked_task.as_ref(),
@@ -658,6 +687,14 @@ pub fn process_spawn_requests(state: &AppState) {
                 false
             };
 
+            let clone_config_inherited = if !template_applied
+                && let Some(src_id) = clone_src_id
+            {
+                inherit_clone_config_rows(state, src_id, &worker_id)
+            } else {
+                false
+            };
+
             let mut spawn_opts = SpawnOptions {
                 id: pty_id.clone(),
                 cwd: cwd_path.to_string_lossy().into_owned(),
@@ -766,7 +803,7 @@ pub fn process_spawn_requests(state: &AppState) {
                 }
             });
             if let Err(error) = started {
-                if template_applied {
+                if template_applied || clone_config_inherited {
                     crate::routes_agent_file::forget_template_temp_rows(state, &worker_id);
                 }
                 if let Some(ref wt) = created_worktree {
@@ -812,6 +849,16 @@ pub fn process_spawn_requests(state: &AppState) {
                 entry.insert("goal".to_string(), Value::String(goal.to_string()));
             }
             entry.insert("provider".to_string(), Value::String(provider.clone()));
+            let effective_model = req
+                .get("model")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+                .or_else(|| model_opt.map(ToString::to_string));
+            if let Some(ref eff_m) = effective_model {
+                entry.insert("model".to_string(), Value::String(eff_m.clone()));
+            }
             entry.insert("cwd".to_string(), Value::String(cwd_path.to_string_lossy().into_owned()));
             entry.insert("isTemp".to_string(), Value::Bool(true));
             entry.insert("archived".to_string(), Value::Bool(false));
@@ -867,7 +914,7 @@ pub fn process_spawn_requests(state: &AppState) {
                     .unwrap_or("main")
                     .to_string(),
                 provider: provider.clone(),
-                model: req.get("model").and_then(|v| v.as_str()).map(ToString::to_string),
+                model: effective_model,
                 command: worker_cmd_record,
                 started_at,
                 token_cap: req.get("tokenCap").and_then(|v| v.as_u64()),

@@ -116,10 +116,50 @@ pub(crate) fn dispatch_mcp_ids(
     agent_id: &str,
     accepted_template_parts: &[String],
 ) -> std::collections::HashSet<String> {
+    dispatch_mcp_ids_with_clone(state, agent_id, None, accepted_template_parts)
+}
+
+/// Same as `dispatch_mcp_ids`, also inheriting configured MCP overrides from `clone_of` when set.
+pub(crate) fn dispatch_mcp_ids_with_clone(
+    state: &AppState,
+    agent_id: &str,
+    clone_of: Option<&str>,
+    accepted_template_parts: &[String],
+) -> std::collections::HashSet<String> {
     if agent_id == "god" {
         return Default::default();
     }
     let mut extra = state.config.lock().read().extra;
+    if let Some(src_id) = clone_of.filter(|id| !id.is_empty() && *id != agent_id) {
+        if let Some(src_mcp) = extra
+            .get("agentMcp")
+            .and_then(Value::as_object)
+            .and_then(|m| m.get(src_id))
+            .cloned()
+        {
+            let mut agents = extra
+                .get("agentMcp")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            agents.entry(agent_id.to_owned()).or_insert(src_mcp);
+            extra.insert("agentMcp".into(), Value::Object(agents));
+        }
+        if let Some(src_custom) = extra
+            .get("agentCustomMcp")
+            .and_then(Value::as_object)
+            .and_then(|m| m.get(src_id))
+            .cloned()
+        {
+            let mut custom_agents = extra
+                .get("agentCustomMcp")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            custom_agents.entry(agent_id.to_owned()).or_insert(src_custom);
+            extra.insert("agentCustomMcp".into(), Value::Object(custom_agents));
+        }
+    }
     // Preview the template's built-in MCP selections in memory. The resolver
     // discards unknown entries, just as the actual template application does.
     if !accepted_template_parts.is_empty() {
@@ -381,13 +421,23 @@ pub(crate) fn send_hive_message(
                 if let Some(tid) = t.as_str()
                     && tid != "human"
                 {
-                    crate::routes_hive_delivery::deliver_or_enqueue_message(
-                        state,
-                        tid,
-                        text.clone(),
-                        None,
-                        msg_id,
-                    );
+                    if from == "human" {
+                        crate::routes_hive_delivery::deliver_or_enqueue_human_message(
+                            state,
+                            tid,
+                            text.clone(),
+                            None,
+                            msg_id,
+                        );
+                    } else {
+                        crate::routes_hive_delivery::deliver_or_enqueue_message(
+                            state,
+                            tid,
+                            text.clone(),
+                            None,
+                            msg_id,
+                        );
+                    }
                 }
             }
         }

@@ -530,6 +530,7 @@ fn agent_file_export_inner(state: &AppState, req: AgentFileExportReq) -> Json<Va
         "json": json_str,
         "fileName": file_name,
         "bytes": bytes,
+        "leftOut": [],
     }))
 }
 

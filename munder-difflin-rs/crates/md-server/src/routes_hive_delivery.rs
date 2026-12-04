@@ -93,6 +93,25 @@ pub(crate) fn deliver_or_enqueue_message(
     );
 }
 
+pub(crate) fn deliver_or_enqueue_human_message(
+    state: &AppState,
+    target_id: &str,
+    text: String,
+    provider_hint: Option<&str>,
+    msg_id: Option<&str>,
+) {
+    deliver_or_enqueue_opts(
+        state,
+        target_id,
+        text,
+        provider_hint,
+        true,
+        true,
+        "human-inbox",
+        msg_id,
+    );
+}
+
 #[allow(clippy::too_many_arguments)]
 fn deliver_or_enqueue_opts(
     state: &AppState,
@@ -124,7 +143,12 @@ fn deliver_or_enqueue_opts(
         }));
         return;
     }
-    if state.supervisor.lock().blocks_maintenance_or_wake(target_id) {
+    let from_human = source == "human-inbox";
+    if state
+        .supervisor
+        .lock()
+        .blocks_non_human_wake(target_id, from_human)
+    {
         return;
     }
     let (kind, dedupe_key, precondition) = if source == "wake-seed" {
@@ -136,7 +160,11 @@ fn deliver_or_enqueue_opts(
             .map(|id| format!("inbox:{target_id}:{id}"))
             .unwrap_or_else(|| format!("inbox:{target_id}"));
         (
-            QueueItemKind::InboxWake,
+            if from_human {
+                QueueItemKind::Human
+            } else {
+                QueueItemKind::InboxWake
+            },
             Some(key),
             Some("inbox-nonempty".to_string()),
         )

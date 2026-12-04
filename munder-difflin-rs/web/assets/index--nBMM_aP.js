@@ -106791,7 +106791,7 @@ function InboxThinkingGroup({ agents }) {
 }
 const EMPTY_QUEUE$1 = [];
 const EMPTY_SENT = [];
-const ACT_TONE$2 = { request: "accent", query: "warn", done: "ok", agree: "ok", inform: "outline", propose: "outline", refuse: "bad" };
+const ACT_TONE$2 = { request: "accent", ask: "warn", query: "warn", done: "ok", agree: "ok", inform: "outline", propose: "outline", refuse: "bad" };
 const SENT_TONE = { queued: "warn", sent: "ok", delivered: "ok", failed: "bad", dropped: "muted" };
 const TASK_TONE = { todo: "outline", doing: "accent", blocked: "warn", done: "ok" };
 const BUBBLE$2 = "min(74ch, 86%)";
@@ -106945,7 +106945,7 @@ function AgentThread({ agent }) {
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { background: "var(--cth-cream-50)", border: "1px solid var(--cth-ink-300)", borderRadius: 12, padding: "8px 12px", fontSize: 13, lineHeight: 1.45, minWidth: 0 }, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { fontSize: 11.5, fontWeight: 600, display: "flex", alignItems: "center", gap: 6, marginBottom: 2, flexWrap: "wrap" }, children: [
                 fromName,
-                m.act && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: ACT_TONE$2[m.act] ?? "outline", style: { height: 16, fontSize: 10 }, children: t2(`pro.room.act.${m.act}`) }),
+                m.act && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: ACT_TONE$2[m.act] ?? "outline", style: { height: 16, fontSize: 10 }, children: t2(`pro.room.act.${m.act}`, { defaultValue: m.act }) }),
                 !fromSelf && m.to !== agent.id && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { fontWeight: 400, color: "var(--cth-ink-500)" }, children: [
                   "→ ",
                   toName
@@ -109602,9 +109602,9 @@ function ExportSheet({ agent }) {
           /* @__PURE__ */ jsxRuntimeExports.jsx(LinkBtn$1, { onClick: () => setShowFile((v2) => !v2), children: showFile ? t2("pro.agentFile.hideFile") : t2("pro.agentFile.showFile") })
         ] }),
         tooBig && /* @__PURE__ */ jsxRuntimeExports.jsx(Problem$3, { children: t2("pro.agentFile.tooBig") }),
-        file2.leftOut.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 4 }, children: [
+        Array.isArray(file2.leftOut) && file2.leftOut.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 4 }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, fontWeight: 600, color: "var(--cth-ink-900)" }, children: t2("pro.agentFile.leftOut") }),
-          file2.leftOut.map((line2, i8) => /* @__PURE__ */ jsxRuntimeExports.jsx(Note$6, { children: line2 }, `${line2}-${i8}`))
+          (file2.leftOut ?? []).map((line2, i8) => /* @__PURE__ */ jsxRuntimeExports.jsx(Note$6, { children: line2 }, `${line2}-${i8}`))
         ] }),
         showFile && /* @__PURE__ */ jsxRuntimeExports.jsx(CodeBox, { style: { maxHeight: 320 }, children: file2.json })
       ] })
@@ -138030,7 +138030,18 @@ function AdvanceScreen() {
             size: "sm",
             kind: "primary",
             disabled: st.loading,
-            onClick: () => void runToastAction(() => store.recoverAgent(activeRecoveryAgent.id, recoveryModel || void 0), `Recovered ${activeRecoveryAgent.name || activeRecoveryAgent.id}`),
+            onClick: () => void runToastAction(async () => {
+              await store.recoverAgent(activeRecoveryAgent.id, recoveryModel || void 0);
+              if (!store.state.error && recoveryModel) {
+                const liveAgent = localById.get(activeRecoveryAgent.id) ?? activeRecoveryAgent;
+                if (liveAgent?.ptyId) {
+                  const res = await restartAgentKeepingWork({ ...liveAgent, model: recoveryModel });
+                  if (!res?.ok && res?.error !== "not running") {
+                    proToast(res?.error || "Failed to respawn agent with new model", { tone: "bad" });
+                  }
+                }
+              }
+            }, `Recovered ${activeRecoveryAgent.name || activeRecoveryAgent.id}`),
             children: "Recover / Respawn"
           }) })
         ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "No agent available to recover." })

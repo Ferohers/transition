@@ -131,6 +131,41 @@ fn pilot_enabled(state: &AppState, opts: &SpawnOptions) -> bool {
         && opts.env.contains_key("HIVE_ROOT")
 }
 
+fn configured_opencode_model(opts: &SpawnOptions) -> Option<String> {
+    opts.env
+        .get("OPENCODE_CONFIG_CONTENT")
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+        .and_then(|val| {
+            val.get("model")
+                .and_then(|m| m.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+        })
+        .or_else(|| {
+            opts.hive
+                .as_ref()
+                .and_then(|h| h.get("model"))
+                .and_then(|m| m.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+        })
+}
+
+pub(crate) fn clear_saved_opencode_sessions(agent_dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(agent_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let lossy = name.to_string_lossy();
+        if lossy.starts_with("opencode-session-") || lossy.starts_with("opencode-model-") {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 fn start_attached_terminal(
     state: &AppState,
     mut opts: SpawnOptions,
@@ -150,25 +185,45 @@ fn start_attached_terminal(
         );
     let location_hash = format!("{:x}", Sha256::digest(cwd.as_os_str().as_encoded_bytes()));
     let session_path = agent_dir.join(format!("opencode-session-{location_hash}"));
-    let session_id = match std::fs::read_to_string(&session_path) {
-        Ok(previous) => {
-            let trimmed = previous.trim();
-            if trimmed
-                .strip_prefix("ses_")
-                .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
-            {
-                trimmed.to_string()
-            } else {
-                anyhow::bail!("Invalid saved OpenCode session ID")
+    let model_path = agent_dir.join(format!("opencode-model-{location_hash}"));
+    let current_model = configured_opencode_model(&opts);
+    let saved_model = std::fs::read_to_string(&model_path)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let should_rotate = opts.resume == Some(false) || saved_model != current_model;
+    let session_id = if should_rotate {
+        let id = format!("ses_{}", uuid::Uuid::new_v4().simple());
+        md_core::repo_fs::atomic_write_string(&session_path, &id)?;
+        id
+    } else {
+        match std::fs::read_to_string(&session_path) {
+            Ok(previous) => {
+                let trimmed = previous.trim();
+                if trimmed
+                    .strip_prefix("ses_")
+                    .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+                {
+                    trimmed.to_string()
+                } else {
+                    let id = format!("ses_{}", uuid::Uuid::new_v4().simple());
+                    md_core::repo_fs::atomic_write_string(&session_path, &id)?;
+                    id
+                }
             }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let id = format!("ses_{}", uuid::Uuid::new_v4().simple());
+                md_core::repo_fs::atomic_write_string(&session_path, &id)?;
+                id
+            }
+            Err(error) => return Err(error.into()),
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let id = format!("ses_{}", uuid::Uuid::new_v4().simple());
-            md_core::repo_fs::atomic_write_string(&session_path, &id)?;
-            id
-        }
-        Err(error) => return Err(error.into()),
     };
+    if let Some(ref model) = current_model {
+        let _ = md_core::repo_fs::atomic_write_string(&model_path, model);
+    } else {
+        let _ = std::fs::remove_file(&model_path);
+    }
 
     let password = uuid::Uuid::new_v4().simple().to_string();
     let mut starting = StartingService(Some(
@@ -310,5 +365,49 @@ mod tests {
         assert_eq!(submissions[0]["metadata"]["officeQueueId"], "oq-example");
         assert_eq!(submissions[0]["delivery"], "queue");
         server.abort();
+    }
+
+    #[test]
+    fn opencode_session_helpers_extract_model_and_clear_saved_files() {
+        let mut opts = SpawnOptions {
+            id: "pty-god".into(),
+            cwd: "/tmp".into(),
+            command: "opencode".into(),
+            args: vec!["--auto".into()],
+            cols: None,
+            rows: None,
+            env: HashMap::new(),
+            shell_script: None,
+            provider: Some("opencode".into()),
+            resume: None,
+            hive: Some(json!({ "model": "opencode/big-pickle" })),
+        };
+        assert_eq!(
+            configured_opencode_model(&opts).as_deref(),
+            Some("opencode/big-pickle")
+        );
+        opts.env.insert(
+            "OPENCODE_CONFIG_CONTENT".into(),
+            r#"{"model":"evren/glm-5.3"}"#.into(),
+        );
+        assert_eq!(
+            configured_opencode_model(&opts).as_deref(),
+            Some("evren/glm-5.3")
+        );
+
+        let dir = std::env::temp_dir().join(format!("md-oc-ses-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ses = dir.join("opencode-session-abc");
+        let mdl = dir.join("opencode-model-abc");
+        let keep = dir.join("identity.md");
+        std::fs::write(&ses, "ses_123").unwrap();
+        std::fs::write(&mdl, "opencode/hy4-flash-free").unwrap();
+        std::fs::write(&keep, "keep").unwrap();
+
+        clear_saved_opencode_sessions(&dir);
+        assert!(!ses.exists());
+        assert!(!mdl.exists());
+        assert!(keep.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

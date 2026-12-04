@@ -232,6 +232,23 @@ impl AppState {
         self.supervisor
             .lock()
             .clear_quota_pause(agent_id, md_core::time::now_ms());
+        let home = self.harness_home();
+        let mut store = self.roster.lock();
+        if let Some(mut snap) = store.read(home.as_deref()) {
+            let mut changed = false;
+            for item in &mut snap.agents {
+                if item.get("id").and_then(|v| v.as_str()) == Some(agent_id)
+                    && let Some(obj) = item.as_object_mut()
+                    && obj.get("action").and_then(|v| v.as_str()) == Some("quota reached")
+                {
+                    obj.insert("action".to_string(), serde_json::json!("idle"));
+                    changed = true;
+                }
+            }
+            if changed {
+                let _ = store.write(home.as_deref(), &snap);
+            }
+        }
     }
 
     #[cfg(test)]

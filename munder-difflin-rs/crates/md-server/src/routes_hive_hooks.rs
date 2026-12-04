@@ -304,6 +304,12 @@ fn handle_hook_sync(
                             if obj.remove("carrying").is_some() {
                                 updated = true;
                             }
+                        } else if matches!(
+                            obj.get("action").and_then(|v| v.as_str()),
+                            None | Some("" | "starting up" | "idle" | "quota reached" | "crashed" | "stopped")
+                        ) {
+                            obj.insert("action".to_string(), Value::String("working".to_string()));
+                            updated = true;
                         }
                         break;
                     }

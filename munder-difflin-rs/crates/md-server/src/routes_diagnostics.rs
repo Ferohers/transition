@@ -603,9 +603,27 @@ async fn post_recover_agent(
         .lock()
         .recover_agent(&agent_id, &note, now_ms());
 
-    // Update model in registry/roster if switched, and unblock any tasks blocked by quota/breaker.
+    // Update model in registry/roster/config if switched, and unblock any tasks blocked by quota/breaker.
     state.sync_hive_home();
     let home = state.harness_home();
+    if let Some(ref m) = new_model {
+        if let Some(ref h) = home {
+            crate::opencode_delivery::clear_saved_opencode_sessions(
+                &h.join("hive/agents").join(&agent_id),
+            );
+        }
+        if agent_id == "god" {
+            let updated_cfg = {
+                let mut store = state.config.lock();
+                store.update(json!({ "godModel": m }))
+            };
+            if let Ok(cfg) = updated_cfg
+                && let Ok(val) = serde_json::to_value(&cfg)
+            {
+                state.emit("config:changed", val);
+            }
+        }
+    }
     {
         let mut hive = state.hive.lock();
         if let Some(ref m) = new_model {
@@ -679,69 +697,171 @@ async fn post_recover_agent(
     }))
 }
 
+fn collect_opencode_observations_map(
+    state: &AppState,
+    agent_id: &str,
+) -> (serde_json::Map<String, Value>, Option<&'static str>) {
+    use std::io::{Read, Seek, SeekFrom};
+    let provider = state.resolve_agent_provider(None, agent_id);
+    if provider.as_deref() != Some("opencode") {
+        let Some(prov) = provider.filter(|p| state.provider_registry.version(p).is_some()) else {
+            return (serde_json::Map::new(), Some("provider_unavailable"));
+        };
+        let configured = crate::routes_hive::dispatch_mcp_ids(state, agent_id, &[]);
+        let mut observations = serde_json::Map::new();
+        for id in configured {
+            observations.insert(id, json!({ "status": "configured", "provider": prov }));
+        }
+        return (observations, Some("configured_only"));
+    }
+    let started_at = state
+        .pty
+        .info(&format!("pty-{agent_id}"))
+        .map(|pty| pty.started_at)
+        .or_else(|| {
+            state
+                .workers
+                .lock()
+                .iter()
+                .find(|worker| worker.worker_id == agent_id)
+                .map(|worker| worker.started_at)
+        });
+    let (Some(home), Some(started_at)) = (state.harness_home(), started_at) else {
+        return (serde_json::Map::new(), Some("inactive"));
+    };
+    let path = md_providers::opencode_log_path_for(Some(&home), None);
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return (serde_json::Map::new(), Some("missing_log"));
+    };
+    let Ok(len) = file.seek(SeekFrom::End(0)) else {
+        return (serde_json::Map::new(), Some("missing_log"));
+    };
+    const LIMIT: u64 = 512 * 1024;
+    if file.seek(SeekFrom::Start(len.saturating_sub(LIMIT))).is_err() {
+        return (serde_json::Map::new(), Some("missing_log"));
+    }
+    let mut buf = Vec::new();
+    if file.take(LIMIT).read_to_end(&mut buf).is_err() {
+        return (serde_json::Map::new(), Some("missing_log"));
+    }
+    let config = home.join("hive").join("agents").join(agent_id).join(".opencode");
+    let raw = String::from_utf8_lossy(&buf);
+    let mut observations = serde_json::Map::new();
+    for (time, id, status) in
+        md_providers::mcp_evidence::opencode_mcp_evidence(&raw, &config.to_string_lossy())
+    {
+        let Ok(time) = chrono::DateTime::parse_from_rfc3339(time) else {
+            continue;
+        };
+        let Ok(at_ms) = u64::try_from(time.timestamp_millis()) else {
+            continue;
+        };
+        if at_ms >= started_at {
+            observations.insert(id.to_owned(), json!({ "status": status, "atMs": at_ms }));
+        }
+    }
+    (observations, None)
+}
+
+/// Builds a read-only floor-wide inventory of configured and live-observed MCP servers per non-god agent.
+pub(crate) fn collect_floor_mcp_summary(state: &AppState) -> Value {
+    let extra = state.config.lock().read().extra;
+    let defaults = collect_configured_mcp_ids(&extra);
+    let broker_enabled: Vec<String> = {
+        let broker = state.broker.lock();
+        let mut ids: Vec<String> = broker
+            .list_records()
+            .into_iter()
+            .filter(|r| r.enabled)
+            .map(|r| r.id.clone())
+            .collect();
+        ids.sort();
+        ids
+    };
+    let reg = state.hive.lock().registry();
+    let mut agents = serde_json::Map::new();
+    if let Some(reg_agents) = reg.get("agents").and_then(Value::as_object) {
+        let mut keys: Vec<&String> = reg_agents.keys().collect();
+        keys.sort();
+        for id in keys {
+            if id == "god" || reg_agents[id].get("isGod").and_then(Value::as_bool) == Some(true) {
+                continue;
+            }
+            if reg_agents[id].get("archived").and_then(Value::as_bool) == Some(true) {
+                continue;
+            }
+            let mut configured: Vec<String> = crate::routes_hive::dispatch_mcp_ids(state, id, &[])
+                .into_iter()
+                .collect();
+            configured.sort();
+            let (observations, reason) = collect_opencode_observations_map(state, id);
+            let mut connected: Vec<String> = observations
+                .iter()
+                .filter_map(|(k, v)| {
+                    (v.get("status").and_then(Value::as_str) == Some("connected"))
+                        .then(|| k.clone())
+                })
+                .collect();
+            connected.sort();
+            let mut row = json!({
+                "name": reg_agents[id].get("name").and_then(Value::as_str).unwrap_or(id),
+                "status": reg_agents[id].get("status").and_then(Value::as_str).unwrap_or("idle"),
+                "provider": reg_agents[id].get("provider").and_then(Value::as_str).unwrap_or("unknown"),
+                "configured": configured,
+                "connected": connected,
+                "observations": Value::Object(observations),
+            });
+            if let Some(r) = reason
+                && let Some(obj) = row.as_object_mut()
+            {
+                obj.insert("reason".to_string(), Value::String(r.to_string()));
+            }
+            agents.insert(id.clone(), row);
+        }
+    }
+    json!({
+        "defaults": defaults,
+        "broker": broker_enabled,
+        "agents": Value::Object(agents),
+    })
+}
+
+async fn get_floor_mcp_summary(State(state): State<AppState>) -> Json<Value> {
+    crate::error::run_blocking_json(move || Json(collect_floor_mcp_summary(&state))).await
+}
+
 async fn get_mcp_evidence(
     Path(agent_id): Path<String>,
     State(state): State<AppState>,
 ) -> Json<Value> {
     crate::error::run_blocking_json(move || {
-        use std::io::{Read, Seek, SeekFrom};
-        let empty = |reason| Json(json!({ "observations": {}, "reason": reason }));
         if !is_safe_id(&agent_id) {
-            return empty("invalid_agent");
+            return Json(json!({ "observations": {}, "reason": "invalid_agent" }));
         }
         if agent_id == "god" {
-            return empty("delegates");
+            let floor = collect_floor_mcp_summary(&state);
+            return Json(json!({
+                "observations": {},
+                "reason": "delegates",
+                "defaults": floor["defaults"],
+                "broker": floor["broker"],
+                "floorAgents": floor["agents"],
+            }));
         }
-        let provider = state.resolve_agent_provider(None, &agent_id);
-        if provider.as_deref() != Some("opencode") {
-            let Some(prov) = provider.filter(|p| state.provider_registry.version(p).is_some()) else {
-                return empty("provider_unavailable");
-            };
-            let configured = crate::routes_hive::dispatch_mcp_ids(&state, &agent_id, &[]);
-            let mut observations = serde_json::Map::new();
-            for id in configured {
-                observations.insert(id, json!({ "status": "configured", "provider": prov }));
-            }
-            return Json(json!({ "observations": observations, "reason": "configured_only" }));
+        let (observations, reason) = collect_opencode_observations_map(&state, &agent_id);
+        match reason {
+            Some(r) => Json(json!({ "observations": Value::Object(observations), "reason": r })),
+            None => Json(json!({ "observations": Value::Object(observations) })),
         }
-        let started_at = state.pty.info(&format!("pty-{agent_id}"))
-            .map(|pty| pty.started_at)
-            .or_else(|| state.workers.lock().iter()
-                .find(|worker| worker.worker_id == agent_id)
-                .map(|worker| worker.started_at));
-        let (Some(home), Some(started_at)) = (state.harness_home(), started_at) else {
-            return empty("inactive");
-        };
-        let path = md_providers::opencode_log_path_for(Some(&home), None);
-        let Ok(mut file) = std::fs::File::open(path) else { return empty("missing_log"); };
-        let Ok(len) = file.seek(SeekFrom::End(0)) else { return empty("missing_log"); };
-        const LIMIT: u64 = 512 * 1024;
-        if file.seek(SeekFrom::Start(len.saturating_sub(LIMIT))).is_err() {
-            return empty("missing_log");
-        }
-        let mut buf = Vec::new();
-        if file.take(LIMIT).read_to_end(&mut buf).is_err() {
-            return empty("missing_log");
-        }
-        let config = home.join("hive").join("agents").join(&agent_id).join(".opencode");
-        let raw = String::from_utf8_lossy(&buf);
-        let mut observations = serde_json::Map::new();
-        for (time, id, status) in md_providers::mcp_evidence::opencode_mcp_evidence(
-            &raw, &config.to_string_lossy(),
-        ) {
-            let Ok(time) = chrono::DateTime::parse_from_rfc3339(time) else { continue; };
-            let Ok(at_ms) = u64::try_from(time.timestamp_millis()) else { continue; };
-            if at_ms >= started_at {
-                observations.insert(id.to_owned(), json!({ "status": status, "atMs": at_ms }));
-            }
-        }
-        Json(json!({ "observations": observations }))
-    }).await
+    })
+    .await
 }
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/diagnostics/flow", get(get_flow_diagnostics))
+        .route("/api/v1/diagnostics/mcp", get(get_floor_mcp_summary))
+        .route("/api/v1/mcp/servers", get(get_floor_mcp_summary))
         .route("/api/v1/diagnostics/mcp/{id}", get(get_mcp_evidence))
         .route("/api/v1/diagnostics/prune-logs", post(post_prune_logs))
         .route("/api/v1/agents/{id}/recover", post(post_recover_agent))
@@ -963,6 +1083,30 @@ mod tests {
         let snap_after = build_flow_health_snapshot(&state);
         assert!(snap_after.god_healthy);
         assert!(!state.supervisor.lock().is_dispatch_paused_by_god());
+
+        // Switching god's model via recover updates config.godModel and clears saved OpenCode session pin.
+        let god_dir = tmp.join("hive/agents/god");
+        std::fs::create_dir_all(&god_dir).unwrap();
+        let ses_file = god_dir.join("opencode-session-deadbeef");
+        std::fs::write(&ses_file, "ses_old").unwrap();
+        let app2 = router().with_state(state.clone());
+        let resp2 = app2
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/agents/god/recover")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"model":"evren/glm-5.3"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp2.status(), axum::http::StatusCode::OK);
+        assert!(!ses_file.exists());
+        assert_eq!(
+            state.config.lock().read().extra.get("godModel").and_then(|v| v.as_str()),
+            Some("evren/glm-5.3")
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -988,6 +1132,98 @@ mod tests {
         let log_after = snap_after.nodes.iter().find(|n| n.id == "log_hygiene").unwrap();
         assert_eq!(log_after.level, FlowHealthLevel::Green);
         assert_eq!(std::fs::metadata(&oc_log).unwrap().len(), 0);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn floor_mcp_summary_and_fleet_json_expose_non_god_mcps() {
+        let tmp = temp_home("floor-mcp");
+        let state = diag_test_state(&tmp);
+        state.hive.lock().ensure_hive().unwrap();
+        state
+            .config
+            .lock()
+            .update(json!({
+                "mcpDefaults": { "fetch": true },
+                "agentMcp": { "darrell": { "canva": true } }
+            }))
+            .unwrap();
+        let agents = vec![
+            json!({ "id": "god", "isGod": true, "name": "Altan", "provider": "opencode", "cwd": tmp }),
+            json!({ "id": "darrell", "name": "Darrell", "provider": "opencode", "cwd": tmp }),
+        ];
+        state.hive.lock().sync_roster(&agents, &[]).unwrap();
+        for id in ["god", "darrell"] {
+            state
+                .pty
+                .spawn(md_pty::manager::SpawnOptions {
+                    id: format!("pty-{id}"),
+                    cwd: tmp.to_string_lossy().into_owned(),
+                    command: "/bin/sh".to_string(),
+                    args: vec!["-c".to_string(), "exec sleep 15".to_string()],
+                    cols: None,
+                    rows: None,
+                    env: Default::default(),
+                    shell_script: None,
+                    provider: Some("opencode".to_string()),
+                    resume: None,
+                    hive: None,
+                })
+                .ok;
+        }
+
+        crate::hive_bootstrap::sync_fleet_json(&state);
+        let fleet: Value = serde_json::from_str(
+            &std::fs::read_to_string(tmp.join("hive/fleet.json")).unwrap(),
+        )
+        .unwrap();
+        let fleet_agents = fleet["agents"].as_array().unwrap();
+        let darrell_row = fleet_agents.iter().find(|a| a["id"] == "darrell").unwrap();
+        assert!(darrell_row["mcpServers"].as_array().unwrap().iter().any(|v| v == "canva"));
+        assert!(darrell_row["mcpServers"].as_array().unwrap().iter().any(|v| v == "fetch"));
+        let god_row = fleet_agents.iter().find(|a| a["id"] == "god").unwrap();
+        assert_eq!(god_row["mcpAccess"], "delegates");
+        assert!(god_row["mcpServers"].as_array().unwrap().is_empty());
+
+        let app = router().with_state(state.clone());
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/mcp/servers")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), axum::http::StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let floor: Value = serde_json::from_slice(&body).unwrap();
+        assert!(floor["agents"]["darrell"]["configured"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "canva"));
+
+        let resp_god = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/diagnostics/mcp/god")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let god_body = axum::body::to_bytes(resp_god.into_body(), usize::MAX).await.unwrap();
+        let god_mcp: Value = serde_json::from_slice(&god_body).unwrap();
+        assert_eq!(god_mcp["reason"], "delegates");
+        assert!(god_mcp["floorAgents"]["darrell"]["configured"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "canva"));
+
+        state.pty.kill_all();
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

@@ -211,6 +211,11 @@ fn dag_preflight_blocks_missing_mcp_and_defers_unfinished_deps() {
     {
         let mut hive = state.hive.lock();
         hive.ensure_hive().unwrap();
+        hive.sync_roster(
+            &[serde_json::json!({"id": "other-designer", "name": "Other Designer", "provider": "opencode"})],
+            &[],
+        )
+        .unwrap();
         hive.add_task(serde_json::json!({
             "id": "up-1",
             "title": "Upstream work",
@@ -246,11 +251,20 @@ fn dag_preflight_blocks_missing_mcp_and_defers_unfinished_deps() {
     )
     .unwrap();
 
+    // Clone of a specialist with `canva` inherits that MCP capability for preflight too.
+    std::fs::write(
+        sr_dir.join("req-clone.json"),
+        r#"{"id":"canva-clone","objective":"Design clone","cloneOf":"other-designer","requiresMcp":["canva"],"dependsOn":["up-1"]}"#,
+    )
+    .unwrap();
+
     process_spawn_requests(&state);
 
     assert!(sr_dir.join(".failed/req-mcp.json").is_file());
     assert!(sr_dir.join("req-dep.json").is_file());
     assert!(sr_dir.join("req-template.json").is_file());
+    assert!(sr_dir.join("req-clone.json").is_file());
+    assert!(!sr_dir.join(".failed/req-clone.json").is_file());
     assert!(state.config.lock().read().extra["agentMcp"]["worker-designer"].is_null());
     let traces = state.supervisor.lock().traces();
     assert!(traces.iter().any(|t| t.agent_id.as_deref() == Some("worker-need-canva")

@@ -197,6 +197,8 @@ impl AgentSupervisor {
                 "PreToolUse" => {
                     let tname = tool.unwrap_or("tool").to_string();
                     let mcp = crate::control::is_mcp_tool(&tname);
+                    st.quota_reason = None;
+                    st.quota_reset_at = None;
                     st.fsm = if mcp {
                         AgentFsmState::WaitingMcp
                     } else {
@@ -221,10 +223,9 @@ impl AgentSupervisor {
                         .take()
                         .map(|t| t.tool_name)
                         .or_else(|| tool.map(ToString::to_string));
-                    if !matches!(
-                        st.fsm,
-                        AgentFsmState::QuotaPaused | AgentFsmState::BreakerHalted
-                    ) {
+                    st.quota_reason = None;
+                    st.quota_reset_at = None;
+                    if st.fsm != AgentFsmState::BreakerHalted {
                         st.fsm = AgentFsmState::Working;
                     }
                     trace_stage = Some(("LLM Turn", FlowHopStatus::Running, completed_name));
@@ -587,15 +588,19 @@ impl AgentSupervisor {
 
     /// Returns true if an agent is in a state that should block auto-compaction/auto-wake.
     pub fn blocks_maintenance_or_wake(&self, agent_id: &str) -> bool {
+        self.blocks_non_human_wake(agent_id, false)
+    }
+
+    /// Returns true when wakes/maintenance must wait (`WaitingHuman` only blocks non-human wakes).
+    pub fn blocks_non_human_wake(&self, agent_id: &str, from_human: bool) -> bool {
         self.agents.get(agent_id).is_some_and(|st| {
             matches!(
                 st.fsm,
-                AgentFsmState::WaitingHuman
-                    | AgentFsmState::QuotaPaused
+                AgentFsmState::QuotaPaused
                     | AgentFsmState::BreakerHalted
                     | AgentFsmState::Crashed
                     | AgentFsmState::Archived
-            )
+            ) || (!from_human && st.fsm == AgentFsmState::WaitingHuman)
         })
     }
 
@@ -728,5 +733,25 @@ mod tests {
         sup.recover_agent("god", "Answered", 5_000);
         sup.note_exit("god", false, "sleeping", 5_500);
         assert!(sup.blocks_background_compact("god", true));
+    }
+
+    #[test]
+    fn working_tool_hooks_clear_quota_paused_state() {
+        let mut sup = AgentSupervisor::new();
+        sup.note_spawn("god", Some("opencode"), 1_000);
+        sup.note_quota_exhausted("god", "Free usage limit reached", None, 2_000);
+        assert_eq!(sup.agent_state("god").unwrap().fsm, AgentFsmState::QuotaPaused);
+
+        // User switches model in TUI and a turn runs a tool -> PreToolUse & PostToolUse clear quota pause.
+        sup.note_hook("god", "PreToolUse", Some("bash"), false, 3_000);
+        let st = sup.agent_state("god").unwrap();
+        assert_eq!(st.fsm, AgentFsmState::Working);
+        assert!(st.quota_reason.is_none());
+
+        sup.note_quota_exhausted("god", "Free usage limit reached", None, 4_000);
+        sup.note_hook("god", "PostToolUse", Some("bash"), false, 5_000);
+        let st2 = sup.agent_state("god").unwrap();
+        assert_eq!(st2.fsm, AgentFsmState::Working);
+        assert!(st2.quota_reason.is_none());
     }
 }

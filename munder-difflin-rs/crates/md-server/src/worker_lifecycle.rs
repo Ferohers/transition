@@ -17,6 +17,62 @@ pub(crate) fn provider_default_command(
     (spec.binary, spec.args)
 }
 
+pub(crate) fn default_worker_model(
+    config: &md_core::config::HarnessConfig,
+    same_provider_as_god: bool,
+) -> Option<&str> {
+    let model = |key| {
+        config.extra.get(key).and_then(Value::as_str)
+            .map(str::trim).filter(|model| !model.is_empty())
+    };
+    model("subAgentDefaultModel").or_else(|| model("defaultModel")).or_else(|| {
+        same_provider_as_god.then(|| model("godModel")).flatten()
+    })
+}
+
+pub(crate) fn default_temp_model<'a>(
+    config: &'a md_core::config::HarnessConfig,
+    provider: &str,
+    god_provider: &str,
+) -> Option<&'a str> {
+    let same_provider_as_god = provider == god_provider;
+    let Some(selection) = config.extra.get("tempModelOverride") else {
+        return default_worker_model(config, same_provider_as_god);
+    };
+    if selection["enabled"].as_bool() == Some(true)
+        && selection["provider"].as_str() == Some(provider)
+        && let Some(model) = selection["model"].as_str().map(str::trim).filter(|model| !model.is_empty())
+    {
+        return Some(model);
+    }
+    same_provider_as_god.then(|| config.extra.get("godModel").and_then(Value::as_str))
+        .flatten().map(str::trim).filter(|model| !model.is_empty())
+}
+
+pub(crate) fn stop_archived_agent_terminal(state: &AppState, agent_id: &str) {
+    let pty_id = format!("pty-{agent_id}");
+    if state.pty.info(&pty_id).is_none() {
+        return;
+    }
+    // A restore can update the registry after the poller took its snapshot.
+    let mut hive = state.hive.lock();
+    if hive.registry()["agents"][agent_id]["archived"].as_bool() != Some(true) {
+        return;
+    }
+    let result = state.pty.kill(&pty_id);
+    state.pty.forget_pty(&pty_id);
+    state.submitter.forget_pty(&pty_id);
+    drop(hive);
+    if let Err(error) = result {
+        tracing::warn!(%agent_id, %error, "could not fully stop archived agent terminal");
+    }
+    let data_dir = state.data_dir.clone();
+    let agent_id = agent_id.to_owned();
+    tokio::spawn(async move {
+        crate::routes_browser::close_agent(&data_dir, &agent_id).await;
+    });
+}
+
 pub(crate) fn worker_tokens_used(state: &AppState, worker_id: &str, cwd: &str) -> u64 {
     if let Some(ctx) = state.hooks.context_by_id.lock().get(worker_id) {
         return ctx.tokens;
@@ -706,6 +762,24 @@ mod tests {
             clean_pty_tail_response("⬝⬝⬝■■■ ⠏ spinner only"),
             Value::Null
         );
+    }
+
+    #[test]
+    fn temp_model_override_only_applies_to_its_provider_and_leaves_hire_defaults_intact() {
+        let config_for = |enabled| -> md_core::config::HarnessConfig {
+            serde_json::from_value(serde_json::json!({
+                "godModel": "opencode/office",
+                "subAgentDefaultModel": "opencode/legacy",
+                "tempModelOverride": {
+                    "enabled": enabled, "provider": "opencode", "model": "office-gateway/quick",
+                },
+            })).unwrap()
+        };
+        let enabled = config_for(true);
+        assert_eq!(default_temp_model(&enabled, "opencode", "opencode"), Some("office-gateway/quick"));
+        assert_eq!(default_temp_model(&enabled, "antigravity", "opencode"), None);
+        assert_eq!(default_worker_model(&enabled, true), Some("opencode/legacy"));
+        assert_eq!(default_temp_model(&config_for(false), "opencode", "opencode"), Some("opencode/office"));
     }
 
     #[test]

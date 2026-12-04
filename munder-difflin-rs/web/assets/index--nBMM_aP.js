@@ -115091,6 +115091,44 @@ function TerminalTab({ agent }) {
     /* @__PURE__ */ jsxRuntimeExports.jsx(Composer, { agent })
   ] });
 }
+function TempModelCard({ config, provider }) {
+  const { t: t2 } = useTranslation();
+  const [saving, setSaving] = reactExports.useState(false);
+  const legacyModel = config?.subAgentDefaultModel || config?.defaultModel || "";
+  const override = config?.tempModelOverride ?? { enabled: Boolean(legacyModel), provider, model: legacyModel };
+  const enabled = override.enabled === true;
+  const selected = override.provider === provider ? override.model ?? "" : "";
+  const inherited = t2("pro.god.config.tempModelInherited", "Use the orchestrator’s model");
+  const options = [
+    { value: "", label: inherited },
+    ...modelsForProvider(provider).filter((m) => m.id).map((m) => ({ value: m.id, label: m.label }))
+  ];
+  if (selected && !options.some((option) => option.value === selected)) {
+    options.push({ value: selected, label: selected });
+  }
+  const save = async (next) => {
+    setSaving(true);
+    try {
+      const updated = await window.cth.updateConfig({ tempModelOverride: next });
+      if (!updated?.tempModelOverride) throw new Error("Could not save temp model");
+      proToast(t2("pro.god.saved"), { tone: "ok" });
+    } catch {
+      proToast(t2("pro.god.saveFailed"), { tone: "bad" });
+    } finally {
+      setSaving(false);
+    }
+  };
+  const title = t2("pro.god.config.tempModel", "Temp Model");
+  const toggleLabel = t2("pro.god.config.tempModelToggle", "Choose a model for new temps");
+  return jsxRuntimeExports.jsxs(GodCard, { children: [
+    jsxRuntimeExports.jsx(CardH, { children: title }),
+    jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }, children: [
+      jsxRuntimeExports.jsx(Muted$3, { children: enabled ? toggleLabel : inherited }),
+      jsxRuntimeExports.jsx(Switch, { on: enabled, label: toggleLabel, disabled: saving || !config || !provider, onChange: (next) => save({ enabled: next, provider, model: selected }) })
+    ] }),
+    enabled && jsxRuntimeExports.jsx(SelectBox, { ariaLabel: title, value: selected, options, disabled: saving, onChange: (model) => save({ enabled: true, provider, model }) })
+  ] });
+}
 function ConfigTab({ agent, config: config2 }) {
   const { t: t2 } = useTranslation();
   useModelCatalogVersion();
@@ -115290,6 +115328,7 @@ function ConfigTab({ agent, config: config2 }) {
           /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", onClick: () => openIntegrations(SLACK_ITEM), children: t2("pro.god.config.connections") })
         ] })
       ] }),
+      jsxRuntimeExports.jsx(TempModelCard, { config: config2, provider: cfgProvider }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs(GodCard, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(CardH, { children: t2("pro.god.config.exportTitle") }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$3, { children: t2("pro.god.config.exportHint", { name: agent.name }) }),
@@ -144675,7 +144714,6 @@ function LimitsChip({ skin }) {
     (panel.current?.querySelector("[data-row]") ?? panel.current?.querySelector(".cth-lim-btn"))?.focus();
   }, [open2]);
   const fitNow = reactExports.useCallback(() => {
-    if (wall) return;
     const topbar = root2.current?.closest("[data-pro-topbar]");
     if (topbar && getComputedStyle(topbar).flexDirection === "column") {
       setFit("icon");
@@ -144687,7 +144725,7 @@ function LimitsChip({ skin }) {
     const fits = (el2) => !!el2 && el2.getBoundingClientRect().width <= room;
     const want = prefs.look;
     setFit(want === "all" && fits(measureAll.current) ? "all" : want !== "icon" && fits(measureClosest.current) ? "closest" : "icon");
-  }, [prefs.look, wall]);
+  }, [prefs.look]);
   reactExports.useLayoutEffect(fitNow);
   reactExports.useEffect(() => {
     const bar = root2.current?.closest("[data-pro-topbar]");

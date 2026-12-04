@@ -83,6 +83,52 @@ impl ScreenProbe for ScriptedProbe {
 }
 
 #[tokio::test]
+async fn antigravity_workspace_trust_keeps_queued_text_out_of_the_terminal() {
+    let mgr = PtyManager::new();
+    let pty_id = "pty-agy-trust";
+    mgr.spawn(SpawnOptions {
+        id: pty_id.into(),
+        command: "/bin/sh".into(),
+        args: vec![
+            "-c".into(),
+            "printf '%s\\n' 'Do you trust the contents of this project?' '> Yes, I trust this folder' '  No, exit'; IFS= read -r line; printf 'unexpected input: %s' \"$line\"; sleep 5".into(),
+        ],
+        cwd: "/tmp".into(),
+        cols: Some(80),
+        rows: Some(24),
+        env: HashMap::new(),
+        provider: Some("antigravity".into()),
+        resume: None,
+        shell_script: None,
+        hive: None,
+    });
+    let submitter = PtySubmitter::with_timings(mgr.clone(), SubmitTimings::fast_for_test());
+    let result = submitter
+        .submit_with_context(
+            PtySubmitRequest {
+                pty_id: pty_id.into(),
+                agent_id: None,
+                provider: "antigravity".into(),
+                text: "must stay queued".into(),
+                source: "human".into(),
+                settle_ms: None,
+                press_only: false,
+                idle: Some(true),
+                ref_id: None,
+            },
+            None,
+            &MockHooks::new(),
+            |_| panic!("trust screen must not receive input"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.reason.as_deref(), Some("workspace-trust"));
+    assert_eq!(result.presses, 0);
+    assert!(!mgr.tail(pty_id).contains("must stay queued"));
+    let _ = mgr.kill(pty_id);
+}
+
+#[tokio::test]
 async fn submit_verifies_via_hook_proof_and_screen_proof() {
     let mgr = PtyManager::new();
     mgr.spawn(SpawnOptions {

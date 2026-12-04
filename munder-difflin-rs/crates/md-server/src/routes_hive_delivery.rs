@@ -394,7 +394,7 @@ pub(crate) fn wake_agent_pty_with(
         shell_script: None,
         provider: Some(provider.clone()),
         resume: Some(false),
-        hive: None,
+        hive: model.map(|model| serde_json::json!({ "model": model })),
     };
     let is_god = info
         .get("isGod")

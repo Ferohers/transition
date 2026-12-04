@@ -157,9 +157,7 @@ pub fn submit_encoding_for(provider: &str, text: &str) -> SubmitEncoding {
     }
     let codex_line = provider == "codex" && !text.is_empty();
     let opencode_slash = provider == "opencode" && slash;
-    if provider == "antigravity"
-        || (!codex_line && !opencode_slash && !text.contains('\n') && !text.contains('\r'))
-    {
+    if !codex_line && !opencode_slash && !text.contains('\n') && !text.contains('\r') {
         return SubmitEncoding {
             payload: text.to_string(),
             key: "\r",
@@ -262,6 +260,7 @@ fn is_placeholder_draft(text: &str) -> bool {
         || lower.starts_with("type your message")
         || lower.starts_with("send a message")
         || lower.starts_with("write a message")
+        || lower == "auto mode: edits & safe commands auto-approved (shift+tab to cycle)"
         || lower == "? for shortcuts"
 }
 
@@ -437,8 +436,27 @@ pub fn codex_hook_review_in_tail(raw: &str) -> bool {
     codex_hook_review_on_screen(&strip_ansi(newest))
 }
 
+pub(crate) fn workspace_trust_on_screen(lines: &[String]) -> bool {
+    // The trust text can stay in the viewport above Agy's live composer.
+    let active = lines
+        .iter()
+        .rev()
+        .take_while(|line| !is_box_rule(line))
+        .filter(|line| !line.trim().is_empty())
+        .take(ASK_ROWS);
+    active
+        .map(|line| line.trim())
+        .any(|line| line == "> Yes, I trust this folder" || line == "Yes, I trust this folder")
+}
+
+pub(crate) fn antigravity_composer_ready(lines: &[String]) -> bool {
+    input_box_text(lines).is_some()
+        && lines.iter().rev().filter(|line| !line.trim().is_empty()).take(4)
+            .any(|line| line.trim().starts_with("? for shortcuts"))
+}
+
 pub fn prompt_on_screen(lines: &[String]) -> bool {
-    if codex_hook_review_on_screen(&lines.join("\n")) {
+    if workspace_trust_on_screen(lines) || codex_hook_review_on_screen(&lines.join("\n")) {
         return true;
     }
     let last_rule = lines.iter().rposition(|l| is_box_rule(l));
@@ -475,6 +493,30 @@ pub fn prompt_on_screen(lines: &[String]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn antigravity_trust_is_only_active_until_the_composer_appears() {
+        let mut lines = [
+            "Do you trust the contents of this project?",
+            "> Yes, I trust this folder",
+            "  No, exit",
+            "↑/↓ Navigate · enter Confirm",
+        ].map(str::to_string).to_vec();
+        assert!(prompt_on_screen(&lines));
+        assert!(!antigravity_composer_ready(&lines));
+
+        lines.extend([
+            "──────────────────────────────",
+            "> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)",
+            "──────────────────────────────",
+            "? for shortcuts",
+        ].map(str::to_string));
+        assert!(!prompt_on_screen(&lines));
+        assert!(antigravity_composer_ready(&lines));
+        assert!(!box_has_unsent_draft(&lines));
+        lines[5] = "> Save this unsent draft".into();
+        assert!(box_has_unsent_draft(&lines));
+    }
 
     #[test]
     fn codex_hook_review_dialogs_are_approval_prompts() {
@@ -536,6 +578,9 @@ Trust  New hook - review required";
         let agy = submit_encoding_for("antigravity", "/clear");
         assert_eq!(agy.payload, "/clear ");
         assert!(agy.slash);
+        let agy_multiline = submit_encoding_for("antigravity", "first line\nsecond line");
+        assert_eq!(agy_multiline.payload, "\x1b[200~first line\nsecond line\x1b[201~");
+        assert!(agy_multiline.bracketed);
 
         let oc_slash = submit_encoding_for("opencode", "/compact");
         assert!(oc_slash.bracketed);

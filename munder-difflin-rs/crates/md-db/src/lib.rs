@@ -489,12 +489,14 @@ impl PersistStore {
         })
     }
 
-    /// Returns the earliest `next_attempt_at` timestamp for active queued items on `agent_id`.
+    /// Returns the next attempt time, giving pending bootstrap prompts precedence.
     pub fn next_ready_at(&self, agent_id: &str) -> Result<Option<i64>, DbError> {
         let ts = self
             .conn
             .query_row(
-                "SELECT MIN(next_attempt_at) FROM outbound_queue WHERE agent_id = ?1 AND state = 'queued'",
+                "SELECT COALESCE(MIN(CASE WHEN kind = 'seed' THEN next_attempt_at END),
+                                 MIN(next_attempt_at))
+                 FROM outbound_queue WHERE agent_id = ?1 AND state = 'queued'",
                 [agent_id],
                 |r| r.get::<_, Option<i64>>(0),
             )
@@ -514,7 +516,30 @@ impl PersistStore {
         Ok(rows)
     }
 
-    /// Atomically claims the highest-priority ready `queued` item for `agent_id`.
+    /// A pending bootstrap prompt blocks other queued work even during its retry delay.
+    pub fn peek_next_outbound(
+        &self,
+        agent_id: &str,
+        now_ms: i64,
+    ) -> Result<Option<OutboundQueueItem>, DbError> {
+        Ok(self.conn.query_row(
+            "SELECT id, agent_id, kind, priority, text, source, provider_hint, precondition,
+                    dedupe_key, state, attempts, next_attempt_at, last_error, meta_json,
+                    created_at, updated_at
+             FROM outbound_queue
+             WHERE agent_id = ?1 AND state = 'queued' AND next_attempt_at <= ?2
+               AND (kind = 'seed' OR NOT EXISTS (
+                   SELECT 1 FROM outbound_queue
+                   WHERE agent_id = ?1 AND state = 'queued' AND kind = 'seed'
+               ))
+             ORDER BY priority ASC, created_at ASC, id ASC
+             LIMIT 1",
+            params![agent_id, now_ms],
+            map_outbound_row,
+        ).optional()?)
+    }
+
+    /// Atomically claims the highest-priority eligible item for `agent_id`.
     pub fn claim_next_outbound(
         &self,
         agent_id: &str,
@@ -522,34 +547,18 @@ impl PersistStore {
     ) -> Result<Option<OutboundQueueItem>, DbError> {
         self.conn.execute_batch("BEGIN IMMEDIATE;")?;
         let claimed = (|| -> Result<Option<OutboundQueueItem>, DbError> {
-            let candidate_id: Option<String> = self
-                .conn
-                .query_row(
-                    "SELECT id FROM outbound_queue
-                     WHERE agent_id = ?1 AND state = 'queued' AND next_attempt_at <= ?2
-                     ORDER BY priority ASC, created_at ASC, id ASC
-                     LIMIT 1",
-                    params![agent_id, now_ms],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            let Some(cid) = candidate_id else {
+            let Some(mut item) = self.peek_next_outbound(agent_id, now_ms)? else {
                 return Ok(None);
             };
             self.conn.execute(
                 "UPDATE outbound_queue
                  SET state = 'delivering', attempts = attempts + 1, updated_at = ?2
                  WHERE id = ?1",
-                params![&cid, now_ms],
+                params![&item.id, now_ms],
             )?;
-            let item = self.conn.query_row(
-                "SELECT id, agent_id, kind, priority, text, source, provider_hint, precondition,
-                        dedupe_key, state, attempts, next_attempt_at, last_error, meta_json,
-                        created_at, updated_at
-                 FROM outbound_queue WHERE id = ?1",
-                [&cid],
-                map_outbound_row,
-            )?;
+            item.state = QueueItemState::Delivering;
+            item.attempts += 1;
+            item.updated_at = now_ms;
             Ok(Some(item))
         })();
         match claimed {
@@ -719,12 +728,13 @@ impl PersistStore {
         Ok(changed > 0)
     }
 
-    /// Re-queues any rows left in `delivering` state after an unclean server restart.
+    /// Restores interrupted delivery and waits marked stuck by older servers.
     pub fn recover_inflight_outbound(&self, now_ms: i64) -> Result<usize, DbError> {
         let changed = self.conn.execute(
             "UPDATE outbound_queue
              SET state = 'queued', next_attempt_at = ?1, updated_at = ?1
-             WHERE state = 'delivering'",
+             WHERE state = 'delivering'
+                OR (state = 'stuck' AND last_error IN ('turn-open', 'compacting', 'ask-open', 'workspace-trust'))",
             [now_ms],
         )?;
         Ok(changed)
@@ -932,7 +942,8 @@ mod tests {
             })
             .unwrap();
 
-        // Seed (priority 1) claims before InboxWake (default 80).
+        // Even the front of the ordinary queue cannot pass the bootstrap.
+        assert!(store.promote_outbound_now(&low_prio.id, 1250).unwrap());
         let first_claim = store.claim_next_outbound("designer", 1300).unwrap().unwrap();
         assert_eq!(first_claim.id, seed.id);
         assert_eq!(first_claim.state, QueueItemState::Delivering);
@@ -943,6 +954,14 @@ mod tests {
         let reclaimed = store.claim_next_outbound("designer", 1400).unwrap().unwrap();
         assert_eq!(reclaimed.id, seed.id);
         assert_eq!(reclaimed.attempts, 2);
+        store
+            .reschedule_outbound(&seed.id, 1450, Some("turn-open"), true, 1400)
+            .unwrap();
+        assert_eq!(store.recover_inflight_outbound(1450).unwrap(), 1);
+        assert_eq!(store.next_ready_at("designer").unwrap(), Some(1450));
+        assert!(store.claim_next_outbound("designer", 1420).unwrap().is_none());
+        let reclaimed = store.claim_next_outbound("designer", 1450).unwrap().unwrap();
+        assert_eq!(reclaimed.id, seed.id);
 
         store
             .mark_outbound_delivered(&reclaimed.id, "submitted", "hook", 1500)
@@ -951,11 +970,12 @@ mod tests {
         assert_eq!(receipts.len(), 1);
         assert_eq!(receipts[0].outcome, "submitted");
 
-        // Reschedule as stuck -> Edit -> Promote -> Cancel.
+        // A real stuck input survives recovery and remains editable/cancellable.
         let second = store.claim_next_outbound("designer", 1600).unwrap().unwrap();
         store
-            .reschedule_outbound(&second.id, 9999, Some("turn-open"), true, 1650)
+            .reschedule_outbound(&second.id, 9999, Some("still-in-box"), true, 1650)
             .unwrap();
+        assert_eq!(store.recover_inflight_outbound(1700).unwrap(), 0);
         assert!(store.claim_next_outbound("designer", 1700).unwrap().is_none());
         assert!(store.update_outbound_text(&second.id, "Updated check inbox", 1750).unwrap());
         assert!(store.promote_outbound_now(&second.id, 1800).unwrap());

@@ -246,7 +246,7 @@ pub fn build_seed_prompt(
             r#"YOU ARE THE ORCHESTRATOR (AGENT_ID: `god`, name: {name}). Host environment: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.
 You run the office; you do not do the work yourself. Own decomposition, dispatch, sign-offs, conflicts, integration, and final QA. Do not perform specialist implementation or MCP setup/use tasks yourself: delegate them to a suitable floor agent or hire a temp with the needed role, skills, and MCPs. You may inspect readiness and report blockers; ask the human only for critical authorization, credentials, or decisions.
 1. KNOW THE FLOOR. Maintain an accurate view of all active/idle/sleeping/archived agents (`{hr}/registry.json` for who exists, `{hr}/fleet.json` for live status, breaker level, tokens, context, and inbox backlog). Drain `{agent_dir}/inbox/` continually (move handled `.json` files to `inbox/.done/`).
-2. DELEGATE. Decompose work, hand each piece to an owner through `{hr}/agents/<id>/inbox/`, and do not take on raw implementation. Before starting anyone new, check `{hr}/registry.json` and `{hr}/fleet.json` and prefer an agent already on the floor. When nobody on the floor fits, start a temp (`{hr}/spawn-requests/<id>.json`) for a one-off job or add a lasting specialist (`{hr}/hire-requests/<id>.json`) for a recurring role. Floor agents and temps inherit the office's managed environment (including `"$MD_BROWSER_CLI" browse` for web rendering/screenshots, shell tools, and broker integrations), so never refuse delegation assuming a worker lacks browser or local CLI access. Never do multi-role or specialist work solo when the request calls for sub-agents, specialists, workers, or temps — start them via `spawn-requests/` or `hire-requests/` and tell the human which you started. Run dependent stages sequentially (wait for upstream research, copy, or QA fixes to finish before spawning downstream design/production), and pre-check required MCPs/integrations (`$MD_BROKER_URL/integrations`) upfront before downstream planning.
+2. DELEGATE. Decompose work, hand each piece to an owner through `{hr}/agents/<id>/inbox/`, and do not take on raw implementation. Before starting anyone new, check `{hr}/registry.json` and `{hr}/fleet.json` and prefer an agent already on the floor. When nobody on the floor fits, start a temp (`{hr}/spawn-requests/<id>.json`) for a one-off job or add a lasting specialist (`{hr}/hire-requests/<id>.json`) for a recurring role. Floor agents and temps inherit the office's managed environment (including `"$MD_BROWSER_CLI" browse` for web rendering/screenshots, shell tools, and broker integrations), so never refuse delegation assuming a worker lacks browser or local CLI access. Never do multi-role or specialist work solo when the request calls for sub-agents, specialists, workers, or temps — start them via `spawn-requests/` or `hire-requests/` and tell the human which you started. Run dependent stages sequentially. Before planning work that needs MCP, check `$MD_SERVER_URL/api/v1/diagnostics/mcp/<assignee-id>` for the intended worker and ask that worker for a read-only capability check if needed. The REST broker lists a separate set of integrations. Follow MCP preflight in `{hr}/COMMANDS.md`.
 3. OWN BOARD & TASKS. You are the primary scribe of `{hr}/board.md`. Keep `{hr}/tasks.json` accurate: add a card in `{hr}/tasks.json` for each piece of work, set `"assignee"` to the owning agent id immediately on dispatch, update `"status"` (`todo|doing|done|blocked`), and push `{{"q":"...","askedAt":"<iso>","from":"<agentId>","options":[{{"label":"...","detail":"..."}}]}}` into `"humanQA"` when human input is needed (`"options"` must be a flat array of objects with `"label"`, never a keyed object). When you ask the human for missing critical specs (`act: "ask"` / `humanQA`), WAIT for the human reply rather than racing down an unconfirmed fallback branch.
 4. PROJECT FOLDERS: Keep new project folders and deliverables under `{projects_dir}`. `{hr}/drops/` and `{hr}/attachments/` are read-only attachment inboxes—never write outputs there. For any task that produces files, reports, or screenshots, create `{projects_dir}/<short-name>` first, use it as the command working directory, pass it as `"cwd"` when delegating, and include exact relative paths (`hive/projects/<short-name>/<file>`) in your reply after verifying they exist.
 5. STARTING A TEMP: Write ONE JSON file into `{hr}/spawn-requests/<id>.json`:
@@ -390,7 +390,13 @@ pub fn prepare_agent_spawn(
         entry.insert("id".to_string(), Value::String(agent_id.to_string()));
         entry.insert("name".to_string(), Value::String(name.to_string()));
         entry.insert("provider".to_string(), Value::String(provider.to_string()));
-        if let Some(model) = model_from_spawn_args(&opts.args) {
+        let requested_model = model_from_spawn_args(&opts.args).or_else(|| {
+            opts.hive.as_ref()?.get("model")?.as_str()
+                .map(str::trim)
+                .filter(|model| !model.is_empty())
+                .map(ToString::to_string)
+        });
+        if let Some(model) = requested_model {
             entry.insert("model".to_string(), Value::String(model));
         }
         entry.insert(
@@ -989,6 +995,8 @@ mod tests {
         let commands = std::fs::read_to_string(hive_root.join("COMMANDS.md")).unwrap();
         assert!(commands.contains("MD_BROWSER_CLI"));
         assert!(commands.contains("browse help"));
+        assert!(commands.contains("/api/v1/diagnostics/mcp/<assignee-id>"));
+        assert!(commands.contains("empty broker response provides no evidence about an agent's native MCP"));
 
         let seed = super::build_seed_prompt(
             &hive_root,
@@ -1000,6 +1008,8 @@ mod tests {
         );
         assert!(seed.contains("MD_BROWSER_CLI"));
         assert!(seed.contains("spawn-requests/"));
+        assert!(seed.contains("/api/v1/diagnostics/mcp/<assignee-id>"));
+        assert!(!seed.contains("MD_BROKER_URL/integrations"));
 
         let capabilities =
             std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../resources/skills/capabilities/SKILL.md"))

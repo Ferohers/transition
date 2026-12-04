@@ -4843,6 +4843,57 @@ async fn opencode_role_profile_skills_and_mcp_builtins_work_end_to_end() {
 }
 
 #[tokio::test]
+#[ignore = "Tier 2 live CLI smoke: requires OpenCode V2"]
+async fn tier2_opencode_model_catalog_follows_active_workspace() {
+    let root = std::env::temp_dir().join(format!("md-model-catalog-{}", uuid::Uuid::new_v4()));
+    let configured = root.join("configured");
+    let empty = root.join("empty");
+    std::fs::create_dir_all(&configured).unwrap();
+    std::fs::create_dir_all(&empty).unwrap();
+    let state = test_state(&root);
+    let app = build_router(state.clone());
+    let read_catalog = |uri: &'static str| {
+        let app = app.clone();
+        async move {
+            let response = app.oneshot(Request::get(uri).body(Body::empty()).unwrap()).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = axum::body::to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap()
+        }
+    };
+    let set_workspace = |path: &std::path::Path| {
+        state.config.lock().update(serde_json::json!({ "harnessHome": path })).unwrap();
+    };
+    let model_id = "office-catalog-smoke/vendor/test-model";
+    let has_custom = |models: &serde_json::Value| {
+        models.as_array().unwrap().iter().any(|model| model["id"] == model_id)
+    };
+
+    set_workspace(&configured);
+    assert!(!has_custom(&read_catalog("/api/v1/catalog/models").await["catalog"]["providers"]["opencode"]));
+    std::fs::write(configured.join("opencode.jsonc"), r#"{
+        // This gateway declares models without needing a listening inference service.
+        "providers": {
+            "office-catalog-smoke": {
+                "package": "@opencode/ai/providers/openai-compatible",
+                "settings": { "baseURL": "http://127.0.0.1:19199/v1" },
+                "models": { "vendor/test-model": { "name": "Test Model" } },
+            },
+        },
+    }"#).unwrap();
+    let catalog = read_catalog("/api/v1/catalog/models?refresh=true").await;
+    assert!(has_custom(&catalog["catalog"]["providers"]["opencode"]));
+    let summary = read_catalog("/api/v1/models").await;
+    let opencode = summary["engines"].as_array().unwrap().iter()
+        .find(|engine| engine["id"] == "opencode").unwrap();
+    assert!(has_custom(&opencode["models"]));
+
+    set_workspace(&empty);
+    assert!(!has_custom(&read_catalog("/api/v1/catalog/models").await["catalog"]["providers"]["opencode"]));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
 #[ignore = "Tier 2 live CLI smoke: run with cargo test -p md-server --test server_integration tier2 -- --ignored"]
 async fn tier2_live_provider_cli_isolation_and_mcp_smoke() {
     let reg = md_providers::ProviderRegistry::probe_installed(|b| {
@@ -5738,8 +5789,10 @@ async fn headless_standalone_boot_outbox_wake_large_prompt_cadence_and_recovery_
     let root = std::env::temp_dir().join(format!("md-headless-e2e-{}", uuid::Uuid::new_v4()));
     let ws_god = root.join("ws-god");
     let ws_designer = root.join("ws-designer");
+    let ws_reviewer = root.join("ws-reviewer");
     std::fs::create_dir_all(&ws_god).unwrap();
     std::fs::create_dir_all(&ws_designer).unwrap();
+    std::fs::create_dir_all(&ws_reviewer).unwrap();
     let db_path = root.join("harness.db");
 
     let mut state = test_state(&root);
@@ -5775,6 +5828,14 @@ async fn headless_standalone_boot_outbox_wake_large_prompt_cadence_and_recovery_
             "provider": "opencode",
             "cwd": ws_designer.to_string_lossy().into_owned(),
             "role": "Designer",
+            "status": "sleeping",
+            "sleeping": true
+        }),
+        serde_json::json!({
+            "id": "reviewer",
+            "name": "Reviewer",
+            "provider": "opencode",
+            "cwd": ws_reviewer,
             "status": "sleeping",
             "sleeping": true
         }),
@@ -5847,6 +5908,18 @@ async fn headless_standalone_boot_outbox_wake_large_prompt_cadence_and_recovery_
     md_server::hive_poller::process_outboxes_tick(&state);
     assert_eq!(state.hive.lock().inbox("designer").len(), 1);
 
+    let queued = build_router(state.clone())
+        .oneshot(
+            Request::post("/api/v1/agents/reviewer/messages")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"text":"DIRECT_QUEUE_WAKE_MARKER"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(queued.status(), StatusCode::ACCEPTED);
+    assert!(state.hive.lock().inbox("reviewer").is_empty());
+
     let mut last_wake = HashMap::new();
     let wake_failures = Arc::new(Mutex::new(HashMap::new()));
     let quota_notified = std::collections::HashSet::new();
@@ -5861,6 +5934,23 @@ async fn headless_standalone_boot_outbox_wake_large_prompt_cadence_and_recovery_
         state.pty.info("pty-designer").is_some(),
         "sleeping opencode agent with inbox mail must wake headlessly"
     );
+    assert!(
+        state.pty.info("pty-reviewer").is_some(),
+        "a persisted prompt must wake a sleeping agent with an empty inbox"
+    );
+    let reviewer_transcript = ws_reviewer.join("pty-transcript.txt");
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        loop {
+            if std::fs::read_to_string(&reviewer_transcript)
+                .is_ok_and(|text| text.contains("DIRECT_QUEUE_WAKE_MARKER"))
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("reviewer must receive its queued prompt without a browser");
 
     // Enqueue a >12KB prompt right alongside the priority-0 boot seed; strict priority
     // ordering must deliver [HIVE BOOTSTRAP] first and the full 12KB+ payload intact second.

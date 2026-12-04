@@ -6,6 +6,7 @@ use crate::routes_hive::{
 };
 use crate::state::AppState;
 use crate::worker_lifecycle::finish_worker_record;
+use md_db::{QueueItemKind, QueueItemState};
 use md_hive::switch_clear::{
     SwitchClearRule, WakeFacts, WakeStep, handoff_request_text, oldest_waking_work,
     size_handoff_request_text, switch_clear_command, with_cleared_lead,
@@ -267,10 +268,13 @@ pub fn run_worker_wake_tick_with(
                 .get("sleepLocked")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-        if info.get("archived").and_then(Value::as_bool).unwrap_or(false)
-            || info.get("onHold").and_then(Value::as_bool).unwrap_or(false)
-            || manual_wake
-        {
+        if info.get("archived").and_then(Value::as_bool).unwrap_or(false) {
+            if !is_temp && agent_id != "god" {
+                crate::worker_lifecycle::stop_archived_agent_terminal(state, agent_id);
+            }
+            continue;
+        }
+        if info.get("onHold").and_then(Value::as_bool).unwrap_or(false) || manual_wake {
             continue;
         }
         if waiting.contains(agent_id) {
@@ -321,15 +325,22 @@ pub fn run_worker_wake_tick_with(
         }
 
         let Some(pty_info) = state.pty.info(&pty_id) else {
-            // Auto-wake sleeping lasting agents when wake-worthy inbox mail arrives
-            // (regardless of whether any browser tab is open).
+            // Inbox mail and persisted human prompts can wake lasting agents.
             if !is_temp
                 && !(is_stopped && !is_sleeping)
                 && let Some(info_obj) = info.as_object()
             {
                 let inbox = state.hive.lock().inbox(agent_id);
                 let pending = state.wake_filing.lock().pending(agent_id, &inbox);
-                if !pending.is_empty()
+                let queued_prompt = is_sleeping
+                    && state.db.lock().list_outbound(Some(agent_id), false).is_ok_and(|items| {
+                        items.iter().any(|item| {
+                            item.kind == QueueItemKind::Human
+                                && item.state == QueueItemState::Queued
+                                && item.next_attempt_at <= now as i64
+                        })
+                    });
+                if (!pending.is_empty() || queued_prompt)
                     && crate::routes_hive_delivery::wake_agent_pty_with(
                         state,
                         agent_id,
@@ -814,6 +825,30 @@ mod tests {
 
         state.pty.kill_all();
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[tokio::test]
+    async fn archived_roster_agent_loses_its_live_terminal_without_a_browser() {
+        let root = std::env::temp_dir().join(format!("md-archive-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let state = AppState::test_in(&root);
+        state.config.lock().update(serde_json::json!({ "harnessHome": root })).unwrap();
+        state.sync_hive_home();
+        let agent = serde_json::json!({ "id": "designer", "provider": "opencode", "cwd": root });
+        state.hive.lock().sync_roster(std::slice::from_ref(&agent), &[]).unwrap();
+        let info = state.hive.lock().registry()["agents"]["designer"].as_object().unwrap().clone();
+        assert!(crate::routes_hive_delivery::wake_agent_pty_with(
+            &state, "designer", &info,
+            Some(("/bin/sh".into(), vec!["-c".into(), "exec sleep 30".into()])),
+        ));
+
+        // A roster save removes the card while the browser still lacks its PTY ID.
+        state.hive.lock().sync_roster(&[], &[]).unwrap();
+        assert!(state.pty.info("pty-designer").is_some());
+        run_worker_wake_tick(&state, &mut HashMap::new(), &state.wake_failures, &Default::default());
+        assert!(state.pty.info("pty-designer").is_none());
+        assert_eq!(state.hive.lock().registry()["agents"]["designer"]["archived"], true);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

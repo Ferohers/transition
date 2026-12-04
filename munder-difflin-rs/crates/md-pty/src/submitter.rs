@@ -471,6 +471,7 @@ impl PtySubmitter {
             self.timings.boot_min_ms
         };
         let ready_deadline = Instant::now() + Duration::from_millis(effective_boot_wait_ms);
+        let agy_prompt = req.provider == "antigravity" && !req.press_only;
         loop {
             let Some(info) = self.pty.info(&req.pty_id) else {
                 return Ok(make_res(
@@ -497,6 +498,15 @@ impl PtySubmitter {
             let now = unix_now_ms();
             let elapsed_boot = now.saturating_sub(info.started_at);
             let mut booted = info.has_output && elapsed_boot >= effective_boot_min_ms;
+            if agy_prompt && info.has_output {
+                let lines = self.pty.screen_lines(&req.pty_id).unwrap_or_default();
+                if workspace_trust_on_screen(&lines) {
+                    return Ok(make_res(
+                        "held", "none", 0, Some("workspace-trust"), true, false, false,
+                    ));
+                }
+                booted &= antigravity_composer_ready(&lines);
+            }
             if booted
                 && req.provider == "codex"
                 && !req.press_only
@@ -567,6 +577,11 @@ impl PtySubmitter {
                         true,
                         false,
                         false,
+                    ));
+                }
+                if agy_prompt && !booted {
+                    return Ok(make_res(
+                        "held", "none", 0, Some("terminal-not-ready"), true, false, false,
                     ));
                 }
                 break;
@@ -656,12 +671,14 @@ impl PtySubmitter {
             && let Some(reply) = p.probe(&req.pty_id).await
             && let Some(ref lines) = reply.lines
         {
-            if req.source != "human" && prompt_on_screen(lines) {
+            if workspace_trust_on_screen(lines) || (req.source != "human" && prompt_on_screen(lines)) {
                 return Ok(make_res(
                     "held",
                     "none",
                     0,
-                    Some(if codex_hook_review_on_screen(&lines.join("\n")) {
+                    Some(if workspace_trust_on_screen(lines) {
+                        "workspace-trust"
+                    } else if codex_hook_review_on_screen(&lines.join("\n")) {
                         "hook-review"
                     } else {
                         "prompt-on-screen"
@@ -993,8 +1010,7 @@ impl PtySubmitter {
         if let Some(p) = probe
             && let Some(reply) = p.probe(&req.pty_id).await
             && let Some(ref lines) = reply.lines
-            && req.source != "human"
-            && prompt_on_screen(lines)
+            && (workspace_trust_on_screen(lines) || (req.source != "human" && prompt_on_screen(lines)))
         {
             return Ok(false);
         }

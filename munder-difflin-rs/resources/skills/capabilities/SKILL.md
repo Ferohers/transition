@@ -67,9 +67,9 @@ node "$AGENT_DIR/.claude/skills/temporal/when.mjs" --list      # keywords
 Convention: `this*` windows are **period-start → today** (to-date); `last*`
 named periods are the **full prior complete period**.
 
-## 3. Integrations — via the loopback broker
+## 3. REST integrations via the loopback broker
 
-External services are reached through the hive's **loopback broker**: a local,
+REST integrations configured in the office use the hive's **loopback broker**, a local,
 authenticated endpoint the harness runs on `127.0.0.1`. You call the broker; it
 holds the credentials and performs the outbound call on your behalf. A service
 connection's key never reaches you, and only loopback callers are accepted, so
@@ -208,8 +208,10 @@ on one):
   for ranked passages, `node "$KG_CLI" list`, `node "$KG_CLI" get <id>` — use it
   for company-specific facts instead of guessing.
 - **MCP integrations** (filesystem, git, and others) come pre-wired into your
-  session settings when enabled; invoke them as normal tools. The set is gated
-  by the hive's consent configuration.
+  session settings when enabled. Check your provider's tool list and invoke
+  them through the provider. The office records OpenCode connection evidence
+  at `$MD_SERVER_URL/api/v1/diagnostics/mcp/<agent-id>`. The broker's inventory
+  covers REST integrations and gives no evidence about these connections.
 - **Managed browser & screenshots (`$MD_BROWSER_CLI`).** If `MD_BROWSER_CLI` is
   set in your environment, every agent and temp worker on the floor has a
   managed headless Chromium browser (no MCP server or API key needed). Run
@@ -282,7 +284,7 @@ same as JSON, every model included.
   and thread; this does not authorize unrelated messages, another channel or
   recurring updates. Pass these limits to agents you delegate to.
 - Temporal skills are **read-only** helpers — they never write or reach the
-  network. The broker mediates all external calls; you hold no service keys,
+  network. The broker mediates REST calls for its configured integrations,
   and a saved key or secret is used through `md-secret run` (in a Cloud
   Office, from your environment), never printed.
 - Do **not** push or tag to any remote. Commit locally; **god** is the sole

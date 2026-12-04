@@ -39,3 +39,11 @@ test('Home wall keeps unread or unavailable usage distinct from zero', () => {
     assert.ok(board.children.every(row => row.children[2]['aria-label'] === label));
   }
 });
+
+test('LimitsChip does not reference removed wall prop', () => {
+  const chipStart = bundle.indexOf('\nfunction LimitsChip(');
+  assert.ok(chipStart >= 0, 'LimitsChip function exists');
+  const chipEnd = bundle.indexOf('\n}', chipStart);
+  const chipBody = bundle.slice(chipStart, chipEnd + 2);
+  assert.doesNotMatch(chipBody, /\bwall\b/);
+});

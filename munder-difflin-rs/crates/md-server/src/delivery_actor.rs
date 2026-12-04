@@ -7,7 +7,7 @@ use crate::hive_poller::{AppScreenProbe, AppSubmitHooks};
 use crate::routes_hive::now_ms;
 use crate::routes_hive_delivery::note_agent_prompt_submitted;
 use crate::state::AppState;
-use md_db::{EnqueueRequest, OutboundQueueItem, QueueItemKind, QueueItemState};
+use md_db::{EnqueueRequest, OutboundQueueItem, QueueItemKind};
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -131,27 +131,17 @@ fn fail_all_active_items(state: &AppState, agent_id: &str, reason: &str) {
     );
 }
 
-fn peek_first_ready(
-    state: &AppState,
-    agent_id: &str,
-    now: i64,
-) -> Option<OutboundQueueItem> {
-    let items = state
-        .db
-        .lock()
-        .list_outbound(Some(agent_id), false)
-        .unwrap_or_default();
-    items
-        .into_iter()
-        .find(|it| it.state == QueueItemState::Queued && it.next_attempt_at <= now)
-}
-
 fn backoff_ms_for(attempts: i64, reason: Option<&str>) -> i64 {
     if matches!(reason, Some("turn-open" | "compacting" | "ask-open")) {
         return 1_000;
     }
     let exp = (attempts.saturating_sub(1)).clamp(0, 4) as u32;
     (500_i64 * (1_i64 << exp)).min(15_000)
+}
+
+fn delivery_is_stuck(attempts: i64, reason: Option<&str>) -> bool {
+    attempts >= 8
+        && !matches!(reason, Some("turn-open" | "compacting" | "ask-open" | "workspace-trust"))
 }
 
 fn blocks_item_delivery(state: &AppState, agent_id: &str, kind: QueueItemKind) -> bool {
@@ -251,7 +241,8 @@ async fn run_agent_actor(
             continue;
         }
 
-        let Some(candidate) = peek_first_ready(&state, &agent_id, now) else {
+        let candidate = state.db.lock().peek_next_outbound(&agent_id, now).ok().flatten();
+        let Some(candidate) = candidate else {
             continue;
         };
 
@@ -366,12 +357,7 @@ async fn run_agent_actor(
                     );
                 } else {
                     let reason = res.reason.as_deref();
-                    let stuck_threshold = if matches!(reason, Some("turn-open" | "compacting")) {
-                        20
-                    } else {
-                        8
-                    };
-                    let stuck = claimed.attempts >= stuck_threshold;
+                    let stuck = delivery_is_stuck(claimed.attempts, reason);
                     let delay = backoff_ms_for(claimed.attempts, reason);
                     let _ = state.db.lock().reschedule_outbound(
                         &claimed.id,
@@ -399,7 +385,7 @@ async fn run_agent_actor(
             }
             Err(err) => {
                 let err_str = err.to_string();
-                let stuck = claimed.attempts >= 8;
+                let stuck = delivery_is_stuck(claimed.attempts, None);
                 let delay = backoff_ms_for(claimed.attempts, None);
                 let _ = state.db.lock().reschedule_outbound(
                     &claimed.id,
@@ -457,6 +443,15 @@ fn prepare_submission_payload(state: &AppState, item: &OutboundQueueItem) -> Str
 mod tests {
     use super::*;
     use md_pty::manager::SpawnOptions;
+
+    #[test]
+    fn normal_provider_waits_do_not_exhaust_delivery_retries() {
+        for reason in ["turn-open", "compacting", "ask-open", "workspace-trust"] {
+            assert!(!delivery_is_stuck(100, Some(reason)), "{reason}");
+        }
+        assert!(delivery_is_stuck(8, Some("still-in-box")));
+        assert!(!delivery_is_stuck(7, Some("still-in-box")));
+    }
 
     #[tokio::test]
     async fn actor_delivers_seed_before_inbox_and_cancels_stale_inbox_wake() {

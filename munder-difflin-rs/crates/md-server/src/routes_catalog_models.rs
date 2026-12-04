@@ -9,7 +9,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Deserialize)]
 struct ModelCatalogQuery {
@@ -132,41 +132,80 @@ fn opencode_picker_list(stdout: &str, default_model: Option<&str>) -> Option<Vec
         .collect())
 }
 
-type OpenCodeModelCache = tokio::sync::Mutex<Option<(std::time::Instant, Vec<Value>)>>;
+struct OpenCodeModelSnapshot {
+    workspace: Option<PathBuf>,
+    fetched_at: std::time::Instant,
+    models: Vec<Value>,
+}
 
-async fn opencode_model_list(refresh: bool) -> Option<Vec<Value>> {
+type OpenCodeModelCache = tokio::sync::Mutex<Option<OpenCodeModelSnapshot>>;
+
+async fn opencode_model_list(
+    workspace: Option<&Path>,
+    data_dir: &Path,
+    refresh: bool,
+) -> Option<Vec<Value>> {
     static CACHE: std::sync::OnceLock<OpenCodeModelCache> = std::sync::OnceLock::new();
     let cache = CACHE.get_or_init(|| tokio::sync::Mutex::new(None));
     let mut guard = cache.lock().await;
-    if !refresh && let Some((fetched_at, list)) = guard.as_ref()
-        && fetched_at.elapsed() < std::time::Duration::from_secs(300)
+    let cached = guard.as_ref().filter(|entry| entry.workspace.as_deref() == workspace);
+    if !refresh && let Some(entry) = cached
+        && entry.fetched_at.elapsed() < std::time::Duration::from_secs(300)
     {
-        return Some(list.clone());
+        return Some(entry.models.clone());
     }
     let result = async {
         let opencode = md_pty::manager::resolve_command("opencode")?;
         let mut command = tokio::process::Command::new(opencode);
         command.args(["models", "--standalone"]).kill_on_drop(true);
+        let global_db = std::env::var_os("XDG_DATA_HOME")
+            .filter(|path| !path.is_empty())
+            .map(|path| PathBuf::from(path).join("opencode/opencode.db"))
+            .or_else(|| md_providers::global_opencode_db_path(dirs::home_dir().as_deref()));
+        if std::env::var_os("OPENCODE_DB").is_none()
+            && let Some(db) = global_db.filter(|path| path.is_file())
+        {
+            command.env("OPENCODE_DB", db);
+        }
+        command.env("XDG_DATA_HOME", data_dir.join("model-catalog/opencode-data"));
+        if let Some(workspace) = workspace {
+            command.current_dir(workspace);
+        }
         let output = tokio::time::timeout(std::time::Duration::from_secs(5), command.output())
             .await.ok()?.ok()?;
         if !output.status.success() {
             return None;
         }
         let stdout = String::from_utf8_lossy(&output.stdout);
-        let default_model = read_opencode_default_model();
+        let default_model = if workspace.is_none() {
+            read_opencode_default_model()
+        } else {
+            None
+        };
         opencode_picker_list(&stdout, default_model.as_deref())
     }.await;
     if let Some(list) = result {
-        *guard = Some((std::time::Instant::now(), list.clone()));
+        *guard = Some(OpenCodeModelSnapshot {
+            workspace: workspace.map(Path::to_path_buf),
+            fetched_at: std::time::Instant::now(),
+            models: list.clone(),
+        });
         Some(list)
     } else {
-        guard.as_ref().map(|(_, list)| list.clone())
+        cached.map(|entry| entry.models.clone())
     }
 }
 
-async fn model_catalog(Query(q): Query<ModelCatalogQuery>) -> Json<Value> {
+async fn model_catalog(
+    State(state): State<AppState>,
+    Query(q): Query<ModelCatalogQuery>,
+) -> Json<Value> {
+    let workspace = state.harness_home().and_then(|path| {
+        let expanded = md_core::config::expand_tilde(&path.to_string_lossy());
+        state.mounted_floor_path(&expanded).ok()
+    });
     let mut providers = serde_json::Map::new();
-    if let Some(opencode) = opencode_model_list(q.refresh).await
+    if let Some(opencode) = opencode_model_list(workspace.as_deref(), &state.data_dir, q.refresh).await
         && !opencode.is_empty()
     {
         providers.insert("opencode".to_string(), Value::Array(opencode));
@@ -179,7 +218,8 @@ async fn models_summary(
     State(state): State<AppState>,
     Query(q): Query<ModelsListQuery>,
 ) -> Response {
-    let Json(cat_val) = model_catalog(Query(ModelCatalogQuery { refresh: q.refresh })).await;
+    let Json(cat_val) =
+        model_catalog(State(state.clone()), Query(ModelCatalogQuery { refresh: q.refresh })).await;
     let providers_map = cat_val
         .get("catalog")
         .and_then(|c| c.get("providers"))

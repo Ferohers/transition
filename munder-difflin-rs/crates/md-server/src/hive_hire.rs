@@ -8,6 +8,20 @@ use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+fn fill_hire_model_default(state: &AppState, card: &mut Map<String, Value>) {
+    if card.get("model").and_then(Value::as_str).is_some_and(|model| !model.trim().is_empty()) {
+        return;
+    }
+    let god_provider = state.resolve_agent_provider(None, "god");
+    let provider_kind = |provider: Option<&str>| provider.and_then(md_core::domain::ProviderKind::parse);
+    let god_kind = provider_kind(god_provider.as_deref());
+    let hire_kind = provider_kind(card.get("provider").and_then(Value::as_str).or(god_provider.as_deref()));
+    let config = state.config.lock().read();
+    if let Some(model) = crate::worker_lifecycle::default_worker_model(&config, god_kind.is_some() && hire_kind == god_kind) {
+        card.insert("model".into(), Value::String(model.to_owned()));
+    }
+}
+
 pub(crate) fn file_hire_result(
     dir: &std::path::Path,
     src: &std::path::Path,
@@ -387,6 +401,7 @@ pub fn process_hire_requests(state: &AppState) {
     }
 
     if ui_hire_runner && template.is_none() {
+        fill_hire_model_default(state, &mut card);
         *state.hire_inflight.lock() = Some(crate::state::HireInflight {
             req_id: req_id.clone(),
             file_path: claimed,
@@ -460,6 +475,7 @@ pub fn process_hire_requests(state: &AppState) {
         }
     }
 
+    fill_hire_model_default(state, &mut card);
     let agent_card_val = Value::Object(card.clone());
     {
         let mut store = state.roster.lock();

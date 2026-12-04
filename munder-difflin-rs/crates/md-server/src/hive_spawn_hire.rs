@@ -153,7 +153,7 @@ pub fn process_spawn_requests(state: &AppState) {
     if state.supervisor.lock().is_dispatch_paused_by_god() {
         return;
     }
-    let (allow_temps, max_workers, max_temps_per_agent, default_provider, default_subagent_model, god_model) = {
+    let (allow_temps, max_workers, max_temps_per_agent, default_provider, config) = {
         let mut cfg_store = state.config.lock();
         let cfg = cfg_store.read();
         let allow = cfg.orchestrator_may_spawn
@@ -178,22 +178,7 @@ pub fn process_spawn_requests(state: &AppState) {
         let prov = md_providers::configured_office_provider(&cfg.extra, reg_agents)
             .or_else(|| state.provider_registry.first_installed().map(ToString::to_string))
             .unwrap_or_else(|| "opencode".to_string());
-        let sub_model = cfg
-            .extra
-            .get("subAgentDefaultModel")
-            .or_else(|| cfg.extra.get("defaultModel"))
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(ToString::to_string);
-        let g_model = cfg
-            .extra
-            .get("godModel")
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(ToString::to_string);
-        (allow, max_w, max_per_agent, prov, sub_model, g_model)
+        (allow, max_w, max_per_agent, prov, cfg)
     };
     if max_workers == 0 {
         return;
@@ -610,14 +595,7 @@ pub fn process_spawn_requests(state: &AppState) {
                 .filter(|s| !s.is_empty())
                 .or_else(|| clone_meta.as_ref().and_then(|(_, _, _, m, _)| m.as_deref()))
                 .or(tpl_model.as_deref())
-                .or(default_subagent_model.as_deref())
-                .or_else(|| {
-                    if provider == default_provider {
-                        god_model.as_deref()
-                    } else {
-                        None
-                    }
-                });
+                .or_else(|| crate::worker_lifecycle::default_temp_model(&config, &provider, &default_provider));
             let (cmd_bin, cmd_args, command_str) = match explicit_req_cmd {
                 Some(raw_cmd) if !raw_cmd.trim().is_empty() => {
                     let mut parts = raw_cmd.split_whitespace();
@@ -688,7 +666,7 @@ pub fn process_spawn_requests(state: &AppState) {
                 shell_script: None,
                 provider: Some(provider.clone()),
                 resume: Some(false),
-                hive: None,
+                hive: model_opt.map(|model| serde_json::json!({ "model": model })),
             };
             let prepared = crate::hive_bootstrap::prepare_agent_spawn(
                 state,

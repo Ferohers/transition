@@ -99,6 +99,10 @@ pub(crate) fn hive_test_state(tag: &str) -> (std::path::PathBuf, std::path::Path
 #[tokio::test]
 async fn headless_hire_executes_without_browser_and_registers_agent() {
     let (tmp, home_dir, state) = hive_test_state("headless-hire");
+    state.config.lock().update(serde_json::json!({
+        "godProvider": "opencode",
+        "godModel": "office-gateway/architect-model",
+    })).unwrap();
     state.hive.lock().ensure_hive().unwrap();
     let hr_dir = home_dir.join("hive/hire-requests");
     std::fs::create_dir_all(&hr_dir).unwrap();
@@ -118,6 +122,7 @@ async fn headless_hire_executes_without_browser_and_registers_agent() {
     assert!(config.extra["agentSkills"]["architect"].as_array().unwrap().iter().any(|skill| skill == "hallmark"));
     let reg = state.hive.lock().registry();
     assert_eq!(reg["agents"]["architect"]["name"], "Architect");
+    assert_eq!(reg["agents"]["architect"]["model"], "office-gateway/architect-model");
     assert!(md_git::is_repo_sync(&home_dir.join("hive/projects/architect")));
     assert!(state
         .hive
@@ -127,6 +132,51 @@ async fn headless_hire_executes_without_browser_and_registers_agent() {
         .any(|m| m["subject"].as_str().unwrap_or("").contains("Architect")));
     state.pty.kill_all();
     std::fs::remove_dir_all(&tmp).ok();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn opencode_temp_passes_inherited_model_to_the_interactive_cli_config() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (tmp, home, state) = hive_test_state("headless-temp-model");
+    let inherited = "office-gateway/ember";
+    state.config.lock().update(serde_json::json!({
+        "godProvider": "opencode",
+        "godModel": inherited,
+        "orchestratorMaySpawn": true,
+    })).unwrap();
+    state.hive.lock().ensure_hive().unwrap();
+
+    let fixture = tmp.join("capture-model.sh");
+    let proof = tmp.join("opencode-config.json");
+    std::fs::write(&fixture, format!(
+        "#!/bin/sh\nprintf '%s' \"$OPENCODE_CONFIG_CONTENT\" > '{}'\nexec sleep 30\n",
+        proof.display(),
+    )).unwrap();
+    std::fs::set_permissions(&fixture, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let requests = home.join("hive/spawn-requests");
+    std::fs::create_dir_all(&requests).unwrap();
+    std::fs::write(requests.join("model-proof.json"), serde_json::json!({
+        "provider": "opencode", "objective": "Capture the interactive configuration",
+        "model": "", "command": fixture, "cwd": home, "isolate": false,
+    }).to_string()).unwrap();
+    process_spawn_requests(&state);
+
+    let actual: Value = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        loop {
+            if let Ok(raw) = std::fs::read_to_string(&proof)
+                && let Ok(config) = serde_json::from_str(&raw)
+            {
+                break config;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+    }).await.expect("temp did not write its effective CLI configuration");
+    assert_eq!(actual["model"], inherited);
+    assert_eq!(state.hive.lock().registry()["agents"]["worker-model-proof"]["model"], inherited);
+    state.pty.kill_all();
+    std::fs::remove_dir_all(tmp).ok();
 }
 
 #[test]

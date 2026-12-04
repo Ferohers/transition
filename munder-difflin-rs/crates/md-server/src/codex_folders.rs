@@ -1,3 +1,6 @@
+//! Historical Codex folder-trust compatibility (Codex is retired from active runtime).
+#![allow(dead_code)]
+
 use crate::state::AppState;
 use axum::{
     Json, Router,

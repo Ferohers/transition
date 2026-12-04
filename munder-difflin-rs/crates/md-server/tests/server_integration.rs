@@ -6354,6 +6354,68 @@ async fn human_blockers_are_listed_without_a_browser_and_clear_when_answered() {
     write(tasks(Some("Use the blue one")));
     assert_eq!(get("/api/v1/diagnostics/blockers").await["count"], 0);
 
+    // Provider sign-in blocker surfaces cleanly and clears once that provider signs in.
+    state.supervisor.lock().note_sign_in_required(
+        "pam",
+        Some("antigravity"),
+        "Antigravity requires sign-in before this agent can continue.",
+        10_000,
+    );
+    let sign_in_block = get("/api/v1/diagnostics/blockers").await;
+    assert_eq!(sign_in_block["count"], 1);
+    assert_eq!(sign_in_block["blockers"][0]["kind"], "provider-sign-in");
+    assert_eq!(sign_in_block["blockers"][0]["resolve"]["type"], "sign-in");
+    let resumed = state
+        .supervisor
+        .lock()
+        .clear_sign_in_for_provider("antigravity", 11_000);
+    assert_eq!(resumed, vec!["pam".to_string()]);
+    assert_eq!(get("/api/v1/diagnostics/blockers").await["count"], 0);
+
+    // Outbound-only Ask-me webhook config validates URLs and never leaks the secret on GET.
+    let save_bad = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/diagnostics/ask-me-webhook")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"enabled":true,"url":"file:///etc/passwd","secret":"s3cr3t"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let bad_json: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(save_bad.into_body(), usize::MAX).await.unwrap(),
+    )
+    .unwrap();
+    assert_eq!(bad_json["ok"], false);
+
+    let save_ok = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/diagnostics/ask-me-webhook")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"enabled":true,"url":"https://muse.example/ask","secret":"s3cr3t"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let ok_json: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(save_ok.into_body(), usize::MAX).await.unwrap(),
+    )
+    .unwrap();
+    assert_eq!(ok_json["ok"], true);
+    assert_eq!(ok_json["hasSecret"], true);
+
+    let read_cfg = get("/api/v1/diagnostics/ask-me-webhook").await;
+    assert_eq!(read_cfg["enabled"], true);
+    assert_eq!(read_cfg["url"], "https://muse.example/ask");
+    assert_eq!(read_cfg["hasSecret"], true);
+    assert!(read_cfg.get("secret").is_none());
+
     state.pty.kill_all();
     std::fs::remove_dir_all(&dir).ok();
 }

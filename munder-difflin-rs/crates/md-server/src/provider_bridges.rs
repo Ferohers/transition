@@ -44,7 +44,6 @@ pub(crate) struct ResolvedMcpServer {
     pub(crate) env: BTreeMap<String, String>,
 }
 
-pub(crate) use crate::provider_bridges_codex::install_codex_home;
 pub use crate::provider_bridges_codex::kill_orphan_codex_daemons_under;
 pub(crate) use crate::provider_bridges_opencode::install_opencode_config_content;
 
@@ -393,6 +392,7 @@ pub(crate) fn resolve_agent_skill_prefs(
     (requested, off)
 }
 
+#[allow(dead_code)]
 fn mcp_servers_stdio_map(servers: &[ResolvedMcpServer]) -> Map<String, Value> {
     let mut map = Map::new();
     for s in servers {
@@ -535,6 +535,7 @@ pub(crate) fn sync_agent_skills(
     Ok(())
 }
 
+#[allow(dead_code)]
 pub(crate) fn install_claude_hooks_settings(
     agent_dir: &Path,
     mcp_servers: &[ResolvedMcpServer],
@@ -591,6 +592,7 @@ pub(crate) fn install_claude_hooks_settings(
     None
 }
 
+#[allow(dead_code)]
 pub(crate) fn install_gemini_hooks(
     agent_dir: &Path,
     mcp_servers: &[ResolvedMcpServer],
@@ -644,6 +646,7 @@ pub(crate) fn install_gemini_hooks(
     None
 }
 
+#[allow(dead_code)]
 pub(crate) fn install_pi_hooks(agent_dir: &Path) -> Option<PathBuf> {
     let pi_dir = agent_dir.join(".pi-agent");
     let ext_path = pi_dir.join("extensions").join("hive-bridge.js");

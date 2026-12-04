@@ -7,7 +7,7 @@ use crate::worker_lifecycle::finish_worker_record;
 use md_db::{QueueItemKind, QueueItemState};
 use md_hive::switch_clear::{
     SwitchClearRule, WakeFacts, WakeStep, handoff_request_text, oldest_waking_work,
-    size_handoff_request_text, switch_clear_command, with_cleared_lead,
+    switch_clear_command, with_cleared_lead,
 };
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -125,7 +125,9 @@ pub fn inbox_wake_for(
     }
 }
 
+#[cfg(test)]
 pub(crate) fn run_codex_size_beat(state: &AppState) {
+    use md_hive::switch_clear::size_handoff_request_text;
     if state.harness_home().is_none() {
         return;
     }

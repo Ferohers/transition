@@ -7271,12 +7271,21 @@ function emitToasts(next) {
   toastList = next;
   toastSubs.forEach((f) => f());
 }
+const toastTimers = /* @__PURE__ */ new Map();
 function proToast(text, opts = {}) {
-  const id = ++toastSeq;
-  emitToasts([...toastList, { id, text, tone: opts.tone ?? "neutral", badge: opts.badge, action: opts.action, ...opts.wrap ? { wrap: true } : {} }]);
+  const dedupeKey = typeof opts.dedupeKey === "string" && opts.dedupeKey ? opts.dedupeKey : null;
+  const existing = dedupeKey ? toastList.find((x) => x.dedupeKey === dedupeKey && !x.leaving) : null;
+  const id = existing ? existing.id : ++toastSeq;
+  const entry = { id, text, tone: opts.tone ?? "neutral", badge: opts.badge, action: opts.action, ...dedupeKey ? { dedupeKey } : {}, ...opts.wrap ? { wrap: true } : {} };
+  emitToasts(existing ? toastList.map((x) => x.id === id ? entry : x) : [...toastList, entry]);
+  const prevTimer = toastTimers.get(id);
+  if (prevTimer) window.clearTimeout(prevTimer);
   const rawMs = typeof opts.ms === "number" ? opts.ms : 4e3;
   const ms = rawMs > 0 ? rawMs : 5e3;
-  window.setTimeout(() => dismissToast(id), ms);
+  toastTimers.set(id, window.setTimeout(() => {
+    toastTimers.delete(id);
+    dismissToast(id);
+  }, ms));
   return id;
 }
 function toastShowing(id) {

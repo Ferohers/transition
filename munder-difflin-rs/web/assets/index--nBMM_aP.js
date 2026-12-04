@@ -13703,26 +13703,60 @@ function useHive(config2) {
     });
   }, []);
   reactExports.useEffect(() => {
-    let lastCreditKey = null;
-    let clearTimer = 0;
+    const openAskMe = () => {
+      requestInboxChat("askme");
+      proNavigate("inbox");
+    };
+    window.addEventListener("cth:open-askme", openAskMe);
+    const seenQuota = /* @__PURE__ */ new Map();
     const off = window.cth.onProviderFreeMessagesExhausted?.((e) => {
       if (!e || typeof e !== "object") return;
       const agentId = typeof e.agentId === "string" && e.agentId ? e.agentId : "";
       const who = (agentId && useStore.getState().agents.find((a) => a.id === agentId)?.name) || agentId || "an agent";
       const reset = typeof e.resetAt === "string" ? e.resetAt.trim() : "";
-      const key = `${e.agentId || ""}|${reset}|${String(e.message || "")}`;
-      if (key === lastCreditKey) return;
-      lastCreditKey = key;
-      if (clearTimer) window.clearTimeout(clearTimer);
-      clearTimer = window.setTimeout(() => {
-        lastCreditKey = null;
-        clearTimer = 0;
-      }, reset ? 36e5 : 6e4);
-      proToast(`${who}${reset ? ` — resets at ${reset}` : ""}. Send again after the reset, or open the agent Terminal to check.`, { tone: "bad", badge: "Out of free messages", ms: 6e3, wrap: true });
+      const key = agentId || "default";
+      const now2 = Date.now();
+      const prev = seenQuota.get(key);
+      // Collapse duplicate quota events for the same agent; keep the richer resetAt when present.
+      if (prev && now2 - prev.at < (prev.reset ? 36e5 : 6e4) && (!reset || prev.reset === reset)) return;
+      const bestReset = reset || prev?.reset || "";
+      seenQuota.set(key, { at: now2, reset: bestReset });
+      proToast(
+        `${who}${bestReset ? ` — resets at ${bestReset}` : ""}. Send again after the reset, or open Ask me.`,
+        { tone: "bad", badge: "Out of free messages", dedupeKey: `quota:${key}`, ms: 7e3, wrap: true, action: { label: "Ask me", run: openAskMe } }
+      );
     });
+    const showLoginBlockers = (list) => {
+      const waiting = (Array.isArray(list) ? list : []).filter((b) => b && b.kind !== "quota");
+      if (waiting.length === 0) return;
+      const first = waiting[0];
+      const extra = waiting.length - 1;
+      const summary = extra > 0
+        ? `${first.title || "Question waiting"} (+${extra} more)`
+        : `${first.title || "Waiting for you"}${first.detail ? ` — ${String(first.detail).slice(0, 120)}` : ""}`;
+      const isSignIn = waiting.every((b) => b.resolve?.type === "sign-in");
+      proToast(summary, {
+        tone: "warn",
+        badge: isSignIn ? "Sign in" : "Ask me",
+        dedupeKey: "login-blockers",
+        ms: 8e3,
+        wrap: true,
+        action: isSignIn
+          ? { label: "Capabilities", run: () => proNavigate("capabilities") }
+          : { label: "Ask me", run: openAskMe }
+      });
+    };
+    const onLoginBlockers = (ev) => showLoginBlockers(ev.detail);
+    window.addEventListener("cth:login-blockers", onLoginBlockers);
+    if (Array.isArray(window.__mdLoginBlockers) && window.__mdLoginBlockers.length > 0) {
+      const pending = window.__mdLoginBlockers;
+      window.__mdLoginBlockers = [];
+      showLoginBlockers(pending);
+    }
     return () => {
+      window.removeEventListener("cth:open-askme", openAskMe);
+      window.removeEventListener("cth:login-blockers", onLoginBlockers);
       if (off) off();
-      if (clearTimer) window.clearTimeout(clearTimer);
     };
   }, []);
   reactExports.useEffect(() => {
@@ -114070,6 +114104,7 @@ const KEYS_ITEM = "keys";
 const PROVIDERS_ITEM = "providers";
 const GITHUB_ITEM = "github";
 const NANGO_ITEM = "nango";
+const MUSE_ASKME_ITEM = "muse-askme";
 const webhookItem = (id) => `webhook:${id}`;
 const connItem = (id) => `conn:${id}`;
 const secretItem = (name2) => `secret:${name2}`;
@@ -114084,6 +114119,7 @@ function itemRef(key) {
   if (key === PROVIDERS_ITEM) return { kind: "providers" };
   if (key === GITHUB_ITEM) return { kind: "github" };
   if (key === NANGO_ITEM) return { kind: "nango" };
+  if (key === MUSE_ASKME_ITEM) return { kind: "museAskMe" };
   if (key.startsWith("service:") && key.length > "service:".length) return { kind: "service", provider: key.slice("service:".length) };
   if (key.startsWith("new:conn:") && key.length > "new:conn:".length) return { kind: "newConn", templateId: key.slice("new:conn:".length) };
   if (key.startsWith("webhook:") && key.length > "webhook:".length) return { kind: "webhook", id: key.slice("webhook:".length) };
@@ -125949,6 +125985,7 @@ function Body({ config: config2, draft, framed, office: office2, inbound }) {
     const out = rows;
     const slackLine = sCode === "moved" ? movedTo ? t2("integrations.screen.line.slackMoved", { office: movedTo }) : t2("integrations.screen.line.slackMovedElsewhere") : sCode === "off" ? kindWord("in") : sCode === "needs" ? slack.stateText : sCode === "down" ? live2?.lastError || live2?.configError || slack.stateText : sCode === "starting" ? t2("integrations.screen.line.starting") : broughtIn(slackAnswerer);
     if (slackListed) out.push({ key: SLACK_ITEM, group: "chat", kind: "in", part: "preset", name: t2("integrations.hub.name.slackApp"), logo: "slack", line: slackLine, tone: SLACK_TONE[sCode], chip: t2(`integrations.screen.chip.slack.${sCode}`), attn: slackNeedsLook(sCode), place: sCode === "off" ? void 0 : live2?.answersIn ? "cloud" : "here" });
+    out.push({ key: MUSE_ASKME_ITEM, group: "webhooks", kind: "use", part: "preset", name: "Muse AI (Ask me)", logo: "webhook", line: "Outbound only · sends Ask me questions to your phone", tone: config2?.askMeWebhook?.enabled ? "ok" : "off", chip: config2?.askMeWebhook?.enabled ? "on" : "off", attn: false });
     if (slackElsewhere) out.push({ key: SLACK_ITEM, group: "chat", kind: "in", part: "preset", name: t2("integrations.screen.greyed.slack.name"), logo: "slack", line: t2("integrations.slack.answersIn.rowLine"), tone: "off", chip: "", attn: false });
     for (const w2 of view2 === "mac" ? inbound?.hooks ?? [] : []) {
       const s = sourceOf(w2);
@@ -126588,10 +126625,116 @@ function providerShownInCloud(draft, b, cloud) {
   if (!providerKeysInCloudReady() || !cloud.inCloud) return false;
   return draft.hasTask(providerCloudTaskId(b.id)) ? !cloud.inCloud.has(b.envVar) : cloud.inCloud.has(b.envVar);
 }
+function MuseAskMePane({ onChanged }) {
+  const [enabled, setEnabled] = reactExports.useState(false);
+  const [url, setUrl] = reactExports.useState("");
+  const [secret, setSecret] = reactExports.useState("");
+  const [hasSecret, setHasSecret] = reactExports.useState(false);
+  const [showSecret, setShowSecret] = reactExports.useState(false);
+  const [status, setStatus] = reactExports.useState(null);
+  const [busy, setBusy] = reactExports.useState(false);
+  const [testing, setTesting] = reactExports.useState(false);
+  reactExports.useEffect(() => {
+    let alive = true;
+    fetch("/api/v1/diagnostics/ask-me-webhook", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!alive || !d?.ok) return;
+        setEnabled(!!d.enabled);
+        setUrl(d.url || "");
+        setHasSecret(!!d.hasSecret);
+        setStatus(d.status || null);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const genSecret = () => {
+    const bytes = new Uint8Array(24);
+    crypto.getRandomValues(bytes);
+    const s = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    setSecret(s);
+    setHasSecret(true);
+    setShowSecret(true);
+  };
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = await fetch("/api/v1/diagnostics/ask-me-webhook", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ enabled, url: url.trim(), ...(secret ? { secret } : {}) })
+      });
+      const d = await r.json();
+      if (!d?.ok) {
+        proToast(d?.error || "Could not save Muse AI webhook.", { tone: "bad" });
+      } else {
+        setHasSecret(!!d.hasSecret);
+        setSecret("");
+        proToast("Muse AI Ask me webhook saved.", { tone: "ok" });
+        onChanged?.();
+      }
+    } catch {
+      proToast("Could not save Muse AI webhook.", { tone: "bad" });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const sendTest = async () => {
+    setTesting(true);
+    try {
+      const r = await fetch("/api/v1/diagnostics/ask-me-webhook/test", { method: "POST" });
+      const d = await r.json();
+      if (d?.ok) proToast(`Test Ask me card sent (HTTP ${d.status}).`, { tone: "ok" });
+      else proToast(d?.error || "Test delivery failed.", { tone: "bad", wrap: true });
+    } catch {
+      proToast("Test delivery failed.", { tone: "bad" });
+    } finally {
+      setTesting(false);
+    }
+  };
+  const inputStyle = { width: "100%", boxSizing: "border-box", padding: "8px 10px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", color: "var(--cth-ink-900)", fontFamily: "var(--cth-font-mono)", fontSize: 12.5 };
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: 20, maxWidth: 560, display: "flex", flexDirection: "column", gap: 16 }, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 4 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6 }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "muted", children: "Webhook" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "ok", children: "outbound only" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: enabled ? "ok" : "outline", children: enabled ? "on" : "off" })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { style: { margin: 0, fontSize: 18, fontWeight: 600, color: "var(--cth-ink-900)" }, children: "Muse AI — Ask me" })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12.5, cursor: "pointer", color: "var(--cth-ink-700)" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: enabled, onChange: (e) => setEnabled(e.target.checked) }),
+        enabled ? "Enabled" : "Disabled"
+      ] })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, fontSize: 12.5, lineHeight: 1.5, color: "var(--cth-ink-700)" }, children: "Pushes only a simple Ask me card (question, agent, task, and app link) to your Muse AI / phone webhook. Strictly one-way and read-only — Muse AI never gets inbound access to the office." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("label", { style: { fontSize: 11, fontWeight: 600, letterSpacing: ".06em", color: "var(--cth-ink-500)" }, children: "WEBHOOK URL" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "url", value: url, onChange: (e) => setUrl(e.target.value), placeholder: "https://…", style: inputStyle })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("label", { style: { fontSize: 11, fontWeight: 600, letterSpacing: ".06em", color: "var(--cth-ink-500)" }, children: "SECRET (x-md-webhook-secret)" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: showSecret ? "text" : "password", value: secret, onChange: (e) => setSecret(e.target.value), placeholder: hasSecret ? "Saved (leave blank to keep)" : "Optional shared secret", style: inputStyle }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => setShowSecret((v) => !v), children: showSecret ? "Hide" : "Show" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !secret, onClick: () => { void navigator.clipboard?.writeText(secret); proToast("Secret copied.", { tone: "ok" }); }, children: "Copy" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: genSecret, children: "Generate" })
+      ] })
+    ] }),
+    status && (status.lastSentAt || status.lastError) && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: status.lastError ? "var(--cth-status-blocked)" : "var(--cth-ink-500)" }, children: status.lastError ? `Last error: ${status.lastError}` : `Last sent HTTP ${status.lastStatus ?? 200}` }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", size: "sm", disabled: busy, onClick: () => void save(), children: busy ? "Saving…" : "Save" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: testing || !url.trim(), onClick: () => void sendTest(), children: testing ? "Sending…" : "Send test" })
+    ] })
+  ] });
+}
 function Pane(p) {
   const ref = itemRef(p.itemKey);
   if (!ref) return null;
   switch (ref.kind) {
+    case "museAskMe":
+      return /* @__PURE__ */ jsxRuntimeExports.jsx(MuseAskMePane, { onChanged: p.onChanged });
     case "slack":
       return /* @__PURE__ */ jsxRuntimeExports.jsx(SlackPane, { ...p });
     case "webhook":
@@ -137683,6 +137826,54 @@ function AdvanceScreen() {
               { value: "traces", label: "Traces" },
               { value: "config", label: "Roles & Skills" }
             ]
+          }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, {
+            size: "sm",
+            style: { flexShrink: 0 },
+            onClick: async () => {
+              const purgeTrash = async () => {
+                try {
+                  const r = await fetch("/api/v1/workspaces/managed/purge-trash", { method: "POST" });
+                  const d = await r.json();
+                  if (d?.ok) proToast(`Emptied workspace trash (${d.purged ?? 0} removed).`, { tone: "ok" });
+                  else proToast(d?.error || "Could not empty workspace trash.", { tone: "bad" });
+                } catch {
+                  proToast("Could not empty workspace trash.", { tone: "bad" });
+                }
+              };
+              try {
+                const res = await fetch("/api/v1/workspaces/managed/cleanup", {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: "{}"
+                });
+                const d = await res.json();
+                if (!d?.ok) {
+                  proToast(d?.error || "Could not clean up agent folders.", { tone: "bad" });
+                  return;
+                }
+                const archived = Array.isArray(d.archived) ? d.archived.length : 0;
+                const trash = Number(d.trashCount || 0);
+                if (archived > 0) {
+                  proToast(`Moved ${archived} unused agent folder(s) to trash.`, {
+                    tone: "ok",
+                    ms: 7e3,
+                    action: trash > 0 ? { label: `Empty trash (${trash})`, run: () => void purgeTrash() } : void 0
+                  });
+                } else if (trash > 0) {
+                  proToast(`No unused agent folders. ${trash} archived folder(s) in trash.`, {
+                    ms: 7e3,
+                    action: { label: `Empty trash (${trash})`, run: () => void purgeTrash() }
+                  });
+                } else {
+                  proToast("All agent folders are in use — nothing to clean up.");
+                }
+              } catch {
+                proToast("Could not clean up agent folders.", { tone: "bad" });
+              }
+            },
+            title: "Move unused managed agent folders to recoverable trash",
+            children: "Clean up folders"
           }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, {
             style: { minWidth: 74, justifyContent: "center", flexShrink: 0 },

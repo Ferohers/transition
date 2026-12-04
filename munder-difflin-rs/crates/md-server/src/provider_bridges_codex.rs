@@ -1,4 +1,6 @@
 //! Codex per-agent `CODEX_HOME` (`config.toml`, `hooks.json`) and daemon cleanup.
+//! Historical compatibility only — Codex is retired from active runtime.
+#![allow(dead_code)]
 
 use crate::provider_bridges::{LOOPBACK_CURL_HOOK, ResolvedMcpServer};
 use serde_json::json;

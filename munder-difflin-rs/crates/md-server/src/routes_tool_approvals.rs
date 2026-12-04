@@ -73,6 +73,7 @@ pub fn hold_if_asked(state: &AppState, agent: &str, payload: &Value, reply: &mut
         "control:toolApprovalPending",
         json!({ "agentId": agent, "tool": tool }),
     );
+    crate::blockers::dispatch_ask_me_webhook(state);
 }
 
 fn denial(reason: &str) -> Value {

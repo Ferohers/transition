@@ -12,9 +12,7 @@ pub use crate::hive_poller_wake::{
 pub(crate) use crate::hive_poller_wake::{escalate_human_ask_from_message, reconcile_human_qa_states};
 
 use crate::hive_poller_maintenance::{evaluate_circuit_breaker_tick, run_scheduled_missions};
-use crate::hive_poller_wake::{
-    run_codex_size_beat, run_wake_filing_quiet_tick, run_worker_wake_tick,
-};
+use crate::hive_poller_wake::{run_wake_filing_quiet_tick, run_worker_wake_tick};
 use crate::hive_spawn_hire::{process_hire_requests, process_spawn_requests};
 use crate::routes_hive::now_ms;
 use crate::state::AppState;
@@ -412,6 +410,7 @@ fn run_hive_poller_tick(state: &AppState, ps: &mut PollerState) {
             &mut ps.opencode_log_offset,
             &state.quota_paused_sessions,
         );
+        crate::blockers::dispatch_ask_me_webhook(state);
     }
     if ps.ticks == 1 || ps.ticks.is_multiple_of(8) {
         let quota_snapshot = state.quota_paused_sessions.lock().clone();
@@ -422,15 +421,64 @@ fn run_hive_poller_tick(state: &AppState, ps: &mut PollerState) {
             &quota_snapshot,
         );
         evaluate_circuit_breaker_tick(state);
+        run_sign_in_check_tick(state);
         run_watchdog_tick(state);
         crate::hive_bootstrap::sync_fleet_json(state);
-    }
-    if ps.ticks.is_multiple_of(20) {
-        run_codex_size_beat(state);
     }
     if ps.ticks.is_multiple_of(80) {
         gc_preserved_worktrees(state);
         run_log_hygiene_tick(state);
+    }
+}
+
+fn detect_sign_in_prompt(lines: &[String]) -> Option<&'static str> {
+    let joined = lines.join("\n").to_ascii_lowercase();
+    if joined.contains("accounts.google.com/o/oauth2")
+        || joined.contains("agy login")
+        || joined.contains("sign in to antigravity")
+    {
+        return Some("Antigravity requires sign-in before this agent can continue.");
+    }
+    if joined.contains("not logged in")
+        || joined.contains("authentication required")
+        || joined.contains("please sign in")
+        || joined.contains("sign in required")
+        || joined.contains("invalid api key")
+    {
+        return Some("Provider sign-in or authentication is required before this agent can continue.");
+    }
+    None
+}
+
+fn run_sign_in_check_tick(state: &AppState) {
+    let now = now_ms();
+    let mut changed = false;
+    for entry in state.pty.list() {
+        let agent_id = entry.id.strip_prefix("pty-").unwrap_or(&entry.id);
+        let Some(lines) = state.pty.screen_lines(&entry.id) else {
+            continue;
+        };
+        let Some(reason) = detect_sign_in_prompt(&lines) else {
+            continue;
+        };
+        let already = state
+            .supervisor
+            .lock()
+            .agent_state(agent_id)
+            .is_some_and(|s| s.sign_in_reason.is_some());
+        if already {
+            continue;
+        }
+        let provider = state.resolve_agent_provider(None, agent_id);
+        state
+            .supervisor
+            .lock()
+            .note_sign_in_required(agent_id, provider.as_deref(), reason, now);
+        changed = true;
+    }
+    if changed {
+        crate::routes_diagnostics::emit_flow_health(state);
+        crate::blockers::dispatch_ask_me_webhook(state);
     }
 }
 

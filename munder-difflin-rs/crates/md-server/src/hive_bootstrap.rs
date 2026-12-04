@@ -3,8 +3,7 @@
 //! injects provider env vars, hooks, sandbox roots, and initial `seedPrompt`.
 
 use crate::provider_bridges::{
-    install_antigravity_workspace_config, install_claude_hooks_settings, install_codex_home,
-    install_gemini_hooks, install_grok_hooks, install_opencode_config_content, install_pi_hooks,
+    install_antigravity_workspace_config, install_opencode_config_content,
     resolve_agent_mcp_servers, resolve_agent_skill_prefs, sanitize_stale_electron_hooks,
     sync_agent_skills,
 };
@@ -373,12 +372,6 @@ pub fn prepare_agent_spawn(
     let Some(home) = state.harness_home() else {
         return Ok(None);
     };
-    let codex_trusted_dirs =
-        if provider == "codex" && is_safe_id(agent_id) && !opts.env.contains_key("CODEX_HOME") {
-            crate::codex_folders::trusted_directories(state, opts)?
-        } else {
-            Vec::new()
-        };
     state.sync_hive_home();
     let hive_root = home.join("hive");
     let _ = fs::create_dir_all(hive_root.join("projects"));
@@ -521,21 +514,16 @@ pub fn prepare_agent_spawn(
         opts.env.entry("PATH".to_string()).or_insert(cur_path);
     }
 
-    // Apply `maxTurns`, per-agent MCP servers, skills, and provider config/hook bridges.
-    let (max_turns, auto_mode, cfg_extra, registered_repos) = {
+    // Apply per-agent MCP servers, skills, and OpenCode / Agy config & hook bridges.
+    let (auto_mode, cfg_extra, registered_repos) = {
         let mut store = state.config.lock();
         let cfg = store.read();
-        let mt = cfg
-            .extra
-            .get("maxTurns")
-            .and_then(|v| v.as_u64())
-            .filter(|&n| n > 0);
         let am = cfg
             .extra
             .get("autoMode")
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
-        (mt, am, cfg.extra, cfg.registered_repos)
+        (am, cfg.extra, cfg.registered_repos)
     };
     let opencode_run = provider == "opencode" && opts.args.first().is_some_and(|arg| arg == "run");
     if !opencode_run {
@@ -549,52 +537,10 @@ pub fn prepare_agent_spawn(
         resolve_agent_mcp_servers(&cfg_extra, agent_id, &cwd_str_resolved, &opts.env)
     };
     let (requested_skills, skills_off) = resolve_agent_skill_prefs(&cfg_extra, agent_id);
-    if provider == "claude"
-        && !opts.args.iter().any(|a| a == "--max-turns")
-        && let Some(n) = max_turns
-    {
-        opts.args.push("--max-turns".to_string());
-        opts.args.push(n.to_string());
-    }
 
     if is_safe_id(agent_id) {
         let agent_dir = hive_root.join("agents").join(agent_id);
-        let mut codex_dir_for_skills: Option<PathBuf> = None;
         match provider {
-            "claude" => {
-                if !opts.args.iter().any(|a| a == "--settings")
-                    && let Some(settings_path) =
-                        install_claude_hooks_settings(&agent_dir, &mcp_servers, &skills_off)
-                {
-                    let sp = settings_path.to_string_lossy().into_owned();
-                    opts.args.push("--settings".to_string());
-                    opts.args.push(sp.clone());
-                    if !mcp_servers.is_empty()
-                        && !opts.args.iter().any(|a| a.starts_with("--mcp-config"))
-                    {
-                        opts.args.push(format!("--mcp-config={sp}"));
-                    }
-                }
-            }
-            "codex" => {
-                if let Some(ch) = opts.env.get("CODEX_HOME") {
-                    codex_dir_for_skills = Some(PathBuf::from(ch));
-                } else {
-                    let codex_home = install_codex_home(
-                        &home,
-                        &hive_root,
-                        &agent_dir,
-                        &mcp_servers,
-                        &codex_trusted_dirs,
-                    )
-                    .map_err(|error| {
-                        format!("Could not prepare the Codex configuration: {error}")
-                    })?;
-                    let codex_plan = md_providers::plan_codex_isolation(&codex_home, false);
-                    md_providers::apply_isolation_plan(&codex_plan, &mut opts.env, &mut opts.args);
-                    codex_dir_for_skills = Some(codex_home);
-                }
-            }
             "opencode" => {
                 let oc_bin = Path::new(opts.command.trim())
                     .file_name()
@@ -707,29 +653,6 @@ pub fn prepare_agent_spawn(
                     );
                 }
             }
-            "gemini" => {
-                if !opts.env.contains_key("GEMINI_CLI_SYSTEM_SETTINGS_PATH")
-                    && let Some(settings_path) = install_gemini_hooks(&agent_dir, &mcp_servers)
-                {
-                    opts.env.insert(
-                        "GEMINI_CLI_SYSTEM_SETTINGS_PATH".to_string(),
-                        settings_path.to_string_lossy().into_owned(),
-                    );
-                }
-            }
-            "pi" => {
-                if !opts.env.contains_key("PI_CODING_AGENT_DIR")
-                    && let Some(pi_dir) = install_pi_hooks(&agent_dir)
-                {
-                    opts.env.insert(
-                        "PI_CODING_AGENT_DIR".to_string(),
-                        pi_dir.to_string_lossy().into_owned(),
-                    );
-                }
-            }
-            "grok" => {
-                install_grok_hooks();
-            }
             "antigravity" => {
                 sanitize_stale_electron_hooks();
                 install_antigravity_workspace_config(&cwd_expanded, &mcp_servers);
@@ -743,7 +666,7 @@ pub fn prepare_agent_spawn(
         sync_agent_skills(
             &agent_dir,
             provider,
-            codex_dir_for_skills.as_deref(),
+            None,
             &requested_skills,
             &skills_off,
             is_god,

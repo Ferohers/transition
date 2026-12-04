@@ -398,6 +398,7 @@ async fn hive_patch_task(
                     .lock()
                     .note_waiting_human(&target, q, now_ms());
                 state.fleet_sync.notify_dirty(&state, true);
+                crate::blockers::dispatch_ask_me_webhook(&state);
             }
         } else if had_open_qa && now_open_qa == 0 {
             let answered_entry = qa_entries.and_then(|arr| {

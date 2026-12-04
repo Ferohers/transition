@@ -1,5 +1,6 @@
 pub mod codex_folders;
 pub mod delivery_actor;
+mod opencode_delivery;
 pub mod error;
 pub mod fleet_sync;
 pub mod hive_bootstrap;
@@ -186,6 +187,7 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                     {
                         continue;
                     }
+                    st.delivery.native.end(&id, generation);
                     let is_worker = workers.lock().iter().any(|w| w.pty_id == id);
                     let agent_id = workers
                         .lock()
@@ -654,14 +656,15 @@ pub async fn run_server() -> anyhow::Result<()> {
             None
         }
     };
+    let native_delivery = state.delivery.native.clone();
     let service = build_router_with_origin(state, trusted_origin, published_web).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, service)
-        .with_graceful_shutdown(shutdown_signal(shutdown_pty, browser_data_dir))
+        .with_graceful_shutdown(shutdown_signal(shutdown_pty, native_delivery, browser_data_dir))
         .await?;
     Ok(())
 }
 
-async fn shutdown_signal(pty: PtyManager, browser_data_dir: PathBuf) {
+async fn shutdown_signal(pty: PtyManager, native: opencode_delivery::NativeDelivery, browser_data_dir: PathBuf) {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;
     };
@@ -683,5 +686,6 @@ async fn shutdown_signal(pty: PtyManager, browser_data_dir: PathBuf) {
     }
     tracing::info!("shutting down; stopping live PTY sessions");
     pty.kill_all();
+    native.clear();
     routes_browser::close_all(&browser_data_dir).await;
 }

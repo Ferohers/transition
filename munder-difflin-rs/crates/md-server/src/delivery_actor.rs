@@ -14,10 +14,13 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
 
+pub(crate) const NATIVE_ADMISSION_PROOF: &str = "opencode-inbox-admission";
+
 /// Manages per-agent single-writer delivery actor channels.
 #[derive(Clone, Default)]
 pub struct DeliveryCoordinator {
     actors: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<()>>>>,
+    pub(crate) native: crate::opencode_delivery::NativeDelivery,
 }
 
 impl DeliveryCoordinator {
@@ -87,6 +90,7 @@ impl DeliveryCoordinator {
     /// Drops all actor channels so idle actors exit cleanly on reset or floor switch.
     pub fn clear_all(&self) {
         self.actors.lock().clear();
+        self.native.clear();
     }
 }
 
@@ -267,12 +271,12 @@ async fn run_agent_actor(
         }
 
         let pty_id = format!("pty-{agent_id}");
-        if state.pty.info(&pty_id).is_none() {
+        let Some(generation) = state.pty.active_generation(&pty_id) else {
             if !sleep_or_wake(&mut rx, Duration::from_millis(300)).await {
                 return;
             }
             continue;
-        }
+        };
 
         let Some(claimed) = state
             .db
@@ -293,39 +297,61 @@ async fn run_agent_actor(
             .clone()
             .or_else(|| state.resolve_agent_provider(None, &agent_id))
             .unwrap_or_default();
-        let st_clone = state.clone();
-        let probe = AppScreenProbe::new(&state);
-        let hooks = AppSubmitHooks(&state);
-        let req_idle = if claimed.priority == 0 && claimed.kind == QueueItemKind::Human {
-            None
-        } else {
-            Some(true)
-        };
         let submit_text = prepare_submission_payload(&state, &claimed);
-
-        let submit_res = state
-            .submitter
-            .submit_with_context(
-                md_pty::submitter::PtySubmitRequest {
-                    pty_id,
-                    agent_id: Some(agent_id.clone()),
-                    provider: prov,
-                    text: submit_text,
-                    source: claimed.source.clone(),
-                    settle_ms: Some(250),
-                    press_only: false,
-                    idle: req_idle,
-                    ref_id: None,
-                },
-                Some(&probe),
-                &hooks,
-                move |r| {
-                    st_clone.emit("pty:began", serde_json::json!(r.pty_id));
-                },
-            )
-            .await;
+        let inbox = match claimed.kind {
+            QueueItemKind::Seed | QueueItemKind::InboxWake | QueueItemKind::Human
+            | QueueItemKind::Slack | QueueItemKind::Webhook
+                if !submit_text.trim_start().starts_with('/') =>
+            {
+                state.delivery.native.inbox(&pty_id, generation)
+            }
+            _ => None,
+        };
+        let submit_res: anyhow::Result<md_pty::submitter::SubmitResult> = if let Some(inbox) = inbox {
+            submit_native(inbox, &claimed, &submit_text).await.map_err(Into::into)
+        } else {
+            let st_clone = state.clone();
+            let probe = AppScreenProbe::new(&state);
+            let hooks = AppSubmitHooks(&state);
+            let req_idle = if claimed.priority == 0 && claimed.kind == QueueItemKind::Human {
+                None
+            } else {
+                Some(true)
+            };
+            state.submitter
+                .submit_with_context(
+                    md_pty::submitter::PtySubmitRequest {
+                        pty_id,
+                        agent_id: Some(agent_id.clone()),
+                        provider: prov,
+                        text: submit_text,
+                        source: claimed.source.clone(),
+                        settle_ms: Some(250),
+                        press_only: false,
+                        idle: req_idle,
+                        ref_id: None,
+                    },
+                    Some(&probe),
+                    &hooks,
+                    move |r| {
+                        st_clone.emit("pty:began", serde_json::json!(r.pty_id));
+                    },
+                )
+                .await
+                .map_err(Into::into)
+        };
 
         let done_now = now_ms() as i64;
+        let submit_res = submit_res.and_then(|res| {
+            if matches!(res.outcome.as_str(), "submitted" | "unconfirmed")
+                && !state.db.lock().mark_outbound_delivered(
+                    &claimed.id, &res.outcome, &res.proof, done_now,
+                )?
+            {
+                anyhow::bail!("Delivery claim ended before the receipt could be saved");
+            }
+            Ok(res)
+        });
         match submit_res {
             Ok(res) => {
                 note_agent_prompt_submitted(
@@ -339,12 +365,6 @@ async fn run_agent_actor(
                 );
                 let accepted = res.outcome == "submitted" || res.outcome == "unconfirmed";
                 if accepted {
-                    let _ = state.db.lock().mark_outbound_delivered(
-                        &claimed.id,
-                        &res.outcome,
-                        &res.proof,
-                        done_now,
-                    );
                     state.emit(
                         "delivery:updated",
                         serde_json::json!({
@@ -401,6 +421,35 @@ async fn run_agent_actor(
             }
         }
     }
+}
+
+async fn submit_native(
+    inbox: md_providers::opencode_session::SessionInbox,
+    item: &OutboundQueueItem,
+    text: &str,
+) -> Result<md_pty::submitter::SubmitResult, md_providers::opencode_session::InboxError> {
+    let started = std::time::Instant::now();
+    inbox.ensure_session().await?;
+    let seed;
+    let text = if item.kind == QueueItemKind::Seed {
+        seed = format!("{text}\n\nUse the hive_send tool to send an office request or report a result. Include the task ID in work when there is one.");
+        seed.as_str()
+    } else {
+        text
+    };
+    inbox.submit(&item.id, &item.source, text, item.kind == QueueItemKind::InboxWake).await?;
+    Ok(md_pty::submitter::SubmitResult {
+        ok: true,
+        outcome: "submitted".into(),
+        proof: NATIVE_ADMISSION_PROOF.into(),
+        presses: 0,
+        ms: started.elapsed().as_millis() as u64,
+        reason: None,
+        chars: text.len(),
+        behind: false,
+        moved: false,
+        left: false,
+    })
 }
 
 const LARGE_PROMPT_FILE_THRESHOLD_BYTES: usize = 65_536;

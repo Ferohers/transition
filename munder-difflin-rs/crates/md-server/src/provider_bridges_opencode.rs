@@ -70,6 +70,7 @@ pub(crate) fn install_opencode_config_content(
 "#;
     let plugin_src = r#"import fs from "node:fs";
 import http from "node:http";
+import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 
@@ -218,7 +219,47 @@ async function waitForOfficeToolApproval(approval) {
   throw new Error("The office approval expired. Retry the tool if still needed.");
 }
 
+async function registerHiveSend(ctx, sessionId, agentDir) {
+  if (!sessionId || !agentDir) return;
+  await ctx.tool.transform((editor) => {
+    editor.add({
+      name: "hive_send",
+      options: { codemode: false },
+      description: "Queue an Office message to an agent ID, god, or human. Use done to report a result and list the artifact paths in body.",
+      input: {
+        type: "object",
+        properties: {
+          to: { type: "string", minLength: 1, maxLength: 120, pattern: "^[a-zA-Z0-9_-]+$" },
+          act: { type: "string", enum: ["request", "inform", "done", "ask", "propose", "note"] },
+          subject: { type: "string", minLength: 1, maxLength: 200 },
+          body: { type: "string", minLength: 1, maxLength: 24000 },
+          work: { type: "string", maxLength: 160 },
+        },
+        required: ["to", "act", "subject", "body"],
+        additionalProperties: false,
+      },
+      execute: async ({ to, act, subject, body, work }, context) => {
+        if (context.sessionID !== sessionId || to === process.env.AGENT_ID || to === "broadcast") {
+          throw new Error("Choose a recipient for the primary Office session.");
+        }
+        context.signal?.throwIfAborted();
+        const id = `native-${randomUUID()}`;
+        const outbox = path.join(agentDir, "outbox");
+        const draft = path.join(outbox, `.${id}.tmp`);
+        try {
+          await fs.promises.writeFile(draft, JSON.stringify({ to, act, subject, body, work }), { flag: "wx", mode: 0o600 });
+          await fs.promises.rename(draft, path.join(outbox, `${id}.json`));
+        } finally {
+          await fs.promises.rm(draft, { force: true });
+        }
+        return { content: `Queued Office message ${id} for ${to}.` };
+      },
+    });
+  });
+}
+
 export const HiveBridge = async (ctx) => {
+  await registerHiveSend(ctx, process.env.MD_OPENCODE_HIVE_SESSION, process.env.AGENT_DIR);
   let stopTimer = null;
   let lastStopAt = 0;
   let lastCompactAt = 0;
@@ -226,6 +267,7 @@ export const HiveBridge = async (ctx) => {
   const childSessions = new Set();
   const modelBySession = new Map();
   const compactionMsgs = new Set();
+  const pendingSynthetic = new Map();
 
   const clearStopTimer = () => {
     if (stopTimer) {
@@ -309,7 +351,14 @@ export const HiveBridge = async (ctx) => {
         const item = d?.item;
         if (item?.type === "user") {
           await promptSubmitted(sid, item?.payload?.text);
+        } else if (item?.type === "synthetic" && item.payload?.metadata?.officeQueueId) {
+          pendingSynthetic.set(item.id, item.payload.text);
+          if (pendingSynthetic.size > 256) pendingSynthetic.delete(pendingSynthetic.keys().next().value);
         }
+      } else if (t === "session.inbox.delivered" && pendingSynthetic.has(d.inboxID)) {
+        const text = pendingSynthetic.get(d.inboxID);
+        pendingSynthetic.delete(d.inboxID);
+        await promptSubmitted(sid, text);
       } else if (t === "session.step.started") {
         clearStopTimer();
         lastStopAt = 0;

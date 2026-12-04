@@ -223,6 +223,14 @@ fn resolve_opencode_db_path() -> Option<PathBuf> {
     )
 }
 
+fn resolve_office_opencode_db_path(home: Option<&std::path::Path>) -> Option<PathBuf> {
+    let user_db = resolve_opencode_db_path();
+    user_db.filter(|path| path.is_file()).or_else(|| {
+        home.map(|home| home.join(".runtime/opencode/data/opencode/opencode.db"))
+            .filter(|path| path.is_file())
+    })
+}
+
 use crate::error::run_blocking_json;
 
 async fn history_page(
@@ -281,7 +289,13 @@ fn history_page_inner(state: &AppState, q: &HistoryPageQuery) -> Json<Value> {
             .then(|| hook_sessions.get(agent_id).cloned())
             .flatten()
             .filter(|s| !s.is_empty());
-        let eff_sid = found_sid.or(hook_sid);
+        let pty_id = format!("pty-{agent_id}");
+        let native_sid = state
+            .pty
+            .active_generation(&pty_id)
+            .and_then(|generation| state.delivery.native.inbox(&pty_id, generation))
+            .map(|inbox| inbox.session_id().to_owned());
+        let eff_sid = native_sid.or(found_sid).or(hook_sid);
         if let Some(ref own) = eff_sid {
             claimed.remove(own);
         }
@@ -296,7 +310,7 @@ fn history_page_inner(state: &AppState, q: &HistoryPageQuery) -> Json<Value> {
 
     let (file_id, prov_name, all_items) = if (provider == "opencode" || provider.is_empty())
         && (eff_sid.is_some() || cwd.is_some())
-        && let Some(db_path) = resolve_opencode_db_path()
+        && let Some(db_path) = resolve_office_opencode_db_path(home.as_deref())
         && let Some((sid, items)) = md_db::provider_dbs::read_opencode_session_items_for(
             &db_path,
             cwd.as_deref().unwrap_or(""),
@@ -613,7 +627,7 @@ pub(crate) fn collect_agent_usage_rows(
 pub(crate) fn collect_agent_usage_and_context_rows(
     state: &AppState,
 ) -> Vec<(String, md_hive::usage::AgentUsage, Option<u64>)> {
-    let oc_db = resolve_opencode_db_path();
+    let oc_db = resolve_office_opencode_db_path(state.harness_home().as_deref());
     collect_agent_usage_and_context_rows_with_opencode_db(state, oc_db.as_deref())
 }
 

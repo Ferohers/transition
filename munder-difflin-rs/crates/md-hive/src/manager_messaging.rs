@@ -579,6 +579,9 @@ fn finish_outbox_delivery(
     if archive.exists() {
         archive = sent_dir.join(filename);
     }
+    // The sender's conversation reads this archive, so both sides need the
+    // same message ID, sender, and timestamp assigned during delivery.
+    atomic_write_json(&source.path(), &val)?;
     fs::rename(source.path(), archive)?;
     let _ = fs::remove_dir_all(job);
     Ok(Some(val))

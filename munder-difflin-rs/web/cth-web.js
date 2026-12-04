@@ -1631,7 +1631,7 @@ scrubWakeSpamQueues();
     officeThemesRead: (id) => req(`/api/v1/themes/office/${encodeURIComponent(id)}`),
     simulationPending: () => req('/api/v1/simulations/pending', { cache: 'no-store' }),
     simulationSeen: (id) => req(`/api/v1/simulations/pending/${encodeURIComponent(id)}/seen`, { method: 'POST' }),
-    modelCatalog: (refresh = false) => req(`/api/v1/catalog/models?refresh=${Boolean(refresh)}`)
+    modelCatalog: (refresh = false, workspace) => req(`/api/v1/catalog/models?refresh=${Boolean(refresh)}${workspace ? `&workspace=${encodeURIComponent(workspace)}` : ""}`)
       .then((result) => result || { catalog: null }),
     workbenchCodeOnly: true,
     themeWorkbenchStart: (input) => workbenchPost('', input),

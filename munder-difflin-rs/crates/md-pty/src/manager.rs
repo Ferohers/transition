@@ -757,6 +757,10 @@ impl PtyManager {
         })
     }
 
+    pub fn active_generation(&self, id: &str) -> Option<u64> {
+        self.inner.lock().sessions.get(id).map(|session| session.generation)
+    }
+
     pub fn stream_snapshot(&self, id: &str, include_exit: bool) -> Option<PtyStreamSnapshot> {
         let guard = self.inner.lock();
         if let Some(session) = guard.sessions.get(id) {

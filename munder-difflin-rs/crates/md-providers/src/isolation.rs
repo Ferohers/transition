@@ -18,6 +18,17 @@ pub fn global_opencode_db_path(user_home: Option<&Path>) -> Option<PathBuf> {
     user_home.map(|h| h.join(".local/share/opencode/opencode.db"))
 }
 
+/// Resolves the database of the standard OpenCode CLI before Office isolation.
+pub fn opencode_user_db(
+    user_home: Option<&Path>,
+    xdg_data_home: Option<&Path>,
+) -> Option<PathBuf> {
+    xdg_data_home
+        .filter(|path| !path.as_os_str().is_empty())
+        .map(|path| path.join("opencode/opencode.db"))
+        .or_else(|| global_opencode_db_path(user_home))
+}
+
 /// Returns the isolated per-office `opencode.log` path when `harness_home` is set,
 /// or falls back to `$XDG_DATA_HOME/opencode/log/opencode.log` / `~/.local/share/...`.
 pub fn opencode_log_path_for(harness_home: Option<&Path>, user_home: Option<&Path>) -> PathBuf {

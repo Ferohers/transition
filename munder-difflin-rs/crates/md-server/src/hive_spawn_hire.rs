@@ -750,7 +750,7 @@ pub fn process_spawn_requests(state: &AppState) {
                         },
                     )
                 } else {
-                    let res = state.pty.spawn(spawn_opts);
+                    let res = crate::opencode_delivery::spawn_terminal(state, spawn_opts);
                     res.ok.then_some(()).ok_or_else(|| res.error.unwrap_or_else(|| "spawn failed".to_string()))
                 }
             });

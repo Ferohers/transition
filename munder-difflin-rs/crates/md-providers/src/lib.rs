@@ -6,6 +6,8 @@ pub mod antigravity_skills;
 pub mod isolation;
 pub mod log_hygiene;
 pub mod mcp_evidence;
+pub mod opencode_config;
+pub mod opencode_session;
 pub mod quota;
 pub mod runner;
 

@@ -146,7 +146,8 @@ fn pty_spawn_sync(state: &AppState, mut opts: SpawnOptions) -> SpawnResult {
             };
         }
     };
-    let mut res = state.pty.spawn(opts);
+    opts.provider = Some(provider.clone());
+    let mut res = crate::opencode_delivery::spawn_terminal(state, opts);
     if res.ok {
         let now = md_core::time::now_ms();
         state.ended_agents.lock().remove(&agent_id);

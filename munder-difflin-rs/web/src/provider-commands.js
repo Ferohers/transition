@@ -57,6 +57,7 @@ export function decodeProviderModel(value, presets) {
 
 export function createModelCatalogStore(bakedCatalog, appVersion = '0.5.10') {
   let current = bakedCatalog;
+  let requestId = 0;
 
   function applyRemote(remote) {
     const providers = { ...bakedCatalog.providers };
@@ -82,8 +83,9 @@ export function createModelCatalogStore(bakedCatalog, appVersion = '0.5.10') {
     try {
       const bridge = globalThis.cth;
       if (!bridge?.modelCatalog) return false;
+      const requested = ++requestId;
       const { catalog } = await bridge.modelCatalog(force);
-      if (!catalog) return false;
+      if (requested !== requestId) return false;
       const changed = applyRemote(catalog);
       if (changed && typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent(MODEL_CATALOG_EVENT));

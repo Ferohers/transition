@@ -573,6 +573,19 @@ impl PersistStore {
         }
     }
 
+    /// Counts active queue states and reads the latest receipt for a transport.
+    pub fn outbound_health(&self, proof: &str) -> Result<(i64, i64, i64, Option<i64>), DbError> {
+        Ok(self.conn.query_row(
+            "SELECT count(CASE WHEN state = 'queued' THEN 1 END),
+                    count(CASE WHEN state = 'delivering' THEN 1 END),
+                    count(CASE WHEN state = 'stuck' THEN 1 END),
+                    (SELECT max(created_at) FROM sent_receipts WHERE proof = ?1)
+             FROM outbound_queue WHERE state IN ('queued', 'delivering', 'stuck')",
+            [proof],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )?)
+    }
+
     /// Lists outbound queue items globally or filtered to a single agent.
     pub fn list_outbound(
         &self,
@@ -633,36 +646,30 @@ impl PersistStore {
         outcome: &str,
         proof: &str,
         now_ms: i64,
-    ) -> Result<(), DbError> {
-        let row = self
-            .conn
-            .query_row(
-                "SELECT agent_id, dedupe_key, kind, text FROM outbound_queue WHERE id = ?1",
-                [id],
-                |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, Option<String>>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, String>(3)?,
-                    ))
-                },
-            )
-            .optional()?;
-        self.conn.execute(
-            "UPDATE outbound_queue SET state = 'delivered', last_error = NULL, updated_at = ?2 WHERE id = ?1",
+    ) -> Result<bool, DbError> {
+        let transaction = self.conn.unchecked_transaction()?;
+        let changed = transaction.execute(
+            "UPDATE outbound_queue SET state = 'delivered', last_error = NULL, updated_at = ?2
+             WHERE id = ?1 AND state = 'delivering'",
             params![id, now_ms],
         )?;
-        if let Some((agent_id, dedupe_key, kind, text)) = row {
-            let rcpt_id = next_id("rcpt", now_ms);
-            let chars = text.chars().count() as i64;
-            self.conn.execute(
-                "INSERT INTO sent_receipts (id, agent_id, dedupe_key, kind, outcome, proof, chars, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![rcpt_id, agent_id, dedupe_key, kind, outcome, proof, chars, now_ms],
-            )?;
+        if changed == 0 {
+            return Ok(false);
         }
-        Ok(())
+        let text: String = transaction.query_row(
+            "SELECT text FROM outbound_queue WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )?;
+        let receipt_id = next_id("rcpt", now_ms);
+        transaction.execute(
+            "INSERT INTO sent_receipts (id, agent_id, dedupe_key, kind, outcome, proof, chars, created_at)
+             SELECT ?2, agent_id, dedupe_key, kind, ?3, ?4, ?5, ?6
+             FROM outbound_queue WHERE id = ?1",
+            params![id, receipt_id, outcome, proof, text.chars().count() as i64, now_ms],
+        )?;
+        transaction.commit()?;
+        Ok(true)
     }
 
     pub fn reschedule_outbound(
@@ -677,7 +684,7 @@ impl PersistStore {
         self.conn.execute(
             "UPDATE outbound_queue
              SET state = ?2, next_attempt_at = ?3, last_error = ?4, updated_at = ?5
-             WHERE id = ?1",
+             WHERE id = ?1 AND state = 'delivering'",
             params![id, state, next_attempt_at, reason, now_ms],
         )?;
         Ok(())
@@ -724,7 +731,7 @@ impl PersistStore {
     pub fn cancel_outbound(&self, id: &str) -> Result<bool, DbError> {
         let changed = self
             .conn
-            .execute("DELETE FROM outbound_queue WHERE id = ?1", [id])?;
+            .execute("DELETE FROM outbound_queue WHERE id = ?1 AND state IN ('queued', 'stuck')", [id])?;
         Ok(changed > 0)
     }
 
@@ -966,6 +973,8 @@ mod tests {
         store
             .mark_outbound_delivered(&reclaimed.id, "submitted", "hook", 1500)
             .unwrap();
+        assert!(!store.mark_outbound_delivered(&reclaimed.id, "submitted", "hook", 1501).unwrap());
+        assert!(!store.cancel_outbound(&reclaimed.id).unwrap());
         let receipts = store.list_sent_receipts("designer", 10).unwrap();
         assert_eq!(receipts.len(), 1);
         assert_eq!(receipts[0].outcome, "submitted");

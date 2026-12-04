@@ -344,7 +344,7 @@ async fn hive_log(State(state): State<AppState>, Query(q): Query<LogQuery>) -> J
 
 async fn hive_inbox(Path(id): Path<String>, State(state): State<AppState>) -> Json<Vec<Value>> {
     state.sync_hive_home();
-    Json(state.hive.lock().inbox(&id))
+    Json(messages_for_browser(state.hive.lock().inbox(&id)))
 }
 
 async fn hive_send(
@@ -394,12 +394,23 @@ async fn hive_messages(
     Query(q): Query<MessagesQuery>,
 ) -> Json<Vec<Value>> {
     state.sync_hive_home();
-    Json(
-        state
-            .hive
-            .lock()
-            .messages(q.agent_id.as_deref(), q.limit.unwrap_or(100)),
-    )
+    let messages = state
+        .hive
+        .lock()
+        .messages(q.agent_id.as_deref(), q.limit.unwrap_or(100));
+    Json(messages_for_browser(messages))
+}
+
+fn messages_for_browser(mut messages: Vec<Value>) -> Vec<Value> {
+    for message in &mut messages {
+        if let Some(ts) = message["ts"].as_i64()
+            && let Some(time) = chrono::DateTime::from_timestamp_millis(ts)
+            && let Some(fields) = message.as_object_mut()
+        {
+            fields.entry("created_at").or_insert_with(|| Value::String(time.to_rfc3339()));
+        }
+    }
+    messages
 }
 
 async fn hive_search(State(state): State<AppState>, Query(q): Query<SearchQuery>) -> Json<Value> {

@@ -1,0 +1,297 @@
+//! A private OpenCode V2 service and terminal attached to the same session.
+
+use crate::state::AppState;
+use md_providers::opencode_session::SessionInbox;
+use md_pty::manager::{SpawnOptions, SpawnResult, resolve_command};
+use parking_lot::Mutex;
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+
+#[derive(Clone, Default)]
+pub(crate) struct NativeDelivery {
+    services: Arc<Mutex<HashMap<String, Service>>>,
+}
+
+struct Service {
+    process: Child,
+    generation: u64,
+    inbox: SessionInbox,
+}
+
+struct StartingService(Option<Child>);
+
+impl Drop for StartingService {
+    fn drop(&mut self) {
+        if let Some(process) = &mut self.0 {
+            stop(process);
+        }
+    }
+}
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        stop(&mut self.process);
+    }
+}
+
+fn stop(process: &mut Child) {
+    let _ = process.kill();
+    let _ = process.wait();
+}
+
+impl NativeDelivery {
+    pub(crate) fn inbox(&self, pty_id: &str, generation: u64) -> Option<SessionInbox> {
+        self.services
+            .lock()
+            .get(pty_id)
+            .filter(|service| service.generation == generation)
+            .map(|service| service.inbox.clone())
+    }
+
+    pub(crate) fn end(&self, pty_id: &str, generation: u64) {
+        let mut services = self.services.lock();
+        if services
+            .get(pty_id)
+            .is_some_and(|service| service.generation == generation)
+        {
+            let service = services.remove(pty_id);
+            drop(services);
+            drop(service);
+        }
+    }
+
+    /// Counts currently attached native services, including services that exited
+    /// while their terminal was still attached.
+    pub(crate) fn process_health(&self, ptys: &md_pty::manager::PtyManager) -> (usize, usize) {
+        let mut services = self.services.lock();
+        let mut running = 0;
+        let mut unavailable = 0;
+        for (id, service) in services.iter_mut() {
+            if ptys.active_generation(id) != Some(service.generation) {
+                continue;
+            }
+            if matches!(service.process.try_wait(), Ok(None)) {
+                running += 1;
+            } else {
+                unavailable += 1;
+            }
+        }
+        (running, unavailable)
+    }
+
+    pub(crate) fn clear(&self) {
+        let services = std::mem::take(&mut *self.services.lock());
+        drop(services);
+    }
+}
+
+pub(crate) fn spawn_terminal(state: &AppState, opts: SpawnOptions) -> SpawnResult {
+    if !pilot_enabled(state, &opts) {
+        return state.pty.spawn(opts);
+    }
+    match start_attached_terminal(state, opts) {
+        Ok(result) => result,
+        Err(error) => SpawnResult {
+            ok: false,
+            cwd: None,
+            cli_missing: None,
+            error: Some(error.to_string()),
+            seed_prompt: None,
+            resumed: None,
+            resume_not_found: None,
+        },
+    }
+}
+
+fn pilot_enabled(state: &AppState, opts: &SpawnOptions) -> bool {
+    std::env::var("MD_OPENCODE_NATIVE_DELIVERY").as_deref() == Ok("1")
+        && opts.provider.as_deref() == Some("opencode")
+        && state
+            .provider_registry
+            .version("opencode")
+            .is_some_and(|version| version.major == 2)
+        && Path::new(&opts.command)
+            .file_name()
+            .is_some_and(|name| name == "opencode")
+        && opts.shell_script.is_none()
+        && opts
+            .args
+            .iter()
+            .all(|arg| matches!(arg.as_str(), "--auto" | "--standalone"))
+        && opts.env.contains_key("HIVE_ROOT")
+}
+
+fn start_attached_terminal(
+    state: &AppState,
+    mut opts: SpawnOptions,
+) -> anyhow::Result<SpawnResult> {
+    let binary = resolve_command(&opts.command)
+        .ok_or_else(|| anyhow::anyhow!("OpenCode CLI unavailable"))?;
+    let cwd = md_core::config::expand_tilde(&opts.cwd).canonicalize()?;
+    let agent_dir = state
+        .harness_home()
+        .ok_or_else(|| anyhow::anyhow!("Office folder unavailable"))?
+        .join("hive/agents")
+        .join(
+            opts.id
+                .strip_prefix("pty-")
+                .filter(|id| md_core::repo_fs::is_safe_id(id))
+                .ok_or_else(|| anyhow::anyhow!("Invalid Office agent ID"))?,
+        );
+    let location_hash = format!("{:x}", Sha256::digest(cwd.as_os_str().as_encoded_bytes()));
+    let session_path = agent_dir.join(format!("opencode-session-{location_hash}"));
+    let session_id = match std::fs::read_to_string(&session_path) {
+        Ok(previous)
+            if previous
+                .strip_prefix("ses_")
+                .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok()) =>
+        {
+            previous
+        }
+        Ok(_) => anyhow::bail!("Invalid saved OpenCode session ID"),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let id = format!("ses_{}", uuid::Uuid::new_v4().simple());
+            md_core::repo_fs::atomic_write_string(&session_path, &id)?;
+            id
+        }
+        Err(error) => return Err(error.into()),
+    };
+
+    let password = uuid::Uuid::new_v4().simple().to_string();
+    let mut starting = StartingService(Some(
+        Command::new(&binary)
+            .args(["serve", "--hostname", "127.0.0.1", "--port", "0"])
+            .current_dir(&cwd)
+            .envs(&opts.env)
+            .env("OPENCODE_PASSWORD", &password)
+            .env("MD_OPENCODE_HIVE_SESSION", &session_id)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?,
+    ));
+    let stdout = starting
+        .0
+        .as_mut()
+        .and_then(|p| p.stdout.take())
+        .ok_or_else(|| anyhow::anyhow!("OpenCode service output unavailable"))?;
+    let (send, receive) = mpsc::sync_channel(1);
+    std::thread::Builder::new()
+        .name("opencode-service-output".into())
+        .spawn(move || {
+            let mut ready = Some(send);
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if let Some(url) = line.strip_prefix("server listening on ")
+                    && let Some(send) = ready.take()
+                {
+                    let _ = send.send(url.trim().to_owned());
+                }
+            }
+        })?;
+    let endpoint = receive
+        .recv_timeout(Duration::from_secs(8))
+        .map_err(|_| anyhow::anyhow!("OpenCode service did not report a loopback listener"))?;
+    let inbox = SessionInbox::new(&endpoint, password.clone(), session_id.clone())?;
+
+    opts.command = binary.to_string_lossy().into_owned();
+    opts.args.retain(|arg| arg != "--standalone");
+    opts.args.splice(
+        0..0,
+        ["--server".into(), endpoint, "--session".into(), session_id],
+    );
+    opts.env.insert("OPENCODE_PASSWORD".into(), password);
+    let pty_id = opts.id.clone();
+    let mut services = state.delivery.native.services.lock();
+    let result = state.pty.spawn(opts);
+    if result.ok {
+        let generation = state
+            .pty
+            .active_generation(&pty_id)
+            .ok_or_else(|| anyhow::anyhow!("OpenCode terminal exited during attach"))?;
+        let process = starting
+            .0
+            .take()
+            .ok_or_else(|| anyhow::anyhow!("OpenCode process unavailable"))?;
+        let replaced = services.insert(
+            pty_id,
+            Service {
+                process,
+                generation,
+                inbox,
+            },
+        );
+        drop(services);
+        drop(replaced);
+    }
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{Json, Router, http::HeaderMap, routing::post};
+    use serde_json::{Value, json};
+
+    #[tokio::test]
+    async fn native_inbox_reuses_message_identity_and_checks_provider_receipts() {
+        let submissions = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let captured = submissions.clone();
+        let app = Router::new()
+            .route(
+                "/api/session",
+                post(|Json(body): Json<Value>| async move { Json(json!({ "data": body })) }),
+            )
+            .route(
+                "/api/session/ses_fixture/synthetic",
+                post(move |headers: HeaderMap, Json(body): Json<Value>| {
+                    let captured = captured.clone();
+                    async move {
+                        assert_eq!(headers["authorization"], "Basic b3BlbmNvZGU6Zml4dHVyZQ==");
+                        captured.lock().push(body.clone());
+                        let id = if body["text"] == "wrong receipt" {
+                            json!("msg_wrong")
+                        } else {
+                            body["id"].clone()
+                        };
+                        Json(json!({ "data": { "sessionID": "ses_fixture", "id": id } }))
+                    }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let inbox = SessionInbox::new(
+            &format!("http://{address}"),
+            "fixture".into(),
+            "ses_fixture".into(),
+        )
+        .unwrap();
+
+        inbox.ensure_session().await.unwrap();
+        for _ in 0..2 {
+            inbox
+                .submit("oq-example", "hive-wake", "Review the task", true)
+                .await
+                .unwrap();
+        }
+        assert!(matches!(
+            inbox
+                .submit("oq-other", "hive-wake", "wrong receipt", true)
+                .await,
+            Err(md_providers::opencode_session::InboxError::Receipt)
+        ));
+
+        let submissions = submissions.lock();
+        assert_eq!(submissions.len(), 3);
+        assert_eq!(submissions[0], submissions[1]);
+        assert_ne!(submissions[0]["id"], submissions[2]["id"]);
+        assert_eq!(submissions[0]["metadata"]["officeQueueId"], "oq-example");
+        assert_eq!(submissions[0]["delivery"], "queue");
+        server.abort();
+    }
+}

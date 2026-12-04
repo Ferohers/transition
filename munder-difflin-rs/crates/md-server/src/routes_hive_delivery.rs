@@ -412,7 +412,7 @@ pub(crate) fn wake_agent_pty_with(
     ) else {
         return false;
     };
-    let res = state.pty.spawn(spawn_opts);
+    let res = crate::opencode_delivery::spawn_terminal(state, spawn_opts);
     if !res.ok {
         return false;
     }

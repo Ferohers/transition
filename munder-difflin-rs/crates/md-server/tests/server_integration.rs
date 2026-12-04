@@ -4881,12 +4881,15 @@ async fn tier2_opencode_model_catalog_follows_active_workspace() {
             },
         },
     }"#).unwrap();
-    let catalog = read_catalog("/api/v1/catalog/models?refresh=true").await;
+    let catalog = read_catalog("/api/v1/catalog/models").await;
     assert!(has_custom(&catalog["catalog"]["providers"]["opencode"]));
     let summary = read_catalog("/api/v1/models").await;
     let opencode = summary["engines"].as_array().unwrap().iter()
         .find(|engine| engine["id"] == "opencode").unwrap();
     assert!(has_custom(&opencode["models"]));
+
+    std::fs::remove_file(configured.join("opencode.jsonc")).unwrap();
+    assert!(!has_custom(&read_catalog("/api/v1/catalog/models").await["catalog"]["providers"]["opencode"]));
 
     set_workspace(&empty);
     assert!(!has_custom(&read_catalog("/api/v1/catalog/models").await["catalog"]["providers"]["opencode"]));

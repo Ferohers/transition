@@ -65,6 +65,15 @@
   - `opencode plugin <module> [-g --force]` (also `add|list|check|update|remove`)
   - `opencode debug {paths|config|v2|agent|skill|lsp|rg|file|scrap|snapshot|startup|info|wait}`
 
+### OpenCode V2.4.3 native delivery pilot
+
+- With `MD_OPENCODE_NATIVE_DELIVERY=1`, standard Office OpenCode V2 launches start `opencode serve --hostname 127.0.0.1 --port 0` with a generated password. The terminal attaches to the same service using `--server` and `--session`.
+- The Office actor submits `delivery: "queue"` with a stable message ID. The V2 API returns a `data` envelope. Retries with the same ID address the same inbox item. `opencode-inbox-admission` is a provider receipt for the queued message. Task results still arrive through Hive.
+- The pilot uses `/prompt` for ordinary prompts and `/synthetic` for internal inbox wakes. OpenCode reports message consumption through `session.inbox.delivered`, which carries `inboxID`. See the [V2 API](https://opencode.ai/docs/api).
+- Advance shows the OpenCode service count and most recent native admission alongside terminal health. The queue node reports waiting, delivering, and stuck Office requests.
+- The model picker uses `opencode models --standalone` in the Office workspace. Isolated agents retain the OpenCode user's provider and model settings and load project settings from their own working directory. For a custom provider intended for the entire Office, declare it in the OpenCode user config or Office root. See [OpenCode config locations](https://opencode.ai/docs/config/#locations).
+
+
 ### B. Verified Local Paths & Environment Variables
 Observed output of `opencode debug paths` on host:
 - `data`: `/Users/altan/.local/share/opencode` (contains `opencode.db` — **588.9 MB observed**, `mcp-auth.json`, `repos/`, `shell/`, `snapshot/`, `tool-output/`)

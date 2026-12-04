@@ -782,6 +782,8 @@ mod tests {
         assert_eq!(mgr.inbox("eng-1").len(), 1);
         assert!(!outbox_dir.join("order.json").exists());
         assert!(outbox_dir.join(".sent/order.json").exists());
+        assert_eq!(mgr.messages(Some("god"), 10), routed);
+        assert_eq!(mgr.messages(Some("eng-1"), 10), routed);
 
         // god -> human must NOT loop back into god/inbox; worker -> human routes to god
         fs::write(

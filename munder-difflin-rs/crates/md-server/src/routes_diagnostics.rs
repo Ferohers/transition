@@ -226,8 +226,18 @@ pub fn build_flow_health_snapshot_for(
     };
 
     // 3. Queue & Task DAG Router
+    let outbound = state.db.lock().outbound_health(crate::delivery_actor::NATIVE_ADMISSION_PROOF);
+    let outbound_unavailable = outbound.is_err();
+    let (queued, delivering, stuck, last_native_admission) = outbound.unwrap_or_default();
     let queue_node = {
-        let (level, reason) = if open_human_qa > 0 {
+        let (level, reason) = if outbound_unavailable {
+            (FlowHealthLevel::Red, "Could not read the outbound queue".to_string())
+        } else if stuck > 0 {
+            (
+                FlowHealthLevel::Yellow,
+                format!("{stuck} stuck delivery request(s) · {blocked_count} blocked task(s)"),
+            )
+        } else if open_human_qa > 0 {
             (
                 FlowHealthLevel::Yellow,
                 format!("Waiting on {open_human_qa} humanQA question(s) · {blocked_count} blocked"),
@@ -240,7 +250,7 @@ pub fn build_flow_health_snapshot_for(
         } else {
             (
                 FlowHealthLevel::Green,
-                format!("{doing_count} active · {unread_total} unread mail · {blocked_count} blocked"),
+                format!("{queued} queued · {delivering} delivering · {doing_count} active task(s)"),
             )
         };
         FlowNodeHealth {
@@ -254,43 +264,53 @@ pub fn build_flow_health_snapshot_for(
                 "blocked": blocked_count,
                 "openHumanQA": open_human_qa,
                 "unreadMail": unread_total,
+                "queued": queued,
+                "delivering": delivering,
+                "stuck": stuck,
             })),
         }
     };
 
-    // 4. Runner / PTY Submitter
+    // 4. Runner, native session delivery, and PTY
     let crashed_agents: Vec<&str> = sup_agents
         .iter()
         .filter(|a| a.fsm == AgentFsmState::Crashed)
         .map(|a| a.agent_id.as_str())
         .collect();
-    let runner_node = if let Some(ref reason) = god_degraded {
-        FlowNodeHealth {
-            id: "runner_pty".to_string(),
-            label: "Runner & PTY".to_string(),
-            level: FlowHealthLevel::Red,
-            reason: format!("Orchestrator degraded: {reason}"),
-            updated_at_ms: now,
-            metrics: Some(json!({ "livePtys": ptys.len(), "crashed": crashed_agents })),
-        }
+    let (native_running, native_unavailable) = state.delivery.native.process_health(&state.pty);
+    let (runner_level, runner_reason) = if let Some(ref reason) = god_degraded {
+        (FlowHealthLevel::Red, format!("Orchestrator degraded: {reason}"))
+    } else if native_unavailable > 0 {
+        (
+            FlowHealthLevel::Yellow,
+            format!("{native_unavailable} OpenCode API service(s) unavailable"),
+        )
     } else if !crashed_agents.is_empty() {
-        FlowNodeHealth {
-            id: "runner_pty".to_string(),
-            label: "Runner & PTY".to_string(),
-            level: FlowHealthLevel::Yellow,
-            reason: format!("Crashed agent(s): {}", crashed_agents.join(", ")),
-            updated_at_ms: now,
-            metrics: Some(json!({ "livePtys": ptys.len(), "crashed": crashed_agents })),
-        }
+        (
+            FlowHealthLevel::Yellow,
+            format!("Crashed agent(s): {}", crashed_agents.join(", ")),
+        )
+    } else if native_running > 0 {
+        (
+            FlowHealthLevel::Green,
+            format!("{native_running} OpenCode API session(s) · {} live terminals", ptys.len()),
+        )
     } else {
-        FlowNodeHealth {
-            id: "runner_pty".to_string(),
-            label: "Runner & PTY".to_string(),
-            level: FlowHealthLevel::Green,
-            reason: format!("{} live PTY session(s) healthy", ptys.len()),
-            updated_at_ms: now,
-            metrics: Some(json!({ "livePtys": ptys.len() })),
-        }
+        (FlowHealthLevel::Green, format!("{} live PTY session(s)", ptys.len()))
+    };
+    let runner_node = FlowNodeHealth {
+        id: "runner_pty".to_string(),
+        label: "Runner & PTY".to_string(),
+        level: runner_level,
+        reason: runner_reason,
+        updated_at_ms: now,
+        metrics: Some(json!({
+            "livePtys": ptys.len(),
+            "nativeOpenCodeSessions": native_running,
+            "nativeOpenCodeUnavailable": native_unavailable,
+            "lastOpenCodeAdmissionAtMs": last_native_admission,
+            "crashed": crashed_agents,
+        })),
     };
 
     // 5. Hook Bridge
@@ -869,6 +889,37 @@ mod tests {
         let tasks = state.hive.lock().tasks();
         assert_eq!(tasks["tasks"][0]["status"], "todo");
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn advance_surfaces_stuck_transport_even_when_task_dag_is_clear() {
+        let tmp = temp_home("stuck-transport");
+        let state = diag_test_state(&tmp);
+        let now = now_ms() as i64;
+        let db = state.db.lock();
+        let item = db.enqueue_outbound(md_db::EnqueueRequest {
+            agent_id: "god".into(),
+            kind: md_db::QueueItemKind::Human,
+            priority: None,
+            text: "fixture".into(),
+            source: "test".into(),
+            provider_hint: Some("opencode".into()),
+            precondition: None,
+            dedupe_key: None,
+            meta_json: None,
+            now_ms: now,
+        }).unwrap();
+        db.claim_next_outbound("god", now).unwrap();
+        db.reschedule_outbound(&item.id, now, Some("fixture failure"), true, now).unwrap();
+        drop(db);
+
+        let snap = build_flow_health_snapshot(&state);
+        let queue = snap.nodes.iter().find(|node| node.id == "queue_dag").unwrap();
+        assert_eq!(queue.level, FlowHealthLevel::Yellow);
+        let metrics = queue.metrics.as_ref().unwrap();
+        assert_eq!(metrics["stuck"], 1);
+        assert_eq!(metrics["blocked"], 0);
+        let _ = std::fs::remove_dir_all(tmp);
     }
 
     #[tokio::test]

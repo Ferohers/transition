@@ -1810,9 +1810,37 @@ function useModelCatalogVersion() {
     () => modelCatalog
   );
 }
+function useWorkspaceOpenCodeModels(provider, workspace) {
+  const [scoped, setScoped] = reactExports.useState(null);
+  reactExports.useEffect(() => {
+    if (provider !== "opencode" || !workspace || !window.cth?.isWeb) return;
+    let active = true;
+    let version = 0;
+    const load = () => {
+      const request = ++version;
+      void window.cth.modelCatalog(false, workspace).then(({ catalog }) => {
+        if (active && request === version) setScoped({ workspace, models: catalog?.providers?.opencode });
+      }).catch(() => {
+        if (active && request === version) setScoped({ workspace, models: null });
+      });
+    };
+    load();
+    window.addEventListener("focus", load);
+    window.addEventListener(MODEL_CATALOG_EVENT, load);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", load);
+      window.removeEventListener(MODEL_CATALOG_EVENT, load);
+    };
+  }, [provider, workspace]);
+  return provider === "opencode" && workspace && scoped?.workspace === workspace && scoped.models?.length
+    ? scoped.models
+    : modelsForProvider(provider);
+}
 if (typeof window !== "undefined") {
   void refreshModelCatalog();
   window.addEventListener("focus", () => { void refreshModelCatalog(); });
+  window.cth?.onConfigChanged?.(() => { void refreshModelCatalog(); });
 }
 const {
   OFFICE_PROVIDER_PRESETS,
@@ -13476,7 +13504,7 @@ function useHive(config2) {
         // fresh session. Without this the most important context on the floor —
         // the orchestrator's — was lost on every restart.
         resume: true,
-        hive: { id: GOD_ID$1, name: godName, provider: godProvider, cwd: config2.harnessHome, isGod: true, role: "orchestrator (god)" }
+        hive: { id: GOD_ID$1, name: godName, provider: godProvider, model: godModel ?? null, cwd: config2.harnessHome, isGod: true, role: "orchestrator (god)" }
       });
       if (cancelled && !res.ok) {
         godSpawning.current = false;
@@ -85685,6 +85713,7 @@ function AddAgentModal({ onClose, config: config2, onConfigChange }) {
   const [cwd, setCwd] = reactExports.useState(initialRepos[0] ?? "");
   const [repos, setRepos] = reactExports.useState(initialRepos);
   const [provider, setProvider] = reactExports.useState(pendingHire?.provider ?? initialProvider);
+  const workspaceModels = useWorkspaceOpenCodeModels(provider, cwd);
   const [model, setModel] = reactExports.useState(
     pendingHire ? pendingHire.model : initialModel
   );
@@ -86367,7 +86396,7 @@ function AddAgentModal({ onClose, config: config2, onConfigChange }) {
                     );
                   }) }) }),
                   preset.supportsModel && /* @__PURE__ */ jsxRuntimeExports.jsx(Row$2, { label: tr2("addAgent.model"), children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: (() => {
-                    const known2 = modelsForProvider(provider);
+                    const known2 = workspaceModels;
                     return model && !known2.some((m) => m.id === model) ? [...known2, { id: model, label: tr2("addAgent.fromHire", { model }) }] : known2;
                   })().map((m) => {
                     const active = (model ?? "") === (m.id ?? "");
@@ -92833,6 +92862,7 @@ function BossNameField({ initial: initial2, onSaved, autoFocus, hideSave, onDraf
 }
 function OrchestratorStep({ step: step2, theme: theme2, draft, onChange, engines, probing, onProbe, godName, onNamed, nameDraft, onNameDraft, error, onBack, onContinue }) {
   useModelCatalogVersion();
+  reactExports.useEffect(() => { void refreshModelCatalog(); }, []);
   const { t: t2 } = useTranslation();
   const [openedOn] = reactExports.useState(nameDraft?.trim() ? nameDraft : null);
   const [name2, setName] = reactExports.useState(openedOn ?? godName);
@@ -111617,11 +111647,12 @@ function EngineEditor({ agent, config: config2, office: office2 }) {
   const inOffice = OFFICE_WINDOW.inOffice || office2 !== void 0;
   const [officePick, setOfficePick] = reactExports.useState(null);
   const provider = officePick?.provider ?? inferAgentProvider(agent.command, agent.provider);
+  const workspaceModels = useWorkspaceOpenCodeModels(provider, inOffice ? null : agent.cwd);
   const shownModel = officePick ? officePick.model : agent.model;
   const preset = providerPreset(provider);
   const providerOptions = (inOffice ? OFFICE_PROVIDER_PRESETS : AGENT_PROVIDER_PRESETS).map((p) => ({ value: p.id, label: p.label }));
   const modelOptions = (() => {
-    const known2 = modelsForProvider(provider).map((m) => ({ value: m.id ?? "", label: m.label }));
+    const known2 = workspaceModels.map((m) => ({ value: m.id ?? "", label: m.label }));
     if (!known2.some((m) => m.value === (shownModel ?? ""))) {
       if (shownModel) known2.push({ value: shownModel, label: t2("pro.sheet.modelCurrent", { model: modelWord(provider, shownModel) ?? shownModel }) });
       else known2.unshift({ value: "", label: t2("pro.sheet.modelDefault") });
@@ -111699,7 +111730,7 @@ function EngineEditor({ agent, config: config2, office: office2 }) {
       isolate: false,
       // A twin never started here has no conversation on this laptop to resume.
       resume: !agent.neverStarted,
-      hive: { id: agent.id, name: agent.name, cwd, provider, isGod: agent.isGod, isAssistant: agent.isAssistant, role: roleForHiveSpawn(agent) }
+      hive: { id: agent.id, name: agent.name, cwd, provider, model: plan.model ?? null, isGod: agent.isGod, isAssistant: agent.isAssistant, role: roleForHiveSpawn(agent) }
     });
     if (!res.ok) throw new Error(res.error ?? "spawn failed");
     updateAgent(agent.id, {
@@ -111785,7 +111816,7 @@ function EngineEditor({ agent, config: config2, office: office2 }) {
         provider: nextProvider,
         cols,
         rows,
-        hive: { id: agent.id, name: agent.name, cwd: agent.cwd, provider: nextProvider, isGod: agent.isGod, isAssistant: agent.isAssistant, role: roleForHiveSpawn(agent) },
+        hive: { id: agent.id, name: agent.name, cwd: agent.cwd, provider: nextProvider, model: plan.model ?? null, isGod: agent.isGod, isAssistant: agent.isAssistant, role: roleForHiveSpawn(agent) },
         resume
       });
       if (!res.ok) throw new Error(res.error ?? "restart failed");
@@ -115203,7 +115234,7 @@ function ConfigTab({ agent, config: config2 }) {
         provider: nextProvider,
         cols,
         rows,
-        hive: { id: agent.id, name: agent.name, cwd: agent.cwd, provider: nextProvider, isGod: true, role: roleForHiveSpawn(agent) },
+        hive: { id: agent.id, name: agent.name, cwd: agent.cwd, provider: nextProvider, model: effectiveM ?? null, isGod: true, role: roleForHiveSpawn(agent) },
         resume
       });
       if (!res.ok) throw new Error(res.error ?? "restart failed");
@@ -130732,6 +130763,7 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
   const [folderNote, setFolderNote] = reactExports.useState();
   const [provider, setProvider] = reactExports.useState(pendingHire?.provider ?? initialProvider);
   const [model, setModel] = reactExports.useState(pendingHire ? pendingHire.model : initialModel);
+  const workspaceModels = useWorkspaceOpenCodeModels(provider, office2 || editOffice ? null : cwd);
   const [command2, setCommand] = reactExports.useState(
     pendingHire ? hireCommand(pendingHire) : edit && agent.command ? agent.command : buildSpawnCommand(config2, initialModel, initialProvider)
   );
@@ -130933,6 +130965,7 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
           provider,
           cwd,
           role: description.trim() || void 0,
+          model: model ?? null,
           capabilities: hireMeta?.capabilities
         }
       });
@@ -131100,7 +131133,7 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
   };
   const providerOptions = (OFFICE_WINDOW.inOffice || editOffice ? OFFICE_PROVIDER_PRESETS : AGENT_PROVIDER_PRESETS).map((p) => ({ value: p.id, label: p.label }));
   const modelOptions = (() => {
-    const known2 = modelsForProvider(provider).map((m) => ({ value: m.id ?? "", label: m.label }));
+    const known2 = workspaceModels.map((m) => ({ value: m.id ?? "", label: m.label }));
     if (hasOssQuickPicks(provider) && !(provider === "opencode" && hasLiveModelCatalog("opencode"))) {
       for (const p of OSS_LOCAL_PICKS) known2.push({ value: localSlugFor(provider, p.tag), label: t2("pro.sheet.ossLocal", { label: p.label, ram: p.minRam }) });
       for (const p of OSS_PROVIDER_PICKS) known2.push({ value: p.slug, label: t2("pro.sheet.ossKey", { label: p.label }) });
@@ -137550,7 +137583,11 @@ function AdvanceScreen() {
   const selectedTrace = reactExports.useMemo(() => traces.find((tr) => tr.traceId === st.selectedTraceId) ?? traces[0] ?? null, [traces, st.selectedTraceId]);
   const configAgent = reactExports.useMemo(() => agents.find((a) => a.id === st.selectedConfigAgentId) ?? agents[0] ?? null, [agents, st.selectedConfigAgentId]);
   const activeRecoveryAgent = reactExports.useMemo(() => agents.find((a) => a.id === recoveryAgentId) ?? agents.find((a) => !a.isGod) ?? agents[0] ?? null, [agents, recoveryAgentId]);
-  const recoveryModels = modelsForProviderAtVersion(providerOf(activeRecoveryAgent), runningAppVersion(), recoveryCatalog.providers).filter((m) => m.id);
+  const recoveryProvider = providerOf(activeRecoveryAgent);
+  const scopedRecoveryModels = useWorkspaceOpenCodeModels(recoveryProvider, activeRecoveryAgent?.cwd);
+  const recoveryModels = (recoveryProvider === "opencode"
+    ? scopedRecoveryModels
+    : modelsForProviderAtVersion(recoveryProvider, runningAppVersion(), recoveryCatalog.providers)).filter((m) => m.id);
   const recoveryModel = recoverySelection?.agentId === activeRecoveryAgent?.id && recoveryModels.some((m) => m.id === recoverySelection?.model)
     ? recoverySelection.model : "";
   const roleTemplates = Array.isArray(st.roleTemplates) ? st.roleTemplates : [];

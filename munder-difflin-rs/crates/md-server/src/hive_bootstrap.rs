@@ -390,14 +390,13 @@ pub fn prepare_agent_spawn(
         entry.insert("id".to_string(), Value::String(agent_id.to_string()));
         entry.insert("name".to_string(), Value::String(name.to_string()));
         entry.insert("provider".to_string(), Value::String(provider.to_string()));
-        let requested_model = model_from_spawn_args(&opts.args).or_else(|| {
-            opts.hive.as_ref()?.get("model")?.as_str()
-                .map(str::trim)
-                .filter(|model| !model.is_empty())
-                .map(ToString::to_string)
-        });
+        let requested_model = opts.hive.as_ref().and_then(|meta| meta.get("model"))
+            .filter(|value| value.is_null() || value.is_string())
+            .map(|value| value.as_str().map(str::trim).filter(|model| !model.is_empty())
+                .map_or(Value::Null, |model| Value::String(model.to_string())))
+            .or_else(|| model_from_spawn_args(&opts.args).map(Value::String));
         if let Some(model) = requested_model {
-            entry.insert("model".to_string(), Value::String(model));
+            entry.insert("model".to_string(), model);
         }
         entry.insert(
             "cwd".to_string(),
@@ -610,7 +609,38 @@ pub fn prepare_agent_spawn(
                     &agent_dir,
                     dirs::home_dir().as_deref(),
                 );
+                // A service-level database override must also reach headless wakes,
+                // which have no per-launch environment supplied by the frontend.
+                if let Some(db) = std::env::var("OPENCODE_DB").ok().filter(|db| !db.trim().is_empty())
+                    .or_else(|| {
+                        let data_home = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
+                        md_providers::isolation::opencode_user_db(dirs::home_dir().as_deref(), data_home.as_deref())
+                            .filter(|path| path.is_file())
+                            .map(|path| path.to_string_lossy().into_owned())
+                    })
+                {
+                    opts.env.entry("OPENCODE_DB".into()).or_insert(db);
+                }
+                let mut oc_plan = oc_plan;
+                // With no user database yet, let OpenCode initialize one under the Office data directory.
+                oc_plan.env_vars.retain(|(key, value)| key != "OPENCODE_DB" || Path::new(value).is_file());
                 md_providers::apply_isolation_plan(&oc_plan, &mut opts.env, &mut opts.args);
+                let managed_config = agent_dir.join(".opencode");
+                if !opts.env.contains_key("OPENCODE_CONFIG_DIR") {
+                    opts.env.insert(
+                        "OPENCODE_CONFIG_DIR".into(),
+                        managed_config.to_string_lossy().into_owned(),
+                    );
+                    let user_config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+                    if let Some(source) = md_providers::opencode_config::user_config_dir(
+                        dirs::home_dir().as_deref(), user_config.as_deref(),
+                    ) {
+                        md_providers::opencode_config::install_user_model_config(
+                            &source, &managed_config,
+                        ).map_err(|error| format!("Could not prepare OpenCode model settings: {error}"))?;
+                    }
+                }
+
                 let mut allowed_external_dirs = vec![
                     home.clone(),
                     hive_root.clone(),
@@ -644,12 +674,6 @@ pub fn prepare_agent_spawn(
                 {
                     opts.env
                         .insert("OPENCODE_CONFIG_CONTENT".to_string(), content);
-                }
-                if !opts.env.contains_key("OPENCODE_CONFIG_DIR") {
-                    opts.env.insert(
-                        "OPENCODE_CONFIG_DIR".to_string(),
-                        agent_dir.join(".opencode").to_string_lossy().into_owned(),
-                    );
                 }
                 if !opts.env.contains_key("OPENCODE_CLI_CONFIG_CONTENT") {
                     opts.env.insert(

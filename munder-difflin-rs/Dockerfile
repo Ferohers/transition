@@ -15,6 +15,14 @@ RUN npm install -g --no-audit --no-fund @opencode/cli-linux-x64-baseline@2.4.3 \
     && install -D /usr/local/lib/node_modules/@opencode/cli-linux-x64-baseline/bin/opencode /out/opencode \
     && /out/opencode --version
 
+FROM node:22-bookworm-slim AS web_build
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/tsconfig.json web/vite.config.ts web/vite.next.config.ts web/next.html ./
+COPY web/src ./src
+RUN npm run typecheck && npm run build
+
 FROM debian:bookworm-slim
 LABEL org.opencontainers.image.title="Duman Office"
 RUN apt-get update \
@@ -66,6 +74,7 @@ RUN useradd --uid 10001 --create-home --shell /bin/bash office \
 
 COPY --from=build /out/md-server /usr/local/bin/md-server
 COPY --chmod=a+rX web /opt/munder-difflin/web
+COPY --from=web_build --chmod=a+rX /web/dist-next /opt/munder-difflin/web/dist-next
 COPY --chmod=a+rX resources /opt/munder-difflin/resources
 
 ENV HOME=/home/office \

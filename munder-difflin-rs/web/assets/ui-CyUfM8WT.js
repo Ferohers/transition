@@ -7362,7 +7362,7 @@ function ProToastHost() {
       maxWidth: "min(640px, calc(100% - 24px))"
     }, children: [
       x.badge ? /* @__PURE__ */ jsxRuntimeExports.jsx(Chip, { tone: x.tone === "bad" ? "bad" : x.tone === "ok" ? "ok" : "warn", children: x.badge }) : dot[x.tone] && /* @__PURE__ */ jsxRuntimeExports.jsx("i", { "aria-hidden": true, style: { width: 7, height: 7, borderRadius: 7, background: dot[x.tone], flexShrink: 0 } }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: x.wrap ? { whiteSpace: "normal", maxWidth: 540, lineHeight: 1.45, padding: "2px 0", color: "var(--cth-ink-700)" } : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--cth-ink-700)" }, children: x.text }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, color: "var(--cth-ink-700)" }, children: x.text }),
       x.action && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => {
         x.action?.run();
         dismissToast(x.id);

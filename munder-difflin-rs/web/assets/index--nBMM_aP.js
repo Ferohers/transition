@@ -13722,8 +13722,8 @@ function useHive(config2) {
       const bestReset = reset || prev?.reset || "";
       seenQuota.set(key, { at: now2, reset: bestReset });
       proToast(
-        `${who}${bestReset ? ` — resets at ${bestReset}` : ""}. Send again after the reset, or open Ask me.`,
-        { tone: "bad", badge: "Out of free messages", dedupeKey: `quota:${key}`, ms: 7e3, wrap: true, action: { label: "Ask me", run: openAskMe } }
+        `${who}${bestReset ? ` · resets ${bestReset}` : " · quota reached"}`,
+        { tone: "bad", badge: "Out of free messages", dedupeKey: `quota:${key}`, ms: 7e3, action: { label: "Ask me", run: openAskMe } }
       );
     });
     const showLoginBlockers = (list) => {
@@ -13732,15 +13732,14 @@ function useHive(config2) {
       const first = waiting[0];
       const extra = waiting.length - 1;
       const summary = extra > 0
-        ? `${first.title || "Question waiting"} (+${extra} more)`
-        : `${first.title || "Waiting for you"}${first.detail ? ` — ${String(first.detail).slice(0, 120)}` : ""}`;
+        ? `${waiting.length} items waiting for your reply`
+        : String(first.title || "Question waiting for you");
       const isSignIn = waiting.every((b) => b.resolve?.type === "sign-in");
       proToast(summary, {
         tone: "warn",
         badge: isSignIn ? "Sign in" : "Ask me",
         dedupeKey: "login-blockers",
         ms: 8e3,
-        wrap: true,
         action: isSignIn
           ? { label: "Capabilities", run: () => proNavigate("capabilities") }
           : { label: "Ask me", run: openAskMe }
@@ -124013,6 +124012,14 @@ const GENERIC_PATHS = {
   key: "M8 15m-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0M10.8 12.2L20 3M17 6l2.5 2.5M14.5 8.5l2 2"
 };
 function Mark$1({ id, size }) {
+  if (id === "muse") return /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: size, height: size, viewBox: "0 0 100 100", fill: "none", "aria-hidden": true, focusable: "false", style: { display: "block" }, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M24.6257 16.1214C28.2365 16.1214 30.8187 18.9408 30.8187 23.3643C30.8185 27.7868 30.1055 31.7765 28.9225 40.2466C28.0743 46.1813 26.62 55.2418 26.0132 59.0088C27.1782 56.7815 29.9074 51.5757 30.3914 50.5982C36.1081 39.061 42.0657 28.7544 43.7826 26.0254C46.0594 22.382 48.062 20.9229 51.1597 20.9229C52.7685 20.923 54.6826 21.7357 55.6315 22.819C56.9178 24.2895 57.1859 26.6602 57.1411 29.244C57.0738 33.2073 56.5599 39.5264 55.8553 46.5698C55.5416 49.7057 54.9365 56.1066 54.5288 60.4004C58.1883 53.8532 64.9609 41.8109 67.6921 37.6058C70.0727 33.9402 72.466 31.5797 75.6836 31.5796C78.4595 31.5796 81.8809 33.5416 81.6772 38.7573C81.3774 46.4556 80.2673 63.2232 79.7607 70.7479C83.1662 65.7913 87.6377 58.4543 89.3148 55.6966C91.0104 52.908 92.75 50.6542 95.3898 50.5778C98.0987 50.4995 99.913 52.341 99.9959 55.1839C100.078 58.0277 98.3835 61.2256 96.1344 64.856C93.6937 68.7957 90.9621 73.0123 87.6383 76.9491C84.3148 80.8856 81.2604 83.8782 76.5991 83.8786C72.4243 83.8786 69.4869 81.1043 69.283 76.0254C69.1768 73.364 69.6804 67.6405 70.0602 63.1673C70.5 57.9875 71.0315 52.9861 71.403 49.6786C67.7337 56.3979 60.0101 70.4676 56.5348 75.9603C53.1343 81.3339 51.4774 83.2269 47.8882 83.2275C44.2977 83.2275 42.7226 80.6416 42.6717 76.7497C42.6142 72.5285 45.7852 47.1821 46.8587 38.737C45.1183 42.4616 40.839 51.6056 38.1551 57.0435C35.5587 62.3055 31.204 71.3978 28.0436 76.6357C25.7668 80.4094 23.2092 83.2273 19.4173 83.2275C15.6252 83.2275 13.4847 80.6784 13.4847 76.5788C13.4847 72.4794 14.6716 65.6492 15.9465 57.1777C16.5839 53.0781 17.3108 48.6133 18.1315 43.8761C18.7324 40.448 19.7764 34.4169 20.4183 30.7129C17.502 35.2539 12.2536 43.4278 10.6567 45.8903C8.88113 48.6291 7.28747 50.626 4.64681 50.6266C1.7329 50.6266 0.000532901 48.3522 0 45.7113C0 43.0703 1.34323 41.0344 3.52376 37.4512C6.32403 32.8465 11.3578 26.57 14.1154 23.2747C17.3656 19.3912 20.6139 16.1219 24.6257 16.1214Z", fill: "url(#md-muse-mark)" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("defs", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("linearGradient", { id: "md-muse-mark", x1: "133.245", y1: "109.046", x2: "24.9203", y2: "-12.5565", gradientUnits: "userSpaceOnUse", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("stop", { offset: "0.254808", stopColor: "#0082FB" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("stop", { offset: "0.697115", stopColor: "#0064E0" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("stop", { offset: "1", stopColor: "#0040DC" })
+    ] }) })
+  ] });
   if (id === "webhook") return /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "hook", size });
   if (id === "rest" || id === "key") {
     return /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -125985,7 +125992,7 @@ function Body({ config: config2, draft, framed, office: office2, inbound }) {
     const out = rows;
     const slackLine = sCode === "moved" ? movedTo ? t2("integrations.screen.line.slackMoved", { office: movedTo }) : t2("integrations.screen.line.slackMovedElsewhere") : sCode === "off" ? kindWord("in") : sCode === "needs" ? slack.stateText : sCode === "down" ? live2?.lastError || live2?.configError || slack.stateText : sCode === "starting" ? t2("integrations.screen.line.starting") : broughtIn(slackAnswerer);
     if (slackListed) out.push({ key: SLACK_ITEM, group: "chat", kind: "in", part: "preset", name: t2("integrations.hub.name.slackApp"), logo: "slack", line: slackLine, tone: SLACK_TONE[sCode], chip: t2(`integrations.screen.chip.slack.${sCode}`), attn: slackNeedsLook(sCode), place: sCode === "off" ? void 0 : live2?.answersIn ? "cloud" : "here" });
-    out.push({ key: MUSE_ASKME_ITEM, group: "webhooks", kind: "use", part: "preset", name: "Muse AI (Ask me)", logo: "webhook", line: "Outbound only · sends Ask me questions to your phone", tone: config2?.askMeWebhook?.enabled ? "ok" : "off", chip: config2?.askMeWebhook?.enabled ? "on" : "off", attn: false });
+    out.push({ key: MUSE_ASKME_ITEM, group: "webhooks", kind: "use", part: "preset", name: "Muse AI (Ask me)", logo: "muse", line: "Read-only GET feed · Muse reads your Ask me box", tone: config2?.askMeFeed?.enabled ? "ok" : "off", chip: config2?.askMeFeed?.enabled ? "on" : "off", attn: false });
     if (slackElsewhere) out.push({ key: SLACK_ITEM, group: "chat", kind: "in", part: "preset", name: t2("integrations.screen.greyed.slack.name"), logo: "slack", line: t2("integrations.slack.answersIn.rowLine"), tone: "off", chip: "", attn: false });
     for (const w2 of view2 === "mac" ? inbound?.hooks ?? [] : []) {
       const s = sourceOf(w2);
@@ -126625,116 +126632,96 @@ function providerShownInCloud(draft, b, cloud) {
   if (!providerKeysInCloudReady() || !cloud.inCloud) return false;
   return draft.hasTask(providerCloudTaskId(b.id)) ? !cloud.inCloud.has(b.envVar) : cloud.inCloud.has(b.envVar);
 }
-function MuseAskMePane({ onChanged }) {
+function MuseAskMePane(p) {
   const [enabled, setEnabled] = reactExports.useState(false);
-  const [url, setUrl] = reactExports.useState("");
-  const [secret, setSecret] = reactExports.useState("");
-  const [hasSecret, setHasSecret] = reactExports.useState(false);
-  const [showSecret, setShowSecret] = reactExports.useState(false);
-  const [status, setStatus] = reactExports.useState(null);
+  const [hasToken, setHasToken] = reactExports.useState(false);
+  const [freshToken, setFreshToken] = reactExports.useState("");
+  const [showToken, setShowToken] = reactExports.useState(false);
+  const [feedPath, setFeedPath] = reactExports.useState("/api/v1/ask-me/feed");
+  const [origin, setOrigin] = reactExports.useState(null);
   const [busy, setBusy] = reactExports.useState(false);
-  const [testing, setTesting] = reactExports.useState(false);
   reactExports.useEffect(() => {
     let alive = true;
-    fetch("/api/v1/diagnostics/ask-me-webhook", { cache: "no-store" })
+    fetch("/api/v1/diagnostics/ask-me-feed", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
         if (!alive || !d?.ok) return;
         setEnabled(!!d.enabled);
-        setUrl(d.url || "");
-        setHasSecret(!!d.hasSecret);
-        setStatus(d.status || null);
+        setHasToken(!!d.hasToken);
+        if (d.feedPath) setFeedPath(d.feedPath);
+        setOrigin(d.origin || null);
       })
       .catch(() => {});
     return () => { alive = false; };
   }, []);
-  const genSecret = () => {
-    const bytes = new Uint8Array(24);
-    crypto.getRandomValues(bytes);
-    const s = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-    setSecret(s);
-    setHasSecret(true);
-    setShowSecret(true);
-  };
-  const save = async () => {
+  const feedUrl = `${origin || window.location.origin}${feedPath}`;
+  const save = async (nextEnabled, regenerate = false) => {
     setBusy(true);
     try {
-      const r = await fetch("/api/v1/diagnostics/ask-me-webhook", {
+      const r = await fetch("/api/v1/diagnostics/ask-me-feed", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ enabled, url: url.trim(), ...(secret ? { secret } : {}) })
+        body: JSON.stringify({ enabled: nextEnabled, regenerate })
       });
       const d = await r.json();
       if (!d?.ok) {
-        proToast(d?.error || "Could not save Muse AI webhook.", { tone: "bad" });
+        proToast(d?.error || "Could not save Muse AI Ask me feed.", { tone: "bad" });
       } else {
-        setHasSecret(!!d.hasSecret);
-        setSecret("");
-        proToast("Muse AI Ask me webhook saved.", { tone: "ok" });
-        onChanged?.();
+        setEnabled(!!d.enabled);
+        setHasToken(!!d.hasToken);
+        if (d.token) {
+          setFreshToken(d.token);
+          setShowToken(false);
+        }
+        proToast(regenerate ? "New read-only token generated — old token revoked." : d.enabled ? "Muse AI Ask me feed enabled." : "Muse AI Ask me feed disabled.", { tone: "ok" });
+        p.onChanged?.();
       }
     } catch {
-      proToast("Could not save Muse AI webhook.", { tone: "bad" });
+      proToast("Could not save Muse AI Ask me feed.", { tone: "bad" });
     } finally {
       setBusy(false);
     }
   };
-  const sendTest = async () => {
-    setTesting(true);
-    try {
-      const r = await fetch("/api/v1/diagnostics/ask-me-webhook/test", { method: "POST" });
-      const d = await r.json();
-      if (d?.ok) proToast(`Test Ask me card sent (HTTP ${d.status}).`, { tone: "ok" });
-      else proToast(d?.error || "Test delivery failed.", { tone: "bad", wrap: true });
-    } catch {
-      proToast("Test delivery failed.", { tone: "bad" });
-    } finally {
-      setTesting(false);
-    }
+  const copy = (label, text) => {
+    void navigator.clipboard?.writeText(text);
+    proToast(`${label} copied.`, { tone: "ok" });
   };
-  const inputStyle = { width: "100%", boxSizing: "border-box", padding: "8px 10px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", color: "var(--cth-ink-900)", fontFamily: "var(--cth-font-mono)", fontSize: 12.5 };
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: 20, maxWidth: 560, display: "flex", flexDirection: "column", gap: 16 }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 4 }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6 }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "muted", children: "Webhook" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "ok", children: "outbound only" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: enabled ? "ok" : "outline", children: enabled ? "on" : "off" })
+  const labelStyle = { fontSize: 11, fontWeight: 600, letterSpacing: ".06em", textTransform: "uppercase", color: "var(--cth-ink-500)" };
+  const maskedToken = freshToken ? showToken ? freshToken : "••••••••••••••••••••••••" : hasToken ? "••••••••••••••••••••••••" : "";
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(
+    PaneFrame,
+    {
+      ...p,
+      meta: "Read-only GET · Muse reads only your Ask me box",
+      control: /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, { on: enabled, disabled: busy, onChange: (v2) => void save(v2, false), label: "Enable Muse AI Ask me feed" }),
+      setup: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 16 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { style: labelStyle, children: "Endpoint" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", readOnly: true, value: feedUrl, style: TOKEN_INPUT }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => copy("Endpoint URL", feedUrl), children: "Copy" }) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: QUIET_LINE, children: "Strictly GET-only. Muse cannot write tasks, approve tools, or access any other route." })
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { style: { margin: 0, fontSize: 18, fontWeight: 600, color: "var(--cth-ink-900)" }, children: "Muse AI — Ask me" })
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { style: labelStyle, children: "Token" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", readOnly: true, value: maskedToken, placeholder: "Turn on the feed to generate a token", style: TOKEN_INPUT }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !freshToken, onClick: () => setShowToken((v2) => !v2), children: showToken ? "Hide" : "Show" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !freshToken, onClick: () => copy("Token", freshToken), children: "Copy" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: busy, onClick: () => void save(true, true), children: "Regenerate" })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { style: QUIET_LINE, children: ["Send as ", /* @__PURE__ */ jsxRuntimeExports.jsx("code", { children: "Authorization: Bearer <token>" }), ". Regenerate to revoke at once."] })
+        ] })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12.5, cursor: "pointer", color: "var(--cth-ink-700)" }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: enabled, onChange: (e) => setEnabled(e.target.checked) }),
-        enabled ? "Enabled" : "Disabled"
-      ] })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, fontSize: 12.5, lineHeight: 1.5, color: "var(--cth-ink-700)" }, children: "Pushes only a simple Ask me card (question, agent, task, and app link) to your Muse AI / phone webhook. Strictly one-way and read-only — Muse AI never gets inbound access to the office." }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("label", { style: { fontSize: 11, fontWeight: 600, letterSpacing: ".06em", color: "var(--cth-ink-500)" }, children: "WEBHOOK URL" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "url", value: url, onChange: (e) => setUrl(e.target.value), placeholder: "https://…", style: inputStyle })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("label", { style: { fontSize: 11, fontWeight: 600, letterSpacing: ".06em", color: "var(--cth-ink-500)" }, children: "SECRET (x-md-webhook-secret)" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: showSecret ? "text" : "password", value: secret, onChange: (e) => setSecret(e.target.value), placeholder: hasSecret ? "Saved (leave blank to keep)" : "Optional shared secret", style: inputStyle }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => setShowSecret((v) => !v), children: showSecret ? "Hide" : "Show" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !secret, onClick: () => { void navigator.clipboard?.writeText(secret); proToast("Secret copied.", { tone: "ok" }); }, children: "Copy" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: genSecret, children: "Generate" })
-      ] })
-    ] }),
-    status && (status.lastSentAt || status.lastError) && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: status.lastError ? "var(--cth-status-blocked)" : "var(--cth-ink-500)" }, children: status.lastError ? `Last error: ${status.lastError}` : `Last sent HTTP ${status.lastStatus ?? 200}` }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", size: "sm", disabled: busy, onClick: () => void save(), children: busy ? "Saving…" : "Save" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: testing || !url.trim(), onClick: () => void sendTest(), children: testing ? "Sending…" : "Send test" })
-    ] })
-  ] });
+      activityKey: null
+    }
+  );
 }
 function Pane(p) {
   const ref = itemRef(p.itemKey);
   if (!ref) return null;
   switch (ref.kind) {
     case "museAskMe":
-      return /* @__PURE__ */ jsxRuntimeExports.jsx(MuseAskMePane, { onChanged: p.onChanged });
+      return /* @__PURE__ */ jsxRuntimeExports.jsx(MuseAskMePane, { ...p });
     case "slack":
       return /* @__PURE__ */ jsxRuntimeExports.jsx(SlackPane, { ...p });
     case "webhook":
@@ -139819,8 +139806,8 @@ const HOME_CSS = `
 [data-home-top-inset]{min-height:3px;flex:none}
 .cth-home{position:relative}
 .cth-home .home-limit-board{position:absolute;z-index:58;left:calc(var(--fb-x,5%) + 12px);top:calc(var(--fb-y,16px) + 12px);display:grid;gap:2px;margin:0;padding:4px 6px;list-style:none;background:#302e29;color:#ffe2a1;font:600 11px/1.25 var(--cth-font-mono);white-space:nowrap;pointer-events:none}
-.cth-home .home-limit-board[data-floor-map="true"]{--em:clamp(4px,calc(var(--fb-w,700px) * .0056),8px);left:calc(var(--fb-x,5%) + var(--fb-w,700px) * .193);top:calc(var(--fb-y,16px) + var(--fb-h,420px) * .452);display:flex;align-items:flex-start;gap:calc(var(--em) * .45);padding:0;background:none;font-size:var(--em);line-height:1;text-align:center}
-.cth-home .home-limit-board[data-floor-map="true"] li{position:relative;display:grid;grid-template-rows:auto auto;place-content:center;gap:.15em;box-sizing:border-box;width:4.1em;height:4.6em;padding:.95em .18em .2em;color:#3b2a1c;box-shadow:.12em .18em 0 rgba(40,30,20,.32);transform:rotate(-2deg)}
+.cth-home .home-limit-board[data-floor-map="true"]{--em:clamp(5px,calc(var(--fb-w,700px) * .0068),9.5px);left:calc(var(--fb-x,5%) + var(--fb-w,700px) * .221 - 2.3em);top:calc(var(--fb-y,16px) + var(--fb-h,420px) * .448);display:flex;align-items:flex-start;gap:max(.4em,calc(var(--fb-w,700px) * .062 - 4.6em));padding:0;background:none;font-size:var(--em);line-height:1;text-align:center}
+.cth-home .home-limit-board[data-floor-map="true"] li{position:relative;display:grid;grid-template-rows:auto auto;place-content:center;gap:.16em;box-sizing:border-box;width:4.6em;height:4.9em;padding:.95em .2em .2em;color:#3b2a1c;box-shadow:.12em .18em 0 rgba(40,30,20,.32);transform:rotate(-2deg)}
 .cth-home .home-limit-board[data-floor-map="true"] li::before{content:"";position:absolute;top:.22em;left:50%;transform:translateX(-50%);width:.58em;height:.58em;border-radius:50%;background:#c0392b;box-shadow:inset .12em .12em 0 rgba(255,255,255,.45),0 .12em 0 rgba(35,20,10,.4)}
 .cth-home .home-limit-board[data-floor-map="true"] li+li{transform:rotate(1.5deg)}
 .cth-home .home-limit-board[data-floor-map="true"] li+li::before{background:#2f6f9f}

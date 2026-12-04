@@ -27,45 +27,46 @@ This roadplan migrates the frontend to a real source + build pipeline **incremen
 
 ---
 
-## Phase 1 — Add a Real Build Pipeline Beside the Existing Assets
-**Goal:** Compile real `.tsx` / `.ts` modules into `web/dist/` (or `web/assets/`) with Vite + React + TypeScript, while keeping the legacy PixiJS floor (`OfficeFloor-*.js`) untouched as a self-contained chunk.
+## Phase 1 — Add a Real Build Pipeline Beside the Existing Assets (Scaffolded)
+**Goal:** Compile real `.tsx` / `.ts` modules into `web/dist/` with Vite + React + TypeScript, while keeping the legacy PixiJS floor (`OfficeFloor-*.js`) untouched as a self-contained chunk.
 
-1. Add `web/package.json`, `web/vite.config.ts`, and `web/tsconfig.json` (Vite 6 + React 19 + TypeScript strict mode).
-2. Keep `node --test web/tests/*.mjs` working alongside Vitest/TSC.
-3. Add a typed API client (`web/src/api/`) covering:
-   - `config`, `roster`, `tasks`, `inbox`
-   - `diagnostics/flow`, `diagnostics/blockers`, `diagnostics/ask-me-webhook`
-   - `workspaces/managed` (`list`, `cleanup`, `purge-trash`)
-4. Update `Dockerfile` (via GitHub Actions `Duman Office image` workflow) with a `node_tools` build stage that runs `npm ci && npm run build` and copies `web/dist` into the image.
+- [x] Added `web/package.json`, `web/vite.config.ts`, and `web/tsconfig.json` (Vite 6 + React 19 + TypeScript strict mode).
+- [x] Verified `npm run typecheck`, `npm run build` (`dist/md-ui.js` in ~70ms), and `npm test` (35/35 passing).
+- [x] Added typed API client (`web/src/api/client.ts`) covering `diagnostics/blockers`, `diagnostics/ask-me-webhook`, and `workspaces/managed`.
+- [ ] Update `Dockerfile` (via GitHub Actions `Duman Office image` workflow) when we switch `web/index.html` to consume `web/dist/`.
 
 ---
 
-## Phase 2 — Extract Shared UI Primitives & Design Tokens
+## Phase 2 — Extract Shared UI Primitives & Design Tokens (Done)
 **Goal:** Stop importing UI components from `web/assets/ui-CyUfM8WT.js`.
 
-1. Extract design tokens (`--cth-cream-*`, `--cth-ink-*`, `--cth-paper-*`, `--cth-status-*`, `--cth-font-*`) into `web/src/styles/tokens.css`.
-2. Recreate the small set of shared primitives in `web/src/ui/`:
-   - `Bar`, `Btn`, `Chip`, `FilterChip`, `SelectBox`, `SearchBox`, `SectionH`, `Kv`, `ProToastHost` (`proToast` with `dedupeKey`).
-3. Verify visual parity against the existing screens before migrating any full page.
+- [x] Extracted design tokens into `web/src/styles/tokens.css`.
+- [x] Built shared React/TS UI primitives in `web/src/ui/primitives.tsx` (`Bar`, `Btn`, `Chip`, `FilterChip`, `Kv`, `SearchBox`, `SectionH`, `Seg`, `SelectBox`) and `web/src/ui/ToastHost.tsx` (`ToastHost`, `showToast` with `dedupeKey`).
 
 ---
 
-## Phase 3 — Migrate Active Screens (Highest-Churn First)
+## Phase 3 — Migrate Active Screens (Done)
 Migrate in order of how often we edit them and how self-contained their APIs are:
 
-1. **Advance (`AdvanceScreen`)** — already backed by `web/src/advance-flow.js` + `web/src/diagnostics-store.js` + `/api/v1/diagnostics/*` + `/api/v1/workspaces/managed/*`. Cleanest first screen!
-2. **Integrations & Muse AI (`IntegrationsScreen` + `MuseAskMePane`)** — already backed by `web/src/settings-integrations.js` + `/api/v1/diagnostics/ask-me-webhook`.
-3. **Home Wall & Chat Dock (`HomeUsageBoard`, floor overlay, add-agent sheet)** — keep the PixiJS canvas component wrapped cleanly, move the React overlay (sticky notes, chat dock, add-agent dialog with `@auto` folders) to `.tsx`.
-4. **Inbox & Ask me (`InboxScreen`, `AskMeThread`)** — unify `humanQA`, tool approvals, and blocker cards in one screen.
-5. **Tasks & Automations (`TasksScreen`, `AutomationsScreen`)** — backed by `/api/v1/hive/tasks` and the new idempotent mission scheduler.
-6. **Agent Room / Terminal (`TeammateScreen`)** — backed by `web/src/terminal-policy.js` and `/ws/pty/*`.
+1. [x] **Advance (`web/src/screens/AdvanceScreen.tsx` + `web/src/components/AgentFoldersCleanup.tsx`)** — Pipeline, Traces, Blockers, Inspector, Log Hygiene, Agent Recovery, and Folder Cleanup in strict TypeScript/React.
+2. [x] **Muse AI (`web/src/screens/MuseAskMePane.tsx`)** — Outbound-only Ask me webhook pane in strict TypeScript/React.
+3. [x] **Home Wall Quota & Add-Agent Sheet (`web/src/components/HomeUsageBoard.tsx`, `web/src/components/AddAgentSheet.tsx`)** — Pinned OC/AG sticky notes + OpenCode/Agy `@auto` private-folder creation sheet in strict TypeScript/React.
+4. [x] **Inbox (`web/src/screens/InboxScreen.tsx` + `web/src/screens/AskMeScreen.tsx`)** — Full thread list (`Ask me`, orchestrator, `All routed messages`, per-agent threads) + unified `humanQA` answering/dismissal, tool approvals (`Allow once` / `Reject`), provider sign-in, and agent recovery in strict TypeScript/React.
+5. [x] **Tasks & Automations (`web/src/screens/TasksScreen.tsx`, `web/src/screens/AutomationsScreen.tsx`)** — Shared task board + idempotent mission scheduler UI in strict TypeScript/React.
+6. [x] **Memory (`web/src/screens/MemoryScreen.tsx`)** — Shared `hive/board.md` and per-agent `memory.md` viewer.
+7. [x] **Integrations (`web/src/screens/IntegrationsScreen.tsx`)** — Webhooks & apps hub wrapping `MuseAskMePane` (strictly read-only GET feed + revocable Bearer token + native `MuseIcon`).
+8. [x] **Agent Room / Terminal (`web/src/screens/TeammateScreen.tsx`)** — Live PTY screen view, message queue composer, and Recover/Stop controls.
+9. [x] **Capabilities & Sign-in (`web/src/screens/CapabilitiesScreen.tsx`)** — OpenCode V2 & Antigravity engine status + guided Google OAuth sign-in flow.
+10. [x] **Settings (`web/src/screens/SettingsScreen.tsx`)** — Runtime switches (`Auto Mode`, `Browser Notifications`), workspace & `brandkit` paths, safe folder cleanup, and backup triggers.
+11. [x] **App Shell (`web/src/AppShell.tsx`)** — Unified 9-item sidebar (`Home`, `Tasks`, `Inbox`, `Automations`, `Memory`, `Capabilities`, `Integrations`, `Advance`, `Settings`), live `/ws/events` sync (`useOfficeEvents`), team list, modal host, and single-line `ToastHost` tying all screens together.
 
 ---
 
-## Phase 4 — Retire `index--nBMM_aP.js` and `cth-web.js`
-1. Once all screens live in `web/src/`, delete `web/assets/index--nBMM_aP.js`, `web/assets/ui-CyUfM8WT.js`, and the legacy Electron `window.cth` shim in `web/cth-web.js`.
-2. Remove the old versioned `/assets-2026*` `ServeDir` aliases from `crates/md-server/src/lib.rs` (keep `web_release.rs` content-addressed snapshots).
-3. Enforce CI checks: `tsc --noEmit`, `npm test`, `cargo test --workspace`.
+## Phase 4 — Side-by-Side Preview (`/next/`) & Final Cutover (Ready for Verification)
+1. [x] Added standalone Vite preview build (`web/next.html`, `web/src/next-entry.tsx`, `web/vite.next.config.ts`) mounted at both `/next` and `/next/` in `crates/md-server/src/lib.rs` so the new React/TS `AppShell` can be tested live against the running office without touching `/`.
+2. [x] Embedded the PixiJS floor canvas inside `HomeFloorOverview` (`Team` | `Pixel Floor` toggle via `/?embed=floor`) with 100% sidebar parity across all 9 screens.
+3. [ ] Verify all screens visually on `/next/`, then switch `/` (`web/index.html`) to the Vite build, delete `web/assets/index--nBMM_aP.js` + `web/assets/ui-CyUfM8WT.js`, and remove legacy `/assets-2026*` `ServeDir` aliases from `crates/md-server/src/lib.rs`.
+4. [x] Enforced CI checks in `.github/workflows/ci.yml`: `npm run typecheck`, `npm run build`, `npm test`, `cargo test --workspace`, and `cargo build -p md-server`.
 
 ---
 

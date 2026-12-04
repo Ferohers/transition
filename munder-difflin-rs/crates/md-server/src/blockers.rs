@@ -9,6 +9,7 @@ use crate::{routes_hive::now_ms, state::AppState};
 use axum::{
     Json, Router,
     extract::{Query, State},
+    http::{HeaderMap, StatusCode, header},
     routing::{get, post},
 };
 use md_core::domain::AgentFsmState;
@@ -463,9 +464,154 @@ async fn test_ask_me_webhook(State(state): State<AppState>) -> Json<Value> {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Strictly read-only pull feed for Muse AI (`GET /api/v1/ask-me/feed`)
+// Muse calls this endpoint with a dedicated Bearer token; zero write surface.
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Default)]
+struct AskMeFeedConfig {
+    enabled: bool,
+    token: String,
+}
+
+fn read_feed_config(state: &AppState) -> AskMeFeedConfig {
+    let mut store = state.config.lock();
+    let cfg = store.read();
+    let Some(obj) = cfg.extra.get("askMeFeed").and_then(Value::as_object) else {
+        return AskMeFeedConfig::default();
+    };
+    AskMeFeedConfig {
+        enabled: obj.get("enabled").and_then(Value::as_bool).unwrap_or(false),
+        token: obj.get("token").and_then(Value::as_str).unwrap_or("").to_string(),
+    }
+}
+
+fn ct_eq(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    if ab.len() != bb.len() || ab.is_empty() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in ab.iter().zip(bb.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn extract_feed_token(headers: &HeaderMap) -> Option<&str> {
+    if let Some(auth) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok())
+        && let Some(tok) = auth.strip_prefix("Bearer ").or_else(|| auth.strip_prefix("bearer "))
+    {
+        return Some(tok.trim());
+    }
+    headers
+        .get("x-md-askme-token")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+}
+
+fn new_feed_token() -> String {
+    format!(
+        "md_askme_{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    )
+}
+
+async fn get_ask_me_feed_public(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<([(header::HeaderName, &'static str); 1], Json<Value>), StatusCode> {
+    let cfg = read_feed_config(&state);
+    if !cfg.enabled || cfg.token.is_empty() {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    let provided = extract_feed_token(&headers).unwrap_or("");
+    if !ct_eq(provided, &cfg.token) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let body = tokio::task::spawn_blocking(move || {
+        let (blockers, independent) = collect(&state);
+        let open_url = std::env::var("MD_TRUSTED_ORIGIN")
+            .ok()
+            .map(|s| s.trim().trim_end_matches('/').to_string())
+            .filter(|s| !s.is_empty());
+        let ts = now_ms();
+        let items: Vec<Value> = blockers
+            .iter()
+            .map(|b| ask_me_payload(b, open_url.as_deref(), ts))
+            .collect();
+        json!({
+            "ok": true,
+            "readOnly": true,
+            "checkedAt": ts,
+            "count": items.len(),
+            "independentWorking": independent,
+            "items": items,
+        })
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(body)))
+}
+
+async fn get_ask_me_feed_settings(State(state): State<AppState>) -> Json<Value> {
+    let cfg = read_feed_config(&state);
+    let origin = std::env::var("MD_TRUSTED_ORIGIN")
+        .ok()
+        .map(|s| s.trim().trim_end_matches('/').to_string())
+        .filter(|s| !s.is_empty());
+    Json(json!({
+        "ok": true,
+        "enabled": cfg.enabled,
+        "hasToken": !cfg.token.is_empty(),
+        "feedPath": "/api/v1/ask-me/feed",
+        "origin": origin,
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveAskMeFeedReq {
+    enabled: bool,
+    #[serde(default)]
+    regenerate: bool,
+}
+
+async fn save_ask_me_feed_settings(
+    State(state): State<AppState>,
+    Json(req): Json<SaveAskMeFeedReq>,
+) -> Json<Value> {
+    let prev = read_feed_config(&state);
+    let generated = req.regenerate || (req.enabled && prev.token.is_empty());
+    let token = if generated { new_feed_token() } else { prev.token };
+    match state.config.lock().update(json!({
+        "askMeFeed": {
+            "enabled": req.enabled,
+            "token": token,
+        }
+    })) {
+        Ok(_) => Json(json!({
+            "ok": true,
+            "enabled": req.enabled,
+            "hasToken": !token.is_empty(),
+            "feedPath": "/api/v1/ask-me/feed",
+            "token": if generated { Value::String(token) } else { Value::Null },
+        })),
+        Err(e) => Json(json!({ "ok": false, "error": e.to_string() })),
+    }
+}
+
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/diagnostics/blockers", get(get_blockers))
+        .route("/api/v1/ask-me/feed", get(get_ask_me_feed_public))
+        .route(
+            "/api/v1/diagnostics/ask-me-feed",
+            get(get_ask_me_feed_settings).post(save_ask_me_feed_settings),
+        )
         .route(
             "/api/v1/diagnostics/ask-me-webhook",
             get(get_ask_me_webhook).post(save_ask_me_webhook),

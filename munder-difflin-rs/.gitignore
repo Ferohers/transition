@@ -1,5 +1,8 @@
 /target/
 /deployment/office-home/
+/web/node_modules/
+/web/dist/
+/web/dist-next/
 **/*.rs.bk
 *.db
 *.db-wal

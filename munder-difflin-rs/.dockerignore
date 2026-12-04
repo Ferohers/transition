@@ -5,6 +5,9 @@
 !crates/**
 !web/
 !web/**
+web/node_modules
+web/dist
+web/dist-next
 !resources/
 !resources/**
 **/.DS_Store

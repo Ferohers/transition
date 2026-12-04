@@ -76,7 +76,7 @@ pub(super) async fn origin_guard(
     let path = req.uri().path();
     // External webhook/share endpoints use their own secret/password auth.
     let is_share = path.starts_with("/share/");
-    let skip_origin = path.starts_with("/webhooks/") || is_share;
+    let skip_origin = path.starts_with("/webhooks/") || path == "/api/v1/ask-me/feed" || is_share;
 
     let host = req
         .headers()

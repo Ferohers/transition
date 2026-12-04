@@ -11,6 +11,11 @@ const serverSeededPtys = new Set();
 let usageLimitsRequest = null;
 
 scrubWakeSpamQueues();
+try {
+  if (typeof document !== 'undefined' && typeof window !== 'undefined' && new URLSearchParams(window.location.search || '').get('embed') === 'floor') {
+    document.documentElement.dataset.embed = 'floor';
+  }
+} catch {}
 
   const wsClient = createWsClient({
     onEventMessage: (channel, payload) => {
@@ -155,6 +160,82 @@ scrubWakeSpamQueues();
       }
     } catch {}
     return fallback;
+  }
+
+  const agentNames = new Map();
+  const backupPausedIds = new Set();
+  let agentNamesRefresh = null;
+  const rosterLookFields = ['character', 'accent', 'appearanceByTheme'];
+  const rosterDurableFields = ['cwd', 'model', 'provider'];
+  let rosterLooks = null;
+  let rosterDurable = null;
+  let rosterWriteSeq = 0;
+  let savedRosterSeq = 0;
+
+  function agentFieldValues(snapshot, fields) {
+    const map = new Map();
+    for (const list of [snapshot?.agents, snapshot?.archived, snapshot?.restorable]) {
+      if (!Array.isArray(list)) continue;
+      for (const agent of list) {
+        if (typeof agent?.id === 'string') {
+          map.set(agent.id, fields.map((field) => JSON.stringify(agent[field])));
+        }
+      }
+    }
+    return map;
+  }
+
+  function diffFieldChanges(nextMap, beforeMap, fields) {
+    return Object.fromEntries(Array.from(nextMap, ([id, parts]) => {
+      const before = beforeMap?.get(id);
+      return [id, fields.filter((_, index) => parts[index] !== before?.[index])];
+    }).filter(([, changed]) => changed.length));
+  }
+
+  function recordAgentEntry(entry) {
+    if (!entry || typeof entry !== 'object') return;
+    const rawId = typeof entry.id === 'string' && entry.id.trim() ? entry.id.trim() : '';
+    const name = typeof entry.name === 'string' && entry.name.trim() ? entry.name.trim() : '';
+    if (rawId && name) agentNames.set(rawId, name);
+  }
+
+  function recordAgentSnapshot(snap) {
+    if (!snap || typeof snap !== 'object') return;
+    for (const key of ['agents', 'active', 'archived', 'restorable']) {
+      const val = snap[key];
+      if (Array.isArray(val)) {
+        for (const entry of val) recordAgentEntry(entry);
+      } else if (val && typeof val === 'object') {
+        for (const [id, entry] of Object.entries(val)) {
+          if (entry && typeof entry === 'object') {
+            recordAgentEntry({ id, ...entry });
+          }
+        }
+      }
+    }
+  }
+
+  function refreshAgentNames() {
+    if (agentNamesRefresh) return agentNamesRefresh;
+    agentNamesRefresh = Promise.all([
+      startupSnapshots.get('roster').then(recordAgentSnapshot).catch(() => {}),
+      req('/api/v1/hive/registry').then(recordAgentSnapshot).catch(() => {}),
+    ]).finally(() => {
+      agentNamesRefresh = null;
+    });
+    return agentNamesRefresh;
+  }
+
+  async function resolveAgentName(id, explicitName) {
+    if (typeof explicitName === 'string' && explicitName.trim()) return explicitName.trim();
+    if (typeof id !== 'string' || !id.trim()) return null;
+    const trimmed = id.trim();
+    const cached = agentNames.get(trimmed);
+    if (cached) return cached;
+    await refreshAgentNames();
+    const refreshed = agentNames.get(trimmed);
+    if (refreshed) return refreshed;
+    return trimmed === 'god' ? 'Orchestrator' : trimmed;
   }
 
   const notifications = createNotificationController({ resolveAgentName, backupPausedIds });

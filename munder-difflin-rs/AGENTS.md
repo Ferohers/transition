@@ -20,6 +20,7 @@ This repository currently supports only two office engines: OpenCode V2 (`openco
 3. **[docs/architecture/INVARIANTS.md](./docs/architecture/INVARIANTS.md)** — Hard invariants that must never be violated.
 4. **[docs/architecture/RUNBOOK.md](./docs/architecture/RUNBOOK.md)** — Symptom → root component → diagnostic & fix guide.
 5. **[docs/providers/PROVIDER_FACTS.md](./docs/providers/PROVIDER_FACTS.md)** — Verified CLI flags, env vars, hook schemas, MCP schemas, and storage paths (**zero guessing** about CLIs).
+6. **[docs/architecture/DESIGN_LANGUAGE.md](./docs/architecture/DESIGN_LANGUAGE.md)** — Canonical warm-paper UI palette, native controls (`PaneFrame`, `Switch`, `Btn`, `Chip`), single-line toast rule, and floor overlay proportions.
 
 ---
 

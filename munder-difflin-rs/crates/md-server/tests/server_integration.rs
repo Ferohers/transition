@@ -6416,6 +6416,82 @@ async fn human_blockers_are_listed_without_a_browser_and_clear_when_answered() {
     assert_eq!(read_cfg["hasSecret"], true);
     assert!(read_cfg.get("secret").is_none());
 
+    // Strictly read-only Muse AI pull feed: 404 when off, 401 on bad token, 200 on Bearer, 405 on POST.
+    let off_res = app
+        .clone()
+        .oneshot(Request::builder().uri("/api/v1/ask-me/feed").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(off_res.status(), StatusCode::NOT_FOUND);
+
+    let enable_feed = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/diagnostics/ask-me-feed")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"enabled":true}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let feed_cfg: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(enable_feed.into_body(), usize::MAX).await.unwrap(),
+    )
+    .unwrap();
+    assert_eq!(feed_cfg["ok"], true);
+    let token = feed_cfg["token"].as_str().unwrap().to_string();
+    assert!(token.starts_with("md_askme_"));
+
+    let unauth = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/ask-me/feed")
+                .header("Authorization", "Bearer wrong")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+    let post_denied = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/ask-me/feed")
+                .header("Authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(post_denied.status(), StatusCode::METHOD_NOT_ALLOWED);
+
+    write(tasks(None));
+    let feed_ok = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/ask-me/feed")
+                .header("Authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(feed_ok.status(), StatusCode::OK);
+    let feed_json: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(feed_ok.into_body(), usize::MAX).await.unwrap(),
+    )
+    .unwrap();
+    assert_eq!(feed_json["readOnly"], true);
+    assert_eq!(feed_json["count"], 1);
+    assert_eq!(feed_json["items"][0]["taskId"], "t-blocked");
+
     state.pty.kill_all();
     std::fs::remove_dir_all(&dir).ok();
 }

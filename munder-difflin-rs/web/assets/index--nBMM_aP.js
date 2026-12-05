@@ -20665,7 +20665,6 @@ async function answerOpenQuestion(task, text2, chosen) {
   if (!body2) return "failed";
   const result = await saveAnswer(task, open2, body2, chosen);
   if (!result.ok) return result.error === "gone" ? "gone" : "failed";
-  await sendAnswerNotice(task, open2, body2, chosen);
   return "sent";
 }
 async function sendAnswerNotice(task, open2, text2, chosen) {
@@ -113310,6 +113309,30 @@ function OfficeConfigTab({ agent }) {
               children: mins === 0 ? "Off" : `${mins}m`
             }, mins);
           }) })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, paddingTop: 10, borderTop: "1px solid var(--cth-ink-100)" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minWidth: 0 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, color: "var(--cth-ink-900)", fontWeight: 500 }, children: "Max concurrent per provider" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$3, { children: "Queue extra wakes when this many agents already share an upstream provider stream." })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "inline-flex", gap: 4 }, children: [0, 2, 3, 4].map((lim) => {
+            const active = (Number(config2?.maxConcurrentPerProvider) || 0) === lim;
+            return /* @__PURE__ */ jsxRuntimeExports.jsx("button", {
+              type: "button",
+              onClick: () => put({ maxConcurrentPerProvider: lim }),
+              style: {
+                padding: "4px 8px",
+                borderRadius: 7,
+                fontSize: 11.5,
+                fontWeight: active ? 600 : 500,
+                cursor: "pointer",
+                border: active ? "1px solid var(--cth-ink-900)" : "1px solid var(--cth-ink-200)",
+                background: active ? "var(--cth-ink-900)" : "var(--cth-bg-50)",
+                color: active ? "#fff" : "var(--cth-ink-700)"
+              },
+              children: lim === 0 ? "Off" : String(lim)
+            }, lim);
+          }) })
         ] })
       ] })
     ] }),
@@ -115618,6 +115641,32 @@ function ConfigTab({ agent, config: config2 }) {
               children: mins === 0 ? "Off" : `${mins}m`
             }, mins);
           }) })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, paddingTop: 10, borderTop: "1px solid var(--cth-ink-100)" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minWidth: 0 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, color: "var(--cth-ink-900)", fontWeight: 500 }, children: "Max concurrent per provider" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$3, { children: "Queue extra wakes when this many agents already share an upstream provider stream." })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "inline-flex", gap: 4 }, children: [0, 2, 3, 4].map((lim) => {
+            const active = (Number(config2?.maxConcurrentPerProvider) || 0) === lim;
+            return /* @__PURE__ */ jsxRuntimeExports.jsx("button", {
+              type: "button",
+              onClick: () => {
+                void window.cth.updateConfig({ maxConcurrentPerProvider: lim }).then(ok).catch(bad);
+              },
+              style: {
+                padding: "4px 8px",
+                borderRadius: 7,
+                fontSize: 11.5,
+                fontWeight: active ? 600 : 500,
+                cursor: "pointer",
+                border: active ? "1px solid var(--cth-ink-900)" : "1px solid var(--cth-ink-200)",
+                background: active ? "var(--cth-ink-900)" : "var(--cth-bg-50)",
+                color: active ? "#fff" : "var(--cth-ink-700)"
+              },
+              children: lim === 0 ? "Off" : String(lim)
+            }, lim);
+          }) })
         ] })
       ] })
     ] }),
@@ -116259,7 +116308,7 @@ function useWorkerHistory() {
   }, [office2]);
   return rows;
 }
-function TempsScreen({ section }) {
+function TempsScreen({ section, onOpen }) {
   const { t: t2, i18n } = useTranslation();
   const office2 = useScreenOffice();
   const ownGod = useStore((s) => s.agents.find((a) => a.isGod)?.name);
@@ -116299,7 +116348,7 @@ function TempsScreen({ section }) {
     /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { style: { display: "flex", flexDirection: "column", gap: 8 }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.temps.running") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, fontSize: 12, color: "var(--cth-ink-500)" }, children: t2("pro.temps.runningBlurb", { godName }) }),
-      live2.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { padding: "14px 16px", border: "1px solid var(--cth-ink-300)", borderRadius: 10, fontSize: 12.5, color: "var(--cth-ink-500)", background: "var(--cth-cream-100)" }, children: t2("pro.temps.noneRunning") }) : live2.map((w2) => /* @__PURE__ */ jsxRuntimeExports.jsx(LiveRow, { w: w2, stopping: !!stopping[w2.workerId], onStop: () => stop2(w2.workerId) }, w2.workerId))
+      live2.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { padding: "14px 16px", border: "1px solid var(--cth-ink-300)", borderRadius: 10, fontSize: 12.5, color: "var(--cth-ink-500)", background: "var(--cth-cream-100)" }, children: t2("pro.temps.noneRunning") }) : live2.map((w2) => /* @__PURE__ */ jsxRuntimeExports.jsx(LiveRow, { w: w2, stopping: !!stopping[w2.workerId], onStop: () => stop2(w2.workerId), onOpen: onOpen ? () => onOpen(w2.workerId) : void 0 }, w2.workerId))
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { style: { display: "flex", flexDirection: "column", gap: 8 }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { right: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11, color: "var(--cth-ink-500)" }, children: t2("pro.temps.count", { n: rows.length }) }), children: t2("pro.temps.history") }),
@@ -116416,10 +116465,11 @@ function fmtWhenShort(at2, locale) {
   if (d.toDateString() === now2.toDateString()) return d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
   return d.toLocaleDateString(locale, { day: "numeric", month: "short" });
 }
-function LiveRow({ w: w2, stopping, onStop }) {
+function LiveRow({ w: w2, stopping, onStop, onOpen }) {
   const { t: t2 } = useTranslation();
   const [expanded, setExpanded] = reactExports.useState(false);
   const releasing = w2.releasing || stopping;
+  const idle = !releasing && (w2.status === "idle" || (w2.status !== "working" && w2.idleMs !== null && w2.idleMs >= 15e3));
   const pct = w2.tokenCap ? Math.min(100, Math.round(w2.tokensUsed / w2.tokenCap * 100)) : null;
   const kit = useKitOn();
   const web = kit && w2.idleMs !== null && w2.idleMs >= IDLE_WEB_MS;
@@ -116427,8 +116477,8 @@ function LiveRow({ w: w2, stopping, onStop }) {
     web && /* @__PURE__ */ jsxRuntimeExports.jsx(IdleWeb, {}),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { minWidth: 0, flex: 1, display: "flex", flexDirection: "column", gap: 4 }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontWeight: 600, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: w2.name }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: releasing ? "muted" : "ok", children: releasing ? t2("pro.temps.stopping") : t2("pro.temps.working") }),
+        onOpen ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: onOpen, title: "Open temp profile (Inbox, Tasks, Terminal, History)", style: { fontWeight: 600, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", border: 0, background: "none", padding: 0, color: "var(--cth-ink-900)", cursor: "pointer", textDecoration: "underline", textDecorationColor: "var(--cth-ink-300)", textUnderlineOffset: 3, textAlign: "left" }, children: w2.name }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontWeight: 600, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: w2.name }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: releasing || idle ? "muted" : "ok", children: releasing ? t2("pro.temps.stopping") : idle ? "Idle" : t2("pro.temps.working") }),
         w2.hasSlack && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "outline", children: "Slack" })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexWrap: "wrap", gap: "2px 14px", fontFamily: "var(--cth-font-mono)", fontSize: 11, color: "var(--cth-ink-700)" }, children: [
@@ -116449,7 +116499,10 @@ function LiveRow({ w: w2, stopping, onStop }) {
       ] }),
       expanded && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { borderTop: "1px solid var(--cth-ink-100)", paddingTop: 10, marginTop: 2 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(TempConversation, { firstPrompt: w2.job, running: true }) })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "danger", onClick: onStop, disabled: releasing, children: releasing ? t2("pro.temps.stopping") : t2("pro.temps.stop") })
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }, children: [
+      onOpen && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", onClick: onOpen, children: "Open" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "danger", onClick: onStop, disabled: releasing, children: releasing ? t2("pro.temps.stopping") : t2("pro.temps.stop") })
+    ] })
   ] });
 }
 function HistoryDetails({ row: row2, onClose }) {
@@ -144896,7 +144949,7 @@ function ProShell({
       case "advance":
         return /* @__PURE__ */ jsxRuntimeExports.jsx(AdvanceScreen, {});
       case "temps":
-        return /* @__PURE__ */ jsxRuntimeExports.jsx(TempsScreen, {});
+        return /* @__PURE__ */ jsxRuntimeExports.jsx(TempsScreen, { onOpen: (id) => go(`agent:${id}`) });
       case "profile":
         return /* @__PURE__ */ jsxRuntimeExports.jsx(ProfileScreen, {});
       case "settings":

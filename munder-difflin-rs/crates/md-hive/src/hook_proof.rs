@@ -251,6 +251,14 @@ impl HookProofRecord {
         start > 0 && start > stop && now_ms.saturating_sub(fresh_ref) < max_stale_ms
     }
 
+    pub fn open_turn_agents(&self, now_ms: u64, max_stale_ms: u64) -> Vec<String> {
+        self.by_agent
+            .keys()
+            .filter(|id| self.turn_open(id, now_ms, max_stale_ms))
+            .cloned()
+            .collect()
+    }
+
     pub fn forget(&mut self, agent_id: &str) {
         self.by_agent.remove(agent_id);
     }

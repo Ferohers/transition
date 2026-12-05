@@ -99,6 +99,34 @@ fn pty_spawn_sync(state: &AppState, mut opts: SpawnOptions) -> SpawnResult {
     let role = hive_meta
         .and_then(|m| m.get("role").and_then(|v| v.as_str()))
         .map(ToString::to_string);
+    // Inherit default worker model (falling back to godModel on same provider) if none was supplied.
+    if !is_god {
+        let has_model = opts
+            .hive
+            .as_ref()
+            .and_then(|v| v.get("model"))
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.trim().is_empty());
+        if !has_model {
+            let cfg = state.config.lock().read();
+            let god_provider = cfg
+                .extra
+                .get("godProvider")
+                .and_then(|v| v.as_str())
+                .unwrap_or("opencode");
+            if let Some(inherited) =
+                crate::worker_lifecycle::default_worker_model(&cfg, provider == god_provider)
+            {
+                let inherited = inherited.to_string();
+                let hive_obj = opts
+                    .hive
+                    .get_or_insert_with(|| serde_json::json!({}));
+                if let Some(map) = hive_obj.as_object_mut() {
+                    map.insert("model".to_string(), serde_json::Value::String(inherited));
+                }
+            }
+        }
+    }
 
     // An empty or `@auto` folder means "give this agent its own private folder".
     let was_auto = md_hive::workspace::is_auto_cwd(&opts.cwd);

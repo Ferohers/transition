@@ -160,6 +160,75 @@ fn delivery_is_stuck(attempts: i64, reason: Option<&str>) -> bool {
         )
 }
 
+fn effective_provider_key(state: &AppState, agent_id: &str) -> String {
+    let model = state
+        .hooks
+        .model_by_id
+        .lock()
+        .get(agent_id)
+        .cloned()
+        .or_else(|| {
+            state
+                .workers
+                .lock()
+                .iter()
+                .find(|w| w.worker_id == agent_id)
+                .and_then(|w| w.model.clone())
+        })
+        .or_else(|| {
+            state
+                .hive
+                .lock()
+                .registry()
+                .get("agents")
+                .and_then(|a| a.get(agent_id))
+                .and_then(|e| e.get("model"))
+                .and_then(|v| v.as_str())
+                .map(ToString::to_string)
+        })
+        .unwrap_or_default();
+    if let Some((prefix, _)) = model.trim().split_once('/') {
+        let p = prefix.trim().to_ascii_lowercase();
+        if !p.is_empty() {
+            return p;
+        }
+    }
+    state
+        .resolve_agent_provider(None, agent_id)
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase()
+}
+
+fn provider_concurrency_full(state: &AppState, agent_id: &str, kind: QueueItemKind) -> bool {
+    if matches!(kind, QueueItemKind::Seed | QueueItemKind::Control) {
+        return false;
+    }
+    let limit = state
+        .config
+        .lock()
+        .read()
+        .extra
+        .get("maxConcurrentPerProvider")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as usize;
+    if limit == 0 {
+        return false;
+    }
+    let my_key = effective_provider_key(state, agent_id);
+    if my_key.is_empty() {
+        return false;
+    }
+    let now = now_ms();
+    let open = state.hooks.proof.lock().open_turn_agents(now, 180_000);
+    let active_same = open
+        .iter()
+        .filter(|other| other.as_str() != agent_id)
+        .filter(|other| effective_provider_key(state, other) == my_key)
+        .count();
+    active_same >= limit
+}
+
 fn blocks_item_delivery(state: &AppState, agent_id: &str, kind: QueueItemKind) -> bool {
     let ctl = state.control.lock().snapshot(agent_id);
     if ctl.halted {
@@ -184,6 +253,9 @@ fn blocks_item_delivery(state: &AppState, agent_id: &str, kind: QueueItemKind) -
             .lock()
             .blocks_maintenance_or_wake(agent_id)
     {
+        return true;
+    }
+    if provider_concurrency_full(state, agent_id, kind) {
         return true;
     }
     false
@@ -762,6 +834,53 @@ mod tests {
         assert_eq!(items.len(), 2);
         assert!(items.iter().any(|i| i.text == "First message"));
         assert!(items.iter().any(|i| i.text == "Second message"));
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn provider_concurrency_limit_holds_same_provider_turns_only() {
+        let root = std::env::temp_dir().join(format!("md-conc-limit-{}", now_ms()));
+        std::fs::create_dir_all(&root).unwrap();
+        let state = AppState::test_in(&root);
+        state
+            .config
+            .lock()
+            .update(serde_json::json!({
+                "harnessHome": root,
+                "maxConcurrentPerProvider": 2
+            }))
+            .unwrap();
+
+        {
+            let mut models = state.hooks.model_by_id.lock();
+            models.insert("a1".into(), "evren/glm-5.3".into());
+            models.insert("a2".into(), "evren/deepseek-v4.1".into());
+            models.insert("a3".into(), "evren/glm-5.3".into());
+            models.insert("other".into(), "anthropic/claude-sonnet-4".into());
+        }
+        let now = now_ms();
+        {
+            let mut proof = state.hooks.proof.lock();
+            proof.note(Some("a1"), "UserPromptSubmit", None, None, None, now);
+            proof.note(Some("a2"), "UserPromptSubmit", None, None, None, now);
+        }
+
+        // Two evren agents are already active -> a3 is held for InboxWake/Human,
+        // but Seed/Control still pass and a different provider ("anthropic") passes.
+        assert!(blocks_item_delivery(&state, "a3", QueueItemKind::InboxWake));
+        assert!(blocks_item_delivery(&state, "a3", QueueItemKind::Human));
+        assert!(!blocks_item_delivery(&state, "a3", QueueItemKind::Control));
+        assert!(!blocks_item_delivery(&state, "a3", QueueItemKind::Seed));
+        assert!(!blocks_item_delivery(&state, "other", QueueItemKind::InboxWake));
+
+        // Once a2 finishes its turn, a3 is unblocked.
+        state
+            .hooks
+            .proof
+            .lock()
+            .note(Some("a2"), "Stop", None, None, None, now + 1);
+        assert!(!blocks_item_delivery(&state, "a3", QueueItemKind::InboxWake));
 
         std::fs::remove_dir_all(&root).ok();
     }

@@ -158,6 +158,26 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         .find(|t| t.get("id").and_then(Value::as_str) == Some(task_id.as_str()))
         .cloned();
 
+    let resolved_order_id = req
+        .order_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .or_else(|| {
+            state
+                .db
+                .lock()
+                .list_orders(5)
+                .ok()
+                .and_then(|orders| {
+                    orders
+                        .into_iter()
+                        .find(|o| o.status != "done")
+                        .map(|o| o.id)
+                })
+        });
+
     let mut candidate = existing
         .clone()
         .unwrap_or_else(|| json!({ "id": task_id, "humanQA": [] }));
@@ -165,8 +185,8 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         obj.insert("title".to_string(), Value::String(title.clone()));
         obj.insert("assignee".to_string(), Value::String(to.clone()));
         obj.insert("status".to_string(), Value::String("doing".to_string()));
-        if let Some(oid) = req.order_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            obj.insert("orderId".to_string(), Value::String(oid.to_string()));
+        if let Some(ref oid) = resolved_order_id {
+            obj.insert("orderId".to_string(), Value::String(oid.clone()));
         }
         if let Some(cwd) = req.cwd.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             obj.insert("cwd".to_string(), Value::String(cwd.to_string()));

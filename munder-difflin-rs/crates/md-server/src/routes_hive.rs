@@ -816,6 +816,8 @@ async fn workers_list(State(state): State<AppState>) -> Json<Value> {
             .and_then(|v| v.as_u64())
             .unwrap_or(4)
     };
+    state.sync_hive_home();
+    let reg = state.hive.lock().registry();
     let live_records = state.workers.lock().clone();
     let live_ids: std::collections::HashSet<String> =
         live_records.iter().map(|w| w.worker_id.clone()).collect();
@@ -840,12 +842,30 @@ async fn workers_list(State(state): State<AppState>) -> Json<Value> {
                         .cloned()
                 })
                 .unwrap_or_default();
+            let turn_open = state.hooks.proof.lock().turn_open(&w.worker_id, now, 180_000);
+            let reg_status = reg
+                .get("agents")
+                .and_then(|a| a.get(&w.worker_id))
+                .and_then(|e| e.get("status"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let live_status = if w.releasing {
+                "releasing"
+            } else if turn_open {
+                "working"
+            } else if reg_status == "idle" || idle_ms.is_some_and(|m| m >= 15_000) {
+                "idle"
+            } else {
+                "working"
+            };
             serde_json::json!({
                 "workerId": w.worker_id,
                 "ptyId": w.pty_id,
                 "name": w.name,
                 "job": w.job,
+                "provider": w.provider,
                 "model": eff_model,
+                "status": live_status,
                 "cwd": w.cwd,
                 "baseBranch": w.base_branch,
                 "ageMs": now.saturating_sub(w.started_at),
@@ -860,8 +880,6 @@ async fn workers_list(State(state): State<AppState>) -> Json<Value> {
         })
         .collect();
 
-    state.sync_hive_home();
-    let reg = state.hive.lock().registry();
     let mut preserved: Vec<Value> = state
         .preserved_worktrees
         .lock()

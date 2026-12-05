@@ -230,10 +230,10 @@ async fn generate(
     );
     stdin.write_all(prompt.as_bytes()).await?;
     drop(stdin);
-    anyhow::ensure!(
-        child.wait().await?.success(),
-        "Codex exited before returning a theme"
-    );
+    let status = tokio::time::timeout(std::time::Duration::from_secs(180), child.wait())
+        .await
+        .map_err(|_| anyhow::anyhow!("Theme generator timed out after 180s"))??;
+    anyhow::ensure!(status.success(), "Codex exited before returning a theme");
     let mut encoded = Vec::new();
     tokio::fs::File::open(reply)
         .await?

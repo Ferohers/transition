@@ -46,7 +46,7 @@ pub fn observed_skill_load(
     let session_id = payload["conversationId"]
         .as_str()
         .filter(|id| is_safe_id(id))?;
-    if payload["error"].as_str()? != "" {
+    if !payload["error"].as_str()?.is_empty() {
         return None;
     }
     let (skill_id, tool_use_id) = match payload["hookEventName"].as_str()? {

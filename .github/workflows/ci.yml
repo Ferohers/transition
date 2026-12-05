@@ -16,6 +16,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: node --check cth-web.js && node --check assets/index--nBMM_aP.js
       - run: node --test tests/*.mjs
 
   rust:
@@ -26,8 +27,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: munder-difflin-rs
-      - run: cargo test --workspace
-      - run: cargo build -p md-server
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo build -p md-server --locked

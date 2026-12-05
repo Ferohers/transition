@@ -762,11 +762,24 @@ fn scan(state: &AppState) -> Result<()> {
     Ok(())
 }
 
-pub fn spawn_poller(state: AppState) {
+pub(crate) fn spawn_poller_until(
+    state: AppState,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
+) {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(1));
         loop {
-            interval.tick().await;
+            tokio::select! {
+                _ = interval.tick() => {}
+                Ok(()) = shutdown.changed() => {
+                    if *shutdown.borrow() {
+                        break;
+                    }
+                }
+            }
+            if *shutdown.borrow() {
+                break;
+            }
             let Ok(guard) = state.maintenance.clone().try_read_owned() else {
                 continue;
             };

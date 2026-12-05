@@ -40,22 +40,13 @@ fn backups_dir(dir: &FsPath) -> PathBuf {
 }
 
 #[cfg(unix)]
-fn set_mode_600(path: &FsPath) {
+fn set_unix_mode(path: &FsPath, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
-    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode));
 }
 
 #[cfg(not(unix))]
-fn set_mode_600(_path: &FsPath) {}
-
-#[cfg(unix)]
-fn set_mode_700(path: &FsPath) {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
-}
-
-#[cfg(not(unix))]
-fn set_mode_700(_path: &FsPath) {}
+fn set_unix_mode(_path: &FsPath, _mode: u32) {}
 
 fn mask_secret(raw: &str) -> String {
     let trimmed = raw.trim();
@@ -93,9 +84,17 @@ fn read_config_object(dir: &FsPath) -> Result<(PathBuf, Map<String, Value>, bool
         return Ok((path, fresh, false));
     }
     let raw = fs::read_to_string(&path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
-    let parsed: Map<String, Value> = serde_json::from_str(&raw)
+    let parsed: Map<String, Value> = json5::from_str(&raw)
         .map_err(|e| format!("Could not parse {}: {e}", path.display()))?;
     Ok((path, parsed, true))
+}
+
+fn is_valid_backup_filename(name: &str) -> bool {
+    name.starts_with("opencode-")
+        && (name.ends_with(".json") || name.ends_with(".jsonc"))
+        && !name.contains('/')
+        && !name.contains('\\')
+        && !name.contains("..")
 }
 
 fn create_backup_file(dir: &FsPath) -> Result<Option<String>, String> {
@@ -105,12 +104,17 @@ fn create_backup_file(dir: &FsPath) -> Result<Option<String>, String> {
     }
     let bdir = backups_dir(dir);
     fs::create_dir_all(&bdir).map_err(|e| format!("Could not create backup directory: {e}"))?;
-    set_mode_700(&bdir);
+    set_unix_mode(&bdir, 0o700);
     let ts = md_core::time::now_ms();
-    let name = format!("opencode-{ts}.json");
+    let ext = src
+        .extension()
+        .and_then(|s| s.to_str())
+        .filter(|e| matches!(*e, "json" | "jsonc"))
+        .unwrap_or("json");
+    let name = format!("opencode-{ts}.{ext}");
     let dst = bdir.join(&name);
     fs::copy(&src, &dst).map_err(|e| format!("Could not write backup: {e}"))?;
-    set_mode_600(&dst);
+    set_unix_mode(&dst, 0o600);
 
     // Keep only the 20 most recent backups to avoid unbounded growth.
     if let Ok(entries) = fs::read_dir(&bdir) {
@@ -131,17 +135,14 @@ fn create_backup_file(dir: &FsPath) -> Result<Option<String>, String> {
 
 fn write_config_safely(dir: &FsPath, config: &Map<String, Value>) -> Result<Option<String>, String> {
     fs::create_dir_all(dir).map_err(|e| format!("Could not create OpenCode config dir: {e}"))?;
-    set_mode_700(dir);
+    set_unix_mode(dir, 0o700);
     let backup_name = create_backup_file(dir)?;
-    let target = dir.join("opencode.json");
+    let target = config_file_path(dir);
     let serialized = serde_json::to_string_pretty(&Value::Object(config.clone()))
         .map_err(|e| format!("Could not serialize OpenCode config: {e}"))?;
-    // Validate round-trip before touching disk.
-    let _: Map<String, Value> = serde_json::from_str(&serialized)
-        .map_err(|e| format!("Refused to write invalid JSON: {e}"))?;
     md_core::repo_fs::atomic_write_string(&target, &(serialized + "\n"))
         .map_err(|e| format!("Could not save {}: {e}", target.display()))?;
-    set_mode_600(&target);
+    set_unix_mode(&target, 0o600);
     Ok(backup_name)
 }
 
@@ -159,7 +160,7 @@ fn list_backups(dir: &FsPath) -> Vec<Value> {
         let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
             continue;
         };
-        if !name.starts_with("opencode-") || !name.ends_with(".json") {
+        if !is_valid_backup_filename(name) {
             continue;
         }
         let meta = entry.metadata().ok();
@@ -178,7 +179,7 @@ fn list_backups(dir: &FsPath) -> Vec<Value> {
             }),
         ));
     }
-    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    rows.sort_by_key(|a| std::cmp::Reverse(a.0));
     rows.into_iter().map(|(_, v)| v).collect()
 }
 
@@ -393,6 +394,25 @@ fn build_overview(
     })
 }
 
+async fn run_opencode_dir(
+    fallback_err: &'static str,
+    op: impl FnOnce(&FsPath) -> Result<Value, String> + Send + 'static,
+) -> Json<Value> {
+    Json(
+        tokio::task::spawn_blocking(move || {
+            let Some(dir) = opencode_config_dir() else {
+                return json!({ "ok": false, "error": "Could not resolve OpenCode config directory." });
+            };
+            match op(&dir) {
+                Ok(v) => v,
+                Err(e) => json!({ "ok": false, "error": e }),
+            }
+        })
+        .await
+        .unwrap_or_else(|_| json!({ "ok": false, "error": fallback_err })),
+    )
+}
+
 async fn get_overview(State(state): State<AppState>) -> Json<Value> {
     let caps = state.provider_registry.capabilities("opencode");
     let installed = caps.detected_version.is_some();
@@ -405,16 +425,10 @@ async fn get_overview(State(state): State<AppState>) -> Json<Value> {
         .filter(|m| m.kind == "custom")
         .map(|m| m.key_ref)
         .collect();
-    Json(
-        tokio::task::spawn_blocking(move || {
-            let Some(dir) = opencode_config_dir() else {
-                return json!({ "ok": false, "error": "Could not resolve OpenCode config directory." });
-            };
-            build_overview(&dir, installed, version, available_secrets)
-        })
-        .await
-        .unwrap_or_else(|_| json!({ "ok": false, "error": "Could not inspect OpenCode config." })),
-    )
+    run_opencode_dir("Could not inspect OpenCode config.", move |dir| {
+        Ok(build_overview(dir, installed, version, available_secrets))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -520,19 +534,7 @@ fn upsert_provider_in_dir(dir: &FsPath, req: UpsertProviderReq) -> Result<Value,
 }
 
 async fn upsert_provider(Json(req): Json<UpsertProviderReq>) -> Json<Value> {
-    Json(
-        tokio::task::spawn_blocking(move || {
-            let Some(dir) = opencode_config_dir() else {
-                return json!({ "ok": false, "error": "Could not resolve OpenCode config directory." });
-            };
-            match upsert_provider_in_dir(&dir, req) {
-                Ok(v) => v,
-                Err(e) => json!({ "ok": false, "error": e }),
-            }
-        })
-        .await
-        .unwrap_or_else(|_| json!({ "ok": false, "error": "Could not save provider." })),
-    )
+    run_opencode_dir("Could not save provider.", move |dir| upsert_provider_in_dir(dir, req)).await
 }
 
 fn remove_provider_in_dir(dir: &FsPath, id: &str) -> Result<Value, String> {
@@ -553,19 +555,7 @@ fn remove_provider_in_dir(dir: &FsPath, id: &str) -> Result<Value, String> {
 }
 
 async fn delete_provider(Path(id): Path<String>) -> Json<Value> {
-    Json(
-        tokio::task::spawn_blocking(move || {
-            let Some(dir) = opencode_config_dir() else {
-                return json!({ "ok": false, "error": "Could not resolve OpenCode config directory." });
-            };
-            match remove_provider_in_dir(&dir, &id) {
-                Ok(v) => v,
-                Err(e) => json!({ "ok": false, "error": e }),
-            }
-        })
-        .await
-        .unwrap_or_else(|_| json!({ "ok": false, "error": "Could not remove provider." })),
-    )
+    run_opencode_dir("Could not remove provider.", move |dir| remove_provider_in_dir(dir, &id)).await
 }
 
 #[derive(Deserialize)]
@@ -609,36 +599,18 @@ fn save_api_key_in_dir(dir: &FsPath, id: &str, api_key: &str) -> Result<Value, S
 }
 
 async fn save_provider_key(Path(id): Path<String>, Json(req): Json<SaveApiKeyReq>) -> Json<Value> {
-    Json(
-        tokio::task::spawn_blocking(move || {
-            let Some(dir) = opencode_config_dir() else {
-                return json!({ "ok": false, "error": "Could not resolve OpenCode config directory." });
-            };
-            match save_api_key_in_dir(&dir, &id, &req.api_key) {
-                Ok(v) => v,
-                Err(e) => json!({ "ok": false, "error": e }),
-            }
-        })
-        .await
-        .unwrap_or_else(|_| json!({ "ok": false, "error": "Could not update API key." })),
-    )
+    run_opencode_dir("Could not update API key.", move |dir| {
+        save_api_key_in_dir(dir, &id, &req.api_key)
+    })
+    .await
 }
 
 async fn create_manual_backup() -> Json<Value> {
-    Json(
-        tokio::task::spawn_blocking(|| {
-            let Some(dir) = opencode_config_dir() else {
-                return json!({ "ok": false, "error": "Could not resolve OpenCode config directory." });
-            };
-            match create_backup_file(&dir) {
-                Ok(Some(name)) => json!({ "ok": true, "backup": name }),
-                Ok(None) => json!({ "ok": false, "error": "No opencode.json file exists yet to back up." }),
-                Err(e) => json!({ "ok": false, "error": e }),
-            }
-        })
-        .await
-        .unwrap_or_else(|_| json!({ "ok": false, "error": "Could not create backup." })),
-    )
+    run_opencode_dir("Could not create backup.", |dir| match create_backup_file(dir)? {
+        Some(name) => Ok(json!({ "ok": true, "backup": name })),
+        None => Err("No opencode.json file exists yet to back up.".into()),
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -647,12 +619,7 @@ struct RestoreReq {
 }
 
 fn restore_backup_in_dir(dir: &FsPath, name: &str) -> Result<Value, String> {
-    if !name.starts_with("opencode-")
-        || !name.ends_with(".json")
-        || name.contains('/')
-        || name.contains('\\')
-        || name.contains("..")
-    {
+    if !is_valid_backup_filename(name) {
         return Err("Invalid backup filename.".into());
     }
     let src = backups_dir(dir).join(name);
@@ -661,7 +628,7 @@ fn restore_backup_in_dir(dir: &FsPath, name: &str) -> Result<Value, String> {
     }
     let raw = fs::read_to_string(&src).map_err(|e| format!("Could not read backup: {e}"))?;
     let parsed: Map<String, Value> =
-        serde_json::from_str(&raw).map_err(|e| format!("Backup is not valid JSON: {e}"))?;
+        json5::from_str(&raw).map_err(|e| format!("Backup is not valid JSON/JSONC: {e}"))?;
     let safety_backup = write_config_safely(dir, &parsed)?;
     Ok(json!({
         "ok": true,
@@ -671,19 +638,10 @@ fn restore_backup_in_dir(dir: &FsPath, name: &str) -> Result<Value, String> {
 }
 
 async fn restore_backup(Json(req): Json<RestoreReq>) -> Json<Value> {
-    Json(
-        tokio::task::spawn_blocking(move || {
-            let Some(dir) = opencode_config_dir() else {
-                return json!({ "ok": false, "error": "Could not resolve OpenCode config directory." });
-            };
-            match restore_backup_in_dir(&dir, req.name.trim()) {
-                Ok(v) => v,
-                Err(e) => json!({ "ok": false, "error": e }),
-            }
-        })
-        .await
-        .unwrap_or_else(|_| json!({ "ok": false, "error": "Could not restore backup." })),
-    )
+    run_opencode_dir("Could not restore backup.", move |dir| {
+        restore_backup_in_dir(dir, req.name.trim())
+    })
+    .await
 }
 
 pub(crate) fn router() -> Router<AppState> {
@@ -760,6 +718,104 @@ mod tests {
         // Restoring the first backup succeeds and keeps valid JSON.
         let restored = restore_backup_in_dir(dir, &backup_name).unwrap();
         assert_eq!(restored["ok"], true);
+        let _ = fs::remove_dir_all(&dir_buf);
+    }
+
+    #[test]
+    fn opencode_jsonc_with_comments_and_trailing_commas_loads_and_backs_up_cleanly() {
+        let dir_buf = std::env::temp_dir().join(format!("md-opencode-jsonc-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir_buf).unwrap();
+        let dir = dir_buf.as_path();
+        let raw_jsonc = r#"{
+            // User comment that must not break OpenCode Settings
+            "$schema": "https://opencode.ai/config.json",
+            "model": "evren/glm-5.3",
+            "providers": {
+                "evren": {
+                    "name": "EVREN",
+                    "settings": { "apiKey": "{env:EVREN_KEY}", },
+                },
+            },
+        }"#;
+        fs::write(dir.join("opencode.jsonc"), raw_jsonc).unwrap();
+
+        let ov = build_overview(dir, true, Some("2.4.3".into()), vec!["EVREN_KEY".into()]);
+        assert!(ov["parseError"].is_null(), "jsonc comments must parse cleanly");
+        assert_eq!(ov["providers"][0]["apiKeyHint"], "{env:EVREN_KEY}");
+
+        let saved = save_api_key_in_dir(dir, "evren", "sk-jsonc-9999").unwrap();
+        let bname = saved["backup"].as_str().unwrap();
+        assert!(bname.ends_with(".jsonc"), "backup keeps .jsonc extension");
+        assert!(
+            !dir.join("opencode.json").exists(),
+            "updating opencode.jsonc must not create a shadowing opencode.json"
+        );
+        let backup_raw = fs::read_to_string(dir.join("backups").join(bname)).unwrap();
+        assert!(backup_raw.contains("// User comment"));
+
+        let restored = restore_backup_in_dir(dir, bname).unwrap();
+        assert_eq!(restored["ok"], true);
+        let _ = fs::remove_dir_all(&dir_buf);
+    }
+
+    #[test]
+    fn property_secret_never_leaks_and_unknown_keys_survive_crud() {
+        fn next_u64(state: &mut u64) -> u64 {
+            *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = *state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        }
+        const ALPHANUM: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_-";
+        let dir_buf = std::env::temp_dir().join(format!("md-oc-prop-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir_buf).unwrap();
+        let dir = dir_buf.as_path();
+
+        let mut rng = 0xD00D_BEEF_CAFE_1234_u64;
+        for case in 0..48 {
+            let pid_len = 2 + (next_u64(&mut rng) as usize % 14);
+            let mut pid = String::from("p");
+            for _ in 0..pid_len {
+                pid.push(ALPHANUM[(next_u64(&mut rng) as usize) % ALPHANUM.len()] as char);
+            }
+            let raw_secret = format!("sk-{:016x}{:016x}", next_u64(&mut rng), next_u64(&mut rng));
+            let custom_tag = format!("small-model-{case}");
+
+            let seed = json!({
+                "$schema": "https://opencode.ai/config.json",
+                "small_model": custom_tag,
+                "plugin": ["@custom/plugin"],
+            });
+            fs::write(dir.join("opencode.json"), serde_json::to_string(&seed).unwrap()).unwrap();
+
+            upsert_provider_in_dir(
+                dir,
+                UpsertProviderReq {
+                    id: pid.clone(),
+                    name: "Prop".into(),
+                    package: String::new(),
+                    base_url: "https://api.example.test/v1".into(),
+                    env_var: "PROP_KEY".into(),
+                    api_key: raw_secret.clone(),
+                    models: vec!["m1".into()],
+                },
+            )
+            .unwrap();
+
+            let ov = build_overview(dir, true, None, Vec::new());
+            assert!(
+                !ov.to_string().contains(&raw_secret),
+                "case {case}: raw secret leaked in overview"
+            );
+            assert_eq!(ov["smallModel"].as_str(), Some(custom_tag.as_str()));
+            assert_eq!(ov["plugins"].as_array().unwrap().len(), 1);
+
+            remove_provider_in_dir(dir, &pid).unwrap();
+            let ov_after = build_overview(dir, true, None, Vec::new());
+            assert_eq!(ov_after["providers"].as_array().unwrap().len(), 0);
+            assert_eq!(ov_after["smallModel"].as_str(), Some(custom_tag.as_str()));
+        }
         let _ = fs::remove_dir_all(&dir_buf);
     }
 }

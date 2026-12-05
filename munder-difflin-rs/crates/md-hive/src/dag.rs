@@ -255,4 +255,93 @@ mod tests {
         let res = evaluate_dispatch_preflight(&req, None, &[], &empty, &empty, Some("worker-a"));
         assert!(matches!(res, DispatchPreflight::Deferred { reason } if reason.contains("worker-a")));
     }
+
+    #[test]
+    fn atomic_answer_human_qa_unblocks_only_when_last_question_resolved_and_rejects_double_answer() {
+        let dir = std::env::temp_dir().join(format!("md-hive-qa-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut mgr = crate::manager::HiveManager::new(Some(dir.clone()));
+        mgr.add_task(json!({
+            "id": "T-1",
+            "status": "blocked",
+            "assignee": "coder",
+            "humanQA": [
+                { "q": "First question?", "from": "coder" },
+                { "q": "Second question?", "from": "coder" }
+            ]
+        }))
+        .unwrap();
+
+        let first = mgr
+            .answer_human_qa("T-1", Some(0), "Use PostgreSQL", "muse-ai", 1000)
+            .unwrap();
+        assert_eq!(first.now_open_qa, 1);
+        assert_eq!(
+            mgr.tasks()["tasks"][0]["status"],
+            "blocked",
+            "card must remain blocked while second question is still open"
+        );
+        assert_eq!(
+            mgr.answer_human_qa("T-1", Some(0), "Duplicate", "muse-ai", 1001)
+                .unwrap_err(),
+            crate::manager::AnswerQaError::NoMatchingOpenQuestion,
+            "answering an already-resolved question must return NoMatchingOpenQuestion"
+        );
+
+        let second = mgr
+            .answer_human_qa("T-1", None, "Port 5432", "muse-ai", 1002)
+            .unwrap();
+        assert_eq!(second.now_open_qa, 0);
+        assert_eq!(
+            mgr.tasks()["tasks"][0]["status"],
+            "todo",
+            "resolving final open question must unblock task to todo"
+        );
+        assert_eq!(
+            mgr.answer_human_qa("T-1", None, "Third", "muse-ai", 1003)
+                .unwrap_err(),
+            crate::manager::AnswerQaError::NoMatchingOpenQuestion
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn property_topological_dag_never_cycles_and_closing_chain_always_cycles() {
+        fn next_u64(state: &mut u64) -> u64 {
+            *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = *state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        }
+        let mut rng = 0xA11C_E5E5_7788_9900_u64;
+        for case in 0..128 {
+            let node_count = 3 + (next_u64(&mut rng) as usize % 8);
+            let mut tasks = Vec::new();
+            for i in 0..node_count {
+                let mut deps = Vec::new();
+                for j in 0..i {
+                    if (next_u64(&mut rng) & 1) == 1 {
+                        deps.push(format!("n-{j}"));
+                    }
+                }
+                tasks.push(json!({ "id": format!("n-{i}"), "status": "todo", "dependsOn": deps }));
+            }
+            for (i, task) in tasks.iter().enumerate() {
+                let id = format!("n-{i}");
+                let deps = extract_string_list(task, &["dependsOn"]);
+                assert!(
+                    !has_dependency_cycle(&id, &deps, &tasks),
+                    "case {case}: topological DAG falsely reported cycle at {id}"
+                );
+            }
+            assert!(has_dependency_cycle("n-0", &["n-0".to_string()], &tasks));
+        }
+        let chain = vec![
+            json!({ "id": "c-0", "dependsOn": [] }),
+            json!({ "id": "c-1", "dependsOn": ["c-0"] }),
+            json!({ "id": "c-2", "dependsOn": ["c-1"] }),
+        ];
+        assert!(has_dependency_cycle("c-0", &["c-2".to_string()], &chain));
+    }
 }

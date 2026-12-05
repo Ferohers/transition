@@ -12,3 +12,6 @@ dirs.workspace = true
 chrono.workspace = true
 regex.workspace = true
 trash.workspace = true
+
+[lints]
+workspace = true

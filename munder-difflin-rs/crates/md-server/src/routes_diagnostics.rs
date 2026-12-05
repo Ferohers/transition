@@ -826,10 +826,8 @@ pub(crate) fn collect_floor_mcp_summary(state: &AppState) -> Value {
             let (observations, reason) = collect_opencode_observations_map(state, id);
             let mut connected: Vec<String> = observations
                 .iter()
-                .filter_map(|(k, v)| {
-                    (v.get("status").and_then(Value::as_str) == Some("connected"))
-                        .then(|| k.clone())
-                })
+                .filter(|(_, v)| v.get("status").and_then(Value::as_str) == Some("connected"))
+                .map(|(k, _)| k.clone())
                 .collect();
             connected.sort();
             let mut row = json!({
@@ -1183,22 +1181,24 @@ mod tests {
         ];
         state.hive.lock().sync_roster(&agents, &[]).unwrap();
         for id in ["god", "darrell"] {
-            state
-                .pty
-                .spawn(md_pty::manager::SpawnOptions {
-                    id: format!("pty-{id}"),
-                    cwd: tmp.to_string_lossy().into_owned(),
-                    command: "/bin/sh".to_string(),
-                    args: vec!["-c".to_string(), "exec sleep 15".to_string()],
-                    cols: None,
-                    rows: None,
-                    env: Default::default(),
-                    shell_script: None,
-                    provider: Some("opencode".to_string()),
-                    resume: None,
-                    hive: None,
-                })
-                .ok;
+            assert!(
+                state
+                    .pty
+                    .spawn(md_pty::manager::SpawnOptions {
+                        id: format!("pty-{id}"),
+                        cwd: tmp.to_string_lossy().into_owned(),
+                        command: "/bin/sh".to_string(),
+                        args: vec!["-c".to_string(), "exec sleep 15".to_string()],
+                        cols: None,
+                        rows: None,
+                        env: Default::default(),
+                        shell_script: None,
+                        provider: Some("opencode".to_string()),
+                        resume: None,
+                        hive: None,
+                    })
+                    .ok
+            );
         }
 
         crate::hive_bootstrap::sync_fleet_json(&state);

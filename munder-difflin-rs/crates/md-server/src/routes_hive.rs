@@ -45,28 +45,34 @@ struct HiveSendReq {
 }
 
 async fn hive_registry(State(state): State<AppState>) -> Json<Value> {
-    state.sync_hive_home();
-    let reg = state.hive.lock().registry();
-    Json(reg)
+    crate::error::run_blocking_json(move || {
+        state.sync_hive_home();
+        Json(state.hive.lock().registry())
+    })
+    .await
 }
 
 async fn hive_patch_field(
     state: AppState,
-    key: &str,
+    key: &'static str,
     req: PatchFieldReq,
 ) -> Result<Json<Value>, StatusCode> {
-    state.sync_hive_home();
-    let val = if req.value.is_null() {
-        None
-    } else {
-        Some(req.value)
-    };
-    let ok = state
-        .hive
-        .lock()
-        .patch_agent_field(&req.id, key, val)
-        .map_err(|_| StatusCode::CONFLICT)?;
-    Ok(Json(serde_json::json!({ "ok": ok })))
+    tokio::task::spawn_blocking(move || {
+        state.sync_hive_home();
+        let val = if req.value.is_null() {
+            None
+        } else {
+            Some(req.value)
+        };
+        let ok = state
+            .hive
+            .lock()
+            .patch_agent_field(&req.id, key, val)
+            .map_err(|_| StatusCode::CONFLICT)?;
+        Ok(Json(serde_json::json!({ "ok": ok })))
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
 }
 
 async fn hive_patch_role(State(s): State<AppState>, Json(r): Json<PatchFieldReq>) -> Result<Json<Value>, StatusCode> {
@@ -96,18 +102,27 @@ async fn hive_set_archived(State(s): State<AppState>, Json(r): Json<PatchFieldRe
 }
 
 async fn hive_board(State(state): State<AppState>) -> Json<Value> {
-    state.sync_hive_home();
-    Json(serde_json::json!({ "board": state.hive.lock().board() }))
+    crate::error::run_blocking_json(move || {
+        state.sync_hive_home();
+        Json(serde_json::json!({ "board": state.hive.lock().board() }))
+    })
+    .await
 }
 
 async fn hive_tasks(State(state): State<AppState>) -> Json<Value> {
-    state.sync_hive_home();
-    Json(state.hive.lock().tasks())
+    crate::error::run_blocking_json(move || {
+        state.sync_hive_home();
+        Json(state.hive.lock().tasks())
+    })
+    .await
 }
 
 async fn hive_tasks_archive(State(state): State<AppState>) -> Json<Value> {
-    state.sync_hive_home();
-    Json(state.hive.lock().tasks_archive())
+    crate::error::run_blocking_json(move || {
+        state.sync_hive_home();
+        Json(state.hive.lock().tasks_archive())
+    })
+    .await
 }
 
 /// Report the MCP servers the office will configure for this launch.
@@ -277,10 +292,86 @@ fn format_answered_qa_summary(entry: &Value) -> Option<String> {
     Some(lines.join("\n"))
 }
 
+pub(crate) fn notify_human_qa_resolved(
+    state: &AppState,
+    id: &str,
+    answered_entry: Option<&Value>,
+    raw_assignee: Option<&str>,
+) {
+    let is_routable = |who: &str| {
+        let trimmed = who.trim();
+        !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("human")
+    };
+    let assignee = raw_assignee
+        .map(str::trim)
+        .filter(|s| is_routable(s))
+        .map(ToString::to_string);
+    let asker = answered_entry
+        .and_then(|entry| entry.get("from"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| is_routable(s))
+        .map(ToString::to_string);
+    let mut recover_targets = Vec::new();
+    if let Some(ref who) = asker {
+        recover_targets.push(who.clone());
+    }
+    if let Some(ref who) = assignee
+        && !recover_targets.contains(who)
+    {
+        recover_targets.push(who.clone());
+    }
+    if !recover_targets.is_empty() {
+        let mut sup = state.supervisor.lock();
+        let ts = now_ms();
+        for who in &recover_targets {
+            sup.recover_agent(who, &format!("humanQA resolved on `{id}`"), ts);
+        }
+    }
+    // Prefer the agent who asked the question (fallback to assignee if routable).
+    // Never wake "human" when a card is assigned to "human".
+    if let Some(target) = asker.or(assignee) {
+        let answer_detail = answered_entry
+            .and_then(format_answered_qa_summary)
+            .unwrap_or_else(|| {
+                format!(
+                    "Your humanQA question on task `{id}` was answered/resolved. You can continue work."
+                )
+            });
+        let _ = state.hive.lock().send_message(
+            serde_json::json!({
+                "to": target,
+                "act": "inform",
+                "subject": format!("[humanQA answered] {id}"),
+                "body": answer_detail,
+            }),
+            "human",
+        );
+        deliver_or_enqueue_inner(
+            state,
+            &target,
+            format!("[HIVE humanQA answered on {id}] Read tasks.json and resume work."),
+            None,
+            true,
+        );
+    }
+    state.fleet_sync.notify_dirty(state, true);
+}
+
 pub(crate) async fn hive_patch_task(
     Path(id): Path<String>,
     State(state): State<AppState>,
     Json(mut patch): Json<Map<String, Value>>,
+) -> Result<Json<Value>, crate::error::ApiError> {
+    tokio::task::spawn_blocking(move || hive_patch_task_sync(id, state, &mut patch))
+        .await
+        .map_err(|e| crate::error::ApiError::internal("join_error", e.to_string()))?
+}
+
+fn hive_patch_task_sync(
+    id: String,
+    state: AppState,
+    patch: &mut Map<String, Value>,
 ) -> Result<Json<Value>, crate::error::ApiError> {
     state.sync_hive_home();
     let force = patch
@@ -303,7 +394,7 @@ pub(crate) async fn hive_patch_task(
 
     let mut merged_candidate = existing.clone().unwrap_or_else(|| serde_json::json!({ "id": id }));
     if let Some(obj) = merged_candidate.as_object_mut() {
-        for (k, v) in &patch {
+        for (k, v) in &*patch {
             if k != "id" {
                 obj.insert(k.clone(), v.clone());
             }
@@ -354,7 +445,7 @@ pub(crate) async fn hive_patch_task(
         }
     }
 
-    let ok = state.hive.lock().patch_task(&id, &patch)?;
+    let ok = state.hive.lock().patch_task(&id, patch)?;
 
     if ok {
         let qa_entries = merged_candidate
@@ -414,51 +505,12 @@ pub(crate) async fn hive_patch_task(
                     .map(|(_, item)| item)
                     .or_else(|| arr.last())
             });
-            let asker = answered_entry.and_then(qa_from);
-            let mut recover_targets = Vec::new();
-            if let Some(ref who) = asker {
-                recover_targets.push(who.clone());
-            }
-            if let Some(ref who) = assignee
-                && !recover_targets.contains(who)
-            {
-                recover_targets.push(who.clone());
-            }
-            if !recover_targets.is_empty() {
-                let mut sup = state.supervisor.lock();
-                let ts = now_ms();
-                for who in &recover_targets {
-                    sup.recover_agent(who, &format!("humanQA resolved on `{id}`"), ts);
-                }
-            }
-            // Prefer the agent who asked the question (fallback to assignee if routable).
-            // Never wake "human" when a card is assigned to "human".
-            if let Some(target) = asker.or(assignee) {
-                let answer_detail = answered_entry
-                    .and_then(format_answered_qa_summary)
-                    .unwrap_or_else(|| {
-                        format!(
-                            "Your humanQA question on task `{id}` was answered/resolved. You can continue work."
-                        )
-                    });
-                let _ = state.hive.lock().send_message(
-                    serde_json::json!({
-                        "to": target,
-                        "act": "inform",
-                        "subject": format!("[humanQA answered] {id}"),
-                        "body": answer_detail,
-                    }),
-                    "human",
-                );
-                deliver_or_enqueue_inner(
-                    &state,
-                    &target,
-                    format!("[HIVE humanQA answered on {id}] Read tasks.json and resume work."),
-                    None,
-                    true,
-                );
-            }
-            state.fleet_sync.notify_dirty(&state, true);
+            notify_human_qa_resolved(
+                &state,
+                &id,
+                answered_entry,
+                merged_candidate.get("assignee").and_then(Value::as_str),
+            );
         }
     }
 
@@ -469,34 +521,49 @@ async fn hive_delete_task(
     Path(id): Path<String>,
     State(state): State<AppState>,
 ) -> Result<Json<Value>, StatusCode> {
-    state.sync_hive_home();
-    let ok = state
-        .hive
-        .lock()
-        .delete_task(&id)
-        .map_err(|_| StatusCode::CONFLICT)?;
-    Ok(Json(serde_json::json!({ "ok": ok })))
+    tokio::task::spawn_blocking(move || {
+        state.sync_hive_home();
+        let ok = state
+            .hive
+            .lock()
+            .delete_task(&id)
+            .map_err(|_| StatusCode::CONFLICT)?;
+        Ok(Json(serde_json::json!({ "ok": ok })))
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
 }
 
 async fn hive_log(State(state): State<AppState>, Query(q): Query<LogQuery>) -> Json<Vec<Value>> {
-    state.sync_hive_home();
-    Json(state.hive.lock().log_tail(q.n.unwrap_or(200)))
+    tokio::task::spawn_blocking(move || {
+        state.sync_hive_home();
+        Json(state.hive.lock().log_tail(q.n.unwrap_or(200)))
+    })
+    .await
+    .unwrap_or_else(|_| Json(Vec::new()))
 }
 
 async fn hive_inbox(Path(id): Path<String>, State(state): State<AppState>) -> Json<Vec<Value>> {
-    state.sync_hive_home();
-    Json(messages_for_browser(state.hive.lock().inbox(&id)))
+    tokio::task::spawn_blocking(move || {
+        state.sync_hive_home();
+        Json(messages_for_browser(state.hive.lock().inbox(&id)))
+    })
+    .await
+    .unwrap_or_else(|_| Json(Vec::new()))
 }
 
 async fn hive_send(
     State(state): State<AppState>,
     Json(req): Json<HiveSendReq>,
 ) -> Json<Value> {
-    let from = req.from.as_deref().unwrap_or("human");
-    match send_hive_message(&state, req.msg, from) {
-        Ok(saved) => Json(serde_json::json!({ "ok": true, "message": saved })),
-        Err(e) => Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
-    }
+    crate::error::run_blocking_json(move || {
+        let from = req.from.as_deref().unwrap_or("human");
+        match send_hive_message(&state, req.msg, from) {
+            Ok(saved) => Json(serde_json::json!({ "ok": true, "message": saved })),
+            Err(e) => Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
+        }
+    })
+    .await
 }
 
 pub(crate) fn send_hive_message(
@@ -551,12 +618,16 @@ async fn hive_messages(
     State(state): State<AppState>,
     Query(q): Query<MessagesQuery>,
 ) -> Json<Vec<Value>> {
-    state.sync_hive_home();
-    let messages = state
-        .hive
-        .lock()
-        .messages(q.agent_id.as_deref(), q.limit.unwrap_or(100));
-    Json(messages_for_browser(messages))
+    tokio::task::spawn_blocking(move || {
+        state.sync_hive_home();
+        let messages = state
+            .hive
+            .lock()
+            .messages(q.agent_id.as_deref(), q.limit.unwrap_or(100));
+        Json(messages_for_browser(messages))
+    })
+    .await
+    .unwrap_or_else(|_| Json(Vec::new()))
 }
 
 fn messages_for_browser(mut messages: Vec<Value>) -> Vec<Value> {
@@ -572,12 +643,15 @@ fn messages_for_browser(mut messages: Vec<Value>) -> Vec<Value> {
 }
 
 async fn hive_search(State(state): State<AppState>, Query(q): Query<SearchQuery>) -> Json<Value> {
-    state.sync_hive_home();
-    let hits = state
-        .hive
-        .lock()
-        .text_search(q.q.as_deref().unwrap_or(""));
-    Json(serde_json::to_value(hits).unwrap_or(Value::Array(Vec::new())))
+    crate::error::run_blocking_json(move || {
+        state.sync_hive_home();
+        let hits = state
+            .hive
+            .lock()
+            .text_search(q.q.as_deref().unwrap_or(""));
+        Json(serde_json::to_value(hits).unwrap_or(Value::Array(Vec::new())))
+    })
+    .await
 }
 
 async fn hive_context(Path(id): Path<String>, State(state): State<AppState>) -> Json<Value> {

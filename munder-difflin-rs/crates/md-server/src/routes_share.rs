@@ -301,11 +301,24 @@ async fn share_upload(
     }
 }
 
-pub fn spawn_share_cleanup(state: AppState) {
+pub(crate) fn spawn_share_cleanup_until(
+    state: AppState,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
+) {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
         loop {
-            interval.tick().await;
+            tokio::select! {
+                _ = interval.tick() => {}
+                Ok(()) = shutdown.changed() => {
+                    if *shutdown.borrow() {
+                        break;
+                    }
+                }
+            }
+            if *shutdown.borrow() {
+                break;
+            }
             state.file_share.lock().prune_expired();
         }
     });

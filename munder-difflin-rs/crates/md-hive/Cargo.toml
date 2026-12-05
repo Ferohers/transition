@@ -14,3 +14,6 @@ dirs.workspace = true
 uuid.workspace = true
 md-core = { path = "../md-core" }
 md-providers = { path = "../md-providers" }
+
+[lints]
+workspace = true

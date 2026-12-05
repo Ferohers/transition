@@ -515,11 +515,11 @@ fn quarantine_stray_pending(job: &Path, sent_dir: &Path) {
         }
         fs::rename(job, dest)
     })();
-    if let Err(err) = moved {
-        if fs::remove_file(job).is_err() {
-            eprintln!("Could not quarantine stray pending file {}: {err}", job.display());
-            return;
-        }
+    if let Err(err) = moved
+        && fs::remove_file(job).is_err()
+    {
+        eprintln!("Could not quarantine stray pending file {}: {err}", job.display());
+        return;
     }
     eprintln!("Quarantined stray non-directory entry in outbox/.pending: {}", job.display());
 }

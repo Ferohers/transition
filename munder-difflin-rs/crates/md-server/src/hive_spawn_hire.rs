@@ -626,7 +626,6 @@ pub fn process_spawn_requests(state: &AppState) {
                 .or(tpl_model.as_deref())
                 .or_else(|| crate::worker_lifecycle::default_temp_model(&config, &provider, &default_provider));
             let has_explicit_cmd = explicit_req_cmd
-                .as_deref()
                 .is_some_and(|s| !s.trim().is_empty());
             let (cmd_bin, cmd_args, command_str) = match explicit_req_cmd {
                 Some(raw_cmd) if !raw_cmd.trim().is_empty() => {

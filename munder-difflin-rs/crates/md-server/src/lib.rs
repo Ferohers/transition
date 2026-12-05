@@ -642,17 +642,19 @@ pub async fn run_server() -> anyhow::Result<()> {
             .sync_roster(&snap.agents, &snap.archived);
         crate::hive_bootstrap::sync_fleet_json(&state);
     }
-    routes_hive::spawn_hive_poller(state.clone());
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    hive_poller::spawn_hive_poller_until(state.clone(), shutdown_rx.clone());
     state.delivery.recover_and_notify_all(&state);
     let boot_state = state.clone();
     tokio::task::spawn_blocking(move || {
         crate::routes_hive_delivery::reconcile_floor_boot(&boot_state);
     });
-    routes_integrations::spawn_share_cleanup(state.clone());
-    memory_automation::spawn_poller(state.clone());
-    routes_simulation::spawn_poller(state.clone());
+    routes_share::spawn_share_cleanup_until(state.clone(), shutdown_rx.clone());
+    memory_automation::spawn_poller_until(state.clone(), shutdown_rx.clone());
+    routes_simulation::spawn_poller_until(state.clone(), shutdown_rx);
 
     let shutdown_pty = state.pty.clone();
+    let shutdown_delivery = state.delivery.clone();
     let browser_data_dir = state.data_dir.clone();
     let addr = SocketAddr::new(bind_ip, port);
     tracing::info!("listening on http://{addr}");
@@ -664,15 +666,24 @@ pub async fn run_server() -> anyhow::Result<()> {
             None
         }
     };
-    let native_delivery = state.delivery.native.clone();
     let service = build_router_with_origin(state, trusted_origin, published_web).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, service)
-        .with_graceful_shutdown(shutdown_signal(shutdown_pty, native_delivery, browser_data_dir))
+        .with_graceful_shutdown(shutdown_signal(
+            shutdown_tx,
+            shutdown_pty,
+            shutdown_delivery,
+            browser_data_dir,
+        ))
         .await?;
     Ok(())
 }
 
-async fn shutdown_signal(pty: PtyManager, native: opencode_delivery::NativeDelivery, browser_data_dir: PathBuf) {
+async fn shutdown_signal(
+    shutdown_tx: tokio::sync::watch::Sender<bool>,
+    pty: PtyManager,
+    delivery: delivery_actor::DeliveryCoordinator,
+    browser_data_dir: PathBuf,
+) {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;
     };
@@ -692,8 +703,9 @@ async fn shutdown_signal(pty: PtyManager, native: opencode_delivery::NativeDeliv
         _ = ctrl_c => {}
         _ = terminate => {}
     }
-    tracing::info!("shutting down; stopping live PTY sessions");
+    tracing::info!("shutting down; stopping pollers, actors, and live PTY sessions");
+    let _ = shutdown_tx.send(true);
+    delivery.clear_all();
     pty.kill_all();
-    native.clear();
     routes_browser::close_all(&browser_data_dir).await;
 }

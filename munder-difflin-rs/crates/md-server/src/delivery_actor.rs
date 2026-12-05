@@ -582,6 +582,7 @@ mod tests {
             shell_script: None,
             hive: None,
         });
+        let mut cancel_rx = state.events_tx.subscribe();
         state.delivery.notify(&state, "designer");
 
         tokio::time::timeout(Duration::from_secs(2), async {
@@ -595,7 +596,7 @@ mod tests {
                 {
                     break;
                 }
-                tokio::time::sleep(Duration::from_millis(25)).await;
+                let _ = cancel_rx.recv().await;
             }
         })
         .await
@@ -631,6 +632,7 @@ mod tests {
                 }
             }
         });
+        let mut done_rx = state.events_tx.subscribe();
         let seed_item = state
             .delivery
             .enqueue_and_notify(
@@ -658,7 +660,7 @@ mod tests {
                     assert_eq!(receipts[0].outcome, "submitted");
                     break;
                 }
-                tokio::time::sleep(Duration::from_millis(25)).await;
+                let _ = done_rx.recv().await;
             }
         })
         .await

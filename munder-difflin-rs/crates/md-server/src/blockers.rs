@@ -547,7 +547,6 @@ async fn get_ask_me_feed_public(
             .collect();
         json!({
             "ok": true,
-            "readOnly": true,
             "readOnly": !cfg.allow_answers,
             "allowAnswers": cfg.allow_answers,
             "answerPath": if cfg.allow_answers { Value::String("/api/v1/ask-me/feed/answer".into()) } else { Value::Null },
@@ -596,53 +595,33 @@ async fn post_ask_me_feed_answer(
         return Err(StatusCode::BAD_REQUEST);
     }
 
-    let updated_qa: Option<Vec<Value>> = {
-        let tasks_val = state.hive.lock().tasks();
-        let tasks_arr = tasks_val
-            .get("tasks")
-            .and_then(Value::as_array)
-            .or_else(|| tasks_val.as_array());
-        let existing = tasks_arr.and_then(|arr| {
-            arr.iter()
-                .find(|t| t.get("id").and_then(Value::as_str) == Some(task_id.as_str()))
-        });
-        let Some(task) = existing else {
-            return Err(StatusCode::NOT_FOUND);
-        };
-        let mut qa = task
-            .get("humanQA")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let target_idx = match req.question_index {
-            Some(i) if i < qa.len() && md_hive::dag::qa_entry_is_open(&qa[i]) => Some(i),
-            Some(_) => None,
-            None => qa.iter().rposition(md_hive::dag::qa_entry_is_open),
-        };
-        let Some(idx) = target_idx else {
-            return Err(StatusCode::CONFLICT);
-        };
-        if let Some(obj) = qa[idx].as_object_mut() {
-            obj.insert("a".to_string(), Value::String(answer));
-            obj.insert("answeredAt".to_string(), Value::Number(now_ms().into()));
-            obj.insert("answeredBy".to_string(), Value::String("muse-ai".to_string()));
+    let q_idx = req.question_index;
+    let tid = task_id.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), StatusCode> {
+        state.sync_hive_home();
+        let outcome = state
+            .hive
+            .lock()
+            .answer_human_qa(&tid, q_idx, &answer, "muse-ai", now_ms())
+            .map_err(|err| match err {
+                md_hive::manager::AnswerQaError::TaskNotFound => StatusCode::NOT_FOUND,
+                md_hive::manager::AnswerQaError::NoMatchingOpenQuestion => StatusCode::CONFLICT,
+                md_hive::manager::AnswerQaError::Storage(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            })?;
+        if outcome.now_open_qa == 0 {
+            crate::routes_hive::notify_human_qa_resolved(
+                &state,
+                &tid,
+                Some(&outcome.answered_entry),
+                outcome.assignee.as_deref(),
+            );
+        } else {
+            state.fleet_sync.notify_dirty(&state, true);
         }
-        Some(qa)
-    };
-
-    let Some(qa_vec) = updated_qa else {
-        return Err(StatusCode::NOT_FOUND);
-    };
-    let mut patch = serde_json::Map::new();
-    patch.insert("humanQA".to_string(), Value::Array(qa_vec));
-    crate::routes_hive::hive_patch_task(
-    let _ = crate::routes_hive::hive_patch_task(
-        axum::extract::Path(task_id.clone()),
-        State(state),
-        Json(patch),
-    )
+        Ok(())
+    })
     .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
 
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
@@ -775,5 +754,78 @@ mod tests {
         assert!(validate_webhook_url("http://127.0.0.1:9999/hook").is_ok());
         assert!(validate_webhook_url("file:///etc/passwd").is_err());
         assert!(validate_webhook_url("javascript:alert(1)").is_err());
+    }
+
+    #[tokio::test]
+    async fn muse_ai_answer_endpoint_enforces_gates_and_wakes_blocked_task_once() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt;
+
+        let root = std::env::temp_dir().join(format!("md-muse-answer-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let state = AppState::test_in(&root);
+        state
+            .config
+            .lock()
+            .update(json!({ "harnessHome": root }))
+            .unwrap();
+        state.sync_hive_home();
+        state
+            .hive
+            .lock()
+            .add_task(json!({
+                "id": "MD-7",
+                "status": "blocked",
+                "assignee": "coder",
+                "humanQA": [{ "q": "Ship dark mode?", "from": "coder" }]
+            }))
+            .unwrap();
+
+        let app = router().with_state(state.clone());
+        let mk_req = |token: &str| {
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/ask-me/feed/answer")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::from(r#"{"taskId":"MD-7","answer":"Yes, ship it"}"#))
+                .unwrap()
+        };
+
+        // 1. Feed disabled -> 404
+        assert_eq!(app.clone().oneshot(mk_req("tok-1")).await.unwrap().status(), StatusCode::NOT_FOUND);
+
+        // 2. Feed enabled, allowAnswers false -> 403
+        state
+            .config
+            .lock()
+            .update(json!({ "askMeFeed": { "enabled": true, "allowAnswers": false, "token": "secret-tok" } }))
+            .unwrap();
+        assert_eq!(app.clone().oneshot(mk_req("secret-tok")).await.unwrap().status(), StatusCode::FORBIDDEN);
+
+        // 3. allowAnswers true, bad token -> 401
+        state
+            .config
+            .lock()
+            .update(json!({ "askMeFeed": { "enabled": true, "allowAnswers": true, "token": "secret-tok" } }))
+            .unwrap();
+        assert_eq!(app.clone().oneshot(mk_req("wrong-tok")).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+
+        // 4. Valid answer -> 200, task unblocked to todo, agent wake queued
+        let ok_res = app.clone().oneshot(mk_req("secret-tok")).await.unwrap();
+        assert_eq!(ok_res.status(), StatusCode::OK);
+        let task = &state.hive.lock().tasks()["tasks"][0];
+        assert_eq!(task["status"], "todo");
+        assert_eq!(task["humanQA"][0]["a"], "Yes, ship it");
+        assert_eq!(task["humanQA"][0]["answeredBy"], "muse-ai");
+        assert!(
+            !state.db.lock().list_outbound(Some("coder"), false).unwrap().is_empty(),
+            "answering via Muse AI must enqueue a wake item for the waiting agent"
+        );
+
+        // 5. Replaying answer on already-answered question -> 409 Conflict
+        assert_eq!(app.oneshot(mk_req("secret-tok")).await.unwrap().status(), StatusCode::CONFLICT);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

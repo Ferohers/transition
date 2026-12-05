@@ -481,6 +481,69 @@ impl HiveManager {
         Ok(true)
     }
 
+    pub fn answer_human_qa(
+        &mut self,
+        id: &str,
+        question_index: Option<usize>,
+        answer: &str,
+        answered_by: &str,
+        answered_at_ms: u64,
+    ) -> Result<AnsweredQaOutcome, AnswerQaError> {
+        let root = self
+            .ensure_hive()
+            .map_err(|e| AnswerQaError::Storage(e.to_string()))?;
+        let path = root.join("tasks.json");
+        let mut ledger = self
+            .read_tasks_for_write(&path)
+            .map_err(|e| AnswerQaError::Storage(e.to_string()))?;
+        let list = ensure_tasks_array(&mut ledger);
+        let Some(card) = list
+            .iter_mut()
+            .find(|c| c.get("id").and_then(|v| v.as_str()) == Some(id))
+            .and_then(|v| v.as_object_mut())
+        else {
+            return Err(AnswerQaError::TaskNotFound);
+        };
+        let assignee = card
+            .get("assignee")
+            .and_then(Value::as_str)
+            .map(ToString::to_string);
+        let qa = card
+            .entry("humanQA".to_string())
+            .or_insert_with(|| Value::Array(Vec::new()))
+            .as_array_mut()
+            .ok_or(AnswerQaError::NoMatchingOpenQuestion)?;
+        let target_idx = match question_index {
+            Some(i) if i < qa.len() && crate::dag::qa_entry_is_open(&qa[i]) => Some(i),
+            Some(_) => None,
+            None => qa.iter().rposition(crate::dag::qa_entry_is_open),
+        };
+        let Some(idx) = target_idx else {
+            return Err(AnswerQaError::NoMatchingOpenQuestion);
+        };
+        let obj = qa[idx]
+            .as_object_mut()
+            .ok_or(AnswerQaError::NoMatchingOpenQuestion)?;
+        obj.insert("a".to_string(), Value::String(answer.to_string()));
+        obj.insert("answeredAt".to_string(), Value::Number(answered_at_ms.into()));
+        obj.insert(
+            "answeredBy".to_string(),
+            Value::String(answered_by.to_string()),
+        );
+        let answered_entry = qa[idx].clone();
+        let now_open_qa = qa.iter().filter(|e| crate::dag::qa_entry_is_open(e)).count();
+        if now_open_qa == 0 && card.get("status").and_then(Value::as_str) == Some("blocked") {
+            card.insert("status".to_string(), Value::String("todo".to_string()));
+        }
+        atomic_write_json(&path, &ledger).map_err(|e| AnswerQaError::Storage(e.to_string()))?;
+        self.damage.mark_wrote(&path);
+        Ok(AnsweredQaOutcome {
+            answered_entry,
+            assignee,
+            now_open_qa,
+        })
+    }
+
     fn read_tasks_for_write(&mut self, path: &Path) -> Result<Value, CoreError> {
         match self.damage.read(path, JsonShape::Tasks) {
             ReadOutcome::Ok(v) => Ok(v),
@@ -497,6 +560,20 @@ impl HiveManager {
         };
         fs::read_to_string(root.join("board.md")).unwrap_or_default()
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AnswerQaError {
+    TaskNotFound,
+    NoMatchingOpenQuestion,
+    Storage(String),
+}
+
+#[derive(Debug, Clone)]
+pub struct AnsweredQaOutcome {
+    pub answered_entry: Value,
+    pub assignee: Option<String>,
+    pub now_open_qa: usize,
 }
 
 pub(crate) fn ensure_registry_agents_map(reg: &mut Value) -> &mut Map<String, Value> {

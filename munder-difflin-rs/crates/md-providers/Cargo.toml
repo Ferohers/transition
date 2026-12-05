@@ -12,5 +12,8 @@ thiserror.workspace = true
 dirs.workspace = true
 reqwest.workspace = true
 sha2.workspace = true
-json5 = "1.3"
+json5.workspace = true
 regex.workspace = true
+
+[lints]
+workspace = true

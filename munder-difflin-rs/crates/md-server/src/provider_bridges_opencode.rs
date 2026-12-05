@@ -42,6 +42,10 @@ fn opencode_external_directory_permission(allowed_dirs: &[PathBuf], default_acti
     Value::Object(perm)
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "per-agent OpenCode configuration inputs kept explicit at launch boundary"
+)]
 pub(crate) fn install_opencode_config_content(
     agent_dir: &Path,
     hive_root: &Path,

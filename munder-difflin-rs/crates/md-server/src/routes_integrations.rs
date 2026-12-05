@@ -1,7 +1,6 @@
 //! HTTP routes for Phase 6: write-only secrets, integration broker,
 //! generic webhooks, and Realtime Michael token mint.
 
-pub use crate::routes_share::spawn_share_cleanup;
 use crate::state::AppState;
 use axum::{
     Json, Router,

@@ -11,3 +11,6 @@ tokio.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
 md-core = { path = "../md-core" }
+
+[lints]
+workspace = true

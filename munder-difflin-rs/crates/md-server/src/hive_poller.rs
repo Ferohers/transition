@@ -483,11 +483,29 @@ fn run_sign_in_check_tick(state: &AppState) {
 }
 
 pub fn spawn_hive_poller(state: AppState) {
+    let (_tx, rx) = tokio::sync::watch::channel(false);
+    spawn_hive_poller_until(state, rx);
+}
+
+pub(crate) fn spawn_hive_poller_until(
+    state: AppState,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
+) {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_millis(750));
         let mut ps = PollerState::new();
         loop {
-            interval.tick().await;
+            tokio::select! {
+                _ = interval.tick() => {}
+                Ok(()) = shutdown.changed() => {
+                    if *shutdown.borrow() {
+                        break;
+                    }
+                }
+            }
+            if *shutdown.borrow() {
+                break;
+            }
             let Ok(maintenance_guard) = state.maintenance.clone().try_read_owned() else {
                 continue;
             };

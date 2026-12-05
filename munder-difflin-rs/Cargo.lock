@@ -1061,6 +1061,7 @@ dependencies = [
  "chrono",
  "dirs",
  "futures-util",
+ "json5",
  "md-core",
  "md-db",
  "md-git",

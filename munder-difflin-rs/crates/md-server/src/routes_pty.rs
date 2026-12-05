@@ -681,3 +681,50 @@ pub(crate) fn pty_router() -> Router<AppState> {
         .route("/api/v1/terminal/probe", post(terminal_probe))
         .route("/api/v1/terminal/probe-reply", post(terminal_probe_reply))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::pty_replay_offset;
+
+    #[test]
+    fn property_pty_replay_offset_never_slices_mid_utf8_codepoint() {
+        fn next_u64(state: &mut u64) -> u64 {
+            *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = *state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        }
+        const ATOMS: &[&str] = &[
+            "\x1b[?1049h",
+            "a",
+            "ğ",
+            "İ",
+            "🚀",
+            "✨",
+            "日本語",
+            "\x1b[32mok\x1b[0m\r\n",
+        ];
+        let mut rng = 0x5151_8899_AABB_CCDD_u64;
+        for case in 0..512 {
+            let parts = next_u64(&mut rng) as usize % 24;
+            let mut tail = String::new();
+            for _ in 0..parts {
+                tail.push_str(ATOMS[(next_u64(&mut rng) as usize) % ATOMS.len()]);
+            }
+            let offset = next_u64(&mut rng) % 300;
+            let previous = next_u64(&mut rng) % 300;
+            if let Some(start) = pty_replay_offset(&tail, offset, previous) {
+                assert!(
+                    tail.is_char_boundary(start),
+                    "case {case}: non-UTF8 boundary {start} for len {}",
+                    tail.len()
+                );
+                let _slice = &tail[start..];
+                if offset > tail.len() as u64 {
+                    assert!(start >= 8.min(tail.len()));
+                }
+            }
+        }
+    }
+}

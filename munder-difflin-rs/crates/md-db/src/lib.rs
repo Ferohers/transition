@@ -467,6 +467,10 @@ impl PersistStore {
     /// queue row and the ledger row commit together, so an occurrence is never recorded
     /// without its queue item and never queued twice. Returns `Ok(None)` when the
     /// occurrence was already recorded, otherwise the new queue item (if any).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "transactional scheduled occurrence ledger + optional outbound queue parameters"
+    )]
     pub fn accept_scheduled_occurrence(
         &self,
         id: &str,

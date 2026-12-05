@@ -712,13 +712,26 @@ fn enqueue(state: AppState, job: Job) -> Result<(), &'static str> {
     Ok(())
 }
 
-pub fn spawn_poller(state: AppState) {
+pub(crate) fn spawn_poller_until(
+    state: AppState,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
+) {
     tokio::spawn(async move {
         let start = tokio::time::Instant::now() + Duration::from_secs(45);
         let mut interval = tokio::time::interval_at(start, Duration::from_secs(600));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
-            interval.tick().await;
+            tokio::select! {
+                _ = interval.tick() => {}
+                Ok(()) = shutdown.changed() => {
+                    if *shutdown.borrow() {
+                        break;
+                    }
+                }
+            }
+            if *shutdown.borrow() {
+                break;
+            }
             let _ = enqueue(state.clone(), Job::Scheduled);
         }
     });

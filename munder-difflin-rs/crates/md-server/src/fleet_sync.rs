@@ -163,20 +163,23 @@ mod tests {
             state.fleet_sync.notify_dirty(&state, false);
         }
 
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
-        while state.fleet_sync.flush_count() < 1 && tokio::time::Instant::now() < deadline {
-            tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+        let saw_flow = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while let Ok(ev) = rx.recv().await {
+                if ev.channel == "system:flowHealth" {
+                    return true;
+                }
+            }
+            false
+        })
+        .await
+        .expect("coalesced flush should emit system:flowHealth promptly");
+        // Wait for flush_count increment directly after emit_flow_health returns.
+        while state.fleet_sync.flush_count() < 1 {
+            tokio::task::yield_now().await;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
 
         assert_eq!(state.fleet_sync.flush_count(), 1);
         assert!(root.join("hive/fleet.json").is_file());
-        let mut saw_flow = false;
-        while let Ok(ev) = rx.try_recv() {
-            if ev.channel == "system:flowHealth" {
-                saw_flow = true;
-            }
-        }
         assert!(saw_flow, "coalesced flush should retain flowHealth flag across notifications");
 
         std::fs::remove_dir_all(&root).ok();

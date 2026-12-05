@@ -105644,6 +105644,7 @@ function TasksScreen() {
       ] })
     ] }),
     placed && !archivedView && /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeReadLines, { ledgers }),
+    !archivedView && /* @__PURE__ */ jsxRuntimeExports.jsx(OrdersTraceStrip, {}),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { flex: 1, minHeight: 0, overflow: "auto", padding: 18 }, children: loading ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty$2, { children: t2("pro.tasks.loading") }) : source.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty$2, { children: archivedView ? t2("pro.tasks.archiveEmpty") : t2("pro.tasks.empty") }) : view2 === "board" ? /* @__PURE__ */ jsxRuntimeExports.jsx(Board, { tasks: shown2, placed, windowed: dateWindow !== "all", onOpen, staged: staged2, onMove: archivedView ? void 0 : move, onNudge: archivedView ? void 0 : nudge }) : view2 === "list" ? /* @__PURE__ */ jsxRuntimeExports.jsx(List, { tasks: shown2, placed, onOpen, archived: archivedView }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "grid", gridTemplateColumns: CARD_GRID_COLUMNS, gap: 12 }, children: [
       shown2.map((x) => /* @__PURE__ */ jsxRuntimeExports.jsx(TaskCard, { task: x, placed, showStatus: true, onOpen: onOpen ? () => onOpen(x) : void 0 }, placedKey(x))),
       shown2.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(Empty$2, { children: t2("pro.tasks.nothingMatches") })
@@ -106052,6 +106053,75 @@ function useOfficeAgentName() {
     if (!id) return void 0;
     return sections.find((s) => s.officeId === officeId)?.agents.find((a) => a.id === id)?.name ?? (id === "god" ? t2("pro.inbox.office.orchestrator") : id);
   };
+}
+function OrdersTraceStrip() {
+  const [orders, setOrders] = reactExports.useState([]);
+  const [open, setOpen] = reactExports.useState(true);
+  const load = reactExports.useCallback(() => {
+    fetch("/api/v1/hive/orders?limit=6", { credentials: "same-origin" })
+      .then((r) => r.ok ? r.json() : null)
+      .then((d) => {
+        if (d?.ok && Array.isArray(d.orders)) setOrders(d.orders);
+      })
+      .catch(() => {});
+  }, []);
+  reactExports.useEffect(() => {
+    load();
+  }, [load]);
+  if (!orders.length) return null;
+  const badgeStyle = (st) => {
+    if (st === "done") return { background: "var(--cth-ok-soft, #e7f6ec)", color: "var(--cth-ok-ink, #176b3a)" };
+    if (st === "waiting_human" || st === "budget_paused") return { background: "var(--cth-warn-soft, #fff3dd)", color: "var(--cth-warn-ink, #8a5300)" };
+    if (st === "in_progress") return { background: "var(--cth-accent-soft, #eef2ff)", color: "var(--cth-accent-ink, #2b4acb)" };
+    return { background: "var(--cth-bg-100)", color: "var(--cth-ink-600)" };
+  };
+  const labelOf = (st) => st === "done" ? "Done" : st === "waiting_human" ? "Needs human" : st === "budget_paused" ? "Budget paused" : st === "in_progress" ? "In progress" : "Queued";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", {
+    "data-orders-strip": true,
+    style: {
+      margin: "12px 18px 0",
+      padding: "10px 12px",
+      borderRadius: 10,
+      border: "1px solid var(--cth-ink-200)",
+      background: "var(--cth-surface-0, #fff)"
+    },
+    children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", {
+        style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 },
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
+            type: "button",
+            onClick: () => setOpen((v) => !v),
+            style: { display: "inline-flex", alignItems: "center", gap: 6, background: "transparent", border: "none", padding: 0, cursor: "pointer", fontSize: 12.5, fontWeight: 600, color: "var(--cth-ink-900)" },
+            children: [
+              open ? "▾" : "▸",
+              "Orders trace",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11, fontWeight: 500, color: "var(--cth-ink-500)" }, children: `(${orders.length})` })
+            ]
+          }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("button", {
+            type: "button",
+            onClick: load,
+            style: { fontSize: 11.5, padding: "2px 8px", borderRadius: 6, border: "1px solid var(--cth-ink-200)", background: "var(--cth-bg-50)", color: "var(--cth-ink-700)", cursor: "pointer" },
+            children: "Refresh"
+          })
+        ]
+      }),
+      open && /* @__PURE__ */ jsxRuntimeExports.jsx("div", {
+        style: { display: "flex", flexDirection: "column", gap: 6, marginTop: 8 },
+        children: orders.map((ord) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", {
+          style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12, padding: "5px 8px", borderRadius: 7, background: "var(--cth-bg-50)" },
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("code", { style: { fontSize: 11, color: "var(--cth-ink-600)" }, children: ord.id }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11, fontWeight: 600, padding: "1px 7px", borderRadius: 999, ...badgeStyle(ord.status) }, children: labelOf(ord.status) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1, minWidth: 160, color: "var(--cth-ink-900)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, title: ord.prompt, children: ord.prompt }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11, color: "var(--cth-ink-500)" }, children: ord.taskCount > 0 ? `${ord.doneCount}/${ord.taskCount} tasks` : "awaiting tasks" }),
+            Array.isArray(ord.artifacts) && ord.artifacts.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11, color: "var(--cth-ink-600)" }, children: `${ord.artifacts.length} deliverable${ord.artifacts.length === 1 ? "" : "s"}` })
+          ]
+        }, ord.id))
+      })
+    ]
+  });
 }
 function OfficeReadLines({ ledgers }) {
   const { t: t2, i18n } = useTranslation();
@@ -113216,6 +113286,30 @@ function OfficeConfigTab({ agent }) {
             /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$3, { children: t2("pro.god.config.mayAddLastingHint") })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, { on: config2?.orchestratorMayAddLasting === true, label: t2("pro.god.config.mayAddLasting"), onChange: (next) => put({ orchestratorMayAddLasting: next }) })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 10, paddingTop: 6, borderTop: "1px solid var(--cth-ink-100)" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minWidth: 0 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, color: "var(--cth-ink-900)", fontWeight: 500 }, children: "Auto-sleep idle floor agents" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$3, { children: "Sleep inactive non-God agents to save RAM and reload newly approved skills on next wake." })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "inline-flex", gap: 4 }, children: [0, 15, 30, 60].map((mins) => {
+            const active = (Number(config2?.idleSleepMinutes) || 0) === mins;
+            return /* @__PURE__ */ jsxRuntimeExports.jsx("button", {
+              type: "button",
+              onClick: () => put({ idleSleepMinutes: mins }),
+              style: {
+                padding: "4px 8px",
+                borderRadius: 7,
+                fontSize: 11.5,
+                fontWeight: active ? 600 : 500,
+                cursor: "pointer",
+                border: active ? "1px solid var(--cth-ink-900)" : "1px solid var(--cth-ink-200)",
+                background: active ? "var(--cth-ink-900)" : "var(--cth-bg-50)",
+                color: active ? "#fff" : "var(--cth-ink-700)"
+              },
+              children: mins === 0 ? "Off" : `${mins}m`
+            }, mins);
+          }) })
         ] })
       ] })
     ] }),

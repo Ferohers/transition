@@ -6492,6 +6492,74 @@ async fn human_blockers_are_listed_without_a_browser_and_clear_when_answered() {
     assert_eq!(feed_json["count"], 1);
     assert_eq!(feed_json["items"][0]["taskId"], "t-blocked");
 
+    // Answer-back is forbidden until explicitly opted in.
+    let answer_forbidden = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/ask-me/feed/answer")
+                .header("Authorization", format!("Bearer {token}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"taskId":"t-blocked","answer":"Use the dark mark"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(answer_forbidden.status(), StatusCode::FORBIDDEN);
+
+    // Enable allowAnswers and post the answer back via Muse AI.
+    let enable_answers = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/diagnostics/ask-me-feed")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"enabled":true,"allowAnswers":true}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(enable_answers.status(), StatusCode::OK);
+
+    let answer_ok = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/ask-me/feed/answer")
+                .header("Authorization", format!("Bearer {token}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"taskId":"t-blocked","answer":"Use the dark mark"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(answer_ok.status(), StatusCode::OK);
+
+    // Answering via Muse AI clears the blocker immediately.
+    let feed_after = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/ask-me/feed")
+                .header("Authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let after_json: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(feed_after.into_body(), usize::MAX).await.unwrap(),
+    )
+    .unwrap();
+    assert_eq!(after_json["count"], 0);
+
     state.pty.kill_all();
     std::fs::remove_dir_all(&dir).ok();
 }

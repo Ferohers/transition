@@ -31,6 +31,7 @@ pub mod routes_hive_delivery;
 mod routes_hive_hooks;
 mod routes_integrations;
 mod routes_memory_kg;
+mod routes_opencode_settings;
 mod routes_projects;
 mod routes_pty;
 mod routes_share;
@@ -481,6 +482,7 @@ fn build_router_with_origin(
         .merge(routes_catalog::catalog_router())
         .merge(routes_diagnostics::router())
         .merge(blockers::router())
+        .merge(routes_opencode_settings::router())
         .merge(routes_workbench::router())
         .merge(routes_simulation::router())
         .merge(routes_agent_file::agent_file_router())

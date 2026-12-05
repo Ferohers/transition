@@ -472,6 +472,7 @@ async fn test_ask_me_webhook(State(state): State<AppState>) -> Json<Value> {
 #[derive(Debug, Clone, Default)]
 struct AskMeFeedConfig {
     enabled: bool,
+    allow_answers: bool,
     token: String,
 }
 
@@ -483,6 +484,7 @@ fn read_feed_config(state: &AppState) -> AskMeFeedConfig {
     };
     AskMeFeedConfig {
         enabled: obj.get("enabled").and_then(Value::as_bool).unwrap_or(false),
+        allow_answers: obj.get("allowAnswers").and_then(Value::as_bool).unwrap_or(false),
         token: obj.get("token").and_then(Value::as_str).unwrap_or("").to_string(),
     }
 }
@@ -546,6 +548,9 @@ async fn get_ask_me_feed_public(
         json!({
             "ok": true,
             "readOnly": true,
+            "readOnly": !cfg.allow_answers,
+            "allowAnswers": cfg.allow_answers,
+            "answerPath": if cfg.allow_answers { Value::String("/api/v1/ask-me/feed/answer".into()) } else { Value::Null },
             "checkedAt": ts,
             "count": items.len(),
             "independentWorking": independent,
@@ -557,6 +562,97 @@ async fn get_ask_me_feed_public(
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(body)))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MuseAnswerReq {
+    task_id: String,
+    answer: String,
+    #[serde(default)]
+    question_index: Option<usize>,
+}
+
+/// Opt-in Muse AI answer-back endpoint (`POST /api/v1/ask-me/feed/answer`).
+/// Strictly scoped to answering an existing open `humanQA` question on a task
+/// so the waiting agent wakes up and continues — zero arbitrary command surface.
+async fn post_ask_me_feed_answer(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<MuseAnswerReq>,
+) -> Result<([(header::HeaderName, &'static str); 1], Json<Value>), StatusCode> {
+    let cfg = read_feed_config(&state);
+    if !cfg.enabled || cfg.token.is_empty() {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    if !cfg.allow_answers {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let provided = extract_feed_token(&headers).unwrap_or("");
+    if !ct_eq(provided, &cfg.token) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let task_id = req.task_id.trim().to_string();
+    let answer = req.answer.trim().to_string();
+    if task_id.is_empty() || answer.is_empty() || answer.len() > 8000 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+
+    let updated_qa: Option<Vec<Value>> = {
+        let tasks_val = state.hive.lock().tasks();
+        let tasks_arr = tasks_val
+            .get("tasks")
+            .and_then(Value::as_array)
+            .or_else(|| tasks_val.as_array());
+        let existing = tasks_arr.and_then(|arr| {
+            arr.iter()
+                .find(|t| t.get("id").and_then(Value::as_str) == Some(task_id.as_str()))
+        });
+        let Some(task) = existing else {
+            return Err(StatusCode::NOT_FOUND);
+        };
+        let mut qa = task
+            .get("humanQA")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let target_idx = match req.question_index {
+            Some(i) if i < qa.len() && md_hive::dag::qa_entry_is_open(&qa[i]) => Some(i),
+            Some(_) => None,
+            None => qa.iter().rposition(md_hive::dag::qa_entry_is_open),
+        };
+        let Some(idx) = target_idx else {
+            return Err(StatusCode::CONFLICT);
+        };
+        if let Some(obj) = qa[idx].as_object_mut() {
+            obj.insert("a".to_string(), Value::String(answer));
+            obj.insert("answeredAt".to_string(), Value::Number(now_ms().into()));
+            obj.insert("answeredBy".to_string(), Value::String("muse-ai".to_string()));
+        }
+        Some(qa)
+    };
+
+    let Some(qa_vec) = updated_qa else {
+        return Err(StatusCode::NOT_FOUND);
+    };
+    let mut patch = serde_json::Map::new();
+    patch.insert("humanQA".to_string(), Value::Array(qa_vec));
+    crate::routes_hive::hive_patch_task(
+        axum::extract::Path(task_id.clone()),
+        State(state),
+        Json(patch),
+    )
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(json!({
+            "ok": true,
+            "taskId": task_id,
+            "resumed": true,
+        })),
+    ))
+}
+
 async fn get_ask_me_feed_settings(State(state): State<AppState>) -> Json<Value> {
     let cfg = read_feed_config(&state);
     let origin = std::env::var("MD_TRUSTED_ORIGIN")
@@ -566,8 +662,10 @@ async fn get_ask_me_feed_settings(State(state): State<AppState>) -> Json<Value> 
     Json(json!({
         "ok": true,
         "enabled": cfg.enabled,
+        "allowAnswers": cfg.allow_answers,
         "hasToken": !cfg.token.is_empty(),
         "feedPath": "/api/v1/ask-me/feed",
+        "answerPath": "/api/v1/ask-me/feed/answer",
         "origin": origin,
     }))
 }
@@ -577,6 +675,8 @@ async fn get_ask_me_feed_settings(State(state): State<AppState>) -> Json<Value> 
 struct SaveAskMeFeedReq {
     enabled: bool,
     #[serde(default)]
+    allow_answers: Option<bool>,
+    #[serde(default)]
     regenerate: bool,
 }
 
@@ -585,19 +685,23 @@ async fn save_ask_me_feed_settings(
     Json(req): Json<SaveAskMeFeedReq>,
 ) -> Json<Value> {
     let prev = read_feed_config(&state);
+    let allow_answers = req.allow_answers.unwrap_or(prev.allow_answers);
     let generated = req.regenerate || (req.enabled && prev.token.is_empty());
     let token = if generated { new_feed_token() } else { prev.token };
     match state.config.lock().update(json!({
         "askMeFeed": {
             "enabled": req.enabled,
+            "allowAnswers": allow_answers,
             "token": token,
         }
     })) {
         Ok(_) => Json(json!({
             "ok": true,
             "enabled": req.enabled,
+            "allowAnswers": allow_answers,
             "hasToken": !token.is_empty(),
             "feedPath": "/api/v1/ask-me/feed",
+            "answerPath": "/api/v1/ask-me/feed/answer",
             "token": if generated { Value::String(token) } else { Value::Null },
         })),
         Err(e) => Json(json!({ "ok": false, "error": e.to_string() })),
@@ -608,6 +712,7 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/diagnostics/blockers", get(get_blockers))
         .route("/api/v1/ask-me/feed", get(get_ask_me_feed_public))
+        .route("/api/v1/ask-me/feed/answer", post(post_ask_me_feed_answer))
         .route(
             "/api/v1/diagnostics/ask-me-feed",
             get(get_ask_me_feed_settings).post(save_ask_me_feed_settings),

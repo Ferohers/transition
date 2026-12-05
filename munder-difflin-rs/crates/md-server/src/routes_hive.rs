@@ -277,7 +277,7 @@ fn format_answered_qa_summary(entry: &Value) -> Option<String> {
     Some(lines.join("\n"))
 }
 
-async fn hive_patch_task(
+pub(crate) async fn hive_patch_task(
     Path(id): Path<String>,
     State(state): State<AppState>,
     Json(mut patch): Json<Map<String, Value>>,

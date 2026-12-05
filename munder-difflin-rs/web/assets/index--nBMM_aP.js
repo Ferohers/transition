@@ -126634,10 +126634,12 @@ function providerShownInCloud(draft, b, cloud) {
 }
 function MuseAskMePane(p) {
   const [enabled, setEnabled] = reactExports.useState(false);
+  const [allowAnswers, setAllowAnswers] = reactExports.useState(false);
   const [hasToken, setHasToken] = reactExports.useState(false);
   const [freshToken, setFreshToken] = reactExports.useState("");
   const [showToken, setShowToken] = reactExports.useState(false);
   const [feedPath, setFeedPath] = reactExports.useState("/api/v1/ask-me/feed");
+  const [answerPath, setAnswerPath] = reactExports.useState("/api/v1/ask-me/feed/answer");
   const [origin, setOrigin] = reactExports.useState(null);
   const [busy, setBusy] = reactExports.useState(false);
   reactExports.useEffect(() => {
@@ -126647,33 +126649,45 @@ function MuseAskMePane(p) {
       .then((d) => {
         if (!alive || !d?.ok) return;
         setEnabled(!!d.enabled);
+        setAllowAnswers(!!d.allowAnswers);
         setHasToken(!!d.hasToken);
         if (d.feedPath) setFeedPath(d.feedPath);
+        if (d.answerPath) setAnswerPath(d.answerPath);
         setOrigin(d.origin || null);
       })
       .catch(() => {});
     return () => { alive = false; };
   }, []);
-  const feedUrl = `${origin || window.location.origin}${feedPath}`;
-  const save = async (nextEnabled, regenerate = false) => {
+  const baseOrigin = origin || window.location.origin;
+  const feedUrl = `${baseOrigin}${feedPath}`;
+  const answerUrl = `${baseOrigin}${answerPath}`;
+  const save = async (nextEnabled, regenerate = false, nextAllowAnswers = allowAnswers) => {
     setBusy(true);
     try {
       const r = await fetch("/api/v1/diagnostics/ask-me-feed", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ enabled: nextEnabled, regenerate })
+        body: JSON.stringify({ enabled: nextEnabled, allowAnswers: nextAllowAnswers, regenerate })
       });
       const d = await r.json();
       if (!d?.ok) {
         proToast(d?.error || "Could not save Muse AI Ask me feed.", { tone: "bad" });
       } else {
         setEnabled(!!d.enabled);
+        setAllowAnswers(!!d.allowAnswers);
         setHasToken(!!d.hasToken);
         if (d.token) {
           setFreshToken(d.token);
           setShowToken(false);
         }
-        proToast(regenerate ? "New read-only token generated — old token revoked." : d.enabled ? "Muse AI Ask me feed enabled." : "Muse AI Ask me feed disabled.", { tone: "ok" });
+        proToast(
+          regenerate
+            ? "New token generated — old token revoked."
+            : nextAllowAnswers !== allowAnswers
+              ? d.allowAnswers ? "Muse AI answer-back enabled." : "Muse AI set to read-only."
+              : d.enabled ? "Muse AI Ask me feed enabled." : "Muse AI Ask me feed disabled.",
+          { tone: "ok" }
+        );
         p.onChanged?.();
       }
     } catch {
@@ -126692,14 +126706,14 @@ function MuseAskMePane(p) {
     PaneFrame,
     {
       ...p,
-      meta: "Read-only GET · Muse reads only your Ask me box",
-      control: /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, { on: enabled, disabled: busy, onChange: (v2) => void save(v2, false), label: "Enable Muse AI Ask me feed" }),
+      meta: allowAnswers ? "GET feed + POST answers · wakes waiting agents" : "Read-only GET · Muse reads only your Ask me box",
+      control: /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, { on: enabled, disabled: busy, onChange: (v2) => void save(v2, false, allowAnswers), label: "Enable Muse AI Ask me feed" }),
       setup: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 16 }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { style: labelStyle, children: "Endpoint" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { style: labelStyle, children: "Read endpoint (GET)" }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", readOnly: true, value: feedUrl, style: TOKEN_INPUT }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => copy("Endpoint URL", feedUrl), children: "Copy" }) }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: QUIET_LINE, children: "Strictly GET-only. Muse cannot write tasks, approve tools, or access any other route." })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: QUIET_LINE, children: "Muse polls this URL to read open Ask me questions." })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("label", { style: labelStyle, children: "Token" }),
@@ -126707,9 +126721,24 @@ function MuseAskMePane(p) {
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !freshToken, onClick: () => setShowToken((v2) => !v2), children: showToken ? "Hide" : "Show" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !freshToken, onClick: () => copy("Token", freshToken), children: "Copy" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: busy, onClick: () => void save(true, true), children: "Regenerate" })
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: busy, onClick: () => void save(true, true, allowAnswers), children: "Regenerate" })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { style: QUIET_LINE, children: ["Send as ", /* @__PURE__ */ jsxRuntimeExports.jsx("code", { children: "Authorization: Bearer <token>" }), ". Regenerate to revoke at once."] })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 8, paddingTop: 10, borderTop: "1px solid var(--cth-ink-100)" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 2 }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, fontWeight: 600, color: "var(--cth-ink-900)" }, children: "Allow Muse AI to post answers back" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: QUIET_LINE, children: "Only answers open Ask me questions and wakes the waiting agent. Cannot approve tools or run commands." })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, { on: allowAnswers, disabled: busy || !enabled, onChange: (v2) => void save(enabled, false, v2), label: "Allow Muse AI to post answers back" })
+          ] }),
+          allowAnswers && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("label", { style: labelStyle, children: "Answer endpoint (POST)" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", readOnly: true, value: answerUrl, style: TOKEN_INPUT }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => copy("Answer URL", answerUrl), children: "Copy" }) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { style: QUIET_LINE, children: ["POST JSON: ", /* @__PURE__ */ jsxRuntimeExports.jsx("code", { children: '{"taskId":"<id>","answer":"<your reply>"}' }), " with the same Bearer token."] })
+          ] })
         ] })
       ] }),
       activityKey: null
@@ -127832,7 +127861,7 @@ function clearLocalState() {
   }
 }
 const DEV_BUILD = false;
-const NAV_SECTIONS = settingsNavFor(["General", "Theme", "Prerequisites", "Agents & Models", ...[], "Autonomy & Budgets", "Integrations", "Voice", "Dictation & Meetings", "Memory & Knowledge", "File sharing", "Project Management", "Backup Management", "Developer"], DEV_BUILD);
+const NAV_SECTIONS = settingsNavFor(["General", "Theme", "Prerequisites", "OpenCode", "Agents & Models", ...[], "Autonomy & Budgets", "Integrations", "Voice", "Dictation & Meetings", "Memory & Knowledge", "File sharing", "Project Management", "Backup Management", "Developer"], DEV_BUILD);
 const navSectionsFor = (chrome2) => NAV_SECTIONS.filter((s) =>
   (s !== "Integrations" || chrome2 === "modal") && (s !== "File sharing" || window.cth?.isWeb)
 );
@@ -127840,6 +127869,7 @@ const NAV_SECTION_KEYS = {
   "General": "settings.nav.general",
   "Theme": "settings.nav.theme",
   "Prerequisites": "settings.nav.prerequisites",
+  "OpenCode": "settings.nav.opencode",
   "Agents & Models": "settings.nav.agentsModels",
   "Cloud Office": "settings.nav.cloudOffice",
   "Billing": "settings.nav.billing",
@@ -128334,6 +128364,277 @@ function BackupManagementSection({ chrome: chrome2 }) {
           ] })
         ] }, b.name);
       }) })
+    ] })
+  ] });
+}
+function OpenCodeSettingsSection({ chrome: chrome2 }) {
+  const { sectionHead: sectionHead2, panel, input: inputStyle2, statusDot, chip: chip2, errorText } = settingsChrome(chrome2);
+  const [data, setData] = reactExports.useState(null);
+  const [loading, setLoading] = reactExports.useState(false);
+  const [busy, setBusy] = reactExports.useState("");
+  const [err, setErr] = reactExports.useState("");
+  const [adding, setAdding] = reactExports.useState(false);
+  const [provId, setProvId] = reactExports.useState("");
+  const [provName, setProvName] = reactExports.useState("");
+  const [provBaseUrl, setProvBaseUrl] = reactExports.useState("");
+  const [provApiKey, setProvApiKey] = reactExports.useState("");
+  const [provEnv, setProvEnv] = reactExports.useState("");
+  const [provModels, setProvModels] = reactExports.useState("");
+  const [keyEditing, setKeyEditing] = reactExports.useState(null);
+  const [keyDraft, setKeyDraft] = reactExports.useState("");
+  const [removeConfirm, setRemoveConfirm] = reactExports.useState(null);
+
+  const load = reactExports.useCallback(async () => {
+    setLoading(true);
+    setErr("");
+    try {
+      const r = await fetch("/api/v1/opencode/overview", { cache: "no-store" });
+      const d = await r.json();
+      if (!d?.ok) setErr(d?.error || "Could not load OpenCode configuration.");
+      else setData(d);
+    } catch {
+      setErr("Could not reach OpenCode settings endpoint.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  // Fetch once on mount when user clicks OpenCode — never poll.
+  reactExports.useEffect(() => {
+    void load();
+  }, [load]);
+
+  const onAddProvider = async () => {
+    if (!provId.trim()) return;
+    setBusy("add");
+    setErr("");
+    try {
+      const models = provModels.split(",").map((s) => s.trim()).filter(Boolean);
+      const r = await fetch("/api/v1/opencode/providers", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id: provId.trim(),
+          name: provName.trim(),
+          baseUrl: provBaseUrl.trim(),
+          apiKey: provApiKey.trim(),
+          envVar: provEnv.trim(),
+          models
+        })
+      });
+      const d = await r.json();
+      if (!d?.ok) {
+        setErr(d?.error || "Could not save provider.");
+      } else {
+        proToast(`Saved provider ${d.id}${d.backup ? " (backup saved)" : ""}.`, { tone: "ok" });
+        setAdding(false);
+        setProvId("");
+        setProvName("");
+        setProvBaseUrl("");
+        setProvApiKey("");
+        setProvEnv("");
+        setProvModels("");
+        await load();
+      }
+    } catch {
+      setErr("Could not save provider.");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const onSaveKey = async (id) => {
+    setBusy(`key:${id}`);
+    setErr("");
+    try {
+      const r = await fetch(`/api/v1/opencode/providers/${encodeURIComponent(id)}/key`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ apiKey: keyDraft })
+      });
+      const d = await r.json();
+      if (!d?.ok) {
+        setErr(d?.error || "Could not save API key.");
+      } else {
+        proToast(d.hasApiKey ? `API key saved for ${id} (backup created).` : `API key cleared for ${id}.`, { tone: "ok" });
+        setKeyEditing(null);
+        setKeyDraft("");
+        await load();
+      }
+    } catch {
+      setErr("Could not save API key.");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const onRemoveProvider = async (id) => {
+    setBusy(`rm:${id}`);
+    setErr("");
+    try {
+      const r = await fetch(`/api/v1/opencode/providers/${encodeURIComponent(id)}`, { method: "DELETE" });
+      const d = await r.json();
+      if (!d?.ok) {
+        setErr(d?.error || "Could not remove provider.");
+      } else {
+        proToast(`Removed provider ${id} (backup saved).`, { tone: "ok" });
+        setRemoveConfirm(null);
+        await load();
+      }
+    } catch {
+      setErr("Could not remove provider.");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const onBackupNow = async () => {
+    setBusy("backup");
+    setErr("");
+    try {
+      const r = await fetch("/api/v1/opencode/backup", { method: "POST" });
+      const d = await r.json();
+      if (!d?.ok) setErr(d?.error || "Backup failed.");
+      else {
+        proToast(`OpenCode backup created: ${d.backup}`, { tone: "ok" });
+        await load();
+      }
+    } catch {
+      setErr("Backup failed.");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const onRestore = async (name) => {
+    setBusy(`restore:${name}`);
+    setErr("");
+    try {
+      const r = await fetch("/api/v1/opencode/restore", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name })
+      });
+      const d = await r.json();
+      if (!d?.ok) setErr(d?.error || "Restore failed.");
+      else {
+        proToast(`Restored ${name}.`, { tone: "ok" });
+        await load();
+      }
+    } catch {
+      setErr("Restore failed.");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const providers = data?.providers ?? [];
+  const mcps = data?.mcps ?? [];
+  const plugins = data?.plugins ?? [];
+  const skills = data?.skills ?? [];
+  const backups = data?.backups ?? [];
+  const divider = /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { height: 1, background: "var(--cth-ink-100)" } });
+
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 14 }, "data-opencode-settings": true, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHead2, children: "OpenCode V2 Status" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: panel, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: statusDot(!!data?.installed) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { style: { fontSize: 13.5, color: "var(--cth-ink-900)" }, children: data ? data.installed ? `OpenCode ${data.version || "v2"}` : "OpenCode not detected" : "Loading…" })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !!busy || loading, onClick: () => void onBackupNow(), children: busy === "backup" ? "Backing up…" : "Backup config" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: loading, onClick: () => void load(), children: loading ? "Refreshing…" : "Refresh" })
+          ] })
+        ] }),
+        data?.configPath && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { fontSize: 12, color: "var(--cth-ink-500)", fontFamily: "var(--cth-font-mono)", overflowWrap: "anywhere" }, children: [
+          "Config: ",
+          data.configPath.replace(/^\/Users\/[^/]+/, "~"),
+          " · automatic backup taken before every edit"
+        ] }),
+        (err || data?.parseError) && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: errorText, children: err || data?.parseError })
+      ] })
+    ] }),
+
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...sectionHead2, marginBottom: 0 }, children: `Providers (${providers.length})` }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: adding ? "default" : "primary", onClick: () => setAdding((v2) => !v2), children: adding ? "Cancel" : "+ Add provider" })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: panel, children: [
+        adding && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 8, paddingBottom: 10, borderBottom: "1px solid var(--cth-ink-100)" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", placeholder: "Provider ID (e.g. openrouter)", value: provId, onChange: (e) => setProvId(e.target.value), style: inputStyle2 }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", placeholder: "Display name (e.g. OpenRouter)", value: provName, onChange: (e) => setProvName(e.target.value), style: inputStyle2 })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", placeholder: "Base URL (e.g. https://api.example.com/v1)", value: provBaseUrl, onChange: (e) => setProvBaseUrl(e.target.value), style: { ...inputStyle2, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "password", autoComplete: "off", placeholder: "API Key (or {env:MY_API_KEY})", value: provApiKey, onChange: (e) => setProvApiKey(e.target.value), style: { ...inputStyle2, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", placeholder: "Env var name (optional)", value: provEnv, onChange: (e) => setProvEnv(e.target.value), style: { ...inputStyle2, fontFamily: "var(--cth-font-mono)", fontSize: 12 } })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", placeholder: "Model IDs, comma-separated (optional, e.g. gpt-4o, claude-3.7)", value: provModels, onChange: (e) => setProvModels(e.target.value), style: { ...inputStyle2, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", justifyContent: "flex-end", gap: 6 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", disabled: !!busy || !provId.trim(), onClick: () => void onAddProvider(), children: busy === "add" ? "Saving…" : "Save provider" }) })
+        ] }),
+        providers.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, color: "var(--cth-ink-500)" }, children: "No custom providers configured in opencode.json yet." }) : providers.map((pr, idx) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6, paddingTop: idx > 0 ? 10 : 0, borderTop: idx > 0 ? "1px solid var(--cth-ink-100)" : "none" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { style: { fontSize: 13, color: "var(--cth-ink-900)" }, children: pr.name || pr.id }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: chip2(false), children: pr.id }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: chip2(false), children: `${pr.modelCount || 0} models` }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: chip2(!!pr.hasApiKey), children: pr.hasApiKey ? `key ${pr.apiKeyHint}` : "no key" })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !!busy, onClick: () => { setKeyEditing(keyEditing === pr.id ? null : pr.id); setKeyDraft(""); }, children: keyEditing === pr.id ? "Cancel" : "API key" }),
+              removeConfirm === pr.id ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "danger", disabled: !!busy, onClick: () => void onRemoveProvider(pr.id), children: busy === `rm:${pr.id}` ? "Removing…" : "Confirm" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => setRemoveConfirm(null), children: "Cancel" })
+              ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "danger", disabled: !!busy, onClick: () => setRemoveConfirm(pr.id), children: "Remove" })
+            ] })
+          ] }),
+          pr.baseURL && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11.5, fontFamily: "var(--cth-font-mono)", color: "var(--cth-ink-500)", overflowWrap: "anywhere" }, children: pr.baseURL }),
+          keyEditing === pr.id && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", paddingTop: 2 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "password", autoComplete: "off", placeholder: "New API key (leave blank to clear)", value: keyDraft, onChange: (e) => setKeyDraft(e.target.value), style: { ...inputStyle2, flex: 1, minWidth: 200, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", disabled: !!busy, onClick: () => void onSaveKey(pr.id), children: busy === `key:${pr.id}` ? "Saving…" : "Save key" })
+          ] })
+        ] }, pr.id))
+      ] })
+    ] }),
+
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHead2, children: `Added MCPs (${mcps.length})` }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: panel, children: mcps.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, color: "var(--cth-ink-500)" }, children: "No MCP servers configured in opencode.json." }) : mcps.map((m, idx) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, paddingTop: idx > 0 ? 8 : 0, borderTop: idx > 0 ? "1px solid var(--cth-ink-100)" : "none" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: statusDot(!m.disabled) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { style: { fontSize: 13 }, children: m.name }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: chip2(false), children: m.type })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11.5, fontFamily: "var(--cth-font-mono)", color: "var(--cth-ink-500)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 280 }, children: m.target || "—" })
+      ] }, m.name)) })
+    ] }),
+
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHead2, children: `Plugins (${plugins.length}) & Skills (${skills.length})` }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: panel, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, fontWeight: 600, color: "var(--cth-ink-700)" }, children: "Plugins" }),
+          plugins.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "No plugins configured." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: plugins.map((pl) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: chip2(false), children: `${pl.name} (${pl.source})` }, `${pl.source}:${pl.name}`)) })
+        ] }),
+        divider,
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, fontWeight: 600, color: "var(--cth-ink-700)" }, children: "Available Skills" }),
+          skills.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "No OpenCode skills found." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: skills.map((sk) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: chip2(false), children: sk.name }, sk.name)) })
+        ] })
+      ] })
+    ] }),
+
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHead2, children: `Config Backups (${backups.length})` }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: panel, children: backups.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, color: "var(--cth-ink-500)" }, children: "No backups yet. A timestamped backup is created automatically before every change." }) : backups.slice(0, 8).map((b, idx) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, paddingTop: idx > 0 ? 8 : 0, borderTop: idx > 0 ? "1px solid var(--cth-ink-100)" : "none" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, fontFamily: "var(--cth-font-mono)", color: "var(--cth-ink-700)" }, children: b.name }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !!busy, onClick: () => void onRestore(b.name), children: busy === `restore:${b.name}` ? "Restoring…" : "Restore" })
+      ] }, b.name)) })
     ] })
   ] });
 }
@@ -129214,6 +129515,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
             ] })
           ] })
         ] }),
+        activeSection === "OpenCode" && /* @__PURE__ */ jsxRuntimeExports.jsx(OpenCodeSettingsSection, { chrome: chrome2 }),
         activeSection === "File sharing" && window.cth?.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsx(ShareFileButton, {}),
         activeSection === "Project Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(ProjectManagementSection, { chrome: chrome2, onOpen: openManagedProject }),
         activeSection === "Backup Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(BackupManagementSection, { chrome: chrome2 }),
@@ -129279,7 +129581,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
       saveNote && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: saveBad ? "var(--cth-coral)" : "var(--cth-mint)" }, "data-save-note": saveBad ? "bad" : "ok", children: saveNote }),
       settingsPaused ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-700)" }, "data-save-blocked": true, children: t2("integrity.saveBlocked") }) : dirty && !saveNote && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: t2("settings.unsavedChanges") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { onClick: requestClose, children: t2("settings.close") }),
-      activeSection !== "Integrations" && activeSection !== "Project Management" && activeSection !== "Backup Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", onClick: () => void saveAll(), disabled: saveBusy || !dirty || settingsPaused, children: saveBusy ? t2("settings.saving") : t2("settings.save") })
+      activeSection !== "Integrations" && activeSection !== "OpenCode" && activeSection !== "Project Management" && activeSection !== "Backup Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", onClick: () => void saveAll(), disabled: saveBusy || !dirty || settingsPaused, children: saveBusy ? t2("settings.saving") : t2("settings.save") })
     ] })
   ] }) });
   if (chrome2 === "inline") {
@@ -138594,7 +138896,7 @@ const withFiles = (text2, files) => files.length ? (text2.trim() ? `${text2}
 
 Attached files:
 ` : "Attached files:\n") + files.map((f) => `- ${f.path} (${f.name})`).join("\n") : text2;
-function HomeInput({ agents, onTo, onSent, hidden, onReply }) {
+function HomeInput({ agents, onTo, onSent, hidden, onReply, chatToggle }) {
   const { t: t2 } = useTranslation();
   const god = agents.find((a) => a.isGod);
   const orchestrator = t2("pro.inbox.office.orchestrator");
@@ -138878,8 +139180,11 @@ function HomeInput({ agents, onTo, onSent, hidden, onReply }) {
           }
         ),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "tohint", children: hint2 }),
-        !isHome && fallback && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "lnk", onClick: () => choose(fallback), children: t2("pro.home.to.back", { name: god?.name ?? agents[0]?.name ?? "" }) })
+        !isHome && fallback && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "lnk", onClick: () => choose(fallback), children: t2("pro.home.to.back", { name: god?.name ?? agents[0]?.name ?? "" }) }),
+        chatToggle
       ] }),
+      !to && chatToggle && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "torow", children: chatToggle }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "card-body", inert: hidden ? "" : void 0, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "card-body-clip", children: [
       office2 && office2.view.state === "asleep" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "cloudline", "data-home-cloud-line": true, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: t2("pro.home.cloud.asleep") }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "lnk", onClick: () => {
@@ -138940,6 +139245,7 @@ function HomeInput({ agents, onTo, onSent, hidden, onReply }) {
           steering ? t2("pro.home.input.steer") : t2("pro.home.input.send")
         ] })
       ] })
+      ] }) })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(HomeAlreadyPaid, {})
   ] });
@@ -139815,10 +140121,11 @@ const HOME_CSS = `
 .cth-home .home-limit-board[data-floor-map="true"] [data-usage-engine="antigravity"]{background:#f5a9bb}
 .cth-home .home-limit-board [data-usage-code]{font-weight:700;letter-spacing:.06em;font-size:.82em}
 .cth-home .home-limit-board [data-usage-value]{font-weight:700;font-size:1.05em;white-space:nowrap}
-.cth-home .chat-toggle[data-home-chat-toggle]{position:absolute;z-index:52;inset-block-start:var(--chat-top);inset-inline-end:calc((100% - var(--chat-card-width))/2 + 12px);transform:translateY(-50%);display:grid;place-items:center;width:44px;height:20px;padding:0;border:1px solid var(--bd);border-radius:10px;background:var(--p);color:var(--i7)}
+.cth-home .chat-toggle[data-home-chat-toggle]{position:relative;flex:none;margin-inline-start:auto;display:grid;place-items:center;width:44px;height:26px;padding:0;border:1px solid var(--bd);border-radius:999px;background:var(--p);color:var(--i7)}
 .cth-home .chat-toggle:hover{color:var(--i9);border-color:var(--i5)}
 .cth-home .chat-toggle:focus-visible{outline:2px solid var(--i7);outline-offset:2px}
-.cth-home .chat-dock[data-home-chat="hidden"] .chat-toggle{inset-block-start:auto;inset-block-end:max(4px,env(safe-area-inset-bottom,0px));transform:none}
+.cth-home .card-body{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr;transition:grid-template-rows var(--chat-motion) var(--chat-ease)}
+.cth-home .card-body-clip{min-height:0;overflow:visible;display:flex;flex-direction:column;gap:var(--chat-card-gap);transition:opacity var(--chat-motion) var(--chat-ease)}
 [data-pro-topbar]{
   position:relative;inset-block-start:var(--pro-toolbar-offset,0px);z-index:60;
   box-sizing:border-box;min-height:44px;flex:none;display:flex;flex-wrap:wrap;
@@ -139913,9 +140220,9 @@ ${SIM_BTN_CSS}
 .cth-home .chat-clip{min-height:0;overflow:visible;transition:overflow 0s var(--chat-motion) allow-discrete}
 .cth-home .inwrap{background:var(--g);padding:var(--chat-top) var(--inpad) 12px;position:relative;transition:opacity var(--chat-motion) var(--chat-ease)}
 .cth-home .chat-dock[data-home-chat="hidden"]{--chat-motion:380ms}
-.cth-home .chat-dock[data-home-chat="hidden"] .chat-body{grid-template-rows:0fr}
-.cth-home .chat-dock[data-home-chat="hidden"] .chat-clip{overflow:clip;transition-delay:0s}
-.cth-home .chat-dock[data-home-chat="hidden"] .inwrap{opacity:0}
+.cth-home .chat-dock[data-home-chat="hidden"] .card{gap:0}
+.cth-home .chat-dock[data-home-chat="hidden"] .card-body{grid-template-rows:0fr}
+.cth-home .chat-dock[data-home-chat="hidden"] .card-body-clip{overflow:clip;opacity:0}
 @media (prefers-reduced-motion:reduce){.cth-home .chat-dock[data-home-chat]{--chat-motion:0s}}
 .cth-home .rcptSlot{position:absolute;left:0;right:0;bottom:calc(100% + 6px);display:flex;justify-content:center;padding-inline:var(--inpad);pointer-events:none;z-index:50}
 .cth-home .rcpt{pointer-events:auto;display:flex;align-items:center;gap:8px;width:auto;max-width:min(640px,calc(var(--in-w,90cqw) - 24px),100%);box-sizing:border-box;min-height:36px;padding:4px 8px;padding-inline-start:9px;background:var(--p);border:1px solid var(--bd);border-radius:10px;box-shadow:0 8px 24px rgba(26,25,22,.16),0 2px 6px rgba(26,25,22,.08);min-width:0;animation:cth-home-rcpt-in .18s cubic-bezier(.2,0,0,1);transition:opacity .15s cubic-bezier(.2,0,0,1),transform .15s cubic-bezier(.2,0,0,1),border-color .15s ease,box-shadow .15s ease}
@@ -141324,36 +141631,40 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat }
       /* @__PURE__ */ jsxRuntimeExports.jsx(HomeThemeUi, { config: config2, agents, hideGear: listOnly, fallback, fallbackNamed })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(HomeUsageBoard, { onWall: boxKind === "floor" && !!spots && (floorTheme === "office" || officeThemeBaseOf(floorTheme) === "office") }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "chat-dock", "data-home-chat": chat.hidden ? "hidden" : "open", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
-          type: "button",
-          className: "chat-toggle",
-          "data-home-chat-toggle": true,
-          "aria-controls": chatId,
-          "aria-expanded": !chat.hidden,
-          "aria-label": t2(chat.hidden ? chat.unread ? "pro.home.input.showChatUnread" : "pro.home.input.showChat" : "pro.home.input.hideChat"),
-          title: t2(chat.hidden ? "pro.home.input.showChat" : "pro.home.input.hideChat"),
-          onClick: onToggleChat,
-          children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("svg", {
-              width: 15,
-              height: 15,
-              viewBox: "0 0 24 24",
-              fill: "none",
-              stroke: "currentColor",
-              strokeWidth: 1.7,
-              strokeLinecap: "round",
-              strokeLinejoin: "round",
-              "aria-hidden": true,
-              children: /* @__PURE__ */ jsxRuntimeExports.jsx("path", {
-                d: chat.hidden ? "M6 20h12M12 15V4m-4 4 4-4 4 4" : "M6 4h12M12 9v11m-4-4 4 4 4-4"
-              })
-            }),
-            chat.unread && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-home-chat-unread": true, "aria-hidden": true })
-          ]
-        }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { id: chatId, className: "chat-body", inert: chat.hidden ? "" : void 0, children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "chat-clip", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HomeInput, { agents, onTo: setToId, onSent, hidden: chat.hidden, onReply: onChatReply }) }) })
-    ] })
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "chat-dock", "data-home-chat": chat.hidden ? "hidden" : "open", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { id: chatId, className: "chat-body", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "chat-clip", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HomeInput, {
+      agents,
+      onTo: setToId,
+      onSent,
+      hidden: chat.hidden,
+      onReply: onChatReply,
+      chatToggle: /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
+        type: "button",
+        className: "chat-toggle",
+        "data-home-chat-toggle": true,
+        "aria-controls": chatId,
+        "aria-expanded": !chat.hidden,
+        "aria-label": t2(chat.hidden ? chat.unread ? "pro.home.input.showChatUnread" : "pro.home.input.showChat" : "pro.home.input.hideChat"),
+        title: t2(chat.hidden ? "pro.home.input.showChat" : "pro.home.input.hideChat"),
+        onClick: onToggleChat,
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("svg", {
+            width: 15,
+            height: 15,
+            viewBox: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            strokeWidth: 1.7,
+            strokeLinecap: "round",
+            strokeLinejoin: "round",
+            "aria-hidden": true,
+            children: /* @__PURE__ */ jsxRuntimeExports.jsx("path", {
+              d: chat.hidden ? "M6 20h12M12 15V4m-4 4 4-4 4 4" : "M6 4h12M12 9v11m-4-4 4 4 4-4"
+            })
+          }),
+          chat.unread && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-home-chat-unread": true, "aria-hidden": true })
+        ]
+      })
+    }) }) }) })
   ] });
 }
 function useHomeBox(homeRef, stageRef, kind, theme2) {

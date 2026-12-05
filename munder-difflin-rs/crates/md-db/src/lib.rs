@@ -160,6 +160,19 @@ pub struct OutboundQueueItem {
     pub updated_at: i64,
 }
 
+/// Durable user order linking a prompt to God, child tasks, blockers, and deliverables.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderRecord {
+    pub id: String,
+    pub prompt: String,
+    pub source: String,
+    pub status: String,
+    pub token_cap: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 /// Delivery receipt recorded when an outbound item is accepted by a PTY.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -288,6 +301,26 @@ impl PersistStore {
                 );
                 CREATE INDEX IF NOT EXISTS idx_so_mission ON scheduled_occurrences(mission_id, due_at DESC);
                 PRAGMA user_version = 3;
+                COMMIT;
+                ",
+            )?;
+        }
+
+        if version < 4 {
+            conn.execute_batch(
+                "
+                BEGIN;
+                CREATE TABLE IF NOT EXISTS orders (
+                    id          TEXT PRIMARY KEY,
+                    prompt      TEXT NOT NULL,
+                    source      TEXT NOT NULL DEFAULT 'human',
+                    status      TEXT NOT NULL DEFAULT 'queued',
+                    token_cap   INTEGER NOT NULL DEFAULT 0,
+                    created_at  INTEGER NOT NULL,
+                    updated_at  INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at DESC);
+                PRAGMA user_version = 4;
                 COMMIT;
                 ",
             )?;
@@ -461,6 +494,88 @@ impl PersistStore {
             params![agent_id, pattern],
             |r| r.get::<_, bool>(0),
         )?)
+    }
+
+    pub fn create_order(
+        &self,
+        id: &str,
+        prompt: &str,
+        source: &str,
+        token_cap: i64,
+        now_ms: i64,
+    ) -> Result<OrderRecord, DbError> {
+        self.conn.execute(
+            "INSERT INTO orders (id, prompt, source, status, token_cap, created_at, updated_at)
+             VALUES (?1, ?2, ?3, 'queued', ?4, ?5, ?5)",
+            params![id, prompt, source, token_cap.max(0), now_ms],
+        )?;
+        Ok(OrderRecord {
+            id: id.to_string(),
+            prompt: prompt.to_string(),
+            source: source.to_string(),
+            status: "queued".to_string(),
+            token_cap: token_cap.max(0),
+            created_at: now_ms,
+            updated_at: now_ms,
+        })
+    }
+
+    pub fn get_order(&self, id: &str) -> Result<Option<OrderRecord>, DbError> {
+        self.conn
+            .query_row(
+                "SELECT id, prompt, source, status, token_cap, created_at, updated_at
+                 FROM orders WHERE id = ?1",
+                params![id],
+                |row| {
+                    Ok(OrderRecord {
+                        id: row.get(0)?,
+                        prompt: row.get(1)?,
+                        source: row.get(2)?,
+                        status: row.get(3)?,
+                        token_cap: row.get(4)?,
+                        created_at: row.get(5)?,
+                        updated_at: row.get(6)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    pub fn list_orders(&self, limit: usize) -> Result<Vec<OrderRecord>, DbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, prompt, source, status, token_cap, created_at, updated_at
+             FROM orders ORDER BY created_at DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit.clamp(1, 200) as i64], |row| {
+            Ok(OrderRecord {
+                id: row.get(0)?,
+                prompt: row.get(1)?,
+                source: row.get(2)?,
+                status: row.get(3)?,
+                token_cap: row.get(4)?,
+                created_at: row.get(5)?,
+                updated_at: row.get(6)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn update_order_status(
+        &self,
+        id: &str,
+        status: &str,
+        now_ms: i64,
+    ) -> Result<bool, DbError> {
+        let changed = self.conn.execute(
+            "UPDATE orders SET status = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, status, now_ms],
+        )?;
+        Ok(changed > 0)
     }
 
     /// Atomically records a scheduled occurrence as dispatched. When `enqueue` is given the
@@ -1015,7 +1130,13 @@ mod tests {
     #[test]
     fn queue_v2_migration_enqueue_claim_dedupe_edit_cancel_and_ephemeral() {
         let store = PersistStore::open_in_memory().unwrap();
-        assert_eq!(store.schema_version().unwrap(), 3);
+        assert_eq!(store.schema_version().unwrap(), 4);
+        let ord = store
+            .create_order("ord-1", "Ship homepage", "human", 250_000, 900)
+            .unwrap();
+        assert_eq!(ord.status, "queued");
+        assert!(store.update_order_status("ord-1", "done", 950).unwrap());
+        assert_eq!(store.get_order("ord-1").unwrap().unwrap().status, "done");
 
         // Priority ordering + dedupe_key deduplication.
         let low_prio = store

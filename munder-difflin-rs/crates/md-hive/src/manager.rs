@@ -441,6 +441,7 @@ impl HiveManager {
         list.push(task);
         atomic_write_json(&path, &ledger)?;
         self.damage.mark_wrote(&path);
+        self.render_board_md(&root, &ledger);
         Ok(true)
     }
 
@@ -463,6 +464,7 @@ impl HiveManager {
         }
         atomic_write_json(&path, &ledger)?;
         self.damage.mark_wrote(&path);
+        self.render_board_md(&root, &ledger);
         Ok(true)
     }
 
@@ -478,6 +480,7 @@ impl HiveManager {
         }
         atomic_write_json(&path, &ledger)?;
         self.damage.mark_wrote(&path);
+        self.render_board_md(&root, &ledger);
         Ok(true)
     }
 
@@ -537,11 +540,178 @@ impl HiveManager {
         }
         atomic_write_json(&path, &ledger).map_err(|e| AnswerQaError::Storage(e.to_string()))?;
         self.damage.mark_wrote(&path);
+        self.render_board_md(&root, &ledger);
         Ok(AnsweredQaOutcome {
             answered_entry,
             assignee,
             now_open_qa,
         })
+    }
+
+    /// Allocates the next ticket ID (e.g. `MD-4`) without colliding with existing tasks.
+    pub fn next_task_id(&mut self) -> Result<String, CoreError> {
+        let root = self.ensure_hive()?;
+        let path = root.join("tasks.json");
+        let mut ledger = self.read_tasks_for_write(&path)?;
+        let fallback_prefix = self.default_ticket_prefix(&root);
+        let existing: HashSet<String> = ledger
+            .get("tasks")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t.get("id").and_then(Value::as_str).map(ToString::to_string))
+            .collect();
+        let prefix = ledger
+            .get("ticket")
+            .and_then(|t| t.get("prefix"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&fallback_prefix)
+            .to_string();
+        let mut next_num = ledger
+            .get("ticket")
+            .and_then(|t| t.get("next"))
+            .and_then(Value::as_u64)
+            .filter(|&n| n >= 1)
+            .unwrap_or(1);
+        let mut candidate = format!("{prefix}-{next_num}");
+        while existing.contains(&candidate) {
+            next_num += 1;
+            candidate = format!("{prefix}-{next_num}");
+        }
+        if let Some(obj) = ledger.as_object_mut() {
+            let ticket = obj
+                .entry("ticket".to_string())
+                .or_insert_with(|| serde_json::json!({}));
+            if let Some(t_obj) = ticket.as_object_mut() {
+                t_obj.insert("prefix".to_string(), Value::String(prefix));
+                t_obj.insert("next".to_string(), Value::Number((next_num + 1).into()));
+            }
+            let _ = atomic_write_json(&path, &ledger);
+            self.damage.mark_wrote(&path);
+        }
+        Ok(candidate)
+    }
+
+    /// Reads unread inbox `.json` messages for `agent_id` and, when `ack` is true,
+    /// atomically moves each processed file into `inbox/.done/`.
+    pub fn drain_inbox(&mut self, agent_id: &str, ack: bool) -> Result<Vec<Value>, CoreError> {
+        if !is_safe_id(agent_id) {
+            return Err(CoreError::InvalidPath(format!("invalid agent id: {agent_id}")));
+        }
+        let root = self.ensure_hive()?;
+        let inbox_dir = root.join("agents").join(agent_id).join("inbox");
+        let done_dir = inbox_dir.join(".done");
+        let Ok(entries) = fs::read_dir(&inbox_dir) else {
+            return Ok(Vec::new());
+        };
+        let mut files: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("json"))
+            .collect();
+        files.sort();
+        if ack && !files.is_empty() {
+            let _ = fs::create_dir_all(&done_dir);
+        }
+        let mut messages = Vec::new();
+        for file in files {
+            let Ok(raw) = fs::read_to_string(&file) else {
+                continue;
+            };
+            let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+                continue;
+            };
+            messages.push(val);
+            if ack && let Some(fname) = file.file_name() {
+                let mut dst = done_dir.join(fname);
+                if dst.exists() {
+                    dst = done_dir.join(format!(
+                        "{}-{}",
+                        uuid::Uuid::new_v4().simple(),
+                        fname.to_string_lossy()
+                    ));
+                }
+                let _ = fs::rename(&file, dst);
+            }
+        }
+        Ok(messages)
+    }
+
+    /// Auto-generates `board.md` as a clean, always-up-to-date projection of `tasks.json`.
+    pub fn render_board_md(&self, root: &Path, ledger: &Value) {
+        let tasks = ledger
+            .get("tasks")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let mut blocked = Vec::new();
+        let mut doing = Vec::new();
+        let mut todo = Vec::new();
+        let mut done = Vec::new();
+        for t in &tasks {
+            match t.get("status").and_then(Value::as_str).unwrap_or("todo") {
+                "blocked" => blocked.push(t),
+                "doing" => doing.push(t),
+                "done" => done.push(t),
+                _ => todo.push(t),
+            }
+        }
+        let fmt_row = |t: &Value| -> String {
+            let id = t.get("id").and_then(Value::as_str).unwrap_or("?");
+            let title = t.get("title").and_then(Value::as_str).unwrap_or("(untitled)");
+            let assignee = t.get("assignee").and_then(Value::as_str).unwrap_or("unassigned");
+            let order = t
+                .get("orderId")
+                .and_then(Value::as_str)
+                .map(|o| format!(" · order `{o}`"))
+                .unwrap_or_default();
+            let deps = crate::dag::extract_string_list(t, &["dependsOn", "blockedBy"]);
+            let deps_str = if deps.is_empty() {
+                String::new()
+            } else {
+                format!(" · depends on {}", deps.join(", "))
+            };
+            let open_qa = crate::dag::open_human_qa_count(t);
+            let qa_str = if open_qa > 0 {
+                format!(" · **needs human ({open_qa})**")
+            } else {
+                String::new()
+            };
+            format!("- `{id}` **{title}** (`{assignee}`{order}{deps_str}{qa_str})")
+        };
+
+        let mut out = String::from(
+            "# Hive Board\n\n<!-- auto-generated by Duman Office from tasks.json; edit tasks via `md-hive` or the Tasks UI -->\n\n",
+        );
+        for (heading, group) in [
+            ("## Blocked / Needs Human", &blocked),
+            ("## In Progress", &doing),
+            ("## To Do", &todo),
+        ] {
+            out.push_str(heading);
+            out.push('\n');
+            if group.is_empty() {
+                out.push_str("_None_\n");
+            } else {
+                for t in group {
+                    out.push_str(&fmt_row(t));
+                    out.push('\n');
+                }
+            }
+            out.push('\n');
+        }
+        out.push_str("## Done (Recent)\n");
+        if done.is_empty() {
+            out.push_str("_None_\n");
+        } else {
+            for t in done.iter().rev().take(20) {
+                out.push_str(&fmt_row(t));
+                out.push('\n');
+            }
+        }
+        let _ = md_core::repo_fs::atomic_write_string(&root.join("board.md"), &out);
     }
 
     fn read_tasks_for_write(&mut self, path: &Path) -> Result<Value, CoreError> {

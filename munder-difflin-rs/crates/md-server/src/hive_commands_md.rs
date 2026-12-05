@@ -40,9 +40,14 @@ Host environment: `{platform}` (`{arch}`).
 Hive root (`$HIVE_ROOT`): `{root_str}`.
 Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DIR`, `HIVE_ROOT`, `MEMPALACE_PALACE_PATH`, `MD_SERVER_URL`, `MD_HOOK_URL`, `MD_HOOK_TOKEN`, `MD_BROKER_URL`, `MD_BROKER_TOKEN`, and `MD_BROWSER_CLI` when managed browser access is enabled (plus user-defined custom secret env vars and `$AGENT_DIR/.broker`).
 
-## 1. Receiving & Sending Mail (`inbox/` & `outbox/`)
-- **Read mail**: `$HIVE_ROOT/agents/$AGENT_ID/inbox/*.json` -> move processed files into `inbox/.done/`.
-- **Send mail**: write ONE `.json` file to `$HIVE_ROOT/agents/$AGENT_ID/outbox/<msg-id>.json`:
+## 1. Atomic Orchestration CLI (`md-hive`) & Mail (`inbox/` / `outbox/`)
+- **Preferred atomic CLI** (on `PATH` in `$HIVE_ROOT/bin/md-hive`, authenticated via `$MD_BROKER_TOKEN`):
+  - `md-hive dispatch --to <agentId> --title "..." [--order <ord>] [--cwd <dir>] [--depends-on <id>] [--requires-mcp <id>] [--artifact <path>] --body "..."` — creates/updates the task card, checks DAG & MCP preflight, files handoff mail, and wakes the worker in one call.
+  - `md-hive ask --task <id> --question "..." [--option "Label:detail"]` — blocks the task with a validated `humanQA` entry and notifies the operator / Muse AI immediately.
+  - `md-hive complete --task <id> --summary "..." [--artifact <path>]` — verifies artifacts exist on disk, marks the task `done`, auto-dispatches any ready downstream DAG tasks, and notifies `god`.
+  - `md-hive inbox --ack` — returns unread inbox messages as JSON and moves them to `inbox/.done/` atomically.
+  - `md-hive orders [order-id]` — inspects durable Order Traces (prompt -> tasks -> blockers -> artifacts).
+- **Fallback raw mail**: read `$HIVE_ROOT/agents/$AGENT_ID/inbox/*.json` -> move processed files into `inbox/.done/`; send mail by writing ONE `.json` file to `$HIVE_ROOT/agents/$AGENT_ID/outbox/<msg-id>.json` (never write into another agent's `inbox/`):
 ```json
 {{
   "to": "god",
@@ -351,9 +356,17 @@ exec "$MEM_BIN" "$@"
         gate = gate_path.to_string_lossy(),
         lock = fallback_lock.to_string_lossy(),
     );
+    let server_bin = std::env::current_exe()
+        .ok()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "md-server".to_string());
+    let md_hive = format!(
+        "#!/bin/sh\n# md-hive: atomic server-validated orchestration CLI. Written by Munder Difflin.\nset -eu\nBIN=\"${{MD_BROWSER_CLI:-{server_bin}}}\"\nexec \"$BIN\" hive \"$@\"\n"
+    );
     write_executable_script(&bin_dir.join("md-limits"), md_limits);
     write_executable_script(&bin_dir.join("md-models"), md_models);
     write_executable_script(&bin_dir.join("md-memory"), &md_memory);
+    write_executable_script(&bin_dir.join("md-hive"), &md_hive);
 }
 
 pub fn ensure_agent_hive_dirs(hive_root: &Path, agent_id: &str, name: &str) {

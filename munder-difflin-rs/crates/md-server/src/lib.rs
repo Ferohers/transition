@@ -29,6 +29,7 @@ mod routes_fs_git;
 pub mod routes_hive;
 pub mod routes_hive_delivery;
 mod routes_hive_hooks;
+mod routes_hive_orchestration;
 mod routes_integrations;
 mod routes_memory_kg;
 mod routes_opencode_settings;
@@ -464,9 +465,9 @@ fn build_router_with_origin(
     router
         .merge(routes_core::core_router())
         .merge(routes_pty::pty_router())
-        .merge(codex_folders::router())
         .merge(routes_avatars::router())
         .merge(routes_hive::hive_router())
+        .merge(routes_hive_orchestration::router())
         .merge(routes_skill_proposals::router())
         .merge(routes_tool_approvals::router())
         .merge(routes_fs_git::fs_git_router())
@@ -503,8 +504,10 @@ fn build_router_with_origin(
 
 pub async fn run_server() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1);
-    if args.next().as_deref() == Some("browse") {
-        return routes_browser::agent_command(args.collect()).await;
+    match args.next().as_deref() {
+        Some("browse") => return routes_browser::agent_command(args.collect()).await,
+        Some("hive") => return routes_hive_orchestration::cli_command(args.collect()).await,
+        _ => {}
     }
     tracing_subscriber::registry()
         .with(

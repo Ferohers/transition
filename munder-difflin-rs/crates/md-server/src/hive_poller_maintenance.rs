@@ -635,6 +635,109 @@ pub fn run_context_trigger_tick(
     }
 }
 
+/// Automatically puts idle non-God, non-temp floor agents to sleep when `idleSleepMinutes > 0`
+/// in config and the agent has no active `doing` task, no open turn, and no unread inbox mail.
+/// Sleep + wake performs a clean restart on next demand, freeing RAM and reloading skills/config.
+pub(crate) fn run_idle_sleep_tick(state: &AppState) {
+    let idle_minutes = state
+        .config
+        .lock()
+        .read()
+        .extra
+        .get("idleSleepMinutes")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if idle_minutes == 0 {
+        return;
+    }
+    let threshold_ms = idle_minutes.saturating_mul(60_000);
+    let now = now_ms();
+    state.sync_hive_home();
+    let Some(home) = state.harness_home() else {
+        return;
+    };
+    let (reg, tasks_val) = {
+        let mut hive = state.hive.lock();
+        (hive.registry(), hive.tasks())
+    };
+    let Some(agents) = reg.get("agents").and_then(Value::as_object) else {
+        return;
+    };
+    let busy_assignees: std::collections::HashSet<&str> = tasks_val
+        .get("tasks")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|t| t.get("status").and_then(Value::as_str) == Some("doing"))
+        .filter_map(|t| t.get("assignee").and_then(Value::as_str))
+        .collect();
+
+    let mut slept_any = false;
+    for entry in state.pty.list() {
+        let Some(aid) = entry.id.strip_prefix("pty-") else {
+            continue;
+        };
+        if aid == "god" || aid.starts_with("worker-") || busy_assignees.contains(aid) {
+            continue;
+        }
+        let Some(info) = agents.get(aid) else {
+            continue;
+        };
+        let is_god = info.get("isGod").and_then(Value::as_bool).unwrap_or(false);
+        let sleeping = info.get("sleeping").and_then(Value::as_bool).unwrap_or(false);
+        if is_god || sleeping {
+            continue;
+        }
+        let last_active = state
+            .hooks
+            .last_active_ts_by_id
+            .lock()
+            .get(aid)
+            .copied()
+            .unwrap_or(entry.last_output_at);
+        if now.saturating_sub(last_active) < threshold_ms {
+            continue;
+        }
+        if state.hooks.proof.lock().turn_open(aid, now, 180_000) {
+            continue;
+        }
+        if !state.hive.lock().inbox(aid).is_empty() {
+            continue;
+        }
+        if !state
+            .db
+            .lock()
+            .list_outbound(Some(aid), false)
+            .unwrap_or_default()
+            .is_empty()
+        {
+            continue;
+        }
+        let tail = state.pty.tail(&entry.id);
+        let screen_path = home.join("hive/agents").join(aid).join("sleep-screen.ansi");
+        if let Some(parent) = screen_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = md_core::repo_fs::atomic_write_string(&screen_path, &tail);
+        state.delivery.native.remove(&entry.id);
+        let _ = state.pty.kill(&entry.id);
+        state.pty.forget_pty(&entry.id);
+        state.submitter.forget_pty(&entry.id);
+        let _ = state
+            .hive
+            .lock()
+            .patch_agent_field(aid, "sleeping", Some(Value::Bool(true)));
+        state.emit(
+            "hive:agentSlept",
+            serde_json::json!({ "agentId": aid, "reason": "idle-timeout" }),
+        );
+        slept_any = true;
+    }
+    if slept_any {
+        state.fleet_sync.notify_dirty(state, true);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -755,5 +858,86 @@ mod tests {
         state.delivery.clear_all();
         state.pty.kill_all();
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn idle_sleep_tick_skips_busy_agents_and_sleeps_idle_floor_agents() {
+        let root = std::env::temp_dir().join(format!("md-idle-sleep-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let state = AppState::test_in(&root);
+        state
+            .config
+            .lock()
+            .update(serde_json::json!({
+                "harnessHome": root,
+                "idleSleepMinutes": 1
+            }))
+            .unwrap();
+        state.sync_hive_home();
+        state
+            .hive
+            .lock()
+            .sync_roster(
+                &[
+                    serde_json::json!({ "id": "god", "isGod": true, "name": "Altan" }),
+                    serde_json::json!({ "id": "idle-dev", "name": "Idle Dev" }),
+                    serde_json::json!({ "id": "busy-dev", "name": "Busy Dev" }),
+                ],
+                &[],
+            )
+            .unwrap();
+        state
+            .hive
+            .lock()
+            .add_task(serde_json::json!({
+                "id": "T-BUSY",
+                "title": "Active work",
+                "status": "doing",
+                "assignee": "busy-dev"
+            }))
+            .unwrap();
+        for aid in ["idle-dev", "busy-dev"] {
+            assert!(
+                state
+                    .pty
+                    .spawn(SpawnOptions {
+                        id: format!("pty-{aid}"),
+                        cwd: root.to_string_lossy().into_owned(),
+                        command: "/bin/sh".into(),
+                        args: vec!["-c".into(), "exec sleep 15".into()],
+                        cols: Some(80),
+                        rows: Some(24),
+                        env: HashMap::new(),
+                        provider: Some("opencode".into()),
+                        resume: None,
+                        shell_script: None,
+                        hive: None,
+                    })
+                    .ok
+            );
+            state
+                .hooks
+                .last_active_ts_by_id
+                .lock()
+                .insert(aid.to_string(), now_ms().saturating_sub(120_000));
+        }
+
+        run_idle_sleep_tick(&state);
+
+        assert!(
+            state.pty.info("pty-idle-dev").is_none(),
+            "idle floor agent with no doing task should be put to sleep"
+        );
+        assert!(
+            state.pty.info("pty-busy-dev").is_some(),
+            "agent with an active doing task must not be put to sleep"
+        );
+        assert_eq!(
+            state.hive.lock().registry()["agents"]["idle-dev"]["sleeping"],
+            true
+        );
+
+        state.pty.kill_all();
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

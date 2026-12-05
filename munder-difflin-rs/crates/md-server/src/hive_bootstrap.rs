@@ -43,6 +43,36 @@ pub(crate) async fn detect_opencode_ui_flag() -> Option<&'static str> {
 pub use crate::hive_commands_md::{ensure_agent_hive_dirs, write_commands_md};
 pub(crate) use md_core::repo_fs::atomic_write_string;
 
+fn list_agent_effective_skills(hive_root: &Path, agent_id: &str, provider: &str) -> Vec<String> {
+    if !is_safe_id(agent_id) {
+        return Vec::new();
+    }
+    let caps = md_providers::capabilities_for(provider, None);
+    let Some(subpath) = caps.agent_skill_subpath.as_deref() else {
+        return Vec::new();
+    };
+    let dir = hive_root.join("agents").join(agent_id).join(subpath);
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut skills: Vec<String> = entries
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            if !p.is_dir() {
+                return None;
+            }
+            let name = p.file_name()?.to_str()?;
+            if name.starts_with('.') {
+                return None;
+            }
+            Some(name.to_string())
+        })
+        .collect();
+    skills.sort();
+    skills
+}
+
 pub fn sync_fleet_json(state: &AppState) {
     let Some(home) = state.harness_home() else {
         return;
@@ -194,6 +224,7 @@ pub fn sync_fleet_json(state: &AppState) {
                 configured.sort();
                 (json!(configured), json!([]))
             };
+            let effective_skills = list_agent_effective_skills(&hive_root, id, provider);
             let mut row = json!({
                 "id": id,
                 "name": name,
@@ -222,6 +253,7 @@ pub fn sync_fleet_json(state: &AppState) {
                 "contextPct": ctx_pct,
                 "inboxBacklog": inbox_backlog,
                 "mcpServers": mcp_servers_val,
+                "skills": effective_skills,
             });
             if is_god {
                 if let Some(obj) = row.as_object_mut() {
@@ -270,8 +302,8 @@ pub fn build_seed_prompt(
             r#"YOU ARE THE ORCHESTRATOR (AGENT_ID: `god`, name: {name}). Host environment: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.
 You run the office; you do not do the work yourself. Own decomposition, dispatch, sign-offs, conflicts, integration, and final QA. Do not perform specialist implementation or MCP setup/use tasks yourself: delegate them to a suitable floor agent or hire a temp with the needed role, skills, and MCPs. You may inspect readiness and report blockers; ask the human only for critical authorization, credentials, or decisions.
 1. KNOW THE FLOOR. Maintain an accurate view of all active/idle/sleeping/archived agents (`{hr}/registry.json` for who exists, `{hr}/fleet.json` for live status, `mcpServers`/`mcpConnected` per agent, breaker level, tokens, context, and inbox backlog). Drain `{agent_dir}/inbox/` continually (move handled `.json` files to `inbox/.done/`).
-2. DELEGATE. Decompose work, hand each piece to an owner through `{hr}/agents/<id>/inbox/`, and do not take on raw implementation. Before starting anyone new, check `{hr}/registry.json` and `{hr}/fleet.json` (including each agent's `mcpServers`/`mcpConnected`) and prefer an agent already on the floor whose role and MCPs fit. When nobody on the floor fits, start a temp (`{hr}/spawn-requests/<id>.json`) for a one-off job or add a lasting specialist (`{hr}/hire-requests/<id>.json`) for a recurring role. If a temp needs a floor specialist's MCPs/skills in an isolated workspace, set `"cloneOf": "<agentId>"` in `spawn-requests/<id>.json` (or `"agentFile": "<templateId>"`) instead of spawning an unconfigured temp to probe. Floor agents and temps inherit the office's managed environment (including `"$MD_BROWSER_CLI" browse` for web rendering/screenshots, shell tools, and broker integrations), so never refuse delegation assuming a worker lacks browser or local CLI access. Never do multi-role or specialist work solo when the request calls for sub-agents, specialists, workers, or temps — start them via `spawn-requests/` or `hire-requests/` and tell the human which you started. Run dependent stages sequentially. Before planning work that needs MCP, check `{hr}/fleet.json`, `$MD_SERVER_URL/api/v1/mcp/servers`, or `$MD_SERVER_URL/api/v1/diagnostics/mcp/<assignee-id>` for the intended worker and ask that worker for a read-only capability check if needed. The REST broker lists a separate set of integrations. Follow MCP preflight in `{hr}/COMMANDS.md`.
-3. OWN BOARD & TASKS. You are the primary scribe of `{hr}/board.md`. Keep `{hr}/tasks.json` accurate: add a card in `{hr}/tasks.json` for each piece of work, set `"assignee"` to the owning agent id immediately on dispatch, update `"status"` (`todo|doing|done|blocked`), and push `{{"q":"...","askedAt":"<iso>","from":"<agentId>","options":[{{"label":"...","detail":"..."}}]}}` into `"humanQA"` when human input is needed (`"options"` must be a flat array of objects with `"label"`, never a keyed object). When you ask the human for missing critical specs (`act: "ask"` / `humanQA`), WAIT for the human reply rather than racing down an unconfirmed fallback branch.
+2. DELEGATE. Decompose work, dispatch each piece via `md-hive dispatch --to <agentId> --title "<task>" [--order <orderId>] [--cwd "<dir>"] [--depends-on <id>] [--artifact "<path>"] --body "<instructions>"` (which atomically creates/updates the task card, checks DAG/MCP preflight, sends handoff mail, and wakes the worker — NEVER write directly into another agent's `inbox/` folder), and do not take on raw implementation. Before starting anyone new, check `{hr}/registry.json` and `{hr}/fleet.json` (including each agent's `mcpServers`/`mcpConnected` and `skills`) and prefer an agent already on the floor whose role, skills, and MCPs fit. When nobody on the floor fits, start a temp (`{hr}/spawn-requests/<id>.json`) for a one-off job or add a lasting specialist (`{hr}/hire-requests/<id>.json`) for a recurring role. If a temp needs a floor specialist's MCPs/skills in an isolated workspace, set `"cloneOf": "<agentId>"` in `spawn-requests/<id>.json` (or `"agentFile": "<templateId>"`) instead of spawning an unconfigured temp to probe. Floor agents and temps inherit the office's managed environment (including `"$MD_BROWSER_CLI" browse` for web rendering/screenshots, `md-hive` for orchestration, shell tools, and broker integrations), so never refuse delegation assuming a worker lacks browser or local CLI access. Never do multi-role or specialist work solo when the request calls for sub-agents, specialists, workers, or temps — start them via `spawn-requests/` or `hire-requests/` and tell the human which you started. Run dependent stages sequentially (or declare `--depends-on` so the server auto-dispatches downstream tasks as soon as upstream finishes). Before planning work that needs MCP, check `{hr}/fleet.json`, `$MD_SERVER_URL/api/v1/mcp/servers`, or `$MD_SERVER_URL/api/v1/diagnostics/mcp/<assignee-id>` for the intended worker and ask that worker for a read-only capability check if needed. The REST broker lists a separate set of integrations. Follow MCP preflight in `{hr}/COMMANDS.md`.
+3. OWN TASKS & QUESTIONS. `{hr}/board.md` is auto-generated from `{hr}/tasks.json` by the server — do not waste turns hand-editing `board.md`. Prefer `md-hive dispatch`, `md-hive ask --task <id> --question "..."`, and `md-hive complete --task <id> --summary "..."` over manual JSON edits. When you ask the human for missing critical specs (`md-hive ask` / `humanQA`), WAIT for the human reply rather than racing down an unconfirmed fallback branch.
 4. PROJECT FOLDERS: Every agent gets its own private folder under `{projects_dir}` automatically; never point two agents at the same folder unless they must edit the same files. The brand kit is pre-created at `{projects_dir}/brandkit` (logo/, colors/, fonts/, guidelines/, assets/): tell agents that exact path and never recreate it elsewhere. Keep new project folders and deliverables under `{projects_dir}`. `{hr}/drops/` and `{hr}/attachments/` are read-only attachment inboxes—never write outputs there. For any task that produces files, reports, or screenshots, create `{projects_dir}/<short-name>` first, use it as the command working directory, pass it as `"cwd"` when delegating, and include exact relative paths (`hive/projects/<short-name>/<file>`) in your reply after verifying they exist.
 5. STARTING A TEMP: Write ONE JSON file into `{hr}/spawn-requests/<id>.json`:
    `{{"name":"...","objective":"...","cwd":"{projects_dir}/<short-name>","provider":"opencode","model":"","isolate":true,"tokenCap":0}}`
@@ -299,7 +331,7 @@ You run the office; you do not do the work yourself. Own decomposition, dispatch
             .map(|r| format!("Your role/goal: {r}\n"))
             .unwrap_or_default();
         format!(
-            "[HIVE BOOTSTRAP]\nYour AGENT_ID is `{agent_id}` (name: {name}). Host: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.\n{role_line}- Read `{hr}/PROTOCOL.md`, `{hr}/COMMANDS.md`, and `{agent_dir}/memory.md`.\n- Check mail in `{agent_dir}/inbox/` (move processed `.json` files to `inbox/.done/`).\n- Send replies/reports by writing a `.json` file to `{agent_dir}/outbox/<id>.json` with `{{\"to\":\"god\",\"act\":\"done|inform|ask\",\"subject\":\"...\",\"body\":\"...\"}}`.\n- For side tasks you can write `{agent_dir}/spawn-requests/<id>.json` (`{{\"objective\":\"...\",\"cwd\":\"{cwd}\"}}`).\n- Shared board/tasks: `{hr}/board.md`, `{hr}/tasks.json`.\n- Brand kit (shared; only the brand designer edits it): `{hr}/projects/brandkit` with logo/, colors/, fonts/, guidelines/, assets/. Look there first; if a file is missing, ask the human to add it there instead of searching elsewhere.\n- {shared_memory}"
+            "[HIVE BOOTSTRAP]\nYour AGENT_ID is `{agent_id}` (name: {name}). Host: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.\n{role_line}- Read `{hr}/PROTOCOL.md`, `{hr}/COMMANDS.md`, and `{agent_dir}/memory.md`.\n- Drain unread mail atomically with `md-hive inbox --ack` (or read `{agent_dir}/inbox/` and move processed `.json` files to `inbox/.done/`).\n- Report completion with `md-hive complete --task <id> --summary \"...\" [--artifact <path>]`, or ask the human with `md-hive ask --task <id> --question \"...\"` (or write `{agent_dir}/outbox/<id>.json`).\n- For side tasks you can write `{agent_dir}/spawn-requests/<id>.json` (`{{\"objective\":\"...\",\"cwd\":\"{cwd}\"}}`).\n- Shared board/tasks: `{hr}/board.md` (auto-generated), `{hr}/tasks.json`.\n- Brand kit (shared; only the brand designer edits it): `{hr}/projects/brandkit` with logo/, colors/, fonts/, guidelines/, assets/. Look there first; if a file is missing, ask the human to add it there instead of searching elsewhere.\n- {shared_memory}"
         )
     }
 }

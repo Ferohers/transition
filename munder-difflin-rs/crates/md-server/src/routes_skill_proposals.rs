@@ -56,6 +56,7 @@ struct Proposal {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Discovery {
+    #[serde(default)]
     task_id: String,
     q: String,
 }
@@ -218,15 +219,26 @@ fn save(root: &FsPath, proposal: &Proposal) -> Result<(), ApiError> {
 }
 
 fn in_inventory(resources: Option<&FsPath>, home: Option<&FsPath>, name: &str) -> bool {
-    resources
+    if resources
         .and_then(|root| bundled_skill_source(root, name))
         .is_some()
-        || home.is_some_and(|home| {
-            !matches!(
-                installed_skill_revision(&home.join(".agents/skills").join(name)),
-                Ok(None)
-            )
-        })
+    {
+        return true;
+    }
+    if resources.is_some_and(|root| root.join("role-skills").join(name).join("SKILL.md").is_file()) {
+        return true;
+    }
+    if home.is_some_and(|home| {
+        !matches!(
+            installed_skill_revision(&home.join(".agents/skills").join(name)),
+            Ok(None)
+        )
+    }) {
+        return true;
+    }
+    let xdg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+    md_providers::opencode_config::user_config_dir(home, xdg.as_deref())
+        .is_some_and(|oc_dir| oc_dir.join("skills").join(name).join("SKILL.md").is_file())
 }
 
 fn check_new_name(home: &FsPath, name: &str) -> Result<(), ApiError> {
@@ -274,7 +286,10 @@ async fn discover(
 ) -> Result<Json<Vec<Candidate>>, ApiError> {
     let worker = worker_id(&state, &headers)?;
     state.sync_hive_home();
-    check_assignment(&state, &input.task_id, &worker)?;
+    // God may run read-only discovery before assigning a task so it can plan delegation.
+    if worker != "god" {
+        check_assignment(&state, &input.task_id, &worker)?;
+    }
     let query = input.q.trim();
     if !(2..=120).contains(&query.len()) || query.chars().any(char::is_control) {
         return Err(ApiError::bad_request(
@@ -698,5 +713,27 @@ mod tests {
             "https://skills.sh/owner/repository/office-research"
         );
         assert!(!results[0].in_inventory);
+    }
+
+    #[test]
+    fn in_inventory_detects_role_skills_and_opencode_user_skills() {
+        let dir = std::env::temp_dir().join(format!("md-skill-inv-{}", uuid::Uuid::new_v4()));
+        let res = dir.join("resources");
+        let home = dir.join("home");
+        fs::create_dir_all(res.join("role-skills/custom-role-skill")).unwrap();
+        fs::write(res.join("role-skills/custom-role-skill/SKILL.md"), "# Role skill").unwrap();
+        fs::create_dir_all(home.join(".config/opencode/skills/my-oc-skill")).unwrap();
+        fs::write(
+            home.join(".config/opencode/skills/my-oc-skill/SKILL.md"),
+            "# OpenCode skill",
+        )
+        .unwrap();
+
+        assert!(in_inventory(Some(&res), Some(&home), "custom-role-skill"));
+        if std::env::var_os("XDG_CONFIG_HOME").is_none() {
+            assert!(in_inventory(Some(&res), Some(&home), "my-oc-skill"));
+        }
+        assert!(!in_inventory(Some(&res), Some(&home), "does-not-exist"));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

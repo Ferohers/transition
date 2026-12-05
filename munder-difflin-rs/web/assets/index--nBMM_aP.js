@@ -105521,6 +105521,11 @@ function TasksScreen() {
   const placed = places.length > 0;
   const sections = useCloudSections();
   const [officeSheet, setOfficeSheet] = reactExports.useState(null);
+  const [newTaskOpen, setNewTaskOpen] = reactExports.useState(false);
+  const [newTitle, setNewTitle] = reactExports.useState("");
+  const [newDesc, setNewDesc] = reactExports.useState("");
+  const [newAssignee, setNewAssignee] = reactExports.useState("god");
+  const [creatingTask, setCreatingTask] = reactExports.useState(false);
   reactExports.useEffect(() => {
     try {
       localStorage.setItem(VIEW_KEY, view2);
@@ -105544,13 +105549,42 @@ function TasksScreen() {
   const loading = archivedView ? archive === null : tasks === null;
   const onOpen = archivedView ? void 0 : (x) => x.officeId ? setOfficeSheet(x) : openTaskDetail(x.id);
   const newTask = () => {
-    const st2 = useStore.getState();
-    const god2 = st2.agents.find((a) => a.isGod);
-    if (!god2) return;
-    st2.select(god2.id);
-    st2.requestDispatchSeed("Task: \nContext: \n");
-    st2.requestCommandCenterTab("floor");
-    nav2.go(`agent:${god2.id}`);
+    setNewTitle("");
+    setNewDesc("");
+    setNewAssignee(god?.id || agents[0]?.id || "god");
+    setNewTaskOpen(true);
+  };
+  const submitNewTask = async () => {
+    const title = newTitle.trim();
+    if (!title || creatingTask) return;
+    setCreatingTask(true);
+    try {
+      const id = `t-${Date.now().toString(36)}`;
+      const res = await fetch("/api/v1/hive/tasks", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id,
+          title,
+          description: newDesc.trim() || void 0,
+          assignee: newAssignee || "god",
+          status: "todo"
+        })
+      });
+      const d = await res.json();
+      if (!res.ok || d?.error) {
+        proToast(d?.error || "Could not create task.", { tone: "bad" });
+      } else {
+        setNewTaskOpen(false);
+        setNewTitle("");
+        setNewDesc("");
+        proToast(`Created task: ${title}`, { tone: "ok" });
+      }
+    } catch {
+      proToast("Could not create task.", { tone: "bad" });
+    } finally {
+      setCreatingTask(false);
+    }
   };
   const god = agents.find((a) => a.isGod);
   const moves = reactExports.useMemo(() => Object.values(staged2), [staged2]);
@@ -105631,7 +105665,108 @@ function TasksScreen() {
         }
       }
     ),
-    officeSheet && /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeCardSheet, { task: officeSheet, ledgers, onClose: () => setOfficeSheet(null) })
+    officeSheet && /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeCardSheet, { task: officeSheet, ledgers, onClose: () => setOfficeSheet(null) }),
+    newTaskOpen && /* @__PURE__ */ jsxRuntimeExports.jsx("div", {
+      role: "dialog",
+      "aria-modal": true,
+      "aria-label": "Create new task",
+      onClick: (e) => {
+        if (e.target === e.currentTarget && !creatingTask) setNewTaskOpen(false);
+      },
+      style: {
+        position: "fixed",
+        inset: 0,
+        zIndex: 320,
+        background: "rgba(26, 25, 22, 0.45)",
+        display: "grid",
+        placeItems: "center",
+        padding: 16
+      },
+      children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", {
+        style: {
+          width: "min(460px, 100%)",
+          background: "var(--cth-cream-100)",
+          border: "1px solid var(--cth-ink-300)",
+          borderRadius: 12,
+          boxShadow: "0 12px 32px rgba(26, 25, 22, 0.22)",
+          padding: 18,
+          display: "flex",
+          flexDirection: "column",
+          gap: 12
+        },
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { style: { fontSize: 15, color: "var(--cth-ink-900)" }, children: t2("pro.tasks.new", "New task") }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", {
+            type: "text",
+            autoFocus: true,
+            placeholder: "Task title…",
+            value: newTitle,
+            onChange: (e) => setNewTitle(e.target.value),
+            onKeyDown: (e) => {
+              if (e.key === "Enter" && newTitle.trim()) void submitNewTask();
+              if (e.key === "Escape" && !creatingTask) setNewTaskOpen(false);
+            },
+            style: {
+              width: "100%",
+              boxSizing: "border-box",
+              padding: "8px 10px",
+              borderRadius: 8,
+              border: "1px solid var(--cth-ink-300)",
+              background: "var(--cth-paper-100)",
+              color: "var(--cth-ink-900)",
+              font: "inherit",
+              fontSize: 13
+            }
+          }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", {
+            rows: 3,
+            placeholder: "Context or acceptance criteria (optional)…",
+            value: newDesc,
+            onChange: (e) => setNewDesc(e.target.value),
+            style: {
+              width: "100%",
+              boxSizing: "border-box",
+              resize: "vertical",
+              padding: "8px 10px",
+              borderRadius: 8,
+              border: "1px solid var(--cth-ink-300)",
+              background: "var(--cth-paper-100)",
+              color: "var(--cth-ink-900)",
+              font: "inherit",
+              fontSize: 13
+            }
+          }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", {
+            style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, fontSize: 12.5, color: "var(--cth-ink-700)" },
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Assign to" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("select", {
+                value: newAssignee,
+                onChange: (e) => setNewAssignee(e.target.value),
+                style: {
+                  flex: 1,
+                  padding: "6px 8px",
+                  borderRadius: 8,
+                  border: "1px solid var(--cth-ink-300)",
+                  background: "var(--cth-paper-100)",
+                  color: "var(--cth-ink-900)",
+                  font: "inherit",
+                  fontSize: 12.5
+                },
+                children: agents.map((a) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: a.id, children: a.isGod ? `${a.name} (Orchestrator)` : a.name }, a.id))
+              })
+            ]
+          }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", {
+            style: { display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 },
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: creatingTask, onClick: () => setNewTaskOpen(false), children: t2("common.cancel", "Cancel") }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", disabled: creatingTask || !newTitle.trim(), onClick: () => void submitNewTask(), children: creatingTask ? "Creating…" : "Create task" })
+            ]
+          })
+        ]
+      })
+    })
   ] });
 }
 function Board({ tasks, placed, windowed, onOpen, staged: staged2, onMove, onNudge }) {
@@ -106290,7 +106425,7 @@ Context: ${task.description?.trim() || "(no description)"}
       error && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-status-blocked)", marginLeft: 8 }, children: error }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1 } }),
       !office2 && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "danger", onClick: () => void remove2(), disabled: busy !== null, children: armed ? t2("pro.sheet.deleteConfirm") : t2("pro.sheet.delete") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", onClick: onClose, children: t2("pro.sheet.done") })
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", onClick: onClose, children: t2("common.close", "Close") })
     ] })
   ] });
 }
@@ -119886,6 +120021,9 @@ function PrerequisitesCheck() {
       setBusy(false);
     }
   };
+  reactExports.useEffect(() => {
+    void check();
+  }, []);
   const found = (tools ?? []).filter((x) => x.found).length;
   if (inOffice && !office2.known) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 12 }, children: [
@@ -126711,8 +126849,10 @@ function MuseAskMePane(p) {
       setup: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 16 }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("label", { style: labelStyle, children: "Read endpoint (GET)" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", readOnly: true, value: feedUrl, style: TOKEN_INPUT }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => copy("Endpoint URL", feedUrl), children: "Copy" }) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center" }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", readOnly: true, value: feedUrl, style: { ...TOKEN_INPUT, flex: 1, minWidth: 0 } }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => copy("Endpoint URL", feedUrl), children: "Copy" })
+          ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: QUIET_LINE, children: "Muse polls this URL to read open Ask me questions." })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
@@ -126721,7 +126861,7 @@ function MuseAskMePane(p) {
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !freshToken, onClick: () => setShowToken((v2) => !v2), children: showToken ? "Hide" : "Show" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !freshToken, onClick: () => copy("Token", freshToken), children: "Copy" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: busy, onClick: () => void save(true, true, allowAnswers), children: "Regenerate" })
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: busy || !enabled, onClick: () => void save(true, true, allowAnswers), children: "Regenerate" })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { style: QUIET_LINE, children: ["Send as ", /* @__PURE__ */ jsxRuntimeExports.jsx("code", { children: "Authorization: Bearer <token>" }), ". Regenerate to revoke at once."] })
         ] }),
@@ -126735,8 +126875,10 @@ function MuseAskMePane(p) {
           ] }),
           allowAnswers && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("label", { style: labelStyle, children: "Answer endpoint (POST)" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", readOnly: true, value: answerUrl, style: TOKEN_INPUT }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => copy("Answer URL", answerUrl), children: "Copy" }) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center" }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", readOnly: true, value: answerUrl, style: { ...TOKEN_INPUT, flex: 1, minWidth: 0 } }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => copy("Answer URL", answerUrl), children: "Copy" })
+            ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { style: QUIET_LINE, children: ["POST JSON: ", /* @__PURE__ */ jsxRuntimeExports.jsx("code", { children: '{"taskId":"<id>","answer":"<your reply>"}' }), " with the same Bearer token."] })
           ] })
         ] })
@@ -128533,6 +128675,8 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
   const plugins = data?.plugins ?? [];
   const skills = data?.skills ?? [];
   const backups = data?.backups ?? [];
+  const secrets = data?.availableSecrets ?? [];
+  const versionText = data?.version ? String(data.version).replace(/^opencode\s+/i, "") : "v2";
   const divider = /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { height: 1, background: "var(--cth-ink-100)" } });
 
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 14 }, "data-opencode-settings": true, children: [
@@ -128542,7 +128686,7 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: statusDot(!!data?.installed) }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { style: { fontSize: 13.5, color: "var(--cth-ink-900)" }, children: data ? data.installed ? `OpenCode ${data.version || "v2"}` : "OpenCode not detected" : "Loading…" })
+            /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { style: { fontSize: 13.5, color: "var(--cth-ink-900)" }, children: data ? data.installed ? `OpenCode ${versionText}` : "OpenCode not detected" : "Loading…" })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !!busy || loading, onClick: () => void onBackupNow(), children: busy === "backup" ? "Backing up…" : "Backup config" }),
@@ -128574,6 +128718,11 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
             /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "password", autoComplete: "off", placeholder: "API Key (or {env:MY_API_KEY})", value: provApiKey, onChange: (e) => setProvApiKey(e.target.value), style: { ...inputStyle2, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", placeholder: "Env var name (optional)", value: provEnv, onChange: (e) => setProvEnv(e.target.value), style: { ...inputStyle2, fontFamily: "var(--cth-font-mono)", fontSize: 12 } })
           ] }),
+          secrets.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 11.5, color: "var(--cth-ink-500)" }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Link from Keys & secrets:" }),
+            secrets.map((sec) => /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => { setProvApiKey(`{env:${sec}}`); setProvEnv(sec); }, children: sec }, sec))
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11.5, color: "var(--cth-ink-500)" }, children: "Tip: Secrets saved under Integrations → Keys and secrets are injected into agents as env vars — reference them as {env:NAME} without storing raw keys in opencode.json." }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", placeholder: "Model IDs, comma-separated (optional, e.g. gpt-4o, claude-3.7)", value: provModels, onChange: (e) => setProvModels(e.target.value), style: { ...inputStyle2, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", justifyContent: "flex-end", gap: 6 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", disabled: !!busy || !provId.trim(), onClick: () => void onAddProvider(), children: busy === "add" ? "Saving…" : "Save provider" }) })
         ] }),
@@ -128594,9 +128743,15 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
             ] })
           ] }),
           pr.baseURL && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11.5, fontFamily: "var(--cth-font-mono)", color: "var(--cth-ink-500)", overflowWrap: "anywhere" }, children: pr.baseURL }),
-          keyEditing === pr.id && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", paddingTop: 2 }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "password", autoComplete: "off", placeholder: "New API key (leave blank to clear)", value: keyDraft, onChange: (e) => setKeyDraft(e.target.value), style: { ...inputStyle2, flex: 1, minWidth: 200, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", disabled: !!busy, onClick: () => void onSaveKey(pr.id), children: busy === `key:${pr.id}` ? "Saving…" : "Save key" })
+          keyEditing === pr.id && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6, paddingTop: 2 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "password", autoComplete: "off", placeholder: "New API key or {env:SECRET_NAME} (blank clears)", value: keyDraft, onChange: (e) => setKeyDraft(e.target.value), style: { ...inputStyle2, flex: 1, minWidth: 200, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", disabled: !!busy, onClick: () => void onSaveKey(pr.id), children: busy === `key:${pr.id}` ? "Saving…" : "Save key" })
+            ] }),
+            secrets.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 11.5, color: "var(--cth-ink-500)" }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Use saved secret:" }),
+              secrets.map((sec) => /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => setKeyDraft(`{env:${sec}}`), children: sec }, sec))
+            ] })
           ] })
         ] }, pr.id))
       ] })
@@ -138054,6 +138209,12 @@ function AdvanceScreen() {
     });
     return () => { open = false; };
   }, [evidenceAgentId, evidenceRefresh]);
+  const [cleanArmed, setCleanArmed] = reactExports.useState(false);
+  reactExports.useEffect(() => {
+    if (!cleanArmed) return;
+    const id = setTimeout(() => setCleanArmed(false), 5e3);
+    return () => clearTimeout(id);
+  }, [cleanArmed]);
   const traceRow = (tr) => {
     const active = selectedTrace?.traceId === tr.traceId;
     const tone = traceTone(tr);
@@ -138118,8 +138279,15 @@ function AdvanceScreen() {
           }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, {
             size: "sm",
+            kind: cleanArmed ? "danger" : "default",
             style: { flexShrink: 0 },
             onClick: async () => {
+              if (!cleanArmed) {
+                setCleanArmed(true);
+                proToast("Click Clean up folders again within 5s to archive unused agent folders.", { ms: 4500, dedupeKey: "cleanup-arm" });
+                return;
+              }
+              setCleanArmed(false);
               const purgeTrash = async () => {
                 try {
                   const r = await fetch("/api/v1/workspaces/managed/purge-trash", { method: "POST" });
@@ -138142,27 +138310,28 @@ function AdvanceScreen() {
                   return;
                 }
                 const archived = Array.isArray(d.archived) ? d.archived.length : 0;
+                const skipped = Array.isArray(d.skipped) ? d.skipped.length : 0;
                 const trash = Number(d.trashCount || 0);
                 if (archived > 0) {
-                  proToast(`Moved ${archived} unused agent folder(s) to trash.`, {
+                  proToast(`Archived ${archived} unused folder(s)${skipped ? ` · ${skipped} skipped` : ""}.`, {
                     tone: "ok",
                     ms: 7e3,
                     action: trash > 0 ? { label: `Empty trash (${trash})`, run: () => void purgeTrash() } : void 0
                   });
                 } else if (trash > 0) {
-                  proToast(`No unused agent folders. ${trash} archived folder(s) in trash.`, {
+                  proToast(`No unused folders archived (${skipped} in use). ${trash} in trash.`, {
                     ms: 7e3,
                     action: { label: `Empty trash (${trash})`, run: () => void purgeTrash() }
                   });
                 } else {
-                  proToast("All agent folders are in use — nothing to clean up.");
+                  proToast(`All agent folders in use${skipped ? ` (${skipped} skipped)` : ""} — nothing archived.`);
                 }
               } catch {
                 proToast("Could not clean up agent folders.", { tone: "bad" });
               }
             },
-            title: "Move unused managed agent folders to recoverable trash",
-            children: "Clean up folders"
+            title: cleanArmed ? "Click again to move unused agent folders to recoverable trash" : "Move unused managed agent folders to recoverable trash",
+            children: cleanArmed ? "Confirm cleanup" : "Clean up folders"
           }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, {
             style: { minWidth: 74, justifyContent: "center", flexShrink: 0 },

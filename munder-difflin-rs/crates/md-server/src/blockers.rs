@@ -636,6 +636,7 @@ async fn post_ask_me_feed_answer(
     let mut patch = serde_json::Map::new();
     patch.insert("humanQA".to_string(), Value::Array(qa_vec));
     crate::routes_hive::hive_patch_task(
+    let _ = crate::routes_hive::hive_patch_task(
         axum::extract::Path(task_id.clone()),
         State(state),
         Json(patch),

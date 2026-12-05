@@ -10106,7 +10106,7 @@ const settings$a = {
   },
   agentsModels: {
     defaultModel: "Default agent model",
-    defaultModelDesc: 'Every newly spawned Claude agent ({{godName}} included) starts on this model unless picked per-agent. Marked "· default" in the model pickers.',
+    defaultModelDesc: 'Every newly spawned agent ({{godName}} included) starts on this model unless picked per-agent. Marked "· default" in the model pickers.',
     savedNote: "saved — applies to newly spawned agents",
     saveFailed: "save failed",
     advanced: "Advanced",

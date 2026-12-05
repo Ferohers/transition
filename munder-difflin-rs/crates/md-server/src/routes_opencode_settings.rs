@@ -224,7 +224,12 @@ fn list_skills(config_dir: &FsPath) -> Vec<Value> {
     out
 }
 
-fn build_overview(dir: &FsPath, installed: bool, version: Option<String>) -> Value {
+fn build_overview(
+    dir: &FsPath,
+    installed: bool,
+    version: Option<String>,
+    available_secrets: Vec<String>,
+) -> Value {
     let (path, config, exists, parse_error) = match read_config_object(dir) {
         Ok((p, map, ex)) => (p, map, ex, None),
         Err(err) => (config_file_path(dir), Map::new(), true, Some(err)),
@@ -384,6 +389,7 @@ fn build_overview(dir: &FsPath, installed: bool, version: Option<String>) -> Val
         "plugins": plugins,
         "skills": list_skills(dir),
         "backups": list_backups(dir),
+        "availableSecrets": available_secrets,
     })
 }
 
@@ -391,12 +397,20 @@ async fn get_overview(State(state): State<AppState>) -> Json<Value> {
     let caps = state.provider_registry.capabilities("opencode");
     let installed = caps.detected_version.is_some();
     let version = caps.detected_version.map(|v| v.raw);
+    let available_secrets: Vec<String> = state
+        .secrets
+        .lock()
+        .list_metadata()
+        .into_iter()
+        .filter(|m| m.kind == "custom")
+        .map(|m| m.key_ref)
+        .collect();
     Json(
         tokio::task::spawn_blocking(move || {
             let Some(dir) = opencode_config_dir() else {
                 return json!({ "ok": false, "error": "Could not resolve OpenCode config directory." });
             };
-            build_overview(&dir, installed, version)
+            build_overview(&dir, installed, version, available_secrets)
         })
         .await
         .unwrap_or_else(|_| json!({ "ok": false, "error": "Could not inspect OpenCode config." })),
@@ -710,11 +724,12 @@ mod tests {
         fs::write(dir.join("opencode.json"), serde_json::to_string_pretty(&initial).unwrap()).unwrap();
 
         // Overview masks raw key and reports MCPs & providers cleanly.
-        let ov = build_overview(dir, true, Some("2.4.3".into()));
+        let ov = build_overview(dir, true, Some("2.4.3".into()), vec!["MY_API_TOKEN".into()]);
         let ov_text = ov.to_string();
         assert!(!ov_text.contains("sk-secret-9876"), "raw API key must never leak");
         assert_eq!(ov["providers"][0]["apiKeyHint"], "••••9876");
         assert_eq!(ov["mcps"][0]["name"], "canva");
+        assert_eq!(ov["availableSecrets"][0], "MY_API_TOKEN");
 
         // Adding a new provider creates a backup and preserves `evren` + `mcp`.
         let added = upsert_provider_in_dir(
@@ -731,13 +746,13 @@ mod tests {
         )
         .unwrap();
         let backup_name = added["backup"].as_str().expect("backup created").to_string();
-        let after_add = build_overview(dir, true, Some("2.4.3".into()));
+        let after_add = build_overview(dir, true, Some("2.4.3".into()), Vec::new());
         assert_eq!(after_add["providers"].as_array().unwrap().len(), 2);
         assert_eq!(after_add["mcps"][0]["name"], "canva");
 
         // Removing the provider preserves `evren`.
         remove_provider_in_dir(dir, "my-llm").unwrap();
-        let after_rm = build_overview(dir, true, Some("2.4.3".into()));
+        let after_rm = build_overview(dir, true, Some("2.4.3".into()), Vec::new());
         assert_eq!(after_rm["providers"].as_array().unwrap().len(), 1);
         assert_eq!(after_rm["providers"][0]["id"], "evren");
         assert_eq!(after_rm["providers"][0]["modelCount"], 1);

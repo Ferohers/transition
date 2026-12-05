@@ -73,6 +73,16 @@ fn valid_provider_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
+fn valid_env_var_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    (first.is_ascii_alphabetic() || first == '_')
+        && name.len() <= 128
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 fn read_config_object(dir: &FsPath) -> Result<(PathBuf, Map<String, Value>, bool), String> {
     let path = config_file_path(dir);
     if !path.exists() {
@@ -236,14 +246,17 @@ fn build_overview(
         Err(err) => (config_file_path(dir), Map::new(), true, Some(err)),
     };
 
-    // Providers (`providers` preferred in v2, fallback `provider`).
+    // Providers: merge `providers` (v2) and legacy `provider` (v1), with `providers` taking precedence.
     let mut providers = Vec::new();
-    let provider_map = config
-        .get("providers")
-        .or_else(|| config.get("provider"))
-        .and_then(Value::as_object);
-    if let Some(map) = provider_map {
+    let mut seen_provider_ids = std::collections::HashSet::new();
+    for section_key in ["providers", "provider"] {
+        let Some(map) = config.get(section_key).and_then(Value::as_object) else {
+            continue;
+        };
         for (id, entry) in map {
+            if !seen_provider_ids.insert(id.clone()) {
+                continue;
+            }
             let obj = entry.as_object();
             let name = obj
                 .and_then(|o| o.get("name"))
@@ -454,12 +467,25 @@ fn upsert_provider_in_dir(dir: &FsPath, req: UpsertProviderReq) -> Result<Value,
     if !valid_provider_id(&id) {
         return Err("Provider ID must use only letters, numbers, '-', '_', or '.'.".into());
     }
-    let (_, mut config, _) = read_config_object(dir)?;
+    let (path, mut config, _) = read_config_object(dir)?;
+    let cfg_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("opencode.json");
+    let in_legacy_only = config
+        .get("providers")
+        .and_then(Value::as_object)
+        .is_none_or(|m| !m.contains_key(&id))
+        && config
+            .get("provider")
+            .and_then(Value::as_object)
+            .is_some_and(|m| m.contains_key(&id));
+    let section_key = if in_legacy_only { "provider" } else { "providers" };
     let providers = config
-        .entry("providers".to_string())
+        .entry(section_key.to_string())
         .or_insert_with(|| Value::Object(Map::new()))
         .as_object_mut()
-        .ok_or_else(|| "Existing `providers` field in opencode.json is not an object.".to_string())?;
+        .ok_or_else(|| format!("Existing `{section_key}` field in {cfg_name} is not an object."))?;
 
     let mut entry = providers
         .get(&id)
@@ -474,26 +500,44 @@ fn upsert_provider_in_dir(dir: &FsPath, req: UpsertProviderReq) -> Result<Value,
     };
     entry.insert("name".to_string(), Value::String(display_name));
 
+    let pkg_key = if entry.contains_key("npm") && !entry.contains_key("package") {
+        "npm"
+    } else {
+        "package"
+    };
     let pkg = if req.package.trim().is_empty() {
         entry
             .get("package")
+            .or_else(|| entry.get("npm"))
             .and_then(Value::as_str)
             .unwrap_or("@opencode/ai/providers/openai-compatible")
             .to_string()
     } else {
         req.package.trim().to_string()
     };
-    entry.insert("package".to_string(), Value::String(pkg));
+    entry.insert(pkg_key.to_string(), Value::String(pkg));
 
     if !req.env_var.trim().is_empty() {
+        let env_name = req.env_var.trim();
+        if !valid_env_var_name(env_name) {
+            return Err(
+                "Env var name must use only letters, numbers, and '_' (e.g. MY_API_KEY). Put model IDs in the Models field."
+                    .into(),
+            );
+        }
         entry.insert(
             "env".to_string(),
-            Value::Array(vec![Value::String(req.env_var.trim().to_string())]),
+            Value::Array(vec![Value::String(env_name.to_string())]),
         );
     }
 
+    let settings_key = if entry.contains_key("options") && !entry.contains_key("settings") {
+        "options"
+    } else {
+        "settings"
+    };
     let mut settings = entry
-        .get("settings")
+        .get(settings_key)
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
@@ -510,7 +554,7 @@ fn upsert_provider_in_dir(dir: &FsPath, req: UpsertProviderReq) -> Result<Value,
         );
     }
     if !settings.is_empty() {
-        entry.insert("settings".to_string(), Value::Object(settings));
+        entry.insert(settings_key.to_string(), Value::Object(settings));
     }
 
     if !req.models.is_empty() {
@@ -541,14 +585,24 @@ fn remove_provider_in_dir(dir: &FsPath, id: &str) -> Result<Value, String> {
     if !valid_provider_id(id) {
         return Err("Invalid provider ID.".into());
     }
-    let (_, mut config, _) = read_config_object(dir)?;
-    let removed = config
-        .get_mut("providers")
-        .and_then(Value::as_object_mut)
-        .and_then(|map| map.remove(id))
-        .is_some();
+    let (path, mut config, _) = read_config_object(dir)?;
+    let cfg_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("opencode.json");
+    let mut removed = false;
+    for section_key in ["providers", "provider"] {
+        if config
+            .get_mut(section_key)
+            .and_then(Value::as_object_mut)
+            .and_then(|map| map.remove(id))
+            .is_some()
+        {
+            removed = true;
+        }
+    }
     if !removed {
-        return Err(format!("Provider `{id}` was not found in opencode.json."));
+        return Err(format!("Provider `{id}` was not found in {cfg_name}."));
     }
     let backup = write_config_safely(dir, &config)?;
     Ok(json!({ "ok": true, "removed": id, "backup": backup }))
@@ -568,20 +622,46 @@ fn save_api_key_in_dir(dir: &FsPath, id: &str, api_key: &str) -> Result<Value, S
     if !valid_provider_id(id) {
         return Err("Invalid provider ID.".into());
     }
-    let (_, mut config, _) = read_config_object(dir)?;
-    let providers = config
-        .get_mut("providers")
+    let (path, mut config, _) = read_config_object(dir)?;
+    let cfg_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("opencode.json");
+    let section_key = if config
+        .get("providers")
+        .and_then(Value::as_object)
+        .is_some_and(|m| m.contains_key(id))
+    {
+        "providers"
+    } else if config
+        .get("provider")
+        .and_then(Value::as_object)
+        .is_some_and(|m| m.contains_key(id))
+    {
+        "provider"
+    } else if config.get("providers").and_then(Value::as_object).is_some()
+        || config.get("provider").and_then(Value::as_object).is_some()
+    {
+        return Err(format!("Provider `{id}` not found."));
+    } else {
+        return Err(format!("No `providers` section found in {cfg_name}."));
+    };
+    let entry = config
+        .get_mut(section_key)
         .and_then(Value::as_object_mut)
-        .ok_or_else(|| "No `providers` section found in opencode.json.".to_string())?;
-    let entry = providers
-        .get_mut(id)
+        .and_then(|map| map.get_mut(id))
         .and_then(Value::as_object_mut)
         .ok_or_else(|| format!("Provider `{id}` not found."))?;
+    let settings_key = if entry.contains_key("options") && !entry.contains_key("settings") {
+        "options"
+    } else {
+        "settings"
+    };
     let settings = entry
-        .entry("settings".to_string())
+        .entry(settings_key.to_string())
         .or_insert_with(|| Value::Object(Map::new()))
         .as_object_mut()
-        .ok_or_else(|| "Provider `settings` is not an object.".to_string())?;
+        .ok_or_else(|| format!("Provider `{settings_key}` is not an object."))?;
     let trimmed = api_key.trim();
     if trimmed.is_empty() {
         settings.remove("apiKey");
@@ -755,6 +835,105 @@ mod tests {
 
         let restored = restore_backup_in_dir(dir, bname).unwrap();
         assert_eq!(restored["ok"], true);
+        let _ = fs::remove_dir_all(&dir_buf);
+    }
+
+    #[test]
+    fn legacy_singular_provider_and_options_support_key_update_merge_and_delete() {
+        let dir_buf = std::env::temp_dir().join(format!("md-opencode-v1-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir_buf).unwrap();
+        let dir = dir_buf.as_path();
+        let initial = json!({
+            "$schema": "https://opencode.ai/config.json",
+            "model": "omlx/Inkling-2-Mini-oQ4e-mtp",
+            "provider": {
+                "omlx": {
+                    "name": "oMLX",
+                    "npm": "@ai-sdk/openai-compatible",
+                    "options": {
+                        "apiKey": "{env:OMLX_API_KEY}",
+                        "baseURL": "https://altan.nouva.cloud/v1"
+                    },
+                    "models": {
+                        "Inkling-2-Mini-oQ4e-mtp": { "name": "Inkling-2-Mini-oQ4e-mtp" }
+                    }
+                }
+            },
+            "providers": {
+                "mimo-free": {
+                    "name": "mimo-free",
+                    "package": "@opencode/ai/providers/openai-compatible",
+                    "settings": {
+                        "apiKey": "sk-mimo-1234",
+                        "baseURL": "https://tokenharbor.ai/v1"
+                    }
+                }
+            }
+        });
+        fs::write(
+            dir.join("opencode.jsonc"),
+            serde_json::to_string_pretty(&initial).unwrap(),
+        )
+        .unwrap();
+
+        // Both `providers` and legacy `provider` entries are visible.
+        let ov = build_overview(dir, true, Some("2.4.3".into()), Vec::new());
+        let ids: Vec<&str> = ov["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p["id"].as_str())
+            .collect();
+        assert!(ids.contains(&"omlx"), "legacy provider must be visible");
+        assert!(ids.contains(&"mimo-free"), "v2 provider must be visible");
+
+        // Clearing API key on legacy `provider` updates `options.apiKey` in place.
+        let cleared = save_api_key_in_dir(dir, "omlx", "").unwrap();
+        assert_eq!(cleared["hasApiKey"], false);
+        let (_, cfg_after_clear, _) = read_config_object(dir).unwrap();
+        assert!(
+            cfg_after_clear["provider"]["omlx"]["options"]
+                .get("apiKey")
+                .is_none(),
+            "apiKey should be removed from legacy options"
+        );
+        assert!(
+            cfg_after_clear["provider"]["omlx"].get("settings").is_none(),
+            "should not create duplicate settings alongside options"
+        );
+
+        // Removing legacy `omlx` succeeds and keeps `mimo-free`.
+        let removed = remove_provider_in_dir(dir, "omlx").unwrap();
+        assert_eq!(removed["ok"], true);
+        let ov_after = build_overview(dir, true, Some("2.4.3".into()), Vec::new());
+        let ids_after: Vec<&str> = ov_after["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p["id"].as_str())
+            .collect();
+        assert_eq!(ids_after, vec!["mimo-free"]);
+
+        // Removing a missing provider reports the actual filename (`opencode.jsonc`).
+        let err = remove_provider_in_dir(dir, "omlx").unwrap_err();
+        assert!(err.contains("opencode.jsonc"), "unexpected err: {err}");
+
+        // Putting a model ID with ':' or '-' into env_var fails fast with a clear message.
+        let bad_env = upsert_provider_in_dir(
+            dir,
+            UpsertProviderReq {
+                id: "bad-env".into(),
+                name: String::new(),
+                package: String::new(),
+                base_url: "https://tokenharbor.ai/v1".into(),
+                env_var: "mimo-v2.6-flash:free".into(),
+                api_key: String::new(),
+                models: Vec::new(),
+            },
+        )
+        .unwrap_err();
+        assert!(bad_env.contains("Models field"), "unexpected err: {bad_env}");
+
         let _ = fs::remove_dir_all(&dir_buf);
     }
 

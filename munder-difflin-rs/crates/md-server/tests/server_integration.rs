@@ -56,7 +56,6 @@ fn test_state(dir: &std::path::Path) -> AppState {
         wake_filing,
         switch_clear,
         codex_size,
-        codex_waiting: Arc::new(Mutex::new(HashMap::new())),
         asked_compact,
         hooks,
         pty,

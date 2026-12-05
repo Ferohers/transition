@@ -61,7 +61,6 @@ pub(crate) fn hive_test_state(tag: &str) -> (std::path::PathBuf, std::path::Path
         wake_filing: std::sync::Arc::new(parking_lot::Mutex::new(md_hive::wake_filing::WakeFiling::new())),
         switch_clear: std::sync::Arc::new(parking_lot::Mutex::new(md_hive::switch_clear::SwitchClear::new())),
         codex_size: std::sync::Arc::new(parking_lot::Mutex::new(md_hive::switch_clear::CodexSizeClear::new())),
-        codex_waiting: Default::default(),
         asked_compact: std::sync::Arc::new(parking_lot::Mutex::new(md_hive::switch_clear::AskedCompact::new())),
         hooks,
         pty,

@@ -115592,6 +115592,32 @@ function ConfigTab({ agent, config: config2 }) {
           /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, { on: config2?.orchestratorMayAddLasting === true, label: t2("pro.god.config.mayAddLasting"), onChange: (next) => {
             void window.cth.updateConfig({ orchestratorMayAddLasting: next }).then(ok).catch(bad);
           } })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 10, paddingTop: 6, borderTop: "1px solid var(--cth-ink-100)" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minWidth: 0 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, color: "var(--cth-ink-900)", fontWeight: 500 }, children: "Auto-sleep idle floor agents" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$3, { children: "Sleep inactive non-God agents to save RAM and reload newly approved skills on next wake." })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "inline-flex", gap: 4 }, children: [0, 15, 30, 60].map((mins) => {
+            const active = (Number(config2?.idleSleepMinutes) || 0) === mins;
+            return /* @__PURE__ */ jsxRuntimeExports.jsx("button", {
+              type: "button",
+              onClick: () => {
+                void window.cth.updateConfig({ idleSleepMinutes: mins }).then(ok).catch(bad);
+              },
+              style: {
+                padding: "4px 8px",
+                borderRadius: 7,
+                fontSize: 11.5,
+                fontWeight: active ? 600 : 500,
+                cursor: "pointer",
+                border: active ? "1px solid var(--cth-ink-900)" : "1px solid var(--cth-ink-200)",
+                background: active ? "var(--cth-ink-900)" : "var(--cth-bg-50)",
+                color: active ? "#fff" : "var(--cth-ink-700)"
+              },
+              children: mins === 0 ? "Off" : `${mins}m`
+            }, mins);
+          }) })
         ] })
       ] })
     ] }),

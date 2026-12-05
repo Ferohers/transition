@@ -44,7 +44,6 @@ pub(crate) struct ResolvedMcpServer {
     pub(crate) env: BTreeMap<String, String>,
 }
 
-pub use crate::provider_bridges_codex::kill_orphan_codex_daemons_under;
 pub(crate) use crate::provider_bridges_opencode::install_opencode_config_content;
 
 const BUILTIN_REMOTE_MCP_CATALOG: &[(&str, &str, bool)] = &[

@@ -261,13 +261,6 @@ async fn pty_kill(
             state.submitter.forget_pty(&req.id);
             let agent_id = req.id.strip_prefix("pty-").unwrap_or(&req.id);
             state.clear_quota_pause_for(agent_id);
-            if md_core::repo_fs::is_safe_id(agent_id)
-                && let Some(home) = state.harness_home()
-            {
-                crate::provider_bridges::kill_orphan_codex_daemons_under(
-                    &home.join("hive").join("agents").join(agent_id).join("codex-home"),
-                );
-            }
             Json(serde_json::json!({ "ok": true }))
         }
         Err(e) => Json(serde_json::json!({ "ok": false, "error": e.to_string() })),

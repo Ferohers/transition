@@ -498,7 +498,6 @@ pub(crate) fn stop_all_runtime(state: &AppState) -> usize {
         count
     };
     *state.hire_inflight.lock() = None;
-    state.codex_waiting.lock().clear();
     state.pty.kill_all();
     state.delivery.clear_all();
     for p in &ptys {

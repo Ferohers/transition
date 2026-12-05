@@ -547,16 +547,10 @@ scrubWakeSpamQueues();
     onPtyData: (id, fn) => onPtyEvent('data', id, fn),
     onPtyExit: (id, fn) => onPtyEvent('exit', id, fn),
     onPtyCliMissing: (id, fn) => addListener(`pty:cliMissing:${id}`, fn),
-    codexAllowedFolders: () => req('/api/v1/codex/allowed-folders').then((r) => (Array.isArray(r) ? r : [])),
-    codexWaitingFolders: () => req('/api/v1/codex/waiting-folders').then((r) => (Array.isArray(r) ? r : [])),
-    codexAllowFolder: (folder) => req('/api/v1/codex/allow-folder', { method: 'POST', body: JSON.stringify({ folder }) }).then((r) => (
-      Array.isArray(r) ? { ok: true, codexFolders: r } : (r || { ok: false, error: 'request failed' })
-    )),
-    codexWithdrawFolder: async (folder) => {
-      const allowed = await req('/api/v1/codex/withdraw-folder', { method: 'POST', body: JSON.stringify({ folder }) });
-      if (!Array.isArray(allowed)) throw new Error('Could not withdraw Codex folder approval');
-      return allowed;
-    },
+    codexAllowedFolders: () => Promise.resolve([]),
+    codexWaitingFolders: () => Promise.resolve([]),
+    codexAllowFolder: () => Promise.resolve({ ok: true, codexFolders: [] }),
+    codexWithdrawFolder: async () => [],
     codexAllowWaitingFolder: (folder) => baseApi.codexAllowFolder(folder),
 
     // Hive & Controls

@@ -1,4 +1,3 @@
-pub mod codex_folders;
 pub mod delivery_actor;
 mod opencode_delivery;
 pub mod error;
@@ -12,7 +11,6 @@ mod hive_poller_wake;
 pub mod hive_spawn_hire;
 pub mod memory_automation;
 pub mod provider_bridges;
-mod provider_bridges_codex;
 mod provider_bridges_opencode;
 pub mod routes_agent_file;
 mod routes_agent_file_plan;
@@ -592,7 +590,6 @@ pub async fn run_server() -> anyhow::Result<()> {
         wake_filing,
         switch_clear,
         codex_size,
-        codex_waiting: Arc::new(Mutex::new(HashMap::new())),
         asked_compact,
         supervisor: Arc::new(Mutex::new(md_hive::supervisor::AgentSupervisor::new())),
         quota_paused_sessions: Arc::new(Mutex::new(std::collections::HashSet::new())),

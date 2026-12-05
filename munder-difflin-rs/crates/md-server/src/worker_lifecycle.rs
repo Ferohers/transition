@@ -595,11 +595,6 @@ pub(crate) fn handle_agent_pty_exit_with_mode(
         return;
     }
     let hive_root = home.join("hive");
-    if md_core::repo_fs::is_safe_id(agent_id) {
-        crate::provider_bridges::kill_orphan_codex_daemons_under(
-            &hive_root.join("agents").join(agent_id).join("codex-home"),
-        );
-    }
     let crashed = !intentional && (exit_code != 0 || signal.is_some());
     let ts = now_ms();
     let mut crash_log_path: Option<String> = None;
@@ -878,7 +873,6 @@ mod tests {
             codex_size: std::sync::Arc::new(parking_lot::Mutex::new(
                 md_hive::switch_clear::CodexSizeClear::new(),
             )),
-            codex_waiting: Default::default(),
             asked_compact: std::sync::Arc::new(parking_lot::Mutex::new(
                 md_hive::switch_clear::AskedCompact::new(),
             )),

@@ -953,7 +953,6 @@ mod tests {
             wake_filing: Arc::new(Mutex::new(md_hive::wake_filing::WakeFiling::new())),
             switch_clear: Arc::new(Mutex::new(md_hive::switch_clear::SwitchClear::new())),
             codex_size: Arc::new(Mutex::new(md_hive::switch_clear::CodexSizeClear::new())),
-            codex_waiting: Arc::new(Mutex::new(HashMap::new())),
             asked_compact: Arc::new(Mutex::new(md_hive::switch_clear::AskedCompact::new())),
             supervisor: Arc::new(Mutex::new(md_hive::supervisor::AgentSupervisor::new())),
             quota_paused_sessions: Arc::new(Mutex::new(HashSet::new())),

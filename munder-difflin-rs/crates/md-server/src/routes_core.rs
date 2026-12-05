@@ -66,7 +66,6 @@ pub(crate) fn clear_floor_runtime(state: &AppState) {
     state.workers_history.lock().clear();
     state.ended_agents.lock().clear();
     state.integrations_activity.lock().clear();
-    state.codex_waiting.lock().clear();
     state.control.lock().clear_all();
     state.breaker.lock().clear_all();
     state.hooks.clear_all();
@@ -93,14 +92,10 @@ pub(crate) fn clear_floor_runtime(state: &AppState) {
 async fn reset_all(State(state): State<AppState>) -> Json<serde_json::Value> {
     let _maintenance = state.maintenance.write().await;
     let data_dir = state.data_dir.clone();
-    let prev_home = state.harness_home();
 
     // Kill every live PTY (including `pty-god`) first so post-reset onboarding
     // does not see stale PTYs and skip spawning the new god agent.
     state.pty.kill_all();
-    if let Some(ref home) = prev_home {
-        crate::provider_bridges::kill_orphan_codex_daemons_under(&home.join("hive").join("agents"));
-    }
 
     // Wipe config/state files in the data dir before re-creating `ConfigStore`
     // while preserving the encryption master key and SQLite database files.
@@ -216,9 +211,6 @@ async fn floor_switch(
 
     // Stop active PTYs and reset per-floor runtime state cleanly before switching floors.
     state.pty.kill_all();
-    if let Some(ref prev) = prev_path {
-        crate::provider_bridges::kill_orphan_codex_daemons_under(&prev.join("hive").join("agents"));
-    }
     clear_floor_runtime(&state);
 
     let next_cfg = {

@@ -18,7 +18,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 use uuid::Uuid;
 
@@ -153,94 +153,65 @@ fn image_extension(name: &str) -> Option<&'static str> {
     }
 }
 
-fn codex_arguments(model: Option<&str>, effort: Option<&str>) -> Vec<String> {
-    let mut args = [
-        "exec",
-        "--skip-git-repo-check",
-        "--ignore-user-config",
-        "--ignore-rules",
-        "--ephemeral",
-        "--sandbox",
-        "read-only",
-        "--color",
-        "never",
-    ]
-    .into_iter()
-    .map(str::to_string)
-    .collect::<Vec<_>>();
-    if let Some(model) = model {
+fn opencode_arguments(model: Option<&str>) -> Vec<String> {
+    let mut args = vec!["run".to_string()];
+    if let Some(model) = model.map(str::trim).filter(|s| !s.is_empty()) {
         args.extend(["--model".to_string(), model.to_string()]);
-    }
-    if let Some(effort) = effort {
-        args.extend([
-            "-c".to_string(),
-            format!("model_reasoning_effort=\"{effort}\""),
-        ]);
     }
     args
 }
 
+fn extract_theme_json(raw: &str) -> anyhow::Result<Theme> {
+    let trimmed = raw.trim();
+    if let Ok(theme) = serde_json::from_str::<Theme>(trimmed) {
+        return Ok(theme);
+    }
+    if let Some(start) = trimmed.find('{')
+        && let Some(end) = trimmed.rfind('}')
+        && end > start
+        && let Ok(theme) = serde_json::from_str::<Theme>(&trimmed[start..=end])
+    {
+        return Ok(theme);
+    }
+    anyhow::bail!("OpenCode response did not contain a valid theme JSON object")
+}
+
 async fn generate(
-    codex: PathBuf,
+    opencode: PathBuf,
     model: Option<String>,
-    effort: Option<String>,
+    _effort: Option<String>,
     old_html: Option<String>,
     input: WorkbenchInput,
 ) -> anyhow::Result<Theme> {
     let stage = crate::routes_backup::ScratchDir::new(&std::env::temp_dir(), "theme-build")?;
-    let schema = stage.0.join("response.schema.json");
-    let reply = stage.0.join("response.json");
-    tokio::fs::write(
-        &schema,
-        serde_json::to_vec(&json!({
-            "type": "object", "required": ["name", "html"], "additionalProperties": false,
-            "properties": { "name": {"type": "string"}, "html": {"type": "string"} },
-        }))?,
-    )
-    .await?;
-    let mut cmd = Command::new(codex);
-    cmd.current_dir(&stage.0)
-        .args(codex_arguments(model.as_deref(), effort.as_deref()))
-        .arg("--output-schema")
-        .arg(&schema)
-        .arg("--output-last-message")
-        .arg(&reply)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    for (index, image) in input.attachments.iter().enumerate() {
-        let ext =
-            image_extension(&image.name).ok_or_else(|| anyhow::anyhow!("unsupported image"))?;
-        let data = base64::engine::general_purpose::STANDARD.decode(&image.base64)?;
-        anyhow::ensure!(data.len() <= 10 * 1024 * 1024, "image too large");
-        let path = stage.0.join(format!("reference-{index}.{ext}"));
-        tokio::fs::write(&path, data).await?;
-        cmd.arg("--image").arg(path);
-    }
-    let mut child = cmd.arg("-").spawn()?;
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| anyhow::anyhow!("Codex stdin unavailable"))?;
-    let prompt = format!(
-        "Design an original office theme for Munder Difflin. Return a short name and one complete,          responsive HTML document. Draw the scene with HTML, inline CSS and inline SVG. Use no          JavaScript, external resources, links, forms, or copied proprietary art. CSS animation          should respect prefers-reduced-motion. The result will be a decorative backdrop.          Output only the structured response. Do not use tools or read or write files.\n\n         User description or requested revision:\n{}\n\nCurrent draft HTML, if any:\n{}",
+    let mut prompt = format!(
+        "Design an original office theme for Munder Difflin. Return ONLY a valid JSON object with two string keys: \"name\" (short name, <=60 chars) and \"html\" (one complete, responsive HTML document with inline CSS and inline SVG; no JavaScript, external resources, links, or forms; CSS animation should respect prefers-reduced-motion). Do not use tools or read/write files.\n\nUser description or requested revision:\n{}\n\nCurrent draft HTML, if any:\n{}",
         input.words.trim(),
         old_html.as_deref().unwrap_or(""),
     );
-    stdin.write_all(prompt.as_bytes()).await?;
-    drop(stdin);
-    let status = tokio::time::timeout(std::time::Duration::from_secs(180), child.wait())
+    if !input.attachments.is_empty() {
+        prompt.push_str(&format!(
+            "\n\n({} reference image attachment(s) were supplied by the user.)",
+            input.attachments.len()
+        ));
+    }
+    let mut cmd = Command::new(opencode);
+    cmd.current_dir(&stage.0)
+        .args(opencode_arguments(model.as_deref()))
+        .arg(&prompt)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(Duration::from_secs(180), cmd.output())
         .await
         .map_err(|_| anyhow::anyhow!("Theme generator timed out after 180s"))??;
-    anyhow::ensure!(status.success(), "Codex exited before returning a theme");
-    let mut encoded = Vec::new();
-    tokio::fs::File::open(reply)
-        .await?
-        .take(HTML_LIMIT * 2 + 1)
-        .read_to_end(&mut encoded)
-        .await?;
-    let mut theme: Theme = serde_json::from_slice(&encoded)?;
+    anyhow::ensure!(
+        output.status.success(),
+        "OpenCode exited before returning a theme"
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let mut theme = extract_theme_json(&stdout)?;
     theme.name = theme.name.trim().chars().take(60).collect();
     anyhow::ensure!(
         !theme.name.is_empty()
@@ -287,7 +258,7 @@ fn launch(
             }
             _ => {
                 job.run = "ended";
-                job.line("agent", "Codex did not return a theme. Check that the CLI is signed in and the selected model is available, then retry.")
+                job.line("agent", "OpenCode did not return a theme. Check that OpenCode is configured and the selected model is available, then retry.")
             }
         };
         state.emit("themeWorkbench:changed", job.snapshot());
@@ -300,18 +271,18 @@ async fn start(
     Extension(workbench): Extension<Workbench>,
     Json(req): Json<StartRequest>,
 ) -> Json<Value> {
-    if req.kind != "code" || req.provider != "codex" {
+    if req.kind != "code" || !matches!(req.provider.as_str(), "opencode" | "antigravity" | "") {
         return failure(
-            "This web workbench currently builds code themes with Codex. Choose Codex and Code to continue.",
+            "This web workbench builds code themes with OpenCode. Choose OpenCode and Code to continue.",
         );
     }
     if req.model.as_ref().is_some_and(|model| {
         model.is_empty()
-            || model.len() > 128
+            || model.len() > 160
             || model.starts_with('-')
             || !model
                 .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_' | b'/' | b':'))
     }) || req.effort.as_ref().is_some_and(|effort| {
         effort.is_empty()
             || effort.len() > 20
@@ -319,13 +290,13 @@ async fn start(
                 .bytes()
                 .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
     }) {
-        return failure("Choose a model and reasoning effort from the Codex catalog.");
+        return failure("Choose a valid model from your OpenCode catalog.");
     }
     if let Err(reason) = validate_input(&req.input) {
         return failure(reason);
     }
-    let Some(codex) = md_pty::manager::resolve_command("codex") else {
-        return failure("Install the Codex CLI to build a code theme.");
+    let Some(opencode) = md_pty::manager::resolve_command("opencode") else {
+        return failure("Install the OpenCode CLI to build a code theme.");
     };
     let mut slot = workbench.lock();
     if current(&mut slot, &state).is_some_and(|job| job.task.is_some()) {
@@ -344,7 +315,7 @@ async fn start(
         saved_name: None,
         task: None,
     };
-    launch(&state, &workbench, &mut job, codex, req.input);
+    launch(&state, &workbench, &mut job, opencode, req.input);
     let snapshot = job.snapshot();
     *slot = Some(job);
     Json(json!({"ok": true, "state": snapshot}))
@@ -383,8 +354,8 @@ async fn followup(
     if let Err(reason) = validate_input(&input) {
         return failure(reason);
     }
-    let Some(codex) = md_pty::manager::resolve_command("codex") else {
-        return failure("Install the Codex CLI to continue building.");
+    let Some(opencode) = md_pty::manager::resolve_command("opencode") else {
+        return failure("Install the OpenCode CLI to continue building.");
     };
     let mut slot = workbench.lock();
     let Some(job) = current(&mut slot, &state).filter(|job| job.id == id) else {
@@ -393,7 +364,7 @@ async fn followup(
     if job.task.is_some() {
         return failure("Wait for the current draft to finish or stop it first.");
     }
-    launch(&state, &workbench, job, codex, input);
+    launch(&state, &workbench, job, opencode, input);
     let snapshot = job.snapshot();
     state.emit("themeWorkbench:changed", snapshot.clone());
     Json(json!({"ok": true, "state": snapshot}))
@@ -783,24 +754,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn selected_model_and_effort_reach_codex_without_bypassing_its_sandbox() {
-        let args = codex_arguments(Some("gpt-6.2-astra"), Some("xhigh"));
-        assert!(
-            args.windows(2)
-                .any(|pair| pair == ["--model", "gpt-6.2-astra"])
-        );
-        assert!(
-            args.windows(2)
-                .any(|pair| pair == ["--sandbox", "read-only"])
-        );
-        assert!(
-            args.iter()
-                .any(|arg| arg == "model_reasoning_effort=\"xhigh\"")
-        );
-        assert!(
-            !codex_arguments(None, None)
-                .iter()
-                .any(|arg| arg == "--model")
-        );
+    fn opencode_workbench_arguments_and_json_extraction_work() {
+        let args = opencode_arguments(Some("evren/glm-5.3"));
+        assert_eq!(args, vec!["run", "--model", "evren/glm-5.3"]);
+        assert_eq!(opencode_arguments(None), vec!["run"]);
+
+        let fenced = "```json\n{\"name\":\"Sunset\",\"html\":\"<!doctype html><html><body>hi</body></html>\"}\n```";
+        let theme = extract_theme_json(fenced).unwrap();
+        assert_eq!(theme.name, "Sunset");
+        assert!(theme.html.contains("<html>"));
     }
 }

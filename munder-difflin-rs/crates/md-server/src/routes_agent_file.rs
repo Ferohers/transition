@@ -884,7 +884,6 @@ mod tests {
             codex_size: std::sync::Arc::new(parking_lot::Mutex::new(
                 md_hive::switch_clear::CodexSizeClear::new(),
             )),
-            codex_waiting: Default::default(),
             asked_compact: std::sync::Arc::new(parking_lot::Mutex::new(
                 md_hive::switch_clear::AskedCompact::new(),
             )),

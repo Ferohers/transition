@@ -9,13 +9,24 @@
 //! - Raw API keys are NEVER returned in GET responses (only `hasApiKey` + masked tail).
 
 use crate::state::AppState;
-use axum::extract::{Path, State};
+use axum::extract::{Extension, Path, State};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use serde::Deserialize;
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::{Path as FsPath, PathBuf};
+use std::process::Stdio;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::sync::mpsc;
+use url::Url;
+use uuid::Uuid;
+
+const MAX_BACKUPS: usize = 5;
+const MCP_AUTH_TTL: Duration = Duration::from_secs(300);
 
 fn opencode_config_dir() -> Option<PathBuf> {
     let home = dirs::home_dir();
@@ -126,7 +137,7 @@ fn create_backup_file(dir: &FsPath) -> Result<Option<String>, String> {
     fs::copy(&src, &dst).map_err(|e| format!("Could not write backup: {e}"))?;
     set_unix_mode(&dst, 0o600);
 
-    // Keep only the 20 most recent backups to avoid unbounded growth.
+    // Keep only the 5 most recent backups to avoid unbounded growth.
     if let Ok(entries) = fs::read_dir(&bdir) {
         let mut files: Vec<PathBuf> = entries
             .flatten()
@@ -134,8 +145,8 @@ fn create_backup_file(dir: &FsPath) -> Result<Option<String>, String> {
             .filter(|p| p.is_file())
             .collect();
         files.sort();
-        if files.len() > 20 {
-            for old in files.iter().take(files.len() - 20) {
+        if files.len() > MAX_BACKUPS {
+            for old in files.iter().take(files.len() - MAX_BACKUPS) {
                 let _ = fs::remove_file(old);
             }
         }
@@ -306,45 +317,48 @@ fn build_overview(
         }
     }
 
-    // MCP servers (`mcp.servers` in v2, fallback flat `mcp`).
+    // MCP servers: merge `mcp.servers` (v2) and flat `mcp` (v1), with `mcp.servers` taking precedence.
     let mut mcps = Vec::new();
+    let mut seen_mcp_names = std::collections::HashSet::new();
     if let Some(mcp_obj) = config.get("mcp").and_then(Value::as_object) {
-        let servers = mcp_obj
-            .get("servers")
-            .and_then(Value::as_object)
-            .unwrap_or(mcp_obj);
-        for (name, entry) in servers {
-            if name == "servers" {
-                continue;
-            }
-            let Some(obj) = entry.as_object() else {
-                continue;
-            };
-            let kind = obj
-                .get("type")
-                .and_then(Value::as_str)
-                .unwrap_or(if obj.contains_key("url") { "remote" } else { "local" });
-            let target = obj
-                .get("url")
-                .and_then(Value::as_str)
-                .map(ToString::to_string)
-                .or_else(|| {
-                    obj.get("command").and_then(Value::as_array).map(|arr| {
-                        arr.iter()
-                            .filter_map(Value::as_str)
-                            .collect::<Vec<_>>()
-                            .join(" ")
+        let sources: [Option<&Map<String, Value>>; 2] = [
+            mcp_obj.get("servers").and_then(Value::as_object),
+            Some(mcp_obj),
+        ];
+        for servers in sources.into_iter().flatten() {
+            for (name, entry) in servers {
+                if name == "servers" || !seen_mcp_names.insert(name.clone()) {
+                    continue;
+                }
+                let Some(obj) = entry.as_object() else {
+                    continue;
+                };
+                let kind = obj
+                    .get("type")
+                    .and_then(Value::as_str)
+                    .unwrap_or(if obj.contains_key("url") { "remote" } else { "local" });
+                let target = obj
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .map(ToString::to_string)
+                    .or_else(|| {
+                        obj.get("command").and_then(Value::as_array).map(|arr| {
+                            arr.iter()
+                                .filter_map(Value::as_str)
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        })
                     })
-                })
-                .unwrap_or_default();
-            let disabled = obj.get("disabled").and_then(Value::as_bool).unwrap_or(false)
-                || obj.get("enabled").and_then(Value::as_bool) == Some(false);
-            mcps.push(json!({
-                "name": name,
-                "type": kind,
-                "target": target,
-                "disabled": disabled,
-            }));
+                    .unwrap_or_default();
+                let disabled = obj.get("disabled").and_then(Value::as_bool).unwrap_or(false)
+                    || obj.get("enabled").and_then(Value::as_bool) == Some(false);
+                mcps.push(json!({
+                    "name": name,
+                    "type": kind,
+                    "target": target,
+                    "disabled": disabled,
+                }));
+            }
         }
     }
 
@@ -724,14 +738,644 @@ async fn restore_backup(Json(req): Json<RestoreReq>) -> Json<Value> {
     .await
 }
 
+fn delete_backup_in_dir(dir: &FsPath, name: &str) -> Result<Value, String> {
+    if !is_valid_backup_filename(name) {
+        return Err("Invalid backup filename.".into());
+    }
+    let path = backups_dir(dir).join(name);
+    if !path.is_file() {
+        return Err("Backup file not found.".into());
+    }
+    fs::remove_file(&path).map_err(|e| format!("Could not remove backup: {e}"))?;
+    Ok(json!({ "ok": true, "deleted": name }))
+}
+
+async fn delete_backup(Path(name): Path<String>) -> Json<Value> {
+    run_opencode_dir("Could not remove backup.", move |dir| {
+        delete_backup_in_dir(dir, name.trim())
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpsertMcpReq {
+    name: String,
+    #[serde(default = "default_mcp_kind")]
+    kind: String,
+    #[serde(default)]
+    url: String,
+    #[serde(default)]
+    command: Vec<String>,
+}
+
+fn default_mcp_kind() -> String {
+    "remote".to_string()
+}
+
+fn upsert_mcp_in_dir(dir: &FsPath, req: UpsertMcpReq) -> Result<Value, String> {
+    let name = req.name.trim().to_string();
+    if !valid_provider_id(&name) || name == "servers" {
+        return Err("MCP name must use only letters, numbers, '-', '_', or '.'.".into());
+    }
+    let kind = req.kind.trim().to_ascii_lowercase();
+    let mut entry = Map::new();
+    match kind.as_str() {
+        "remote" => {
+            let raw_url = req.url.trim();
+            let parsed = Url::parse(raw_url)
+                .map_err(|_| "Remote MCP URL must be a valid https:// URL.".to_string())?;
+            let allowed_scheme = parsed.scheme() == "https"
+                || (parsed.scheme() == "http"
+                    && matches!(parsed.host_str(), Some("127.0.0.1" | "localhost")));
+            if !allowed_scheme {
+                return Err("Remote MCP URL must start with https:// (or http://localhost).".into());
+            }
+            entry.insert("type".to_string(), Value::String("remote".to_string()));
+            entry.insert("url".to_string(), Value::String(raw_url.to_string()));
+        }
+        "local" => {
+            let cmd: Vec<Value> = req
+                .command
+                .into_iter()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(Value::String)
+                .collect();
+            if cmd.is_empty() {
+                return Err("Local MCP requires a command.".into());
+            }
+            entry.insert("type".to_string(), Value::String("local".to_string()));
+            entry.insert("command".to_string(), Value::Array(cmd));
+        }
+        _ => return Err("MCP type must be `remote` or `local`.".into()),
+    }
+
+    let (_, mut config, _) = read_config_object(dir)?;
+    let mcp_obj = config
+        .entry("mcp".to_string())
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .ok_or_else(|| "Existing `mcp` field in config is not an object.".to_string())?;
+    let servers = mcp_obj
+        .entry("servers".to_string())
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .ok_or_else(|| "Existing `mcp.servers` field in config is not an object.".to_string())?;
+    servers.insert(name.clone(), Value::Object(entry));
+    let backup = write_config_safely(dir, &config)?;
+    Ok(json!({ "ok": true, "name": name, "backup": backup }))
+}
+
+async fn upsert_mcp(Json(req): Json<UpsertMcpReq>) -> Json<Value> {
+    run_opencode_dir("Could not save MCP server.", move |dir| upsert_mcp_in_dir(dir, req)).await
+}
+
+fn remove_mcp_in_dir(dir: &FsPath, name: &str) -> Result<Value, String> {
+    if !valid_provider_id(name) || name == "servers" {
+        return Err("Invalid MCP name.".into());
+    }
+    let (path, mut config, _) = read_config_object(dir)?;
+    let cfg_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("opencode.json");
+    let mut removed = false;
+    if let Some(mcp_obj) = config.get_mut("mcp").and_then(Value::as_object_mut) {
+        if mcp_obj
+            .get_mut("servers")
+            .and_then(Value::as_object_mut)
+            .and_then(|s| s.remove(name))
+            .is_some()
+        {
+            removed = true;
+        }
+        if mcp_obj.remove(name).is_some() {
+            removed = true;
+        }
+    }
+    if !removed {
+        return Err(format!("MCP server `{name}` was not found in {cfg_name}."));
+    }
+    let backup = write_config_safely(dir, &config)?;
+    Ok(json!({ "ok": true, "removed": name, "backup": backup }))
+}
+
+async fn delete_mcp(Path(name): Path<String>) -> Json<Value> {
+    run_opencode_dir("Could not remove MCP server.", move |dir| remove_mcp_in_dir(dir, &name)).await
+}
+
+// ---------------------------------------------------------------------------
+// Browser-guided OAuth for OpenCode remote MCP servers (e.g. Canva)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Default)]
+struct McpAuthStore(Arc<Mutex<Option<McpAuthAttempt>>>);
+
+struct McpAuthAttempt {
+    id: Uuid,
+    status: McpAuthStatus,
+    callback_port: Option<u16>,
+    callback_path: Option<String>,
+    expected_state: Option<String>,
+    commands: mpsc::Sender<McpAuthCmd>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct McpAuthStatus {
+    ok: bool,
+    id: String,
+    mcp_name: String,
+    phase: &'static str,
+    approval_url: Option<String>,
+    error: Option<String>,
+}
+
+impl McpAuthStatus {
+    fn new(id: Uuid, mcp_name: String, phase: &'static str) -> Self {
+        Self {
+            ok: true,
+            id: id.to_string(),
+            mcp_name,
+            phase,
+            approval_url: None,
+            error: None,
+        }
+    }
+}
+
+enum McpAuthCmd {
+    Callback(String),
+    Cancel,
+}
+
+impl McpAuthStore {
+    fn update(&self, id: Uuid, f: impl FnOnce(&mut McpAuthAttempt)) {
+        if let Some(attempt) = self.0.lock().as_mut().filter(|a| a.id == id) {
+            f(attempt);
+        }
+    }
+}
+
+fn extract_mcp_approval_url(line: &str) -> Option<(String, u16, String, Option<String>)> {
+    let cleaned = md_pty::submitter::strip_ansi(line);
+    for token in cleaned.split_whitespace() {
+        let trimmed = token.trim_matches(|c: char| matches!(c, '"' | '\'' | '<' | '>' | '(' | ')'));
+        if !trimmed.starts_with("https://") {
+            continue;
+        }
+        let Ok(url) = Url::parse(trimmed) else {
+            continue;
+        };
+        let redirect_raw = url
+            .query_pairs()
+            .find(|(k, _)| k == "redirect_uri")
+            .map(|(_, v)| v.into_owned())?;
+        let Ok(redirect) = Url::parse(&redirect_raw) else {
+            continue;
+        };
+        if redirect.scheme() != "http"
+            || !matches!(redirect.host_str(), Some("127.0.0.1" | "localhost"))
+        {
+            continue;
+        }
+        let port = redirect.port()?;
+        let path = redirect.path().to_string();
+        if !path.starts_with('/') {
+            continue;
+        }
+        let state = url
+            .query_pairs()
+            .find(|(k, _)| k == "state")
+            .map(|(_, v)| v.into_owned());
+        return Some((trimmed.to_string(), port, path, state));
+    }
+    None
+}
+
+fn validate_mcp_callback(
+    raw: &str,
+    expected_port: u16,
+    expected_path: &str,
+    expected_state: Option<&str>,
+) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 8192
+        || trimmed.chars().any(char::is_whitespace)
+    {
+        return Err("Paste the complete callback URL on one line.".into());
+    }
+    let parsed = Url::parse(trimmed)
+        .map_err(|_| "Paste the complete callback URL (http://127.0.0.1:.../callback?...)." .to_string())?;
+    if parsed.scheme() != "http"
+        || !matches!(parsed.host_str(), Some("127.0.0.1" | "localhost"))
+        || parsed.port() != Some(expected_port)
+        || parsed.path() != expected_path
+    {
+        return Err("Callback URL does not match the active MCP sign-in.".into());
+    }
+    let query = parsed
+        .query()
+        .filter(|q| !q.is_empty())
+        .ok_or_else(|| "Callback URL is missing OAuth parameters.".to_string())?;
+    let has_code_or_error = parsed
+        .query_pairs()
+        .any(|(k, v)| (k == "code" || k == "error") && !v.is_empty());
+    if !has_code_or_error {
+        return Err("Callback URL does not contain an authorization code.".into());
+    }
+    if let Some(expected) = expected_state {
+        let got = parsed
+            .query_pairs()
+            .find(|(k, _)| k == "state")
+            .map(|(_, v)| v.into_owned());
+        if got.as_deref() != Some(expected) {
+            return Err("Callback state does not match the active sign-in.".into());
+        }
+    }
+    Ok(format!("{expected_path}?{query}"))
+}
+
+async fn deliver_local_callback(port: u16, path_and_query: &str) -> Result<u16, String> {
+    let mut stream = tokio::time::timeout(
+        Duration::from_secs(5),
+        tokio::net::TcpStream::connect(("127.0.0.1", port)),
+    )
+    .await
+    .map_err(|_| "Timed out connecting to OpenCode callback listener.".to_string())?
+    .map_err(|e| format!("Could not reach OpenCode callback listener: {e}"))?;
+
+    let req = format!(
+        "GET {path_and_query} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+    );
+    stream
+        .write_all(req.as_bytes())
+        .await
+        .map_err(|e| format!("Failed sending callback: {e}"))?;
+    let _ = stream.flush().await;
+
+    let mut buf = [0u8; 256];
+    let n = tokio::time::timeout(Duration::from_secs(10), stream.read(&mut buf))
+        .await
+        .map_err(|_| "Timed out waiting for OpenCode callback response.".to_string())?
+        .map_err(|e| format!("Failed reading callback response: {e}"))?;
+    let header = String::from_utf8_lossy(&buf[..n]);
+    let status = header
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .and_then(|code| code.parse::<u16>().ok())
+        .unwrap_or(200);
+    Ok(status)
+}
+
+async fn run_mcp_auth_task(
+    opencode_bin: PathBuf,
+    mcp_name: String,
+    store: McpAuthStore,
+    id: Uuid,
+    mut rx: mpsc::Receiver<McpAuthCmd>,
+) {
+    let mut cmd = tokio::process::Command::new(opencode_bin);
+    cmd.args(["mcp", "auth", &mcp_name, "--standalone"])
+        .env("NO_COLOR", "1")
+        .env("TERM", "dumb")
+        .env("BROWSER", "/bin/false")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            store.update(id, |a| {
+                a.status.phase = "failed";
+                a.status.error = Some(format!("Could not start `opencode mcp auth`: {e}"));
+            });
+            return;
+        }
+    };
+
+    let (line_tx, mut line_rx) = mpsc::channel::<String>(64);
+    if let Some(stdout) = child.stdout.take() {
+        let tx = line_tx.clone();
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(stdout).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if tx.send(line).await.is_err() {
+                    break;
+                }
+            }
+        });
+    }
+    if let Some(stderr) = child.stderr.take() {
+        let tx = line_tx.clone();
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(stderr).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if tx.send(line).await.is_err() {
+                    break;
+                }
+            }
+        });
+    }
+    drop(line_tx);
+
+    let deadline = tokio::time::Instant::now() + MCP_AUTH_TTL;
+    let mut callback_port: Option<u16> = None;
+    let mut last_detail = String::new();
+
+    loop {
+        tokio::select! {
+            _ = tokio::time::sleep_until(deadline) => {
+                let _ = child.kill().await;
+                store.update(id, |a| {
+                    a.status.phase = "expired";
+                    a.status.error = Some("Sign-in timed out after 5 minutes.".into());
+                });
+                return;
+            }
+            maybe_line = line_rx.recv() => {
+                if let Some(line) = maybe_line {
+                    let clean = md_pty::submitter::strip_ansi(&line).trim().to_string();
+                    if !clean.is_empty() && !clean.starts_with('┌') && !clean.starts_with('│') && !clean.starts_with('└') {
+                        last_detail = clean.clone();
+                    }
+                    if callback_port.is_none()
+                        && let Some((url, port, path, state)) = extract_mcp_approval_url(&line)
+                    {
+                        callback_port = Some(port);
+                        store.update(id, |a| {
+                            a.status.phase = "approval";
+                            a.status.approval_url = Some(url);
+                            a.callback_port = Some(port);
+                            a.callback_path = Some(path);
+                            a.expected_state = state;
+                        });
+                    }
+                } else {
+                    break;
+                }
+            }
+            maybe_cmd = rx.recv() => {
+                match maybe_cmd {
+                    Some(McpAuthCmd::Cancel) | None => {
+                        let _ = child.kill().await;
+                        store.update(id, |a| {
+                            a.status.phase = "cancelled";
+                        });
+                        return;
+                    }
+                    Some(McpAuthCmd::Callback(path_and_query)) => {
+                        let Some(port) = callback_port else {
+                            continue;
+                        };
+                        store.update(id, |a| {
+                            a.status.phase = "verifying";
+                            a.status.error = None;
+                        });
+                        if let Err(err) = deliver_local_callback(port, &path_and_query).await {
+                            store.update(id, |a| {
+                                a.status.phase = "approval";
+                                a.status.error = Some(err);
+                            });
+                            continue;
+                        }
+                        match tokio::time::timeout(Duration::from_secs(20), child.wait()).await {
+                            Ok(Ok(exit)) if exit.success() => {
+                                store.update(id, |a| {
+                                    a.status.phase = "connected";
+                                    a.status.error = None;
+                                });
+                            }
+                            Ok(Ok(_)) => {
+                                store.update(id, |a| {
+                                    a.status.phase = "failed";
+                                    a.status.error = Some(if last_detail.is_empty() {
+                                        "OpenCode rejected the OAuth callback.".into()
+                                    } else {
+                                        last_detail.clone()
+                                    });
+                                });
+                            }
+                            _ => {
+                                let _ = child.kill().await;
+                                store.update(id, |a| {
+                                    a.status.phase = "failed";
+                                    a.status.error = Some("Timed out finalizing MCP OAuth.".into());
+                                });
+                            }
+                        }
+                        return;
+                    }
+                }
+            }
+            exit = child.wait() => {
+                match exit {
+                    Ok(status) if status.success() => {
+                        store.update(id, |a| {
+                            a.status.phase = "connected";
+                            a.status.error = None;
+                        });
+                    }
+                    _ => {
+                        store.update(id, |a| {
+                            a.status.phase = "failed";
+                            a.status.error = Some(if last_detail.is_empty() {
+                                "MCP sign-in exited before completing.".into()
+                            } else {
+                                last_detail.clone()
+                            });
+                        });
+                    }
+                }
+                return;
+            }
+        }
+    }
+
+    match child.wait().await {
+        Ok(status) if status.success() => {
+            store.update(id, |a| {
+                a.status.phase = "connected";
+                a.status.error = None;
+            });
+        }
+        _ => {
+            store.update(id, |a| {
+                a.status.phase = "failed";
+                a.status.error = Some(if last_detail.is_empty() {
+                    "MCP sign-in did not produce an authorization link.".into()
+                } else {
+                    last_detail
+                });
+            });
+        }
+    }
+}
+
+async fn start_mcp_auth(
+    Path(name): Path<String>,
+    Extension(store): Extension<McpAuthStore>,
+) -> Json<Value> {
+    if !valid_provider_id(&name) || name == "servers" {
+        return Json(json!({ "ok": false, "error": "Invalid MCP name." }));
+    }
+    let Some(opencode_bin) = md_pty::manager::resolve_command("opencode") else {
+        return Json(json!({ "ok": false, "error": "OpenCode CLI is not installed." }));
+    };
+
+    // Cancel any previous active attempt before starting a new one.
+    let prev = store.0.lock().take();
+    if let Some(old) = prev {
+        let _ = old.commands.try_send(McpAuthCmd::Cancel);
+    }
+
+    let id = Uuid::new_v4();
+    let (tx, rx) = mpsc::channel(4);
+    let status = McpAuthStatus::new(id, name.clone(), "starting");
+    *store.0.lock() = Some(McpAuthAttempt {
+        id,
+        status: status.clone(),
+        callback_port: None,
+        callback_path: None,
+        expected_state: None,
+        commands: tx,
+    });
+    tokio::spawn(run_mcp_auth_task(opencode_bin, name, store, id, rx));
+    Json(serde_json::to_value(status).unwrap_or_else(|_| json!({ "ok": false, "error": "Serialization error" })))
+}
+
+async fn mcp_auth_status(
+    Path(id): Path<String>,
+    Extension(store): Extension<McpAuthStore>,
+) -> Json<Value> {
+    let Ok(parsed) = Uuid::parse_str(&id) else {
+        return Json(json!({ "ok": false, "error": "Invalid sign-in ID." }));
+    };
+    let guard = store.0.lock();
+    if let Some(attempt) = guard.as_ref().filter(|a| a.id == parsed) {
+        return Json(
+            serde_json::to_value(&attempt.status)
+                .unwrap_or_else(|_| json!({ "ok": false, "error": "Serialization error" })),
+        );
+    }
+    Json(json!({ "ok": false, "error": "Sign-in attempt not found or expired." }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct McpCallbackReq {
+    callback_url: String,
+}
+
+async fn submit_mcp_auth_callback(
+    Path(id): Path<String>,
+    Extension(store): Extension<McpAuthStore>,
+    Json(req): Json<McpCallbackReq>,
+) -> Json<Value> {
+    let Ok(parsed) = Uuid::parse_str(&id) else {
+        return Json(json!({ "ok": false, "error": "Invalid sign-in ID." }));
+    };
+    let (tx, validated, status_snapshot) = {
+        let guard = store.0.lock();
+        let Some(attempt) = guard.as_ref().filter(|a| a.id == parsed) else {
+            return Json(json!({ "ok": false, "error": "Sign-in attempt not found or expired." }));
+        };
+        let (Some(port), Some(path)) = (attempt.callback_port, attempt.callback_path.as_deref()) else {
+            return Json(json!({ "ok": false, "error": "Authorization URL is not ready yet." }));
+        };
+        let validated = validate_mcp_callback(
+            &req.callback_url,
+            port,
+            path,
+            attempt.expected_state.as_deref(),
+        );
+        (attempt.commands.clone(), validated, attempt.status.clone())
+    };
+
+    let path_and_query = match validated {
+        Ok(pq) => pq,
+        Err(err) => return Json(json!({ "ok": false, "error": err })),
+    };
+
+    if tx.send(McpAuthCmd::Callback(path_and_query)).await.is_err() {
+        return Json(json!({ "ok": false, "error": "Sign-in process is no longer active." }));
+    }
+    let mut updated = status_snapshot;
+    updated.phase = "verifying";
+    updated.error = None;
+    Json(serde_json::to_value(updated).unwrap_or_else(|_| json!({ "ok": true })))
+}
+
+async fn cancel_mcp_auth(
+    Path(id): Path<String>,
+    Extension(store): Extension<McpAuthStore>,
+) -> Json<Value> {
+    let Ok(parsed) = Uuid::parse_str(&id) else {
+        return Json(json!({ "ok": false, "error": "Invalid sign-in ID." }));
+    };
+    let tx = store
+        .0
+        .lock()
+        .as_ref()
+        .filter(|a| a.id == parsed)
+        .map(|a| a.commands.clone());
+    if let Some(tx) = tx {
+        let _ = tx.send(McpAuthCmd::Cancel).await;
+        return Json(json!({ "ok": true, "phase": "cancelled" }));
+    }
+    Json(json!({ "ok": true, "phase": "cancelled" }))
+}
+
+async fn logout_mcp(Path(name): Path<String>) -> Json<Value> {
+    if !valid_provider_id(&name) || name == "servers" {
+        return Json(json!({ "ok": false, "error": "Invalid MCP name." }));
+    }
+    let Some(opencode_bin) = md_pty::manager::resolve_command("opencode") else {
+        return Json(json!({ "ok": false, "error": "OpenCode CLI is not installed." }));
+    };
+    let mut cmd = tokio::process::Command::new(opencode_bin);
+    cmd.args(["mcp", "logout", &name, "--standalone"])
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    match tokio::time::timeout(Duration::from_secs(15), cmd.output()).await {
+        Ok(Ok(out)) if out.status.success() => Json(json!({ "ok": true, "loggedOut": name })),
+        Ok(Ok(out)) => {
+            let msg = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            Json(json!({
+                "ok": false,
+                "error": if msg.is_empty() { "Could not disconnect MCP credentials." } else { &msg }
+            }))
+        }
+        _ => Json(json!({ "ok": false, "error": "Timed out disconnecting MCP credentials." })),
+    }
+}
+
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/opencode/overview", get(get_overview))
         .route("/api/v1/opencode/providers", post(upsert_provider))
         .route("/api/v1/opencode/providers/{id}", delete(delete_provider))
         .route("/api/v1/opencode/providers/{id}/key", post(save_provider_key))
+        .route("/api/v1/opencode/mcps", post(upsert_mcp))
+        .route("/api/v1/opencode/mcps/{name}", delete(delete_mcp))
+        .route("/api/v1/opencode/mcps/{name}/auth", post(start_mcp_auth))
+        .route("/api/v1/opencode/mcps/{name}/logout", post(logout_mcp))
+        .route(
+            "/api/v1/opencode/mcps/auth/{id}",
+            get(mcp_auth_status)
+                .post(submit_mcp_auth_callback)
+                .delete(cancel_mcp_auth),
+        )
         .route("/api/v1/opencode/backup", post(create_manual_backup))
+        .route("/api/v1/opencode/backups/{name}", delete(delete_backup))
         .route("/api/v1/opencode/restore", post(restore_backup))
+        .layer(Extension(McpAuthStore::default()))
 }
 
 #[cfg(test)]
@@ -995,6 +1639,91 @@ mod tests {
             assert_eq!(ov_after["providers"].as_array().unwrap().len(), 0);
             assert_eq!(ov_after["smallModel"].as_str(), Some(custom_tag.as_str()));
         }
+        let _ = fs::remove_dir_all(&dir_buf);
+    }
+
+    #[test]
+    fn backups_capped_at_five_and_deletable() {
+        let dir_buf = std::env::temp_dir().join(format!("md-oc-bak5-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir_buf).unwrap();
+        let dir = dir_buf.as_path();
+        fs::write(dir.join("opencode.json"), r#"{"$schema":"https://opencode.ai/config.json"}"#).unwrap();
+
+        let bdir = backups_dir(dir);
+        fs::create_dir_all(&bdir).unwrap();
+        for i in 1..=7 {
+            fs::write(bdir.join(format!("opencode-170000000000{i}.json")), "{}").unwrap();
+        }
+        // Triggering one more backup prunes down to MAX_BACKUPS (5).
+        let newest = create_backup_file(dir).unwrap().expect("backup created");
+        let listed = list_backups(dir);
+        assert_eq!(listed.len(), MAX_BACKUPS);
+        assert!(listed.iter().any(|b| b["name"].as_str() == Some(newest.as_str())));
+
+        // Deleting a valid backup removes it; traversal is rejected.
+        assert!(delete_backup_in_dir(dir, "../opencode.json").is_err());
+        let deleted = delete_backup_in_dir(dir, &newest).unwrap();
+        assert_eq!(deleted["ok"], true);
+        assert_eq!(list_backups(dir).len(), MAX_BACKUPS - 1);
+        let _ = fs::remove_dir_all(&dir_buf);
+    }
+
+    #[test]
+    fn mcp_crud_and_oauth_url_validation() {
+        let dir_buf = std::env::temp_dir().join(format!("md-oc-mcp-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir_buf).unwrap();
+        let dir = dir_buf.as_path();
+        fs::write(
+            dir.join("opencode.json"),
+            r#"{"mcp":{"legacy":{"type":"remote","url":"https://legacy.example/mcp"}}}"#,
+        )
+        .unwrap();
+
+        upsert_mcp_in_dir(
+            dir,
+            UpsertMcpReq {
+                name: "canva".into(),
+                kind: "remote".into(),
+                url: "https://mcp.canva.com/mcp".into(),
+                command: Vec::new(),
+            },
+        )
+        .unwrap();
+        let ov = build_overview(dir, true, None, Vec::new());
+        let names: Vec<&str> = ov["mcps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|m| m["name"].as_str())
+            .collect();
+        assert!(names.contains(&"canva"));
+        assert!(names.contains(&"legacy"));
+
+        remove_mcp_in_dir(dir, "legacy").unwrap();
+        remove_mcp_in_dir(dir, "canva").unwrap();
+        let ov2 = build_overview(dir, true, None, Vec::new());
+        assert_eq!(ov2["mcps"].as_array().unwrap().len(), 0);
+
+        // OAuth approval URL extraction & strict loopback callback validation.
+        let line = "●  https://mcp.canva.com/authorize?response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A37997%2Fcallback&state=abc123";
+        let (url, port, path, state) = extract_mcp_approval_url(line).expect("extracted");
+        assert!(url.starts_with("https://mcp.canva.com/authorize"));
+        assert_eq!(port, 37997);
+        assert_eq!(path, "/callback");
+        assert_eq!(state.as_deref(), Some("abc123"));
+
+        let ok = validate_mcp_callback(
+            "http://127.0.0.1:37997/callback?code=xyz&state=abc123",
+            37997,
+            "/callback",
+            Some("abc123"),
+        )
+        .unwrap();
+        assert_eq!(ok, "/callback?code=xyz&state=abc123");
+        assert!(validate_mcp_callback("https://evil.test/callback?code=xyz&state=abc123", 37997, "/callback", Some("abc123")).is_err());
+        assert!(validate_mcp_callback("http://127.0.0.1:9999/callback?code=xyz&state=abc123", 37997, "/callback", Some("abc123")).is_err());
+        assert!(validate_mcp_callback("http://127.0.0.1:37997/callback?code=xyz&state=wrong", 37997, "/callback", Some("abc123")).is_err());
+
         let _ = fs::remove_dir_all(&dir_buf);
     }
 }

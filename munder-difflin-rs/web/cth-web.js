@@ -831,7 +831,14 @@ scrubWakeSpamQueues();
       qa[idx] = { ...qa[idx], ...change };
       return baseApi.hivePatchTask(task.id, { humanQA: qa });
     },
-    hiveAnswerQuestions: (items) => Promise.all((Array.isArray(items) ? items : []).map((it) => baseApi.hiveAnswerQuestion(it.taskId, it.ref, it.change).then((r) => ({ taskId: it.taskId, ...r })))),
+    hiveAnswerQuestions: async (items) => {
+      const results = [];
+      for (const it of (Array.isArray(items) ? items : [])) {
+        const r = await baseApi.hiveAnswerQuestion(it.taskId, it.ref, it.change);
+        results.push({ taskId: it.taskId, ...r });
+      }
+      return results;
+    },
     kgStatus: () => req('/api/v1/kg/status'),
     kgList: () => req('/api/v1/kg/list'),
     kgSearch: (q, limit) => req(`/api/v1/kg/search?q=${encodeURIComponent(q)}${limit ? `&limit=${limit}` : ''}`),

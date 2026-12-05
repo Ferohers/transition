@@ -20640,8 +20640,9 @@ function saveAnswer(task, open2, text2, chosen, now2 = (/* @__PURE__ */ new Date
   const raw2 = rawChosen(open2, chosen);
   return window.cth.hiveAnswerQuestion(task.id, askRef(task, open2), { a: text2, answeredAt: now2, ...raw2.length ? { chosen: raw2 } : {} });
 }
-function saveDismissal(task, open2, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
-  return window.cth.hiveAnswerQuestion(task.id, askRef(task, open2), { dismissedAt: now2 });
+function saveDismissal(task, open2, reason, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  const why = typeof reason === "string" ? reason.trim() : "";
+  return window.cth.hiveAnswerQuestion(task.id, askRef(task, open2), { dismissedAt: now2, ...why ? { dismissReason: why } : {} });
 }
 function answerNotice(task, open2, text2, chosen, to = "god") {
   const chose = chosenLine(open2, chosen);
@@ -20698,19 +20699,8 @@ async function declineOpenQuestion(task, reason) {
   const why = reason.trim();
   if (!open2) return "gone";
   if (!why) return "failed";
-  const result = await saveDismissal(task, open2);
+  const result = await saveDismissal(task, open2, why);
   if (!result.ok) return result.error === "gone" ? "gone" : "failed";
-  let roster = null;
-  try {
-    roster = await window.cth.hiveRegistry();
-  } catch {
-  }
-  const to = answerRecipient(task, roster);
-  try {
-    await window.cth.hiveSend(declineNotice(task, open2, why, to), "human");
-  } catch (e) {
-    console.error(`[askme] the decline on ${task.id} is saved, but the notice to ${to} failed:`, e);
-  }
   return "sent";
 }
 async function dismissOpenQuestion(task) {
@@ -116452,11 +116442,11 @@ function TempsScreen({ section, onOpen }) {
     office2 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { flex: 1, minHeight: 0, position: "relative" }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(ReadPane, { part: "temps", name: "", waiting: state2 !== void 0 && COMING.has(state2), children: body2 }) }) : body2
   ] });
 }
-function OfficeTempsScreen({ officeId, missing: missing2 }) {
+function OfficeTempsScreen({ officeId, missing: missing2, onSelect }) {
   const section = useCloudSections().find((s) => s.officeId === officeId);
   const officeName = useOfficeName(officeId);
   if (!section) return /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: missing2 });
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(ScreenOfficeProvider, { officeId, officeName, awake: section.view.state === "awake", tasks: false, children: /* @__PURE__ */ jsxRuntimeExports.jsx(TempsScreen, { section }) });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(ScreenOfficeProvider, { officeId, officeName, awake: section.view.state === "awake", tasks: false, children: /* @__PURE__ */ jsxRuntimeExports.jsx(TempsScreen, { section, onOpen: onSelect ? (id) => onSelect(`agent:${id}`) : void 0 }) });
 }
 const cell$1 = { padding: "9px 10px", borderBottom: "1px solid var(--cth-ink-100)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", verticalAlign: "middle" };
 function fmtWhenShort(at2, locale) {
@@ -144922,7 +144912,7 @@ function ProShell({
       return OFFICE_WINDOW.inOffice ? agentsScreen : /* @__PURE__ */ jsxRuntimeExports.jsx(CloudAgentScreen, { ptyId: cloudPty, missing: agentsScreen, onGone: () => go("agents") }, cloudPty);
     }
     const tempsOffice = officeTempsOf(s);
-    if (tempsOffice) return OFFICE_WINDOW.inOffice ? agentsScreen : /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeTempsScreen, { officeId: tempsOffice, missing: agentsScreen }, tempsOffice);
+    if (tempsOffice) return OFFICE_WINDOW.inOffice ? agentsScreen : /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeTempsScreen, { officeId: tempsOffice, onSelect: go, missing: agentsScreen }, tempsOffice);
     const agentsOffice = officeAgentsOf(s);
     if (agentsOffice) return OFFICE_WINDOW.inOffice ? agentsScreen : /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeAgentsScreen, { officeId: agentsOffice, current: s, onSelect: go, missing: agentsScreen }, agentsOffice);
     const projectsOffice = officeProjectsOf(s);

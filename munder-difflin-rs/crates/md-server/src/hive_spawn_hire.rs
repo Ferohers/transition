@@ -874,7 +874,12 @@ pub fn process_spawn_requests(state: &AppState) {
                 .lock()
                 .list_orders(5)
                 .ok()
-                .and_then(|orders| orders.into_iter().find(|o| o.status != "done").map(|o| o.id));
+                .and_then(|orders| {
+                    orders
+                        .into_iter()
+                        .find(|o| matches!(o.status.as_str(), "open" | "in_progress" | "waiting_human"))
+                        .map(|o| o.id)
+                });
             {
                 let mut hive = state.hive.lock();
                 let _ = hive.register_worker(&worker_id, entry);

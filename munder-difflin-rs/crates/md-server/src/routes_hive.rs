@@ -286,7 +286,16 @@ fn format_answered_qa_summary(entry: &Value) -> Option<String> {
     if let Some(ans) = a {
         lines.push(format!("A: {ans}"));
     } else if let Some(ts) = dismissed {
-        lines.push(format!("Dismissed at {ts}."));
+        if let Some(reason) = entry
+            .get("dismissReason")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            lines.push(format!("Declined: {reason} (dismissed at {ts})."));
+        } else {
+            lines.push(format!("Dismissed at {ts}."));
+        }
     }
     lines.push("The answer is also recorded in the card's humanQA. Act on it and continue the work.".to_string());
     Some(lines.join("\n"))
@@ -473,6 +482,13 @@ fn hive_patch_task_sync(
                 .filter(|s| is_routable(s))
                 .map(ToString::to_string)
         };
+        let prev_open_qa = prev_qa_entries
+            .map(|arr| {
+                arr.iter()
+                    .filter(|item| md_hive::dag::qa_entry_is_open(item))
+                    .count()
+            })
+            .unwrap_or(0);
         if !had_open_qa && now_open_qa > 0 {
             let open_entry = qa_entries.and_then(|arr| {
                 arr.iter()
@@ -491,7 +507,7 @@ fn hive_patch_task_sync(
                 state.fleet_sync.notify_dirty(&state, true);
                 crate::blockers::dispatch_ask_me_webhook(&state);
             }
-        } else if had_open_qa && now_open_qa == 0 {
+        } else if now_open_qa < prev_open_qa {
             let answered_entry = qa_entries.and_then(|arr| {
                 arr.iter()
                     .enumerate()

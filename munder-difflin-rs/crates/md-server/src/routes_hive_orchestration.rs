@@ -173,7 +173,7 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
                 .and_then(|orders| {
                     orders
                         .into_iter()
-                        .find(|o| o.status != "done")
+                        .find(|o| matches!(o.status.as_str(), "open" | "in_progress" | "waiting_human"))
                         .map(|o| o.id)
                 })
         });
@@ -213,33 +213,40 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         ));
     }
 
-    if let Some(ref oid) = req.order_id.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    if let Some(ref oid) = resolved_order_id
         && let Ok(Some(order)) = state.db.lock().get_order(oid)
-        && order.token_cap > 0
     {
-        let mut order_agents: std::collections::HashSet<String> = all_tasks
-            .iter()
-            .filter(|t| t.get("orderId").and_then(Value::as_str) == Some(*oid))
-            .filter_map(|t| t.get("assignee").and_then(Value::as_str).map(ToString::to_string))
-            .collect();
-        order_agents.insert(to.clone());
-        let contexts = state.hooks.context_by_id.lock();
-        let total_tokens: u64 = order_agents
-            .iter()
-            .filter_map(|aid| contexts.get(aid).map(|c| c.tokens))
-            .sum();
-        if total_tokens >= order.token_cap as u64 {
-            let _ = state
-                .db
-                .lock()
-                .update_order_status(oid, "budget_paused", now_ms() as i64);
+        if order.status == "budget_paused" {
             return Err(ApiError::conflict(
                 "order_budget_exceeded",
-                format!(
-                    "Order `{oid}` reached its token cap ({total_tokens} / {} tokens).",
-                    order.token_cap
-                ),
+                format!("Order `{oid}` is budget_paused."),
             ));
+        }
+        if order.token_cap > 0 {
+            let mut order_agents: std::collections::HashSet<String> = all_tasks
+                .iter()
+                .filter(|t| t.get("orderId").and_then(Value::as_str) == Some(oid.as_str()))
+                .filter_map(|t| t.get("assignee").and_then(Value::as_str).map(ToString::to_string))
+                .collect();
+            order_agents.insert(to.clone());
+            let contexts = state.hooks.context_by_id.lock();
+            let total_tokens: u64 = order_agents
+                .iter()
+                .filter_map(|aid| contexts.get(aid).map(|c| c.tokens))
+                .sum();
+            if total_tokens >= order.token_cap as u64 {
+                let _ = state
+                    .db
+                    .lock()
+                    .update_order_status(oid, "budget_paused", now_ms() as i64);
+                return Err(ApiError::conflict(
+                    "order_budget_exceeded",
+                    format!(
+                        "Order `{oid}` reached its token cap ({total_tokens} / {} tokens).",
+                        order.token_cap
+                    ),
+                ));
+            }
         }
     }
 

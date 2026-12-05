@@ -354,6 +354,66 @@ pub(crate) fn finish_worker_record(
             "status",
             Some(Value::String(result.to_string())),
         );
+        // Settle any open `doing` task cards assigned to this temp so they don't stay
+        // stuck in `doing` or block the parent order from completing.
+        let mut touched_orders: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let current_tasks = hive
+            .tasks()
+            .get("tasks")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        for t in &current_tasks {
+            if t.get("assignee").and_then(Value::as_str) != Some(w.worker_id.as_str()) {
+                continue;
+            }
+            if t.get("status").and_then(Value::as_str) != Some("doing") {
+                continue;
+            }
+            let Some(tid) = t.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            let mut patch = serde_json::Map::new();
+            if result == "done" {
+                patch.insert("status".to_string(), Value::String("done".to_string()));
+                patch.insert("completedAt".to_string(), Value::Number(now.into()));
+                patch.insert("completedBy".to_string(), Value::String(w.worker_id.clone()));
+                if let Some(summary) = done_body.map(str::trim).filter(|s| !s.is_empty()) {
+                    patch.insert(
+                        "summary".to_string(),
+                        Value::String(summary.chars().take(1200).collect()),
+                    );
+                }
+            } else {
+                patch.insert("status".to_string(), Value::String("blocked".to_string()));
+                patch.insert(
+                    "lastError".to_string(),
+                    Value::String(format!("Temp worker {} ended ({result})", w.worker_id)),
+                );
+            }
+            if hive.patch_task(tid, &patch).unwrap_or(false)
+                && let Some(oid) = t.get("orderId").and_then(Value::as_str)
+            {
+                touched_orders.insert(oid.to_string());
+            }
+        }
+        if result == "done" && !touched_orders.is_empty() {
+            let refreshed = hive
+                .tasks()
+                .get("tasks")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            for oid in touched_orders {
+                let all_done = refreshed
+                    .iter()
+                    .filter(|t| t.get("orderId").and_then(Value::as_str) == Some(oid.as_str()))
+                    .all(|t| t.get("status").and_then(Value::as_str) == Some("done"));
+                if all_done {
+                    let _ = state.db.lock().update_order_status(&oid, "done", now as i64);
+                }
+            }
+        }
         hive.append_log(&serde_json::json!({
             "kind": "archive",
             "agentId": w.worker_id,
@@ -361,6 +421,8 @@ pub(crate) fn finish_worker_record(
         }));
         extra_unread
     };
+    state.delivery.release_provider_slot(&w.worker_id);
+    state.delivery.notify_all();
     if !unread_notice_lines.is_empty() {
         let recipient = if w.requested_by.is_empty() {
             "god"

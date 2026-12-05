@@ -295,17 +295,27 @@ fn handle_hook_sync(
         _ => None,
     };
     if live_hook_clears_sleep || next_reg_status.is_some() {
-        {
+        let is_archived = {
             let mut hive = state.hive.lock();
-            if live_hook_clears_sleep {
-                let _ = hive.patch_agent_field(&eff_agent_id, "sleeping", Some(Value::Bool(false)));
-                let _ = hive.patch_agent_field(&eff_agent_id, "stopped", Some(Value::Bool(false)));
+            let archived = hive
+                .registry()
+                .get("agents")
+                .and_then(|a| a.get(&eff_agent_id))
+                .and_then(|e| e.get("archived"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if !archived {
+                if live_hook_clears_sleep {
+                    let _ = hive.patch_agent_field(&eff_agent_id, "sleeping", Some(Value::Bool(false)));
+                    let _ = hive.patch_agent_field(&eff_agent_id, "stopped", Some(Value::Bool(false)));
+                }
+                if let Some(st) = next_reg_status {
+                    let _ = hive.patch_agent_field(&eff_agent_id, "status", Some(Value::String(st.to_string())));
+                }
             }
-            if let Some(st) = next_reg_status {
-                let _ = hive.patch_agent_field(&eff_agent_id, "status", Some(Value::String(st.to_string())));
-            }
-        }
-        if let Some(st) = next_reg_status {
+            archived
+        };
+        if !is_archived && let Some(st) = next_reg_status {
             let home = state.harness_home();
             let mut store = state.roster.lock();
             if let Some(mut snap) = store.read(home.as_deref()) {
@@ -363,6 +373,10 @@ fn handle_hook_sync(
     ) {
         state.fleet_sync.notify_dirty(&state, true);
     }
+    if matches!(event_name, "Stop" | "SubagentStop") {
+        state.delivery.release_provider_slot(&eff_agent_id);
+        state.delivery.notify_all();
+    }
     if matches!(
         event_name,
         "SessionStart" | "ToolControlsReady" | "Stop" | "SubagentStop" | "PostCompact" | "PostToolUse" | "PostToolUseFailure"
@@ -381,6 +395,9 @@ async fn control_pause(State(state): State<AppState>, Json(req): Json<AgentToggl
         ctl.pause(&req.agent_id, req.on);
         ctl.snapshot(&req.agent_id)
     };
+    if !req.on {
+        state.delivery.notify(&state, &req.agent_id);
+    }
     Json(serde_json::json!({ "ok": true, "snapshot": snap }))
 }
 
@@ -416,6 +433,9 @@ async fn control_auto_delivery(
     {
         state.emit("config:changed", val);
     }
+    if !req.on {
+        state.delivery.notify(&state, &req.agent_id);
+    }
     state.fleet_sync.notify_dirty(&state, false);
     Json(serde_json::json!({ "ok": true, "snapshot": snap }))
 }
@@ -426,6 +446,7 @@ async fn control_resume(State(state): State<AppState>, Json(req): Json<AgentIdRe
         ctl.resume(&req.agent_id);
         ctl.snapshot(&req.agent_id)
     };
+    state.delivery.notify(&state, &req.agent_id);
     Json(serde_json::json!({ "ok": true, "snapshot": snap }))
 }
 

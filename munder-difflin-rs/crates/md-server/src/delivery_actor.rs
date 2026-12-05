@@ -20,6 +20,9 @@ pub(crate) const NATIVE_ADMISSION_PROOF: &str = "opencode-inbox-admission";
 #[derive(Clone, Default)]
 pub struct DeliveryCoordinator {
     actors: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<()>>>>,
+    /// Short-lived atomic dispatch reservations (`agent_id -> (provider_key, expires_at_ms)`)
+    /// that close the TOCTOU window between PTY submission and the async `UserPromptSubmit` hook.
+    provider_leases: Arc<Mutex<HashMap<String, (String, u64)>>>,
     pub(crate) native: crate::opencode_delivery::NativeDelivery,
 }
 
@@ -88,9 +91,62 @@ impl DeliveryCoordinator {
         }
     }
 
+    /// Wakes every currently active delivery actor (e.g. when a provider concurrency slot frees up).
+    pub fn notify_all(&self) {
+        let guard = self.actors.lock();
+        for tx in guard.values() {
+            let _ = tx.send(());
+        }
+    }
+
+    /// Atomically checks and reserves a provider concurrency slot for `agent_id`
+    /// (preventing thundering-herd races before `UserPromptSubmit` arrives).
+    pub(crate) fn try_acquire_provider_slot(
+        &self,
+        state: &AppState,
+        agent_id: &str,
+        kind: QueueItemKind,
+    ) -> bool {
+        if matches!(kind, QueueItemKind::Seed | QueueItemKind::Control) {
+            return true;
+        }
+        let limit = provider_concurrency_limit(state);
+        if limit == 0 {
+            return true;
+        }
+        let my_key = effective_provider_key(state, agent_id);
+        if my_key.is_empty() {
+            return true;
+        }
+        let now = now_ms();
+        let open = state.hooks.proof.lock().open_turn_agents(now, 180_000);
+        let mut leases = self.provider_leases.lock();
+        leases.retain(|_, (_, exp)| *exp > now);
+        let mut active_others: std::collections::HashSet<String> = open
+            .into_iter()
+            .filter(|other| other.as_str() != agent_id)
+            .filter(|other| effective_provider_key(state, other) == my_key)
+            .collect();
+        for (other, (prov, _)) in leases.iter() {
+            if other.as_str() != agent_id && prov == &my_key {
+                active_others.insert(other.clone());
+            }
+        }
+        if active_others.len() >= limit {
+            return false;
+        }
+        leases.insert(agent_id.to_string(), (my_key, now + 15_000));
+        true
+    }
+
+    pub(crate) fn release_provider_slot(&self, agent_id: &str) {
+        self.provider_leases.lock().remove(agent_id);
+    }
+
     /// Drops all actor channels so idle actors exit cleanly on reset or floor switch.
     pub fn clear_all(&self) {
         self.actors.lock().clear();
+        self.provider_leases.lock().clear();
         self.native.clear();
     }
 }
@@ -200,18 +256,22 @@ fn effective_provider_key(state: &AppState, agent_id: &str) -> String {
         .to_ascii_lowercase()
 }
 
-fn provider_concurrency_full(state: &AppState, agent_id: &str, kind: QueueItemKind) -> bool {
-    if matches!(kind, QueueItemKind::Seed | QueueItemKind::Control) {
-        return false;
-    }
-    let limit = state
+fn provider_concurrency_limit(state: &AppState) -> usize {
+    state
         .config
         .lock()
         .read()
         .extra
         .get("maxConcurrentPerProvider")
         .and_then(|v| v.as_u64())
-        .unwrap_or(0) as usize;
+        .unwrap_or(0) as usize
+}
+
+fn provider_concurrency_full(state: &AppState, agent_id: &str, kind: QueueItemKind) -> bool {
+    if matches!(kind, QueueItemKind::Seed | QueueItemKind::Control) {
+        return false;
+    }
+    let limit = provider_concurrency_limit(state);
     if limit == 0 {
         return false;
     }
@@ -221,12 +281,18 @@ fn provider_concurrency_full(state: &AppState, agent_id: &str, kind: QueueItemKi
     }
     let now = now_ms();
     let open = state.hooks.proof.lock().open_turn_agents(now, 180_000);
-    let active_same = open
-        .iter()
+    let mut active_others: std::collections::HashSet<String> = open
+        .into_iter()
         .filter(|other| other.as_str() != agent_id)
         .filter(|other| effective_provider_key(state, other) == my_key)
-        .count();
-    active_same >= limit
+        .collect();
+    let leases = state.delivery.provider_leases.lock();
+    for (other, (prov, exp)) in leases.iter() {
+        if *exp > now && other.as_str() != agent_id && prov == &my_key {
+            active_others.insert(other.clone());
+        }
+    }
+    active_others.len() >= limit
 }
 
 fn blocks_item_delivery(state: &AppState, agent_id: &str, kind: QueueItemKind) -> bool {
@@ -362,6 +428,16 @@ async fn run_agent_actor(
             continue;
         };
 
+        if !state
+            .delivery
+            .try_acquire_provider_slot(&state, &agent_id, candidate.kind)
+        {
+            if !sleep_or_wake(&mut rx, Duration::from_millis(1_500)).await {
+                return;
+            }
+            continue;
+        }
+
         let Some(claimed) = state
             .db
             .lock()
@@ -369,6 +445,7 @@ async fn run_agent_actor(
             .ok()
             .flatten()
         else {
+            state.delivery.release_provider_slot(&agent_id);
             continue;
         };
         state.emit(
@@ -881,6 +958,24 @@ mod tests {
             .lock()
             .note(Some("a2"), "Stop", None, None, None, now + 1);
         assert!(!blocks_item_delivery(&state, "a3", QueueItemKind::InboxWake));
+
+        // Atomic lease reservation prevents thundering-herd races before UserPromptSubmit fires:
+        // a1 already has an open turn (1/2); a3 acquires the 2nd slot -> a4 is blocked until a3 releases.
+        state
+            .hooks
+            .model_by_id
+            .lock()
+            .insert("a4".into(), "evren/glm-5.3".into());
+        assert!(state
+            .delivery
+            .try_acquire_provider_slot(&state, "a3", QueueItemKind::InboxWake));
+        assert!(!state
+            .delivery
+            .try_acquire_provider_slot(&state, "a4", QueueItemKind::InboxWake));
+        state.delivery.release_provider_slot("a3");
+        assert!(state
+            .delivery
+            .try_acquire_provider_slot(&state, "a4", QueueItemKind::InboxWake));
 
         std::fs::remove_dir_all(&root).ok();
     }

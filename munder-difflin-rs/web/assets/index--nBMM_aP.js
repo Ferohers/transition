@@ -129304,6 +129304,12 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
     setOrchLastingOn(next);
     stage2({ orchestratorMayAddLasting: next });
   };
+  const [skillDiscoveryOn, setSkillDiscoveryOn] = reactExports.useState(cfgX.skillDiscoveryEnabled !== false);
+  const toggleSkillDiscovery = () => {
+    const next = !skillDiscoveryOn;
+    setSkillDiscoveryOn(next);
+    stage2({ skillDiscoveryEnabled: next });
+  };
   const [defaultModelSel, setDefaultModelSel] = reactExports.useState(cfgX.defaultModel ?? "claude-opus-5-5");
   const saveDefaultModel = (id) => {
     setDefaultModelSel(id);
@@ -129890,6 +129896,14 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
               orchSpawnDraw === "greyed" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-office-greyed": "whoAddsAgents", style: { fontSize: 12, lineHeight: "16px", color: "var(--cth-ink-900)" }, children: t2("pro.office.notYet.sentence") })
             ] }),
             orchSpawnDraw === "live" && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: orchLastingOn ? "primary" : "default", size: "sm", onClick: toggleOrchLasting, children: orchLastingOn ? t2("settings.autonomy.lastingYes", { god: godName }) : t2("settings.autonomy.lastingNo") })
+          ] }) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { height: 1, background: "var(--cth-ink-300)", margin: "12px 0" } }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 2 }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, lineHeight: "20px", color: "var(--cth-ink-900)" }, children: "Skill finder" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "16px", color: "var(--cth-ink-500)" }, children: skillDiscoveryOn ? "Agents proactively search skills.sh and propose missing skills for assigned tasks (requires your approval before install)." : "Disabled. Agents will only use already-installed skills." })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: skillDiscoveryOn ? "primary" : "default", size: "sm", onClick: toggleSkillDiscovery, children: skillDiscoveryOn ? t2("common.on") : t2("common.off") })
           ] }) }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { height: 1, background: "var(--cth-ink-300)" } }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [

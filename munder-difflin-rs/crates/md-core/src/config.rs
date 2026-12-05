@@ -115,6 +115,9 @@ fn sanitize_config(cfg: &mut HarnessConfig) {
         .entry("reflectEnabled".to_string())
         .or_insert(Value::Bool(true));
     cfg.extra
+        .entry("skillDiscoveryEnabled".to_string())
+        .or_insert(Value::Bool(true));
+    cfg.extra
         .entry("mcpDefaults".to_string())
         .or_insert_with(|| {
             serde_json::json!({

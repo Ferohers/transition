@@ -714,6 +714,15 @@ pub fn prepare_agent_spawn(
     if browser_enabled {
         seed.push_str(crate::routes_browser::AGENT_GUIDANCE);
     }
+    let skill_discovery_enabled = cfg_extra
+        .get("skillDiscoveryEnabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    if skill_discovery_enabled && !is_god {
+        seed.push_str(
+            "\n- Skill finder (enabled): before improvising on unfamiliar tools or domains (e.g. Canva, image/PDF tooling, external APIs), check `GET $MD_SERVER_URL/api/v1/skills/catalog` and search `GET $MD_SERVER_URL/api/v1/skills/discover?taskId=<id>&q=<keywords>` (see COMMANDS.md §4) to find and propose relevant skills.",
+        );
+    }
     Ok(Some(seed))
 }
 

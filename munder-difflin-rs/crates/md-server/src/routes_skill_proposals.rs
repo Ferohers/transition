@@ -279,11 +279,28 @@ fn candidates(
         .collect()
 }
 
+fn skill_discovery_enabled(state: &AppState) -> bool {
+    state
+        .config
+        .lock()
+        .read()
+        .extra
+        .get("skillDiscoveryEnabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+}
+
 async fn discover(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(input): Query<Discovery>,
 ) -> Result<Json<Vec<Candidate>>, ApiError> {
+    if !skill_discovery_enabled(&state) {
+        return Err(denied(
+            StatusCode::FORBIDDEN,
+            "Skill discovery is disabled in Settings.",
+        ));
+    }
     let worker = worker_id(&state, &headers)?;
     state.sync_hive_home();
     // God may run read-only discovery before assigning a task so it can plan delegation.
@@ -364,6 +381,12 @@ async fn propose(
     headers: HeaderMap,
     Json(input): Json<Propose>,
 ) -> Result<Json<Proposal>, ApiError> {
+    if !skill_discovery_enabled(&state) {
+        return Err(denied(
+            StatusCode::FORBIDDEN,
+            "Skill discovery is disabled in Settings.",
+        ));
+    }
     let worker = worker_id(&state, &headers)?;
     let root = proposal_dir(&state)?;
     let reason = input.reason.trim();

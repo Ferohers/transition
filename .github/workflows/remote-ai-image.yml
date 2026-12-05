@@ -71,6 +71,36 @@ jobs:
             docker tag "$MD_IMAGE" "$image:amd64"
             docker push "$image:amd64"
           fi
+      - name: Prune old and untagged GHCR images (keep max 5)
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -eu
+          api_base="/users/${OWNER}/packages/container/duman-office/versions"
+          if ! versions=$(gh api --paginate "${api_base}?per_page=100" 2>/dev/null); then
+            api_base="/orgs/${OWNER}/packages/container/duman-office/versions"
+            versions=$(gh api --paginate "${api_base}?per_page=100")
+          fi
+          ids_to_delete=$(printf '%s' "$versions" | jq -sr '
+            add | sort_by(.created_at) | reverse
+            | {
+                untagged: [.[] | select((.metadata.container.tags // []) | length == 0) | .id],
+                tagged: [.[] | select((.metadata.container.tags // []) | length > 0)]
+              }
+            | .untagged + (
+                .tagged[5:]
+                | map(select((.metadata.container.tags // []) | any(. == "latest" or . == "amd64") | not))
+                | map(.id)
+              )
+            | unique[]
+          ')
+          for vid in $ids_to_delete; do
+            echo "Deleting GHCR version $vid"
+            gh api -X DELETE "${api_base}/${vid}" || true
+          done
 
   promote:
     if: inputs.promote_run != ''

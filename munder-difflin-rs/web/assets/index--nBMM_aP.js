@@ -83643,7 +83643,10 @@ class GeminiLiveSession {
       this.ws = ws;
       let settled = false;
       ws.onopen = () => {
-        const generationConfig = { responseModalities: ["AUDIO"] };
+        const generationConfig = {
+          responseModalities: ["AUDIO"],
+          thinkingConfig: { thinkingLevel: "MINIMAL" }
+        };
         if (voice && String(voice).trim() && String(voice).trim().toLowerCase() !== "default") {
           generationConfig.speechConfig = {
             voiceConfig: { prebuiltVoiceConfig: { voiceName: String(voice).trim() } }
@@ -83653,6 +83656,10 @@ class GeminiLiveSession {
           setup: {
             model: fullModel,
             generationConfig,
+            contextWindowCompression: {
+              triggerTokens: "104857",
+              slidingWindow: { targetTokens: "52428" }
+            },
             systemInstruction: { parts: [{ text: this.instructions }] },
             ...(functionDeclarations.length ? { tools: [{ functionDeclarations }] } : {})
           }
@@ -83839,23 +83846,27 @@ Completions since you last spoke: ${lines} Mention these to the user when it's n
       } catch {
       }
     };
-    if (warmStart) {
+    const voiceCfg = await window.cth.getConfig().catch(() => ({}));
+    const speakWarmStart = voiceCfg.realtimeSpeakWarmStart !== false;
+    const speakFloorUpdates = voiceCfg.realtimeSpeakFloorUpdates !== false;
+    const speakCompletions = voiceCfg.realtimeSpeakCompletions !== false;
+    if (warmStart && speakWarmStart) {
       injectSilent(`(Floor snapshot at connect — orientation only, call your tools for detail: ${sanitizeForVoice(warmStart)})`);
     }
-    offFloorDelta = window.cth.onRealtimeFloorDelta?.((d) => {
+    offFloorDelta = speakFloorUpdates ? window.cth.onRealtimeFloorDelta?.((d) => {
       if (session !== s) return;
       injectSilent(`(Floor update: ${sanitizeForVoice(d.text)}. Mention it only when relevant — don't interrupt.)`);
-    }) ?? null;
+    }) ?? null : null;
     void window.cth.realtimeSetSessionLive(true);
-    offCompletion = window.cth.onRealtimeCompletion((c) => {
+    offCompletion = speakCompletions ? window.cth.onRealtimeCompletion((c) => {
       try {
         session?.sendMessage(
           `(System notification — a task you dispatched just finished: ${sanitizeForVoice(c.summary)}) Briefly let the user know, and offer details if they want them.`
         );
       } catch {
       }
-    });
-    const idleCfg = (await window.cth.getConfig()).realtimeIdleDisconnectMs;
+    }) : null;
+    const idleCfg = voiceCfg.realtimeIdleDisconnectMs;
     const idleMs = typeof idleCfg === "number" ? idleCfg : DEFAULT_IDLE_DISCONNECT_MS;
     costGuardTimer = setInterval(() => {
       if (!session) return;
@@ -129895,6 +129906,9 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
   const [hasGeminiVoiceKey, setHasGeminiVoiceKey] = reactExports.useState(false);
   const [hasOpenAiVoiceKeyOnly, setHasOpenAiVoiceKeyOnly] = reactExports.useState(false);
   const [realtimeVoiceName, setRealtimeVoiceName] = reactExports.useState(config2.realtimeVoiceName ?? "");
+  const [realtimeSpeakCompletions, setRealtimeSpeakCompletions] = reactExports.useState(config2.realtimeSpeakCompletions !== false);
+  const [realtimeSpeakFloorUpdates, setRealtimeSpeakFloorUpdates] = reactExports.useState(config2.realtimeSpeakFloorUpdates !== false);
+  const [realtimeSpeakWarmStart, setRealtimeSpeakWarmStart] = reactExports.useState(config2.realtimeSpeakWarmStart !== false);
   const voiceKeyDraw = officePieceDraw(windowOffice, greyedInOffice.voiceKey);
   const typeGeminiVoiceKey = (text2) => {
     if (voiceKeyDraw !== "live") return;
@@ -129921,6 +129935,12 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
     setRealtimeVoiceName(nextVoice);
     stage2({ realtimeVoiceName: nextVoice });
   };
+  const toggleSpeakPart = (key, nextVal) => {
+    if (key === "realtimeSpeakCompletions") setRealtimeSpeakCompletions(nextVal);
+    if (key === "realtimeSpeakFloorUpdates") setRealtimeSpeakFloorUpdates(nextVal);
+    if (key === "realtimeSpeakWarmStart") setRealtimeSpeakWarmStart(nextVal);
+    stage2({ [key]: nextVal });
+  };
   const setHasGroqKeyStore = useStore((s) => s.setHasGroqKey);
   const [groqKey, setGroqKey] = reactExports.useState(config2.groqApiKey ?? "");
   const [freeflowModel, setFreeflowModel] = reactExports.useState(config2.freeflowModel ?? "whisper-large-v3-turbo");
@@ -129936,6 +129956,9 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
       setGroqKey(cc.groqApiKey ?? "");
       setFreeflowModel(cc.freeflowModel ?? "whisper-large-v3-turbo");
       setRealtimeVoiceName(cc.realtimeVoiceName ?? "");
+      setRealtimeSpeakCompletions(cc.realtimeSpeakCompletions !== false);
+      setRealtimeSpeakFloorUpdates(cc.realtimeSpeakFloorUpdates !== false);
+      setRealtimeSpeakWarmStart(cc.realtimeSpeakWarmStart !== false);
       freeflowBase.current = freeflowKey(cc.groqApiKey ?? "", cc.freeflowModel ?? "whisper-large-v3-turbo");
     }).catch(() => {
     });
@@ -130521,17 +130544,37 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
                   style: { ...slackInputStyle, maxWidth: 260 },
                   children: [
                     /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Default (Gemini)" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Veda", children: "Veda" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Leda", children: "Leda (Youthful)" }),
                     /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Puck", children: "Puck (Upbeat)" }),
                     /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Charon", children: "Charon (Informative)" }),
                     /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Kore", children: "Kore (Firm)" }),
                     /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Fenrir", children: "Fenrir (Excitable)" }),
                     /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Aoede", children: "Aoede (Breezy)" }),
                     /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Zephyr", children: "Zephyr (Bright)" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Leda", children: "Leda (Youthful)" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Orus", children: "Orus (Firm)" })
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Orus", children: "Orus (Firm)" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Vindemiatrix", children: "Vindemiatrix (Gentle)" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Sulafat", children: "Sulafat (Warm)" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Despina", children: "Despina (Smooth)" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Callirrhoe", children: "Callirrhoe (Easy-going)" })
                   ]
                 }
               )
+            ] }),
+            voiceKeyDraw === "live" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }, "data-voice-speak-parts": true, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, fontWeight: 600, color: "var(--cth-ink-900)" }, children: "What gets spoken automatically" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--cth-ink-800)", cursor: "pointer" }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: realtimeSpeakCompletions, onChange: (e) => toggleSpeakPart("realtimeSpeakCompletions", e.target.checked) }),
+                "Task completions (announce when a dispatched task finishes)"
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--cth-ink-800)", cursor: "pointer" }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: realtimeSpeakFloorUpdates, onChange: (e) => toggleSpeakPart("realtimeSpeakFloorUpdates", e.target.checked) }),
+                "Live floor updates (feed background agent status changes)"
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--cth-ink-800)", cursor: "pointer" }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: realtimeSpeakWarmStart, onChange: (e) => toggleSpeakPart("realtimeSpeakWarmStart", e.target.checked) }),
+                "Initial floor summary on connect (uncheck all for quiet Q&A-only mode)"
+              ] })
             ] })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: panel, children: [

@@ -107,6 +107,13 @@ pub async fn mint_gemini_live_token(
         .map(ToString::to_string);
     let mut live_config = json!({
         "responseModalities": ["AUDIO"],
+        "thinkingConfig": {
+            "thinkingLevel": "MINIMAL"
+        },
+        "contextWindowCompression": {
+            "triggerTokens": "104857",
+            "slidingWindow": { "targetTokens": "52428" }
+        },
         "sessionResumption": {}
     });
     if let Some(ref v) = chosen_voice {

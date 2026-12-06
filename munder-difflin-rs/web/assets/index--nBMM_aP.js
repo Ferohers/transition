@@ -83969,11 +83969,11 @@ function applyVoiceMode(mode) {
   if (audioEl) audioEl.muted = audioMuted;
   setState({ voiceMode: mode, muted: micMuted, audioMuted });
 }
-const VOICE_MODE_ORDER = ["off", "listen", "full", "speak"];
+const VOICE_MODE_ORDER = ["off", "full", "listen", "speak"];
 const VOICE_MODE_INFO = {
-  off: { label: "Voice off", toast: "Voice off — no mic, no audio", next: "listening only" },
-  listen: { label: "Listening only", toast: "Voice: Listening only — mic on, agent audio muted", next: "full two-way voice" },
-  full: { label: "Two-way voice", toast: "Voice: Two-way — mic on, agent audio on", next: "audio only" },
+  off: { label: "Voice off", toast: "Voice off — no mic, no audio", next: "two-way voice" },
+  full: { label: "Two-way voice", toast: "Voice: Two-way — mic on, agent talking", next: "listening only (audio muted)" },
+  listen: { label: "Listening only", toast: "Voice: Listening only — mic on, agent audio muted", next: "audio only (mic muted)" },
   speak: { label: "Audio only", toast: "Voice: Audio only — mic muted, hearing agent", next: "voice off" }
 };
 async function cycleVoiceMode(notify) {
@@ -84022,32 +84022,35 @@ function ComposerVoiceButton() {
   const info = VOICE_MODE_INFO[mode] || VOICE_MODE_INFO.off;
   const stylesByMode = {
     off: { color: "var(--cth-ink-500)", background: "transparent", borderColor: "transparent" },
-    listen: { color: "#92400e", background: "#fef3c7", borderColor: "#f59e0b" },
-    full: { color: "#0f766e", background: "#ccfbf1", borderColor: "#14b8a6" },
-    speak: { color: "#1d4ed8", background: "#dbeafe", borderColor: "#60a5fa" }
+    full: { color: "var(--cth-ink-900)", background: "var(--cth-lemon-light, #fde68a)", borderColor: "var(--cth-lemon, #f59e0b)" },
+    listen: { color: "var(--cth-ink-900)", background: "var(--cth-cream-200, #f3f0e8)", borderColor: "var(--cth-ink-300)" },
+    speak: { color: "#1d4ed8", background: "#eff6ff", borderColor: "#93c5fd" }
   };
   const st = stylesByMode[mode] || stylesByMode.off;
   const onClick = () => {
     if (busy) return;
     void rt.cycleVoiceMode((msg, tone) => proToast(msg, { tone: tone === "bad" ? "bad" : "ok", ms: 3200 }));
   };
-  const icon = mode === "off" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("line", { x1: 2, y1: 2, x2: 22, y2: 22 }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M18.89 13.23A7.12 7.12 0 0 0 19 12v-2" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M5 10v2a7 7 0 0 0 12 5" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M15 9.34V5a3 3 0 0 0-5.68-1.33" }),
+  const icon = mode === "off" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("line", { x1: 3, y1: 3, x2: 21, y2: 21 }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M9 9v3a3 3 0 0 0 5.12 2.12" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("line", { x1: 12, y1: 19, x2: 12, y2: 22 })
-  ] }) : mode === "listen" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M15 9.34V5a3 3 0 0 0-5.68-1.33" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M5 10v2a7 7 0 0 0 12 5" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M19 10v2a7.12 7.12 0 0 1-.11 1.23" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("line", { x1: 12, y1: 19, x2: 12, y2: 22 }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("line", { x1: 9, y1: 22, x2: 15, y2: 22 })
+  ] }) : mode === "full" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("rect", { x: 9, y: 2, width: 6, height: 11, rx: 3 }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M5 10v2a7 7 0 0 0 14 0v-2" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("line", { x1: 12, y1: 19, x2: 12, y2: 22 })
-  ] }) : mode === "full" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("rect", { x: 8, y: 2, width: 6, height: 11, rx: 3 }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M4 10v2a7 7 0 0 0 14 0v-2" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("line", { x1: 11, y1: 19, x2: 11, y2: 22 }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M20 7.5a5 5 0 0 1 0 7" })
-  ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("line", { x1: 12, y1: 19, x2: 12, y2: 22 }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("line", { x1: 9, y1: 22, x2: 15, y2: 22 })
+  ] }) : mode === "listen" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("rect", { x: 9, y: 2, width: 6, height: 11, rx: 3 }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M5 10v2a7 7 0 0 0 14 0v-2" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("line", { x1: 12, y1: 19, x2: 12, y2: 22 }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("line", { x1: 18, y1: 4, x2: 22, y2: 8 }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("line", { x1: 22, y1: 4, x2: 18, y2: 8 })
+  ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("polygon", { points: "11 5 6 9 2 9 2 15 6 15 11 19 11 5" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M15.54 8.46a5 5 0 0 1 0 7.07" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M19.07 4.93a10 10 0 0 1 0 14.14" })

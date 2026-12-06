@@ -107276,7 +107276,13 @@ function ClampedMarkdown({ source, expanded, onToggle }) {
   ] });
 }
 function Refs({ text: text2, byId, knownIds }) {
-  const paths = reactExports.useMemo(() => filePathsIn(text2), [text2]);
+  const paths = reactExports.useMemo(() => {
+    const raw = filePathsIn(text2);
+    return raw.filter((p, idx) => {
+      const norm = p.replace(/^\/+/, "");
+      return !raw.some((other, j) => j !== idx && (other === p ? j < idx : other.endsWith("/" + norm)));
+    });
+  }, [text2]);
   const ids = reactExports.useMemo(() => taskIdsIn(text2, knownIds), [text2, knownIds]);
   if (paths.length === 0 && ids.length === 0) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6, marginTop: 8 }, children: [
@@ -107326,15 +107332,15 @@ function TicketCard({ task }) {
         style: { display: "flex", flexDirection: "column", gap: 5, width: "100%", textAlign: "left", padding: "8px 10px", borderRadius: 10, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", color: "var(--cth-ink-900)", font: "inherit", cursor: "pointer", boxSizing: "border-box" },
         children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-mono)", fontSize: 10.5, color: "var(--cth-ink-500)" }, children: task.id }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: TASK_TONE[task.status], style: { height: 16, fontSize: 10 }, children: t2(`pro.tasks.status.${task.status}`) }),
             owner && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: 4 }, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: owner.character, size: 28, agent: owner }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11.5, fontWeight: 600, color: "var(--cth-ink-700)" }, children: owner.name || owner.id })
-            ] })
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11.5, fontWeight: 600, color: "var(--cth-ink-900)" }, children: owner.name || owner.id })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-mono)", fontSize: 10.5, color: "var(--cth-ink-500)" }, children: task.id }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: TASK_TONE[task.status], style: { height: 16, fontSize: 10 }, children: t2(`pro.tasks.status.${task.status}`) })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, fontWeight: 600 }, children: task.title }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11.5, color: "var(--cth-ink-500)", lineHeight: 1.4 }, children: task.result?.trim() ? task.result : t2("pro.inbox.noResultYet") })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11.5, color: "var(--cth-ink-500)", lineHeight: 1.4 }, children: (task.result?.trim() || task.summary?.trim()) ? (task.result?.trim() || task.summary.trim()) : t2("pro.inbox.noResultYet") })
         ]
       }
     ),

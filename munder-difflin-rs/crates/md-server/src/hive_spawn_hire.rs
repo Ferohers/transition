@@ -667,7 +667,7 @@ pub fn process_spawn_requests(state: &AppState) {
                 .or_else(|| template_name.map(|tname| format!("{tname} (temp)")))
                 .unwrap_or_else(|| worker_id.clone());
 
-            let template_applied = if let Some(file) = resolved_template.as_ref()
+            let mut template_applied = if let Some(file) = resolved_template.as_ref()
                 && !accepted_template_parts.is_empty()
             {
                 let result = crate::routes_agent_file::apply_agent_file_sync(
@@ -685,6 +685,46 @@ pub fn process_spawn_requests(state: &AppState) {
             } else {
                 false
             };
+
+            // P1.1: Allow `spawn-requests/*.json` to attach bundled `skills`/`role-skills`
+            // directly (`"skills": ["competitor-profiling", "hallmark"]`) with zero friction.
+            if let Some(extra_skills) = req.get("skills").and_then(Value::as_array) {
+                let valid: Vec<String> = extra_skills
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| md_core::repo_fs::is_safe_id(s))
+                    .map(ToString::to_string)
+                    .collect();
+                if !valid.is_empty() {
+                    let mut cfg_store = state.config.lock();
+                    let cfg = cfg_store.read();
+                    let mut agent_skills = cfg
+                        .extra
+                        .get("agentSkills")
+                        .and_then(Value::as_object)
+                        .cloned()
+                        .unwrap_or_default();
+                    let mut list: Vec<String> = agent_skills
+                        .get(&worker_id)
+                        .and_then(Value::as_array)
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(Value::as_str)
+                                .map(ToString::to_string)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    for s in valid {
+                        if !list.iter().any(|existing| existing == &s) {
+                            list.push(s);
+                        }
+                    }
+                    agent_skills.insert(worker_id.clone(), serde_json::json!(list));
+                    let _ = cfg_store.update(serde_json::json!({ "agentSkills": agent_skills }));
+                    template_applied = true;
+                }
+            }
 
             let clone_config_inherited = if !template_applied
                 && let Some(src_id) = clone_src_id

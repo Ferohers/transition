@@ -378,7 +378,33 @@ pub fn process_hire_requests(state: &AppState) {
     }
 
     let mut card = serde_json::Map::new();
-    card.insert("name".to_string(), Value::String(name.to_string()));
+    let display_name = if let Some(tpl) = template.as_ref()
+        && tpl
+            .get("name")
+            .and_then(Value::as_str)
+            .is_some_and(|tn| tn.eq_ignore_ascii_case(name))
+        && let Some(char_raw) = cfg_obj
+            .and_then(|v| v.get("character"))
+            .or_else(|| raw_val.get("character"))
+            .or_else(|| tpl.get("configs").and_then(|c| c.get("character")))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    {
+        let mut chars = char_raw.chars();
+        let cap = match chars.next() {
+            Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+            None => String::new(),
+        };
+        if !cap.is_empty() && !name.to_lowercase().starts_with(&cap.to_lowercase()) {
+            format!("{cap} · {name}")
+        } else {
+            name.to_string()
+        }
+    } else {
+        name.to_string()
+    };
+    card.insert("name".to_string(), Value::String(display_name));
     let src_obj = cfg_obj
         .and_then(|v| v.as_object())
         .or_else(|| raw_val.as_object());

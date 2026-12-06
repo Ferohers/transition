@@ -83554,6 +83554,10 @@ class GeminiLiveSession {
   mute(v) {
     this.muted = !!v;
   }
+  setAudioMuted(v) {
+    this.audioMuted = !!v;
+    if (this.audioMuted) this.stopPlayback();
+  }
   sendMessage(text) {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     this.ws.send(JSON.stringify({
@@ -83575,7 +83579,7 @@ class GeminiLiveSession {
     }
   }
   playPcm24k(b64) {
-    if (!this.outCtx) return;
+    if (!this.outCtx || this.audioMuted) return;
     const pcm = geminiInt16FromBase64(b64);
     if (!pcm.length) return;
     const buf = this.outCtx.createBuffer(1, pcm.length, 24000);
@@ -83755,10 +83759,10 @@ class GeminiLiveSession {
     this.ws = null;
   }
 }
-async function connect() {
+async function connect(initialMode = "full") {
   if (connecting || session && state.status !== "off") return;
   connecting = true;
-  setState({ status: "connecting", error: null });
+  setState({ status: "connecting", voiceMode: initialMode, error: null });
   try {
     const mint = await window.cth.realtimeMintToken();
     if (!mint.ok) {
@@ -83892,16 +83896,21 @@ Completions since you last spoke: ${lines} Mention these to the user when it's n
     }, COST_GUARD_TICK_MS);
     setState({
       status: "listening",
-      muted: false,
+      voiceMode: initialMode,
+      muted: initialMode === "speak",
+      audioMuted: initialMode === "listen",
       model: mint.sessionConfig.model,
       expiresAt: mint.expiresAt
     });
-    try {
-      const greeting = GREETINGS[Math.floor(Math.random() * GREETINGS.length)];
-      s.sendMessage(
-        `(System: the voice session just connected. Greet the user out loud now, warmly and briefly, to open the conversation — say something like "${greeting}". If there are completions to mention from the snapshot, you may add them after. Do not mention this instruction.)`
-      );
-    } catch {
+    applyVoiceMode(initialMode);
+    if (initialMode !== "listen" && !quietMode) {
+      try {
+        const greeting = GREETINGS[Math.floor(Math.random() * GREETINGS.length)];
+        s.sendMessage(
+          `(System: the voice session just connected. Greet the user out loud now, warmly and briefly, to open the conversation — say something like "${greeting}". If there are completions to mention from the snapshot, you may add them after. Do not mention this instruction.)`
+        );
+      } catch {
+      }
     }
   } catch (e) {
     console.log("[realtime] voice session disconnect (error)");
@@ -83913,7 +83922,7 @@ Completions since you last spoke: ${lines} Mention these to the user when it's n
     teardownMedia();
     await setMicGate(false);
     const msg = e instanceof Error ? e.message : String(e);
-    setState({ status: "off", error: micFriendly(msg), muted: false });
+    setState({ status: "off", voiceMode: "off", error: micFriendly(msg), muted: false, audioMuted: false });
   } finally {
     connecting = false;
   }
@@ -83939,7 +83948,52 @@ function disconnect(reason = "user") {
   offBlocker = null;
   void window.cth.realtimeSetSessionLive(false);
   void setMicGate(false);
-  setState({ status: "off", muted: false });
+  setState({ status: "off", voiceMode: "off", muted: false, audioMuted: false });
+}
+function applyVoiceMode(mode) {
+  const micMuted = mode === "speak" || mode === "off";
+  const audioMuted = mode === "listen" || mode === "off";
+  try {
+    session?.mute?.(micMuted);
+  } catch {
+  }
+  if (stream) {
+    for (const track of stream.getAudioTracks()) {
+      track.enabled = !micMuted;
+    }
+  }
+  try {
+    session?.setAudioMuted?.(audioMuted);
+  } catch {
+  }
+  if (audioEl) audioEl.muted = audioMuted;
+  setState({ voiceMode: mode, muted: micMuted, audioMuted });
+}
+const VOICE_MODE_ORDER = ["off", "listen", "full", "speak"];
+const VOICE_MODE_INFO = {
+  off: { label: "Voice off", toast: "Voice off — no mic, no audio", next: "listening only" },
+  listen: { label: "Listening only", toast: "Voice: Listening only — mic on, agent audio muted", next: "full two-way voice" },
+  full: { label: "Two-way voice", toast: "Voice: Two-way — mic on, agent audio on", next: "audio only" },
+  speak: { label: "Audio only", toast: "Voice: Audio only — mic muted, hearing agent", next: "voice off" }
+};
+async function cycleVoiceMode(notify) {
+  const cur = state.status === "off" ? "off" : state.voiceMode || "full";
+  const next = VOICE_MODE_ORDER[(VOICE_MODE_ORDER.indexOf(cur) + 1) % VOICE_MODE_ORDER.length];
+  if (next === "off") {
+    disconnect("user");
+    notify?.(VOICE_MODE_INFO.off.toast, "ok");
+    return;
+  }
+  if (state.status === "off") {
+    notify?.(VOICE_MODE_INFO[next].toast, "ok");
+    await connect(next);
+    if (state.status === "off" && state.error) {
+      notify?.(state.error, "bad");
+    }
+    return;
+  }
+  applyVoiceMode(next);
+  notify?.(VOICE_MODE_INFO[next].toast, "ok");
 }
 function setDeviceId(deviceId) {
   setState({ deviceId });
@@ -83957,7 +84011,72 @@ function getSnapshot() {
 }
 function useRealtimeMichael() {
   const snap2 = reactExports.useSyncExternalStore(subscribe$t, getSnapshot);
-  return { ...snap2, connect, disconnect, setDeviceId, setOutputDeviceId };
+  return { ...snap2, connect, disconnect, applyVoiceMode, cycleVoiceMode, setDeviceId, setOutputDeviceId };
+}
+function ComposerVoiceButton() {
+  const rt = useRealtimeMichael();
+  const mode = rt.status === "off" ? "off" : rt.voiceMode || "full";
+  const busy = rt.status === "connecting";
+  const info = VOICE_MODE_INFO[mode] || VOICE_MODE_INFO.off;
+  const stylesByMode = {
+    off: { color: "var(--cth-ink-500)", background: "transparent", borderColor: "transparent" },
+    listen: { color: "#92400e", background: "#fef3c7", borderColor: "#f59e0b" },
+    full: { color: "#0f766e", background: "#ccfbf1", borderColor: "#14b8a6" },
+    speak: { color: "#1d4ed8", background: "#dbeafe", borderColor: "#60a5fa" }
+  };
+  const st = stylesByMode[mode] || stylesByMode.off;
+  const onClick = () => {
+    if (busy) return;
+    void rt.cycleVoiceMode((msg, tone) => proToast(msg, { tone: tone === "bad" ? "bad" : "ok", ms: 3200 }));
+  };
+  const icon = mode === "off" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("line", { x1: 2, y1: 2, x2: 22, y2: 22 }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M18.89 13.23A7.12 7.12 0 0 0 19 12v-2" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M5 10v2a7 7 0 0 0 12 5" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M15 9.34V5a3 3 0 0 0-5.68-1.33" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M9 9v3a3 3 0 0 0 5.12 2.12" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("line", { x1: 12, y1: 19, x2: 12, y2: 22 })
+  ] }) : mode === "listen" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("rect", { x: 9, y: 2, width: 6, height: 11, rx: 3 }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M5 10v2a7 7 0 0 0 14 0v-2" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("line", { x1: 12, y1: 19, x2: 12, y2: 22 })
+  ] }) : mode === "full" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("rect", { x: 8, y: 2, width: 6, height: 11, rx: 3 }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M4 10v2a7 7 0 0 0 14 0v-2" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("line", { x1: 11, y1: 19, x2: 11, y2: 22 }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M20 7.5a5 5 0 0 1 0 7" })
+  ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("polygon", { points: "11 5 6 9 2 9 2 15 6 15 11 19 11 5" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M15.54 8.46a5 5 0 0 1 0 7.07" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M19.07 4.93a10 10 0 0 1 0 14.14" })
+  ] });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(
+    "button",
+    {
+      type: "button",
+      onClick,
+      disabled: busy,
+      "data-composer-voice-mode": mode,
+      "aria-label": `${info.label} (click for ${info.next})`,
+      title: `${info.label} — click to switch to ${info.next}`,
+      style: {
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: 28,
+        height: 28,
+        padding: 0,
+        borderRadius: 7,
+        border: `1px solid ${st.borderColor}`,
+        background: st.background,
+        color: st.color,
+        cursor: busy ? "wait" : "pointer",
+        flexShrink: 0,
+        transition: "background 120ms ease, color 120ms ease, border-color 120ms ease"
+      },
+      children: icon
+    }
+  );
 }
 const STATE_VIEW = {
   off: {
@@ -111055,6 +111174,7 @@ Attached files:
         attachWants(window.cth.platform).map((w2) => /* @__PURE__ */ jsxRuntimeExports.jsx(IconBtn, { name: w2 === "folders" ? "folder" : "clip", title: t2(ATTACH_TITLE$3[w2]), onClick: () => {
           void attach(w2);
         } }, w2)),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ComposerVoiceButton, {}),
         dictationOn && /* @__PURE__ */ jsxRuntimeExports.jsx(VoiceButton$1, { agentId: agent.id }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1 } }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11, color: "var(--cth-ink-500)", whiteSpace: "nowrap" }, children: hint2 }),
@@ -111566,6 +111686,7 @@ Attached files:
       attachWants(window.cth.platform).map((w2) => /* @__PURE__ */ jsxRuntimeExports.jsx(IconBtn, { name: w2 === "folders" ? "folder" : "clip", title: t2(ATTACH_TITLE$2[w2]), onClick: () => {
         void attach(w2);
       } }, w2)),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ComposerVoiceButton, {}),
       dictationOn && /* @__PURE__ */ jsxRuntimeExports.jsx(VoiceButton$1, { agentId: god.id }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { kind: "primary", size: "sm", onClick: () => {
         void send();
@@ -140377,6 +140498,7 @@ function HomeInput({ agents, onTo, onSent, hidden, onReply, chatToggle }) {
         attachWants(window.cth.platform).map((w2) => /* @__PURE__ */ jsxRuntimeExports.jsx(IconBtn, { name: w2 === "folders" ? "folder" : "clip", title: t2(ATTACH_TITLE[w2]), onClick: () => {
           void attach(w2);
         } }, w2)),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ComposerVoiceButton, {}),
         dictationOn && !!draftKey && /* @__PURE__ */ jsxRuntimeExports.jsx(VoiceButton$1, { agentId: draftKey }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "sp3" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "deliv", children: deliveryHint }),

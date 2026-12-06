@@ -83973,8 +83973,8 @@ const VOICE_MODE_ORDER = ["off", "full", "listen", "speak"];
 const VOICE_MODE_INFO = {
   off: { label: "Voice off", toast: "Voice off — no mic, no audio", next: "two-way voice" },
   full: { label: "Two-way voice", toast: "Voice: Two-way — mic on, agent talking", next: "listening only (audio muted)" },
-  listen: { label: "Listening only", toast: "Voice: Listening only — mic on, agent audio muted", next: "audio only (mic muted)" },
-  speak: { label: "Audio only", toast: "Voice: Audio only — mic muted, hearing agent", next: "voice off" }
+  listen: { label: "Listening only", toast: "Voice: Listening only — mic on, agent audio muted", next: "announce only (mic off)" },
+  speak: { label: "Announce only", toast: "Voice: Announce only — mic off, agent announces updates", next: "voice off" }
 };
 async function cycleVoiceMode(notify) {
   const cur = state.status === "off" ? "off" : state.voiceMode || "full";
@@ -130649,11 +130649,11 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
         activeSection === "Developer" && DEV_BUILD,
         activeSection === "Cloud Office" && /* @__PURE__ */ jsxRuntimeExports.jsx(CloudOfficeSizeSection, {}),
         activeSection === "Billing" && /* @__PURE__ */ jsxRuntimeExports.jsx(BillingSection, {}),
-        activeSection === "Voice" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 10 }, "data-orchestrator-voice": true, children: [
+        activeSection === "Voice" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 12 }, "data-orchestrator-voice": true, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHeadTight, children: t2("settings.voice.title") }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: panel, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: sectionHeadFlush, children: "Gemini 4 Live API key (Primary)" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "17px", color: "var(--cth-ink-700)" }, children: `Powers real-time two-way voice with ${godName} using gemini-4-live. Also uses your Google Gemini provider key if already set.` }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: sectionHeadFlush, children: "Gemini 4 Live API key" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "17px", color: "var(--cth-ink-700)" }, children: `Powers real-time two-way voice and announcements with ${godName} using gemini-4-live. Also uses your Google Gemini provider key if already set.` }),
             voiceKeyDraw === "live" && /* @__PURE__ */ jsxRuntimeExports.jsx(
               "input",
               {
@@ -130676,54 +130676,69 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
               color: hasGeminiVoiceKey ? "var(--cth-ink-900)" : "var(--cth-ink-500)"
             }, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: statusDot(hasGeminiVoiceKey) }),
-              draft.hasTask(keyTaskId$1("gemini")) ? t2("settings.keys.willSave") : hasGeminiVoiceKey ? `Gemini 4 Live key saved — ${godName} will use Gemini voice.` : "No Gemini key set yet."
+              draft.hasTask(keyTaskId$1("gemini")) ? t2("settings.keys.willSave") : hasGeminiVoiceKey ? `Gemini 4 Live key saved — ${godName} uses Gemini voice.` : "No Gemini key set yet."
             ] }),
-            voiceKeyDraw === "live" && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", flexDirection: "column", gap: 4, marginTop: 4 }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, fontWeight: 600, color: "var(--cth-ink-900)" }, children: "Gemini Voice" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs(
-                "select",
+            voiceKeyDraw === "live" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, paddingTop: 10, marginTop: 4, borderTop: "1px solid var(--cth-ink-100)" }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 2 }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, lineHeight: "20px", color: "var(--cth-ink-900)" }, children: "Voice" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "16px", color: "var(--cth-ink-500)" }, children: "Prebuilt Gemini 4 Live voice used when speaking or announcing." })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: 220, flexShrink: 0 }, "data-gemini-voice-select": true, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+                SelectBox,
                 {
-                  "aria-label": "Gemini Voice",
-                  "data-gemini-voice-select": true,
+                  ariaLabel: "Gemini Voice",
                   value: realtimeVoiceName,
-                  onChange: (e) => pickRealtimeVoice(e.target.value),
-                  style: { ...slackInputStyle, maxWidth: 260 },
-                  children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Default (Gemini)" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Veda", children: "Veda" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Leda", children: "Leda (Youthful)" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Puck", children: "Puck (Upbeat)" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Charon", children: "Charon (Informative)" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Kore", children: "Kore (Firm)" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Fenrir", children: "Fenrir (Excitable)" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Aoede", children: "Aoede (Breezy)" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Zephyr", children: "Zephyr (Bright)" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Orus", children: "Orus (Firm)" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Vindemiatrix", children: "Vindemiatrix (Gentle)" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Sulafat", children: "Sulafat (Warm)" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Despina", children: "Despina (Smooth)" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Callirrhoe", children: "Callirrhoe (Easy-going)" })
+                  onChange: pickRealtimeVoice,
+                  options: [
+                    { value: "", label: "Default (Gemini)" },
+                    { value: "Veda", label: "Veda" },
+                    { value: "Leda", label: "Leda (Youthful)" },
+                    { value: "Puck", label: "Puck (Upbeat)" },
+                    { value: "Charon", label: "Charon (Informative)" },
+                    { value: "Kore", label: "Kore (Firm)" },
+                    { value: "Fenrir", label: "Fenrir (Excitable)" },
+                    { value: "Aoede", label: "Aoede (Breezy)" },
+                    { value: "Zephyr", label: "Zephyr (Bright)" },
+                    { value: "Orus", label: "Orus (Firm)" },
+                    { value: "Vindemiatrix", label: "Vindemiatrix (Gentle)" },
+                    { value: "Sulafat", label: "Sulafat (Warm)" },
+                    { value: "Despina", label: "Despina (Smooth)" },
+                    { value: "Callirrhoe", label: "Callirrhoe (Easy-going)" }
                   ]
                 }
-              )
-            ] }),
-            voiceKeyDraw === "live" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }, "data-voice-speak-parts": true, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, fontWeight: 600, color: "var(--cth-ink-900)" }, children: "What gets spoken proactively" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: realtimeQuietMode ? "var(--cth-ink-500)" : "var(--cth-ink-800)", cursor: realtimeQuietMode ? "default" : "pointer" }, children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", disabled: realtimeQuietMode, checked: !realtimeQuietMode && realtimeSpeakCompletions, onChange: (e) => toggleSpeakPart("realtimeSpeakCompletions", e.target.checked) }),
-                "Speak task completions"
+              ) })
+            ] })
+          ] }),
+          voiceKeyDraw === "live" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: panel, "data-voice-speak-parts": true, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: sectionHeadFlush, children: "Proactive announcements" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 12 }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 2 }, children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, lineHeight: "20px", color: realtimeQuietMode ? "var(--cth-ink-500)" : "var(--cth-ink-900)" }, children: "Speak task completions" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "16px", color: "var(--cth-ink-500)" }, children: "Announce out loud when a dispatched task finishes." })
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: !realtimeQuietMode && realtimeSpeakCompletions ? "primary" : "default", size: "sm", disabled: realtimeQuietMode, onClick: () => toggleSpeakPart("realtimeSpeakCompletions", !realtimeSpeakCompletions), children: !realtimeQuietMode && realtimeSpeakCompletions ? t2("common.on") : t2("common.off") })
               ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: realtimeQuietMode ? "var(--cth-ink-500)" : "var(--cth-ink-800)", cursor: realtimeQuietMode ? "default" : "pointer" }, children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", disabled: realtimeQuietMode, checked: !realtimeQuietMode && realtimeSpeakQuestions, onChange: (e) => toggleSpeakPart("realtimeSpeakQuestions", e.target.checked) }),
-                "Speak agent questions / HumanQA blockers"
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 2 }, children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, lineHeight: "20px", color: realtimeQuietMode ? "var(--cth-ink-500)" : "var(--cth-ink-900)" }, children: "Speak agent questions & blockers" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "16px", color: "var(--cth-ink-500)" }, children: "Announce when an agent is waiting on a HumanQA answer." })
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: !realtimeQuietMode && realtimeSpeakQuestions ? "primary" : "default", size: "sm", disabled: realtimeQuietMode, onClick: () => toggleSpeakPart("realtimeSpeakQuestions", !realtimeSpeakQuestions), children: !realtimeQuietMode && realtimeSpeakQuestions ? t2("common.on") : t2("common.off") })
               ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: realtimeQuietMode ? "var(--cth-ink-500)" : "var(--cth-ink-800)", cursor: realtimeQuietMode ? "default" : "pointer" }, children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", disabled: realtimeQuietMode, checked: !realtimeQuietMode && realtimeSpeakFloorUpdates, onChange: (e) => toggleSpeakPart("realtimeSpeakFloorUpdates", e.target.checked) }),
-                "Include live floor updates"
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 2 }, children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, lineHeight: "20px", color: realtimeQuietMode ? "var(--cth-ink-500)" : "var(--cth-ink-900)" }, children: "Include live floor updates" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "16px", color: "var(--cth-ink-500)" }, children: "Feed background agent status changes into the live voice session." })
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: !realtimeQuietMode && realtimeSpeakFloorUpdates ? "primary" : "default", size: "sm", disabled: realtimeQuietMode, onClick: () => toggleSpeakPart("realtimeSpeakFloorUpdates", !realtimeSpeakFloorUpdates), children: !realtimeQuietMode && realtimeSpeakFloorUpdates ? t2("common.on") : t2("common.off") })
               ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 600, color: "var(--cth-ink-900)", cursor: "pointer", marginTop: 2 }, children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: realtimeQuietMode, onChange: (e) => toggleSpeakPart("realtimeQuietMode", e.target.checked) }),
-                "Only reply when I speak (quiet mode — never interrupts proactively)"
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, paddingTop: 10, borderTop: "1px solid var(--cth-ink-100)" }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 2 }, children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, lineHeight: "20px", color: "var(--cth-ink-900)" }, children: "Quiet mode (only reply when I speak)" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "16px", color: "var(--cth-ink-500)" }, children: "Never interrupt proactively — only respond after you talk." })
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: realtimeQuietMode ? "primary" : "default", size: "sm", onClick: () => toggleSpeakPart("realtimeQuietMode", !realtimeQuietMode), children: realtimeQuietMode ? t2("common.on") : t2("common.off") })
               ] })
             ] })
           ] }),

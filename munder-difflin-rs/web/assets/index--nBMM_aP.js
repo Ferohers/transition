@@ -107274,7 +107274,10 @@ function TicketCard({ task }) {
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-mono)", fontSize: 10.5, color: "var(--cth-ink-500)" }, children: task.id }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: TASK_TONE[task.status], style: { height: 16, fontSize: 10 }, children: t2(`pro.tasks.status.${task.status}`) }),
-            owner && /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: owner.character, size: 28, agent: owner })
+            owner && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: 4 }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: owner.character, size: 28, agent: owner }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11.5, fontWeight: 600, color: "var(--cth-ink-700)" }, children: owner.name || owner.id })
+            ] })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, fontWeight: 600 }, children: task.title }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11.5, color: "var(--cth-ink-500)", lineHeight: 1.4 }, children: task.result?.trim() ? task.result : t2("pro.inbox.noResultYet") })

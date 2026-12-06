@@ -967,11 +967,24 @@ mod tests {
         assert_eq!(oc_val["model"], "opencode/example-model");
         assert_eq!(oc_val["mcp"]["servers"]["fetch"]["type"], "local");
         assert_eq!(oc_val["mcp"]["servers"]["fetch"]["disabled"], false);
-        assert_eq!(oc_val["mcp"]["servers"]["canva"]["type"], "remote");
+        // Remote built-in MCPs (like canva) are wired when authenticated and pruned when unauthenticated (P0.1).
+        let authed = HashSet::from(["canva".to_string()]);
+        let merged_authed = crate::provider_bridges_opencode::merge_opencode_mcp_servers_with_auth(
+            Default::default(),
+            &servers,
+            &authed,
+        );
+        assert_eq!(merged_authed["canva"]["type"], "remote");
         assert_eq!(
-            oc_val["mcp"]["servers"]["canva"]["url"],
+            merged_authed["canva"]["url"],
             "https://mcp.canva.com/mcp"
         );
+        let merged_unauthed = crate::provider_bridges_opencode::merge_opencode_mcp_servers_with_auth(
+            Default::default(),
+            &servers,
+            &HashSet::new(),
+        );
+        assert!(merged_unauthed.get("canva").is_none());
         assert_eq!(
             oc_val["mcp"]["servers"]["filesystem"]["command"][3],
             "/tmp/proj"

@@ -804,6 +804,14 @@ fn merge_opencode_mcp_servers(
     mcp_servers: &[ResolvedMcpServer],
 ) -> Map<String, Value> {
     let authed_remote = crate::hive_bootstrap::read_authenticated_opencode_mcp_names();
+    merge_opencode_mcp_servers_with_auth(global_servers, mcp_servers, &authed_remote)
+}
+
+pub(crate) fn merge_opencode_mcp_servers_with_auth(
+    global_servers: std::collections::BTreeMap<String, Value>,
+    mcp_servers: &[ResolvedMcpServer],
+    authed_remote: &std::collections::HashSet<String>,
+) -> Map<String, Value> {
     let builtin_specs = crate::provider_bridges::builtin_mcp_auth_specs();
     let mut mcp_map = Map::new();
     for (name, cfg) in global_servers {

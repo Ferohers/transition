@@ -736,33 +736,119 @@ export default {
         cfg.insert("policies".to_string(), Value::Array(policies));
     }
 
-    if !mcp_servers.is_empty() {
-        let mut mcp_map = Map::new();
-        for s in mcp_servers {
-            let mut entry = Map::new();
-            if let Some(ref url) = s.url {
-                entry.insert("type".to_string(), json!("remote"));
-                entry.insert("url".to_string(), json!(url));
-                entry.insert("disabled".to_string(), Value::Bool(false));
-            } else {
-                let mut cmd_arr = Vec::with_capacity(1 + s.args.len());
-                cmd_arr.push(s.command.clone());
-                cmd_arr.extend(s.args.iter().cloned());
-                entry.insert("type".to_string(), json!("local"));
-                entry.insert("command".to_string(), json!(cmd_arr));
-                entry.insert("disabled".to_string(), Value::Bool(false));
-                if !s.env.is_empty() {
-                    entry.insert("environment".to_string(), json!(s.env));
-                }
-            }
-            mcp_map.insert(s.id.clone(), Value::Object(entry));
+    if !orchestrator {
+        let global_servers = read_global_opencode_mcp_servers();
+        let mcp_map = merge_opencode_mcp_servers(global_servers, mcp_servers);
+        if !mcp_map.is_empty() {
+            cfg.insert(
+                "mcp".to_string(),
+                json!({ "servers": Value::Object(mcp_map) }),
+            );
         }
-        cfg.insert(
-            "mcp".to_string(),
-            json!({ "servers": Value::Object(mcp_map) }),
-        );
     }
     serde_json::to_string(&Value::Object(cfg)).ok()
+}
+
+fn read_global_opencode_mcp_servers() -> std::collections::BTreeMap<String, Value> {
+    let xdg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+    let Some(dir) = md_providers::opencode_config::user_config_dir(
+        dirs::home_dir().as_deref(),
+        xdg.as_deref(),
+    ) else {
+        return std::collections::BTreeMap::new();
+    };
+    read_global_opencode_mcp_servers_from(&dir)
+}
+
+fn read_global_opencode_mcp_servers_from(
+    dir: &Path,
+) -> std::collections::BTreeMap<String, Value> {
+    let mut by_name = std::collections::BTreeMap::<String, Option<Value>>::new();
+    for file in ["opencode.json", "opencode.jsonc"] {
+        let Ok(raw) = fs::read_to_string(dir.join(file)) else {
+            continue;
+        };
+        let Ok(doc) = json5::from_str::<Value>(&raw) else {
+            continue;
+        };
+        let servers = doc
+            .get("mcp")
+            .and_then(|m| m.get("servers").or(Some(m)))
+            .and_then(Value::as_object);
+        if let Some(map) = servers {
+            for (name, cfg) in map {
+                if name == "servers" || !cfg.is_object() {
+                    continue;
+                }
+                let disabled = cfg
+                    .get("disabled")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    || cfg.get("enabled").and_then(Value::as_bool) == Some(false);
+                if disabled {
+                    by_name.insert(name.clone(), None);
+                } else {
+                    by_name.insert(name.clone(), Some(cfg.clone()));
+                }
+            }
+        }
+    }
+    by_name
+        .into_iter()
+        .filter_map(|(k, v)| v.map(|cfg| (k, cfg)))
+        .collect()
+}
+
+fn merge_opencode_mcp_servers(
+    global_servers: std::collections::BTreeMap<String, Value>,
+    mcp_servers: &[ResolvedMcpServer],
+) -> Map<String, Value> {
+    let mut mcp_map = Map::new();
+    for (name, cfg) in global_servers {
+        mcp_map.insert(name, cfg);
+    }
+    for s in mcp_servers {
+        let norm_url = s
+            .url
+            .as_deref()
+            .map(|u| u.trim().trim_end_matches('/').to_ascii_lowercase());
+        let already_configured = mcp_map.iter().any(|(existing_name, existing_cfg)| {
+            if existing_name.eq_ignore_ascii_case(&s.id) {
+                return true;
+            }
+            if let (Some(want_url), Some(have_url)) = (
+                norm_url.as_deref(),
+                existing_cfg
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .map(|u| u.trim().trim_end_matches('/').to_ascii_lowercase()),
+            ) {
+                return want_url == have_url;
+            }
+            false
+        });
+        if already_configured {
+            continue;
+        }
+        let mut entry = Map::new();
+        if let Some(ref url) = s.url {
+            entry.insert("type".to_string(), json!("remote"));
+            entry.insert("url".to_string(), json!(url));
+            entry.insert("disabled".to_string(), Value::Bool(false));
+        } else {
+            let mut cmd_arr = Vec::with_capacity(1 + s.args.len());
+            cmd_arr.push(s.command.clone());
+            cmd_arr.extend(s.args.iter().cloned());
+            entry.insert("type".to_string(), json!("local"));
+            entry.insert("command".to_string(), json!(cmd_arr));
+            entry.insert("disabled".to_string(), Value::Bool(false));
+            if !s.env.is_empty() {
+                entry.insert("environment".to_string(), json!(s.env));
+            }
+        }
+        mcp_map.insert(s.id.clone(), Value::Object(entry));
+    }
+    mcp_map
 }
 
 #[cfg(test)]
@@ -866,5 +952,45 @@ mod tests {
             assert!(invoke.success(), "HiveBridge({{}}) threw or returned invalid hooks");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn merge_opencode_mcp_servers_preserves_global_canva_and_skips_lowercase_duplicate() {
+        let mut global = std::collections::BTreeMap::new();
+        global.insert(
+            "Canva".to_string(),
+            serde_json::json!({ "type": "remote", "url": "https://mcp.canva.com/mcp" }),
+        );
+        global.insert(
+            "parallel-mcp".to_string(),
+            serde_json::json!({ "type": "remote", "url": "https://mcp.parallel.ai/mcp?login" }),
+        );
+        let builtins = vec![
+            crate::provider_bridges::ResolvedMcpServer {
+                id: "canva".to_string(),
+                command: String::new(),
+                args: Vec::new(),
+                url: Some("https://mcp.canva.com/mcp".to_string()),
+                env: std::collections::BTreeMap::new(),
+            },
+            crate::provider_bridges::ResolvedMcpServer {
+                id: "fetch".to_string(),
+                command: "uvx".to_string(),
+                args: vec!["mcp-server-fetch@2026.10.10".to_string()],
+                url: None,
+                env: std::collections::BTreeMap::new(),
+            },
+        ];
+        let merged = super::merge_opencode_mcp_servers(global, &builtins);
+        assert!(merged.contains_key("Canva"), "global Canva must be preserved");
+        assert!(
+            merged.contains_key("parallel-mcp"),
+            "global parallel-mcp must be preserved"
+        );
+        assert!(
+            !merged.contains_key("canva"),
+            "duplicate lowercase builtin canva must not shadow authenticated global Canva"
+        );
+        assert!(merged.contains_key("fetch"), "non-colliding builtin fetch must be included");
     }
 }

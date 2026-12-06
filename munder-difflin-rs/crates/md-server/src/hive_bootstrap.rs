@@ -234,17 +234,21 @@ fn classify_office_mcps() -> (Vec<String>, Vec<String>, Vec<String>) {
     let mut ready = global.clone();
     let mut needs_auth = Vec::new();
     for (id, is_remote, req_env) in crate::provider_bridges::builtin_mcp_auth_specs() {
+        let in_global = global.iter().any(|g| g.eq_ignore_ascii_case(&id));
         let is_ready = if is_remote {
-            authed.contains(&id) || global.contains(&id)
+            authed.iter().any(|a| a.eq_ignore_ascii_case(&id)) || in_global
         } else if !req_env.is_empty() {
-            req_env
-                .iter()
-                .all(|k| std::env::var(k).ok().is_some_and(|v| !v.trim().is_empty()))
+            in_global
+                || req_env
+                    .iter()
+                    .all(|k| std::env::var(k).ok().is_some_and(|v| !v.trim().is_empty()))
         } else {
             true
         };
         if is_ready {
-            ready.push(id);
+            if !in_global {
+                ready.push(id);
+            }
         } else {
             needs_auth.push(id);
         }

@@ -83374,6 +83374,7 @@ let audioEl = null;
 let connecting = false;
 let offCompletion = null;
 let offFloorDelta = null;
+let offBlocker = null;
 let costGuardTimer = null;
 const DEFAULT_IDLE_DISCONNECT_MS = 18e4;
 const COST_GUARD_TICK_MS = 1e4;
@@ -83847,10 +83848,11 @@ Completions since you last spoke: ${lines} Mention these to the user when it's n
       }
     };
     const voiceCfg = await window.cth.getConfig().catch(() => ({}));
-    const speakWarmStart = voiceCfg.realtimeSpeakWarmStart !== false;
-    const speakFloorUpdates = voiceCfg.realtimeSpeakFloorUpdates !== false;
-    const speakCompletions = voiceCfg.realtimeSpeakCompletions !== false;
-    if (warmStart && speakWarmStart) {
+    const quietMode = voiceCfg.realtimeQuietMode === true;
+    const speakFloorUpdates = !quietMode && voiceCfg.realtimeSpeakFloorUpdates !== false;
+    const speakCompletions = !quietMode && voiceCfg.realtimeSpeakCompletions !== false;
+    const speakQuestions = !quietMode && voiceCfg.realtimeSpeakQuestions !== false;
+    if (warmStart && !quietMode) {
       injectSilent(`(Floor snapshot at connect — orientation only, call your tools for detail: ${sanitizeForVoice(warmStart)})`);
     }
     offFloorDelta = speakFloorUpdates ? window.cth.onRealtimeFloorDelta?.((d) => {
@@ -83866,6 +83868,18 @@ Completions since you last spoke: ${lines} Mention these to the user when it's n
       } catch {
       }
     }) : null;
+    offBlocker = speakQuestions ? window.cth.onRealtimeBlocker?.((b) => {
+      if (session !== s || !b || b.kind === "quota") return;
+      const summary = b.question || b.summary || b.title || b.reason || "";
+      if (!summary) return;
+      const who = b.agentName || b.from || b.agentId || "An agent";
+      try {
+        session?.sendMessage(
+          `(System notification — ${sanitizeForVoice(who)} has a question or blocker waiting on the user: ${sanitizeForVoice(summary)}) Briefly tell the user and ask how they want to answer.`
+        );
+      } catch {
+      }
+    }) ?? null : null;
     const idleCfg = voiceCfg.realtimeIdleDisconnectMs;
     const idleMs = typeof idleCfg === "number" ? idleCfg : DEFAULT_IDLE_DISCONNECT_MS;
     costGuardTimer = setInterval(() => {
@@ -83921,6 +83935,8 @@ function disconnect(reason = "user") {
   offCompletion = null;
   offFloorDelta?.();
   offFloorDelta = null;
+  offBlocker?.();
+  offBlocker = null;
   void window.cth.realtimeSetSessionLive(false);
   void setMicGate(false);
   setState({ status: "off", muted: false });
@@ -129907,8 +129923,9 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
   const [hasOpenAiVoiceKeyOnly, setHasOpenAiVoiceKeyOnly] = reactExports.useState(false);
   const [realtimeVoiceName, setRealtimeVoiceName] = reactExports.useState(config2.realtimeVoiceName ?? "");
   const [realtimeSpeakCompletions, setRealtimeSpeakCompletions] = reactExports.useState(config2.realtimeSpeakCompletions !== false);
+  const [realtimeSpeakQuestions, setRealtimeSpeakQuestions] = reactExports.useState(config2.realtimeSpeakQuestions !== false);
   const [realtimeSpeakFloorUpdates, setRealtimeSpeakFloorUpdates] = reactExports.useState(config2.realtimeSpeakFloorUpdates !== false);
-  const [realtimeSpeakWarmStart, setRealtimeSpeakWarmStart] = reactExports.useState(config2.realtimeSpeakWarmStart !== false);
+  const [realtimeQuietMode, setRealtimeQuietMode] = reactExports.useState(config2.realtimeQuietMode === true);
   const voiceKeyDraw = officePieceDraw(windowOffice, greyedInOffice.voiceKey);
   const typeGeminiVoiceKey = (text2) => {
     if (voiceKeyDraw !== "live") return;
@@ -129937,8 +129954,9 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
   };
   const toggleSpeakPart = (key, nextVal) => {
     if (key === "realtimeSpeakCompletions") setRealtimeSpeakCompletions(nextVal);
+    if (key === "realtimeSpeakQuestions") setRealtimeSpeakQuestions(nextVal);
     if (key === "realtimeSpeakFloorUpdates") setRealtimeSpeakFloorUpdates(nextVal);
-    if (key === "realtimeSpeakWarmStart") setRealtimeSpeakWarmStart(nextVal);
+    if (key === "realtimeQuietMode") setRealtimeQuietMode(nextVal);
     stage2({ [key]: nextVal });
   };
   const setHasGroqKeyStore = useStore((s) => s.setHasGroqKey);
@@ -129957,8 +129975,9 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
       setFreeflowModel(cc.freeflowModel ?? "whisper-large-v3-turbo");
       setRealtimeVoiceName(cc.realtimeVoiceName ?? "");
       setRealtimeSpeakCompletions(cc.realtimeSpeakCompletions !== false);
+      setRealtimeSpeakQuestions(cc.realtimeSpeakQuestions !== false);
       setRealtimeSpeakFloorUpdates(cc.realtimeSpeakFloorUpdates !== false);
-      setRealtimeSpeakWarmStart(cc.realtimeSpeakWarmStart !== false);
+      setRealtimeQuietMode(cc.realtimeQuietMode === true);
       freeflowBase.current = freeflowKey(cc.groqApiKey ?? "", cc.freeflowModel ?? "whisper-large-v3-turbo");
     }).catch(() => {
     });
@@ -130562,18 +130581,22 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
               )
             ] }),
             voiceKeyDraw === "live" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }, "data-voice-speak-parts": true, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, fontWeight: 600, color: "var(--cth-ink-900)" }, children: "What gets spoken automatically" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--cth-ink-800)", cursor: "pointer" }, children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: realtimeSpeakCompletions, onChange: (e) => toggleSpeakPart("realtimeSpeakCompletions", e.target.checked) }),
-                "Task completions (announce when a dispatched task finishes)"
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, fontWeight: 600, color: "var(--cth-ink-900)" }, children: "What gets spoken proactively" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: realtimeQuietMode ? "var(--cth-ink-500)" : "var(--cth-ink-800)", cursor: realtimeQuietMode ? "default" : "pointer" }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", disabled: realtimeQuietMode, checked: !realtimeQuietMode && realtimeSpeakCompletions, onChange: (e) => toggleSpeakPart("realtimeSpeakCompletions", e.target.checked) }),
+                "Speak task completions"
               ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--cth-ink-800)", cursor: "pointer" }, children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: realtimeSpeakFloorUpdates, onChange: (e) => toggleSpeakPart("realtimeSpeakFloorUpdates", e.target.checked) }),
-                "Live floor updates (feed background agent status changes)"
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: realtimeQuietMode ? "var(--cth-ink-500)" : "var(--cth-ink-800)", cursor: realtimeQuietMode ? "default" : "pointer" }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", disabled: realtimeQuietMode, checked: !realtimeQuietMode && realtimeSpeakQuestions, onChange: (e) => toggleSpeakPart("realtimeSpeakQuestions", e.target.checked) }),
+                "Speak agent questions / HumanQA blockers"
               ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--cth-ink-800)", cursor: "pointer" }, children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: realtimeSpeakWarmStart, onChange: (e) => toggleSpeakPart("realtimeSpeakWarmStart", e.target.checked) }),
-                "Initial floor summary on connect (uncheck all for quiet Q&A-only mode)"
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: realtimeQuietMode ? "var(--cth-ink-500)" : "var(--cth-ink-800)", cursor: realtimeQuietMode ? "default" : "pointer" }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", disabled: realtimeQuietMode, checked: !realtimeQuietMode && realtimeSpeakFloorUpdates, onChange: (e) => toggleSpeakPart("realtimeSpeakFloorUpdates", e.target.checked) }),
+                "Include live floor updates"
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 600, color: "var(--cth-ink-900)", cursor: "pointer", marginTop: 2 }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", checked: realtimeQuietMode, onChange: (e) => toggleSpeakPart("realtimeQuietMode", e.target.checked) }),
+                "Only reply when I speak (quiet mode — never interrupts proactively)"
               ] })
             ] })
           ] }),

@@ -106083,7 +106083,6 @@ function TasksScreen() {
       ] })
     ] }),
     placed && !archivedView && /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeReadLines, { ledgers }),
-    !archivedView && /* @__PURE__ */ jsxRuntimeExports.jsx(OrdersTraceStrip, {}),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { flex: 1, minHeight: 0, overflow: "auto", padding: 18 }, children: loading ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty$2, { children: t2("pro.tasks.loading") }) : source.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty$2, { children: archivedView ? t2("pro.tasks.archiveEmpty") : t2("pro.tasks.empty") }) : view2 === "board" ? /* @__PURE__ */ jsxRuntimeExports.jsx(Board, { tasks: shown2, placed, windowed: dateWindow !== "all", onOpen, staged: staged2, onMove: archivedView ? void 0 : move, onNudge: archivedView ? void 0 : nudge }) : view2 === "list" ? /* @__PURE__ */ jsxRuntimeExports.jsx(List, { tasks: shown2, placed, onOpen, archived: archivedView }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "grid", gridTemplateColumns: CARD_GRID_COLUMNS, gap: 12 }, children: [
       shown2.map((x) => /* @__PURE__ */ jsxRuntimeExports.jsx(TaskCard, { task: x, placed, showStatus: true, onOpen: onOpen ? () => onOpen(x) : void 0 }, placedKey(x))),
       shown2.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(Empty$2, { children: t2("pro.tasks.nothingMatches") })

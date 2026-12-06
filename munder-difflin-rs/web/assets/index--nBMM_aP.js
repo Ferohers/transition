@@ -106496,7 +106496,7 @@ function useOfficeAgentName() {
 }
 function OrdersTraceStrip() {
   const [orders, setOrders] = reactExports.useState([]);
-  const [open, setOpen] = reactExports.useState(true);
+  const [open, setOpen] = reactExports.useState(false);
   const [expandedId, setExpandedId] = reactExports.useState(null);
   const openTaskDetail = useStore((s) => s.openTaskDetail);
   const openFileInIde = useStore((s) => s.openFileInIde);

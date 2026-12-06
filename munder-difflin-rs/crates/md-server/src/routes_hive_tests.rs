@@ -676,3 +676,61 @@ async fn hive_patch_task_routes_human_qa_to_asker_and_never_enqueues_human() {
 
     std::fs::remove_dir_all(&tmp).ok();
 }
+
+#[tokio::test]
+async fn rename_agent_returns_new_name_and_updates_registry_and_roster() {
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt;
+
+    let (tmp, home_dir, state) = hive_test_state("rename-agent");
+    let agent = serde_json::json!({
+        "id": "designer-1",
+        "name": "Brand Designer",
+        "provider": "opencode",
+        "cwd": home_dir.join("hive/projects/agents/designer-1")
+    });
+    state
+        .hive
+        .lock()
+        .sync_roster(std::slice::from_ref(&agent), &[])
+        .unwrap();
+    let snap = md_hive::roster::RosterSnapshot {
+        version: 1,
+        saved_at: None,
+        selected_id: None,
+        agents: vec![agent],
+        archived: Vec::new(),
+        restorable: Vec::new(),
+        queues: Default::default(),
+    };
+    assert!(state.roster.lock().write(Some(&home_dir), &snap).ok);
+
+    let app = hive_router().with_state(state.clone());
+    let res = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/hive/agent/rename")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "id": "designer-1", "value": "  Kelly  " }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), axum::http::StatusCode::OK);
+    let bytes = axum::body::to_bytes(res.into_body(), 1024 * 64)
+        .await
+        .unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["ok"], serde_json::json!(true));
+    assert_eq!(body["name"], serde_json::json!("Kelly"));
+
+    let reg = state.hive.lock().registry();
+    assert_eq!(reg["agents"]["designer-1"]["name"], serde_json::json!("Kelly"));
+    let updated_roster = state.roster.lock().read(Some(&home_dir)).unwrap();
+    assert_eq!(updated_roster.agents[0]["name"], serde_json::json!("Kelly"));
+
+    std::fs::remove_dir_all(&tmp).ok();
+}

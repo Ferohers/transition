@@ -85,8 +85,64 @@ async fn hive_patch_goal(State(s): State<AppState>, Json(r): Json<PatchFieldReq>
     hive_patch_field(s, "goal", r).await
 }
 
-async fn hive_rename_agent(State(s): State<AppState>, Json(r): Json<PatchFieldReq>) -> Result<Json<Value>, StatusCode> {
-    hive_patch_field(s, "name", r).await
+async fn hive_rename_agent(
+    State(state): State<AppState>,
+    Json(r): Json<PatchFieldReq>,
+) -> Result<Json<Value>, StatusCode> {
+    tokio::task::spawn_blocking(move || {
+        let Some(new_name) = r
+            .value
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+        else {
+            return Ok(Json(serde_json::json!({
+                "ok": false,
+                "error": "Agent name cannot be empty"
+            })));
+        };
+
+        state.sync_hive_home();
+        let reg_ok = state
+            .hive
+            .lock()
+            .patch_agent_field(&r.id, "name", Some(Value::String(new_name.clone())))
+            .map_err(|_| StatusCode::CONFLICT)?;
+
+        let mut roster_ok = false;
+        if let Some(home) = state.harness_home() {
+            let mut store = state.roster.lock();
+            if let Some(mut snap) = store.read(Some(&home)) {
+                for list in [&mut snap.agents, &mut snap.archived, &mut snap.restorable] {
+                    for item in list.iter_mut() {
+                        if item.get("id").and_then(Value::as_str) == Some(r.id.as_str())
+                            && let Some(obj) = item.as_object_mut()
+                        {
+                            obj.insert("name".to_string(), Value::String(new_name.clone()));
+                            roster_ok = true;
+                        }
+                    }
+                }
+                if roster_ok {
+                    let _ = store.write(Some(&home), &snap);
+                }
+            }
+        }
+
+        let ok = reg_ok || roster_ok;
+        if ok {
+            crate::hive_bootstrap::sync_fleet_json(&state);
+            Ok(Json(serde_json::json!({ "ok": true, "name": new_name })))
+        } else {
+            Ok(Json(serde_json::json!({
+                "ok": false,
+                "error": "Agent not found"
+            })))
+        }
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
 }
 
 async fn hive_set_hold(State(s): State<AppState>, Json(r): Json<PatchFieldReq>) -> Result<Json<Value>, StatusCode> {

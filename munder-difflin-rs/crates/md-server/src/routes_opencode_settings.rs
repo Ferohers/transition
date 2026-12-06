@@ -246,8 +246,99 @@ fn list_skills(config_dir: &FsPath) -> Vec<Value> {
     out
 }
 
+fn collect_agent_opencode_dirs(harness_home: Option<&FsPath>) -> Vec<(String, PathBuf)> {
+    let Some(home) = harness_home else {
+        return Vec::new();
+    };
+    let agents_root = home.join("hive/agents");
+    let Ok(entries) = fs::read_dir(agents_root) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let Some(agent_id) = entry.file_name().to_str().map(ToString::to_string) else {
+            continue;
+        };
+        if !md_core::repo_fs::is_safe_id(&agent_id) {
+            continue;
+        }
+        let oc_dir = path.join(".opencode");
+        if oc_dir.is_dir() {
+            out.push((agent_id, oc_dir));
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+fn collect_mcps_from_config(
+    config: &Map<String, Value>,
+    scope: &str,
+    seen_mcp_names: &mut std::collections::HashSet<String>,
+    mcps: &mut Vec<Value>,
+) {
+    let Some(mcp_obj) = config.get("mcp").and_then(Value::as_object) else {
+        return;
+    };
+    let sources: [Option<&Map<String, Value>>; 2] = [
+        mcp_obj.get("servers").and_then(Value::as_object),
+        Some(mcp_obj),
+    ];
+    for servers in sources.into_iter().flatten() {
+        for (name, entry) in servers {
+            if name == "servers" || !seen_mcp_names.insert(name.clone()) {
+                continue;
+            }
+            let Some(obj) = entry.as_object() else {
+                continue;
+            };
+            let kind = obj
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or(if obj.contains_key("url") { "remote" } else { "local" });
+            let target = obj
+                .get("url")
+                .and_then(Value::as_str)
+                .map(ToString::to_string)
+                .or_else(|| {
+                    obj.get("command").and_then(Value::as_array).map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+                })
+                .unwrap_or_default();
+            let disabled = obj.get("disabled").and_then(Value::as_bool).unwrap_or(false)
+                || obj.get("enabled").and_then(Value::as_bool) == Some(false);
+            mcps.push(json!({
+                "name": name,
+                "type": kind,
+                "target": target,
+                "disabled": disabled,
+                "scope": scope,
+            }));
+        }
+    }
+}
+
+#[cfg(test)]
 fn build_overview(
     dir: &FsPath,
+    installed: bool,
+    version: Option<String>,
+    available_secrets: Vec<String>,
+) -> Value {
+    build_overview_with_agents(dir, &[], installed, version, available_secrets)
+}
+
+fn build_overview_with_agents(
+    dir: &FsPath,
+    agent_dirs: &[(String, PathBuf)],
     installed: bool,
     version: Option<String>,
     available_secrets: Vec<String>,
@@ -317,48 +408,14 @@ fn build_overview(
         }
     }
 
-    // MCP servers: merge `mcp.servers` (v2) and flat `mcp` (v1), with `mcp.servers` taking precedence.
+    // MCP servers: merge `mcp.servers` (v2) and flat `mcp` (v1), global first then agent-scoped `.opencode/opencode.json[c]`.
     let mut mcps = Vec::new();
     let mut seen_mcp_names = std::collections::HashSet::new();
-    if let Some(mcp_obj) = config.get("mcp").and_then(Value::as_object) {
-        let sources: [Option<&Map<String, Value>>; 2] = [
-            mcp_obj.get("servers").and_then(Value::as_object),
-            Some(mcp_obj),
-        ];
-        for servers in sources.into_iter().flatten() {
-            for (name, entry) in servers {
-                if name == "servers" || !seen_mcp_names.insert(name.clone()) {
-                    continue;
-                }
-                let Some(obj) = entry.as_object() else {
-                    continue;
-                };
-                let kind = obj
-                    .get("type")
-                    .and_then(Value::as_str)
-                    .unwrap_or(if obj.contains_key("url") { "remote" } else { "local" });
-                let target = obj
-                    .get("url")
-                    .and_then(Value::as_str)
-                    .map(ToString::to_string)
-                    .or_else(|| {
-                        obj.get("command").and_then(Value::as_array).map(|arr| {
-                            arr.iter()
-                                .filter_map(Value::as_str)
-                                .collect::<Vec<_>>()
-                                .join(" ")
-                        })
-                    })
-                    .unwrap_or_default();
-                let disabled = obj.get("disabled").and_then(Value::as_bool).unwrap_or(false)
-                    || obj.get("enabled").and_then(Value::as_bool) == Some(false);
-                mcps.push(json!({
-                    "name": name,
-                    "type": kind,
-                    "target": target,
-                    "disabled": disabled,
-                }));
-            }
+    collect_mcps_from_config(&config, "global", &mut seen_mcp_names, &mut mcps);
+    for (agent_id, agent_oc_dir) in agent_dirs {
+        if let Ok((_, agent_cfg, true)) = read_config_object(agent_oc_dir) {
+            let scope = format!("agent:{agent_id}");
+            collect_mcps_from_config(&agent_cfg, &scope, &mut seen_mcp_names, &mut mcps);
         }
     }
 
@@ -452,8 +509,16 @@ async fn get_overview(State(state): State<AppState>) -> Json<Value> {
         .filter(|m| m.kind == "custom")
         .map(|m| m.key_ref)
         .collect();
+    let harness_home = state.harness_home();
     run_opencode_dir("Could not inspect OpenCode config.", move |dir| {
-        Ok(build_overview(dir, installed, version, available_secrets))
+        let agent_dirs = collect_agent_opencode_dirs(harness_home.as_deref());
+        Ok(build_overview_with_agents(
+            dir,
+            &agent_dirs,
+            installed,
+            version,
+            available_secrets,
+        ))
     })
     .await
 }
@@ -861,8 +926,48 @@ fn remove_mcp_in_dir(dir: &FsPath, name: &str) -> Result<Value, String> {
     Ok(json!({ "ok": true, "removed": name, "backup": backup }))
 }
 
-async fn delete_mcp(Path(name): Path<String>) -> Json<Value> {
-    run_opencode_dir("Could not remove MCP server.", move |dir| remove_mcp_in_dir(dir, &name)).await
+fn remove_mcp_from_scopes(
+    global_dir: &FsPath,
+    agent_dirs: &[(String, PathBuf)],
+    name: &str,
+) -> Result<Value, String> {
+    if !valid_provider_id(name) || name == "servers" {
+        return Err("Invalid MCP name.".into());
+    }
+    let mut removed_scopes = Vec::new();
+    let mut last_backup = None;
+    if let Ok(res) = remove_mcp_in_dir(global_dir, name) {
+        removed_scopes.push("global".to_string());
+        last_backup = res.get("backup").and_then(Value::as_str).map(ToString::to_string);
+    }
+    for (agent_id, agent_oc_dir) in agent_dirs {
+        if remove_mcp_in_dir(agent_oc_dir, name).is_ok() {
+            removed_scopes.push(format!("agent:{agent_id}"));
+        }
+    }
+    if removed_scopes.is_empty() {
+        let cfg_name = config_file_path(global_dir)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("opencode.json")
+            .to_string();
+        return Err(format!("MCP server `{name}` was not found in {cfg_name}."));
+    }
+    Ok(json!({
+        "ok": true,
+        "removed": name,
+        "scopes": removed_scopes,
+        "backup": last_backup,
+    }))
+}
+
+async fn delete_mcp(State(state): State<AppState>, Path(name): Path<String>) -> Json<Value> {
+    let harness_home = state.harness_home();
+    run_opencode_dir("Could not remove MCP server.", move |dir| {
+        let agent_dirs = collect_agent_opencode_dirs(harness_home.as_deref());
+        remove_mcp_from_scopes(dir, &agent_dirs, &name)
+    })
+    .await
 }
 
 // ---------------------------------------------------------------------------
@@ -1725,5 +1830,67 @@ mod tests {
         assert!(validate_mcp_callback("http://127.0.0.1:37997/callback?code=xyz&state=wrong", 37997, "/callback", Some("abc123")).is_err());
 
         let _ = fs::remove_dir_all(&dir_buf);
+    }
+
+    #[test]
+    fn overview_and_delete_cover_agent_scoped_opencode_mcps() {
+        let base = std::env::temp_dir().join(format!("md-oc-agent-mcp-{}", uuid::Uuid::new_v4()));
+        let global_dir = base.join("global");
+        let agent_oc_dir = base.join("hive/agents/meredith-1/.opencode");
+        fs::create_dir_all(&global_dir).unwrap();
+        fs::create_dir_all(&agent_oc_dir).unwrap();
+
+        fs::write(
+            global_dir.join("opencode.json"),
+            serde_json::to_string_pretty(&json!({
+                "mcp": {
+                    "servers": {
+                        "parallel-mcp": { "type": "remote", "url": "https://mcp.parallel.ai/mcp" }
+                    }
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            agent_oc_dir.join("opencode.json"),
+            serde_json::to_string_pretty(&json!({
+                "mcp": {
+                    "servers": {
+                        "canva": { "type": "remote", "url": "https://mcp.canva.com/mcp" }
+                    }
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let agent_dirs = collect_agent_opencode_dirs(Some(&base));
+        assert_eq!(agent_dirs.len(), 1);
+        assert_eq!(agent_dirs[0].0, "meredith-1");
+
+        let ov = build_overview_with_agents(&global_dir, &agent_dirs, true, None, Vec::new());
+        let mcps = ov["mcps"].as_array().unwrap();
+        assert_eq!(mcps.len(), 2);
+        let canva = mcps.iter().find(|m| m["name"] == "canva").expect("canva surfaced");
+        assert_eq!(canva["scope"], "agent:meredith-1");
+        assert_eq!(canva["target"], "https://mcp.canva.com/mcp");
+        let parallel = mcps.iter().find(|m| m["name"] == "parallel-mcp").expect("parallel surfaced");
+        assert_eq!(parallel["scope"], "global");
+
+        let rm = remove_mcp_from_scopes(&global_dir, &agent_dirs, "canva").unwrap();
+        assert_eq!(rm["removed"], "canva");
+        assert_eq!(rm["scopes"], json!(["agent:meredith-1"]));
+
+        let ov2 = build_overview_with_agents(&global_dir, &agent_dirs, true, None, Vec::new());
+        let names2: Vec<&str> = ov2["mcps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|m| m["name"].as_str())
+            .collect();
+        assert_eq!(names2, vec!["parallel-mcp"]);
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

@@ -578,23 +578,34 @@ pub fn prepare_agent_spawn(
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or(opts.command.trim());
+                let mut stripped_cli_model: Option<String> = None;
                 if oc_bin == "opencode" && !opencode_run {
                     // OpenCode 2.x accepts model selection in config and in `run`,
-                    // but not on the interactive TUI command.
+                    // but not on the interactive TUI command. Strip CLI flags while
+                    // capturing the value as a fallback for OPENCODE_CONFIG_CONTENT.
                     let mut cleaned = Vec::with_capacity(opts.args.len());
-                    let mut skip_next = false;
+                    let mut capture_model_next = false;
                     for arg in opts.args.drain(..) {
-                        if skip_next {
-                            skip_next = false;
+                        if capture_model_next {
+                            capture_model_next = false;
+                            let trimmed = arg.trim();
+                            if !trimmed.is_empty() {
+                                stripped_cli_model = Some(trimmed.to_string());
+                            }
                             continue;
                         }
                         if matches!(arg.as_str(), "--model" | "-m") {
-                            skip_next = true;
+                            capture_model_next = true;
                             continue;
                         }
-                        if arg.starts_with("--model=")
-                            || matches!(arg.as_str(), "--mini" | "--standalone")
-                        {
+                        if let Some(val) = arg.strip_prefix("--model=") {
+                            let trimmed = val.trim();
+                            if !trimmed.is_empty() {
+                                stripped_cli_model = Some(trimmed.to_string());
+                            }
+                            continue;
+                        }
+                        if matches!(arg.as_str(), "--mini" | "--standalone") {
                             continue;
                         }
                         cleaned.push(arg);
@@ -677,6 +688,7 @@ pub fn prepare_agent_spawn(
                             .filter(|s| !s.is_empty())
                             .map(ToString::to_string)
                     })
+                    .or(stripped_cli_model)
                     .or_else(|| {
                         is_god.then(|| {
                             state

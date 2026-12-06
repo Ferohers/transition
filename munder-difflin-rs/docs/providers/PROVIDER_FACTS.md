@@ -36,34 +36,31 @@
 
 ---
 
-## 2. OpenCode (`opencode 1.19.6`)
+## 2. OpenCode (`opencode v2.4.3` verified 2026-12-06; V1 `1.19.6` legacy notes kept where relevant)
 
-**Binary:** `/opt/homebrew/bin/opencode` (`1.19.6`)  
+**Binary:** `/usr/local/bin/opencode` (container `v2.4.3`) / `/opt/homebrew/bin/opencode`  
 **Official Docs:** `https://opencode.ai/docs/` · **Config Schema:** `https://opencode.ai/config.json`
 
-### A. Key Commands & Flags
-- **Default TUI:** `opencode [project]`
-  - `-m, --model provider/model` (V2 supports `provider/model#variant`)
-  - `-c, --continue`, `-s, --session <id>`, `--fork`
-  - `--prompt`, `--agent`, `--auto`, `--mini`, `--no-replay`, `--replay-limit`
-  - `--print-logs`, `--log-level DEBUG|INFO|WARN|ERROR`, `--pure` (disables external plugins)
+### A. Key Commands & Flags (Verified `opencode v2.4.3 --help`)
+- **Default TUI (`opencode [flags] [<directory>]`):**
+  - **IMPORTANT (V2 breaking change):** Interactive `opencode` and `opencode serve` do **NOT** accept `-m` / `--model`! Model selection for interactive/server sessions MUST come from config (`opencode.json` / `OPENCODE_CONFIG_CONTENT`, pinning both `"model"` and `"small_model"` so OpenCode doesn't fall back to its built-in free tier).
+  - Supported TUI flags: `--standalone`, `--server <url>`, `--auto`, `-c`/`--continue`, `-s`/`--session <id>`, `--prompt <str>`.
+  - Global flags: `--log-level <all|trace|debug|info|warn|warning|error|fatal|none>`, `--print-logs`, `--wizard`.
   - Service topology: By default OpenCode discovers/starts one shared background server for the user account; pass `--standalone` or `--server <url>` to isolate/attach, or disable globally via `opencode service set disabled true`.
-- **Headless Run (`opencode run [message..]`):**
+- **Headless Run (`opencode run [flags] [<message...>]`):**
+  - `--model, -m <provider/model#variant>` (**only `opencode run` accepts `-m`/`--model` in V2.4.3**)
   - `--format default|json` (`json` emits raw JSON events such as `step_start`, `step_finish`, `tool_use`)
-  - `--command`, `--agent`, `-m, --model`, `--variant`, `--thinking`
-  - `-c, --continue`, `-s, --session`, `--fork`, `--title`, `-f, --file`
-  - `--attach <url>`, `--dir`, `--port`, `-p/--password`, `-i/--interactive`, `--auto`
-- **Headless Server / Attach / ACP:**
-  - `opencode serve --port <n> --hostname 127.0.0.1 --cors <origin...>`
-  - `opencode attach <url> [--dir -c -s --fork -p -u --mini]`
-  - `opencode acp` (Agent Client Protocol server)
-- **Diagnostic / Data Subcommands:**
-  - `opencode models [provider] --verbose --refresh`
-  - `opencode session list [-n <count>] [--format table|json]` / `opencode session delete <sessionID>`
-  - `opencode db [query] [--format json|tsv]` / `opencode db path`
-  - `opencode mcp add|list|auth|logout|debug`
-  - `opencode plugin <module> [-g --force]` (also `add|list|check|update|remove`)
-  - `opencode debug {paths|config|v2|agent|skill|lsp|rg|file|scrap|snapshot|startup|info|wait}`
+  - `--agent <name>`, `--thinking`, `--auto`, `--standalone`, `--server <url>`
+  - `-c, --continue`, `-s, --session <id>`, `--fork`, `-w, --worktree [=name]`, `--title <str>`, `-f, --file <str>`, `--archived`
+- **Headless Server / Reload / ACP:**
+  - `opencode serve [--hostname <str>] [--port <int>] [--cors <origin...>] [--service] [--stdio]`
+  - `opencode reload` (reload configuration) · `opencode api` · `opencode mini` · `opencode acp`
+- **Diagnostic / Data / MCP Subcommands:**
+  - `opencode models`
+  - `opencode session` / `opencode stats`
+  - `opencode mcp {list | add [--url <url>] [--header k=v] [--env k=v] [--global] <name> [-- <cmd...>] | auth <name> | logout <name>}` (Note: no `remove` subcommand in `v2.4.3`; removal edits `mcp.servers.<name>` in `opencode.json` directly. Without `--global`, `opencode mcp add` writes to `<cwd>/.opencode/opencode.json`.)
+  - `opencode plugin` · `opencode auth`
+  - `opencode debug {agents|config|heap-dump|paths}`
 
 ### OpenCode V2.4.3 native delivery pilot
 

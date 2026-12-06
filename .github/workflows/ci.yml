@@ -12,8 +12,8 @@ jobs:
       run:
         working-directory: munder-difflin-rs/web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       - run: node --check cth-web.js && node --check assets/index--nBMM_aP.js
@@ -25,7 +25,7 @@ jobs:
       run:
         working-directory: munder-difflin-rs
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy

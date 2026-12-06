@@ -105,7 +105,7 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
 ## 3. Fleet Status, Board, Tasks & Memory
 - **Fleet status**: `$HIVE_ROOT/fleet.json` (live per-agent status, `mcpServers` / `mcpConnected`, breaker state, tokens, inbox backlog) and `$HIVE_ROOT/registry.json`.
 - **Shared board**: `$HIVE_ROOT/board.md` (`god` acts as scribe).
-- **Kanban tasks**: `$HIVE_ROOT/tasks.json` (`{{"tasks":[{{"id":"...","title":"...","status":"todo|doing|done|blocked","assignee":"...","humanQA":[]}}]}}`).
+- **Kanban tasks**: `$HIVE_ROOT/tasks.json` is managed by the server (`md-hive` / `spawn-requests`). Never hand-edit `tasks.json` directly; pass `taskId` in `spawn-requests/*.json` or use `md-hive dispatch` / `md-hive complete` / `md-hive ask`.
 - **Memory & Index**: `$HIVE_ROOT/agents/$AGENT_ID/memory.md` and `$HIVE_ROOT/memory-index.md`.
 - **Managed Browser & Screenshots (`$MD_BROWSER_CLI`)**: when `MD_BROWSER_CLI` is set, every floor agent and temp has headless Chromium browser automation (`"$MD_BROWSER_CLI" browse help`: `open <https://url>`, `wait <selector>`, `snapshot`, `click <ref>`, `fill <ref> <text>`, `press <key>`, `get title|url`, `get text <selector>`, `screenshot <path>`, `close`) — no MCP or API key required. Run from your project folder and save screenshots inside it.
 - **MCP preflight**: `$HIVE_ROOT/fleet.json` lists each floor agent's `mcpServers` and `mcpConnected`; for full floor or per-agent status use `GET $MD_SERVER_URL/api/v1/mcp/servers`, `GET $MD_SERVER_URL/api/v1/diagnostics/mcp`, or `GET $MD_SERVER_URL/api/v1/diagnostics/mcp/<assignee-id>`. An empty observation means live readiness is unverified. Prefer delegating to an existing floor agent that already has the needed MCP, or spawn a temp with `"cloneOf": "<agentId>"` (which inherits their MCPs & skills) or `"agentFile": "<templateId>"`. A connected server still needs the relevant tool permission and a successful call to verify it can do the work. Use `requiresMcp` with the configured server ID on tasks that depend on it. An empty broker response provides no evidence about an agent's native MCP.
@@ -127,6 +127,13 @@ curl -sS --get "$MD_SERVER_URL/api/v1/skills/discover" \
 - Propose a candidate with `POST $MD_SERVER_URL/api/v1/skills/proposals`, using the same bearer token and JSON `{{"taskId":"YOUR_TASK_ID","repository":"OWNER/REPO","name":"SKILL_NAME","reason":"Why this method helps the assigned task"}}`. Choose a result whose `inInventory` value is false. You can also propose a known public GitHub skill.
 - God receives the proposal ID in the normal Inbox. Check the scope and consider using an available skill or routing follow-up work to the right owner. To forward a suitable proposal, use `POST $MD_SERVER_URL/api/v1/skills/proposals/PROPOSAL_ID/triage` with God's broker token and JSON `{{"decision":"forward"}}`. Use `"dismiss"` to close it instead. Repeat forward after a publisher revision changes to pin a fresh source for review.
 - The operator reviews the pinned source and approves the shared install in **Advance → Roles & Skills**. God schedules any relevant agent restart when safe. Skill proposals and installations leave assignments, task status, and tool permissions as they are.
+
+## 5. Artifact-First Handoff Checklist (Multi-Stage Temps)
+
+When your output feeds a downstream agent (e.g., research -> design, design -> frontend, audit -> fix), put a short **Handoff Box** at the very top of your completion summary and primary deliverable:
+- **Deliverable paths**: exact relative paths under `hive/projects/<project>/...` verified on disk.
+- **Verified facts & constraints**: exact hex codes, dimensions, URLs, API contracts, or hard constraints needed by the next stage (no vague prose).
+- **Open items / blockers**: anything still unverified or needing human input.
 "#,
     );
 

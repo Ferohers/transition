@@ -548,7 +548,66 @@ pub fn process_spawn_requests(state: &AppState) {
                 &avail_mcps,
                 non_git_busy.as_deref(),
             ) {
-                md_hive::dag::DispatchPreflight::Ready => {}
+                md_hive::dag::DispatchPreflight::Ready => {
+                    let mut req_mcps =
+                        md_hive::dag::extract_string_list(&req, &["requiresMcp", "requiredMcp"]);
+                    if let Some(ref t) = linked_task {
+                        req_mcps.extend(md_hive::dag::extract_string_list(
+                            t,
+                            &["requiresMcp", "requiredMcp"],
+                        ));
+                    }
+                    if !req_mcps.is_empty() {
+                        let unhealthy =
+                            crate::routes_diagnostics::observed_needs_auth_mcps(state);
+                        let broken: Vec<String> = req_mcps
+                            .into_iter()
+                            .filter(|m| unhealthy.contains_key(&m.trim().to_ascii_lowercase()))
+                            .collect();
+                        if !broken.is_empty() {
+                            let reason = format!(
+                                "required MCP auth expired or missing ({}): reconnect in Settings → OpenCode MCP before spawning",
+                                broken.join(", ")
+                            );
+                            let trace_id = format!("tr-{worker_id}-{}", now_ms());
+                            {
+                                let mut sup = state.supervisor.lock();
+                                sup.begin_trace(
+                                    &trace_id,
+                                    &objective.chars().take(80).collect::<String>(),
+                                    Some(&worker_id),
+                                    linked_task_id.as_deref(),
+                                    "Preflight",
+                                    Some(reason.clone()),
+                                    now_ms(),
+                                );
+                                sup.advance_trace(
+                                    &trace_id,
+                                    "Blocked",
+                                    md_core::domain::FlowHopStatus::Failed,
+                                    Some(reason.clone()),
+                                    now_ms(),
+                                );
+                            }
+                            if !try_send_inbound_fallback(state, &req, &reason) {
+                                let target = if requester.is_empty() {
+                                    "god"
+                                } else {
+                                    requester.as_str()
+                                };
+                                send_worker_inform(
+                                    state,
+                                    target,
+                                    "[worker spawn blocked] MCP needs auth",
+                                    &format!("Spawn-request `{fname}` blocked: {reason}"),
+                                );
+                            }
+                            fail_file(&reason);
+                            crate::routes_diagnostics::emit_flow_health(state);
+                            continue;
+                        }
+                    }
+                }
                 md_hive::dag::DispatchPreflight::Deferred { reason } => {
                     let key = format!("defer:{}", path.to_string_lossy());
                     if state.waiting_spawn_notices.lock().insert(key) {

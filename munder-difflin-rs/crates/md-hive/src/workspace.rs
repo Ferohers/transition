@@ -31,6 +31,36 @@ Drop your brand files here. Every agent on this floor looks in this folder, and 
 - `assets/` other approved images and templates\n\n\
 The brand designer maintains this folder; other agents only read from it.\n";
 
+const BRANDKIT_STARTER_FILES: [(&str, &str); 3] = [
+    (
+        "colors/palette.md",
+        "# Brand Color Palette (Starter Template)\n\n\
+> Replace these placeholders with your official brand colors, or ask your Brand Designer to populate this file from your website/logo.\n\n\
+- **Primary:** `#111827` (TBD)\n\
+- **Secondary / Accent:** `#2563EB` (TBD)\n\
+- **Surface / Background:** `#FFFFFF` (Light) / `#0F172A` (Dark)\n\
+- **Text:** `#111827` (Primary) / `#6B7280` (Muted)\n",
+    ),
+    (
+        "fonts/fonts.md",
+        "# Brand Typography (Starter Template)\n\n\
+> Replace with your brand font families, weights, and fallback stacks.\n\n\
+- **Headings / Display:** Inter, system-ui, sans-serif (TBD)\n\
+- **Body:** Inter, system-ui, sans-serif (TBD)\n\
+- **Monospace / Code:** JetBrains Mono, ui-monospace, monospace (TBD)\n",
+    ),
+    (
+        "guidelines/voice-and-tone.md",
+        "# Brand Voice & Tone (Starter Template)\n\n\
+> Define how your brand speaks across marketing, product UI, and customer communications.\n\n\
+- **Brand Name:** TBD\n\
+- **Tagline / Positioning:** TBD\n\
+- **Audience:** TBD\n\
+- **Tone Principles:** Clear, direct, trustworthy (update to match your brand)\n\
+- **Avoid:** Jargon, filler, unverified claims\n",
+    ),
+];
+
 /// True when `raw` asks for an automatically chosen private folder.
 pub fn is_auto_cwd(raw: &str) -> bool {
     let t = raw.trim();
@@ -105,6 +135,12 @@ pub fn ensure_brandkit(hive_root: &Path) -> io::Result<PathBuf> {
     let readme = dir.join("README.md");
     if !readme.exists() {
         fs::write(readme, BRANDKIT_README)?;
+    }
+    for (rel, content) in BRANDKIT_STARTER_FILES {
+        let p = dir.join(rel);
+        if !p.exists() {
+            fs::write(p, content)?;
+        }
     }
     Ok(dir)
 }
@@ -252,11 +288,19 @@ mod tests {
         let hive = tmp();
         let kit = ensure_brandkit(&hive).unwrap();
         assert!(kit.join("logo").is_dir() && kit.join("README.md").is_file());
+        assert!(kit.join("colors/palette.md").is_file());
+        assert!(kit.join("fonts/fonts.md").is_file());
+        assert!(kit.join("guidelines/voice-and-tone.md").is_file());
         fs::write(kit.join("logo/mark.svg"), "<svg/>").unwrap();
         fs::write(kit.join("README.md"), "mine").unwrap();
+        fs::write(kit.join("colors/palette.md"), "# custom").unwrap();
         ensure_brandkit(&hive).unwrap();
         assert!(kit.join("logo/mark.svg").is_file());
         assert_eq!(fs::read_to_string(kit.join("README.md")).unwrap(), "mine");
+        assert_eq!(
+            fs::read_to_string(kit.join("colors/palette.md")).unwrap(),
+            "# custom"
+        );
         assert!(archive_workspace(&hive, BRANDKIT_DIR, 1).is_err());
     }
 

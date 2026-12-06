@@ -889,6 +889,40 @@ pub(crate) fn collect_floor_mcp_summary(state: &AppState) -> Value {
     })
 }
 
+/// Returns MCP server IDs (lowercased) that are currently observed as needing auth
+/// across live floor agents and are not observed as `connected` on any agent.
+pub(crate) fn observed_needs_auth_mcps(state: &AppState) -> std::collections::HashMap<String, String> {
+    let summary = collect_floor_mcp_summary(state);
+    let mut connected = std::collections::HashSet::<String>::new();
+    let mut needs_auth = std::collections::HashMap::<String, String>::new();
+    if let Some(agents) = summary.get("agents").and_then(Value::as_object) {
+        for row in agents.values() {
+            let Some(obs) = row.get("observations").and_then(Value::as_object) else {
+                continue;
+            };
+            for (mcp_id, entry) in obs {
+                let key = mcp_id.trim().to_ascii_lowercase();
+                if key.is_empty() {
+                    continue;
+                }
+                let status = entry
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim()
+                    .to_ascii_lowercase();
+                if status == "connected" {
+                    connected.insert(key);
+                } else if matches!(status.as_str(), "needs_auth" | "needs-auth" | "auth_required" | "unauthorized") {
+                    needs_auth.entry(key).or_insert(status);
+                }
+            }
+        }
+    }
+    needs_auth.retain(|k, _| !connected.contains(k));
+    needs_auth
+}
+
 async fn get_floor_mcp_summary(State(state): State<AppState>) -> Json<Value> {
     crate::error::run_blocking_json(move || Json(collect_floor_mcp_summary(&state))).await
 }

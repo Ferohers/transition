@@ -92,6 +92,7 @@ struct ClearTriggerHistoryReq {
 #[serde(rename_all = "camelCase")]
 struct MintRealtimeReq {
     model: Option<String>,
+    voice: Option<String>,
 }
 
 pub(crate) fn extract_broker_token(headers: &HeaderMap) -> Option<&str> {
@@ -792,8 +793,16 @@ async fn triggers_decide(
 }
 
 async fn realtime_has_key(State(state): State<AppState>) -> Json<Value> {
-    let provider = active_voice_provider(&state.secrets.lock());
-    Json(json!({ "hasKey": provider.is_some(), "provider": provider }))
+    let secrets = state.secrets.lock();
+    let provider = active_voice_provider(&secrets);
+    let has_gemini = md_integrations::voice::has_gemini_key(&secrets);
+    let has_openai = md_integrations::voice::has_openai_key(&secrets);
+    Json(json!({
+        "hasKey": provider.is_some(),
+        "provider": provider,
+        "hasGeminiKey": has_gemini,
+        "hasOpenAiKey": has_openai,
+    }))
 }
 
 async fn realtime_mint_token(
@@ -803,12 +812,31 @@ async fn realtime_mint_token(
     let (gemini_key, openai_key) = {
         let secrets = state.secrets.lock();
         (
-            secrets.reveal_for_broker("apikey:gemini"),
+            secrets
+                .reveal_for_broker("apikey:gemini")
+                .or_else(|| secrets.reveal_for_broker("apikey:google")),
             secrets.reveal_for_broker("apikey:openai"),
         )
     };
+    let configured_voice = req.voice.clone().or_else(|| {
+        state
+            .config
+            .lock()
+            .read()
+            .extra
+            .get("realtimeVoiceName")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+    });
     let res = if gemini_key.is_some() {
-        mint_gemini_live_token(gemini_key, req.model.as_deref()).await
+        mint_gemini_live_token(
+            gemini_key,
+            req.model.as_deref(),
+            configured_voice.as_deref(),
+        )
+        .await
     } else {
         mint_realtime_token(openai_key, req.model.as_deref()).await
     };

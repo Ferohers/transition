@@ -83623,7 +83623,7 @@ class GeminiLiveSession {
       this.ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
     }
   }
-  async connect({ apiKey, model, wsUrl }) {
+  async connect({ apiKey, model, wsUrl, voice }) {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     this.outCtx = new AudioCtx({ sampleRate: 24000 });
     if (this.outputDeviceId && typeof this.outCtx.setSinkId === "function") {
@@ -83643,10 +83643,16 @@ class GeminiLiveSession {
       this.ws = ws;
       let settled = false;
       ws.onopen = () => {
+        const generationConfig = { responseModalities: ["AUDIO"] };
+        if (voice && String(voice).trim() && String(voice).trim().toLowerCase() !== "default") {
+          generationConfig.speechConfig = {
+            voiceConfig: { prebuiltVoiceConfig: { voiceName: String(voice).trim() } }
+          };
+        }
         ws.send(JSON.stringify({
           setup: {
             model: fullModel,
-            generationConfig: { responseModalities: ["AUDIO"] },
+            generationConfig,
             systemInstruction: { parts: [{ text: this.instructions }] },
             ...(functionDeclarations.length ? { tools: [{ functionDeclarations }] } : {})
           }
@@ -83782,7 +83788,8 @@ Completions since you last spoke: ${lines} Mention these to the user when it's n
       await s.connect({
         apiKey: mint.token,
         model: mint.sessionConfig.model,
-        wsUrl: mint.sessionConfig.wsUrl
+        wsUrl: mint.sessionConfig.wsUrl,
+        voice: mint.sessionConfig.voice
       });
     } else {
       audioEl = new Audio();
@@ -129884,15 +129891,35 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
   const hasOpenAiKey = useStore((s) => s.hasOpenAiKey);
   const setHasOpenAiKey = useStore((s) => s.setHasOpenAiKey);
   const [openAiVoiceKey, setOpenAiVoiceKey] = reactExports.useState("");
+  const [geminiVoiceKey, setGeminiVoiceKey] = reactExports.useState("");
+  const [hasGeminiVoiceKey, setHasGeminiVoiceKey] = reactExports.useState(false);
+  const [hasOpenAiVoiceKeyOnly, setHasOpenAiVoiceKeyOnly] = reactExports.useState(false);
+  const [realtimeVoiceName, setRealtimeVoiceName] = reactExports.useState(config2.realtimeVoiceName ?? "");
   const voiceKeyDraw = officePieceDraw(windowOffice, greyedInOffice.voiceKey);
+  const typeGeminiVoiceKey = (text2) => {
+    if (voiceKeyDraw !== "live") return;
+    setGeminiVoiceKey(text2);
+    const edit = editFor(text2);
+    draft.setTask(keyTaskId$1("gemini"), edit ? keyTask("gemini", edit, openAiBroker, (has) => {
+      setHasGeminiVoiceKey(has);
+      if (has) setHasOpenAiKey(true);
+      setGeminiVoiceKey("");
+    }) : null);
+  };
   const typeOpenAiVoiceKey = (text2) => {
     if (voiceKeyDraw !== "live") return;
     setOpenAiVoiceKey(text2);
     const edit = editFor(text2);
     draft.setTask(keyTaskId$1("openai"), edit ? keyTask("openai", edit, openAiBroker, (has) => {
-      setHasOpenAiKey(has);
+      setHasOpenAiVoiceKeyOnly(has);
+      if (has || hasGeminiVoiceKey) setHasOpenAiKey(true);
+      else setHasOpenAiKey(false);
       setOpenAiVoiceKey("");
     }) : null);
+  };
+  const pickRealtimeVoice = (nextVoice) => {
+    setRealtimeVoiceName(nextVoice);
+    stage2({ realtimeVoiceName: nextVoice });
   };
   const setHasGroqKeyStore = useStore((s) => s.setHasGroqKey);
   const [groqKey, setGroqKey] = reactExports.useState(config2.groqApiKey ?? "");
@@ -129908,7 +129935,15 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
       setKgEnabled(kgOn);
       setGroqKey(cc.groqApiKey ?? "");
       setFreeflowModel(cc.freeflowModel ?? "whisper-large-v3-turbo");
+      setRealtimeVoiceName(cc.realtimeVoiceName ?? "");
       freeflowBase.current = freeflowKey(cc.groqApiKey ?? "", cc.freeflowModel ?? "whisper-large-v3-turbo");
+    }).catch(() => {
+    });
+    window.cth.realtimeHasKey?.().then((rk) => {
+      if (!alive || !rk) return;
+      if (typeof rk.hasGeminiKey === "boolean") setHasGeminiVoiceKey(rk.hasGeminiKey);
+      if (typeof rk.hasOpenAiKey === "boolean") setHasOpenAiVoiceKeyOnly(rk.hasOpenAiKey);
+      if (typeof rk.hasKey === "boolean") setHasOpenAiKey(rk.hasKey);
     }).catch(() => {
     });
     window.cth.kgStatus().then((s) => {
@@ -130448,7 +130483,59 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
         activeSection === "Voice" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 10 }, "data-orchestrator-voice": true, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHeadTight, children: t2("settings.voice.title") }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: panel, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: sectionHeadFlush, children: t2("settings.voice.openaiKey") }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: sectionHeadFlush, children: "Gemini 4 Live API key (Primary)" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "17px", color: "var(--cth-ink-700)" }, children: `Powers real-time two-way voice with ${godName} using gemini-4-live. Also uses your Google Gemini provider key if already set.` }),
+            voiceKeyDraw === "live" && /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                type: "password",
+                autoComplete: "off",
+                "aria-label": "Gemini 4 Live API key",
+                "data-gemini-voice-key": true,
+                value: geminiVoiceKey,
+                onChange: (e) => typeGeminiVoiceKey(e.target.value),
+                placeholder: hasGeminiVoiceKey ? t2("settings.voice.keyPlaceholderSaved") : "AIza…",
+                style: { ...slackInputStyle, fontFamily: "var(--cth-font-mono)" }
+              }
+            ),
+            voiceKeyDraw === "live" && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: {
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              fontSize: 12,
+              lineHeight: "16px",
+              color: hasGeminiVoiceKey ? "var(--cth-ink-900)" : "var(--cth-ink-500)"
+            }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: statusDot(hasGeminiVoiceKey) }),
+              draft.hasTask(keyTaskId$1("gemini")) ? t2("settings.keys.willSave") : hasGeminiVoiceKey ? `Gemini 4 Live key saved — ${godName} will use Gemini voice.` : "No Gemini key set yet."
+            ] }),
+            voiceKeyDraw === "live" && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", flexDirection: "column", gap: 4, marginTop: 4 }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, fontWeight: 600, color: "var(--cth-ink-900)" }, children: "Gemini Voice" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                "select",
+                {
+                  "aria-label": "Gemini Voice",
+                  "data-gemini-voice-select": true,
+                  value: realtimeVoiceName,
+                  onChange: (e) => pickRealtimeVoice(e.target.value),
+                  style: { ...slackInputStyle, maxWidth: 260 },
+                  children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Default (Gemini)" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Puck", children: "Puck (Upbeat)" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Charon", children: "Charon (Informative)" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Kore", children: "Kore (Firm)" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Fenrir", children: "Fenrir (Excitable)" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Aoede", children: "Aoede (Breezy)" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Zephyr", children: "Zephyr (Bright)" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Leda", children: "Leda (Youthful)" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "Orus", children: "Orus (Firm)" })
+                  ]
+                }
+              )
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: panel, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: sectionHeadFlush, children: `${t2("settings.voice.openaiKey")} (Fallback)` }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "17px", color: "var(--cth-ink-700)" }, children: t2("settings.voice.openaiKeyDesc1", { godName, model: REALTIME_MODEL }) }),
             voiceKeyDraw === "live" && /* @__PURE__ */ jsxRuntimeExports.jsx(
               "input",
@@ -130459,7 +130546,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
                 "data-voice-key": true,
                 value: openAiVoiceKey,
                 onChange: (e) => typeOpenAiVoiceKey(e.target.value),
-                placeholder: hasOpenAiKey ? t2("settings.voice.keyPlaceholderSaved") : "sk-…",
+                placeholder: hasOpenAiVoiceKeyOnly ? t2("settings.voice.keyPlaceholderSaved") : "sk-…",
                 style: { ...slackInputStyle, fontFamily: "var(--cth-font-mono)" }
               }
             ),
@@ -130470,10 +130557,10 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
               gap: 6,
               fontSize: 12,
               lineHeight: "16px",
-              color: hasOpenAiKey ? "var(--cth-ink-900)" : "var(--cth-ink-500)"
+              color: hasOpenAiVoiceKeyOnly ? "var(--cth-ink-900)" : "var(--cth-ink-500)"
             }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: statusDot(hasOpenAiKey) }),
-              draft.hasTask(keyTaskId$1("openai")) ? t2("settings.keys.willSave") : hasOpenAiKey ? t2("settings.voice.keySaved", { godName }) : t2("settings.voice.noKey", { godName })
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: statusDot(hasOpenAiVoiceKeyOnly) }),
+              draft.hasTask(keyTaskId$1("openai")) ? t2("settings.keys.willSave") : hasOpenAiVoiceKeyOnly ? t2("settings.voice.keySaved", { godName }) : t2("settings.voice.noKey", { godName })
             ] })
           ] })
         ] }),

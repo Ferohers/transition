@@ -9,6 +9,7 @@ use std::time::Duration;
 pub const GEMINI_LIVE_MODEL: &str = "gemini-4-live";
 pub const REALTIME_MODEL: &str = "gpt-realtime-2.1";
 pub const GEMINI_KEY_REF: &str = "apikey:gemini";
+pub const GOOGLE_KEY_REF: &str = "apikey:google";
 const OPENAI_KEY_REF: &str = "apikey:openai";
 const GEMINI_AUTH_TOKENS_URL: &str = "https://generativelanguage.googleapis.com/v1beta/auth_tokens";
 pub const GEMINI_LIVE_WS_URL: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
@@ -34,7 +35,7 @@ pub struct MintTokenResult {
 }
 
 pub fn has_gemini_key(secrets: &SecretStore) -> bool {
-    secrets.has_secret(GEMINI_KEY_REF)
+    secrets.has_secret(GEMINI_KEY_REF) || secrets.has_secret(GOOGLE_KEY_REF)
 }
 
 pub fn has_openai_key(secrets: &SecretStore) -> bool {
@@ -54,6 +55,7 @@ pub fn active_voice_provider(secrets: &SecretStore) -> Option<&'static str> {
 pub async fn mint_gemini_live_token(
     gemini_key: Option<String>,
     model: Option<&str>,
+    voice: Option<&str>,
 ) -> MintTokenResult {
     let Some(key) = gemini_key else {
         return MintTokenResult {
@@ -99,16 +101,30 @@ pub async fn mint_gemini_live_token(
     let now = Utc::now();
     let expire_dt = now + ChronoDuration::minutes(30);
     let new_session_dt = now + ChronoDuration::minutes(2);
+    let chosen_voice = voice
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("default"))
+        .map(ToString::to_string);
+    let mut live_config = json!({
+        "responseModalities": ["AUDIO"],
+        "sessionResumption": {}
+    });
+    if let Some(ref v) = chosen_voice {
+        live_config["speechConfig"] = json!({
+            "voiceConfig": {
+                "prebuiltVoiceConfig": {
+                    "voiceName": v
+                }
+            }
+        });
+    }
     let payload = json!({
         "uses": 1,
         "expireTime": expire_dt.to_rfc3339(),
         "newSessionExpireTime": new_session_dt.to_rfc3339(),
         "liveConnectConstraints": {
             "model": constrained_model,
-            "config": {
-                "responseModalities": ["AUDIO"],
-                "sessionResumption": {}
-            }
+            "config": live_config
         }
     });
 
@@ -174,6 +190,7 @@ pub async fn mint_gemini_live_token(
                 "provider": "gemini",
                 "model": chosen_model,
                 "wsUrl": GEMINI_LIVE_WS_URL,
+                "voice": chosen_voice,
             })),
             error: None,
             code: None,
@@ -323,6 +340,10 @@ mod tests {
         let mut store = SecretStore::open_in_memory();
         assert_eq!(active_voice_provider(&store), None);
         store.set_secret(OPENAI_KEY_REF, "apikey", "sk-test").unwrap();
+        assert_eq!(active_voice_provider(&store), Some("openai"));
+        store.set_secret(GOOGLE_KEY_REF, "apikey", "AIza-google").unwrap();
+        assert_eq!(active_voice_provider(&store), Some("gemini"));
+        store.delete_secret(GOOGLE_KEY_REF).unwrap();
         assert_eq!(active_voice_provider(&store), Some("openai"));
         store.set_secret(GEMINI_KEY_REF, "apikey", "AIza-test").unwrap();
         assert_eq!(active_voice_provider(&store), Some("gemini"));

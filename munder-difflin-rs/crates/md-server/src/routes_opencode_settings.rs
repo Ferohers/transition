@@ -315,11 +315,19 @@ fn collect_mcps_from_config(
                 .unwrap_or_default();
             let disabled = obj.get("disabled").and_then(Value::as_bool).unwrap_or(false)
                 || obj.get("enabled").and_then(Value::as_bool) == Some(false);
+            let connected = if kind == "remote" {
+                crate::hive_bootstrap::read_authenticated_opencode_mcp_names()
+                    .iter()
+                    .any(|a| a.eq_ignore_ascii_case(name))
+            } else {
+                !disabled
+            };
             mcps.push(json!({
                 "name": name,
                 "type": kind,
                 "target": target,
                 "disabled": disabled,
+                "connected": connected,
                 "scope": scope,
             }));
         }

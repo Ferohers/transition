@@ -129633,19 +129633,20 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
         ] }),
         mcps.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, color: "var(--cth-ink-500)" }, children: "No MCP servers configured in opencode.json." }) : mcps.map((m, idx) => {
           const authForThis = mcpAuth?.mcpName === m.name ? mcpAuth : null;
+          const isConnected = !!m.connected || authForThis?.phase === "connected";
           return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6, paddingTop: idx > 0 ? 8 : 0, borderTop: idx > 0 ? "1px solid var(--cth-ink-100)" : "none" }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 }, children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: statusDot(!m.disabled) }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { style: { fontSize: 13 }, children: m.name }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: chip2(false), children: m.type }),
-                authForThis?.phase === "connected" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: chip2(true), children: "connected" })
+                isConnected && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: chip2(true), children: "connected" })
               ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }, children: [
                 m.type === "remote" && (authForThis && ["starting", "approval", "verifying"].includes(authForThis.phase)
                   ? /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !!busy, onClick: () => void onCancelMcpAuth(), children: "Cancel sign-in" })
                   : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", disabled: !!busy, onClick: () => void onStartMcpAuth(m.name), children: busy === `auth-mcp:${m.name}` ? "Starting…" : "Connect" }),
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", ...(isConnected ? {} : { kind: "primary" }), disabled: !!busy, onClick: () => void onStartMcpAuth(m.name), children: busy === `auth-mcp:${m.name}` ? "Starting…" : isConnected ? "Reconnect" : "Connect" }),
                     /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !!busy, onClick: () => void onLogoutMcp(m.name), children: busy === `logout-mcp:${m.name}` ? "…" : "Disconnect" })
                   ] })),
                 mcpRemoveConfirm === m.name ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [

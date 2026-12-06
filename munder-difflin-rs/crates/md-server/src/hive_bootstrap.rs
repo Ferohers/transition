@@ -215,37 +215,40 @@ pub(crate) fn read_authenticated_opencode_mcp_names() -> std::collections::HashS
     let data_dir = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| dirs::home_dir().map(|h| h.join(".local/share")));
-    let Some(path) = data_dir.map(|d| d.join("opencode/mcp-auth.json")) else {
+    let Some(base) = data_dir else {
         return out;
     };
-    let Ok(raw) = fs::read_to_string(path) else {
-        return out;
-    };
-    let Ok(doc) = serde_json::from_str::<Value>(&raw) else {
-        return out;
-    };
-    let Some(map) = doc.as_object() else {
-        return out;
-    };
-    for (name, val) in map {
-        let Some(obj) = val.as_object() else {
-            continue;
-        };
-        let has_tokens = obj
-            .get("tokens")
-            .and_then(Value::as_object)
-            .is_some_and(|t| !t.is_empty())
-            || obj
-                .get("accessToken")
-                .and_then(Value::as_str)
-                .is_some_and(|s| !s.trim().is_empty())
-            || obj
-                .get("access_token")
-                .and_then(Value::as_str)
-                .is_some_and(|s| !s.trim().is_empty());
-        if has_tokens {
-            out.insert(name.clone());
+    let oc_dir = base.join("opencode");
+    // 1. Legacy/v1 JSON store (`mcp-auth.json`)
+    if let Ok(raw) = fs::read_to_string(oc_dir.join("mcp-auth.json"))
+        && let Ok(doc) = serde_json::from_str::<Value>(&raw)
+        && let Some(map) = doc.as_object()
+    {
+        for (name, val) in map {
+            let Some(obj) = val.as_object() else {
+                continue;
+            };
+            let has_tokens = obj
+                .get("tokens")
+                .and_then(Value::as_object)
+                .is_some_and(|t| !t.is_empty())
+                || obj
+                    .get("accessToken")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.trim().is_empty())
+                || obj
+                    .get("access_token")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.trim().is_empty());
+            if has_tokens {
+                out.insert(name.clone());
+            }
         }
+    }
+    // 2. OpenCode v2 SQLite store (`opencode.db` `credential` table — P0.4)
+    let db_path = oc_dir.join("opencode.db");
+    for label in md_db::provider_dbs::opencode_authenticated_mcp_labels(&db_path) {
+        out.insert(label);
     }
     out
 }

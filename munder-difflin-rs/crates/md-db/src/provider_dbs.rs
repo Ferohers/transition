@@ -272,6 +272,35 @@ fn read_v1_session_items(conn: &Connection, session_id: String) -> Option<(Strin
     Some((session_id, items))
 }
 
+/// Reads active remote MCP OAuth credential labels from OpenCode v2's `opencode.db`.
+pub fn opencode_authenticated_mcp_labels(db_path: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    if !db_path.is_file() {
+        return out;
+    }
+    let Ok(conn) = Connection::open_with_flags(
+        db_path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    ) else {
+        return out;
+    };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT label FROM credential WHERE active = 1 AND integration_id LIKE 'mcp_%' AND label IS NOT NULL",
+    ) else {
+        return out;
+    };
+    let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0)) else {
+        return out;
+    };
+    for label in rows.flatten() {
+        let trimmed = label.trim();
+        if !trimmed.is_empty() {
+            out.push(trimmed.to_string());
+        }
+    }
+    out
+}
+
 fn query_cwd_session_candidates(
     conn: &Connection,
     has_table: bool,

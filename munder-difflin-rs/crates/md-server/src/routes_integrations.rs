@@ -14,7 +14,7 @@ use md_integrations::{
     secrets::{
         BrokerForwardRequest, IntegrationBroker, IntegrationRecord, is_valid_custom_secret_name,
     },
-    voice::{has_openai_key, mint_realtime_token},
+    voice::{active_voice_provider, mint_gemini_live_token, mint_realtime_token},
     webhooks::{WebhookEndpointInput, WebhookInboundPayload},
 };
 use serde::Deserialize;
@@ -792,19 +792,26 @@ async fn triggers_decide(
 }
 
 async fn realtime_has_key(State(state): State<AppState>) -> Json<Value> {
-    let has = has_openai_key(&state.secrets.lock());
-    Json(json!({ "hasKey": has }))
+    let provider = active_voice_provider(&state.secrets.lock());
+    Json(json!({ "hasKey": provider.is_some(), "provider": provider }))
 }
 
 async fn realtime_mint_token(
     State(state): State<AppState>,
     Json(req): Json<MintRealtimeReq>,
 ) -> Json<Value> {
-    let key = state
-        .secrets
-        .lock()
-        .reveal_for_broker("apikey:openai");
-    let res = mint_realtime_token(key, req.model.as_deref()).await;
+    let (gemini_key, openai_key) = {
+        let secrets = state.secrets.lock();
+        (
+            secrets.reveal_for_broker("apikey:gemini"),
+            secrets.reveal_for_broker("apikey:openai"),
+        )
+    };
+    let res = if gemini_key.is_some() {
+        mint_gemini_live_token(gemini_key, req.model.as_deref()).await
+    } else {
+        mint_realtime_token(openai_key, req.model.as_deref()).await
+    };
     Json(serde_json::to_value(res).unwrap_or(Value::Null))
 }
 

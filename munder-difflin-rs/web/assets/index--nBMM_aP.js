@@ -83467,6 +83467,280 @@ async function applyOutputSink(el2, deviceId) {
   } catch {
   }
 }
+function geminiStripSchema(node) {
+  if (!node || typeof node !== "object") return node;
+  if (Array.isArray(node)) return node.map(geminiStripSchema);
+  const out = {};
+  for (const [k, v] of Object.entries(node)) {
+    if (k === "$schema" || k === "additionalProperties" || k === "default") continue;
+    out[k] = geminiStripSchema(v);
+  }
+  return out;
+}
+function geminiBase64FromInt16(int16) {
+  const bytes = new Uint8Array(int16.buffer, int16.byteOffset, int16.byteLength);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+function geminiInt16FromBase64(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Int16Array(bytes.buffer);
+}
+function geminiDownsampleTo16k(float32, srcRate) {
+  const dstRate = 16000;
+  if (srcRate === dstRate) {
+    const out = new Int16Array(float32.length);
+    for (let i = 0; i < float32.length; i++) {
+      const s = Math.max(-1, Math.min(1, float32[i]));
+      out[i] = s < 0 ? s * 32768 : s * 32767;
+    }
+    return out;
+  }
+  const ratio = srcRate / dstRate;
+  const newLen = Math.max(1, Math.floor(float32.length / ratio));
+  const out = new Int16Array(newLen);
+  for (let i = 0; i < newLen; i++) {
+    const idx = Math.min(float32.length - 1, Math.floor(i * ratio));
+    const s = Math.max(-1, Math.min(1, float32[idx]));
+    out[i] = s < 0 ? s * 32768 : s * 32767;
+  }
+  return out;
+}
+class GeminiLiveSession {
+  constructor({ instructions, tools, mediaStream, outputDeviceId }) {
+    this.instructions = instructions;
+    this.tools = tools || [];
+    this.toolMap = new Map(this.tools.map((t) => [t.name, t]));
+    this.mediaStream = mediaStream;
+    this.outputDeviceId = outputDeviceId;
+    this.listeners = new Map();
+    this.ws = null;
+    this.muted = false;
+    this.inCtx = null;
+    this.outCtx = null;
+    this.processor = null;
+    this.nextPlayTime = 0;
+    this.activeSources = new Set();
+    this.speaking = false;
+    this.transport = {
+      sendEvent: (ev) => {
+        const text = ev?.item?.content?.[0]?.text;
+        if (text && this.ws?.readyState === WebSocket.OPEN) {
+          this.ws.send(JSON.stringify({
+            clientContent: {
+              turns: [{ role: "user", parts: [{ text }] }],
+              turnComplete: false
+            }
+          }));
+        }
+      }
+    };
+  }
+  on(event, fn) {
+    if (!this.listeners.has(event)) this.listeners.set(event, new Set());
+    this.listeners.get(event).add(fn);
+  }
+  emit(event, payload) {
+    const set = this.listeners.get(event);
+    if (!set) return;
+    for (const fn of set) {
+      try { fn(payload); } catch {}
+    }
+  }
+  mute(v) {
+    this.muted = !!v;
+  }
+  sendMessage(text) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(JSON.stringify({
+      clientContent: {
+        turns: [{ role: "user", parts: [{ text }] }],
+        turnComplete: true
+      }
+    }));
+  }
+  stopPlayback() {
+    for (const src of this.activeSources) {
+      try { src.stop(); } catch {}
+    }
+    this.activeSources.clear();
+    if (this.outCtx) this.nextPlayTime = this.outCtx.currentTime;
+    if (this.speaking) {
+      this.speaking = false;
+      this.emit("audio_interrupted");
+    }
+  }
+  playPcm24k(b64) {
+    if (!this.outCtx) return;
+    const pcm = geminiInt16FromBase64(b64);
+    if (!pcm.length) return;
+    const buf = this.outCtx.createBuffer(1, pcm.length, 24000);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+    const src = this.outCtx.createBufferSource();
+    src.buffer = buf;
+    src.connect(this.outCtx.destination);
+    const startAt = Math.max(this.outCtx.currentTime, this.nextPlayTime);
+    this.nextPlayTime = startAt + buf.duration;
+    this.activeSources.add(src);
+    if (!this.speaking) {
+      this.speaking = true;
+      this.emit("audio_start");
+    }
+    src.onended = () => {
+      this.activeSources.delete(src);
+      if (this.activeSources.size === 0 && this.speaking) {
+        this.speaking = false;
+        this.emit("audio_stopped");
+      }
+    };
+    src.start(startAt);
+  }
+  async handleToolCalls(calls) {
+    if (!Array.isArray(calls) || !calls.length) return;
+    this.emit("agent_tool_start");
+    const responses = [];
+    for (const fc of calls) {
+      const tool = this.toolMap.get(fc.name);
+      let result;
+      try {
+        if (!tool) {
+          result = { error: `unknown tool ${fc.name}` };
+        } else {
+          const out = await tool.invoke(null, JSON.stringify(fc.args ?? {}));
+          result = typeof out === "string" ? { output: out } : out ?? { ok: true };
+        }
+      } catch (err) {
+        result = { error: err instanceof Error ? err.message : String(err) };
+      }
+      responses.push({ id: fc.id, name: fc.name, response: result });
+    }
+    this.emit("agent_tool_end");
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+    }
+  }
+  async connect({ apiKey, model, wsUrl }) {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    this.outCtx = new AudioCtx({ sampleRate: 24000 });
+    if (this.outputDeviceId && typeof this.outCtx.setSinkId === "function") {
+      try { await this.outCtx.setSinkId(this.outputDeviceId); } catch {}
+    }
+    const url = `${wsUrl}?access_token=${encodeURIComponent(apiKey)}`;
+    const functionDeclarations = this.tools.map((t) => {
+      const decl = { name: t.name, description: t.description || "" };
+      if (t.parameters && typeof t.parameters === "object") {
+        decl.parameters = geminiStripSchema(t.parameters);
+      }
+      return decl;
+    });
+    const fullModel = model.startsWith("models/") ? model : `models/${model}`;
+    await new Promise((resolve, reject) => {
+      const ws = new WebSocket(url);
+      this.ws = ws;
+      let settled = false;
+      ws.onopen = () => {
+        ws.send(JSON.stringify({
+          setup: {
+            model: fullModel,
+            generationConfig: { responseModalities: ["AUDIO"] },
+            systemInstruction: { parts: [{ text: this.instructions }] },
+            ...(functionDeclarations.length ? { tools: [{ functionDeclarations }] } : {})
+          }
+        }));
+      };
+      ws.onerror = () => {
+        if (!settled) {
+          settled = true;
+          reject(new Error("Gemini Live WebSocket connection failed"));
+        } else {
+          this.emit("error", { error: new Error("Gemini Live WebSocket error") });
+        }
+      };
+      ws.onclose = (ev) => {
+        if (!settled) {
+          settled = true;
+          reject(new Error(`Gemini Live closed (${ev.code})`));
+        } else if (ev.code !== 1000) {
+          this.emit("error", { error: new Error(`Gemini Live closed (${ev.code})`) });
+        }
+      };
+      ws.onmessage = async (ev) => {
+        try {
+          const text = typeof ev.data === "string" ? ev.data : await ev.data.text();
+          const msg = JSON.parse(text);
+          if (msg.setupComplete && !settled) {
+            settled = true;
+            resolve();
+            return;
+          }
+          if (msg.usageMetadata) {
+            this.emit("transport_event", {
+              type: "response.done",
+              response: {
+                usage: {
+                  input_tokens: msg.usageMetadata.promptTokenCount || 0,
+                  output_tokens: msg.usageMetadata.responseTokenCount || 0
+                }
+              }
+            });
+          }
+          if (msg.serverContent?.interrupted) {
+            this.stopPlayback();
+          }
+          const parts = msg.serverContent?.modelTurn?.parts;
+          if (Array.isArray(parts)) {
+            for (const part of parts) {
+              if (part.inlineData?.data && String(part.inlineData.mimeType || "").startsWith("audio/pcm")) {
+                this.playPcm24k(part.inlineData.data);
+              }
+            }
+          }
+          if (msg.serverContent?.turnComplete) {
+            this.emit("agent_end");
+          }
+          if (msg.toolCall?.functionCalls) {
+            void this.handleToolCalls(msg.toolCall.functionCalls);
+          }
+        } catch (err) {
+          this.emit("error", { error: err });
+        }
+      };
+    });
+    this.inCtx = new AudioCtx();
+    const source = this.inCtx.createMediaStreamSource(this.mediaStream);
+    this.processor = this.inCtx.createScriptProcessor(4096, 1, 1);
+    this.processor.onaudioprocess = (ev) => {
+      if (this.muted || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+      const input = ev.inputBuffer.getChannelData(0);
+      const pcm = geminiDownsampleTo16k(input, this.inCtx.sampleRate);
+      this.ws.send(JSON.stringify({
+        realtimeInput: {
+          audio: {
+            mimeType: "audio/pcm;rate=16000",
+            data: geminiBase64FromInt16(pcm)
+          }
+        }
+      }));
+    };
+    source.connect(this.processor);
+    this.processor.connect(this.inCtx.destination);
+  }
+  close() {
+    this.stopPlayback();
+    try { this.processor?.disconnect(); } catch {}
+    this.processor = null;
+    try { void this.inCtx?.close(); } catch {}
+    this.inCtx = null;
+    try { void this.outCtx?.close(); } catch {}
+    this.outCtx = null;
+    try { this.ws?.close(1000); } catch {}
+    this.ws = null;
+  }
+}
 async function connect() {
   if (connecting || session && state.status !== "off") return;
   connecting = true;
@@ -83485,10 +83759,6 @@ async function connect() {
     };
     if (state.deviceId) audioConstraints.deviceId = { exact: state.deviceId };
     stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
-    audioEl = new Audio();
-    audioEl.autoplay = true;
-    await applyOutputSink(audioEl, state.outputDeviceId);
-    const transport = new OpenAIRealtimeWebRTC({ mediaStream: stream, audioElement: audioEl });
     let warmStart = await realtimeSessionSummary().catch(() => "");
     try {
       const queued = await window.cth.realtimeDrainCompletions();
@@ -83499,33 +83769,54 @@ Completions since you last spoke: ${lines} Mention these to the user when it's n
       }
     } catch {
     }
-    const agent = new RealtimeAgent({
-      name: "Michael",
-      instructions: MICHAEL_PERSONA,
-      tools: [...realtimeReadTools(), ...realtimeActionTools()]
-    });
-    const s = new RealtimeSession(agent, {
-      transport,
-      model: mint.sessionConfig.model,
-      config: {
-        outputModalities: ["audio"],
-        voice: REALTIME_VOICE,
-        audio: {
-          input: {
-            // Natural turn boundaries + automatic barge-in (truncate on interrupt).
-            turnDetection: {
-              type: "semantic_vad",
-              eagerness: "medium",
-              createResponse: true,
-              interruptResponse: true
-            }
-          },
-          output: { voice: REALTIME_VOICE }
+    const officeTools = [...realtimeReadTools(), ...realtimeActionTools()];
+    let s;
+    if (mint.sessionConfig?.provider === "gemini") {
+      s = new GeminiLiveSession({
+        instructions: MICHAEL_PERSONA,
+        tools: officeTools,
+        mediaStream: stream,
+        outputDeviceId: state.outputDeviceId
+      });
+      wire(s);
+      await s.connect({
+        apiKey: mint.token,
+        model: mint.sessionConfig.model,
+        wsUrl: mint.sessionConfig.wsUrl
+      });
+    } else {
+      audioEl = new Audio();
+      audioEl.autoplay = true;
+      await applyOutputSink(audioEl, state.outputDeviceId);
+      const transport = new OpenAIRealtimeWebRTC({ mediaStream: stream, audioElement: audioEl });
+      const agent = new RealtimeAgent({
+        name: "Michael",
+        instructions: MICHAEL_PERSONA,
+        tools: officeTools
+      });
+      s = new RealtimeSession(agent, {
+        transport,
+        model: mint.sessionConfig.model,
+        config: {
+          outputModalities: ["audio"],
+          voice: REALTIME_VOICE,
+          audio: {
+            input: {
+              // Natural turn boundaries + automatic barge-in (truncate on interrupt).
+              turnDetection: {
+                type: "semantic_vad",
+                eagerness: "medium",
+                createResponse: true,
+                interruptResponse: true
+              }
+            },
+            output: { voice: REALTIME_VOICE }
+          }
         }
-      }
-    });
-    wire(s);
-    await s.connect({ apiKey: mint.token, model: mint.sessionConfig.model });
+      });
+      wire(s);
+      await s.connect({ apiKey: mint.token, model: mint.sessionConfig.model });
+    }
     session = s;
     resetRealtimeCost(Date.now());
     const injectSilent = (text2) => {

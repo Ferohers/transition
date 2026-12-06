@@ -138600,12 +138600,62 @@ function AdvanceScreen() {
   const publisherCheckIncomplete = st.skillUpdateCheck?.skills?.some((skill) => skill.status === "checkFailed");
   const skillCheckDate = st.skillUpdateCheck && new Date(st.skillUpdateCheck.checkedAtMs).toLocaleString();
   const refreshing = st.loading || st.checkingSkillUpdates;
-  const mcpIds = reactExports.useMemo(() => {
-    return filterAdvanceItems(officeMcpRows(st.mcpBuiltins, st.config?.mcpDefaults), q, (m) => [m.id, m.name, m.desc]);
-  }, [st.mcpBuiltins, st.config?.mcpDefaults, q]);
+  const [globalOpenCodeMcps, setGlobalOpenCodeMcps] = reactExports.useState([]);
   const [mcpEvidence, setMcpEvidence] = reactExports.useState(null);
   const [evidenceRefresh, refreshEvidence] = reactExports.useReducer((value) => value + 1, 0);
   const evidenceAgentId = view2 === "config" ? configAgent?.id : null;
+  reactExports.useEffect(() => {
+    if (view2 !== "config") return;
+    let open = true;
+    fetch("/api/v1/opencode/overview", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (open && d?.ok && Array.isArray(d.mcps)) {
+          setGlobalOpenCodeMcps(d.mcps.filter((m) => m && !m.disabled && m.name));
+        }
+      })
+      .catch(() => {});
+    return () => { open = false; };
+  }, [view2, evidenceRefresh]);
+  const mcpIds = reactExports.useMemo(() => {
+    const base = officeMcpRows(st.mcpBuiltins, st.config?.mcpDefaults);
+    const isOcAgent = !configAgent || providerOf(configAgent) === "opencode";
+    const globalMap = new Map(isOcAgent ? globalOpenCodeMcps.map((gm) => [gm.name, gm]) : []);
+    const seen = new Set();
+    const merged = base.map((m) => {
+      seen.add(m.id);
+      const gm = globalMap.get(m.id);
+      return gm ? { ...m, globalEnabled: true, desc: m.desc || gm.target || "Enabled globally in OpenCode config" } : m;
+    });
+    for (const [name, gm] of globalMap.entries()) {
+      if (!seen.has(name)) {
+        merged.unshift({
+          id: name,
+          name,
+          desc: gm.target || "Enabled globally in Settings → OpenCode",
+          transport: gm.type === "remote" ? "http" : "stdio",
+          defaultOn: true,
+          globalEnabled: true
+        });
+      }
+    }
+    const browserDisabled = Boolean(
+      configAgent && (
+        (Array.isArray(st.config?.agentBrowserOff) && st.config.agentBrowserOff.includes(configAgent.id)) ||
+        st.config?.agentBrowser?.[configAgent.id] === false
+      )
+    );
+    merged.unshift({
+      id: "managed-browser",
+      name: "managed-browser",
+      desc: "Built-in headless Chromium ($MD_BROWSER_CLI browse) available to all agents",
+      version: "built-in",
+      defaultOn: !browserDisabled,
+      builtInLocked: true,
+      builtInOn: !browserDisabled
+    });
+    return filterAdvanceItems(merged, q, (m) => [m.id, m.name, m.desc]);
+  }, [st.mcpBuiltins, st.config?.mcpDefaults, st.config?.agentBrowserOff, st.config?.agentBrowser, configAgent, globalOpenCodeMcps, q]);
   reactExports.useEffect(() => {
     if (!evidenceAgentId) return;
     let open = true;
@@ -138853,22 +138903,26 @@ function AdvanceScreen() {
           }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: mcpIds.map((m) => {
             const eff = mcpEffectiveEnabled(m.id, m.defaultOn, st.config?.mcpDefaults, st.config?.agentMcp?.[configAgent.id]);
-            const showEvidence = eff.on && configAgent.id !== "god" && !configAgent.isGod;
+            const isGodAgent = configAgent.isGod || configAgent.id === "god";
+            const isLocked = Boolean(m.builtInLocked || m.globalEnabled);
+            const effectiveOn = m.builtInLocked ? Boolean(m.builtInOn) : m.globalEnabled ? true : (!isGodAgent && eff.on);
+            const showEvidence = !m.builtInLocked && effectiveOn && !isGodAgent;
             const evidence = mcpEvidence?.agentId === configAgent.id ? mcpEvidence.data : null;
             const badge = mcpEvidenceBadge(evidence, m.id);
-            return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: "8px 10px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", display: "flex", alignItems: "center", gap: 10 }, children: [
+            const sourceLabel = m.builtInLocked ? "built-in" : m.globalEnabled ? "global" : eff.source;
+            return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: "8px 10px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", opacity: isLocked ? 0.78 : 1, display: "flex", alignItems: "center", gap: 10 }, title: m.globalEnabled ? "Managed globally in Settings → OpenCode" : m.builtInLocked ? "Built-in managed Chromium browser" : void 0, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minWidth: 0 }, children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6 }, children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, fontWeight: 600, color: "var(--cth-ink-900)" }, children: m.name }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: eff.source === "agent" ? "accent" : "outline", children: eff.source }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: eff.source === "agent" && !isLocked ? "accent" : "outline", children: sourceLabel }),
                   /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "muted", children: m.version || (m.transport === "http" ? "Hosted · version not reported" : "Version not reported") }),
                   showEvidence && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: badge.tone, children: badge.text })
                 ] }),
                 m.desc && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11.5, color: "var(--cth-ink-500)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: m.desc })
               ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, {
-                on: !configAgent.isGod && configAgent.id !== "god" && eff.on,
-                disabled: configAgent.isGod || configAgent.id === "god",
+                on: effectiveOn,
+                disabled: isGodAgent || isLocked,
                 label: `Toggle ${m.name}`,
                 onChange: (next) => void runToastAction(() => store.updateAgentSetting({ kind: "mcp", agentId: configAgent.id, key: m.id, value: next }, `${m.name} ${next ? "enabled" : "disabled"} for ${configAgent.name || configAgent.id}`), "Updated MCP setting.")
               })

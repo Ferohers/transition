@@ -670,6 +670,10 @@ export default {
     cfg.insert("skills".to_string(), json!(skill_sources));
     if let Some(model) = model.map(str::trim).filter(|model| !model.is_empty()) {
         cfg.insert("model".to_string(), Value::String(model.to_string()));
+        // Also pin `small_model` so OpenCode does not silently fall back to its
+        // built-in free tier model (which hits "Free usage limit reached") for
+        // titles, compaction, or lightweight auxiliary calls.
+        cfg.insert("small_model".to_string(), Value::String(model.to_string()));
     }
     cfg.insert(
         "plugins".to_string(),

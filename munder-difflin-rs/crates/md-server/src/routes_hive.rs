@@ -1,5 +1,7 @@
 use crate::state::AppState;
-use crate::worker_lifecycle::{finish_worker_record, prune_exited_workers, worker_tokens_used};
+use crate::worker_lifecycle::{
+    finish_worker_record, normalize_history_worktree, prune_exited_workers, worker_tokens_used,
+};
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
@@ -842,7 +844,18 @@ async fn workers_list(State(state): State<AppState>) -> Json<Value> {
         .map(|w| {
             let pty_entry = ptys.iter().find(|p| p.id == w.pty_id);
             let idle_ms = pty_entry.map(|p| now.saturating_sub(p.last_output_at));
-            let tokens_used = worker_tokens_used(&state, &w.worker_id, &w.cwd);
+            let current_tokens = worker_tokens_used(&state, &w.worker_id, &w.cwd);
+            let tokens_used = w.peak_tokens.max(current_tokens);
+            if tokens_used > w.peak_tokens {
+                if let Some(rec) = state
+                    .workers
+                    .lock()
+                    .iter_mut()
+                    .find(|rec| rec.worker_id == w.worker_id)
+                {
+                    rec.peak_tokens = rec.peak_tokens.max(tokens_used);
+                }
+            }
             let eff_model = w
                 .model
                 .as_deref()
@@ -935,7 +948,18 @@ async fn workers_list(State(state): State<AppState>) -> Json<Value> {
 
 async fn workers_history(State(state): State<AppState>) -> Json<Vec<Value>> {
     prune_exited_workers(&state);
-    Json(state.workers_history.lock().clone())
+    let mut rows = state.workers_history.lock().clone();
+    for row in &mut rows {
+        if let Some(obj) = row.as_object_mut() {
+            let normalized =
+                normalize_history_worktree(obj.get("worktree").and_then(Value::as_str));
+            obj.insert(
+                "worktree".to_string(),
+                normalized.map_or(Value::Null, |s| Value::String(s.to_string())),
+            );
+        }
+    }
+    Json(rows)
 }
 
 async fn worker_stop(

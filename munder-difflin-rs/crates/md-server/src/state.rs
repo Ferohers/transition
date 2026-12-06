@@ -97,6 +97,7 @@ pub struct WorkerRecord {
     pub requested_by: String,
     pub clone_of: Option<String>,
     pub template_applied: bool,
+    pub peak_tokens: u64,
 }
 
 #[derive(Clone)]

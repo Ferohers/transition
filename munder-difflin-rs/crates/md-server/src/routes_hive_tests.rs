@@ -178,6 +178,75 @@ async fn opencode_temp_passes_inherited_model_to_the_interactive_cli_config() {
     std::fs::remove_dir_all(tmp).ok();
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn god_opencode_spawn_inherits_god_model_when_hive_model_omitted() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (tmp, home, state) = hive_test_state("god-model-inherit");
+    let expected = "free-mimo/mimo-v2.6-flash:free";
+    state
+        .config
+        .lock()
+        .update(serde_json::json!({
+            "godProvider": "opencode",
+            "godModel": expected,
+        }))
+        .unwrap();
+    state.hive.lock().ensure_hive().unwrap();
+
+    let fixture = tmp.join("capture-god-model.sh");
+    let proof = tmp.join("god-opencode-config.json");
+    std::fs::write(
+        &fixture,
+        format!(
+            "#!/bin/sh\nprintf '%s' \"$OPENCODE_CONFIG_CONTENT\" > '{}'\nexec sleep 30\n",
+            proof.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fixture, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    let opts = md_pty::manager::SpawnOptions {
+        id: "pty-god".to_string(),
+        command: fixture.to_string_lossy().into_owned(),
+        args: vec!["--auto".to_string()],
+        cwd: home.to_string_lossy().into_owned(),
+        cols: Some(120),
+        rows: Some(30),
+        env: std::collections::HashMap::new(),
+        provider: Some("opencode".to_string()),
+        hive: Some(serde_json::json!({
+            "agentId": "god",
+            "name": "Altan",
+            "isGod": true,
+            "provider": "opencode",
+        })),
+        resume: None,
+        shell_script: None,
+    };
+    let res = crate::routes_pty::pty_spawn_sync(&state, opts);
+    assert!(res.ok, "pty_spawn_sync should succeed: {:?}", res.error);
+
+    let actual: Value = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        loop {
+            if let Ok(raw) = std::fs::read_to_string(&proof)
+                && let Ok(config) = serde_json::from_str(&raw)
+            {
+                break config;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("god did not write its effective CLI configuration");
+    assert_eq!(actual["model"], expected);
+    assert_eq!(actual["small_model"], expected);
+    assert_eq!(state.hive.lock().registry()["agents"]["god"]["model"], expected);
+    state.pty.kill_all();
+    std::fs::remove_dir_all(tmp).ok();
+}
+
 #[test]
 fn dispatch_mcp_inventory_respects_agent_overrides_and_template_scope() {
     let (tmp, _, state) = hive_test_state("dispatch-mcp-scope");

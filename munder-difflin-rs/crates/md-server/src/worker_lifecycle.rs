@@ -125,6 +125,16 @@ fn persist_workers_history(state: &AppState, history: &[Value]) {
     }
 }
 
+pub(crate) fn normalize_history_worktree(value: Option<&str>) -> Option<&'static str> {
+    match value.map(str::trim).filter(|s| !s.is_empty()) {
+        None | Some("none") => None,
+        Some("preserved") => Some("preserved"),
+        Some("removed") => Some("removed"),
+        // Legacy records stored the raw worktree directory path instead of its final status.
+        Some(_) => Some("removed"),
+    }
+}
+
 fn worker_history_row(
     w: &WorkerRecord,
     result: &str,
@@ -132,6 +142,7 @@ fn worker_history_row(
     tokens_used: u64,
     final_response: Value,
 ) -> Value {
+    let worktree_status = normalize_history_worktree(w.worktree.as_deref());
     serde_json::json!({
         "id": format!("{}-{}", w.worker_id, ended_at),
         "workerId": w.worker_id,
@@ -147,7 +158,7 @@ fn worker_history_row(
         "tokensUsed": tokens_used,
         "tokenCap": w.token_cap,
         "result": result,
-        "worktree": w.worktree,
+        "worktree": worktree_status,
         "hasSlack": w.has_slack,
         "model": w.model,
         "effort": w.effort,
@@ -186,7 +197,9 @@ pub(crate) fn finish_worker_record(
     kill_pty: bool,
     done_body: Option<&str>,
 ) {
-    let tokens = worker_tokens_used(state, &w.worker_id, &w.cwd);
+    let tokens = w
+        .peak_tokens
+        .max(worker_tokens_used(state, &w.worker_id, &w.cwd));
     let final_resp = done_body
         .map(str::trim)
         .filter(|b| !b.is_empty())
@@ -218,12 +231,14 @@ pub(crate) fn finish_worker_record(
                     {
                         let _ = std::fs::remove_dir_all(p);
                     }
+                    w.worktree = Some("removed".to_string());
                 }
                 WorktreeFinalizeOutcome::Removed {
                     branch,
                     ahead,
                     branch_deleted,
                 } => {
+                    w.worktree = Some("removed".to_string());
                     if let Some(br) = branch
                         && !branch_deleted
                         && ahead != Some(0)
@@ -280,6 +295,8 @@ pub(crate) fn finish_worker_record(
                     ));
                 }
             }
+        } else {
+            w.worktree = Some("removed".to_string());
         }
     }
     if result == "done"
@@ -1079,6 +1096,7 @@ mod tests {
             requested_by: "god".to_string(),
             clone_of: None,
             template_applied: false,
+            peak_tokens: 0,
         });
         {
             let mut sup = state.supervisor.lock();
@@ -1214,6 +1232,70 @@ mod tests {
         assert!(state.wake_failures.lock().is_empty());
         assert!(state.waiting_spawn_notices.lock().is_empty());
         assert!(state.preserved_worktrees.lock().is_empty());
+
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn finish_worker_normalizes_worktree_status_and_preserves_peak_tokens() {
+        assert_eq!(normalize_history_worktree(None), None);
+        assert_eq!(normalize_history_worktree(Some("")), None);
+        assert_eq!(normalize_history_worktree(Some("none")), None);
+        assert_eq!(normalize_history_worktree(Some("preserved")), Some("preserved"));
+        assert_eq!(normalize_history_worktree(Some("removed")), Some("removed"));
+        assert_eq!(
+            normalize_history_worktree(Some("/home/office/HarnessAgents/worktrees/worker-foo")),
+            Some("removed")
+        );
+
+        let (tmp, home_dir, state) =
+            crate::routes_hive::tests::hive_test_state("worktree-and-peak-tokens");
+        let wt_dir = home_dir.join("worktrees/worker-peak-test");
+        std::fs::create_dir_all(&wt_dir).unwrap();
+        let now = now_ms();
+        // Simulate post-compaction drop: peak_tokens was 156_945, current ctx dropped to 36_000.
+        state.hooks.context_by_id.lock().insert(
+            "worker-peak-test".to_string(),
+            md_hive::hooks::ContextSnapshot {
+                agent_id: "worker-peak-test".to_string(),
+                tokens: 36_000,
+                limit: 200_000,
+                ts: now,
+            },
+        );
+        let rec = crate::state::WorkerRecord {
+            worker_id: "worker-peak-test".to_string(),
+            req_id: "peak-test".to_string(),
+            pty_id: "pty-worker-peak-test".to_string(),
+            name: "Peak Test".to_string(),
+            job: "Research".to_string(),
+            cwd: wt_dir.to_string_lossy().into_owned(),
+            base_branch: "main".to_string(),
+            provider: "opencode".to_string(),
+            model: Some("free-mimo/mimo-v2.6-flash:free".to_string()),
+            command: "opencode --auto".to_string(),
+            started_at: now,
+            token_cap: None,
+            has_slack: false,
+            releasing: false,
+            worktree: Some(wt_dir.to_string_lossy().into_owned()),
+            effort: None,
+            requested_by: "god".to_string(),
+            clone_of: None,
+            template_applied: false,
+            peak_tokens: 156_945,
+        };
+        finish_worker_record(&state, rec, "done", false, Some("Completed"));
+        let hist = state.workers_history.lock();
+        assert_eq!(hist.len(), 1);
+        assert_eq!(
+            hist[0]["worktree"], "removed",
+            "history worktree must be normalized enum, never raw path"
+        );
+        assert_eq!(
+            hist[0]["tokensUsed"], 156_945,
+            "history tokensUsed must retain peak_tokens across compaction"
+        );
 
         std::fs::remove_dir_all(&tmp).ok();
     }

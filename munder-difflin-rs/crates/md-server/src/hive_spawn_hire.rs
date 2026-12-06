@@ -958,6 +958,7 @@ pub fn process_spawn_requests(state: &AppState) {
                 requested_by: requester.clone(),
                 clone_of: clone_of.map(ToString::to_string),
                 template_applied,
+                peak_tokens: 0,
             });
 
             crate::hive_bootstrap::sync_fleet_json(state);

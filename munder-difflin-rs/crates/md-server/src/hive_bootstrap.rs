@@ -656,10 +656,15 @@ pub fn prepare_agent_spawn(
                         allowed_external_dirs.push(exp);
                     }
                 }
-                if !opts.env.contains_key("OPENCODE_CONFIG_CONTENT")
-                    && let Some(content) = install_opencode_config_content(
-                        &agent_dir,
-                        &hive_root,
+                let effective_oc_model = opts
+                    .hive
+                    .as_ref()
+                    .and_then(|meta| meta.get("model"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToString::to_string)
+                    .or_else(|| {
                         state
                             .hive
                             .lock()
@@ -667,7 +672,30 @@ pub fn prepare_agent_spawn(
                             .get("agents")
                             .and_then(|agents| agents.get(agent_id))
                             .and_then(|agent| agent.get("model"))
-                            .and_then(Value::as_str),
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(ToString::to_string)
+                    })
+                    .or_else(|| {
+                        is_god.then(|| {
+                            state
+                                .config
+                                .lock()
+                                .read()
+                                .extra
+                                .get("godModel")
+                                .and_then(Value::as_str)
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .map(ToString::to_string)
+                        })?
+                    });
+                if !opts.env.contains_key("OPENCODE_CONFIG_CONTENT")
+                    && let Some(content) = install_opencode_config_content(
+                        &agent_dir,
+                        &hive_root,
+                        effective_oc_model.as_deref(),
                         auto_mode,
                         &mcp_servers,
                         &allowed_external_dirs,

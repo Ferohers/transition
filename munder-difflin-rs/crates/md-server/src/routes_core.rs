@@ -396,6 +396,14 @@ async fn config_update(
             state.sync_config_runtime(&cfg);
             if god_model_or_provider_changed {
                 state.clear_quota_pause_for("god");
+                let god_model_val = cfg
+                    .extra
+                    .get("godModel")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(|s| serde_json::Value::String(s.to_string()));
+                let _ = state.hive.lock().patch_agent_field("god", "model", god_model_val);
                 if let Some(home) = state.harness_home() {
                     crate::opencode_delivery::clear_saved_opencode_sessions(
                         &home.join("hive/agents/god"),

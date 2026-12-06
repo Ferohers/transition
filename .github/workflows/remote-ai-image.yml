@@ -7,6 +7,10 @@ on:
         description: Successful image build run ID to publish as latest without rebuilding
         type: string
         required: false
+      cleanup_only:
+        description: Prune to three image versions without building or promoting
+        type: boolean
+        default: false
 
 concurrency:
   group: duman-office-image-publish
@@ -19,7 +23,7 @@ permissions:
 
 jobs:
   build:
-    if: inputs.promote_run == ''
+    if: ${{ !inputs.cleanup_only && inputs.promote_run == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -71,39 +75,9 @@ jobs:
             docker tag "$MD_IMAGE" "$image:amd64"
             docker push "$image:amd64"
           fi
-      - name: Prune old and untagged GHCR images (keep max 5)
-        if: always()
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          OWNER: ${{ github.repository_owner }}
-        run: |
-          set -eu
-          api_base="/users/${OWNER}/packages/container/duman-office/versions"
-          if ! versions=$(gh api --paginate "${api_base}?per_page=100" 2>/dev/null); then
-            api_base="/orgs/${OWNER}/packages/container/duman-office/versions"
-            versions=$(gh api --paginate "${api_base}?per_page=100")
-          fi
-          ids_to_delete=$(printf '%s' "$versions" | jq -sr '
-            add | sort_by(.created_at) | reverse
-            | {
-                untagged: [.[] | select((.metadata.container.tags // []) | length == 0) | .id],
-                tagged: [.[] | select((.metadata.container.tags // []) | length > 0)]
-              }
-            | .untagged + (
-                .tagged[5:]
-                | map(select((.metadata.container.tags // []) | any(. == "latest" or . == "amd64") | not))
-                | map(.id)
-              )
-            | unique[]
-          ')
-          for vid in $ids_to_delete; do
-            echo "Deleting GHCR version $vid"
-            gh api -X DELETE "${api_base}/${vid}" || true
-          done
 
   promote:
-    if: inputs.promote_run != ''
+    if: ${{ !inputs.cleanup_only && inputs.promote_run != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -122,3 +96,50 @@ jobs:
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker buildx imagetools create --prefer-index=false --tag "$image:latest" "$image:sha-$revision"
           printf 'Promoted tested image sha-%s to latest\n' "$revision"
+
+  prune:
+    needs: [build, promote]
+    if: ${{ !cancelled() && (inputs.cleanup_only || needs.build.result == 'success' || needs.promote.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Enforce GHCR image retention
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEEP: ${{ inputs.cleanup_only && '3' || '5' }}
+          BUILD_RUN: ${{ inputs.promote_run }}
+        run: |
+          set -euo pipefail
+          if [[ "$KEEP" == 3 && -n "$BUILD_RUN" ]]; then
+            echo '::error::Choose either cleanup_only or promote_run.'
+            exit 1
+          fi
+
+          owner_type=$(jq -er '.repository.owner.type' "$GITHUB_EVENT_PATH")
+          case "$owner_type" in
+            User) namespace=users ;;
+            Organization) namespace=orgs ;;
+            *) echo "::error::Unsupported package owner type: $owner_type"; exit 1 ;;
+          esac
+          api_base="/$namespace/$GITHUB_REPOSITORY_OWNER/packages/container/duman-office/versions"
+          versions=$(gh api --paginate --slurp "$api_base?per_page=100")
+          # Count deployed aliases within the cap, then fill with newest tagged builds.
+          plan=$(jq -c --argjson keep "$KEEP" '
+            def tags: .metadata.container.tags;
+            add
+            | sort_by([((tags | any(. == "latest" or . == "amd64"))), .created_at, .id])
+            | reverse
+            | ([.[] | select(tags | length > 0)][: $keep] | map(.id)) as $retained
+            | {retain: $retained, delete: (map(.id) - $retained)}
+          ' <<< "$versions")
+
+          status=0
+          for version_id in $(jq -r '.delete[]' <<< "$plan"); do
+            echo "Deleting GHCR version $version_id"
+            gh api -X DELETE "$api_base/$version_id" || status=1
+          done
+          if (( status != 0 )); then
+            echo '::error::Could not delete all expired GHCR versions.'
+            exit "$status"
+          fi
+          jq -r '"Retained GHCR versions: " + (.retain | join(", "))' <<< "$plan"

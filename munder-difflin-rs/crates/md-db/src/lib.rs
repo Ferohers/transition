@@ -469,6 +469,7 @@ impl PersistStore {
         self.conn.execute("DELETE FROM sent_receipts", [])?;
         self.conn.execute("DELETE FROM agent_ephemeral_state", [])?;
         self.conn.execute("DELETE FROM scheduled_occurrences", [])?;
+        self.conn.execute("DELETE FROM orders", [])?;
         Ok(())
     }
 
@@ -1267,5 +1268,19 @@ mod tests {
         assert!(again.is_none());
         assert_eq!(store.scheduled_occurrence("mission-daily-100").unwrap(), Some(("queued".into(), 5)));
         assert_eq!(store.prune_scheduled_occurrences(6).unwrap(), 1);
+    }
+
+    #[test]
+    fn clear_all_wipes_orders_table() {
+        let store = PersistStore::open_in_memory().unwrap();
+        store
+            .create_order("ord-1", "Build mockup", "human", 0, 100)
+            .unwrap();
+        assert_eq!(store.list_orders(10).unwrap().len(), 1);
+        store.clear_all().unwrap();
+        assert!(
+            store.list_orders(10).unwrap().is_empty(),
+            "clear_all must delete orders so prior-office orders do not leak after reset"
+        );
     }
 }

@@ -421,11 +421,11 @@ pub fn prepare_agent_spawn(
         let cwd_disp = expand_tilde(&opts.cwd).to_string_lossy().into_owned();
         let identity_body = if is_god {
             format!(
-                "# {name} ({agent_id})\n- Role: {role_label}\n- Working directory: {cwd_disp}\n- You are the **god / orchestrator**. Coordinate the floor, delegate execution to agents or temps, and own decomposition, sign-offs, and final QA.\n- Floor agents and temps inherit the office's managed environment (including `\"$MD_BROWSER_CLI\" browse` for headless browser/screenshot tasks when `MD_BROWSER_CLI` is set). Always check `fleet.json`, `capabilities`, or delegate via `inbox/` / `spawn-requests/` rather than refusing.\n- Monitor the team with `fleet.json` and `registry.json`; full command reference in `COMMANDS.md`.\n"
+                "# {name} ({agent_id})\n- Role: {role_label}\n- Working directory: {cwd_disp}\n- Workspace boundary: ONLY inspect and work inside `{cwd_disp}` and `$HIVE_ROOT`. Never list, search, read, or reuse files from sibling folders in `$HOME` (such as older office workspaces).\n- You are the **god / orchestrator**. Coordinate the floor, delegate execution to agents or temps, and own decomposition, sign-offs, and final QA.\n- Floor agents and temps inherit the office's managed environment (including `\"$MD_BROWSER_CLI\" browse` for headless browser/screenshot tasks when `MD_BROWSER_CLI` is set). Always check `fleet.json`, `capabilities`, or delegate via `inbox/` / `spawn-requests/` rather than refusing.\n- Monitor the team with `fleet.json` and `registry.json`; full command reference in `COMMANDS.md`.\n"
             )
         } else {
             format!(
-                "# {name} ({agent_id})\n- Role: {role_label}\n- Working directory: {cwd_disp}\n"
+                "# {name} ({agent_id})\n- Role: {role_label}\n- Working directory: {cwd_disp}\n- Workspace boundary: ONLY inspect and work inside `{cwd_disp}` and `$HIVE_ROOT`. Never list, search, read, or reuse files from sibling folders in `$HOME`.\n"
             )
         };
         let id_path = agent_dir_path.join("identity.md");

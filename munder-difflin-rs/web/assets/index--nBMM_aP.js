@@ -105510,6 +105510,7 @@ function TasksScreen() {
   const placed = places.length > 0;
   const sections = useCloudSections();
   const [officeSheet, setOfficeSheet] = reactExports.useState(null);
+  const [archivedSheet, setArchivedSheet] = reactExports.useState(null);
   const [newTaskOpen, setNewTaskOpen] = reactExports.useState(false);
   const [newTitle, setNewTitle] = reactExports.useState("");
   const [newDesc, setNewDesc] = reactExports.useState("");
@@ -105536,7 +105537,7 @@ function TasksScreen() {
   const doing = all.filter((x) => x.status === "doing").length;
   const blocked = all.filter((x) => x.status === "blocked").length;
   const loading = archivedView ? archive === null : tasks === null;
-  const onOpen = archivedView ? void 0 : (x) => x.officeId ? setOfficeSheet(x) : openTaskDetail(x.id);
+  const onOpen = archivedView ? (x) => setArchivedSheet(x) : (x) => x.officeId ? setOfficeSheet(x) : openTaskDetail(x.id);
   const newTask = () => {
     setNewTitle("");
     setNewDesc("");
@@ -105656,6 +105657,7 @@ function TasksScreen() {
       }
     ),
     officeSheet && /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeCardSheet, { task: officeSheet, ledgers, onClose: () => setOfficeSheet(null) }),
+    archivedSheet && /* @__PURE__ */ jsxRuntimeExports.jsx(TaskSheet, { task: archivedSheet, all: archive ?? [archivedSheet], onClose: () => setArchivedSheet(null), refresh: noRefresh$1, office: true }),
     newTaskOpen && /* @__PURE__ */ jsxRuntimeExports.jsx("div", {
       role: "dialog",
       "aria-modal": true,
@@ -106046,6 +106048,9 @@ function useOfficeAgentName() {
 function OrdersTraceStrip() {
   const [orders, setOrders] = reactExports.useState([]);
   const [open, setOpen] = reactExports.useState(true);
+  const [expandedId, setExpandedId] = reactExports.useState(null);
+  const openTaskDetail = useStore((s) => s.openTaskDetail);
+  const openFileInIde = useStore((s) => s.openFileInIde);
   const load = reactExports.useCallback(() => {
     fetch("/api/v1/hive/orders?limit=6", { credentials: "same-origin" })
       .then((r) => r.ok ? r.json() : null)
@@ -106098,16 +106103,56 @@ function OrdersTraceStrip() {
       }),
       open && /* @__PURE__ */ jsxRuntimeExports.jsx("div", {
         style: { display: "flex", flexDirection: "column", gap: 6, marginTop: 8 },
-        children: orders.map((ord) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", {
-          style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12, padding: "5px 8px", borderRadius: 7, background: "var(--cth-bg-50)" },
-          children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("code", { style: { fontSize: 11, color: "var(--cth-ink-600)" }, children: ord.id }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11, fontWeight: 600, padding: "1px 7px", borderRadius: 999, ...badgeStyle(ord.status) }, children: labelOf(ord.status) }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1, minWidth: 160, color: "var(--cth-ink-900)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, title: ord.prompt, children: ord.prompt }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11, color: "var(--cth-ink-500)" }, children: ord.taskCount > 0 ? `${ord.doneCount}/${ord.taskCount} tasks` : "awaiting tasks" }),
-            Array.isArray(ord.artifacts) && ord.artifacts.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11, color: "var(--cth-ink-600)" }, children: `${ord.artifacts.length} deliverable${ord.artifacts.length === 1 ? "" : "s"}` })
-          ]
-        }, ord.id))
+        children: orders.map((ord) => {
+          const isExp = expandedId === ord.id;
+          const ordTasks = Array.isArray(ord.tasks) ? ord.tasks : [];
+          const ordArts = Array.isArray(ord.artifacts) ? ord.artifacts : [];
+          return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", {
+            style: { borderRadius: 7, background: "var(--cth-bg-50)", border: isExp ? "1px solid var(--cth-ink-300)" : "1px solid transparent" },
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
+                type: "button",
+                onClick: () => setExpandedId(isExp ? null : ord.id),
+                style: { width: "100%", textAlign: "left", background: "transparent", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12, padding: "5px 8px", font: "inherit" },
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 10, color: "var(--cth-ink-500)" }, children: isExp ? "▾" : "▸" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("code", { style: { fontSize: 11, color: "var(--cth-ink-600)" }, children: ord.id }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11, fontWeight: 600, padding: "1px 7px", borderRadius: 999, ...badgeStyle(ord.status) }, children: labelOf(ord.status) }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1, minWidth: 160, color: "var(--cth-ink-900)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, title: ord.prompt, children: ord.prompt }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11, color: "var(--cth-ink-500)" }, children: ord.taskCount > 0 ? `${ord.doneCount}/${ord.taskCount} tasks` : "awaiting tasks" }),
+                  ordArts.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11, color: "var(--cth-ink-600)" }, children: `${ordArts.length} deliverable${ordArts.length === 1 ? "" : "s"}` })
+                ]
+              }),
+              isExp && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", {
+                style: { padding: "6px 10px 10px 24px", borderTop: "1px solid var(--cth-ink-200)", display: "flex", flexDirection: "column", gap: 8, fontSize: 12 },
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { whiteSpace: "pre-wrap", color: "var(--cth-ink-800)", lineHeight: 1.45 }, children: ord.prompt }),
+                  ordTasks.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", {
+                    style: { display: "flex", flexWrap: "wrap", gap: 6 },
+                    children: ordTasks.map((tk) => /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
+                      type: "button",
+                      onClick: () => openTaskDetail(tk.id),
+                      style: { display: "inline-flex", alignItems: "center", gap: 5, padding: "3px 8px", borderRadius: 6, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", color: "var(--cth-ink-900)", font: "inherit", fontSize: 11.5, cursor: "pointer" },
+                      children: [
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("code", { style: { fontSize: 10.5, color: "var(--cth-ink-600)" }, children: tk.id }),
+                        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: tk.title || tk.status })
+                      ]
+                    }, tk.id))
+                  }),
+                  ordArts.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", {
+                    style: { display: "flex", flexWrap: "wrap", gap: 6 },
+                    children: ordArts.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", {
+                      type: "button",
+                      onClick: () => void openFileInIde(p, void 0, void 0, true),
+                      style: { padding: "2px 8px", borderRadius: 6, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-50)", color: "var(--cth-accent-text)", fontFamily: "var(--cth-font-mono)", fontSize: 11, cursor: "pointer" },
+                      children: p
+                    }, p))
+                  })
+                ]
+              })
+            ]
+          }, ord.id);
+        })
       })
     ]
   });

@@ -846,15 +846,14 @@ async fn workers_list(State(state): State<AppState>) -> Json<Value> {
             let idle_ms = pty_entry.map(|p| now.saturating_sub(p.last_output_at));
             let current_tokens = worker_tokens_used(&state, &w.worker_id, &w.cwd);
             let tokens_used = w.peak_tokens.max(current_tokens);
-            if tokens_used > w.peak_tokens {
-                if let Some(rec) = state
+            if tokens_used > w.peak_tokens
+                && let Some(rec) = state
                     .workers
                     .lock()
                     .iter_mut()
                     .find(|rec| rec.worker_id == w.worker_id)
-                {
-                    rec.peak_tokens = rec.peak_tokens.max(tokens_used);
-                }
+            {
+                rec.peak_tokens = rec.peak_tokens.max(tokens_used);
             }
             let eff_model = w
                 .model

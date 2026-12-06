@@ -73,6 +73,130 @@ fn list_agent_effective_skills(hive_root: &Path, agent_id: &str, provider: &str)
     skills
 }
 
+fn builtin_mcp_names() -> Vec<String> {
+    let mut builtin_mcps: Vec<String> = crate::provider_bridges::builtin_mcp_entries()
+        .into_iter()
+        .map(|(id, _, _)| id)
+        .collect();
+    builtin_mcps.sort();
+    builtin_mcps.dedup();
+    builtin_mcps
+}
+
+fn cached_role_templates_summary() -> &'static [Value] {
+    static CACHE: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            let Some(root) = crate::routes_catalog::resources_root() else {
+                return Vec::new();
+            };
+            let tpl_dir = root.join("agent-templates");
+            let Ok(entries) = fs::read_dir(&tpl_dir) else {
+                return Vec::new();
+            };
+            let mut paths: Vec<PathBuf> = entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("json"))
+                .collect();
+            paths.sort();
+            let mut out = Vec::new();
+            for path in paths {
+                let Ok(raw) = fs::read_to_string(&path) else {
+                    continue;
+                };
+                let Ok(doc) = serde_json::from_str::<Value>(&raw) else {
+                    continue;
+                };
+                let Some(id) = doc
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .or_else(|| {
+                        path.file_stem()
+                            .and_then(|s| s.to_str())
+                            .map(|s| s.strip_suffix(".agent").unwrap_or(s))
+                    })
+                else {
+                    continue;
+                };
+                let name = doc.get("name").and_then(Value::as_str).unwrap_or(id);
+                let mut mcps: Vec<String> = doc
+                    .get("profiles")
+                    .and_then(|p| p.get("opencode"))
+                    .and_then(|o| o.get("mcpServers"))
+                    .and_then(|m| m.get("catalog"))
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(ToString::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                mcps.sort();
+                mcps.dedup();
+                let mut row = Map::new();
+                row.insert("id".to_string(), Value::String(id.to_string()));
+                row.insert("name".to_string(), Value::String(name.to_string()));
+                if !mcps.is_empty() {
+                    row.insert("mcps".to_string(), json!(mcps));
+                }
+                out.push(Value::Object(row));
+            }
+            out
+        })
+        .as_slice()
+}
+
+fn read_global_opencode_mcp_names() -> Vec<String> {
+    let xdg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+    let Some(dir) = md_providers::opencode_config::user_config_dir(
+        dirs::home_dir().as_deref(),
+        xdg.as_deref(),
+    ) else {
+        return Vec::new();
+    };
+    let mut enabled_by_name = std::collections::BTreeMap::<String, bool>::new();
+    for file in ["opencode.json", "opencode.jsonc"] {
+        let Ok(raw) = fs::read_to_string(dir.join(file)) else {
+            continue;
+        };
+        let Ok(doc) = json5::from_str::<Value>(&raw) else {
+            continue;
+        };
+        let servers = doc
+            .get("mcp")
+            .and_then(|m| m.get("servers").or(Some(m)))
+            .and_then(Value::as_object);
+        if let Some(map) = servers {
+            for (name, cfg) in map {
+                if name == "servers" || !cfg.is_object() {
+                    continue;
+                }
+                let disabled = cfg
+                    .get("disabled")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    || cfg.get("enabled").and_then(Value::as_bool) == Some(false);
+                enabled_by_name.insert(name.clone(), !disabled);
+            }
+        }
+    }
+    enabled_by_name
+        .into_iter()
+        .filter_map(|(name, enabled)| enabled.then_some(name))
+        .collect()
+}
+
+fn build_office_capabilities_summary() -> Value {
+    json!({
+        "builtinMcps": builtin_mcp_names(),
+        "globalMcps": read_global_opencode_mcp_names(),
+        "managedBrowser": true,
+        "roleTemplates": cached_role_templates_summary(),
+    })
+}
+
 pub fn sync_fleet_json(state: &AppState) {
     let Some(home) = state.harness_home() else {
         return;
@@ -266,126 +390,6 @@ pub fn sync_fleet_json(state: &AppState) {
         }
     }
 
-fn cached_role_templates_summary() -> &'static [Value] {
-    static CACHE: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
-    CACHE
-        .get_or_init(|| {
-            let Some(root) = crate::routes_catalog::resources_root() else {
-                return Vec::new();
-            };
-            let tpl_dir = root.join("agent-templates");
-            let Ok(entries) = fs::read_dir(&tpl_dir) else {
-                return Vec::new();
-            };
-            let mut paths: Vec<PathBuf> = entries
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("json"))
-                .collect();
-            paths.sort();
-            let mut out = Vec::new();
-            for path in paths {
-                let Ok(raw) = fs::read_to_string(&path) else {
-                    continue;
-                };
-                let Ok(doc) = serde_json::from_str::<Value>(&raw) else {
-                    continue;
-                };
-                let Some(id) = doc
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .or_else(|| {
-                        path.file_stem()
-                            .and_then(|s| s.to_str())
-                            .map(|s| s.strip_suffix(".agent").unwrap_or(s))
-                    })
-                else {
-                    continue;
-                };
-                let name = doc.get("name").and_then(Value::as_str).unwrap_or(id);
-                let mut mcps: Vec<String> = doc
-                    .get("profiles")
-                    .and_then(|p| p.get("opencode"))
-                    .and_then(|o| o.get("mcpServers"))
-                    .and_then(|m| m.get("catalog"))
-                    .and_then(Value::as_array)
-                    .map(|arr| {
-                        arr.iter()
-                            .filter_map(Value::as_str)
-                            .map(ToString::to_string)
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                mcps.sort();
-                mcps.dedup();
-                let mut row = Map::new();
-                row.insert("id".to_string(), Value::String(id.to_string()));
-                row.insert("name".to_string(), Value::String(name.to_string()));
-                if !mcps.is_empty() {
-                    row.insert("mcps".to_string(), json!(mcps));
-                }
-                out.push(Value::Object(row));
-            }
-            out
-        })
-        .as_slice()
-}
-
-fn read_global_opencode_mcp_names() -> Vec<String> {
-    let xdg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
-    let Some(dir) = md_providers::opencode_config::user_config_dir(
-        dirs::home_dir().as_deref(),
-        xdg.as_deref(),
-    ) else {
-        return Vec::new();
-    };
-    let mut names = Vec::new();
-    for file in ["opencode.json", "opencode.jsonc"] {
-        let Ok(raw) = fs::read_to_string(dir.join(file)) else {
-            continue;
-        };
-        let Ok(doc) = json5::from_str::<Value>(&raw) else {
-            continue;
-        };
-        let servers = doc
-            .get("mcp")
-            .and_then(|m| m.get("servers").or(Some(m)))
-            .and_then(Value::as_object);
-        if let Some(map) = servers {
-            for (name, cfg) in map {
-                if name == "servers" {
-                    continue;
-                }
-                let disabled = cfg
-                    .get("disabled")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false)
-                    || cfg.get("enabled").and_then(Value::as_bool) == Some(false);
-                if !disabled && !names.contains(name) {
-                    names.push(name.clone());
-                }
-            }
-        }
-    }
-    names.sort();
-    names
-}
-
-fn build_office_capabilities_summary() -> Value {
-    let mut builtin_mcps: Vec<String> = crate::provider_bridges::builtin_mcp_entries()
-        .into_iter()
-        .map(|(id, _, _)| id)
-        .collect();
-    builtin_mcps.sort();
-    builtin_mcps.dedup();
-    json!({
-        "builtinMcps": builtin_mcps,
-        "globalMcps": read_global_opencode_mcp_names(),
-        "managedBrowser": true,
-        "roleTemplates": cached_role_templates_summary(),
-    })
-}
-
     let doc = json!({
         "ts": now_ms,
         "godId": god_id,
@@ -541,8 +545,17 @@ pub fn prepare_agent_spawn(
         };
         let cwd_disp = expand_tilde(&opts.cwd).to_string_lossy().into_owned();
         let identity_body = if is_god {
+            let builtin_list = builtin_mcp_names().join(", ");
+            let global_list = {
+                let g = read_global_opencode_mcp_names();
+                if g.is_empty() {
+                    "none".to_string()
+                } else {
+                    g.join(", ")
+                }
+            };
             format!(
-                "# {name} ({agent_id})\n- Role: {role_label}\n- Working directory: {cwd_disp}\n- Workspace boundary: ONLY inspect and work inside `{cwd_disp}` and `$HIVE_ROOT`. Never list, search, read, or reuse files from sibling folders in `$HOME` (such as older office workspaces).\n- You are the **god / orchestrator**. Coordinate the floor, delegate execution to agents or temps, and own decomposition, sign-offs, and final QA.\n- Floor agents and temps inherit the office's managed environment (including `\"$MD_BROWSER_CLI\" browse` for headless browser/screenshot tasks when `MD_BROWSER_CLI` is set). Read `fleet.json`'s `officeCapabilities` (`builtinMcps` like `canva`/`figma`, `globalMcps`, `roleTemplates`, `managedBrowser`) immediately — NEVER spawn an exploratory temp just to find out what MCPs or tools exist; hire or spawn directly with the matching `agentFile` (e.g. `brand-and-graphic-designer`).\n- Monitor the team with `fleet.json` and `registry.json`; full command reference in `COMMANDS.md`.\n"
+                "# {name} ({agent_id})\n- Role: {role_label}\n- Working directory: {cwd_disp}\n- Workspace boundary: ONLY inspect and work inside `{cwd_disp}` and `$HIVE_ROOT`. Never list, search, read, or reuse files from sibling folders in `$HOME` (such as older office workspaces).\n- You are the **god / orchestrator**. Coordinate the floor, delegate execution to agents or temps, and own decomposition, sign-offs, and final QA.\n- Office capabilities (ready to delegate immediately): Built-in MCPs: `{builtin_list}` | Global OpenCode MCPs: `{global_list}` | Managed browser: `\"$MD_BROWSER_CLI\" browse`. See `fleet.json` `officeCapabilities.roleTemplates` for exact `agentFile` IDs (e.g. `brand-and-graphic-designer` comes pre-wired with Canva & Figma). NEVER spawn an exploratory temp just to probe whether these capabilities exist — hire or spawn directly with the matching `agentFile`.\n- Monitor the team with `fleet.json` and `registry.json`; full command reference in `COMMANDS.md`.\n"
             )
         } else {
             format!(

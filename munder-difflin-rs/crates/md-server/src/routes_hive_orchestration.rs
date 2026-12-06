@@ -1,4 +1,4 @@
-//! Atomic server-validated multi-agent orchestration endpoints, durable Order Trace,
+//! Atomic server-validated multi-agent orchestration endpoints,
 //! zero-token DAG auto-dispatch, deliverable verification gates, and the `md-hive` CLI.
 
 use crate::error::ApiError;
@@ -6,12 +6,11 @@ use crate::routes_hive::{dispatch_mcp_ids, now_ms, preserved_unmerged_keys, send
 use crate::state::AppState;
 use axum::{
     Json, Router,
-    extract::{Path, Query, State},
+    extract::State,
     http::{HeaderMap, StatusCode},
-    routing::{get, post},
+    routing::post,
 };
 use md_core::repo_fs::is_safe_id;
-use md_db::OrderRecord;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::path::{Path as FsPath, PathBuf};
@@ -102,8 +101,6 @@ struct DispatchReq {
     #[serde(default)]
     body: String,
     #[serde(default)]
-    order_id: Option<String>,
-    #[serde(default)]
     cwd: Option<String>,
     #[serde(default)]
     depends_on: Vec<String>,
@@ -158,26 +155,6 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         .find(|t| t.get("id").and_then(Value::as_str) == Some(task_id.as_str()))
         .cloned();
 
-    let resolved_order_id = req
-        .order_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string)
-        .or_else(|| {
-            state
-                .db
-                .lock()
-                .list_orders(5)
-                .ok()
-                .and_then(|orders| {
-                    orders
-                        .into_iter()
-                        .find(|o| matches!(o.status.as_str(), "open" | "in_progress" | "waiting_human"))
-                        .map(|o| o.id)
-                })
-        });
-
     let mut candidate = existing
         .clone()
         .unwrap_or_else(|| json!({ "id": task_id, "humanQA": [] }));
@@ -185,9 +162,6 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         obj.insert("title".to_string(), Value::String(title.clone()));
         obj.insert("assignee".to_string(), Value::String(to.clone()));
         obj.insert("status".to_string(), Value::String("doing".to_string()));
-        if let Some(ref oid) = resolved_order_id {
-            obj.insert("orderId".to_string(), Value::String(oid.clone()));
-        }
         if let Some(cwd) = req.cwd.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             obj.insert("cwd".to_string(), Value::String(cwd.to_string()));
         }
@@ -211,43 +185,6 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
             "dag_cycle",
             format!("Circular dependency detected involving task `{task_id}`."),
         ));
-    }
-
-    if let Some(ref oid) = resolved_order_id
-        && let Ok(Some(order)) = state.db.lock().get_order(oid)
-    {
-        if order.status == "budget_paused" {
-            return Err(ApiError::conflict(
-                "order_budget_exceeded",
-                format!("Order `{oid}` is budget_paused."),
-            ));
-        }
-        if order.token_cap > 0 {
-            let mut order_agents: std::collections::HashSet<String> = all_tasks
-                .iter()
-                .filter(|t| t.get("orderId").and_then(Value::as_str) == Some(oid.as_str()))
-                .filter_map(|t| t.get("assignee").and_then(Value::as_str).map(ToString::to_string))
-                .collect();
-            order_agents.insert(to.clone());
-            let contexts = state.hooks.context_by_id.lock();
-            let total_tokens: u64 = order_agents
-                .iter()
-                .filter_map(|aid| contexts.get(aid).map(|c| c.tokens))
-                .sum();
-            if total_tokens >= order.token_cap as u64 {
-                let _ = state
-                    .db
-                    .lock()
-                    .update_order_status(oid, "budget_paused", now_ms() as i64);
-                return Err(ApiError::conflict(
-                    "order_budget_exceeded",
-                    format!(
-                        "Order `{oid}` reached its token cap ({total_tokens} / {} tokens).",
-                        order.token_cap
-                    ),
-                ));
-            }
-        }
     }
 
     let mut deferred_reason: Option<String> = None;
@@ -280,14 +217,6 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         state.hive.lock().patch_task(&task_id, &patch)?;
     } else {
         state.hive.lock().add_task(candidate.clone())?;
-    }
-
-    let order_id = candidate
-        .get("orderId")
-        .and_then(Value::as_str)
-        .map(ToString::to_string);
-    if let Some(ref oid) = order_id {
-        let _ = state.db.lock().update_order_status(oid, "in_progress", now_ms() as i64);
     }
 
     if deferred_reason.is_none() {
@@ -325,7 +254,6 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
     Ok(Json(json!({
         "ok": true,
         "taskId": task_id,
-        "orderId": order_id,
         "deferred": deferred_reason.is_some(),
         "deferredReason": deferred_reason,
         "task": candidate,
@@ -431,12 +359,6 @@ fn ask_sync(state: &AppState, caller: &str, req: AskReq) -> Result<Json<Value>, 
         .supervisor
         .lock()
         .note_waiting_human(caller, &question, now_ms());
-    if let Some(oid) = existing.get("orderId").and_then(Value::as_str) {
-        let _ = state
-            .db
-            .lock()
-            .update_order_status(oid, "waiting_human", now_ms() as i64);
-    }
     state.fleet_sync.notify_dirty(state, true);
     crate::blockers::dispatch_ask_me_webhook(state);
 
@@ -598,17 +520,6 @@ fn complete_sync(state: &AppState, caller: &str, req: CompleteReq) -> Result<Jso
         }
     }
 
-    // Update durable order status if all tasks for this order are done.
-    if let Some(oid) = existing.get("orderId").and_then(Value::as_str) {
-        let all_for_order_done = updated_tasks
-            .iter()
-            .filter(|t| t.get("orderId").and_then(Value::as_str) == Some(oid))
-            .all(|t| t.get("status").and_then(Value::as_str) == Some("done"));
-        if all_for_order_done {
-            let _ = state.db.lock().update_order_status(oid, "done", now_ms() as i64);
-        }
-    }
-
     if caller != "god" {
         let mut body = if summary.is_empty() {
             format!("Task `{task_id}` completed.")
@@ -686,176 +597,12 @@ async fn post_inbox_drain(
     .map_err(|e| ApiError::internal("join_error", e.to_string()))?
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CreateOrderReq {
-    prompt: String,
-    #[serde(default)]
-    source: Option<String>,
-    #[serde(default)]
-    token_cap: Option<i64>,
-    #[serde(default)]
-    deliver_to_god: bool,
-}
-
-#[derive(Debug, Deserialize)]
-struct ListOrdersQuery {
-    limit: Option<usize>,
-}
-
-fn build_order_trace(order: &OrderRecord, all_tasks: &[Value]) -> Value {
-    let tasks: Vec<&Value> = all_tasks
-        .iter()
-        .filter(|t| t.get("orderId").and_then(Value::as_str) == Some(order.id.as_str()))
-        .collect();
-    let done_count = tasks
-        .iter()
-        .filter(|t| t.get("status").and_then(Value::as_str) == Some("done"))
-        .count();
-    let blocked_count = tasks
-        .iter()
-        .filter(|t| t.get("status").and_then(Value::as_str) == Some("blocked"))
-        .count();
-    let open_qa_count: usize = tasks.iter().map(|t| md_hive::dag::open_human_qa_count(t)).sum();
-    let mut artifacts = Vec::new();
-    for t in &tasks {
-        for art in md_hive::dag::extract_string_list(t, &["artifacts"]) {
-            if !artifacts.contains(&art) {
-                artifacts.push(art);
-            }
-        }
-    }
-    let derived_status = if !tasks.is_empty() && done_count == tasks.len() {
-        "done"
-    } else if open_qa_count > 0 || blocked_count > 0 {
-        "waiting_human"
-    } else if !tasks.is_empty() {
-        "in_progress"
-    } else {
-        order.status.as_str()
-    };
-    json!({
-        "id": order.id,
-        "prompt": order.prompt,
-        "source": order.source,
-        "status": derived_status,
-        "tokenCap": order.token_cap,
-        "createdAt": order.created_at,
-        "updatedAt": order.updated_at,
-        "taskCount": tasks.len(),
-        "doneCount": done_count,
-        "openHumanQa": open_qa_count,
-        "artifacts": artifacts,
-        "tasks": tasks,
-    })
-}
-
-async fn list_orders(
-    State(state): State<AppState>,
-    Query(q): Query<ListOrdersQuery>,
-) -> Result<Json<Value>, ApiError> {
-    tokio::task::spawn_blocking(move || {
-        state.sync_hive_home();
-        let orders = state
-            .db
-            .lock()
-            .list_orders(q.limit.unwrap_or(25))
-            .map_err(|e| ApiError::internal("db_error", e.to_string()))?;
-        let tasks = state
-            .hive
-            .lock()
-            .tasks()
-            .get("tasks")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let traces: Vec<Value> = orders.iter().map(|o| build_order_trace(o, &tasks)).collect();
-        Ok(Json(json!({ "ok": true, "orders": traces })))
-    })
-    .await
-    .map_err(|e| ApiError::internal("join_error", e.to_string()))?
-}
-
-async fn get_order(
-    Path(id): Path<String>,
-    State(state): State<AppState>,
-) -> Result<Json<Value>, ApiError> {
-    tokio::task::spawn_blocking(move || {
-        state.sync_hive_home();
-        let Some(order) = state
-            .db
-            .lock()
-            .get_order(&id)
-            .map_err(|e| ApiError::internal("db_error", e.to_string()))?
-        else {
-            return Err(ApiError {
-                status: StatusCode::NOT_FOUND,
-                code: "order_not_found",
-                message: format!("Order `{id}` not found."),
-                detail: None,
-            });
-        };
-        let tasks = state
-            .hive
-            .lock()
-            .tasks()
-            .get("tasks")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        Ok(Json(json!({
-            "ok": true,
-            "order": build_order_trace(&order, &tasks),
-        })))
-    })
-    .await
-    .map_err(|e| ApiError::internal("join_error", e.to_string()))?
-}
-
-async fn create_order(
-    State(state): State<AppState>,
-    Json(req): Json<CreateOrderReq>,
-) -> Result<Json<Value>, ApiError> {
-    let prompt = req.prompt.trim().to_string();
-    if prompt.is_empty() {
-        return Err(ApiError::bad_request("empty_prompt", "Order prompt is required."));
-    }
-    tokio::task::spawn_blocking(move || {
-        let id = format!("ord-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
-        let source = req.source.unwrap_or_else(|| "human".to_string());
-        let cap = req.token_cap.unwrap_or(0).max(0);
-        let order = state
-            .db
-            .lock()
-            .create_order(&id, &prompt, &source, cap, now_ms() as i64)
-            .map_err(|e| ApiError::internal("db_error", e.to_string()))?;
-        if req.deliver_to_god {
-            let _ = send_hive_message(
-                &state,
-                json!({
-                    "to": "god",
-                    "act": "request",
-                    "work": id,
-                    "subject": format!("[Order {id}]"),
-                    "body": format!("{prompt}\n\n(Track all tasks under `--order {id}` using `md-hive dispatch`.)"),
-                }),
-                &source,
-            );
-        }
-        Ok(Json(json!({ "ok": true, "order": order })))
-    })
-    .await
-    .map_err(|e| ApiError::internal("join_error", e.to_string()))?
-}
-
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/hive/dispatch", post(post_dispatch))
         .route("/api/v1/hive/ask", post(post_ask))
         .route("/api/v1/hive/complete", post(post_complete))
         .route("/api/v1/hive/inbox/drain", post(post_inbox_drain))
-        .route("/api/v1/hive/orders", get(list_orders).post(create_order))
-        .route("/api/v1/hive/orders/{id}", get(get_order))
 }
 
 fn cli_broker_token() -> Option<String> {
@@ -980,22 +727,13 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
                 .send()
                 .await?
         }
-        "orders" => {
-            let url = if let Some(id) = rest.first().filter(|s| !s.starts_with('-')) {
-                format!("{base}/api/v1/hive/orders/{id}")
-            } else {
-                format!("{base}/api/v1/hive/orders")
-            };
-            send_json(reqwest::Method::GET, url, None).send().await?
-        }
         _ => {
             println!(
-                "Usage: md-hive <dispatch|ask|complete|inbox|orders> [options]\n\
-                 - dispatch --to <agent> --title <text> [--task <id>] [--order <ord>] [--cwd <dir>] [--depends-on <id>] [--requires-mcp <id>] [--artifact <path>] [--body <text>]\n\
+                "Usage: md-hive <dispatch|ask|complete|inbox> [options]\n\
+                 - dispatch --to <agent> --title <text> [--task <id>] [--cwd <dir>] [--depends-on <id>] [--requires-mcp <id>] [--artifact <path>] [--body <text>]\n\
                  - ask      --task <id> --question <text> [--option \"Label:detail\"]\n\
                  - complete --task <id> --summary <text> [--artifact <path>]\n\
-                 - inbox    [--ack]\n\
-                 - orders   [order-id]"
+                 - inbox    [--ack]"
             );
             return Ok(());
         }
@@ -1045,27 +783,7 @@ mod tests {
         let coder_tok = state.broker.lock().grant_capability("coder", vec![], true);
         let app = router().with_state(state.clone());
 
-        // 1. Create durable order
-        let ord_res = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/api/v1/hive/orders")
-                    .header("content-type", "application/json")
-                    .body(Body::from(r#"{"prompt":"Build demo report"}"#))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(ord_res.status(), StatusCode::OK);
-        let ord_body: Value = serde_json::from_slice(
-            &axum::body::to_bytes(ord_res.into_body(), 16384).await.unwrap(),
-        )
-        .unwrap();
-        let order_id = ord_body["order"]["id"].as_str().unwrap().to_string();
-
-        // 2. God dispatches T-1 to coder (with expectedArtifact) and T-2 to qa depending on T-1
+        // 1. God dispatches T-1 to coder (with expectedArtifact) and T-2 to qa depending on T-1
         let d1 = app
             .clone()
             .oneshot(
@@ -1079,7 +797,6 @@ mod tests {
                             "taskId": "T-1",
                             "to": "coder",
                             "title": "Write report",
-                            "orderId": order_id,
                             "expectedArtifacts": ["hive/projects/demo/report.md"]
                         })
                         .to_string(),
@@ -1103,7 +820,6 @@ mod tests {
                             "taskId": "T-2",
                             "to": "qa",
                             "title": "Review report",
-                            "orderId": order_id,
                             "dependsOn": ["T-1"]
                         })
                         .to_string(),
@@ -1185,30 +901,6 @@ mod tests {
         assert!(
             !state.hive.lock().inbox("qa").is_empty(),
             "zero-token DAG auto-dispatch must deliver handoff mail to qa"
-        );
-
-        // 6. Order Trace reports 1/2 done + verified artifact
-        let trace_res = app
-            .oneshot(
-                Request::builder()
-                    .method("GET")
-                    .uri(format!("/api/v1/hive/orders/{order_id}"))
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(trace_res.status(), StatusCode::OK);
-        let trace_body: Value = serde_json::from_slice(
-            &axum::body::to_bytes(trace_res.into_body(), 16384).await.unwrap(),
-        )
-        .unwrap();
-        assert_eq!(trace_body["order"]["doneCount"], 1);
-        assert_eq!(trace_body["order"]["taskCount"], 2);
-        assert_eq!(trace_body["order"]["status"], "in_progress");
-        assert_eq!(
-            trace_body["order"]["artifacts"][0],
-            "hive/projects/demo/report.md"
         );
 
         let _ = std::fs::remove_dir_all(&root);

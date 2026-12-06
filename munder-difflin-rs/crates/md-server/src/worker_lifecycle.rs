@@ -372,8 +372,7 @@ pub(crate) fn finish_worker_record(
             Some(Value::String(result.to_string())),
         );
         // Settle any open `doing` task cards assigned to this temp so they don't stay
-        // stuck in `doing` or block the parent order from completing.
-        let mut touched_orders: std::collections::HashSet<String> = std::collections::HashSet::new();
+        // stuck in `doing`.
         let current_tasks = hive
             .tasks()
             .get("tasks")
@@ -408,28 +407,7 @@ pub(crate) fn finish_worker_record(
                     Value::String(format!("Temp worker {} ended ({result})", w.worker_id)),
                 );
             }
-            if hive.patch_task(tid, &patch).unwrap_or(false)
-                && let Some(oid) = t.get("orderId").and_then(Value::as_str)
-            {
-                touched_orders.insert(oid.to_string());
-            }
-        }
-        if result == "done" && !touched_orders.is_empty() {
-            let refreshed = hive
-                .tasks()
-                .get("tasks")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
-            for oid in touched_orders {
-                let all_done = refreshed
-                    .iter()
-                    .filter(|t| t.get("orderId").and_then(Value::as_str) == Some(oid.as_str()))
-                    .all(|t| t.get("status").and_then(Value::as_str) == Some("done"));
-                if all_done {
-                    let _ = state.db.lock().update_order_status(&oid, "done", now as i64);
-                }
-            }
+            let _ = hive.patch_task(tid, &patch);
         }
         hive.append_log(&serde_json::json!({
             "kind": "archive",

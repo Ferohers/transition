@@ -968,22 +968,11 @@ pub fn process_spawn_requests(state: &AppState) {
             let full_objective = format!("{clone_line}{memory_ctx_line}{objective}{browser_guidance}");
 
             let mut temp_msg_id: Option<String> = None;
-            let active_order_id = state
-                .db
-                .lock()
-                .list_orders(5)
-                .ok()
-                .and_then(|orders| {
-                    orders
-                        .into_iter()
-                        .find(|o| matches!(o.status.as_str(), "open" | "in_progress" | "waiting_human"))
-                        .map(|o| o.id)
-                });
             {
                 let mut hive = state.hive.lock();
                 let _ = hive.register_worker(&worker_id, entry);
                 // Auto-create a `doing` task card for temps spawned without an explicit taskId
-                // so Orders trace tracks them and skill discovery `check_assignment` succeeds.
+                // so the Tasks board tracks them and skill discovery `check_assignment` succeeds.
                 // If an open task already targets this worker (with or without the `worker-` prefix),
                 // reuse and normalize it instead of creating a duplicate card.
                 if linked_task_id.is_none() {
@@ -1014,7 +1003,7 @@ pub fn process_spawn_requests(state: &AppState) {
                         );
                         let _ = hive.patch_task(&tid, &patch);
                     } else if let Ok(auto_tid) = hive.next_task_id() {
-                        let mut card = serde_json::json!({
+                        let card = serde_json::json!({
                             "id": auto_tid,
                             "title": name,
                             "assignee": worker_id,
@@ -1022,11 +1011,6 @@ pub fn process_spawn_requests(state: &AppState) {
                             "cwd": cwd_path.to_string_lossy().into_owned(),
                             "humanQA": [],
                         });
-                        if let Some(ref oid) = active_order_id
-                            && let Some(obj) = card.as_object_mut()
-                        {
-                            obj.insert("orderId".to_string(), Value::String(oid.clone()));
-                        }
                         let _ = hive.add_task(card);
                     }
                 }

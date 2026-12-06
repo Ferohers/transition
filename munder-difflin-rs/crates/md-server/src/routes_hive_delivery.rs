@@ -984,28 +984,6 @@ async fn enqueue_agent_message(
     };
     let priority = if urgent { Some(0) } else { None };
     let now = now_ms() as i64;
-    let trimmed = req.text.trim();
-    let order_id = if id == "god"
-        && matches!(kind, QueueItemKind::Human)
-        && !trimmed.starts_with('/')
-    {
-        let oid = format!("ord-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
-        let default_cap = state
-            .config
-            .lock()
-            .read()
-            .extra
-            .get("defaultOrderTokenCap")
-            .and_then(Value::as_i64)
-            .unwrap_or(0);
-        let _ = state.db.lock().create_order(&oid, trimmed, source, default_cap, now);
-        Some(oid)
-    } else {
-        None
-    };
-    let meta_json = order_id
-        .as_ref()
-        .map(|oid| serde_json::json!({ "orderId": oid }));
     match state.delivery.enqueue_and_notify(
         &state,
         EnqueueRequest {
@@ -1017,13 +995,13 @@ async fn enqueue_agent_message(
             provider_hint: None,
             precondition: None,
             dedupe_key: req.dedupe_key,
-            meta_json,
+            meta_json: None,
             now_ms: now,
         },
     ) {
         Ok(item) => (
             StatusCode::ACCEPTED,
-            Json(serde_json::json!({ "ok": true, "item": item, "orderId": order_id })),
+            Json(serde_json::json!({ "ok": true, "item": item })),
         )
             .into_response(),
         Err(e) => (

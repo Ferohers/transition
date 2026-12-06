@@ -89,13 +89,46 @@ pub(crate) fn clear_floor_runtime(state: &AppState) {
     }
 }
 
+fn clear_office_workspace_state(home: &std::path::Path) {
+    // Wipe old roster, memory palace, temp worktrees, and hive tasks/memory/prompts/agents
+    // so a reset workspace starts completely clean, while preserving user project folders
+    // under `hive/projects` as well as OpenCode config, browser-runtime, model-catalog, and backups.
+    for file in ["roster.json", "palace.lock"] {
+        let _ = std::fs::remove_file(home.join(file));
+    }
+    for dir in ["roster-backups", "palace", "worktrees"] {
+        let _ = std::fs::remove_dir_all(home.join(dir));
+    }
+    let hive_dir = home.join("hive");
+    if let Ok(entries) = std::fs::read_dir(&hive_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            if name.to_string_lossy() == "projects" {
+                continue;
+            }
+            let path = entry.path();
+            if path.is_dir() {
+                let _ = std::fs::remove_dir_all(&path);
+            } else {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+}
+
 async fn reset_all(State(state): State<AppState>) -> Json<serde_json::Value> {
     let _maintenance = state.maintenance.write().await;
     let data_dir = state.data_dir.clone();
+    let prev_home = state.harness_home();
 
     // Kill every live PTY (including `pty-god`) first so post-reset onboarding
     // does not see stale PTYs and skip spawning the new god agent.
     state.pty.kill_all();
+
+    // Wipe old tasks, memory, inbox/outbox prompts, palace, and roster inside the active workspace.
+    if let Some(ref home) = prev_home {
+        clear_office_workspace_state(home);
+    }
 
     // Wipe config/state files in the data dir before re-creating `ConfigStore`
     // while preserving the encryption master key and SQLite database files.

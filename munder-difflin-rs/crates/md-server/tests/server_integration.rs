@@ -3047,6 +3047,20 @@ async fn reset_all_kills_ptys_and_clears_state() {
         .hire_runner_ready
         .store(true, std::sync::atomic::Ordering::Relaxed);
 
+    // Seed old tasks, orders, agent memory, palace, and preserved browser-runtime/model-catalog.
+    let _ = state.db.lock().create_order("ord-stale", "Old prompt", "human", 0, 100);
+    let _ = std::fs::create_dir_all(home_dir.join("hive/agents/god/inbox"));
+    let _ = std::fs::write(home_dir.join("hive/agents/god/memory.md"), "stale memory");
+    let _ = std::fs::write(home_dir.join("hive/tasks.json"), r#"{"tasks":[{"id":"OLD-1"}]}"#);
+    let _ = std::fs::create_dir_all(home_dir.join("palace"));
+    let _ = std::fs::write(home_dir.join("palace/chroma.sqlite3"), "stale palace");
+    let _ = std::fs::create_dir_all(home_dir.join("hive/projects/brandkit"));
+    let _ = std::fs::write(home_dir.join("hive/projects/brandkit/logo.svg"), "<svg/>");
+    let _ = std::fs::create_dir_all(dir.join("browser-runtime"));
+    let _ = std::fs::write(dir.join("browser-runtime/keep.txt"), "ok");
+    let _ = std::fs::create_dir_all(dir.join("model-catalog"));
+    let _ = std::fs::write(dir.join("model-catalog/keep.txt"), "ok");
+
     let spawn_res = app
         .clone()
         .oneshot(
@@ -3112,6 +3126,14 @@ async fn reset_all_kills_ptys_and_clears_state() {
     .unwrap();
     assert_eq!(cfg_after["onboardingComplete"], false);
     assert!(cfg_after["harnessHome"].is_null());
+    assert!(state.db.lock().list_orders(10).unwrap().is_empty(), "orders must be cleared on reset");
+    assert!(!home_dir.join("roster.json").exists(), "old roster.json must be wiped on reset");
+    assert!(!home_dir.join("hive/tasks.json").exists(), "old tasks.json must be wiped on reset");
+    assert!(!home_dir.join("hive/agents/god/memory.md").exists(), "old agent memory must be wiped on reset");
+    assert!(!home_dir.join("palace").exists(), "old palace must be wiped on reset");
+    assert!(home_dir.join("hive/projects/brandkit/logo.svg").exists(), "user project files stay intact");
+    assert!(dir.join("browser-runtime/keep.txt").exists(), "browser-runtime stays intact");
+    assert!(dir.join("model-catalog/keep.txt").exists(), "model-catalog stays intact");
 
     let roster_after_res = app
         .clone()

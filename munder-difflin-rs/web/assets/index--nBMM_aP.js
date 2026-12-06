@@ -107146,6 +107146,15 @@ function AgentThread({ agent }) {
         const toName = toCross ? toCross.agentId === "god" ? t2("pro.inbox.office.orchestrator") : toCross.agentId : nameFor(m.to) ?? m.to;
         const isHuman = isPersonAddress(m.from);
         const subject = ownSubject(m.subject, m.body);
+        const displaySubject = (() => {
+          if (!subject) return subject;
+          const match = subject.match(/^\[([A-Z][A-Z0-9]+-\d+)\]\s*/);
+          if (!match) return subject;
+          const task = byId.get(match[1]);
+          const owner = task?.assignee ? agentById(task.assignee) : null;
+          const label = owner?.name || (!isPersonAddress(m.to) ? toName : null);
+          return label && !subject.startsWith(label) ? `${label} ${subject}` : subject;
+        })();
         const body2 = /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { dir: "auto", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ClampedMarkdown, { source: m.body, expanded: expanded.has(m.id), onToggle: () => toggleExpanded(m.id) }) }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(Refs, { text: `${m.subject} ${m.body}`, byId, knownIds })
@@ -107175,7 +107184,7 @@ function AgentThread({ agent }) {
                   toName
                 ] })
               ] }),
-              subject && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontWeight: 600 }, children: subject }),
+              displaySubject && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontWeight: 600 }, children: displaySubject }),
               body2,
               /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { marginTop: 4, fontSize: 10.5, color: "var(--cth-ink-500)", fontFamily: "var(--cth-font-mono)" }, children: when })
             ] })

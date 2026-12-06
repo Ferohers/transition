@@ -109,12 +109,15 @@ pub fn build_flow_health_snapshot_for(
     let mut blocked_count = 0usize;
     let mut open_human_qa = 0usize;
     for t in &tasks {
-        match t.get("status").and_then(Value::as_str) {
+        let status = t.get("status").and_then(Value::as_str);
+        match status {
             Some("doing") => doing_count += 1,
             Some("blocked") => blocked_count += 1,
             _ => {}
         }
-        if let Some(qa) = t.get("humanQA").and_then(Value::as_array) {
+        if !matches!(status, Some("done" | "cancelled" | "canceled" | "archived"))
+            && let Some(qa) = t.get("humanQA").and_then(Value::as_array)
+        {
             open_human_qa += qa
                 .iter()
                 .filter(|q| q.get("a").is_none() && q.get("dismissedAt").is_none())

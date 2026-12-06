@@ -245,9 +245,12 @@ impl HiveManager {
             if is_temp || is_god {
                 continue;
             }
-            if obj.get("archived").and_then(|v| v.as_bool()) != Some(true) {
+            if obj.get("archived").and_then(|v| v.as_bool()) != Some(true)
+                || obj.get("status").and_then(|v| v.as_str()) == Some("working")
+            {
                 obj.insert("archived".to_string(), Value::Bool(true));
                 obj.insert("stopped".to_string(), Value::Bool(true));
+                obj.insert("status".to_string(), Value::String("idle".to_string()));
                 changed = true;
             }
         }
@@ -1162,6 +1165,32 @@ mod tests {
         assert!(!pending.join("orphan-reply.json").exists());
         assert!(!pending.join("abandoned-job").exists());
         assert!(outbox.join(".sent/stray-orphan-reply.json").is_file());
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn sync_roster_clears_working_status_when_archiving_removed_agent() {
+        let dir = std::env::temp_dir().join(format!("md-hive-arch-{}", uuid::Uuid::new_v4()));
+        let mut mgr = HiveManager::new(Some(dir.clone()));
+        mgr.ensure_hive().unwrap();
+
+        let initial = vec![
+            serde_json::json!({ "id": "god", "name": "Altan", "isGod": true, "status": "working" }),
+            serde_json::json!({ "id": "phyllis", "name": "Phyllis", "status": "working" }),
+        ];
+        mgr.sync_roster(&initial, &[]).unwrap();
+        assert_eq!(mgr.registry()["agents"]["phyllis"]["status"], "working");
+
+        // Remove Phyllis from active roster -> must mark archived, stopped, AND clear working status.
+        let without_phyllis = vec![
+            serde_json::json!({ "id": "god", "name": "Altan", "isGod": true, "status": "working" }),
+        ];
+        mgr.sync_roster(&without_phyllis, &[]).unwrap();
+        let reg = mgr.registry();
+        assert_eq!(reg["agents"]["phyllis"]["archived"], true);
+        assert_eq!(reg["agents"]["phyllis"]["stopped"], true);
+        assert_eq!(reg["agents"]["phyllis"]["status"], "idle");
 
         fs::remove_dir_all(&dir).ok();
     }

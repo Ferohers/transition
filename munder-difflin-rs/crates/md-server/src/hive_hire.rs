@@ -485,7 +485,7 @@ pub fn process_hire_requests(state: &AppState) {
 
     fill_hire_model_default(state, &mut card);
     let agent_card_val = Value::Object(card.clone());
-    {
+    let roster_count = {
         let mut store = state.roster.lock();
         let mut snap = store.read(Some(&home)).unwrap_or(md_hive::roster::RosterSnapshot {
             version: 1,
@@ -505,7 +505,13 @@ pub fn process_hire_requests(state: &AppState) {
             .hive
             .lock()
             .sync_roster(&snap.agents, &snap.archived);
-    }
+        snap.entry_count()
+    };
+    state.fleet_sync.notify_dirty(state, false);
+    state.emit(
+        "roster:updated",
+        serde_json::json!({ "count": roster_count, "agentId": agent_id }),
+    );
 
     let pty_started = wake_agent_pty(state, &agent_id, &card);
     file_hire_result(

@@ -49,6 +49,12 @@ pub(crate) struct Blocker {
 fn from_questions(tasks: &[Value]) -> Vec<Blocker> {
     let mut out = Vec::new();
     for t in tasks {
+        if matches!(
+            t.get("status").and_then(Value::as_str),
+            Some("done" | "cancelled" | "canceled" | "archived")
+        ) {
+            continue;
+        }
         let tid = t.get("id").and_then(Value::as_str).unwrap_or("");
         let title = t.get("title").and_then(Value::as_str).unwrap_or(tid);
         let assignee = t.get("assignee").and_then(Value::as_str);
@@ -827,5 +833,36 @@ mod tests {
         // 5. Replaying answer on already-answered question -> 409 Conflict
         assert_eq!(app.oneshot(mk_req("secret-tok")).await.unwrap().status(), StatusCode::CONFLICT);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn done_or_cancelled_tasks_do_not_surface_open_human_qa_blockers() {
+        let tasks = vec![
+            json!({
+                "id": "HAR-1",
+                "title": "Brand kit",
+                "status": "done",
+                "assignee": "god",
+                "humanQA": [{ "from": "god", "q": "Drop brand kit?" }]
+            }),
+            json!({
+                "id": "HAR-2",
+                "title": "Cancelled item",
+                "status": "cancelled",
+                "assignee": "god",
+                "humanQA": [{ "from": "god", "q": "Still needed?" }]
+            }),
+            json!({
+                "id": "HAR-3",
+                "title": "Active question",
+                "status": "blocked",
+                "assignee": "phyllis",
+                "humanQA": [{ "from": "phyllis", "q": "Which colour?" }]
+            }),
+        ];
+        let blockers = from_questions(&tasks);
+        assert_eq!(blockers.len(), 1);
+        assert_eq!(blockers[0].id, "qa:HAR-3:0");
+        assert_eq!(blockers[0].task_id.as_deref(), Some("HAR-3"));
     }
 }

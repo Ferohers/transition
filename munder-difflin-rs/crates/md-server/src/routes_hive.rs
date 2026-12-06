@@ -926,12 +926,36 @@ async fn workers_list(State(state): State<AppState>) -> Json<Value> {
                     .iter()
                     .any(|p| p.get("workerId").and_then(|v| v.as_str()) == Some(aid.as_str()))
             {
+                let cwd = info.get("cwd").and_then(|v| v.as_str()).unwrap_or("");
+                let base_branch = info
+                    .get("baseBranch")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or("main");
+                let preserved_at = info
+                    .get("preservedAt")
+                    .and_then(|v| v.as_u64())
+                    .or_else(|| info.get("startedAt").and_then(|v| v.as_u64()))
+                    .or_else(|| {
+                        std::fs::metadata(cwd)
+                            .ok()
+                            .and_then(|m| m.modified().ok())
+                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map(|d| d.as_millis() as u64)
+                    })
+                    .unwrap_or(now);
                 preserved.push(serde_json::json!({
                     "workerId": aid,
                     "name": info.get("name").and_then(|v| v.as_str()).unwrap_or(aid),
                     "job": info.get("role").and_then(|v| v.as_str()).unwrap_or(""),
-                    "cwd": info.get("cwd").and_then(|v| v.as_str()).unwrap_or(""),
+                    "cwd": cwd,
+                    "wtPath": cwd,
+                    "origCwd": cwd,
+                    "baseBranch": base_branch,
+                    "branch": info.get("branch").and_then(|v| v.as_str()).unwrap_or(aid),
+                    "preservedAt": preserved_at,
                     "provider": info.get("provider").and_then(|v| v.as_str()).unwrap_or("unknown"),
+                    "model": info.get("model").and_then(|v| v.as_str()).unwrap_or(""),
                     "status": info.get("status").and_then(|v| v.as_str()).unwrap_or("sleeping"),
                 }));
             }

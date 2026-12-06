@@ -697,6 +697,14 @@ async fn post_recover_agent(
         }));
     }
 
+    if let Some(ref m) = new_model {
+        for w in state.workers.lock().iter_mut() {
+            if w.worker_id == agent_id {
+                w.model = Some(m.clone());
+            }
+        }
+    }
+
     if let Some(ref h) = home {
         let mut store = state.roster.lock();
         if let Some(mut snap) = store.read(Some(h)) {
@@ -719,6 +727,31 @@ async fn post_recover_agent(
         }
     }
 
+    // If the model was switched while a live PTY is still running the old model,
+    // restart the PTY so the CLI actually relaunches with the new `-m <model>`.
+    if new_model.is_some() {
+        let pty_id = format!("pty-{agent_id}");
+        if state.pty.info(&pty_id).is_some() {
+            state.delivery.native.remove(&pty_id);
+            let _ = state.pty.kill(&pty_id);
+            state.pty.forget_pty(&pty_id);
+            state.submitter.forget_pty(&pty_id);
+            let reg_entry = state
+                .hive
+                .lock()
+                .registry()
+                .get("agents")
+                .and_then(|a| a.get(&agent_id))
+                .and_then(Value::as_object)
+                .cloned();
+            if let Some(info) = reg_entry {
+                let _ = crate::routes_hive_delivery::wake_agent_pty(&state, &agent_id, &info);
+            }
+        }
+    }
+
+    crate::hive_bootstrap::sync_fleet_json(&state);
+    state.fleet_sync.notify_dirty(&state, true);
     emit_flow_health(&state);
     state.delivery.notify(&state, &agent_id);
     Json(json!({

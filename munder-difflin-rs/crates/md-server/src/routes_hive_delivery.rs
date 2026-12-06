@@ -429,7 +429,46 @@ pub(crate) fn wake_agent_pty_with(
         .and_then(|v| v.as_str())
         .unwrap_or("opencode")
         .to_string();
-    let model = info.get("model").and_then(|v| v.as_str());
+    let is_god = info
+        .get("isGod")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+        || agent_id == "god";
+    let is_temp = info
+        .get("isTemp")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+        || agent_id.starts_with("worker-");
+    let explicit_model = info
+        .get("model")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    let effective_model = explicit_model.or_else(|| {
+        let cfg = state.config.lock().read();
+        let god_provider = cfg
+            .extra
+            .get("godProvider")
+            .and_then(|v| v.as_str())
+            .unwrap_or("opencode");
+        if is_god {
+            (provider == god_provider)
+                .then(|| {
+                    cfg.extra
+                        .get("godModel")
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(ToString::to_string)
+                })
+                .flatten()
+        } else {
+            crate::worker_lifecycle::default_worker_model(&cfg, provider == god_provider)
+                .map(ToString::to_string)
+        }
+    });
+    let model = effective_model.as_deref();
     let name = info
         .get("name")
         .and_then(|v| v.as_str())
@@ -455,11 +494,6 @@ pub(crate) fn wake_agent_pty_with(
         resume: Some(false),
         hive: model.map(|model| serde_json::json!({ "model": model })),
     };
-    let is_god = info
-        .get("isGod")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
-        || agent_id == "god";
     let Ok(seed) = crate::hive_bootstrap::prepare_agent_spawn(
         state,
         &mut spawn_opts,
@@ -475,17 +509,74 @@ pub(crate) fn wake_agent_pty_with(
     if !res.ok {
         return false;
     }
+    let spawned_now = now_ms();
+    state.clear_quota_pause_for(agent_id);
     state
         .supervisor
         .lock()
-        .note_spawn(agent_id, Some(&provider), now_ms());
+        .note_spawn(agent_id, Some(&provider), spawned_now);
+    if is_temp {
+        let preserved = state.preserved_worktrees.lock().remove(agent_id);
+        let mut workers = state.workers.lock();
+        if let Some(existing) = workers.iter_mut().find(|w| w.worker_id == agent_id) {
+            existing.pty_id = pty_id.clone();
+            existing.provider = provider.clone();
+            existing.model = effective_model.clone();
+            existing.command = cmd_str.clone();
+            existing.releasing = false;
+        } else {
+            let base_branch = preserved
+                .as_ref()
+                .map(|p| p.base_branch.clone())
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| {
+                    info.get("baseBranch")
+                        .and_then(|v| v.as_str())
+                        .map(ToString::to_string)
+                })
+                .unwrap_or_else(|| "main".to_string());
+            let worktree = preserved
+                .as_ref()
+                .map(|p| p.wt_path.clone())
+                .or_else(|| {
+                    cwd.contains("/worktrees/").then(|| cwd.clone())
+                });
+            workers.push(crate::state::WorkerRecord {
+                worker_id: agent_id.to_string(),
+                req_id: format!("wake-{agent_id}"),
+                pty_id: pty_id.clone(),
+                name: name.clone(),
+                job: role.unwrap_or("temp").to_string(),
+                cwd: cwd.clone(),
+                base_branch,
+                provider: provider.clone(),
+                model: effective_model.clone(),
+                command: cmd_str.clone(),
+                started_at: spawned_now,
+                token_cap: None,
+                has_slack: false,
+                releasing: false,
+                worktree,
+                effort: None,
+                requested_by: "wake".to_string(),
+                clone_of: preserved.and_then(|p| p.clone_of),
+                template_applied: false,
+                peak_tokens: 0,
+            });
+        }
+    }
     crate::routes_diagnostics::emit_flow_health(state);
     {
         let mut hive = state.hive.lock();
         let _ = hive.patch_agent_field(agent_id, "sleeping", Some(Value::Bool(false)));
         let _ = hive.patch_agent_field(agent_id, "stopped", Some(Value::Bool(false)));
+        if let Some(ref m) = effective_model {
+            let _ = hive.patch_agent_field(agent_id, "model", Some(Value::String(m.clone())));
+        }
     }
     state.ended_agents.lock().remove(agent_id);
+    crate::hive_bootstrap::sync_fleet_json(state);
+    state.fleet_sync.notify_dirty(state, true);
     state.emit(
         "hive:agentSpawned",
         serde_json::json!({

@@ -66,6 +66,18 @@ pub(crate) fn builtin_mcp_entries() -> Vec<(String, Option<String>, bool)> {
     out
 }
 
+/// Returns `(id, is_remote_oauth, required_env_vars)` for every built-in MCP catalog entry.
+pub(crate) fn builtin_mcp_auth_specs() -> Vec<(String, bool, &'static [&'static str])> {
+    let mut out = Vec::with_capacity(BUILTIN_MCP_CATALOG.len() + BUILTIN_REMOTE_MCP_CATALOG.len());
+    for &(id, _, _, req_env, _) in BUILTIN_MCP_CATALOG {
+        out.push((id.to_string(), false, req_env));
+    }
+    for &(id, _, _) in BUILTIN_REMOTE_MCP_CATALOG {
+        out.push((id.to_string(), true, &[][..]));
+    }
+    out
+}
+
 pub(crate) fn builtin_mcp_version(id: &str) -> Option<&'static str> {
     let (_, command, args, _, _) = BUILTIN_MCP_CATALOG.iter().find(|entry| entry.0 == id)?;
     if *command == "docker" {

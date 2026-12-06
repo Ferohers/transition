@@ -188,10 +188,81 @@ fn read_global_opencode_mcp_names() -> Vec<String> {
         .collect()
 }
 
+fn read_authenticated_opencode_mcp_names() -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    let data_dir = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|h| h.join(".local/share")));
+    let Some(path) = data_dir.map(|d| d.join("opencode/mcp-auth.json")) else {
+        return out;
+    };
+    let Ok(raw) = fs::read_to_string(path) else {
+        return out;
+    };
+    let Ok(doc) = serde_json::from_str::<Value>(&raw) else {
+        return out;
+    };
+    let Some(map) = doc.as_object() else {
+        return out;
+    };
+    for (name, val) in map {
+        let Some(obj) = val.as_object() else {
+            continue;
+        };
+        let has_tokens = obj
+            .get("tokens")
+            .and_then(Value::as_object)
+            .is_some_and(|t| !t.is_empty())
+            || obj
+                .get("accessToken")
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.trim().is_empty())
+            || obj
+                .get("access_token")
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.trim().is_empty());
+        if has_tokens {
+            out.insert(name.clone());
+        }
+    }
+    out
+}
+
+fn classify_office_mcps() -> (Vec<String>, Vec<String>, Vec<String>) {
+    let global = read_global_opencode_mcp_names();
+    let authed = read_authenticated_opencode_mcp_names();
+    let mut ready = global.clone();
+    let mut needs_auth = Vec::new();
+    for (id, is_remote, req_env) in crate::provider_bridges::builtin_mcp_auth_specs() {
+        let is_ready = if is_remote {
+            authed.contains(&id) || global.contains(&id)
+        } else if !req_env.is_empty() {
+            req_env
+                .iter()
+                .all(|k| std::env::var(k).ok().is_some_and(|v| !v.trim().is_empty()))
+        } else {
+            true
+        };
+        if is_ready {
+            ready.push(id);
+        } else {
+            needs_auth.push(id);
+        }
+    }
+    ready.sort();
+    ready.dedup();
+    needs_auth.sort();
+    needs_auth.dedup();
+    (ready, needs_auth, global)
+}
+
 fn build_office_capabilities_summary() -> Value {
+    let (ready, needs_auth, global) = classify_office_mcps();
     json!({
+        "readyMcps": ready,
+        "catalogNeedsAuthMcps": needs_auth,
         "builtinMcps": builtin_mcp_names(),
-        "globalMcps": read_global_opencode_mcp_names(),
+        "globalMcps": global,
         "managedBrowser": true,
         "roleTemplates": cached_role_templates_summary(),
     })
@@ -545,17 +616,19 @@ pub fn prepare_agent_spawn(
         };
         let cwd_disp = expand_tilde(&opts.cwd).to_string_lossy().into_owned();
         let identity_body = if is_god {
-            let builtin_list = builtin_mcp_names().join(", ");
-            let global_list = {
-                let g = read_global_opencode_mcp_names();
-                if g.is_empty() {
+            let (ready, needs_auth, global) = classify_office_mcps();
+            let fmt_list = |xs: &[String]| {
+                if xs.is_empty() {
                     "none".to_string()
                 } else {
-                    g.join(", ")
+                    xs.join(", ")
                 }
             };
+            let ready_list = fmt_list(&ready);
+            let global_list = fmt_list(&global);
+            let needs_auth_list = fmt_list(&needs_auth);
             format!(
-                "# {name} ({agent_id})\n- Role: {role_label}\n- Working directory: {cwd_disp}\n- Workspace boundary: ONLY inspect and work inside `{cwd_disp}` and `$HIVE_ROOT`. Never list, search, read, or reuse files from sibling folders in `$HOME` (such as older office workspaces).\n- You are the **god / orchestrator**. Coordinate the floor, delegate execution to agents or temps, and own decomposition, sign-offs, and final QA.\n- Office capabilities (ready to delegate immediately): Built-in MCPs: `{builtin_list}` | Global OpenCode MCPs: `{global_list}` | Managed browser: `\"$MD_BROWSER_CLI\" browse`. See `fleet.json` `officeCapabilities.roleTemplates` for exact `agentFile` IDs (e.g. `brand-and-graphic-designer` comes pre-wired with Canva & Figma). NEVER spawn an exploratory temp just to probe whether these capabilities exist — hire or spawn directly with the matching `agentFile`.\n- Monitor the team with `fleet.json` and `registry.json`; full command reference in `COMMANDS.md`.\n"
+                "# {name} ({agent_id})\n- Role: {role_label}\n- Working directory: {cwd_disp}\n- Workspace boundary: ONLY inspect and work inside `{cwd_disp}` and `$HIVE_ROOT`. Never list, search, read, or reuse files from sibling folders in `$HOME` (such as older office workspaces).\n- You are the **god / orchestrator**. Coordinate the floor, delegate execution to agents or temps, and own decomposition, sign-offs, and final QA.\n- Office capabilities: Ready now (no extra auth needed): `{ready_list}` | Global OpenCode MCPs: `{global_list}` | Managed browser: `\"$MD_BROWSER_CLI\" browse` | Available in catalog (requires user OAuth/API key — do NOT assume connected unless listed in Ready now): `{needs_auth_list}`. See `fleet.json` `officeCapabilities.roleTemplates` for `agentFile` IDs. NEVER spawn an exploratory temp just to probe whether capabilities exist; only require a catalog MCP in a brief if the user asked for it or it is in Ready now.\n- Monitor the team with `fleet.json` and `registry.json`; full command reference in `COMMANDS.md`.\n"
             )
         } else {
             format!(
@@ -1216,6 +1289,19 @@ mod tests {
         let raw = std::fs::read_to_string(home.join("hive/fleet.json")).unwrap();
         let doc: serde_json::Value = serde_json::from_str(&raw).unwrap();
         let caps = &doc["officeCapabilities"];
+        let ready = caps["readyMcps"].as_array().expect("readyMcps array");
+        assert!(
+            ready.iter().any(|v| v.as_str() == Some("fetch")),
+            "readyMcps must include no-auth local MCPs like fetch"
+        );
+        let needs_auth = caps["catalogNeedsAuthMcps"]
+            .as_array()
+            .expect("catalogNeedsAuthMcps array");
+        assert!(
+            needs_auth.iter().any(|v| v.as_str() == Some("figma"))
+                || ready.iter().any(|v| v.as_str() == Some("figma")),
+            "figma must be classified in either catalogNeedsAuthMcps or readyMcps"
+        );
         let builtins = caps["builtinMcps"].as_array().expect("builtinMcps array");
         assert!(
             builtins.iter().any(|v| v.as_str() == Some("canva")),

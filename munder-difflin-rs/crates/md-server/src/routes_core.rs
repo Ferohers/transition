@@ -442,8 +442,9 @@ async fn config_update(
                         &home.join("hive/agents/god"),
                     );
                 }
+                crate::hive_bootstrap::sync_fleet_json(&state);
             }
-            state.fleet_sync.notify_dirty(&state, false);
+            state.fleet_sync.notify_dirty(&state, god_model_or_provider_changed);
             let cfg = with_merged_context_trigger(cfg);
             if let Ok(val) = serde_json::to_value(&cfg) {
                 state.emit("config:changed", val);
@@ -824,11 +825,35 @@ async fn roster_agent_patch(
         hive.set_home(home.clone());
         if clear_model || (provider_changed && !patch_obj.contains_key("model")) {
             let _ = hive.patch_agent_field(&id, "model", None);
+            for w in state.workers.lock().iter_mut() {
+                if w.worker_id == id {
+                    w.model = None;
+                }
+            }
+        } else if let Some(new_model) = updated_agent
+            .get("model")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let _ = hive.patch_agent_field(
+                &id,
+                "model",
+                Some(serde_json::Value::String(new_model.to_string())),
+            );
+            for w in state.workers.lock().iter_mut() {
+                if w.worker_id == id {
+                    w.model = Some(new_model.to_string());
+                }
+            }
         }
         let _ = hive.sync_roster(&snap.agents, &snap.archived);
     }
     if write_res.ok {
-        state.fleet_sync.notify_dirty(&state, false);
+        if model_or_provider_changed {
+            crate::hive_bootstrap::sync_fleet_json(&state);
+        }
+        state.fleet_sync.notify_dirty(&state, model_or_provider_changed);
         state.emit(
             "roster:updated",
             serde_json::json!({ "count": snap.entry_count(), "agentId": id }),

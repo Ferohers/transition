@@ -142,7 +142,7 @@ fn from_agents(states: &[md_hive::supervisor::AgentRuntimeState]) -> Vec<Blocker
 
 pub(crate) fn collect(state: &AppState) -> (Vec<Blocker>, usize) {
     state.sync_hive_home();
-    let (tasks, agent_ids) = {
+    let (tasks, agent_ids, reg_agents) = {
         let mut hive = state.hive.lock();
         let tasks = hive
             .tasks()
@@ -150,16 +150,17 @@ pub(crate) fn collect(state: &AppState) -> (Vec<Blocker>, usize) {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
-        let mut ids: Vec<String> = hive
+        let reg_agents = hive
             .registry()
             .get("agents")
             .and_then(Value::as_object)
-            .map(|a| a.keys().cloned().collect())
+            .cloned()
             .unwrap_or_default();
+        let mut ids: Vec<String> = reg_agents.keys().cloned().collect();
         if !ids.iter().any(|i| i == "god") {
             ids.push("god".into());
         }
-        (tasks, ids)
+        (tasks, ids, reg_agents)
     };
     let mut out = from_questions(&tasks);
     {
@@ -180,7 +181,55 @@ pub(crate) fn collect(state: &AppState) -> (Vec<Blocker>, usize) {
             }
         }
     }
-    let states = state.supervisor.lock().agent_states();
+    let ended_ids: HashSet<String> = state.ended_agents.lock().keys().cloned().collect();
+    let live_worker_ids: HashSet<String> = state
+        .workers
+        .lock()
+        .iter()
+        .map(|w| w.worker_id.clone())
+        .collect();
+    let live_pty_ids: HashSet<String> = state.pty.list().into_iter().map(|p| p.id).collect();
+    let states: Vec<md_hive::supervisor::AgentRuntimeState> = state
+        .supervisor
+        .lock()
+        .agent_states()
+        .into_iter()
+        .filter(|s| {
+            if ended_ids.contains(&s.agent_id) {
+                return false;
+            }
+            let info = reg_agents.get(&s.agent_id).and_then(Value::as_object);
+            let archived = info
+                .and_then(|o| o.get("archived"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let stopped = info
+                .and_then(|o| o.get("stopped"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if archived || stopped {
+                return false;
+            }
+            let is_temp = info
+                .and_then(|o| o.get("isTemp"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+                || s.agent_id.starts_with("worker-");
+            if is_temp
+                && matches!(
+                    s.fsm,
+                    AgentFsmState::QuotaPaused | AgentFsmState::BreakerHalted
+                )
+            {
+                let has_live_pty = live_pty_ids.contains(&format!("pty-{}", s.agent_id));
+                let is_live_worker = live_worker_ids.contains(&s.agent_id);
+                if !has_live_pty && !is_live_worker {
+                    return false;
+                }
+            }
+            true
+        })
+        .collect();
     out.extend(from_agents(&states));
     let blocked: HashSet<&str> = out.iter().filter_map(|b| b.agent_id.as_deref()).collect();
     let independent = states
@@ -864,5 +913,67 @@ mod tests {
         assert_eq!(blockers.len(), 1);
         assert_eq!(blockers[0].id, "qa:HAR-3:0");
         assert_eq!(blockers[0].task_id.as_deref(), Some("HAR-3"));
+    }
+
+    #[test]
+    fn inactive_preserved_temp_does_not_emit_ghost_quota_blocker() {
+        let (tmp, _home, state) =
+            crate::routes_hive::tests::hive_test_state("inactive-temp-quota-blocker");
+        state.hive.lock().ensure_hive().unwrap();
+        let mut entry = serde_json::Map::new();
+        entry.insert("id".into(), json!("worker-stale-research"));
+        entry.insert("name".into(), json!("Stale research temp"));
+        entry.insert("isTemp".into(), json!(true));
+        entry.insert("status".into(), json!("idle"));
+        state
+            .hive
+            .lock()
+            .register_worker("worker-stale-research", entry)
+            .unwrap();
+        // Mark worker-stale-research as QuotaPaused in supervisor, with NO live PTY and NO state.workers entry.
+        state.supervisor.lock().note_quota_exhausted(
+            "worker-stale-research",
+            "Free usage limit reached",
+            None,
+            now_ms(),
+        );
+        let (blockers, _) = collect(&state);
+        assert!(
+            !blockers
+                .iter()
+                .any(|b| b.id == "quota:worker-stale-research"),
+            "inactive/preserved temp without a live PTY or worker record must not emit a ghost quota blocker"
+        );
+        // Once registered as a live worker, the quota blocker SHOULD surface.
+        state.workers.lock().push(crate::state::WorkerRecord {
+            worker_id: "worker-stale-research".into(),
+            req_id: "req-1".into(),
+            pty_id: "pty-worker-stale-research".into(),
+            name: "Stale research temp".into(),
+            job: "temp".into(),
+            cwd: tmp.to_string_lossy().into_owned(),
+            base_branch: "main".into(),
+            provider: "opencode".into(),
+            model: None,
+            command: "opencode --auto".into(),
+            started_at: now_ms(),
+            token_cap: None,
+            has_slack: false,
+            releasing: false,
+            worktree: None,
+            effort: None,
+            requested_by: "god".into(),
+            clone_of: None,
+            template_applied: false,
+            peak_tokens: 0,
+        });
+        let (blockers_live, _) = collect(&state);
+        assert!(
+            blockers_live
+                .iter()
+                .any(|b| b.id == "quota:worker-stale-research"),
+            "active temp with QuotaPaused must surface its quota blocker"
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

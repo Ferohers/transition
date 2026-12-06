@@ -120,6 +120,7 @@ fn cached_role_templates_summary() -> &'static [Value] {
                     continue;
                 };
                 let name = doc.get("name").and_then(Value::as_str).unwrap_or(id);
+                let description = doc.get("description").and_then(Value::as_str).unwrap_or("");
                 let mut mcps: Vec<String> = doc
                     .get("profiles")
                     .and_then(|p| p.get("opencode"))
@@ -135,11 +136,32 @@ fn cached_role_templates_summary() -> &'static [Value] {
                     .unwrap_or_default();
                 mcps.sort();
                 mcps.dedup();
+                let mut skills: Vec<String> = doc
+                    .get("profiles")
+                    .and_then(|p| p.get("opencode"))
+                    .and_then(|o| o.get("skills"))
+                    .and_then(|s| s.get("catalog"))
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(ToString::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                skills.sort();
+                skills.dedup();
                 let mut row = Map::new();
                 row.insert("id".to_string(), Value::String(id.to_string()));
                 row.insert("name".to_string(), Value::String(name.to_string()));
+                if !description.is_empty() {
+                    row.insert("description".to_string(), Value::String(description.to_string()));
+                }
                 if !mcps.is_empty() {
                     row.insert("mcps".to_string(), json!(mcps));
+                }
+                if !skills.is_empty() {
+                    row.insert("skills".to_string(), json!(skills));
                 }
                 out.push(Value::Object(row));
             }
@@ -188,7 +210,7 @@ fn read_global_opencode_mcp_names() -> Vec<String> {
         .collect()
 }
 
-fn read_authenticated_opencode_mcp_names() -> std::collections::HashSet<String> {
+pub(crate) fn read_authenticated_opencode_mcp_names() -> std::collections::HashSet<String> {
     let mut out = std::collections::HashSet::new();
     let data_dir = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
@@ -632,7 +654,7 @@ pub fn prepare_agent_spawn(
             let global_list = fmt_list(&global);
             let needs_auth_list = fmt_list(&needs_auth);
             format!(
-                "# {name} ({agent_id})\n- Role: {role_label}\n- Working directory: {cwd_disp}\n- Workspace boundary: ONLY inspect and work inside `{cwd_disp}` and `$HIVE_ROOT`. Never list, search, read, or reuse files from sibling folders in `$HOME` (such as older office workspaces).\n- You are the **god / orchestrator**. Coordinate the floor, delegate execution to agents or temps, and own decomposition, sign-offs, and final QA.\n- Office capabilities: Ready now (no extra auth needed): `{ready_list}` | Global OpenCode MCPs: `{global_list}` | Managed browser: `\"$MD_BROWSER_CLI\" browse` | Available in catalog (requires user OAuth/API key — do NOT assume connected unless listed in Ready now): `{needs_auth_list}`. See `fleet.json` `officeCapabilities.roleTemplates` for `agentFile` IDs. NEVER spawn an exploratory temp just to probe whether capabilities exist; only require a catalog MCP in a brief if the user asked for it or it is in Ready now.\n- Monitor the team with `fleet.json` and `registry.json`; full command reference in `COMMANDS.md`.\n"
+                "# {name} ({agent_id})\n- Role: {role_label}\n- Working directory: {cwd_disp}\n- Workspace boundary: ONLY inspect and work inside `{cwd_disp}` and `$HIVE_ROOT`. Never list, search, read, or reuse files from sibling folders in `$HOME` (such as older office workspaces).\n- You are the **god / orchestrator**. Coordinate the floor, delegate execution to agents or temps, and own decomposition, sign-offs, and final QA.\n- Office capabilities: Ready now (no extra auth needed): `{ready_list}` | Global OpenCode MCPs: `{global_list}` | Managed browser: `\"$MD_BROWSER_CLI\" browse` | Available in catalog (requires user OAuth/API key — do NOT assume connected unless listed in Ready now): `{needs_auth_list}`. See `fleet.json` `officeCapabilities.roleTemplates` (each entry lists `id`, `description`, `skills`, and `mcps`). Always pick the closest `agentFile` from `roleTemplates` when spawning a temp (e.g. `research-analyst`, `brand-and-graphic-designer`) so it inherits the right domain skills. NEVER spawn an exploratory temp just to probe whether capabilities exist; only require a catalog MCP in a brief if the user asked for it or it is in Ready now. Never hand-edit `tasks.json` directly — pass `taskId` in `spawn-requests/*.json` or let `spawn-requests` auto-create `HAR-N` cards.\n- Monitor the team with `fleet.json` and `registry.json`; full command reference in `COMMANDS.md`.\n"
             )
         } else {
             format!(
@@ -1324,6 +1346,14 @@ mod tests {
         let designer_mcps = designer["mcps"].as_array().expect("designer mcps array");
         assert!(designer_mcps.iter().any(|m| m.as_str() == Some("canva")));
         assert!(designer_mcps.iter().any(|m| m.as_str() == Some("figma")));
+        let designer_skills = designer["skills"].as_array().expect("designer skills array");
+        assert!(designer_skills.iter().any(|s| s.as_str() == Some("hallmark")));
+        assert!(
+            designer["description"]
+                .as_str()
+                .is_some_and(|d| !d.trim().is_empty()),
+            "roleTemplates must include 1-line description"
+        );
         std::fs::remove_dir_all(&tmp).ok();
     }
 }

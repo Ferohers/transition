@@ -2904,7 +2904,7 @@ async fn projects_worktrees_and_asked_compact_work() {
     .unwrap();
     routes_hive::process_hire_requests(&state);
     assert!(hr_dir.join(".inflight-add-designer.json").is_file());
-    assert!(md_git::is_repo_sync(&home_dir.join("hive/projects/designer")));
+    assert!(md_git::is_repo_sync(&home_dir.join("hive/projects/agents/designer")));
     let mut saw_hire_ev = false;
     while let Ok(ev) = hire_rx.try_recv() {
         if ev.channel == "hire:request" && ev.payload["agentId"] == "designer" {

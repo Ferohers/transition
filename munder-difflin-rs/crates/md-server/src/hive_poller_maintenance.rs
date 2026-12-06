@@ -738,6 +738,71 @@ pub(crate) fn run_idle_sleep_tick(state: &AppState) {
     }
 }
 
+/// Soft wrap-up nudge for long-running temps (default 15 min, configurable via
+/// `config.tempWrapupMinutes`, `0` disables). Fires at most once per `(worker_id, started_at)`.
+pub(crate) fn run_temp_wrapup_nudge_tick(state: &AppState) {
+    static NUDGED: std::sync::OnceLock<parking_lot::Mutex<std::collections::HashSet<(String, u64)>>> =
+        std::sync::OnceLock::new();
+    let wrapup_minutes = state
+        .config
+        .lock()
+        .read()
+        .extra
+        .get("tempWrapupMinutes")
+        .and_then(Value::as_u64)
+        .unwrap_or(15);
+    if wrapup_minutes == 0 {
+        return;
+    }
+    let threshold_ms = wrapup_minutes.saturating_mul(60_000);
+    let now = now_ms();
+    let candidates: Vec<(String, u64, String)> = state
+        .workers
+        .lock()
+        .iter()
+        .filter(|w| !w.releasing && now.saturating_sub(w.started_at) >= threshold_ms)
+        .map(|w| (w.worker_id.clone(), w.started_at, w.provider.clone()))
+        .collect();
+    if candidates.is_empty() {
+        return;
+    }
+    let nudged = NUDGED.get_or_init(|| parking_lot::Mutex::new(std::collections::HashSet::new()));
+    for (worker_id, started_at, provider) in candidates {
+        if state.pty.info(&format!("pty-{worker_id}")).is_none() {
+            continue;
+        }
+        {
+            let mut set = nudged.lock();
+            if !set.insert((worker_id.clone(), started_at)) {
+                continue;
+            }
+        }
+        let text = format!(
+            "[WRAP-UP NUDGE] You have been working for over {wrapup_minutes} minutes. Please stop additional exploratory loops, finalize your deliverables on disk, mark your task complete, and send your concise summary to god now."
+        );
+        let _ = state.delivery.enqueue_and_notify(
+            state,
+            md_db::EnqueueRequest {
+                agent_id: worker_id.clone(),
+                kind: md_db::QueueItemKind::Control,
+                priority: Some(2),
+                text,
+                source: "temp-wrapup-nudge".to_string(),
+                provider_hint: Some(provider),
+                precondition: None,
+                dedupe_key: Some(format!("wrapup:{worker_id}:{started_at}")),
+                meta_json: None,
+                now_ms: now as i64,
+            },
+        );
+        state.hive.lock().append_log(&serde_json::json!({
+            "kind": "temp-wrapup-nudge",
+            "agentId": worker_id,
+            "elapsedMinutes": now.saturating_sub(started_at) / 60_000,
+        }));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

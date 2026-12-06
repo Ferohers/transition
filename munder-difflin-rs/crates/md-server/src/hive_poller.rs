@@ -429,6 +429,7 @@ fn run_hive_poller_tick(state: &AppState, ps: &mut PollerState) {
         gc_preserved_worktrees(state);
         run_log_hygiene_tick(state);
         crate::hive_poller_maintenance::run_idle_sleep_tick(state);
+        crate::hive_poller_maintenance::run_temp_wrapup_nudge_tick(state);
     }
 }
 

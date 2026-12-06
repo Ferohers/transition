@@ -17,11 +17,24 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
+fn is_hidden_agent_project_folder(home: Option<&Path>, path: &Path) -> bool {
+    if let Some(h) = home {
+        let agents_root = h.join("hive/projects/agents");
+        let canon_agents = std::fs::canonicalize(&agents_root).unwrap_or(agents_root);
+        let canon_path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        if canon_path == canon_agents || canon_path.starts_with(&canon_agents) {
+            return true;
+        }
+    }
+    path.join(".md-workspace.json").is_file()
+}
+
 pub(crate) fn build_projects_payload(state: &AppState) -> Value {
-    let (_home, paths) = collect_real_project_paths(state, false);
+    let (home, paths) = collect_real_project_paths(state, false);
 
     let projects: Vec<Value> = paths
         .into_iter()
+        .filter(|p| !is_hidden_agent_project_folder(home.as_deref(), p))
         .map(|p| {
             let p_str = p.to_string_lossy().into_owned();
             let name = p
@@ -74,7 +87,25 @@ fn resolve_project_path(raw: &str) -> Option<PathBuf> {
 }
 
 fn managed_projects(state: &AppState) -> Vec<ManagedProject> {
-    let (home, paths) = collect_real_project_paths(state, false);
+    let (home, mut paths) = collect_real_project_paths(state, false);
+    // Settings → Project Management keeps `hive/projects/agents/*` accessible so users
+    // can browse/open/clean per-agent folders without cluttering the main sidebar.
+    if let Some(ref h) = home {
+        let agents_dir = h.join("hive/projects/agents");
+        if agents_dir.is_dir() {
+            if !paths.contains(&agents_dir) {
+                paths.push(agents_dir.clone());
+            }
+            if let Ok(rd) = std::fs::read_dir(&agents_dir) {
+                for entry in rd.flatten() {
+                    let p = entry.path();
+                    if p.is_dir() && !paths.contains(&p) {
+                        paths.push(p);
+                    }
+                }
+            }
+        }
+    }
     let cfg = state.config.lock().read();
     let registered: Vec<PathBuf> = cfg
         .registered_repos
@@ -149,7 +180,9 @@ fn managed_projects(state: &AppState) -> Vec<ManagedProject> {
         };
         let managed = canonical_home.as_ref().is_some_and(|home| {
             path.parent().is_some_and(|parent| {
-                parent == home.join("projects") || parent == home.join("hive/projects")
+                parent == home.join("projects")
+                    || parent == home.join("hive/projects")
+                    || parent == home.join("hive/projects/agents")
             })
         });
         let registered_here = registered.contains(&path);

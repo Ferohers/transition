@@ -885,23 +885,51 @@ pub fn process_spawn_requests(state: &AppState) {
                 let _ = hive.register_worker(&worker_id, entry);
                 // Auto-create a `doing` task card for temps spawned without an explicit taskId
                 // so Orders trace tracks them and skill discovery `check_assignment` succeeds.
-                if linked_task_id.is_none()
-                    && let Ok(auto_tid) = hive.next_task_id()
-                {
-                    let mut card = serde_json::json!({
-                        "id": auto_tid,
-                        "title": name,
-                        "assignee": worker_id,
-                        "status": "doing",
-                        "cwd": cwd_path.to_string_lossy().into_owned(),
-                        "humanQA": [],
-                    });
-                    if let Some(ref oid) = active_order_id
-                        && let Some(obj) = card.as_object_mut()
-                    {
-                        obj.insert("orderId".to_string(), Value::String(oid.clone()));
+                // If an open task already targets this worker (with or without the `worker-` prefix),
+                // reuse and normalize it instead of creating a duplicate card.
+                if linked_task_id.is_none() {
+                    let short_id = worker_id.strip_prefix("worker-").unwrap_or(&worker_id);
+                    let existing_tid = hive
+                        .tasks()
+                        .get("tasks")
+                        .and_then(Value::as_array)
+                        .and_then(|arr| {
+                            arr.iter().find_map(|t| {
+                                let st = t.get("status").and_then(Value::as_str).unwrap_or("");
+                                if matches!(st, "done" | "cancelled" | "canceled" | "archived") {
+                                    return None;
+                                }
+                                let asg = t.get("assignee").and_then(Value::as_str).unwrap_or("");
+                                (asg == worker_id || asg == short_id)
+                                    .then(|| t.get("id").and_then(Value::as_str).map(ToString::to_string))
+                                    .flatten()
+                            })
+                        });
+                    if let Some(tid) = existing_tid {
+                        let mut patch = serde_json::Map::new();
+                        patch.insert("assignee".to_string(), Value::String(worker_id.clone()));
+                        patch.insert("status".to_string(), Value::String("doing".to_string()));
+                        patch.insert(
+                            "cwd".to_string(),
+                            Value::String(cwd_path.to_string_lossy().into_owned()),
+                        );
+                        let _ = hive.patch_task(&tid, &patch);
+                    } else if let Ok(auto_tid) = hive.next_task_id() {
+                        let mut card = serde_json::json!({
+                            "id": auto_tid,
+                            "title": name,
+                            "assignee": worker_id,
+                            "status": "doing",
+                            "cwd": cwd_path.to_string_lossy().into_owned(),
+                            "humanQA": [],
+                        });
+                        if let Some(ref oid) = active_order_id
+                            && let Some(obj) = card.as_object_mut()
+                        {
+                            obj.insert("orderId".to_string(), Value::String(oid.clone()));
+                        }
+                        let _ = hive.add_task(card);
                     }
-                    let _ = hive.add_task(card);
                 }
                 if let Ok(saved_msg) = hive.send_message(
                     serde_json::json!({

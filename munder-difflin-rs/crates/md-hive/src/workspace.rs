@@ -37,8 +37,14 @@ pub fn is_auto_cwd(raw: &str) -> bool {
     t.is_empty() || t.eq_ignore_ascii_case(AUTO_CWD)
 }
 
+pub const AGENTS_PROJECTS_DIR: &str = "agents";
+
 pub fn projects_dir(hive_root: &Path) -> PathBuf {
     hive_root.join("projects")
+}
+
+pub fn agent_workspaces_dir(hive_root: &Path) -> PathBuf {
+    projects_dir(hive_root).join(AGENTS_PROJECTS_DIR)
 }
 
 pub fn brandkit_dir(hive_root: &Path) -> PathBuf {
@@ -62,17 +68,17 @@ fn is_real_dir(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
 }
 
-/// Creates (or reuses) the private workspace for `agent_id` and returns it.
+/// Creates (or reuses) the private workspace for `agent_id` under `hive/projects/agents/<slug>`.
 pub fn ensure_agent_workspace(hive_root: &Path, agent_id: &str, now_ms: u64) -> io::Result<PathBuf> {
-    let projects = projects_dir(hive_root);
-    fs::create_dir_all(&projects)?;
+    let base = agent_workspaces_dir(hive_root);
+    fs::create_dir_all(&base)?;
     let mut slug = project_folder_name(agent_id);
-    if slug == BRANDKIT_DIR || slug.starts_with('.') {
+    if slug == BRANDKIT_DIR || slug == AGENTS_PROJECTS_DIR || slug.starts_with('.') {
         slug.push_str("-agent");
     }
     for n in 1..100 {
         let name = if n == 1 { slug.clone() } else { format!("{slug}-{n}") };
-        let dir = projects.join(&name);
+        let dir = base.join(&name);
         if fs::symlink_metadata(&dir).is_err() {
             fs::create_dir_all(&dir)?;
             write_marker(&dir, agent_id, now_ms)?;
@@ -118,47 +124,57 @@ pub fn list_managed(
     live_owners: &HashSet<String>,
     live_cwds: &[PathBuf],
 ) -> Vec<ManagedWorkspace> {
-    let Ok(entries) = fs::read_dir(projects_dir(hive_root)) else {
-        return Vec::new();
-    };
     let live: Vec<PathBuf> = live_cwds
         .iter()
         .map(|p| fs::canonicalize(p).unwrap_or_else(|_| p.clone()))
         .collect();
-    let mut out: Vec<ManagedWorkspace> = entries
-        .flatten()
-        .filter(|e| is_real_dir(&e.path()))
-        .filter_map(|e| {
+    let mut out = Vec::new();
+    for root in [agent_workspaces_dir(hive_root), projects_dir(hive_root)] {
+        let Ok(entries) = fs::read_dir(&root) else {
+            continue;
+        };
+        for e in entries.flatten() {
             let path = e.path();
-            let owner = marker_owner(&path)?;
+            if !is_real_dir(&path) {
+                continue;
+            }
+            let Some(owner) = marker_owner(&path) else {
+                continue;
+            };
             let canon = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
             let in_use = owner.as_ref().is_some_and(|o| live_owners.contains(o))
                 || live.iter().any(|c| c.starts_with(&canon));
-            Some(ManagedWorkspace {
+            out.push(ManagedWorkspace {
                 name: e.file_name().to_string_lossy().into_owned(),
                 path,
                 owner,
                 in_use,
-            })
-        })
-        .collect();
+            });
+        }
+    }
     out.sort_by(|a, b| a.name.cmp(&b.name));
     out
 }
 
 /// Moves one managed workspace into `<hive>/.trash/projects` (recoverable).
-/// Refuses anything that is not a marked, real directory directly under projects.
+/// Refuses anything that is not a marked, real directory under `projects/agents` or `projects`.
 pub fn archive_workspace(hive_root: &Path, name: &str, now_ms: u64) -> io::Result<PathBuf> {
     let bad = |m: &str| io::Error::new(io::ErrorKind::InvalidInput, m.to_owned());
     if name.is_empty()
         || name.starts_with('.')
         || name == BRANDKIT_DIR
+        || name == AGENTS_PROJECTS_DIR
         || name.contains(['/', '\\'])
         || name.contains("..")
     {
         return Err(bad("not a managed workspace name"));
     }
-    let src = projects_dir(hive_root).join(name);
+    let nested = agent_workspaces_dir(hive_root).join(name);
+    let src = if is_real_dir(&nested) && marker_owner(&nested).is_some() {
+        nested
+    } else {
+        projects_dir(hive_root).join(name)
+    };
     if !is_real_dir(&src) || marker_owner(&src).is_none() || !in_hive_projects(hive_root, &src) {
         return Err(bad("not a managed workspace"));
     }
@@ -217,13 +233,14 @@ mod tests {
         let b = ensure_agent_workspace(&hive, "jim", 2).unwrap();
         assert_ne!(a, b);
         assert_eq!(ensure_agent_workspace(&hive, "pam", 3).unwrap(), a);
+        assert!(a.starts_with(agent_workspaces_dir(&hive)));
         assert!(in_hive_projects(&hive, &a));
     }
 
     #[test]
     fn user_folders_and_brandkit_are_never_claimed() {
         let hive = tmp();
-        fs::create_dir_all(projects_dir(&hive).join("pam")).unwrap();
+        fs::create_dir_all(agent_workspaces_dir(&hive).join("pam")).unwrap();
         let got = ensure_agent_workspace(&hive, "pam", 1).unwrap();
         assert_eq!(got.file_name().unwrap(), "pam-2");
         let kit = ensure_agent_workspace(&hive, "brandkit", 1).unwrap();

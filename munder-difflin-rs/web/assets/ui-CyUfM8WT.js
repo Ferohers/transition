@@ -1023,8 +1023,8 @@ const AGENT_PROVIDER_PRESETS = [
     autoModeFlag: "--auto",
     autoFlag: "--auto",
     supportsModel: true,
-    modelFlag: "-m",
-    // value form: provider/model, e.g. anthropic/claude-sonnet-4-5
+    modelFlag: void 0,
+    // OpenCode v2 interactive TUI reads model from OPENCODE_CONFIG_CONTENT, not CLI -m.
     hiveAware: false,
     // no --append-system-prompt/--settings; protocol rides in via --prompt
     // NATIVE PLUGIN bridge (god Decision 1): OpenCode has no Claude-shaped Stop hook,

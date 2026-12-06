@@ -122,7 +122,19 @@ async fn headless_hire_executes_without_browser_and_registers_agent() {
     let reg = state.hive.lock().registry();
     assert_eq!(reg["agents"]["architect"]["name"], "Architect");
     assert_eq!(reg["agents"]["architect"]["model"], "office-gateway/architect-model");
-    assert!(md_git::is_repo_sync(&home_dir.join("hive/projects/architect")));
+    assert!(md_git::is_repo_sync(&home_dir.join("hive/projects/agents/architect")));
+    // P0.5: Main sidebar Projects hides agent private folders, while Settings → Project Management keeps them accessible.
+    let sidebar = crate::routes_projects::build_projects_payload(&state);
+    let sidebar_names: Vec<&str> = sidebar["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p["name"].as_str())
+        .collect();
+    assert!(
+        !sidebar_names.contains(&"architect") && !sidebar_names.contains(&"agents"),
+        "main sidebar Projects must hide agent folders: {sidebar_names:?}"
+    );
     assert!(state
         .hive
         .lock()

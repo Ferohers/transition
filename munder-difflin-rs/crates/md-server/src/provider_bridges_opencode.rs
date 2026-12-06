@@ -803,6 +803,8 @@ fn merge_opencode_mcp_servers(
     global_servers: std::collections::BTreeMap<String, Value>,
     mcp_servers: &[ResolvedMcpServer],
 ) -> Map<String, Value> {
+    let authed_remote = crate::hive_bootstrap::read_authenticated_opencode_mcp_names();
+    let builtin_specs = crate::provider_bridges::builtin_mcp_auth_specs();
     let mut mcp_map = Map::new();
     for (name, cfg) in global_servers {
         mcp_map.insert(name, cfg);
@@ -829,6 +831,25 @@ fn merge_opencode_mcp_servers(
         });
         if already_configured {
             continue;
+        }
+        // P0.1: Prune unauthenticated built-in catalog MCPs so workers never hit
+        // `needs_auth` (e.g. figma) or missing-key errors (e.g. brave-search).
+        if let Some((_, is_remote, req_env)) = builtin_specs
+            .iter()
+            .find(|(id, _, _)| id.eq_ignore_ascii_case(&s.id))
+        {
+            if *is_remote && !authed_remote.iter().any(|a| a.eq_ignore_ascii_case(&s.id)) {
+                continue;
+            }
+            if !req_env.is_empty() {
+                let has_all_env = req_env.iter().all(|k| {
+                    s.env.get(*k).is_some_and(|v| !v.trim().is_empty())
+                        || std::env::var(k).ok().is_some_and(|v| !v.trim().is_empty())
+                });
+                if !has_all_env {
+                    continue;
+                }
+            }
         }
         let mut entry = Map::new();
         if let Some(ref url) = s.url {
@@ -974,6 +995,13 @@ mod tests {
                 env: std::collections::BTreeMap::new(),
             },
             crate::provider_bridges::ResolvedMcpServer {
+                id: "figma".to_string(),
+                command: String::new(),
+                args: Vec::new(),
+                url: Some("https://mcp.figma.com/mcp".to_string()),
+                env: std::collections::BTreeMap::new(),
+            },
+            crate::provider_bridges::ResolvedMcpServer {
                 id: "fetch".to_string(),
                 command: "uvx".to_string(),
                 args: vec!["mcp-server-fetch@2026.10.10".to_string()],
@@ -990,6 +1018,10 @@ mod tests {
         assert!(
             !merged.contains_key("canva"),
             "duplicate lowercase builtin canva must not shadow authenticated global Canva"
+        );
+        assert!(
+            !merged.contains_key("figma"),
+            "unauthenticated builtin remote figma must be pruned when not in global or mcp-auth"
         );
         assert!(merged.contains_key("fetch"), "non-colliding builtin fetch must be included");
     }

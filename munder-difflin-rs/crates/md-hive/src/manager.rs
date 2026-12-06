@@ -885,7 +885,13 @@ pub fn hive_project_top_of(hive_root: &Path, folder: &Path) -> Option<PathBuf> {
     let base = real_with_tail(&hive_root.join("projects"))?;
     let real = real_with_tail(folder)?;
     let rel = real.strip_prefix(&base).ok()?;
-    let first = rel.components().next()?;
+    let mut comps = rel.components();
+    let first = comps.next()?;
+    if first.as_os_str() == crate::workspace::AGENTS_PROJECTS_DIR
+        && let Some(second) = comps.next()
+    {
+        return Some(base.join(first).join(second));
+    }
     Some(base.join(first))
 }
 

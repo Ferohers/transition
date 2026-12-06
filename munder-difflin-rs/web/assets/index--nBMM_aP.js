@@ -111825,7 +111825,7 @@ function DetailsPanel({ agent, config: config2 }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: fmtK(agent.contextLimit ?? 0) })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(Kv, { rows: [
-      { k: t2("pro.agent.tokens"), v: usage ? fmtK(usage.input + usage.output + usage.cacheRead + usage.cacheCreation) : "—", mono: true },
+      { k: t2("pro.agent.tokens"), v: usage ? fmtK(usage.input + usage.output + usage.cacheRead + usage.cacheCreation) : agent?.contextTokens ? fmtK(agent.contextTokens) : "—", mono: true },
       { k: t2("pro.agent.spend"), v: usage ? usd(usage.usd) : "—", mono: true },
       { k: t2("pro.agent.session"), v: agent.ptyId ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: 6 }, children: [
         agent.exit ? t2("pro.room.sessionEnded") : restarts2 === 0 ? t2("pro.room.sessionRunning") : restarts2 === 1 ? t2("pro.room.sessionLineOnce") : t2("pro.room.sessionLine", { n: restarts2 }),
@@ -112479,7 +112479,7 @@ function OfficeDetailsPanel({ agent, row: row2, usable, waiting: waiting2 }) {
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.context") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Kv, { rows: [
-        { k: t2("pro.agent.tokens"), v: usage ? fmtK(usage.input + usage.output + usage.cacheRead + usage.cacheCreation) : "—", mono: true },
+        { k: t2("pro.agent.tokens"), v: usage ? fmtK(usage.input + usage.output + usage.cacheRead + usage.cacheCreation) : agent?.contextTokens ? fmtK(agent.contextTokens) : "—", mono: true },
         { k: t2("pro.agent.spend"), v: usage ? usd(usage.usd) : "—", mono: true },
         { k: t2("pro.agent.session"), v: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-office-session": true, children: session2 }) }
       ] }),
@@ -113311,7 +113311,7 @@ function OfficeConfigTab({ agent }) {
         /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: engineDirty ? "primary" : "default", disabled: !engineDirty || off, onClick: () => put({ godProvider: provider, godModel: model }), dataAttrs: { "data-office-god-apply": "" }, children: t2("pro.god.config.apply") }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$3, { children: t2("pro.god.config.engineHint", { name: name2 }) })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$3, { children: t2("onboarding.orchestrator.workersOnlyHint") }) }),
+      providers.some((o) => o.disabled) && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$3, { children: t2("onboarding.orchestrator.workersOnlyHint") }) }),
       agent && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 10 }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", disabled: restarting || off, onClick: () => {
           void restart();
@@ -113349,9 +113349,9 @@ function OfficeConfigTab({ agent }) {
                 fontSize: 11.5,
                 fontWeight: active ? 600 : 500,
                 cursor: "pointer",
-                border: active ? "1px solid var(--cth-ink-900)" : "1px solid var(--cth-ink-200)",
-                background: active ? "var(--cth-ink-900)" : "var(--cth-bg-50)",
-                color: active ? "#fff" : "var(--cth-ink-700)"
+                border: active ? "1px solid var(--cth-lemon)" : "1px solid var(--cth-ink-100)",
+                background: active ? "var(--cth-lemon-light)" : "var(--cth-cream-50)",
+                color: active ? "var(--cth-ink-900)" : "var(--cth-ink-700)"
               },
               children: mins === 0 ? "Off" : `${mins}m`
             }, mins);
@@ -113373,9 +113373,9 @@ function OfficeConfigTab({ agent }) {
                 fontSize: 11.5,
                 fontWeight: active ? 600 : 500,
                 cursor: "pointer",
-                border: active ? "1px solid var(--cth-ink-900)" : "1px solid var(--cth-ink-200)",
-                background: active ? "var(--cth-ink-900)" : "var(--cth-bg-50)",
-                color: active ? "#fff" : "var(--cth-ink-700)"
+                border: active ? "1px solid var(--cth-lemon)" : "1px solid var(--cth-ink-100)",
+                background: active ? "var(--cth-lemon-light)" : "var(--cth-cream-50)",
+                color: active ? "var(--cth-ink-900)" : "var(--cth-ink-700)"
               },
               children: lim === 0 ? "Off" : String(lim)
             }, lim);
@@ -115633,7 +115633,7 @@ function ConfigTab({ agent, config: config2 }) {
         }, children: t2("pro.god.config.apply") }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$3, { children: t2("pro.god.config.engineHint", { name: agent.name }) })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$3, { children: t2("onboarding.orchestrator.workersOnlyHint") }) }),
+      providers.some((o) => o.disabled) && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$3, { children: t2("onboarding.orchestrator.workersOnlyHint") }) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2("pro.god.config.restartCommand"), hint: t2("pro.god.config.restartCommandHint"), children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-restart-command": true, style: { display: "flex", alignItems: "flex-start", gap: 6, minWidth: 0 }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { flex: 1, minWidth: 0 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(CommandField, { ariaLabel: t2("pro.god.config.restartCommand"), value: commandDraft, resolved: restartCommand, onChange: setCommandDraft, placeholder: t2("pro.god.config.cliDefault"), disabled: restarting, testId: "god", error: conflictText }) }),
         commandDraft.trim() && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { paddingTop: 5, flexShrink: 0 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(CopyBtn, { value: commandDraft.trim(), title: t2("pro.god.config.copyCommand"), size: 22 }) })
@@ -115681,9 +115681,9 @@ function ConfigTab({ agent, config: config2 }) {
                 fontSize: 11.5,
                 fontWeight: active ? 600 : 500,
                 cursor: "pointer",
-                border: active ? "1px solid var(--cth-ink-900)" : "1px solid var(--cth-ink-200)",
-                background: active ? "var(--cth-ink-900)" : "var(--cth-bg-50)",
-                color: active ? "#fff" : "var(--cth-ink-700)"
+                border: active ? "1px solid var(--cth-lemon)" : "1px solid var(--cth-ink-100)",
+                background: active ? "var(--cth-lemon-light)" : "var(--cth-cream-50)",
+                color: active ? "var(--cth-ink-900)" : "var(--cth-ink-700)"
               },
               children: mins === 0 ? "Off" : `${mins}m`
             }, mins);
@@ -115707,9 +115707,9 @@ function ConfigTab({ agent, config: config2 }) {
                 fontSize: 11.5,
                 fontWeight: active ? 600 : 500,
                 cursor: "pointer",
-                border: active ? "1px solid var(--cth-ink-900)" : "1px solid var(--cth-ink-200)",
-                background: active ? "var(--cth-ink-900)" : "var(--cth-bg-50)",
-                color: active ? "#fff" : "var(--cth-ink-700)"
+                border: active ? "1px solid var(--cth-lemon)" : "1px solid var(--cth-ink-100)",
+                background: active ? "var(--cth-lemon-light)" : "var(--cth-cream-50)",
+                color: active ? "var(--cth-ink-900)" : "var(--cth-ink-700)"
               },
               children: lim === 0 ? "Off" : String(lim)
             }, lim);
@@ -116528,12 +116528,17 @@ function LiveRow({ w: w2, stopping, onStop, onOpen }) {
         /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: releasing || idle ? "muted" : "ok", children: releasing ? t2("pro.temps.stopping") : idle ? "Idle" : t2("pro.temps.working") }),
         w2.hasSlack && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "outline", children: "Slack" })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexWrap: "wrap", gap: "2px 14px", fontFamily: "var(--cth-font-mono)", fontSize: 11, color: "var(--cth-ink-700)" }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 10px", fontFamily: "var(--cth-font-mono)", fontSize: 11, color: "var(--cth-ink-700)" }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ModelEffort, { model: w2.model, effort: w2.effort }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { color: "var(--cth-ink-300)" }, children: "·" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: w2.workerId }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { color: "var(--cth-ink-300)" }, children: "·" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: t2("pro.temps.base", { branch: w2.baseBranch }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { color: "var(--cth-ink-300)" }, children: "·" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: t2("pro.temps.up", { age: fmtSpan(w2.ageMs) }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { color: "var(--cth-ink-300)" }, children: "·" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: w2.idleMs === null ? t2("pro.temps.ptyGone") : t2("pro.temps.idle", { age: fmtSpan(w2.idleMs) }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { color: "var(--cth-ink-300)" }, children: "·" }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
           fmtTokens(w2.tokensUsed),
           w2.tokenCap ? ` / ${fmtTokens(w2.tokenCap)}` : ` · ${t2("pro.temps.uncapped")}`
@@ -116547,7 +116552,7 @@ function LiveRow({ w: w2, stopping, onStop, onOpen }) {
       expanded && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { borderTop: "1px solid var(--cth-ink-100)", paddingTop: 10, marginTop: 2 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(TempConversation, { firstPrompt: w2.job, running: true }) })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }, children: [
-      onOpen && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", onClick: onOpen, children: "Open" }),
+      onOpen && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "default", onClick: onOpen, children: "Open" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "danger", onClick: onStop, disabled: releasing, children: releasing ? t2("pro.temps.stopping") : t2("pro.temps.stop") })
     ] })
   ] });

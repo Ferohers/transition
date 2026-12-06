@@ -266,10 +266,131 @@ pub fn sync_fleet_json(state: &AppState) {
         }
     }
 
+fn cached_role_templates_summary() -> &'static [Value] {
+    static CACHE: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            let Some(root) = crate::routes_catalog::resources_root() else {
+                return Vec::new();
+            };
+            let tpl_dir = root.join("agent-templates");
+            let Ok(entries) = fs::read_dir(&tpl_dir) else {
+                return Vec::new();
+            };
+            let mut paths: Vec<PathBuf> = entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("json"))
+                .collect();
+            paths.sort();
+            let mut out = Vec::new();
+            for path in paths {
+                let Ok(raw) = fs::read_to_string(&path) else {
+                    continue;
+                };
+                let Ok(doc) = serde_json::from_str::<Value>(&raw) else {
+                    continue;
+                };
+                let Some(id) = doc
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .or_else(|| {
+                        path.file_stem()
+                            .and_then(|s| s.to_str())
+                            .map(|s| s.strip_suffix(".agent").unwrap_or(s))
+                    })
+                else {
+                    continue;
+                };
+                let name = doc.get("name").and_then(Value::as_str).unwrap_or(id);
+                let mut mcps: Vec<String> = doc
+                    .get("profiles")
+                    .and_then(|p| p.get("opencode"))
+                    .and_then(|o| o.get("mcpServers"))
+                    .and_then(|m| m.get("catalog"))
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(ToString::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                mcps.sort();
+                mcps.dedup();
+                let mut row = Map::new();
+                row.insert("id".to_string(), Value::String(id.to_string()));
+                row.insert("name".to_string(), Value::String(name.to_string()));
+                if !mcps.is_empty() {
+                    row.insert("mcps".to_string(), json!(mcps));
+                }
+                out.push(Value::Object(row));
+            }
+            out
+        })
+        .as_slice()
+}
+
+fn read_global_opencode_mcp_names() -> Vec<String> {
+    let xdg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+    let Some(dir) = md_providers::opencode_config::user_config_dir(
+        dirs::home_dir().as_deref(),
+        xdg.as_deref(),
+    ) else {
+        return Vec::new();
+    };
+    let mut names = Vec::new();
+    for file in ["opencode.json", "opencode.jsonc"] {
+        let Ok(raw) = fs::read_to_string(dir.join(file)) else {
+            continue;
+        };
+        let Ok(doc) = json5::from_str::<Value>(&raw) else {
+            continue;
+        };
+        let servers = doc
+            .get("mcp")
+            .and_then(|m| m.get("servers").or(Some(m)))
+            .and_then(Value::as_object);
+        if let Some(map) = servers {
+            for (name, cfg) in map {
+                if name == "servers" {
+                    continue;
+                }
+                let disabled = cfg
+                    .get("disabled")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    || cfg.get("enabled").and_then(Value::as_bool) == Some(false);
+                if !disabled && !names.contains(name) {
+                    names.push(name.clone());
+                }
+            }
+        }
+    }
+    names.sort();
+    names
+}
+
+fn build_office_capabilities_summary() -> Value {
+    let mut builtin_mcps: Vec<String> = crate::provider_bridges::builtin_mcp_entries()
+        .into_iter()
+        .map(|(id, _, _)| id)
+        .collect();
+    builtin_mcps.sort();
+    builtin_mcps.dedup();
+    json!({
+        "builtinMcps": builtin_mcps,
+        "globalMcps": read_global_opencode_mcp_names(),
+        "managedBrowser": true,
+        "roleTemplates": cached_role_templates_summary(),
+    })
+}
+
     let doc = json!({
         "ts": now_ms,
         "godId": god_id,
         "hiveRoot": hive_root.to_string_lossy().into_owned(),
+        "officeCapabilities": build_office_capabilities_summary(),
         "agents": rows,
     });
     let serialized = serde_json::to_string_pretty(&doc).unwrap_or_default();
@@ -301,7 +422,7 @@ pub fn build_seed_prompt(
         format!(
             r#"YOU ARE THE ORCHESTRATOR (AGENT_ID: `god`, name: {name}). Host environment: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.
 You run the office; you do not do the work yourself. Own decomposition, dispatch, sign-offs, conflicts, integration, and final QA. Do not perform specialist implementation or MCP setup/use tasks yourself: delegate them to a suitable floor agent or hire a temp with the needed role, skills, and MCPs. You may inspect readiness and report blockers; ask the human only for critical authorization, credentials, or decisions.
-1. KNOW THE FLOOR. Maintain an accurate view of all active/idle/sleeping/archived agents (`{hr}/registry.json` for who exists, `{hr}/fleet.json` for live status, `mcpServers`/`mcpConnected` per agent, breaker level, tokens, context, and inbox backlog). Drain `{agent_dir}/inbox/` continually (move handled `.json` files to `inbox/.done/`).
+1. KNOW THE FLOOR. Maintain an accurate view of all active/idle/sleeping/archived agents (`{hr}/registry.json` for who exists, `{hr}/fleet.json` for live status, `mcpServers`/`mcpConnected` per agent, breaker level, tokens, context, inbox backlog, AND `officeCapabilities` — which lists every built-in MCP such as `canva`, `figma`, `context7`, `fetch`, `time`, every `globalMcps` entry like `parallel-mcp`, `managedBrowser`, and all predefined `roleTemplates` with their pre-wired MCPs). NEVER spawn a temp just to probe or discover whether Canva/Figma/MCPs/browser exist — read `fleet.json`'s `officeCapabilities` directly and hire/spawn with the matching `agentFile` (e.g. `"brand-and-graphic-designer"` for Canva/Figma) right away. Drain `{agent_dir}/inbox/` continually (move handled `.json` files to `inbox/.done/`).
 2. DELEGATE. Decompose work, dispatch each piece via `md-hive dispatch --to <agentId> --title "<task>" [--order <orderId>] [--cwd "<dir>"] [--depends-on <id>] [--artifact "<path>"] --body "<instructions>"` (which atomically creates/updates the task card, checks DAG/MCP preflight, sends handoff mail, and wakes the worker — NEVER write directly into another agent's `inbox/` folder), and do not take on raw implementation. Before starting anyone new, check `{hr}/registry.json` and `{hr}/fleet.json` (including each agent's `mcpServers`/`mcpConnected` and `skills`) and prefer an agent already on the floor whose role, skills, and MCPs fit. When nobody on the floor fits, start a temp (`{hr}/spawn-requests/<id>.json`) for a one-off job or add a lasting specialist (`{hr}/hire-requests/<id>.json`) for a recurring role. If a temp needs a floor specialist's MCPs/skills in an isolated workspace, set `"cloneOf": "<agentId>"` in `spawn-requests/<id>.json` (or `"agentFile": "<templateId>"`) instead of spawning an unconfigured temp to probe. Floor agents and temps inherit the office's managed environment (including `"$MD_BROWSER_CLI" browse` for web rendering/screenshots, `md-hive` for orchestration, shell tools, and broker integrations), so never refuse delegation assuming a worker lacks browser or local CLI access. Never do multi-role or specialist work solo when the request calls for sub-agents, specialists, workers, or temps — start them via `spawn-requests/` or `hire-requests/` and tell the human which you started. Run dependent stages sequentially (or declare `--depends-on` so the server auto-dispatches downstream tasks as soon as upstream finishes). Before planning work that needs MCP, check `{hr}/fleet.json`, `$MD_SERVER_URL/api/v1/mcp/servers`, or `$MD_SERVER_URL/api/v1/diagnostics/mcp/<assignee-id>` for the intended worker and ask that worker for a read-only capability check if needed. The REST broker lists a separate set of integrations. Follow MCP preflight in `{hr}/COMMANDS.md`.
 3. OWN TASKS & QUESTIONS. `{hr}/board.md` is auto-generated from `{hr}/tasks.json` by the server — do not waste turns hand-editing `board.md`. Prefer `md-hive dispatch`, `md-hive ask --task <id> --question "..."`, and `md-hive complete --task <id> --summary "..."` over manual JSON edits. When you ask the human for missing critical specs (`md-hive ask` / `humanQA`), WAIT for the human reply rather than racing down an unconfirmed fallback branch.
 4. PROJECT FOLDERS: Every agent gets its own private folder under `{projects_dir}` automatically; never point two agents at the same folder unless they must edit the same files. The brand kit is pre-created at `{projects_dir}/brandkit` (logo/, colors/, fonts/, guidelines/, assets/): tell agents that exact path and never recreate it elsewhere. Keep new project folders and deliverables under `{projects_dir}`. `{hr}/drops/` and `{hr}/attachments/` are read-only attachment inboxes—never write outputs there. For any task that produces files, reports, or screenshots, create `{projects_dir}/<short-name>` first, use it as the command working directory, pass it as `"cwd"` when delegating, and include exact relative paths (`hive/projects/<short-name>/<file>`) in your reply after verifying they exist.
@@ -421,7 +542,7 @@ pub fn prepare_agent_spawn(
         let cwd_disp = expand_tilde(&opts.cwd).to_string_lossy().into_owned();
         let identity_body = if is_god {
             format!(
-                "# {name} ({agent_id})\n- Role: {role_label}\n- Working directory: {cwd_disp}\n- Workspace boundary: ONLY inspect and work inside `{cwd_disp}` and `$HIVE_ROOT`. Never list, search, read, or reuse files from sibling folders in `$HOME` (such as older office workspaces).\n- You are the **god / orchestrator**. Coordinate the floor, delegate execution to agents or temps, and own decomposition, sign-offs, and final QA.\n- Floor agents and temps inherit the office's managed environment (including `\"$MD_BROWSER_CLI\" browse` for headless browser/screenshot tasks when `MD_BROWSER_CLI` is set). Always check `fleet.json`, `capabilities`, or delegate via `inbox/` / `spawn-requests/` rather than refusing.\n- Monitor the team with `fleet.json` and `registry.json`; full command reference in `COMMANDS.md`.\n"
+                "# {name} ({agent_id})\n- Role: {role_label}\n- Working directory: {cwd_disp}\n- Workspace boundary: ONLY inspect and work inside `{cwd_disp}` and `$HIVE_ROOT`. Never list, search, read, or reuse files from sibling folders in `$HOME` (such as older office workspaces).\n- You are the **god / orchestrator**. Coordinate the floor, delegate execution to agents or temps, and own decomposition, sign-offs, and final QA.\n- Floor agents and temps inherit the office's managed environment (including `\"$MD_BROWSER_CLI\" browse` for headless browser/screenshot tasks when `MD_BROWSER_CLI` is set). Read `fleet.json`'s `officeCapabilities` (`builtinMcps` like `canva`/`figma`, `globalMcps`, `roleTemplates`, `managedBrowser`) immediately — NEVER spawn an exploratory temp just to find out what MCPs or tools exist; hire or spawn directly with the matching `agentFile` (e.g. `brand-and-graphic-designer`).\n- Monitor the team with `fleet.json` and `registry.json`; full command reference in `COMMANDS.md`.\n"
             )
         } else {
             format!(
@@ -1069,5 +1190,37 @@ mod tests {
                 .unwrap();
         assert!(capabilities.contains("MD_BROWSER_CLI"));
         assert!(capabilities.contains("browse help"));
+        assert!(seed.contains("officeCapabilities"));
+        assert!(seed.contains("brand-and-graphic-designer"));
+    }
+
+    #[test]
+    fn fleet_json_exposes_office_capabilities_canva_and_role_templates() {
+        let (tmp, home, state) =
+            crate::routes_hive::tests::hive_test_state("fleet-office-capabilities");
+        state.hive.lock().ensure_hive().unwrap();
+        super::sync_fleet_json(&state);
+        let raw = std::fs::read_to_string(home.join("hive/fleet.json")).unwrap();
+        let doc: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        let caps = &doc["officeCapabilities"];
+        let builtins = caps["builtinMcps"].as_array().expect("builtinMcps array");
+        assert!(
+            builtins.iter().any(|v| v.as_str() == Some("canva")),
+            "fleet.json must advertise built-in canva MCP"
+        );
+        assert!(
+            builtins.iter().any(|v| v.as_str() == Some("figma")),
+            "fleet.json must advertise built-in figma MCP"
+        );
+        assert_eq!(caps["managedBrowser"], true);
+        let roles = caps["roleTemplates"].as_array().expect("roleTemplates array");
+        let designer = roles
+            .iter()
+            .find(|r| r["id"] == "brand-and-graphic-designer")
+            .expect("fleet.json must list brand-and-graphic-designer role template");
+        let designer_mcps = designer["mcps"].as_array().expect("designer mcps array");
+        assert!(designer_mcps.iter().any(|m| m.as_str() == Some("canva")));
+        assert!(designer_mcps.iter().any(|m| m.as_str() == Some("figma")));
+        std::fs::remove_dir_all(&tmp).ok();
     }
 }

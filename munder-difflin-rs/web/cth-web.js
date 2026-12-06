@@ -1411,8 +1411,177 @@ scrubWakeSpamQueues();
     onRealtimeCompletion: (fn) => addListener('realtime:completion', fn),
     onRealtimeFloorDelta: (fn) => addListener('realtime:floorDelta', fn),
     onRealtimeBlocker: (fn) => addListener('diagnostics:blocker', fn),
-    realtimeAction: () => Promise.resolve({ ok: false, error: 'Realtime actions are disabled in web mode' }),
-    realtimeActionConfirm: () => Promise.resolve({ ok: false, error: 'Realtime actions are disabled in web mode' }),
+    realtimeAction: async (reqObj) => {
+      const p = reqObj && typeof reqObj === 'object' ? reqObj : {};
+      const verb = String(p.verb || '').trim();
+      const resolveAgent = async (query) => {
+        const q = String(query || '').trim().toLowerCase();
+        if (!q) return null;
+        const reg = await baseApi.hiveRegistry().catch(() => null);
+        const agents = reg && reg.agents && typeof reg.agents === 'object' ? Object.values(reg.agents) : [];
+        const exact = agents.find((a) => String(a?.id || '').toLowerCase() === q || String(a?.name || '').toLowerCase() === q);
+        if (exact) return { id: exact.id, name: exact.name || exact.id };
+        const partial = agents.find((a) => String(a?.name || '').toLowerCase().includes(q) || String(a?.id || '').toLowerCase().includes(q));
+        if (partial) return { id: partial.id, name: partial.name || partial.id };
+        return q === 'god' ? { id: 'god', name: 'god' } : null;
+      };
+      const resolveTask = async (query) => {
+        const q = String(query || '').trim().toLowerCase();
+        if (!q) return null;
+        const ledger = await baseApi.hiveTasks().catch(() => ({ tasks: [] }));
+        const list = Array.isArray(ledger?.tasks) ? ledger.tasks : [];
+        return list.find((t) => String(t?.id || '').toLowerCase() === q)
+          || list.find((t) => String(t?.title || '').toLowerCase().includes(q))
+          || null;
+      };
+      const queueConfirm = (summary, run) => {
+        window.__mdPendingVoiceAction = { summary, run, expiresAt: Date.now() + 90_000 };
+        return { ok: true, needsConfirm: true, spoken: `${summary} Say confirm to go ahead, or cancel.` };
+      };
+      try {
+        if (verb === 'create_task') {
+          const title = String(p.title || '').trim();
+          if (!title) return { ok: false, spoken: 'Need a task title.' };
+          const owner = p.assignee ? await resolveAgent(p.assignee) : null;
+          const res = await baseApi.hiveAddTask({
+            title,
+            description: p.description ? String(p.description) : undefined,
+            assignee: owner ? owner.id : (p.assignee ? String(p.assignee) : undefined),
+            priority: typeof p.priority === 'number' ? p.priority : undefined,
+            status: 'todo',
+          });
+          return res?.ok !== false
+            ? { ok: true, spoken: `Created task "${title}"${owner ? ` for ${owner.name}` : ''}.` }
+            : { ok: false, spoken: res?.error || 'Could not create task.' };
+        }
+        if (verb === 'assign_task' || verb === 'update_task') {
+          const task = await resolveTask(p.taskId);
+          if (!task) return { ok: false, spoken: `Couldn't find task "${p.taskId || ''}".` };
+          const patch = {};
+          if (p.status) patch.status = String(p.status);
+          if (p.result) patch.result = String(p.result);
+          if (p.assignee) {
+            const owner = await resolveAgent(p.assignee);
+            patch.assignee = owner ? owner.id : String(p.assignee);
+          }
+          const res = await baseApi.hivePatchTask(task.id, patch);
+          return res?.ok !== false
+            ? { ok: true, spoken: `Updated ${task.id} (${task.title}).` }
+            : { ok: false, spoken: res?.error || 'Could not update task.' };
+        }
+        if (verb === 'pause' || verb === 'pause_agent') {
+          const ag = await resolveAgent(p.agentId);
+          if (!ag) return { ok: false, spoken: `Couldn't find agent "${p.agentId || ''}".` };
+          await baseApi.controlPause(ag.id, true);
+          return { ok: true, spoken: `Paused ${ag.name}.` };
+        }
+        if (verb === 'resume' || verb === 'resume_agent') {
+          const ag = await resolveAgent(p.agentId);
+          if (!ag) return { ok: false, spoken: `Couldn't find agent "${p.agentId || ''}".` };
+          await baseApi.controlResume(ag.id);
+          return { ok: true, spoken: `Resumed ${ag.name}.` };
+        }
+        if (verb === 'unarchive' || verb === 'unarchive_agent') {
+          const ag = await resolveAgent(p.agentId);
+          if (!ag) return { ok: false, spoken: `Couldn't find agent "${p.agentId || ''}".` };
+          await baseApi.hiveSetArchived(ag.id, false);
+          return { ok: true, spoken: `Unarchived ${ag.name}.` };
+        }
+        if (verb === 'update_setting') {
+          const allowed = new Set([
+            'notifications', 'officeTheme', 'terminalTheme', 'strongKeepalive',
+            'autoUpdate', 'realtimeIdleDisconnectMs', 'defaultModel', 'godProvider',
+            'godModel', 'realtimeQuietMode', 'realtimeSpeakCompletions',
+            'realtimeSpeakQuestions', 'realtimeSpeakFloorUpdates',
+          ]);
+          const key = String(p.key || '').trim();
+          if (!allowed.has(key)) return { ok: false, spoken: `Setting "${key}" cannot be changed by voice.` };
+          await baseApi.updateConfig({ [key]: p.value });
+          return { ok: true, spoken: `Updated ${key}.` };
+        }
+        if (verb === 'ping') {
+          const ag = await resolveAgent(p.agentId);
+          if (!ag) return { ok: false, spoken: `Couldn't find agent "${p.agentId || ''}".` };
+          const body = String(p.message || '').trim();
+          if (!body) return { ok: false, spoken: 'Need a message to send.' };
+          return queueConfirm(`Send to ${ag.name}: "${body}".`, async () => {
+            await baseApi.hiveSend({ to: ag.id, act: 'request', subject: 'Voice message', body }, 'human');
+            return { ok: true, spoken: `Sent to ${ag.name}.` };
+          });
+        }
+        if (verb === 'dispatch') {
+          const ag = await resolveAgent(p.agentId);
+          if (!ag) return { ok: false, spoken: `Couldn't find agent "${p.agentId || ''}".` };
+          const parts = [
+            `Objective: ${String(p.objective || '').trim()}`,
+            p.context ? `Context: ${String(p.context).trim()}` : '',
+            p.constraints ? `Constraints: ${String(p.constraints).trim()}` : '',
+            p.doneWhen ? `Done when: ${String(p.doneWhen).trim()}` : '',
+          ].filter(Boolean);
+          const body = parts.join('\n');
+          return queueConfirm(`Dispatch to ${ag.name}: "${String(p.objective || '').trim()}".`, async () => {
+            await baseApi.hiveSend({ to: ag.id, act: 'request', subject: String(p.objective || 'Voice task').slice(0, 80), body }, 'human');
+            return { ok: true, spoken: `Dispatched to ${ag.name}.` };
+          });
+        }
+        if (verb === 'steer') {
+          const ag = await resolveAgent(p.agentId);
+          if (!ag) return { ok: false, spoken: `Couldn't find agent "${p.agentId || ''}".` };
+          const text = String(p.text || '').trim();
+          if (!text) return { ok: false, spoken: 'Need steering guidance text.' };
+          return queueConfirm(`Steer ${ag.name}: "${text}".`, async () => {
+            await baseApi.controlSteer(ag.id, text);
+            return { ok: true, spoken: `Steered ${ag.name}.` };
+          });
+        }
+        if (verb === 'halt' || verb === 'halt_agent') {
+          const ag = await resolveAgent(p.agentId);
+          if (!ag) return { ok: false, spoken: `Couldn't find agent "${p.agentId || ''}".` };
+          return queueConfirm(`Halt ${ag.name} immediately.`, async () => {
+            await baseApi.controlHalt(ag.id);
+            return { ok: true, spoken: `Halted ${ag.name}.` };
+          });
+        }
+        if (verb === 'archive' || verb === 'archive_agent') {
+          const ag = await resolveAgent(p.agentId);
+          if (!ag) return { ok: false, spoken: `Couldn't find agent "${p.agentId || ''}".` };
+          return queueConfirm(`Archive ${ag.name}.`, async () => {
+            await baseApi.hiveSetArchived(ag.id, true);
+            return { ok: true, spoken: `Archived ${ag.name}.` };
+          });
+        }
+        if (verb === 'delete_task') {
+          const task = await resolveTask(p.taskId);
+          if (!task) return { ok: false, spoken: `Couldn't find task "${p.taskId || ''}".` };
+          return queueConfirm(`Delete task ${task.id} (${task.title}).`, async () => {
+            await baseApi.hiveDeleteTask(task.id);
+            return { ok: true, spoken: `Deleted ${task.id}.` };
+          });
+        }
+        return { ok: false, spoken: `Voice action "${verb}" is not supported in web mode yet.` };
+      } catch (err) {
+        return { ok: false, spoken: err instanceof Error ? err.message : 'Action failed.' };
+      }
+    },
+    realtimeActionConfirm: async (p) => {
+      const pending = window.__mdPendingVoiceAction;
+      if (!pending || Date.now() > pending.expiresAt) {
+        window.__mdPendingVoiceAction = null;
+        return { ok: false, spoken: 'No pending action to confirm.' };
+      }
+      const phrase = String(p?.phrase || '').trim();
+      if (!phrase) return { ok: false, spoken: 'Please confirm verbally.' };
+      window.__mdPendingVoiceAction = null;
+      try {
+        return await pending.run();
+      } catch (err) {
+        return { ok: false, spoken: err instanceof Error ? err.message : 'Action failed.' };
+      }
+    },
+    realtimeActionCancel: async () => {
+      window.__mdPendingVoiceAction = null;
+      return { ok: true, spoken: 'Cancelled.' };
+    },
     realtimeDrainCompletions: () => Promise.resolve([]),
     realtimeSetSessionLive: () => Promise.resolve({ ok: true }),
     realtimeWaitFor: () => Promise.resolve({ ok: false, timedOut: true }),

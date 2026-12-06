@@ -84014,7 +84014,9 @@ function useRealtimeMichael() {
   return { ...snap2, connect, disconnect, applyVoiceMode, cycleVoiceMode, setDeviceId, setOutputDeviceId };
 }
 function ComposerVoiceButton() {
+  const hasVoiceKey = useStore((s) => s.hasOpenAiKey);
   const rt = useRealtimeMichael();
+  if (!hasVoiceKey && rt.status === "off") return null;
   const mode = rt.status === "off" ? "off" : rt.voiceMode || "full";
   const busy = rt.status === "connecting";
   const info = VOICE_MODE_INFO[mode] || VOICE_MODE_INFO.off;

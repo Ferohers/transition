@@ -74,11 +74,6 @@ pub async fn mint_gemini_live_token(
         .filter(|s| !s.is_empty())
         .unwrap_or(GEMINI_LIVE_MODEL)
         .to_string();
-    let constrained_model = if chosen_model.starts_with("models/") {
-        chosen_model.clone()
-    } else {
-        format!("models/{chosen_model}")
-    };
 
     let client = match reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
@@ -105,34 +100,13 @@ pub async fn mint_gemini_live_token(
         .map(str::trim)
         .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("default"))
         .map(ToString::to_string);
-    let mut live_config = json!({
-        "responseModalities": ["AUDIO"],
-        "thinkingConfig": {
-            "thinkingLevel": "MINIMAL"
-        },
-        "contextWindowCompression": {
-            "triggerTokens": "104857",
-            "slidingWindow": { "targetTokens": "52428" }
-        },
-        "sessionResumption": {}
-    });
-    if let Some(ref v) = chosen_voice {
-        live_config["speechConfig"] = json!({
-            "voiceConfig": {
-                "prebuiltVoiceConfig": {
-                    "voiceName": v
-                }
-            }
-        });
-    }
+    // The REST auth_tokens endpoint takes uses + expiry windows directly;
+    // the browser sends the full BidiGenerateContentSetup frame (model, voice,
+    // thinkingConfig, contextWindowCompression, tools) after opening the WS.
     let payload = json!({
         "uses": 1,
         "expireTime": expire_dt.to_rfc3339(),
-        "newSessionExpireTime": new_session_dt.to_rfc3339(),
-        "liveConnectConstraints": {
-            "model": constrained_model,
-            "config": live_config
-        }
+        "newSessionExpireTime": new_session_dt.to_rfc3339()
     });
 
     let resp = match client

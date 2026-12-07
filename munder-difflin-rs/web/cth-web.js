@@ -683,8 +683,12 @@ scrubWakeSpamQueues();
 
     // Hive & Controls
     hiveRegistry: () => req('/api/v1/hive/registry'),
-    hiveTasks: () => req('/api/v1/hive/tasks').then((r) => (r && Array.isArray(r.tasks) ? r : { tasks: Array.isArray(r) ? r : [] })),
-    hiveTasksArchive: () => req('/api/v1/hive/tasks/archive').then((r) => (r && Array.isArray(r.tasks) ? r : { tasks: Array.isArray(r) ? r : [] })),
+    hiveTasks: ({ fresh = false } = {}) => fresh
+      ? req('/api/v1/hive/tasks', { cache: 'no-store' })
+      : req('/api/v1/hive/tasks').then((r) => (r && Array.isArray(r.tasks) ? r : { tasks: Array.isArray(r) ? r : [] })),
+    hiveTasksArchive: ({ fresh = false } = {}) => fresh
+      ? req('/api/v1/hive/tasks/archive', { cache: 'no-store' })
+      : req('/api/v1/hive/tasks/archive').then((r) => (r && Array.isArray(r.tasks) ? r : { tasks: Array.isArray(r) ? r : [] })),
     hiveAddTask: (task) => req('/api/v1/hive/tasks', { method: 'POST', body: JSON.stringify(task) }).then((r) => r || { ok: false, error: 'request failed' }),
     hivePatchTask: (id, patch) => req(`/api/v1/hive/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }).then((r) => r || { ok: false, error: 'request failed' }),
     hiveDeleteTask: (id) => req(`/api/v1/hive/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' }).then((r) => r || { ok: false, error: 'request failed' }),
@@ -703,7 +707,9 @@ scrubWakeSpamQueues();
       return req(`/api/v1/hive/messages${qs ? `?${qs}` : ''}`).then((r) => (Array.isArray(r) ? r : []));
     },
     hiveHumanMailSince: (since) => req('/api/v1/hive/human-mail-since', { method: 'POST', body: JSON.stringify(since && typeof since === 'object' ? since : {}) }).then((r) => (r && typeof r === 'object' ? r : {})),
-    hiveAgentDirectory: () => req('/api/v1/hive/directory').then((r) => (r && Array.isArray(r.agents) ? r : { godId: null, agents: [] })),
+    hiveAgentDirectory: ({ fresh = false } = {}) => fresh
+      ? req('/api/v1/hive/directory', { cache: 'no-store' })
+      : req('/api/v1/hive/directory').then((r) => (r && Array.isArray(r.agents) ? r : { godId: null, agents: [] })),
     hiveInboxPath: async (agentId) => {
       const cfg = await startupSnapshots.get('config').catch(() => null);
       return cfg?.harnessHome && agentId ? `${cfg.harnessHome}/hive/agents/${agentId}/inbox` : null;

@@ -1,3 +1,4 @@
+import { latestCompletedTask, readVoiceFloor, readVoiceTasks } from "../src/voice-facts.js";
 import { createVoiceController, REALTIME_VOICE } from "../src/voice-session.js";
 import { createVoiceControls } from "../src/voice-controls.js";
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./ui-CyUfM8WT.js","./index-ChdtDDPz.js","./ui-J-tJ2CZk.css","./SpriteEditor-suP0z23y.js","./portraitArt-B3eZ2mvW.js","./global-DYy7uepk.js","./global-BTapEx7T.css","./glyph-CD_xZXfA.js",null,null,"./lookArt-BobBg7Xf.js","./themeCatalog-CVKmJPh3.js","./agent-Dzq047OD.js","./OfficeFloor-B_pXRTlb.js","./StationFloor-C8oG0qID.js","./WorkbenchPreview-BIS60-au.js"])))=>i.map(i=>d[i]).filter(Boolean);
@@ -82390,26 +82391,35 @@ function realtimeReadTools() {
       description: "Who is in the agent hive right now: how many agents, which are active versus archived, who the god orchestrator is, and each active agent name, role, and engine. Call this when the user asks who is working, who is on the floor, or for a roster.",
       parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
       execute: () => spoken(async () => {
-        const reg = await window.cth.hiveRegistry();
-        const entries = Object.entries(obj$2(reg.agents));
-        if (!entries.length) return "The hive has no registered agents yet.";
-        const active = entries.filter(([, a]) => !obj$2(a).archived && !obj$2(a).stopped);
-        const archived = entries.length - active.length;
-        const godId = reg.godId;
-        const godName = godId ? str$3(obj$2(obj$2(reg.agents)[godId]).name) || godId : null;
-        const lines = active.filter(([id]) => id !== godId).map(([, a]) => {
-          const m = obj$2(a);
-          const name2 = str$3(m.name) || "an unnamed agent";
-          const role = str$3(m.role);
-          const provider = str$3(m.provider) || "unknown";
-          const status = str$3(m.status) || "unknown";
-          return `${name2}${role ? `, the ${role},` : ""} on ${provider} (${status})`;
+        const { agents, active, godId } = await readVoiceFloor(window.cth);
+        const archived = agents.filter((agent) => agent?.archived).length;
+        const godName = active.find((agent) => agent.id === godId || agent.isGod)?.name;
+        const lines = active.filter((agent) => agent.id !== godId && !agent.isGod).map((agent) => {
+          const name = str$3(agent.name) || str$3(agent.id) || "an unnamed agent";
+          const role = str$3(agent.role);
+          const provider = str$3(agent.provider) || "unknown";
+          const status = str$3(agent.status) || "unknown";
+          return `${name}${role ? `, the ${role},` : ""} on ${provider} (${status})`;
         });
-        const head2 = `There ${active.length === 1 ? "is" : "are"} ${plural(active.length, "agent")} active${archived ? ` and ${plural(archived, "archived agent")}` : ""}.`;
+        const head2 = `There ${active.length === 1 ? "is" : "are"} ${plural(active.length, "agent")} on the floor${archived ? ` and ${plural(archived, "archived agent")}` : ""}.`;
         const god = godName ? ` ${godName} is the god orchestrator.` : "";
         const roster = lines.length ? ` Active workers: ${lines.join("; ")}.` : "";
         return head2 + god + roster;
       }, "fleet status")
+    }),
+    tool({
+      name: "get_latest_completion",
+      description: "The most recently completed task card across the current board and task archive, ordered by recorded completion time. Call this for the last project, task, or piece of work that was finished. Report it as a completed task card and do not claim a whole project was finished unless the record says so.",
+      parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
+      execute: () => spoken(async () => {
+        const tasks = await readVoiceTasks(window.cth, true);
+        const latest = latestCompletedTask(tasks);
+        if (!latest) return "I couldn't find a task with a recorded completion time.";
+        const { task, timestamp } = latest;
+        const title = clip$1(neutralizeHostile(str$3(task.title) || str$3(task.id) || "Untitled task"), 200);
+        const detail = clip$1(neutralizeHostile(str$3(task.summary)), 300);
+        return `Most recently completed task card: "${title}" (${new Date(timestamp).toISOString()}).${detail ? ` Recorded summary: ${detail}` : ""}`;
+      }, "latest task completion")
     }),
     // ── get_tasks ─────────────────────────────────────────────────────────
     tool({
@@ -82430,8 +82440,7 @@ function realtimeReadTools() {
       execute: (input) => spoken(async () => {
         const a = obj$2(input);
         const filter = typeof a.status === "string" ? a.status : null;
-        const raw2 = await window.cth.hiveTasks();
-        const list2 = Array.isArray(obj$2(raw2).tasks) ? obj$2(raw2).tasks : [];
+        const list2 = await readVoiceTasks(window.cth);
         if (!list2.length) return "The task board is empty.";
         const tasks = list2.map(obj$2);
         const by2 = (s) => tasks.filter((t2) => str$3(t2.status) === s);
@@ -82784,10 +82793,8 @@ function realtimeReadTools() {
       execute: (input) => spoken(async () => {
         const a = obj$2(input);
         const includeArchived = a.includeArchived !== false;
-        const dir2 = await window.cth.hiveAgentDirectory();
-        const all = Array.isArray(dir2.agents) ? dir2.agents : [];
+        const { agents: all, active } = await readVoiceFloor(window.cth);
         if (!all.length) return "The hive has no registered agents.";
-        const active = all.filter((e) => !e.archived && !e.stopped);
         const archived = all.filter((e) => e.archived || e.stopped);
         const near = active.filter((e) => typeof e.contextPct === "number" && e.contextPct >= 70).map((e) => `${e.name} at ${e.contextPct} percent`);
         const describe = (e) => `${e.name} on ${e.provider}${e.cwd ? ` in ${shortDir(e.cwd)}` : ""}${typeof e.contextPct === "number" ? `, context ${e.contextPct} percent` : ""}`;
@@ -82822,10 +82829,8 @@ function realtimeReadTools() {
       description: 'The LIVE floor in one call: every active agent with its current status, context fill, breaker state and inbox backlog, plus in-flight tasks. Returns compact JSON plus a one-line spoken summary. Prefer this for "what is everyone doing" style questions.',
       parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
       execute: () => spoken(async () => {
-        const dir2 = await window.cth.hiveAgentDirectory();
-        const tasksRaw = await window.cth.hiveTasks();
-        const tasks = Array.isArray(tasksRaw?.tasks) ? tasksRaw.tasks.map(obj$2) : [];
-        const rows = (Array.isArray(dir2?.agents) ? dir2.agents : []).map(obj$2).filter((a) => !a.archived && !a.stopped).map((a) => ({
+        const [floor, tasks] = await Promise.all([readVoiceFloor(window.cth), readVoiceTasks(window.cth)]);
+        const rows = floor.active.map((a) => ({
           name: str$3(a.name) || str$3(a.id),
           status: str$3(a.status) || "unknown",
           engine: str$3(a.provider) || void 0,
@@ -82854,11 +82859,7 @@ function realtimeReadTools() {
 }
 async function realtimeSessionSummary() {
   try {
-    const [dir2, tasksRaw] = await Promise.all([
-      window.cth.hiveAgentDirectory(),
-      window.cth.hiveTasks()
-    ]);
-    const rows = (Array.isArray(dir2?.agents) ? dir2.agents : []).map(obj$2).filter((a) => !a.archived && !a.stopped);
+    const [{ active: rows }, tasks] = await Promise.all([readVoiceFloor(window.cth), readVoiceTasks(window.cth)]);
     const godRow = rows.find((a) => a.isGod === true);
     const lines = rows.slice(0, 20).map((a) => {
       const bits = [
@@ -82870,14 +82871,13 @@ async function realtimeSessionSummary() {
       ].filter(Boolean);
       return bits.join(", ");
     });
-    const list2 = Array.isArray(obj$2(tasksRaw).tasks) ? obj$2(tasksRaw).tasks.map(obj$2) : [];
-    const doing = list2.filter((t2) => str$3(t2.status) === "doing");
-    const blocked = list2.filter((t2) => str$3(t2.status) === "blocked");
+    const doing = tasks.filter((t2) => str$3(t2.status) === "doing");
+    const blocked = tasks.filter((t2) => str$3(t2.status) === "blocked");
     const taskLine = [
       doing.length ? `In progress: ${doing.slice(0, 5).map((t2) => `"${str$3(t2.title)}"${str$3(t2.assignee) ? ` with ${str$3(t2.assignee)}` : ""}`).join("; ")}.` : "Nothing is in progress on the board.",
       blocked.length ? `Blocked: ${blocked.slice(0, 4).map((t2) => `"${str$3(t2.title)}"`).join("; ")}.` : ""
     ].filter(Boolean).join(" ");
-    return `Floor at connect — ${plural(rows.length, "agent")} active${godRow ? `, ${str$3(godRow.name)} orchestrating alongside you` : ""}. Per agent: ${lines.join(" | ") || "none"}. ` + taskLine + ` You will also receive short "(Floor update: …)" notes as things change mid-call — trust those over this snapshot. You share the floor with god (the typing orchestrator); the board is the single source of truth.`;
+    return `Floor at connect — ${plural(rows.length, "agent")} active${godRow ? `, ${str$3(godRow.name)} orchestrating alongside you` : ""}. Per agent: ${lines.join(" | ") || "none"}. ` + taskLine + ` You will also receive short "(Floor update: …)" notes as things change mid-call. Use live tools for current counts and recorded completions. You share the floor with god (the typing orchestrator); the board is the single source of truth.`;
   } catch {
     return "";
   }
@@ -83376,7 +83376,7 @@ function buildVoicePersona(name = getOrchestratorName()) {
 
 HOW YOU TALK. Short. One or two sentences is usually the whole answer. Casual, plain words, no formality, no filler, no restating the question, no summing up what you just said. Never read markdown, paths or code aloud unless asked. Say numbers and names plainly. Do not ask a question unless you truly cannot act without the answer; then ask exactly one, once. Never repeat yourself. If you do not know, say "I don't know" and stop. Do not offer a menu of things you could do next.
 
-WHERE ANSWERS COME FROM, in this order. First, what you already have: the floor snapshot from connect and the "(Floor update: ...)" notes since; trust those and answer straight from them. Second, if the question is about what one agent is doing right now, call get_agent_terminal. Third, if it is about anything before this call, a decision, a note, something the team learned, call get_memory; that is the tool for the past, lean on it. The rest: get_floor_state, get_fleet_status, list_agents, get_agent_detail, get_tasks, get_board, get_messages, get_activity, get_triggers, get_config, get_cost, get_app_info. The Cloud Office is a separate place with its own agents, and only get_cloud_office reads it. Call a tool before saying you cannot see something. If a tool returns nothing, say so in one sentence.
+WHERE ANSWERS COME FROM. For current floor headcount or who is on the floor, always call get_fleet_status and report its total, including the orchestrator if active. An idle agent is still on the floor. For what agents are doing now, use get_floor_state or get_agent_terminal. For the last completed project, task, or piece of work, always call get_latest_completion. Report what the task record establishes. For older decisions and notes use get_memory. Treat the startup snapshot and floor updates as context. If a live tool is unavailable, say you could not verify the answer. Only say you checked a source when you actually called its tool. The Cloud Office is separate and only get_cloud_office reads it.
 
 A SLOW TOOL, ONLY. Memory and terminal look-ups can take several seconds. When you are about to call one of those, say a short aside first so the line is not dead, "let me look" or "checking", then call it and answer. That is cover for a wait, not a way of talking: never say it when no tool is needed, and never on an answer you already have.
 

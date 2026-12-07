@@ -7,5 +7,5 @@
     "module": "NodeNext",
     "lib": ["ES2023", "DOM", "DOM.Iterable"]
   },
-  "files": ["src/gemini-live.js", "src/voice-session.js", "src/voice-controls.js"]
+  "files": ["src/gemini-live.js", "src/voice-session.js", "src/voice-controls.js", "src/voice-facts.js"]
 }

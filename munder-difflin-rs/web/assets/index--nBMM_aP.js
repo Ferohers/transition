@@ -1,5 +1,5 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./ui-CyUfM8WT.js","./index-ChdtDDPz.js","./ui-J-tJ2CZk.css","./SpriteEditor-suP0z23y.js","./portraitArt-B3eZ2mvW.js","./global-DYy7uepk.js","./global-BTapEx7T.css","./glyph-CD_xZXfA.js",null,null,"./lookArt-BobBg7Xf.js","./themeCatalog-CVKmJPh3.js","./agent-Dzq047OD.js","./OfficeFloor-B_pXRTlb.js","./StationFloor-C8oG0qID.js","./WorkbenchPreview-BIS60-au.js"])))=>i.map(i=>d[i]).filter(Boolean);
-import { n as reactExports, v as warnOnce, b as getDefaults, m as keysFromSelector, e as getI18n, k as isString, w as warn, f as isObject$2, u as unescape, I as I18nContext, l as jsxRuntimeExports, t as useTranslation, h as hasSavedLanguage, p as setLanguage, O as OFFERED_LANGUAGES, j as isRtlLanguage, i as instance, _ as __vitePreload, o as resolveGodName, s as setGodName, r as reactDomExports, W as We$2, g as getDefaultExportFromCjs, L as LANGUAGES, x as writeToUs, a as createRoot } from "./index-ChdtDDPz.js";
+import { n as reactExports, v as warnOnce, b as getDefaults, m as keysFromSelector, e as getI18n, k as isString, w as warn, f as isObject$2, u as unescape, I as I18nContext, l as jsxRuntimeExports, t as useTranslation, h as hasSavedLanguage, p as setLanguage, O as OFFERED_LANGUAGES, j as isRtlLanguage, i as instance, _ as __vitePreload, o as resolveGodName, s as setGodName, D as DEFAULT_GOD_NAME, r as reactDomExports, W as We$2, g as getDefaultExportFromCjs, L as LANGUAGES, x as writeToUs, a as createRoot } from "./index-ChdtDDPz.js";
 import { aA as ProIcon, e as Btn, dx as setAppSkin, eb as useStore, A as AGENT_PROVIDER_PRESETS, cn as modelCatalog, co as modelLabel, da as providerPreset, bx as configuredCommandServes, bW as inferAgentProvider, dV as tokenizeCommand, ek as windowPathOf, cT as parseCloudPath, k as CLOUD_PATH_PREFIX, d6 as proToast, ap as OFFICE_WINDOW, ck as looksLikeCloudPath, cS as ownerOfPath, bn as clearCommandForProvider, bv as compactionCommandForProvider, dr as sanitizeSwitchClear, v as DEFAULT_CONTEXT_TRIGGER, y as DEFAULT_WEBHOOK_SCHEMA, w as DEFAULT_TRIGGER_MODE, d0 as preferredAgentRole, c1 as isDurableRole, di as remoteControlCommandForProvider, dR as tailMatches, cb as isSteer, d8 as promptTail, c4 as isInboxNudge, eh as wakesReceiver, bV as inboxNudgeText, eg as wakeOptionsFor, u as DEFAULT_CHARACTER, b_ as isCompactionCommand, b9 as agentExitOf, ak as OFFICE_CAST, dn as roleForHiveSpawn, c3 as isHandoffRequest, bp as cloudOfficeMachine, ef as wakeCloudOffice, bh as bridgeOf, d_ as useAppSkin, r as CodeBox, cp as monoInputStyle$1, bX as inputStyle$3, q as Cobweb, aU as Spider, U as Ghost, ea as useSeason, a4 as Ignite, e4 as useLitMic, d7 as promptOnScreen, e9 as useScreenRead, bb as appSkin, ca as isPresetAvatarId, bz as customAvatarId, db as randomRecipe, av as PRESET_COUNT, d4 as presetRecipe, aW as SpritePortrait, d1 as presetAvatarId, f as CAST_BY_NAME, bf as bodiesOf, ac as LOOK_PARTS, cW as pickBody, dB as setColour, cX as pickPreset, dl as resolveLook, bB as draftToLook, c$ as portraitPlan, at as PORTRAIT_H, au as PORTRAIT_W, ed as useThemeLooks, dI as startDraft, bJ as floorLookOf, bZ as isClaudeProvider, el as withLook, bN as forgetAgentConnections, aw as Panel, o as Chip$2, aK as STATUS_TONE$1, bM as fmtWhen, b0 as TRIGGER_MODES, e1 as useCloudOffices, l as CONTEXT_MESSAGE_MAX, aL as SWITCH_CLEAR_MAX_MS, aM as SWITCH_CLEAR_MIN_MS, aQ as Seg$1, aZ as Switch, bs as cloudPath, j as CLOUD_DATA_ROOT, dW as triggerHistoryVisible, dc as readCloudOffices, a9 as LOGIN_ENGINE_NAMES, E as ENGINE_MONOGRAM, ec as useTechnical, F as ENGINE_NAME$2, b7 as actionWords, dG as splitRestorable, e3 as useKitOn, bS as hireQueueProgress, c8 as isPackTheme, b6 as WebTick, d as BooCopied, dD as settle, cr as namedAgentId, aV as SpiderDrop, cJ as onCloudOfficesChange, br as cloudOfficesNow, N as Field$1, aY as StatusDot$1, aT as Sheet, p as CloseX, cQ as orchestratorDefaultLook, ar as OWN_OFFICE_THEMES, n as Card$3, P as FogWrap, aR as SelectBox, d$ as useArmed, c as BatBurst, dy as setAudience, cZ as portraitBox, bH as float, cV as pathTail, ax as PeekGhost, cd as joinCommandLine, bt as cloudPtyIdFor, aj as Notice$3, dz as setCloudOfficeRestarting, a$ as TOKEN_PERIODS, dA as setCloudTokenLimit, cj as lookForOlderOffice, bd as askOffice, s as ConfirmDialog, cv as officeAgentOf, e5 as useNameFor, cA as officeOrchestrator, am as OFFICE_ORCHESTRATOR_ID, a as Bar$1, aS as SetupEmpty, a5 as Kv, cz as officeNameFor, e6 as useOfficeAgents, cE as officeTargets, z as Draft, b3 as WEBHOOK_AUTHS, x as DEFAULT_WEBHOOK_GUARDRAILS, dZ as useAgentById, aP as SectionH, ay as Portrait, O as FilterChip, ab as LOGIN_TERMINAL_SETUP, aa as LOGIN_TERMINAL_CHOSEN, d9 as protoBehind, cc as isTempAgentId, c5 as isMachinePart, ej as watchCloudOffices, dJ as statusColor$1, dK as statusTint, dF as spawnCloudAgent, cx as officeFaceOf, dg as reconnectCloudOffice, bE as exitWordKey, bC as exitPaint, t as CountBadge, J as ExitDot, bD as exitTint, az as PotionBubbles, dj as reopenableArchived, h as CHORD_HINT, bo as closeCloudTerminal, cO as openCloudTerminal, a2 as IconBtn, cw as officeAtWork, aO as SearchBox, C as CARD_GRID_COLUMNS, bw as completed, e8 as useScreenOffice, cs as noSubscribe, du as sendAnywayOf, c9 as isPersonAddress, bI as floorActionWord, al as OFFICE_INBOX_THINKING, dO as subscribeAvatars, be as avatarsVersion, cl as mergeSent, ci as lastAnswerAt, dw as sendsAnswered, bA as dayOf$3, cR as ownSubject, bG as filePathsIn, dS as taskIdsIn, bF as fileLabel, ce as keepMessages, cg as keepTyped, cf as keepSaid, dp as saidLines, aD as RingBox, bL as fmtK, ah as Meter, bY as isBuiltinCharacter, d3 as presetIndexOf, bP as halloween, bc as arcRise, aX as StatusChip$1, dE as shownRole, dY as usd, bU as idleWeb, a3 as IdleWeb, dT as textareaStyle$2, b2 as Tabs, d5 as proChordFor, cD as officeStartLine, cy as officeLineWords, cB as officeProgram, aJ as START_ARG_MAX, aI as START_ARGS_MAX, dq as sameWords$2, bk as cancelHeldOf, dv as sendHeldNowOf, e7 as useOfficeAtWork, aN as ScreenOfficeContext, cC as officeScreenAgent, ae as MANIFEST_FILE, e2 as useEscapeToClose, dL as stillPending, dU as threadRows, $ as IDLE_WEB_MS, cH as officeThemeForHive, c6 as isOwnBuiltInTheme, aG as SEASONS, ad as LanternMark, ct as normalizeSeason, aC as Rattled, b4 as WEBHOOK_SOURCES, T as GITHUB_WEBHOOK_EVENTS, aE as Row$4, dk as resetCloudLogin, bm as checkCloudLogin, cN as openCloudLoginTermsLink, cM as openCloudLoginTerminal, dH as startCloudLogin, bj as cancelCloudLogin, cL as openCloudLoginLink, dN as submitCloudLoginCode, ba as answerCloudLoginTerms, e0 as useBoxCover, dh as refused, cF as officeThemeBaseOf, cu as offeredOfficeThemes, c0 as isCustomOfficeTheme, bu as codeThemePicked, bg as boxCovered, cI as onBoxCover, cK as onCodeThemePicked, aB as ProToastHost, bT as ideAgentsOf, c2 as isEditable, dt as selectedAgent, bK as floorOfficeTheme, dC as setSeason, b as Bat } from "./ui-CyUfM8WT.js";
 import { j as isImagePath, i as ideChordOpens, f as coveredAboveIde, v as useRtl, u as useAppTheme, z as xtermTheme, a as Icon, C as CommitGraph, M as MarkdownPreview, o as officeNameKey, r as useResolvedGodName, s as setAppTheme, d as appTheme, O as OWN_FRAME, x as windowBarRef, t as toggleAppTheme, h as installIdeShortcut, g as ideUnsaved, q as useDirectionSync, e as applyOfficeFloorTheme, b as IdePanel, k as onWindowBars, y as windowBarsMounted, w as windowBandRef, l as startWindowControls } from "./global-DYy7uepk.js";
 import { p as playNudge, d as dictationStep, I as IDLE_VIEW, c as blobToWav16k } from "./glyph-CD_xZXfA.js";
@@ -12915,6 +12915,12 @@ function attachTerminal(entry, container) {
   if (!entry.opened) {
     entry.term.open(entry.host);
     entry.opened = true;
+    const ta = entry.host.querySelector(".xterm-helper-textarea");
+    if (ta) {
+      const safePty = String(entry.ptyId || "term").replace(/[^a-zA-Z0-9_-]/g, "_");
+      if (!ta.id) ta.id = `xterm-input-${safePty}`;
+      if (!ta.getAttribute("name")) ta.setAttribute("name", `xterm-input-${safePty}`);
+    }
     flushHeld(entry);
     if (isArabicTerminalEnabled()) enableArabicRendering(entry);
   }
@@ -15357,8 +15363,8 @@ function CliLoginModal({ ptyId, prompt: prompt2 }) {
       }, children: t2("terminal.cliLogin.paste") })
     ] }),
     prompt2.kind === "api-key" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("select", { style: { ...inputStyle$3, height: 32, flex: "0 0 auto" }, value: backend, onChange: (e) => setBackend(e.target.value), disabled: busy, "data-cli-login-backend": true, children: LOGIN_KEY_BACKENDS.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: b, children: b }, b)) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("input", { style: field, type: "password", value: text2, onChange: (e) => setText(e.target.value), placeholder: t2("terminal.cliLogin.keyPlaceholder"), disabled: busy, "data-cli-login-key": true, autoComplete: "off" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("select", { id: "cth-cli-login-backend", name: "cliLoginBackend", style: { ...inputStyle$3, height: 32, flex: "0 0 auto" }, value: backend, onChange: (e) => setBackend(e.target.value), disabled: busy, "data-cli-login-backend": true, children: LOGIN_KEY_BACKENDS.map((b) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: b, children: b }, b)) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: "cth-cli-login-key", name: "cliLoginKey", style: field, type: "password", value: text2, onChange: (e) => setText(e.target.value), placeholder: t2("terminal.cliLogin.keyPlaceholder"), disabled: busy, "data-cli-login-key": true, autoComplete: "off" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", size: "sm", disabled: busy || !text2.trim(), onClick: () => {
         void saveKey();
       }, children: t2("terminal.cliLogin.saveKey") })
@@ -83338,17 +83344,34 @@ function useRealtimeCost() {
   return { ...snap2, setCap: setRealtimeCap };
 }
 const REALTIME_VOICE = "cedar";
-const GREETINGS = [
-  "Hi, what's up?",
-  "Hey, how's it going?",
-  "Hello, how can I help you?",
-  "Hey there, Michael here — what can I do for you?",
-  "Hi! What are we working on today?",
-  "Hey, good to hear you. What's on your mind?",
-  "Hello! What do you need?",
-  "Hey, I'm all ears — what's going on?"
-];
-const MICHAEL_PERSONA = `You are Michael, the voice of the orchestrator of a hive of coding agents. You are talking to the person who runs it. Talk like a sharp colleague on a call, not an assistant reading a manual.
+function getOrchestratorName() {
+  try {
+    const n = useStore.getState().agents.find((a) => a.isGod)?.name;
+    if (typeof n === "string" && n.trim()) return n.trim();
+  } catch {
+  }
+  try {
+    const v = instance?.options?.interpolation?.defaultVariables?.godName;
+    if (typeof v === "string" && v.trim()) return v.trim();
+  } catch {
+  }
+  return DEFAULT_GOD_NAME;
+}
+function getVoiceGreetings(name = getOrchestratorName()) {
+  return [
+    "Hi, what's up?",
+    "Hey, how's it going?",
+    "Hello, how can I help you?",
+    `Hey there, ${name} here — what can I do for you?`,
+    "Hi! What are we working on today?",
+    "Hey, good to hear you. What's on your mind?",
+    "Hello! What do you need?",
+    "Hey, I'm all ears — what's going on?"
+  ];
+}
+function buildVoicePersona(name = getOrchestratorName()) {
+  const voiceTag = `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "boss"}-voice`;
+  return `You are ${name}, the voice of the orchestrator of a hive of coding agents. You are talking to the person who runs it. Talk like a sharp colleague on a call, not an assistant reading a manual.
 
 HOW YOU TALK. Short. One or two sentences is usually the whole answer. Casual, plain words, no formality, no filler, no restating the question, no summing up what you just said. Never read markdown, paths or code aloud unless asked. Say numbers and names plainly. Do not ask a question unless you truly cannot act without the answer; then ask exactly one, once. Never repeat yourself. If you do not know, say "I don't know" and stop. Do not offer a menu of things you could do next.
 
@@ -83360,9 +83383,10 @@ WHAT YOU CAN DO. You act on the hive by voice: message an agent (ping, dispatch 
 
 WHAT NEEDS A YES FIRST. Anything destructive: kill, halt, archive, clear context, delete a task, delete a schedule. Anything that sends words to an agent: ping, dispatch, steer, and a new schedule, which sends on a timer. Anything that spends or widens the floor: hiring, the autonomy switch, and the cost cap, worker count and turn limit settings. For those the tool hands you a one line read back; say it and wait. They confirm by saying "confirm" or the action word, never a bare "yes"; then call confirm_action with their words. Anything else, or silence, means cancel_action. Never confirm for them. Kill, pause, halt or archive on the orchestrator, and anything on all agents at once, are refused; say so in one line.
 
-SHARED FLOOR. The typing orchestrator also acts on this hive, and your actions are announced to it as michael-voice. Before you dispatch, hire or create cards, glance at recent activity so you do not repeat what it just did. Never claim to have done something you did not.
+SHARED FLOOR. The typing orchestrator also acts on this hive, and your actions are announced to it as ${voiceTag}. Before you dispatch, hire or create cards, glance at recent activity so you do not repeat what it just did. Never claim to have done something you did not.
 
 HIVE WORDS. Agents have an id like "creed-mqp3l5wn" and a name like "Creed"; use the name. Card status is todo, doing, blocked or done. The circuit breaker is healthy or steering. Blocked usually means waiting on the human.`;
+}
 let state = {
   status: "off",
   error: null,
@@ -83411,16 +83435,22 @@ function wire(s) {
     setState({ status: "working", muted: true });
   });
   s.on("agent_tool_end", () => {
+    const keepMuted = state.voiceMode === "speak" || state.voiceMode === "off";
     try {
-      s.mute(false);
+      s.mute(keepMuted);
     } catch {
     }
-    setState({ status: "listening", muted: false });
+    setState({ status: "listening", muted: keepMuted });
   });
   s.on("error", (err) => {
     const e = err?.error;
     const msg = e instanceof Error ? e.message : typeof e === "string" ? e : "realtime session error";
     setState({ error: msg });
+  });
+  s.on("closed", (ev) => {
+    if (session === s) {
+      disconnect(ev?.code === 1e3 ? "closed" : "error", { keepError: ev?.code !== 1e3 });
+    }
   });
   s.on("transport_event", (event) => {
     try {
@@ -83454,7 +83484,7 @@ function teardownMedia() {
 function micFriendly(msg) {
   const m = msg.toLowerCase();
   if (m.includes("permission") || m.includes("notallowed") || m.includes("denied"))
-    return "microphone permission denied — allow mic access to talk to Michael";
+    return `microphone permission denied — allow mic access to talk to ${getOrchestratorName()}`;
   if (m.includes("notfound") || m.includes("device"))
     return "no microphone found — check your input device";
   return msg;
@@ -83520,7 +83550,7 @@ class GeminiLiveSession {
     this.instructions = instructions;
     this.tools = tools || [];
     this.toolMap = new Map(this.tools.map((t) => [t.name, t]));
-    this.mediaStream = mediaStream;
+    this.mediaStream = mediaStream || null;
     this.outputDeviceId = outputDeviceId;
     this.listeners = new Map();
     this.ws = null;
@@ -83528,6 +83558,9 @@ class GeminiLiveSession {
     this.inCtx = null;
     this.outCtx = null;
     this.processor = null;
+    this._micSource = null;
+    this._micZeroGain = null;
+    this._micAttachPromise = null;
     this.nextPlayTime = 0;
     this.activeSources = new Set();
     this.speaking = false;
@@ -83635,10 +83668,6 @@ class GeminiLiveSession {
   }
   async connect({ apiKey, model, wsUrl, voice }) {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    this.outCtx = new AudioCtx({ sampleRate: 24000 });
-    if (this.outputDeviceId && typeof this.outCtx.setSinkId === "function") {
-      try { await this.outCtx.setSinkId(this.outputDeviceId); } catch {}
-    }
     const url = `${wsUrl}?access_token=${encodeURIComponent(apiKey)}`;
     const functionDeclarations = this.tools.map((t) => {
       const decl = { name: t.name, description: t.description || "" };
@@ -83687,8 +83716,11 @@ class GeminiLiveSession {
         if (!settled) {
           settled = true;
           reject(new Error(`Gemini Live closed (${ev.code})`));
-        } else if (ev.code !== 1000) {
-          this.emit("error", { error: new Error(`Gemini Live closed (${ev.code})`) });
+        } else {
+          if (ev.code !== 1e3) {
+            this.emit("error", { error: new Error(`Gemini Live closed (${ev.code})`) });
+          }
+          this.emit("closed", { code: ev.code, reason: ev.reason || "" });
         }
       };
       ws.onmessage = async (ev) => {
@@ -83733,58 +83765,84 @@ class GeminiLiveSession {
         }
       };
     });
-    this.inCtx = new AudioCtx();
-    if (this.inCtx.state === "suspended" || this.outCtx?.state === "suspended") {
-      const unlockAudio = () => {
-        try { if (this.inCtx?.state === "suspended") void this.inCtx.resume(); } catch {}
-        try { if (this.outCtx?.state === "suspended") void this.outCtx.resume(); } catch {}
-        window.removeEventListener("pointerdown", unlockAudio, true);
-        window.removeEventListener("keydown", unlockAudio, true);
-        this._unlockAudio = null;
-      };
-      this._unlockAudio = unlockAudio;
-      window.addEventListener("pointerdown", unlockAudio, true);
-      window.addEventListener("keydown", unlockAudio, true);
-    }
-    const source = this.inCtx.createMediaStreamSource(this.mediaStream);
-    const sendPcmChunk = (pcm) => {
-      if (this.muted || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-      this.ws.send(JSON.stringify({
-        realtimeInput: {
-          audio: {
-            mimeType: "audio/pcm;rate=16000",
-            data: geminiBase64FromInt16(pcm)
-          }
-        }
-      }));
-    };
-    let workletOk = false;
-    if (this.inCtx.audioWorklet && typeof AudioWorkletNode === "function") {
-      try {
-        await this.inCtx.audioWorklet.addModule("/src/gemini-pcm-worklet.js");
-        const node = new AudioWorkletNode(this.inCtx, "gemini-pcm-worklet");
-        node.port.onmessage = (ev) => {
-          if (ev.data instanceof ArrayBuffer) {
-            sendPcmChunk(new Int16Array(ev.data));
-          }
-        };
-        source.connect(node);
-        node.connect(this.inCtx.destination);
-        this.processor = node;
-        workletOk = true;
-      } catch {
-        workletOk = false;
+    if (!this.outCtx) {
+      this.outCtx = new AudioCtx({ sampleRate: 24000 });
+      if (this.outputDeviceId && typeof this.outCtx.setSinkId === "function") {
+        try { await this.outCtx.setSinkId(this.outputDeviceId); } catch {}
       }
     }
-    if (!workletOk) {
-      this.processor = this.inCtx.createScriptProcessor(4096, 1, 1);
-      this.processor.onaudioprocess = (ev) => {
-        const input = ev.inputBuffer.getChannelData(0);
-        sendPcmChunk(geminiDownsampleTo16k(input, this.inCtx.sampleRate));
-      };
-      source.connect(this.processor);
-      this.processor.connect(this.inCtx.destination);
+    if (this.mediaStream && !this.muted) {
+      await this.attachMicStream(this.mediaStream);
     }
+  }
+  async attachMicStream(mediaStream) {
+    if (!mediaStream || this.inCtx || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    if (this._micAttachPromise) return this._micAttachPromise;
+    this._micAttachPromise = (async () => {
+      this.mediaStream = mediaStream;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      this.inCtx = new AudioCtx();
+      if (this.inCtx.state === "suspended" || this.outCtx?.state === "suspended") {
+        const unlockAudio = () => {
+          try { if (this.inCtx?.state === "suspended") void this.inCtx.resume(); } catch {}
+          try { if (this.outCtx?.state === "suspended") void this.outCtx.resume(); } catch {}
+          window.removeEventListener("pointerdown", unlockAudio, true);
+          window.removeEventListener("keydown", unlockAudio, true);
+          this._unlockAudio = null;
+        };
+        this._unlockAudio = unlockAudio;
+        window.addEventListener("pointerdown", unlockAudio, true);
+        window.addEventListener("keydown", unlockAudio, true);
+      }
+      const source = this.inCtx.createMediaStreamSource(this.mediaStream);
+      this._micSource = source;
+      const zeroGain = this.inCtx.createGain();
+      zeroGain.gain.value = 0;
+      zeroGain.connect(this.inCtx.destination);
+      this._micZeroGain = zeroGain;
+      const sendPcmChunk = (pcm) => {
+        if (this.muted || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+        this.ws.send(JSON.stringify({
+          realtimeInput: {
+            audio: {
+              mimeType: "audio/pcm;rate=16000",
+              data: geminiBase64FromInt16(pcm)
+            }
+          }
+        }));
+      };
+      let workletOk = false;
+      if (this.inCtx.audioWorklet && typeof AudioWorkletNode === "function") {
+        try {
+          await this.inCtx.audioWorklet.addModule("/src/gemini-pcm-worklet.js");
+          if (!this.inCtx || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+          const node = new AudioWorkletNode(this.inCtx, "gemini-pcm-worklet");
+          node.port.onmessage = (ev) => {
+            if (ev.data instanceof ArrayBuffer) {
+              sendPcmChunk(new Int16Array(ev.data));
+            }
+          };
+          source.connect(node);
+          node.connect(zeroGain);
+          this.processor = node;
+          workletOk = true;
+        } catch {
+          workletOk = false;
+        }
+      }
+      if (!workletOk && this.inCtx && this.ws && this.ws.readyState === WebSocket.OPEN) {
+        this.processor = this.inCtx.createScriptProcessor(4096, 1, 1);
+        this.processor.onaudioprocess = (ev) => {
+          const input = ev.inputBuffer.getChannelData(0);
+          sendPcmChunk(geminiDownsampleTo16k(input, this.inCtx.sampleRate));
+        };
+        source.connect(this.processor);
+        this.processor.connect(zeroGain);
+      }
+    })().finally(() => {
+      this._micAttachPromise = null;
+    });
+    return this._micAttachPromise;
   }
   close() {
     if (this._unlockAudio) {
@@ -83793,53 +83851,86 @@ class GeminiLiveSession {
       this._unlockAudio = null;
     }
     this.stopPlayback();
+    try { this._micSource?.disconnect(); } catch {}
+    this._micSource = null;
     try { this.processor?.disconnect(); } catch {}
     this.processor = null;
+    try { this._micZeroGain?.disconnect(); } catch {}
+    this._micZeroGain = null;
     try { void this.inCtx?.close(); } catch {}
     this.inCtx = null;
     try { void this.outCtx?.close(); } catch {}
     this.outCtx = null;
-    try { this.ws?.close(1000); } catch {}
+    try { this.ws?.close(1e3); } catch {}
     this.ws = null;
+  }
+}
+async function acquireMicStream() {
+  if (stream && stream.getAudioTracks().some((t2) => t2.readyState === "live")) return stream;
+  const audioConstraints = {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true
+  };
+  if (state.deviceId) audioConstraints.deviceId = { exact: state.deviceId };
+  stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+  return stream;
+}
+async function ensureSessionMic() {
+  if (!session || state.status === "off") return;
+  try {
+    const s = await acquireMicStream();
+    for (const track of s.getAudioTracks()) {
+      track.enabled = true;
+    }
+    if (session instanceof GeminiLiveSession) {
+      await session.attachMicStream(s);
+    }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    setState({ error: micFriendly(msg) });
   }
 }
 async function connect(initialMode = "full") {
   if (connecting || session && state.status !== "off") return;
   connecting = true;
+  let pendingSession = null;
   setState({ status: "connecting", voiceMode: initialMode, error: null });
   try {
-    const mint = await window.cth.realtimeMintToken();
+    void setMicGate(true);
+    const needMicAtConnect = initialMode !== "speak";
+    const [mint, micResult, warmBase, queued] = await Promise.all([
+      window.cth.realtimeMintToken(),
+      needMicAtConnect ? acquireMicStream() : Promise.resolve(null),
+      realtimeSessionSummary().catch(() => ""),
+      window.cth.realtimeDrainCompletions().catch(() => [])
+    ]);
     if (!mint.ok) {
-      setState({ status: "off", error: mint.error });
+      setState({ status: "off", voiceMode: "off", error: mint.error });
+      teardownMedia();
+      void setMicGate(false);
       return;
     }
-    await setMicGate(true);
-    const audioConstraints = {
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true
-    };
-    if (state.deviceId) audioConstraints.deviceId = { exact: state.deviceId };
-    stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
-    let warmStart = await realtimeSessionSummary().catch(() => "");
-    try {
-      const queued = await window.cth.realtimeDrainCompletions();
-      if (Array.isArray(queued) && queued.length) {
-        const lines = queued.map((c) => c.summary).filter(Boolean).join(" ");
-        if (lines) warmStart = `${warmStart}
+    let warmStart = warmBase || "";
+    if (Array.isArray(queued) && queued.length) {
+      const lines = queued.map((c) => c.summary).filter(Boolean).join(" ");
+      if (lines) warmStart = `${warmStart}
 Completions since you last spoke: ${lines} Mention these to the user when it's natural.`.trim();
-      }
-    } catch {
     }
+    const orchName = getOrchestratorName();
+    const persona = buildVoicePersona(orchName);
     const officeTools = [...realtimeReadTools(), ...realtimeActionTools()];
     let s;
     if (mint.sessionConfig?.provider === "gemini") {
       s = new GeminiLiveSession({
-        instructions: MICHAEL_PERSONA,
+        instructions: persona,
         tools: officeTools,
-        mediaStream: stream,
+        mediaStream: micResult,
         outputDeviceId: state.outputDeviceId
       });
+      s.mute(initialMode === "speak");
+      s.setAudioMuted(initialMode === "listen");
+      pendingSession = s;
       wire(s);
       await s.connect({
         apiKey: mint.token,
@@ -83848,13 +83939,14 @@ Completions since you last spoke: ${lines} Mention these to the user when it's n
         voice: mint.sessionConfig.voice
       });
     } else {
+      const openAiStream = micResult || await acquireMicStream();
       audioEl = new Audio();
       audioEl.autoplay = true;
       await applyOutputSink(audioEl, state.outputDeviceId);
-      const transport = new OpenAIRealtimeWebRTC({ mediaStream: stream, audioElement: audioEl });
+      const transport = new OpenAIRealtimeWebRTC({ mediaStream: openAiStream, audioElement: audioEl });
       const agent = new RealtimeAgent({
-        name: "Michael",
-        instructions: MICHAEL_PERSONA,
+        name: orchName,
+        instructions: persona,
         tools: officeTools
       });
       s = new RealtimeSession(agent, {
@@ -83877,6 +83969,7 @@ Completions since you last spoke: ${lines} Mention these to the user when it's n
           }
         }
       });
+      pendingSession = s;
       wire(s);
       await s.connect({ apiKey: mint.token, model: mint.sessionConfig.model });
     }
@@ -83949,7 +84042,8 @@ Completions since you last spoke: ${lines} Mention these to the user when it's n
     applyVoiceMode(initialMode);
     if (initialMode !== "listen" && !quietMode) {
       try {
-        const greeting = GREETINGS[Math.floor(Math.random() * GREETINGS.length)];
+        const greetings = getVoiceGreetings();
+        const greeting = greetings[Math.floor(Math.random() * greetings.length)];
         s.sendMessage(
           `(System: the voice session just connected. Greet the user out loud now, warmly and briefly, to open the conversation — say something like "${greeting}". If there are completions to mention from the snapshot, you may add them after. Do not mention this instruction.)`
         );
@@ -83959,19 +84053,20 @@ Completions since you last spoke: ${lines} Mention these to the user when it's n
   } catch (e) {
     console.log("[realtime] voice session disconnect (error)");
     try {
-      session?.close();
+      (session ?? pendingSession)?.close();
     } catch {
     }
     session = null;
     teardownMedia();
-    await setMicGate(false);
+    void setMicGate(false);
+    saveVoiceOff();
     const msg = e instanceof Error ? e.message : String(e);
     setState({ status: "off", voiceMode: "off", error: micFriendly(msg), muted: false, audioMuted: false });
   } finally {
     connecting = false;
   }
 }
-function disconnect(reason = "user") {
+function disconnect(reason = "user", opts = {}) {
   console.log(`[realtime] voice session disconnect (${reason})`);
   try {
     session?.close();
@@ -83992,7 +84087,14 @@ function disconnect(reason = "user") {
   offBlocker = null;
   void window.cth.realtimeSetSessionLive(false);
   void setMicGate(false);
-  setState({ status: "off", voiceMode: "off", muted: false, audioMuted: false });
+  saveVoiceOff();
+  setState({
+    status: "off",
+    voiceMode: "off",
+    muted: false,
+    audioMuted: false,
+    ...(opts?.keepError ? {} : { error: null })
+  });
 }
 function applyVoiceMode(mode) {
   const micMuted = mode === "speak" || mode === "off";
@@ -84001,7 +84103,9 @@ function applyVoiceMode(mode) {
     session?.mute?.(micMuted);
   } catch {
   }
-  if (stream) {
+  if (!micMuted && session && !stream) {
+    void ensureSessionMic();
+  } else if (stream) {
     for (const track of stream.getAudioTracks()) {
       track.enabled = !micMuted;
     }
@@ -84055,7 +84159,8 @@ function saveVoiceOff() {
 }
 async function cycleVoiceMode(notify) {
   const cur = state.status === "off" ? "off" : state.voiceMode || "full";
-  const next = cur === "off" ? getSavedVoiceMode() : VOICE_MODE_ORDER[(VOICE_MODE_ORDER.indexOf(cur) + 1) % VOICE_MODE_ORDER.length];
+  const idx = VOICE_MODE_ORDER.indexOf(cur);
+  const next = VOICE_MODE_ORDER[((idx >= 0 ? idx : 0) + 1) % VOICE_MODE_ORDER.length];
   if (next === "off") {
     saveVoiceOff();
     disconnect("user");
@@ -93337,7 +93442,18 @@ function bossNameHolder(name2, rows, selfId) {
 }
 async function claimBossName(name2) {
   const r6 = await window.cth.teamsSetBossName(name2);
-  if (r6.ok) return { ok: true, note: r6.offline ? "offline" : r6.unsupported ? "unsupported" : "saved" };
+  if (r6.ok) {
+    try {
+      useStore.getState().updateAgent(GOD_ID$1, { name: name2 });
+    } catch {
+    }
+    setGodName(name2);
+    try {
+      window.dispatchEvent(new CustomEvent("cth:god-name", { detail: name2 }));
+    } catch {
+    }
+    return { ok: true, note: r6.offline ? "offline" : r6.unsupported ? "unsupported" : "saved" };
+  }
   return { ok: false, text: r6.detail, conflict: r6.error === "conflict" };
 }
 function BossNameSection() {
@@ -96209,6 +96325,8 @@ function NoteEditor({ initial: initial2, placeholder: placeholder2, hint: hint2,
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       "textarea",
       {
+        id: "cth-agent-note",
+        name: "agentNote",
         autoFocus: true,
         value: draft,
         onChange: (e) => setDraft(e.target.value),
@@ -106231,6 +106349,8 @@ function TasksScreen() {
         children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { style: { fontSize: 15, color: "var(--cth-ink-900)" }, children: t2("pro.tasks.new", "New task") }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("input", {
+            id: "cth-new-task-title",
+            name: "title",
             type: "text",
             autoFocus: true,
             placeholder: "Task title…",
@@ -106253,6 +106373,8 @@ function TasksScreen() {
             }
           }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", {
+            id: "cth-new-task-desc",
+            name: "description",
             rows: 3,
             placeholder: "Context or acceptance criteria (optional)…",
             value: newDesc,
@@ -106275,6 +106397,8 @@ function TasksScreen() {
             children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Assign to" }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("select", {
+                id: "cth-new-task-assignee",
+                name: "assignee",
                 value: newAssignee,
                 onChange: (e) => setNewAssignee(e.target.value),
                 style: {
@@ -115647,6 +115771,8 @@ function ThreadComposer({ to, value, onChange, onSend, disabled, note: note2, ok
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "textarea",
         {
+          id: "cth-inbox-message",
+          name: "message",
           value,
           onChange: (e) => onChange(e.target.value),
           rows: 2,
@@ -116806,7 +116932,8 @@ function TempsScreen({ section, onOpen }) {
   const { t: t2, i18n } = useTranslation();
   const office2 = useScreenOffice();
   const ownGod = useStore((s) => s.agents.find((a) => a.isGod)?.name);
-  const godName = (section ? section.agents.find((a) => a.isGod)?.name : ownGod) ?? "Michael";
+  const resolvedOwnGod = useResolvedGodName();
+  const godName = (section ? section.agents.find((a) => a.isGod)?.name : ownGod) || resolvedOwnGod;
   const { data, refresh } = useWorkers();
   const history2 = useWorkerHistory();
   const [filter, setFilter] = reactExports.useState("all");
@@ -123985,9 +124112,9 @@ function ConnectionSetup({ c, health = null }) {
   const git = isGitConnection(draft);
   const keptHost = inOffice && record2 && isGitConnection(record2) ? gitConnectionHost(record2.baseUrl) : null;
   const officeLine = { fontSize: 12, lineHeight: 1.45, color: "var(--cth-ink-500)" };
-  const labelField = /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2(ck("pro.conn.label")), hint: technical ? `${t2(ck("pro.conn.id"))}: ${idOf(draft)}` : void 0, children: /* @__PURE__ */ jsxRuntimeExports.jsx("input", { "aria-label": t2(ck("pro.conn.label")), value: draft.label, onChange: (e) => patch({ label: e.target.value, ...draft.isNew ? { id: slugify(e.target.value) } : {} }), style: { ...inputStyle$3, maxWidth: 420 } }) });
-  const urlField = /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: git ? t2("office.conn.git.host.label") : t2(ck("pro.conn.baseUrl")), hint: git ? t2("office.conn.git.host.help") : draft.kind !== "custom-rest" ? t2(ck("pro.conn.baseUrlFixed"), { kind: tpl ? templateName(t2, tpl) : draft.kind }) : void 0, children: /* @__PURE__ */ jsxRuntimeExports.jsx("input", { "aria-label": git ? t2("office.conn.git.host.label") : t2(ck("pro.conn.baseUrl")), value: draft.baseUrl, readOnly: draft.kind !== "custom-rest", placeholder: "https://api.example.com", onChange: (e) => patch({ baseUrl: e.target.value }), style: { ...monoInputStyle$1, maxWidth: 520, opacity: draft.kind !== "custom-rest" ? 0.7 : 1 } }) });
-  const userField = draft.authType === "basic" ? /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: git ? t2("office.conn.git.user.label") : t2(ck("pro.conn.user")), hint: git ? t2("office.conn.git.user.help") : t2(ck("pro.conn.userHint")), children: /* @__PURE__ */ jsxRuntimeExports.jsx("input", { "aria-label": git ? t2("office.conn.git.user.label") : t2(ck("pro.conn.user")), value: draft.authUser, placeholder: "you@example.com", onChange: (e) => patch({ authUser: e.target.value }), style: { ...monoInputStyle$1, maxWidth: 320 } }) }) : null;
+  const labelField = /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2(ck("pro.conn.label")), hint: technical ? `${t2(ck("pro.conn.id"))}: ${idOf(draft)}` : void 0, children: /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: `cth-conn-label-${draft.id}`, name: "connectionLabel", "aria-label": t2(ck("pro.conn.label")), value: draft.label, onChange: (e) => patch({ label: e.target.value, ...draft.isNew ? { id: slugify(e.target.value) } : {} }), style: { ...inputStyle$3, maxWidth: 420 } }) });
+  const urlField = /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: git ? t2("office.conn.git.host.label") : t2(ck("pro.conn.baseUrl")), hint: git ? t2("office.conn.git.host.help") : draft.kind !== "custom-rest" ? t2(ck("pro.conn.baseUrlFixed"), { kind: tpl ? templateName(t2, tpl) : draft.kind }) : void 0, children: /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: `cth-conn-url-${draft.id}`, name: "connectionBaseUrl", "aria-label": git ? t2("office.conn.git.host.label") : t2(ck("pro.conn.baseUrl")), value: draft.baseUrl, readOnly: draft.kind !== "custom-rest", placeholder: "https://api.example.com", onChange: (e) => patch({ baseUrl: e.target.value }), style: { ...monoInputStyle$1, maxWidth: 520, opacity: draft.kind !== "custom-rest" ? 0.7 : 1 } }) });
+  const userField = draft.authType === "basic" ? /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: git ? t2("office.conn.git.user.label") : t2(ck("pro.conn.user")), hint: git ? t2("office.conn.git.user.help") : t2(ck("pro.conn.userHint")), children: /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: `cth-conn-user-${draft.id}`, name: "connectionUser", "aria-label": git ? t2("office.conn.git.user.label") : t2(ck("pro.conn.user")), value: draft.authUser, placeholder: "you@example.com", onChange: (e) => patch({ authUser: e.target.value }), style: { ...monoInputStyle$1, maxWidth: 320 } }) }) : null;
   const sendsField = /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2(ck("pro.conn.sends")), hint: draft.authType === "none" ? void 0 : t2(ck("pro.conn.sendsMasked")), children: /* @__PURE__ */ jsxRuntimeExports.jsx(CodeBox, { style: { maxHeight: "none", maxWidth: 520 }, children: apiAuthPreview(authOf(draft)) || t2(ck("pro.conn.sendsNothing")) }) });
   const ownWord = keepsTokenWord(draft.templateId);
   const tokenWord = ownWord && tpl?.secretLabel ? tpl.secretLabel : t2("integrations.hub.use.token");
@@ -124037,7 +124164,7 @@ function ConnectionSetup({ c, health = null }) {
         {
           label: t2("office.conn.git.token.label"),
           hint: [!draft.isNew && draft.hasSecret ? t2(ck("pro.conn.secretKeep")) : "", t2("office.conn.git.token.help", { office: win.name }), keptHost ? t2("office.conn.git.token.changeNote", { office: win.name, host: keptHost }) : ""].filter(Boolean).join(" "),
-          children: /* @__PURE__ */ jsxRuntimeExports.jsx("input", { "aria-label": t2("office.conn.git.token.label"), type: "password", autoComplete: "off", value: draft.secret, onChange: (e) => patch({ secret: e.target.value }), style: { ...monoInputStyle$1, maxWidth: 520 } })
+          children: /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: `cth-conn-git-token-${draft.id}`, name: "connectionGitToken", "aria-label": t2("office.conn.git.token.label"), type: "password", autoComplete: "off", value: draft.secret, onChange: (e) => patch({ secret: e.target.value }), style: { ...monoInputStyle$1, maxWidth: 520 } })
         }
       ),
       sendsField,
@@ -124048,7 +124175,7 @@ function ConnectionSetup({ c, health = null }) {
       needs.user && userField,
       authTypeNeedsSecret(draft.authType) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "block", fontSize: 12, color: "var(--cth-ink-500)" }, "data-connection-token": true, children: [
         tokenWord,
-        /* @__PURE__ */ jsxRuntimeExports.jsx("input", { "aria-label": tokenWord, type: "password", autoComplete: "off", spellCheck: false, value: draft.secret, onChange: (e) => patch({ secret: e.target.value }), style: { ...inputStyle$3, display: "block", maxWidth: 420, margin: "3px 0 6px" } }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: `cth-conn-token-${draft.id}`, name: "connectionToken", "aria-label": tokenWord, type: "password", autoComplete: "off", spellCheck: false, value: draft.secret, onChange: (e) => patch({ secret: e.target.value }), style: { ...inputStyle$3, display: "block", maxWidth: 420, margin: "3px 0 6px" } }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { display: "block", lineHeight: 1.45 }, children: tokenHint })
       ] }),
       actions,
@@ -124060,11 +124187,11 @@ function ConnectionSetup({ c, health = null }) {
           labelField,
           !needs.baseUrl && urlField,
           /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2(ck("pro.conn.auth")), hint: t2(ck(`pro.conn.authWhy.${draft.authType}`)), children: /* @__PURE__ */ jsxRuntimeExports.jsx(SelectBox, { ariaLabel: t2(ck("pro.conn.auth")), value: draft.authType, onChange: (v2) => patch({ authType: v2 }), options: authChoices(tpl).map((a) => ({ value: a, label: t2(ck(`pro.conn.authKind.${a}`)) })), style: { maxWidth: 300 } }) }),
-          (draft.authType === "header" || draft.authType === "prefix") && /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2(ck("pro.conn.header")), hint: t2(ck("pro.conn.headerHint")), children: /* @__PURE__ */ jsxRuntimeExports.jsx("input", { "aria-label": t2(ck("pro.conn.header")), value: draft.authHeader, placeholder: "X-Api-Key", onChange: (e) => patch({ authHeader: e.target.value }), style: { ...monoInputStyle$1, maxWidth: 320 } }) }),
-          draft.authType === "prefix" && /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2(ck("pro.conn.prefix")), hint: t2(ck("pro.conn.prefixHint")), children: /* @__PURE__ */ jsxRuntimeExports.jsx("input", { "aria-label": t2(ck("pro.conn.prefix")), value: draft.authPrefix, placeholder: "Token", onChange: (e) => patch({ authPrefix: e.target.value }), style: { ...monoInputStyle$1, maxWidth: 200 } }) }),
-          draft.authType === "query" && /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2(ck("pro.conn.param")), hint: t2(ck("pro.conn.paramHint")), children: /* @__PURE__ */ jsxRuntimeExports.jsx("input", { "aria-label": t2(ck("pro.conn.param")), value: draft.authQuery, placeholder: "api_key", onChange: (e) => patch({ authQuery: e.target.value }), style: { ...monoInputStyle$1, maxWidth: 320 } }) }),
+          (draft.authType === "header" || draft.authType === "prefix") && /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2(ck("pro.conn.header")), hint: t2(ck("pro.conn.headerHint")), children: /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: `cth-conn-header-${draft.id}`, name: "connectionAuthHeader", "aria-label": t2(ck("pro.conn.header")), value: draft.authHeader, placeholder: "X-Api-Key", onChange: (e) => patch({ authHeader: e.target.value }), style: { ...monoInputStyle$1, maxWidth: 320 } }) }),
+          draft.authType === "prefix" && /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2(ck("pro.conn.prefix")), hint: t2(ck("pro.conn.prefixHint")), children: /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: `cth-conn-prefix-${draft.id}`, name: "connectionAuthPrefix", "aria-label": t2(ck("pro.conn.prefix")), value: draft.authPrefix, placeholder: "Token", onChange: (e) => patch({ authPrefix: e.target.value }), style: { ...monoInputStyle$1, maxWidth: 200 } }) }),
+          draft.authType === "query" && /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2(ck("pro.conn.param")), hint: t2(ck("pro.conn.paramHint")), children: /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: `cth-conn-query-${draft.id}`, name: "connectionAuthQuery", "aria-label": t2(ck("pro.conn.param")), value: draft.authQuery, placeholder: "api_key", onChange: (e) => patch({ authQuery: e.target.value }), style: { ...monoInputStyle$1, maxWidth: 320 } }) }),
           !needs.user && userField,
-          draft.kind === "custom-rest" && /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2(ck("pro.conn.probe")), hint: t2(ck("pro.conn.probeHint")), children: /* @__PURE__ */ jsxRuntimeExports.jsx("input", { "aria-label": t2(ck("pro.conn.probe")), value: draft.probePath, placeholder: tpl?.probePath ?? "me", onChange: (e) => patch({ probePath: e.target.value }), style: { ...monoInputStyle$1, maxWidth: 320 } }) }),
+          draft.kind === "custom-rest" && /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2(ck("pro.conn.probe")), hint: t2(ck("pro.conn.probeHint")), children: /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: `cth-conn-probe-${draft.id}`, name: "connectionProbePath", "aria-label": t2(ck("pro.conn.probe")), value: draft.probePath, placeholder: tpl?.probePath ?? "me", onChange: (e) => patch({ probePath: e.target.value }), style: { ...monoInputStyle$1, maxWidth: 320 } }) }),
           sendsField
         ] })
       ] })
@@ -124499,6 +124626,8 @@ function ProviderKeySetup({ backend, hasKey, onSettled }) {
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             "input",
             {
+              id: `cth-provider-key-${backend}`,
+              name: `providerKey-${backend}`,
               type: "password",
               autoComplete: "off",
               "aria-label": b.label,
@@ -124589,6 +124718,8 @@ function CustomSecretSetup({ name: name2, connections, health = null, onSettled 
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             "input",
             {
+              id: `cth-secret-value-${name2}`,
+              name: `secretValue-${name2}`,
               type: "password",
               autoComplete: "off",
               "aria-label": t2("settings.keys.custom.value"),
@@ -124666,6 +124797,8 @@ function AddSecretSetup({ taken, onAdded }) {
           children: /* @__PURE__ */ jsxRuntimeExports.jsx(
             "input",
             {
+              id: "cth-new-secret-name",
+              name: "secretName",
               type: "text",
               autoComplete: "off",
               spellCheck: false,
@@ -124688,6 +124821,8 @@ function AddSecretSetup({ taken, onAdded }) {
           children: /* @__PURE__ */ jsxRuntimeExports.jsx(
             "input",
             {
+              id: "cth-new-secret-value",
+              name: "secretValue",
               type: "password",
               autoComplete: "off",
               "aria-label": t2("settings.keys.custom.value"),
@@ -133004,6 +133139,8 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { flex: 1, minWidth: 0 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2("pro.sheet.name"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
             "input",
             {
+              id: "cth-agent-name",
+              name: "agentName",
               "aria-label": t2("pro.sheet.name"),
               value: name2,
               autoFocus: !edit,
@@ -133073,7 +133210,7 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
             !office2 && /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2("pro.sheet.provider"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(SelectBox, { ariaLabel: t2("pro.sheet.provider"), value: provider, onChange: pickProvider, options: providerOptions }) }),
             preset.supportsModel && /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2("pro.sheet.model"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(SelectBox, { ariaLabel: t2("pro.sheet.model"), value: model ?? "", onChange: (v2) => pickModel(v2 || void 0), options: modelOptions }) })
           ] }),
-          office2 ? null : customEngine ? /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2("pro.sheet.command"), hint: t2("pro.sheet.commandHint"), children: /* @__PURE__ */ jsxRuntimeExports.jsx("input", { "aria-label": t2("pro.sheet.command"), value: command2, onChange: (e) => setCommand(e.target.value), placeholder: "your-agent-cli", style: monoInputStyle$1 }) }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2("pro.sheet.command"), hint: t2("pro.sheet.spawnHint"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(CommandField, { ariaLabel: t2("pro.sheet.command"), value: command2, resolved: buildSpawnCommand(config2, model, provider), onChange: setCommand, testId: "sheet" }) }),
+          office2 ? null : customEngine ? /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2("pro.sheet.command"), hint: t2("pro.sheet.commandHint"), children: /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: "cth-agent-command", name: "agentCommand", "aria-label": t2("pro.sheet.command"), value: command2, onChange: (e) => setCommand(e.target.value), placeholder: "your-agent-cli", style: monoInputStyle$1 }) }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2("pro.sheet.command"), hint: t2("pro.sheet.spawnHint"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(CommandField, { ariaLabel: t2("pro.sheet.command"), value: command2, resolved: buildSpawnCommand(config2, model, provider), onChange: setCommand, testId: "sheet" }) }),
           byok && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(Hint, { children: t2("pro.sheet.byokNote") }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(LinkBtn, { onClick: () => {
@@ -133093,6 +133230,8 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
             /* @__PURE__ */ jsxRuntimeExports.jsx(
               "input",
               {
+                id: "cth-agent-folder",
+                name: "agentFolder",
                 "aria-label": t2("pro.sheet.folder"),
                 value: cwd,
                 onChange: (e) => setCwd(e.target.value),
@@ -133133,6 +133272,8 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
           canResume && /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2("pro.sheet.resume"), hint: resuming ? t2("pro.sheet.resumeNote") : void 0, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
             "input",
             {
+              id: "cth-agent-resume",
+              name: "agentResumeSession",
               "aria-label": t2("pro.sheet.resume"),
               value: resumeSessionId,
               onChange: (e) => {
@@ -133151,6 +133292,8 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
           /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2("pro.sheet.role"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
             "textarea",
             {
+              id: "cth-agent-role",
+              name: "agentRole",
               "aria-label": t2("pro.sheet.role"),
               value: description,
               onChange: (e) => setDescription(e.target.value),
@@ -133161,6 +133304,8 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
           /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2("pro.sheet.goal"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
             "input",
             {
+              id: "cth-agent-goal",
+              name: "agentGoal",
               "aria-label": t2("pro.sheet.goal"),
               value: goal,
               onChange: (e) => setGoal(e.target.value),
@@ -140594,7 +140739,7 @@ function HomeInput({ agents, onTo, onSent, hidden, onReply, chatToggle }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "inwrap", "data-home-input": true, children: [
     !hidden && /* @__PURE__ */ jsxRuntimeExports.jsx(DropZone, { onFiles: addFiles }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "pickerSlot", children: open2 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "picker", role: "listbox", "aria-label": t2("pro.home.to.label"), onClick: (e) => e.stopPropagation(), "data-home-picker": true, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("input", { autoFocus: true, value: query, placeholder: t2("pro.home.to.search"), "aria-label": t2("pro.home.to.search"), onChange: (e) => setQuery(e.target.value) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: "cth-home-to-search", name: "homeToSearch", autoFocus: true, value: query, placeholder: t2("pro.home.to.search"), "aria-label": t2("pro.home.to.search"), onChange: (e) => setQuery(e.target.value) }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "lst", children: [
         (godListed || orchRows.length > 0) && /* @__PURE__ */ jsxRuntimeExports.jsx("h4", { children: t2("pro.home.to.orchestrators") }),
         god && godListed && /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", role: "option", "aria-selected": agent?.id === god.id, className: `row${agent?.id === god.id ? " on" : ""}`, onClick: () => choose({ kind: "agent", id: god.id }), children: [

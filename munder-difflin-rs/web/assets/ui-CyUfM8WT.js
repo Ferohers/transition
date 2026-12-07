@@ -1,5 +1,5 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./lookArt-BobBg7Xf.js","./index-ChdtDDPz.js","./portraitArt-B3eZ2mvW.js"])))=>i.map(i=>d[i]);
-import { q as shimExports, n as reactExports, g as getDefaultExportFromCjs, W as We, _ as __vitePreload, l as jsxRuntimeExports, t as useTranslation } from "./index-ChdtDDPz.js";
+import { q as shimExports, n as reactExports, g as getDefaultExportFromCjs, W as We, _ as __vitePreload, l as jsxRuntimeExports, t as useTranslation, i as i18nInstance, o as resolveGodName$1 } from "./index-ChdtDDPz.js";
 import { defaultProvider } from "../src/provider-capabilities.js";
 import {
   isAgentProvider,
@@ -1802,7 +1802,8 @@ function preferredAgentRole(candidate, fallback, isGod = false) {
 function roleForHiveSpawn(agent) {
   if (agent.isGod) return preferredAgentRole(agent.description, "orchestrator (god)", true);
   if (agent.isAssistant) {
-    return preferredAgentRole(agent.description, "Michael's prep assistant");
+    const orchName = resolveGodName$1(i18nInstance?.options?.interpolation?.defaultVariables?.godName);
+    return preferredAgentRole(agent.description, `${orchName}'s prep assistant`);
   }
   const role = agent.description?.trim();
   return role && isDurableRole(role) ? role : void 0;

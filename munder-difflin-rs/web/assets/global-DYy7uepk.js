@@ -107,8 +107,15 @@ function useResolvedGodName() {
     ]).then(([reg, cfg]) => {
       if (!cancelled) setGodName(resolveGodName(reg?.agents?.[GOD_ID]?.name || cfg?.godName));
     });
+    const onRename = (ev) => {
+      if (!cancelled && typeof ev?.detail === "string" && ev.detail.trim()) {
+        setGodName(resolveGodName(ev.detail));
+      }
+    };
+    window.addEventListener("cth:god-name", onRename);
     return () => {
       cancelled = true;
+      window.removeEventListener("cth:god-name", onRename);
     };
   }, []);
   return godName;
@@ -14801,6 +14808,8 @@ function QuickOpen({ root: root2, indexNonce, focusNonce, onOpen, onOpenHit, onN
               inputRef.current?.blur();
             }
           },
+          id: "cth-ide-quick-search",
+          name: "ideQuickSearch",
           placeholder: t("ide.quick.placeholder"),
           "aria-label": t("ide.quick.placeholder"),
           "aria-expanded": showing,
@@ -14994,6 +15003,8 @@ function SearchPane({ root: root2, indexNonce, focusNonce, query: handed, onOpen
               setRun((n) => n + 1);
             }
           },
+          id: "cth-ide-find-search",
+          name: "ideFindSearch",
           placeholder: t("ide.search.placeholder"),
           "aria-label": t("ide.search.placeholder"),
           spellCheck: false,
@@ -15191,6 +15202,8 @@ function HomeTab({ root: root2, indexNonce, title, subtitle, recent, changed, fo
               setQuery("");
             }
           },
+          id: "cth-ide-home-search",
+          name: "ideHomeSearch",
           placeholder: t("ide.quick.placeholder"),
           "aria-label": t("ide.quick.placeholder"),
           spellCheck: false,

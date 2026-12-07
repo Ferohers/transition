@@ -12,14 +12,14 @@ use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::mpsc;
+use tokio::sync::Notify;
 
 pub(crate) const NATIVE_ADMISSION_PROOF: &str = "opencode-inbox-admission";
 
-/// Manages per-agent single-writer delivery actor channels.
+/// Manages per-agent single-writer delivery actor wakeups using coalescing `Notify` handles.
 #[derive(Clone, Default)]
 pub struct DeliveryCoordinator {
-    actors: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<()>>>>,
+    actors: Arc<Mutex<HashMap<String, Arc<Notify>>>>,
     /// Short-lived atomic dispatch reservations (`agent_id -> (provider_key, expires_at_ms)`)
     /// that close the TOCTOU window between PTY submission and the async `UserPromptSubmit` hook.
     provider_leases: Arc<Mutex<HashMap<String, (String, u64)>>>,
@@ -61,31 +61,86 @@ impl DeliveryCoordinator {
         };
         let _ = state.db.lock().recover_stuck_for_agent(agent_id, now_ms() as i64);
         let mut guard = self.actors.lock();
-        if let Some(tx) = guard.get(agent_id)
-            && tx.send(()).is_ok()
-        {
+        if let Some(notify) = guard.get(agent_id) {
+            notify.notify_one();
             return;
         }
-        let (tx, rx) = mpsc::unbounded_channel();
-        guard.insert(agent_id.to_string(), tx.clone());
+        let notify = Arc::new(Notify::new());
+        guard.insert(agent_id.to_string(), notify.clone());
         drop(guard);
 
         let aid = agent_id.to_string();
         let st = state.clone();
+        let actor_notify = notify.clone();
         handle.spawn(async move {
-            run_agent_actor(aid, rx, st).await;
+            run_agent_actor(aid, actor_notify, st).await;
         });
-        let _ = tx.send(());
+        notify.notify_one();
     }
 
-    /// Recovers in-flight `delivering` rows left by an unclean shutdown and wakes all pending agents.
+    /// Marks interrupted `delivering` rows as `uncertain` (reconciling against OpenCode v2
+    /// session history where possible so accepted prompts are never double-sent), restores
+    /// transient `stuck` waits, and wakes all pending agents.
     pub fn recover_and_notify_all(&self, state: &AppState) {
         let now = now_ms() as i64;
-        let agents = {
+        let (agents, uncertain_items) = {
             let db = state.db.lock();
             let _ = db.recover_inflight_outbound(now);
-            db.pending_outbound_agents().unwrap_or_default()
+            let uncertain: Vec<OutboundQueueItem> = db
+                .list_outbound(None, false)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|item| item.state == md_db::QueueItemState::Uncertain)
+                .collect();
+            let agents = db.pending_outbound_agents().unwrap_or_default();
+            (agents, uncertain)
         };
+        if !uncertain_items.is_empty() {
+            let oc_db = crate::routes_usage_memory_kg::resolve_opencode_db_path();
+            let reg = state.hive.lock().registry();
+            for item in uncertain_items {
+                let mut reconciled = false;
+                if let Some(ref db_path) = oc_db
+                    && let Some(cwd) = reg
+                        .get("agents")
+                        .and_then(|a| a.get(&item.agent_id))
+                        .and_then(|a| a.get("cwd"))
+                        .and_then(|v| v.as_str())
+                {
+                    let needle = item.text.trim();
+                    if !needle.is_empty()
+                        && let Some((_, msgs)) = md_db::provider_dbs::read_opencode_session_items_for(
+                            db_path,
+                            cwd,
+                            None,
+                            true,
+                            &Default::default(),
+                        )
+                        && msgs.iter().any(|m| {
+                            m.get("kind").and_then(|v| v.as_str()) == Some("user")
+                                && m.get("text")
+                                    .and_then(|v| v.as_str())
+                                    .is_some_and(|t| t.trim() == needle)
+                        })
+                        && state
+                            .db
+                            .lock()
+                            .mark_uncertain_delivered(&item.id, "reconciled-from-opencode-db", now)
+                            .unwrap_or(false)
+                    {
+                        reconciled = true;
+                    }
+                }
+                state.emit(
+                    "queue:changed",
+                    serde_json::json!({
+                        "agentId": item.agent_id,
+                        "reconciled": reconciled,
+                        "uncertainId": item.id,
+                    }),
+                );
+            }
+        }
         for aid in agents {
             self.notify(state, &aid);
         }
@@ -94,8 +149,8 @@ impl DeliveryCoordinator {
     /// Wakes every currently active delivery actor (e.g. when a provider concurrency slot frees up).
     pub fn notify_all(&self) {
         let guard = self.actors.lock();
-        for tx in guard.values() {
-            let _ = tx.send(());
+        for notify in guard.values() {
+            notify.notify_one();
         }
     }
 
@@ -327,21 +382,19 @@ fn blocks_item_delivery(state: &AppState, agent_id: &str, kind: QueueItemKind) -
     false
 }
 
-async fn sleep_or_wake(rx: &mut mpsc::UnboundedReceiver<()>, wait: Duration) -> bool {
+async fn sleep_or_wake(notify: &Notify, wait: Duration) {
     tokio::select! {
-        msg = rx.recv() => msg.is_some(),
-        _ = tokio::time::sleep(wait) => true,
+        _ = notify.notified() => {}
+        _ = tokio::time::sleep(wait) => {}
     }
 }
 
 async fn run_agent_actor(
     agent_id: String,
-    mut rx: mpsc::UnboundedReceiver<()>,
+    notify: Arc<Notify>,
     state: AppState,
 ) {
     loop {
-        while rx.try_recv().is_ok() {}
-
         let now = now_ms() as i64;
         let next_ready = state
             .db
@@ -351,42 +404,32 @@ async fn run_agent_actor(
             .flatten();
 
         let Some(next_at) = next_ready else {
-            let idle = tokio::time::timeout(Duration::from_secs(30), rx.recv()).await;
-            match idle {
-                Ok(Some(())) => continue,
-                Ok(None) => return,
-                Err(_) => {
-                    let still_empty = state
-                        .db
-                        .lock()
-                        .next_ready_at(&agent_id)
-                        .ok()
-                        .flatten()
-                        .is_none();
-                    if still_empty {
-                        let mut actors = state.delivery.actors.lock();
-                        if rx.try_recv().is_err() {
-                            actors.remove(&agent_id);
-                            return;
-                        }
-                    }
-                    continue;
+            let idle = tokio::time::timeout(Duration::from_secs(30), notify.notified()).await;
+            if idle.is_err() {
+                let mut actors = state.delivery.actors.lock();
+                let still_empty = state
+                    .db
+                    .lock()
+                    .next_ready_at(&agent_id)
+                    .ok()
+                    .flatten()
+                    .is_none();
+                if still_empty {
+                    actors.remove(&agent_id);
+                    return;
                 }
             }
+            continue;
         };
 
         if next_at > now {
             let wait_ms = (next_at - now).clamp(10, 30_000) as u64;
-            if !sleep_or_wake(&mut rx, Duration::from_millis(wait_ms)).await {
-                return;
-            }
+            sleep_or_wake(&notify, Duration::from_millis(wait_ms)).await;
             continue;
         }
 
         let Ok(_maintenance) = state.maintenance.clone().try_read_owned() else {
-            if !sleep_or_wake(&mut rx, Duration::from_millis(250)).await {
-                return;
-            }
+            sleep_or_wake(&notify, Duration::from_millis(250)).await;
             continue;
         };
 
@@ -414,17 +457,13 @@ async fn run_agent_actor(
         }
 
         if blocks_item_delivery(&state, &agent_id, candidate.kind) {
-            if !sleep_or_wake(&mut rx, Duration::from_millis(1_500)).await {
-                return;
-            }
+            sleep_or_wake(&notify, Duration::from_millis(1_500)).await;
             continue;
         }
 
         let pty_id = format!("pty-{agent_id}");
         let Some(generation) = state.pty.active_generation(&pty_id) else {
-            if !sleep_or_wake(&mut rx, Duration::from_millis(2_500)).await {
-                return;
-            }
+            sleep_or_wake(&notify, Duration::from_millis(2_500)).await;
             continue;
         };
 
@@ -432,9 +471,7 @@ async fn run_agent_actor(
             .delivery
             .try_acquire_provider_slot(&state, &agent_id, candidate.kind)
         {
-            if !sleep_or_wake(&mut rx, Duration::from_millis(1_500)).await {
-                return;
-            }
+            sleep_or_wake(&notify, Duration::from_millis(1_500)).await;
             continue;
         }
 

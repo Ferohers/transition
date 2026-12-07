@@ -83976,14 +83976,31 @@ const VOICE_MODE_INFO = {
   listen: { label: "Listening only", toast: "Voice: Listening only — mic on, agent audio muted", next: "announce only (mic off)" },
   speak: { label: "Announce only", toast: "Voice: Announce only — mic off, agent announces updates", next: "voice off" }
 };
+const VOICE_LAST_MODE_KEY = "cth.voiceLastMode";
+function getSavedVoiceMode() {
+  try {
+    const saved = window.localStorage.getItem(VOICE_LAST_MODE_KEY);
+    if (saved === "full" || saved === "listen" || saved === "speak") return saved;
+  } catch {
+  }
+  return "full";
+}
+function saveVoiceMode(mode) {
+  if (mode !== "full" && mode !== "listen" && mode !== "speak") return;
+  try {
+    window.localStorage.setItem(VOICE_LAST_MODE_KEY, mode);
+  } catch {
+  }
+}
 async function cycleVoiceMode(notify) {
   const cur = state.status === "off" ? "off" : state.voiceMode || "full";
-  const next = VOICE_MODE_ORDER[(VOICE_MODE_ORDER.indexOf(cur) + 1) % VOICE_MODE_ORDER.length];
+  const next = cur === "off" ? getSavedVoiceMode() : VOICE_MODE_ORDER[(VOICE_MODE_ORDER.indexOf(cur) + 1) % VOICE_MODE_ORDER.length];
   if (next === "off") {
     disconnect("user");
     notify?.(VOICE_MODE_INFO.off.toast, "ok");
     return;
   }
+  saveVoiceMode(next);
   if (state.status === "off") {
     notify?.(VOICE_MODE_INFO[next].toast, "ok");
     await connect(next);

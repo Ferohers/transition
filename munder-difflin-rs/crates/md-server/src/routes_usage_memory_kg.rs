@@ -215,7 +215,7 @@ fn resolve_opencode_db_path_with(
     })
 }
 
-fn resolve_opencode_db_path() -> Option<PathBuf> {
+pub(crate) fn resolve_opencode_db_path() -> Option<PathBuf> {
     resolve_opencode_db_path_with(
         std::env::var_os("OPENCODE_DB").as_deref(),
         std::env::var_os("XDG_DATA_HOME").as_deref(),

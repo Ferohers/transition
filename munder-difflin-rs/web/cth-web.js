@@ -12,7 +12,35 @@ let usageLimitsRequest = null;
 
 scrubWakeSpamQueues();
 
+  let resyncTimer = null;
+  const triggerStateResync = () => {
+    if (resyncTimer) return;
+    resyncTimer = setTimeout(() => {
+      resyncTimer = null;
+      startupSnapshots.invalidate('roster');
+      startupSnapshots.invalidate('config');
+      void Promise.allSettled([
+        req('/api/v1/roster', { cache: 'no-store' }).then((r) => {
+          if (r) {
+            recordAgentSnapshot(r);
+            wsClient.emitLocal('roster:updated', r);
+          }
+        }),
+        req('/api/v1/hive/tasks', { cache: 'no-store' }).then((t) => {
+          if (t) wsClient.emitLocal('hive:tasks', t);
+        }),
+        req('/api/v1/queue', { cache: 'no-store' }).then((q) => {
+          if (q && typeof q === 'object') {
+            window.__mdServerQueues = q.queues || q;
+            wsClient.emitLocal('queue:changed', { resync: true, queues: window.__mdServerQueues });
+          }
+        }),
+      ]);
+    }, 200);
+  };
+
   const wsClient = createWsClient({
+    onEventsResync: () => triggerStateResync(),
     onEventMessage: (channel, payload) => {
       if (channel === 'config:changed') {
         startupSnapshots.invalidate('config');

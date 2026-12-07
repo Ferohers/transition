@@ -390,6 +390,7 @@ impl PollerState {
 }
 
 fn run_hive_poller_tick(state: &AppState, ps: &mut PollerState) {
+    let started = std::time::Instant::now();
     ps.ticks += 1;
     process_outboxes_tick(state);
     process_spawn_requests(state);
@@ -425,12 +426,21 @@ fn run_hive_poller_tick(state: &AppState, ps: &mut PollerState) {
         run_watchdog_tick(state);
         crate::hive_bootstrap::sync_fleet_json(state);
     }
-    if ps.ticks.is_multiple_of(80) {
-        gc_preserved_worktrees(state);
-        run_log_hygiene_tick(state);
-        crate::hive_poller_maintenance::run_idle_sleep_tick(state);
-        crate::hive_poller_maintenance::run_temp_wrapup_nudge_tick(state);
+    let elapsed_ms = started.elapsed().as_millis();
+    if elapsed_ms > 250 {
+        tracing::debug!(
+            tick = ps.ticks,
+            elapsed_ms,
+            "hive_poller fast tick exceeded 250ms budget"
+        );
     }
+}
+
+fn run_slow_housekeeping_tick(state: &AppState) {
+    gc_preserved_worktrees(state);
+    run_log_hygiene_tick(state);
+    crate::hive_poller_maintenance::run_idle_sleep_tick(state);
+    crate::hive_poller_maintenance::run_temp_wrapup_nudge_tick(state);
 }
 
 fn detect_sign_in_prompt(lines: &[String]) -> Option<&'static str> {
@@ -493,8 +503,41 @@ pub(crate) fn spawn_hive_poller_until(
     state: AppState,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
 ) {
+    // Dedicated slow-housekeeping loop (worktree GC, log hygiene, idle sleep, wrap-up nudges)
+    // so slow git/filesystem maintenance never delays 750ms outbox/spawn dispatch.
+    let hk_state = state.clone();
+    let mut hk_shutdown = shutdown.clone();
+    tokio::spawn(async move {
+        let period = std::time::Duration::from_secs(60);
+        let mut interval = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                _ = interval.tick() => {}
+                Ok(()) = hk_shutdown.changed() => {
+                    if *hk_shutdown.borrow() {
+                        break;
+                    }
+                }
+            }
+            if *hk_shutdown.borrow() {
+                break;
+            }
+            let Ok(maintenance_guard) = hk_state.maintenance.clone().try_read_owned() else {
+                continue;
+            };
+            let st = hk_state.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                let _guard = maintenance_guard;
+                run_slow_housekeeping_tick(&st);
+            })
+            .await;
+        }
+    });
+
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_millis(750));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut ps = PollerState::new();
         loop {
             tokio::select! {

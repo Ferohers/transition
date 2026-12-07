@@ -6205,6 +6205,36 @@ async fn headless_standalone_boot_outbox_wake_large_prompt_cadence_and_recovery_
     assert!(respawn.ok, "respawn failed: {:?}", respawn.error);
     state2.delivery.recover_and_notify_all(&state2);
 
+    // Interrupted `delivering` row must enter explicit `uncertain` state instead of
+    // silently double-sending after a crash between provider acceptance and receipt write.
+    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    let recovered_items = state2.db.lock().list_outbound(Some("designer"), false).unwrap();
+    let uncertain_item = recovered_items
+        .iter()
+        .find(|i| i.id == crashed_item.id)
+        .expect("interrupted delivering item must remain visible as uncertain");
+    assert_eq!(uncertain_item.state, md_db::QueueItemState::Uncertain);
+    assert_eq!(
+        uncertain_item.last_error.as_deref(),
+        Some("delivery-uncertain")
+    );
+    assert!(
+        !std::fs::read_to_string(&des_tx_path)
+            .unwrap_or_default()
+            .contains("POST_RESTART_RECOVERY_MARKER"),
+        "recovery must not silently double-send an uncertain prompt"
+    );
+
+    // Explicit retry promotes the uncertain item back to `queued` and delivers it cleanly.
+    assert!(
+        state2
+            .db
+            .lock()
+            .promote_outbound_now(&crashed_item.id, md_core::time::now_ms() as i64)
+            .unwrap()
+    );
+    state2.delivery.notify(&state2, "designer");
+
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(6);
     loop {
         if let Ok(tx) = std::fs::read_to_string(&des_tx_path)

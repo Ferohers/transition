@@ -517,7 +517,17 @@ async fn handle_ws_events(mut socket: WebSocket, state: AppState) {
                             break;
                         }
                     }
-                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                        let gap = serde_json::json!({
+                            "channel": "events:resync",
+                            "payload": { "skipped": skipped },
+                        });
+                        if let Ok(text) = serde_json::to_string(&gap)
+                            && socket.send(Message::Text(text.into())).await.is_err()
+                        {
+                            break;
+                        }
+                    }
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
             }

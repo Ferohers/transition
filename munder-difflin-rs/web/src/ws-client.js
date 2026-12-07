@@ -32,6 +32,7 @@ export function createWsClient({
   setTimeoutImpl = globalThis.setTimeout,
   clearTimeoutImpl = globalThis.clearTimeout,
   onEventMessage,
+  onEventsResync,
   onListenerError = (ch, err) => console.error('[cth-web listener]', ch, err),
 } = {}) {
   const listeners = new Map();
@@ -39,6 +40,7 @@ export function createWsClient({
   const eventsRetry = { backoff: 1000 };
   let eventsSocket = null;
   let eventsTimer = null;
+  let eventsConnectedOnce = false;
   let closed = false;
 
   function wsOrigin() {
@@ -77,11 +79,22 @@ export function createWsClient({
     let openedAt = null;
     ws.onopen = () => {
       openedAt = performanceImpl ? performanceImpl.now() : Date.now();
+      if (eventsConnectedOnce && typeof onEventsResync === 'function') {
+        try {
+          onEventsResync({ reason: 'reconnect' });
+        } catch {}
+      }
+      eventsConnectedOnce = true;
     };
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);
         if (!msg || !msg.channel) return;
+        if (msg.channel === 'events:resync' && typeof onEventsResync === 'function') {
+          try {
+            onEventsResync({ reason: 'lagged', skipped: msg.payload?.skipped ?? 0 });
+          } catch {}
+        }
         if (typeof onEventMessage === 'function') {
           const handled = onEventMessage(msg.channel, msg.payload, { emitLocal });
           if (handled === false) return;

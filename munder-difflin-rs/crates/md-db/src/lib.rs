@@ -96,6 +96,7 @@ impl QueueItemKind {
 pub enum QueueItemState {
     Queued,
     Delivering,
+    Uncertain,
     Stuck,
     Delivered,
     Failed,
@@ -106,6 +107,7 @@ impl QueueItemState {
         match self {
             Self::Queued => "queued",
             Self::Delivering => "delivering",
+            Self::Uncertain => "uncertain",
             Self::Stuck => "stuck",
             Self::Delivered => "delivered",
             Self::Failed => "failed",
@@ -115,6 +117,7 @@ impl QueueItemState {
     pub fn parse(raw: &str) -> Self {
         match raw {
             "delivering" => Self::Delivering,
+            "uncertain" => Self::Uncertain,
             "stuck" => Self::Stuck,
             "delivered" => Self::Delivered,
             "failed" => Self::Failed,
@@ -803,7 +806,7 @@ impl PersistStore {
         let state_clause = if include_terminal {
             ""
         } else {
-            "state IN ('queued', 'delivering', 'stuck')"
+            "state IN ('queued', 'delivering', 'uncertain', 'stuck')"
         };
         let sql = match (agent_id, include_terminal) {
             (Some(_), true) => {
@@ -818,7 +821,7 @@ impl PersistStore {
                         dedupe_key, state, attempts, next_attempt_at, last_error, meta_json,
                         created_at, updated_at
                  FROM outbound_queue
-                 WHERE agent_id = ?1 AND state IN ('queued', 'delivering', 'stuck')
+                 WHERE agent_id = ?1 AND state IN ('queued', 'delivering', 'uncertain', 'stuck')
                  ORDER BY priority ASC, created_at ASC"
             }
             (None, _) if !state_clause.is_empty() => {
@@ -826,7 +829,7 @@ impl PersistStore {
                         dedupe_key, state, attempts, next_attempt_at, last_error, meta_json,
                         created_at, updated_at
                  FROM outbound_queue
-                 WHERE state IN ('queued', 'delivering', 'stuck')
+                 WHERE state IN ('queued', 'delivering', 'uncertain', 'stuck')
                  ORDER BY priority ASC, created_at ASC"
             }
             (None, _) => {
@@ -920,7 +923,7 @@ impl PersistStore {
         let changed = self.conn.execute(
             "UPDATE outbound_queue
              SET text = ?2, state = 'queued', next_attempt_at = ?3, last_error = NULL, updated_at = ?3
-             WHERE id = ?1 AND state IN ('queued', 'stuck')",
+             WHERE id = ?1 AND state IN ('queued', 'stuck', 'uncertain')",
             params![id, new_text, now_ms],
         )?;
         Ok(changed > 0)
@@ -929,8 +932,8 @@ impl PersistStore {
     pub fn promote_outbound_now(&self, id: &str, now_ms: i64) -> Result<bool, DbError> {
         let changed = self.conn.execute(
             "UPDATE outbound_queue
-             SET priority = 0, state = 'queued', next_attempt_at = ?2, updated_at = ?2
-             WHERE id = ?1 AND state IN ('queued', 'stuck')",
+             SET priority = 0, state = 'queued', next_attempt_at = ?2, last_error = NULL, updated_at = ?2
+             WHERE id = ?1 AND state IN ('queued', 'stuck', 'uncertain')",
             params![id, now_ms],
         )?;
         Ok(changed > 0)
@@ -939,20 +942,64 @@ impl PersistStore {
     pub fn cancel_outbound(&self, id: &str) -> Result<bool, DbError> {
         let changed = self
             .conn
-            .execute("DELETE FROM outbound_queue WHERE id = ?1 AND state IN ('queued', 'stuck')", [id])?;
+            .execute("DELETE FROM outbound_queue WHERE id = ?1 AND state IN ('queued', 'stuck', 'uncertain')", [id])?;
         Ok(changed > 0)
     }
 
-    /// Restores interrupted delivery and waits marked stuck by older servers.
+    /// Marks an `'uncertain'` item as `'delivered'` after provider-side reconciliation confirms acceptance.
+    pub fn mark_uncertain_delivered(
+        &self,
+        id: &str,
+        proof: &str,
+        now_ms: i64,
+    ) -> Result<bool, DbError> {
+        let meta: Option<(String, String)> = self
+            .conn
+            .query_row(
+                "SELECT agent_id, text FROM outbound_queue WHERE id = ?1 AND state = 'uncertain'",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((agent_id, text)) = meta else {
+            return Ok(false);
+        };
+        let tx = self.conn.unchecked_transaction()?;
+        let changed = tx.execute(
+            "UPDATE outbound_queue SET state = 'delivered', last_error = NULL, updated_at = ?2
+             WHERE id = ?1 AND state = 'uncertain'",
+            params![id, now_ms],
+        )?;
+        if changed == 0 {
+            return Ok(false);
+        }
+        let preview: String = text.chars().take(160).collect();
+        tx.execute(
+            "INSERT INTO sent_receipts (queue_id, agent_id, text_preview, outcome, proof, created_at)
+             VALUES (?1, ?2, ?3, 'submitted', ?4, ?5)",
+            params![id, agent_id, preview, proof, now_ms],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Transitions interrupted `'delivering'` rows to `'uncertain'` (never silently double-sending)
+    /// and restores transient `'stuck'` waits back to `'queued'`.
     pub fn recover_inflight_outbound(&self, now_ms: i64) -> Result<usize, DbError> {
-        let changed = self.conn.execute(
+        let uncertain = self.conn.execute(
             "UPDATE outbound_queue
-             SET state = 'queued', next_attempt_at = ?1, updated_at = ?1
-             WHERE state = 'delivering'
-                OR (state = 'stuck' AND last_error IN ('turn-open', 'compacting', 'ask-open', 'workspace-trust', 'terminal-not-ready', 'draft-in-box'))",
+             SET state = 'uncertain', last_error = 'delivery-uncertain', updated_at = ?1
+             WHERE state = 'delivering'",
             [now_ms],
         )?;
-        Ok(changed)
+        let requeued = self.conn.execute(
+            "UPDATE outbound_queue
+             SET state = 'queued', next_attempt_at = ?1, updated_at = ?1
+             WHERE state = 'stuck'
+               AND last_error IN ('turn-open', 'compacting', 'ask-open', 'workspace-trust', 'terminal-not-ready', 'draft-in-box')",
+            [now_ms],
+        )?;
+        Ok(uncertain + requeued)
     }
 
     /// Re-queues transient `'stuck'` items for `agent_id` when the turn/terminal recovers.
@@ -1192,8 +1239,15 @@ mod tests {
         assert_eq!(first_claim.state, QueueItemState::Delivering);
         assert_eq!(first_claim.attempts, 1);
 
-        // Simulate crash recovery while `delivering`: resets back to `queued`.
+        // Simulate crash recovery while `delivering`: marks `uncertain` so we never silently
+        // double-send a prompt that the provider may have already accepted.
         assert_eq!(store.recover_inflight_outbound(1350).unwrap(), 1);
+        let after_crash = store.list_outbound(Some("designer"), false).unwrap();
+        let seed_after = after_crash.iter().find(|i| i.id == seed.id).unwrap();
+        assert_eq!(seed_after.state, QueueItemState::Uncertain);
+        assert_eq!(seed_after.last_error.as_deref(), Some("delivery-uncertain"));
+        // Explicit retry via `promote_outbound_now` moves it back to `queued`.
+        assert!(store.promote_outbound_now(&seed.id, 1380).unwrap());
         let reclaimed = store.claim_next_outbound("designer", 1400).unwrap().unwrap();
         assert_eq!(reclaimed.id, seed.id);
         assert_eq!(reclaimed.attempts, 2);

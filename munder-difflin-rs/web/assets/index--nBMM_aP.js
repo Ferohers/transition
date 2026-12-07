@@ -84515,7 +84515,7 @@ function ComposerVoiceButton() {
         border: `1px solid ${st.borderColor}`,
         background: st.background,
         color: st.color,
-        cursor: busy ? "wait" : "pointer",
+        cursor: "pointer",
         flexShrink: 0,
         transition: "background 120ms ease, color 120ms ease, border-color 120ms ease"
       },

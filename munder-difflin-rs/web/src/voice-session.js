@@ -386,10 +386,16 @@ export function createVoiceController({
     });
   }
   function syncVoiceMedia(run) {
-    const muted = run.mode === "speak" || run.pendingTools > 0;
+    const announceOnly = run.mode === "speak";
+    const muted = announceOnly || run.pendingTools > 0;
     const audioMuted = run.mode === "listen";
     run.session?.mute?.(muted);
-    for (const track of run.stream?.getAudioTracks() ?? []) track.enabled = !muted;
+    // Gemini already gates outgoing PCM. Keep the capture device active
+    // during tool calls so WebKit does not repeatedly change the audio route.
+    const captureEnabled = !(announceOnly || (run.provider !== "gemini" && muted));
+    for (const track of run.stream?.getAudioTracks() ?? []) {
+      if (track.enabled !== captureEnabled) track.enabled = captureEnabled;
+    }
     run.session?.setAudioMuted?.(audioMuted);
     if (run.audioEl) run.audioEl.muted = audioMuted;
     setState({ voiceMode: run.mode, muted, audioMuted });

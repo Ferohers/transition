@@ -283,7 +283,7 @@ test('switching microphone modes retries a failed capture in the same session', 
   ctl.disconnect();
 });
 
-test('selected headphone reaches capture and tool events respect the selected mode', async () => {
+test('Gemini tool calls mute outgoing audio without disabling the selected headphone', async () => {
   const input = makeInput('Headphones');
   const requests = [];
   const ctl = makeVoiceController(async (constraints) => {
@@ -297,14 +297,22 @@ test('selected headphone reaches capture and tool events respect the selected mo
   assert.equal(session.params.voice, 'Kore');
   session.emit('agent_tool_start');
   session.emit('agent_tool_start');
-  assert.equal(input.track.enabled, false);
+  assert.equal(session.muted, true);
+  assert.equal(input.track.enabled, true);
   session.emit('agent_tool_end');
-  assert.equal(input.track.enabled, false);
+  assert.equal(session.muted, true);
+  assert.equal(input.track.enabled, true);
+  session.emit('agent_tool_end');
+  assert.equal(session.muted, false);
+  assert.equal(input.track.enabled, true);
+  session.emit('agent_tool_start');
   await ctl.selectVoiceMode('speak');
   session.emit('agent_tool_end');
+  assert.equal(session.muted, true);
   assert.equal(input.track.enabled, false);
   await ctl.selectVoiceMode('listen');
   assert.equal(input.track.enabled, true);
+  assert.equal(session.muted, false);
   assert.equal(session.audioMuted, true);
   ctl.disconnect();
 });

@@ -83668,6 +83668,11 @@ class GeminiLiveSession {
   }
   async connect({ apiKey, model, wsUrl, voice }) {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    this.outCtx = new AudioCtx({ sampleRate: 24000 });
+    this.resumeAudio();
+    if (this.outputDeviceId && typeof this.outCtx.setSinkId === "function") {
+      try { await this.outCtx.setSinkId(this.outputDeviceId); } catch {}
+    }
     const url = `${wsUrl}?access_token=${encodeURIComponent(apiKey)}`;
     const functionDeclarations = this.tools.map((t) => {
       const decl = { name: t.name, description: t.description || "" };
@@ -83765,15 +83770,37 @@ class GeminiLiveSession {
         }
       };
     });
-    if (!this.outCtx) {
-      this.outCtx = new AudioCtx({ sampleRate: 24000 });
-      if (this.outputDeviceId && typeof this.outCtx.setSinkId === "function") {
-        try { await this.outCtx.setSinkId(this.outputDeviceId); } catch {}
-      }
-    }
     if (this.mediaStream && !this.muted) {
       await this.attachMicStream(this.mediaStream);
     }
+  }
+  resumeAudio() {
+    // Chrome can leave a context suspended until the page gets a user gesture.
+    // Try now in case the gesture or microphone permission has already unlocked audio.
+    const contexts = [this.inCtx, this.outCtx].filter((ctx) => ctx?.state === "suspended");
+    if (!contexts.length) {
+      this.removeAudioUnlock();
+      return;
+    }
+    if (!this._unlockAudio) {
+      this._unlockAudio = () => this.resumeAudio();
+      window.addEventListener("click", this._unlockAudio, true);
+      window.addEventListener("keydown", this._unlockAudio, true);
+    }
+    for (const ctx of contexts) {
+      // A blocked resume can stay pending. Don't wait on it to connect the session.
+      void ctx.resume().then(() => {
+        if (this.inCtx?.state !== "suspended" && this.outCtx?.state !== "suspended") {
+          this.removeAudioUnlock();
+        }
+      }).catch(() => {});
+    }
+  }
+  removeAudioUnlock() {
+    if (!this._unlockAudio) return;
+    window.removeEventListener("click", this._unlockAudio, true);
+    window.removeEventListener("keydown", this._unlockAudio, true);
+    this._unlockAudio = null;
   }
   async attachMicStream(mediaStream) {
     if (!mediaStream || this.inCtx || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
@@ -83781,19 +83808,10 @@ class GeminiLiveSession {
     this._micAttachPromise = (async () => {
       this.mediaStream = mediaStream;
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      this.inCtx = new AudioCtx();
-      if (this.inCtx.state === "suspended" || this.outCtx?.state === "suspended") {
-        const unlockAudio = () => {
-          try { if (this.inCtx?.state === "suspended") void this.inCtx.resume(); } catch {}
-          try { if (this.outCtx?.state === "suspended") void this.outCtx.resume(); } catch {}
-          window.removeEventListener("pointerdown", unlockAudio, true);
-          window.removeEventListener("keydown", unlockAudio, true);
-          this._unlockAudio = null;
-        };
-        this._unlockAudio = unlockAudio;
-        window.addEventListener("pointerdown", unlockAudio, true);
-        window.addEventListener("keydown", unlockAudio, true);
-      }
+      // Capture needs a rendering clock but should not open a second speaker output.
+      const silentSink = typeof AudioCtx.prototype.setSinkId === "function";
+      this.inCtx = silentSink ? new AudioCtx({ sinkId: { type: "none" } }) : new AudioCtx();
+      this.resumeAudio();
       const source = this.inCtx.createMediaStreamSource(this.mediaStream);
       this._micSource = source;
       const zeroGain = this.inCtx.createGain();
@@ -83845,11 +83863,7 @@ class GeminiLiveSession {
     return this._micAttachPromise;
   }
   close() {
-    if (this._unlockAudio) {
-      window.removeEventListener("pointerdown", this._unlockAudio, true);
-      window.removeEventListener("keydown", this._unlockAudio, true);
-      this._unlockAudio = null;
-    }
+    this.removeAudioUnlock();
     this.stopPlayback();
     try { this._micSource?.disconnect(); } catch {}
     this._micSource = null;

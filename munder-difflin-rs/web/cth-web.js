@@ -93,14 +93,42 @@ scrubWakeSpamQueues();
   const emitLocal = wsClient.emitLocal;
   const onPtyEvent = wsClient.onPtyEvent;
 
+  const GET_COALESCE_TTL_MS = {
+    '/api/v1/integrity/issues': 2500,
+    '/api/v1/workers': 800,
+    '/api/v1/hive/registry': 800,
+    '/api/v1/queues': 400,
+  };
+  const inflightGets = new Map();
+  const recentGets = new Map();
+
   async function req(url, opts = {}) {
-    const res = await fetch(url, {
-      headers: { 'content-type': 'application/json', ...(opts.headers || {}) },
-      ...opts,
-    });
-    if (!res.ok) return null;
-    const ct = res.headers.get('content-type') || '';
-    return ct.includes('application/json') ? res.json() : res.text();
+    const method = (opts.method || 'GET').toUpperCase();
+    const ttlMs = method === 'GET' && opts.cache !== 'no-store' ? GET_COALESCE_TTL_MS[url] : 0;
+    if (ttlMs > 0) {
+      const cached = recentGets.get(url);
+      if (cached && Date.now() - cached.at < ttlMs) return cached.value;
+      const inflight = inflightGets.get(url);
+      if (inflight) return inflight;
+    }
+    const promise = (async () => {
+      const res = await fetch(url, {
+        headers: { 'content-type': 'application/json', ...(opts.headers || {}) },
+        ...opts,
+      });
+      if (!res.ok) return null;
+      const ct = res.headers.get('content-type') || '';
+      const data = ct.includes('application/json') ? await res.json() : await res.text();
+      if (ttlMs > 0) recentGets.set(url, { at: Date.now(), value: data });
+      return data;
+    })();
+    if (ttlMs > 0) {
+      inflightGets.set(url, promise);
+      promise.finally(() => {
+        if (inflightGets.get(url) === promise) inflightGets.delete(url);
+      });
+    }
+    return promise;
   }
 
   function webhookForUi(hook) {

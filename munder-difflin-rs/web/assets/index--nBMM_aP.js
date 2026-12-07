@@ -106096,7 +106096,6 @@ function TasksScreen() {
         ] }, a.id)),
         /* @__PURE__ */ jsxRuntimeExports.jsx(FilterChip, { on: archivedView, onClick: () => setFilter("archived"), children: t2("pro.tasks.filter.archived") })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("i", { "aria-hidden": true, style: { width: 1, alignSelf: "stretch", margin: "4px 2px", background: "var(--cth-ink-300)" } }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-date-window": true, style: { flexShrink: 0 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
         Seg$1,
         {
@@ -116118,6 +116117,7 @@ function ConfigTab({ agent, config: config2 }) {
           // 0.4.11: the line names the way Slack reaches the office (polling,
           // socket or webhook), the same word the Settings radio wears.
           { k: t2("pro.god.config.slack"), v: config2?.slackEnabled ? config2.slackChannelId ? t2("pro.god.config.slackOn", { channel: config2.slackChannelId, way: t2(`settings.connections.slackWay.${resolveSlackMode(config2)}.label`) }) : t2("pro.god.config.slackOnAny", { way: t2(`settings.connections.slackWay.${resolveSlackMode(config2)}.label`) }) : t2("pro.god.config.slackOff") },
+          { k: "Muse AI", v: config2?.askMeFeed?.token || config2?.askMeFeed?.hasToken || config2?.askMeFeed?.enabled ? "Configured" : t2("pro.god.config.slackOff") },
           { k: t2("pro.god.config.webhooks"), v: t2("pro.god.config.webhooksCount", { count: webhooks.length, on: webhooksOn }) }
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" }, children: [
@@ -120933,21 +120933,33 @@ function OfficeThemePicker({ config: config2 }) {
   ] });
 }
 const POLL_MS$3 = 5e3;
+let integrityCache = [];
+const integritySubs = new Set();
+let integrityTimer = null;
+function pollIntegrityIssues() {
+  void window.cth.integrityIssues?.().then((list2) => {
+    const next = Array.isArray(list2) ? list2 : [];
+    integrityCache = next;
+    for (const fn2 of integritySubs) fn2(next);
+  }, () => {
+  });
+}
 function useIntegrityIssues() {
-  const [issues, setIssues] = reactExports.useState([]);
+  const [issues, setIssues] = reactExports.useState(integrityCache);
   reactExports.useEffect(() => {
-    let live2 = true;
-    const read2 = () => {
-      void window.cth.integrityIssues?.().then((list2) => {
-        if (live2) setIssues(Array.isArray(list2) ? list2 : []);
-      }, () => {
-      });
-    };
-    read2();
-    const timer2 = setInterval(read2, POLL_MS$3);
+    integritySubs.add(setIssues);
+    if (integritySubs.size === 1) {
+      pollIntegrityIssues();
+      integrityTimer = setInterval(pollIntegrityIssues, POLL_MS$3);
+    } else {
+      setIssues(integrityCache);
+    }
     return () => {
-      live2 = false;
-      clearInterval(timer2);
+      integritySubs.delete(setIssues);
+      if (integritySubs.size === 0 && integrityTimer !== null) {
+        clearInterval(integrityTimer);
+        integrityTimer = null;
+      }
     };
   }, []);
   return issues;
@@ -128633,7 +128645,7 @@ const NAV_SECTION_KEYS = {
 };
 function ProjectManagementSection({ chrome: chrome2, onOpen }) {
   const { t: t2 } = useTranslation();
-  const { card: card2, errorText } = settingsChrome(chrome2);
+  const { sectionHeadTight, panel, card: card2, errorText } = settingsChrome(chrome2);
   const [projects, setProjects] = reactExports.useState(null);
   const [loading, setLoading] = reactExports.useState(true);
   const [loadError, setLoadError] = reactExports.useState("");
@@ -128738,17 +128750,19 @@ function ProjectManagementSection({ chrome: chrome2, onOpen }) {
   };
   const muted = { fontSize: 12, lineHeight: "18px", color: "var(--cth-ink-500)", overflowWrap: "anywhere" };
   const actions = { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" };
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("section", { "data-project-management": true, children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Panel, {
-    title: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { ref: headingRef, tabIndex: -1, children: t2("settings.nav.projectManagement", "Project Management") }),
-    right: /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: busy || loading || !!confirmation || !!sharingKey, onClick: () => void load(), children: loadError ? "Retry" : "Refresh" }),
-    children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 10 }, children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "data-project-management": true, style: { display: "flex", flexDirection: "column", gap: 12 }, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ref: headingRef, tabIndex: -1, style: { ...sectionHeadTight, marginBottom: 0 }, children: t2("settings.nav.projectManagement", "Project Management") }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: busy || loading || !!confirmation || !!sharingKey, onClick: () => void load(), children: loadError ? "Retry" : "Refresh" })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { ...panel, gap: 10 }, children: [
       loading && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", style: muted, children: "Loading projects…" }),
       loadError && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", style: { ...errorText, overflowWrap: "anywhere" }, children: loadError }),
       downloadError && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", style: { ...errorText, overflowWrap: "anywhere" }, children: downloadError }),
       note && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", style: { ...muted, color: "var(--cth-ink-700)" }, children: note }),
       sharedProject && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", style: { ...card2(true), gap: 6 }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, fontWeight: 600, color: "var(--cth-ink-900)" }, children: `Shared ${sharedProject.name}` }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, lineHeight: "20px", fontWeight: 500, color: "var(--cth-ink-900)" }, children: `Shared ${sharedProject.name}` }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: muted, children: "Added to Settings → File sharing" })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }, children: [
@@ -128772,21 +128786,21 @@ function ProjectManagementSection({ chrome: chrome2, onOpen }) {
         return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { "data-project-management-row": true, style: { ...card2(asking), minWidth: 0 }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flex: "1 1 220px", minWidth: 0, flexDirection: "column", gap: 2 }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 13, lineHeight: "20px", fontWeight: 600, color: "var(--cth-ink-900)", overflowWrap: "anywhere" }, children: project.name }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { dir: "ltr", style: { ...muted, textAlign: "start", fontFamily: "var(--cth-font-mono)" }, children: project.path }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 13, lineHeight: "20px", fontWeight: 500, color: "var(--cth-ink-900)", overflowWrap: "anywhere" }, children: project.name }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { dir: "ltr", style: { ...muted, textAlign: "start", fontFamily: "var(--cth-font-mono)", fontSize: 11.5 }, children: project.path }),
               project.git && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: muted, children: "Git repository" })
             ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: actions, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", disabled: busy, onClick: () => onOpen(project.path), dataAttrs: { "aria-label": `Open ${project.name} in the editor` }, children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "folder", size: 14 }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "folder", size: 13 }),
                 "Open"
               ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", disabled: busy, onClick: () => download(project.key), dataAttrs: { "aria-label": `Download ${project.name} zip` }, children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "download", size: 14 }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "download", size: 13 }),
                 "Download"
               ] }),
               window.cth?.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", disabled: busy || !!sharingKey, onClick: () => void shareProject(project), dataAttrs: { "aria-label": `Share ${project.name} zip` }, children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "share", size: 14 }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "share", size: 13 }),
                 sharingThis ? "Sharing…" : "Share"
               ] }),
               project.action && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "danger", size: "sm", disabled: busy || loading, dataAttrs: { "aria-label": `${actionLabel} (${project.name})`, "aria-expanded": asking, "aria-controls": asking ? confirmationId : void 0 }, onClick: (event) => {
@@ -128810,7 +128824,7 @@ function ProjectManagementSection({ chrome: chrome2, onOpen }) {
         ] }, project.key);
       }) })
     ] })
-  }) });
+  ] });
 }
 function formatBytesShort(bytes) {
   if (!Number.isFinite(bytes) || bytes < 1024) return `${bytes || 0} B`;
@@ -129458,6 +129472,20 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
   const secrets = data?.availableSecrets ?? [];
   const versionText = data?.version ? String(data.version).replace(/^opencode\s+/i, "") : "v2";
   const divider = /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { height: 1, background: "var(--cth-ink-100)" } });
+  const rowTitle = { fontSize: 13, lineHeight: "20px", fontWeight: 500, color: "var(--cth-ink-900)" };
+  const badge = (accent) => ({
+    display: "inline-flex",
+    alignItems: "center",
+    padding: "1px 7px",
+    borderRadius: 6,
+    border: `1px solid ${accent ? "var(--cth-accent)" : "var(--cth-ink-300)"}`,
+    background: accent ? "var(--cth-accent-soft)" : "var(--cth-cream-50)",
+    color: accent ? "var(--cth-accent-text)" : "var(--cth-ink-700)",
+    fontFamily: "var(--cth-font-ui)",
+    fontSize: 11,
+    lineHeight: "16px",
+    fontWeight: 500
+  });
 
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 14 }, "data-opencode-settings": true, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
@@ -129466,14 +129494,14 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: statusDot(!!data?.installed) }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { style: { fontSize: 13.5, color: "var(--cth-ink-900)" }, children: data ? data.installed ? `OpenCode ${versionText}` : "OpenCode not detected" : "Loading…" })
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: rowTitle, children: data ? data.installed ? `OpenCode ${versionText}` : "OpenCode not detected" : "Loading…" })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !!busy || loading, onClick: () => void onBackupNow(), children: busy === "backup" ? "Backing up…" : "Backup config" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: loading, onClick: () => void load(), children: loading ? "Refreshing…" : "Refresh" })
           ] })
         ] }),
-        data?.configPath && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { fontSize: 12, color: "var(--cth-ink-500)", fontFamily: "var(--cth-font-mono)", overflowWrap: "anywhere" }, children: [
+        data?.configPath && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { fontSize: 11.5, lineHeight: "16px", color: "var(--cth-ink-500)", fontFamily: "var(--cth-font-mono)", overflowWrap: "anywhere" }, children: [
           "Config: ",
           data.configPath.replace(/^\/Users\/[^/]+/, "~"),
           " · automatic backup taken before every edit"
@@ -129506,13 +129534,13 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
           /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", placeholder: "Model IDs, comma-separated (optional, e.g. gpt-4o, claude-3.7)", value: provModels, onChange: (e) => setProvModels(e.target.value), style: { ...inputStyle2, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", justifyContent: "flex-end", gap: 6 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", disabled: !!busy || !provId.trim(), onClick: () => void onAddProvider(), children: busy === "add" ? "Saving…" : "Save provider" }) })
         ] }),
-        providers.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, color: "var(--cth-ink-500)" }, children: "No custom providers configured in opencode.json yet." }) : providers.map((pr, idx) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6, paddingTop: idx > 0 ? 10 : 0, borderTop: idx > 0 ? "1px solid var(--cth-ink-100)" : "none" }, children: [
+        providers.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "No custom providers configured in opencode.json yet." }) : providers.map((pr, idx) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 4, paddingTop: idx > 0 ? 10 : 0, borderTop: idx > 0 ? "1px solid var(--cth-ink-100)" : "none" }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { style: { fontSize: 13, color: "var(--cth-ink-900)" }, children: pr.name || pr.id }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: chip2(false), children: pr.id }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: chip2(false), children: `${pr.modelCount || 0} models` }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: chip2(!!pr.hasApiKey), children: pr.hasApiKey ? `key ${pr.apiKeyHint}` : "no key" })
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: "wrap" }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: rowTitle, children: pr.name || pr.id }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(false), children: pr.id }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(false), children: `${pr.modelCount || 0} ${(pr.modelCount || 0) === 1 ? "model" : "models"}` }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(!!pr.hasApiKey), children: pr.hasApiKey ? `key ${pr.apiKeyHint}` : "no key" })
             ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !!busy, onClick: () => { setKeyEditing(keyEditing === pr.id ? null : pr.id); setKeyDraft(""); }, children: keyEditing === pr.id ? "Cancel" : "API key" }),
@@ -129522,7 +129550,7 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
               ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "danger", disabled: !!busy, onClick: () => setRemoveConfirm(pr.id), children: "Remove" })
             ] })
           ] }),
-          pr.baseURL && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11.5, fontFamily: "var(--cth-font-mono)", color: "var(--cth-ink-500)", overflowWrap: "anywhere" }, children: pr.baseURL }),
+          pr.baseURL && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11.5, lineHeight: "16px", fontFamily: "var(--cth-font-mono)", color: "var(--cth-ink-500)", overflowWrap: "anywhere" }, children: pr.baseURL }),
           keyEditing === pr.id && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6, paddingTop: 2 }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "password", autoComplete: "off", placeholder: "New API key or {env:SECRET_NAME} (blank clears)", value: keyDraft, onChange: (e) => setKeyDraft(e.target.value), style: { ...inputStyle2, flex: 1, minWidth: 200, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
@@ -129560,16 +129588,16 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
             : /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", placeholder: "Command (e.g. npx -y @modelcontextprotocol/server-filesystem /path)", value: mcpCmd, onChange: (e) => setMcpCmd(e.target.value), style: { ...inputStyle2, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", justifyContent: "flex-end", gap: 6 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", disabled: !!busy || !mcpName.trim(), onClick: () => void onAddMcp(), children: busy === "add-mcp" ? "Saving…" : "Save MCP" }) })
         ] }),
-        mcps.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, color: "var(--cth-ink-500)" }, children: "No MCP servers configured in opencode.json." }) : mcps.map((m, idx) => {
+        mcps.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "No MCP servers configured in opencode.json." }) : mcps.map((m, idx) => {
           const authForThis = mcpAuth?.mcpName === m.name ? mcpAuth : null;
           const isConnected = !!m.connected || authForThis?.phase === "connected";
-          return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6, paddingTop: idx > 0 ? 8 : 0, borderTop: idx > 0 ? "1px solid var(--cth-ink-100)" : "none" }, children: [
+          return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 4, paddingTop: idx > 0 ? 10 : 0, borderTop: idx > 0 ? "1px solid var(--cth-ink-100)" : "none" }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: "wrap" }, children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: statusDot(!m.disabled) }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { style: { fontSize: 13 }, children: m.name }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: chip2(false), children: m.type }),
-                isConnected && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: chip2(true), children: "connected" })
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: rowTitle, children: m.name }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(false), children: m.type }),
+                isConnected && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(true), children: "connected" })
               ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }, children: [
                 m.type === "remote" && (authForThis && ["starting", "approval", "verifying"].includes(authForThis.phase)
@@ -129584,13 +129612,13 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
                 ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "danger", disabled: !!busy, onClick: () => setMcpRemoveConfirm(m.name), children: "Remove" })
               ] })
             ] }),
-            m.target && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11.5, fontFamily: "var(--cth-font-mono)", color: "var(--cth-ink-500)", overflowWrap: "anywhere" }, children: m.target }),
+            m.target && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11.5, lineHeight: "16px", fontFamily: "var(--cth-font-mono)", color: "var(--cth-ink-500)", overflowWrap: "anywhere" }, children: m.target }),
             authForThis && authForThis.phase === "starting" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "Starting OAuth sign-in…" }),
             authForThis && authForThis.phase === "verifying" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "Verifying callback with OpenCode…" }),
             authForThis && authForThis.phase === "approval" && authForThis.approvalUrl && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: (e) => void onSubmitMcpCallback(e), style: { display: "flex", flexDirection: "column", gap: 6, padding: 8, background: "var(--cth-cream-100)", borderRadius: 6 }, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { fontSize: 12, color: "var(--cth-ink-700)" }, children: [
                 "1. ",
-                /* @__PURE__ */ jsxRuntimeExports.jsx("a", { href: authForThis.approvalUrl, target: "_blank", rel: "noopener noreferrer", style: { fontWeight: 600, textDecoration: "underline" }, children: `Open ${m.name} sign-in` }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("a", { href: authForThis.approvalUrl, target: "_blank", rel: "noopener noreferrer", style: { fontWeight: 500, textDecoration: "underline" }, children: `Open ${m.name} sign-in` }),
                 " in your browser and approve access."
               ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-700)" }, children: "2. Copy the 127.0.0.1 callback URL from your browser's address bar and paste it below:" }),
@@ -129610,20 +129638,20 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHead2, children: `Plugins (${plugins.length}) & Skills (${skills.length})` }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: panel, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, fontWeight: 600, color: "var(--cth-ink-700)" }, children: "Plugins" }),
-          plugins.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "No plugins configured." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: plugins.map((pl) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: chip2(false), children: `${pl.name} (${pl.source})` }, `${pl.source}:${pl.name}`)) })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, fontWeight: 500, color: "var(--cth-ink-700)" }, children: "Plugins" }),
+          plugins.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "No plugins configured." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: plugins.map((pl) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(false), children: `${pl.name} (${pl.source})` }, `${pl.source}:${pl.name}`)) })
         ] }),
         divider,
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, fontWeight: 600, color: "var(--cth-ink-700)" }, children: "Available Skills" }),
-          skills.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "No OpenCode skills found." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: skills.map((sk) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: chip2(false), children: sk.name }, sk.name)) })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, fontWeight: 500, color: "var(--cth-ink-700)" }, children: "Available Skills" }),
+          skills.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "No OpenCode skills found." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: skills.map((sk) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(false), children: sk.name }, sk.name)) })
         ] })
       ] })
     ] }),
 
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHead2, children: `Config Backups (${backups.length}/5)` }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: panel, children: backups.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, color: "var(--cth-ink-500)" }, children: "No backups yet. Up to 5 timestamped backups are kept automatically before edits." }) : backups.slice(0, 5).map((b, idx) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, paddingTop: idx > 0 ? 8 : 0, borderTop: idx > 0 ? "1px solid var(--cth-ink-100)" : "none" }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: panel, children: backups.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "No backups yet. Up to 5 timestamped backups are kept automatically before edits." }) : backups.slice(0, 5).map((b, idx) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, paddingTop: idx > 0 ? 8 : 0, borderTop: idx > 0 ? "1px solid var(--cth-ink-100)" : "none" }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, fontFamily: "var(--cth-font-mono)", color: "var(--cth-ink-700)" }, children: b.name }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !!busy, onClick: () => void onRestore(b.name), children: busy === `restore:${b.name}` ? "Restoring…" : "Restore" }),
@@ -130694,7 +130722,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
               color: hasOpenAiVoiceKeyOnly ? "var(--cth-ink-900)" : "var(--cth-ink-500)"
             }, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: statusDot(hasOpenAiVoiceKeyOnly) }),
-              draft.hasTask(keyTaskId$1("openai")) ? t2("settings.keys.willSave") : hasOpenAiVoiceKeyOnly ? t2("settings.voice.keySaved", { godName }) : t2("settings.voice.noKey", { godName })
+              draft.hasTask(keyTaskId$1("openai")) ? t2("settings.keys.willSave") : hasOpenAiVoiceKeyOnly ? t2("settings.voice.keySaved", { godName }) : hasGeminiVoiceKey ? "Optional fallback — Gemini 4 Live is active." : t2("settings.voice.noKey", { godName })
             ] })
           ] })
         ] }),
@@ -139303,8 +139331,8 @@ function AdvanceScreen() {
       chip: /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: chipToneForLevel(overall), children: levelWord(overall) }),
       sub: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontVariantNumeric: "tabular-nums" }, children: `${nodes.length} nodes · ${traces.length} traces · ${agents.length} agents` }),
       children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(SearchBox, { value: q, onChange: setQ, placeholder: "Search nodes, traces, skills…", style: { flex: "0 1 200px", minWidth: 140 } }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "inline-flex", alignItems: "center", gap: 8, flexShrink: 0, flexWrap: "nowrap" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(SearchBox, { value: q, onChange: setQ, placeholder: "Search nodes, traces, skills…", style: { flex: "0 1 230px", minWidth: 180 } }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0, flexWrap: "nowrap" }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(Seg$1, {
             value: view2,
             ariaLabel: "Advance view",
@@ -139318,7 +139346,7 @@ function AdvanceScreen() {
           /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, {
             size: "sm",
             kind: cleanArmed ? "danger" : "default",
-            style: { flexShrink: 0 },
+            style: { height: 28, padding: "0 10px", borderRadius: 8, fontSize: 12, fontWeight: 500, flexShrink: 0 },
             onClick: async () => {
               if (!cleanArmed) {
                 setCleanArmed(true);
@@ -139372,7 +139400,8 @@ function AdvanceScreen() {
             children: cleanArmed ? "Confirm cleanup" : "Clean up folders"
           }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, {
-            style: { minWidth: 74, justifyContent: "center", flexShrink: 0 },
+            size: "sm",
+            style: { height: 28, padding: "0 10px", borderRadius: 8, fontSize: 12, fontWeight: 500, minWidth: 70, justifyContent: "center", flexShrink: 0 },
             disabled: refreshing,
             onClick: async () => {
               if (refreshing) return;

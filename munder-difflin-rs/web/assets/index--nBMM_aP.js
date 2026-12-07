@@ -129217,6 +129217,9 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
   const [provModels, setProvModels] = reactExports.useState("");
   const [keyEditing, setKeyEditing] = reactExports.useState(null);
   const [keyDraft, setKeyDraft] = reactExports.useState("");
+  const [editName, setEditName] = reactExports.useState("");
+  const [editBaseUrl, setEditBaseUrl] = reactExports.useState("");
+  const [editModels, setEditModels] = reactExports.useState("");
   const [removeConfirm, setRemoveConfirm] = reactExports.useState(null);
   const [addingMcp, setAddingMcp] = reactExports.useState(false);
   const [mcpName, setMcpName] = reactExports.useState("");
@@ -129311,6 +129314,52 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
       }
     } catch {
       setErr("Could not save provider.");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const openEditProvider = (pr) => {
+    if (keyEditing === pr.id) {
+      setKeyEditing(null);
+      return;
+    }
+    setKeyEditing(pr.id);
+    setEditName(pr.name || pr.id);
+    setEditBaseUrl(pr.baseURL || "");
+    setEditModels(Array.isArray(pr.models) ? pr.models.join(", ") : "");
+    setKeyDraft("");
+  };
+
+  const onSaveProviderEdit = async (pr) => {
+    setBusy(`edit:${pr.id}`);
+    setErr("");
+    try {
+      const models = editModels.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+      const r = await fetch("/api/v1/opencode/providers", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id: pr.id,
+          name: editName.trim() || pr.id,
+          baseUrl: editBaseUrl.trim(),
+          apiKey: keyDraft.trim(),
+          models,
+          replaceModels: true
+        })
+      });
+      const d = await r.json();
+      if (!d?.ok) {
+        setErr(d?.error || "Could not update provider.");
+      } else {
+        proToast(`Updated ${pr.id} (${models.length} ${models.length === 1 ? "model" : "models"}${keyDraft.trim() ? " · key updated" : ""}).`, { tone: "ok" });
+        setKeyEditing(null);
+        setKeyDraft("");
+        await load();
+        void refreshModelCatalog(true);
+      }
+    } catch {
+      setErr("Could not update provider.");
     } finally {
       setBusy("");
     }
@@ -129625,7 +129674,7 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(!!pr.hasApiKey), children: pr.hasApiKey ? `key ${pr.apiKeyHint}` : "no key" })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => { setKeyEditing(keyEditing === pr.id ? null : pr.id); setKeyDraft(""); }, style: flatBtn("default", !!busy), children: keyEditing === pr.id ? "Cancel" : "API key" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => openEditProvider(pr), style: flatBtn("default", !!busy), children: keyEditing === pr.id ? "Cancel" : "Edit" }),
             removeConfirm === pr.id ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => void onRemoveProvider(pr.id), style: flatBtn("danger", !!busy), children: busy === `rm:${pr.id}` ? "Removing…" : "Confirm" }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => setRemoveConfirm(null), style: flatBtn("default", false), children: "Cancel" })
@@ -129633,14 +129682,33 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
           ] })
         ] }),
         pr.baseURL && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11, lineHeight: "16px", fontFamily: "var(--cth-font-mono)", color: "var(--cth-ink-500)", wordBreak: "break-all" }, children: pr.baseURL }),
-        keyEditing === pr.id && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: (e) => { e.preventDefault(); void onSaveKey(pr.id); }, style: { display: "flex", flexDirection: "column", gap: 6, paddingTop: 4 }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "password", name: `key-${pr.id}`, autoComplete: "off", placeholder: "New API key or {env:SECRET_NAME} (blank clears)", value: keyDraft, onChange: (e) => setKeyDraft(e.target.value), style: { ...flatInput, flex: 1, minWidth: 200, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "submit", disabled: !!busy, style: flatBtn("primary", !!busy), children: busy === `key:${pr.id}` ? "Saving…" : "Save key" })
+        Array.isArray(pr.models) && pr.models.length > 0 && keyEditing !== pr.id && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 4, flexWrap: "wrap" }, children: pr.models.map((mid) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-mono)", fontSize: 10.5, padding: "1px 5px", color: "var(--cth-ink-700)", background: "var(--cth-cream-100)", boxShadow: "inset 0 0 0 1px var(--cth-ink-300)" }, children: mid }, mid)) }),
+        keyEditing === pr.id && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: (e) => { e.preventDefault(); void onSaveProviderEdit(pr); }, style: { display: "flex", flexDirection: "column", gap: 8, paddingTop: 6, marginTop: 2, borderTop: "1px solid var(--cth-ink-300)" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "grid", gridTemplateColumns: "1fr 2fr", gap: 8 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", flexDirection: "column", gap: 3, fontFamily: "var(--cth-font-display)", fontSize: 8, letterSpacing: 0.5, color: "var(--cth-ink-500)", textTransform: "uppercase" }, children: [
+              "Display name",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", name: `name-${pr.id}`, value: editName, onChange: (e) => setEditName(e.target.value), style: flatInput })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", flexDirection: "column", gap: 3, fontFamily: "var(--cth-font-display)", fontSize: 8, letterSpacing: 0.5, color: "var(--cth-ink-500)", textTransform: "uppercase" }, children: [
+              "Base URL",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", name: `url-${pr.id}`, value: editBaseUrl, onChange: (e) => setEditBaseUrl(e.target.value), placeholder: "https://api.example.com/v1", style: { ...flatInput, fontFamily: "var(--cth-font-mono)", fontSize: 12 } })
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", flexDirection: "column", gap: 3, fontFamily: "var(--cth-font-display)", fontSize: 8, letterSpacing: 0.5, color: "var(--cth-ink-500)", textTransform: "uppercase" }, children: [
+            "Models (comma or newline separated)",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", name: `models-${pr.id}`, value: editModels, onChange: (e) => setEditModels(e.target.value), placeholder: "e.g. glm-5, qwen-3, deepseek-r1", style: { ...flatInput, fontFamily: "var(--cth-font-mono)", fontSize: 12 } })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", flexDirection: "column", gap: 3, fontFamily: "var(--cth-font-display)", fontSize: 8, letterSpacing: 0.5, color: "var(--cth-ink-500)", textTransform: "uppercase" }, children: [
+            "API key (leave blank to keep current)",
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "password", name: `key-${pr.id}`, autoComplete: "off", placeholder: pr.hasApiKey ? `Current: ${pr.apiKeyHint} — enter new key or {env:SECRET}` : "Paste API key or {env:SECRET_NAME}", value: keyDraft, onChange: (e) => setKeyDraft(e.target.value), style: { ...flatInput, fontFamily: "var(--cth-font-mono)", fontSize: 12 } })
           ] }),
           secrets.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 11, color: "var(--cth-ink-500)" }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Use saved secret:" }),
             secrets.map((sec) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => setKeyDraft(`{env:${sec}}`), style: flatBtn("default", false), children: sec }, sec))
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", justifyContent: "flex-end", gap: 6 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => setKeyEditing(null), style: flatBtn("default", !!busy), children: "Cancel" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "submit", disabled: !!busy, style: flatBtn("primary", !!busy), children: busy === `edit:${pr.id}` ? "Saving…" : "Save changes" })
           ] })
         ] })
       ] }, pr.id))

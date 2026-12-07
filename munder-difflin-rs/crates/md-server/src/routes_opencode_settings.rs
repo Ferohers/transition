@@ -547,6 +547,8 @@ struct UpsertProviderReq {
     api_key: String,
     #[serde(default)]
     models: Vec<String>,
+    #[serde(default)]
+    replace_models: bool,
 }
 
 fn upsert_provider_in_dir(dir: &FsPath, req: UpsertProviderReq) -> Result<Value, String> {
@@ -644,7 +646,26 @@ fn upsert_provider_in_dir(dir: &FsPath, req: UpsertProviderReq) -> Result<Value,
         entry.insert(settings_key.to_string(), Value::Object(settings));
     }
 
-    if !req.models.is_empty() {
+    if req.replace_models {
+        let old_models = entry
+            .get("models")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let mut next_models = Map::new();
+        for m in req.models {
+            let mid = m.trim();
+            if mid.is_empty() || next_models.contains_key(mid) {
+                continue;
+            }
+            let val = old_models
+                .get(mid)
+                .cloned()
+                .unwrap_or_else(|| json!({ "name": mid }));
+            next_models.insert(mid.to_string(), val);
+        }
+        entry.insert("models".to_string(), Value::Object(next_models));
+    } else if !req.models.is_empty() {
         let mut models_map = entry
             .get("models")
             .and_then(Value::as_object)
@@ -1537,6 +1558,7 @@ mod tests {
                 env_var: "MY_LLM_KEY".into(),
                 api_key: "sk-new-4321".into(),
                 models: vec!["model-a".into()],
+                replace_models: false,
             },
         )
         .unwrap();
@@ -1686,10 +1708,77 @@ mod tests {
                 env_var: "mimo-v2.6-flash:free".into(),
                 api_key: String::new(),
                 models: Vec::new(),
+                replace_models: false,
             },
         )
         .unwrap_err();
         assert!(bad_env.contains("Models field"), "unexpected err: {bad_env}");
+
+        let _ = fs::remove_dir_all(&dir_buf);
+    }
+
+    #[test]
+    fn upsert_provider_replace_models_edits_models_and_key_together() {
+        let dir_buf = std::env::temp_dir().join(format!("md-oc-edit-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir_buf).unwrap();
+        let dir = dir_buf.as_path();
+        let initial = json!({
+            "providers": {
+                "evren": {
+                    "name": "EVREN",
+                    "package": "@opencode/ai/providers/openai-compatible",
+                    "settings": { "baseURL": "https://old.example/v1", "apiKey": "sk-keep-1111" },
+                    "models": {
+                        "glm-5": { "name": "GLM-5", "limit": { "context": 128000 } },
+                        "old-model": { "name": "Old Model" }
+                    }
+                }
+            }
+        });
+        fs::write(dir.join("opencode.json"), serde_json::to_string_pretty(&initial).unwrap()).unwrap();
+
+        // Add a new model, remove `old-model`, keep existing API key when api_key is blank, preserve glm-5 metadata.
+        upsert_provider_in_dir(
+            dir,
+            UpsertProviderReq {
+                id: "evren".into(),
+                name: "EVREN".into(),
+                package: String::new(),
+                base_url: "https://new.example/v1".into(),
+                env_var: String::new(),
+                api_key: String::new(),
+                models: vec!["glm-5".into(), "qwen-3".into()],
+                replace_models: true,
+            },
+        )
+        .unwrap();
+
+        let (_, cfg, _) = read_config_object(dir).unwrap();
+        let evren = &cfg["providers"]["evren"];
+        assert_eq!(evren["settings"]["apiKey"], "sk-keep-1111");
+        assert_eq!(evren["settings"]["baseURL"], "https://new.example/v1");
+        assert_eq!(evren["models"]["glm-5"]["limit"]["context"], 128000);
+        assert!(evren["models"].get("qwen-3").is_some());
+        assert!(evren["models"].get("old-model").is_none());
+
+        // Now update API key and models together.
+        upsert_provider_in_dir(
+            dir,
+            UpsertProviderReq {
+                id: "evren".into(),
+                name: "EVREN".into(),
+                package: String::new(),
+                base_url: "https://new.example/v1".into(),
+                env_var: String::new(),
+                api_key: "sk-updated-9999".into(),
+                models: vec!["glm-5".into(), "qwen-3".into(), "deepseek-r1".into()],
+                replace_models: true,
+            },
+        )
+        .unwrap();
+        let ov = build_overview(dir, true, None, Vec::new());
+        assert_eq!(ov["providers"][0]["apiKeyHint"], "••••9999");
+        assert_eq!(ov["providers"][0]["modelCount"], 3);
 
         let _ = fs::remove_dir_all(&dir_buf);
     }
@@ -1735,6 +1824,7 @@ mod tests {
                     env_var: "PROP_KEY".into(),
                     api_key: raw_secret.clone(),
                     models: vec!["m1".into()],
+                    replace_models: false,
                 },
             )
             .unwrap();

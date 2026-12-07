@@ -32,6 +32,8 @@ jobs:
       COMPOSE_PROJECT_NAME: remote-ai-ci
     steps:
       - uses: actions/checkout@v6
+      - name: Check Office web code
+        uses: ./.github/actions/office-web-check
       - name: Build linux/amd64 image
         run: |
           docker build --platform linux/amd64 \
@@ -49,6 +51,11 @@ jobs:
             < munder-difflin-rs/deployment/browser-smoke.sh
           sudo install -m 0644 "$MD_OFFICE_HOME/workspace/hive/projects/browser-smoke-test/browser-proof.png" \
             "$RUNNER_TEMP/browser-proof.png"
+      - name: Smoke-test the Office UI
+        working-directory: munder-difflin-rs/web
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          OFFICE_SMOKE_URL="http://127.0.0.1:$MD_HOST_PORT" npm run smoke
       - name: Upload managed browser screenshot
         uses: actions/upload-artifact@v4
         with:

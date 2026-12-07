@@ -1026,12 +1026,15 @@ dependencies = [
  "dirs",
  "json5",
  "md-core",
+ "parking_lot",
  "regex",
  "reqwest",
  "serde",
  "serde_json",
  "sha2",
  "thiserror 2.0.21",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

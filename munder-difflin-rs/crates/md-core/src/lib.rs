@@ -3,6 +3,7 @@ pub mod damaged;
 pub mod domain;
 pub mod floor_box;
 pub mod repo_fs;
+pub mod terminal;
 pub mod time;
 
 use serde::{Deserialize, Serialize};

@@ -7,6 +7,8 @@ pub mod isolation;
 pub mod log_hygiene;
 pub mod mcp_evidence;
 pub mod opencode_config;
+pub mod opencode_mcp_auth;
+pub mod opencode_settings;
 pub mod opencode_session;
 pub mod quota;
 pub mod runner;

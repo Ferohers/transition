@@ -1,16 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { runInNewContext } from 'node:vm';
+import { GeminiLiveSession } from '../src/gemini-live.js';
+import { createVoiceController } from '../src/voice-session.js';
+import { voiceShortcutFor } from '../src/voice-controls.js';
 
-const bundle = readFileSync(new URL('../assets/index--nBMM_aP.js', import.meta.url), 'utf8');
-const start = bundle.indexOf('\nclass GeminiLiveSession');
-const end = bundle.indexOf('\nfunction requestVoiceInput', start);
-assert.ok(start >= 0 && end > start);
-const voiceNameHelper = bundle.slice(bundle.indexOf('\nfunction geminiVoiceName'), start);
-
-function makeSession({ canResume, mediaStream, silentSink = true }) {
-  const window = new EventTarget();
+function makeSession({ canResume, mediaStream, silentSink = true, tools }) {
+  const platform = new EventTarget();
   const messages = [];
   class AudioContext {
     state = 'suspended';
@@ -41,7 +36,7 @@ function makeSession({ canResume, mediaStream, silentSink = true }) {
     }
   }
   if (silentSink) AudioContext.prototype.setSinkId = async () => {};
-  window.AudioContext = AudioContext;
+  platform.AudioContext = AudioContext;
   class WebSocket {
     static OPEN = 1;
     readyState = 1;
@@ -57,8 +52,8 @@ function makeSession({ canResume, mediaStream, silentSink = true }) {
     }
     close() {}
   }
-  const GeminiLiveSession = runInNewContext(`${voiceNameHelper}\n(${bundle.slice(start, end)})`, { window, WebSocket });
-  return { window, messages, session: new GeminiLiveSession({ mediaStream }) };
+  platform.WebSocket = WebSocket;
+  return { window: platform, messages, session: new GeminiLiveSession({ mediaStream, platform, tools }) };
 }
 
 const connectOptions = { apiKey: 'test', model: 'test', wsUrl: 'ws://localhost' };
@@ -104,6 +99,42 @@ test('closing Gemini removes the pending audio unlock', async () => {
   assert.equal(unlocks, 0);
 });
 
+test('Gemini releases a partially built microphone graph and retries capture', async () => {
+  const { window, session } = makeSession({ canResume: () => true });
+  await session.connect(connectOptions);
+  const original = window.AudioContext.prototype.createMediaStreamSource;
+  let failedContext;
+  window.AudioContext.prototype.createMediaStreamSource = function () {
+    failedContext = this;
+    throw new Error('Capture graph unavailable');
+  };
+  await assert.rejects(session.attachMicStream({}), /Capture graph unavailable/);
+  assert.equal(failedContext.state, 'closed');
+  assert.equal(session.inCtx, null);
+
+  window.AudioContext.prototype.createMediaStreamSource = original;
+  await session.attachMicStream({});
+  assert.ok(session.processor);
+  session.close();
+});
+
+test('disconnecting Gemini drops later tools from an in-flight batch', async () => {
+  let finish;
+  let secondCalls = 0;
+  const { session } = makeSession({ canResume: () => true, tools: [
+    { name: 'first', invoke: () => new Promise(resolve => { finish = resolve; }) },
+    { name: 'second', invoke: () => { secondCalls++; } },
+  ] });
+  await session.connect(connectOptions);
+  const socket = session.ws;
+  const batch = session.handleToolCalls([{ name: 'first' }, { name: 'second' }]);
+  session.close();
+  finish();
+  await batch;
+  await socket.onmessage({ data: '{"toolCall":{"functionCalls":[{"name":"second"}]}}' });
+  assert.equal(secondCalls, 0);
+});
+
 test('Gemini setup sends the selected voice and leaves provider default unset', async () => {
   for (const voice of ['Puck', 'Veda', '']) {
     const { session, messages } = makeSession({ canResume: () => true });
@@ -115,9 +146,6 @@ test('Gemini setup sends the selected voice and leaves provider default unset', 
 });
 
 function makeVoiceController(getUserMedia) {
-  const stateStart = bundle.lastIndexOf('\nlet state = {', start);
-  const stateEnd = bundle.indexOf('\nfunction geminiStripSchema', stateStart);
-  const controllerEnd = bundle.indexOf('\nfunction notifyVoiceMode', end);
   const sessions = [];
   const local = new Map([['cth.voiceInputDevice', 'headset']]);
   let savedVoice = 'Kore';
@@ -149,25 +177,19 @@ function makeVoiceController(getUserMedia) {
       this.closed = true;
     }
   }
-  const ctl = runInNewContext(`
-    ${voiceNameHelper}
-    ${bundle.slice(stateStart, stateEnd)}
-    ${bundle.slice(end, controllerEnd)}
-    ({ connect, disconnect, selectVoiceMode, setDeviceId, applySavedGeminiVoice, voiceShortcutFor, snapshot: () => state })
-  `, {
-    GeminiLiveSession,
-    navigator: { mediaDevices: { getUserMedia } },
-    window: {
+  const ctl = createVoiceController({
+    browser: {
+      navigator: { mediaDevices: { getUserMedia } },
       localStorage: { getItem: key => local.get(key), setItem: (key, value) => local.set(key, value) },
-      cth: {
-        realtimeMintToken: async () => ({ ok: true, token: 'test', sessionConfig: { provider: 'gemini', model: 'gemini-test', voice: savedVoice } }),
-        realtimeDrainCompletions: async () => [],
-        updateConfig: async () => {},
-        getConfig: async () => ({ realtimeQuietMode: true }),
-        realtimeSetSessionLive: async () => {}
-      }
     },
-    console: { log() {} },
+    createGeminiSession: () => new GeminiLiveSession(),
+    getApi: () => ({
+      realtimeMintToken: async () => ({ ok: true, token: 'test', sessionConfig: { provider: 'gemini', model: 'gemini-test', voice: savedVoice } }),
+      realtimeDrainCompletions: async () => [],
+      updateConfig: async () => {},
+      getConfig: async () => ({ realtimeQuietMode: true }),
+      realtimeSetSessionLive: async () => {},
+    }),
     realtimeSessionSummary: async () => '',
     getOrchestratorName: () => 'Boss',
     buildVoicePersona: () => '',
@@ -175,11 +197,11 @@ function makeVoiceController(getUserMedia) {
     realtimeActionTools: () => [],
     resetRealtimeCost() {},
     endRealtimeCost() {},
-    setInterval() {},
-    clearInterval() {}
+    timers: { setInterval() {}, clearInterval() {} },
   });
   return {
     ...ctl,
+    snapshot: ctl.getSnapshot,
     sessions,
     saveVoice(voice) {
       savedVoice = voice;
@@ -239,6 +261,25 @@ test('switching to announce while capture is pending keeps the microphone off', 
   assert.equal(input.track.readyState, 'ended');
   assert.equal(ctl.sessions[0].stream, undefined);
   assert.equal(ctl.sessions[0].muted, true);
+  ctl.disconnect();
+});
+
+test('switching microphone modes retries a failed capture in the same session', async () => {
+  const input = makeInput('Headset');
+  let requests = 0;
+  const ctl = makeVoiceController(async () => {
+    if (++requests === 1) throw Object.assign(new Error(), { name: 'NotReadableError' });
+    return input;
+  });
+  await ctl.connect('full');
+  await flush();
+  assert.match(ctl.snapshot().error, /could not open the microphone/);
+  await ctl.selectVoiceMode('listen');
+  await flush();
+  assert.equal(requests, 2);
+  assert.equal(ctl.sessions.length, 1);
+  assert.equal(ctl.sessions[0].stream, input);
+  assert.equal(ctl.snapshot().error, null);
   ctl.disconnect();
 });
 
@@ -307,7 +348,6 @@ test('saving a new Gemini voice reconnects the active mode only when the voice c
 });
 
 test('voice shortcut accepts function keys and modifier chords without consuming ordinary typing', () => {
-  const { voiceShortcutFor } = makeVoiceController(() => {});
   assert.equal(voiceShortcutFor({ key: 'F8', code: 'F8' }), 'F8');
   assert.equal(voiceShortcutFor({ key: '∫', code: 'KeyB', altKey: true, shiftKey: true }), 'Alt+Shift+B');
   assert.equal(voiceShortcutFor({ key: 'b', code: 'KeyB' }), null);

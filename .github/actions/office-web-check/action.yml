@@ -1,0 +1,13 @@
+name: Check Office web code
+description: Run the Office web checks with the pinned Node version
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v6
+      with:
+        node-version-file: munder-difflin-rs/web/.node-version
+        cache: npm
+        cache-dependency-path: munder-difflin-rs/web/package-lock.json
+    - shell: bash
+      working-directory: munder-difflin-rs/web
+      run: npm ci && npm run check

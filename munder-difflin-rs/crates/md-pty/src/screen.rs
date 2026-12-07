@@ -388,39 +388,7 @@ pub fn codex_screen_still_loading(lines: &[String]) -> bool {
     })
 }
 
-pub fn strip_ansi(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let mut chars = raw.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\x1b' {
-            if matches!(chars.peek(), Some('[')) {
-                chars.next();
-                for n in chars.by_ref() {
-                    if n.is_ascii_alphabetic() || n == '~' {
-                        break;
-                    }
-                }
-            } else if matches!(chars.peek(), Some(']')) {
-                chars.next();
-                while let Some(n) = chars.next() {
-                    if n == '\x07' {
-                        break;
-                    }
-                    if n == '\x1b' && matches!(chars.peek(), Some('\\')) {
-                        chars.next();
-                        break;
-                    }
-                }
-            }
-            continue;
-        }
-        if c == '\r' {
-            continue;
-        }
-        out.push(c);
-    }
-    out
-}
+pub use md_core::terminal::strip_ansi;
 
 // Fold typographic quotes/apostrophes to ASCII, lowercase, and collapse
 // whitespace. Tolerant of ANSI splits and smart quotes in TUI redraws.

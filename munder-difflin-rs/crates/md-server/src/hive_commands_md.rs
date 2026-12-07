@@ -42,11 +42,10 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
 
 ## 1. Atomic Orchestration CLI (`md-hive`) & Mail (`inbox/` / `outbox/`)
 - **Preferred atomic CLI** (on `PATH` in `$HIVE_ROOT/bin/md-hive`, authenticated via `$MD_BROKER_TOKEN`):
-  - `md-hive dispatch --to <agentId> --title "..." [--order <ord>] [--cwd <dir>] [--depends-on <id>] [--requires-mcp <id>] [--artifact <path>] --body "..."` — creates/updates the task card, checks DAG & MCP preflight, files handoff mail, and wakes the worker in one call.
+  - `md-hive dispatch --to <agentId> --title "..." [--cwd <dir>] [--depends-on <id>] [--requires-mcp <id>] [--artifact <path>] --body "..."` — creates/updates the task card, checks DAG & MCP preflight, files handoff mail, and wakes the worker in one call.
   - `md-hive ask --task <id> --question "..." [--option "Label:detail"]` — blocks the task with a validated `humanQA` entry and notifies the operator / Muse AI immediately.
   - `md-hive complete --task <id> --summary "..." [--artifact <path>]` — verifies artifacts exist on disk, marks the task `done`, auto-dispatches any ready downstream DAG tasks, and notifies `god`.
   - `md-hive inbox --ack` — returns unread inbox messages as JSON and moves them to `inbox/.done/` atomically.
-  - `md-hive orders [order-id]` — inspects durable Order Traces (prompt -> tasks -> blockers -> artifacts).
 - **Fallback raw mail**: read `$HIVE_ROOT/agents/$AGENT_ID/inbox/*.json` -> move processed files into `inbox/.done/`; send mail by writing ONE `.json` file to `$HIVE_ROOT/agents/$AGENT_ID/outbox/<msg-id>.json` (never write into another agent's `inbox/`):
 ```json
 {{

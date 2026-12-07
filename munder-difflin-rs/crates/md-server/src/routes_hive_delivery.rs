@@ -503,12 +503,15 @@ pub(crate) fn wake_agent_pty_with(
         is_god,
         role,
     ) else {
+        tracing::warn!(event = "agent_wake", %agent_id, %provider, outcome = "failed", reason = "prepare_spawn", "Office agent wake failed");
         return false;
     };
     let res = crate::opencode_delivery::spawn_terminal(state, spawn_opts);
     if !res.ok {
+        tracing::warn!(event = "agent_wake", %agent_id, %provider, outcome = "failed", reason = "spawn_terminal", "Office agent wake failed");
         return false;
     }
+    tracing::info!(event = "agent_wake", %agent_id, %pty_id, %provider, outcome = "started", "Office agent woke");
     let spawned_now = now_ms();
     state.clear_quota_pause_for(agent_id);
     state

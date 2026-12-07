@@ -495,6 +495,26 @@ impl HiveManager {
         answered_by: &str,
         answered_at_ms: u64,
     ) -> Result<AnsweredQaOutcome, AnswerQaError> {
+        self.resolve_human_qa(
+            id,
+            QaSelector::Index(question_index),
+            QaResolution::Answer {
+                text: answer,
+                chosen: &[],
+            },
+            answered_by,
+            answered_at_ms,
+        )
+    }
+
+    pub fn resolve_human_qa(
+        &mut self,
+        id: &str,
+        selector: QaSelector<'_>,
+        resolution: QaResolution<'_>,
+        resolved_by: &str,
+        resolved_at_ms: u64,
+    ) -> Result<AnsweredQaOutcome, AnswerQaError> {
         let root = self
             .ensure_hive()
             .map_err(|e| AnswerQaError::Storage(e.to_string()))?;
@@ -503,48 +523,87 @@ impl HiveManager {
             .read_tasks_for_write(&path)
             .map_err(|e| AnswerQaError::Storage(e.to_string()))?;
         let list = ensure_tasks_array(&mut ledger);
-        let Some(card) = list
-            .iter_mut()
-            .find(|c| c.get("id").and_then(|v| v.as_str()) == Some(id))
-            .and_then(|v| v.as_object_mut())
-        else {
-            return Err(AnswerQaError::TaskNotFound);
-        };
+        let matches = |card: &Value, key| card.get(key).and_then(Value::as_str) == Some(id);
+        let card_index = list
+            .iter()
+            .position(|card| matches(card, "id"))
+            .or_else(|| list.iter().position(|card| matches(card, "alias")))
+            .ok_or(AnswerQaError::TaskNotFound)?;
+        let card = &mut list[card_index];
+        if !crate::dag::task_accepts_human_qa(card) {
+            return Err(AnswerQaError::NoMatchingOpenQuestion);
+        }
+        let card = card.as_object_mut().ok_or(AnswerQaError::TaskNotFound)?;
+        let task_id = card
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or(AnswerQaError::TaskNotFound)?
+            .to_owned();
         let assignee = card
             .get("assignee")
             .and_then(Value::as_str)
-            .map(ToString::to_string);
+            .map(str::to_owned);
         let qa = card
-            .entry("humanQA".to_string())
-            .or_insert_with(|| Value::Array(Vec::new()))
-            .as_array_mut()
+            .get_mut("humanQA")
+            .and_then(Value::as_array_mut)
             .ok_or(AnswerQaError::NoMatchingOpenQuestion)?;
-        let target_idx = match question_index {
-            Some(i) if i < qa.len() && crate::dag::qa_entry_is_open(&qa[i]) => Some(i),
-            Some(_) => None,
-            None => qa.iter().rposition(crate::dag::qa_entry_is_open),
+        let target = match selector {
+            QaSelector::Index(Some(i)) => qa.get_mut(i),
+            QaSelector::Index(None) => qa
+                .iter_mut()
+                .rfind(|entry| crate::dag::qa_entry_is_open(entry)),
+            QaSelector::Matching {
+                question,
+                asked_at,
+                nth,
+            } => qa
+                .iter_mut()
+                .filter(|entry| {
+                    entry.get("q").and_then(Value::as_str) == Some(question)
+                        && entry.get("askedAt").and_then(Value::as_str) == asked_at
+                })
+                .nth(nth),
         };
-        let Some(idx) = target_idx else {
-            return Err(AnswerQaError::NoMatchingOpenQuestion);
-        };
-        let obj = qa[idx]
+        let entry = target
+            .filter(|entry| crate::dag::qa_entry_is_open(entry))
+            .ok_or(AnswerQaError::NoMatchingOpenQuestion)?;
+        let timestamp = i64::try_from(resolved_at_ms)
+            .ok()
+            .and_then(chrono::DateTime::from_timestamp_millis)
+            .ok_or_else(|| AnswerQaError::Storage("invalid resolution timestamp".into()))?
+            .to_rfc3339();
+        let fields = entry
             .as_object_mut()
             .ok_or(AnswerQaError::NoMatchingOpenQuestion)?;
-        obj.insert("a".to_string(), Value::String(answer.to_string()));
-        obj.insert("answeredAt".to_string(), Value::Number(answered_at_ms.into()));
-        obj.insert(
-            "answeredBy".to_string(),
-            Value::String(answered_by.to_string()),
-        );
-        let answered_entry = qa[idx].clone();
-        let now_open_qa = qa.iter().filter(|e| crate::dag::qa_entry_is_open(e)).count();
+        match resolution {
+            QaResolution::Answer { text, chosen } => {
+                fields.insert("a".into(), Value::String(text.to_owned()));
+                fields.insert("answeredAt".into(), Value::String(timestamp));
+                fields.insert("answeredBy".into(), Value::String(resolved_by.to_owned()));
+                if !chosen.is_empty() {
+                    fields.insert("chosen".into(), serde_json::json!(chosen));
+                }
+            }
+            QaResolution::Dismiss { reason } => {
+                fields.insert("dismissedAt".into(), Value::String(timestamp));
+                if let Some(reason) = reason {
+                    fields.insert("dismissReason".into(), Value::String(reason.to_owned()));
+                }
+            }
+        }
+        let answered_entry = entry.clone();
+        let now_open_qa = qa
+            .iter()
+            .filter(|e| crate::dag::qa_entry_is_open(e))
+            .count();
         if now_open_qa == 0 && card.get("status").and_then(Value::as_str) == Some("blocked") {
-            card.insert("status".to_string(), Value::String("todo".to_string()));
+            card.insert("status".into(), Value::String("todo".into()));
         }
         atomic_write_json(&path, &ledger).map_err(|e| AnswerQaError::Storage(e.to_string()))?;
         self.damage.mark_wrote(&path);
         self.render_board_md(&root, &ledger);
         Ok(AnsweredQaOutcome {
+            task_id,
             answered_entry,
             assignee,
             now_open_qa,
@@ -742,8 +801,23 @@ pub enum AnswerQaError {
     Storage(String),
 }
 
+pub enum QaSelector<'a> {
+    Index(Option<usize>),
+    Matching {
+        question: &'a str,
+        asked_at: Option<&'a str>,
+        nth: usize,
+    },
+}
+
+pub enum QaResolution<'a> {
+    Answer { text: &'a str, chosen: &'a [usize] },
+    Dismiss { reason: Option<&'a str> },
+}
+
 #[derive(Debug, Clone)]
 pub struct AnsweredQaOutcome {
+    pub task_id: String,
     pub answered_entry: Value,
     pub assignee: Option<String>,
     pub now_open_qa: usize,

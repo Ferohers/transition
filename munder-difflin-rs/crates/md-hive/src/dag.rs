@@ -39,14 +39,50 @@ pub fn extract_string_list(val: &Value, keys: &[&str]) -> Vec<String> {
 
 /// Returns `true` when a `humanQA` entry is still awaiting a response or dismissal.
 pub fn qa_entry_is_open(entry: &Value) -> bool {
-    entry.get("a").is_none() && entry.get("dismissedAt").is_none()
+    let has_text = |key| {
+        entry
+            .get(key)
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.trim().is_empty())
+    };
+    has_text("q") && !has_text("a") && !has_text("dismissedAt")
+}
+
+pub fn task_accepts_human_qa(task: &Value) -> bool {
+    !matches!(
+        task.get("status").and_then(Value::as_str),
+        Some("done" | "cancelled" | "canceled" | "archived")
+    )
 }
 
 pub fn open_human_qa_count(task: &Value) -> usize {
+    if !task_accepts_human_qa(task) {
+        return 0;
+    }
     task.get("humanQA")
         .and_then(Value::as_array)
         .map(|arr| arr.iter().filter(|q| qa_entry_is_open(q)).count())
         .unwrap_or(0)
+}
+
+pub fn qa_asker<'a>(task: &'a Value, question: &'a Value) -> Option<&'a str> {
+    let valid = |value: &'a Value| {
+        value.as_str().map(str::trim)
+            .filter(|id| !id.is_empty() && !id.eq_ignore_ascii_case("human"))
+    };
+    question.get("from").and_then(valid).or_else(|| task.get("assignee").and_then(valid))
+}
+
+pub fn has_pending_question(task: &Value, agent_id: &str) -> bool {
+    if !task_accepts_human_qa(task) {
+        return false;
+    }
+    let assigned = task.get("assignee").and_then(Value::as_str).map(str::trim) == Some(agent_id);
+    task.get("humanQA").and_then(Value::as_array).is_some_and(|entries| {
+        entries.iter().any(|entry| {
+            qa_entry_is_open(entry) && (assigned || qa_asker(task, entry) == Some(agent_id))
+        })
+    })
 }
 
 pub fn agent_has_open_human_qa(agent_id: &str, all_tasks: &[Value]) -> Option<String> {
@@ -144,7 +180,11 @@ pub fn evaluate_dispatch_preflight(
     }
 
     let mut waiting_deps = Vec::new();
-    for dep_id in deps {
+    let mut seen_deps = HashSet::new();
+    for dep_id in &deps {
+        if !seen_deps.insert(dep_id) {
+            continue;
+        }
         let dep_task = all_tasks
             .iter()
             .find(|t| t.get("id").and_then(Value::as_str) == Some(dep_id.as_str()));
@@ -154,7 +194,7 @@ pub fn evaluate_dispatch_preflight(
                 let st = t.get("status").and_then(Value::as_str).unwrap_or("todo");
                 if st != "done" {
                     waiting_deps.push(format!("{dep_id} ({st})"));
-                } else if preserved_unmerged_keys.contains(&dep_id)
+                } else if preserved_unmerged_keys.contains(dep_id)
                     || t.get("assignee")
                         .and_then(Value::as_str)
                         .is_some_and(|a| preserved_unmerged_keys.contains(a))

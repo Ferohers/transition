@@ -12570,7 +12570,7 @@ async function sizeToProcessGrid(entry) {
     const began = Date.now();
     let firstByteAt = 0;
     while (entry.held && !entry.opened && !entry.exited) {
-      const live2 = await window.cth.listPtys().catch(() => []);
+      const live2 = await window.cth.listPtys({ maxAgeMs: 1800 }).catch(() => []);
       const pty = live2.find((p) => p.id === entry.ptyId);
       if (pty?.cols && pty.rows) {
         if (!entry.opened && entry.held) {
@@ -13419,22 +13419,22 @@ function useHive(config2) {
   reactExports.useEffect(() => {
     if (!config2?.onboardingComplete || OFFICE_WINDOW.inOffice) return;
     let stopped = false;
-    const read2 = () => {
-      void window.cth.hiveRegistry().then((reg) => {
-        if (stopped) return;
-        for (const row2 of useStore.getState().agents) {
-          const fact = reg.agents[row2.id];
-          const asleep = fact?.sleeping === true;
-          const waking = fact?.waking === true;
-          if (row2.sleeping !== asleep || !!row2.waking !== waking) useStore.getState().updateAgent(row2.id, {
-            sleeping: asleep,
-            waking,
-            ...asleep ? { exit: void 0, status: "sleeping", action: "Sleeping" } : row2.status === "sleeping" ? { status: "idle", action: "idle" } : {}
-          });
-        }
-      }).catch(() => {
-      });
+    const applyRegistry = (reg) => {
+      if (stopped) return;
+      for (const row2 of useStore.getState().agents) {
+        const fact = reg.agents?.[row2.id];
+        const asleep = fact?.sleeping === true;
+        const waking = fact?.waking === true;
+        if (row2.sleeping !== asleep || !!row2.waking !== waking) useStore.getState().updateAgent(row2.id, {
+          sleeping: asleep,
+          waking,
+          ...asleep ? { exit: void 0, status: "sleeping", action: "Sleeping" } : row2.status === "sleeping" ? { status: "idle", action: "idle" } : {}
+        });
+      }
     };
+    const api = window.cth;
+    if (api.isWeb && api.watchHiveRegistry) return api.watchHiveRegistry(applyRegistry);
+    const read2 = () => void api.hiveRegistry().then(applyRegistry).catch(() => {});
     read2();
     const timer2 = setInterval(read2, 2e3);
     return () => {
@@ -13826,7 +13826,8 @@ function useHive(config2) {
     if (!config2?.onboardingComplete) return;
     const iv = setInterval(async () => {
       let listed2 = true;
-      const ptys = await window.cth.listPtys().catch(() => {
+      const active = useStore.getState().agents.some((agent) => agent.status === "working");
+      const ptys = await window.cth.listPtys({ maxAgeMs: active ? 1800 : void 0 }).catch(() => {
         listed2 = false;
         return [];
       });
@@ -20037,19 +20038,25 @@ function EmptyTab({ title, children }) {
     }, children })
   ] });
 }
-function isDoneCard(card2) {
-  return card2?.status === "done";
+function taskClosedToQuestions(task) {
+  return task?.qaClosed === true || ["done", "cancelled", "canceled", "archived"].includes(task?.status);
 }
 function askClosed(e) {
-  return typeof e.a === "string" && e.a !== "" || typeof e.dismissedAt === "string" && e.dismissedAt !== "";
+  return typeof e.a === "string" && e.a.trim() !== "" || typeof e.dismissedAt === "string" && e.dismissedAt.trim() !== "";
+}
+function isOpenAsk(entry) {
+  return entry && typeof entry.q === "string" && entry.q.trim() !== "" && !askClosed(entry);
+}
+function openAskEntries(task) {
+  return taskClosedToQuestions(task) || !Array.isArray(task?.humanQA) ? [] : task.humanQA.filter(isOpenAsk);
 }
 function openQuestion$1(card2) {
-  if (isDoneCard(card2)) return void 0;
+  if (taskClosedToQuestions(card2)) return void 0;
   const qa = card2?.humanQA;
   if (!Array.isArray(qa)) return void 0;
   for (let i8 = qa.length - 1; i8 >= 0; i8--) {
     const e = qa[i8];
-    if (e && typeof e.q === "string" && !askClosed(e)) return e;
+    if (isOpenAsk(e)) return e;
   }
   return void 0;
 }
@@ -20096,6 +20103,7 @@ function parseTasks(raw2) {
     description: typeof t2.description === "string" ? t2.description : void 0,
     assignee: typeof t2.assignee === "string" ? t2.assignee : void 0,
     status: ["todo", "doing", "blocked", "done"].includes(t2.status) ? t2.status : "todo",
+    ...taskClosedToQuestions(t2) ? { qaClosed: true } : {},
     dependsOn: Array.isArray(t2.dependsOn) ? t2.dependsOn.filter((d) => typeof d === "string") : [],
     priority: typeof t2.priority === "number" ? t2.priority : 3,
     // The god spells a few cards snake_case (created_at, updated_at); read
@@ -20113,16 +20121,9 @@ function parseTasks(raw2) {
       a: typeof e.a === "string" ? e.a : void 0,
       askedAt: typeof e.askedAt === "string" ? e.askedAt : void 0,
       answeredAt: typeof e.answeredAt === "string" ? e.answeredAt : void 0,
-      // Preserve a dismissal across the 5s re-parse, else the card would
-      // resurface on the next poll (openQuestion would see it as open).
       dismissedAt: typeof e.dismissedAt === "string" ? e.dismissedAt : void 0,
-      // Kept for the same reason: answering writes this array back, and
-      // a dropped `from` would move the ask to another agent's tab.
       ...typeof e.from === "string" && e.from.trim() ? { from: e.from } : {},
-      // A choice's fields, kept AS STORED: answering writes this array
-      // back, so cleaning them here would rewrite the god's options (and
-      // shift the indexes after a dropped one). humanQuestion.ts
-      // validates them where an ask is drawn.
+      // Keep option indexes stable when sending selected choices to the server.
       ..."options" in e ? { options: e.options } : {},
       ..."recommended" in e ? { recommended: e.recommended } : {},
       ..."multi" in e ? { multi: e.multi } : {},
@@ -20471,20 +20472,22 @@ function compareByNewestAsk(a, b) {
 }
 async function dismissAllAtOnce(tasks, patchFor, send) {
   const patches = [];
+  let taskCount = 0;
   for (const task of tasks) {
-    const patch = patchFor(task);
-    if (patch) patches.push({ id: task.id, patch });
+    const taskPatches = patchFor(task);
+    if (taskPatches.length > 0) taskCount++;
+    for (const patch of taskPatches) patches.push({ id: task.id, patch });
   }
   if (patches.length === 0) return { dismissed: 0, failed: 0 };
   let reply;
   try {
     reply = await send(patches);
   } catch {
-    return { dismissed: 0, failed: patches.length };
+    return { dismissed: 0, failed: taskCount };
   }
   const applied = new Set(reply?.ok ? reply.applied ?? [] : []);
-  const dismissed = patches.filter((p) => applied.has(p.id)).length;
-  return { dismissed, failed: patches.length - dismissed };
+  const dismissed = new Set(patches.filter((p) => applied.has(p.id)).map((p) => p.id)).size;
+  return { dismissed, failed: taskCount - dismissed };
 }
 const MAX_OPTIONS = 8;
 const MAX_RAW_OPTIONS = 64;
@@ -20608,7 +20611,7 @@ function askerOf(w2) {
   const qa = Array.isArray(w2.humanQA) ? w2.humanQA : [];
   for (let i8 = qa.length - 1; i8 >= 0; i8--) {
     const e = qa[i8];
-    if (e && typeof e.q === "string" && !askClosed(e)) {
+    if (isOpenAsk(e)) {
       const from = typeof e.from === "string" ? e.from.trim() : "";
       if (from) return from;
       break;
@@ -20640,10 +20643,13 @@ function withDismissal(qa, open2, now2 = (/* @__PURE__ */ new Date()).toISOStrin
 }
 function askRef(task, open2) {
   const labels = askLabels(open2.options);
-  if (typeof open2.askedAt === "string") return { q: open2.q, askedAt: open2.askedAt, labels };
   const qa = task.humanQA ?? [];
-  const at2 = qa.indexOf(open2);
-  return at2 < 0 ? { q: open2.q, labels } : { q: open2.q, nth: qa.slice(0, at2).filter((e) => e.q === open2.q).length, labels };
+  const askedAt = typeof open2.askedAt === "string" ? open2.askedAt : void 0;
+  const position = qa.indexOf(open2);
+  const nth = position < 0 ? 0 : qa.slice(0, position).filter((entry) =>
+    entry?.q === open2.q && (typeof entry.askedAt === "string" ? entry.askedAt : void 0) === askedAt
+  ).length;
+  return { q: open2.q, askedAt, nth, labels };
 }
 function saveAnswer(task, open2, text2, chosen, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
   const raw2 = rawChosen(open2, chosen);
@@ -20718,15 +20724,14 @@ async function dismissOpenQuestion(task) {
   const result = await saveDismissal(task, open2);
   return !!result.ok;
 }
-function dismissalItem(task, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
-  const open2 = openQuestion(task);
-  return open2 ? { ref: askRef(task, open2), change: { dismissedAt: now2 } } : null;
+function dismissalItems(task, now2) {
+  return openAskEntries(task).map((entry) => ({ ref: askRef(task, entry), change: { dismissedAt: now2 } }));
 }
 function dismissAllOpenQuestions(tasks) {
   const now2 = (/* @__PURE__ */ new Date()).toISOString();
   return dismissAllAtOnce(
     tasks,
-    (task) => dismissalItem(task, now2),
+    (task) => dismissalItems(task, now2),
     (items) => window.cth.hiveAnswerQuestions(items.map((i8) => ({ taskId: i8.id, ...i8.patch })))
   );
 }
@@ -49474,7 +49479,6 @@ function useWebhookDefault() {
   }, []);
   return id;
 }
-const POLL_MS$5 = 2e3;
 function relAge(ms2) {
   if (ms2 < 1e3) return "0s";
   const s = Math.round(ms2 / 1e3);
@@ -49531,17 +49535,8 @@ function StatusBadge({ w: w2 }) {
 function WorkersTab() {
   const { t: t2 } = useTranslation();
   const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? "the orchestrator";
-  const [data, setData] = reactExports.useState(null);
+  const { data, refresh } = useLocalWorkers();
   const [stopping, setStopping] = reactExports.useState({});
-  const refresh = reactExports.useCallback(() => {
-    window.cth.listWorkers().then(setData).catch(() => {
-    });
-  }, []);
-  reactExports.useEffect(() => {
-    refresh();
-    const timer2 = setInterval(refresh, POLL_MS$5);
-    return () => clearInterval(timer2);
-  }, [refresh]);
   const stop2 = reactExports.useCallback((workerId) => {
     setStopping((s) => ({ ...s, [workerId]: true }));
     window.cth.stopWorker(workerId).catch(() => {
@@ -84164,38 +84159,51 @@ const wants = /* @__PURE__ */ new Map();
 let timer$1 = null;
 let timerMs = 0;
 let inflight = null;
+let refreshAfterInflight = false;
+let stopLedgerEvents = null;
 function notify$8() {
   subs$j.forEach((f) => f());
 }
-function refreshTaskLedger() {
-  if (inflight) return inflight;
+function refreshTaskLedger(fresh = false) {
+  if (inflight) {
+    if (fresh) refreshAfterInflight = true;
+    return inflight;
+  }
   const api2 = typeof window === "undefined" ? void 0 : window.cth;
   if (!api2?.hiveTasks) return Promise.resolve();
   inflight = (async () => {
-    try {
-      const since = typeof api2.hiveTasksSince === "function" ? await api2.hiveTasksSince(ledger === null ? "" : stamp$2).catch(() => null) : null;
-      if (since && typeof since.stamp === "string") {
-        if (!("tasks" in since) && ledger !== null) return;
-        stamp$2 = since.stamp;
-        raw = "";
-        take$1(since.tasks);
-        return;
+    do {
+      refreshAfterInflight = false;
+      try {
+        const since = !api2.isWeb && typeof api2.hiveTasksSince === "function" ? await api2.hiveTasksSince(ledger === null ? "" : stamp$2).catch(() => null) : null;
+        if (since && typeof since.stamp === "string") {
+          if ("tasks" in since && !refreshAfterInflight) {
+            stamp$2 = since.stamp;
+            raw = "";
+            take$1(since.tasks);
+          }
+        } else {
+          const got = await api2.hiveTasks({ fresh });
+          if (Array.isArray(got?.tasks) && !refreshAfterInflight) {
+            const text2 = JSON.stringify(got);
+            if (ledger === null || text2 !== raw) {
+              raw = text2;
+              stamp$2 = "";
+              take$1(got);
+            }
+          }
+        }
+      } catch {
       }
-      const got = await api2.hiveTasks();
-      const text2 = JSON.stringify(got ?? null);
-      if (ledger !== null && text2 === raw) return;
-      raw = text2;
-      stamp$2 = "";
-      take$1(got);
-    } catch {
-    } finally {
-      inflight = null;
-    }
+      fresh = true;
+    } while (refreshAfterInflight);
   })();
+  const clear = () => { inflight = null; };
+  void inflight.then(clear, clear);
   return inflight;
 }
 function take$1(got) {
-  ledger = parseTasks(got);
+  ledger = parseTasks(Array.isArray(got) ? { tasks: got } : got);
   byAssignee = null;
   notify$8();
 }
@@ -84219,14 +84227,22 @@ function retime() {
 }
 function subscribe$r(cb) {
   subs$j.add(cb);
+  if (subs$j.size === 1 && window.cth?.isWeb) {
+    stopLedgerEvents = window.cth.onHiveTasksChanged?.(() => void refreshTaskLedger(true));
+  }
   return () => {
     subs$j.delete(cb);
+    if (subs$j.size === 0) {
+      stopLedgerEvents?.();
+      stopLedgerEvents = null;
+    }
   };
 }
 const read$d = () => ledger;
 function readTaskLedger() {
   return ledger;
 }
+const refreshTaskLedgerNow = () => refreshTaskLedger(true);
 function useTaskLedger(pollMs = 5e3) {
   const tasks = reactExports.useSyncExternalStore(subscribe$r, read$d, read$d);
   reactExports.useEffect(() => {
@@ -84239,7 +84255,7 @@ function useTaskLedger(pollMs = 5e3) {
       retime();
     };
   }, [pollMs]);
-  return { tasks, refresh: refreshTaskLedger };
+  return { tasks, refresh: refreshTaskLedgerNow };
 }
 function watchTaskLedger(pollMs, onChange) {
   const token = {};
@@ -103492,6 +103508,7 @@ function ProSidebar({
   savedAgentOrder,
   savedProjectOrder,
   integrationsNeedLook = 0,
+  openAskCount = 0,
   agentsAndNotesOnly = false
 }) {
   const { t: t2 } = useTranslation();
@@ -103911,15 +103928,19 @@ function ProSidebar({
               active: isOn(s),
               collapsed: collapsed2,
               onClick: () => onSelect(s),
-              trailing: s === "integrations" && integrationsNeedLook > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Count, { value: integrationsNeedLook, hot: true, title: t2("integrations.screen.needLookCount", { count: integrationsNeedLook }) }) : s === "advance" ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", {
+              notice: s === "inbox" && openAskCount > 0 ? {
+                value: openAskCount,
+                label: t2("pro.inbox.askmeCount", { count: openAskCount })
+              } : void 0,
+              trailing: s === "integrations" && integrationsNeedLook > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Count, { value: integrationsNeedLook, hot: true, title: t2("integrations.screen.needLookCount", { count: integrationsNeedLook }) }) : s === "advance" && (advanceOverall === "yellow" || advanceOverall === "red") ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", {
                 "data-advance-health": advanceOverall,
-                title: `Advance: ${advanceOverall === "red" ? "Blocked" : advanceOverall === "yellow" ? "Degraded" : "Healthy"}`,
+                title: `Advance: ${advanceOverall === "red" ? "Blocked" : "Degraded"}`,
                 style: {
                   width: 7,
                   height: 7,
                   borderRadius: 4,
                   flexShrink: 0,
-                  background: advanceOverall === "red" ? "var(--cth-status-blocked)" : advanceOverall === "yellow" ? "var(--cth-status-waiting)" : "var(--cth-status-success)"
+                  background: advanceOverall === "red" ? "var(--cth-status-blocked)" : "var(--cth-status-waiting)"
                 }
               }) : void 0
             },
@@ -104273,16 +104294,18 @@ function MainOfficeDrop({ children }) {
     if (key) openRunIn({ agentId, officeId: from.officeId, office: t2(key), way: "back" });
   }, children });
 }
-function NavRow({ id, label: label2, labelPeer, icon, active, collapsed: collapsed2, onClick, inlineStatus, trailing }) {
+function NavRow({ id, label: label2, labelPeer, icon, active, collapsed: collapsed2, onClick, inlineStatus, trailing, notice }) {
   const labelStyle = { minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
   const pairedLabelStyle = { ...labelStyle, gridArea: "1 / 1" };
+  const noticeLabel = notice ? `${label2} · ${notice.label}` : void 0;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     "button",
     {
       type: "button",
       "data-screen": id,
       onClick,
-      title: collapsed2 ? label2 : void 0,
+      title: collapsed2 ? noticeLabel ?? label2 : void 0,
+      "aria-label": noticeLabel,
       "aria-current": active ? "page" : void 0,
       style: {
         display: "flex",
@@ -104303,6 +104326,15 @@ function NavRow({ id, label: label2, labelPeer, icon, active, collapsed: collaps
       },
       children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: icon, style: { opacity: 0.85 } }),
+        collapsed2 && notice && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: {
+          position: "absolute",
+          insetBlockStart: 4,
+          insetInlineEnd: 4,
+          width: 7,
+          height: 7,
+          borderRadius: 4,
+          background: "var(--cth-status-waiting)"
+        } }),
         !collapsed2 && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           labelPeer ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0 }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "grid", gridTemplateColumns: "minmax(0, max-content)", minWidth: 0 }, children: [
@@ -104311,7 +104343,7 @@ function NavRow({ id, label: label2, labelPeer, icon, active, collapsed: collaps
             ] }),
             inlineStatus
           ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1, ...labelStyle }, children: label2 }),
-          trailing
+          notice ? /* @__PURE__ */ jsxRuntimeExports.jsx(Count, { value: notice.value, hot: true, title: notice.label }) : trailing
         ] })
       ]
     }
@@ -104812,26 +104844,24 @@ function Initials({ name: name2 }) {
     fontSize: 10
   }, children: ini });
 }
-function useRunningWorkers() {
-  const [n, setN] = reactExports.useState(0);
-  reactExports.useEffect(() => {
-    const api2 = window.cth;
-    if (!api2?.listWorkers) return;
-    let alive = true;
-    const tick2 = () => {
-      api2.listWorkers().then((r6) => {
-        if (alive) setN(r6.live.length);
-      }).catch(() => {
-      });
-    };
-    tick2();
-    const id = window.setInterval(tick2, 2e3);
-    return () => {
-      alive = false;
-      window.clearInterval(id);
-    };
+function useLocalWorkers(enabled = true) {
+  const [data, setData] = reactExports.useState(null);
+  const refresh = reactExports.useCallback(() => {
+    void window.cth.listWorkers?.().then(setData).catch(() => {});
   }, []);
-  return n;
+  reactExports.useEffect(() => {
+    if (!enabled) return;
+    const api = window.cth;
+    if (api.isWeb && api.watchWorkers) return api.watchWorkers(setData);
+    refresh();
+    const timer = window.setInterval(refresh, 2e3);
+    return () => window.clearInterval(timer);
+  }, [enabled, refresh]);
+  return { data, refresh };
+}
+function useRunningWorkers() {
+  const { data } = useLocalWorkers();
+  return data?.live?.length ?? 0;
 }
 function TeamList({ rows, current: current2, collapsed: collapsed2, onSelect }) {
   const { t: t2 } = useTranslation();
@@ -105230,6 +105260,7 @@ function columnDrop(status, deps) {
   };
 }
 const OFFICE_LEDGER_EVERY_MS = 5e3;
+const IDLE_OFFICE_LEDGER_EVERY_MS = 30e3;
 const kept$1 = /* @__PURE__ */ new Map();
 function ledgerPlan(offices, awake, atWork) {
   return offices.map((o) => [o.officeId, awake(o.officeId), atWork(o.officeId)]);
@@ -105253,10 +105284,16 @@ function useOfficeLedgers(offices) {
     const timers = [];
     for (const [id, isAwake, working] of JSON.parse(plan)) {
       if (!isAwake) continue;
-      const load2 = () => {
-        askOffice(id, "hive:tasks", []).then((got) => {
+      let loading = false;
+      const load2 = async () => {
+        if (loading) return;
+        loading = true;
+        try {
+          const response = await askOffice(id, "hive:tasks", []);
           if (!alive) return;
-          const text2 = JSON.stringify(got ?? null);
+          const got = Array.isArray(response) ? { tasks: response } : response;
+          if (!Array.isArray(got?.tasks)) throw new Error("Office task ledger unavailable");
+          const text2 = JSON.stringify(got);
           const was = kept$1.get(id);
           if (was && !was.failed && was.raw === text2) {
             was.at = Date.now();
@@ -105264,16 +105301,18 @@ function useOfficeLedgers(offices) {
           }
           kept$1.set(id, { tasks: parseTasks(got), at: Date.now(), failed: false, raw: text2 });
           bump2();
-        }, () => {
+        } catch {
           if (!alive) return;
           const was = kept$1.get(id);
           if (was?.failed) return;
           kept$1.set(id, { tasks: was?.tasks ?? null, at: was?.at ?? null, failed: true, raw: was?.raw ?? "" });
           bump2();
-        });
+        } finally {
+          loading = false;
+        }
       };
-      load2();
-      if (working) timers.push(window.setInterval(load2, OFFICE_LEDGER_EVERY_MS));
+      void load2();
+      timers.push(window.setInterval(load2, working ? OFFICE_LEDGER_EVERY_MS : IDLE_OFFICE_LEDGER_EVERY_MS));
     }
     return () => {
       alive = false;
@@ -105304,7 +105343,7 @@ function readWindow() {
     return "all";
   }
 }
-function TasksScreen() {
+function TasksScreen({ places, ledgers }) {
   const { t: t2 } = useTranslation();
   const nav2 = usePaneNav();
   const { tasks } = useTaskLedger();
@@ -105326,8 +105365,6 @@ function TasksScreen() {
   const [sending, setSending] = reactExports.useState(false);
   const archivedView = filter === "archived";
   const { tasks: archive } = useTaskArchive(archivedView);
-  const places = usePlaceOffices();
-  const ledgers = useOfficeLedgers(places);
   const placed = places.length > 0;
   const sections = useCloudSections();
   const [officeSheet, setOfficeSheet] = reactExports.useState(null);
@@ -107392,7 +107429,7 @@ function officeAskDoor(officeId) {
       const now2 = (/* @__PURE__ */ new Date()).toISOString();
       return dismissAllAtOnce(
         tasks,
-        (task) => dismissalItem(task, now2),
+        (task) => dismissalItems(task, now2),
         (items) => askOffice(officeId, "hive:answerQuestions", [items.map((i8) => ({ taskId: i8.id, ...i8.patch }))])
       );
     }
@@ -110665,7 +110702,7 @@ function AgentsScreen({ config: config2, onOpen }) {
   const doing = tasks ? tasks.filter((x) => x.status === "doing").length : null;
   const blocked = tasks ? tasks.filter((x) => x.status === "blocked").length : null;
   const asks2 = tasks ? tasks.filter(waitsOnHuman).length : null;
-  const temps = useRunningTemps();
+  const temps = useRunningWorkers();
   const godId = god?.id ?? "god";
   const godBeat = useBeat(godId);
   const shown2 = q.trim() ? others.filter((a) => matchesAgentSearch(a, q)) : others;
@@ -111120,27 +111157,6 @@ function useTerminalTail(ptyId, everyMs = 2e3) {
     return () => window.clearInterval(id);
   }, [ptyId, everyMs]);
   return lines;
-}
-function useRunningTemps() {
-  const [n, setN] = reactExports.useState(0);
-  reactExports.useEffect(() => {
-    const api2 = window.cth;
-    if (!api2?.listWorkers) return;
-    let alive = true;
-    const tick2 = () => {
-      api2.listWorkers().then((r6) => {
-        if (alive) setN(r6.live.length);
-      }).catch(() => {
-      });
-    };
-    tick2();
-    const id = window.setInterval(tick2, 5e3);
-    return () => {
-      alive = false;
-      window.clearInterval(id);
-    };
-  }, []);
-  return n;
 }
 const style$1 = document.createElement("style");
 style$1.textContent = ".pro-agent-card{transition:transform 80ms,box-shadow 80ms}.pro-agent-card:hover{box-shadow:var(--cth-shadow-hard);transform:translateY(-1px)}.pro-stat-value small{font-size:11.5px;font-weight:500;color:var(--cth-ink-500);font-family:var(--cth-font-figures)}";
@@ -114231,12 +114247,24 @@ function readFolds() {
     return {};
   }
 }
-function InboxScreen() {
+function useOpenInboxQuestions(ledgers) {
+  const { tasks, refresh } = useTaskLedger(5e3);
+  const local = reactExports.useMemo(() => (tasks ?? []).filter(waitsOnHuman).sort((a, b) => compareByNewestAsk(openQuestion(a), openQuestion(b))), [tasks]);
+  const cloud = reactExports.useMemo(() => ledgers.flatMap(({ tasks: officeTasks, officeId }) =>
+    (officeTasks ?? []).filter(waitsOnHuman).map((task) => ({ ...task, officeId }))
+  ).sort((a, b) => compareByNewestAsk(openQuestion(a), openQuestion(b))), [ledgers]);
+  const count = reactExports.useMemo(() => countInboxQuestions(local, cloud), [local, cloud]);
+  return { local, cloud, count, refresh };
+}
+function countInboxQuestions(local, cloud) {
+  return [...local, ...cloud].reduce((total, task) => total + openAskEntries(task).length, 0);
+}
+function InboxScreen({ places, openQuestions }) {
   const { t: t2, i18n } = useTranslation();
   const mode = useTeamsMode();
   const inOrg = isInOrg(mode);
   const roster = useRoster();
-  const { tasks, refresh: refreshTasks } = useTaskLedger(5e3);
+  const { local: waiting2, cloud: cloudWaiting, refresh: refreshTasks } = openQuestions;
   const floor = useFloor();
   const godName = useResolvedGodName();
   const slack = useSlack();
@@ -114248,12 +114276,9 @@ function InboxScreen() {
   const sentLog = useStore((s) => s.sentLog);
   const thinkingKnown = useThinkingKnown();
   const technical = useTechnical();
-  const places = usePlaceOffices();
   const placed = places.length > 0;
   const sections = useCloudSections();
-  const ledgers = useOfficeLedgers(places);
   const cloudRows2 = reactExports.useMemo(() => sections.filter((x) => places.some((o) => o.officeId === x.officeId)).flatMap((x) => x.agents.map((row22) => ({ officeId: x.officeId, row: row22 }))), [sections, places]);
-  const cloudWaiting = reactExports.useMemo(() => ledgers.flatMap((l) => (l.tasks ?? []).filter(waitsOnHuman).map((x) => ({ ...x, officeId: l.officeId }))).sort((a, b) => compareByNewestAsk(openQuestion(a), openQuestion(b))), [ledgers]);
   const [chatId, setChatId] = reactExports.useState(() => takeInboxChat() ?? "floor");
   const [query, setQuery] = reactExports.useState("");
   const [folds, setFolds] = reactExports.useState(readFolds);
@@ -114267,7 +114292,6 @@ function InboxScreen() {
   });
   const lastActivity2 = useLastActivity(reactExports.useMemo(() => agents.map((a) => a.id), [agents]));
   const team = reactExports.useMemo(() => orderAgents(agents, (id) => lastActivity2[id]?.ts), [agents, lastActivity2]);
-  const waiting2 = reactExports.useMemo(() => (tasks ?? []).filter(waitsOnHuman).sort((a, b) => compareByNewestAsk(openQuestion(a), openQuestion(b))), [tasks]);
   const webhooks = triggers.filter((e) => e.source === "webhook");
   const pendingWebhooks = webhooks.filter((e) => e.decision === "pending").length;
   const chats = reactExports.useMemo(() => {
@@ -114312,7 +114336,7 @@ function InboxScreen() {
         icon = /* @__PURE__ */ jsxRuntimeExports.jsx(SectionIcon, { name: "ask", tone: "warn" });
         name2 = t2("pro.inbox.askme");
         sub = t2("pro.inbox.askmeSub");
-        count = waiting2.length + cloudWaiting.length;
+        count = openQuestions.count;
         const newest = [waiting2[0], cloudWaiting[0]].filter((x) => !!x).sort((a, b) => compareByNewestAsk(openQuestion(a), openQuestion(b)))[0];
         when = fmtWhenOf(i18n.language, newest ? openQuestion(newest)?.askedAt : void 0);
         break;
@@ -114454,7 +114478,7 @@ function InboxScreen() {
       ] })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", background: "var(--cth-cream-50)" }, children: [
-      chat.kind === "askme" && /* @__PURE__ */ jsxRuntimeExports.jsx(AskMeThread, { tasks: waiting2, refresh: refreshTasks, placed, cloud: cloudWaiting, cloudAgents: cloudRows2, onOpenCloud: (id) => setChatId(id) }),
+      chat.kind === "askme" && /* @__PURE__ */ jsxRuntimeExports.jsx(AskMeThread, { tasks: waiting2, refresh: refreshTasks, placed, cloud: cloudWaiting, count: openQuestions.count, cloudAgents: cloudRows2, onOpenCloud: (id) => setChatId(id) }),
       chat.kind === "adds" && /* @__PURE__ */ jsxRuntimeExports.jsx(AddsThread, { adds }),
       chat.kind === "agent" && /* @__PURE__ */ jsxRuntimeExports.jsx(AgentChat, { agent: chat.agent }, chat.agent.id),
       chat.kind === "cloudAgent" && /* @__PURE__ */ jsxRuntimeExports.jsx(CloudAgentChat, { officeId: chat.officeId, row: chat.row }, chat.id),
@@ -114498,12 +114522,12 @@ function PersonChat({ mate }) {
     /* @__PURE__ */ jsxRuntimeExports.jsx(TeammateChat, { mate })
   ] });
 }
-function AskMeThread({ tasks, refresh, placed = false, cloud = [], cloudAgents = [], onOpenCloud }) {
+function AskMeThread({ tasks, refresh, placed = false, cloud = [], count, cloudAgents = [], onOpenCloud }) {
   const { t: t2 } = useTranslation();
   const { busy, act: act2, notSent, forgetNotSent } = useAskMeAct(refresh, tasks);
   const cards = withClosedAsks(tasks, notSent);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(ThreadHeader, { icon: /* @__PURE__ */ jsxRuntimeExports.jsx(SectionIcon, { name: "ask", tone: "warn" }), title: t2("pro.inbox.askme"), sub: t2("pro.inbox.askmeCount", { count: tasks.length + cloud.length }) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ThreadHeader, { icon: /* @__PURE__ */ jsxRuntimeExports.jsx(SectionIcon, { name: "ask", tone: "warn" }), title: t2("pro.inbox.askme"), sub: t2("pro.inbox.askmeCount", { count }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minHeight: 0, overflowY: "auto", padding: 18, display: "flex", flexDirection: "column", gap: 12 }, children: [
       cards.length === 0 && cloud.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(EmptyThread, { children: t2("pro.inbox.askmeEmpty") }),
       cards.map((task) => {
@@ -116029,25 +116053,21 @@ function jobLine(job) {
 function plainJobLine(job) {
   return jobLine(job).replace(/^(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)+/, "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/`+([^`]*)`+/g, "$1").replace(/(\*\*|__|~~)(?=\S)(.+?)(?<=\S)\1/g, "$2").replace(/(^|[^\w*])\*(?=\S)([^*]+?)(?<=\S)\*(?!\w)/g, "$1$2").replace(/(^|[^\w])_(?=\S)([^_]+?)(?<=\S)_(?!\w)/g, "$1$2").trim();
 }
-const POLL_MS$4 = 2e3;
 function useWorkers() {
   const [data, setData] = reactExports.useState(null);
-  const read2 = useScreenRead("temps");
+  const remote = useScreenRead("temps");
+  const local = useLocalWorkers(!remote);
   const refresh = reactExports.useCallback(() => {
-    if (read2) {
-      read2.ask("workers:list", []).then(setData).catch(() => {
-      });
-      return;
-    }
-    window.cth?.listWorkers?.().then(setData).catch(() => {
-    });
-  }, [read2]);
+    void remote?.ask("workers:list", []).then(setData).catch(() => {});
+  }, [remote]);
   reactExports.useEffect(() => {
+    if (!remote) return;
     refresh();
-    const id = read2 && !read2.atWork ? void 0 : window.setInterval(refresh, read2 ? OFFICE_REREAD_MS : POLL_MS$4);
-    return () => window.clearInterval(id);
-  }, [refresh, read2]);
-  return { data, refresh };
+    if (!remote.atWork) return;
+    const timer = window.setInterval(refresh, OFFICE_REREAD_MS);
+    return () => window.clearInterval(timer);
+  }, [refresh, remote]);
+  return remote ? { data, refresh } : local;
 }
 function useWorkerHistory() {
   const [rows, setRows] = reactExports.useState([]);
@@ -145331,6 +145351,9 @@ function ProShell({
     return () => window.removeEventListener(INTEGRATIONS_EVENT, onOpen);
   }, [go]);
   const integrationsNeedLook = useIntegrationsNeedLook(config2);
+  const places = usePlaceOffices();
+  const ledgers = useOfficeLedgers(places);
+  const openQuestions = useOpenInboxQuestions(ledgers);
   const panesRef = reactExports.useRef(extraPanes);
   panesRef.current = extraPanes;
   reactExports.useEffect(() => {
@@ -145393,9 +145416,9 @@ function ProShell({
       case "home":
         return /* @__PURE__ */ jsxRuntimeExports.jsx(HomeScreen, { config: config2, chat: homeChat, chatId, onChatReply: noteHomeChatReply, onToggleChat: toggleHomeChat });
       case "tasks":
-        return /* @__PURE__ */ jsxRuntimeExports.jsx(TasksScreen, {});
+        return /* @__PURE__ */ jsxRuntimeExports.jsx(TasksScreen, { places, ledgers });
       case "inbox":
-        return /* @__PURE__ */ jsxRuntimeExports.jsx(InboxScreen, {});
+        return /* @__PURE__ */ jsxRuntimeExports.jsx(InboxScreen, { places, openQuestions });
       case "automations":
         return /* @__PURE__ */ jsxRuntimeExports.jsx(AutomationsScreen, {});
       case "memory":
@@ -145435,7 +145458,8 @@ function ProShell({
         savedAgentOrder: config2?.agentOrder,
         savedProjectOrder: config2?.projectOrder,
         agentsAndNotesOnly: config2?.sidebarAgentsNotesOnly === true,
-        integrationsNeedLook
+        integrationsNeedLook,
+        openAskCount: openQuestions.count
       }
     ),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-pro-main": true, "data-pro-home-main": screen === PRO_HOME || void 0, style: { "--pro-home-gutter": "clamp(12px, 2vw, 18px)", "--pro-home-edge": "max(var(--pro-home-gutter), var(--pro-floor-inset, 0px))", flex: 1, minWidth: 0, minHeight: 0, position: "relative", background: "var(--cth-cream-50)", display: "flex", flexDirection: "column" }, children: [

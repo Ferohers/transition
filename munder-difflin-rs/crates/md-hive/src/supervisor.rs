@@ -48,6 +48,19 @@ pub struct AgentRuntimeState {
     pub updated_at_ms: u64,
 }
 
+impl AgentRuntimeState {
+    fn has_unrelated_hold(&self) -> bool {
+        matches!(
+            self.fsm,
+            AgentFsmState::QuotaPaused | AgentFsmState::BreakerHalted
+                | AgentFsmState::Crashed | AgentFsmState::Archived
+        ) || self.sign_in_reason.is_some()
+            || self.quota_reason.is_some()
+            || self.breaker_reason.is_some()
+            || self.crash_reason.is_some()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PolicyActionRecord {
@@ -279,6 +292,9 @@ impl AgentSupervisor {
     pub fn note_waiting_human(&mut self, agent_id: &str, question: &str, now_ms: u64) {
         {
             let st = self.ensure_agent(agent_id, now_ms);
+            if st.has_unrelated_hold() {
+                return;
+            }
             st.fsm = AgentFsmState::WaitingHuman;
             st.updated_at_ms = now_ms;
         }
@@ -297,6 +313,23 @@ impl AgentSupervisor {
             format!("Paused waiting for human answer: {}", question.chars().take(80).collect::<String>()),
             now_ms,
         );
+    }
+
+    pub fn task_question_may_wake(&self, agent_id: &str) -> bool {
+        self.agent_state(agent_id).is_none_or(|state| !state.has_unrelated_hold())
+    }
+
+    pub fn clear_task_question_wait(&mut self, agent_id: &str, now_ms: u64) -> bool {
+        let Some(agent) = self.agents.get_mut(agent_id) else {
+            return false;
+        };
+        if agent.fsm != AgentFsmState::WaitingHuman || agent.has_unrelated_hold() {
+            return false;
+        }
+        agent.fsm = AgentFsmState::Ready;
+        agent.updated_at_ms = now_ms;
+        self.push_policy(agent_id, "human_qa_resolved", "Human question wait cleared", now_ms);
+        true
     }
 
     pub fn note_sign_in_required(

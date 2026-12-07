@@ -51,3 +51,18 @@ test('LimitsChip does not reference removed wall prop', () => {
   const chipBody = bundle.slice(chipStart, chipEnd + 2);
   assert.doesNotMatch(chipBody, /\bwall\b/);
 });
+
+test('Advance navigation shows a dot only when health needs attention', () => {
+  const start = bundle.indexOf('trailing: s === "integrations"');
+  assert.ok(start >= 0, 'the work navigation has a trailing status');
+  const expression = bundle.slice(start + 'trailing: '.length, bundle.indexOf('\n            },', start));
+  const render = advanceOverall => runInNewContext(expression, {
+    s: 'advance',
+    advanceOverall,
+    jsxRuntimeExports: { jsx: element },
+  });
+  assert.equal(render('green'), undefined);
+  assert.equal(render(undefined), undefined);
+  assert.equal(render('yellow').style.background, 'var(--cth-status-waiting)');
+  assert.equal(render('red').style.background, 'var(--cth-status-blocked)');
+});

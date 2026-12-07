@@ -13,6 +13,7 @@ use axum::{
     routing::{get, post},
 };
 use md_core::domain::AgentFsmState;
+use md_hive::manager::{AnswerQaError, QaResolution, QaSelector};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -49,10 +50,7 @@ pub(crate) struct Blocker {
 fn from_questions(tasks: &[Value]) -> Vec<Blocker> {
     let mut out = Vec::new();
     for t in tasks {
-        if matches!(
-            t.get("status").and_then(Value::as_str),
-            Some("done" | "cancelled" | "canceled" | "archived")
-        ) {
+        if !md_hive::dag::task_accepts_human_qa(t) {
             continue;
         }
         let tid = t.get("id").and_then(Value::as_str).unwrap_or("");
@@ -650,30 +648,24 @@ async fn post_ask_me_feed_answer(
         return Err(StatusCode::BAD_REQUEST);
     }
 
-    let q_idx = req.question_index;
     let tid = task_id.clone();
-    tokio::task::spawn_blocking(move || -> Result<(), StatusCode> {
-        state.sync_hive_home();
-        let outcome = state
-            .hive
-            .lock()
-            .answer_human_qa(&tid, q_idx, &answer, "muse-ai", now_ms())
-            .map_err(|err| match err {
-                md_hive::manager::AnswerQaError::TaskNotFound => StatusCode::NOT_FOUND,
-                md_hive::manager::AnswerQaError::NoMatchingOpenQuestion => StatusCode::CONFLICT,
-                md_hive::manager::AnswerQaError::Storage(_) => StatusCode::INTERNAL_SERVER_ERROR,
-            })?;
-        if outcome.now_open_qa == 0 {
-            crate::routes_hive::notify_human_qa_resolved(
-                &state,
-                &tid,
-                Some(&outcome.answered_entry),
-                outcome.assignee.as_deref(),
-            );
-        } else {
-            state.fleet_sync.notify_dirty(&state, true);
-        }
-        Ok(())
+    let resumed = tokio::task::spawn_blocking(move || {
+        crate::routes_hive::resolve_task_question(
+            &state,
+            &tid,
+            QaSelector::Index(req.question_index),
+            QaResolution::Answer {
+                text: &answer,
+                chosen: &[],
+            },
+            "muse-ai",
+        )
+        .map(|(_, resumed)| resumed)
+        .map_err(|err| match err {
+            AnswerQaError::TaskNotFound => StatusCode::NOT_FOUND,
+            AnswerQaError::NoMatchingOpenQuestion => StatusCode::CONFLICT,
+            AnswerQaError::Storage(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        })
     })
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
@@ -683,7 +675,7 @@ async fn post_ask_me_feed_answer(
         Json(json!({
             "ok": true,
             "taskId": task_id,
-            "resumed": true,
+            "resumed": resumed,
         })),
     ))
 }

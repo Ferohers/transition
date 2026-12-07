@@ -18,11 +18,11 @@ Actions and pull the published image on the deployment host. A host without
 registry credentials can load an image exported from another machine with
 `docker load`.
 
-Put `compose.yaml` and `.env.example` in `~/remote-ai` on the Docker host.
+Put `compose.yaml`, `.env.example`, and `smoke.sh` in `~/remote-ai` on the Docker host.
 Create `.env` with mode 600 and set `MD_IMAGE=ghcr.io/ferohers/duman-office:latest`.
-Run `docker compose pull app` followed by `docker compose up -d --wait app`
-to download and start the current release. Keep the same mount and Compose project name
-to retain existing office data.
+Run `docker compose pull app && docker compose up -d --wait app && sh smoke.sh --read-only`
+to download, start, and verify the current release. Keep the same mount and Compose project
+name to retain existing office data.
 Set `MD_OFFICE_HOME` to an existing directory on the Docker host if using
 a location other than `./office-home`. The app runs as UID and GID 10001.
 
@@ -41,6 +41,29 @@ Open a key-authenticated tunnel from your computer and visit
 ```sh
 ssh -NT -o BatchMode=yes -o ExitOnForwardFailure=yes \
   -L 127.0.0.1:13110:127.0.0.1:3110 tr.iz.ci
+```
+
+After each deployment, run the read-only browser check from `munder-difflin-rs/web`
+with the tunnel open.
+
+```sh
+npm ci
+npx playwright install --only-shell chromium
+OFFICE_SMOKE_URL=http://127.0.0.1:13110 npm run smoke
+```
+
+The release workflow also covers dispatch, answering in Ask me, and marking a task
+complete on its isolated Office server. `OFFICE_SMOKE_WORKSPACE` enables that
+fixture on an unused, loopback-only server. Leave it unset for the deployed office.
+For an optional WebKit run, install `webkit` with Playwright and set
+`OFFICE_SMOKE_ENGINE=webkit`. Check two-way voice separately in Chrome and Safari
+using the intended microphone or headset.
+
+When a task stalls, follow the server log by task or agent ID. Dispatch, wake, quota,
+and Ask me resolution events carry an `event` field and the relevant IDs.
+
+```sh
+docker compose logs --since 30m app | rg 'task_dispatch|agent_wake|agent_quota_paused|task_question_resolved'
 ```
 
 The host only listens for the app on loopback. The `tunnel` Compose profile stays

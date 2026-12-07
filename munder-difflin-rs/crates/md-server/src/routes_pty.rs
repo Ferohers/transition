@@ -228,6 +228,7 @@ pub(crate) fn pty_spawn_sync(state: &AppState, mut opts: SpawnOptions) -> SpawnR
             .note_spawn(&agent_id, Some(&provider), now);
         crate::hive_bootstrap::sync_fleet_json(state);
         state.fleet_sync.notify_dirty(state, true);
+        state.emit("pty:spawned", serde_json::json!({ "agentId": agent_id }));
         if let Some(ref seed) = seed_prompt {
             let _ = state.delivery.enqueue_and_notify(
                 state,

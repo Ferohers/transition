@@ -1,6 +1,12 @@
 #!/bin/sh
 set -eu
 
+case "${1:-}" in
+  '') read_only=0 ;;
+  --read-only) read_only=1 ;;
+  *) printf 'Usage: %s [--read-only]\n' "$0" >&2; exit 2 ;;
+esac
+
 compose_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 cd "$compose_dir"
 compose() { docker compose "$@"; }
@@ -13,9 +19,15 @@ loopback_base() {
 }
 
 compose config --quiet
-compose up -d --wait --pull never app
+if [ "$read_only" -eq 0 ]; then
+  compose up -d --wait --pull never app
+fi
 base=$(loopback_base)
-test "$(compose ps --services --filter status=running)" = app
+if [ "$read_only" -eq 1 ]; then
+  test "$(compose ps --services --filter status=running app)" = app
+else
+  test "$(compose ps --services --filter status=running)" = app
+fi
 curl -fsS "$base/health" >/dev/null
 html=$(curl -fsS "$base/")
 bundle=$(printf '%s\n' "$html" | sed -n 's@.*type="module"[^>]*src="\(/office-static/[^/"]*/assets/[^"]*\)".*@\1@p')
@@ -38,6 +50,28 @@ curl -fsSI "$base$bundle" | grep -qi '^cache-control: public, max-age=31536000, 
 for mod in /src/app.js /src/capability-catalog.js /src/provider-registry.js; do
   curl -fsS "$base$mod" >/dev/null
 done
+
+if [ "$read_only" -eq 1 ]; then
+  curl -fsS --max-time 10 "$base/api/v1/startup" | python3 -c '
+import json, sys
+snapshot = json.load(sys.stdin)
+assert isinstance(snapshot["config"], dict)
+assert snapshot["roster"] is None or isinstance(snapshot["roster"], dict)
+'
+  curl -fsS --max-time 10 "$base/api/v1/diagnostics/flow" | python3 -c '
+import json, sys
+flow = json.load(sys.stdin)
+assert flow["ok"] and flow["nodes"]
+print("Office flow:", flow["overall"])
+'
+  curl -fsS --max-time 10 "$base/api/v1/diagnostics/blockers" | python3 -c '
+import json, sys
+blockers = json.load(sys.stdin)
+assert blockers["ok"] and isinstance(blockers["blockers"], list)
+print("Office blockers:", len(blockers["blockers"]))
+'
+  exit 0
+fi
 
 bad_host=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: outside.invalid' "$base/health")
 test "$bad_host" = 403

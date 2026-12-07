@@ -153,6 +153,27 @@ impl AppState {
         });
     }
 
+    pub(crate) fn note_provider_quota_pause(
+        &self,
+        agent_id: &str,
+        reason: &str,
+        reset_at: Option<&str>,
+    ) {
+        let mut supervisor = self.supervisor.lock();
+        let was_paused = supervisor.agent_state(agent_id)
+            .is_some_and(|agent| agent.fsm == md_core::domain::AgentFsmState::QuotaPaused);
+        supervisor.note_quota_exhausted(agent_id, reason, reset_at, md_core::time::now_ms());
+        if !was_paused {
+            tracing::warn!(
+                event = "agent_quota_paused",
+                %agent_id,
+                reset_known = reset_at.is_some(),
+                reason = "provider_quota",
+                "Office agent paused",
+            );
+        }
+    }
+
     pub fn harness_home(&self) -> Option<PathBuf> {
         let mut store = self.config.lock();
         store.read().harness_home.map(PathBuf::from)

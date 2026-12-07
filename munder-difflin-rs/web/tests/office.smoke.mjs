@@ -1,10 +1,81 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { randomUUID } from 'node:crypto';
+import { chromium, webkit } from 'playwright';
 
 const base = new URL(process.env.OFFICE_SMOKE_URL || 'http://127.0.0.1:3110');
-const browser = await chromium.launch({
+const workspace = process.env.OFFICE_SMOKE_WORKSPACE;
+const taskId = workspace ? `office-smoke-${randomUUID()}` : null;
+const engine = process.env.OFFICE_SMOKE_ENGINE || 'chromium';
+assert.ok(['chromium', 'webkit'].includes(engine), 'Use chromium or webkit for the browser smoke test');
+assert.ok(!workspace || ['127.0.0.1', 'localhost'].includes(base.hostname),
+  'The write smoke test requires an isolated loopback server');
+const browser = await (engine === 'webkit' ? webkit : chromium).launch({
   executablePath: process.env.OFFICE_SMOKE_CHROMIUM || undefined,
 });
+
+async function api(page, method, path, data) {
+  const response = await page.request.fetch(new URL(`/api/v1/${path}`, base).href, { method, data });
+  assert.ok(response.ok(), `${method} ${path} returned ${response.status()}`);
+  return response.json();
+}
+
+async function checkOfficeScreens(page) {
+  for (const screen of ['tasks', 'inbox', 'automations', 'memory', 'capabilities', 'integrations', 'advance', 'home']) {
+    const row = page.locator(`nav [data-screen="${screen}"]`);
+    await row.click();
+    assert.equal(await row.getAttribute('aria-current'), 'page', `${screen} opened`);
+    assert.equal(await page.locator('[data-error-boundary="app"]').count(), 0, `${screen} rendered`);
+  }
+}
+
+async function configureFixture(page) {
+  const config = await api(page, 'GET', 'config');
+  assert.ok(!config.onboardingComplete, 'Task fixtures require an unused Office server');
+  if (config.harnessHome !== workspace) {
+    assert.equal((await api(page, 'PATCH', 'config', { harnessHome: workspace })).harnessHome, workspace);
+  }
+}
+
+async function checkTaskWorkflow(page) {
+  const tasksPath = `hive/tasks/${taskId}`;
+  const question = 'May the release smoke task continue?';
+  const answer = 'Yes, the Inbox answer was delivered.';
+  const summary = 'Release smoke workflow completed.';
+  const prerequisite = `${taskId}-gate`;
+  try {
+    const dispatched = await api(page, 'POST', 'hive/dispatch', {
+      taskId, title: 'Office release smoke check', to: 'office-smoke-agent', dependsOn: [prerequisite],
+    });
+    assert.equal(dispatched.ok, true);
+    assert.equal(dispatched.deferred, true, 'The prerequisite keeps the fixture from launching a provider');
+    assert.equal(dispatched.deferredReason.split(prerequisite).length, 2, 'The dependency is listed once');
+    assert.equal((await api(page, 'POST', 'hive/ask', { taskId, question })).ok, true);
+
+    const inbox = page.locator('nav [data-screen="inbox"]');
+    const count = page.getByRole('button', { name: /Inbox.*1 waiting/ });
+    await count.waitFor();
+    await inbox.click();
+    await page.getByRole('button', { name: /Ask me.*Questions waiting/ }).click();
+    const card = page.locator(`[data-ask-card="${taskId}"]`);
+    await card.getByText(question, { exact: true }).waitFor();
+    await card.locator('textarea').fill(answer);
+    const response = page.waitForResponse(r => r.url().endsWith(`/${tasksPath}/resolve-question`));
+    await card.getByRole('button', { name: 'Answer', exact: true }).click();
+    assert.equal((await (await response).json()).remaining, 0);
+    await count.waitFor({ state: 'hidden' });
+
+    const completed = await api(page, 'POST', 'hive/complete', { taskId, summary });
+    assert.equal(completed.ok, true);
+    const task = (await api(page, 'GET', 'hive/tasks')).tasks.find(card => card.id === taskId);
+    assert.equal(task?.humanQA[0]?.a, answer);
+    assert.equal(task?.status, 'done');
+    assert.equal(task?.summary, summary);
+    console.log('Office dispatch, Ask me, and task completion passed');
+  } finally {
+    await api(page, 'DELETE', tasksPath);
+  }
+}
+
 try {
   for (const { saved, language, missingLocale } of [
     { saved: 'en', language: 'en' },
@@ -20,6 +91,15 @@ try {
         if (new URL(response.url()).pathname.includes('/assets/locales/')) {
           localeResponses.push([new URL(response.url()).pathname.split('/').at(-1), response.status()]);
         }
+      });
+      await page.route('**/api/v1/**', route => {
+        const request = route.request();
+        const path = new URL(request.url()).pathname;
+        if (['GET', 'HEAD', 'OPTIONS'].includes(request.method()) ||
+          path === `/api/v1/hive/tasks/${taskId}/resolve-question` && taskId && saved === 'en') {
+          return route.fallback();
+        }
+        return route.fulfill({ json: { ok: false } });
       });
       // Use the built image's real assets and APIs with a completed onboarding
       // state and voice availability. No provider keys or network calls are needed.
@@ -42,6 +122,7 @@ try {
         localStorage.setItem('cth.language', code);
         localStorage.setItem('cth.voiceActiveMode', 'off');
       }, saved);
+      if (saved === 'en' && taskId) await configureFixture(page);
       await page.goto(base.href, { waitUntil: 'domcontentloaded' });
       const button = page.locator('[data-composer-voice-mode="off"]').first();
       await button.waitFor({ state: 'visible' }).catch(error => {
@@ -61,6 +142,8 @@ try {
       assert.equal(await page.locator('[data-error-boundary="app"]').count(), 0);
       console.log(`Office home rendered (${language}${missingLocale ? ' fallback' : ''}, ${startupScriptBytes} decoded script bytes)`);
       if (saved === 'en') {
+        await checkOfficeScreens(page);
+        if (taskId) await checkTaskWorkflow(page);
         await page.evaluate(async () => {
           const entry = document.querySelector('link[href$="/assets/index-ChdtDDPz.js"]');
           const { p: setLanguage } = await import(entry.href);

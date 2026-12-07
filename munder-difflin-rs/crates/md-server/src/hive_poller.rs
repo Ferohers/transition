@@ -176,12 +176,12 @@ fn process_opencode_quota_chunk(
             {
                 continue;
             }
-            state.supervisor.lock().note_quota_exhausted(
+            state.note_provider_quota_pause(
                 agent_id,
                 "Free usage limit reached",
                 (!reset_at.is_empty()).then_some(reset_at.as_str()),
-                now_ms(),
             );
+            let mut task_changed = false;
             {
                 let mut hive = state.hive.lock();
                 let _ = hive.patch_agent_field(agent_id, "sleeping", Some(Value::Bool(false)));
@@ -196,19 +196,16 @@ fn process_opencode_quota_chunk(
                         let assigned =
                             t.get("assignee").and_then(Value::as_str) == Some(agent_id.as_str());
                         let doing = t.get("status").and_then(Value::as_str) == Some("doing");
-                        let has_open_qa = t
-                            .get("humanQA")
-                            .and_then(Value::as_array)
-                            .is_some_and(|qa| {
-                                qa.iter()
-                                    .any(|q| q.get("a").is_none() && q.get("dismissedAt").is_none())
-                            });
+                        let has_open_qa = md_hive::dag::open_human_qa_count(t) > 0;
                         if assigned
                             && doing
                             && !has_open_qa
                             && let Some(tid) = t.get("id").and_then(Value::as_str)
                         {
-                            let _ = hive.patch_task(tid, &blocked_patch);
+                            if hive.patch_task(tid, &blocked_patch).unwrap_or(false) {
+                                task_changed = true;
+                                tracing::warn!(event = "task_blocked", task_id = tid, %agent_id, reason = "provider_quota", "Office task blocked");
+                            }
                         }
                     }
                 }
@@ -229,6 +226,10 @@ fn process_opencode_quota_chunk(
                     "provider": "opencode",
                 }));
             }
+            if task_changed {
+                crate::routes_hive::emit_tasks_changed(state);
+            }
+            state.emit("hive:registryChanged", Value::Null);
             {
                 let home = state.harness_home();
                 let mut store = state.roster.lock();

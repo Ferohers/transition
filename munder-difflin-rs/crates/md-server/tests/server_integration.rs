@@ -6347,6 +6347,214 @@ async fn automatic_agent_folders_brandkit_and_safe_cleanup_work() {
 }
 
 #[tokio::test]
+async fn browser_can_resolve_concurrent_questions_without_overwriting_the_card() {
+    let dir = std::env::temp_dir().join(format!("md-browser-qa-{}", uuid::Uuid::new_v4()));
+    let home = dir.join("workspace");
+    let state = test_state(&dir);
+    state
+        .config
+        .lock()
+        .update(serde_json::json!({ "harnessHome": home }))
+        .unwrap();
+    state.sync_hive_home();
+    let same_time = "2026-12-07T15:00:00Z";
+    state
+        .hive
+        .lock()
+        .add_task(serde_json::json!({
+            "id": "browser-qa", "alias": "specs", "status": "blocked",
+            "humanQA": [
+                { "q": "Confirm?", "askedAt": same_time, "a": null, "metadata": "kept" },
+                { "q": "Confirm?", "askedAt": same_time, "dismissedAt": "" },
+                { "q": "Last question?", "a": "" }
+            ]
+        }))
+        .unwrap();
+    state
+        .hive
+        .lock()
+        .add_task(serde_json::json!({
+            "id": "cancelled-qa", "status": "cancelled", "humanQA": [{ "q": "Cancelled?" }]
+        }))
+        .unwrap();
+    let mut events = state.events_tx.subscribe();
+    let app = build_router(state.clone());
+    let call = |path: &'static str, body: Option<serde_json::Value>| {
+        let app = app.clone();
+        async move {
+            let req = Request::builder()
+                .uri(path)
+                .header("content-type", "application/json")
+                .method(if body.is_some() { "POST" } else { "GET" })
+                .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
+                .unwrap();
+            let response = app.oneshot(req).await.unwrap();
+            let status = response.status();
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            (
+                status,
+                serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+            )
+        }
+    };
+    let badge = "/api/v1/diagnostics/blockers";
+    let resolve = "/api/v1/hive/tasks/specs/resolve-question";
+    let answer = serde_json::json!({
+        "question": "Confirm?", "askedAt": same_time, "nth": 0,
+        "resolution": { "action": "answer", "text": "Confirmed", "chosen": [1] }
+    });
+    let dismiss = serde_json::json!({
+        "question": "Confirm?", "askedAt": same_time, "nth": 1,
+        "resolution": { "action": "dismiss", "reason": "Duplicate" }
+    });
+    assert_eq!(call(badge, None).await.1["count"], 3);
+    let (first, second) = tokio::join!(
+        call(resolve, Some(answer.clone())),
+        call(resolve, Some(dismiss))
+    );
+    assert_eq!(first.0, StatusCode::OK);
+    assert_eq!(second.0, StatusCode::OK);
+    assert_eq!(first.1["ok"], true);
+    assert_eq!(second.1["ok"], true);
+    assert_eq!(call(badge, None).await.1["count"], 1);
+    let ledger = call("/api/v1/hive/tasks", None).await.1;
+    let card = &ledger["tasks"][0];
+    assert_eq!(card["status"], "blocked");
+    assert_eq!(card["humanQA"][0]["a"], "Confirmed");
+    assert_eq!(card["humanQA"][0]["chosen"], serde_json::json!([1]));
+    assert_eq!(card["humanQA"][0]["metadata"], "kept");
+    assert_eq!(card["humanQA"][1]["dismissReason"], "Duplicate");
+    assert_eq!(call(resolve, Some(answer)).await.1["error"], "gone");
+    let (_, closed) = call(
+        "/api/v1/hive/tasks/cancelled-qa/resolve-question",
+        Some(serde_json::json!({
+            "question": "Cancelled?", "resolution": { "action": "dismiss" }
+        })),
+    )
+    .await;
+    assert_eq!(closed["error"], "gone");
+    let (invalid, _) = call(
+        resolve,
+        Some(serde_json::json!({
+            "question": "Last question?", "resolution": { "action": "answer", "text": "   " }
+        })),
+    )
+    .await;
+    assert_eq!(invalid, StatusCode::BAD_REQUEST);
+    let (last_on_screen, added) = tokio::join!(
+        call(
+            resolve,
+            Some(serde_json::json!({
+                "question": "Last question?", "resolution": { "action": "answer", "text": "Done" }
+            }))
+        ),
+        call(
+            "/api/v1/hive/ask",
+            Some(serde_json::json!({
+                "taskId": "browser-qa", "question": "New question?"
+            }))
+        )
+    );
+    assert_eq!(last_on_screen.1["ok"], true);
+    assert_eq!(added.1["ok"], true);
+    assert_eq!(call(badge, None).await.1["count"], 1);
+    let updated = call("/api/v1/hive/tasks", None).await.1;
+    let qa = &updated["tasks"][0]["humanQA"];
+    assert_eq!(qa[2]["a"], "Done");
+    let (_, final_question) = call(
+        resolve,
+        Some(serde_json::json!({
+            "question": "New question?", "askedAt": qa[3]["askedAt"],
+            "resolution": { "action": "dismiss" }
+        })),
+    )
+    .await;
+    assert_eq!(final_question["remaining"], 0);
+    assert_eq!(call(badge, None).await.1["count"], 0);
+    assert_eq!(
+        call("/api/v1/hive/tasks", None).await.1["tasks"][0]["status"],
+        "todo"
+    );
+    let mut ledger_events = 0;
+    while let Ok(event) = events.try_recv() {
+        if event.channel == "hive:tasksChanged" {
+            ledger_events += 1;
+        }
+    }
+    assert_eq!(ledger_events, 5);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[tokio::test]
+async fn browser_answer_preserves_non_question_holds_and_other_open_questions() {
+    use md_core::domain::AgentFsmState;
+
+    let dir = std::env::temp_dir().join(format!("md-qa-hold-{}", uuid::Uuid::new_v4()));
+    let state = test_state(&dir);
+    state.config.lock().update(serde_json::json!({ "harnessHome": dir.join("workspace") })).unwrap();
+    state.sync_hive_home();
+    for (id, asker) in [
+        ("quota-qa", "quota-agent"),
+        ("sign-in-qa", "sign-in-agent"),
+        ("waiting-a", "waiting-agent"),
+        ("waiting-b", "waiting-agent"),
+    ] {
+        state.hive.lock().add_task(serde_json::json!({
+            "id": id, "status": "blocked", "assignee": "human",
+            "humanQA": [{ "q": "Continue?", "from": asker }]
+        })).unwrap();
+    }
+    {
+        let mut sup = state.supervisor.lock();
+        sup.note_quota_exhausted("quota-agent", "provider quota", None, 1000);
+        sup.note_waiting_human("quota-agent", "Continue?", 1001);
+        sup.note_sign_in_required("sign-in-agent", Some("opencode"), "provider sign-in", 1002);
+        sup.note_waiting_human("waiting-agent", "Continue?", 1003);
+    }
+    let app = build_router(state.clone());
+    let resolve = |id: &'static str| {
+        let app = app.clone();
+        async move {
+            let response = app.oneshot(Request::builder().method("POST")
+                .uri(format!("/api/v1/hive/tasks/{id}/resolve-question"))
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"question":"Continue?","resolution":{"action":"answer","text":"Yes"}}"#))
+                .unwrap()).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            serde_json::from_slice::<serde_json::Value>(
+                &axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap()
+            ).unwrap()
+        }
+    };
+    assert_eq!(resolve("quota-qa").await["resumed"], false);
+    assert_eq!(resolve("sign-in-qa").await["resumed"], false);
+    assert_eq!(resolve("waiting-a").await["resumed"], false);
+    {
+        let sup = state.supervisor.lock();
+        let quota = sup.agent_state("quota-agent").unwrap();
+        assert_eq!(quota.fsm, AgentFsmState::QuotaPaused);
+        assert_eq!(quota.quota_reason.as_deref(), Some("provider quota"));
+        assert_eq!(
+            sup.agent_state("sign-in-agent").unwrap().sign_in_reason.as_deref(),
+            Some("provider sign-in")
+        );
+        assert_eq!(sup.agent_state("waiting-agent").unwrap().fsm, AgentFsmState::WaitingHuman);
+    }
+    for agent in ["quota-agent", "sign-in-agent", "waiting-agent"] {
+        assert_eq!(state.hive.lock().inbox(agent).len(), 1);
+        assert!(state.db.lock().list_outbound(Some(agent), false).unwrap().is_empty());
+    }
+    assert_eq!(resolve("waiting-b").await["resumed"], true);
+    assert_eq!(
+        state.supervisor.lock().agent_state("waiting-agent").unwrap().fsm,
+        AgentFsmState::Ready
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[tokio::test]
 async fn human_blockers_are_listed_without_a_browser_and_clear_when_answered() {
     let dir = std::env::temp_dir().join(format!("md-blockers-{}", uuid::Uuid::new_v4()));
     let home = dir.join("workspace");

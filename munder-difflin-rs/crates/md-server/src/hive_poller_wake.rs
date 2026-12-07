@@ -531,23 +531,18 @@ fn normalize_human_qa_options(raw: Option<&Value>) -> Vec<Value> {
 }
 
 fn open_qa_entries(card: &Value) -> Vec<&Value> {
+    if !md_hive::dag::task_accepts_human_qa(card) {
+        return Vec::new();
+    }
     card.get("humanQA")
         .and_then(Value::as_array)
         .map(|arr| {
             arr.iter()
                 .rev()
-                .filter(|q| {
-                    q.get("q").and_then(Value::as_str).is_some()
-                        && q.get("a").and_then(Value::as_str).is_none_or(str::is_empty)
-                        && q.get("dismissedAt").and_then(Value::as_str).is_none_or(str::is_empty)
-                })
+                .filter(|q| md_hive::dag::qa_entry_is_open(q))
                 .collect()
         })
         .unwrap_or_default()
-}
-
-fn first_open_qa(card: &Value) -> Option<&Value> {
-    open_qa_entries(card).into_iter().next()
 }
 
 fn mentions_card_id(text: &str, card_id: &str) -> bool {
@@ -638,7 +633,7 @@ pub(crate) fn escalate_human_ask_from_message(state: &AppState, msg: &Value) {
     }
 
     let req_task_id = msg.get("taskId").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
-    let mut changed = false;
+    let mut changed_task = None;
     {
         let mut hive = state.hive.lock();
         let ledger = hive.tasks();
@@ -648,7 +643,7 @@ pub(crate) fn escalate_human_ask_from_message(state: &AppState, msg: &Value) {
             .and_then(|tid| {
                 list.iter().find(|t| {
                     t.get("id").and_then(Value::as_str) == Some(tid)
-                        && t.get("status").and_then(Value::as_str) != Some("done")
+                        && md_hive::dag::task_accepts_human_qa(t)
                 })
             })
             .or_else(|| {
@@ -699,7 +694,9 @@ pub(crate) fn escalate_human_ask_from_message(state: &AppState, msg: &Value) {
                 let mut patch = Map::new();
                 patch.insert("status".to_string(), Value::String("blocked".to_string()));
                 patch.insert("humanQA".to_string(), Value::Array(qa_list));
-                changed = hive.patch_task(tid, &patch).unwrap_or(false);
+                if hive.patch_task(tid, &patch).unwrap_or(false) {
+                    changed_task = Some(tid.to_owned());
+                }
             } else {
                 let raw_id = msg.get("id").and_then(Value::as_str).unwrap_or("");
                 let slug: String = raw_id
@@ -720,12 +717,16 @@ pub(crate) fn escalate_human_ask_from_message(state: &AppState, msg: &Value) {
                     "assignee": from,
                     "humanQA": [qa_entry],
                 });
-                changed = hive.add_task(card).unwrap_or(false);
+                if hive.add_task(card).unwrap_or(false) {
+                    changed_task = Some(card_id);
+                }
             }
         }
     }
 
-    if changed {
+    if let Some(task_id) = changed_task {
+        tracing::info!(event = "task_waiting_human", %task_id, agent_id = from, reason = "open_question", "Office task waiting for an answer");
+        crate::routes_hive::emit_tasks_changed(state);
         state.supervisor.lock().note_waiting_human(from, &q, now_ms());
         crate::routes_diagnostics::emit_flow_health(state);
     }
@@ -743,22 +744,12 @@ pub(crate) fn reconcile_human_qa_states(state: &AppState) {
     };
     let mut open_by_agent: HashMap<String, String> = HashMap::new();
     for card in &tasks {
-        if card.get("status").and_then(Value::as_str) == Some("done") {
-            continue;
-        }
-        let Some(open) = first_open_qa(card) else {
-            continue;
-        };
-        let asker = open
-            .get("from")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .or_else(|| card.get("assignee").and_then(Value::as_str).map(str::trim))
-            .unwrap_or("");
-        let q = open.get("q").and_then(Value::as_str).unwrap_or("");
-        if !asker.is_empty() && !q.is_empty() {
-            open_by_agent.insert(asker.to_string(), q.to_string());
+        for question in open_qa_entries(card) {
+            if let Some(asker) = md_hive::dag::qa_asker(card, question)
+                && let Some(text) = question.get("q").and_then(Value::as_str)
+            {
+                open_by_agent.entry(asker.to_owned()).or_insert_with(|| text.to_owned());
+            }
         }
     }
 
@@ -790,14 +781,13 @@ pub(crate) fn reconcile_human_qa_states(state: &AppState) {
             .into_iter()
             .filter(|st| {
                 st.fsm == md_core::domain::AgentFsmState::WaitingHuman
-                    && !open_by_agent.contains_key(&st.agent_id)
+                    && !tasks.iter().any(|task| md_hive::dag::has_pending_question(task, &st.agent_id))
                     && !proof.ask_open(&st.agent_id)
             })
             .map(|st| st.agent_id)
             .collect();
         for aid in stale_waiting {
-            sup.recover_agent(&aid, "humanQA cleared", now);
-            changed = true;
+            changed |= sup.clear_task_question_wait(&aid, now);
         }
     }
     if changed {

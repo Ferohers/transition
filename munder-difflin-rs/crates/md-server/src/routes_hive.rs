@@ -9,6 +9,7 @@ use axum::{
     routing::{get, patch, post},
 };
 use md_core::config::expand_tilde;
+use md_hive::manager::{AnswerQaError, AnsweredQaOutcome, QaResolution, QaSelector};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -71,6 +72,9 @@ async fn hive_patch_field(
             .lock()
             .patch_agent_field(&req.id, key, val)
             .map_err(|_| StatusCode::CONFLICT)?;
+        if ok {
+            state.emit("hive:registryChanged", Value::Null);
+        }
         Ok(Json(serde_json::json!({ "ok": ok })))
     })
     .await
@@ -132,6 +136,7 @@ async fn hive_rename_agent(
 
         let ok = reg_ok || roster_ok;
         if ok {
+            state.emit("hive:registryChanged", Value::Null);
             crate::hive_bootstrap::sync_fleet_json(&state);
             Ok(Json(serde_json::json!({ "ok": true, "name": new_name })))
         } else {
@@ -304,7 +309,129 @@ async fn hive_add_task(
     }
 
     let ok = state.hive.lock().add_task(task)?;
+    if ok {
+        emit_tasks_changed(&state);
+    }
     Ok(Json(serde_json::json!({ "ok": ok })))
+}
+
+pub(crate) fn emit_tasks_changed(state: &AppState) {
+    state.emit("hive:tasksChanged", serde_json::Value::Null);
+}
+
+pub(crate) fn resolve_task_question(
+    state: &AppState,
+    id: &str,
+    selector: QaSelector<'_>,
+    resolution: QaResolution<'_>,
+    resolved_by: &str,
+) -> Result<(AnsweredQaOutcome, bool), AnswerQaError> {
+    let action = match resolution {
+        QaResolution::Answer { .. } => "answer",
+        QaResolution::Dismiss { .. } => "dismiss",
+    };
+    state.sync_hive_home();
+    let outcome =
+        state
+            .hive
+            .lock()
+            .resolve_human_qa(id, selector, resolution, resolved_by, now_ms())?;
+    let agent_id = outcome.answered_entry.get("from").and_then(Value::as_str)
+        .or(outcome.assignee.as_deref()).unwrap_or("");
+    tracing::info!(
+        event = "task_question_resolved",
+        task_id = %outcome.task_id,
+        %agent_id,
+        action,
+        remaining = outcome.now_open_qa,
+        "Office question resolved",
+    );
+    let resumed = if outcome.now_open_qa == 0 {
+        notify_human_qa_resolved(
+            state,
+            &outcome.task_id,
+            Some(&outcome.answered_entry),
+            outcome.assignee.as_deref(),
+        )
+    } else {
+        state.fleet_sync.notify_dirty(state, true);
+        false
+    };
+    emit_tasks_changed(state);
+    Ok((outcome, resumed))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ResolveQuestionReq {
+    question: String,
+    asked_at: Option<String>,
+    #[serde(default)]
+    nth: usize,
+    resolution: QuestionAction,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+enum QuestionAction {
+    Answer {
+        text: String,
+        #[serde(default)]
+        chosen: Vec<usize>,
+    },
+    Dismiss {
+        reason: Option<String>,
+    },
+}
+
+async fn hive_resolve_question(
+    Path(id): Path<String>,
+    State(state): State<AppState>,
+    Json(req): Json<ResolveQuestionReq>,
+) -> Result<Json<Value>, crate::error::ApiError> {
+    use crate::error::ApiError;
+    tokio::task::spawn_blocking(move || {
+        let resolution = match &req.resolution {
+            QuestionAction::Answer { text, chosen }
+                if !text.trim().is_empty() && chosen.len() <= 64 =>
+            {
+                QaResolution::Answer {
+                    text: text.trim(),
+                    chosen,
+                }
+            }
+            QuestionAction::Dismiss { reason } => QaResolution::Dismiss {
+                reason: reason
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty()),
+            },
+            QuestionAction::Answer { .. } => {
+                return Err(ApiError::bad_request(
+                    "invalid_answer",
+                    "Provide an answer to the question.",
+                ));
+            }
+        };
+        let selector = QaSelector::Matching {
+            question: &req.question,
+            asked_at: req.asked_at.as_deref(),
+            nth: req.nth,
+        };
+        match resolve_task_question(&state, &id, selector, resolution, "human") {
+            Ok((outcome, resumed)) => Ok(Json(serde_json::json!({
+                "ok": true,
+                "remaining": outcome.now_open_qa,
+                "resumed": resumed,
+            }))),
+            Err(AnswerQaError::TaskNotFound | AnswerQaError::NoMatchingOpenQuestion) => {
+                Ok(Json(serde_json::json!({ "ok": false, "error": "gone" })))
+            }
+            Err(AnswerQaError::Storage(err)) => Err(ApiError::internal("task_storage_error", err)),
+        }
+    })
+    .await
+    .map_err(|err| ApiError::internal("resolve_question_failed", err.to_string()))?
 }
 
 fn format_answered_qa_summary(entry: &Value) -> Option<String> {
@@ -355,7 +482,7 @@ fn format_answered_qa_summary(entry: &Value) -> Option<String> {
             lines.push(format!("Dismissed at {ts}."));
         }
     }
-    lines.push("The answer is also recorded in the card's humanQA. Act on it and continue the work.".to_string());
+    lines.push("The answer is also recorded in the card's humanQA.".to_string());
     Some(lines.join("\n"))
 }
 
@@ -364,7 +491,7 @@ pub(crate) fn notify_human_qa_resolved(
     id: &str,
     answered_entry: Option<&Value>,
     raw_assignee: Option<&str>,
-) {
+) -> bool {
     let is_routable = |who: &str| {
         let trimmed = who.trim();
         !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("human")
@@ -388,21 +515,32 @@ pub(crate) fn notify_human_qa_resolved(
     {
         recover_targets.push(who.clone());
     }
-    if !recover_targets.is_empty() {
+    let can_wake = {
+        let ledger = state.hive.lock().tasks();
+        let tasks = ledger.get("tasks").and_then(Value::as_array);
+        let mut eligible = Vec::new();
         let mut sup = state.supervisor.lock();
         let ts = now_ms();
-        for who in &recover_targets {
-            sup.recover_agent(who, &format!("humanQA resolved on `{id}`"), ts);
+        for who in recover_targets {
+            let still_waiting = tasks.is_some_and(|tasks| {
+                tasks.iter().any(|task| md_hive::dag::has_pending_question(task, &who))
+            });
+            if !still_waiting && sup.task_question_may_wake(&who) {
+                sup.clear_task_question_wait(&who, ts);
+                eligible.push(who);
+            }
         }
-    }
+        eligible
+    };
     // Prefer the agent who asked the question (fallback to assignee if routable).
     // Never wake "human" when a card is assigned to "human".
+    let mut resumed = false;
     if let Some(target) = asker.or(assignee) {
         let answer_detail = answered_entry
             .and_then(format_answered_qa_summary)
             .unwrap_or_else(|| {
                 format!(
-                    "Your humanQA question on task `{id}` was answered/resolved. You can continue work."
+                    "Your humanQA question on task `{id}` was resolved."
                 )
             });
         let _ = state.hive.lock().send_message(
@@ -414,15 +552,19 @@ pub(crate) fn notify_human_qa_resolved(
             }),
             "human",
         );
-        deliver_or_enqueue_inner(
-            state,
-            &target,
-            format!("[HIVE humanQA answered on {id}] Read tasks.json and resume work."),
-            None,
-            true,
-        );
+        if can_wake.contains(&target) {
+            deliver_or_enqueue_inner(
+                state,
+                &target,
+                format!("[HIVE humanQA answered on {id}] Read tasks.json and resume work."),
+                None,
+                true,
+            );
+            resumed = true;
+        }
     }
     state.fleet_sync.notify_dirty(state, true);
+    resumed
 }
 
 pub(crate) async fn hive_patch_task(
@@ -515,6 +657,7 @@ fn hive_patch_task_sync(
     let ok = state.hive.lock().patch_task(&id, patch)?;
 
     if ok {
+        emit_tasks_changed(&state);
         let qa_entries = merged_candidate
             .get("humanQA")
             .and_then(Value::as_array);
@@ -565,7 +708,10 @@ fn hive_patch_task_sync(
                 state.fleet_sync.notify_dirty(&state, true);
                 crate::blockers::dispatch_ask_me_webhook(&state);
             }
-        } else if now_open_qa < prev_open_qa {
+        } else if patch.contains_key("humanQA")
+            && md_hive::dag::task_accepts_human_qa(&merged_candidate)
+            && now_open_qa < prev_open_qa
+        {
             let answered_entry = qa_entries.and_then(|arr| {
                 arr.iter()
                     .enumerate()
@@ -602,6 +748,9 @@ async fn hive_delete_task(
             .lock()
             .delete_task(&id)
             .map_err(|_| StatusCode::CONFLICT)?;
+        if ok {
+            emit_tasks_changed(&state);
+        }
         Ok(Json(serde_json::json!({ "ok": ok })))
     })
     .await
@@ -1085,6 +1234,7 @@ pub fn hive_router() -> Router<AppState> {
             "/api/v1/hive/tasks/{id}",
             patch(hive_patch_task).delete(hive_delete_task),
         )
+        .route("/api/v1/hive/tasks/{id}/resolve-question", post(hive_resolve_question))
         .route("/api/v1/hive/log", get(hive_log))
         .route("/api/v1/hive/send", post(hive_send))
         .route("/api/v1/hive/inbox/{id}", get(hive_inbox))

@@ -1,6 +1,7 @@
 import { scrubWakeSpamQueues } from './src/queue-guard.js';
 import { createWsClient } from './src/ws-client.js';
 import { createStartupSnapshots } from './src/startup-snapshot.js';
+import { createOfficeSnapshot } from './src/office-snapshot.js';
 import { createNotificationController } from './src/notifications.js';
 import { arrayBufferToBase64, triggerDownload, pickLocalFiles, uploadRawBytes as uploadRawBytesWithReq } from './src/file-dialog.js';
 import { openFolderPicker } from './src/folder-picker.js';
@@ -19,15 +20,15 @@ scrubWakeSpamQueues();
       resyncTimer = null;
       startupSnapshots.invalidate('roster');
       startupSnapshots.invalidate('config');
+      ptySnapshot.invalidate();
+      workerSnapshot.invalidate();
+      registrySnapshot.invalidate();
       void Promise.allSettled([
         req('/api/v1/roster', { cache: 'no-store' }).then((r) => {
           if (r) {
             recordAgentSnapshot(r);
             wsClient.emitLocal('roster:updated', r);
           }
-        }),
-        req('/api/v1/hive/tasks', { cache: 'no-store' }).then((t) => {
-          if (t) wsClient.emitLocal('hive:tasks', t);
         }),
         req('/api/v1/queues', { cache: 'no-store' }).then((q) => {
           if (q?.ok && q.queues) {
@@ -37,6 +38,7 @@ scrubWakeSpamQueues();
           }
         }),
       ]);
+      wsClient.emitLocal('hive:tasksChanged', null);
     }, 200);
   };
 
@@ -48,6 +50,19 @@ scrubWakeSpamQueues();
         refreshNotificationSetting(payload);
       }
       if (channel === 'roster:updated') startupSnapshots.invalidate('roster');
+      if (channel === 'pty:spawned' || channel === 'hive:agentSlept' || channel.startsWith('pty:exit:')) {
+        ptySnapshot.invalidate();
+        registrySnapshot.invalidate();
+      }
+      if (channel === 'config:changed' || channel === 'hive:agentSlept'
+        || channel === 'hive:agentSpawned' || channel === 'hive:agentArchived' || channel === 'hive:agentExited') {
+        workerSnapshot.invalidate();
+        registrySnapshot.invalidate();
+      }
+      if (channel === 'hive:agentSpawned') ptySnapshot.invalidate();
+      if (channel === 'roster:updated' || channel === 'hive:registryChanged' || channel === 'hive:agentHold') {
+        registrySnapshot.invalidate();
+      }
       if (channel === 'backup:pausing' && Array.isArray(payload?.ptys)) {
         for (const p of payload.ptys) {
           const aid = String(p || '').replace(/^pty-/, '');
@@ -95,9 +110,7 @@ scrubWakeSpamQueues();
 
   const GET_COALESCE_TTL_MS = {
     '/api/v1/integrity/issues': 2500,
-    '/api/v1/workers': 800,
-    '/api/v1/hive/registry': 800,
-    '/api/v1/pty/list': 800,
+    '/api/v1/hive/tasks': 2500,
     '/api/v1/queues': 400,
   };
   const inflightGets = new Map();
@@ -181,16 +194,46 @@ scrubWakeSpamQueues();
       if (!res.ok) return null;
       const ct = res.headers.get('content-type') || '';
       const data = ct.includes('application/json') ? await res.json() : await res.text();
-      if (ttlMs > 0) recentGets.set(url, { at: Date.now(), value: data });
+      if (ttlMs > 0 && inflightGets.get(url) === promise) {
+        recentGets.set(url, { at: Date.now(), value: data });
+      }
       return data;
     })();
     if (ttlMs > 0) {
       inflightGets.set(url, promise);
-      promise.finally(() => {
+      const clear = () => {
         if (inflightGets.get(url) === promise) inflightGets.delete(url);
-      });
+      };
+      void promise.then(clear, clear);
     }
     return promise;
+  }
+
+  function invalidateGet(url) {
+    recentGets.delete(url);
+    inflightGets.delete(url);
+  }
+
+  const ptySnapshot = createOfficeSnapshot(async () => {
+    const value = await req('/api/v1/pty/list');
+    if (!Array.isArray(value)) throw new Error('PTY list unavailable');
+    return value;
+  }, { maxAge: 12000 });
+  const workerSnapshot = createOfficeSnapshot(async () => {
+    const value = await req('/api/v1/workers');
+    if (!Array.isArray(value?.live)) throw new Error('Worker list unavailable');
+    return value;
+  }, { maxAge: 20000 });
+  const registrySnapshot = createOfficeSnapshot(async () => {
+    const value = await req('/api/v1/hive/registry');
+    if (!value?.agents) throw new Error('Agent registry unavailable');
+    return value;
+  }, { maxAge: 15000 });
+
+  async function writeTask(url, method, body) {
+    const result = await req(url, { method, body: JSON.stringify(body) });
+    if (result?.ok) invalidateGet('/api/v1/hive/tasks');
+    return result || { ok: false, error: 'request failed' };
   }
 
   function webhookForUi(hook) {
@@ -616,6 +659,7 @@ scrubWakeSpamQueues();
         emitLocal(`pty:cliMissing:${opts.id}`, missing);
         return { ...res, error: `The app server could not find ${opts.command}. Install it on the server or choose an installed engine, then try again. For Docker, the CLI must be available inside the app container.` };
       }
+      if (res?.ok) ptySnapshot.invalidate();
       if (res?.ok && res.seedPrompt && typeof opts?.id === 'string') {
         serverSeededPtys.add(opts.id);
       }
@@ -628,8 +672,12 @@ scrubWakeSpamQueues();
     writePty: (id, data) => req('/api/v1/pty/write', { method: 'POST', body: JSON.stringify({ id, data }) }).then((r) => r || { ok: false }),
     resizePty: (id, cols, rows) => req('/api/v1/pty/resize', { method: 'POST', body: JSON.stringify({ id, cols, rows }) }).then((r) => r || { ok: false }),
     redrawPty: (id) => req('/api/v1/pty/redraw', { method: 'POST', body: JSON.stringify({ id }) }).then((r) => r || { ok: false }),
-    killPty: (id) => req('/api/v1/pty/kill', { method: 'POST', body: JSON.stringify({ id }) }).then((r) => r || { ok: false, error: 'kill failed' }),
-    listPtys: () => req('/api/v1/pty/list').then((r) => (Array.isArray(r) ? r : [])),
+    killPty: async (id) => {
+      const result = await req('/api/v1/pty/kill', { method: 'POST', body: JSON.stringify({ id }) });
+      if (result?.ok) ptySnapshot.invalidate();
+      return result || { ok: false, error: 'kill failed' };
+    },
+    listPtys: ({ maxAgeMs } = {}) => ptySnapshot.get(maxAgeMs),
     submitToPty: (payload) => {
       if (
         payload
@@ -682,16 +730,22 @@ scrubWakeSpamQueues();
     codexAllowWaitingFolder: (folder) => baseApi.codexAllowFolder(folder),
 
     // Hive & Controls
-    hiveRegistry: () => req('/api/v1/hive/registry'),
-    hiveTasks: ({ fresh = false } = {}) => fresh
-      ? req('/api/v1/hive/tasks', { cache: 'no-store' })
-      : req('/api/v1/hive/tasks').then((r) => (r && Array.isArray(r.tasks) ? r : { tasks: Array.isArray(r) ? r : [] })),
+    hiveRegistry: () => registrySnapshot.get(),
+    watchHiveRegistry: (notify) => registrySnapshot.watch(notify),
+    hiveTasks: async ({ fresh = false } = {}) => {
+      const result = await req('/api/v1/hive/tasks', fresh ? { cache: 'no-store' } : {});
+      return Array.isArray(result) ? { tasks: result } : result;
+    },
+    onHiveTasksChanged: (fn) => addListener('hive:tasksChanged', () => {
+      invalidateGet('/api/v1/hive/tasks');
+      fn();
+    }),
     hiveTasksArchive: ({ fresh = false } = {}) => fresh
       ? req('/api/v1/hive/tasks/archive', { cache: 'no-store' })
       : req('/api/v1/hive/tasks/archive').then((r) => (r && Array.isArray(r.tasks) ? r : { tasks: Array.isArray(r) ? r : [] })),
-    hiveAddTask: (task) => req('/api/v1/hive/tasks', { method: 'POST', body: JSON.stringify(task) }).then((r) => r || { ok: false, error: 'request failed' }),
-    hivePatchTask: (id, patch) => req(`/api/v1/hive/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }).then((r) => r || { ok: false, error: 'request failed' }),
-    hiveDeleteTask: (id) => req(`/api/v1/hive/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' }).then((r) => r || { ok: false, error: 'request failed' }),
+    hiveAddTask: (task) => writeTask('/api/v1/hive/tasks', 'POST', task),
+    hivePatchTask: (id, patch) => writeTask(`/api/v1/hive/tasks/${encodeURIComponent(id)}`, 'PATCH', patch),
+    hiveDeleteTask: (id) => writeTask(`/api/v1/hive/tasks/${encodeURIComponent(id)}`, 'DELETE'),
     hiveBoard: () => req('/api/v1/hive/board').then((r) => (typeof r === 'string' ? r : (r?.board ?? ''))),
     hiveLog: (limit) => req(`/api/v1/hive/log${limit ? `?n=${limit}` : ''}`).then((r) => (Array.isArray(r) ? r : [])),
     hiveSend: (msg, from = 'human') => req('/api/v1/hive/send', { method: 'POST', body: JSON.stringify({ msg, from }) }).then((r) => r || { ok: false, error: 'request failed' }),
@@ -955,23 +1009,23 @@ scrubWakeSpamQueues();
     antigravitySignInSubmit: (id, code) => req('/api/v1/sign-in/antigravity/' + encodeURIComponent(id), { method: 'POST', body: JSON.stringify({ code }) }),
     antigravitySignInCancel: (id) => req('/api/v1/sign-in/antigravity/' + encodeURIComponent(id), { method: 'DELETE' }),
     hiveAnswerQuestion: async (taskId, ref, change) => {
-      const ledger = await baseApi.hiveTasks();
-      const tasks = Array.isArray(ledger?.tasks) ? ledger.tasks : [];
-      const task = tasks.find((t) => t.id === taskId || t.alias === taskId);
-      if (!task) return { ok: false, error: 'gone' };
-      const qa = Array.isArray(task.humanQA) ? task.humanQA.map((e) => ({ ...e })) : [];
-      const idx = qa.findIndex((e) => e && e.q === ref?.q && !e.a && !e.dismissedAt && (!ref?.askedAt || e.askedAt === ref.askedAt));
-      if (idx < 0) return { ok: false, error: 'gone' };
-      qa[idx] = { ...qa[idx], ...change };
-      return baseApi.hivePatchTask(task.id, { humanQA: qa });
+      const resolution = typeof change?.a === 'string'
+        ? { action: 'answer', text: change.a, chosen: change.chosen || [] }
+        : { action: 'dismiss', reason: change?.dismissReason };
+      if (resolution.action === 'dismiss' && !change?.dismissedAt) {
+        return { ok: false, error: 'invalid resolution' };
+      }
+      return writeTask(`/api/v1/hive/tasks/${encodeURIComponent(taskId)}/resolve-question`, 'POST', {
+        question: ref.q, askedAt: ref.askedAt, nth: ref.nth, resolution,
+      });
     },
     hiveAnswerQuestions: async (items) => {
-      const results = [];
-      for (const it of (Array.isArray(items) ? items : [])) {
-        const r = await baseApi.hiveAnswerQuestion(it.taskId, it.ref, it.change);
-        results.push({ taskId: it.taskId, ...r });
+      const results = new Map();
+      for (const item of items ?? []) {
+        const result = await baseApi.hiveAnswerQuestion(item.taskId, item.ref, item.change).catch(() => null);
+        results.set(item.taskId, results.get(item.taskId) !== false && !!result?.ok);
       }
-      return results;
+      return { ok: true, applied: [...results].filter(([, ok]) => ok).map(([taskId]) => taskId) };
     },
     kgStatus: () => req('/api/v1/kg/status'),
     kgList: () => req('/api/v1/kg/list'),
@@ -1228,7 +1282,8 @@ scrubWakeSpamQueues();
       return usageLimitsRequest;
     },
     tokenLimitsView: (agentIds) => req('/api/v1/token-limits/view', { method: 'POST', body: JSON.stringify({ agentIds: Array.isArray(agentIds) ? agentIds : [] }) }).then((r) => r || { office: { limit: null, period: 'day', used: 0, resetsAt: Date.now() }, agents: {} }),
-    listWorkers: () => req('/api/v1/workers').then((r) => (r && Array.isArray(r.live) ? r : { live: [], preserved: [], maxWorkers: 4 })),
+    listWorkers: () => workerSnapshot.get(),
+    watchWorkers: (notify) => workerSnapshot.watch(notify),
     workersHistory: () => req('/api/v1/workers/history').then((r) => (
       Array.isArray(r) ? r.map((row, idx) => ({
         id: row.id || `${row.workerId || 'worker'}-${row.endedAt || idx}`,
@@ -1251,7 +1306,11 @@ scrubWakeSpamQueues();
         ...row,
       })) : []
     )),
-    stopWorker: (workerId) => req(`/api/v1/workers/${encodeURIComponent(workerId)}/stop`, { method: 'POST', body: '{}' }).then((r) => r || { ok: false }),
+    stopWorker: async (workerId) => {
+      const result = await req(`/api/v1/workers/${encodeURIComponent(workerId)}/stop`, { method: 'POST', body: '{}' });
+      if (result?.ok) workerSnapshot.invalidate();
+      return result || { ok: false };
+    },
     listMissions: () => req('/api/v1/missions').then((r) => (Array.isArray(r) ? r : [])),
     saveMissions: (missions) => req('/api/v1/missions', { method: 'POST', body: JSON.stringify(Array.isArray(missions) ? missions : []) }).then((r) => r || { ok: false }),
     listWebhooks: () => req('/api/v1/webhooks/endpoints').then((r) => (Array.isArray(r) ? r.map(webhookForUi) : [])),

@@ -115,11 +115,10 @@ pub(crate) fn spawn_structured_turn(
                 let mut reader = BufReader::new(err_stream).lines();
                 while let Ok(Some(line)) = reader.next_line().await {
                     if let Some(qa) = md_providers::parse_opencode_quota_error_line(&line) {
-                        st_err.supervisor.lock().note_quota_exhausted(
+                        st_err.note_provider_quota_pause(
                             &wid_err,
                             "Free usage limit reached",
                             (!qa.reset_at.is_empty()).then_some(qa.reset_at.as_str()),
-                            now_ms(),
                         );
                         crate::routes_diagnostics::emit_flow_health(&st_err);
                     }
@@ -198,11 +197,10 @@ pub(crate) fn spawn_structured_turn(
                         ref reset_at,
                     } => {
                         quota_hit = Some(message.clone());
-                        state.supervisor.lock().note_quota_exhausted(
+                        state.note_provider_quota_pause(
                             &worker_id,
                             message,
                             reset_at.as_deref(),
-                            now_ms(),
                         );
                     }
                     StructuredStreamEvent::Unknown => {}

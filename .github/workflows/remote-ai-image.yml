@@ -55,7 +55,8 @@ jobs:
         working-directory: munder-difflin-rs/web
         run: |
           npx playwright install --with-deps --only-shell chromium
-          OFFICE_SMOKE_URL="http://127.0.0.1:$MD_HOST_PORT" npm run smoke
+          OFFICE_SMOKE_URL="http://127.0.0.1:$MD_HOST_PORT" \
+            OFFICE_SMOKE_WORKSPACE=/home/office/workspace npm run smoke
       - name: Upload managed browser screenshot
         uses: actions/upload-artifact@v4
         with:

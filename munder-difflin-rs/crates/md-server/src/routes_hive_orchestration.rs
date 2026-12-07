@@ -181,6 +181,7 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
 
     let deps = md_hive::dag::extract_string_list(&candidate, &["dependsOn", "blockedBy"]);
     if md_hive::dag::has_dependency_cycle(&task_id, &deps, &all_tasks) {
+        tracing::warn!(event = "task_dispatch", %task_id, agent_id = %to, outcome = "blocked", reason = "dag_cycle", "Office task dispatch blocked");
         return Err(ApiError::unprocessable(
             "dag_cycle",
             format!("Circular dependency detected involving task `{task_id}`."),
@@ -207,17 +208,20 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
                 deferred_reason = Some(reason);
             }
             md_hive::dag::DispatchPreflight::Blocked { reason } => {
+                tracing::warn!(event = "task_dispatch", %task_id, agent_id = %to, outcome = "blocked", %reason, "Office task dispatch blocked");
                 return Err(ApiError::conflict("preflight_blocked", reason));
             }
         }
     }
 
     if existing.is_some() {
-        let patch = candidate.as_object().cloned().unwrap_or_default();
+        let mut patch = candidate.as_object().cloned().unwrap_or_default();
+        patch.remove("humanQA");
         state.hive.lock().patch_task(&task_id, &patch)?;
     } else {
         state.hive.lock().add_task(candidate.clone())?;
     }
+    crate::routes_hive::emit_tasks_changed(state);
 
     if deferred_reason.is_none() {
         let mut msg_body = if req.body.trim().is_empty() {
@@ -237,7 +241,7 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         msg_body.push_str(&format!(
             "\nWhen finished, run `md-hive complete --task {task_id} --summary \"...\"`."
         ));
-        let _ = send_hive_message(
+        let routed = send_hive_message(
             state,
             json!({
                 "to": to,
@@ -247,7 +251,10 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
                 "body": msg_body,
             }),
             caller,
-        );
+        ).is_ok();
+        tracing::info!(event = "task_dispatch", %task_id, agent_id = %to, outcome = if routed { "routed" } else { "route_failed" }, "Office task dispatch");
+    } else if let Some(reason) = &deferred_reason {
+        tracing::info!(event = "task_dispatch", %task_id, agent_id = %to, outcome = "deferred", %reason, "Office task dispatch deferred");
     }
 
     state.fleet_sync.notify_dirty(state, true);
@@ -298,31 +305,6 @@ fn ask_sync(state: &AppState, caller: &str, req: AskReq) -> Result<Json<Value>, 
         ));
     }
     state.sync_hive_home();
-    let tasks = state
-        .hive
-        .lock()
-        .tasks()
-        .get("tasks")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let Some(existing) = tasks
-        .iter()
-        .find(|t| t.get("id").and_then(Value::as_str) == Some(task_id.as_str()))
-    else {
-        return Err(ApiError {
-            status: StatusCode::NOT_FOUND,
-            code: "task_not_found",
-            message: format!("Task `{task_id}` not found."),
-            detail: None,
-        });
-    };
-
-    let mut qa = existing
-        .get("humanQA")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
     let mut entry = Map::new();
     entry.insert("q".to_string(), Value::String(question.clone()));
     entry.insert(
@@ -348,17 +330,48 @@ fn ask_sync(state: &AppState, caller: &str, req: AskReq) -> Result<Json<Value>, 
             entry.insert("options".to_string(), Value::Array(opts));
         }
     }
-    qa.push(Value::Object(entry));
-
-    let mut patch = Map::new();
-    patch.insert("status".to_string(), Value::String("blocked".to_string()));
-    patch.insert("humanQA".to_string(), Value::Array(qa));
-    state.hive.lock().patch_task(&task_id, &patch)?;
+    {
+        let mut hive = state.hive.lock();
+        let ledger = hive.tasks();
+        let existing = ledger
+            .get("tasks")
+            .and_then(Value::as_array)
+            .and_then(|tasks| {
+                tasks
+                    .iter()
+                    .find(|task| task.get("id").and_then(Value::as_str) == Some(task_id.as_str()))
+            })
+            .ok_or_else(|| ApiError {
+                status: StatusCode::NOT_FOUND,
+                code: "task_not_found",
+                message: format!("Task `{task_id}` not found."),
+                detail: None,
+            })?;
+        if !md_hive::dag::task_accepts_human_qa(existing) {
+            return Err(ApiError::conflict(
+                "task_closed",
+                format!("Task `{task_id}` is closed."),
+            ));
+        }
+        let mut qa = existing
+            .get("humanQA")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        qa.push(Value::Object(entry));
+        let patch = Map::from_iter([
+            ("status".into(), Value::String("blocked".into())),
+            ("humanQA".into(), Value::Array(qa)),
+        ]);
+        hive.patch_task(&task_id, &patch)?;
+    }
 
     state
         .supervisor
         .lock()
         .note_waiting_human(caller, &question, now_ms());
+    crate::routes_hive::emit_tasks_changed(state);
+    tracing::info!(event = "task_waiting_human", %task_id, agent_id = caller, reason = "open_question", "Office task waiting for an answer");
     state.fleet_sync.notify_dirty(state, true);
     crate::blockers::dispatch_ask_me_webhook(state);
 
@@ -548,6 +561,8 @@ fn complete_sync(state: &AppState, caller: &str, req: CompleteReq) -> Result<Jso
         );
     }
 
+    crate::routes_hive::emit_tasks_changed(state);
+    tracing::info!(event = "task_completed", %task_id, agent_id = caller, "Office task completed");
     state.fleet_sync.notify_dirty(state, true);
     Ok(Json(json!({
         "ok": true,

@@ -118054,7 +118054,7 @@ function crossUserBrief() {
     ASK_THE_HUMAN
   ].join("\n");
 }
-function ShareFileButton({ style: style2, onShared } = {}) {
+function ShareFileButton({ style: style2, onShared, flat = false } = {}) {
   const { t: t2 } = useTranslation();
   const inputRef = reactExports.useRef(null);
   const [pending2, setPending] = reactExports.useState(null);
@@ -118133,6 +118133,45 @@ function ShareFileButton({ style: style2, onShared } = {}) {
       () => setError(api2?.isWeb ? "Clipboard unavailable. Select the link and password to copy them." : "noServer")
     );
   };
+  if (flat) {
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 12, ...style2 }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...head, marginBottom: 0 }, children: t2("team.fileShare.active") }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", onClick: () => inputRef.current?.click(), disabled: busy, style: { ...btn$1, display: "inline-flex", alignItems: "center", gap: 6, opacity: busy ? 0.5 : 1 }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "clip", size: 13 }),
+          busy ? t2("team.fileShare.publishing") : t2("team.fileShare.choose")
+        ] })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("input", { ref: inputRef, type: "file", onChange: onPick, style: { display: "none" } }),
+      error && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", style: {
+        padding: "8px 10px",
+        borderRadius: 0,
+        boxShadow: "inset 0 0 0 1px var(--cth-status-blocked)",
+        background: "var(--cth-status-blocked-tint)",
+        color: "var(--cth-status-blocked)",
+        fontSize: 12,
+        lineHeight: 1.45
+      }, children: t2(`team.fileShare.error.${error}`, { defaultValue: error }) }),
+      shares.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...row$1, fontSize: 12, color: "var(--cth-ink-500)" }, children: t2("team.fileShare.empty") }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, fontSize: 12, color: "var(--cth-ink-500)" }, children: api2?.isWeb ? "Recipients need access to this office and the share password. Copy the password before leaving this page." : t2("team.fileShare.warning") }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { style: { margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6 }, children: shares.map((share) => /* @__PURE__ */ jsxRuntimeExports.jsx(ShareRow, { share, onCopy: copy2, onRevoke: revoke, flat: true }, share.id)) })
+      ] }),
+      pending2 && /* @__PURE__ */ jsxRuntimeExports.jsx(
+        ConfirmDialog,
+        {
+          danger: true,
+          title: t2("team.fileShare.confirmTitle"),
+          body: api2?.isWeb ? `Create a password-protected link for ${pending2.name} (${describeBytes(pending2.size)}) for 24 hours?` : t2("team.fileShare.confirmBody", {
+            name: pending2.name,
+            size: describeBytes(pending2.size)
+          }),
+          confirmLabel: t2("team.fileShare.confirmAction"),
+          onConfirm: publish2,
+          onClose: () => setPending(null)
+        }
+      )
+    ] });
+  }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     Panel,
     {
@@ -118176,9 +118215,13 @@ function ShareFileButton({ style: style2, onShared } = {}) {
     }
   );
 }
-function ShareRow({ share, onCopy, onRevoke }) {
+function ShareRow({ share, onCopy, onRevoke, flat = false }) {
   const { t: t2 } = useTranslation();
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { style: {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { style: flat ? {
+    ...row$1,
+    gap: 8,
+    minWidth: 0
+  } : {
     display: "flex",
     flexDirection: "column",
     gap: 8,
@@ -130741,7 +130784,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
           ] })
         ] }),
         activeSection === "OpenCode" && /* @__PURE__ */ jsxRuntimeExports.jsx(OpenCodeSettingsSection, { chrome: chrome2 }),
-        activeSection === "File sharing" && window.cth?.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsx(ShareFileButton, {}),
+        activeSection === "File sharing" && window.cth?.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsx(ShareFileButton, { flat: true }),
         activeSection === "Project Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(ProjectManagementSection, { chrome: chrome2, onOpen: openManagedProject }),
         activeSection === "Backup Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(BackupManagementSection, { chrome: chrome2 }),
         activeSection === "Integrations" && /* @__PURE__ */ jsxRuntimeExports.jsx(IntegrationsScreen, { config: config2, framed: "settings" }),

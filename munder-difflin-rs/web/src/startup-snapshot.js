@@ -1,15 +1,39 @@
 // Share the initial server snapshot, then coalesce overlapping GETs until they complete.
 export function createStartupSnapshots(seed, fetchSnapshot, now = Date.now) {
   const startupUntil = now() + 3000;
+  const isAsyncSeed = seed && typeof seed.then === 'function';
+  let seedPromise = isAsyncSeed ? seed.catch(() => null) : null;
   const entries = new Map();
   for (const key of ['info', 'config', 'roster']) {
-    entries.set(key, { value: seed?.[key], revision: 0, pending: null });
+    entries.set(key, { value: isAsyncSeed ? undefined : seed?.[key], revision: 0, pending: null });
+  }
+  if (seedPromise) {
+    seedPromise.then((resolved) => {
+      if (resolved && typeof resolved === 'object') {
+        for (const key of ['info', 'config', 'roster']) {
+          const entry = entries.get(key);
+          if (entry.revision === 0 && entry.value === undefined && resolved[key] !== undefined) {
+            entry.value = resolved[key];
+          }
+        }
+      }
+      seedPromise = null;
+    });
   }
 
   function get(key) {
     const entry = entries.get(key);
     if (entry.revision === 0 && entry.value !== undefined && now() < startupUntil) {
       return Promise.resolve(entry.value);
+    }
+    if (entry.revision === 0 && seedPromise) {
+      return seedPromise.then((resolved) => {
+        if (entry.revision === 0 && resolved && resolved[key] !== undefined) {
+          entry.value = resolved[key];
+          return resolved[key];
+        }
+        return get(key);
+      });
     }
     if (entry.pending) return entry.pending;
     const revision = entry.revision;

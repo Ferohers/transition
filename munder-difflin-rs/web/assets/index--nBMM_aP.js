@@ -52258,21 +52258,7 @@ const captureStackTrace = "captureStackTrace" in Error ? Error.captureStackTrace
 function isObject$1(data) {
   return typeof data === "object" && data !== null && !Array.isArray(data);
 }
-const allowsEval = /* @__PURE__ */ cached(() => {
-  if (globalConfig.jitless) {
-    return false;
-  }
-  if (typeof navigator !== "undefined" && navigator?.userAgent?.includes("Cloudflare")) {
-    return false;
-  }
-  try {
-    const F2 = Function;
-    new F2("");
-    return true;
-  } catch (_2) {
-    return false;
-  }
-});
+const allowsEval = /* @__PURE__ */ cached(() => false);
 function isPlainObject$1(o) {
   if (isObject$1(o) === false)
     return false;
@@ -83729,6 +83715,18 @@ class GeminiLiveSession {
       };
     });
     this.inCtx = new AudioCtx();
+    if (this.inCtx.state === "suspended" || this.outCtx?.state === "suspended") {
+      const unlockAudio = () => {
+        try { if (this.inCtx?.state === "suspended") void this.inCtx.resume(); } catch {}
+        try { if (this.outCtx?.state === "suspended") void this.outCtx.resume(); } catch {}
+        window.removeEventListener("pointerdown", unlockAudio, true);
+        window.removeEventListener("keydown", unlockAudio, true);
+        this._unlockAudio = null;
+      };
+      this._unlockAudio = unlockAudio;
+      window.addEventListener("pointerdown", unlockAudio, true);
+      window.addEventListener("keydown", unlockAudio, true);
+    }
     const source = this.inCtx.createMediaStreamSource(this.mediaStream);
     const sendPcmChunk = (pcm) => {
       if (this.muted || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
@@ -83770,6 +83768,11 @@ class GeminiLiveSession {
     }
   }
   close() {
+    if (this._unlockAudio) {
+      window.removeEventListener("pointerdown", this._unlockAudio, true);
+      window.removeEventListener("keydown", this._unlockAudio, true);
+      this._unlockAudio = null;
+    }
     this.stopPlayback();
     try { this.processor?.disconnect(); } catch {}
     this.processor = null;
@@ -83999,6 +84002,8 @@ const VOICE_MODE_INFO = {
   speak: { label: "Announce only", toast: "Voice: Announce only — mic off, agent announces updates", next: "voice off" }
 };
 const VOICE_LAST_MODE_KEY = "cth.voiceLastMode";
+const VOICE_ACTIVE_MODE_KEY = "cth.voiceActiveMode";
+let voiceAutoRestoreTried = false;
 function getSavedVoiceMode() {
   try {
     const saved = window.localStorage.getItem(VOICE_LAST_MODE_KEY);
@@ -84007,10 +84012,25 @@ function getSavedVoiceMode() {
   }
   return "full";
 }
+function getActiveVoiceMode() {
+  try {
+    const saved = window.localStorage.getItem(VOICE_ACTIVE_MODE_KEY);
+    if (saved === "full" || saved === "listen" || saved === "speak") return saved;
+  } catch {
+  }
+  return "off";
+}
 function saveVoiceMode(mode) {
   if (mode !== "full" && mode !== "listen" && mode !== "speak") return;
   try {
     window.localStorage.setItem(VOICE_LAST_MODE_KEY, mode);
+    window.localStorage.setItem(VOICE_ACTIVE_MODE_KEY, mode);
+  } catch {
+  }
+}
+function saveVoiceOff() {
+  try {
+    window.localStorage.setItem(VOICE_ACTIVE_MODE_KEY, "off");
   } catch {
   }
 }
@@ -84018,6 +84038,7 @@ async function cycleVoiceMode(notify) {
   const cur = state.status === "off" ? "off" : state.voiceMode || "full";
   const next = cur === "off" ? getSavedVoiceMode() : VOICE_MODE_ORDER[(VOICE_MODE_ORDER.indexOf(cur) + 1) % VOICE_MODE_ORDER.length];
   if (next === "off") {
+    saveVoiceOff();
     disconnect("user");
     notify?.(VOICE_MODE_INFO.off.toast, "ok");
     return;
@@ -84027,6 +84048,7 @@ async function cycleVoiceMode(notify) {
     notify?.(VOICE_MODE_INFO[next].toast, "ok");
     await connect(next);
     if (state.status === "off" && state.error) {
+      saveVoiceOff();
       notify?.(state.error, "bad");
     }
     return;
@@ -84055,6 +84077,14 @@ function useRealtimeMichael() {
 function ComposerVoiceButton() {
   const hasVoiceKey = useStore((s) => s.hasOpenAiKey);
   const rt = useRealtimeMichael();
+  reactExports.useEffect(() => {
+    if (!hasVoiceKey || voiceAutoRestoreTried) return;
+    voiceAutoRestoreTried = true;
+    const savedActive = getActiveVoiceMode();
+    if (savedActive !== "off" && state.status === "off" && !connecting) {
+      void connect(savedActive);
+    }
+  }, [hasVoiceKey]);
   if (!hasVoiceKey && rt.status === "off") return null;
   const mode = rt.status === "off" ? "off" : rt.voiceMode || "full";
   const busy = rt.status === "connecting";
@@ -130603,7 +130633,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
         activeSection === "Developer" && DEV_BUILD,
         activeSection === "Cloud Office" && /* @__PURE__ */ jsxRuntimeExports.jsx(CloudOfficeSizeSection, {}),
         activeSection === "Billing" && /* @__PURE__ */ jsxRuntimeExports.jsx(BillingSection, {}),
-        activeSection === "Voice" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 12 }, "data-orchestrator-voice": true, children: [
+        activeSection === "Voice" && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: (e) => e.preventDefault(), style: { display: "flex", flexDirection: "column", gap: 12 }, "data-orchestrator-voice": true, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHeadTight, children: t2("settings.voice.title") }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: panel, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: sectionHeadFlush, children: "Gemini 4 Live API key" }),
@@ -130611,6 +130641,8 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
             voiceKeyDraw === "live" && /* @__PURE__ */ jsxRuntimeExports.jsx(
               "input",
               {
+                id: "settings-gemini-voice-key",
+                name: "geminiVoiceKey",
                 type: "password",
                 autoComplete: "off",
                 "aria-label": "Gemini 4 Live API key",
@@ -130702,6 +130734,8 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
             voiceKeyDraw === "live" && /* @__PURE__ */ jsxRuntimeExports.jsx(
               "input",
               {
+                id: "settings-openai-voice-key",
+                name: "openAiVoiceKey",
                 type: "password",
                 autoComplete: "off",
                 "aria-label": t2("settings.voice.openaiKey"),

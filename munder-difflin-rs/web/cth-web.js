@@ -202,17 +202,7 @@ scrubWakeSpamQueues();
   window.addEventListener('focus', refreshVisibleProjects);
   document.addEventListener('visibilitychange', refreshVisibleProjects);
 
-  function syncGetJson(url, fallback) {
-    try {
-      const xhr = new XMLHttpRequest();
-      xhr.open('GET', url, false);
-      xhr.send(null);
-      if (xhr.status >= 200 && xhr.status < 300 && xhr.responseText) {
-        return JSON.parse(xhr.responseText);
-      }
-    } catch {}
-    return fallback;
-  }
+  // Startup snapshot is fetched asynchronously (no main-thread sync XHR).
 
   const agentNames = new Map();
   const backupPausedIds = new Set();
@@ -417,18 +407,38 @@ scrubWakeSpamQueues();
 
   const uploadRawBytes = (name, bytes, scope = 'drops') => uploadRawBytesWithReq(req, name, bytes, scope);
 
-  const initial = syncGetJson('/api/v1/startup', null) ?? {
-    info: syncGetJson('/api/v1/info', null),
-    config: syncGetJson('/api/v1/config', null),
-    roster: syncGetJson('/api/v1/roster', null),
-  };
-  const startupSnapshots = createStartupSnapshots(initial, (key) => req('/api/v1/' + key, { cache: 'no-store' }));
-  if (initial?.queues && typeof initial.queues === 'object') {
-    window.__mdServerQueues = initial.queues;
-  }
-  const bootInfo = initial.info;
-  refreshNotificationSetting(initial.config);
-  recordAgentSnapshot(initial.roster);
+  let bootInfo = null;
+  let resetEpoch = null;
+  const startupPromise = req('/api/v1/startup', { cache: 'no-store' })
+    .then(async (snap) => {
+      if (snap && typeof snap === 'object') return snap;
+      const [info, config, roster] = await Promise.all([
+        req('/api/v1/info', { cache: 'no-store' }).catch(() => null),
+        req('/api/v1/config', { cache: 'no-store' }).catch(() => null),
+        req('/api/v1/roster', { cache: 'no-store' }).catch(() => null),
+      ]);
+      return { info, config, roster };
+    })
+    .catch(() => ({ info: null, config: null, roster: null }));
+  const startupSnapshots = createStartupSnapshots(startupPromise, (key) => req('/api/v1/' + key, { cache: 'no-store' }));
+  startupPromise.then((initial) => {
+    if (!initial || typeof window === 'undefined') return;
+    if (initial.queues && typeof initial.queues === 'object') {
+      window.__mdServerQueues = initial.queues;
+      window.__mdSyncServerQueues?.(initial.queues, { resync: true });
+    }
+    bootInfo = initial.info;
+    if (typeof bootInfo?.resetEpoch === 'number' && resetEpoch === null) {
+      resetEpoch = bootInfo.resetEpoch;
+    }
+    if (window?.cth && bootInfo) {
+      if (bootInfo.platform) window.cth.platform = bootInfo.platform;
+      if (bootInfo.arch) window.cth.arch = bootInfo.arch;
+      if (bootInfo.version) window.cth.version = bootInfo.version;
+    }
+    refreshNotificationSetting(initial.config);
+    recordAgentSnapshot(initial.roster);
+  }).catch(() => {});
   wsClient.connectEventsWs();
   // On login, announce anything the office has been waiting on while nobody was here.
   req('/api/v1/diagnostics/blockers?markSeen=true', { cache: 'no-store' })
@@ -443,7 +453,6 @@ scrubWakeSpamQueues();
       }
     })
     .catch(() => {});
-  let resetEpoch = typeof bootInfo?.resetEpoch === 'number' ? bootInfo.resetEpoch : null;
   let resettingLocally = false;
 
   function clearLocalStorageAndReload() {

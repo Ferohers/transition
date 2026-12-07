@@ -83389,22 +83389,19 @@ HIVE WORDS. Agents have an id like "creed-mqp3l5wn" and a name like "Creed"; use
 }
 let state = {
   status: "off",
+  voiceMode: "off",
   error: null,
   muted: false,
+  audioMuted: false,
   model: null,
+  provider: null,
+  voice: null,
+  inputLabel: null,
   expiresAt: null,
-  deviceId: null,
   outputDeviceId: null
 };
-const listeners$5 = /* @__PURE__ */ new Set();
-let session = null;
-let stream = null;
-let audioEl = null;
-let connecting = false;
-let offCompletion = null;
-let offFloorDelta = null;
-let offBlocker = null;
-let costGuardTimer = null;
+const listeners$5 = new Set();
+let activeVoiceRun = null;
 const DEFAULT_IDLE_DISCONNECT_MS = 18e4;
 const COST_GUARD_TICK_MS = 1e4;
 function sanitizeForVoice(s) {
@@ -83412,74 +83409,47 @@ function sanitizeForVoice(s) {
 }
 function setState(patch) {
   state = { ...state, ...patch };
-  for (const l of listeners$5) l();
+  for (const listener of listeners$5) listener();
 }
-function wire(s) {
-  s.on("audio_start", () => {
-    if (state.status !== "working") setState({ status: "responding" });
+function wireVoiceRun(run) {
+  const on = (event, callback) => run.session.on(event, (value) => {
+    if (activeVoiceRun === run) callback(value);
   });
-  s.on("audio_stopped", () => {
-    if (state.status !== "working") setState({ status: "listening" });
+  on("audio_start", () => {
+    if (run.ready && !run.pendingTools) setState({ status: "responding" });
   });
-  s.on("audio_interrupted", () => {
-    if (state.status !== "working") setState({ status: "listening" });
+  const finishResponse = () => {
+    if (run.ready && !run.pendingTools) setState({ status: "listening" });
+  };
+  on("audio_stopped", finishResponse);
+  on("audio_interrupted", finishResponse);
+  on("agent_end", finishResponse);
+  on("agent_tool_start", () => {
+    run.pendingTools++;
+    syncVoiceMedia(run);
+    if (run.ready) setState({ status: "working" });
   });
-  s.on("agent_end", () => {
-    if (state.status !== "working") setState({ status: "listening" });
+  on("agent_tool_end", () => {
+    run.pendingTools = Math.max(0, run.pendingTools - 1);
+    syncVoiceMedia(run);
+    finishResponse();
   });
-  s.on("agent_tool_start", () => {
-    try {
-      s.mute(true);
-    } catch {
-    }
-    setState({ status: "working", muted: true });
-  });
-  s.on("agent_tool_end", () => {
-    const keepMuted = state.voiceMode === "speak" || state.voiceMode === "off";
-    try {
-      s.mute(keepMuted);
-    } catch {
-    }
-    setState({ status: "listening", muted: keepMuted });
-  });
-  s.on("error", (err) => {
+  on("error", (err) => {
     const e = err?.error;
-    const msg = e instanceof Error ? e.message : typeof e === "string" ? e : "realtime session error";
-    setState({ error: msg });
+    setState({ error: e instanceof Error ? e.message : typeof e === "string" ? e : "realtime session error" });
   });
-  s.on("closed", (ev) => {
-    if (session === s) {
-      disconnect(ev?.code === 1e3 ? "closed" : "error", { keepError: ev?.code !== 1e3 });
-    }
+  on("closed", (event) => {
+    const failed = event?.code !== 1e3;
+    disconnect(failed ? "error" : "closed", { keepError: failed });
   });
-  s.on("transport_event", (event) => {
-    try {
-      const ev = event;
-      if (ev.type === "response.done" && ev.response?.usage) {
-        recordRealtimeUsage(ev.response.usage, Date.now());
-      }
-    } catch {
+  on("transport_event", (event) => {
+    if (event.type === "response.done" && event.response?.usage) {
+      recordRealtimeUsage(event.response.usage, Date.now());
     }
   });
 }
-function teardownMedia() {
-  if (stream) {
-    for (const t2 of stream.getTracks()) {
-      try {
-        t2.stop();
-      } catch {
-      }
-    }
-  }
-  stream = null;
-  if (audioEl) {
-    try {
-      audioEl.pause();
-      audioEl.srcObject = null;
-    } catch {
-    }
-  }
-  audioEl = null;
+function stopVoiceTracks(stream) {
+  for (const track of stream?.getTracks() ?? []) track.stop();
 }
 function micFriendly(msg) {
   const m = msg.toLowerCase();
@@ -83489,11 +83459,9 @@ function micFriendly(msg) {
     return "no microphone found — check your input device";
   return msg;
 }
-async function setMicGate(on) {
-  try {
-    await window.cth.updateConfig({ realtimeVoiceEnabled: on });
-  } catch {
-  }
+let micGateUpdate = Promise.resolve();
+function setMicGate(on) {
+  micGateUpdate = micGateUpdate.then(() => window.cth.updateConfig({ realtimeVoiceEnabled: on })).catch(() => {});
 }
 async function applyOutputSink(el2, deviceId) {
   const sink = el2;
@@ -83544,6 +83512,11 @@ function geminiDownsampleTo16k(float32, srcRate) {
     out[i] = s < 0 ? s * 32768 : s * 32767;
   }
   return out;
+}
+const GEMINI_WORKLET_URL = new URL("../src/gemini-pcm-worklet.js", import.meta.url);
+function geminiVoiceName(value) {
+  const name = typeof value === "string" ? value.trim() : "";
+  return name.toLowerCase() === "default" ? "" : name;
 }
 class GeminiLiveSession {
   constructor({ instructions, tools, mediaStream, outputDeviceId }) {
@@ -83668,10 +83641,12 @@ class GeminiLiveSession {
   }
   async connect({ apiKey, model, wsUrl, voice }) {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    this.outCtx = new AudioCtx({ sampleRate: 24000 });
+    const output = new AudioCtx({ sampleRate: 24000 });
+    this.outCtx = output;
     this.resumeAudio();
-    if (this.outputDeviceId && typeof this.outCtx.setSinkId === "function") {
-      try { await this.outCtx.setSinkId(this.outputDeviceId); } catch {}
+    if (this.outputDeviceId && typeof output.setSinkId === "function") {
+      try { await output.setSinkId(this.outputDeviceId); } catch {}
+      if (this.outCtx !== output) return;
     }
     const url = `${wsUrl}?access_token=${encodeURIComponent(apiKey)}`;
     const functionDeclarations = this.tools.map((t) => {
@@ -83682,6 +83657,7 @@ class GeminiLiveSession {
       return decl;
     });
     const fullModel = model.startsWith("models/") ? model : `models/${model}`;
+    const voiceName = geminiVoiceName(voice);
     await new Promise((resolve, reject) => {
       const ws = new WebSocket(url);
       this.ws = ws;
@@ -83691,9 +83667,9 @@ class GeminiLiveSession {
           responseModalities: ["AUDIO"],
           thinkingConfig: { thinkingLevel: "MINIMAL" }
         };
-        if (voice && String(voice).trim() && String(voice).trim().toLowerCase() !== "default") {
+        if (voiceName) {
           generationConfig.speechConfig = {
-            voiceConfig: { prebuiltVoiceConfig: { voiceName: String(voice).trim() } }
+            voiceConfig: { prebuiltVoiceConfig: { voiceName } }
           };
         }
         ws.send(JSON.stringify({
@@ -83832,7 +83808,7 @@ class GeminiLiveSession {
       let workletOk = false;
       if (this.inCtx.audioWorklet && typeof AudioWorkletNode === "function") {
         try {
-          await this.inCtx.audioWorklet.addModule("/src/gemini-pcm-worklet.js");
+          await this.inCtx.audioWorklet.addModule(GEMINI_WORKLET_URL.href);
           if (!this.inCtx || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
           const node = new AudioWorkletNode(this.inCtx, "gemini-pcm-worklet");
           node.port.onmessage = (ev) => {
@@ -83879,52 +83855,98 @@ class GeminiLiveSession {
     this.ws = null;
   }
 }
-async function acquireMicStream() {
-  if (stream && stream.getAudioTracks().some((t2) => t2.readyState === "live")) return stream;
-  const audioConstraints = {
-    echoCancellation: true,
-    noiseSuppression: true,
-    autoGainControl: true
-  };
-  if (state.deviceId) audioConstraints.deviceId = { exact: state.deviceId };
-  stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
-  return stream;
+function requestVoiceInput(deviceId) {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error("Microphone access requires HTTPS and a browser that supports audio capture.");
+  }
+  return navigator.mediaDevices.getUserMedia({
+    audio: {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+      ...(deviceId ? { deviceId: { exact: deviceId } } : {})
+    }
+  });
 }
-async function ensureSessionMic() {
-  if (!session || state.status === "off") return;
+function acquireMicStream(run) {
+  if (run.stream) return Promise.resolve(run.stream);
+  if (!run.micRequest) {
+    run.micRequest = Promise.resolve().then(() => {
+      if (activeVoiceRun === run) return requestVoiceInput(run.deviceId);
+    }).then((mediaStream) => {
+      if (!mediaStream) return null;
+      if (activeVoiceRun !== run || (run.mode === "speak" && run.session instanceof GeminiLiveSession)) {
+        stopVoiceTracks(mediaStream);
+        return null;
+      }
+      run.stream = mediaStream;
+      const track = mediaStream.getAudioTracks()[0];
+      track.addEventListener("ended", () => {
+        if (activeVoiceRun !== run) return;
+        run.micError = "Microphone disconnected. Choose an input in Settings and restart voice.";
+        setState({ inputLabel: null, error: run.micError });
+      });
+      syncVoiceMedia(run);
+      setState({ inputLabel: track.label || "Microphone" });
+      return mediaStream;
+    }).finally(() => {
+      run.micRequest = null;
+    });
+  }
+  return run.micRequest;
+}
+async function ensureSessionMic(run) {
+  if (run.micSetup || run.micAttached || !(run.session instanceof GeminiLiveSession)) return;
+  run.micSetup = true;
   try {
-    const s = await acquireMicStream();
-    for (const track of s.getAudioTracks()) {
-      track.enabled = true;
+    const mediaStream = await acquireMicStream(run);
+    if (!mediaStream || activeVoiceRun !== run) return;
+    // The selected mode may have changed while the permission prompt was open.
+    if (run.mode !== "speak") {
+      await run.session.attachMicStream(mediaStream);
+      run.micAttached = true;
     }
-    if (session instanceof GeminiLiveSession) {
-      await session.attachMicStream(s);
+    if (activeVoiceRun === run && run.micError) {
+      run.micError = null;
+      setState({ error: null });
     }
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    setState({ error: micFriendly(msg) });
+  } catch (error) {
+    if (activeVoiceRun === run && run.mode !== "speak") {
+      run.micError = voiceErrorMessage(error);
+      setState({ error: run.micError });
+    }
+  } finally {
+    run.micSetup = false;
   }
 }
+function voiceErrorMessage(error) {
+  if (error?.name === "OverconstrainedError" || error?.name === "NotFoundError") {
+    return "The selected microphone is unavailable. Choose an input in Settings → Orchestrator’s Voice.";
+  }
+  if (error?.name === "NotReadableError") return "The browser could not open the microphone. Check the input device in Settings.";
+  return micFriendly(error instanceof Error ? error.message : String(error));
+}
 async function connect(initialMode = "full") {
-  if (connecting || session && state.status !== "off") return;
-  connecting = true;
-  let pendingSession = null;
-  setState({ status: "connecting", voiceMode: initialMode, error: null });
+  if (activeVoiceRun) return;
+  const run = { mode: initialMode, deviceId: getVoiceInputId(), ready: false, pendingTools: 0 };
+  activeVoiceRun = run;
+  setState({
+    status: "connecting",
+    voiceMode: initialMode,
+    muted: initialMode === "speak",
+    audioMuted: initialMode === "listen",
+    error: null
+  });
   try {
-    void setMicGate(true);
-    const needMicAtConnect = initialMode !== "speak";
-    const [mint, micResult, warmBase, queued] = await Promise.all([
+    setMicGate(true);
+    const [mint, warmBase, queued, voiceCfg] = await Promise.all([
       window.cth.realtimeMintToken(),
-      needMicAtConnect ? acquireMicStream() : Promise.resolve(null),
       realtimeSessionSummary().catch(() => ""),
-      window.cth.realtimeDrainCompletions().catch(() => [])
+      window.cth.realtimeDrainCompletions().catch(() => []),
+      window.cth.getConfig().catch(() => ({}))
     ]);
-    if (!mint.ok) {
-      setState({ status: "off", voiceMode: "off", error: mint.error });
-      teardownMedia();
-      void setMicGate(false);
-      return;
-    }
+    if (activeVoiceRun !== run) return;
+    if (!mint.ok) throw new Error(mint.error || "Could not start voice.");
     let warmStart = warmBase || "";
     if (Array.isArray(queued) && queued.length) {
       const lines = queued.map((c) => c.summary).filter(Boolean).join(" ");
@@ -83934,29 +83956,29 @@ Completions since you last spoke: ${lines} Mention these to the user when it's n
     const orchName = getOrchestratorName();
     const persona = buildVoicePersona(orchName);
     const officeTools = [...realtimeReadTools(), ...realtimeActionTools()];
+    const { model, provider, voice, wsUrl } = mint.sessionConfig;
+    const isGemini = provider === "gemini";
+    run.provider = isGemini ? "gemini" : "openai";
+    run.voice = geminiVoiceName(voice);
     let s;
-    if (mint.sessionConfig?.provider === "gemini") {
+    if (isGemini) {
       s = new GeminiLiveSession({
         instructions: persona,
         tools: officeTools,
-        mediaStream: micResult,
         outputDeviceId: state.outputDeviceId
       });
-      s.mute(initialMode === "speak");
-      s.setAudioMuted(initialMode === "listen");
-      pendingSession = s;
-      wire(s);
-      await s.connect({
-        apiKey: mint.token,
-        model: mint.sessionConfig.model,
-        wsUrl: mint.sessionConfig.wsUrl,
-        voice: mint.sessionConfig.voice
-      });
+      run.session = s;
+      syncVoiceMedia(run);
+      wireVoiceRun(run);
+      await s.connect({ apiKey: mint.token, model, wsUrl, voice });
     } else {
-      const openAiStream = micResult || await acquireMicStream();
-      audioEl = new Audio();
+      const openAiStream = await acquireMicStream(run);
+      if (activeVoiceRun !== run) return;
+      const audioEl = new Audio();
+      run.audioEl = audioEl;
       audioEl.autoplay = true;
       await applyOutputSink(audioEl, state.outputDeviceId);
+      if (activeVoiceRun !== run) return;
       const transport = new OpenAIRealtimeWebRTC({ mediaStream: openAiStream, audioElement: audioEl });
       const agent = new RealtimeAgent({
         name: orchName,
@@ -83965,7 +83987,7 @@ Completions since you last spoke: ${lines} Mention these to the user when it's n
       });
       s = new RealtimeSession(agent, {
         transport,
-        model: mint.sessionConfig.model,
+        model,
         config: {
           outputModalities: ["audio"],
           voice: REALTIME_VOICE,
@@ -83983,11 +84005,16 @@ Completions since you last spoke: ${lines} Mention these to the user when it's n
           }
         }
       });
-      pendingSession = s;
-      wire(s);
-      await s.connect({ apiKey: mint.token, model: mint.sessionConfig.model });
+      run.session = s;
+      syncVoiceMedia(run);
+      wireVoiceRun(run);
+      await s.connect({ apiKey: mint.token, model });
     }
-    session = s;
+    if (activeVoiceRun !== run) {
+      s.close();
+      return;
+    }
+    run.ready = true;
     resetRealtimeCost(Date.now());
     const injectSilent = (text2) => {
       try {
@@ -84002,7 +84029,6 @@ Completions since you last spoke: ${lines} Mention these to the user when it's n
       } catch {
       }
     };
-    const voiceCfg = await window.cth.getConfig().catch(() => ({}));
     const quietMode = voiceCfg.realtimeQuietMode === true;
     const speakFloorUpdates = !quietMode && voiceCfg.realtimeSpeakFloorUpdates !== false;
     const speakCompletions = !quietMode && voiceCfg.realtimeSpeakCompletions !== false;
@@ -84010,26 +84036,27 @@ Completions since you last spoke: ${lines} Mention these to the user when it's n
     if (warmStart && !quietMode) {
       injectSilent(`(Floor snapshot at connect — orientation only, call your tools for detail: ${sanitizeForVoice(warmStart)})`);
     }
-    offFloorDelta = speakFloorUpdates ? window.cth.onRealtimeFloorDelta?.((d) => {
-      if (session !== s) return;
+    run.offFloorDelta = speakFloorUpdates ? window.cth.onRealtimeFloorDelta?.((d) => {
+      if (activeVoiceRun !== run) return;
       injectSilent(`(Floor update: ${sanitizeForVoice(d.text)}. Mention it only when relevant — don't interrupt.)`);
     }) ?? null : null;
     void window.cth.realtimeSetSessionLive(true);
-    offCompletion = speakCompletions ? window.cth.onRealtimeCompletion((c) => {
+    run.offCompletion = speakCompletions ? window.cth.onRealtimeCompletion((c) => {
+      if (activeVoiceRun !== run) return;
       try {
-        session?.sendMessage(
+        s.sendMessage(
           `(System notification — a task you dispatched just finished: ${sanitizeForVoice(c.summary)}) Briefly let the user know, and offer details if they want them.`
         );
       } catch {
       }
     }) : null;
-    offBlocker = speakQuestions ? window.cth.onRealtimeBlocker?.((b) => {
-      if (session !== s || !b || b.kind === "quota") return;
+    run.offBlocker = speakQuestions ? window.cth.onRealtimeBlocker?.((b) => {
+      if (activeVoiceRun !== run || !b || b.kind === "quota") return;
       const summary = b.question || b.summary || b.title || b.reason || "";
       if (!summary) return;
       const who = b.agentName || b.from || b.agentId || "An agent";
       try {
-        session?.sendMessage(
+        s.sendMessage(
           `(System notification — ${sanitizeForVoice(who)} has a question or blocker waiting on the user: ${sanitizeForVoice(summary)}) Briefly tell the user and ask how they want to answer.`
         );
       } catch {
@@ -84037,8 +84064,8 @@ Completions since you last spoke: ${lines} Mention these to the user when it's n
     }) ?? null : null;
     const idleCfg = voiceCfg.realtimeIdleDisconnectMs;
     const idleMs = typeof idleCfg === "number" ? idleCfg : DEFAULT_IDLE_DISCONNECT_MS;
-    costGuardTimer = setInterval(() => {
-      if (!session) return;
+    run.costGuardTimer = setInterval(() => {
+      if (activeVoiceRun !== run) return;
       if (getRealtimeCostSnapshot().overCap) {
         disconnect("cost-cap");
         return;
@@ -84046,15 +84073,14 @@ Completions since you last spoke: ${lines} Mention these to the user when it's n
       if (idleMs > 0 && isRealtimeIdle(idleMs, Date.now())) disconnect("idle");
     }, COST_GUARD_TICK_MS);
     setState({
-      status: "listening",
-      voiceMode: initialMode,
-      muted: initialMode === "speak",
-      audioMuted: initialMode === "listen",
-      model: mint.sessionConfig.model,
+      status: run.pendingTools ? "working" : "listening",
+      provider: isGemini ? "Gemini" : "OpenAI",
+      voice: isGemini ? run.voice || "Provider default" : REALTIME_VOICE,
+      model,
       expiresAt: mint.expiresAt
     });
-    applyVoiceMode(initialMode);
-    if (initialMode !== "listen" && !quietMode) {
+    applyVoiceMode(run.mode);
+    if (run.mode !== "listen" && !quietMode) {
       try {
         const greetings = getVoiceGreetings();
         const greeting = greetings[Math.floor(Math.random() * greetings.length)];
@@ -84064,72 +84090,63 @@ Completions since you last spoke: ${lines} Mention these to the user when it's n
       } catch {
       }
     }
-  } catch (e) {
-    console.log("[realtime] voice session disconnect (error)");
-    try {
-      (session ?? pendingSession)?.close();
-    } catch {
-    }
-    session = null;
-    teardownMedia();
-    void setMicGate(false);
-    saveVoiceOff();
-    const msg = e instanceof Error ? e.message : String(e);
-    setState({ status: "off", voiceMode: "off", error: micFriendly(msg), muted: false, audioMuted: false });
-  } finally {
-    connecting = false;
+  } catch (error) {
+    if (activeVoiceRun !== run) return;
+    setState({ error: voiceErrorMessage(error) });
+    disconnect("error", { keepError: true });
   }
 }
-function disconnect(reason = "user", opts = {}) {
-  console.log(`[realtime] voice session disconnect (${reason})`);
-  try {
-    session?.close();
-  } catch {
+function disconnect(reason = "user", { keepError = false } = {}) {
+  const run = activeVoiceRun;
+  activeVoiceRun = null;
+  if (run) {
+    console.log(`[realtime] voice session disconnect (${reason})`);
+    stopVoiceTracks(run.stream);
+    try {
+      run.session?.close();
+    } catch {
+    }
+    if (run.audioEl) {
+      run.audioEl.pause();
+      run.audioEl.srcObject = null;
+    }
+    clearInterval(run.costGuardTimer);
+    run.offCompletion?.();
+    run.offFloorDelta?.();
+    run.offBlocker?.();
+    endRealtimeCost();
+    void window.cth.realtimeSetSessionLive(false);
+    setMicGate(false);
   }
-  session = null;
-  if (costGuardTimer) {
-    clearInterval(costGuardTimer);
-    costGuardTimer = null;
-  }
-  teardownMedia();
-  endRealtimeCost();
-  offCompletion?.();
-  offCompletion = null;
-  offFloorDelta?.();
-  offFloorDelta = null;
-  offBlocker?.();
-  offBlocker = null;
-  void window.cth.realtimeSetSessionLive(false);
-  void setMicGate(false);
   saveVoiceOff();
   setState({
     status: "off",
     voiceMode: "off",
     muted: false,
     audioMuted: false,
-    ...(opts?.keepError ? {} : { error: null })
+    inputLabel: null,
+    provider: null,
+    voice: null,
+    model: null,
+    expiresAt: null,
+    ...(keepError ? {} : { error: null })
   });
 }
+function syncVoiceMedia(run) {
+  const muted = run.mode === "speak" || run.pendingTools > 0;
+  const audioMuted = run.mode === "listen";
+  run.session?.mute?.(muted);
+  for (const track of run.stream?.getAudioTracks() ?? []) track.enabled = !muted;
+  run.session?.setAudioMuted?.(audioMuted);
+  if (run.audioEl) run.audioEl.muted = audioMuted;
+  setState({ voiceMode: run.mode, muted, audioMuted });
+}
 function applyVoiceMode(mode) {
-  const micMuted = mode === "speak" || mode === "off";
-  const audioMuted = mode === "listen" || mode === "off";
-  try {
-    session?.mute?.(micMuted);
-  } catch {
-  }
-  if (!micMuted && session && !stream) {
-    void ensureSessionMic();
-  } else if (stream) {
-    for (const track of stream.getAudioTracks()) {
-      track.enabled = !micMuted;
-    }
-  }
-  try {
-    session?.setAudioMuted?.(audioMuted);
-  } catch {
-  }
-  if (audioEl) audioEl.muted = audioMuted;
-  setState({ voiceMode: mode, muted: micMuted, audioMuted });
+  const run = activeVoiceRun;
+  if (!run) return;
+  run.mode = mode;
+  syncVoiceMedia(run);
+  if (run.ready && mode !== "speak") void ensureSessionMic(run);
 }
 const VOICE_MODE_ORDER = ["off", "full", "listen", "speak"];
 const VOICE_MODE_INFO = {
@@ -84171,35 +84188,254 @@ function saveVoiceOff() {
   } catch {
   }
 }
-async function cycleVoiceMode(notify) {
-  const cur = state.status === "off" ? "off" : state.voiceMode || "full";
-  const idx = VOICE_MODE_ORDER.indexOf(cur);
-  const next = VOICE_MODE_ORDER[((idx >= 0 ? idx : 0) + 1) % VOICE_MODE_ORDER.length];
-  if (next === "off") {
-    saveVoiceOff();
+async function selectVoiceMode(mode, notify) {
+  if (mode === "off") {
     disconnect("user");
     notify?.(VOICE_MODE_INFO.off.toast, "ok");
     return;
   }
-  saveVoiceMode(next);
-  if (state.status === "off") {
-    notify?.(VOICE_MODE_INFO[next].toast, "ok");
-    await connect(next);
-    if (state.status === "off" && state.error) {
-      saveVoiceOff();
-      notify?.(state.error, "bad");
-    }
-    return;
+  saveVoiceMode(mode);
+  notify?.(VOICE_MODE_INFO[mode].toast, "ok");
+  if (activeVoiceRun) {
+    applyVoiceMode(mode);
+  } else {
+    await connect(mode);
+    if (state.status === "off" && state.error) notify?.(state.error, "bad");
   }
-  applyVoiceMode(next);
-  notify?.(VOICE_MODE_INFO[next].toast, "ok");
+}
+function cycleVoiceMode(notify) {
+  const current = state.voiceMode;
+  const next = VOICE_MODE_ORDER[(VOICE_MODE_ORDER.indexOf(current) + 1) % VOICE_MODE_ORDER.length];
+  return selectVoiceMode(next, notify);
+}
+function restartVoiceRun(reason) {
+  const mode = activeVoiceRun.mode;
+  disconnect(reason);
+  void selectVoiceMode(mode, (message, tone) => {
+    if (tone === "bad") notifyVoiceMode(message, tone);
+  });
+}
+function applySavedGeminiVoice(voice) {
+  const run = activeVoiceRun;
+  if (!run || run.provider === "openai" || run.voice === geminiVoiceName(voice)) return;
+  restartVoiceRun("voice-changed");
+}
+const VOICE_INPUT_KEY = "cth.voiceInputDevice";
+function getVoiceInputId() {
+  try {
+    return window.localStorage.getItem(VOICE_INPUT_KEY) ?? "";
+  } catch {
+    return "";
+  }
 }
 function setDeviceId(deviceId) {
-  setState({ deviceId });
+  window.localStorage.setItem(VOICE_INPUT_KEY, deviceId);
+  if (activeVoiceRun && activeVoiceRun.deviceId !== deviceId) {
+    restartVoiceRun("input-changed");
+  }
+}
+const VOICE_SHORTCUT_KEY = "cth.voiceModeShortcuts";
+function getVoiceShortcuts() {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(VOICE_SHORTCUT_KEY) ?? "{}");
+    return Object.fromEntries(VOICE_MODE_ORDER.flatMap((mode) =>
+      typeof saved?.[mode] === "string" ? [[mode, saved[mode]]] : []
+    ));
+  } catch {
+    return {};
+  }
+}
+function voiceShortcutFor(event) {
+  if (event.isComposing || event.repeat || event.getModifierState?.("AltGraph")) return null;
+  const key = /^(Key[A-Z]|Digit[0-9])$/.test(event.code) ? event.code.slice(-1) : event.key;
+  const isFunctionKey = /^F([1-9]|1[0-2])$/.test(key);
+  if (!isFunctionKey && !(/^[A-Z0-9]$/.test(key) && (event.ctrlKey || event.altKey || event.metaKey))) return null;
+  return [
+    event.ctrlKey && "Ctrl",
+    event.altKey && "Alt",
+    event.shiftKey && "Shift",
+    event.metaKey && "Meta",
+    key
+  ].filter(Boolean).join("+");
+}
+function notifyVoiceMode(message, tone) {
+  proToast(message, { tone: tone === "bad" ? "bad" : "ok", ms: 3200 });
+}
+function VoiceModeShortcuts() {
+  reactExports.useEffect(() => {
+    const onKey = (event) => {
+      if (event.defaultPrevented || isEditable(event.target) || proChordFor(event)) return;
+      const chord = voiceShortcutFor(event);
+      if (!chord) return;
+      const bindings = getVoiceShortcuts();
+      const mode = VOICE_MODE_ORDER.find((candidate) => bindings[candidate] === chord);
+      if (!mode || (mode !== "off" && !useStore.getState().hasOpenAiKey)) return;
+      event.preventDefault();
+      void selectVoiceMode(mode, notifyVoiceMode);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  return null;
+}
+function VoiceInputSettings({ panel, heading }) {
+  const rt = useRealtimeMichael();
+  const [inputId, setInputId] = reactExports.useState(getVoiceInputId);
+  const [devices, setDevices] = reactExports.useState([]);
+  const [hasLabels, setHasLabels] = reactExports.useState(false);
+  const [checking, setChecking] = reactExports.useState(false);
+  const [note, setNote] = reactExports.useState("");
+  const media = navigator.mediaDevices;
+  const readInputs = async () => (await media?.enumerateDevices() ?? []).filter((device) => device.kind === "audioinput");
+  const showInputs = (inputs) => {
+    setDevices(inputs.filter((device) => device.deviceId && device.deviceId !== "default" && device.deviceId !== "communications"));
+    setHasLabels(inputs.some((device) => device.label));
+  };
+  reactExports.useEffect(() => {
+    let disposed = false;
+    const refresh = async () => {
+      try {
+        const inputs = await readInputs();
+        if (!disposed) showInputs(inputs);
+      } catch (error) {
+        if (!disposed) setNote(voiceErrorMessage(error));
+      }
+    };
+    void refresh();
+    media?.addEventListener("devicechange", refresh);
+    return () => {
+      disposed = true;
+      media?.removeEventListener("devicechange", refresh);
+    };
+  }, [media, rt.inputLabel]);
+  const enableSelection = async () => {
+    setNote("");
+    setChecking(true);
+    try {
+      const stream = await requestVoiceInput("");
+      try {
+        showInputs(await readInputs());
+      } finally {
+        stopVoiceTracks(stream);
+      }
+    } catch (error) {
+      setNote(voiceErrorMessage(error));
+    } finally {
+      setChecking(false);
+    }
+  };
+  const options = [{ value: "", label: "System default" }, ...devices.map((device, index) => ({
+    value: device.deviceId,
+    label: device.label || `Microphone ${index + 1}`
+  }))];
+  if (inputId && !options.some((option) => option.value === inputId)) {
+    options.push({ value: inputId, label: "Saved microphone (unavailable)" });
+  }
+  return jsxRuntimeExports.jsxs("div", { style: panel, "data-voice-input-settings": true, children: [
+    jsxRuntimeExports.jsx("span", { style: heading, children: "Microphone input" }),
+    jsxRuntimeExports.jsx(SelectBox, {
+      ariaLabel: "Microphone input", id: "settings-voice-input", name: "voiceInput",
+      options, value: inputId, onChange: (next) => {
+        try {
+          rt.setDeviceId(next);
+          setInputId(next);
+          setNote("");
+        } catch {
+          setNote("Could not save the microphone for this browser.");
+        }
+      }
+    }),
+    !hasLabels && jsxRuntimeExports.jsx(Btn, {
+      size: "sm", disabled: checking, onClick: enableSelection,
+      style: { alignSelf: "flex-start" },
+      children: checking ? "Waiting for microphone…" : "Allow access to list microphones"
+    }),
+    jsxRuntimeExports.jsx("span", { style: voiceSettingsHint, children: rt.inputLabel
+      ? `Current input: ${rt.inputLabel}${rt.muted ? " (muted)" : ""}`
+      : "Saved in this browser. Changing the input reconnects active voice." }),
+    rt.provider && jsxRuntimeExports.jsx("span", { style: voiceSettingsHint, children: `Active session: ${rt.provider} · ${rt.model} · ${rt.voice}` }),
+    (note || rt.error) && jsxRuntimeExports.jsx("span", { role: "status", style: voiceSettingsHint, children: note || rt.error })
+  ] });
+}
+const voiceSettingsHint = { fontSize: 12, lineHeight: "16px", color: "var(--cth-ink-500)" };
+const voiceSettingsRow = { display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 };
+function VoiceShortcutSettings({ panel, heading }) {
+  const [bindings, setBindings] = reactExports.useState(getVoiceShortcuts);
+  const [recording, setRecording] = reactExports.useState(null);
+  const [note, setNote] = reactExports.useState("");
+  const save = (mode, chord) => {
+    const next = { ...bindings, [mode]: chord };
+    if (!chord) delete next[mode];
+    try {
+      window.localStorage.setItem(VOICE_SHORTCUT_KEY, JSON.stringify(next));
+      setBindings(next);
+      setNote("");
+    } catch {
+      setNote("Could not save the shortcut for this browser.");
+    }
+    setRecording(null);
+  };
+  const recordKey = (event) => {
+    if (!recording) return;
+    if (event.key === "Tab") {
+      setRecording(null);
+      return;
+    }
+    event.stopPropagation();
+    event.preventDefault();
+    if (event.key === "Escape") {
+      setRecording(null);
+      setNote("");
+      return;
+    }
+    if (["Control", "Alt", "Shift", "Meta"].includes(event.key) || event.isComposing || event.repeat) return;
+    const chord = voiceShortcutFor(event);
+    if (!chord) {
+      setNote("Use a function key or Ctrl, Alt, or Meta with a letter or number.");
+      return;
+    }
+    if (proChordFor(event) || VOICE_MODE_ORDER.some((mode) => mode !== recording && bindings[mode] === chord)) {
+      setNote("This shortcut is already assigned.");
+      return;
+    }
+    save(recording, chord);
+  };
+  return jsxRuntimeExports.jsxs("div", {
+    style: panel,
+    onKeyDown: recordKey,
+    onBlur: (event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setRecording(null);
+    },
+    "data-voice-shortcut-settings": true,
+    children: [
+      jsxRuntimeExports.jsx("span", { style: heading, children: "Voice shortcuts" }),
+      jsxRuntimeExports.jsx("span", { style: voiceSettingsHint, children: "Saved in this browser. Shortcuts are paused while you type in a field." }),
+      ...VOICE_MODE_ORDER.map((mode) => jsxRuntimeExports.jsxs("div", { style: voiceSettingsRow, children: [
+        jsxRuntimeExports.jsx("span", { style: { fontSize: 13 }, children: VOICE_MODE_INFO[mode].label }),
+        jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6 }, children: [
+          jsxRuntimeExports.jsx(Btn, {
+            size: "sm",
+            dataAttrs: { "aria-label": `Set shortcut for ${VOICE_MODE_INFO[mode].label}`, "aria-pressed": recording === mode },
+            onClick: () => {
+              setNote("");
+              setRecording(recording === mode ? null : mode);
+            },
+            children: recording === mode ? "Press shortcut…" : bindings[mode] || "Set shortcut"
+          }),
+          bindings[mode] && jsxRuntimeExports.jsx(Btn, {
+            size: "sm", kind: "ghost",
+            dataAttrs: { "aria-label": `Clear shortcut for ${VOICE_MODE_INFO[mode].label}` },
+            onClick: () => save(mode, null), children: "Clear"
+          })
+        ] })
+      ] }, mode)),
+      note && jsxRuntimeExports.jsx("span", { role: "status", style: voiceSettingsHint, children: note })
+    ]
+  });
 }
 function setOutputDeviceId(deviceId) {
   setState({ outputDeviceId: deviceId });
-  if (audioEl) void applyOutputSink(audioEl, deviceId);
+  if (activeVoiceRun?.audioEl) void applyOutputSink(activeVoiceRun.audioEl, deviceId);
 }
 function subscribe$t(cb) {
   listeners$5.add(cb);
@@ -84219,13 +84455,12 @@ function ComposerVoiceButton() {
     if (!hasVoiceKey || voiceAutoRestoreTried) return;
     voiceAutoRestoreTried = true;
     const savedActive = getActiveVoiceMode();
-    if (savedActive !== "off" && state.status === "off" && !connecting) {
+    if (savedActive !== "off" && !activeVoiceRun) {
       void connect(savedActive);
     }
   }, [hasVoiceKey]);
   if (!hasVoiceKey && rt.status === "off") return null;
   const mode = rt.status === "off" ? "off" : rt.voiceMode || "full";
-  const busy = rt.status === "connecting";
   const info = VOICE_MODE_INFO[mode] || VOICE_MODE_INFO.off;
   const stylesByMode = {
     off: { color: "var(--cth-ink-500)", background: "transparent", borderColor: "transparent" },
@@ -84235,8 +84470,7 @@ function ComposerVoiceButton() {
   };
   const st = stylesByMode[mode] || stylesByMode.off;
   const onClick = () => {
-    if (busy) return;
-    void rt.cycleVoiceMode((msg, tone) => proToast(msg, { tone: tone === "bad" ? "bad" : "ok", ms: 3200 }));
+    void rt.cycleVoiceMode(notifyVoiceMode);
   };
   const icon = mode === "off" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("line", { x1: 3, y1: 3, x2: 21, y2: 21 }),
@@ -84267,10 +84501,9 @@ function ComposerVoiceButton() {
     {
       type: "button",
       onClick,
-      disabled: busy,
       "data-composer-voice-mode": mode,
       "aria-label": `${info.label} (click for ${info.next})`,
-      title: `${info.label} — click to switch to ${info.next}`,
+      title: rt.error || `${info.label} — click to switch to ${info.next}`,
       style: {
         display: "inline-flex",
         alignItems: "center",
@@ -130244,7 +130477,16 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
         const trigger = await window.cth.getContextTrigger();
         await window.cth.setContextTrigger({ ...trigger, compact: { ...trigger.compact, enabled: autoCompactPending } });
       }
-      const result = await draft.commit(base2, (patch) => window.cth.updateConfig(officeSavePatch(patch, windowOffice)));
+      const result = await draft.commit(base2, async (patch) => {
+        const configPatch = officeSavePatch(patch, windowOffice);
+        const savedConfig = await window.cth.updateConfig(configPatch);
+        if (Object.hasOwn(configPatch, "realtimeVoiceName")) {
+          if (!savedConfig || savedConfig.error || savedConfig.realtimeVoiceName !== configPatch.realtimeVoiceName) {
+            throw new Error("Could not save the Gemini voice.");
+          }
+          applySavedGeminiVoice(savedConfig.realtimeVoiceName);
+        }
+      });
       if (result.errors.some((e) => e.id === "config")) throw new Error(result.errors[0].message);
       setPending({});
       setAutoCompactPending(null);
@@ -130992,6 +131234,8 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
         activeSection === "Billing" && /* @__PURE__ */ jsxRuntimeExports.jsx(BillingSection, {}),
         activeSection === "Voice" && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: (e) => e.preventDefault(), style: { display: "flex", flexDirection: "column", gap: 12 }, "data-orchestrator-voice": true, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHeadTight, children: t2("settings.voice.title") }),
+          voiceKeyDraw === "live" && jsxRuntimeExports.jsx(VoiceInputSettings, { panel, heading: sectionHeadFlush }),
+          voiceKeyDraw === "live" && jsxRuntimeExports.jsx(VoiceShortcutSettings, { panel, heading: sectionHeadFlush }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: panel, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: sectionHeadFlush, children: "Gemini 4 Live API key" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "17px", color: "var(--cth-ink-700)" }, children: `Powers real-time two-way voice and announcements with ${godName} using gemini-4-live. Also uses your Google Gemini provider key if already set.` }),
@@ -131024,7 +131268,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
             voiceKeyDraw === "live" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, paddingTop: 10, marginTop: 4, borderTop: "1px solid var(--cth-ink-100)" }, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 2 }, children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, lineHeight: "20px", color: "var(--cth-ink-900)" }, children: "Voice" }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "16px", color: "var(--cth-ink-500)" }, children: "Prebuilt Gemini 4 Live voice used when speaking or announcing." })
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "16px", color: "var(--cth-ink-500)" }, children: "Saving a new Gemini voice restarts the active Gemini session." })
               ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: 220, flexShrink: 0 }, "data-gemini-voice-select": true, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
                 SelectBox,
@@ -149897,6 +150141,7 @@ function App() {
     /* @__PURE__ */ jsxRuntimeExports.jsx(PaywallOverlayHost, {}),
     /* @__PURE__ */ jsxRuntimeExports.jsx(NpsCard, {}),
     /* @__PURE__ */ jsxRuntimeExports.jsx(IdeShortcut, {}),
+    jsxRuntimeExports.jsx(VoiceModeShortcuts, {}),
     ideOpen && /* @__PURE__ */ jsxRuntimeExports.jsx(IdePanel, {}),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ProTransients, { quit: quitWarn ? { ptyCount: quitWarn.ptyCount, ...quitHandlers } : null }),
     newFloorOpen && /* @__PURE__ */ jsxRuntimeExports.jsx(NewFloorPicker, { config: config2, onClose: () => setNewFloorOpen(false) }),

@@ -47451,9 +47451,11 @@ const classic = {
   errorText: { fontSize: 12, lineHeight: "18px", color: "var(--cth-status-blocked)" }
 };
 const SECTION_H = {
-  fontSize: 11,
-  fontWeight: 600,
-  letterSpacing: 0.3,
+  fontFamily: "var(--cth-font-display)",
+  fontSize: 9,
+  fontWeight: 400,
+  letterSpacing: 0.5,
+  lineHeight: "14px",
   textTransform: "uppercase",
   color: "var(--cth-ink-500)",
   marginBottom: 10
@@ -47461,13 +47463,14 @@ const SECTION_H = {
 const proInput = {
   width: "100%",
   boxSizing: "border-box",
-  height: 32,
+  height: 30,
   padding: "0 10px",
-  borderRadius: RADIUS.md,
-  border: "1px solid var(--cth-ink-300)",
-  background: "var(--cth-cream-100)",
+  borderRadius: 0,
+  border: "none",
+  boxShadow: "inset 0 0 0 1px var(--cth-ink-300)",
+  background: "var(--cth-paper-100)",
   fontFamily: "var(--cth-font-ui)",
-  fontSize: 12.5,
+  fontSize: 12,
   fontWeight: 400,
   letterSpacing: "normal",
   textTransform: "none",
@@ -47476,16 +47479,16 @@ const proInput = {
 };
 const pro = {
   sectionHead: SECTION_H,
-  sectionHeadTight: { ...SECTION_H, marginBottom: 2 },
+  sectionHeadTight: { ...SECTION_H, marginBottom: 4 },
   sectionHeadFlush: { ...SECTION_H, marginBottom: 0 },
   rule: { height: 1, background: "var(--cth-ink-300)" },
   input: proInput,
   label: {
-    fontFamily: "var(--cth-font-ui)",
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: 0.3,
-    lineHeight: "16px",
+    fontFamily: "var(--cth-font-display)",
+    fontSize: 8.5,
+    fontWeight: 400,
+    letterSpacing: 0.5,
+    lineHeight: "14px",
     color: "var(--cth-ink-500)",
     textTransform: "uppercase"
   },
@@ -47505,13 +47508,14 @@ const pro = {
     width: "100%",
     textAlign: "left",
     padding: "7px 10px",
-    border: "1px solid transparent",
-    borderRadius: RADIUS.md,
-    background: active ? "var(--cth-surface-active)" : "transparent",
+    border: "none",
+    borderRadius: 0,
+    boxShadow: active ? "inset 0 0 0 1px var(--cth-ink-300)" : "none",
+    background: active ? "var(--cth-paper-100)" : "transparent",
     color: active ? "var(--cth-ink-900)" : "var(--cth-ink-700)",
     fontFamily: "var(--cth-font-ui)",
     fontSize: 12.5,
-    fontWeight: active ? 600 : 400,
+    fontWeight: active ? 500 : 400,
     lineHeight: "18px",
     cursor: "pointer",
     letterSpacing: 0
@@ -47524,7 +47528,7 @@ const pro = {
     padding: "20px 24px",
     display: "flex",
     flexDirection: "column",
-    gap: 20
+    gap: 18
   },
   footer: {
     borderTop: "1px solid var(--cth-ink-300)",
@@ -47539,19 +47543,21 @@ const pro = {
     display: "flex",
     flexDirection: "column",
     gap: 8,
-    padding: 14,
-    borderRadius: RADIUS.xl,
-    border: "1px solid var(--cth-ink-300)",
-    background: "var(--cth-cream-100)"
+    padding: 12,
+    borderRadius: 0,
+    border: "none",
+    boxShadow: "inset 0 0 0 1px var(--cth-ink-300)",
+    background: "var(--cth-paper-100)"
   },
   card: (selected) => ({
     display: "flex",
     flexDirection: "column",
     gap: 8,
     padding: "10px 12px",
-    borderRadius: RADIUS.lg,
-    border: `1px solid ${selected ? "var(--cth-accent)" : "var(--cth-ink-300)"}`,
-    background: "var(--cth-cream-50)"
+    borderRadius: 0,
+    border: "none",
+    boxShadow: selected ? "inset 0 0 0 1.5px var(--cth-ink-500)" : "inset 0 0 0 1px var(--cth-ink-300)",
+    background: "var(--cth-paper-100)"
   }),
   optionCard: (selected) => ({
     display: "flex",
@@ -47559,21 +47565,23 @@ const pro = {
     gap: 3,
     textAlign: "left",
     padding: "10px 12px",
-    borderRadius: RADIUS.lg,
-    border: `1px solid ${selected ? "var(--cth-accent)" : "var(--cth-ink-300)"}`,
-    background: selected ? "var(--cth-accent-soft)" : "var(--cth-cream-50)"
+    borderRadius: 0,
+    border: "none",
+    boxShadow: selected ? "inset 0 0 0 1.5px var(--cth-ink-500)" : "inset 0 0 0 1px var(--cth-ink-300)",
+    background: selected ? "var(--cth-paper-100)" : "transparent"
   }),
   chip: (selected) => ({
     height: 26,
     padding: "0 10px",
     cursor: "pointer",
-    borderRadius: RADIUS.md,
-    border: `1px solid ${selected ? "var(--cth-accent)" : "var(--cth-ink-300)"}`,
-    background: selected ? "var(--cth-accent-soft)" : "var(--cth-cream-100)",
-    color: selected ? "var(--cth-accent-text)" : "var(--cth-ink-900)",
+    borderRadius: 0,
+    border: "none",
+    boxShadow: selected ? "inset 0 0 0 1.5px var(--cth-ink-500)" : "inset 0 0 0 1px var(--cth-ink-300)",
+    background: selected ? "var(--cth-paper-100)" : "var(--cth-cream-200)",
+    color: "var(--cth-ink-900)",
     fontFamily: "var(--cth-font-ui)",
     fontSize: 12,
-    fontWeight: 500
+    fontWeight: 400
   }),
   infoBtn: (open2) => ({
     display: "inline-flex",
@@ -47583,24 +47591,26 @@ const pro = {
     height: 16,
     padding: 0,
     cursor: "pointer",
-    borderRadius: "var(--cth-radius-pill, 999px)",
-    border: `1px solid ${open2 ? "var(--cth-accent)" : "var(--cth-ink-300)"}`,
-    background: open2 ? "var(--cth-accent-soft)" : "transparent",
-    color: open2 ? "var(--cth-accent-text)" : "var(--cth-ink-500)",
+    borderRadius: 0,
+    border: "none",
+    boxShadow: `inset 0 0 0 1px ${open2 ? "var(--cth-ink-500)" : "var(--cth-ink-300)"}`,
+    background: open2 ? "var(--cth-paper-100)" : "transparent",
+    color: open2 ? "var(--cth-ink-900)" : "var(--cth-ink-500)",
     fontFamily: "var(--cth-font-ui)",
     fontSize: 10,
-    fontWeight: 600,
+    fontWeight: 500,
     lineHeight: "14px"
   }),
   codeBox: {
     margin: 0,
     padding: 10,
     whiteSpace: "pre-wrap",
-    borderRadius: RADIUS.md,
-    border: "1px solid var(--cth-ink-300)",
+    borderRadius: 0,
+    border: "none",
+    boxShadow: "inset 0 0 0 1px var(--cth-ink-300)",
     background: "var(--cth-cream-200)",
     fontFamily: "var(--cth-font-mono)",
-    fontSize: 11.5,
+    fontSize: 11,
     lineHeight: "17px",
     color: "var(--cth-ink-700)"
   },
@@ -47612,10 +47622,11 @@ const pro = {
     background: on ? "var(--cth-status-success)" : "var(--cth-ink-300)"
   }),
   warnTile: {
-    width: 36,
-    height: 36,
-    borderRadius: RADIUS.md,
-    border: "1px solid var(--cth-ink-300)",
+    width: 34,
+    height: 34,
+    borderRadius: 0,
+    border: "none",
+    boxShadow: "inset 0 0 0 1px var(--cth-status-blocked)",
     background: "var(--cth-status-blocked-tint)",
     color: "var(--cth-status-blocked)",
     display: "flex",
@@ -47624,9 +47635,11 @@ const pro = {
     flexShrink: 0
   },
   dangerHead: {
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: 0.3,
+    fontFamily: "var(--cth-font-display)",
+    fontSize: 9,
+    fontWeight: 400,
+    letterSpacing: 0.5,
+    lineHeight: "14px",
     textTransform: "uppercase",
     color: "var(--cth-status-blocked)"
   },
@@ -120495,23 +120508,24 @@ function AntigravitySignIn() {
     if (result) setAttempt(result);
     else setError("Could not cancel sign-in. Try again.");
   };
-  return jsxRuntimeExports.jsx(Panel, { title: "Antigravity sign-in", children:
-    jsxRuntimeExports.jsxs("div", { style: { display: "grid", gap: 8 }, children: [
+  return jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+    jsxRuntimeExports.jsx("div", { style: kindHead, children: "Antigravity sign-in" }),
+    jsxRuntimeExports.jsxs("div", { style: row$1, children: [
       jsxRuntimeExports.jsx("p", { style: officeSettingsText, children: "Approve with your Google account. This office saves the sign-in for Antigravity agents." }),
       messages[phase] && jsxRuntimeExports.jsx("p", { role: "status", style: officeSettingsText, children: messages[phase] }),
       error && jsxRuntimeExports.jsx("p", { role: "alert", style: officeSettingsText, children: error }),
       phase === "approval" && attempt.approvalUrl && jsxRuntimeExports.jsxs("form", { onSubmit: submit, style: { display: "grid", gap: 8 }, children: [
         jsxRuntimeExports.jsx("a", { href: attempt.approvalUrl, target: "_blank", rel: "noopener noreferrer", children: "Open Google sign-in" }),
         jsxRuntimeExports.jsx("label", { htmlFor: "md-agy-code", style: officeSettingsText, children: "Paste the authorization code or the return URL from your browser." }),
-        jsxRuntimeExports.jsx("input", { id: "md-agy-code", type: "password", autoComplete: "off", spellCheck: false, maxLength: 4096, value: code, onChange: (event) => setCode(event.target.value), style: { ...settingsChrome("inline").input, maxWidth: "100%" } }),
-        jsxRuntimeExports.jsx("div", { style: officeSettingsActions, children: jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", type: "submit", disabled: pending || !code.trim(), children: "Verify sign-in" }) })
+        jsxRuntimeExports.jsx("input", { id: "md-agy-code", name: "antigravityCode", type: "password", autoComplete: "off", spellCheck: false, maxLength: 4096, value: code, onChange: (event) => setCode(event.target.value), style: { ...settingsChrome("inline").input, maxWidth: "100%" } }),
+        jsxRuntimeExports.jsx("div", { style: officeSettingsActions, children: jsxRuntimeExports.jsx("button", { type: "submit", disabled: pending || !code.trim(), style: { ...btn$1, background: "var(--cth-accent)", color: "var(--cth-accent-ink)", boxShadow: "inset 0 0 0 1px var(--cth-accent)", opacity: pending || !code.trim() ? 0.5 : 1 }, children: "Verify sign-in" }) })
       ] }),
       jsxRuntimeExports.jsx("div", { style: officeSettingsActions, children: active
-        ? jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: cancel, disabled: pending || phase === "cancelling", children: "Cancel sign-in" })
-        : jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: start, disabled: pending, children: "Sign in to Antigravity" })
+        ? jsxRuntimeExports.jsx("button", { type: "button", onClick: cancel, disabled: pending || phase === "cancelling", style: { ...btn$1, opacity: pending || phase === "cancelling" ? 0.5 : 1 }, children: "Cancel sign-in" })
+        : jsxRuntimeExports.jsx("button", { type: "button", onClick: start, disabled: pending, style: { ...btn$1, opacity: pending ? 0.5 : 1 }, children: "Sign in to Antigravity" })
       })
     ] })
-  });
+  ] });
 }
 
 function OfficeMemoryAutomation() {
@@ -120542,17 +120556,18 @@ function OfficeMemoryAutomation() {
   };
   const busy = pending || status?.busy;
   const last = status?.last;
-  return jsxRuntimeExports.jsx(Panel, { title: "Memory automation", children:
-    jsxRuntimeExports.jsxs("div", { style: { display: "grid", gap: 8 }, children: [
+  return jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+    jsxRuntimeExports.jsx("div", { style: kindHead, children: "Memory automation" }),
+    jsxRuntimeExports.jsxs("div", { style: row$1, children: [
       jsxRuntimeExports.jsx("p", { style: officeSettingsText, children: "The office archives older notes and refreshes the local search index every ten minutes." }),
       jsxRuntimeExports.jsxs("div", { style: officeSettingsActions, children: [
-        jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => run(async () => {
+        jsxRuntimeExports.jsx("button", { type: "button", onClick: () => run(async () => {
           const config = await api.updateConfig({ reflectEnabled: !status.reflectEnabled });
           return { ok: config?.reflectEnabled === !status.reflectEnabled };
-        }), disabled: !status || busy, children: status?.reflectEnabled === false ? "Enable archiving" : "Pause archiving" }),
-        jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => run(api.memoryReflectNow), disabled: !status?.reflectEnabled || busy, children: "Archive now" }),
-        jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => run(api.memoryMineNow), disabled: !status?.semanticEnabled || !status?.mempalaceInstalled || busy, children: "Index now" }),
-        jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => run(() => api.memoryWakeUp()), disabled: !status?.semanticEnabled || !status?.mempalaceInstalled || busy, children: "View wake-up digest" })
+        }), disabled: !status || busy, style: { ...btn$1, opacity: !status || busy ? 0.5 : 1 }, children: status?.reflectEnabled === false ? "Enable archiving" : "Pause archiving" }),
+        jsxRuntimeExports.jsx("button", { type: "button", onClick: () => run(api.memoryReflectNow), disabled: !status?.reflectEnabled || busy, style: { ...btn$1, opacity: !status?.reflectEnabled || busy ? 0.5 : 1 }, children: "Archive now" }),
+        jsxRuntimeExports.jsx("button", { type: "button", onClick: () => run(api.memoryMineNow), disabled: !status?.semanticEnabled || !status?.mempalaceInstalled || busy, style: { ...btn$1, opacity: !status?.semanticEnabled || !status?.mempalaceInstalled || busy ? 0.5 : 1 }, children: "Index now" }),
+        jsxRuntimeExports.jsx("button", { type: "button", onClick: () => run(() => api.memoryWakeUp()), disabled: !status?.semanticEnabled || !status?.mempalaceInstalled || busy, style: { ...btn$1, opacity: !status?.semanticEnabled || !status?.mempalaceInstalled || busy ? 0.5 : 1 }, children: "View wake-up digest" })
       ] }),
       jsxRuntimeExports.jsx("p", { role: "status", style: officeSettingsText, children: status?.busy ? "Memory automation is running…" : last
         ? `Last run ${new Date(last.completedAt).toLocaleString()} · ${last.archived} archived · ${last.codexUpdated} Codex updates · ${last.indexed} indexed`
@@ -120560,7 +120575,7 @@ function OfficeMemoryAutomation() {
       (error || last?.errors?.length > 0) && jsxRuntimeExports.jsx("p", { role: "alert", style: officeSettingsText, children: error || last.errors.join(" ") }),
       digest && jsxRuntimeExports.jsx("pre", { style: { ...officeSettingsText, whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 320, overflowY: "auto" }, children: digest })
     ] })
-  });
+  ] });
 }
 function SetupPanel({ onDone } = {}) {
   const { t: t2 } = useTranslation();
@@ -120892,8 +120907,9 @@ function OfficeThemePicker({ config: config2 }) {
           minWidth: 140,
           maxWidth: 220,
           padding: "4px 10px",
-          borderRadius: 8,
-          border: "1px solid var(--cth-ink-300)",
+          borderRadius: 0,
+          border: "none",
+          boxShadow: "inset 0 0 0 1px var(--cth-ink-300)",
           background: "var(--cth-paper-100)",
           display: "flex",
           alignItems: "center",
@@ -120909,12 +120925,13 @@ function OfficeThemePicker({ config: config2 }) {
           gap: 6,
           height: 28,
           padding: "0 10px",
-          borderRadius: 7,
-          border: "1px solid var(--cth-ink-300)",
-          background: "var(--cth-cream-100)",
+          borderRadius: 0,
+          border: "none",
+          boxShadow: "inset 0 0 0 1px var(--cth-ink-300)",
+          background: "var(--cth-cream-200)",
           color: "var(--cth-ink-900)",
           fontSize: 12,
-          fontWeight: 500,
+          fontWeight: 400,
           cursor: "pointer"
         }, children: [
           "Upload SVG",
@@ -130259,7 +130276,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
           section
         );
       }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: pane, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-settings-flat": "1", style: pane, children: [
         activeSection === "General" && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHead2, children: t2("settings.general.homeFolder") }),
@@ -130291,16 +130308,18 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
                 ] }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: keepAwake ? "primary" : "default", size: "sm", onClick: toggleKeepAwake, children: keepAwake ? t2("common.on") : t2("common.off") })
               ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", justifyContent: "space-between", gap: 12 }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, fontSize: 13, color: "var(--cth-ink-900)" }, children: [
                 "Sleep agents after inactivity (minutes)",
                 /* @__PURE__ */ jsxRuntimeExports.jsx(
                   "input",
                   {
                     "aria-label": "Agent sleep timeout in minutes",
+                    name: "agentIdleMinutes",
                     type: "number",
                     min: 1,
                     step: 1,
                     value: idleMinutes,
+                    style: { ...slackInputStyle, width: 96 },
                     onChange: (e) => {
                       const value = Number(e.target.value);
                       if (Number.isFinite(value) && value >= 1) {

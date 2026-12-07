@@ -29,10 +29,11 @@ scrubWakeSpamQueues();
         req('/api/v1/hive/tasks', { cache: 'no-store' }).then((t) => {
           if (t) wsClient.emitLocal('hive:tasks', t);
         }),
-        req('/api/v1/queue', { cache: 'no-store' }).then((q) => {
-          if (q && typeof q === 'object') {
-            window.__mdServerQueues = q.queues || q;
-            wsClient.emitLocal('queue:changed', { resync: true, queues: window.__mdServerQueues });
+        req('/api/v1/queues', { cache: 'no-store' }).then((q) => {
+          if (q?.ok && q.queues) {
+            window.__mdServerQueues = q.queues;
+            window.__mdSyncServerQueues?.(q.queues, { resync: true });
+            wsClient.emitLocal('queue:changed', { resync: true, queues: q.queues });
           }
         }),
       ]);

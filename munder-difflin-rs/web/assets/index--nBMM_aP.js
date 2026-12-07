@@ -83730,11 +83730,8 @@ class GeminiLiveSession {
     });
     this.inCtx = new AudioCtx();
     const source = this.inCtx.createMediaStreamSource(this.mediaStream);
-    this.processor = this.inCtx.createScriptProcessor(4096, 1, 1);
-    this.processor.onaudioprocess = (ev) => {
+    const sendPcmChunk = (pcm) => {
       if (this.muted || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-      const input = ev.inputBuffer.getChannelData(0);
-      const pcm = geminiDownsampleTo16k(input, this.inCtx.sampleRate);
       this.ws.send(JSON.stringify({
         realtimeInput: {
           audio: {
@@ -83744,8 +83741,33 @@ class GeminiLiveSession {
         }
       }));
     };
-    source.connect(this.processor);
-    this.processor.connect(this.inCtx.destination);
+    let workletOk = false;
+    if (this.inCtx.audioWorklet && typeof AudioWorkletNode === "function") {
+      try {
+        await this.inCtx.audioWorklet.addModule("/src/gemini-pcm-worklet.js");
+        const node = new AudioWorkletNode(this.inCtx, "gemini-pcm-worklet");
+        node.port.onmessage = (ev) => {
+          if (ev.data instanceof ArrayBuffer) {
+            sendPcmChunk(new Int16Array(ev.data));
+          }
+        };
+        source.connect(node);
+        node.connect(this.inCtx.destination);
+        this.processor = node;
+        workletOk = true;
+      } catch {
+        workletOk = false;
+      }
+    }
+    if (!workletOk) {
+      this.processor = this.inCtx.createScriptProcessor(4096, 1, 1);
+      this.processor.onaudioprocess = (ev) => {
+        const input = ev.inputBuffer.getChannelData(0);
+        sendPcmChunk(geminiDownsampleTo16k(input, this.inCtx.sampleRate));
+      };
+      source.connect(this.processor);
+      this.processor.connect(this.inCtx.destination);
+    }
   }
   close() {
     this.stopPlayback();

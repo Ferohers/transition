@@ -11,15 +11,35 @@ use md_db::{EnqueueRequest, OutboundQueueItem, QueueItemKind};
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::Notify;
 
 pub(crate) const NATIVE_ADMISSION_PROOF: &str = "opencode-inbox-admission";
 
+struct ActorWakeHandle {
+    notify: Notify,
+    woken: AtomicBool,
+}
+
+impl ActorWakeHandle {
+    fn new() -> Self {
+        Self {
+            notify: Notify::new(),
+            woken: AtomicBool::new(false),
+        }
+    }
+
+    fn wake(&self) {
+        self.woken.store(true, Ordering::Release);
+        self.notify.notify_one();
+    }
+}
+
 /// Manages per-agent single-writer delivery actor wakeups using coalescing `Notify` handles.
 #[derive(Clone, Default)]
 pub struct DeliveryCoordinator {
-    actors: Arc<Mutex<HashMap<String, Arc<Notify>>>>,
+    actors: Arc<Mutex<HashMap<String, Arc<ActorWakeHandle>>>>,
     /// Short-lived atomic dispatch reservations (`agent_id -> (provider_key, expires_at_ms)`)
     /// that close the TOCTOU window between PTY submission and the async `UserPromptSubmit` hook.
     provider_leases: Arc<Mutex<HashMap<String, (String, u64)>>>,
@@ -61,21 +81,21 @@ impl DeliveryCoordinator {
         };
         let _ = state.db.lock().recover_stuck_for_agent(agent_id, now_ms() as i64);
         let mut guard = self.actors.lock();
-        if let Some(notify) = guard.get(agent_id) {
-            notify.notify_one();
+        if let Some(wake) = guard.get(agent_id) {
+            wake.wake();
             return;
         }
-        let notify = Arc::new(Notify::new());
-        guard.insert(agent_id.to_string(), notify.clone());
+        let wake = Arc::new(ActorWakeHandle::new());
+        guard.insert(agent_id.to_string(), wake.clone());
         drop(guard);
 
         let aid = agent_id.to_string();
         let st = state.clone();
-        let actor_notify = notify.clone();
+        let actor_wake = wake.clone();
         handle.spawn(async move {
-            run_agent_actor(aid, actor_notify, st).await;
+            run_agent_actor(aid, actor_wake, st).await;
         });
-        notify.notify_one();
+        wake.wake();
     }
 
     /// Marks interrupted `delivering` rows as `uncertain` (reconciling against OpenCode v2
@@ -149,9 +169,14 @@ impl DeliveryCoordinator {
     /// Wakes every currently active delivery actor (e.g. when a provider concurrency slot frees up).
     pub fn notify_all(&self) {
         let guard = self.actors.lock();
-        for notify in guard.values() {
-            notify.notify_one();
+        for wake in guard.values() {
+            wake.wake();
         }
+    }
+
+    /// Number of currently live per-agent delivery actors (for diagnostics).
+    pub fn active_actor_count(&self) -> usize {
+        self.actors.lock().len()
     }
 
     /// Atomically checks and reserves a provider concurrency slot for `agent_id`
@@ -382,19 +407,20 @@ fn blocks_item_delivery(state: &AppState, agent_id: &str, kind: QueueItemKind) -
     false
 }
 
-async fn sleep_or_wake(notify: &Notify, wait: Duration) {
+async fn sleep_or_wake(wake: &ActorWakeHandle, wait: Duration) {
     tokio::select! {
-        _ = notify.notified() => {}
+        _ = wake.notify.notified() => {}
         _ = tokio::time::sleep(wait) => {}
     }
 }
 
 async fn run_agent_actor(
     agent_id: String,
-    notify: Arc<Notify>,
+    wake: Arc<ActorWakeHandle>,
     state: AppState,
 ) {
     loop {
+        wake.woken.store(false, Ordering::Release);
         let now = now_ms() as i64;
         let next_ready = state
             .db
@@ -404,9 +430,8 @@ async fn run_agent_actor(
             .flatten();
 
         let Some(next_at) = next_ready else {
-            let idle = tokio::time::timeout(Duration::from_secs(30), notify.notified()).await;
+            let idle = tokio::time::timeout(Duration::from_secs(30), wake.notify.notified()).await;
             if idle.is_err() {
-                let mut actors = state.delivery.actors.lock();
                 let still_empty = state
                     .db
                     .lock()
@@ -415,8 +440,11 @@ async fn run_agent_actor(
                     .flatten()
                     .is_none();
                 if still_empty {
-                    actors.remove(&agent_id);
-                    return;
+                    let mut actors = state.delivery.actors.lock();
+                    if !wake.woken.load(Ordering::Acquire) {
+                        actors.remove(&agent_id);
+                        return;
+                    }
                 }
             }
             continue;
@@ -424,12 +452,12 @@ async fn run_agent_actor(
 
         if next_at > now {
             let wait_ms = (next_at - now).clamp(10, 30_000) as u64;
-            sleep_or_wake(&notify, Duration::from_millis(wait_ms)).await;
+            sleep_or_wake(&wake, Duration::from_millis(wait_ms)).await;
             continue;
         }
 
         let Ok(_maintenance) = state.maintenance.clone().try_read_owned() else {
-            sleep_or_wake(&notify, Duration::from_millis(250)).await;
+            sleep_or_wake(&wake, Duration::from_millis(250)).await;
             continue;
         };
 
@@ -457,13 +485,13 @@ async fn run_agent_actor(
         }
 
         if blocks_item_delivery(&state, &agent_id, candidate.kind) {
-            sleep_or_wake(&notify, Duration::from_millis(1_500)).await;
+            sleep_or_wake(&wake, Duration::from_millis(1_500)).await;
             continue;
         }
 
         let pty_id = format!("pty-{agent_id}");
         let Some(generation) = state.pty.active_generation(&pty_id) else {
-            sleep_or_wake(&notify, Duration::from_millis(2_500)).await;
+            sleep_or_wake(&wake, Duration::from_millis(2_500)).await;
             continue;
         };
 
@@ -471,7 +499,7 @@ async fn run_agent_actor(
             .delivery
             .try_acquire_provider_slot(&state, &agent_id, candidate.kind)
         {
-            sleep_or_wake(&notify, Duration::from_millis(1_500)).await;
+            sleep_or_wake(&wake, Duration::from_millis(1_500)).await;
             continue;
         }
 

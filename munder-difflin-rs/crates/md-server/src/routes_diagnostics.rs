@@ -954,9 +954,48 @@ async fn get_mcp_evidence(
     .await
 }
 
+async fn get_health_metrics(State(state): State<AppState>) -> Json<Value> {
+    crate::error::run_blocking_json(move || {
+        let now = md_core::time::now_ms() as i64;
+        let items = state.db.lock().list_outbound(None, false).unwrap_or_default();
+        let mut queued = 0usize;
+        let mut delivering = 0usize;
+        let mut uncertain = 0usize;
+        let mut stuck = 0usize;
+        let mut oldest_queued_age_ms: Option<i64> = None;
+        for item in &items {
+            match item.state {
+                md_db::QueueItemState::Queued => {
+                    queued += 1;
+                    let age = (now - item.created_at).max(0);
+                    oldest_queued_age_ms = Some(oldest_queued_age_ms.map_or(age, |cur| cur.max(age)));
+                }
+                md_db::QueueItemState::Delivering => delivering += 1,
+                md_db::QueueItemState::Uncertain => uncertain += 1,
+                md_db::QueueItemState::Stuck => stuck += 1,
+                md_db::QueueItemState::Delivered | md_db::QueueItemState::Failed => {}
+            }
+        }
+        Json(json!({
+            "ok": true,
+            "poller": crate::hive_poller::poller_metrics_snapshot(),
+            "delivery": {
+                "activeActors": state.delivery.active_actor_count(),
+                "queued": queued,
+                "delivering": delivering,
+                "uncertain": uncertain,
+                "stuck": stuck,
+                "oldestQueuedAgeMs": oldest_queued_age_ms,
+            }
+        }))
+    })
+    .await
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/diagnostics/flow", get(get_flow_diagnostics))
+        .route("/api/v1/diagnostics/health-metrics", get(get_health_metrics))
         .route("/api/v1/diagnostics/mcp", get(get_floor_mcp_summary))
         .route("/api/v1/mcp/servers", get(get_floor_mcp_summary))
         .route("/api/v1/diagnostics/mcp/{id}", get(get_mcp_evidence))

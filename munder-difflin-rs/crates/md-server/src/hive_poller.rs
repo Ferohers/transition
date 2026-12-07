@@ -426,7 +426,8 @@ fn run_hive_poller_tick(state: &AppState, ps: &mut PollerState) {
         run_watchdog_tick(state);
         crate::hive_bootstrap::sync_fleet_json(state);
     }
-    let elapsed_ms = started.elapsed().as_millis();
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    record_poller_tick_ms(elapsed_ms);
     if elapsed_ms > 250 {
         tracing::debug!(
             tick = ps.ticks,
@@ -434,6 +435,31 @@ fn run_hive_poller_tick(state: &AppState, ps: &mut PollerState) {
             "hive_poller fast tick exceeded 250ms budget"
         );
     }
+}
+
+static POLLER_TOTAL_TICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static POLLER_LAST_TICK_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static POLLER_MAX_TICK_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static POLLER_SLOW_TICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn record_poller_tick_ms(elapsed_ms: u64) {
+    use std::sync::atomic::Ordering;
+    POLLER_TOTAL_TICKS.fetch_add(1, Ordering::Relaxed);
+    POLLER_LAST_TICK_MS.store(elapsed_ms, Ordering::Relaxed);
+    POLLER_MAX_TICK_MS.fetch_max(elapsed_ms, Ordering::Relaxed);
+    if elapsed_ms > 250 {
+        POLLER_SLOW_TICKS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+pub(crate) fn poller_metrics_snapshot() -> Value {
+    use std::sync::atomic::Ordering;
+    serde_json::json!({
+        "totalTicks": POLLER_TOTAL_TICKS.load(Ordering::Relaxed),
+        "lastTickMs": POLLER_LAST_TICK_MS.load(Ordering::Relaxed),
+        "maxTickMs": POLLER_MAX_TICK_MS.load(Ordering::Relaxed),
+        "slowTicks": POLLER_SLOW_TICKS.load(Ordering::Relaxed),
+    })
 }
 
 fn run_slow_housekeeping_tick(state: &AppState) {

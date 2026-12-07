@@ -201,11 +201,10 @@ fn process_opencode_quota_chunk(
                             && doing
                             && !has_open_qa
                             && let Some(tid) = t.get("id").and_then(Value::as_str)
+                            && hive.patch_task(tid, &blocked_patch).unwrap_or(false)
                         {
-                            if hive.patch_task(tid, &blocked_patch).unwrap_or(false) {
-                                task_changed = true;
-                                tracing::warn!(event = "task_blocked", task_id = tid, %agent_id, reason = "provider_quota", "Office task blocked");
-                            }
+                            task_changed = true;
+                            tracing::warn!(event = "task_blocked", task_id = tid, %agent_id, reason = "provider_quota", "Office task blocked");
                         }
                     }
                 }

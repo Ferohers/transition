@@ -132775,11 +132775,11 @@ const OWN_ROWS = [
     canChecked: true,
     ships: "binary",
     pinned: `v${AGENT_BROWSER_VERSION}`,
-    riskNote: "Managed sessions keep browser data in separate profiles. Use the per-agent switch to control access to the managed browser.",
+    riskNote: "Managed sessions keep saved logins separate for each agent and project. Use the per-agent switch to control access to the managed browser.",
     install: {
       door: "none",
       manual: [
-        "Install the verified native agent-browser CLI here. The Rust server launches Chrome or Chromium already available on the machine.",
+        "Install the verified native agent-browser CLI here. The Rust server launches Firefox 150 or newer.",
         "Turn it off for one agent with that agent's switch on this page."
       ]
     }
@@ -133917,13 +133917,13 @@ function BrowserPanel({ config: config2, agents }) {
   const chip2 = !status ? null : state2 === "installing" ? { tone: "muted", words: status.progress ? t2("pro.browser.state.installingMb", { done: mb(status.progress.done), total: mb(status.progress.total) }) : t2("pro.browser.state.installing") } : state2 === "installed" ? { tone: "ok", words: t2("pro.browser.state.installed") } : state2 === "ready" ? { tone: "ok", words: t2("pro.browser.state.checked", "Ready") } : state2 === "opening" ? { tone: "muted", words: t2("pro.browser.state.opening") } : state2 === "failed" ? { tone: "warn", words: t2("pro.browser.state.failed") } : state2 === "unsupported" ? { tone: "muted", words: t2("pro.browser.state.unsupported") } : { tone: "muted", words: t2("pro.browser.state.notInstalled") };
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-browser-panel": state2 ?? (inOffice ? "office" : "reading"), style: { display: "flex", flexDirection: "column", gap: 10 }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { right: chip2 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: chip2.tone, children: chip2.words }) : void 0, children: t2("pro.browser.heading") }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Note$4, { children: t2("pro.browser.managedLead", "Open a dedicated browser window. Agents use separate profiles for each project.") }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(Note$4, { children: t2("pro.browser.managedLead", "Open a dedicated browser window. Agents have separate saved logins for each project.") }),
     inOffice && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-browser-office": true, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Note$4, { children: t2("pro.browser.notInOffice", { office: officeName }) }) }),
     !inOffice && status?.message && /* @__PURE__ */ jsxRuntimeExports.jsx(Note$4, { children: status.message }),
     !inOffice && error && /* @__PURE__ */ jsxRuntimeExports.jsx(Problem$2, { dataAttrs: { "data-browser-failed": "1" }, children: error }),
     !inOffice && status && state2 !== "unsupported" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }, children: [
       status.driverInstalled === false && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", disabled: state2 === "installing", onClick: () => act2("install"), dataAttrs: { "data-browser-install": "1" }, children: state2 === "installing" ? t2("pro.browser.state.installing") : t2("pro.browser.install") }),
-      status.driverInstalled && status.chromiumAvailable && /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { kind: "primary", disabled: state2 === "opening", onClick: () => act2("open"), dataAttrs: { "data-browser-open": "1" }, children: [
+      status.driverInstalled && (status.firefoxAvailable ?? status.chromiumAvailable) && /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { kind: "primary", disabled: state2 === "opening", onClick: () => act2("open"), dataAttrs: { "data-browser-open": "1" }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "external", size: 13 }),
         t2("pro.browser.open")
       ] })
@@ -138833,7 +138833,7 @@ function AdvanceScreen() {
     merged.unshift({
       id: "managed-browser",
       name: "managed-browser",
-      desc: "Built-in headless Chromium ($MD_BROWSER_CLI browse) available to all agents",
+      desc: "Built-in headless Firefox ($MD_BROWSER_CLI browse) available to all agents",
       version: "built-in",
       defaultOn: !browserDisabled,
       builtInLocked: true,
@@ -139096,7 +139096,7 @@ function AdvanceScreen() {
             const evidence = mcpEvidence?.agentId === configAgent.id ? mcpEvidence.data : null;
             const badge = mcpEvidenceBadge(evidence, m.id);
             const sourceLabel = m.builtInLocked ? "built-in" : m.globalEnabled ? "global" : eff.source;
-            return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: "8px 10px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", opacity: isLocked ? 0.78 : 1, display: "flex", alignItems: "center", gap: 10 }, title: m.globalEnabled ? "Managed globally in Settings → OpenCode" : m.builtInLocked ? "Built-in managed Chromium browser" : void 0, children: [
+            return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: "8px 10px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", opacity: isLocked ? 0.78 : 1, display: "flex", alignItems: "center", gap: 10 }, title: m.globalEnabled ? "Managed globally in Settings → OpenCode" : m.builtInLocked ? "Built-in managed Firefox browser" : void 0, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minWidth: 0 }, children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6 }, children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, fontWeight: 600, color: "var(--cth-ink-900)" }, children: m.name }),

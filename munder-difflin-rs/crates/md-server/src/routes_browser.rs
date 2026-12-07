@@ -128,26 +128,15 @@ fn driver(data_dir: &Path) -> Option<PathBuf> {
     })
 }
 
-fn chromium() -> Option<PathBuf> {
-    configured("MD_CHROMIUM").unwrap_or_else(|| {
+fn firefox() -> Option<PathBuf> {
+    configured("MD_FIREFOX").unwrap_or_else(|| {
         #[cfg(target_os = "macos")]
-        for path in [
-            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-            "/Applications/Chromium.app/Contents/MacOS/Chromium",
-        ] {
-            if let Some(found) = executable(PathBuf::from(path)) {
-                return Some(found);
-            }
+        if let Some(found) = executable(PathBuf::from(
+            "/Applications/Firefox.app/Contents/MacOS/firefox",
+        )) {
+            return Some(found);
         }
-        [
-            "chromium",
-            "chromium-browser",
-            "google-chrome",
-            "google-chrome-stable",
-        ]
-        .into_iter()
-        .filter_map(md_pty::manager::resolve_command)
-        .find_map(executable)
+        md_pty::manager::resolve_command("firefox").and_then(executable)
     })
 }
 
@@ -161,7 +150,7 @@ fn hash(parts: &[&Path]) -> String {
 }
 
 fn sockets(data_dir: &Path) -> PathBuf {
-    let identity = hash(&[data_dir]);
+    let identity = hash(&[data_dir, Path::new("firefox")]);
     Path::new("/tmp").join(format!("mdbr-{}", &identity[..16]))
 }
 
@@ -183,7 +172,7 @@ fn private_dir(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        // The temporary socket directory must be private. Runtime profiles
+        // The temporary socket directory must be private. Saved browser sessions
         // live below the app data directory and use the same permissions.
         if metadata.permissions().mode() & 0o077 != 0 {
             return Err(io::Error::other("Browser runtime directory is not private"));
@@ -219,7 +208,6 @@ fn browser_command(driver: &Path, data_dir: &Path, session: &Path) -> Command {
     command.env_clear().envs(
         [
             "PATH",
-            "HOME",
             "LANG",
             "LC_ALL",
             "TMPDIR",
@@ -237,9 +225,15 @@ fn browser_command(driver: &Path, data_dir: &Path, session: &Path) -> Command {
         .filter_map(|key| env::var_os(key).map(|value| (key, value))),
     );
     command
+        // agent-browser writes restore state relative to HOME. Use the private
+        // Office session directory for both storage and its stable restore key.
+        .env("HOME", session)
+        .env("TZ", "Europe/Istanbul")
+        .env("AGENT_BROWSER_RESTORE", session_name(session))
         .env("AGENT_BROWSER_SOCKET_DIR", sockets(data_dir))
         .env("AGENT_BROWSER_IDLE_TIMEOUT_MS", "600000")
         .env("AGENT_BROWSER_DOWNLOAD_PATH", session.join("downloads"))
+        .args(["--engine", "firefox", "--color-scheme", "light"])
         .arg("--session")
         .arg(session_name(session))
         .arg("--config")
@@ -276,7 +270,7 @@ async fn checked_output(mut command: Command, timeout: Duration) -> Result<Strin
 
 async fn run(data_dir: &Path, session: &Path, args: &[String], headed: bool) -> Result<String> {
     let driver = driver(data_dir).context("Install agent-browser from Capabilities first.")?;
-    let chrome = chromium().context("Install Chrome or Chromium, or configure MD_CHROMIUM.")?;
+    let firefox = firefox().context("Install Firefox 150 or newer, or configure MD_FIREFOX.")?;
     private_dir(session)?;
     let socket_dir = sockets(data_dir);
     private_dir(&socket_dir)?;
@@ -298,14 +292,32 @@ async fn run(data_dir: &Path, session: &Path, args: &[String], headed: bool) -> 
         fs::write(&staged_config, "{}")?;
         fs::rename(staged_config, &config)?;
     }
-    let mut command = browser_command(&driver, data_dir, session);
-    command
-        .arg("--profile")
-        .arg(session.join("profile"))
-        .arg("--executable-path")
-        .arg(chrome);
-    if headed {
-        command.arg("--headed");
+    let command = || {
+        let mut command = browser_command(&driver, data_dir, session);
+        command.arg("--executable-path").arg(&firefox);
+        if headed {
+            command.arg("--headed");
+        }
+        command
+    };
+    let action = args.first().map(String::as_str);
+    if matches!(action, Some("open" | "tab" | "screenshot")) {
+        let mut viewport = command();
+        viewport.args(["set", "viewport", "1920", "1080", "1"]);
+        checked_output(viewport, Duration::from_secs(45)).await?;
+    }
+    let mut command = command();
+    if let [action, path] = args
+        && action == "screenshot"
+    {
+        if Path::new(path)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+        {
+            command.args(["--screenshot-format", "png"]);
+        } else {
+            command.args(["--screenshot-format", "jpeg", "--screenshot-quality", "80"]);
+        }
     }
     command.args(args);
     checked_output(command, Duration::from_secs(45)).await
@@ -316,20 +328,21 @@ fn status_of(data_dir: &Path) -> Value {
         return json!({"state":"unsupported","message":"The managed browser is unavailable on this platform."});
     }
     let have_driver = driver(data_dir).is_some();
-    let have_chrome = chromium().is_some();
-    let message = match (have_driver, have_chrome) {
+    let have_firefox = firefox().is_some();
+    let message = match (have_driver, have_firefox) {
         (_, false) => {
-            Some("Install Chrome or Chromium on this machine, or set MD_CHROMIUM on the server.")
+            Some("Install Firefox 150 or newer on this machine, or set MD_FIREFOX on the server.")
         }
         (false, true) => Some("Install the native agent-browser CLI to get started."),
         _ => None,
     };
-    let state = if have_driver && have_chrome {
+    let state = if have_driver && have_firefox {
         "installed"
     } else {
         "notInstalled"
     };
-    json!({"state":state,"message":message,"driverInstalled":have_driver,"chromiumAvailable":have_chrome})
+    // Keep the old availability field for clients loaded before the upgrade.
+    json!({"state":state,"message":message,"driverInstalled":have_driver,"firefoxAvailable":have_firefox,"chromiumAvailable":have_firefox})
 }
 
 async fn status(State(state): State<AppState>) -> Json<Value> {
@@ -424,14 +437,16 @@ async fn open(
     let headed = cfg!(target_os = "macos");
     let start = format!("http://127.0.0.1:{}{START_PAGE}", state.port);
     // Create a new tab on reopening so an existing page and its form state
-    // survive. A first launch reuses Chromium's initial tab.
+    // survive. A first launch reuses Firefox's initial tab.
     let args = if session_socket(&state.data_dir, &session).exists() {
         vec!["tab".to_string(), "new".to_string(), start]
     } else {
         vec!["open".to_string(), start]
     };
     match run(&state.data_dir, &session, &args, headed).await {
-        Ok(_) => Json(json!({"state":"ready","chromiumAvailable":true,"driverInstalled":true})),
+        Ok(_) => Json(
+            json!({"state":"ready","firefoxAvailable":true,"chromiumAvailable":true,"driverInstalled":true}),
+        ),
         Err(error) => failure(error),
     }
 }

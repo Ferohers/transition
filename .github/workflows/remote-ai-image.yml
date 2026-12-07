@@ -49,8 +49,8 @@ jobs:
           sh munder-difflin-rs/deployment/smoke.sh
           docker compose -f munder-difflin-rs/deployment/compose.yaml exec -T app sh -eu \
             < munder-difflin-rs/deployment/browser-smoke.sh
-          sudo install -m 0644 "$MD_OFFICE_HOME/workspace/hive/projects/browser-smoke-test/browser-proof.png" \
-            "$RUNNER_TEMP/browser-proof.png"
+          sudo install -m 0644 "$MD_OFFICE_HOME/workspace/hive/projects/browser-smoke-test/browser-proof.jpg" \
+            "$RUNNER_TEMP/browser-proof.jpg"
       - name: Smoke-test the Office UI
         working-directory: munder-difflin-rs/web
         run: |
@@ -61,7 +61,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: browser-proof
-          path: ${{ runner.temp }}/browser-proof.png
+          path: ${{ runner.temp }}/browser-proof.jpg
           if-no-files-found: error
       - name: Report container logs on failures
         if: failure()

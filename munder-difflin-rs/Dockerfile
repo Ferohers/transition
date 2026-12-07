@@ -19,9 +19,24 @@ FROM debian:bookworm-slim
 LABEL org.opencontainers.image.title="Duman Office"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-       bash ca-certificates chromium curl fontconfig fonts-noto-cjk git \
-       libstdc++6 openssh-client unzip zip \
+       bash ca-certificates curl fontconfig fonts-noto-cjk git libasound2 \
+       libdbus-glib-1-2 libgtk-3-0 libstdc++6 libx11-xcb1 libxt6 \
+       openssh-client tzdata unzip xz-utils zip \
     && rm -rf /var/lib/apt/lists/*
+
+# Firefox 150 or newer is required by the pinned agent-browser BiDi adapter.
+RUN set -eu; \
+    temp="$(mktemp -d)"; \
+    curl -fsSL --retry 3 \
+      https://archive.mozilla.org/pub/firefox/releases/161.0.1/linux-x86_64/en-US/firefox-161.0.1.tar.xz \
+      -o "$temp/firefox.tar.xz"; \
+    echo "9ea2b36e5d7e5d2b73893d632dee3a74a6d3f35216a2f609b938cb1a8f5f91e9  $temp/firefox.tar.xz" | sha256sum -c -; \
+    tar -xJf "$temp/firefox.tar.xz" -C /opt; \
+    install -d /opt/firefox/distribution; \
+    printf '%s\n' '{"policies":{"RequestedLocales":["en-US"],"Preferences":{"intl.accept_languages":{"Value":"en-US,en","Status":"locked"}}}}' \
+      > /opt/firefox/distribution/policies.json; \
+    ln -s /opt/firefox/firefox /usr/local/bin/firefox; \
+    rm -rf "$temp"
 
 COPY --from=uv /uv /uvx /usr/local/bin/
 COPY --from=node_tools /usr/local/bin/node /usr/local/bin/node
@@ -75,7 +90,7 @@ ENV HOME=/home/office \
     MD_WEB_DIR=/opt/munder-difflin/web \
     MD_RESOURCES_DIR=/opt/munder-difflin/resources \
     MD_AGENT_BROWSER=/usr/local/bin/agent-browser \
-    MD_CHROMIUM=/usr/bin/chromium \
+    MD_FIREFOX=/opt/firefox/firefox \
     MD_PORT=3110 \
     PATH=/home/office/.local/bin:/usr/local/bin:/usr/bin:/bin
 WORKDIR /home/office

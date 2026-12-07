@@ -1,14 +1,16 @@
 #!/bin/sh
 set -eu
 
-export MD_BROWSER_CLI=/usr/local/bin/md-server
+export MD_BROWSER_CLI="${MD_BROWSER_CLI:-/usr/local/bin/md-server}"
 export MD_BROWSER_AGENT=browser-smoke
-export MD_BROWSER_FLOOR="$HOME/workspace"
+export MD_BROWSER_FLOOR="${MD_BROWSER_FLOOR:-$HOME/workspace}"
 MD_BROWSER_DATA=$(mktemp -d)
 export MD_BROWSER_DATA
 
 step=setup
 opened=0
+fixture_pid=
+isolation_project=
 cleanup() {
   result=$?
   if [ "$result" -ne 0 ]; then
@@ -16,6 +18,14 @@ cleanup() {
   fi
   if [ "$opened" -eq 1 ]; then
     browse close || true
+  fi
+  if [ -n "$isolation_project" ]; then
+    (cd "$isolation_project" && browse close) || true
+    rmdir "$isolation_project" || true
+  fi
+  if [ -n "$fixture_pid" ]; then
+    kill "$fixture_pid" 2>/dev/null || true
+    wait "$fixture_pid" 2>/dev/null || true
   fi
   rm -rf "$MD_BROWSER_DATA"
 }
@@ -27,55 +37,109 @@ mkdir -p "$project"
 printf '{"harnessHome":"%s"}\n' "$MD_BROWSER_FLOOR" > "$MD_BROWSER_DATA/config.json"
 cd "$project"
 
-step=font-coverage
-for language in ja zh-cn zh-tw; do
-  fonts=$(fc-list ":lang=$language" family)
-  if [ -z "$fonts" ]; then
-    printf 'Fontconfig found no fonts for %s.\n' "$language" >&2
-    exit 1
-  fi
-done
+if [ "$(uname -s)" = Linux ]; then
+  step=font-coverage
+  for language in ja zh-cn zh-tw; do
+    fonts=$(fc-list ":lang=$language" family)
+    if [ -z "$fonts" ]; then
+      printf 'Fontconfig found no fonts for %s.\n' "$language" >&2
+      exit 1
+    fi
+  done
+fi
 
 step=help
 browse help
+step=fixture
+node - "$MD_BROWSER_DATA/fixture-port" <<'JS' &
+const http = require('node:http');
+const fs = require('node:fs');
+const server = http.createServer((request, response) => {
+  response.setHeader('Content-Type', 'text/html; charset=utf-8');
+  response.setHeader('Cache-Control', 'no-store');
+  if (request.url === '/') {
+    response.end(`<title>Office browser test</title><h1>Office browser test</h1>
+      <a href="/login">Sign in for the test</a><script>
+      if (${JSON.stringify(/^en-US\b/i.test(request.headers['accept-language'] || ''))} &&
+          navigator.language === 'en-US' &&
+          Intl.DateTimeFormat().resolvedOptions().timeZone === 'Europe/Istanbul' &&
+          new Date().getTimezoneOffset() === -180 &&
+          matchMedia('(prefers-color-scheme: light)').matches &&
+          innerWidth === 1920 && innerHeight === 1080 && devicePixelRatio === 1) {
+        document.body.dataset.defaults = 'verified';
+      }
+      </script>`);
+  } else if (request.url === '/login') {
+    response.setHeader('Set-Cookie', 'office_smoke=1; Path=/; Max-Age=600; HttpOnly');
+    response.end(`<title>Test login</title><h1>Test login</h1>
+      <script>localStorage.setItem('office_smoke', '1'); location.replace('/account');</script>`);
+  } else {
+    const signedIn = /(?:^|; )office_smoke=1(?:;|$)/.test(request.headers.cookie || '');
+    response.end(`<title>Test account</title><h1>Test account</h1><script>
+      document.body.dataset.login = ${signedIn} && localStorage.getItem('office_smoke') === '1'
+        ? 'remembered' : 'signed-out';
+      </script>`);
+  }
+});
+server.listen(0, '127.0.0.1', () => fs.writeFileSync(process.argv[2], String(server.address().port)));
+JS
+fixture_pid=$!
+attempt=0
+until [ -s "$MD_BROWSER_DATA/fixture-port" ]; do
+  attempt=$((attempt + 1))
+  test "$attempt" -lt 10
+  sleep 1
+done
+base="http://127.0.0.1:$(cat "$MD_BROWSER_DATA/fixture-port")"
 step=open
 opened=1
-browse open https://example.com/
+browse open "$base/"
+browse wait '[data-defaults="verified"]'
 step=snapshot
 snapshot=$(browse snapshot)
 printf '%s\n' "$snapshot"
 step=click
-ref=$(printf '%s\n' "$snapshot" | sed -nE '/link "[^"]*Learn [Mm]ore[^"]*"/s/.*\[ref=(e[0-9]+)\].*/@\1/p' | head -n 1)
+ref=$(printf '%s\n' "$snapshot" | sed -nE '/link "Sign in for the test"/s/.*\[ref=(e[0-9]+)\].*/@\1/p' | head -n 1)
 if [ -z "$ref" ]; then
-  echo 'The snapshot has no Learn more link with an element reference.' >&2
+  echo 'The snapshot has no sign-in link with an element reference.' >&2
   exit 1
 fi
 browse click "$ref"
 
-step=navigation
-attempt=0
-while :; do
-  url=$(browse get url)
-  case "$url" in
-    https://example.com|https://example.com/) ;;
-    https://*) break ;;
-    *) printf 'Unexpected destination URL: %s\n' "$url" >&2; exit 1 ;;
-  esac
-  attempt=$((attempt + 1))
-  if [ "$attempt" -ge 10 ]; then
-    echo 'The page did not navigate after clicking Learn more.' >&2
-    exit 1
-  fi
-  sleep 1
-done
-browse wait h1
-title=$(browse get title)
-test -n "$title"
-printf 'Title: %s\nURL: %s\n' "$title" "$url"
+step=login-restore
+browse wait '[data-login="remembered"]'
+test "$(browse get url)" = "$base/account"
+browse close
+browse open "$base/account"
+browse wait '[data-login="remembered"]'
+step=project-isolation
+isolation_project=$(mktemp -d "$MD_BROWSER_FLOOR/hive/projects/browser-smoke-isolation.XXXXXXXX")
+(
+  cd "$isolation_project"
+  browse open "$base/account"
+  browse wait '[data-login="signed-out"]'
+  browse close
+)
+rmdir "$isolation_project"
+isolation_project=
 step=screenshot
-browse screenshot browser-proof.png
-test -s browser-proof.png
-ls -l "$project/browser-proof.png"
+browse screenshot browser-proof.jpg
+node - browser-proof.jpg <<'JS'
+const assert = require('node:assert/strict');
+const data = require('node:fs').readFileSync(process.argv[2]);
+assert.equal(data.readUInt16BE(0), 0xffd8, 'Expected a JPEG screenshot');
+let offset = 2;
+while (offset + 9 < data.length && data[offset] === 0xff) {
+  const marker = data[offset + 1];
+  if ([0xc0, 0xc1, 0xc2].includes(marker)) {
+    assert.equal(data.readUInt16BE(offset + 5), 1080);
+    assert.equal(data.readUInt16BE(offset + 7), 1920);
+    process.exit(0);
+  }
+  offset += 2 + data.readUInt16BE(offset + 2);
+}
+assert.fail('JPEG has no supported frame header');
+JS
 step=close
 browse close
 opened=0

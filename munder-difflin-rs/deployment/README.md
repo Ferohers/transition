@@ -1,7 +1,7 @@
 # Duman Office on amd64
 
 The app runs directly as a Rust server in Debian, as UID 10001. The image pins
-OpenCode 2.4.3 and Agy 1.5.22, plus Node.js 22, Chromium, the managed browser
+OpenCode 2.4.3 and Agy 1.5.22, plus Node.js 22, Firefox, the managed browser
 driver, Git, uv, and MemPalace 3.3.5 with uv-managed Python 3.10. Codex and
 Claude Code are not installed in the office image.
 
@@ -138,7 +138,7 @@ the container stay the same when the workspace was already under
 2. Check Home, Settings, and IDE over SSH. Verify file links, live terminal
    output, WebSocket reconnect after a restart, and persistent app and project data.
    Run `docker compose exec -T app sh -eu < browser-smoke.sh` to exercise the
-   managed browser and save `browser-proof.png` under
+   managed browser and save `browser-proof.jpg` under
    `workspace/hive/projects/browser-smoke-test` in the bind mount.
 3. In the volume, sign in to OpenCode's chosen provider and to Antigravity using
    its documented CLI flow. Confirm one real response from each through the app,

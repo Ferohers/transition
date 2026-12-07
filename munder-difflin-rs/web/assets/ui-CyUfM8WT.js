@@ -6875,8 +6875,10 @@ function Bar({ title, chip, sub, children }) {
     children
   ] });
 }
-function SearchBox({ value, onChange, placeholder, style }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", alignItems: "center", gap: 6, height: 30, padding: "0 9px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", color: "var(--cth-ink-500)", minWidth: 140, ...style }, children: [
+function SearchBox({ value, onChange, placeholder, style, id, name }) {
+  const autoId = reactExports.useId();
+  const fieldId = id || autoId;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { htmlFor: fieldId, style: { display: "flex", alignItems: "center", gap: 6, height: 30, padding: "0 9px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", color: "var(--cth-ink-500)", minWidth: 140, ...style }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", "aria-hidden": true, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("circle", { cx: 11, cy: 11, r: 7 }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("path", { d: "M20 20l-3.5-3.5" })
@@ -6884,6 +6886,8 @@ function SearchBox({ value, onChange, placeholder, style }) {
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       "input",
       {
+        id: fieldId,
+        name: name || fieldId,
         value,
         onChange: (e) => onChange(e.target.value),
         placeholder,
@@ -7035,7 +7039,9 @@ const inputStyle = {
 };
 const monoInputStyle = { ...inputStyle, fontFamily: "var(--cth-font-mono)", fontSize: 12 };
 const textareaStyle = { ...inputStyle, height: "auto", minHeight: 84, padding: "8px 10px", resize: "vertical", lineHeight: 1.45 };
-function Draft({ value, onCommit, multiline, mono, placeholder, ariaLabel, style, maxLength }) {
+function Draft({ value, onCommit, multiline, mono, placeholder, ariaLabel, style, maxLength, id, name }) {
+  const autoId = reactExports.useId();
+  const fieldId = id || autoId;
   const [draft, setDraft] = reactExports.useState(value);
   reactExports.useEffect(() => {
     setDraft(value);
@@ -7045,11 +7051,13 @@ function Draft({ value, onCommit, multiline, mono, placeholder, ariaLabel, style
   };
   const base = multiline ? textareaStyle : mono ? monoInputStyle : inputStyle;
   if (multiline) {
-    return /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", { "aria-label": ariaLabel, value: draft, placeholder, maxLength, onChange: (e) => setDraft(e.target.value), onBlur: commit, style: { ...base, ...style } });
+    return /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", { id: fieldId, name: name || fieldId, "aria-label": ariaLabel, value: draft, placeholder, maxLength, onChange: (e) => setDraft(e.target.value), onBlur: commit, style: { ...base, ...style } });
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
     "input",
     {
+      id: fieldId,
+      name: name || fieldId,
       "aria-label": ariaLabel,
       value: draft,
       placeholder,
@@ -7062,8 +7070,10 @@ function Draft({ value, onCommit, multiline, mono, placeholder, ariaLabel, style
     }
   );
 }
-function SelectBox({ value, options, onChange, ariaLabel, style, disabled }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("select", { "aria-label": ariaLabel, value, disabled, onChange: (e) => onChange(e.target.value), style: { ...inputStyle, cursor: disabled ? "default" : "pointer", opacity: disabled ? 0.5 : 1, ...style }, children: options.map((o) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: o.value, disabled: o.disabled, children: o.label }, o.value)) });
+function SelectBox({ value, options, onChange, ariaLabel, style, disabled, id, name }) {
+  const autoId = reactExports.useId();
+  const fieldId = id || autoId;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("select", { id: fieldId, name: name || fieldId, "aria-label": ariaLabel, value, disabled, onChange: (e) => onChange(e.target.value), style: { ...inputStyle, cursor: disabled ? "default" : "pointer", opacity: disabled ? 0.5 : 1, ...style }, children: options.map((o) => /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: o.value, disabled: o.disabled, children: o.label }, o.value)) });
 }
 function Notice({ tone, word, children, action, title }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", title, style: { display: "flex", alignItems: "center", gap: 12, padding: "9px 11px", borderRadius: 10, border: "1px solid var(--cth-ink-300)", background: `var(--cth-status-${tone}-tint)`, fontSize: 12.5, lineHeight: 1.45 }, children: [

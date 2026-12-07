@@ -21790,6 +21790,8 @@ function WeeklyPicker({ value, onChange }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "input",
         {
+          id: "auto-schedule-time",
+          name: "scheduleTime",
           type: "time",
           value: formatMinute(value.minute),
           onChange: (e) => {
@@ -50856,11 +50858,15 @@ function orchestratorEngineOptions(cannotRunLabel) {
 }
 function CommandField({ value, resolved, onChange, ariaLabel, placeholder: placeholder2, disabled, testId, error }) {
   const { t: t2 } = useTranslation();
+  const autoId = reactExports.useId();
+  const fieldId = testId ? `cmd-${testId}-${autoId}` : autoId;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-command-field": testId, style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", minWidth: 0 }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "input",
         {
+          id: fieldId,
+          name: testId ? `command-${testId}` : "command",
           "aria-label": ariaLabel,
           value,
           placeholder: placeholder2,
@@ -100658,6 +100664,8 @@ function ScheduleEditor$1({ intervalMs, weekly, onPatch }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "input",
         {
+          id: "auto-schedule-time",
+          name: "scheduleTime",
           type: "time",
           "aria-label": t2("pro.autos.at"),
           value: `${hh}:${mm}`,
@@ -100684,6 +100692,8 @@ function SwitchClearEditor({ rule, onPatch }) {
     /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2("pro.autos.sessionMinutes"), hint: t2("contextSection.switchClearHeld"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
       "input",
       {
+        id: "auto-switch-clear-minutes",
+        name: "minSessionMinutes",
         type: "number",
         min: 1,
         max: 1440,
@@ -100705,9 +100715,12 @@ function PctInput({ value, onChange, label: label2 }) {
   reactExports.useEffect(() => {
     setDraft(String(value));
   }, [value]);
+  const autoId = reactExports.useId();
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
     "input",
     {
+      id: autoId,
+      name: "contextPct",
       type: "number",
       min: 1,
       max: 100,
@@ -111087,6 +111100,8 @@ Attached files:
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             "textarea",
             {
+              id: `queue-edit-${agent.id}`,
+              name: "queueEditText",
               autoFocus: true,
               value: editText,
               onChange: (e) => setEditText(e.target.value),
@@ -111126,6 +111141,8 @@ Attached files:
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "textarea",
         {
+          id: `room-composer-${agent.id}`,
+          name: "roomMessage",
           ref,
           "data-freeflow-target": true,
           autoFocus,
@@ -111634,6 +111651,8 @@ Attached files:
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "input",
         {
+          id: `prompt-bar-${god.id}`,
+          name: "promptBarMessage",
           ref: inputRef,
           value: text2,
           onChange: (e) => setDraft(god.id, e.target.value),
@@ -113644,6 +113663,8 @@ function BoardTab({ agent, config: config2 }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "textarea",
         {
+          id: "settings-style-brief",
+          name: "responseStyle",
           value: draft,
           onChange: (e) => setDraft(e.target.value),
           rows: 3,
@@ -118142,7 +118163,7 @@ function ShareFileButton({ style: style2, onShared, flat = false } = {}) {
           busy ? t2("team.fileShare.publishing") : t2("team.fileShare.choose")
         ] })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("input", { ref: inputRef, type: "file", onChange: onPick, style: { display: "none" } }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: "file-share-upload", name: "shareFile", ref: inputRef, type: "file", onChange: onPick, style: { display: "none" } }),
       error && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", style: {
         padding: "8px 10px",
         borderRadius: 0,
@@ -118182,7 +118203,7 @@ function ShareFileButton({ style: style2, onShared, flat = false } = {}) {
         busy ? t2("team.fileShare.publishing") : t2("team.fileShare.choose")
       ] }),
       children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("input", { ref: inputRef, type: "file", onChange: onPick, style: { display: "none" } }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: "file-share-upload", name: "shareFile", ref: inputRef, type: "file", onChange: onPick, style: { display: "none" } }),
         error && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", style: {
           padding: "8px 10px",
           borderRadius: 8,
@@ -120962,7 +120983,7 @@ function OfficeThemePicker({ config: config2 }) {
           alt: "Uploaded sidebar logo",
           style: { maxWidth: "100%", maxHeight: 30, width: "auto", height: "auto", objectFit: "contain", display: "block" }
         }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11.5, color: "var(--cth-ink-500)" }, children: "No custom logo" }) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: {
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { htmlFor: "theme-logo-upload", style: {
           display: "inline-flex",
           alignItems: "center",
           gap: 6,
@@ -120979,6 +121000,8 @@ function OfficeThemePicker({ config: config2 }) {
         }, children: [
           "Upload SVG",
           /* @__PURE__ */ jsxRuntimeExports.jsx("input", {
+            id: "theme-logo-upload",
+            name: "customLogoSvg",
             type: "file",
             accept: ".svg,image/svg+xml",
             "data-logo-upload": true,
@@ -121427,6 +121450,8 @@ function ResponseStyleSection({ config: config2, chrome: chrome2 = "modal" }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "textarea",
         {
+          id: "settings-style-brief",
+          name: "responseStyle",
           value: draft,
           maxLength: RESPONSE_STYLE_MAX,
           rows: 9,
@@ -121469,6 +121494,8 @@ function ResponseStyleSection({ config: config2, chrome: chrome2 = "modal" }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "select",
         {
+          id: "settings-claude-output-style",
+          name: "claudeOutputStyle",
           "aria-label": t2("responseStyle.claudeStyleLabel"),
           value: currentStyle,
           onChange: (e) => stageOutputStyle(e.target.value),
@@ -121533,7 +121560,7 @@ function AiEnginesLive({ config: config2 }) {
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 12 }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: headStyle, children: t2("aiEngines.localEndpoint") }),
       CLIS.map((c) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 4 }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { ...labelStyle, display: "flex", alignItems: "center", gap: 6 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { htmlFor: `ai-engine-url-${c.id}`, style: { ...labelStyle, display: "flex", alignItems: "center", gap: 6 }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderLogo, { provider: c.id, size: 12 }),
           " ",
           c.label
@@ -121542,6 +121569,8 @@ function AiEnginesLive({ config: config2 }) {
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             "input",
             {
+              id: `ai-engine-url-${c.id}`,
+              name: `${c.id}BaseUrl`,
               placeholder: `base-URL — ${c.hint}`,
               value: baseUrls[c.id] ?? "",
               onChange: (e) => stageBaseUrls(put(baseUrls, c.id, e.target.value)),
@@ -121554,6 +121583,9 @@ function AiEnginesLive({ config: config2 }) {
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             "input",
             {
+              id: `ai-engine-model-${c.id}`,
+              name: `${c.id}DefaultModel`,
+              "aria-label": `${c.label} default model`,
               placeholder: t2("aiEngines.defaultModelPlaceholder"),
               value: models[c.id] ?? "",
               onChange: (e) => stageModels(put(models, c.id, e.target.value)),
@@ -127556,16 +127588,16 @@ function MuseAskMePane(p) {
       control: /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, { on: enabled, disabled: busy, onChange: (v2) => void save(v2, false, allowAnswers), label: "Enable Muse AI Ask me feed" }),
       setup: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 16 }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { style: labelStyle, children: "Read endpoint (GET)" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { htmlFor: "muse-feed-url", style: labelStyle, children: "Read endpoint (GET)" }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center" }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", readOnly: true, value: feedUrl, style: { ...TOKEN_INPUT, flex: 1, minWidth: 0 } }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: "muse-feed-url", name: "museFeedUrl", type: "text", readOnly: true, value: feedUrl, style: { ...TOKEN_INPUT, flex: 1, minWidth: 0 } }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => copy("Endpoint URL", feedUrl), children: "Copy" })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: QUIET_LINE, children: "Muse polls this URL to read open Ask me questions." })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { style: labelStyle, children: "Token" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", readOnly: true, value: maskedToken, placeholder: "Turn on the feed to generate a token", style: TOKEN_INPUT }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("label", { htmlFor: "muse-feed-token", style: labelStyle, children: "Token" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: "muse-feed-token", name: "museFeedToken", type: "text", readOnly: true, value: maskedToken, placeholder: "Turn on the feed to generate a token", style: TOKEN_INPUT }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !freshToken, onClick: () => setShowToken((v2) => !v2), children: showToken ? "Hide" : "Show" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !freshToken, onClick: () => copy("Token", freshToken), children: "Copy" }),
@@ -127582,9 +127614,9 @@ function MuseAskMePane(p) {
             /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, { on: allowAnswers, disabled: busy || !enabled, onChange: (v2) => void save(enabled, false, v2), label: "Allow Muse AI to post answers back" })
           ] }),
           allowAnswers && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("label", { style: labelStyle, children: "Answer endpoint (POST)" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("label", { htmlFor: "muse-answer-url", style: labelStyle, children: "Answer endpoint (POST)" }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center" }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", readOnly: true, value: answerUrl, style: { ...TOKEN_INPUT, flex: 1, minWidth: 0 } }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: "muse-answer-url", name: "museAnswerUrl", type: "text", readOnly: true, value: answerUrl, style: { ...TOKEN_INPUT, flex: 1, minWidth: 0 } }),
               /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => copy("Answer URL", answerUrl), children: "Copy" })
             ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { style: QUIET_LINE, children: ["POST JSON: ", /* @__PURE__ */ jsxRuntimeExports.jsx("code", { children: '{"taskId":"<id>","answer":"<your reply>"}' }), " with the same Bearer token."] })
@@ -129136,6 +129168,8 @@ function BackupManagementSection({ chrome: chrome2 }) {
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("input", {
+              id: "settings-backup-folder",
+              name: "backupFolder",
               type: "text",
               "aria-label": "Backup Folder",
               value: dirDraft,
@@ -129155,7 +129189,7 @@ function BackupManagementSection({ chrome: chrome2 }) {
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, color: "var(--cth-ink-900)", fontWeight: 500 }, children: runningCount > 0 ? `${runningCount} active session(s) running` : "All agents & workers stopped" })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { ref: fileInputRef, type: "file", accept: ".tar.gz,.tgz,application/gzip", style: { display: "none" }, onChange: (e) => void onImportFile(e) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: "settings-backup-import", name: "backupImport", ref: fileInputRef, type: "file", accept: ".tar.gz,.tgz,application/gzip", style: { display: "none" }, onChange: (e) => void onImportFile(e) }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !!busy || !dirWritable, onClick: () => fileInputRef.current?.click(), children: busy === "import" ? "Importing…" : "Import .tar.gz" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !!busy || loading, onClick: () => void load(), children: "Refresh" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", size: "sm", disabled: !!busy || !dirWritable, onClick: () => void onCreate(false), children: busy === "create" ? "Creating…" : "Create Backup" })
@@ -130099,6 +130133,8 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       "input",
       {
+        id: "settings-ticket-prefix",
+        name: "ticketPrefix",
         type: "text",
         maxLength: 3,
         value: ticketPrefix,
@@ -130490,6 +130526,8 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
               /* @__PURE__ */ jsxRuntimeExports.jsx(
                 "select",
                 {
+                  id: "settings-language",
+                  name: "language",
                   value: i18n.language,
                   onChange: (e) => setLanguage(e.target.value),
                   style: slackInputStyle,
@@ -130557,6 +130595,8 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
               /* @__PURE__ */ jsxRuntimeExports.jsx(
                 "input",
                 {
+                  id: "settings-max-turns",
+                  name: "maxTurns",
                   type: "number",
                   min: "1",
                   step: "10",
@@ -130629,6 +130669,8 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
                   /* @__PURE__ */ jsxRuntimeExports.jsx(
                     "input",
                     {
+                      id: "settings-velocity-ceiling",
+                      name: "tokenVelocityPerMin",
                       type: "number",
                       min: "0",
                       step: "1000",
@@ -130644,6 +130686,8 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
                   /* @__PURE__ */ jsxRuntimeExports.jsx(
                     "input",
                     {
+                      id: "settings-repeated-limit",
+                      name: "repeatedToolLimit",
                       type: "number",
                       min: "0",
                       step: "5",
@@ -130659,6 +130703,8 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
                   /* @__PURE__ */ jsxRuntimeExports.jsx(
                     "input",
                     {
+                      id: "settings-error-storm-limit",
+                      name: "errorStormLimit",
                       type: "number",
                       min: "0",
                       step: "5",
@@ -130694,6 +130740,8 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
                 /* @__PURE__ */ jsxRuntimeExports.jsx(
                   "input",
                   {
+                    id: `settings-hygiene-${k2}`,
+                    name: `hygiene-${k2}`,
                     type: "number",
                     min: "1",
                     step: "1",
@@ -130736,6 +130784,8 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
               /* @__PURE__ */ jsxRuntimeExports.jsxs(
                 "select",
                 {
+                  id: "settings-search-language",
+                  name: "embeddingModel",
                   value: embedModel,
                   onChange: (e) => saveEmbedModel(e.target.value === "embeddinggemma" ? "embeddinggemma" : "minilm"),
                   style: { ...slackInputStyle, width: 220 },
@@ -140641,6 +140691,8 @@ function HomeInput({ agents, onTo, onSent, hidden, onReply, chatToggle }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(
         "textarea",
         {
+          id: "home-composer-message",
+          name: "homeMessage",
           ref,
           className: "msg",
           rows: 3,

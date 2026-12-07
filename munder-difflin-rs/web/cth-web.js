@@ -103,7 +103,57 @@ scrubWakeSpamQueues();
   const inflightGets = new Map();
   const recentGets = new Map();
 
+  let authExpired = false;
+  let authBannerShown = false;
+
+  function handleAuthExpired() {
+    authExpired = true;
+    try { wsClient.close(); } catch {}
+    if (authBannerShown || typeof document === 'undefined' || !document.body) return;
+    authBannerShown = true;
+    const banner = document.createElement('div');
+    banner.setAttribute('data-auth-expired-banner', '1');
+    banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;display:flex;align-items:center;justify-content:center;gap:12px;padding:7px 14px;background:#fef3c7;border-bottom:1px solid #f59e0b;color:#1f2937;font:12.5px/18px Inter,system-ui,sans-serif;';
+    const msg = document.createElement('span');
+    msg.textContent = 'Session expired while idle — background sync paused.';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = 'Refresh session';
+    btn.style.cssText = 'padding:3px 10px;border:1px solid #b45309;background:#fff;color:#92400e;font:500 12px/16px Inter,system-ui,sans-serif;cursor:pointer;';
+    btn.onclick = () => window.location.reload();
+    banner.append(msg, btn);
+    document.body.prepend(banner);
+  }
+
+  const rawBrowserFetch = typeof window !== 'undefined' && typeof globalThis.fetch === 'function'
+    ? globalThis.fetch.bind(globalThis)
+    : null;
+  if (typeof window !== 'undefined' && rawBrowserFetch && !globalThis.__mdFetchWrapped) {
+    globalThis.__mdFetchWrapped = true;
+    globalThis.fetch = async (input, init = {}) => {
+      const target = typeof input === 'string' ? input : input?.url || '';
+      const isSameOriginApi = target.startsWith('/api/') || (typeof location !== 'undefined' && target.startsWith(`${location.origin}/api/`));
+      if (!isSameOriginApi) return rawBrowserFetch(input, init);
+      if (authExpired) {
+        return new Response(JSON.stringify({ ok: false, authExpired: true }), {
+          status: 401,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      const res = await rawBrowserFetch(input, { redirect: 'manual', ...init });
+      if (res.type === 'opaqueredirect' || res.status === 0) {
+        handleAuthExpired();
+        return new Response(JSON.stringify({ ok: false, authExpired: true }), {
+          status: 401,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return res;
+    };
+  }
+
   async function req(url, opts = {}) {
+    if (authExpired) return null;
     const method = (opts.method || 'GET').toUpperCase();
     const ttlMs = method === 'GET' && opts.cache !== 'no-store' ? GET_COALESCE_TTL_MS[url] : 0;
     if (ttlMs > 0) {
@@ -113,10 +163,21 @@ scrubWakeSpamQueues();
       if (inflight) return inflight;
     }
     const promise = (async () => {
-      const res = await fetch(url, {
-        headers: { 'content-type': 'application/json', ...(opts.headers || {}) },
-        ...opts,
-      });
+      let res;
+      try {
+        const fetchOpts = {
+          headers: { 'content-type': 'application/json', ...(opts.headers || {}) },
+          ...opts,
+        };
+        if (url.startsWith('/')) fetchOpts.redirect = fetchOpts.redirect || 'manual';
+        res = await fetch(url, fetchOpts);
+      } catch {
+        return null;
+      }
+      if (res.type === 'opaqueredirect' || res.status === 0) {
+        if (url.startsWith('/api/')) handleAuthExpired();
+        return null;
+      }
       if (!res.ok) return null;
       const ct = res.headers.get('content-type') || '';
       const data = ct.includes('application/json') ? await res.json() : await res.text();

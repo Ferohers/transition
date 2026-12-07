@@ -128778,82 +128778,108 @@ function ProjectManagementSection({ chrome: chrome2, onOpen }) {
       setBusy(false);
     }
   };
-  const muted = { fontSize: 12, lineHeight: "18px", color: "var(--cth-ink-500)", overflowWrap: "anywhere" };
+  const muted = { fontSize: 11, lineHeight: "16px", color: "var(--cth-ink-500)", overflowWrap: "anywhere" };
   const actions = { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" };
+  const flatBtn = (kind = "default", disabled = false) => ({
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 5,
+    padding: "4px 10px",
+    border: "none",
+    borderRadius: 0,
+    cursor: disabled ? "default" : "pointer",
+    opacity: disabled ? 0.5 : 1,
+    fontFamily: "var(--cth-font-ui)",
+    fontSize: 12,
+    lineHeight: "16px",
+    color: kind === "danger" ? "var(--cth-status-blocked)" : "var(--cth-ink-900)",
+    background: kind === "danger" ? "var(--cth-paper-100)" : "var(--cth-cream-200)",
+    boxShadow: `inset 0 0 0 1px ${kind === "danger" ? "var(--cth-status-blocked)" : "var(--cth-ink-300)"}`
+  });
+  const flatBadge = {
+    fontFamily: "var(--cth-font-display)",
+    fontSize: 8,
+    letterSpacing: 0.5,
+    padding: "2px 6px",
+    whiteSpace: "nowrap",
+    color: "var(--cth-ink-700)",
+    background: "var(--cth-cream-200)",
+    boxShadow: "inset 0 0 0 1px var(--cth-ink-300)"
+  };
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "data-project-management": true, style: { display: "flex", flexDirection: "column", gap: 12 }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ref: headingRef, tabIndex: -1, style: { ...sectionHeadTight, marginBottom: 0 }, children: t2("settings.nav.projectManagement", "Project Management") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: busy || loading || !!confirmation || !!sharingKey, onClick: () => void load(), children: loadError ? "Retry" : "Refresh" })
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ref: headingRef, tabIndex: -1, style: { ...head, marginBottom: 0 }, children: t2("settings.nav.projectManagement", "Project Management") }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: busy || loading || !!confirmation || !!sharingKey, onClick: () => void load(), style: flatBtn("default", busy || loading || !!confirmation || !!sharingKey), children: loadError ? "Retry" : "Refresh" })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { ...panel, gap: 10 }, children: [
-      loading && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", style: muted, children: "Loading projects…" }),
-      loadError && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", style: { ...errorText, overflowWrap: "anywhere" }, children: loadError }),
-      downloadError && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", style: { ...errorText, overflowWrap: "anywhere" }, children: downloadError }),
-      note && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", style: { ...muted, color: "var(--cth-ink-700)" }, children: note }),
-      sharedProject && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", style: { ...card2(true), gap: 6 }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, lineHeight: "20px", fontWeight: 500, color: "var(--cth-ink-900)" }, children: `Shared ${sharedProject.name}` }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: muted, children: "Added to Settings → File sharing" })
+    loading && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", style: muted, children: "Loading projects…" }),
+    loadError && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", style: { ...errorText, overflowWrap: "anywhere" }, children: loadError }),
+    downloadError && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", style: { ...errorText, overflowWrap: "anywhere" }, children: downloadError }),
+    note && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", style: { ...muted, color: "var(--cth-ink-700)" }, children: note }),
+    sharedProject && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", style: { ...row$1, boxShadow: "inset 0 0 0 1.5px var(--cth-ink-500)" }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "16px", color: "var(--cth-ink-900)" }, children: `Shared ${sharedProject.name}` }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: muted, children: "Added to Settings → File sharing" })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--cth-font-mono)", fontSize: 11, color: "var(--cth-ink-700)", overflowWrap: "anywhere" }, children: [
+          sharedProject.url,
+          sharedProject.password && /* @__PURE__ */ jsxRuntimeExports.jsx("br", {}),
+          sharedProject.password && t2("team.fileShare.password", { password: groupPassword(sharedProject.password) })
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--cth-font-mono)", fontSize: 11, color: "var(--cth-ink-700)", overflowWrap: "anywhere" }, children: [
-            sharedProject.url,
-            sharedProject.password && /* @__PURE__ */ jsxRuntimeExports.jsx("br", {}),
-            sharedProject.password && t2("team.fileShare.password", { password: groupPassword(sharedProject.password) })
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", onClick: () => copySharedProject(sharedProject), style: flatBtn("default", false), children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "copy", size: 12 }),
+          sharedProject.password ? t2("team.fileShare.copy") : "Copy link"
+        ] })
+      ] })
+    ] }),
+    !loading && !loadError && projects?.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, ...muted }, children: "No projects in this workspace yet." }),
+    !!projects?.length && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { role: "list", style: { listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 6 }, children: projects.map((project) => {
+      const asking = confirmation?.key === project.key;
+      const trash = project.action === "trash";
+      const actionLabel = trash ? "Move to Trash" : "Remove from list";
+      const sharingThis = sharingKey === project.key;
+      return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { "data-project-management-row": true, style: { ...row$1, boxShadow: asking ? "inset 0 0 0 1.5px var(--cth-ink-500)" : "inset 0 0 0 1px var(--cth-ink-300)", minWidth: 0 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flex: "1 1 220px", minWidth: 0, flexDirection: "column", gap: 3 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "16px", color: "var(--cth-ink-900)", overflowWrap: "anywhere" }, children: project.name }),
+              project.git && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: flatBadge, children: "GIT" })
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { dir: "ltr", style: { fontFamily: "var(--cth-font-mono)", fontSize: 11, color: "var(--cth-ink-500)", textAlign: "start", wordBreak: "break-all" }, children: project.path })
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", onClick: () => copySharedProject(sharedProject), children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "copy", size: 13 }),
-            sharedProject.password ? t2("team.fileShare.copy") : "Copy link"
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: actions, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", disabled: busy, onClick: () => onOpen(project.path), "aria-label": `Open ${project.name} in the editor`, style: flatBtn("default", busy), children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "folder", size: 12 }),
+              "Open"
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", disabled: busy, onClick: () => download(project.key), "aria-label": `Download ${project.name} zip`, style: flatBtn("default", busy), children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "download", size: 12 }),
+              "Download"
+            ] }),
+            window.cth?.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", disabled: busy || !!sharingKey, onClick: () => void shareProject(project), "aria-label": `Share ${project.name} zip`, style: flatBtn("default", busy || !!sharingKey), children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "share", size: 12 }),
+              sharingThis ? "Sharing…" : "Share"
+            ] }),
+            project.action && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: busy || loading, "aria-label": `${actionLabel} (${project.name})`, "aria-expanded": asking, "aria-controls": asking ? confirmationId : void 0, onClick: (event) => {
+              if (asking) cancelRemoval();
+              else {
+                setActionError("");
+                setConfirmation({ key: project.key, trigger: event.currentTarget });
+              }
+            }, style: flatBtn("danger", busy || loading), children: actionLabel })
+          ] })
+        ] }),
+        project.blockedReason && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: muted, children: project.blockedReason }),
+        asking && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { id: confirmationId, role: "group", "aria-labelledby": `${confirmationId}-message`, style: { display: "flex", flexDirection: "column", gap: 8, paddingTop: 8, borderTop: "1px solid var(--cth-ink-300)" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { id: `${confirmationId}-message`, style: { ...muted, color: "var(--cth-ink-900)" }, children: trash ? `Move ${project.name} and its files to Trash?` : `Remove ${project.name} from this workspace’s project list? The folder and its files stay where they are.` }),
+          actionError && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...errorText, overflowWrap: "anywhere" }, role: "alert", children: actionError }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: actions, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: busy, onClick: cancelRemoval, autoFocus: true, style: flatBtn("default", busy), children: t2("common.cancel", "Cancel") }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: busy, onClick: () => void remove(project), ref: confirmButtonRef, style: flatBtn("danger", busy), children: busy ? trash ? "Moving to Trash…" : "Removing…" : actionLabel })
           ] })
         ] })
-      ] }),
-      !loading && !loadError && projects?.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, ...muted }, children: "No projects in this workspace yet." }),
-      !!projects?.length && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { role: "list", style: { listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 8 }, children: projects.map((project) => {
-        const asking = confirmation?.key === project.key;
-        const trash = project.action === "trash";
-        const actionLabel = trash ? "Move to Trash" : "Remove from list";
-        const sharingThis = sharingKey === project.key;
-        return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { "data-project-management-row": true, style: { ...card2(asking), minWidth: 0 }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flex: "1 1 220px", minWidth: 0, flexDirection: "column", gap: 2 }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 13, lineHeight: "20px", fontWeight: 500, color: "var(--cth-ink-900)", overflowWrap: "anywhere" }, children: project.name }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { dir: "ltr", style: { ...muted, textAlign: "start", fontFamily: "var(--cth-font-mono)", fontSize: 11.5 }, children: project.path }),
-              project.git && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: muted, children: "Git repository" })
-            ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: actions, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", disabled: busy, onClick: () => onOpen(project.path), dataAttrs: { "aria-label": `Open ${project.name} in the editor` }, children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "folder", size: 13 }),
-                "Open"
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", disabled: busy, onClick: () => download(project.key), dataAttrs: { "aria-label": `Download ${project.name} zip` }, children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "download", size: 13 }),
-                "Download"
-              ] }),
-              window.cth?.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", disabled: busy || !!sharingKey, onClick: () => void shareProject(project), dataAttrs: { "aria-label": `Share ${project.name} zip` }, children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "share", size: 13 }),
-                sharingThis ? "Sharing…" : "Share"
-              ] }),
-              project.action && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "danger", size: "sm", disabled: busy || loading, dataAttrs: { "aria-label": `${actionLabel} (${project.name})`, "aria-expanded": asking, "aria-controls": asking ? confirmationId : void 0 }, onClick: (event) => {
-                if (asking) cancelRemoval();
-                else {
-                  setActionError("");
-                  setConfirmation({ key: project.key, trigger: event.currentTarget });
-                }
-              }, children: actionLabel })
-            ] })
-          ] }),
-          project.blockedReason && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: muted, children: project.blockedReason }),
-          asking && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { id: confirmationId, role: "group", "aria-labelledby": `${confirmationId}-message`, style: { display: "flex", flexDirection: "column", gap: 8, paddingTop: 8, borderTop: "1px solid var(--cth-ink-300)" }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { id: `${confirmationId}-message`, style: { ...muted, color: "var(--cth-ink-900)" }, children: trash ? `Move ${project.name} and its files to Trash?` : `Remove ${project.name} from this workspace’s project list? The folder and its files stay where they are.` }),
-            actionError && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...errorText, overflowWrap: "anywhere" }, role: "alert", children: actionError }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: actions, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: busy, onClick: cancelRemoval, dataAttrs: { autoFocus: true }, children: t2("common.cancel", "Cancel") }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "danger", size: "sm", disabled: busy, onClick: () => void remove(project), dataAttrs: { ref: confirmButtonRef }, children: busy ? trash ? "Moving to Trash…" : "Removing…" : actionLabel })
-            ] })
-          ] })
-        ] }, project.key);
-      }) })
-    ] })
+      ] }, project.key);
+    }) })
   ] });
 }
 function formatBytesShort(bytes) {
@@ -129501,37 +129527,47 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
   const backups = data?.backups ?? [];
   const secrets = data?.availableSecrets ?? [];
   const versionText = data?.version ? String(data.version).replace(/^opencode\s+/i, "") : "v2";
-  const divider = /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { height: 1, background: "var(--cth-ink-100)" } });
-  const rowTitle = { fontSize: 13, lineHeight: "20px", fontWeight: 500, color: "var(--cth-ink-900)" };
-  const badge = (accent) => ({
-    display: "inline-flex",
-    alignItems: "center",
-    padding: "1px 7px",
-    borderRadius: 6,
-    border: `1px solid ${accent ? "var(--cth-accent)" : "var(--cth-ink-300)"}`,
-    background: accent ? "var(--cth-accent-soft)" : "var(--cth-cream-50)",
-    color: accent ? "var(--cth-accent-text)" : "var(--cth-ink-700)",
+  const rowTitle = { fontFamily: "var(--cth-font-display)", fontSize: 11, color: "var(--cth-ink-900)" };
+  const flatBtn = (kind = "default", disabled = false) => ({
+    padding: "4px 10px",
+    border: "none",
+    borderRadius: 0,
+    cursor: disabled ? "default" : "pointer",
+    opacity: disabled ? 0.5 : 1,
     fontFamily: "var(--cth-font-ui)",
-    fontSize: 11,
+    fontSize: 12,
     lineHeight: "16px",
-    fontWeight: 500
+    color: kind === "danger" ? "var(--cth-status-blocked)" : kind === "primary" ? "var(--cth-accent-ink)" : "var(--cth-ink-900)",
+    background: kind === "danger" ? "var(--cth-paper-100)" : kind === "primary" ? "var(--cth-accent)" : "var(--cth-cream-200)",
+    boxShadow: `inset 0 0 0 1px ${kind === "danger" ? "var(--cth-status-blocked)" : kind === "primary" ? "var(--cth-accent)" : "var(--cth-ink-300)"}`
   });
+  const badge = (ok) => ({
+    fontFamily: "var(--cth-font-display)",
+    fontSize: 9,
+    letterSpacing: 0.5,
+    padding: "2px 6px",
+    whiteSpace: "nowrap",
+    color: "var(--cth-ink-900)",
+    background: ok ? "var(--cth-status-success-tint)" : "var(--cth-cream-200)",
+    boxShadow: `inset 0 0 0 1px ${ok ? "var(--cth-status-success)" : "var(--cth-ink-300)"}`
+  });
+  const flatInput = { ...inputStyle2, borderRadius: 0 };
 
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 14 }, "data-opencode-settings": true, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHead2, children: "OpenCode V2 Status" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: panel, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...head, marginBottom: 4 }, children: "OpenCode V2 Status" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: row$1, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: statusDot(!!data?.installed) }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: rowTitle, children: data ? data.installed ? `OpenCode ${versionText}` : "OpenCode not detected" : "Loading…" })
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: rowTitle, children: data ? data.installed ? `OPENCODE ${versionText.toUpperCase()}` : "OPENCODE NOT DETECTED" : "LOADING…" }),
+            data && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(!!data.installed), children: data.installed ? "Found" : "Missing" })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !!busy || loading, onClick: () => void onBackupNow(), children: busy === "backup" ? "Backing up…" : "Backup config" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: loading, onClick: () => void load(), children: loading ? "Refreshing…" : "Refresh" })
+            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy || loading, onClick: () => void onBackupNow(), style: flatBtn("default", !!busy || loading), children: busy === "backup" ? "Backing up…" : "Backup config" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: loading, onClick: () => void load(), style: flatBtn("default", loading), children: loading ? "Refreshing…" : "Refresh" })
           ] })
         ] }),
-        data?.configPath && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { fontSize: 11.5, lineHeight: "16px", color: "var(--cth-ink-500)", fontFamily: "var(--cth-font-mono)", overflowWrap: "anywhere" }, children: [
+        data?.configPath && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { fontSize: 11, lineHeight: "16px", color: "var(--cth-ink-500)", fontFamily: "var(--cth-font-mono)", wordBreak: "break-all" }, children: [
           "Config: ",
           data.configPath.replace(/^\/Users\/[^/]+/, "~"),
           " · automatic backup taken before every edit"
@@ -129540,154 +129576,146 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
       ] })
     ] }),
 
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...sectionHead2, marginBottom: 0 }, children: `Providers (${providers.length})` }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: adding ? "default" : "primary", onClick: () => setAdding((v2) => !v2), children: adding ? "Cancel" : "+ Add provider" })
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: kindHead, children: `Providers (${providers.length})` }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => setAdding((v2) => !v2), style: flatBtn(adding ? "default" : "primary", false), children: adding ? "Cancel" : "+ Add provider" })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: panel, children: [
-        adding && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 8, paddingBottom: 10, borderBottom: "1px solid var(--cth-ink-100)" }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", placeholder: "Provider ID (e.g. openrouter)", value: provId, onChange: (e) => setProvId(e.target.value), style: inputStyle2 }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", placeholder: "Display name (e.g. OpenRouter)", value: provName, onChange: (e) => setProvName(e.target.value), style: inputStyle2 })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", placeholder: "Base URL (e.g. https://api.example.com/v1)", value: provBaseUrl, onChange: (e) => setProvBaseUrl(e.target.value), style: { ...inputStyle2, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "password", autoComplete: "off", placeholder: "API Key (or {env:MY_API_KEY})", value: provApiKey, onChange: (e) => setProvApiKey(e.target.value), style: { ...inputStyle2, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", placeholder: "Env var name (optional)", value: provEnv, onChange: (e) => setProvEnv(e.target.value), style: { ...inputStyle2, fontFamily: "var(--cth-font-mono)", fontSize: 12 } })
-          ] }),
-          secrets.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 11.5, color: "var(--cth-ink-500)" }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Link from Keys & secrets:" }),
-            secrets.map((sec) => /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => { setProvApiKey(`{env:${sec}}`); setProvEnv(sec); }, children: sec }, sec))
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11.5, color: "var(--cth-ink-500)" }, children: "Tip: Secrets saved under Integrations → Keys and secrets are injected into agents as env vars — reference them as {env:NAME} without storing raw keys in opencode.json." }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", placeholder: "Model IDs, comma-separated (optional, e.g. gpt-4o, claude-3.7)", value: provModels, onChange: (e) => setProvModels(e.target.value), style: { ...inputStyle2, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", justifyContent: "flex-end", gap: 6 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", disabled: !!busy || !provId.trim(), onClick: () => void onAddProvider(), children: busy === "add" ? "Saving…" : "Save provider" }) })
+      adding && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: (e) => { e.preventDefault(); void onAddProvider(); }, style: row$1, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", name: "providerId", placeholder: "Provider ID (e.g. openrouter)", value: provId, onChange: (e) => setProvId(e.target.value), style: flatInput }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", name: "providerName", placeholder: "Display name (e.g. OpenRouter)", value: provName, onChange: (e) => setProvName(e.target.value), style: flatInput })
         ] }),
-        providers.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "No custom providers configured in opencode.json yet." }) : providers.map((pr, idx) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 4, paddingTop: idx > 0 ? 10 : 0, borderTop: idx > 0 ? "1px solid var(--cth-ink-100)" : "none" }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: "wrap" }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: rowTitle, children: pr.name || pr.id }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(false), children: pr.id }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(false), children: `${pr.modelCount || 0} ${(pr.modelCount || 0) === 1 ? "model" : "models"}` }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(!!pr.hasApiKey), children: pr.hasApiKey ? `key ${pr.apiKeyHint}` : "no key" })
-            ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !!busy, onClick: () => { setKeyEditing(keyEditing === pr.id ? null : pr.id); setKeyDraft(""); }, children: keyEditing === pr.id ? "Cancel" : "API key" }),
-              removeConfirm === pr.id ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "danger", disabled: !!busy, onClick: () => void onRemoveProvider(pr.id), children: busy === `rm:${pr.id}` ? "Removing…" : "Confirm" }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => setRemoveConfirm(null), children: "Cancel" })
-              ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "danger", disabled: !!busy, onClick: () => setRemoveConfirm(pr.id), children: "Remove" })
-            ] })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", name: "providerBaseUrl", placeholder: "Base URL (e.g. https://api.example.com/v1)", value: provBaseUrl, onChange: (e) => setProvBaseUrl(e.target.value), style: { ...flatInput, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "password", name: "providerApiKey", autoComplete: "off", placeholder: "API Key (or {env:MY_API_KEY})", value: provApiKey, onChange: (e) => setProvApiKey(e.target.value), style: { ...flatInput, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", name: "providerEnv", placeholder: "Env var name (optional)", value: provEnv, onChange: (e) => setProvEnv(e.target.value), style: { ...flatInput, fontFamily: "var(--cth-font-mono)", fontSize: 12 } })
+        ] }),
+        secrets.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 11, color: "var(--cth-ink-500)" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Link from Keys & secrets:" }),
+          secrets.map((sec) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => { setProvApiKey(`{env:${sec}}`); setProvEnv(sec); }, style: flatBtn("default", false), children: sec }, sec))
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11, color: "var(--cth-ink-500)" }, children: "Tip: Secrets saved under Integrations → Keys and secrets are injected into agents as env vars — reference them as {env:NAME} without storing raw keys in opencode.json." }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", name: "providerModels", placeholder: "Model IDs, comma-separated (optional, e.g. gpt-4o, claude-3.7)", value: provModels, onChange: (e) => setProvModels(e.target.value), style: { ...flatInput, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", justifyContent: "flex-end", gap: 6 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "submit", disabled: !!busy || !provId.trim(), style: flatBtn("primary", !!busy || !provId.trim()), children: busy === "add" ? "Saving…" : "Save provider" }) })
+      ] }),
+      providers.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...row$1, fontSize: 12, color: "var(--cth-ink-500)" }, children: "No custom providers configured in opencode.json yet." }) : providers.map((pr) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: row$1, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: "wrap" }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: rowTitle, children: String(pr.name || pr.id).toUpperCase() }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(false), children: pr.id }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(false), children: `${pr.modelCount || 0} ${(pr.modelCount || 0) === 1 ? "model" : "models"}` }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(!!pr.hasApiKey), children: pr.hasApiKey ? `key ${pr.apiKeyHint}` : "no key" })
           ] }),
-          pr.baseURL && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11.5, lineHeight: "16px", fontFamily: "var(--cth-font-mono)", color: "var(--cth-ink-500)", overflowWrap: "anywhere" }, children: pr.baseURL }),
-          keyEditing === pr.id && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6, paddingTop: 2 }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "password", autoComplete: "off", placeholder: "New API key or {env:SECRET_NAME} (blank clears)", value: keyDraft, onChange: (e) => setKeyDraft(e.target.value), style: { ...inputStyle2, flex: 1, minWidth: 200, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", disabled: !!busy, onClick: () => void onSaveKey(pr.id), children: busy === `key:${pr.id}` ? "Saving…" : "Save key" })
-            ] }),
-            secrets.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 11.5, color: "var(--cth-ink-500)" }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Use saved secret:" }),
-              secrets.map((sec) => /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => setKeyDraft(`{env:${sec}}`), children: sec }, sec))
-            ] })
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => { setKeyEditing(keyEditing === pr.id ? null : pr.id); setKeyDraft(""); }, style: flatBtn("default", !!busy), children: keyEditing === pr.id ? "Cancel" : "API key" }),
+            removeConfirm === pr.id ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => void onRemoveProvider(pr.id), style: flatBtn("danger", !!busy), children: busy === `rm:${pr.id}` ? "Removing…" : "Confirm" }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => setRemoveConfirm(null), style: flatBtn("default", false), children: "Cancel" })
+            ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => setRemoveConfirm(pr.id), style: flatBtn("danger", !!busy), children: "Remove" })
           ] })
-        ] }, pr.id))
-      ] })
+        ] }),
+        pr.baseURL && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11, lineHeight: "16px", fontFamily: "var(--cth-font-mono)", color: "var(--cth-ink-500)", wordBreak: "break-all" }, children: pr.baseURL }),
+        keyEditing === pr.id && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: (e) => { e.preventDefault(); void onSaveKey(pr.id); }, style: { display: "flex", flexDirection: "column", gap: 6, paddingTop: 4 }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "password", name: `key-${pr.id}`, autoComplete: "off", placeholder: "New API key or {env:SECRET_NAME} (blank clears)", value: keyDraft, onChange: (e) => setKeyDraft(e.target.value), style: { ...flatInput, flex: 1, minWidth: 200, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "submit", disabled: !!busy, style: flatBtn("primary", !!busy), children: busy === `key:${pr.id}` ? "Saving…" : "Save key" })
+          ] }),
+          secrets.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 11, color: "var(--cth-ink-500)" }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Use saved secret:" }),
+            secrets.map((sec) => /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => setKeyDraft(`{env:${sec}}`), style: flatBtn("default", false), children: sec }, sec))
+          ] })
+        ] })
+      ] }, pr.id))
     ] }),
 
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...sectionHead2, marginBottom: 0 }, children: `Added MCPs (${mcps.length})` }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: addingMcp ? "default" : "primary", onClick: () => setAddingMcp((v2) => !v2), children: addingMcp ? "Cancel" : "+ Add MCP" })
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: kindHead, children: `Added MCPs (${mcps.length})` }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => setAddingMcp((v2) => !v2), style: flatBtn(addingMcp ? "default" : "primary", false), children: addingMcp ? "Cancel" : "+ Add MCP" })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: panel, children: [
-        addingMcp && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 8, paddingBottom: 10, borderBottom: "1px solid var(--cth-ink-100)" }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 11.5, color: "var(--cth-ink-500)" }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Quick preset:" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => { setMcpName("canva"); setMcpKind("remote"); setMcpUrl("https://mcp.canva.com/mcp"); }, children: "Canva" })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "grid", gridTemplateColumns: "1fr auto", gap: 8 }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", placeholder: "MCP name (e.g. canva)", value: mcpName, onChange: (e) => setMcpName(e.target.value), style: inputStyle2 }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { value: mcpKind, onChange: (e) => setMcpKind(e.target.value), style: inputStyle2, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "remote", children: "Remote (URL)" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "local", children: "Local (command)" })
-            ] })
-          ] }),
-          mcpKind === "remote"
-            ? /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", placeholder: "Server URL (e.g. https://mcp.canva.com/mcp)", value: mcpUrl, onChange: (e) => setMcpUrl(e.target.value), style: { ...inputStyle2, fontFamily: "var(--cth-font-mono)", fontSize: 12 } })
-            : /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", placeholder: "Command (e.g. npx -y @modelcontextprotocol/server-filesystem /path)", value: mcpCmd, onChange: (e) => setMcpCmd(e.target.value), style: { ...inputStyle2, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", justifyContent: "flex-end", gap: 6 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", disabled: !!busy || !mcpName.trim(), onClick: () => void onAddMcp(), children: busy === "add-mcp" ? "Saving…" : "Save MCP" }) })
+      addingMcp && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: (e) => { e.preventDefault(); void onAddMcp(); }, style: row$1, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 11, color: "var(--cth-ink-500)" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Quick preset:" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => { setMcpName("canva"); setMcpKind("remote"); setMcpUrl("https://mcp.canva.com/mcp"); }, style: flatBtn("default", false), children: "Canva" })
         ] }),
-        mcps.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "No MCP servers configured in opencode.json." }) : mcps.map((m, idx) => {
-          const authForThis = mcpAuth?.mcpName === m.name ? mcpAuth : null;
-          const isConnected = !!m.connected || authForThis?.phase === "connected";
-          return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 4, paddingTop: idx > 0 ? 10 : 0, borderTop: idx > 0 ? "1px solid var(--cth-ink-100)" : "none" }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: "wrap" }, children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: statusDot(!m.disabled) }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: rowTitle, children: m.name }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(false), children: m.type }),
-                isConnected && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(true), children: "connected" })
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }, children: [
-                m.type === "remote" && (authForThis && ["starting", "approval", "verifying"].includes(authForThis.phase)
-                  ? /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !!busy, onClick: () => void onCancelMcpAuth(), children: "Cancel sign-in" })
-                  : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", ...(isConnected ? {} : { kind: "primary" }), disabled: !!busy, onClick: () => void onStartMcpAuth(m.name), children: busy === `auth-mcp:${m.name}` ? "Starting…" : isConnected ? "Reconnect" : "Connect" }),
-                    /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !!busy, onClick: () => void onLogoutMcp(m.name), children: busy === `logout-mcp:${m.name}` ? "…" : "Disconnect" })
-                  ] })),
-                mcpRemoveConfirm === m.name ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "danger", disabled: !!busy, onClick: () => void onRemoveMcp(m.name), children: busy === `rm-mcp:${m.name}` ? "Removing…" : "Confirm" }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => setMcpRemoveConfirm(null), children: "Cancel" })
-                ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "danger", disabled: !!busy, onClick: () => setMcpRemoveConfirm(m.name), children: "Remove" })
-              ] })
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "grid", gridTemplateColumns: "1fr auto", gap: 8 }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", name: "mcpName", placeholder: "MCP name (e.g. canva)", value: mcpName, onChange: (e) => setMcpName(e.target.value), style: flatInput }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { name: "mcpKind", value: mcpKind, onChange: (e) => setMcpKind(e.target.value), style: flatInput, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "remote", children: "Remote (URL)" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "local", children: "Local (command)" })
+          ] })
+        ] }),
+        mcpKind === "remote"
+          ? /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", name: "mcpUrl", placeholder: "Server URL (e.g. https://mcp.canva.com/mcp)", value: mcpUrl, onChange: (e) => setMcpUrl(e.target.value), style: { ...flatInput, fontFamily: "var(--cth-font-mono)", fontSize: 12 } })
+          : /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", name: "mcpCmd", placeholder: "Command (e.g. npx -y @modelcontextprotocol/server-filesystem /path)", value: mcpCmd, onChange: (e) => setMcpCmd(e.target.value), style: { ...flatInput, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", justifyContent: "flex-end", gap: 6 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "submit", disabled: !!busy || !mcpName.trim(), style: flatBtn("primary", !!busy || !mcpName.trim()), children: busy === "add-mcp" ? "Saving…" : "Save MCP" }) })
+      ] }),
+      mcps.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...row$1, fontSize: 12, color: "var(--cth-ink-500)" }, children: "No MCP servers configured in opencode.json." }) : mcps.map((m) => {
+        const authForThis = mcpAuth?.mcpName === m.name ? mcpAuth : null;
+        const isConnected = !!m.connected || authForThis?.phase === "connected";
+        return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: row$1, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: "wrap" }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: rowTitle, children: String(m.name).toUpperCase() }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(false), children: m.type }),
+              isConnected && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(true), children: "Connected" })
             ] }),
-            m.target && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11.5, lineHeight: "16px", fontFamily: "var(--cth-font-mono)", color: "var(--cth-ink-500)", overflowWrap: "anywhere" }, children: m.target }),
-            authForThis && authForThis.phase === "starting" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "Starting OAuth sign-in…" }),
-            authForThis && authForThis.phase === "verifying" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "Verifying callback with OpenCode…" }),
-            authForThis && authForThis.phase === "approval" && authForThis.approvalUrl && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: (e) => void onSubmitMcpCallback(e), style: { display: "flex", flexDirection: "column", gap: 6, padding: 8, background: "var(--cth-cream-100)", borderRadius: 6 }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { fontSize: 12, color: "var(--cth-ink-700)" }, children: [
-                "1. ",
-                /* @__PURE__ */ jsxRuntimeExports.jsx("a", { href: authForThis.approvalUrl, target: "_blank", rel: "noopener noreferrer", style: { fontWeight: 500, textDecoration: "underline" }, children: `Open ${m.name} sign-in` }),
-                " in your browser and approve access."
-              ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-700)" }, children: "2. Copy the 127.0.0.1 callback URL from your browser's address bar and paste it below:" }),
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "password", autoComplete: "off", spellCheck: false, placeholder: "http://127.0.0.1:.../callback?code=...&state=...", value: mcpCallbackDraft, onChange: (e) => setMcpCallbackDraft(e.target.value), style: { ...inputStyle2, flex: 1, minWidth: 220, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", type: "submit", disabled: !!busy || !mcpCallbackDraft.trim(), children: busy === "verify-mcp" ? "Verifying…" : "Verify sign-in" })
-              ] })
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }, children: [
+              m.type === "remote" && (authForThis && ["starting", "approval", "verifying"].includes(authForThis.phase)
+                ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => void onCancelMcpAuth(), style: flatBtn("default", !!busy), children: "Cancel sign-in" })
+                : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => void onStartMcpAuth(m.name), style: flatBtn(isConnected ? "default" : "primary", !!busy), children: busy === `auth-mcp:${m.name}` ? "Starting…" : isConnected ? "Reconnect" : "Connect" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => void onLogoutMcp(m.name), style: flatBtn("default", !!busy), children: busy === `logout-mcp:${m.name}` ? "…" : "Disconnect" })
+                ] })),
+              mcpRemoveConfirm === m.name ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => void onRemoveMcp(m.name), style: flatBtn("danger", !!busy), children: busy === `rm-mcp:${m.name}` ? "Removing…" : "Confirm" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => setMcpRemoveConfirm(null), style: flatBtn("default", false), children: "Cancel" })
+              ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => setMcpRemoveConfirm(m.name), style: flatBtn("danger", !!busy), children: "Remove" })
             ] })
-          ] }, m.name);
-        })
-      ] })
+          ] }),
+          m.target && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11, lineHeight: "16px", fontFamily: "var(--cth-font-mono)", color: "var(--cth-ink-500)", wordBreak: "break-all" }, children: m.target }),
+          authForThis && authForThis.phase === "starting" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "Starting OAuth sign-in…" }),
+          authForThis && authForThis.phase === "verifying" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "Verifying callback with OpenCode…" }),
+          authForThis && authForThis.phase === "approval" && authForThis.approvalUrl && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: (e) => void onSubmitMcpCallback(e), style: { display: "flex", flexDirection: "column", gap: 6, padding: 8, background: "var(--cth-cream-100)", boxShadow: "inset 0 0 0 1px var(--cth-ink-300)" }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { fontSize: 12, color: "var(--cth-ink-700)" }, children: [
+              "1. ",
+              /* @__PURE__ */ jsxRuntimeExports.jsx("a", { href: authForThis.approvalUrl, target: "_blank", rel: "noopener noreferrer", style: { textDecoration: "underline", color: "var(--cth-ink-900)" }, children: `Open ${m.name} sign-in` }),
+              " in your browser and approve access."
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-700)" }, children: "2. Copy the 127.0.0.1 callback URL from your browser's address bar and paste it below:" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "password", name: "mcpCallback", autoComplete: "off", spellCheck: false, placeholder: "http://127.0.0.1:.../callback?code=...&state=...", value: mcpCallbackDraft, onChange: (e) => setMcpCallbackDraft(e.target.value), style: { ...flatInput, flex: 1, minWidth: 220, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "submit", disabled: !!busy || !mcpCallbackDraft.trim(), style: flatBtn("primary", !!busy || !mcpCallbackDraft.trim()), children: busy === "verify-mcp" ? "Verifying…" : "Verify sign-in" })
+            ] })
+          ] })
+        ] }, m.name);
+      })
     ] }),
 
     window.cth?.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsx(AntigravitySignIn, {}),
 
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHead2, children: `Plugins (${plugins.length}) & Skills (${skills.length})` }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: panel, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, fontWeight: 500, color: "var(--cth-ink-700)" }, children: "Plugins" }),
-          plugins.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "No plugins configured." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: plugins.map((pl) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(false), children: `${pl.name} (${pl.source})` }, `${pl.source}:${pl.name}`)) })
-        ] }),
-        divider,
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, fontWeight: 500, color: "var(--cth-ink-700)" }, children: "Available Skills" }),
-          skills.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "No OpenCode skills found." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: skills.map((sk) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(false), children: sk.name }, sk.name)) })
-        ] })
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: kindHead, children: `Plugins (${plugins.length}) & Skills (${skills.length})` }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: row$1, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: rowTitle, children: "PLUGINS" }),
+        plugins.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "No plugins configured." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: plugins.map((pl) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(false), children: `${pl.name} (${pl.source})` }, `${pl.source}:${pl.name}`)) })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: row$1, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: rowTitle, children: "AVAILABLE SKILLS" }),
+        skills.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "No OpenCode skills found." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: skills.map((sk) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(false), children: sk.name }, sk.name)) })
       ] })
     ] }),
 
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHead2, children: `Config Backups (${backups.length}/5)` }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: panel, children: backups.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "No backups yet. Up to 5 timestamped backups are kept automatically before edits." }) : backups.slice(0, 5).map((b, idx) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, paddingTop: idx > 0 ? 8 : 0, borderTop: idx > 0 ? "1px solid var(--cth-ink-100)" : "none" }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, fontFamily: "var(--cth-font-mono)", color: "var(--cth-ink-700)" }, children: b.name }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6 }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: !!busy, onClick: () => void onRestore(b.name), children: busy === `restore:${b.name}` ? "Restoring…" : "Restore" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "danger", disabled: !!busy, onClick: () => void onDeleteBackup(b.name), children: busy === `delbak:${b.name}` ? "Removing…" : "Remove" })
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: kindHead, children: `Config Backups (${backups.length}/5)` }),
+      backups.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...row$1, fontSize: 12, color: "var(--cth-ink-500)" }, children: "No backups yet. Up to 5 timestamped backups are kept automatically before edits." }) : backups.slice(0, 5).map((b) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { ...row$1, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11, fontFamily: "var(--cth-font-mono)", color: "var(--cth-ink-700)", wordBreak: "break-all" }, children: b.name }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, flexShrink: 0 }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => void onRestore(b.name), style: flatBtn("default", !!busy), children: busy === `restore:${b.name}` ? "Restoring…" : "Restore" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => void onDeleteBackup(b.name), style: flatBtn("danger", !!busy), children: busy === `delbak:${b.name}` ? "Removing…" : "Remove" })
         ] })
-      ] }, b.name)) })
+      ] }, b.name))
     ] })
   ] });
 }

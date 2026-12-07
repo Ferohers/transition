@@ -97,6 +97,7 @@ scrubWakeSpamQueues();
     '/api/v1/integrity/issues': 2500,
     '/api/v1/workers': 800,
     '/api/v1/hive/registry': 800,
+    '/api/v1/pty/list': 800,
     '/api/v1/queues': 400,
   };
   const inflightGets = new Map();

@@ -4,10 +4,8 @@
 pub use crate::hive_hire::process_hire_requests;
 pub(crate) use crate::hive_hire::{file_hire_result, inform_god_hire};
 
-use crate::routes_hive::{
-    deliver_or_enqueue, dispatch_mcp_ids_with_clone, now_ms, preserved_unmerged_keys,
-};
-use crate::routes_hive_delivery::deliver_or_enqueue_inner;
+use crate::routes_hive::{dispatch_mcp_ids_with_clone, now_ms, preserved_unmerged_keys};
+use crate::routes_hive_delivery::{deliver_or_enqueue_inner, deliver_or_enqueue_temp_job};
 use crate::state::{AppState, WorkerRecord};
 use crate::worker_lifecycle::{
     provider_default_command, prune_exited_workers, send_worker_inform,
@@ -896,8 +894,17 @@ pub fn process_spawn_requests(state: &AppState) {
             let memory_ctx_line = format!(
                 "[CONTEXT] Before you start, read `{hr_str}/memory-index.md` and read the `memory.md` of any sibling whose role touches your task (read-only; write only your own).\n"
             );
+            let mut role_context = String::new();
+            if let Some(config) = resolved_template.as_ref().and_then(|file| file.get("configs")) {
+                for (key, label) in [("role", "Role"), ("goal", "Goal")] {
+                    if let Some(text) = config[key].as_str().map(str::trim).filter(|text| !text.is_empty()) {
+                        role_context.push_str(&format!("{label}: {text}\n"));
+                    }
+                }
+            }
+            let job_context = format!("{clone_line}{role_context}{memory_ctx_line}");
             let job_prompt = format!(
-                "{clone_line}{memory_ctx_line}[TEMP JOB from {requester}] {objective}\nYour workspace: `{cwd_disp}`\nYour AGENT_ID is `{worker_id}`. Read `{hr_str}/COMMANDS.md` if needed.{browser_guidance}\nWhen finished, write ONE JSON file to `{hr_str}/agents/{worker_id}/outbox/done-{worker_id}.json` containing:\n{{\"to\":\"{requester}\",\"act\":\"done\",\"subject\":\"Result\",\"body\":\"<concise summary of your findings/files written>\"}}"
+                "{job_context}[TEMP JOB from {requester}] {objective}\nYour workspace: `{cwd_disp}`\nYour AGENT_ID is `{worker_id}`. Read `{hr_str}/COMMANDS.md` if needed.{browser_guidance}\nWhen finished, write ONE JSON file to `{hr_str}/agents/{worker_id}/outbox/done-{worker_id}.json` containing:\n{{\"to\":\"{requester}\",\"act\":\"done\",\"subject\":\"Result\",\"body\":\"<concise summary of your findings/files written>\"}}"
             );
             let trace_id = format!("tr-{worker_id}-{}", now_ms());
 
@@ -1021,7 +1028,7 @@ pub fn process_spawn_requests(state: &AppState) {
             entry.insert("status".to_string(), Value::String("working".to_string()));
             entry.insert("startedAt".to_string(), Value::Number(now_ms().into()));
 
-            let full_objective = format!("{clone_line}{memory_ctx_line}{objective}{browser_guidance}");
+            let full_objective = format!("{job_context}{objective}{browser_guidance}");
 
             let mut temp_msg_id: Option<String> = None;
             {
@@ -1162,7 +1169,7 @@ pub fn process_spawn_requests(state: &AppState) {
                 if let Some(mid) = temp_msg_id {
                     let _ = state.hive.lock().file_inbox_messages(&worker_id, &[mid]);
                 }
-                deliver_or_enqueue(state, &worker_id, job_prompt, Some(&provider));
+                deliver_or_enqueue_temp_job(state, &worker_id, job_prompt, &provider);
             } else {
                 let st_delayed = state.clone();
                 let tid_delayed = worker_id.clone();
@@ -1175,7 +1182,7 @@ pub fn process_spawn_requests(state: &AppState) {
                             .lock()
                             .file_inbox_messages(&tid_delayed, &[mid]);
                     }
-                    deliver_or_enqueue(&st_delayed, &tid_delayed, job_prompt, Some(&prov_delayed));
+                    deliver_or_enqueue_temp_job(&st_delayed, &tid_delayed, job_prompt, &prov_delayed);
                 });
             }
         }

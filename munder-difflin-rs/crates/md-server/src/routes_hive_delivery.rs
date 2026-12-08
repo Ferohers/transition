@@ -93,6 +93,17 @@ pub(crate) fn deliver_or_enqueue_message(
     );
 }
 
+pub(crate) const TEMP_JOB_SOURCE: &str = "temp-job";
+
+pub(crate) fn deliver_or_enqueue_temp_job(
+    state: &AppState,
+    target_id: &str,
+    text: String,
+    provider: &str,
+) {
+    deliver_or_enqueue_opts(state, target_id, text, Some(provider), false, false, TEMP_JOB_SOURCE, None);
+}
+
 pub(crate) fn deliver_or_enqueue_human_message(
     state: &AppState,
     target_id: &str,
@@ -157,6 +168,8 @@ fn deliver_or_enqueue_opts(
     }
     let (kind, dedupe_key, precondition) = if source == "wake-seed" {
         (QueueItemKind::Seed, None, None)
+    } else if source == TEMP_JOB_SOURCE {
+        (QueueItemKind::InboxWake, None, None)
     } else if from_inbox {
         let key = msg_id
             .map(str::trim)

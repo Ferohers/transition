@@ -685,6 +685,13 @@ pub(crate) fn apply_role_to_agent_sync(
         } else {
             let _ = hive.patch_agent(agent_id, apply_fields);
         }
+        if let Some(role) = card_updates.get("description") {
+            let _ = hive.patch_agent(agent_id, |agent| {
+                if agent_id != "god" && agent.get("isGod").and_then(Value::as_bool) != Some(true) {
+                    agent.insert("role".to_string(), role.clone());
+                }
+            });
+        }
     }
 
     if let Some(obj) = res.as_object_mut() {
@@ -740,7 +747,7 @@ mod tests {
     use std::collections::HashMap;
 
     #[test]
-    fn all_36_predefined_roles_have_valid_opencode_and_agy_profiles() {
+    fn predefined_roles_have_valid_opencode_and_agy_profiles() {
         let root = crate::routes_catalog::resources_root().expect("resources root");
         let tpl_dir = root.join("agent-templates");
         let builtin_ids: HashSet<String> = crate::provider_bridges::builtin_mcp_entries()
@@ -755,7 +762,7 @@ mod tests {
             .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("json"))
             .collect();
         files.sort();
-        assert_eq!(files.len(), 36, "expected all 36 role templates");
+        assert_eq!(files.len(), 37, "expected all 37 role templates");
 
         for path in files {
             let fname = path.file_name().unwrap().to_string_lossy().to_string();

@@ -283,15 +283,19 @@ async fn templates_pro_list(State(state): State<AppState>) -> Json<Value> {
 }
 
 pub(crate) fn read_template_file(state: &AppState, id: &str) -> Option<Value> {
+    read_template_file_with_origin(state, id).map(|(file, _)| file)
+}
+
+fn read_template_file_with_origin(state: &AppState, id: &str) -> Option<(Value, bool)> {
     if id.is_empty() || id.contains('/') || id.contains('\\') || id.contains("..") {
         return None;
     }
     let user_dir = crate::routes_agent_file::user_templates_dir(state);
-    let mut dirs = vec![user_dir];
+    let mut dirs = vec![(user_dir, false)];
     if let Some(root) = resources_root() {
-        dirs.push(root.join("agent-templates"));
+        dirs.push((root.join("agent-templates"), true));
     }
-    for dir in dirs {
+    for (dir, built_in) in dirs {
         for p in [
             dir.join(format!("{id}.agent.json")),
             dir.join(format!("{id}.json")),
@@ -301,7 +305,7 @@ pub(crate) fn read_template_file(state: &AppState, id: &str) -> Option<Value> {
                 && let Ok(raw) = std::fs::read_to_string(&p)
                 && let Ok(val) = serde_json::from_str::<Value>(&raw)
             {
-                return Some(val);
+                return Some((val, built_in));
             }
         }
     }
@@ -323,7 +327,7 @@ async fn templates_pro_read(
         if id.contains('/') || id.contains('\\') || id.contains("..") {
             return Json(json!({ "ok": false, "error": "invalid template id" }));
         }
-        if let Some(val) = read_template_file(&state, &id) {
+        if let Some((val, built_in)) = read_template_file_with_origin(&state, &id) {
             let out = if let Some(ref prov) = q.provider
                 && !prov.trim().is_empty()
             {
@@ -331,7 +335,7 @@ async fn templates_pro_read(
             } else {
                 val
             };
-            return Json(json!({ "ok": true, "file": out }));
+            return Json(json!({ "ok": true, "file": out, "builtIn": built_in }));
         }
         Json(json!({ "ok": false, "error": "template not found" }))
     })

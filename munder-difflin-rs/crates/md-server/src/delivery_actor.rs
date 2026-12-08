@@ -679,7 +679,9 @@ async fn submit_native(
     } else {
         text
     };
-    inbox.submit(&item.id, &item.source, text, item.kind == QueueItemKind::InboxWake).await?;
+    let synthetic = item.kind == QueueItemKind::InboxWake
+        && item.source != crate::routes_hive_delivery::TEMP_JOB_SOURCE;
+    inbox.submit(&item.id, &item.source, text, synthetic).await?;
     Ok(md_pty::submitter::SubmitResult {
         ok: true,
         outcome: "submitted".into(),

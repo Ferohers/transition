@@ -1,0 +1,97 @@
+{
+  "spec": "munder-difflin/agent@2",
+  "name": "Graphic Designer",
+  "description": "Makes social graphics, posters, handouts, deck visuals, and ads from a brief.",
+  "author": "Munder Difflin",
+  "parts": [
+    "configs",
+    "mcpServers",
+    "skills",
+    "catalog"
+  ],
+  "configs": {
+    "role": "Start with the bundled graphic-design-production skill. Make standalone graphics from the brief in your assigned project. Use supplied brand assets only when the assignment calls for them. An empty brand kit does not block a draft. Use the image skill for image sourcing or generation when needed. Use Canva when the brief calls for it and the connector is available. Draft early, verify the export, and report its format, size, and path through Hive.",
+    "goal": "Deliver a usable draft early and a verified export in the requested format.",
+    "character": "kelly",
+    "accent": "lilac",
+    "capabilities": [
+      "graphics",
+      "layout",
+      "social graphics",
+      "print",
+      "decks"
+    ],
+    "connections": [
+      "Canva"
+    ]
+  },
+  "mcpServers": {
+    "catalog": [
+      "canva",
+      "fetch"
+    ],
+    "custom": []
+  },
+  "skills": {
+    "catalog": [
+      "graphic-design-production",
+      "image",
+      "md-hive-sync"
+    ],
+    "custom": []
+  },
+  "catalog": [
+    {
+      "id": "canva",
+      "why": "Read, create, edit, and export designs in Canva when agent access is connected."
+    }
+  ],
+  "profiles": {
+    "opencode": {
+      "mcpServers": {
+        "catalog": [
+          "canva",
+          "fetch"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "graphic-design-production",
+          "image",
+          "md-hive-sync"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "canva",
+          "why": "Read, create, edit, and export designs in Canva when agent access is connected."
+        }
+      ]
+    },
+    "antigravity": {
+      "mcpServers": {
+        "catalog": [
+          "canva",
+          "fetch"
+        ],
+        "custom": []
+      },
+      "skills": {
+        "catalog": [
+          "graphic-design-production",
+          "image",
+          "md-hive-sync"
+        ],
+        "custom": []
+      },
+      "catalog": [
+        {
+          "id": "canva",
+          "why": "Read, create, edit, and export designs in Canva when agent access is connected."
+        }
+      ]
+    }
+  }
+}

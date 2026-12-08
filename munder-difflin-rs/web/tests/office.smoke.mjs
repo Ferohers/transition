@@ -28,6 +28,27 @@ async function checkOfficeScreens(page) {
   }
 }
 
+async function checkGraphicDesignerTemplate(page) {
+  await page.getByRole('button', { name: 'Add an agent', exact: true }).first().click();
+  const picker = page.locator('[data-agent-file-source]');
+  await picker.getByRole('button', { name: /template/i }).click();
+  await page.locator('[data-template="graphic-designer"]').getByRole('button').click();
+  const card = page.locator('[data-agent-file-card="add"]');
+  for (const id of [
+    'skill:catalog:graphic-design-production', 'skill:catalog:image', 'skill:catalog:md-hive-sync',
+    'mcp:catalog:canva', 'mcp:catalog:fetch',
+  ]) {
+    const selected = card.locator(`[data-change="${id}"] input:checked`);
+    await selected.waitFor();
+  }
+  const canva = card.locator('[data-change="mcp:catalog:canva"]').getByRole('checkbox');
+  await canva.uncheck();
+  assert.equal(await canva.isChecked(), false);
+  await page.locator('[data-agent-sheet-actions]').getByRole('button', { name: 'Cancel', exact: true }).click();
+  await card.waitFor({ state: 'hidden' });
+  console.log('Graphic Designer opens with its bundled skills and MCPs selected');
+}
+
 async function tempCompletionFixture(page) {
   const workerId = 'worker-smoke-completion';
   const name = 'Completion smoke temp';
@@ -77,6 +98,32 @@ async function tempCompletionFixture(page) {
     console.log('God’s pending Hive message cleared on delivery without reloading');
     await page.locator('nav [data-screen="home"]').click();
   };
+}
+
+async function checkProviderConcurrencySetting(page) {
+  const initial = await api(page, 'PATCH', 'config', { onboardingComplete: true });
+  await page.route('**/api/v1/config', route => {
+    const request = route.request();
+    if (request.method() === 'PATCH' && Object.keys(request.postDataJSON()).join() === 'maxConcurrentPerProvider') {
+      return route.continue();
+    }
+    return route.fallback();
+  });
+  await page.locator('nav [data-agent-name]').filter({ hasText: 'Smoke Orchestrator' }).click();
+  await page.locator('[data-god-tab="config"]').click();
+  const section = page.locator('[data-temp-provider-concurrency]');
+  const select = section.getByRole('combobox', { name: 'Max concurrent per provider' });
+  await select.waitFor();
+  const next = initial.maxConcurrentPerProvider === 2 ? 3 : 2;
+  const saved = page.waitForResponse(response => response.url().endsWith('/api/v1/config') && response.request().method() === 'PATCH');
+  await select.selectOption(String(next));
+  assert.equal((await (await saved).json()).maxConcurrentPerProvider, next);
+  assert.equal((await api(page, 'GET', 'config')).maxConcurrentPerProvider, next);
+  await page.locator('[data-god-tab="messages"]').click();
+  await page.locator('[data-god-tab="config"]').click();
+  assert.equal(await select.inputValue(), String(next));
+  await page.locator('nav [data-screen="home"]').click();
+  console.log('The provider concurrency setting saved from the Temp Model card');
 }
 
 async function checkNotifications(page) {
@@ -199,6 +246,7 @@ async function checkTaskWorkflow(page) {
     const inbox = page.locator('nav [data-screen="inbox"]');
     const count = page.getByRole('button', { name: /Inbox.*1 waiting/ });
     await count.waitFor();
+    await inbox.locator("[data-inbox-notice]").waitFor();
     await inbox.click();
     await page.getByRole('button', { name: /Ask me.*Questions waiting/ }).click();
     const card = page.locator(`[data-ask-card="${taskId}"]`);
@@ -250,6 +298,7 @@ try {
         const request = route.request();
         const path = new URL(request.url()).pathname;
         if (['GET', 'HEAD', 'OPTIONS'].includes(request.method()) || path === '/api/v1/hive/human-mail-since' ||
+          path === '/api/v1/agent-file/plan' ||
           path === `/api/v1/hive/tasks/${taskId}/resolve-question` && taskId && saved === 'en') {
           return route.fallback();
         }
@@ -301,9 +350,11 @@ try {
       if (saved === 'en') {
         await checkOfficeScreens(page);
         if (taskId) {
+          await checkGraphicDesignerTemplate(page);
           await checkTaskWorkflow(page);
           await checkNotifications(page);
           await checkTempCompletion();
+          await checkProviderConcurrencySetting(page);
         }
         await page.evaluate(async () => {
           const entry = document.querySelector('link[href$="/assets/index-ChdtDDPz.js"]');

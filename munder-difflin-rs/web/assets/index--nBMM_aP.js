@@ -20243,7 +20243,7 @@ function TaskCard$1({ task, accent, assigneeName, onOpen, onDismiss }) {
               fontFamily: "var(--cth-font-mono)",
               fontSize: 10,
               color: "var(--cth-ink-500)"
-            }, children: task.id }),
+            }, children: taskDisplayId(task.id, t2("pro.inbox.askme")) }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: {
               fontFamily: "var(--cth-font-ui)",
               fontSize: 12,
@@ -20335,7 +20335,7 @@ function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose }) {
             fontFamily: "var(--cth-font-mono)",
             fontSize: 10,
             color: "var(--cth-ink-500)"
-          }, children: task.id }),
+          }, children: taskDisplayId(task.id, t2("pro.inbox.askme")) }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: {
             fontFamily: "var(--cth-font-display)",
             fontSize: 8,
@@ -94942,6 +94942,9 @@ function openAsk$1(t2) {
   const q = openQuestion$1(t2)?.q;
   return typeof q === "string" && q.trim() ? q.trim() : null;
 }
+function taskDisplayId(id, askLabel) {
+  return /^ask-.+-out-[a-f0-9]{16,}$/i.test(id) ? askLabel : id;
+}
 function ticketTipFacts(t2) {
   const created = t2.createdAt ? Date.parse(t2.createdAt) : NaN;
   return {
@@ -96272,8 +96275,10 @@ function rosterSettled() {
 function initialTicks(changes) {
   return changes.filter((c) => c.defaultOn === true && (c.risk === "none" || c.risk === "review")).map((c) => c.id);
 }
-function startTicks(changes, mode) {
-  return mode === "add" ? [] : initialTicks(changes);
+function startTicks(changes, mode, builtIn = false) {
+  if (mode !== "add") return initialTicks(changes);
+  if (!builtIn) return [];
+  return initialTicks(changes.filter((change) => /^(?:skill|mcp):catalog:/.test(change.id)));
 }
 function formHolds(change, mode) {
   return mode === "add" && change.part === "configs";
@@ -103853,7 +103858,6 @@ function ProSidebar({
               collapsed: collapsed2,
               onClick: () => onSelect(s),
               notice: s === "inbox" && openAskCount > 0 ? {
-                value: openAskCount,
                 label: t2("pro.inbox.askmeCount", { count: openAskCount })
               } : void 0,
               trailing: s === "integrations" && integrationsNeedLook > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Count, { value: integrationsNeedLook, hot: true, title: t2("integrations.screen.needLookCount", { count: integrationsNeedLook }) }) : s === "advance" && (advanceOverall === "yellow" || advanceOverall === "red") ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", {
@@ -104250,7 +104254,7 @@ function NavRow({ id, label: label2, labelPeer, icon, active, collapsed: collaps
       },
       children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: icon, style: { opacity: 0.85 } }),
-        collapsed2 && notice && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: {
+        collapsed2 && notice && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, "data-inbox-notice": true, style: {
           position: "absolute",
           insetBlockStart: 4,
           insetInlineEnd: 4,
@@ -104267,7 +104271,12 @@ function NavRow({ id, label: label2, labelPeer, icon, active, collapsed: collaps
             ] }),
             inlineStatus
           ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1, ...labelStyle }, children: label2 }),
-          notice ? /* @__PURE__ */ jsxRuntimeExports.jsx(Count, { value: notice.value, hot: true, title: notice.label }) : trailing
+          notice ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", {
+            "aria-hidden": true,
+            "data-inbox-notice": true,
+            title: notice.label,
+            style: { width: 7, height: 7, borderRadius: 4, flexShrink: 0, background: "var(--cth-status-waiting)" }
+          }) : trailing
         ] })
       ]
     }
@@ -104451,6 +104460,7 @@ function AgentRowBody({ agent, active, onSelect, onGo }) {
   const showTicketTip = (el2) => {
     if (!ticket) return;
     const f = ticketTipFacts(ticket);
+    f.key = taskDisplayId(f.key, t2("pro.inbox.askme"));
     const now2 = Date.now();
     const assignee = f.assignee ? useStore.getState().agents.find((a) => a.id === f.assignee || a.name === f.assignee)?.name ?? f.assignee : null;
     const pri = f.priority?.kind === "level" ? t2("pro.tasks.priority", { level: f.priority.level }) : f.priority?.label;
@@ -104604,7 +104614,7 @@ function AgentRowBody({ agent, active, onSelect, onGo }) {
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontWeight: 500, fontVariantNumeric: "tabular-nums", flexShrink: 0, color: ctxColor }, children: t2("pro.rail.contextPct", { pct: ctxPct }) })
           ] }),
           ticket && plainRow && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { "data-agent-task": ticket.id, onMouseEnter: (e) => showTicketTip(e.currentTarget), onMouseLeave: tip.leave, style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0, fontSize: 12, color: active ? "var(--cth-ink-900)" : "var(--cth-ink-700)" }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-mono)", fontSize: 10.5, color: "var(--cth-ink-500)", flex: "0 1 auto", minWidth: 0, maxWidth: ticket.title ? "min(20ch, 55%)" : "min(20ch, 100%)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: ticket.id }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-mono)", fontSize: 10.5, color: "var(--cth-ink-500)", flex: "0 1 auto", minWidth: 0, maxWidth: ticket.title ? "min(20ch, 55%)" : "min(20ch, 100%)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: taskDisplayId(ticket.id, t2("pro.inbox.askme")) }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: ticket.title })
           ] }),
           move.line && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-agent-move": move.state ?? "", style: MOVE_LINE, children: t2(move.line.key, move.line.vars) }),
@@ -105705,7 +105715,7 @@ function List({ tasks, placed, onOpen, archived }) {
               e.currentTarget.style.background = "transparent";
             },
             children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("td", { title: x.id, style: { ...td, fontFamily: "var(--cth-font-mono)", fontSize: 12, color: "var(--cth-ink-500)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: x.id }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("td", { title: x.id, style: { ...td, fontFamily: "var(--cth-font-mono)", fontSize: 12, color: "var(--cth-ink-500)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: taskDisplayId(x.id, t2("pro.inbox.askme")) }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("td", { style: td, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap", width: "100%" }, children: [
                 placed && /* @__PURE__ */ jsxRuntimeExports.jsx(PlaceBadge, { officeId: x.officeId ?? null }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { overflowWrap: "anywhere", minWidth: 0 }, children: x.title }),
@@ -105770,7 +105780,7 @@ function TaskCard({ task, placed, showStatus, onOpen, moved, onDragStart, onNudg
   };
   const body2 = /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, width: "100%", fontFamily: "var(--cth-font-mono)", fontSize: 11, color: "var(--cth-ink-500)" }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: task.id, style: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: task.id }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: task.id, style: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: taskDisplayId(task.id, t2("pro.inbox.askme")) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1 } }),
       placed && /* @__PURE__ */ jsxRuntimeExports.jsx(PlaceBadge, { officeId: task.officeId ?? null }),
       moved && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "accent", children: t2("pro.tasks.moved") }),
@@ -106120,7 +106130,7 @@ Context: ${task.description?.trim() || "(no description)"}
   };
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(Sheet, { onClose, width: 820, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 10, padding: "14px 18px", borderBottom: "1px solid var(--cth-ink-300)" }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: task.id, style: { fontFamily: "var(--cth-font-mono)", fontSize: 12, color: "var(--cth-ink-500)", maxWidth: "40%", flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: task.id }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: task.id, style: { fontFamily: "var(--cth-font-mono)", fontSize: 12, color: "var(--cth-ink-500)", maxWidth: "40%", flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: taskDisplayId(task.id, t2("pro.inbox.askme")) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: STATUS_TONE[task.status], children: t2(`pro.tasks.status.${task.status}`) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { style: { margin: 0, flex: 1, minWidth: 0, fontSize: 15, fontWeight: 600, color: "var(--cth-ink-900)", lineHeight: "20px", wordBreak: "break-word" }, children: task.title }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(CloseX, { onClick: onClose, title: t2("pro.sheet.close") })
@@ -106224,9 +106234,10 @@ function Muted$5({ children }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, color: "var(--cth-ink-500)" }, children });
 }
 function DepRow({ task, trailing }) {
+  const { t: t2 } = useTranslation();
   const openTaskDetail = useStore((s) => s.openTaskDetail);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", onClick: () => openTaskDetail(task.id), style: { display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", font: "inherit", textAlign: "left", cursor: "pointer", background: "var(--cth-cream-100)", border: "1px solid var(--cth-ink-100)", borderRadius: 8, color: "var(--cth-ink-900)", width: "100%" }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: task.id, style: { fontFamily: "var(--cth-font-mono)", fontSize: 11, color: "var(--cth-ink-500)", maxWidth: "45%", flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: task.id }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: task.id, style: { fontFamily: "var(--cth-font-mono)", fontSize: 11, color: "var(--cth-ink-500)", maxWidth: "45%", flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: taskDisplayId(task.id, t2("pro.inbox.askme")) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1, minWidth: 0, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: task.title }),
     trailing
   ] });
@@ -107017,7 +107028,7 @@ function TicketCard({ task }) {
               /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: owner.character, size: 28, agent: owner }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11.5, fontWeight: 600, color: "var(--cth-ink-900)" }, children: owner.name || owner.id })
             ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-mono)", fontSize: 10.5, color: "var(--cth-ink-500)" }, children: task.id }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-mono)", fontSize: 10.5, color: "var(--cth-ink-500)" }, title: task.id, children: taskDisplayId(task.id, t2("pro.inbox.askme")) }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: TASK_TONE[task.status], style: { height: 16, fontSize: 10 }, children: t2(`pro.tasks.status.${task.status}`) })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, fontWeight: 600 }, children: task.title }),
@@ -107287,7 +107298,7 @@ function AskMeCard({ task, busy, onAct, onOpenTask, focus, style: style2, notSen
       a ? /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: a.character, size: 28, agent: a }) : null,
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: officeAsker ?? nameFor(asker) ?? nameFor("god") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "·" }),
-      officeAsker ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-mono)" }, children: task.id }) : /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => (onOpenTask ?? openTaskDetail)(task.id), style: { font: "inherit", fontFamily: "var(--cth-font-mono)", color: "var(--cth-accent-text)", background: "transparent", border: "none", padding: 0, cursor: "pointer" }, children: task.id }),
+      officeAsker ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-mono)" }, children: taskDisplayId(task.id, t2("pro.inbox.askme")) }) : /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => (onOpenTask ?? openTaskDetail)(task.id), style: { font: "inherit", fontFamily: "var(--cth-font-mono)", color: "var(--cth-accent-text)", background: "transparent", border: "none", padding: 0, cursor: "pointer" }, children: taskDisplayId(task.id, t2("pro.inbox.askme")) }),
       open2.askedAt && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "·" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-mono)" }, children: fmtWhen(open2.askedAt, i18n.language) })
@@ -107505,7 +107516,7 @@ function AskMeList({ agent, onClose }) {
             style: { display: "flex", alignItems: "center", gap: 10, width: "100%", height: ASK_ROW_H, padding: "0 10px", border: "none", borderTop: "1px solid var(--cth-ink-300)", cursor: "pointer", font: "inherit", textAlign: "start", color: "var(--cth-ink-900)" },
             children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-ask-me-q": true, style: { flex: 1, minWidth: 0, fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: previewLine(open2.q, 400) }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flexShrink: 0, fontSize: 11, color: "var(--cth-ink-500)", fontFamily: "var(--cth-font-mono)" }, children: task.id }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flexShrink: 0, fontSize: 11, color: "var(--cth-ink-500)", fontFamily: "var(--cth-font-mono)" }, children: taskDisplayId(task.id, t2("pro.inbox.askme")) }),
               open2.askedAt && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flexShrink: 0, fontSize: 11, color: "var(--cth-ink-500)", fontFamily: "var(--cth-font-mono)" }, children: fmtWhen(open2.askedAt, i18n.language) }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-ask-me-answer": true, style: { flexShrink: 0, fontSize: 12, fontWeight: 500, color: "var(--cth-ink-900)" }, children: t2("pro.askMe.answer") })
             ]
@@ -107683,7 +107694,7 @@ function AgentTasks({ agent, tasks }) {
       color: "var(--cth-ink-900)",
       boxSizing: "border-box"
     }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-mono)", fontSize: 11.5, color: "var(--cth-ink-500)", whiteSpace: "nowrap" }, children: x.id }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-mono)", fontSize: 11.5, color: "var(--cth-ink-500)", whiteSpace: "nowrap" }, title: x.id, children: taskDisplayId(x.id, t2("pro.inbox.askme")) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: x.title }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: STATUS_TONE[x.status], children: t2(`pro.tasks.status.${x.status}`) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", {}),
@@ -108647,7 +108658,7 @@ function AgentFileCard({ opened, review, mode, onClear }) {
   const ready2 = !review.loading && review.error === null;
   const picks = review.picks ?? [];
   const allGroups = ready2 ? cardGroups(review.changes, opened.file, mode, have, picks) : [];
-  const deferredGroups = mode === "add" ? new Set(["skills", "mcpServers", "connections"]) : null;
+  const deferredGroups = mode === "add" ? new Set(opened.builtIn ? ["connections"] : ["skills", "mcpServers", "connections"]) : null;
   const groups = deferredGroups ? allGroups.filter((g) => !deferredGroups.has(g.id)) : allGroups;
   const hasDeferred = Boolean(deferredGroups && allGroups.some((g) => deferredGroups.has(g.id)));
   const caps = mode === "add" ? capabilitiesOf(opened.file) : [];
@@ -109125,7 +109136,7 @@ function AgentFileActions({ agentId, greyed = false }) {
     /* @__PURE__ */ jsxRuntimeExports.jsx(Note$6, { children: why ?? t2("pro.agentFile.hint") })
   ] });
 }
-function useFileReview(agentId, file2, mode) {
+function useFileReview(agentId, file2, mode, builtIn = false) {
   const [plan, setPlan] = reactExports.useState({ loading: false, error: null, changes: [] });
   const [ticked, setTicked] = reactExports.useState(() => /* @__PURE__ */ new Set());
   reactExports.useEffect(() => {
@@ -109146,7 +109157,7 @@ function useFileReview(agentId, file2, mode) {
           return;
         }
         setPlan({ loading: false, error: null, changes: res.changes, file: file2 });
-        setTicked(new Set(startTicks(res.changes, mode)));
+        setTicked(new Set(startTicks(res.changes, mode, builtIn)));
       } catch (e) {
         if (alive) setPlan({ loading: false, error: messageOf$1(e), changes: [], file: file2 });
       }
@@ -109154,7 +109165,7 @@ function useFileReview(agentId, file2, mode) {
     return () => {
       alive = false;
     };
-  }, [agentId, file2, mode]);
+  }, [agentId, file2, mode, builtIn]);
   const toggle2 = reactExports.useCallback((id, on) => {
     setTicked((prev) => {
       const next = new Set(prev);
@@ -109376,7 +109387,7 @@ function useNewAgentFile(config2, provider) {
   const { t: t2 } = useTranslation();
   const [opened, setOpened] = reactExports.useState(null);
   const file = reactExports.useMemo(() => agentFileForProvider(opened?.file, provider), [opened, provider]);
-  const review = useFileReview(null, file, "add");
+  const review = useFileReview(null, file, "add", opened?.builtIn === true);
   const written2 = reactExports.useRef(null);
   const take2 = reactExports.useCallback((next) => {
     setOpened(next);
@@ -110786,7 +110797,7 @@ function AgentCard({ agent: a, technical, locale, ticket, last, tokens: tokens2,
             cursor: "pointer",
             textAlign: "start"
           }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: ticket.id, style: { fontFamily: "var(--cth-font-figures)", fontSize: 11, color: "var(--cth-ink-500)", flex: "0 1 auto", minWidth: 0, maxWidth: ticket.title ? "min(20ch, 55%)" : "min(20ch, 100%)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: ticket.id }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: ticket.id, style: { fontFamily: "var(--cth-font-figures)", fontSize: 11, color: "var(--cth-ink-500)", flex: "0 1 auto", minWidth: 0, maxWidth: ticket.title ? "min(20ch, 55%)" : "min(20ch, 100%)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: taskDisplayId(ticket.id, t2("pro.inbox.askme")) }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: ticket.title })
           ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", title: t2("pro.agents.addTicketTitle", { name: a.name }), onClick: (e) => {
             stop2(e);
@@ -111492,7 +111503,7 @@ function DetailsPanel({ agent, config: config2 }) {
     (now2 || ticket) && /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.now") }),
     now2 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, lineHeight: 1.5, color: "var(--cth-ink-700)" }, children: now2 }),
     ticket && /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", onClick: () => openTaskDetail(ticket.id), style: { display: "flex", gap: 6, alignItems: "baseline", minWidth: 0, maxWidth: "100%", border: "none", background: "none", padding: 0, font: "inherit", cursor: "pointer", textAlign: "start", color: "var(--cth-ink-900)" }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: ticket.id, style: { fontFamily: "var(--cth-font-figures)", fontSize: 11, color: "var(--cth-ink-500)", flex: "0 1 auto", minWidth: 0, maxWidth: ticket.title ? "min(20ch, 55%)" : "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: ticket.id }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: ticket.id, style: { fontFamily: "var(--cth-font-figures)", fontSize: 11, color: "var(--cth-ink-500)", flex: "0 1 auto", minWidth: 0, maxWidth: ticket.title ? "min(20ch, 55%)" : "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: taskDisplayId(ticket.id, t2("pro.inbox.askme")) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, minWidth: 0, overflowWrap: "anywhere" }, children: ticket.title })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.context") }),
@@ -112152,7 +112163,7 @@ function OfficeDetailsPanel({ agent, row: row2, usable, waiting: waiting2 }) {
       (now2 || ticket) && /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.now") }),
       now2 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, lineHeight: 1.5, color: "var(--cth-ink-700)" }, children: now2 }),
       ticket && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "flex", gap: 6, alignItems: "baseline", minWidth: 0, maxWidth: "100%" }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: ticket.id, style: { fontFamily: "var(--cth-font-figures)", fontSize: 11, flex: "0 1 auto", minWidth: 0, maxWidth: ticket.title ? "min(20ch, 55%)" : "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", ...MUTED$7 }, children: ticket.id }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: ticket.id, style: { fontFamily: "var(--cth-font-figures)", fontSize: 11, flex: "0 1 auto", minWidth: 0, maxWidth: ticket.title ? "min(20ch, 55%)" : "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", ...MUTED$7 }, children: taskDisplayId(ticket.id, t2("pro.inbox.askme")) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, minWidth: 0, overflowWrap: "anywhere" }, children: ticket.title })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.context") }),
@@ -113015,30 +113026,6 @@ function OfficeConfigTab({ agent }) {
               },
               children: mins === 0 ? "Off" : `${mins}m`
             }, mins);
-          }) })
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, paddingTop: 10, borderTop: "1px solid var(--cth-ink-100)" }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minWidth: 0 }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, color: "var(--cth-ink-900)", fontWeight: 500 }, children: "Max concurrent per provider" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$3, { children: "Queue extra wakes when this many agents already share an upstream provider stream." })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "inline-flex", gap: 4 }, children: [0, 2, 3, 4].map((lim) => {
-            const active = (Number(config2?.maxConcurrentPerProvider) || 0) === lim;
-            return /* @__PURE__ */ jsxRuntimeExports.jsx("button", {
-              type: "button",
-              onClick: () => put({ maxConcurrentPerProvider: lim }),
-              style: {
-                padding: "4px 8px",
-                borderRadius: 7,
-                fontSize: 11.5,
-                fontWeight: active ? 600 : 500,
-                cursor: "pointer",
-                border: active ? "1px solid var(--cth-lemon)" : "1px solid var(--cth-ink-100)",
-                background: active ? "var(--cth-lemon-light)" : "var(--cth-cream-50)",
-                color: active ? "var(--cth-ink-900)" : "var(--cth-ink-700)"
-              },
-              children: lim === 0 ? "Off" : String(lim)
-            }, lim);
           }) })
         ] })
       ] })
@@ -115025,7 +115012,7 @@ function CloudAskCard({ task, agents, onOpen }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-ask-place": "cloud", "data-ask-office": task.officeId, style: { display: "flex", flexDirection: "column", gap: 8, maxWidth: BUBBLE, padding: 14, borderRadius: 10, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)" }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 11, fontFamily: "var(--cth-font-mono)", color: "var(--cth-ink-500)" }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(PlaceBadge, { officeId: task.officeId ?? null }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: task.id }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: taskDisplayId(task.id, t2("pro.inbox.askme")) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1 } }),
       ask2?.askedAt && /* @__PURE__ */ jsxRuntimeExports.jsx("time", { children: fmtWhenOf(i18n.language, ask2.askedAt) })
     ] }),
@@ -115138,11 +115125,11 @@ function TempModelCard({ config, provider }) {
   if (selected && !options.some((option) => option.value === selected)) {
     options.push({ value: selected, label: selected });
   }
-  const save = async (next) => {
+  const save = async (patch) => {
     setSaving(true);
     try {
-      const updated = await window.cth.updateConfig({ tempModelOverride: next });
-      if (!updated?.tempModelOverride) throw new Error("Could not save temp model");
+      const updated = await window.cth.updateConfig(patch);
+      if (!updated || !Object.keys(patch).every((key) => key in updated)) throw new Error("Could not save temp settings");
       proToast(t2("pro.god.saved"), { tone: "ok" });
     } catch {
       proToast(t2("pro.god.saveFailed"), { tone: "bad" });
@@ -115152,13 +115139,30 @@ function TempModelCard({ config, provider }) {
   };
   const title = t2("pro.god.config.tempModel", "Temp Model");
   const toggleLabel = t2("pro.god.config.tempModelToggle", "Choose a model for new temps");
+  const limitLabel = t2("pro.god.config.providerConcurrency", "Max concurrent per provider");
+  const limit = Number(config?.maxConcurrentPerProvider) || 0;
+  const limitOptions = [...new Set([0, 2, 3, 4, limit])].map((value) => ({
+    value: String(value),
+    label: value ? String(value) : t2("pro.god.config.providerConcurrencyOff", "Off"),
+  }));
   return jsxRuntimeExports.jsxs(GodCard, { children: [
     jsxRuntimeExports.jsx(CardH, { children: title }),
     jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }, children: [
       jsxRuntimeExports.jsx(Muted$3, { children: enabled ? toggleLabel : inherited }),
-      jsxRuntimeExports.jsx(Switch, { on: enabled, label: toggleLabel, disabled: saving || !config || !provider, onChange: (next) => save({ enabled: next, provider, model: selected }) })
+      jsxRuntimeExports.jsx(Switch, { on: enabled, label: toggleLabel, disabled: saving || !config || !provider, onChange: (next) => save({ tempModelOverride: { enabled: next, provider, model: selected } }) })
     ] }),
-    enabled && jsxRuntimeExports.jsx(SelectBox, { ariaLabel: title, value: selected, options, disabled: saving, onChange: (model) => save({ enabled: true, provider, model }) })
+    enabled && jsxRuntimeExports.jsx(SelectBox, { ariaLabel: title, value: selected, options, disabled: saving, onChange: (model) => save({ tempModelOverride: { enabled: true, provider, model } }) }),
+    jsxRuntimeExports.jsxs("div", {
+      "data-temp-provider-concurrency": true,
+      style: { borderTop: "1px solid var(--cth-ink-100)", paddingTop: 12, display: "flex", flexDirection: "column", gap: 6 },
+      children: [
+        jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, fontWeight: 500 }, children: limitLabel }),
+        jsxRuntimeExports.jsx(Muted$3, { children: t2("pro.god.config.providerConcurrencyHint",
+          "Extra queued turns wait when this many agents are already using the same provider.") }),
+        jsxRuntimeExports.jsx(SelectBox, { ariaLabel: limitLabel, value: String(limit), options: limitOptions,
+          disabled: saving || !config, onChange: (value) => save({ maxConcurrentPerProvider: Number(value) }) })
+      ]
+    })
   ] });
 }
 function ConfigTab({ agent, config: config2 }) {
@@ -115356,32 +115360,6 @@ function ConfigTab({ agent, config: config2 }) {
               },
               children: mins === 0 ? "Off" : `${mins}m`
             }, mins);
-          }) })
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, paddingTop: 10, borderTop: "1px solid var(--cth-ink-100)" }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minWidth: 0 }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12.5, color: "var(--cth-ink-900)", fontWeight: 500 }, children: "Max concurrent per provider" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$3, { children: "Queue extra wakes when this many agents already share an upstream provider stream." })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "inline-flex", gap: 4 }, children: [0, 2, 3, 4].map((lim) => {
-            const active = (Number(config2?.maxConcurrentPerProvider) || 0) === lim;
-            return /* @__PURE__ */ jsxRuntimeExports.jsx("button", {
-              type: "button",
-              onClick: () => {
-                void window.cth.updateConfig({ maxConcurrentPerProvider: lim }).then(ok).catch(bad);
-              },
-              style: {
-                padding: "4px 8px",
-                borderRadius: 7,
-                fontSize: 11.5,
-                fontWeight: active ? 600 : 500,
-                cursor: "pointer",
-                border: active ? "1px solid var(--cth-lemon)" : "1px solid var(--cth-ink-100)",
-                background: active ? "var(--cth-lemon-light)" : "var(--cth-cream-50)",
-                color: active ? "var(--cth-ink-900)" : "var(--cth-ink-700)"
-              },
-              children: lim === 0 ? "Off" : String(lim)
-            }, lim);
           }) })
         ] })
       ] })
@@ -129062,12 +129040,15 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
       mcps.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...row$1, fontSize: 12, color: "var(--cth-ink-500)" }, children: "No MCP servers configured in opencode.json." }) : mcps.map((m) => {
         const authForThis = mcpAuth?.mcpName === m.name ? mcpAuth : null;
         const isConnected = !!m.connected || authForThis?.phase === "connected";
+        const liveAgents = m.liveAgents ?? [];
         return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: row$1, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: "wrap" }, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: rowTitle, children: String(m.name).toUpperCase() }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(false), children: m.type }),
-              isConnected && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(true), children: "Connected" })
+              liveAgents.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", {
+                style: badge(true), title: liveAgents.join(", "), children: "Connected in Office"
+              }) : isConnected && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(true), children: m.type === "remote" ? "Signed in" : "Enabled" })
             ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }, children: [
               m.type === "remote" && (authForThis && ["starting", "approval", "verifying"].includes(authForThis.phase)
@@ -137861,7 +137842,7 @@ function TicketRow({ link }) {
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: task.title, style: { flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 600, color: "var(--cth-ink-900)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: task.title }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: VIA_TONE[via], children: t2(via === "named" ? "pro.memory.viaNamed" : "pro.memory.viaWords") })
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: task.id, style: { fontSize: 11, color: "var(--cth-ink-500)", fontFamily: "var(--cth-font-mono)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: task.id })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: task.id, style: { fontSize: 11, color: "var(--cth-ink-500)", fontFamily: "var(--cth-font-mono)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: taskDisplayId(task.id, t2("pro.inbox.askme")) })
       ]
     }
   );
@@ -147619,7 +147600,7 @@ const SidebarRow = reactExports.memo(function SidebarRow2({
                   },
                   title: ticket.id,
                   style: { flex: "0 1 auto", minWidth: 0, maxWidth: ticket.title ? "min(20ch, 55%)" : "min(20ch, 100%)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontFamily: "var(--cth-font-mono)", fontSize: Math.max(9, metaSize - 1), color: "var(--cth-ink-500)", cursor: "pointer" },
-                  children: ticket.id
+                  children: taskDisplayId(ticket.id, t2("pro.inbox.askme"))
                 }
               ),
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, title: ticket.title, children: ticket.title })

@@ -149,7 +149,7 @@ async fn headless_hire_executes_without_browser_and_registers_agent() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn opencode_temp_passes_inherited_model_to_the_interactive_cli_config() {
+async fn opencode_graphic_designer_temp_loads_its_template_and_inherited_model() {
     use std::os::unix::fs::PermissionsExt;
 
     let (tmp, home, mut state) = hive_test_state("headless-temp-model");
@@ -173,6 +173,7 @@ async fn opencode_temp_passes_inherited_model_to_the_interactive_cli_config() {
     std::fs::create_dir_all(&requests).unwrap();
     std::fs::write(requests.join("model-proof.json"), serde_json::json!({
         "provider": "opencode", "objective": "Capture the interactive configuration",
+        "agentFile": "graphic-designer",
         "model": "", "command": fixture, "cwd": home.join("hive/projects/model-proof"), "isolate": false,
     }).to_string()).unwrap();
     process_spawn_requests(&state);
@@ -188,7 +189,33 @@ async fn opencode_temp_passes_inherited_model_to_the_interactive_cli_config() {
         }
     }).await.expect("temp did not write its effective CLI configuration");
     assert_eq!(actual["model"], inherited);
-    assert_eq!(state.hive.lock().registry()["agents"]["worker-model-proof"]["model"], inherited);
+    assert_eq!(actual["mcp"]["servers"]["fetch"]["type"], "local");
+    let agent_id = "worker-model-proof";
+    let skills_dir = home.join("hive/agents").join(agent_id).join(".opencode/skills");
+    for skill in ["graphic-design-production", "image", "md-hive-sync"] {
+        assert!(skills_dir.join(skill).join("SKILL.md").is_file(), "Missing {skill}");
+    }
+    assert_eq!(state.config.lock().read().extra["agentMcp"][agent_id]["canva"], true);
+    let mut hive = state.hive.lock();
+    assert_eq!(hive.registry()["agents"][agent_id]["model"], inherited);
+    let inbox = hive.inbox(agent_id);
+    let objective = inbox.iter().find(|message| message["subject"] == "Temp objective").unwrap();
+    let body = objective["body"].as_str().unwrap();
+    assert!(body.contains("Capture the interactive configuration"));
+    assert!(body.contains("An empty brand kit does not block a draft"), "{body}");
+    assert!(body.contains("Deliver a usable draft early"), "{body}");
+    drop(hive);
+    let job = tokio::time::timeout(std::time::Duration::from_secs(6), async {
+        loop {
+            let items = state.db.lock().list_outbound(Some(agent_id), true).unwrap();
+            if let Some(item) = items.into_iter().find(|item| item.text.contains("[TEMP JOB")) {
+                break item;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+    }).await.expect("temp job did not reach the delivery queue");
+    assert_eq!(job.kind, md_db::QueueItemKind::InboxWake);
+    assert!(job.precondition.is_none());
     state.pty.kill_all();
     std::fs::remove_dir_all(tmp).ok();
 }

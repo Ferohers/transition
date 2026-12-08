@@ -89,25 +89,34 @@ test('main Inbox and Ask me are wired to the shared count', () => {
   assert.match(functionSource('ProSidebar'), /notice: s === "inbox" && openAskCount > 0/);
 });
 
-test('Inbox exposes the pending count with the sidebar expanded or collapsed', () => {
+test('Inbox shows a dot and exposes the pending count with the sidebar expanded or collapsed', () => {
   const element = (type, props) => ({ type, ...props });
   const render = (collapsed, notice) => runInNewContext(`(${functionSource('NavRow')})(props)`, {
     props: { id: 'inbox', label: 'Inbox', collapsed, notice, active: true },
-    Count: 'Count',
     ProIcon: 'ProIcon',
     jsxRuntimeExports: { jsx: element, jsxs: element, Fragment: 'Fragment' },
   });
-  const notice = { value: 2, label: '2 waiting' };
+  const notice = { label: '2 waiting' };
   const expanded = render(false, notice);
-  assert.equal(expanded.children.at(-1).children.at(-1).value, 2);
+  const dot = expanded.children.at(-1).children.at(-1);
+  assert.equal(dot['data-inbox-notice'], true);
+  assert.equal(dot['aria-hidden'], true);
+  assert.equal(dot.children, undefined);
   assert.equal(expanded['aria-current'], 'page');
   assert.equal(expanded['aria-label'], 'Inbox · 2 waiting');
   const collapsed = render(true, notice);
   assert.equal(collapsed.title, 'Inbox · 2 waiting');
+  assert.equal(collapsed.children[1]['data-inbox-notice'], true);
   assert.equal(collapsed.children[1]['aria-hidden'], true);
   const empty = render(false);
   assert.equal(empty['aria-label'], undefined);
   assert.equal(empty.children.at(-1).children.at(-1), undefined);
+});
+
+test('generated question IDs use the translated label while regular task IDs stay visible', () => {
+  const displayId = runInNewContext(`(${functionSource('taskDisplayId')})`);
+  assert.equal(displayId('ask-design-chick-mxeza2xx-out-926b416cff5d4c4f9720', 'Ask me'), 'Ask me');
+  assert.equal(displayId('DESIGN-SPEC-01', 'Ask me'), 'DESIGN-SPEC-01');
 });
 
 test('task refreshes share one read and retry a read overtaken by a change', async () => {

@@ -56,16 +56,57 @@ async fn get_overview(State(state): State<AppState>) -> Json<Value> {
     let harness_home = state.harness_home();
     run_opencode_dir("Could not inspect OpenCode config.", move |dir| {
         let agent_dirs = opencode_settings::collect_agent_opencode_dirs(harness_home.as_deref());
-        Ok(opencode_settings::build_overview_with_agents(
+        let mut overview = opencode_settings::build_overview_with_agents(
             dir,
             &agent_dirs,
             installed,
             version,
             available_secrets,
             &crate::hive_bootstrap::read_authenticated_opencode_mcp_names(),
-        ))
+        );
+        annotate_live_mcps(&mut overview, &crate::routes_diagnostics::collect_floor_mcp_summary(&state));
+        Ok(overview)
     })
     .await
+}
+
+fn annotate_live_mcps(overview: &mut Value, floor: &Value) {
+    let (Some(rows), Some(agents)) = (overview["mcps"].as_array_mut(), floor["agents"].as_object()) else {
+        return;
+    };
+    for row in rows {
+        if row["disabled"] == true || row["type"] != "remote" { continue; }
+        let Some(name) = row["name"].as_str() else { continue; };
+        let mut live: Vec<&str> = agents.values().filter_map(|agent| {
+            let connected = agent["provider"] == "opencode"
+                && agent["connected"].as_array().is_some_and(|ids| ids.iter().any(|id|
+                    id.as_str().is_some_and(|id| id.eq_ignore_ascii_case(name))));
+            connected.then(|| agent["name"].as_str()).flatten()
+        }).collect();
+        if !live.is_empty() {
+            live.sort_unstable();
+            live.dedup();
+            row["liveAgents"] = json!(live);
+        }
+    }
+}
+
+#[cfg(test)]
+mod live_mcp_tests {
+    #[test]
+    fn remote_status_distinguishes_live_connection_from_saved_auth() {
+        let mut overview = serde_json::json!({"mcps":[
+            {"name":"parallel-search","type":"remote","connected":false},
+            {"name":"disabled","type":"remote","disabled":true}
+        ]});
+        let floor = serde_json::json!({"agents":{"designer":{
+            "name":"Design Chick","provider":"opencode","connected":["Parallel-Search","disabled"]
+        }}});
+        super::annotate_live_mcps(&mut overview, &floor);
+        assert_eq!(overview["mcps"][0]["liveAgents"], serde_json::json!(["Design Chick"]));
+        assert_eq!(overview["mcps"][0]["connected"], false);
+        assert!(overview["mcps"][1]["liveAgents"].is_null());
+    }
 }
 
 async fn upsert_provider(Json(req): Json<UpsertProviderReq>) -> Json<Value> {

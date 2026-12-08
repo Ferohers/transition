@@ -4828,15 +4828,25 @@ async fn opencode_role_profile_skills_and_mcp_builtins_work_end_to_end() {
     }))
     .await;
 
-    // 1. Pro templates endpoint returns 36 roles with profileEngines.
+    // 1. Pro templates endpoint returns 37 roles with profileEngines.
     let list_json = get_json("/api/v1/templates/pro").await;
-    assert_eq!(list_json.as_array().unwrap().len(), 36);
+    assert_eq!(list_json.as_array().unwrap().len(), 37);
 
     // 2. Reading template with ?provider=opencode selects OpenCode MCPs and skills.
     let read_json = get_json("/api/v1/templates/pro/brand-and-graphic-designer?provider=opencode").await;
     let opencode_mcps = read_json["file"]["mcpServers"]["catalog"].as_array().unwrap();
     assert!(opencode_mcps.iter().any(|v| v == "canva") && opencode_mcps.iter().any(|v| v == "figma"));
     assert!(!read_json["file"]["catalog"].as_array().unwrap().iter().any(|v| v["id"] == "kw-design"));
+    let graphic = get_json("/api/v1/templates/pro/graphic-designer?provider=opencode").await;
+    assert_eq!(
+        graphic["file"]["mcpServers"]["catalog"],
+        serde_json::json!(["canva", "fetch"])
+    );
+    assert!(graphic["file"]["skills"]["catalog"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|skill| skill == "graphic-design-production"));
 
     // 3. Built-in MCP catalog exposes hosted HTTP endpoints.
     let builtins_json = get_json("/api/v1/catalog/mcp-builtins").await;
@@ -4848,10 +4858,10 @@ async fn opencode_role_profile_skills_and_mcp_builtins_work_end_to_end() {
     let skills_json = get_json("/api/v1/skills").await;
     assert!(skills_json.as_array().unwrap().iter().any(|s| s == "hallmark"));
 
-    // 5. Applying predefined role resolves Codex profile and updates agent config + roster card.
+    // 5. Applying a role updates the existing agent's config, roster, and next wake.
     let apply_json = send_json("POST", "/api/v1/agents/apply-role", serde_json::json!({
         "agentId": "opencode-brand",
-        "templateId": "brand-and-graphic-designer"
+        "templateId": "graphic-designer"
     }))
     .await;
     assert_eq!(apply_json["ok"], true);
@@ -4860,7 +4870,11 @@ async fn opencode_role_profile_skills_and_mcp_builtins_work_end_to_end() {
 
     let cfg_after = state.config.lock().read();
     assert_eq!(cfg_after.extra["agentMcp"]["opencode-brand"]["canva"], true);
-    assert_eq!(cfg_after.extra["agentMcp"]["opencode-brand"]["figma"], true);
+    assert_eq!(cfg_after.extra["agentMcp"]["opencode-brand"]["fetch"], true);
+    assert_eq!(apply_json["card"]["capabilities"], serde_json::json!(["graphics", "layout", "social graphics", "print", "decks"]));
+    let registry = state.hive.lock().registry();
+    let role = registry["agents"]["opencode-brand"]["role"].as_str().unwrap();
+    assert!(role.contains("Start with the bundled graphic-design-production skill"));
 
     // 6. Diagnostics flow endpoint returns 8 subsystem nodes cleanly.
     let flow_json = get_json("/api/v1/diagnostics/flow").await;

@@ -610,7 +610,9 @@ async fn run_agent_actor(
                         serde_json::json!({
                             "agentId": agent_id,
                             "itemId": claimed.id,
-                            "deliveredId": claimed.id,
+                            (if res.proof == NATIVE_ADMISSION_PROOF { "admittedId" }
+                                else if res.outcome == "unconfirmed" { "unconfirmedId" }
+                                else { "deliveredId" }): claimed.id,
                             "outcome": res.outcome,
                         }),
                     );

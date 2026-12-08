@@ -223,7 +223,7 @@ pub(crate) fn resolve_opencode_db_path() -> Option<PathBuf> {
     )
 }
 
-fn resolve_office_opencode_db_path(home: Option<&std::path::Path>) -> Option<PathBuf> {
+pub(crate) fn resolve_office_opencode_db_path(home: Option<&std::path::Path>) -> Option<PathBuf> {
     let user_db = resolve_opencode_db_path();
     user_db.filter(|path| path.is_file()).or_else(|| {
         home.map(|home| home.join(".runtime/opencode/data/opencode/opencode.db"))

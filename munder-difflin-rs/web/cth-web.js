@@ -1,3 +1,4 @@
+import { createQueueSnapshot } from './src/queue-snapshot.js';
 import { scrubWakeSpamQueues } from './src/queue-guard.js';
 import { createWsClient } from './src/ws-client.js';
 import { createStartupSnapshots } from './src/startup-snapshot.js';
@@ -12,6 +13,22 @@ const serverSeededPtys = new Set();
 let usageLimitsRequest = null;
 
 scrubWakeSpamQueues();
+
+  const queueSnapshot = createQueueSnapshot(
+    () => req('/api/v1/queues', { cache: 'no-store' }).then(result => result?.ok ? result.queues : null),
+    (queues, event) => {
+      window.__mdServerQueues = queues;
+      window.__mdSyncServerQueues?.(queues, event);
+    },
+  );
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void queueSnapshot.refresh();
+  });
+  setInterval(() => {
+    if (!document.hidden && Object.values(window.__mdServerQueues ?? {}).some(queue => queue.length)) {
+      void queueSnapshot.refresh();
+    }
+  }, 15000);
 
   let resyncTimer = null;
   const triggerStateResync = () => {
@@ -30,15 +47,12 @@ scrubWakeSpamQueues();
             wsClient.emitLocal('roster:updated', r);
           }
         }),
-        req('/api/v1/queues', { cache: 'no-store' }).then((q) => {
-          if (q?.ok && q.queues) {
-            window.__mdServerQueues = q.queues;
-            window.__mdSyncServerQueues?.(q.queues, { resync: true });
-            wsClient.emitLocal('queue:changed', { resync: true, queues: q.queues });
-          }
+        queueSnapshot.refresh().then(() => {
+          wsClient.emitLocal('queue:changed', { resync: true, queues: window.__mdServerQueues });
         }),
       ]);
       wsClient.emitLocal('hive:tasksChanged', null);
+      wsClient.emitLocal('workers:historyUpdated', null);
     }, 200);
   };
 
@@ -82,14 +96,7 @@ scrubWakeSpamQueues();
         return false;
       }
       void dispatchUserNotification(channel, payload);
-      if (channel === 'queue:changed') {
-        void req('/api/v1/queues').then((r) => {
-          if (r?.ok && r.queues) {
-            window.__mdServerQueues = r.queues;
-            window.__mdSyncServerQueues?.(r.queues, payload);
-          }
-        }).catch(() => {});
-      }
+      if (channel === 'queue:changed') void queueSnapshot.refresh(payload);
       if (
         channel === 'hive:enqueue'
         || channel === 'terminal:probe'
@@ -111,7 +118,6 @@ scrubWakeSpamQueues();
   const GET_COALESCE_TTL_MS = {
     '/api/v1/integrity/issues': 2500,
     '/api/v1/hive/tasks': 2500,
-    '/api/v1/queues': 400,
   };
   const inflightGets = new Map();
   const recentGets = new Map();
@@ -529,8 +535,7 @@ scrubWakeSpamQueues();
   startupPromise.then((initial) => {
     if (!initial || typeof window === 'undefined') return;
     if (initial.queues && typeof initial.queues === 'object') {
-      window.__mdServerQueues = initial.queues;
-      window.__mdSyncServerQueues?.(initial.queues, { resync: true });
+      queueSnapshot.seed(initial.queues);
     }
     bootInfo = initial.info;
     if (typeof bootInfo?.resetEpoch === 'number' && resetEpoch === null) {
@@ -712,6 +717,10 @@ scrubWakeSpamQueues();
     listQueues: (includeTerminal = false) => req(`/api/v1/queues${includeTerminal ? '?includeTerminal=true' : ''}`).then((r) => (r?.ok && Array.isArray(r.items) ? r.items : [])),
     serverQueuesSync: () => (window.__mdServerQueues && typeof window.__mdServerQueues === 'object' ? window.__mdServerQueues : {}),
     agentQueue: (agentId, includeTerminal = false) => req(`/api/v1/agents/${encodeURIComponent(agentId)}/queue${includeTerminal ? '?includeTerminal=true' : ''}`).then((r) => (r?.ok && Array.isArray(r.items) ? r.items : [])),
+    agentQueueReceipt: (agentId, id) => req(
+      `/api/v1/agents/${encodeURIComponent(agentId)}/queue/${encodeURIComponent(id)}`,
+      { cache: 'no-store' },
+    ),
     enqueueAgentMessage: (agentId, body) => req(`/api/v1/agents/${encodeURIComponent(agentId)}/messages`, {
       method: 'POST',
       body: JSON.stringify(body && typeof body === 'object' ? body : { text: String(body ?? '') }),
@@ -1284,7 +1293,12 @@ scrubWakeSpamQueues();
     tokenLimitsView: (agentIds) => req('/api/v1/token-limits/view', { method: 'POST', body: JSON.stringify({ agentIds: Array.isArray(agentIds) ? agentIds : [] }) }).then((r) => r || { office: { limit: null, period: 'day', used: 0, resetsAt: Date.now() }, agents: {} }),
     listWorkers: () => workerSnapshot.get(),
     watchWorkers: (notify) => workerSnapshot.watch(notify),
-    workersHistory: () => req('/api/v1/workers/history').then((r) => (
+    onWorkersHistoryUpdated: (notify) => {
+      const offArchive = addListener('hive:agentArchived', notify);
+      const offResync = addListener('workers:historyUpdated', notify);
+      return () => { offArchive(); offResync(); };
+    },
+    workersHistory: () => req('/api/v1/workers/history', { cache: 'no-store' }).then((r) => (
       Array.isArray(r) ? r.map((row, idx) => ({
         id: row.id || `${row.workerId || 'worker'}-${row.endedAt || idx}`,
         workerId: row.workerId || 'worker',

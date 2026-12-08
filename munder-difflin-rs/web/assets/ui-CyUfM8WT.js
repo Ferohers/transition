@@ -4039,30 +4039,27 @@ const useStore = create((set2, get) => ({
     const aid = eventPayload?.agentId;
     const deliveredId = eventPayload?.deliveredId;
     const cancelledId = eventPayload?.cancelledId;
+    const admittedId = eventPayload?.admittedId;
+    const unconfirmedId = eventPayload?.unconfirmedId;
+    const targetId = deliveredId || cancelledId || admittedId || unconfirmedId;
     let sentLog = s.sentLog;
-    if (aid && (deliveredId || cancelledId)) {
-      const targetId = deliveredId || cancelledId;
-      const nextStatus = deliveredId ? "delivered" : "dropped";
+    if (aid && targetId) {
+      const nextStatus = deliveredId ? "delivered" : cancelledId ? "dropped" : admittedId ? "admitted" : "failed";
       const rows = s.sentLog[aid];
-      if (rows?.some((entry) => entry.id.startsWith("pending-")) &&
-          !rows.some((entry) => entry.id === targetId)) {
+      const settlement = { status: nextStatus, settledAt: Date.now(),
+        ...(deliveredId ? { leftAt: Date.now() } : {}) };
+      if (rows?.some(entry => entry.id.startsWith("pending-")) && !rows.some(entry => entry.id === targetId)) {
         if (earlyQueueSettlements.size >= SENT_LOG_CAP) {
           earlyQueueSettlements.delete(earlyQueueSettlements.keys().next().value);
         }
-        earlyQueueSettlements.set(targetId, {
-          status: nextStatus, settledAt: Date.now(), ...(deliveredId ? { leftAt: Date.now() } : {})
-        });
+        if (nextStatus !== "admitted" || !earlyQueueSettlements.has(targetId)) {
+          earlyQueueSettlements.set(targetId, settlement);
+        }
       }
-      if (rows?.some((e) => e.id === targetId && e.status !== nextStatus)) {
-        sentLog = {
-          ...s.sentLog,
-          [aid]: rows.map((e) => e.id === targetId ? {
-            ...e,
-            status: nextStatus,
-            settledAt: Date.now(),
-            ...(deliveredId ? { leftAt: Date.now() } : {})
-          } : e)
-        };
+      if (rows?.some(entry => entry.id === targetId && entry.status !== nextStatus &&
+          !(nextStatus === "admitted" && entry.status === "delivered"))) {
+        sentLog = { ...sentLog, [aid]: rows.map(entry => entry.id === targetId
+          ? { ...entry, ...settlement } : entry) };
         persistSentLog(sentLog);
       }
     }

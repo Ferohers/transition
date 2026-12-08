@@ -851,6 +851,20 @@ impl PersistStore {
         Ok(rows)
     }
 
+    pub fn outbound_delivery_status(
+        &self,
+        agent: &str,
+        id: &str,
+    ) -> Result<Option<(String, Option<String>, Option<String>)>, DbError> {
+        Ok(self.conn.query_row(
+            "SELECT state, json_extract(meta_json, '$.deliveryProof'),
+                    json_extract(meta_json, '$.deliveryOutcome')
+             FROM outbound_queue WHERE agent_id = ?1 AND id = ?2",
+            params![agent, id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        ).optional()?)
+    }
+
     pub fn mark_outbound_delivered(
         &self,
         id: &str,
@@ -860,9 +874,10 @@ impl PersistStore {
     ) -> Result<bool, DbError> {
         let transaction = self.conn.unchecked_transaction()?;
         let changed = transaction.execute(
-            "UPDATE outbound_queue SET state = 'delivered', last_error = NULL, updated_at = ?2
+            "UPDATE outbound_queue SET state = 'delivered', last_error = NULL, updated_at = ?2,
+                 meta_json = json_set(COALESCE(meta_json, '{}'), '$.deliveryProof', ?3, '$.deliveryOutcome', ?4)
              WHERE id = ?1 AND state = 'delivering'",
-            params![id, now_ms],
+            params![id, now_ms, proof, outcome],
         )?;
         if changed == 0 {
             return Ok(false);
@@ -1268,6 +1283,12 @@ mod tests {
         let receipts = store.list_sent_receipts("designer", 10).unwrap();
         assert_eq!(receipts.len(), 1);
         assert_eq!(receipts[0].outcome, "submitted");
+        assert_eq!(
+            store.outbound_delivery_status("designer", &reclaimed.id).unwrap(),
+            Some(("delivered".into(), Some("hook".into()), Some("submitted".into())))
+        );
+        assert_eq!(store.outbound_delivery_status("other", &reclaimed.id).unwrap(), None);
+
 
         // A real stuck input survives recovery and remains editable/cancellable.
         let second = store.claim_next_outbound("designer", 1600).unwrap().unwrap();

@@ -443,29 +443,30 @@ pub(crate) fn wake_agent_pty_with(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(ToString::to_string);
-    let effective_model = explicit_model.or_else(|| {
+    let effective_model = {
         let cfg = state.config.lock().read();
         let god_provider = cfg
             .extra
             .get("godProvider")
-            .and_then(|v| v.as_str())
+            .and_then(Value::as_str)
             .unwrap_or("opencode");
-        if is_god {
-            (provider == god_provider)
-                .then(|| {
-                    cfg.extra
-                        .get("godModel")
-                        .and_then(|v| v.as_str())
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .map(ToString::to_string)
-                })
-                .flatten()
-        } else {
-            crate::worker_lifecycle::default_worker_model(&cfg, provider == god_provider)
+        if is_god && provider == god_provider {
+            // A runtime hook may have recorded an older or unqualified model.
+            // God wakes with the current Office selection.
+            cfg.extra.get("godModel").and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
                 .map(ToString::to_string)
+                .or(explicit_model)
+        } else if is_god {
+            explicit_model
+        } else {
+            explicit_model.or_else(|| {
+                crate::worker_lifecycle::default_worker_model(&cfg, provider == god_provider)
+                    .map(ToString::to_string)
+            })
         }
-    });
+    };
     let model = effective_model.as_deref();
     let name = info
         .get("name")
@@ -960,6 +961,38 @@ async fn agent_queue(Path(id): Path<String>, State(state): State<AppState>) -> J
     }))
 }
 
+/// A read-only fallback for browsers that missed the OpenCode delivery event.
+async fn queue_receipt(
+    Path((agent, id)): Path<(String, String)>,
+    State(state): State<AppState>,
+) -> Json<Value> {
+    crate::error::run_blocking_json(move || {
+        let record = state.db.lock().outbound_delivery_status(&agent, &id).ok().flatten();
+        let status = record.and_then(|(status, proof, outcome)| match status.as_str() {
+            "stuck" | "failed" | "uncertain" => Some("failed"),
+            "delivered" if outcome.as_deref() == Some("unconfirmed") => Some("failed"),
+            "delivered" if proof.as_deref().is_some_and(|proof|
+                proof != crate::delivery_actor::NATIVE_ADMISSION_PROOF) => Some("delivered"),
+            "delivered" => {
+                let home = state.harness_home();
+                let sid = state.hooks.session_by_id.lock().get(&agent).cloned();
+                let db = crate::routes_usage_memory_kg::resolve_office_opencode_db_path(home.as_deref());
+                if let (Some(sid), Some(db)) = (sid, db)
+                    && md_db::provider_dbs::has_opencode_queue_message(
+                        &db, &sid, &md_providers::opencode_session::queue_message_id(&id),
+                    )
+                {
+                    Some("delivered")
+                } else {
+                    Some("admitted")
+                }
+            }
+            _ => None,
+        });
+        Json(serde_json::json!({ "status": status }))
+    }).await
+}
+
 async fn enqueue_agent_message(
     Path(id): Path<String>,
     State(state): State<AppState>,
@@ -1089,6 +1122,7 @@ pub(crate) fn hive_delivery_router() -> Router<AppState> {
         .route("/api/v1/hive/hire-done", post(hire_request_done))
         .route("/api/v1/queues", get(list_queues))
         .route("/api/v1/agents/{id}/queue", get(agent_queue))
+        .route("/api/v1/agents/{id}/queue/{item}", get(queue_receipt))
         .route(
             "/api/v1/agents/{id}/messages",
             post(enqueue_agent_message)

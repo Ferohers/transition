@@ -272,7 +272,7 @@ fn start_attached_terminal(
     let endpoint = receive
         .recv_timeout(Duration::from_secs(8))
         .map_err(|_| anyhow::anyhow!("OpenCode service did not report a loopback listener"))?;
-    let inbox = SessionInbox::new(&endpoint, password.clone(), session_id.clone())?;
+    let inbox = SessionInbox::new(&endpoint, password.clone(), session_id.clone(), current_model.as_deref())?;
 
     opts.command = binary.to_string_lossy().into_owned();
     opts.args.retain(|arg| arg != "--standalone");
@@ -319,7 +319,7 @@ fn start_attached_terminal(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{Json, Router, http::HeaderMap, routing::post};
+    use axum::{Json, Router, http::{HeaderMap, StatusCode}, routing::{get, post}};
     use serde_json::{Value, json};
 
     #[tokio::test]
@@ -329,7 +329,23 @@ mod tests {
         let app = Router::new()
             .route(
                 "/api/session",
-                post(|Json(body): Json<Value>| async move { Json(json!({ "data": body })) }),
+                post(|Json(body): Json<Value>| async move {
+                    assert_eq!(body["model"], json!({ "providerID": "local", "id": "google/gemma" }));
+                    Json(json!({ "data": { "id": body["id"], "model": null } }))
+                }),
+            )
+            .route(
+                "/api/session/ses_fixture/model",
+                post(|Json(body): Json<Value>| async move {
+                    assert_eq!(body, json!({ "model": { "providerID": "local", "id": "google/gemma" } }));
+                    StatusCode::NO_CONTENT
+                }),
+            )
+            .route(
+                "/api/session/ses_fixture",
+                get(|| async { Json(json!({ "data": { "id": "ses_fixture",
+                    "model": { "providerID": "local", "id": "google/gemma", "variant": "default" }
+                } })) }),
             )
             .route(
                 "/api/session/ses_fixture/synthetic",
@@ -354,6 +370,7 @@ mod tests {
             &format!("http://{address}"),
             "fixture".into(),
             "ses_fixture".into(),
+            Some("local/google/gemma"),
         )
         .unwrap();
 

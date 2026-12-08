@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { receiptDismissDelay } from "../src/receipt-policy.js";
+import { deliveryReceiptState, receiptDismissDelay } from "../src/receipt-policy.js";
 
-test("delivery receipts expire while errors and queued messages stay visible", () => {
-  assert.equal(receiptDismissDelay("sent"), 7000);
-  assert.equal(receiptDismissDelay("has"), 7000);
-  assert.equal(receiptDismissDelay("working"), 7000);
-  assert.equal(receiptDismissDelay("failed"), null);
+test("only confirmed delivery starts the local dismissal timer", () => {
+  assert.equal(deliveryReceiptState("queued", "admitted", false), "sent");
+  assert.equal(receiptDismissDelay("sent"), null);
+  assert.equal(deliveryReceiptState("queued", "delivered", false), "has");
+  assert.equal(receiptDismissDelay("has"), 5000);
   assert.equal(receiptDismissDelay("queued"), null);
+});
+
+test("delivery issues remain visible", () => {
+  assert.equal(deliveryReceiptState("queued", "queued", true), "failed");
+  assert.equal(deliveryReceiptState("queued", "failed", false), "failed");
+  assert.equal(receiptDismissDelay("failed"), null);
 });

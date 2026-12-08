@@ -11,6 +11,7 @@ pub struct SessionInbox {
     endpoint: Url,
     password: String,
     session_id: String,
+    model: Option<ModelRef>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -23,6 +24,10 @@ pub enum InboxError {
     Status(StatusCode),
     #[error("OpenCode inbox returned an unexpected receipt")]
     Receipt,
+    #[error("OpenCode model must use provider/model format")]
+    ModelFormat,
+    #[error("OpenCode session did not select the configured model")]
+    ModelMismatch,
 }
 
 #[derive(Deserialize)]
@@ -31,8 +36,26 @@ struct Envelope<T> {
 }
 
 #[derive(Deserialize)]
-struct SessionId {
+struct SessionInfo {
     id: String,
+    model: Option<ModelRef>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct ModelRef {
+    #[serde(rename = "providerID")]
+    provider: String,
+    id: String,
+}
+
+impl ModelRef {
+    fn parse(value: &str) -> Result<Self, InboxError> {
+        let (provider, id) = value.split_once('/').ok_or(InboxError::ModelFormat)?;
+        if provider.is_empty() || id.is_empty() {
+            return Err(InboxError::ModelFormat);
+        }
+        Ok(Self { provider: provider.into(), id: id.into() })
+    }
 }
 
 #[derive(Deserialize)]
@@ -62,7 +85,12 @@ pub fn queue_message_id(queue_id: &str) -> String {
 }
 
 impl SessionInbox {
-    pub fn new(endpoint: &str, password: String, session_id: String) -> Result<Self, InboxError> {
+    pub fn new(
+        endpoint: &str,
+        password: String,
+        session_id: String,
+        model: Option<&str>,
+    ) -> Result<Self, InboxError> {
         let endpoint = Url::parse(endpoint).map_err(|_| InboxError::Endpoint)?;
         if endpoint.scheme() != "http"
             || endpoint.host_str() != Some("127.0.0.1")
@@ -85,6 +113,7 @@ impl SessionInbox {
             endpoint,
             password,
             session_id,
+            model: model.map(ModelRef::parse).transpose()?,
         })
     }
 
@@ -101,9 +130,13 @@ impl SessionInbox {
     }
 
     pub async fn ensure_session(&self) -> Result<(), InboxError> {
-        let created: Envelope<SessionId> = self
+        let mut body = serde_json::json!({ "id": self.session_id });
+        if let Some(model) = &self.model {
+            body["model"] = serde_json::json!(model);
+        }
+        let created: Envelope<SessionInfo> = self
             .request(Method::POST, "api/session")?
-            .json(&serde_json::json!({ "id": self.session_id }))
+            .json(&body)
             .send()
             .await?
             .error_for_status()?
@@ -111,6 +144,25 @@ impl SessionInbox {
             .await?;
         if created.data.id != self.session_id {
             return Err(InboxError::Receipt);
+        }
+        if let Some(model) = &self.model
+            && created.data.model.as_ref() != Some(model)
+        {
+            let path = format!("api/session/{}", self.session_id);
+            self.request(Method::POST, &format!("{path}/model"))?
+                .json(&serde_json::json!({ "model": model }))
+                .send()
+                .await?
+                .error_for_status()?;
+            let updated: Envelope<SessionInfo> = self.request(Method::GET, &path)?
+                .send()
+                .await?
+                .error_for_status()?
+                .json()
+                .await?;
+            if updated.data.id != self.session_id || updated.data.model.as_ref() != Some(model) {
+                return Err(InboxError::ModelMismatch);
+            }
         }
         Ok(())
     }

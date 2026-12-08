@@ -225,7 +225,7 @@ import {
 import { createDiagnosticsStore } from "../src/diagnostics-store.js";
 import { agentFileForProvider, officeMcpRows, mcpEvidenceBadge } from "../src/agent-capabilities.js";
 import { applySkillUpstream, decideSkillProposal, getMcpEvidence, rollbackSkillUpstream } from "../src/api-client.js";
-import { receiptDismissDelay } from "../src/receipt-policy.js";
+import { deliveryReceiptState, receiptDismissDelay } from "../src/receipt-policy.js";
 import { submitGodBootSeed } from "../src/hive-policy.js";
 let shown$2 = false;
 let returned = false;
@@ -112359,27 +112359,7 @@ function floorListOnly(o) {
   if (o.noDraw) return true;
   return !o.drawn && o.waitFor !== null && o.slowFor === o.waitFor;
 }
-const BUSY$1 = /* @__PURE__ */ new Set(["working", "thinking", "compacting", "looping"]);
-const isBusy = (status) => !!status && BUSY$1.has(status);
-const WORKING_SETTLE_MS = 5e3;
 const canSteer = (status) => status === "working" || status === "thinking";
-const firstReceipt = (_status) => "queued";
-function nextReceipt(state2, inQueue, status, settled, answered = false, behind = false, draft = false, typing = false, quiet = true) {
-  if ((state2 === "queued" || state2 === "sent") && inQueue && (behind || draft || !typing)) return "queued";
-  if (state2 === "queued") {
-    if (inQueue) return "sent";
-    return settled === "delivered" ? "has" : settled === "failed" ? "failed" : "sent";
-  }
-  if (state2 === "sent") {
-    if (answered) return status && BUSY$1.has(status) ? "working" : "replied";
-    return settled === "delivered" ? "has" : settled === "failed" ? "failed" : "sent";
-  }
-  if (state2 === "has") return status && BUSY$1.has(status) ? "working" : answered ? "replied" : "has";
-  if (state2 === "working") return status && BUSY$1.has(status) ? "working" : answered ? "replied" : quiet ? "done" : "working";
-  if (state2 === "done") return answered ? "replied" : "done";
-  if (state2 === "failed") return settled === "delivered" ? "has" : "failed";
-  return state2;
-}
 function ownTurn(marks2, tail2, since, matches2) {
   const i8 = marks2.findIndex((m) => m.kind === "prompt" && m.at >= since && matches2(m.tail, tail2));
   if (i8 < 0) return null;
@@ -116028,11 +116008,12 @@ function useWorkerHistory() {
     const api2 = window.cth;
     if (!api2?.workersHistory) return;
     let alive = true;
+    let revision = 0;
     const read2 = () => {
-      api2.workersHistory().then((r6) => {
-        if (alive) setRows(r6);
-      }).catch(() => {
-      });
+      const reading = ++revision;
+      api2.workersHistory().then((rows) => {
+        if (alive && reading === revision) setRows(rows);
+      }).catch(() => {});
     };
     read2();
     const off = api2.onWorkersHistoryUpdated?.(read2) ?? (() => {
@@ -116043,6 +116024,20 @@ function useWorkerHistory() {
     };
   }, [office2]);
   return rows;
+}
+function TempAgentScreen({ workerId, agent, config, fallback, onClose }) {
+  const { data } = useLocalWorkers();
+  const history = useWorkerHistory();
+  const finished = history.findLast((row) => row.workerId === workerId);
+  const live = data?.live.some((worker) => worker.workerId === workerId);
+  if (finished && data && !live) {
+    return /* @__PURE__ */ jsxRuntimeExports.jsx("div", {
+      "data-temp-result": workerId,
+      style: { flex: 1, minHeight: 0, overflow: "auto" },
+      children: /* @__PURE__ */ jsxRuntimeExports.jsx(HistoryDetails, { row: finished, onClose })
+    });
+  }
+  return agent ? /* @__PURE__ */ jsxRuntimeExports.jsx(AgentScreen, { agent, config }) : fallback;
 }
 function TempsScreen({ section, onOpen }) {
   const { t: t2, i18n } = useTranslation();
@@ -139837,7 +139832,7 @@ function HomeInput({ agents, onTo, onSent, hidden, onReply, chatToggle }) {
     } else {
       const queueId = enqueueMessage(agent.id, body2, { fromHuman: true });
       void window.cth.trackMessageSent?.("composer");
-      setReceipt({ to, state: firstReceipt(agent.status), text: text2, at: Date.now(), queueId });
+      setReceipt({ to, state: "queued", text: text2, at: Date.now(), queueId });
     }
     onSent(agent.id);
     notePersonSent(agent.id);
@@ -139903,7 +139898,7 @@ function HomeInput({ agents, onTo, onSent, hidden, onReply, chatToggle }) {
         !godListed && orchRows.length === 0 && others.length === 0 && cloudRows2.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "small", style: { padding: "10px 6px", margin: 0 }, children: t2("pro.home.to.none") })
       ] })
     ] }) }),
-    receipt && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rcptSlot", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ReceiptLine, { receipt, agents, name: receipt.to.kind === "cloud" ? cloudName(receipt.to) : orchestrator, asleep: asleepHere, onChange: setReceipt, hidden, onReply }, receipt.at) }),
+    receipt && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "rcptSlot", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ReceiptLine, { receipt, agents, name: receipt.to.kind === "cloud" ? cloudName(receipt.to) : orchestrator, asleep: asleepHere, onChange: setReceipt, onReply }, receipt.at) }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "card", children: [
       to && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "torow", hidden: draftExpanded, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -140022,7 +140017,7 @@ function CloudFace({ section, agentId }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: a ? characterFor(a) : DEFAULT_CHARACTER, size: 20, agent: cloudLookSubject(a ?? { id: "god", isGod: true }) });
 }
 const RECEIPT_EXIT_MS = 150;
-function ReceiptLine({ receipt: r6, agents, name: name2, asleep, onChange, hidden, onReply }) {
+function ReceiptLine({ receipt: r6, agents, name: name2, asleep, onChange, onReply }) {
   const { t: t2 } = useTranslation();
   const nav2 = usePaneNav();
   const agent = r6.to.kind === "agent" ? agents.find((a) => a.id === r6.to.id) : void 0;
@@ -140036,16 +140031,35 @@ function ReceiptLine({ receipt: r6, agents, name: name2, asleep, onChange, hidde
   const queuedEntry = useStore((s) => agent && queueId ? (s.messageQueues[agent.id] ?? []).find(
     (message) => message.id === queueId
   ) : void 0);
-  const inQueue = !!queuedEntry;
   const settled = sentEntry?.status;
   const behind = queuedEntry?.behind === true;
   const draft = queuedEntry?.draft === true;
   const asking2 = useQuestionOpen(agent?.id);
-  const typing = queuedEntry?.typing === true;
+  const state = deliveryReceiptState(r6.state, settled, !!queuedEntry?.stuck);
+  const settle = useStore((s) => s.settleHumanSend);
+  const agentId = agent?.id;
+  reactExports.useEffect(() => {
+    if (!agentId || !queueId?.startsWith("oq-") || (state !== "queued" && state !== "sent")) return;
+    let stopped = false;
+    let timer;
+    const check = async () => {
+      const receipt = await window.cth.agentQueueReceipt?.(agentId, queueId).catch(() => null);
+      if (stopped) return;
+      const status = receipt?.status;
+      const current = useStore.getState().sentLog[agentId]?.find((entry) => entry.id === queueId)?.status;
+      if (status && current !== "delivered" && current !== "dropped") settle(agentId, queueId, status);
+      timer = window.setTimeout(check, 2000);
+    };
+    void check();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [agentId, queueId, state, settle]);
   const leftAt = sentEntry?.leftAt;
   const typed = sentEntry?.text;
   const marks2 = useTurnMarks(agent?.id);
-  const steer = isSteer(r6.queueId ?? "");
+  const steer = isSteer(queueId ?? "");
   const provider = agent ? inferAgentProvider(agent.command, agent.provider) : void 0;
   const answerWindow = reactExports.useMemo(() => {
     const since = leftAt ?? r6.at;
@@ -140053,12 +140067,8 @@ function ReceiptLine({ receipt: r6, agents, name: name2, asleep, onChange, hidde
     const own2 = typed ? ownTurn(marks2, promptTail(typed), since, tailMatches) : null;
     return { since, span: own2 ?? (provider === "claude" ? null : void 0) };
   }, [leftAt, r6.at, steer, settled, marks2, typed, provider]);
-  const [answered, setAnswered] = reactExports.useState(false);
   const removeQueued = useStore((s) => s.removeQueuedMessage);
   const releaseQueued = useStore((s) => s.releaseQueuedMessage);
-  const busy = isBusy(agent?.status);
-  const [quiet, setQuiet] = reactExports.useState(false);
-  const [hovered, setHovered] = reactExports.useState(false);
   const [leaving, setLeaving] = reactExports.useState(false);
   const dismissSmooth = reactExports.useCallback(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -140072,59 +140082,42 @@ function ReceiptLine({ receipt: r6, agents, name: name2, asleep, onChange, hidde
     const timer2 = setTimeout(() => onChange(null), RECEIPT_EXIT_MS);
     return () => clearTimeout(timer2);
   }, [leaving, onChange]);
-  const dismissDelay = receiptDismissDelay(r6.state);
+  const dismissDelay = receiptDismissDelay(state);
   reactExports.useEffect(() => {
-    if (hidden || hovered || leaving || dismissDelay === null) return void 0;
+    if (leaving || dismissDelay === null) return void 0;
     const timer2 = setTimeout(dismissSmooth, dismissDelay);
     return () => clearTimeout(timer2);
-  }, [dismissDelay, hidden, hovered, leaving, dismissSmooth]);
-  reactExports.useEffect(() => {
-    if (r6.state !== "working" || busy) {
-      setQuiet(false);
-      return;
-    }
-    const timer2 = setTimeout(() => setQuiet(true), WORKING_SETTLE_MS);
-    return () => clearTimeout(timer2);
-  }, [r6.state, busy]);
-  reactExports.useEffect(() => {
-    const next = nextReceipt(r6.state, inQueue, agent?.status, settled, answered, behind, draft, typing, quiet);
-    if (next !== r6.state) {
-      onChange({ ...r6, state: next });
-      if (next === "replied") onReply();
-    }
-  }, [r6, inQueue, agent?.status, settled, answered, behind, draft, typing, quiet, onChange, onReply]);
+  }, [dismissDelay, leaving, dismissSmooth]);
   const open2 = () => {
     if (agent) nav2.go(`agent:${agent.id}`);
     else if (r6.to.kind === "cloud") openInOffice(r6.to.officeId, r6.to.agentId ? `agent:${r6.to.agentId}` : "agents");
     else return;
     dismissSmooth();
   };
-  const clickable = r6.state !== "queued";
+  const clickable = state !== "queued";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", {
     className: `rcpt${clickable ? " clickable" : ""}${leaving ? " leaving" : ""}`,
     "aria-live": "polite",
-    "data-home-receipt": r6.state,
-    onMouseEnter: () => setHovered(true),
-    onMouseLeave: () => setHovered(false),
-    onClick: (e) => {
+    "data-home-receipt": state,
+      onClick: (e) => {
       if (!clickable || e.target instanceof Element && e.target.closest("button")) return;
       open2();
     },
     children: [
-      agent && (r6.state === "sent" || r6.state === "has" || r6.state === "working" || r6.state === "done") && (settled === "delivered" || settled === "sent" && !isSteer(r6.queueId ?? "")) && /* @__PURE__ */ jsxRuntimeExports.jsx(AnswerWatch, { agentId: agent.id, status: agent.status, window: answerWindow, onAnswer: setAnswered }),
+      agent && state === "has" && /* @__PURE__ */ jsxRuntimeExports.jsx(AnswerWatch, { agentId: agent.id, status: agent.status, window: answerWindow, onAnswer: onReply }),
       agent ? /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: agent.character, size: 20, agent }) : /* @__PURE__ */ jsxRuntimeExports.jsx(CloudFace, { section: cloudTo2 && clouds.find((s) => s.officeId === cloudTo2.officeId), agentId: cloudTo2?.agentId }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, {
-        tone: RECEIPT_TONE[r6.state],
-        style: r6.state === "done" || r6.state === "replied" ? {
+        tone: RECEIPT_TONE[state],
+        style: state === "has" ? {
           background: "var(--cth-mint-light)",
           color: "color-mix(in srgb, var(--cth-status-success) 45%, var(--cth-ink-900))",
           border: "1px solid color-mix(in srgb, var(--cth-status-success) 38%, transparent)"
         } : void 0,
-        children: t2(`pro.home.rcpt.${r6.state}`, { name: who })
+        children: t2(`pro.home.rcpt.${state}`, { name: who })
       }),
-      r6.state === "replied" && agent ? /* @__PURE__ */ jsxRuntimeExports.jsx(ReplyText, { agentId: agent.id, window: answerWindow }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "txt", dir: "auto", children: previewLine(r6.text) }),
-      r6.state === "queued" && (asleep || asking2 || behind || draft) && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "why", dir: "auto", children: t2(asleep ? "pro.home.rcpt.asleep" : asking2 ? "pro.home.rcpt.question" : behind ? "pro.home.rcpt.behind" : "pro.home.rcpt.draft", { name: who }) }),
-      r6.state === "queued" && agent && queueId ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "txt", dir: "auto", children: previewLine(r6.text) }),
+      state === "queued" && (asleep || asking2 || behind || draft) && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "why", dir: "auto", children: t2(asleep ? "pro.home.rcpt.asleep" : asking2 ? "pro.home.rcpt.question" : behind ? "pro.home.rcpt.behind" : "pro.home.rcpt.draft", { name: who }) }),
+      (state === "queued" || queuedEntry?.stuck) && agent && queueId ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "lnk", onClick: () => releaseQueued(agent.id, queueId, true), children: t2("pro.home.rcpt.sendNow") }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "lnk", onClick: () => {
           removeQueued(agent.id, queueId);
@@ -140148,15 +140141,9 @@ function AnswerWatch({ agentId, status, window: w2, onAnswer }) {
   const { said: said2 } = useAgentSaid(agentId, status);
   const answered = newestAnswer(agentId, messages, said2, w2) !== null;
   reactExports.useEffect(() => {
-    if (answered) onAnswer(true);
+    if (answered) onAnswer();
   }, [answered, onAnswer]);
   return null;
-}
-function ReplyText({ agentId, window: w2 }) {
-  const status = useStore((s) => s.agents.find((a) => a.id === agentId)?.status ?? "idle");
-  const messages = useAgentMessages(agentId, status);
-  const { said: said2 } = useAgentSaid(agentId, status);
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "txt", dir: "auto", children: previewLine(newestAnswer(agentId, messages, said2, w2) ?? "") });
 }
 async function readThemeOverlay(id) {
   try {
@@ -145331,9 +145318,13 @@ function ProShell({
   })();
   function renderScreen(s) {
     if (s.startsWith("agent:")) {
-      const found = agents.find((x) => x.id === s.slice("agent:".length));
-      if (!found) return agentsScreen;
-      const a = officeScreenAgent(found, OFFICE_WINDOW.inOffice);
+      const id = s.slice("agent:".length);
+      const found = agents.find((x) => x.id === id);
+      const a = found ? officeScreenAgent(found, OFFICE_WINDOW.inOffice) : null;
+      if (isTempAgentId(id)) return /* @__PURE__ */ jsxRuntimeExports.jsx(TempAgentScreen, {
+        workerId: id, agent: a, config: config2, fallback: agentsScreen, onClose: () => go("temps")
+      }, id);
+      if (!a) return agentsScreen;
       if (a.isGod) return /* @__PURE__ */ jsxRuntimeExports.jsx(GodScreen, { agent: a, config: config2 });
       return /* @__PURE__ */ jsxRuntimeExports.jsx(AgentScreen, { agent: a, config: config2 });
     }

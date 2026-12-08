@@ -28,6 +28,57 @@ async function checkOfficeScreens(page) {
   }
 }
 
+async function tempCompletionFixture(page) {
+  const workerId = 'worker-smoke-completion';
+  const name = 'Completion smoke temp';
+  const finalResponse = 'Temp completed and saved the screenshot.';
+  const worker = { workerId, name, job: 'Capture a screenshot', status: 'working',
+    provider: 'opencode', model: 'local/test', ageMs: 5000, tokensUsed: 10, baseBranch: 'main' };
+  let finished = false;
+  let events;
+  await page.routeWebSocket('**/ws/events', socket => {
+    events = socket;
+    socket.connectToServer();
+  });
+  await page.route('**/api/v1/workers', route => route.fulfill({
+    json: { live: finished ? [] : [worker], preserved: [], maxWorkers: 4 },
+  }));
+  await page.route('**/api/v1/workers/history', route => route.fulfill({
+    json: finished ? [{ ...worker, id: 'finished-smoke-temp', result: 'done',
+      spawnedAt: Date.now() - 5000, endedAt: Date.now(), finalResponse }] : [],
+  }));
+  return async () => {
+    await page.locator('nav [data-screen="temps"]').click();
+    await page.getByRole('button', { name, exact: true }).click();
+    const result = page.locator(`[data-temp-result="${workerId}"]`);
+    const terminalTab = page.locator("[data-agent-tabs]").getByText("Terminal", { exact: true });
+    await terminalTab.click();
+    assert.equal(await result.count(), 0);
+    finished = true;
+    assert.ok(events, 'The Office connected to its event socket');
+    events.send(JSON.stringify({ channel: 'hive:agentArchived', payload: { id: workerId } }));
+    await result.getByText(finalResponse, { exact: true }).waitFor();
+    assert.equal(await terminalTab.count(), 0);
+    await result.getByRole('button', { name: 'Close' }).click();
+    const historyRow = page.locator('tr').filter({ hasText: name });
+    await historyRow.waitFor();
+    console.log('Office temp profile showed its saved result after the archive event');
+    const item = { id: 'smoke-pending-hive', kind: 'inbox_wake', text: '[HIVE] Review the completed task' };
+    let queues = { god: [item] };
+    await page.route('**/api/v1/queues', route => route.fulfill({ json: { ok: true, queues } }));
+    await page.locator('nav [data-agent-name]').filter({ hasText: 'Smoke Orchestrator' }).click();
+    await page.locator('[data-god-tab="messages"]').click();
+    events.send(JSON.stringify({ channel: 'queue:changed', payload: { agentId: 'god', item } }));
+    const pending = page.locator('[data-queue-panel]').getByText(item.text, { exact: true });
+    await pending.waitFor();
+    queues = {};
+    events.send(JSON.stringify({ channel: 'queue:changed', payload: { agentId: 'god', deliveredId: item.id } }));
+    await pending.waitFor({ state: 'hidden' });
+    console.log('God’s pending Hive message cleared on delivery without reloading');
+    await page.locator('nav [data-screen="home"]').click();
+  };
+}
+
 async function checkNotifications(page) {
   const subject = 'Smoke test notification';
   await api(page, 'POST', 'hive/send', {
@@ -48,22 +99,37 @@ async function checkNotifications(page) {
   const composer = page.locator('[data-home-input] textarea').first();
   await composer.fill('Check the delivery receipt');
   await composer.press('Enter');
-  const receipt = page.locator('[data-home-receipt="queued"]');
-  await receipt.waitFor();
-  await page.evaluate(async () => {
-    const url = performance.getEntriesByType('resource').find(
-      entry => new URL(entry.name).pathname.endsWith('/ui-CyUfM8WT.js'),
-    )?.name;
-    const { eb: store } = await import(url);
-    store.getState().syncServerQueues({}, { agentId: 'god', deliveredId: 'smoke-server-queue-id' });
-  });
-  await page.mouse.move(0, 0);
-  const acknowledged = page.locator('[data-home-receipt="has"], [data-home-receipt="working"]');
-  await acknowledged.waitFor({ timeout: 5000 }).catch(async error => {
-    const state = await page.locator('[data-home-receipt]').first().getAttribute('data-home-receipt', { timeout: 1000 });
-    throw new Error(`The send receipt stayed in state ${state}`, { cause: error });
-  });
-  await page.locator('[data-home-receipt]').waitFor({ state: 'hidden', timeout: 12000 });
+  await page.locator('[data-home-receipt="queued"]').waitFor();
+  const signal = async event => {
+    await page.evaluate(async event => {
+      const url = performance.getEntriesByType('resource').find(
+        entry => new URL(entry.name).pathname.endsWith('/ui-CyUfM8WT.js'),
+      )?.name;
+      const { eb: store } = await import(url);
+      store.getState().syncServerQueues({}, { agentId: 'god', ...event });
+    }, event);
+  };
+  await signal({ admittedId: 'smoke-server-queue-id' });
+  await page.locator('[data-home-receipt="sent"]').waitFor();
+  await signal({ deliveredId: 'smoke-server-queue-id' });
+  const received = page.locator('[data-home-receipt="has"]');
+  await received.getByText('Received by Smoke Orchestrator').waitFor({ timeout: 5000 });
+  await received.hover();
+  await received.waitFor({ state: 'hidden', timeout: 6000 });
+
+  await page.unroute('**/api/v1/agents/god/messages');
+  await page.route('**/api/v1/agents/god/messages', route => route.fulfill({
+    status: 503, json: { ok: false },
+  }));
+  await composer.fill('Check the error receipt');
+  await composer.press('Enter');
+  const failed = page.locator('[data-home-receipt="failed"]');
+  await failed.waitFor();
+  await page.clock.install();
+  await page.clock.fastForward(5000);
+  assert.equal(await failed.isVisible(), true);
+  await failed.getByRole('button', { name: 'Dismiss' }).click();
+  await page.clock.fastForward(200);
   console.log('Office unread preview, acknowledgement, and send receipt expiry passed');
 }
 
@@ -75,7 +141,9 @@ async function configureFixture(page) {
   }
   await api(page, 'PUT', 'roster', {
     agents: [{ id: 'god', name: 'Smoke Orchestrator', isGod: true, provider: 'opencode',
-      command: 'opencode', cwd: workspace, status: 'idle', ptyId: 'pty-god' }],
+      command: 'opencode', cwd: workspace, status: 'idle', ptyId: 'pty-god' },
+    { id: 'worker-smoke-completion', name: 'Completion smoke temp', isTemp: true, provider: 'opencode',
+      command: 'opencode', cwd: workspace, status: 'working', ptyId: 'pty-worker-smoke-completion' }],
     archived: [], restorable: [],
   });
 }
@@ -169,6 +237,7 @@ try {
       httpCredentials: { username: 'operator', password, origin: base.origin },
     } : {});
     try {
+      let checkTempCompletion;
       const pageErrors = [];
       const localeResponses = [];
       page.on('pageerror', error => pageErrors.push(error.stack ?? error.message));
@@ -207,7 +276,10 @@ try {
         localStorage.setItem('cth.language', code);
         localStorage.setItem('cth.voiceActiveMode', 'off');
       }, saved);
-      if (saved === 'en' && taskId) await configureFixture(page);
+      if (saved === 'en' && taskId) {
+        checkTempCompletion = await tempCompletionFixture(page);
+        await configureFixture(page);
+      }
       await page.goto(base.href, { waitUntil: 'domcontentloaded' });
       const button = page.locator('[data-composer-voice-mode="off"]').first();
       await button.waitFor({ state: 'visible' }).catch(error => {
@@ -231,6 +303,7 @@ try {
         if (taskId) {
           await checkTaskWorkflow(page);
           await checkNotifications(page);
+          await checkTempCompletion();
         }
         await page.evaluate(async () => {
           const entry = document.querySelector('link[href$="/assets/index-ChdtDDPz.js"]');

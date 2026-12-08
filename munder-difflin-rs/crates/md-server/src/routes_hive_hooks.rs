@@ -160,6 +160,22 @@ fn handle_hook_sync(
         return Err(StatusCode::UNAUTHORIZED);
     }
 
+    if payload["hook_event_name"] == "OfficeInboxReceived" {
+        let sid = payload["session_id"].as_str().ok_or(StatusCode::BAD_REQUEST)?;
+        let queue_id = payload["office_queue_id"].as_str().ok_or(StatusCode::BAD_REQUEST)?;
+        let inbox_id = payload["inbox_id"].as_str().ok_or(StatusCode::BAD_REQUEST)?;
+        let owns_session = state.hooks.session_by_id.lock().get(&agent_id)
+            .is_some_and(|current| current == sid);
+        if owns_session && queue_id.starts_with("oq-") && queue_id.len() < 128
+            && md_providers::opencode_session::queue_message_id(queue_id) == inbox_id
+        {
+            state.emit("queue:changed", serde_json::json!({
+                "agentId": agent_id, "deliveredId": queue_id,
+            }));
+        }
+        return Ok(Json(serde_json::json!({ "ok": true })));
+    }
+
     if query.format.as_deref() == Some("opencode")
         && payload["hook_event_name"] == "SkillLoaded"
     {

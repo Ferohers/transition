@@ -292,6 +292,7 @@ export const HiveBridge = async (ctx) => {
   const compactionMsgs = new Set();
   const pendingSynthetic = new Map();
   const enqueuedInboxIds = new Set();
+  const officeInboxIds = new Map();
 
   const ownsSession = (sid, allowAdopt = false) => {
     if (pinnedSessionId) return Boolean(sid) && sid === pinnedSessionId;
@@ -400,6 +401,11 @@ export const HiveBridge = async (ctx) => {
       if (t === "session.inbox.enqueued") {
         const item = d?.item;
         const inboxId = d?.inboxID || item?.id;
+        const queueId = item?.payload?.metadata?.officeQueueId;
+        if (inboxId && typeof queueId === "string") {
+          officeInboxIds.set(inboxId, queueId);
+          if (officeInboxIds.size > 256) officeInboxIds.delete(officeInboxIds.keys().next().value);
+        }
         if (item?.type === "user") {
           if (inboxId) {
             enqueuedInboxIds.add(inboxId);
@@ -412,6 +418,12 @@ export const HiveBridge = async (ctx) => {
         }
       } else if (t === "session.inbox.delivered") {
         const inboxId = d?.inboxID;
+        const queueId = officeInboxIds.get(inboxId);
+        if (queueId) {
+          officeInboxIds.delete(inboxId);
+          void postHook({ hook_event_name: "OfficeInboxReceived", session_id: sid,
+            office_queue_id: queueId, inbox_id: inboxId });
+        }
         if (inboxId && pendingSynthetic.has(inboxId)) {
           const text = pendingSynthetic.get(inboxId);
           pendingSynthetic.delete(inboxId);
@@ -462,7 +474,7 @@ export const HiveBridge = async (ctx) => {
             const modelId = d?.model?.id || d?.modelID || tracked?.modelID;
             const provId = d?.model?.providerID || d?.providerID || tracked?.providerID;
             const fullModel = modelId
-              ? (provId && !String(modelId).includes("/") ? `${provId}/${modelId}` : modelId)
+              ? (provId && !String(modelId).startsWith(`${provId}/`) ? `${provId}/${modelId}` : modelId)
               : undefined;
             const limit = contextLimitOf(provId, modelId);
             await postHook({
@@ -517,7 +529,7 @@ export const HiveBridge = async (ctx) => {
             const provId = info?.model?.providerID || info?.providerID;
             const modelId = info?.model?.id || info?.modelID;
             const fullModel = modelId
-              ? (provId && !String(modelId).includes("/") ? `${provId}/${modelId}` : modelId)
+              ? (provId && !String(modelId).startsWith(`${provId}/`) ? `${provId}/${modelId}` : modelId)
               : undefined;
             const limit = contextLimitOf(provId, modelId);
             await postHook({

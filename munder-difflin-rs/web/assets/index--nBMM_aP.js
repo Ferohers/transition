@@ -104673,7 +104673,7 @@ function AgentRowBody({ agent, active, onSelect, onGo }) {
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontWeight: 500, fontVariantNumeric: "tabular-nums", flexShrink: 0, color: ctxColor }, children: t2("pro.rail.contextPct", { pct: ctxPct }) })
           ] }),
           ticket && plainRow && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { "data-agent-task": ticket.id, onMouseEnter: (e) => showTicketTip(e.currentTarget), onMouseLeave: tip.leave, style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0, fontSize: 12, color: active ? "var(--cth-ink-900)" : "var(--cth-ink-700)" }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-mono)", fontSize: 10.5, color: "var(--cth-ink-500)", flexShrink: 0 }, children: ticket.id }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-mono)", fontSize: 10.5, color: "var(--cth-ink-500)", flex: "0 1 auto", minWidth: 0, maxWidth: ticket.title ? "min(20ch, 55%)" : "min(20ch, 100%)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: ticket.id }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: ticket.title })
           ] }),
           move.line && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-agent-move": move.state ?? "", style: MOVE_LINE, children: t2(move.line.key, move.line.vars) }),
@@ -108715,17 +108715,22 @@ function AgentFileCard({ opened, review, mode, onClear }) {
   const popId = reactExports.useId();
   const ready2 = !review.loading && review.error === null;
   const picks = review.picks ?? [];
-  const groups = ready2 ? cardGroups(review.changes, opened.file, mode, have, picks) : [];
+  const allGroups = ready2 ? cardGroups(review.changes, opened.file, mode, have, picks) : [];
+  const deferredGroups = mode === "add" ? new Set(["skills", "mcpServers", "connections"]) : null;
+  const groups = deferredGroups ? allGroups.filter((g) => !deferredGroups.has(g.id)) : allGroups;
+  const hasDeferred = Boolean(deferredGroups && allGroups.some((g) => deferredGroups.has(g.id)));
   const caps = mode === "add" ? capabilitiesOf(opened.file) : [];
-  const tickable = picks.filter(canTick);
-  const changeCounts = tickCounts(review.changes, review.ticked, mode);
+  const visibleBadges = groups.flatMap((g) => g.badges);
+  const tickableBadges = visibleBadges.filter((b) => b.kind === "change" || b.kind === "pick" && canTick(b));
   const counts = {
-    total: changeCounts.total + tickable.length,
-    ticked: changeCounts.ticked + tickable.filter((p) => review.ticked.has(p.key)).length
+    total: tickableBadges.length,
+    ticked: tickableBadges.filter((b) => review.ticked.has(b.key)).length
   };
+  const visiblePicks = visibleBadges.filter((b) => b.kind === "pick" && canTick(b));
+  const visibleNextStart = visibleBadges.some((b) => b.kind === "change" && b.change.nextStart);
   const warnings = Array.isArray(opened.warnings) ? opened.warnings : [];
-  const open2 = groups.flatMap((g) => g.badges).find((b) => b.key === openKey) ?? null;
-  const body2 = !ready2 || groups.length > 0 || caps.length > 0 || mode === "update";
+  const open2 = visibleBadges.find((b) => b.key === openKey) ?? null;
+  const body2 = !ready2 || groups.length > 0 || hasDeferred || caps.length > 0 || mode === "update";
   const close = reactExports.useCallback(() => setOpenKey(null), []);
   const toggle2 = (badge, on) => {
     review.toggle(badge.key, on);
@@ -108776,9 +108781,10 @@ function AgentFileCard({ opened, review, mode, onClear }) {
       review.error !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(Problem$4, { children: review.error || t2("pro.agentFile.review.planFailed") }),
       ready2 && groups.length === 0 && mode === "update" && /* @__PURE__ */ jsxRuntimeExports.jsx(Quiet$1, { children: t2("pro.agentFile.review.empty") }),
       ready2 && groups.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(Quiet$1, { children: mode === "add" ? t2("pro.agentFile.card.hintAdd") : t2("pro.agentFile.card.hintUpdate") }),
-      ready2 && tickable.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(Quiet$1, { children: t2("pro.agentFile.card.picksHint") }),
-      ready2 && review.changes.some((c) => c.nextStart) && /* @__PURE__ */ jsxRuntimeExports.jsx(Quiet$1, { children: t2("pro.agentFile.card.nextStart") }),
+      ready2 && visiblePicks.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(Quiet$1, { children: t2("pro.agentFile.card.picksHint") }),
+      ready2 && visibleNextStart && /* @__PURE__ */ jsxRuntimeExports.jsx(Quiet$1, { children: t2("pro.agentFile.card.nextStart") }),
       groups.map((g) => /* @__PURE__ */ jsxRuntimeExports.jsx(GroupRow, { id: g.id, title: groupTitle(t2, g.id), children: g.badges.map((b) => b.kind === "connection" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ConnectionPill, { badge: b, open: openKey === b.key, popId, anchors, onOpen: () => setOpenKey((k2) => k2 === b.key ? null : b.key) }, b.key) : b.kind === "pick" ? /* @__PURE__ */ jsxRuntimeExports.jsx(PickPill, { badge: b, on: review.ticked.has(b.key), open: openKey === b.key, popId, anchors, onToggle: (on) => review.toggle(b.key, on), onOpen: () => setOpenKey((k2) => k2 === b.key ? null : b.key) }, b.key) : /* @__PURE__ */ jsxRuntimeExports.jsx(ChangePill, { badge: b, on: review.ticked.has(b.key), open: openKey === b.key, popId, anchors, onToggle: (on) => toggle2(b, on), onOpen: () => setOpenKey((k2) => k2 === b.key ? null : b.key) }, b.key)) }, g.id)),
+      ready2 && hasDeferred && /* @__PURE__ */ jsxRuntimeExports.jsx(Quiet$1, { children: t2("pro.agentFile.card.manageInAdvance", "To manage skills, MCP servers, or connections, go to the Advance tab's related sections (Roles & Skills) or Integrations after adding this agent.") }),
       caps.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(GroupRow, { id: "capabilities", title: t2("pro.agentFile.holds.capabilities"), children: caps.map((c, i8) => /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "muted", style: { height: 24 }, children: c }, `${c}-${i8}`)) })
     ] }),
     open2 && /* @__PURE__ */ jsxRuntimeExports.jsx(BadgePopover, { id: popId, badge: open2, mode, cardRef, anchor: anchors.current.get(open2.key) ?? null, onClose: close }, open2.key)
@@ -110849,7 +110855,7 @@ function AgentCard({ agent: a, technical, locale, ticket, last, tokens: tokens2,
             cursor: "pointer",
             textAlign: "start"
           }, children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-figures)", fontSize: 11, color: "var(--cth-ink-500)", flexShrink: 0 }, children: ticket.id }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: ticket.id, style: { fontFamily: "var(--cth-font-figures)", fontSize: 11, color: "var(--cth-ink-500)", flex: "0 1 auto", minWidth: 0, maxWidth: ticket.title ? "min(20ch, 55%)" : "min(20ch, 100%)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: ticket.id }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: ticket.title })
           ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", title: t2("pro.agents.addTicketTitle", { name: a.name }), onClick: (e) => {
             stop2(e);
@@ -111554,9 +111560,9 @@ function DetailsPanel({ agent, config: config2 }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("aside", { "data-agent-details": true, style: { width: CONFIG_PANEL_WIDTH, maxWidth: "100%", boxSizing: "border-box", flexShrink: 0, borderLeft: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 8, fontSize: 12.5 }, children: [
     (now2 || ticket) && /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.now") }),
     now2 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, lineHeight: 1.5, color: "var(--cth-ink-700)" }, children: now2 }),
-    ticket && /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", onClick: () => openTaskDetail(ticket.id), style: { display: "flex", gap: 6, alignItems: "baseline", border: "none", background: "none", padding: 0, font: "inherit", cursor: "pointer", textAlign: "start", color: "var(--cth-ink-900)" }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-figures)", fontSize: 11, color: "var(--cth-ink-500)" }, children: ticket.id }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5 }, children: ticket.title })
+    ticket && /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", onClick: () => openTaskDetail(ticket.id), style: { display: "flex", gap: 6, alignItems: "baseline", minWidth: 0, maxWidth: "100%", border: "none", background: "none", padding: 0, font: "inherit", cursor: "pointer", textAlign: "start", color: "var(--cth-ink-900)" }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: ticket.id, style: { fontFamily: "var(--cth-font-figures)", fontSize: 11, color: "var(--cth-ink-500)", flex: "0 1 auto", minWidth: 0, maxWidth: ticket.title ? "min(20ch, 55%)" : "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: ticket.id }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, minWidth: 0, overflowWrap: "anywhere" }, children: ticket.title })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.context") }),
     ctxPct === null ? /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$4, { children: agent.ptyId ? "—" : t2("pro.agent.noSession") }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 11, color: "var(--cth-ink-500)", fontFamily: "var(--cth-font-figures)" }, children: [
@@ -112216,9 +112222,9 @@ function OfficeDetailsPanel({ agent, row: row2, usable, waiting: waiting2 }) {
       kind === "stale" && /* @__PURE__ */ jsxRuntimeExports.jsx(Notice$3, { tone: "waiting", word: t2("pro.cloud.agent.stale.word"), action: /* @__PURE__ */ jsxRuntimeExports.jsx(ReadAgain, { part: "details" }), children: t2("pro.cloud.agent.stale.details", vars) }),
       (now2 || ticket) && /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.now") }),
       now2 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, lineHeight: 1.5, color: "var(--cth-ink-700)" }, children: now2 }),
-      ticket && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "flex", gap: 6, alignItems: "baseline" }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-figures)", fontSize: 11, ...MUTED$7 }, children: ticket.id }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5 }, children: ticket.title })
+      ticket && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "flex", gap: 6, alignItems: "baseline", minWidth: 0, maxWidth: "100%" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: ticket.id, style: { fontFamily: "var(--cth-font-figures)", fontSize: 11, flex: "0 1 auto", minWidth: 0, maxWidth: ticket.title ? "min(20ch, 55%)" : "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", ...MUTED$7 }, children: ticket.id }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, minWidth: 0, overflowWrap: "anywhere" }, children: ticket.title })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.context") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Kv, { rows: [
@@ -147704,7 +147710,8 @@ const SidebarRow = reactExports.memo(function SidebarRow2({
                     e.stopPropagation();
                     openTaskDetail(ticket.id);
                   },
-                  style: { flexShrink: 0, fontFamily: "var(--cth-font-mono)", fontSize: Math.max(9, metaSize - 1), color: "var(--cth-ink-500)", cursor: "pointer" },
+                  title: ticket.id,
+                  style: { flex: "0 1 auto", minWidth: 0, maxWidth: ticket.title ? "min(20ch, 55%)" : "min(20ch, 100%)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontFamily: "var(--cth-font-mono)", fontSize: Math.max(9, metaSize - 1), color: "var(--cth-ink-500)", cursor: "pointer" },
                   children: ticket.id
                 }
               ),

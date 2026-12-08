@@ -18378,6 +18378,7 @@ const pro$a = {
     card: {
       heading: "More from this file",
       hintAdd: "Tick what this agent should get. Nothing is ticked for you. Select a name to read what it does.",
+      manageInAdvance: "To manage skills, MCP servers, or connections, go to the Advance tab's related sections (Roles & Skills) or Integrations after adding this agent.",
       hintUpdate: "Tick what to change. Select a name to see what the agent has now and what the file brings.",
       nextStart: "Some of this takes effect the next time the agent starts. Select a name to see which.",
       needsKey: "Needs a key",

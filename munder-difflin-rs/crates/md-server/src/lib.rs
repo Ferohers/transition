@@ -400,13 +400,14 @@ async fn workspace_maintenance_guard(
 }
 
 pub fn build_router(state: AppState) -> Router {
-    build_router_with_origin(state, None, None)
+    build_router_with_origin(state, None, None, None)
 }
 
 fn build_router_with_origin(
     state: AppState,
     trusted_origin: Option<security::TrustedOrigin>,
     published_web: Option<web_release::WebRelease>,
+    operator: Option<std::sync::Arc<str>>,
 ) -> Router {
     let web_dir = web_root();
     let assets_dir = web_dir.join("assets");
@@ -490,6 +491,10 @@ fn build_router_with_origin(
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             workspace_maintenance_guard,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            (state.clone(), operator),
+            security::office_access,
         ))
         .with_state(state)
         .layer(axum::Extension(published_web))
@@ -692,7 +697,9 @@ pub async fn run_server() -> anyhow::Result<()> {
             None
         }
     };
-    let service = build_router_with_origin(state, trusted_origin, published_web).into_make_service_with_connect_info::<SocketAddr>();
+    let operator = std::env::var("MD_OPERATOR_PASSWORD").ok().filter(|value| !value.is_empty())
+        .map(|value| security::operator_authorization(&value));
+    let service = build_router_with_origin(state, trusted_origin, published_web, operator).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, service)
         .with_graceful_shutdown(shutdown_signal(
             shutdown_tx,

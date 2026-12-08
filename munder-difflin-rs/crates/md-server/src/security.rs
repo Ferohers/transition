@@ -144,11 +144,105 @@ pub(super) async fn origin_guard(
     res
 }
 
+/// An agent credential can only use the agent API surface. With an operator
+/// password configured, dropping the credential cannot grant operator access.
+pub(super) async fn office_access(
+    State((state, operator)): State<(crate::state::AppState, Option<Arc<str>>)>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let path = req.uri().path();
+    if path.starts_with("/hook/") || path.starts_with("/broker/") {
+        // These handlers authenticate their own credentials.
+        return next.run(req).await;
+    }
+
+    if matches!(path, "/health" | "/browser/start" | "/api/v1/ask-me/feed" | "/api/v1/ask-me/feed/answer")
+        || path.starts_with("/webhooks/") || path.starts_with("/share/")
+    {
+        return next.run(req).await;
+    }
+
+    if let Some(token) = crate::routes_integrations::extract_broker_token(req.headers()) {
+        let caller = state.broker.lock().validate_token(token).map(|cap| cap.worker_id.clone());
+        return match caller {
+            Some(caller) if agent_api(req.method(), path, &caller) => next.run(req).await,
+            Some(_) => (StatusCode::FORBIDDEN, "This API requires an operator.").into_response(),
+            None => (StatusCode::UNAUTHORIZED, "Invalid agent credential.").into_response(),
+        };
+    }
+
+    let Some(operator) = operator else { return next.run(req).await; };
+    use sha2::{Digest, Sha256};
+    let supplied = req.headers().get(header::AUTHORIZATION).and_then(|v| v.to_str().ok());
+    if supplied.is_some_and(|value| md_integrations::secrets::constant_time_eq(&Sha256::digest(value), &Sha256::digest(operator.as_bytes()))) {
+        return next.run(req).await;
+    }
+    (
+        StatusCode::UNAUTHORIZED,
+        [(header::WWW_AUTHENTICATE, "Basic realm=\"Office\", charset=\"UTF-8\"")],
+        "Sign in with the Office operator password.",
+    ).into_response()
+}
+
+pub(super) fn operator_authorization(password: &str) -> Arc<str> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    format!("Basic {}", STANDARD.encode(format!("operator:{password}"))).into()
+}
+
+fn agent_api(method: &Method, path: &str, caller: &str) -> bool {
+    match *method {
+        Method::GET => matches!(path,
+            "/api/v1/hive/status" | "/api/v1/models" | "/api/v1/catalog/models"
+            | "/api/v1/usage/limits" | "/api/v1/mcp/servers"
+            | "/api/v1/skills/catalog" | "/api/v1/skills/local" | "/api/v1/skills/discover"
+        ) || caller == "god" && (matches!(path,
+            "/api/v1/projects/manage" | "/api/v1/diagnostics/mcp" | "/api/v1/skills/proposals"
+        ) || path.strip_prefix("/api/v1/diagnostics/mcp/")
+            .is_some_and(md_core::repo_fs::is_safe_id)),
+        Method::POST => matches!(path,
+            "/api/v1/hive/ask" | "/api/v1/hive/complete" | "/api/v1/hive/inbox/drain"
+            | "/api/v1/hive/dispatch" | "/api/v1/skills/proposals"
+        ) || caller == "god" && (path == "/api/v1/projects/manage/remove"
+            || path.strip_prefix("/api/v1/skills/proposals/").is_some_and(|suffix| {
+                suffix.split_once('/').is_some_and(|(id, action)| !id.is_empty() && action == "triage")
+            })),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use axum::{Extension, Router, body::Body, middleware, routing::{get, post}};
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn agent_cannot_use_operator_apis_or_drop_identity_in_protected_mode() {
+        let (dir, _, state) = crate::routes_hive::tests::hive_test_state("office-access");
+        let god = state.broker.lock().grant_capability("god", vec![], false);
+        let worker = state.broker.lock().grant_capability("qa", vec![], false);
+        let password = operator_authorization("test-only");
+        let app = Router::new()
+            .fallback(|| async { StatusCode::OK })
+            .layer(middleware::from_fn_with_state((state, Some(password.clone())), office_access));
+        let worker = format!("Bearer {worker}");
+        let god = format!("Bearer {god}");
+        for (method, path, auth, status) in [
+            (Method::POST, "/api/v1/hive/complete", Some(worker.as_str()), StatusCode::OK),
+            (Method::POST, "/api/v1/projects/manage/remove", Some(worker.as_str()), StatusCode::FORBIDDEN),
+            (Method::POST, "/api/v1/projects/manage/remove", Some(god.as_str()), StatusCode::OK),
+            (Method::PATCH, "/api/v1/config", Some(god.as_str()), StatusCode::FORBIDDEN),
+            (Method::PATCH, "/api/v1/config", None, StatusCode::UNAUTHORIZED),
+            (Method::PATCH, "/api/v1/config", Some(password.as_ref()), StatusCode::OK),
+        ] {
+            let mut req = Request::builder().method(method).uri(path);
+            if let Some(auth) = auth { req = req.header(header::AUTHORIZATION, auth); }
+            let res = app.clone().oneshot(req.body(Body::empty()).unwrap()).await.unwrap();
+            assert_eq!(res.status(), status, "{path}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[tokio::test]
     async fn share_forwarded_address_requires_the_exact_trusted_peer_and_host() {

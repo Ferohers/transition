@@ -3654,6 +3654,7 @@ function persistQueues(_queues) {
   } catch {
   }
 }
+const earlyQueueSettlements = new Map();
 function mapServerQueues(raw, prevQueues = {}) {
   if (!raw || typeof raw !== "object") return {};
   const out = {};
@@ -4043,6 +4044,15 @@ const useStore = create((set2, get) => ({
       const targetId = deliveredId || cancelledId;
       const nextStatus = deliveredId ? "delivered" : "dropped";
       const rows = s.sentLog[aid];
+      if (rows?.some((entry) => entry.id.startsWith("pending-")) &&
+          !rows.some((entry) => entry.id === targetId)) {
+        if (earlyQueueSettlements.size >= SENT_LOG_CAP) {
+          earlyQueueSettlements.delete(earlyQueueSettlements.keys().next().value);
+        }
+        earlyQueueSettlements.set(targetId, {
+          status: nextStatus, settledAt: Date.now(), ...(deliveredId ? { leftAt: Date.now() } : {})
+        });
+      }
       if (rows?.some((e) => e.id === targetId && e.status !== nextStatus)) {
         sentLog = {
           ...s.sentLog,
@@ -4090,15 +4100,33 @@ const useStore = create((set2, get) => ({
           kind: "human",
           front: !!meta?.front,
           now: !!meta?.now
-        }).then((res) => {
+        })?.catch(() => null).then((res) => {
           const realId = res?.item?.id;
-          if (!realId || realId === tempId) return;
+          if (!realId) {
+            set2((state) => {
+              const queue = (state.messageQueues[agentId] ?? []).filter((message) => message.id !== tempId);
+              const rows = (state.sentLog[agentId] ?? []).map((entry) => entry.id === tempId
+                ? { ...entry, status: "failed", settledAt: Date.now() }
+                : entry);
+              const sentLog = { ...state.sentLog, [agentId]: rows };
+              persistSentLog(sentLog);
+              return { messageQueues: { ...state.messageQueues, [agentId]: queue }, sentLog };
+            });
+            return;
+          }
+          if (realId === tempId) return;
           set2((s) => {
             const cur = s.messageQueues[agentId] ?? [];
             const hasReal = cur.some((m) => m.id === realId);
-            const nextQ = hasReal ? cur.filter((m) => m.id !== tempId) : cur.map((m) => m.id === tempId ? { ...m, id: realId, ts: Number(res.item.createdAt || m.ts) } : m);
+            const nextQ = hasReal || earlyQueueSettlements.has(realId)
+              ? cur.filter((m) => m.id !== tempId)
+              : cur.map((m) => m.id === tempId ? { ...m, id: realId, ts: Number(res.item.createdAt || m.ts) } : m);
             const rows = s.sentLog[agentId] ?? [];
-            const nextLog = rows.map((e) => e.id === tempId ? { ...e, id: realId } : e);
+            const settlement = earlyQueueSettlements.get(realId);
+            earlyQueueSettlements.delete(realId);
+            const nextLog = rows.map((e) => e.id === tempId
+              ? { ...e, id: realId, clientId: tempId, ...settlement }
+              : e);
             const sentLog = { ...s.sentLog, [agentId]: nextLog };
             persistSentLog(sentLog);
             return {
@@ -4106,9 +4134,10 @@ const useStore = create((set2, get) => ({
               sentLog
             };
           });
-        }).catch(() => {});
+        });
       }
     }
+    return tempId;
   },
   noteHumanSend: (agentId, entry) => set2((s) => {
     noteInLedger(agentId, entry.text, s.agents);

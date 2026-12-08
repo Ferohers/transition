@@ -91,6 +91,49 @@ pub(crate) fn normalize_hook_payload(payload: &mut Value, event_override: Option
     }
 }
 
+fn writable_tool_path(root: &std::path::Path, raw: &str) -> bool {
+    let raw = std::path::Path::new(raw);
+    if raw.as_os_str().is_empty() || raw.components().any(|part|
+        matches!(part, std::path::Component::ParentDir)) {
+        return false;
+    }
+    root.to_str().zip(raw.to_str())
+        .is_some_and(|(root, path)| md_core::repo_fs::safe_resolve(root, path).is_some())
+}
+
+fn project_write_denied(state: &AppState, agent: &str, payload: &Value) -> bool {
+    let tool = payload["tool_name"].as_str().unwrap_or("").to_ascii_lowercase();
+    let input = &payload["tool_input"];
+    let paths: Vec<&str> = match tool.as_str() {
+        "write" | "edit" | "multiedit" | "write_file" | "edit_file" => {
+            [ "filePath", "file_path", "path" ].iter()
+                .find_map(|key| input[*key].as_str()).into_iter().collect()
+        }
+        "apply_patch" => input["patchText"].as_str().or_else(|| input["patch"].as_str())
+            .unwrap_or_default().lines().filter_map(|line| {
+                ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "]
+                    .iter().find_map(|prefix| line.strip_prefix(prefix))
+            }).collect(),
+        _ => return false,
+    };
+    let project = state.hooks.agent_project(agent);
+    let own = state.harness_home().filter(|_| md_core::repo_fs::is_safe_id(agent))
+        .map(|home| home.join("hive/agents").join(agent));
+    let mut roots: Vec<_> = project.iter().cloned().collect();
+    if let Some(own) = own {
+        roots.extend(["outbox", "spawn-requests"].into_iter()
+            .filter_map(|folder| own.join(folder).canonicalize().ok())
+            .filter(|path| path.starts_with(&own)));
+    }
+    paths.is_empty() || paths.iter().any(|path| {
+        if std::path::Path::new(path).is_absolute() {
+            !roots.iter().any(|root| writable_tool_path(root, path))
+        } else {
+            project.as_ref().is_none_or(|root| !writable_tool_path(root, path))
+        }
+    })
+}
+
 async fn handle_hook(
     Path(agent_id): Path<String>,
     Query(query): Query<HookQuery>,
@@ -164,6 +207,20 @@ fn handle_hook_sync(
             .and_then(|v| v.as_str())
             .unwrap_or("Unknown"),
     );
+    if event_name == "PreToolUse" && project_write_denied(&state, &eff_agent_id, &payload) {
+        let denial = serde_json::json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": "Write inside your assigned project or use the documented Hive queues."
+            }
+        });
+        return Ok(Json(if query.format.as_deref() == Some("agy") {
+            crate::provider_bridges::agy_pre_tool_reply(&denial)
+        } else {
+            denial
+        }));
+    }
     let (goal, style, identity, roster_ctx) =
         crate::hive_bootstrap::build_hook_context_for_agent(&state, &eff_agent_id);
 
@@ -538,6 +595,25 @@ pub(crate) fn hive_hook_control_router() -> Router<AppState> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn write_scope_rejects_siblings_traversal_and_symlinks() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let project = root.join("project");
+        let sibling = root.join("sibling");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir(&sibling).unwrap();
+        std::os::unix::fs::symlink(&sibling, project.join("escape")).unwrap();
+        std::os::unix::fs::symlink(sibling.join("missing"), project.join("dangling")).unwrap();
+        let project = project.canonicalize().unwrap();
+        assert!(super::writable_tool_path(&project, "new/nested.txt"));
+        assert!(!super::writable_tool_path(&project, "../sibling/file.txt"));
+        assert!(!super::writable_tool_path(&project, "escape/x.txt"));
+        assert!(!super::writable_tool_path(&project, "dangling"));
+        assert!(!super::writable_tool_path(&project, sibling.to_str().unwrap()));
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn normalize_hook_payload_handles_grok_and_query_override() {

@@ -28,12 +28,56 @@ async function checkOfficeScreens(page) {
   }
 }
 
+async function checkNotifications(page) {
+  const subject = 'Smoke test notification';
+  await api(page, 'POST', 'hive/send', {
+    from: 'god', msg: { to: 'human', act: 'inform', subject, body: 'Visible in the sidebar' },
+  });
+  const badge = page.locator('[data-agent-badge="god"]');
+  await badge.waitFor({ timeout: 20000 });
+  await badge.hover();
+  await page.getByText(subject, { exact: true }).waitFor();
+  await badge.click();
+  await badge.waitFor({ state: 'hidden' });
+  await page.locator('nav [data-screen="home"]').click();
+
+  // Exercise the receipt across a server ID change without launching a model.
+  await page.route('**/api/v1/agents/god/messages', route => route.fulfill({
+    json: { ok: true, item: { id: 'smoke-server-queue-id', createdAt: Date.now() } },
+  }));
+  const composer = page.locator('[data-home-input] textarea').first();
+  await composer.fill('Check the delivery receipt');
+  await composer.press('Enter');
+  const receipt = page.locator('[data-home-receipt="queued"]');
+  await receipt.waitFor();
+  await page.evaluate(async () => {
+    const url = performance.getEntriesByType('resource').find(
+      entry => new URL(entry.name).pathname.endsWith('/ui-CyUfM8WT.js'),
+    )?.name;
+    const { eb: store } = await import(url);
+    store.getState().syncServerQueues({}, { agentId: 'god', deliveredId: 'smoke-server-queue-id' });
+  });
+  await page.mouse.move(0, 0);
+  const acknowledged = page.locator('[data-home-receipt="has"], [data-home-receipt="working"]');
+  await acknowledged.waitFor({ timeout: 5000 }).catch(async error => {
+    const state = await page.locator('[data-home-receipt]').first().getAttribute('data-home-receipt', { timeout: 1000 });
+    throw new Error(`The send receipt stayed in state ${state}`, { cause: error });
+  });
+  await page.locator('[data-home-receipt]').waitFor({ state: 'hidden', timeout: 12000 });
+  console.log('Office unread preview, acknowledgement, and send receipt expiry passed');
+}
+
 async function configureFixture(page) {
   const config = await api(page, 'GET', 'config');
   assert.ok(!config.onboardingComplete, 'Task fixtures require an unused Office server');
   if (config.harnessHome !== workspace) {
     assert.equal((await api(page, 'PATCH', 'config', { harnessHome: workspace })).harnessHome, workspace);
   }
+  await api(page, 'PUT', 'roster', {
+    agents: [{ id: 'god', name: 'Smoke Orchestrator', isGod: true, provider: 'opencode',
+      command: 'opencode', cwd: workspace, status: 'idle', ptyId: 'pty-god' }],
+    archived: [], restorable: [],
+  });
 }
 
 // Run the actor-only endpoints with the broker identity issued at launch.
@@ -120,11 +164,14 @@ try {
     { saved: 'tr', language: 'tr' },
     { saved: 'tr', language: 'en', missingLocale: 'tr.js' },
   ]) {
-    const page = await browser.newPage();
+    const password = process.env.OFFICE_SMOKE_OPERATOR_PASSWORD;
+    const page = await browser.newPage(password ? {
+      httpCredentials: { username: 'operator', password, origin: base.origin },
+    } : {});
     try {
       const pageErrors = [];
       const localeResponses = [];
-      page.on('pageerror', error => pageErrors.push(error.message));
+      page.on('pageerror', error => pageErrors.push(error.stack ?? error.message));
       page.on('response', response => {
         if (new URL(response.url()).pathname.includes('/assets/locales/')) {
           localeResponses.push([new URL(response.url()).pathname.split('/').at(-1), response.status()]);
@@ -133,7 +180,7 @@ try {
       await page.route('**/api/v1/**', route => {
         const request = route.request();
         const path = new URL(request.url()).pathname;
-        if (['GET', 'HEAD', 'OPTIONS'].includes(request.method()) ||
+        if (['GET', 'HEAD', 'OPTIONS'].includes(request.method()) || path === '/api/v1/hive/human-mail-since' ||
           path === `/api/v1/hive/tasks/${taskId}/resolve-question` && taskId && saved === 'en') {
           return route.fallback();
         }
@@ -181,7 +228,10 @@ try {
       console.log(`Office home rendered (${language}${missingLocale ? ' fallback' : ''}, ${startupScriptBytes} decoded script bytes)`);
       if (saved === 'en') {
         await checkOfficeScreens(page);
-        if (taskId) await checkTaskWorkflow(page);
+        if (taskId) {
+          await checkTaskWorkflow(page);
+          await checkNotifications(page);
+        }
         await page.evaluate(async () => {
           const entry = document.querySelector('link[href$="/assets/index-ChdtDDPz.js"]');
           const { p: setLanguage } = await import(entry.href);

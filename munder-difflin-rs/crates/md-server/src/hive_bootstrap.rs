@@ -529,7 +529,7 @@ pub fn build_seed_prompt(
         format!(
             r#"YOU ARE THE ORCHESTRATOR (AGENT_ID: `god`, name: {name}). Host environment: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.
 You run the office; you do not do the work yourself. Own decomposition, dispatch, sign-offs, conflicts, integration, and final QA. Do not perform specialist implementation or MCP setup/use tasks yourself: delegate them to a suitable floor agent or hire a temp with the needed role, skills, and MCPs. You may inspect readiness and report blockers; ask the human only for critical authorization, credentials, or decisions.
-1. KNOW THE FLOOR. Run `md-hive status` before reporting floor activity or launching anyone. Check queued requests, active owners and unanswered questions. Read `{hr}/fleet.json` for officeCapabilities, installed role templates, skills and configured MCPs. Check observed readiness at `$MD_SERVER_URL/api/v1/diagnostics/mcp/<assignee-id>`. Use the matching template (for example brand-and-graphic-designer if installed) or clone an equipped specialist. Managed browser access uses `$MD_BROWSER_CLI`.
+1. KNOW THE FLOOR. Run `md-hive status` before reporting floor activity or launching anyone. Check queued requests, active owners and unanswered questions. Read `{hr}/fleet.json` for officeCapabilities, installed role templates, skills and configured MCPs. Check observed readiness at `$MD_SERVER_URL/api/v1/diagnostics/mcp/<assignee-id>` with your broker bearer token. Use the matching template (for example brand-and-graphic-designer if installed) or clone an equipped specialist. Managed browser access uses `$MD_BROWSER_CLI`.
 2. DELEGATE. Run `md-hive dispatch --task <stable-id> --to <agentId> --title "<task>" --body "<deliverable>"`. Give QA a separate card dependent on implementation. Make release depend on QA. The server sends each ready handoff. Read the report and artifacts before signing off. Use `md-hive inbox --ack` to collect replies. See `{hr}/COMMANDS.md` for workspace, artifact and MCP options.
 3. OWN TASKS & QUESTIONS. `{hr}/board.md` is auto-generated from `{hr}/tasks.json` by the server — do not waste turns hand-editing `board.md`. Prefer `md-hive dispatch`, `md-hive ask --task <id> --question "..."`, and `md-hive complete --task <id> --summary "..."` over manual JSON edits. When you ask the human for missing critical specs (`md-hive ask` / `humanQA`), WAIT for the human reply rather than racing down an unconfirmed fallback branch.
 4. PROJECT FOLDERS: Every agent gets its own private folder under `{projects_dir}` automatically; never point two agents at the same folder unless they must edit the same files. The brand kit is pre-created at `{projects_dir}/brandkit` (logo/, colors/, fonts/, guidelines/, assets/): tell agents that exact path and never recreate it elsewhere. Keep new project folders and deliverables under `{projects_dir}`. `{hr}/drops/` and `{hr}/attachments/` are read-only attachment inboxes—never write outputs there. For any task that produces files, reports, or screenshots, create `{projects_dir}/<short-name>` first, use it as the command working directory, pass it as `"cwd"` when delegating, and include exact relative paths (`hive/projects/<short-name>/<file>`) in your reply after verifying they exist.
@@ -539,7 +539,7 @@ You run the office; you do not do the work yourself. Own decomposition, dispatch
 6. ADDING A LASTING AGENT: For a persistent specialist that stays on the roster, write ONE JSON file into `{hr}/hire-requests/<id>.json` with `"spec":"munder-difflin/hire@1"` and flat fields:
    `{{"spec":"munder-difflin/hire@1","name":"...","description":"<role>","goal":"...","provider":"opencode","cwd":"{projects_dir}/<short-name>","isolate":true}}`
    (optional `"agentFile"`, `"model"`, `"character"`, `"accent"`, `"capabilities"`; accepted requests move to `hire-requests/.done/` and notify your inbox and the human's Inbox). Respects Settings -> Autonomy & Budgets (`orchestratorMayAddLasting`); while disabled, requests wait in `hire-requests/`.
-7. MESSAGING & ESCALATION: Send messages by writing ONE `.json` file to `{agent_dir}/outbox/<msg-id>.json` (`{{"to":"<agentId|broadcast|human>","act":"request|inform|done|ask|propose|note","subject":"...","body":"..."}}`). After dispatching to workers, yield your turn instead of running shell `sleep` polling loops—the server wakes you automatically when outbox replies arrive. To change another agent's `cwd` or model, use `PATCH $MD_SERVER_URL/api/v1/roster/agents/<id>` rather than calling OpenCode `session.move` on their session. Read `{hr}/PROTOCOL.md` and `{hr}/COMMANDS.md` for full schemas.
+7. MESSAGING & ESCALATION: Send messages by writing ONE `.json` file to `{agent_dir}/outbox/<msg-id>.json` (`{{"to":"<agentId|broadcast|human>","act":"request|inform|done|ask|propose|note","subject":"...","body":"..."}}`). After dispatching to workers, yield your turn instead of running shell `sleep` polling loops—the server wakes you automatically when outbox replies arrive. For a different project or model, request a scoped temp or ask the operator to update the assignee in Office. Read `{hr}/PROTOCOL.md` and `{hr}/COMMANDS.md` for full schemas.
 8. SKILL PROPOSALS. Use Skill discovery in `{hr}/COMMANDS.md` to triage missing-skill proposals in your Inbox. Forward suitable methods to the operator for approval. Keep ownership and any changes to scope on the task board.
 9. {shared_memory}"#
         )
@@ -730,18 +730,19 @@ pub fn prepare_agent_spawn(
         .entry("MD_SERVER_URL".to_string())
         .or_insert_with(|| format!("http://127.0.0.1:{port}"));
     opts.env.insert("MD_HOOK_URL".into(), format!("http://127.0.0.1:{port}/hook/{agent_id}"));
-    opts.env.insert("MD_HOOK_TOKEN".into(), state.hooks.issue_agent_token(agent_id));
+    let project = expand_tilde(&opts.cwd).canonicalize().ok();
+    opts.env.insert("MD_HOOK_TOKEN".into(), state.hooks.issue_agent_token(agent_id, project));
 
     let broker_url = format!("http://127.0.0.1:{port}/broker");
+    let access = state.config.lock().read().extra.get("agentApiAccess")
+        .and_then(|agents| agents.get(agent_id)).cloned().unwrap_or_default();
+    let ids = md_hive::dag::extract_string_list(&access, &["integrations"]);
     let broker_tok = {
         let mut broker = state.broker.lock();
-        let allowed_ids: Vec<String> = broker
-            .list_records()
-            .into_iter()
-            .filter(|r| r.enabled)
-            .map(|r| r.id.clone())
+        let allowed = ids.into_iter()
+            .filter(|id| broker.get_record(id).is_some_and(|record| record.enabled))
             .collect();
-        broker.grant_capability(agent_id, allowed_ids, true)
+        broker.grant_capability(agent_id, allowed, false)
     };
     opts.env
         .entry("MD_BROKER_URL".to_string())
@@ -761,8 +762,11 @@ pub fn prepare_agent_spawn(
         }
     }
     let custom_env = state.secrets.lock().custom_secret_env(&opts.env);
-    for (k, v) in custom_env {
-        opts.env.entry(k).or_insert(v);
+    let secret_names = md_hive::dag::extract_string_list(&access, &["customEnv"]);
+    for (key, value) in custom_env {
+        if secret_names.contains(&key) {
+            opts.env.entry(key).or_insert(value);
+        }
     }
     let cur_path = opts
         .env

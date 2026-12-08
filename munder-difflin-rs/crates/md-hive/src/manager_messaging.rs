@@ -371,6 +371,12 @@ impl HiveManager {
     }
 
     pub fn messages(&self, agent_id: Option<&str>, limit: usize) -> Vec<Value> {
+        let mut messages = self.collect_messages(agent_id);
+        messages.truncate(limit.clamp(1, 200));
+        messages
+    }
+
+    fn collect_messages(&self, agent_id: Option<&str>) -> Vec<Value> {
         let Some(root) = self.root() else {
             return Vec::new();
         };
@@ -400,7 +406,6 @@ impl HiveManager {
                 }
             }
         }
-        out.truncate(limit.clamp(1, 200));
         out
     }
 
@@ -445,8 +450,10 @@ impl HiveManager {
     }
 
     pub fn human_mail_since(&self, since_by_agent: &HashMap<String, i64>) -> Value {
-        let mut by_agent: HashMap<String, (usize, String, Vec<String>, i64)> = HashMap::new();
-        for msg in self.messages(None, 200) {
+        let mut by_agent: HashMap<String, (usize, String, Vec<Value>)> = HashMap::new();
+        let mut messages = self.collect_messages(None);
+        messages.sort_by_key(|msg| std::cmp::Reverse(msg["ts"].as_i64().unwrap_or(0)));
+        for msg in messages {
             let to = msg.get("to").and_then(|v| v.as_str()).unwrap_or("");
             let needs_human = msg
                 .get("needsHuman")
@@ -475,6 +482,9 @@ impl HiveManager {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .trim();
+            if subject.is_empty() && body.is_empty() {
+                continue;
+            }
             let preview = if !subject.is_empty() && !body.is_empty() {
                 format!("{subject}: {body}")
             } else if !body.is_empty() {
@@ -484,18 +494,22 @@ impl HiveManager {
             };
             let entry = by_agent
                 .entry(from)
-                .or_insert_with(|| (0, String::new(), Vec::new(), 0));
+                .or_insert_with(|| (0, String::new(), Vec::new()));
             entry.0 += 1;
-            if ts >= entry.3 {
-                entry.3 = ts;
+            if entry.0 == 1 {
                 entry.1 = preview.clone();
             }
-            if !preview.is_empty() && entry.2.len() < 10 {
-                entry.2.push(preview);
+            if entry.2.len() < 10 {
+                entry.2.push(serde_json::json!({
+                    "id": msg["id"],
+                    "subject": subject,
+                    "body": body,
+                    "at": chrono::DateTime::from_timestamp_millis(ts).map(|at| at.to_rfc3339()),
+                }));
             }
         }
         let mut out = Map::new();
-        for (agent_id, (count, latest, texts, _)) in by_agent {
+        for (agent_id, (count, latest, texts)) in by_agent {
             out.insert(
                 agent_id,
                 serde_json::json!({

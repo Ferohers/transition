@@ -64,3 +64,23 @@ Check the `scheduled_occurrences` ledger row `mission-<id>-<dueAt>` and the queu
 ### A provider credential or custom endpoint is missing after launch
 
 Managed provider processes inherit the host's path, locale, proxy, certificate and local model endpoint settings. Assign provider credentials through Office configuration. For a provider configured through host environment variables, set `MD_AGENT_INHERIT_ENV` on the Office server to a comma-separated list of the exact variable names it should pass to managed agents. Every managed agent receives those selected values. Relaunch the agent to apply a change.
+
+
+### Restrict agent API access
+
+Set `MD_OPERATOR_PASSWORD` in the Office server environment and restart it. For the web UI, open the Office URL and sign in as `operator` with that password. Keep this password out of provider configuration, agent environment assignments, and project files. Use HTTPS when accessing the Office beyond localhost. With the password configured, requests without an agent identity or an operator login can reach health checks and the independently authenticated public endpoints.
+
+Office configuration grants integrations and custom environment secrets per agent ID. Set `agentApiAccess` using the operator configuration API. For example:
+
+```json
+{
+  "agentApiAccess": {
+    "researcher": { "integrations": ["research-api"] },
+    "designer": { "customEnv": ["DESIGN_TOKEN"] }
+  }
+}
+```
+
+Use the integration record ID and the custom secret name shown in Office. Relaunch the affected agents to apply changes. Unlisted agents receive no broker integrations or custom secret variables. Broker calls use the integration credentials inside Office. Custom environment secrets are available in plaintext to the assigned process.
+
+God can dispatch work using `md-hive dispatch`. When supplying an explicit directory, use a folder inside the assignee's current project. For project cleanup, God can list available actions and submit the project key and action with its broker token. The same checks apply to requests from the UI. The built-in provider write tools check the assigned directory. Shell processes, native MCP servers, and other programs still have the permissions of the Office OS account.

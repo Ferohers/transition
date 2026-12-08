@@ -736,6 +736,7 @@ scrubWakeSpamQueues();
       const result = await req('/api/v1/hive/tasks', fresh ? { cache: 'no-store' } : {});
       return Array.isArray(result) ? { tasks: result } : result;
     },
+    onHiveMessage: (fn) => addListener('hive:message', fn),
     onHiveTasksChanged: (fn) => addListener('hive:tasksChanged', () => {
       invalidateGet('/api/v1/hive/tasks');
       fn();

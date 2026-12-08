@@ -296,8 +296,9 @@ async fn broker_secrets_list(
     };
     {
         let broker = state.broker.lock();
-        if broker.validate_token(tok).is_none() {
-            return Err(StatusCode::UNAUTHORIZED);
+        let cap = broker.validate_token(tok).ok_or(StatusCode::UNAUTHORIZED)?;
+        if !cap.allow_secrets_read {
+            return Err(StatusCode::FORBIDDEN);
         }
     }
     let meta = state.secrets.lock().list_metadata();

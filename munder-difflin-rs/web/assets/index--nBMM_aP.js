@@ -95093,7 +95093,9 @@ function refreshMail() {
   if (mailInflight) return mailInflight;
   const a = api$2();
   if (!a?.hiveHumanMailSince) return Promise.resolve();
-  mailInflight = a.hiveHumanMailSince(marks$1().opened).then((got) => {
+  const opened = marks$1().opened;
+  mailInflight = a.hiveHumanMailSince(opened).then((got) => {
+    if (marks$1().opened !== opened) return;
     const next = got && typeof got === "object" ? got : {};
     if (JSON.stringify(next) === JSON.stringify(mail)) return;
     mail = next;
@@ -95101,6 +95103,7 @@ function refreshMail() {
   }).catch(() => {
   }).finally(() => {
     mailInflight = null;
+    if (marks$1().opened !== opened) void refreshMail();
   });
   return mailInflight;
 }
@@ -104435,7 +104438,14 @@ function AgentRowBody({ agent, active, onSelect, onGo }) {
     const now2 = Date.now();
     tip.open(el2, /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(TipHead, { children: t2("pro.rail.newFrom", { count: mail2.count, name: agent.name }) }),
-      mail2.texts.map((m) => /* @__PURE__ */ jsxRuntimeExports.jsx(TipLine, { text: m.subject || m.body, age: ageWord(Date.parse(m.at) || now2, now2) }, m.id))
+      mail2.texts.map((message, index) => {
+        const at = Date.parse(message.at);
+        const text = typeof message === "string" ? message : message.subject || message.body;
+        return /* @__PURE__ */ jsxRuntimeExports.jsx(TipLine, {
+          text,
+          age: Number.isFinite(at) ? ageWord(at, now2) : void 0
+        }, message.id ?? index);
+      })
     ] }));
   };
   const showTicketTip = (el2) => {
@@ -115466,6 +115476,9 @@ function ConfigWithOffices({ children }) {
   ] });
 }
 function GodScreen({ agent, config: config2 }) {
+  reactExports.useEffect(() => {
+    markAgentOpened(agent.id, agent.name);
+  }, [agent.id, agent.name]);
   const { t: t2 } = useTranslation();
   usePaneNav();
   const technical = useTechnical();
@@ -139822,10 +139835,9 @@ function HomeInput({ agents, onTo, onSent, hidden, onReply, chatToggle }) {
       }
       setReceipt({ to, state: "sent", text: text2, at: Date.now(), queueId: id });
     } else {
-      enqueueMessage(agent.id, body2, { fromHuman: true });
+      const queueId = enqueueMessage(agent.id, body2, { fromHuman: true });
       void window.cth.trackMessageSent?.("composer");
-      const queue2 = useStore.getState().messageQueues[agent.id] ?? [];
-      setReceipt({ to, state: firstReceipt(agent.status), text: text2, at: Date.now(), queueId: queue2[queue2.length - 1]?.id });
+      setReceipt({ to, state: firstReceipt(agent.status), text: text2, at: Date.now(), queueId });
     }
     onSent(agent.id);
     notePersonSent(agent.id);
@@ -140017,14 +140029,21 @@ function ReceiptLine({ receipt: r6, agents, name: name2, asleep, onChange, hidde
   const clouds = useCloudSections();
   const cloudTo2 = r6.to.kind === "cloud" ? r6.to : void 0;
   const who = agent?.name ?? name2;
-  const inQueue = useStore((s) => agent && r6.queueId ? (s.messageQueues[agent.id] ?? []).some((m) => m.id === r6.queueId) : false);
-  const settled = useStore((s) => agent && r6.queueId ? s.sentLog[agent.id]?.find((e) => e.id === r6.queueId)?.status : void 0);
-  const behind = useStore((s) => agent && r6.queueId ? (s.messageQueues[agent.id] ?? []).some((m) => m.id === r6.queueId && m.behind === true) : false);
-  const draft = useStore((s) => agent && r6.queueId ? (s.messageQueues[agent.id] ?? []).some((m) => m.id === r6.queueId && m.draft === true) : false);
+  const sentEntry = useStore((s) => agent && r6.queueId ? s.sentLog[agent.id]?.find(
+    (entry) => entry.id === r6.queueId || entry.clientId === r6.queueId
+  ) : void 0);
+  const queueId = sentEntry?.id ?? r6.queueId;
+  const queuedEntry = useStore((s) => agent && queueId ? (s.messageQueues[agent.id] ?? []).find(
+    (message) => message.id === queueId
+  ) : void 0);
+  const inQueue = !!queuedEntry;
+  const settled = sentEntry?.status;
+  const behind = queuedEntry?.behind === true;
+  const draft = queuedEntry?.draft === true;
   const asking2 = useQuestionOpen(agent?.id);
-  const typing = useStore((s) => agent && r6.queueId ? (s.messageQueues[agent.id] ?? []).some((m) => m.id === r6.queueId && m.typing === true) : false);
-  const leftAt = useStore((s) => agent && r6.queueId ? s.sentLog[agent.id]?.find((e) => e.id === r6.queueId)?.leftAt : void 0);
-  const typed = useStore((s) => agent && r6.queueId ? s.sentLog[agent.id]?.find((e) => e.id === r6.queueId)?.text : void 0);
+  const typing = queuedEntry?.typing === true;
+  const leftAt = sentEntry?.leftAt;
+  const typed = sentEntry?.text;
   const marks2 = useTurnMarks(agent?.id);
   const steer = isSteer(r6.queueId ?? "");
   const provider = agent ? inferAgentProvider(agent.command, agent.provider) : void 0;
@@ -140053,13 +140072,12 @@ function ReceiptLine({ receipt: r6, agents, name: name2, asleep, onChange, hidde
     const timer2 = setTimeout(() => onChange(null), RECEIPT_EXIT_MS);
     return () => clearTimeout(timer2);
   }, [leaving, onChange]);
+  const dismissDelay = receiptDismissDelay(r6.state);
   reactExports.useEffect(() => {
-    if (hidden || hovered || leaving) return void 0;
-    const delay = receiptDismissDelay(r6.state);
-    if (delay === null) return void 0;
-    const timer2 = setTimeout(dismissSmooth, delay);
+    if (hidden || hovered || leaving || dismissDelay === null) return void 0;
+    const timer2 = setTimeout(dismissSmooth, dismissDelay);
     return () => clearTimeout(timer2);
-  }, [r6.state, hidden, hovered, leaving, dismissSmooth]);
+  }, [dismissDelay, hidden, hovered, leaving, dismissSmooth]);
   reactExports.useEffect(() => {
     if (r6.state !== "working" || busy) {
       setQuiet(false);
@@ -140078,6 +140096,8 @@ function ReceiptLine({ receipt: r6, agents, name: name2, asleep, onChange, hidde
   const open2 = () => {
     if (agent) nav2.go(`agent:${agent.id}`);
     else if (r6.to.kind === "cloud") openInOffice(r6.to.officeId, r6.to.agentId ? `agent:${r6.to.agentId}` : "agents");
+    else return;
+    dismissSmooth();
   };
   const clickable = r6.state !== "queued";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", {
@@ -140104,10 +140124,10 @@ function ReceiptLine({ receipt: r6, agents, name: name2, asleep, onChange, hidde
       }),
       r6.state === "replied" && agent ? /* @__PURE__ */ jsxRuntimeExports.jsx(ReplyText, { agentId: agent.id, window: answerWindow }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "txt", dir: "auto", children: previewLine(r6.text) }),
       r6.state === "queued" && (asleep || asking2 || behind || draft) && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "why", dir: "auto", children: t2(asleep ? "pro.home.rcpt.asleep" : asking2 ? "pro.home.rcpt.question" : behind ? "pro.home.rcpt.behind" : "pro.home.rcpt.draft", { name: who }) }),
-      r6.state === "queued" && agent && r6.queueId ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "lnk", onClick: () => releaseQueued(agent.id, r6.queueId, true), children: t2("pro.home.rcpt.sendNow") }),
+      r6.state === "queued" && agent && queueId ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "lnk", onClick: () => releaseQueued(agent.id, queueId, true), children: t2("pro.home.rcpt.sendNow") }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "lnk", onClick: () => {
-          removeQueued(agent.id, r6.queueId);
+          removeQueued(agent.id, queueId);
           onChange(null);
         }, children: t2("pro.home.rcpt.remove") })
       ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "lnk", onClick: open2, children: t2("pro.home.rcpt.open", { name: who }) }),

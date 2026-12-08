@@ -39,7 +39,12 @@ pub struct HookEngine {
     /// Maps `agent_id -> (session_id, last_delivered_standing_goal)` for SessionStart/UserPromptSubmit dedup.
     pub delivered_goal_by_agent: Arc<Mutex<DeliveredGoalMap>>,
     pub http_token: String,
-    agent_tokens: Arc<Mutex<HashMap<String, String>>>,
+    agent_tokens: Arc<Mutex<HashMap<String, AgentHookCredential>>>,
+}
+
+struct AgentHookCredential {
+    token: String,
+    project: Option<std::path::PathBuf>,
 }
 
 pub fn normalize_hook_event(raw: &str) -> &str {
@@ -108,10 +113,16 @@ impl HookEngine {
         self.delivered_goal_by_agent.lock().remove(agent_id);
     }
 
-    pub fn issue_agent_token(&self, agent: &str) -> String {
+    pub fn issue_agent_token(&self, agent: &str, project: Option<std::path::PathBuf>) -> String {
         let token = uuid::Uuid::new_v4().to_string();
-        self.agent_tokens.lock().insert(agent.to_owned(), token.clone());
+        self.agent_tokens.lock().insert(agent.to_owned(), AgentHookCredential {
+            token: token.clone(), project,
+        });
         token
+    }
+
+    pub fn agent_project(&self, agent: &str) -> Option<std::path::PathBuf> {
+        self.agent_tokens.lock().get(agent).and_then(|credential| credential.project.clone())
     }
 
     /// Trusted server calls may relay events. A launched provider may only
@@ -125,7 +136,7 @@ impl HookEngine {
         };
         reported.is_none_or(|id| id.is_empty() || id == agent)
             && self.agent_tokens.lock().get(agent)
-                .is_some_and(|expected| constant_time_eq(token.as_bytes(), expected.as_bytes()))
+                .is_some_and(|expected| constant_time_eq(token.as_bytes(), expected.token.as_bytes()))
     }
 
     pub fn token_valid(&self, auth_header: Option<&str>) -> bool {
@@ -470,11 +481,11 @@ mod tests {
     #[test]
     fn agent_hook_credentials_bind_both_identities_and_expire() {
         let engine = HookEngine::new(Arc::default(), Arc::default(), "server".into());
-        let header = format!("Bearer {}", engine.issue_agent_token("qa"));
+        let header = format!("Bearer {}", engine.issue_agent_token("qa", None));
         assert!(engine.authorizes_agent(Some(&header), "qa", Some("qa")));
         assert!(!engine.authorizes_agent(Some(&header), "qa", Some("god")));
         assert!(!engine.authorizes_agent(Some(&header), "god", None));
-        let next = format!("Bearer {}", engine.issue_agent_token("qa"));
+        let next = format!("Bearer {}", engine.issue_agent_token("qa", None));
         assert!(!engine.authorizes_agent(Some(&header), "qa", None));
         engine.forget_agent("qa");
         assert!(!engine.authorizes_agent(Some(&next), "qa", None));

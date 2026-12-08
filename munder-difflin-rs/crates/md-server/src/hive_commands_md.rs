@@ -38,7 +38,7 @@ Hive root (`$HIVE_ROOT`): `{root_str}`.
 
 Host environment: `{platform}` (`{arch}`).
 Hive root (`$HIVE_ROOT`): `{root_str}`.
-Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DIR`, `HIVE_ROOT`, `MEMPALACE_PALACE_PATH`, `MD_SERVER_URL`, `MD_HOOK_URL`, `MD_HOOK_TOKEN`, `MD_BROKER_URL`, `MD_BROKER_TOKEN`, and `MD_BROWSER_CLI` when managed browser access is enabled (plus user-defined custom secret env vars and `$AGENT_DIR/.broker`).
+Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DIR`, `HIVE_ROOT`, `MEMPALACE_PALACE_PATH`, `MD_SERVER_URL`, `MD_HOOK_URL`, `MD_HOOK_TOKEN`, `MD_BROKER_URL`, `MD_BROKER_TOKEN`, and `MD_BROWSER_CLI` when managed browser access is enabled (plus custom secret env vars assigned to this agent and `$AGENT_DIR/.broker`).
 
 ## 1. Atomic Orchestration CLI (`md-hive`) & Mail (`inbox/` / `outbox/`)
 - **Preferred atomic CLI** (on `PATH` in `$HIVE_ROOT/bin/md-hive`, authenticated via `$MD_BROKER_TOKEN`):
@@ -104,24 +104,25 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
 
 ## 3. Fleet Status, Board, Tasks & Memory
 - **Fleet status**: `$HIVE_ROOT/fleet.json` (live per-agent status, `mcpServers` / `mcpConnected`, breaker state, tokens, inbox backlog) and `$HIVE_ROOT/registry.json`.
-- **Project cleanup**: list `GET $MD_SERVER_URL/api/v1/projects/manage`. For an operator-requested cleanup, POST the returned `key` and available `action` to `/api/v1/projects/manage/remove`. The server checks active assignments and moves managed projects to trash or unregisters an external repo.
+- **Project cleanup (God)**: use `Authorization: Bearer $MD_BROKER_TOKEN` to list `GET $MD_SERVER_URL/api/v1/projects/manage`. For an operator-requested cleanup, POST the returned `key` and available `action` to `/api/v1/projects/manage/remove` with the same header. The server checks active assignments and moves managed projects to trash or unregisters an external repo.
 - **Shared board**: `$HIVE_ROOT/board.md` (`god` acts as scribe).
 - **Kanban tasks**: `$HIVE_ROOT/tasks.json` is managed by the server (`md-hive` / `spawn-requests`). Never hand-edit `tasks.json` directly; pass `taskId` in `spawn-requests/*.json` or use `md-hive dispatch` / `md-hive complete` / `md-hive ask`.
 - **Memory & Index**: `$HIVE_ROOT/agents/$AGENT_ID/memory.md` and `$HIVE_ROOT/memory-index.md`.
 - **Managed Browser & Screenshots (`$MD_BROWSER_CLI`)**: when `MD_BROWSER_CLI` is set, every floor agent and temp has headless Firefox browser automation (`"$MD_BROWSER_CLI" browse help`: `open <https://url>`, `wait <selector>`, `snapshot`, `click <ref>`, `fill <ref> <text>`, `press <key>`, `get title|url`, `get text <selector>`, `screenshot <path>`, `close`) — no MCP or API key required. Run from your project folder and save 1920 × 1080 screenshots as `.jpg` inside it. Login state is saved per agent and project.
-- **MCP preflight**: `$HIVE_ROOT/fleet.json` lists each floor agent's `mcpServers` and `mcpConnected`; for full floor or per-agent status use `GET $MD_SERVER_URL/api/v1/mcp/servers`, `GET $MD_SERVER_URL/api/v1/diagnostics/mcp`, or `GET $MD_SERVER_URL/api/v1/diagnostics/mcp/<assignee-id>`. An empty observation means live readiness is unverified. Prefer delegating to an existing floor agent that already has the needed MCP, or spawn a temp with `"cloneOf": "<agentId>"` (which inherits their MCPs & skills) or `"agentFile": "<templateId>"`. A connected server still needs the relevant tool permission and a successful call to verify it can do the work. Use `requiresMcp` with the configured server ID on tasks that depend on it. An empty broker response provides no evidence about an agent's native MCP.
+- **MCP preflight**: `$HIVE_ROOT/fleet.json` lists each floor agent's `mcpServers` and `mcpConnected`; for full floor or per-agent status use `GET $MD_SERVER_URL/api/v1/mcp/servers`, `GET $MD_SERVER_URL/api/v1/diagnostics/mcp`, or as God, `GET $MD_SERVER_URL/api/v1/diagnostics/mcp/<assignee-id>` with your broker bearer token. An empty observation means live readiness is unverified. Prefer delegating to an existing floor agent that already has the needed MCP, or spawn a temp with `"cloneOf": "<agentId>"` (which inherits their MCPs & skills) or `"agentFile": "<templateId>"`. A connected server still needs the relevant tool permission and a successful call to verify it can do the work. Use `requiresMcp` with the configured server ID on tasks that depend on it. An empty broker response provides no evidence about an agent's native MCP.
 - **Integration Broker & Secrets**: use `$MD_BROKER_URL` with `Authorization: Bearer $MD_BROKER_TOKEN` (or read `$AGENT_DIR/.broker`):
   - `GET $MD_BROKER_URL/integrations` or `GET $MD_BROKER_URL/i` — list enabled integrations your token can reach.
+  - Only integrations assigned to you appear in the broker list. Ask the operator to grant access when a task requires a missing integration.
   - `<METHOD> $MD_BROKER_URL/i/<id>/<path>` — call a configured REST API integration; the broker injects credentials upstream without revealing secrets.
   - `GET $MD_BROKER_URL/secrets` and `POST $MD_BROKER_URL/secrets/read` (`{{"name":"..."}}`) — list/read secrets if permitted; custom user secrets are also injected directly into your environment.
 - Full protocol rules: `$HIVE_ROOT/PROTOCOL.md`.
 
 ## 4. Skill discovery and proposals
 
-- Check the approved Office inventory first with `GET $MD_SERVER_URL/api/v1/skills/catalog` and `GET $MD_SERVER_URL/api/v1/skills/local`. Use a relevant available skill through your provider. Flag a provider or permissions problem to God if an approved skill cannot be loaded.
+- Use your broker bearer token for the approved Office inventory at `GET $MD_SERVER_URL/api/v1/skills/catalog` and `GET $MD_SERVER_URL/api/v1/skills/local`. Use a relevant available skill through your provider. Flag a provider or permissions problem to God if an approved skill cannot be loaded.
 - For a missing method on a task assigned to you, use the task card ID and generic keywords. Send only public search terms to discovery. Keep task details in the proposal.
 ```sh
-curl -sS --get "$MD_SERVER_URL/api/v1/skills/discover" \
+curl -sS --get -H "Authorization: Bearer $MD_BROKER_TOKEN" "$MD_SERVER_URL/api/v1/skills/discover" \
   -H "Authorization: Bearer $MD_BROKER_TOKEN" \
   --data-urlencode 'taskId=YOUR_TASK_ID' --data-urlencode 'q=bookkeeping reconciliation'
 ```
@@ -316,18 +317,34 @@ fn ensure_hive_bin_helpers(hive_root: &Path) {
     let md_limits = r#"#!/bin/sh
 set -eu
 BASE="${MD_SERVER_URL:-http://127.0.0.1:3110}"
+office_get() {
+  if [ -n "${MD_BROKER_TOKEN:-}" ]; then
+    curl -sf -H "Authorization: Bearer $MD_BROKER_TOKEN" "$@"
+  else
+    curl -sf "$@"
+  fi
+}
 if [ "${1:-}" = "--json" ]; then
-  exec curl -sf "$BASE/api/v1/usage/limits"
+  office_get "$BASE/api/v1/usage/limits"
+  exit $?
 fi
-curl -sf "$BASE/api/v1/usage/limits?format=text" || curl -sf "$BASE/api/v1/usage/limits" || echo '{"ok":false,"error":"usage limits unavailable"}'
+office_get "$BASE/api/v1/usage/limits?format=text" || office_get "$BASE/api/v1/usage/limits" || echo '{"ok":false,"error":"usage limits unavailable"}'
 "#;
     let md_models = r#"#!/bin/sh
 set -eu
 BASE="${MD_SERVER_URL:-http://127.0.0.1:3110}"
+office_get() {
+  if [ -n "${MD_BROKER_TOKEN:-}" ]; then
+    curl -sf -H "Authorization: Bearer $MD_BROKER_TOKEN" "$@"
+  else
+    curl -sf "$@"
+  fi
+}
 if [ "${1:-}" = "--json" ]; then
-  exec curl -sf "$BASE/api/v1/models" || curl -sf "$BASE/api/v1/catalog/models"
+  office_get "$BASE/api/v1/models" || office_get "$BASE/api/v1/catalog/models"
+  exit $?
 fi
-curl -sf "$BASE/api/v1/models?format=text" || curl -sf "$BASE/api/v1/catalog/models" || echo '{"ok":false,"error":"models unavailable"}'
+office_get "$BASE/api/v1/models?format=text" || office_get "$BASE/api/v1/catalog/models" || echo '{"ok":false,"error":"models unavailable"}'
 "#;
     let gate_path = bin_dir.join("md-memory-gate.py");
     if fs::read_to_string(&gate_path).ok().as_deref() != Some(MEMORY_GATE_SCRIPT) {

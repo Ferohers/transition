@@ -1400,6 +1400,11 @@ async fn fixes_regression_suite_works() {
         serde_json::from_slice(&axum::body::to_bytes(mail_res.into_body(), usize::MAX).await.unwrap())
             .unwrap();
     assert_eq!(mail_json["god"]["count"], 1);
+    let preview = &mail_json["god"]["texts"][0];
+    assert_eq!(preview["id"], send_json["message"]["id"]);
+    assert_eq!(preview["subject"], "Check");
+    assert_eq!(preview["body"], "Ready for review");
+    assert!(chrono::DateTime::parse_from_rfc3339(preview["at"].as_str().unwrap()).is_ok());
     for (cursor, expect_unread) in [
         (serde_json::json!(0), true),
         (serde_json::json!("1970-01-01T00:00:00Z"), true),
@@ -6381,14 +6386,18 @@ async fn browser_can_resolve_concurrent_questions_without_overwriting_the_card()
         .unwrap();
     let mut events = state.events_tx.subscribe();
     let app = build_router(state.clone());
-    let god_token = state.broker.lock().grant_capability("god", vec![], true);
+    let god_token = state.broker.lock().grant_capability("god", vec![], false);
     let call = |path: &'static str, body: Option<serde_json::Value>| {
         let app = app.clone();
         let token = god_token.clone();
         async move {
-            let req = Request::builder()
-                .uri(path)
-                .header("authorization", format!("Bearer {token}"))
+            let mut request = Request::builder().uri(path);
+            // Only the concurrent question comes from an agent. The browser
+            // calls the operator endpoints without an agent credential.
+            if path == "/api/v1/hive/ask" {
+                request = request.header("authorization", format!("Bearer {token}"));
+            }
+            let req = request
                 .header("content-type", "application/json")
                 .method(if body.is_some() { "POST" } else { "GET" })
                 .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))

@@ -159,6 +159,21 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         .find(|t| t.get("id").and_then(Value::as_str) == Some(task_id.as_str()))
         .cloned();
 
+    if caller != "god" && (to != caller || existing.as_ref().is_some_and(|card|
+        card["assignee"].as_str() != Some(caller))) {
+        return Err(ApiError::conflict("dispatch_denied", "Ask God to hand off work to another agent."));
+    }
+    if let Some(raw) = req.cwd.as_deref().filter(|cwd| !cwd.trim().is_empty()) {
+        let registry = state.hive.lock().registry();
+        let assigned = registry["agents"][&to]["cwd"].as_str()
+            .and_then(|cwd| md_core::config::expand_tilde(cwd).canonicalize().ok());
+        let requested = md_core::config::expand_tilde(raw).canonicalize().ok();
+        if !assigned.zip(requested).is_some_and(|(root, cwd)| cwd.starts_with(root)) {
+            return Err(ApiError::conflict("workspace_mismatch",
+                "Use a directory inside the assignee's current project. Change project assignments through Office first."));
+        }
+    }
+
     let mut candidate = existing
         .clone()
         .unwrap_or_else(|| json!({ "id": task_id, "humanQA": [] }));
@@ -879,6 +894,10 @@ mod tests {
         let (dir, _, state) = crate::routes_hive::tests::hive_test_state("handoff-retry");
         let request = |to: &str| serde_json::from_value(json!({"taskId":"review","to":to,"title":"Review"})).unwrap();
         assert!(resolve_caller(&state, &HeaderMap::new()).is_err());
+        assert_eq!(dispatch_sync(&state, "qa", request("editor")).unwrap_err().code, "dispatch_denied");
+        let mut unassigned_path = request("qa");
+        unassigned_path.cwd = Some(dir.to_string_lossy().into_owned());
+        assert_eq!(dispatch_sync(&state, "god", unassigned_path).unwrap_err().code, "workspace_mismatch");
         assert!(dispatch_sync(&state, "god", request("qa")).is_ok());
         assert!(dispatch_sync(&state, "god", request("qa")).is_ok());
         assert!(dispatch_sync(&state, "god", request("editor")).is_err());

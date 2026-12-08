@@ -291,6 +291,9 @@ pub fn agent_parent_environment() -> Vec<(std::ffi::OsString, std::ffi::OsString
 }
 
 fn agent_inherits(name: &str, extra: &str) -> bool {
+    if name.eq_ignore_ascii_case("MD_OPERATOR_PASSWORD") {
+        return false;
+    }
     matches!(name.to_ascii_uppercase().as_str(),
         "PATH" | "HOME" | "USER" | "LOGNAME" | "SHELL" | "LANG" | "TZ" |
         "TMP" | "TEMP" | "TMPDIR" | "USERPROFILE" | "SYSTEMROOT" | "WINDIR" |
@@ -313,6 +316,7 @@ mod child_environment_tests {
         assert!(agent_inherits("OLLAMA_HOST", ""));
         assert!(agent_inherits("https_proxy", ""));
         assert!(!agent_inherits("SSH_AUTH_SOCK", ""));
+        assert!(!agent_inherits("MD_OPERATOR_PASSWORD", "MD_OPERATOR_PASSWORD"));
         assert!(!agent_inherits("GITHUB_TOKEN", "LOCAL_MODEL_TOKEN"));
         assert!(agent_inherits("LOCAL_MODEL_TOKEN", "OTHER, LOCAL_MODEL_TOKEN"));
     }

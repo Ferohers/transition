@@ -82,13 +82,23 @@ fn switch_facts_for(state: &AppState, provider: &str, mail: &[Value]) -> WakeFac
     }
 }
 
+pub(crate) fn pending_inbox_wake(state: &AppState, agent_id: &str, inbox: &[Value]) -> Vec<Value> {
+    let pending = state.wake_filing.lock().pending(agent_id, inbox);
+    let db = state.db.lock();
+    pending.into_iter().filter(|message| {
+        message["id"].as_str().is_none_or(|id| {
+            matches!(db.inbox_has_delivery(agent_id, id, None), Ok(false))
+        })
+    }).collect()
+}
+
 pub fn inbox_wake_for(
     state: &AppState,
     agent_id: &str,
     provider: &str,
     inbox: &[Value],
 ) -> Option<String> {
-    let pending = state.wake_filing.lock().pending(agent_id, inbox);
+    let pending = pending_inbox_wake(state, agent_id, inbox);
     if pending.is_empty() {
         return None;
     }
@@ -123,6 +133,27 @@ pub fn inbox_wake_for(
         )),
         WakeStep::Send { cleared: false } => Some(wake_text),
     }
+}
+
+pub(crate) fn enqueue_inbox_wake(state: &AppState, agent_id: &str, provider: String, text: String) {
+    let ids = md_hive::wake_filing::wake_ids(&text);
+    let _ = state.delivery.enqueue_and_notify(
+        state,
+        md_db::EnqueueRequest {
+            agent_id: agent_id.to_owned(),
+            kind: QueueItemKind::InboxWake,
+            priority: None,
+            text,
+            source: "nudge".into(),
+            provider_hint: Some(provider),
+            precondition: Some("inbox-nonempty".into()),
+            dedupe_key: Some(format!("inbox:{agent_id}")),
+            meta_json: Some(serde_json::json!({
+                "inboxMessageIds": ids.filed.into_iter().chain(ids.yours).collect::<Vec<_>>()
+            })),
+            now_ms: now_ms() as i64,
+        },
+    );
 }
 
 #[cfg(test)]
@@ -331,17 +362,20 @@ pub fn run_worker_wake_tick_with(
                 && let Some(info_obj) = info.as_object()
             {
                 let inbox = state.hive.lock().inbox(agent_id);
-                let pending = state.wake_filing.lock().pending(agent_id, &inbox);
-                let queued_prompt = is_sleeping
-                    && state.db.lock().list_outbound(Some(agent_id), false).is_ok_and(|items| {
+                let pending = pending_inbox_wake(state, agent_id, &inbox);
+                let queued_prompt = state.db.lock().list_outbound(Some(agent_id), false)
+                    .is_ok_and(|items| {
                         items.iter().any(|item| {
-                            matches!(
+                            let inbox_mail = item.precondition.as_deref() == Some("inbox-nonempty");
+                            let wakes_agent = inbox_mail || item.kind == QueueItemKind::InboxWake
+                                || is_sleeping && matches!(
                                 item.kind,
                                 QueueItemKind::Human
                                     | QueueItemKind::Slack
                                     | QueueItemKind::Webhook
                                     | QueueItemKind::Control
-                            ) && item.state == QueueItemState::Queued
+                                );
+                            wakes_agent && item.state == QueueItemState::Queued
                                 && item.next_attempt_at <= now as i64
                         })
                     });
@@ -386,7 +420,7 @@ pub fn run_worker_wake_tick_with(
         }
 
         let inbox = state.hive.lock().inbox(agent_id);
-        let pending = state.wake_filing.lock().pending(agent_id, &inbox);
+        let pending = pending_inbox_wake(state, agent_id, &inbox);
         if pending.is_empty() {
             continue;
         }
@@ -423,21 +457,7 @@ pub fn run_worker_wake_tick_with(
             .is_some();
         if has_native_inbox {
             last_wake_by_agent.insert(agent_id.clone(), now);
-            let _ = state.delivery.enqueue_and_notify(
-                state,
-                md_db::EnqueueRequest {
-                    agent_id: agent_id.clone(),
-                    kind: QueueItemKind::InboxWake,
-                    priority: None,
-                    text: wake_text,
-                    source: "nudge".to_string(),
-                    provider_hint: Some(provider),
-                    precondition: Some("inbox-nonempty".to_string()),
-                    dedupe_key: Some(format!("inbox:{agent_id}")),
-                    meta_json: None,
-                    now_ms: now as i64,
-                },
-            );
+            enqueue_inbox_wake(state, agent_id, provider, wake_text);
             continue;
         }
 
@@ -835,6 +855,55 @@ pub fn process_outboxes_tick(state: &AppState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn delivered_mail_stays_in_inbox_without_waking_again_after_restart() {
+        let scratch = crate::routes_backup::ScratchDir::new(&std::env::temp_dir(), "md-wake-replay").unwrap();
+        let root = &scratch.0;
+        let database = root.join("harness.db");
+        let agent = "designer";
+        let mail = |id: &str| serde_json::json!({"id":id, "from":"god", "act":"request", "body":"Review this"});
+        let inbox = (1..=7).map(|n| mail(&format!("old-{n}"))).collect::<Vec<_>>();
+        let request = |key: String| md_db::EnqueueRequest {
+            agent_id: agent.into(),
+            kind: QueueItemKind::InboxWake,
+            priority: None,
+            text: "test mail".into(),
+            source: "server-enqueue".into(),
+            provider_hint: None,
+            precondition: Some("inbox-nonempty".into()),
+            dedupe_key: Some(key),
+            meta_json: None,
+            now_ms: 1000,
+        };
+        let db = md_db::PersistStore::open(&database).unwrap();
+        for n in 1..=7 {
+            let key = format!("inbox:{agent}:old-{n}");
+            let row = db.enqueue_outbound(request(key.clone())).unwrap();
+            assert!(db.claim_next_outbound(agent, 1000).unwrap().is_some());
+            assert!(db.mark_outbound_delivered(&row.id, "submitted", "opencode-inbox-admission", 1100).unwrap());
+            assert_eq!(db.enqueue_outbound(request(key)).unwrap().id, row.id);
+        }
+        let interrupted = db.enqueue_outbound(request(format!("inbox:{agent}:interrupted"))).unwrap();
+        db.claim_next_outbound(agent, 1150).unwrap().unwrap();
+        drop(db);
+
+        let mut state = AppState::test_in(root);
+        state.db = std::sync::Arc::new(parking_lot::Mutex::new(md_db::PersistStore::open(&database).unwrap()));
+        let db = state.db.lock();
+        assert_eq!(db.recover_inflight_outbound(1200).unwrap(), 1);
+        assert_eq!(db.enqueue_outbound(request(format!("inbox:{agent}:interrupted"))).unwrap().id, interrupted.id);
+        drop(db);
+        assert!(inbox_wake_for(&state, agent, "opencode", &inbox).is_none());
+        let mut mixed = inbox;
+        mixed.push(mail("interrupted"));
+        mixed.push(mail("new"));
+        assert_eq!(pending_inbox_wake(&state, agent, &mixed), [mail("new")]);
+        assert!(state.db.lock().mark_uncertain_delivered(&interrupted.id, "reconciled-from-opencode-db", 1250).unwrap());
+        let wake = inbox_wake_for(&state, agent, "opencode", &mixed).unwrap();
+        let ids = md_hive::wake_filing::wake_ids(&wake);
+        assert_eq!(ids.filed.into_iter().chain(ids.yours).collect::<Vec<_>>(), ["new"]);
+    }
 
     #[tokio::test]
     async fn worker_wake_tick_auto_wakes_sleeping_agent_on_pending_inbox_and_respects_guards() {

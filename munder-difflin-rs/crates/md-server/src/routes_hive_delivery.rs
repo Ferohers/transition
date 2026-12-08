@@ -730,35 +730,11 @@ async fn hive_wake(State(state): State<AppState>, Json(req): Json<WakeReq>) -> J
         false
     };
 
-    // Unconditionally enqueue unread inbox wake into the SQLite DeliveryActor queue
-    // without echoing `hive:enqueue` back over WebSocket (prevents client queue loops).
     let inbox = state.hive.lock().inbox(&req.agent_id);
-    if !inbox.is_empty() {
-        let p = state
-            .harness_home()
-            .map(|h| h.join("hive/agents").join(&req.agent_id).join("inbox"))
-            .map(|d| d.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let text = format!(
-            "You have {} unread hive message(s) in {}. Please read, act on them, and move processed files to inbox/.done.",
-            inbox.len(),
-            p
-        );
-        let _ = state.delivery.enqueue_and_notify(
-            &state,
-            EnqueueRequest {
-                agent_id: req.agent_id.clone(),
-                kind: QueueItemKind::InboxWake,
-                priority: None,
-                text,
-                source: "hive-wake".to_string(),
-                provider_hint: None,
-                precondition: Some("inbox-nonempty".to_string()),
-                dedupe_key: Some(format!("inbox:{}", req.agent_id)),
-                meta_json: None,
-                now_ms: now_ms() as i64,
-            },
-        );
+    let provider = state.resolve_agent_provider(None, &req.agent_id)
+        .unwrap_or_else(|| "unknown".into());
+    if let Some(text) = inbox_wake_for(&state, &req.agent_id, &provider, &inbox) {
+        crate::hive_poller_wake::enqueue_inbox_wake(&state, &req.agent_id, provider, text);
     }
     state.fleet_sync.notify_dirty(&state, false);
     Json(serde_json::json!({ "ok": true }))

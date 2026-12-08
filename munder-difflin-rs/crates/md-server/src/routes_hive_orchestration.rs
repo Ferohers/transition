@@ -106,6 +106,8 @@ struct DispatchReq {
     #[serde(default)]
     depends_on: Vec<String>,
     #[serde(default)]
+    follows_up: Option<String>,
+    #[serde(default)]
     requires_mcp: Vec<String>,
     #[serde(default)]
     expected_artifacts: Vec<String>,
@@ -163,6 +165,19 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         card["assignee"].as_str() != Some(caller))) {
         return Err(ApiError::conflict("dispatch_denied", "Ask God to hand off work to another agent."));
     }
+    let follow_up = req.follows_up.as_deref().map(str::trim)
+        .or_else(|| existing.as_ref().and_then(|card| card["followsUp"].as_str()));
+    if let Some(parent) = follow_up {
+        if parent == task_id || !all_tasks.iter().any(|card| card["id"] == parent && card["status"] == "done") {
+            return Err(ApiError::conflict("invalid_follow_up", "Link the follow-up to a different, completed card."));
+        }
+        if existing.as_ref().is_some_and(|card| card["followsUp"].as_str() != Some(parent)) {
+            return Err(ApiError::conflict("follow_up_link_changed", "Use a new task ID for the follow-up."));
+        }
+        if existing.is_none() && req.body.trim().is_empty() {
+            return Err(ApiError::bad_request("follow_up_brief_required", "Describe the requested change and identify the exact files or commit it concerns."));
+        }
+    }
     if let Some(raw) = req.cwd.as_deref().filter(|cwd| !cwd.trim().is_empty()) {
         let registry = state.hive.lock().registry();
         let assigned = registry["agents"][&to]["cwd"].as_str()
@@ -198,6 +213,14 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         }
     }
 
+    if let Some(parent) = follow_up {
+        let mut dependencies = md_hive::dag::extract_string_list(&candidate, &["dependsOn"]);
+        if !dependencies.iter().any(|id| id == parent) {
+            dependencies.push(parent.to_string());
+        }
+        candidate["dependsOn"] = json!(dependencies);
+        candidate["followsUp"] = json!(parent);
+    }
     let deps = md_hive::dag::extract_string_list(&candidate, &["dependsOn", "blockedBy"]);
     if md_hive::dag::has_dependency_cycle(&task_id, &deps, &all_tasks) {
         tracing::warn!(event = "task_dispatch", %task_id, agent_id = %to, outcome = "blocked", reason = "dag_cycle", "Office task dispatch blocked");
@@ -583,6 +606,9 @@ fn deliver_handoff(state: &AppState, card: &Value) -> Result<(), ApiError> {
     let deps = md_hive::dag::extract_string_list(card, &["dependsOn","blockedBy"]);
     let artifacts = md_hive::dag::extract_string_list(card, &["expectedArtifacts"]);
     let mut body = card["description"].as_str().unwrap_or(title).to_owned();
+    if let Some(parent) = card["followsUp"].as_str() {
+        body.push_str(&format!("\nThis follow-up has its own task ID. Keep the completion and QA record on {parent}. Report changes and verification on {id}."));
+    }
     if let Some(cwd) = card["cwd"].as_str() { body.push_str(&format!("\nWorkspace: {cwd}")); }
     if !deps.is_empty() { body.push_str(&format!("\nRead completed reports on cards: {}", deps.join(", "))); }
     if !artifacts.is_empty() { body.push_str(&format!("\nExpected artifacts: {}", artifacts.join(", "))); }
@@ -792,6 +818,7 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
                 "orderId": flag_one(rest, "--order"),
                 "cwd": flag_one(rest, "--cwd"),
                 "dependsOn": flag_values(rest, "--depends-on"),
+                "followsUp": flag_one(rest, "--follow-up"),
                 "requiresMcp": flag_values(rest, "--requires-mcp"),
                 "expectedArtifacts": flag_values(rest, "--artifact"),
                 "force": has_flag(rest, "--force"),
@@ -886,6 +913,45 @@ mod tests {
         let next = floor_status(State(state)).await.unwrap().0;
         assert_eq!(next["starting"], json!([]));
         assert_eq!(next["tasks"], json!([]));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn follow_up_preserves_signoff_and_gates_its_own_qa() {
+        let (dir, _, state) = crate::routes_hive::tests::hive_test_state("follow-up-qa");
+        let signed_off = json!({"id":"old", "status":"done", "assignee":"editor",
+            "summary":"Approved earlier delivery", "artifacts":["earlier.png"]});
+        state.hive.lock().add_task(signed_off.clone()).unwrap();
+        let request = |id: &str, parent: &str| serde_json::from_value(json!({
+            "taskId": id, "to":"editor", "title":"Replace the current export",
+            "body":"Update current.png using the verified tab geometry.", "followsUp":parent
+        })).unwrap();
+        assert_eq!(
+            dispatch_sync(&state, "god", request("new", "missing")).unwrap_err().code,
+            "invalid_follow_up"
+        );
+        assert_eq!(
+            dispatch_sync(&state, "god", request("old", "old")).unwrap_err().code,
+            "invalid_follow_up"
+        );
+        let follow_up = dispatch_sync(&state, "god", request("new", "old")).unwrap().0;
+        assert_eq!(follow_up["task"]["followsUp"], "old");
+        assert_eq!(follow_up["task"]["dependsOn"], json!(["old"]));
+        assert_eq!(follow_up["task"]["status"], "doing");
+        assert!(state.hive.lock().inbox("editor")[0]["body"].as_str().unwrap().contains("own task ID"));
+        let review = dispatch_sync(&state, "god", serde_json::from_value(json!({
+            "taskId":"new-qa", "to":"qa", "title":"Review current.png", "dependsOn":["new"]
+        })).unwrap()).unwrap().0;
+        assert_eq!(review["deferred"], true);
+        assert!(state.hive.lock().inbox("qa").is_empty());
+        let report = serde_json::from_value(json!({"taskId":"new","summary":"Updated current export"})).unwrap();
+        assert_eq!(complete_sync(&state, "editor", report).unwrap().0["autoDispatched"], json!(["new-qa"]));
+        assert_eq!(state.hive.lock().inbox("qa").len(), 1);
+        let ledger = state.hive.lock().tasks();
+        let parent = ledger["tasks"].as_array().unwrap().iter().find(|c| c["id"] == "old").unwrap();
+        assert_eq!(parent["summary"], signed_off["summary"]);
+        assert_eq!(parent["artifacts"], signed_off["artifacts"]);
+        assert_eq!(parent["status"], "done");
         std::fs::remove_dir_all(dir).ok();
     }
 

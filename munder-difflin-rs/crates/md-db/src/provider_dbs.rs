@@ -177,7 +177,8 @@ pub fn read_opencode_session_items_for(
 /// A provider receipt must identify this submission in the intended session.
 pub fn has_opencode_queue_message(path: &Path, session: &str, message: &str) -> bool {
     open_readonly(path).ok().is_some_and(|conn| conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM session_message WHERE session_id = ?1 AND id = ?2 AND type = 'user')",
+        "SELECT EXISTS(SELECT 1 FROM session_message
+                        WHERE session_id = ?1 AND id = ?2 AND type IN ('user', 'synthetic'))",
         params![session, message], |row| row.get::<_, bool>(0),
     ).unwrap_or(false))
 }
@@ -515,12 +516,14 @@ mod tests {
              INSERT INTO session_v2 VALUES ('ses-dwight', '/tmp/shared', 3000, '{\"id\":\"m1\"}');
              INSERT INTO session_v2 VALUES ('ses-designer', '/tmp/shared', 2000, '{\"id\":\"m1\"}');
              INSERT INTO session_message VALUES ('m-dw', 'ses-dwight', 'user', 1, 3000, '{\"text\":\"dwight prompt\"}');
-             INSERT INTO session_message VALUES ('m-ds', 'ses-designer', 'user', 1, 2000, '{\"text\":\"designer prompt\"}');",
+             INSERT INTO session_message VALUES ('m-ds', 'ses-designer', 'user', 1, 2000, '{\"text\":\"designer prompt\"}');
+             INSERT INTO session_message VALUES ('m-hive', 'ses-designer', 'synthetic', 2, 2100, '{}');",
         )
         .unwrap();
         drop(conn);
 
         assert!(has_opencode_queue_message(&oc_db, "ses-designer", "m-ds"));
+        assert!(has_opencode_queue_message(&oc_db, "ses-designer", "m-hive"));
         assert!(!has_opencode_queue_message(&oc_db, "ses-designer", "m-dw"));
         assert!(!has_opencode_queue_message(&oc_db, "ses-designer", "designer prompt"));
 

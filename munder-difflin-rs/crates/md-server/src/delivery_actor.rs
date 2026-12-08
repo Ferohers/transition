@@ -466,8 +466,25 @@ async fn run_agent_actor(
 
         if candidate.precondition.as_deref() == Some("inbox-nonempty") {
             state.sync_hive_home();
-            let empty = state.hive.lock().inbox(&agent_id).is_empty();
-            if empty {
+            let inbox = state.hive.lock().inbox(&agent_id);
+            let prefix = format!("inbox:{agent_id}:");
+            let stale = if candidate.source == "nudge" {
+                let ids = md_hive::wake_filing::wake_ids(&candidate.text);
+                let pending = crate::hive_poller_wake::pending_inbox_wake(&state, &agent_id, &inbox);
+                pending.is_empty() || ids.filed.iter().chain(&ids.yours).any(|id| {
+                    !pending.iter().any(|message| message["id"].as_str() == Some(id.as_str()))
+                })
+            } else if candidate.source == "hive-wake" {
+                // Older manual wake rows send the agent to the entire inbox.
+                let pending = crate::hive_poller_wake::pending_inbox_wake(&state, &agent_id, &inbox);
+                pending.is_empty() || pending.len() != inbox.len()
+            } else if let Some(id) = candidate.dedupe_key.as_deref().and_then(|key| key.strip_prefix(&prefix)) {
+                !inbox.iter().any(|msg| msg["id"].as_str() == Some(id))
+                    || state.db.lock().inbox_has_delivery(&agent_id, id, Some(&candidate.id)).unwrap_or(false)
+            } else {
+                inbox.is_empty()
+            };
+            if stale {
                 let _ = state.db.lock().cancel_outbound(&candidate.id);
                 state.emit(
                     "queue:changed",

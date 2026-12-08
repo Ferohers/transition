@@ -636,6 +636,7 @@ impl PersistStore {
 
     /// Inserts a durable outbound delivery item, coalescing active duplicates with matching `dedupe_key`.
     pub fn enqueue_outbound(&self, req: EnqueueRequest) -> Result<OutboundQueueItem, DbError> {
+        let inbox_prefix = format!("inbox:{}:", req.agent_id);
         if let Some(ref dk) = req.dedupe_key
             && !dk.is_empty()
             && let Some(existing) = self
@@ -646,9 +647,12 @@ impl PersistStore {
                             created_at, updated_at
                      FROM outbound_queue
                      WHERE agent_id = ?1 AND dedupe_key = ?2
-                       AND state IN ('queued', 'delivering', 'stuck')
+                       AND (state IN ('queued', 'delivering', 'stuck') OR
+                            (?3 AND (state = 'uncertain' OR
+                             (state = 'delivered' AND
+                              COALESCE(json_extract(meta_json, '$.deliveryOutcome'), 'submitted') = 'submitted'))))
                      ORDER BY created_at DESC LIMIT 1",
-                    params![&req.agent_id, dk],
+                    params![&req.agent_id, dk, dk.starts_with(&inbox_prefix)],
                     map_outbound_row,
                 )
                 .optional()?
@@ -849,6 +853,30 @@ impl PersistStore {
                 .collect::<Result<Vec<_>, _>>()?
         };
         Ok(rows)
+    }
+
+    /// Mail already assigned to a durable outbound item, including confirmed delivery.
+    pub fn inbox_has_delivery(
+        &self, agent: &str, message: &str, exclude_queue_id: Option<&str>,
+    ) -> Result<bool, DbError> {
+        let key = format!("inbox:{agent}:{message}");
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (
+                SELECT 1 FROM outbound_queue
+                WHERE agent_id = ?1 AND dedupe_key = ?2 AND id IS NOT ?4
+                  AND (state IN ('queued', 'delivering', 'stuck', 'uncertain') OR
+                       (state = 'delivered' AND
+                        COALESCE(json_extract(meta_json, '$.deliveryOutcome'), 'submitted') = 'submitted'))
+                  AND (?4 IS NULL OR state IN ('uncertain', 'delivered'))
+             ) OR EXISTS (
+                SELECT 1 FROM outbound_queue AS q, json_each(q.meta_json, '$.inboxMessageIds') AS m
+                WHERE q.agent_id = ?1 AND q.source = 'nudge' AND m.value = ?3
+                  AND (q.state = 'uncertain' OR (q.state = 'delivered'
+                       AND json_extract(q.meta_json, '$.deliveryOutcome') = 'submitted'))
+             )",
+            params![agent, key, message, exclude_queue_id],
+            |row| row.get(0),
+        )?)
     }
 
     pub fn outbound_delivery_status(

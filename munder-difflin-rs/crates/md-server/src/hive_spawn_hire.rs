@@ -903,8 +903,12 @@ pub fn process_spawn_requests(state: &AppState) {
                 }
             }
             let job_context = format!("{clone_line}{role_context}{memory_ctx_line}");
+            let skill_guidance = crate::hive_bootstrap::agent_skill_guidance(
+                &hive_root.join("agents").join(&worker_id), &cwd_path, &worker_id, &provider,
+                &state.config.lock().read().extra,
+            );
             let job_prompt = format!(
-                "{job_context}[TEMP JOB from {requester}] {objective}\nYour workspace: `{cwd_disp}`\nYour AGENT_ID is `{worker_id}`. Read `{hr_str}/COMMANDS.md` if needed.{browser_guidance}\nWhen finished, write ONE JSON file to `{hr_str}/agents/{worker_id}/outbox/done-{worker_id}.json` containing:\n{{\"to\":\"{requester}\",\"act\":\"done\",\"subject\":\"Result\",\"body\":\"<concise summary of your findings/files written>\"}}"
+                "{job_context}[TEMP JOB from {requester}] {objective}\nYour workspace: `{cwd_disp}`\nYour AGENT_ID is `{worker_id}`. Read `{hr_str}/COMMANDS.md` if needed.{browser_guidance}{skill_guidance}\nWhen finished, write ONE JSON file to `{hr_str}/agents/{worker_id}/outbox/done-{worker_id}.json` containing:\n{{\"to\":\"{requester}\",\"act\":\"done\",\"subject\":\"Result\",\"body\":\"<concise summary of your findings/files written>\"}}"
             );
             let trace_id = format!("tr-{worker_id}-{}", now_ms());
 
@@ -997,6 +1001,8 @@ pub fn process_spawn_requests(state: &AppState) {
             }
             crate::routes_diagnostics::emit_flow_health(state);
 
+            let base_branch = req["baseBranch"].as_str().map(str::to_owned)
+                .or_else(|| md_git::branch_sync(&base_cwd)).unwrap_or_else(|| "main".into());
             let mut entry = Map::new();
             entry.insert("id".to_string(), Value::String(worker_id.clone()));
             entry.insert("name".to_string(), Value::String(name.clone()));
@@ -1027,8 +1033,15 @@ pub fn process_spawn_requests(state: &AppState) {
             entry.insert("stopped".to_string(), Value::Bool(false));
             entry.insert("status".to_string(), Value::String("working".to_string()));
             entry.insert("startedAt".to_string(), Value::Number(now_ms().into()));
+            entry.insert("tempLaunch".to_string(), serde_json::json!({
+                "requestId": slug, "objective": objective, "baseBranch": base_branch,
+                "worktree": worktree_val, "tokenCap": req.get("tokenCap").and_then(Value::as_u64),
+                "requestedBy": requester, "cloneOf": clone_of,
+                "hasSlack": req.get("slack").is_some(), "effort": req.get("effort").and_then(Value::as_str),
+                "templateApplied": template_applied, "structured": structured_mode,
+            }));
 
-            let full_objective = format!("{job_context}{objective}{browser_guidance}");
+            let full_objective = format!("{job_context}{objective}{browser_guidance}{skill_guidance}");
 
             let mut temp_msg_id: Option<String> = None;
             {
@@ -1101,8 +1114,6 @@ pub fn process_spawn_requests(state: &AppState) {
                 }));
             }
 
-            let base_branch = req["baseBranch"].as_str().map(str::to_owned)
-                .or_else(|| md_git::branch_sync(&base_cwd)).unwrap_or_else(|| "main".into());
             let worker_cmd_record = if structured_mode {
                 format!("structured:{command_str}")
             } else {

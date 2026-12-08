@@ -55,6 +55,7 @@ pub(crate) fn install_opencode_config_content(
     allowed_external_dirs: &[PathBuf],
     skills_off: &HashSet<String>,
     orchestrator: bool,
+    scoped_skills: Option<&Path>,
 ) -> Option<String> {
     if fs::create_dir_all(agent_dir).is_err() {
         return None;
@@ -682,6 +683,11 @@ export default {
     // Canonicalize the existing parent before the skill mirror is populated.
     let private_root = fs::canonicalize(agent_dir).unwrap_or_else(|_| agent_dir.to_path_buf());
     skill_sources.push(private_root.join(".opencode/skills"));
+    if let Some(source) = scoped_skills.and_then(|root| fs::canonicalize(root).ok())
+        .filter(|path| path.is_dir())
+    {
+        skill_sources.push(source);
+    }
     cfg.insert("skills".to_string(), json!(skill_sources));
     if let Some(model) = model.map(str::trim).filter(|model| !model.is_empty()) {
         cfg.insert("model".to_string(), Value::String(model.to_string()));
@@ -943,6 +949,7 @@ mod tests {
             std::slice::from_ref(&dir),
             &std::collections::HashSet::new(),
             false,
+            None,
         )
         .unwrap();
 

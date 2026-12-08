@@ -16,6 +16,50 @@ The current office supports **OpenCode V2** and **Agy** (Google Antigravity CLI)
 | Deployment | The Duman Office linux/amd64 staging image is 3.14 GB on the Docker host and includes OpenCode 2.4.3 and Agy 1.5.22. Runtime, browser, upgrade, and rollback checks passed. The upgraded app reported the mounted skill's revision. Registry publication and rollout are pending. |
 | Frontend | Template profile selection and MCP status presentation now live in a named module. Continue extracting remaining render and state logic from the supplied bundle. |
 
+## OpenCode recovery and agent skills
+
+Ship session recovery first. Then make installed skills easier for local models to find and use. Keep external discovery and installation behind the existing approval workflow.
+
+| Milestone | Implementation and verification |
+|---|---|
+| A1 | Chrome displayed Altan's saved transcript after an isolated Office restart on OpenCode 2.4.3. The session ID stayed the same and the provider received no new prompt. When the saved pointer referenced a missing session, Chrome opened the replacement terminal and the server logged the recovery reason. The original transcript data survived. Temporary provider errors, explicit fresh starts, and model changes have native or unit coverage. Their browser checks remain open. |
+| A2 | An isolated Office with real OpenCode and a controlled model endpoint kept a third startup prompt queued while two turns held the provider slots. Across two restarts, the accepted message still appeared once and the partial draft, owner, and QA dependency survived. The unavailable owner appeared in recovery diagnostics. After fixing the onboarding check, the third agent woke automatically and its prompt reached OpenCode once. Recovery commits the delivery state and receipt in one transaction using the current schema. The separate-provider and QA gate checks also passed in the test suite. |
+| B1 | Both temp paths receive the same concise skill guidance. The authenticated agent inventory lists prepared Office skills for its provider and workspace. The configured local Gemma endpoint was unreachable from the test host. The live comparison of activation, output, time, and tokens remains open. |
+| B2 | A pinned GitHub skill was approved for the requesting agent and project in an isolated Office. After restart it was invisible to a different agent and when the requesting agent switched projects. OpenCode loaded the skill through its native tool after returning to the assigned project, and the Office recorded the load. A controlled model endpoint supplied the tool call. A separate Office-wide approval became visible across agents and projects after restart. Approval with a mismatched commit was rejected. |
+
+### A1. Restore the saved OpenCode conversation
+
+**Observed failure.** A normal Office restart sent Altan and Design Chick through a wake path that requests a fresh session. The previous conversations survived in OpenCode, but the Terminal opened on the welcome screen. The native delivery path also verifies the conversation after the terminal has launched, when the first prompt arrives. [Wake and boot reconciliation](crates/md-server/src/routes_hive_delivery.rs) · [OpenCode attachment](crates/md-server/src/opencode_delivery.rs) · [Native prompt delivery](crates/md-server/src/delivery_actor.rs)
+
+- Distinguish an ordinary restart or wake from a new agent, an explicit fresh start, and an intentional model change. On restart or eligible wake, reopen the saved session for the same Office, agent, workspace, provider, and model. Preserve the existing fresh-session behavior for explicit resets and model changes.
+- Use the provider adapter to verify that the saved conversation is available before reporting the terminal as restored. Preserve the saved pointer until attachment succeeds. If the provider is temporarily unavailable, leave the operation retryable. If the conversation is definitively missing, show the reason and offer a fresh session with a short handoff from the task board and verified artifacts.
+- **Acceptance.** In an isolated Office using the supported OpenCode binary, restart with an idle agent and open Terminal. The saved session ID and prior messages are visible without sending a prompt. Repeat with a missing session, a transient attach failure, an explicit fresh start, and a model change. The browser shows the outcome of each case.
+
+### A2. Recover interrupted work through the existing queue
+
+**Observed failure.** After restart, active cards remained assigned to sleeping or archived temps. A second temp was also assigned the same brief before the first produced a handoff. The initial OpenCode temp job now uses the provider concurrency gate, but restart seed prompts still take an exempt path. [Task DAG](crates/md-hive/src/dag.rs) · [Temp lifecycle](crates/md-server/src/worker_lifecycle.rs) · [Delivery gate](crates/md-server/src/delivery_actor.rs)
+
+- Keep the existing task ID, owner, and worktree during recovery. Reconcile the durable queue against provider admission and consumption receipts using the original message identity. Keep accepted messages from replaying. A provider receipt confirms message delivery. Hive completion still determines whether the job finished.
+- Continue an interrupted task on its current owner when there is enough evidence to resume safely. Use one stable continuation per interrupted turn. If prior side effects are uncertain, surface the task for review before replaying it. Preserve completed artifacts, QA dependencies, and unanswered human questions.
+- Put model-generating recovery prompts through the same provider slot gate as normal work. Verify how a live turn keeps its slot while it waits on a slow model or tool. Process restart, terminal attach, and status reads should be able to proceed without starting another model turn.
+- Reconcile cards whose owners cannot resume. Use an existing verified completion record to close the matching card. Otherwise surface a recovery blocker with the owner and reason, and keep the work available for a deliberate retry or reassignment.
+- **Acceptance.** Restart a floor with two active turns on the same provider, a queued third prompt, a partially completed task, and a pending QA handoff. Check that the third prompt waits for a slot, accepted messages are consumed once, interrupted work stays with the owner, and QA waits for verified completion. Repeat with a fast second provider, an unavailable worker, and a second restart before the first recovery completes.
+
+### B1. Make installed skills easy to find and load
+
+**Observed failure.** The ordinary terminal temp path receives the role and job brief, but the skill-finder guidance appended to the startup prompt is only passed through the structured launch path. The shared inventory also cannot tell a worker whether a particular skill is available in its own session. [Startup guidance](crates/md-server/src/hive_bootstrap.rs) · [Temp launch paths](crates/md-server/src/hive_spawn_hire.rs) · [Skill provisioning](crates/md-server/src/provider_bridges.rs)
+
+- Give lasting agents and temps the same short skill-selection instructions through their normal launch paths. Start with the predefined role and show the skills the provider can load for this agent and project, accounting for disabled skills and applicable permissions. Use concise descriptions and the provider’s native skill loader for the full instructions.
+- Look for a usable installed skill first. Search externally when the assignment genuinely needs a missing method. Report a missing tool, unsupported provider, or expired MCP sign-in as its own issue. Adding a skill leaves tool and project permissions in place.
+- **Acceptance.** With local Gemma, compare a standalone graphic, an image-sourcing brief, a task that requires an unavailable Canva connection, and an unrelated task. Check which skill was visible, which it loaded, whether an external search was needed, and whether it produced the right output. Check terminal and structured delivery separately. Use the existing skill-load history and record elapsed time and tokens against a baseline. [Skill-load history](crates/md-server/src/routes_skill_history.rs)
+
+### B2. Scope and verify external skill installs
+
+- Keep the current workflow. The worker proposes a candidate for its task, Altan checks the need and forwards or dismisses it, and the operator approves the pinned revision. Default a new approval to the requesting agent in its assigned project. Offer Office-wide sharing as an explicit choice.
+- In **Advance → Roles & Skills**, show the pinned publisher, install scope, bundled scripts, and any known requirements. Require operator authentication for approval. Keep server-owned provenance and artifact verification. Expose whether a skill is approved, available to this agent, or observed loading in its session.
+- If a provider needs a reload to see the new skill, defer it until a safe boundary and carry the same assignment through A2. Search failures should leave the task assigned and show an actionable reason. Deduplicate repeated proposals for the same task and candidate.
+- **Acceptance.** An unrelated agent cannot load a skill approved only for the requesting agent. An explicit shared approval makes it available where intended. A changed publisher revision needs a fresh review. The same task and owner survive a reload, and the provider reports the skill being loaded without any new tool permissions. [Skill proposal and approval](crates/md-server/src/routes_skill_proposals.rs) · [Pinned publisher files](crates/md-server/src/skills_upstream/external.rs)
+
 ## 1. Codebase Reality Audit (Why 1 Fix Currently Breaks 2 Things)
 
 Measured directly in `/Users/altan/Documents/transition/munder-difflin-rs` (**41,448 lines of Rust** across 7 crates + compiled frontend bundle):

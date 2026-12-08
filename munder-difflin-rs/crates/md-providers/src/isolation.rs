@@ -146,6 +146,7 @@ pub fn configure_antigravity_skill_workspace(
     agent_dir: &Path,
     private_skills: &Path,
     bundled_role_skills: Option<&Path>,
+    scoped_skills: Option<&Path>,
     disabled: &HashSet<String>,
     args: &mut Vec<String>,
     copy_tree: impl Fn(&Path, &Path) -> io::Result<()>,
@@ -157,7 +158,7 @@ pub fn configure_antigravity_skill_workspace(
     fs::create_dir_all(&manifest_dir)?;
 
     let mut skills = BTreeMap::new();
-    for root in bundled_role_skills.into_iter().chain(std::iter::once(private_skills)) {
+    for root in bundled_role_skills.into_iter().chain(std::iter::once(private_skills)).chain(scoped_skills) {
         if !root.is_dir() {
             continue;
         }

@@ -1,7 +1,7 @@
 //! A private OpenCode V2 service and terminal attached to the same session.
 
 use crate::state::AppState;
-use md_providers::opencode_session::SessionInbox;
+use md_providers::opencode_session::{InboxError, SessionInbox};
 use md_pty::manager::{SpawnOptions, SpawnResult, resolve_command};
 use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
@@ -99,7 +99,18 @@ pub(crate) fn spawn_terminal(state: &AppState, opts: SpawnOptions) -> SpawnResul
     if !pilot_enabled(state, &opts) {
         return state.pty.spawn(opts);
     }
-    match start_attached_terminal(state, opts) {
+    let result = match start_attached_terminal(state, opts.clone()) {
+        Err(error) if matches!(error.downcast_ref::<InboxError>(), Some(InboxError::SavedSessionMissing)) => {
+            let mut fresh = opts;
+            fresh.resume = Some(false);
+            start_attached_terminal(state, fresh).map(|mut result| {
+                result.resume_not_found = Some(result.ok);
+                result
+            })
+        }
+        result => result,
+    };
+    match result {
         Ok(result) => result,
         Err(error) => SpawnResult {
             ok: false,
@@ -170,6 +181,27 @@ fn workspace_hash(cwd: &Path) -> String {
     format!("{:x}", Sha256::digest(cwd.as_os_str().as_encoded_bytes()))
 }
 
+fn matching_saved_session(
+    path: &Path,
+    resume: Option<bool>,
+    saved_model: Option<&str>,
+    current_model: Option<&str>,
+) -> std::io::Result<Option<String>> {
+    if resume == Some(false) || saved_model != current_model {
+        return Ok(None);
+    }
+    match std::fs::read_to_string(path) {
+        Ok(value) => {
+            let id = value.trim();
+            Ok(id.strip_prefix("ses_")
+                .filter(|suffix| uuid::Uuid::parse_str(suffix).is_ok())
+                .map(|_| id.to_owned()))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 pub(crate) fn saved_session(home: &Path, agent: &str, cwd: &str) -> Option<String> {
     if !md_core::repo_fs::is_safe_id(agent) { return None; }
     let cwd = md_core::config::expand_tilde(cwd).canonicalize().ok()?;
@@ -202,39 +234,16 @@ fn start_attached_terminal(
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
-    let should_rotate = opts.resume == Some(false) || saved_model != current_model;
-    let session_id = if should_rotate {
-        let id = format!("ses_{}", uuid::Uuid::new_v4().simple());
-        md_core::repo_fs::atomic_write_string(&session_path, &id)?;
-        id
-    } else {
-        match std::fs::read_to_string(&session_path) {
-            Ok(previous) => {
-                let trimmed = previous.trim();
-                if trimmed
-                    .strip_prefix("ses_")
-                    .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
-                {
-                    trimmed.to_string()
-                } else {
-                    let id = format!("ses_{}", uuid::Uuid::new_v4().simple());
-                    md_core::repo_fs::atomic_write_string(&session_path, &id)?;
-                    id
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                let id = format!("ses_{}", uuid::Uuid::new_v4().simple());
-                md_core::repo_fs::atomic_write_string(&session_path, &id)?;
-                id
-            }
-            Err(error) => return Err(error.into()),
-        }
-    };
-    if let Some(ref model) = current_model {
-        let _ = md_core::repo_fs::atomic_write_string(&model_path, model);
-    } else {
-        let _ = std::fs::remove_file(&model_path);
-    }
+    let previous = matching_saved_session(
+        &session_path, opts.resume, saved_model.as_deref(), current_model.as_deref(),
+    )?;
+    let interrupted = previous.as_ref().is_some_and(|session| {
+        opts.env.get("OPENCODE_DB")
+            .map(Path::new)
+            .is_some_and(|db| md_db::provider_dbs::opencode_session_has_open_turn(db, session))
+    });
+    let new_session_id = || format!("ses_{}", uuid::Uuid::new_v4().simple());
+    let requested_id = previous.clone().unwrap_or_else(new_session_id);
 
     let password = uuid::Uuid::new_v4().simple().to_string();
     let mut starting = StartingService(Some(
@@ -245,7 +254,7 @@ fn start_attached_terminal(
             .envs(md_providers::isolation::agent_parent_environment())
             .envs(&opts.env)
             .env("OPENCODE_PASSWORD", &password)
-            .env("MD_OPENCODE_HIVE_SESSION", &session_id)
+            .env("MD_OPENCODE_HIVE_SESSION", &requested_id)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -272,7 +281,23 @@ fn start_attached_terminal(
     let endpoint = receive
         .recv_timeout(Duration::from_secs(8))
         .map_err(|_| anyhow::anyhow!("OpenCode service did not report a loopback listener"))?;
-    let inbox = SessionInbox::new(&endpoint, password.clone(), session_id.clone(), current_model.as_deref())?;
+    let (inbox, resumed) = std::thread::scope(|scope| {
+        scope.spawn(|| -> anyhow::Result<_> {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+            rt.block_on(async {
+                let inbox = SessionInbox::new(&endpoint, password.clone(), requested_id.clone(), current_model.as_deref())?;
+                if previous.is_some() && inbox.saved_session_exists().await? {
+                    return Ok((inbox, true));
+                }
+                if previous.is_some() {
+                    return Err(InboxError::SavedSessionMissing.into());
+                }
+                inbox.ensure_session().await?;
+                Ok((inbox, false))
+            })
+        }).join().map_err(|_| anyhow::anyhow!("OpenCode session readiness check stopped"))?
+    })?;
+    let session_id = inbox.session_id().to_owned();
 
     opts.command = binary.to_string_lossy().into_owned();
     opts.args.retain(|arg| arg != "--standalone");
@@ -283,12 +308,21 @@ fn start_attached_terminal(
     opts.env.insert("OPENCODE_PASSWORD".into(), password);
     let pty_id = opts.id.clone();
     let mut services = state.delivery.native.services.lock();
-    let result = state.pty.spawn(opts);
+    let mut result = state.pty.spawn(opts);
     if result.ok {
         let generation = state
             .pty
             .active_generation(&pty_id)
             .ok_or_else(|| anyhow::anyhow!("OpenCode terminal exited during attach"))?;
+        if let Err(error) = md_core::repo_fs::atomic_write_string(&session_path, &session_id) {
+            tracing::warn!(%error, %pty_id, "Could not save attached OpenCode session");
+        }
+        if let Some(ref model) = current_model {
+            let _ = md_core::repo_fs::atomic_write_string(&model_path, model);
+        } else {
+            let _ = std::fs::remove_file(&model_path);
+        }
+        result.resumed = Some(resumed);
         if let Some(agent_id) = pty_id.strip_prefix("pty-")
             && md_core::repo_fs::is_safe_id(agent_id)
         {
@@ -296,7 +330,21 @@ fn start_attached_terminal(
                 .hooks
                 .session_by_id
                 .lock()
-                .insert(agent_id.to_string(), session_id);
+                .insert(agent_id.to_string(), session_id.clone());
+            if resumed && interrupted {
+                let tasks = state.hive.lock().tasks();
+                let db = state.db.lock();
+                for task in tasks["tasks"].as_array().into_iter().flatten() {
+                    if task["status"] == "doing" && task["assignee"] == agent_id
+                        && let Some(task_id) = task["id"].as_str()
+                    {
+                        let _ = db.set_kv(&format!("opencode.interrupted:{task_id}:{agent_id}"), &serde_json::json!({
+                            "session": session_id,
+                            "restoredAtMs": md_core::time::now_ms()
+                        }));
+                    }
+                }
+            }
         }
         let process = starting
             .0
@@ -348,6 +396,10 @@ mod tests {
                 } })) }),
             )
             .route(
+                "/api/session/ses_unavailable",
+                get(|| async { StatusCode::SERVICE_UNAVAILABLE }),
+            )
+            .route(
                 "/api/session/ses_fixture/synthetic",
                 post(move |headers: HeaderMap, Json(body): Json<Value>| {
                     let captured = captured.clone();
@@ -375,6 +427,12 @@ mod tests {
         .unwrap();
 
         inbox.ensure_session().await.unwrap();
+        assert!(inbox.saved_session_exists().await.unwrap());
+        let missing = SessionInbox::new(&format!("http://{address}"), "fixture".into(), "ses_missing".into(), None).unwrap();
+        assert!(!missing.saved_session_exists().await.unwrap());
+        let unavailable = SessionInbox::new(&format!("http://{address}"), "fixture".into(), "ses_unavailable".into(), None).unwrap();
+        assert!(matches!(unavailable.saved_session_exists().await, Err(InboxError::Request(error))
+            if error.status() == Some(StatusCode::SERVICE_UNAVAILABLE)));
         for _ in 0..2 {
             inbox
                 .submit("oq-example", "hive-wake", "Review the task", true)
@@ -395,6 +453,75 @@ mod tests {
         assert_eq!(submissions[0]["metadata"]["officeQueueId"], "oq-example");
         assert_eq!(submissions[0]["delivery"], "queue");
         server.abort();
+    }
+
+    #[test]
+    #[ignore = "requires the installed OpenCode v2 executable"]
+    fn live_native_terminal_reopens_canonical_session_without_a_prompt() {
+        let scratch = crate::routes_backup::ScratchDir::new(&std::env::temp_dir(), "md-opencode-resume").unwrap();
+        let dir = &scratch.0;
+        let state = AppState::test_in(dir);
+        state.config.lock().update(json!({"harnessHome":dir})).unwrap();
+        let options = SpawnOptions {
+            id: "pty-resume".into(),
+            cwd: dir.to_string_lossy().into_owned(),
+            command: "opencode".into(),
+            args: vec![],
+            cols: Some(100),
+            rows: Some(30),
+            env: ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"]
+                .into_iter().map(|key| (key.into(), dir.join(key).to_string_lossy().into_owned())).collect(),
+            provider: Some("opencode".into()),
+            resume: None,
+            hive: None,
+            shell_script: None,
+        };
+        let first = start_attached_terminal(&state, options.clone()).unwrap();
+        assert!(first.ok);
+        let id = saved_session(dir, "resume", &options.cwd).unwrap();
+        state.pty.kill("pty-resume").unwrap();
+        state.delivery.native.remove("pty-resume");
+        // Seed a saved user message in the disposable provider database.
+        // This exercises the real terminal without calling a model.
+        let database = dir.join("XDG_DATA_HOME/opencode/opencode.db");
+        let db = rusqlite::Connection::open(&database).unwrap();
+        let marker = "Office saved transcript fixture";
+        let now = md_core::time::now_ms();
+        db.execute(
+            "INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data)
+             VALUES (?1, ?2, 'user', 1, ?3, ?3, ?4)",
+            rusqlite::params!["msg_office_fixture", id, now, json!({"time":{"created":now},"text":marker,"files":[],"agents":[]}).to_string()],
+        ).unwrap();
+        drop(db);
+        let state = AppState::test_in(dir);
+        let restored = start_attached_terminal(&state, options.clone()).unwrap();
+        assert!(restored.ok);
+        assert_eq!(restored.resumed, Some(true));
+        assert_eq!(saved_session(dir, "resume", &options.cwd).as_deref(), Some(id.as_str()));
+        let deadline = std::time::Instant::now() + Duration::from_secs(6);
+        loop {
+            if state.pty.screen_lines("pty-resume").is_some_and(|lines| {
+                lines.iter().any(|line| line.contains(marker))
+            }) {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "The terminal did not render the saved message: {:?}", state.pty.screen_lines("pty-resume"));
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        state.pty.kill("pty-resume").unwrap();
+        state.delivery.native.remove("pty-resume");
+        let missing = format!("ses_{}", uuid::Uuid::new_v4().simple());
+        let pointer = dir.join("hive/agents/resume").join(format!("opencode-session-{}", workspace_hash(&dir.canonicalize().unwrap())));
+        md_core::repo_fs::atomic_write_string(&pointer, &missing).unwrap();
+        let missing_error = start_attached_terminal(&state, options.clone()).unwrap_err();
+        assert!(matches!(missing_error.downcast_ref::<InboxError>(), Some(InboxError::SavedSessionMissing)));
+        assert_eq!(std::fs::read_to_string(pointer).unwrap(), missing);
+        let mut fresh = options;
+        fresh.resume = Some(false);
+        assert!(start_attached_terminal(&state, fresh.clone()).unwrap().ok);
+        assert_ne!(saved_session(dir, "resume", &fresh.cwd).as_deref(), Some(id.as_str()));
+        state.pty.kill("pty-resume").unwrap();
+        state.delivery.native.remove("pty-resume");
     }
 
     #[test]
@@ -433,6 +560,15 @@ mod tests {
         std::fs::write(&ses, "ses_123").unwrap();
         std::fs::write(&mdl, "opencode/hy4-flash-free").unwrap();
         std::fs::write(&keep, "keep").unwrap();
+        let session = format!("ses_{}", uuid::Uuid::new_v4().simple());
+        std::fs::write(&ses, &session).unwrap();
+        assert_eq!(
+            matching_saved_session(&ses, None, Some("local/gemma"), Some("local/gemma")).unwrap(),
+            Some(session.clone()),
+        );
+        assert!(matching_saved_session(&ses, None, Some("local/gemma"), Some("evren/deepseek")).unwrap().is_none());
+        assert!(matching_saved_session(&ses, Some(false), Some("local/gemma"), Some("local/gemma")).unwrap().is_none());
+        assert_eq!(std::fs::read_to_string(&ses).unwrap(), session);
 
         clear_saved_opencode_sessions(&dir);
         assert!(!ses.exists());

@@ -119,16 +119,15 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
 
 ## 4. Skill discovery and proposals
 
-- Use your broker bearer token for the approved Office inventory at `GET $MD_SERVER_URL/api/v1/skills/catalog` and `GET $MD_SERVER_URL/api/v1/skills/local`. Use a relevant available skill through your provider. Flag a provider or permissions problem to God if an approved skill cannot be loaded.
+- Use your provider's skill list or `GET $MD_SERVER_URL/api/v1/skills/available` with your broker bearer token to see Office-managed skills for your agent and workspace. Use a relevant skill through your provider. Flag a provider or permissions problem to God if an approved skill cannot be loaded.
 - For a missing method on a task assigned to you, use the task card ID and generic keywords. Send only public search terms to discovery. Keep task details in the proposal.
 ```sh
 curl -sS --get -H "Authorization: Bearer $MD_BROKER_TOKEN" "$MD_SERVER_URL/api/v1/skills/discover" \
-  -H "Authorization: Bearer $MD_BROKER_TOKEN" \
   --data-urlencode 'taskId=YOUR_TASK_ID' --data-urlencode 'q=bookkeeping reconciliation'
 ```
 - Propose a candidate with `POST $MD_SERVER_URL/api/v1/skills/proposals`, using the same bearer token and JSON `{{"taskId":"YOUR_TASK_ID","repository":"OWNER/REPO","name":"SKILL_NAME","reason":"Why this method helps the assigned task"}}`. Choose a result whose `inInventory` value is false. You can also propose a known public GitHub skill.
 - God receives the proposal ID in the normal Inbox. Check the scope and consider using an available skill or routing follow-up work to the right owner. To forward a suitable proposal, use `POST $MD_SERVER_URL/api/v1/skills/proposals/PROPOSAL_ID/triage` with God's broker token and JSON `{{"decision":"forward"}}`. Use `"dismiss"` to close it instead. Repeat forward after a publisher revision changes to pin a fresh source for review.
-- The operator reviews the pinned source and approves the shared install in **Advance → Roles & Skills**. God schedules any relevant agent restart when safe. Skill proposals and installations leave assignments, task status, and tool permissions as they are.
+- The operator reviews the pinned source in **Advance → Roles & Skills** and can approve it for the requesting agent and workspace or share it with the Office. God schedules any relevant agent restart when safe. Skill proposals and installations leave assignments, task status, and tool permissions as they are.
 
 ## 5. Artifact-First Handoff Checklist (Multi-Stage Temps)
 

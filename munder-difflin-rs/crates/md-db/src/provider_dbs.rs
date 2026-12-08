@@ -30,6 +30,17 @@ fn sqlite_has_table(conn: &Connection, table: &str) -> bool {
     .unwrap_or(false)
 }
 
+/// Reads the last provider turn boundary without changing the saved conversation.
+pub fn opencode_session_has_open_turn(path: &Path, session: &str) -> bool {
+    open_readonly(path).ok().and_then(|conn| {
+        conn.query_row(
+            "SELECT coalesce(time_busy, 0) > coalesce(time_idle, 0) FROM session_v2 WHERE id = ?1",
+            [session],
+            |row| row.get::<_, bool>(0),
+        ).ok()
+    }).unwrap_or(false)
+}
+
 /// Validates a staged SQLite file using read-only `PRAGMA quick_check`.
 pub fn validate_sqlite_readonly(path: &Path) -> Result<(), String> {
     let db = open_readonly(path).map_err(|e| format!("could not open backed-up SQLite database: {e}"))?;

@@ -138619,11 +138619,11 @@ function AdvanceScreen() {
   const [skillAction, setSkillAction] = reactExports.useState(null);
   const [skillUpdate, setSkillUpdate] = reactExports.useState(null);
   const [proposalDecision, setProposalDecision] = reactExports.useState(null);
-  const resolveProposal = async ({ proposal, decision }) => {
+  const resolveProposal = async ({ proposal, decision, scope }) => {
     setProposalDecision(null);
     setSkillAction(proposal.id);
     try {
-      await decideSkillProposal(proposal.id, decision, proposal.pin?.commit);
+      await decideSkillProposal(proposal.id, decision, proposal.pin?.commit, scope);
       proToast(decision === "approve" ? "Skill installed. Restart agents to load it." : "Skill proposal dismissed.", { tone: "ok" });
       await store.refresh();
     } catch (error) {
@@ -139039,17 +139039,21 @@ function AdvanceScreen() {
                 /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { color: "var(--cth-ink-500)" }, children: `${proposer} · Task ${proposal.taskId} · ${proposal.repository}` }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: proposal.reason }),
                 ready ? /* @__PURE__ */ jsxRuntimeExports.jsx("a", { href: reviewUrl, target: "_blank", rel: "noreferrer", style: { color: "var(--cth-accent-text)", textDecoration: "underline" }, children: `Review publisher revision ${proposal.pin.commit.slice(0, 12)}` })
-                  : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { color: "var(--cth-ink-500)" }, children: "Awaiting God’s review" })
+                  : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { color: "var(--cth-ink-500)" }, children: proposal.stage === "installed" ? proposal.installScope === "agentProject" ? "Installed for the requesting agent and workspace" : "Installed for the Office" : "Awaiting God’s review" }),
+                ready && proposal.pin.scripts?.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: `Bundled scripts: ${proposal.pin.scripts.slice(0, 5).join(", ")}${proposal.pin.scripts.length > 5 ? ` and ${proposal.pin.scripts.length - 5} more` : ""}` })
               ] }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: skillAction !== null, onClick: () => setProposalDecision({ proposal, decision: "dismiss" }), children: "Dismiss proposal" }),
-              ready && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: skillAction !== null, onClick: () => setProposalDecision({ proposal, decision: "approve" }), children: "Approve skill" })
+              proposal.stage !== "installed" && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: skillAction !== null, onClick: () => setProposalDecision({ proposal, decision: "dismiss" }), children: "Dismiss proposal" }),
+              ready && proposal.workspace && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", disabled: skillAction !== null, onClick: () => setProposalDecision({ proposal, decision: "approve", scope: "agentProject" }), children: "Approve for agent" }),
+              ready && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: skillAction !== null, onClick: () => setProposalDecision({ proposal, decision: "approve", scope: "office" }), children: "Approve for Office" })
             ] }, proposal.id);
           })
         ] }),
         proposalDecision && /* @__PURE__ */ jsxRuntimeExports.jsx(ConfirmDialog, {
           title: proposalDecision.decision === "approve" ? `Install ${proposalDecision.proposal.name}?` : `Dismiss ${proposalDecision.proposal.name}?`,
           body: proposalDecision.decision === "approve"
-            ? `Add the reviewed revision ${proposalDecision.proposal.pin.commit.slice(0, 12)} to the shared Office inventory. Agents can load it after restart.`
+            ? proposalDecision.scope === "office"
+              ? `Add revision ${proposalDecision.proposal.pin.commit.slice(0, 12)} to the shared Office inventory. Agents can load it after restart.`
+              : `Install revision ${proposalDecision.proposal.pin.commit.slice(0, 12)} for ${proposalDecision.proposal.worker} in ${proposalDecision.proposal.workspace}. The agent can load it after restart.`
             : `Close this skill proposal for task ${proposalDecision.proposal.taskId}.`,
           confirmLabel: proposalDecision.decision === "approve" ? "Install skill" : "Dismiss proposal",
           onClose: () => setProposalDecision(null),

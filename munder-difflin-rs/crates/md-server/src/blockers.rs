@@ -35,7 +35,7 @@ static LAST_WEBHOOK_ERROR_AT: AtomicU64 = AtomicU64::new(0);
 pub(crate) struct Blocker {
     /// Stable while the same thing is being waited on; changes when it is resolved and recurs.
     pub id: String,
-    /// `human-question`, `tool-approval`, `provider-sign-in`, `quota`, `breaker`, or `agent-down`.
+    /// The user-facing cause and its resolution target.
     pub kind: &'static str,
     pub agent_id: Option<String>,
     pub task_id: Option<String>,
@@ -187,6 +187,43 @@ pub(crate) fn collect(state: &AppState) -> (Vec<Blocker>, usize) {
         .map(|w| w.worker_id.clone())
         .collect();
     let live_pty_ids: HashSet<String> = state.pty.list().into_iter().map(|p| p.id).collect();
+    let launching = state.launching_agents.lock().clone();
+    for task in &tasks {
+        if task["status"] != "doing" {
+            continue;
+        }
+        let (Some(id), Some(owner)) = (task["id"].as_str(), task["assignee"].as_str()) else {
+            continue;
+        };
+        let known_temp = reg_agents.get(owner).is_some_and(|info| info["isTemp"] == true);
+        let live = live_worker_ids.contains(owner) || live_pty_ids.contains(&format!("pty-{owner}"));
+        let inactive_temp = (owner.starts_with("worker-") || known_temp)
+            && !live && !launching.contains(owner);
+        let restored_at = state.db.lock()
+            .get_kv(&format!("opencode.interrupted:{id}:{owner}"))
+            .ok().flatten().and_then(|record| record["restoredAtMs"].as_u64());
+        let interrupted = live && restored_at.is_some_and(|at| {
+            state.hooks.proof.lock().last_event_at(owner, "Stop") < at
+        });
+        if !inactive_temp && !interrupted {
+            continue;
+        }
+        out.push(Blocker {
+            id: format!("task-recovery:{id}:{owner}"),
+            kind: "task-recovery",
+            agent_id: Some(owner.to_owned()),
+            task_id: Some(id.to_owned()),
+            title: format!("Review interrupted work on {id}"),
+            detail: if interrupted {
+                format!("{owner} restored the conversation after an interrupted turn. Review its saved output before resending that turn.")
+            } else {
+                format!("{owner} has no active session. Review its saved output before deciding how to continue.")
+            },
+            since_ms: None,
+            resumes_when: "An operator verifies the completed work or resumes or reassigns the work from the task board.".into(),
+            resolve: json!({ "type": "task", "taskId": id }),
+        });
+    }
     let states: Vec<md_hive::supervisor::AgentRuntimeState> = state
         .supervisor
         .lock()

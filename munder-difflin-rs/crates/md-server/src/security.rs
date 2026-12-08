@@ -172,7 +172,19 @@ pub(super) async fn office_access(
         };
     }
 
-    let Some(operator) = operator else { return next.run(req).await; };
+    let Some(operator) = operator else {
+        if req.method() == Method::POST
+            && path.strip_prefix("/api/v1/skills/proposals/").is_some_and(|path| path.ends_with("/approve"))
+        {
+            return (
+                StatusCode::FORBIDDEN,
+                axum::Json(serde_json::json!({
+                    "error": "Configure the Office operator password before approving external skills."
+                })),
+            ).into_response();
+        }
+        return next.run(req).await;
+    };
     use sha2::{Digest, Sha256};
     let supplied = req.headers().get(header::AUTHORIZATION).and_then(|v| v.to_str().ok());
     if supplied.is_some_and(|value| md_integrations::secrets::constant_time_eq(&Sha256::digest(value), &Sha256::digest(operator.as_bytes()))) {
@@ -196,6 +208,7 @@ fn agent_api(method: &Method, path: &str, caller: &str) -> bool {
             "/api/v1/hive/status" | "/api/v1/models" | "/api/v1/catalog/models"
             | "/api/v1/usage/limits" | "/api/v1/mcp/servers"
             | "/api/v1/skills/catalog" | "/api/v1/skills/local" | "/api/v1/skills/discover"
+            | "/api/v1/skills/available"
         ) || caller == "god" && (matches!(path,
             "/api/v1/projects/manage" | "/api/v1/diagnostics/mcp" | "/api/v1/skills/proposals"
         ) || path.strip_prefix("/api/v1/diagnostics/mcp/")
@@ -225,7 +238,7 @@ mod tests {
         let password = operator_authorization("test-only");
         let app = Router::new()
             .fallback(|| async { StatusCode::OK })
-            .layer(middleware::from_fn_with_state((state, Some(password.clone())), office_access));
+            .layer(middleware::from_fn_with_state((state.clone(), Some(password.clone())), office_access));
         let worker = format!("Bearer {worker}");
         let god = format!("Bearer {god}");
         for (method, path, auth, status) in [
@@ -235,12 +248,21 @@ mod tests {
             (Method::PATCH, "/api/v1/config", Some(god.as_str()), StatusCode::FORBIDDEN),
             (Method::PATCH, "/api/v1/config", None, StatusCode::UNAUTHORIZED),
             (Method::PATCH, "/api/v1/config", Some(password.as_ref()), StatusCode::OK),
+            (Method::POST, "/api/v1/skills/proposals/skill-test/approve", Some(god.as_str()), StatusCode::FORBIDDEN),
+            (Method::POST, "/api/v1/skills/proposals/skill-test/approve", Some(password.as_ref()), StatusCode::OK),
         ] {
             let mut req = Request::builder().method(method).uri(path);
             if let Some(auth) = auth { req = req.header(header::AUTHORIZATION, auth); }
             let res = app.clone().oneshot(req.body(Body::empty()).unwrap()).await.unwrap();
             assert_eq!(res.status(), status, "{path}");
         }
+        let unprotected = Router::new().fallback(|| async { StatusCode::OK })
+            .layer(middleware::from_fn_with_state((state, None::<Arc<str>>), office_access));
+        let response = unprotected.oneshot(Request::builder().method(Method::POST)
+            .uri("/api/v1/skills/proposals/skill-test/approve")
+            .header("sec-fetch-site", "same-origin")
+            .body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

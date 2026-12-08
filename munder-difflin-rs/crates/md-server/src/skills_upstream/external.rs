@@ -10,6 +10,8 @@ pub(crate) struct ExternalPin {
     path: String,
     object: String,
     pub review_url: String,
+    #[serde(default)]
+    scripts: Vec<String>,
 }
 
 pub(crate) fn valid_repository(repository: &str) -> bool {
@@ -38,6 +40,9 @@ pub(crate) async fn pin_external(repository: &str, name: &str) -> Result<Externa
     let snapshot = Snapshot { commit, objects };
     let path = locate_skill(&snapshot, name)?;
     let files = skill_files(&snapshot, &path).map_err(|e| e.to_string())?;
+    let scripts = files.iter().filter(|(name, entry)|
+        name.starts_with("scripts/") || entry.mode == "100755"
+    ).map(|(name, _)| name.clone()).collect();
     let markdown_entry = files
         .into_iter()
         .find(|(relative, _)| relative == "SKILL.md")
@@ -66,6 +71,7 @@ pub(crate) async fn pin_external(repository: &str, name: &str) -> Result<Externa
         path,
         object,
         commit: snapshot.commit,
+        scripts,
     })
 }
 

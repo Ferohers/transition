@@ -324,18 +324,13 @@ pub fn reconcile_floor_boot_with(
     else {
         return Vec::new();
     };
-    let onboarding_complete = cfg
-        .extra
-        .get("onboardingComplete")
-        .and_then(Value::as_bool)
-        == Some(true);
-
     let roster_snap = state.roster.lock().read(Some(&home));
     state.sync_hive_home();
     if let Some(ref snap) = roster_snap {
         let _ = state.hive.lock().sync_roster(&snap.agents, &snap.archived);
     }
     let reg = state.hive.lock().registry();
+    let max_temps = cfg.extra.get("maxConcurrentWorkers").and_then(Value::as_u64).unwrap_or(4);
 
     let mut candidates: std::collections::BTreeMap<String, Map<String, Value>> =
         std::collections::BTreeMap::new();
@@ -362,7 +357,7 @@ pub fn reconcile_floor_boot_with(
     let has_god = candidates.iter().any(|(id, info)| {
         id == "god" || info.get("isGod").and_then(Value::as_bool).unwrap_or(false)
     });
-    if !onboarding_complete && !has_god {
+    if !cfg.onboarding_complete && !has_god {
         return Vec::new();
     }
 
@@ -402,10 +397,40 @@ pub fn reconcile_floor_boot_with(
             .get("autoStart")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        if is_temp || archived || on_hold || manual_wake {
+        if archived || on_hold || manual_wake {
             continue;
         }
-        if !is_god && (!auto_start || sleeping) {
+        if is_temp {
+            let has_saved_launch = info.get("tempLaunch").is_some_and(|launch| launch["structured"] == false);
+            let stopped = info.get("stopped").and_then(Value::as_bool).unwrap_or(false);
+            if !has_saved_launch || sleeping || stopped {
+                continue;
+            }
+            if state.workers.lock().len() as u64 >= max_temps {
+                continue;
+            }
+            let saved = info.get("cwd").and_then(Value::as_str).and_then(|cwd| {
+                crate::opencode_delivery::saved_session(&home, &id, cwd)
+            });
+            if saved.is_none() {
+                continue;
+            }
+            let queued = state.db.lock().list_outbound(Some(&id), false).is_ok_and(|items| {
+                items.iter().any(|item| item.state == md_db::QueueItemState::Queued
+                    && matches!(item.kind, QueueItemKind::Human | QueueItemKind::InboxWake))
+            });
+            if !queued {
+                continue;
+            }
+            let ledger = state.hive.lock().tasks();
+            if !ledger["tasks"].as_array().is_some_and(|tasks| {
+                tasks.iter().any(|task| task["assignee"] == id && task["status"] == "doing"
+                    && md_hive::dag::open_human_qa_count(task) == 0)
+                    && md_hive::dag::agent_has_open_human_qa(&id, tasks).is_none()
+            }) {
+                continue;
+            }
+        } else if !is_god && (!auto_start || sleeping) {
             continue;
         }
         if state.pty.info(&format!("pty-{id}")).is_some() {
@@ -503,7 +528,7 @@ pub(crate) fn wake_agent_pty_with(
         env: HashMap::new(),
         shell_script: None,
         provider: Some(provider.clone()),
-        resume: Some(false),
+        resume: None,
         hive: model.map(|model| serde_json::json!({ "model": model })),
     };
     let Ok(seed) = crate::hive_bootstrap::prepare_agent_spawn(
@@ -520,7 +545,7 @@ pub(crate) fn wake_agent_pty_with(
     };
     let res = crate::opencode_delivery::spawn_terminal(state, spawn_opts);
     if !res.ok {
-        tracing::warn!(event = "agent_wake", %agent_id, %provider, outcome = "failed", reason = "spawn_terminal", "Office agent wake failed");
+        tracing::warn!(event = "agent_wake", %agent_id, %provider, outcome = "failed", detail = ?res.error, "Office agent wake failed");
         return false;
     }
     tracing::info!(event = "agent_wake", %agent_id, %pty_id, %provider, outcome = "started", "Office agent woke");
@@ -540,10 +565,13 @@ pub(crate) fn wake_agent_pty_with(
             existing.command = cmd_str.clone();
             existing.releasing = false;
         } else {
+            let launch = info.get("tempLaunch");
+            let launch_string = |key| launch.and_then(|launch| launch[key].as_str()).map(str::to_owned);
             let base_branch = preserved
                 .as_ref()
                 .map(|p| p.base_branch.clone())
                 .filter(|s| !s.trim().is_empty())
+                .or_else(|| launch_string("baseBranch"))
                 .or_else(|| {
                     info.get("baseBranch")
                         .and_then(|v| v.as_str())
@@ -553,29 +581,30 @@ pub(crate) fn wake_agent_pty_with(
             let worktree = preserved
                 .as_ref()
                 .map(|p| p.wt_path.clone())
+                .or_else(|| launch_string("worktree"))
                 .or_else(|| {
                     cwd.contains("/worktrees/").then(|| cwd.clone())
                 });
             workers.push(crate::state::WorkerRecord {
                 worker_id: agent_id.to_string(),
-                req_id: format!("wake-{agent_id}"),
+                req_id: launch_string("requestId").unwrap_or_else(|| format!("wake-{agent_id}")),
                 pty_id: pty_id.clone(),
                 name: name.clone(),
-                job: role.unwrap_or("temp").to_string(),
+                job: launch_string("objective").unwrap_or_else(|| role.unwrap_or("temp").to_string()),
                 cwd: cwd.clone(),
                 base_branch,
                 provider: provider.clone(),
                 model: effective_model.clone(),
                 command: cmd_str.clone(),
                 started_at: spawned_now,
-                token_cap: None,
-                has_slack: false,
+                token_cap: launch.and_then(|launch| launch["tokenCap"].as_u64()),
+                has_slack: launch.is_some_and(|launch| launch["hasSlack"] == true),
                 releasing: false,
                 worktree,
-                effort: None,
-                requested_by: "wake".to_string(),
-                clone_of: preserved.and_then(|p| p.clone_of),
-                template_applied: false,
+                effort: launch_string("effort"),
+                requested_by: launch_string("requestedBy").unwrap_or_else(|| "wake".into()),
+                clone_of: preserved.and_then(|p| p.clone_of).or_else(|| launch_string("cloneOf")),
+                template_applied: launch.is_some_and(|launch| launch["templateApplied"] == true),
                 peak_tokens: 0,
             });
         }
@@ -604,7 +633,21 @@ pub(crate) fn wake_agent_pty_with(
             "role": role,
         }),
     );
-    if let Some(s) = seed {
+    if let Some(mut s) = seed.filter(|_| res.resumed != Some(true)) {
+        if res.resume_not_found == Some(true) {
+            s.push_str("\nThe previous OpenCode conversation is missing. Read your handoff.md and the current task board, preserve verified work, and check pending mail before taking another action.");
+            let mut hive = state.hive.lock();
+            hive.append_log(&serde_json::json!({
+                "kind": "session-restore-missing",
+                "agentId": agent_id,
+                "reason": "Saved OpenCode conversation was missing. Started fresh with recovery guidance."
+            }));
+            let _ = hive.send_message(serde_json::json!({
+                "to": "human", "act": "inform",
+                "subject": format!("{name} started a fresh conversation"),
+                "body": "The saved OpenCode conversation was missing. The task and files are still available. The agent was asked to review its handoff before continuing."
+            }), agent_id);
+        }
         deliver_or_enqueue_opts(
             state,
             agent_id,
@@ -1197,6 +1240,36 @@ mod tests {
 
         state.pty.kill_all();
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[tokio::test]
+    async fn reconcile_floor_boot_honors_onboarding_for_a_roster_without_god() {
+        let scratch = crate::routes_backup::ScratchDir::new(&std::env::temp_dir(), "md-boot-agent").unwrap();
+        let root = &scratch.0;
+        let state = AppState::test_in(root);
+        state.config.lock().update(serde_json::json!({ "harnessHome": root })).unwrap();
+        let snap = md_hive::roster::RosterSnapshot {
+            version: 1,
+            saved_at: None,
+            agents: vec![serde_json::json!({
+                "id": "designer",
+                "provider": "opencode",
+                "cwd": root,
+                "autoStart": true
+            })],
+            archived: vec![],
+            restorable: vec![],
+            queues: std::collections::HashMap::new(),
+            selected_id: None,
+        };
+        assert!(state.roster.lock().write(Some(root), &snap).ok);
+        let command = || Some(("/bin/sleep".into(), vec!["5".into()]));
+        assert!(reconcile_floor_boot_with(&state, command()).is_empty());
+
+        state.config.lock().update(serde_json::json!({ "onboardingComplete": true })).unwrap();
+        assert_eq!(reconcile_floor_boot_with(&state, command()), ["designer"]);
+        assert!(state.pty.info("pty-designer").is_some());
+        state.pty.kill_all();
     }
 
     #[tokio::test]

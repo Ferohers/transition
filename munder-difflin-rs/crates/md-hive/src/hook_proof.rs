@@ -120,7 +120,7 @@ impl HookProofRecord {
         };
         let a = self.by_agent.entry(agent_id.to_string()).or_default();
         a.last_at.insert(event.to_string(), at);
-        if is_turn_event(event) {
+        if is_turn_event(event) || event == "Status" {
             a.turn_at = at;
         }
         if (event == "Notification" && asks_person(message))

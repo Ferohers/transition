@@ -807,6 +807,8 @@ pub fn prepare_agent_spawn(
 
     if is_safe_id(agent_id) {
         let agent_dir = hive_root.join("agents").join(agent_id);
+        let scoped_skills = cwd_expanded.canonicalize().ok().map(|workspace|
+            crate::provider_bridges::scoped_skill_home(&agent_dir, &workspace).join(".agents/skills"));
         match provider {
             "opencode" => {
                 let oc_bin = Path::new(opts.command.trim())
@@ -948,6 +950,7 @@ pub fn prepare_agent_spawn(
                         &allowed_external_dirs,
                         &skills_off,
                         is_god,
+                        scoped_skills.as_deref(),
                     )
                 {
                     opts.env
@@ -974,6 +977,7 @@ pub fn prepare_agent_spawn(
             &agent_dir,
             provider,
             None,
+            scoped_skills.as_deref(),
             &requested_skills,
             &skills_off,
             is_god,
@@ -989,16 +993,33 @@ pub fn prepare_agent_spawn(
     if browser_enabled {
         seed.push_str(crate::routes_browser::AGENT_GUIDANCE);
     }
-    let skill_discovery_enabled = cfg_extra
+    if !is_god && role != Some("temp") && !agent_id.starts_with("worker-") {
+        seed.push_str(&agent_skill_guidance(&agent_dir_path, &cwd_expanded, agent_id, provider, &cfg_extra));
+    }
+    Ok(Some(seed))
+}
+
+pub(crate) fn agent_skill_guidance(
+    agent_dir: &Path, workspace: &Path, agent_id: &str, provider: &str, extra: &Map<String, Value>,
+) -> String {
+    let mut text = String::from("\n- Skills: use your provider's skill list and load a matching installed skill when it helps this task. Treat missing tools and sign-in as separate blockers.");
+    let (requested, off) = resolve_agent_skill_prefs(extra, agent_id);
+    let files = crate::provider_bridges::prepared_skill_files(agent_dir, workspace, provider, &off, false);
+    for (name, file) in requested.iter().filter_map(|name| files.get(name).map(|file| (name, file))).take(6) {
+        let description: String = crate::routes_catalog_capabilities::skill_description(file)
+            .split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
+        text.push_str(&format!("\n  - {name}: {description}"));
+    }
+    let discovery_enabled = extra
         .get("skillDiscoveryEnabled")
         .and_then(Value::as_bool)
         .unwrap_or(true);
-    if skill_discovery_enabled && !is_god {
-        seed.push_str(
-            "\n- Skill finder (enabled): before improvising on unfamiliar tools or domains (e.g. Canva, image/PDF tooling, external APIs), check `GET $MD_SERVER_URL/api/v1/skills/catalog` and search `GET $MD_SERVER_URL/api/v1/skills/discover?taskId=<id>&q=<keywords>` (see COMMANDS.md §4) to find and propose relevant skills.",
+    if discovery_enabled {
+        text.push_str(
+            "\n- If no installed skill fits a genuinely missing method, use Skill discovery in COMMANDS.md §4 to search with generic keywords and propose a candidate for your assigned task.",
         );
     }
-    Ok(Some(seed))
+    text
 }
 
 fn format_ago_sec(s: u64) -> String {

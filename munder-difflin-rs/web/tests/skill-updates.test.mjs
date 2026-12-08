@@ -2,7 +2,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { normalizeSkillEntry } from '../src/advance-flow.js';
-import { applySkillUpstream, rollbackSkillUpstream } from '../src/api-client.js';
+import { applySkillUpstream, decideSkillProposal, rollbackSkillUpstream } from '../src/api-client.js';
+
+test('skill approval sends the reviewed revision and selected install scope', async (t) => {
+  const originalFetch = globalThis.fetch;
+  const originalWindow = globalThis.window;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    globalThis.window = originalWindow;
+  });
+  globalThis.window = {};
+  globalThis.fetch = async (url, { body }) => {
+    assert.equal(url, '/api/v1/skills/proposals/skill-1/approve');
+    assert.deepEqual(JSON.parse(body), { commit: 'reviewed', scope: 'agentProject' });
+    return new Response('{}');
+  };
+  await decideSkillProposal('skill-1', 'approve', 'reviewed', 'agentProject');
+});
 import { createDiagnosticsStore } from '../src/diagnostics-store.js';
 
 test('publisher checks are explicit and a failed check keeps the last result', async (t) => {

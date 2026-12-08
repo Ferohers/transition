@@ -28,6 +28,8 @@ pub enum InboxError {
     ModelFormat,
     #[error("OpenCode session did not select the configured model")]
     ModelMismatch,
+    #[error("Saved OpenCode conversation was not found")]
+    SavedSessionMissing,
 }
 
 #[derive(Deserialize)]
@@ -119,6 +121,24 @@ impl SessionInbox {
 
     pub fn session_id(&self) -> &str {
         &self.session_id
+    }
+
+    pub async fn saved_session_exists(&self) -> Result<bool, InboxError> {
+        let response = self
+            .request(Method::GET, &format!("api/session/{}", self.session_id))?
+            .send()
+            .await?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(false);
+        }
+        let found: Envelope<SessionInfo> = response.error_for_status()?.json().await?;
+        if found.data.id != self.session_id {
+            return Err(InboxError::Receipt);
+        }
+        if self.model.as_ref().is_some_and(|model| found.data.model.as_ref() != Some(model)) {
+            return Err(InboxError::ModelMismatch);
+        }
+        Ok(true)
     }
 
     fn request(&self, method: Method, path: &str) -> Result<reqwest::RequestBuilder, InboxError> {

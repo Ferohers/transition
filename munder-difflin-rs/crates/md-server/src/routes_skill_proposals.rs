@@ -51,6 +51,10 @@ struct Proposal {
     created_at_ms: u64,
     pin: Option<ExternalPin>,
     installed_version: Option<String>,
+    #[serde(default)]
+    workspace: Option<PathBuf>,
+    #[serde(default)]
+    install_scope: Option<InstallScope>,
 }
 
 #[derive(Deserialize)]
@@ -104,9 +108,19 @@ struct Review {
     decision: Triage,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum InstallScope {
+    #[default]
+    AgentProject,
+    Office,
+}
+
 #[derive(Deserialize)]
 struct Approval {
     commit: String,
+    #[serde(default)]
+    scope: InstallScope,
 }
 
 fn denied(status: StatusCode, message: &str) -> ApiError {
@@ -168,6 +182,28 @@ fn check_assignment(state: &AppState, task_id: &str, worker: &str) -> Result<(),
             "The task must be in progress or blocked and assigned to this agent.",
         ))
     }
+}
+
+fn assigned_workspace(state: &AppState, worker: &str) -> Option<PathBuf> {
+    state.hive.lock().registry()["agents"][worker]["cwd"]
+        .as_str()
+        .and_then(|cwd| md_core::config::expand_tilde(cwd).canonicalize().ok())
+}
+
+fn install_home(state: &AppState, proposal: &Proposal, scope: InstallScope) -> Result<PathBuf, ApiError> {
+    if scope == InstallScope::Office {
+        return office_user_home();
+    }
+    let workspace = proposal.workspace.as_ref().filter(|workspace| {
+        assigned_workspace(state, &proposal.worker).as_ref() == Some(*workspace)
+    }).ok_or_else(|| ApiError::conflict(
+        "skill_workspace_changed",
+        "The assigned workspace changed or was unavailable. Ask the agent to submit a new proposal.",
+    ))?;
+    let home = state.harness_home().ok_or_else(|| ApiError::conflict("office_missing", "The Office folder is unavailable."))?;
+    Ok(crate::provider_bridges::scoped_skill_home(
+        &home.join("hive/agents").join(&proposal.worker), workspace,
+    ))
 }
 
 fn proposal_dir(state: &AppState) -> Result<PathBuf, ApiError> {
@@ -288,6 +324,30 @@ fn skill_discovery_enabled(state: &AppState) -> bool {
         .get("skillDiscoveryEnabled")
         .and_then(Value::as_bool)
         .unwrap_or(true)
+}
+
+async fn available(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    let worker = worker_id(&state, &headers)?;
+    tokio::task::spawn_blocking(move || {
+        let home = state.harness_home().ok_or_else(|| ApiError::conflict("office_missing", "Open an Office first."))?;
+        let workspace = assigned_workspace(&state, &worker).ok_or_else(|| ApiError::conflict(
+            "workspace_unavailable", "The agent has no available workspace.",
+        ))?;
+        let provider = state.resolve_agent_provider(None, &worker)
+            .ok_or_else(|| ApiError::conflict("provider_unavailable", "The agent has no configured provider."))?;
+        let extra = state.config.lock().read().extra;
+        let (_, disabled) = crate::provider_bridges::resolve_agent_skill_prefs(&extra, &worker);
+        let agent_dir = home.join("hive/agents").join(&worker);
+        let files = crate::provider_bridges::prepared_skill_files(
+            &agent_dir, &workspace, &provider, &disabled, worker == "god",
+        );
+        let skills: Vec<Value> = files.iter().map(|(name, file)| json!({
+            "name": name,
+            "description": crate::routes_catalog_capabilities::skill_description(file)
+                .split_whitespace().collect::<Vec<_>>().join(" ").chars().take(240).collect::<String>(),
+        })).collect();
+        Ok(Json(json!({ "provider": provider, "skills": skills })))
+    }).await.map_err(|error| ApiError::internal("skill_inventory", error.to_string()))?
 }
 
 async fn discover(
@@ -417,7 +477,7 @@ async fn propose(
             let proposal = Proposal {
                 id: format!("skill-{}", uuid::Uuid::new_v4().simple()),
                 task_id: input.task_id,
-                worker,
+                worker: worker.clone(),
                 repository: input.repository,
                 name: input.name,
                 reason: reason.into(),
@@ -425,6 +485,8 @@ async fn propose(
                 created_at_ms: md_core::time::now_ms(),
                 pin: None,
                 installed_version: None,
+                workspace: assigned_workspace(&state, &worker),
+                install_scope: None,
             };
             save(&root, &proposal)?;
             (proposal, true)
@@ -454,8 +516,16 @@ async fn propose(
 async fn list(State(state): State<AppState>) -> Result<Json<Vec<Proposal>>, ApiError> {
     let root = proposal_dir(&state)?;
     let mut proposals = read_proposals(&root);
-    proposals.retain(|proposal| matches!(proposal.stage, Stage::Proposed | Stage::Ready));
     proposals.sort_by_key(|proposal| std::cmp::Reverse(proposal.created_at_ms));
+    let mut installed = 0;
+    proposals.retain(|proposal| match proposal.stage {
+        Stage::Proposed | Stage::Ready => true,
+        Stage::Installed => {
+            installed += 1;
+            installed <= 12
+        }
+        Stage::Dismissed => false,
+    });
     Ok(Json(proposals))
 }
 
@@ -567,7 +637,7 @@ async fn approve(
         ));
     }
     check_assignment(&state, &before.task_id, &before.worker)?;
-    let home = office_user_home()?;
+    let home = install_home(&state, &before, input.scope)?;
     if resources_root()
         .as_deref()
         .and_then(|root| bundled_skill_source(root, &before.name))
@@ -602,6 +672,9 @@ async fn approve(
             ));
         }
         check_assignment(&moved, &latest.task_id, &latest.worker)?;
+        if install_home(&moved, &latest, input.scope)? != home {
+            return Err(ApiError::conflict("skill_workspace_changed", "The installation scope changed during approval."));
+        }
         let _skills_lock = moved.config.lock();
         let installed = already_installed(
             &home,
@@ -626,6 +699,7 @@ async fn approve(
         };
         latest.stage = Stage::Installed;
         latest.installed_version = Some(version);
+        latest.install_scope = Some(input.scope);
         save(&root, &latest)?;
         Ok(latest)
     })
@@ -636,10 +710,12 @@ async fn approve(
         &proposal,
         "god",
         "installed",
-        "Shared skill approved",
+        "Skill approved",
         format!(
-            "The human approved {} for the Office inventory. Restart the relevant agent when safe so it can load the skill. Task {} keeps its current owner.",
-            proposal.name, proposal.task_id
+            "The human approved {} {}. Restart the relevant agent when safe so it can load the skill. Task {} keeps its current owner.",
+            proposal.name,
+            if proposal.install_scope == Some(InstallScope::Office) { "for the shared Office inventory" } else { "for the requesting agent in its assigned workspace" },
+            proposal.task_id
         ),
     );
     Ok(Json(proposal))
@@ -682,6 +758,7 @@ async fn dismiss(
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/skills/discover", get(discover))
+        .route("/api/v1/skills/available", get(available))
         .route("/api/v1/skills/proposals", get(list).post(propose))
         .route("/api/v1/skills/proposals/{id}/triage", post(triage))
         .route("/api/v1/skills/proposals/{id}/approve", post(approve))

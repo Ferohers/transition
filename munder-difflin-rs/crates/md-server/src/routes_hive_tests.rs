@@ -204,6 +204,8 @@ async fn opencode_graphic_designer_temp_loads_its_template_and_inherited_model()
     assert!(body.contains("Capture the interactive configuration"));
     assert!(body.contains("An empty brand kit does not block a draft"), "{body}");
     assert!(body.contains("Deliver a usable draft early"), "{body}");
+    assert!(body.contains("graphic-design-production: Design and deliver"), "{body}");
+    assert!(body.contains("If no installed skill fits"), "{body}");
     drop(hive);
     let job = tokio::time::timeout(std::time::Duration::from_secs(6), async {
         loop {

@@ -233,6 +233,10 @@ pub(crate) fn pty_spawn_sync(state: &AppState, mut opts: SpawnOptions) -> SpawnR
         crate::hive_bootstrap::sync_fleet_json(state);
         state.fleet_sync.notify_dirty(state, true);
         state.emit("pty:spawned", serde_json::json!({ "agentId": agent_id }));
+        let mut seed_prompt = seed_prompt.filter(|_| res.resumed != Some(true));
+        if res.resume_not_found == Some(true) && let Some(seed) = &mut seed_prompt {
+            seed.push_str("\nThe previous OpenCode conversation is missing. Read your handoff.md and the current task board, preserve verified work, and check pending mail before taking another action.");
+        }
         if let Some(ref seed) = seed_prompt {
             let _ = state.delivery.enqueue_and_notify(
                 state,
@@ -253,7 +257,7 @@ pub(crate) fn pty_spawn_sync(state: &AppState, mut opts: SpawnOptions) -> SpawnR
             state.delivery.notify(state, &agent_id);
         }
         res.seed_prompt = seed_prompt;
-        res.resumed = Some(false);
+        res.resumed = res.resumed.or(Some(false));
     }
     res
 }

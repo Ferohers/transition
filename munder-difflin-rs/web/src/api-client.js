@@ -86,11 +86,11 @@ export function getSkillProposals() {
   return jsonFetch('/api/v1/skills/proposals', { cache: 'no-store' });
 }
 
-export function decideSkillProposal(id, decision, commit) {
+export function decideSkillProposal(id, decision, commit, scope) {
   const path = decision === 'approve' ? 'approve' : 'dismiss';
   return jsonFetch(`/api/v1/skills/proposals/${encodeURIComponent(id)}/${path}`, {
     method: 'POST',
-    body: JSON.stringify({ commit }),
+    body: JSON.stringify({ commit, scope }),
   });
 }
 

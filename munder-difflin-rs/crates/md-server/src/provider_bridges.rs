@@ -4,6 +4,7 @@
 
 use md_core::repo_fs::atomic_write_string;
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -503,6 +504,7 @@ pub(crate) fn sync_agent_skills(
     agent_dir: &Path,
     provider: &str,
     codex_dir: Option<&Path>,
+    scoped_skills: Option<&Path>,
     requested: &[String],
     off: &HashSet<String>,
     orchestrator: bool,
@@ -538,12 +540,50 @@ pub(crate) fn sync_agent_skills(
         if caps.id == "antigravity" {
             let bundled = role_skills_root.as_deref().filter(|_| !orchestrator);
             md_providers::configure_antigravity_skill_workspace(
-                agent_dir, &dst, bundled, off, args,
+                agent_dir, &dst, bundled, scoped_skills, off, args,
                 |source, destination| crate::routes_catalog_capabilities::skill_revision(source, Some(destination)).map(|_| ()),
             )?;
         }
     }
     Ok(())
+}
+
+pub(crate) fn scoped_skill_home(agent_dir: &Path, workspace: &Path) -> PathBuf {
+    let key = Sha256::digest(workspace.as_os_str().as_encoded_bytes());
+    agent_dir.join("project-skills").join(format!("{key:x}"))
+}
+
+pub(crate) fn prepared_skill_files(
+    agent_dir: &Path,
+    workspace: &Path,
+    provider: &str,
+    disabled: &HashSet<String>,
+    orchestrator: bool,
+) -> BTreeMap<String, PathBuf> {
+    let caps = md_providers::capabilities_for(provider, None);
+    let Some(subpath) = caps.agent_skill_subpath.as_deref() else {
+        return BTreeMap::new();
+    };
+    let bundled = (!orchestrator).then(crate::routes_catalog::resources_root).flatten()
+        .map(|root| root.join("role-skills"));
+    let scoped = workspace.canonicalize().ok()
+        .map(|path| scoped_skill_home(agent_dir, &path).join(".agents/skills"));
+    let roots = bundled.into_iter().chain(std::iter::once(agent_dir.join(subpath))).chain(scoped);
+    let mut files = BTreeMap::new();
+    for root in roots {
+        let Ok(entries) = fs::read_dir(root) else { continue };
+        for entry in entries.flatten() {
+            let Ok(name) = entry.file_name().into_string() else { continue };
+            if !md_core::repo_fs::is_safe_id(&name) || disabled.contains(&name) {
+                continue;
+            }
+            let file = entry.path().join("SKILL.md");
+            if file.is_file() {
+                files.insert(name, file);
+            }
+        }
+    }
+    files
 }
 
 #[allow(dead_code)]
@@ -872,11 +912,32 @@ pub fn sanitize_stale_electron_hooks() {
 mod tests {
     use super::{
         install_claude_hooks_settings, install_opencode_config_content, resolve_agent_mcp_servers,
-        resolve_agent_skill_prefs,
+        prepared_skill_files, resolve_agent_skill_prefs, scoped_skill_home,
     };
     use serde_json::{Map, Value, json};
     use std::collections::{HashMap, HashSet};
     use std::fs;
+
+    #[test]
+    fn prepared_inventory_excludes_disabled_and_out_of_scope_skills() {
+        let tmp = crate::routes_backup::ScratchDir::new(&std::env::temp_dir(), "md-skill-scope").unwrap();
+        let project = tmp.0.join("project");
+        let other = tmp.0.join("other");
+        fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        let project = project.canonicalize().unwrap();
+        let agent = tmp.0.join("agent");
+        let scoped = scoped_skill_home(&agent, &project).join(".agents/skills/scope-fixture");
+        fs::create_dir_all(&scoped).unwrap();
+        fs::write(scoped.join("SKILL.md"), "# Scoped").unwrap();
+        let inventory = |agent: &std::path::Path, workspace: &std::path::Path, disabled: HashSet<String>| {
+            prepared_skill_files(agent, workspace, "opencode", &disabled, false)
+        };
+        assert!(inventory(&agent, &project, HashSet::new()).contains_key("scope-fixture"));
+        assert!(!inventory(&agent, &other, HashSet::new()).contains_key("scope-fixture"));
+        assert!(!inventory(&tmp.0.join("other-agent"), &project, HashSet::new()).contains_key("scope-fixture"));
+        assert!(!inventory(&agent, &project, HashSet::from(["scope-fixture".into()])).contains_key("scope-fixture"));
+    }
 
     #[test]
     fn resolve_agent_mcp_and_skills_wires_opencode_v2() {
@@ -932,6 +993,11 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("md-boot-test-{}", uuid::Uuid::new_v4()));
         let agent_dir = tmp.join("agents/designer");
         let hive_root = tmp.join("hive");
+        let scoped = scoped_skill_home(&agent_dir, &tmp.join("assigned")).join(".agents/skills");
+        fs::create_dir_all(scoped.join("assigned-skill")).unwrap();
+        fs::write(scoped.join("assigned-skill/SKILL.md"), "# Approved for this agent").unwrap();
+        assert!(!scoped_skill_home(&agent_dir, &tmp.join("other-project")).exists());
+        assert!(!scoped_skill_home(&tmp.join("agents/other"), &tmp.join("assigned")).exists());
 
         let allowed_dirs = vec![tmp.clone(), hive_root.clone(), agent_dir.clone()];
         let oc_raw = install_opencode_config_content(
@@ -943,6 +1009,7 @@ mod tests {
             &allowed_dirs,
             &off,
             false,
+            Some(&scoped),
         )
         .unwrap();
         let oc_val: Value = serde_json::from_str(&oc_raw).unwrap();
@@ -953,13 +1020,13 @@ mod tests {
         let private_skills = fs::canonicalize(&agent_dir).unwrap().join(".opencode/skills");
         assert_eq!(
             oc_val["skills"],
-            json!([bundled_role_skills, private_skills])
+            json!([bundled_role_skills, private_skills, fs::canonicalize(scoped).unwrap()])
         );
         assert_eq!(oc_val["policies"], json!([
             { "action": "skill.use", "resource": "temporal", "effect": "deny" }
         ]));
         let god_config: Value = serde_json::from_str(&install_opencode_config_content(
-            &agent_dir, &hive_root, None, true, &[], &allowed_dirs, &HashSet::new(), true,
+            &agent_dir, &hive_root, None, true, &[], &allowed_dirs, &HashSet::new(), true, None,
         ).unwrap()).unwrap();
         assert_eq!(god_config["skills"], json!([private_skills]));
         assert_eq!(god_config["policies"], json!([
@@ -1104,6 +1171,7 @@ mod tests {
                 &worker,
                 private.parent().unwrap(),
                 Some(&bundled),
+                None,
                 &disabled,
                 &mut args,
                 |source, destination| crate::routes_catalog_capabilities::skill_revision(source, Some(destination)).map(|_| ()),
@@ -1131,6 +1199,7 @@ mod tests {
             &other,
             &other.join(".agents/skills"),
             Some(&bundled),
+            None,
             &HashSet::new(),
             &mut Vec::new(),
             |source, destination| crate::routes_catalog_capabilities::skill_revision(source, Some(destination)).map(|_| ()),

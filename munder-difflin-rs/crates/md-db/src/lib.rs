@@ -872,12 +872,23 @@ impl PersistStore {
         proof: &str,
         now_ms: i64,
     ) -> Result<bool, DbError> {
+        self.record_outbound_delivery(id, QueueItemState::Delivering, outcome, proof, now_ms)
+    }
+
+    fn record_outbound_delivery(
+        &self,
+        id: &str,
+        claimed_state: QueueItemState,
+        outcome: &str,
+        proof: &str,
+        now_ms: i64,
+    ) -> Result<bool, DbError> {
         let transaction = self.conn.unchecked_transaction()?;
         let changed = transaction.execute(
             "UPDATE outbound_queue SET state = 'delivered', last_error = NULL, updated_at = ?2,
                  meta_json = json_set(COALESCE(meta_json, '{}'), '$.deliveryProof', ?3, '$.deliveryOutcome', ?4)
-             WHERE id = ?1 AND state = 'delivering'",
-            params![id, now_ms, proof, outcome],
+             WHERE id = ?1 AND state = ?5",
+            params![id, now_ms, proof, outcome, claimed_state.as_str()],
         )?;
         if changed == 0 {
             return Ok(false);
@@ -968,34 +979,7 @@ impl PersistStore {
         proof: &str,
         now_ms: i64,
     ) -> Result<bool, DbError> {
-        let meta: Option<(String, String)> = self
-            .conn
-            .query_row(
-                "SELECT agent_id, text FROM outbound_queue WHERE id = ?1 AND state = 'uncertain'",
-                [id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        let Some((agent_id, text)) = meta else {
-            return Ok(false);
-        };
-        let tx = self.conn.unchecked_transaction()?;
-        let changed = tx.execute(
-            "UPDATE outbound_queue SET state = 'delivered', last_error = NULL, updated_at = ?2
-             WHERE id = ?1 AND state = 'uncertain'",
-            params![id, now_ms],
-        )?;
-        if changed == 0 {
-            return Ok(false);
-        }
-        let preview: String = text.chars().take(160).collect();
-        tx.execute(
-            "INSERT INTO sent_receipts (queue_id, agent_id, text_preview, outcome, proof, created_at)
-             VALUES (?1, ?2, ?3, 'submitted', ?4, ?5)",
-            params![id, agent_id, preview, proof, now_ms],
-        )?;
-        tx.commit()?;
-        Ok(true)
+        self.record_outbound_delivery(id, QueueItemState::Uncertain, "submitted", proof, now_ms)
     }
 
     /// Transitions interrupted `'delivering'` rows to `'uncertain'` (never silently double-sending)
@@ -1188,6 +1172,39 @@ mod tests {
             .set_kv("custom.endpoint", &serde_json::json!("https://app.harnessmd.com/api"))
             .unwrap();
         assert_eq!(store.get_kv("custom.endpoint").unwrap(), None);
+    }
+
+    #[test]
+    fn provider_acceptance_reconciles_uncertain_delivery_and_records_one_receipt() {
+        let store = PersistStore::open_in_memory().unwrap();
+        let item = store.enqueue_outbound(EnqueueRequest {
+            agent_id: "designer".into(),
+            kind: QueueItemKind::Human,
+            priority: None,
+            text: "Review the draft".into(),
+            source: "human".into(),
+            provider_hint: Some("opencode".into()),
+            precondition: None,
+            dedupe_key: Some("review-draft".into()),
+            meta_json: None,
+            now_ms: 1000,
+        }).unwrap();
+        store.claim_next_outbound("designer", 1100).unwrap().unwrap();
+        store.recover_inflight_outbound(1200).unwrap();
+
+        let proof = "reconciled-from-opencode-db";
+        assert!(store.mark_uncertain_delivered(&item.id, proof, 1250).unwrap());
+        assert!(!store.mark_uncertain_delivered(&item.id, proof, 1300).unwrap());
+        assert_eq!(
+            store.outbound_delivery_status("designer", &item.id).unwrap(),
+            Some(("delivered".into(), Some(proof.into()), Some("submitted".into())))
+        );
+        let receipts = store.list_sent_receipts("designer", 10).unwrap();
+        assert_eq!(receipts.len(), 1);
+        assert_eq!(receipts[0].dedupe_key.as_deref(), Some("review-draft"));
+        assert_eq!(receipts[0].kind, QueueItemKind::Human);
+        assert_eq!(receipts[0].proof, proof);
+        assert_eq!(receipts[0].chars, "Review the draft".chars().count());
     }
 
     #[test]

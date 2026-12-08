@@ -179,7 +179,7 @@ impl DeliveryCoordinator {
         agent_id: &str,
         kind: QueueItemKind,
     ) -> bool {
-        if matches!(kind, QueueItemKind::Seed | QueueItemKind::Control) {
+        if kind == QueueItemKind::Control {
             return true;
         }
         let limit = provider_concurrency_limit(state);
@@ -341,7 +341,7 @@ fn provider_concurrency_limit(state: &AppState) -> usize {
 }
 
 fn provider_concurrency_full(state: &AppState, agent_id: &str, kind: QueueItemKind) -> bool {
-    if matches!(kind, QueueItemKind::Seed | QueueItemKind::Control) {
+    if kind == QueueItemKind::Control {
         return false;
     }
     let limit = provider_concurrency_limit(state);
@@ -374,7 +374,7 @@ fn blocks_item_delivery(state: &AppState, agent_id: &str, kind: QueueItemKind) -
         return true;
     }
     if matches!(kind, QueueItemKind::Seed) {
-        return false;
+        return provider_concurrency_full(state, agent_id, kind);
     }
     if ctl.paused {
         return true;
@@ -1006,11 +1006,11 @@ mod tests {
         }
 
         // Two evren agents are already active -> a3 is held for InboxWake/Human,
-        // but Seed/Control still pass and a different provider ("anthropic") passes.
+        // Seeds also generate model turns. Only Control and other providers pass.
         assert!(blocks_item_delivery(&state, "a3", QueueItemKind::InboxWake));
         assert!(blocks_item_delivery(&state, "a3", QueueItemKind::Human));
         assert!(!blocks_item_delivery(&state, "a3", QueueItemKind::Control));
-        assert!(!blocks_item_delivery(&state, "a3", QueueItemKind::Seed));
+        assert!(blocks_item_delivery(&state, "a3", QueueItemKind::Seed));
         assert!(!blocks_item_delivery(&state, "other", QueueItemKind::InboxWake));
 
         // Once a2 finishes its turn, a3 is unblocked.

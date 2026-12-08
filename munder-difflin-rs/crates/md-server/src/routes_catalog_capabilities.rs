@@ -344,7 +344,7 @@ struct CapabilityInstallReq {
     entry_id: String,
 }
 
-fn skill_description(skill_md: &FsPath) -> String {
+pub(crate) fn skill_description(skill_md: &FsPath) -> String {
     let Ok(raw) = std::fs::read_to_string(skill_md) else {
         return String::new();
     };

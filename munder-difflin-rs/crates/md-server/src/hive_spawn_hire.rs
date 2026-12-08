@@ -177,8 +177,7 @@ pub fn process_spawn_requests(state: &AppState) {
         return;
     }
     let (allow_temps, max_workers, max_temps_per_agent, default_provider, config) = {
-        let mut cfg_store = state.config.lock();
-        let cfg = cfg_store.read();
+        let cfg = state.config.lock().read();
         let allow = cfg.orchestrator_may_spawn
             && cfg
                 .extra
@@ -308,9 +307,10 @@ pub fn process_spawn_requests(state: &AppState) {
                     .lock()
                     .iter()
                     .any(|w| w.worker_id == worker_id);
-            if already_running || temp_id_filed(&dirs, &base_slug) {
+            let archived = state.hive.lock().registry()["agents"][&worker_id]["archived"] == true;
+            if already_running || archived || temp_id_filed(&dirs, &base_slug) {
                 let reason = format!(
-                    "id already used. An id names one temp for good: {worker_id} is running, or a request under this id is filed in .done or .failed. Write the request again under a new id."
+                    "id already used. Inspect {worker_id}, its task and the .done/.failed receipt before taking further action."
                 );
                 if !try_send_inbound_fallback(state, &req, &reason) {
                     let target = if requester.is_empty() { "god" } else { requester.as_str() };
@@ -324,12 +324,10 @@ pub fn process_spawn_requests(state: &AppState) {
                 fail_file(&reason);
                 continue;
             }
+            let Some(_launch) = state.reserve_launch(&worker_id) else { continue; };
             let slug = base_slug;
 
-            let has_registered_repos = {
-                let mut cfg_store = state.config.lock();
-                !cfg_store.read().registered_repos.is_empty()
-            };
+            let has_registered_repos = !config.registered_repos.is_empty();
             let clone_of = req
                 .get("cloneOf")
                 .and_then(|v| v.as_str())
@@ -364,9 +362,11 @@ pub fn process_spawn_requests(state: &AppState) {
                 && !md_git::is_repo_sync(ccwd)
             {
                 let wt_dir = home.join("worktrees").join(project_folder_name(&worker_id));
-                if std::fs::create_dir_all(&wt_dir).is_ok() {
-                    clone_folder = Some(wt_dir);
+                if std::fs::create_dir_all(home.join("worktrees")).is_err() || std::fs::create_dir(&wt_dir).is_err() {
+                    fail_file("Could not allocate a private clone workspace. Inspect the existing worker folder.");
+                    continue;
                 }
+                clone_folder = Some(wt_dir);
             }
 
             let cwd_raw = req
@@ -386,7 +386,18 @@ pub fn process_spawn_requests(state: &AppState) {
                 fail_file("missing required 'cwd'");
                 continue;
             };
-            if in_hive_projects(&hive_root, &base_cwd) {
+            let managed_project = in_hive_projects(&hive_root, &base_cwd);
+            if !managed_project && clone_meta.is_none() {
+                let registered = base_cwd.canonicalize().ok().is_some_and(|cwd| {
+                    config.registered_repos.iter().any(|repo| expand_tilde(repo).canonicalize()
+                        .is_ok_and(|root| cwd.starts_with(root)))
+                });
+                if !registered {
+                    fail_file("Choose a registered repository or a folder under hive/projects.");
+                    continue;
+                }
+            }
+            if managed_project {
                 if state.mounted_home.is_some()
                     && let Err(error) = state.mounted_project_path(&projects_root, &base_cwd)
                 {
@@ -408,13 +419,10 @@ pub fn process_spawn_requests(state: &AppState) {
 
             let isolate = clone_folder.is_none()
                 && (clone_cwd.is_some() || req.get("isolate").and_then(|v| v.as_bool()) != Some(false));
-            let explicit_wt = req
-                .get("worktree")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(ToString::to_string);
-
+            if req.get("worktree").and_then(Value::as_str).is_some_and(|p| !p.trim().is_empty()) {
+                fail_file("Use cwd for an existing workspace, or isolate:true for an office-managed worktree.");
+                continue;
+            }
             let linked_task_id = req
                 .get("taskId")
                 .and_then(|v| v.as_str())
@@ -435,8 +443,26 @@ pub fn process_spawn_requests(state: &AppState) {
                     .find(|t| t.get("id").and_then(Value::as_str) == Some(tid.as_str()))
                     .cloned()
             });
+            if linked_task_id.is_some() && linked_task.as_ref().is_none_or(|t| !md_hive::dag::task_accepts_human_qa(t)) {
+                fail_file("Linked task is missing or closed. Read the current task board.");
+                continue;
+            }
+            if let Some(task) = &linked_task
+                && let Some(owner) = task["assignee"].as_str()
+                && state.workers.lock().iter().any(|w| w.worker_id == owner)
+            {
+                fail_file(&format!("Task already has a running temp: {owner}. Read its card before retrying."));
+                continue;
+            }
+            if let Some(task) = &linked_task
+                && task["status"] == "doing"
+                && task["assignee"].as_str().is_some_and(|id| !id.is_empty() && id != worker_id && id != requester)
+            {
+                fail_file("The card already has an active assignee. Use a separate dependent card for this temp.");
+                continue;
+            }
             let in_git_repo = md_git::is_repo_sync(&base_cwd);
-            let non_git_busy = if isolate && explicit_wt.is_none() && clone_folder.is_none() && !in_git_repo {
+            let non_git_busy = if isolate && clone_folder.is_none() && !in_git_repo {
                 let canon_base = std::fs::canonicalize(&base_cwd).unwrap_or_else(|_| base_cwd.clone());
                 state
                     .workers
@@ -466,6 +492,10 @@ pub fn process_spawn_requests(state: &AppState) {
                 .and_then(|v| v.as_str())
                 .map(str::trim)
                 .filter(|s| !s.is_empty());
+            if explicit_req_cmd.is_some_and(|cmd| !state.temp_launch_commands.iter().any(|allowed| allowed == cmd)) {
+                fail_file("Select the engine with provider and model. Custom launch commands require a server-approved command.");
+                continue;
+            }
             let explicit_req_prov = req
                 .get("provider")
                 .and_then(|v| v.as_str())
@@ -525,6 +555,10 @@ pub fn process_spawn_requests(state: &AppState) {
                 .or_else(|| clone_meta.as_ref().and_then(|(_, _, p, _, _)| p.clone()))
                 .or(tpl_provider)
                 .unwrap_or_else(|| default_provider.clone());
+            if !md_providers::is_supported_office_provider(&provider) {
+                fail_file("Unsupported office engine. Select a configured provider.");
+                continue;
+            }
             let resolved_template = template_file.as_ref().map(|file| {
                 crate::routes_agent_file::resolve_agent_file_for_provider(file, &provider)
             });
@@ -656,7 +690,7 @@ pub fn process_spawn_requests(state: &AppState) {
             }
 
             let mut created_worktree: Option<PathBuf> = None;
-            let cwd_path = if isolate && explicit_wt.is_none() && in_git_repo {
+            let cwd_path = if isolate && in_git_repo {
                 let wt_dir = home.join("worktrees").join(project_folder_name(&worker_id));
                 let branch = format!("temp/{worker_id}");
                 let base_br = req.get("baseBranch").and_then(|v| v.as_str());
@@ -666,16 +700,13 @@ pub fn process_spawn_requests(state: &AppState) {
                     created_worktree = Some(wt_dir.clone());
                     wt_dir
                 } else {
-                    base_cwd.clone()
+                    fail_file("Could not create the isolated Git worktree. Inspect the base branch and existing worktree before retrying.");
+                    continue;
                 }
             } else {
                 base_cwd.clone()
             };
-            let worktree_val = explicit_wt.or_else(|| {
-                created_worktree
-                    .as_ref()
-                    .map(|p| p.to_string_lossy().into_owned())
-            });
+            let worktree_val = created_worktree.as_ref().map(|p| p.to_string_lossy().into_owned());
             let model_opt = req
                 .get("model")
                 .and_then(|v| v.as_str())
@@ -870,7 +901,24 @@ pub fn process_spawn_requests(state: &AppState) {
             );
             let trace_id = format!("tr-{worker_id}-{}", now_ms());
 
+            let (registered, registration) = tokio::sync::oneshot::channel();
+            let mut claim = None;
             let started = prepared.and_then(|seed_prompt| {
+                if let (Some(tid), Some(card)) = (&linked_task_id, &linked_task) {
+                    let patch = Map::from_iter([
+                        ("assignee".into(), Value::String(worker_id.clone())),
+                        ("tempOwner".into(), Value::String(worker_id.clone())),
+                        ("status".into(), Value::String("doing".into())),
+                    ]);
+                    if !state.hive.lock().patch_task_if_current(tid, Some(card), &patch).map_err(|e| e.to_string())? {
+                        return Err("Task changed before launch. Read the current board.".into());
+                    }
+                    let mut claimed = card.clone();
+                    claimed["status"] = "doing".into();
+                    claimed["assignee"] = worker_id.clone().into();
+                    claimed["tempOwner"] = worker_id.clone().into();
+                    claim = Some((tid, claimed));
+                }
                 if structured_mode
                     && md_providers::capabilities_for(
                         &provider,
@@ -894,6 +942,7 @@ pub fn process_spawn_requests(state: &AppState) {
                             auto_mode: auto_mode_cfg,
                             in_git_repo,
                         },
+                        registration,
                     )
                 } else {
                     let res = crate::opencode_delivery::spawn_terminal(state, spawn_opts);
@@ -901,6 +950,13 @@ pub fn process_spawn_requests(state: &AppState) {
                 }
             });
             if let Err(error) = started {
+                if let Some((tid, claimed)) = claim {
+                    let patch = Map::from_iter([
+                        ("status".into(), Value::String("blocked".into())),
+                        ("lastError".into(), Value::String(error.clone())),
+                    ]);
+                    let _ = state.hive.lock().patch_task_if_current(tid, Some(&claimed), &patch);
+                }
                 if template_applied || clone_config_inherited {
                     crate::routes_agent_file::forget_template_temp_rows(state, &worker_id);
                 }
@@ -908,7 +964,7 @@ pub fn process_spawn_requests(state: &AppState) {
                     md_git::remove_worktree_sync(&base_cwd, wt);
                 }
                 if let Some(ref cf) = clone_folder {
-                    let _ = std::fs::remove_dir_all(cf);
+                    let _ = std::fs::remove_dir(cf);
                 }
                 fail_file(&error);
                 continue;
@@ -996,6 +1052,7 @@ pub fn process_spawn_requests(state: &AppState) {
                     if let Some(tid) = existing_tid {
                         let mut patch = serde_json::Map::new();
                         patch.insert("assignee".to_string(), Value::String(worker_id.clone()));
+                        patch.insert("tempOwner".into(), Value::String(worker_id.clone()));
                         patch.insert("status".to_string(), Value::String("doing".to_string()));
                         patch.insert(
                             "cwd".to_string(),
@@ -1007,6 +1064,7 @@ pub fn process_spawn_requests(state: &AppState) {
                             "id": auto_tid,
                             "title": name,
                             "assignee": worker_id,
+                            "tempOwner": worker_id,
                             "status": "doing",
                             "cwd": cwd_path.to_string_lossy().into_owned(),
                             "humanQA": [],
@@ -1036,6 +1094,8 @@ pub fn process_spawn_requests(state: &AppState) {
                 }));
             }
 
+            let base_branch = req["baseBranch"].as_str().map(str::to_owned)
+                .or_else(|| md_git::branch_sync(&base_cwd)).unwrap_or_else(|| "main".into());
             let worker_cmd_record = if structured_mode {
                 format!("structured:{command_str}")
             } else {
@@ -1049,13 +1109,9 @@ pub fn process_spawn_requests(state: &AppState) {
                 name: name.clone(),
                 job: objective.to_string(),
                 cwd: cwd_path.to_string_lossy().into_owned(),
-                base_branch: req
-                    .get("baseBranch")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("main")
-                    .to_string(),
+                base_branch,
                 provider: provider.clone(),
-                model: effective_model,
+                model: effective_model.clone(),
                 command: worker_cmd_record,
                 started_at,
                 token_cap: req.get("tokenCap").and_then(|v| v.as_u64()),
@@ -1086,7 +1142,7 @@ pub fn process_spawn_requests(state: &AppState) {
                     "cwd": cwd_path.to_string_lossy().into_owned(),
                     "command": command_str,
                     "provider": provider,
-                    "model": req.get("model").cloned().unwrap_or(Value::Null),
+                    "model": effective_model,
                     "character": req.get("character").cloned().unwrap_or(Value::Null),
                     "accent": req.get("accent").cloned().unwrap_or(Value::Null),
                     "role": "temp",
@@ -1096,6 +1152,7 @@ pub fn process_spawn_requests(state: &AppState) {
                 if let Some(mid) = temp_msg_id {
                     let _ = state.hive.lock().file_inbox_messages(&worker_id, &[mid]);
                 }
+                let _ = registered.send(());
             } else if state
                 .pty
                 .active_generation(&pty_id)

@@ -1,5 +1,5 @@
 /**
- * Pro screen route parsers, cloud office screen IDs, teammate sidebar rows,
+ * Standalone screen routes, teammate sidebar rows,
  * and navigation event dispatch extracted from legacy frontend bundle.
  */
 
@@ -93,11 +93,7 @@ export function isProScreen(id) {
   return (
     id.startsWith('agent:') ||
     teammateIdOf(id) !== null ||
-    cloudPtyOf(id) !== null ||
-    officeTempsOf(id) !== null ||
-    officeAgentsOf(id) !== null ||
-    officeProjectsOf(id) !== null ||
-    projectOf(id) !== null ||
+    projectOf(id)?.side === 'here' ||
     PRO_SCREENS.includes(id) ||
     PRO_PAGES.includes(id) ||
     PRO_FULL_SCREENS.includes(id)

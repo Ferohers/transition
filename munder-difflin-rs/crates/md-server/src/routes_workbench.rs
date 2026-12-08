@@ -197,6 +197,8 @@ async fn generate(
     }
     let mut cmd = Command::new(opencode);
     cmd.current_dir(&stage.0)
+        .env_clear()
+        .envs(md_providers::isolation::agent_parent_environment())
         .args(opencode_arguments(model.as_deref()))
         .arg(&prompt)
         .stdin(Stdio::null())

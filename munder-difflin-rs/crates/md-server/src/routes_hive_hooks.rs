@@ -113,7 +113,7 @@ fn handle_hook_sync(
     let auth = headers
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok());
-    if !state.hooks.token_valid(auth) {
+    if !state.hooks.authorizes_agent(auth, &agent_id, payload["agent_id"].as_str()) {
         return Err(StatusCode::UNAUTHORIZED);
     }
 

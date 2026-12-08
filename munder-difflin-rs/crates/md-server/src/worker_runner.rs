@@ -30,6 +30,7 @@ pub(crate) struct StructuredTurnSpec {
 pub(crate) fn spawn_structured_turn(
     state: AppState,
     turn: StructuredTurnSpec,
+    registration: tokio::sync::oneshot::Receiver<()>,
 ) -> Result<(), String> {
     let StructuredTurnSpec {
         worker_id,
@@ -73,8 +74,10 @@ pub(crate) fn spawn_structured_turn(
     .map_err(|e| format!("prepare_agent_spawn failed: {e}"))?;
 
     let mut cmd = Command::new(&spec.binary);
-    cmd.args(&spawn_opts.args)
+    cmd.kill_on_drop(true).args(&spawn_opts.args)
         .current_dir(&cwd)
+        .env_clear()
+        .envs(md_providers::isolation::agent_parent_environment())
         .envs(&spawn_opts.env)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -98,10 +101,17 @@ pub(crate) fn spawn_structured_turn(
         });
     }
 
+    let (stop, mut cancelled) = tokio::sync::oneshot::channel();
+    state.delivery.structured_stops.lock().insert(worker_id.clone(), stop);
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
 
     tokio::spawn(async move {
+        // Publish the roster, trace, and objective before consuming even a fast exit.
+        if registration.await.is_err() {
+            let _ = child.kill().await;
+            return;
+        }
         let mut last_session_id: Option<String> = None;
         let mut total_tokens: Option<u64> = None;
         let mut total_cost: Option<f64> = None;
@@ -126,99 +136,113 @@ pub(crate) fn spawn_structured_turn(
             });
         }
 
-        if let Some(out_stream) = stdout {
-            let mut reader = BufReader::new(out_stream).lines();
-            while let Ok(Some(line)) = reader.next_line().await {
-                let ev = parse_structured_event_line(&provider, &line);
-                match ev {
-                    StructuredStreamEvent::SessionStarted { ref session_id } => {
-                        last_session_id = Some(session_id.clone());
-                        state
-                            .hooks
-                            .session_by_id
-                            .lock()
-                            .insert(worker_id.clone(), session_id.clone());
-                        state.supervisor.lock().note_hook(
-                            &worker_id,
-                            "SessionStart",
-                            None,
-                            false,
-                            now_ms(),
-                        );
-                    }
-                    StructuredStreamEvent::TextDelta { ref text } => {
-                        if !final_text.is_empty() && !text.starts_with('\n') {
-                            final_text.push('\n');
+        let consume_output = async {
+            if let Some(out_stream) = stdout {
+                let mut reader = BufReader::new(out_stream).lines();
+                while let Ok(Some(line)) = reader.next_line().await {
+                    let ev = parse_structured_event_line(&provider, &line);
+                    match ev {
+                        StructuredStreamEvent::SessionStarted { ref session_id } => {
+                            last_session_id = Some(session_id.clone());
+                            state
+                                .hooks
+                                .session_by_id
+                                .lock()
+                                .insert(worker_id.clone(), session_id.clone());
+                            state.supervisor.lock().note_hook(
+                                &worker_id,
+                                "SessionStart",
+                                None,
+                                false,
+                                now_ms(),
+                            );
                         }
-                        final_text.push_str(text);
-                    }
-                    StructuredStreamEvent::ToolCall { ref tool, .. } => {
-                        state.supervisor.lock().note_hook(
-                            &worker_id,
-                            "PreToolUse",
-                            Some(tool),
-                            false,
-                            now_ms(),
-                        );
-                    }
-                    StructuredStreamEvent::ToolResult { ref tool, .. } => {
-                        state.supervisor.lock().note_hook(
-                            &worker_id,
-                            "PostToolUse",
-                            Some(tool),
-                            false,
-                            now_ms(),
-                        );
-                    }
-                    StructuredStreamEvent::TurnComplete {
-                        ref session_id,
-                        cost_usd,
-                        tokens,
-                    } => {
-                        if let Some(sid) = session_id {
-                            last_session_id = Some(sid.clone());
+                        StructuredStreamEvent::TextDelta { ref text } => {
+                            if !final_text.is_empty() && !text.starts_with('\n') {
+                                final_text.push('\n');
+                            }
+                            final_text.push_str(text);
                         }
-                        if tokens.is_some() {
-                            total_tokens = tokens;
+                        StructuredStreamEvent::ToolCall { ref tool, .. } => {
+                            state.supervisor.lock().note_hook(
+                                &worker_id,
+                                "PreToolUse",
+                                Some(tool),
+                                false,
+                                now_ms(),
+                            );
                         }
-                        if cost_usd.is_some() {
-                            total_cost = cost_usd;
+                        StructuredStreamEvent::ToolResult { ref tool, .. } => {
+                            state.supervisor.lock().note_hook(
+                                &worker_id,
+                                "PostToolUse",
+                                Some(tool),
+                                false,
+                                now_ms(),
+                            );
                         }
-                        state.supervisor.lock().note_hook(
-                            &worker_id,
-                            "Stop",
-                            None,
-                            false,
-                            now_ms(),
+                        StructuredStreamEvent::TurnComplete {
+                            ref session_id,
+                            cost_usd,
+                            tokens,
+                        } => {
+                            if let Some(sid) = session_id {
+                                last_session_id = Some(sid.clone());
+                            }
+                            if tokens.is_some() {
+                                total_tokens = tokens;
+                            }
+                            if cost_usd.is_some() {
+                                total_cost = cost_usd;
+                            }
+                            state.supervisor.lock().note_hook(
+                                &worker_id,
+                                "Stop",
+                                None,
+                                false,
+                                now_ms(),
+                            );
+                        }
+                        StructuredStreamEvent::QuotaError {
+                            ref message,
+                            ref reset_at,
+                        } => {
+                            quota_hit = Some(message.clone());
+                            state.note_provider_quota_pause(
+                                &worker_id,
+                                message,
+                                reset_at.as_deref(),
+                            );
+                        }
+                        StructuredStreamEvent::Unknown => {}
+                    }
+                    if !matches!(ev, StructuredStreamEvent::Unknown) {
+                        state.emit(
+                            "hive:structuredEvent",
+                            json!({
+                                "agentId": worker_id,
+                                "provider": provider,
+                                "event": ev,
+                            }),
                         );
                     }
-                    StructuredStreamEvent::QuotaError {
-                        ref message,
-                        ref reset_at,
-                    } => {
-                        quota_hit = Some(message.clone());
-                        state.note_provider_quota_pause(
-                            &worker_id,
-                            message,
-                            reset_at.as_deref(),
-                        );
-                    }
-                    StructuredStreamEvent::Unknown => {}
-                }
-                if !matches!(ev, StructuredStreamEvent::Unknown) {
-                    state.emit(
-                        "hive:structuredEvent",
-                        json!({
-                            "agentId": worker_id,
-                            "provider": provider,
-                            "event": ev,
-                        }),
-                    );
                 }
             }
-        }
 
-        let status = child.wait().await;
+        };
+        tokio::select! {
+            biased;
+            _ = &mut cancelled => { let _ = child.kill().await; return; }
+            _ = consume_output => {}
+        }
+        let status = tokio::select! {
+            biased;
+            _ = &mut cancelled => { let _ = child.kill().await; return; }
+            status = child.wait() => status,
+        };
+        if state.delivery.structured_stops.lock().remove(&worker_id).is_none() {
+            return;
+        }
         let code = status.as_ref().map_or(1, |s| s.code().unwrap_or(1));
         crate::worker_lifecycle::finish_structured_turn(
             &state,

@@ -654,7 +654,10 @@ fn hive_patch_task_sync(
         }
     }
 
-    let ok = state.hive.lock().patch_task(&id, patch)?;
+    let ok = state.hive.lock().patch_task_if_current(&id, existing.as_ref(), patch)?;
+    if !ok && existing.is_some() {
+        return Err(crate::error::ApiError::conflict("task_changed", "Task changed while editing. Refresh the card."));
+    }
 
     if ok {
         emit_tasks_changed(&state);
@@ -795,46 +798,50 @@ pub(crate) fn send_hive_message(
     state.sync_hive_home();
     let (saved, delivered) = state.hive.lock().save_message(message, from)?;
     if delivered {
-        state.emit("hive:message", saved.clone());
-        crate::hive_poller::escalate_human_ask_from_message(state, &saved);
-        let act = saved.get("act").and_then(|v| v.as_str()).unwrap_or("inform");
-        let subject = saved.get("subject").and_then(|v| v.as_str()).unwrap_or("");
-        let body = saved.get("body").and_then(|v| v.as_str()).unwrap_or("");
-        let to_str = saved.get("to").and_then(|v| v.as_str()).unwrap_or("");
-        let msg_id = saved.get("id").and_then(|v| v.as_str());
-        if to_str != "human"
-            && let Some(targets) = saved.get("targets").and_then(|v| v.as_array())
-        {
-            let text = format!("[HIVE {act} from {from}] {subject}\n{body}")
-                .trim()
-                .to_string();
-            for t in targets {
-                if let Some(tid) = t.as_str()
-                    && tid != "human"
-                {
-                    if from == "human" {
-                        crate::routes_hive_delivery::deliver_or_enqueue_human_message(
-                            state,
-                            tid,
-                            text.clone(),
-                            None,
-                            msg_id,
-                        );
-                    } else {
-                        crate::routes_hive_delivery::deliver_or_enqueue_message(
-                            state,
-                            tid,
-                            text.clone(),
-                            None,
-                            msg_id,
-                        );
-                    }
+        publish_saved_message(state, &saved, from);
+    }
+    Ok(saved)
+}
+
+pub(crate) fn publish_saved_message(state: &AppState, saved: &Value, from: &str) {
+    state.emit("hive:message", saved.clone());
+    crate::hive_poller::escalate_human_ask_from_message(state, saved);
+    let act = saved.get("act").and_then(|v| v.as_str()).unwrap_or("inform");
+    let subject = saved.get("subject").and_then(|v| v.as_str()).unwrap_or("");
+    let body = saved.get("body").and_then(|v| v.as_str()).unwrap_or("");
+    let to_str = saved.get("to").and_then(|v| v.as_str()).unwrap_or("");
+    let msg_id = saved.get("id").and_then(|v| v.as_str());
+    if to_str != "human"
+        && let Some(targets) = saved.get("targets").and_then(|v| v.as_array())
+    {
+        let text = format!("[HIVE {act} from {from}] {subject}\n{body}")
+            .trim()
+            .to_string();
+        for t in targets {
+            if let Some(tid) = t.as_str()
+                && tid != "human"
+            {
+                if from == "human" {
+                    crate::routes_hive_delivery::deliver_or_enqueue_human_message(
+                        state,
+                        tid,
+                        text.clone(),
+                        None,
+                        msg_id,
+                    );
+                } else {
+                    crate::routes_hive_delivery::deliver_or_enqueue_message(
+                        state,
+                        tid,
+                        text.clone(),
+                        None,
+                        msg_id,
+                    );
                 }
             }
         }
-        state.fleet_sync.notify_dirty(state, false);
     }
-    Ok(saved)
+    state.fleet_sync.notify_dirty(state, false);
 }
 
 async fn hive_messages(

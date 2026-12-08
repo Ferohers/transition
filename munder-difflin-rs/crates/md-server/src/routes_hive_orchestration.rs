@@ -2,7 +2,7 @@
 //! zero-token DAG auto-dispatch, deliverable verification gates, and the `md-hive` CLI.
 
 use crate::error::ApiError;
-use crate::routes_hive::{dispatch_mcp_ids, now_ms, preserved_unmerged_keys, send_hive_message};
+use crate::routes_hive::{dispatch_mcp_ids, now_ms, preserved_unmerged_keys};
 use crate::state::AppState;
 use axum::{
     Json, Router,
@@ -37,7 +37,8 @@ fn resolve_caller(state: &AppState, headers: &HeaderMap) -> Result<String, ApiEr
                 detail: None,
             });
     }
-    Ok("god".to_string())
+    Err(ApiError { status: StatusCode::UNAUTHORIZED, code: "missing_token",
+        message: "Use the office-issued broker token for this agent.".into(), detail: None })
 }
 
 fn is_routable_agent(id: &str) -> bool {
@@ -69,7 +70,7 @@ fn resolve_artifact_path(base_home: Option<&FsPath>, task_cwd: Option<&str>, raw
     base_home.map(|h| h.join(trimmed)).unwrap_or(p)
 }
 
-fn verify_artifacts(
+pub(crate) fn verify_artifacts(
     base_home: Option<&FsPath>,
     task_cwd: Option<&str>,
     artifacts: &[String],
@@ -124,6 +125,9 @@ async fn post_dispatch(
 }
 
 fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Json<Value>, ApiError> {
+    if req.force && caller != "god" {
+        return Err(ApiError::conflict("override_denied", "Ask God to resolve the dispatch conflict."));
+    }
     let to = req.to.trim().to_string();
     let title = req.title.trim().to_string();
     if title.is_empty() {
@@ -188,6 +192,9 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         ));
     }
 
+    if md_hive::dag::open_human_qa_count(&candidate) > 0 {
+        return Err(ApiError::conflict("human_qa_pending", "Resolve the open question before dispatching this card."));
+    }
     let mut deferred_reason: Option<String> = None;
     if !req.force {
         let unmerged = preserved_unmerged_keys(state);
@@ -214,47 +221,49 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         }
     }
 
-    if existing.is_some() {
+    if let Some(old) = &existing {
+        if old == &candidate {
+            if old["pendingHandoff"].is_string() { deliver_handoff(state, old)?; }
+            return Ok(Json(json!({"ok":true, "taskId":task_id, "task":old,
+                "deferred":deferred_reason.is_some(), "deferredReason":deferred_reason})));
+        }
+        if !req.force && (old["status"] == "doing" || !md_hive::dag::task_accepts_human_qa(old)) {
+            return Err(ApiError::conflict("task_already_assigned",
+                format!("Read task `{task_id}` before changing its current assignment.")));
+        }
+    }
+    if req.force && let Some(old) = &existing && old["status"] == "done" {
+        if old["pendingReport"].is_string() {
+            reconcile_handoffs(state, Some(&task_id))?;
+            return Err(ApiError::conflict("report_delivered", "Read the completed report before reopening this card."));
+        }
+        if old["integrationPending"] == true {
+            return Err(ApiError::conflict("integration_pending", "Integrate the previous assignee's work before reopening this card."));
+        }
+        for field in ["completedAt", "completedBy", "summary", "artifacts", "integration", "tempOwner"] {
+            if old.get(field).is_some() { candidate[field] = Value::Null; }
+        }
+    }
+    candidate["awaitingDependencies"] = json!(deferred_reason.is_some());
+    candidate["pendingHandoff"] = if deferred_reason.is_none() {
+        new_handoff()
+    } else {
+        Value::Null
+    };
+    let changed = if existing.is_some() {
         let mut patch = candidate.as_object().cloned().unwrap_or_default();
         patch.remove("humanQA");
-        state.hive.lock().patch_task(&task_id, &patch)?;
+        state.hive.lock().patch_task_if_current(&task_id, existing.as_ref(), &patch)?
     } else {
-        state.hive.lock().add_task(candidate.clone())?;
+        state.hive.lock().add_task(candidate.clone())?
+    };
+    if !changed {
+        return Err(ApiError::conflict("task_changed", "Task changed during dispatch. Read the current card."));
     }
     crate::routes_hive::emit_tasks_changed(state);
 
     if deferred_reason.is_none() {
-        let mut msg_body = if req.body.trim().is_empty() {
-            format!("Task `{task_id}` assigned to you: {title}")
-        } else {
-            req.body.trim().to_string()
-        };
-        if let Some(cwd) = candidate.get("cwd").and_then(Value::as_str) {
-            msg_body.push_str(&format!("\nWorkspace: `{cwd}`"));
-        }
-        if !req.expected_artifacts.is_empty() {
-            msg_body.push_str(&format!(
-                "\nExpected artifacts: {}",
-                req.expected_artifacts.join(", ")
-            ));
-        }
-        msg_body.push_str(&format!(
-            "\nWhen finished, run `md-hive complete --task {task_id} --summary \"...\"`."
-        ));
-        let routed = send_hive_message(
-            state,
-            json!({
-                "to": to,
-                "act": "request",
-                "work": task_id,
-                "subject": format!("[{task_id}] {title}"),
-                "body": msg_body,
-            }),
-            caller,
-        ).is_ok();
-        tracing::info!(event = "task_dispatch", %task_id, agent_id = %to, outcome = if routed { "routed" } else { "route_failed" }, "Office task dispatch");
-    } else if let Some(reason) = &deferred_reason {
-        tracing::info!(event = "task_dispatch", %task_id, agent_id = %to, outcome = "deferred", %reason, "Office task dispatch deferred");
+        deliver_handoff(state, &candidate)?;
     }
 
     state.fleet_sync.notify_dirty(state, true);
@@ -347,6 +356,9 @@ fn ask_sync(state: &AppState, caller: &str, req: AskReq) -> Result<Json<Value>, 
                 message: format!("Task `{task_id}` not found."),
                 detail: None,
             })?;
+        if caller != "god" && existing["assignee"].as_str() != Some(caller) {
+            return Err(ApiError::conflict("assignment_changed", "Only the current assignee or God can block this card."));
+        }
         if !md_hive::dag::task_accepts_human_qa(existing) {
             return Err(ApiError::conflict(
                 "task_closed",
@@ -432,6 +444,24 @@ fn complete_sync(state: &AppState, caller: &str, req: CompleteReq) -> Result<Jso
         });
     };
 
+    if caller != "god" && existing["assignee"].as_str() != Some(caller) {
+        return Err(ApiError::conflict("assignment_changed", "Only the current assignee or God can complete this card."));
+    }
+    if existing["status"] == "done" {
+        if existing["pendingReport"].is_string() { reconcile_handoffs(state, Some(&task_id))?; }
+        return Ok(Json(json!({"ok":true, "taskId":task_id, "alreadyDone":true,
+            "verifiedArtifacts":existing.get("artifacts").cloned().unwrap_or_else(|| json!([])), "autoDispatched":[]})));
+    }
+    if existing["status"] != "doing" || md_hive::dag::open_human_qa_count(&existing) > 0 {
+        return Err(ApiError::conflict("task_inactive", "Resolve outstanding questions and dispatch the card before completing it."));
+    }
+    if let Some(temp) = existing["tempOwner"].as_str()
+        && existing["assignee"].as_str() == Some(temp)
+    {
+        return Err(ApiError::conflict("temp_report_required", format!(
+            "Temp {temp} must send its done report through its outbox so the server can settle the worktree before releasing dependent cards."
+        )));
+    }
     let mut all_artifacts = md_hive::dag::extract_string_list(&existing, &["expectedArtifacts"]);
     for art in &req.artifacts {
         let trimmed = art.trim();
@@ -440,6 +470,9 @@ fn complete_sync(state: &AppState, caller: &str, req: CompleteReq) -> Result<Jso
         }
     }
 
+    if req.skip_verify && caller != "god" {
+        return Err(ApiError::conflict("override_denied", "Only God may override artifact verification."));
+    }
     if !req.skip_verify && !all_artifacts.is_empty() {
         let home = state.harness_home();
         let cwd = existing.get("cwd").and_then(Value::as_str);
@@ -466,100 +499,14 @@ fn complete_sync(state: &AppState, caller: &str, req: CompleteReq) -> Result<Jso
     if !all_artifacts.is_empty() {
         patch.insert("artifacts".to_string(), json!(all_artifacts));
     }
-    state.hive.lock().patch_task(&task_id, &patch)?;
-
-    // Zero-token DAG auto-dispatch: wake any downstream `todo` tasks whose dependencies
-    // are now satisfied and pass preflight.
-    let updated_tasks = state
-        .hive
-        .lock()
-        .tasks()
-        .get("tasks")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let unmerged = preserved_unmerged_keys(state);
-    let mut auto_dispatched = Vec::new();
-    for downstream in &updated_tasks {
-        if downstream.get("status").and_then(Value::as_str) != Some("todo") {
-            continue;
-        }
-        let deps = md_hive::dag::extract_string_list(downstream, &["dependsOn", "blockedBy"]);
-        if !deps.iter().any(|d| d == &task_id) {
-            continue;
-        }
-        let Some(down_id) = downstream.get("id").and_then(Value::as_str) else {
-            continue;
-        };
-        let Some(assignee) = downstream
-            .get("assignee")
-            .and_then(Value::as_str)
-            .filter(|a| is_routable_agent(a))
-        else {
-            continue;
-        };
-        let avail_mcp = dispatch_mcp_ids(state, assignee, &[]);
-        if md_hive::dag::evaluate_dispatch_preflight(
-            downstream,
-            Some(downstream),
-            &updated_tasks,
-            &unmerged,
-            &avail_mcp,
-            None,
-        ) == md_hive::dag::DispatchPreflight::Ready
-        {
-            let mut down_patch = Map::new();
-            down_patch.insert("status".to_string(), Value::String("doing".to_string()));
-            if state.hive.lock().patch_task(down_id, &down_patch).unwrap_or(false) {
-                let down_title = downstream
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .unwrap_or(down_id);
-                let _ = send_hive_message(
-                    state,
-                    json!({
-                        "to": assignee,
-                        "act": "request",
-                        "work": down_id,
-                        "subject": format!("[auto-dispatched {down_id}] {down_title}"),
-                        "body": format!(
-                            "Upstream task `{task_id}` is now done. All dependencies for `{down_id}` ({down_title}) are satisfied — you can start immediately."
-                        ),
-                    }),
-                    "office",
-                );
-                auto_dispatched.push(down_id.to_string());
-            }
-        }
-    }
-
     if caller != "god" {
-        let mut body = if summary.is_empty() {
-            format!("Task `{task_id}` completed.")
-        } else {
-            summary
-        };
-        if !all_artifacts.is_empty() {
-            body.push_str(&format!("\nVerified artifacts: {}", all_artifacts.join(", ")));
-        }
-        if !auto_dispatched.is_empty() {
-            body.push_str(&format!(
-                "\nAuto-dispatched downstream tasks: {}",
-                auto_dispatched.join(", ")
-            ));
-        }
-        let _ = send_hive_message(
-            state,
-            json!({
-                "to": "god",
-                "act": "done",
-                "work": task_id,
-                "subject": format!("[done] {task_id}"),
-                "body": body,
-            }),
-            caller,
-        );
+        patch.insert("pendingReport".into(), new_handoff());
     }
+    if !state.hive.lock().patch_task_if_current(&task_id, Some(&existing), &patch)? {
+        return Err(ApiError::conflict("task_changed", "Task changed during completion. Read the current card."));
+    }
+
+    let auto_dispatched = reconcile_handoffs(state, Some(&task_id))?;
 
     crate::routes_hive::emit_tasks_changed(state);
     tracing::info!(event = "task_completed", %task_id, agent_id = caller, "Office task completed");
@@ -587,15 +534,10 @@ async fn post_inbox_drain(
     Json(req): Json<DrainInboxReq>,
 ) -> Result<Json<Value>, ApiError> {
     let caller = resolve_caller(&state, &headers)?;
-    let target = if extract_bearer(&headers).is_some() {
-        caller
+    let target = if caller == "god" {
+        req.agent_id.filter(|id| is_safe_id(id)).unwrap_or(caller)
     } else {
-        req.agent_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("god")
-            .to_string()
+        caller
     };
     tokio::task::spawn_blocking(move || {
         state.sync_hive_home();
@@ -612,8 +554,148 @@ async fn post_inbox_drain(
     .map_err(|e| ApiError::internal("join_error", e.to_string()))?
 }
 
+fn new_handoff() -> Value {
+    json!(format!("assignment-{}", uuid::Uuid::new_v4().simple()))
+}
+
+// The card owns the delivery receipt. If the office stops between the ledger
+// write and inbox delivery, the poller retries the same message ID.
+fn deliver_handoff(state: &AppState, card: &Value) -> Result<(), ApiError> {
+    let (Some(id), Some(receipt), Some(to)) = (
+        card["id"].as_str(), card["pendingHandoff"].as_str(), card["assignee"].as_str()
+    ) else { return Ok(()); };
+    let title = card["title"].as_str().unwrap_or(id);
+    let deps = md_hive::dag::extract_string_list(card, &["dependsOn","blockedBy"]);
+    let artifacts = md_hive::dag::extract_string_list(card, &["expectedArtifacts"]);
+    let mut body = card["description"].as_str().unwrap_or(title).to_owned();
+    if let Some(cwd) = card["cwd"].as_str() { body.push_str(&format!("\nWorkspace: {cwd}")); }
+    if !deps.is_empty() { body.push_str(&format!("\nRead completed reports on cards: {}", deps.join(", "))); }
+    if !artifacts.is_empty() { body.push_str(&format!("\nExpected artifacts: {}", artifacts.join(", "))); }
+    body.push_str(&format!("\nWhen finished, run `md-hive complete --task {id} --summary \"...\"`."));
+    publish_card_receipt(state, card, "pendingHandoff", "office",
+        json!({"id":receipt,"to":to,"act":"request","work":id,"subject":format!("[{id}] {title}"),"body":body}))
+}
+
+fn publish_card_receipt(state: &AppState, card: &Value, field: &str, from: &str, message: Value) -> Result<(), ApiError> {
+    let Some(id) = card["id"].as_str() else { return Ok(()); };
+    let (saved, delivered) = {
+        let mut hive = state.hive.lock();
+        if !hive.tasks()["tasks"].as_array().is_some_and(|tasks| tasks.contains(card)) {
+            return Ok(());
+        }
+        let delivery = hive.save_message(message, from)?;
+        hive.patch_task(id, &Map::from_iter([(field.into(), Value::Null)]))?;
+        delivery
+    };
+    if delivered { crate::routes_hive::publish_saved_message(state, &saved, from); }
+    Ok(())
+}
+
+pub(crate) fn reconcile_handoffs(state: &AppState, completed: Option<&str>) -> Result<Vec<String>, ApiError> {
+    let ledger = state.hive.lock().tasks();
+    let Some(tasks) = ledger["tasks"].as_array() else { return Ok(Vec::new()); };
+    let mut dispatched = Vec::new();
+    for task in tasks {
+        if task["status"] == "done" && let (Some(receipt), Some(id), Some(author)) =
+            (task["pendingReport"].as_str(), task["id"].as_str(), task["completedBy"].as_str()) {
+            let summary = task["summary"].as_str().unwrap_or("Task complete.");
+            let artifacts = md_hive::dag::extract_string_list(task, &["artifacts"]);
+            let mut body = summary.to_owned();
+            if !artifacts.is_empty() { body.push_str(&format!("\nArtifacts: {}", artifacts.join(", "))); }
+            publish_card_receipt(state, task, "pendingReport", author, json!({"id":receipt,
+                "to":"god","act":"done","work":id,"subject":format!("[done] {id}"),"body":body}))?;
+        }
+        if task["integrationPending"] == true && completed.is_none() {
+            let proof = &task["integration"];
+            if let (Some(id), Some(repo), Some(base), Some(commit)) = (
+                task["id"].as_str(), proof["repo"].as_str(), proof["base"].as_str(), proof["commit"].as_str()
+            ) && md_git::contains_commit_sync(FsPath::new(repo), base, commit) {
+                state.hive.lock().patch_task_if_current(id, Some(task),
+                    &Map::from_iter([("integrationPending".into(), false.into())]))?;
+            }
+        }
+        if task["status"] == "doing" && task["pendingHandoff"].is_string() {
+            deliver_handoff(state, task)?;
+            continue;
+        }
+        let deps = md_hive::dag::extract_string_list(task, &["dependsOn","blockedBy"]);
+        let needs_check = completed.map_or(task["awaitingDependencies"] == true, |id| deps.iter().any(|dep| dep == id));
+        if task["status"] != "todo" || deps.is_empty() || !needs_check { continue; }
+        let (Some(id), Some(to)) = (task["id"].as_str(), task["assignee"].as_str().filter(|a| is_routable_agent(a))) else { continue; };
+        let mcps = dispatch_mcp_ids(state, to, &[]);
+        let unmerged = preserved_unmerged_keys(state);
+        let mut claimed = task.clone();
+        claimed["status"] = json!("doing");
+        claimed["awaitingDependencies"] = json!(false);
+        claimed["pendingHandoff"] = new_handoff();
+        {
+            let mut hive = state.hive.lock();
+            let current = hive.tasks();
+            let Some(rows) = current["tasks"].as_array() else { continue; };
+            if md_hive::dag::evaluate_dispatch_preflight(task, Some(task), rows, &unmerged, &mcps, None)
+                != md_hive::dag::DispatchPreflight::Ready { continue; }
+            if !hive.patch_task_if_current(id, Some(task), claimed.as_object().ok_or_else(|| ApiError::bad_request("invalid_card", "Invalid task card"))?)? {
+                continue;
+            }
+        }
+        deliver_handoff(state, &claimed)?;
+        dispatched.push(id.to_string());
+    }
+    if !dispatched.is_empty() { crate::routes_hive::emit_tasks_changed(state); }
+    Ok(dispatched)
+}
+
+/// A compact observation for the operator and smaller models. Process state is
+/// sampled for this request, independently of the debounced telemetry export.
+async fn floor_status(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    tokio::task::spawn_blocking(move || {
+        state.sync_hive_home();
+        let (registry, ledger) = {
+            let mut hive = state.hive.lock();
+            (hive.registry(), hive.tasks())
+        };
+        let starting = state.launching_agents.lock().clone();
+        let workers = state.workers.lock().clone();
+        let terminals = state.pty.list();
+        let mut agents = Vec::new();
+        for (id, row) in registry["agents"].as_object().into_iter().flatten() {
+            if row["archived"] == true { continue; }
+            let worker = workers.iter().find(|w| &w.worker_id == id);
+            let running = worker.is_some() || terminals.iter().any(|p| p.id == format!("pty-{id}"));
+            let status = if starting.contains(id) { "starting" } else if running {
+                row["status"].as_str().filter(|s| !matches!(*s, "stopped" | "sleeping")).unwrap_or("running")
+            } else if row["sleeping"] == true { "sleeping" } else { "stopped" };
+            agents.push(json!({"id":id, "status":status, "running":running,
+                "provider":row["provider"], "model":row["model"]}));
+        }
+        let tasks: Vec<_> = ledger["tasks"].as_array().into_iter().flatten()
+            .filter(|t| md_hive::dag::task_accepts_human_qa(t))
+            .map(|t| json!({"id":t["id"], "title":t["title"], "assignee":t["assignee"],
+                "status":t["status"], "openQuestions":md_hive::dag::open_human_qa_count(t),
+                "integrationPending":t["integrationPending"] == true, "dependsOn":md_hive::dag::extract_string_list(t, &["dependsOn","blockedBy"])})).collect();
+        let mut queued = Vec::new();
+        if let Some(home) = state.harness_home() {
+            let hive = home.join("hive");
+            let mut sources = vec![(String::from("god"), hive.join("spawn-requests"))];
+            for agent in std::fs::read_dir(hive.join("agents")).into_iter().flatten().flatten() {
+                sources.push((agent.file_name().to_string_lossy().into_owned(), agent.path().join("spawn-requests")));
+            }
+            for (owner, dir) in sources {
+                for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                    let path = entry.path();
+                    if path.extension().is_some_and(|ext| ext == "json") && path.is_file() {
+                        queued.push(json!({"requester":owner, "file":entry.file_name().to_string_lossy()}));
+                    }
+                }
+            }
+        }
+        Json(json!({"observedAt":now_ms(), "agents":agents, "starting":starting, "tasks":tasks, "queuedSpawns":queued}))
+    }).await.map_err(|e| ApiError::internal("join_error", e.to_string()))
+}
+
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
+        .route("/api/v1/hive/status", axum::routing::get(floor_status))
         .route("/api/v1/hive/dispatch", post(post_dispatch))
         .route("/api/v1/hive/ask", post(post_ask))
         .route("/api/v1/hive/complete", post(post_complete))
@@ -685,6 +767,7 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
     };
 
     let response = match sub {
+        "status" => send_json(reqwest::Method::GET, format!("{base}/api/v1/hive/status"), None).send().await?,
         "dispatch" => {
             let payload = json!({
                 "taskId": flag_one(rest, "--task"),
@@ -744,7 +827,7 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
         }
         _ => {
             println!(
-                "Usage: md-hive <dispatch|ask|complete|inbox> [options]\n\
+                "Usage: md-hive <status|dispatch|ask|complete|inbox> [options]\n\
                  - dispatch --to <agent> --title <text> [--task <id>] [--cwd <dir>] [--depends-on <id>] [--requires-mcp <id>] [--artifact <path>] [--body <text>]\n\
                  - ask      --task <id> --question <text> [--option \"Label:detail\"]\n\
                  - complete --task <id> --summary <text> [--artifact <path>]\n\
@@ -769,6 +852,63 @@ mod tests {
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn live_status_observes_launch_reservations_queue_and_task_updates() {
+        let (dir, home, state) = crate::routes_hive::tests::hive_test_state("floor-observation");
+        state.hive.lock().add_task(json!({"id":"A", "status":"todo"})).unwrap();
+        let queue = home.join("hive/spawn-requests");
+        std::fs::create_dir_all(&queue).unwrap();
+        std::fs::write(queue.join("review.json"), "{}").unwrap();
+        let reservation = state.reserve_launch("qa").unwrap();
+        assert!(state.reserve_launch("qa").is_none());
+        let floor = floor_status(State(state.clone())).await.unwrap().0;
+        assert_eq!(floor["starting"], json!(["qa"]));
+        assert_eq!(floor["queuedSpawns"][0]["file"], "review.json");
+        assert_eq!(floor["tasks"][0]["status"], "todo");
+        drop(reservation);
+        state.hive.lock().patch_task("A", &Map::from_iter([("status".into(), "done".into())])).unwrap();
+        let next = floor_status(State(state)).await.unwrap().0;
+        assert_eq!(next["starting"], json!([]));
+        assert_eq!(next["tasks"], json!([]));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn retry_and_restart_keep_one_handoff_and_reject_late_reports() {
+        let (dir, _, state) = crate::routes_hive::tests::hive_test_state("handoff-retry");
+        let request = |to: &str| serde_json::from_value(json!({"taskId":"review","to":to,"title":"Review"})).unwrap();
+        assert!(resolve_caller(&state, &HeaderMap::new()).is_err());
+        assert!(dispatch_sync(&state, "god", request("qa")).is_ok());
+        assert!(dispatch_sync(&state, "god", request("qa")).is_ok());
+        assert!(dispatch_sync(&state, "god", request("editor")).is_err());
+        let message = state.hive.lock().inbox("qa")[0].clone();
+        assert_eq!(state.hive.lock().inbox("qa").len(), 1);
+        // The on-disk receipt survived but the process stopped before clearing it.
+        state.hive.lock().patch_task("review", &Map::from_iter([
+            ("pendingHandoff".into(), message["id"].clone())
+        ])).unwrap();
+        reconcile_handoffs(&state, None).unwrap();
+        assert_eq!(state.hive.lock().inbox("qa").len(), 1);
+        let mut reassigned = request("editor");
+        reassigned.force = true;
+        assert!(dispatch_sync(&state, "god", reassigned).is_ok());
+        let report = || serde_json::from_value(json!({"taskId":"review","summary":"Finished"})).unwrap();
+        assert!(complete_sync(&state, "qa", report()).is_err());
+        state.hive.lock().patch_task("review", &Map::from_iter([("tempOwner".into(), "editor".into())])).unwrap();
+        assert_eq!(complete_sync(&state, "editor", report()).unwrap_err().code, "temp_report_required");
+        state.hive.lock().patch_task("review", &Map::from_iter([("tempOwner".into(), Value::Null)])).unwrap();
+        assert!(complete_sync(&state, "editor", report()).is_ok());
+        assert_eq!(complete_sync(&state, "editor", report()).unwrap().0["alreadyDone"], true);
+        assert_eq!(state.hive.lock().inbox("god").iter().filter(|m| m["act"] == "done").count(), 1);
+        let mut reopened = request("qa");
+        reopened.force = true;
+        let reopened = dispatch_sync(&state, "god", reopened).unwrap().0;
+        assert_eq!(reopened["task"]["status"], "doing");
+        assert!(reopened["task"]["completedBy"].is_null());
+        assert!(reopened["task"]["summary"].is_null());
+        std::fs::remove_dir_all(dir).ok();
+    }
 
     #[tokio::test]
     async fn atomic_dispatch_verify_complete_and_zero_token_dag_auto_dispatch_work() {

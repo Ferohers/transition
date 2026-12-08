@@ -72,8 +72,8 @@ pub(crate) fn is_mcp_tool(tool: &str) -> bool {
 
 fn tool_group(tool: &str) -> Option<&'static str> {
     match tool {
-        "bash" | "shell" => Some("shell"),
-        "edit" | "write" | "multiedit" | "patch" | "apply_patch" => Some("file-edits"),
+        "bash" | "shell" | "run_command" => Some("shell"),
+        "edit" | "write" | "write_file" | "edit_file" | "multiedit" | "patch" | "apply_patch" => Some("file-edits"),
         _ => None,
     }
 }
@@ -305,6 +305,31 @@ impl ControlRegistry {
         self.map.get(id).is_some_and(|c| c.auto_delivery_paused)
     }
 
+    /// Catch common accidental recursive deletions at the tool boundary.
+    /// This is an accident guard, not an OS sandbox for arbitrary programs.
+    pub fn invocation_decision(&self, id: &str, tool: &str, input: Option<&serde_json::Value>) -> ToolDecision {
+        let decision = self.tool_decision(id, tool);
+        if decision.deny || tool_group(&tool.to_ascii_lowercase()) != Some("shell") {
+            return decision;
+        }
+        let command = input.and_then(|args| args.get("command").or_else(|| args.get("CommandLine")))
+            .and_then(serde_json::Value::as_str).unwrap_or("");
+        for segment in command.split([';', '|', '&', '\n']) {
+            let mut words = segment.split_whitespace();
+            let Some(program) = words.next() else { continue; };
+            if std::path::Path::new(program).file_name().is_some_and(|name| name == "rm")
+                && words.take_while(|word| *word != "--").any(|word| word == "--recursive" ||
+                    (word.starts_with('-') && !word.starts_with("--") && word.contains(['r','R'])))
+            {
+                return ToolDecision {
+                    deny: true,
+                    reason: Some("Recursive deletion is blocked. For project cleanup, use Project Management as described in COMMANDS.md. For individual files, inspect and remove only the intended file.".into()),
+                };
+            }
+        }
+        decision
+    }
+
     pub fn tool_decision(&self, id: &str, tool: &str) -> ToolDecision {
         if id == "god" && is_mcp_tool(tool) {
             return ToolDecision {
@@ -397,6 +422,19 @@ impl ControlRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_office_shell_tools_guard_recursive_removal_and_allow_targeted_work() {
+        let registry = ControlRegistry::new();
+        for (tool, key) in [("shell","command"),("run_command","CommandLine")] {
+            let decide = |command| registry.invocation_decision("writer", tool,
+                Some(&serde_json::json!({(key):command}))).deny;
+            assert!(decide("cd build && /bin/rm -rf output"));
+            assert!(decide("rm --recursive output"));
+            assert!(!decide("rm -- obsolete.txt"));
+            assert!(!decide("cargo build"));
+        }
+    }
 
     #[test]
     fn expiration_cannot_release_a_previously_approved_call() {

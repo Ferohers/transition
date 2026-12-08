@@ -168,7 +168,10 @@ async function loopbackJsonFetch(targetUrl, { method = "GET", headers = {}, body
 async function postHook(payload, decisionRequired = false) {
   const url = process.env.MD_HOOK_URL;
   const tok = process.env.MD_HOOK_TOKEN;
-  if (!url || !tok) return;
+  if (!url || !tok) {
+    if (decisionRequired) throw new Error("Office tool controls are disconnected.");
+    return;
+  }
   payload.agent_id = payload.agent_id || process.env.AGENT_ID || undefined;
   try {
     const target = new URL(url);
@@ -558,7 +561,7 @@ export const HiveBridge = async (ctx) => {
     const sid = sidOf(input);
     if (isIgnoredSession(sid, input?.agent) || !ownsSession(sid, ctxMatchesHome)) return;
     const callId = input?.callID || input?.id || input?.tool_use_id;
-    if (callId) {
+    if (callId && eventName !== "PreToolUse") {
       const dedupeKey = `${eventName}:${callId}`;
       const nowMs = Date.now();
       const prevMs = seenToolEvents.get(dedupeKey);
@@ -684,7 +687,7 @@ export default {
         json!([
             agent_dir.join("identity.md").to_string_lossy().into_owned(),
             hive_root.join("PROTOCOL.md").to_string_lossy().into_owned(),
-            hive_root.join("COMMANDS.md").to_string_lossy().into_owned(),
+
         ]),
     );
     let ext_perm = opencode_external_directory_permission(

@@ -57,6 +57,10 @@ struct SubmissionMetadata<'a> {
     source: &'a str,
 }
 
+pub fn queue_message_id(queue_id: &str) -> String {
+    format!("msg_{:x}", Sha256::digest(queue_id.as_bytes()))
+}
+
 impl SessionInbox {
     pub fn new(endpoint: &str, password: String, session_id: String) -> Result<Self, InboxError> {
         let endpoint = Url::parse(endpoint).map_err(|_| InboxError::Endpoint)?;
@@ -120,7 +124,7 @@ impl SessionInbox {
         synthetic: bool,
     ) -> Result<(), InboxError> {
         let method = if synthetic { "synthetic" } else { "prompt" };
-        let id = format!("msg_{:x}", Sha256::digest(queue_id.as_bytes()));
+        let id = queue_message_id(queue_id);
         let response = self
             .request(
                 Method::POST,

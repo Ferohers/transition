@@ -51,20 +51,6 @@ fn default_secret_kind() -> String {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct GrantCapReq {
-    worker_id: String,
-    #[serde(default)]
-    allowed_ids: Vec<String>,
-    #[serde(default = "default_true")]
-    allow_secrets_read: bool,
-}
-
-fn default_true() -> bool {
-    true
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct BrokerSecretReadReq {
     #[serde(alias = "name")]
     key_ref: String,
@@ -299,18 +285,6 @@ async fn broker_integrations_test(
         json!({ "ok": res.get("ok").and_then(|v| v.as_bool()).unwrap_or(false) }),
     );
     Json(res)
-}
-
-async fn broker_grant_cap(
-    State(state): State<AppState>,
-    Json(req): Json<GrantCapReq>,
-) -> Json<Value> {
-    let tok = state.broker.lock().grant_capability(
-        &req.worker_id,
-        req.allowed_ids,
-        req.allow_secrets_read,
-    );
-    Json(json!({ "ok": true, "token": tok }))
 }
 
 async fn broker_secrets_list(
@@ -917,7 +891,6 @@ pub fn integrations_router() -> Router<AppState> {
         .route("/api/v1/integrations/test", post(broker_integrations_test))
         .route("/api/v1/integrations/activity", get(integrations_activity))
         .route("/api/v1/integrations/{id}", delete(broker_integrations_remove))
-        .route("/api/v1/broker/capabilities", post(broker_grant_cap))
         .route("/broker/i", get(broker_list_ids))
         .route("/broker/integrations", get(broker_list_integrations))
         .route("/broker/i/{id}", any(broker_call_root))

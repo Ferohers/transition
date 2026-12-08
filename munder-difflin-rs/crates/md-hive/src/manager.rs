@@ -449,6 +449,11 @@ impl HiveManager {
     }
 
     pub fn patch_task(&mut self, id: &str, patch: &Map<String, Value>) -> Result<bool, CoreError> {
+        self.patch_task_if_current(id, None, patch)
+    }
+
+    /// Compare the card read during preflight with the card being updated.
+    pub fn patch_task_if_current(&mut self, id: &str, expected: Option<&Value>, patch: &Map<String, Value>) -> Result<bool, CoreError> {
         let root = self.ensure_hive()?;
         let path = root.join("tasks.json");
         let mut ledger = self.read_tasks_for_write(&path)?;
@@ -456,6 +461,7 @@ impl HiveManager {
         let Some(card) = list
             .iter_mut()
             .find(|c| c.get("id").and_then(|v| v.as_str()) == Some(id))
+            .filter(|card| expected.is_none_or(|old| *card == old))
             .and_then(|v| v.as_object_mut())
         else {
             return Ok(false);

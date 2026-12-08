@@ -13224,8 +13224,6 @@ const decideContextTrigger = createContextTriggerDecider({
 });
 const {
   contextTriggerUnread,
-  windowCloudOffice,
-  assertRestartOnThisComputer,
   getContextTrigger,
   setContextTrigger,
   listWebhooks,
@@ -14264,31 +14262,28 @@ ${msg.context}` : text2;
   }, [config2?.onboardingComplete]);
   reactExports.useEffect(() => {
     if (!config2?.onboardingComplete) return;
-    const queueContext = (action, rule, only2, asked2 = false) => {
-      return windowCloudOffice().then((office2) => {
-        const { agents, messageQueues, enqueueMessage } = useStore.getState();
-        const now2 = Date.now();
-        const sends = decideContextTrigger({
-          action,
-          rule,
-          agents,
-          only: only2,
-          asked: asked2,
-          quietMs: (ptyId) => ptyQuietMs(ptyId, now2),
-          quiesceMs: QUIESCE_IDLE_MS,
-          questionOpen: (id) => openQuestions.isOpen(id),
-          queued: (id) => (messageQueues[id] ?? []).map((m) => m.text),
-          lastCompactUsed: lastCompactUsed.current,
-          // No compact while the clear on a switch of work is queued for it.
-          holdCompact: switchClearPending,
-          // Nor while the last one typed has not ended (M30-460).
-          compactPending: (id) => compactAwaited(compactTypedAt.current[id], now2),
-          windowOnCloudOffice: office2 !== null
-        });
-        for (const s of sends) {
-          enqueueMessage(s.agentId, s.command, s.compactUsed === void 0 ? void 0 : { compactUsed: s.compactUsed, ...s.front ? { front: true } : {} });
-        }
+    const queueContext = async (action, rule, only2, asked2 = false) => {
+      const { agents, messageQueues, enqueueMessage } = useStore.getState();
+      const now2 = Date.now();
+      const sends = decideContextTrigger({
+        action,
+        rule,
+        agents,
+        only: only2,
+        asked: asked2,
+        quietMs: (ptyId) => ptyQuietMs(ptyId, now2),
+        quiesceMs: QUIESCE_IDLE_MS,
+        questionOpen: (id) => openQuestions.isOpen(id),
+        queued: (id) => (messageQueues[id] ?? []).map((m) => m.text),
+        lastCompactUsed: lastCompactUsed.current,
+        // No compact while the clear on a switch of work is queued for it.
+        holdCompact: switchClearPending,
+        // Nor while the last one typed has not ended (M30-460).
+        compactPending: (id) => compactAwaited(compactTypedAt.current[id], now2),
       });
+      for (const s of sends) {
+        enqueueMessage(s.agentId, s.command, s.compactUsed === void 0 ? void 0 : { compactUsed: s.compactUsed, ...s.front ? { front: true } : {} });
+      }
     };
     const fire = (action, rule) => {
       void queueContext(action, rule);
@@ -14338,7 +14333,6 @@ ${msg.context}` : text2;
       const a = useStore.getState().agents.find((x) => x.ptyId === deadId);
       if (!a) return;
       try {
-        await assertRestartOnThisComputer();
         const cfg = await window.cth.getConfig();
         let cwd = a.cwd;
         if (a.worktreePath && await window.cth.gitIsRepo(a.worktreePath)) cwd = a.worktreePath;
@@ -22162,56 +22156,9 @@ function useOfficeName(officeId) {
   const key = officeNameKey(offices.find((o) => o.officeId === officeId)?.input.kind);
   return key ? t2(key) : "";
 }
-function useWindowOfficeKind() {
-  const office2 = useWindowCloudOffice();
-  const [kind, setKind] = reactExports.useState(null);
-  reactExports.useEffect(() => {
-    if (!office2) return;
-    let alive = true;
-    const b = window.cth;
-    void (b?.cloudList?.() ?? Promise.resolve([])).then((list2) => {
-      if (alive) setKind(list2.find((o) => o.officeId === office2)?.kind ?? null);
-    }).catch(() => {
-      if (alive) setKind(null);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [office2]);
-  return { office: office2, kind };
-}
 function useWindowOffice() {
   const { t: t2 } = useTranslation();
-  const { office: office2, kind } = useWindowOfficeKind();
-  const mainName = t2("pro.office.main");
-  if (office2 === void 0) return { known: false, inOffice: false, name: "", mainName };
-  if (office2 === null) return { known: true, inOffice: false, name: "", mainName };
-  if (kind === null) return { known: false, inOffice: true, name: "", mainName };
-  const key = officeNameKey(kind);
-  if (!key) return { known: false, inOffice: true, name: "", mainName };
-  return { known: true, inOffice: true, name: t2(key), mainName };
-}
-function useWindowCloudOffice() {
-  const [office2, setOffice] = reactExports.useState(void 0);
-  reactExports.useEffect(() => {
-    let alive = true;
-    void windowCloudOffice().then((o) => {
-      if (alive) setOffice(o);
-    });
-    const late = setTimeout(() => {
-      if (!alive) return;
-      setOffice((now2) => {
-        if (now2 !== void 0) return now2;
-        console.warn("[triggers] the office of this window was not answered in time; read as this computer's");
-        return null;
-      });
-    }, 4e3);
-    return () => {
-      alive = false;
-      clearTimeout(late);
-    };
-  }, []);
-  return office2;
+  return { known: true, inOffice: false, name: "", mainName: t2("pro.office.main") };
 }
 function split(text2) {
   const m = /^(.*?[.。])\s*([\s\S]*)$/.exec(text2);
@@ -22280,7 +22227,7 @@ function ContextSection({ onSummary }) {
   const [unread, setUnread] = reactExports.useState(false);
   const timer2 = reactExports.useRef(null);
   const alive = reactExports.useRef(true);
-  const office2 = useWindowCloudOffice();
+  const office2 = null;
   const cloud = !!office2;
   const read2 = () => {
     setCfg(null);
@@ -51200,7 +51147,6 @@ function FloorTab({ seed: seed2 }) {
     setRestarting(a.id);
     setRestartErrors((errors) => ({ ...errors, [a.id]: "" }));
     try {
-      await assertRestartOnThisComputer();
       const cfg = await window.cth.getConfig();
       const previousProvider = inferAgentProvider(a.command, a.provider);
       const provider = opts.provider ?? previousProvider;
@@ -51631,12 +51577,6 @@ URL: ${issue2.url}`);
                   const currentProvider = inferAgentProvider(a.command, a.provider);
                   if (engineProvider !== currentProvider) {
                     if (!window.confirm(t2("commandCenter.confirmRestartEngine", { name: a.name }))) return;
-                  }
-                  try {
-                    await assertRestartOnThisComputer();
-                  } catch (error) {
-                    setRestartErrors((errors) => ({ ...errors, [a.id]: error instanceof Error ? error.message : String(error) }));
-                    return;
                   }
                   await window.cth.updateConfig({ godProvider: engineProvider, godModel: engineModel ?? null, godCommand: null });
                   await restartWithModel(a, engineModel, { provider: engineProvider, resume: false });
@@ -87493,10 +87433,6 @@ function writeLimitsPrefs(p) {
   } catch {
   }
 }
-function startReads(was, needCloud, cloudId) {
-  const start2 = { own: !was.own, cloud: needCloud && cloudId !== null && was.cloud !== cloudId };
-  return { start: start2, started: { own: true, cloud: start2.cloud ? cloudId : was.cloud } };
-}
 function allowanceOf(a, now2) {
   if (!a || !Number.isFinite(a.tokens) || a.tokens <= 0 || !Number.isFinite(a.used)) return null;
   const resetsAt = Date.parse(a.resetsAt);
@@ -99476,7 +99412,7 @@ function AutomationsScreen() {
   const agents = useStore((s) => s.agents);
   const nameFor = useNameFor();
   const { ctx: savedCtx, save: saveCtx, unread: ctxUnread, read: readCtx } = useContextRules();
-  const windowOffice = useWindowCloudOffice();
+  const windowOffice = null;
   const cloudWindow = !!windowOffice;
   const { name: windowName, mainName } = useWindowOffice();
   const webhookComing = cloudWindow ? t2("pro.autos.office.webhookComing", { mainOffice: mainName }) : null;
@@ -100251,18 +100187,6 @@ function askWindowOffice(id) {
     },
     () => ({ switched: false })
   );
-}
-function OfficeGoneGuard() {
-  const listed2 = useOfficesList();
-  const current2 = useWindowCloudOffice();
-  const gone = officeGone(listed2, current2);
-  const askedOn = reactExports.useRef(void 0);
-  reactExports.useEffect(() => {
-    if (!gone || askedOn.current === listed2) return;
-    askedOn.current = listed2;
-    void askWindowOffice(null);
-  }, [gone, listed2]);
-  return null;
 }
 const AGY_TERMS_LINKS = [
   { id: "terms", url: "https://antigravity.google/terms" },
@@ -102949,13 +102873,11 @@ function useAccountConnections(gen = 0) {
       return;
     }
     const before = forgotten;
-    const [list2, grants, office2] = await Promise.all([
+    const [list2, grants] = await Promise.all([
       askList(api2, Date.now()),
       // A read that fails is not "nobody has it": null keeps the grants last read, and when
       // none was ever read the screen says so instead of drawing every switch off.
       api2.connectionsGrants().catch(() => null),
-      // A question that fails is not "this computer's own window": no switch is offered then.
-      api2.cloudSelectedOffice ? api2.cloudSelectedOffice().catch(() => "unknown") : Promise.resolve(null)
     ]);
     if (!alive.current || mine !== round.current) return;
     if (before !== forgotten) {
@@ -102975,7 +102897,7 @@ function useAccountConnections(gen = 0) {
       asked: list2.answer.ok || !offered,
       failure: list2.answer.ok ? null : list2.answer.error,
       confirmed: list2.answer.ok || list2.answer.confirmed === true,
-      cloudWindow: typeof office2 === "string" && office2 !== "",
+      cloudWindow: false,
       services: list2.answer.ok ? list2.answer.services ?? null : was.services,
       catalog: list2.answer.ok ? list2.answer.catalog ?? null : was.catalog
     });
@@ -103589,7 +103511,7 @@ function ProSidebar({
     return a.isGod ? row2 : railDrag.wrap(a.id, row2, a.name);
   };
   const live2 = agents.filter((a) => LIVE.has(a.status)).length;
-  const windowOffice = useWindowCloudOffice();
+  const windowOffice = null;
   const onOffice = typeof windowOffice === "string" ? windowOffice : null;
   const cloudSections = useCloudSections();
   const officeListed = onOffice !== null && onOffice !== SANDBOX_OFFICE_ID && cloudSections.some((s) => s.officeId === onOffice && s.kind !== "sandbox");
@@ -103917,7 +103839,6 @@ function ProSidebar({
             ]
           }
         ) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeGoneGuard, {}),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-sidebar-scroll": true, style: { flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", display: "flex", flexDirection: "column" }, className: "cth-scroll-hidden", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { style: { padding: collapsed2 ? "4px 10px" : "4px 8px", display: "flex", flexDirection: "column", gap: 1 }, children: rows.work.map((s) => /* @__PURE__ */ jsxRuntimeExports.jsx(
             NavRow,
@@ -106643,7 +106564,7 @@ const CSS$1 = `
 `;
 function useThinkingKnown() {
   const there = useScreenOffice();
-  const windowOffice = useWindowCloudOffice();
+  const windowOffice = null;
   const sections = useCloudSections();
   const id = there?.id ?? (OFFICE_WINDOW.inOffice ? windowOffice : null);
   if (!id) return true;
@@ -111811,7 +111732,6 @@ function EngineEditor({ agent, config: config2, office: office2 }) {
     }
     if (down) {
       try {
-        await assertRestartOnThisComputer();
         updateAgent(agent.id, { command: plan.command, model: plan.model });
         await revive(plan.command);
       } catch (error) {
@@ -111826,7 +111746,6 @@ function EngineEditor({ agent, config: config2, office: office2 }) {
       return;
     }
     try {
-      await assertRestartOnThisComputer();
       const nextProvider = provider;
       const command2 = plan.command;
       updateAgent(agent.id, { command: command2, model: plan.model });
@@ -115303,7 +115222,6 @@ function ConfigTab({ agent, config: config2 }) {
       return;
     }
     try {
-      await assertRestartOnThisComputer();
       const nextModel = modelInCommand(commandDraft, provider) ?? model;
       if (engineDirty || commandDirty) await window.cth.updateConfig({ godProvider: provider, godModel: nextModel || null, godCommand: godCommandToStore(commandDraft, restartCommand) ?? null });
       const cfg = await window.cth.getConfig();
@@ -132978,7 +132896,6 @@ async function restartAgentKeepingWork(agent) {
       rows = entry.term.rows || rows;
     } catch {
     }
-    await assertRestartOnThisComputer();
     const killed = await window.cth.killPty(agent.ptyId, "restart");
     if (isAgentMoving(killed)) return { ok: false, error: AGENT_MOVING };
     if (!killed.ok && !/^no pty:/.test(killed.error ?? "")) return { ok: false, error: killed.error ?? "kill failed" };
@@ -137423,7 +137340,7 @@ function MemoryScreen({ config: config2 }) {
   const nameFor = (id) => (id ? office2.byId.get(id)?.name : void 0) ?? localName(id);
   const goAgent = (id) => openAgentScreen((screen) => nav2.go(screen), id);
   const openTaskDetail = useStore((s) => s.openTaskDetail);
-  const windowOffice = useWindowCloudOffice();
+  const windowOffice = null;
   const localHome = reactExports.useMemo(() => window.cth.harnessHomeSync?.() ?? null, []);
   const home = windowOffice === null ? localHome : null;
   const hiveRoot = typeof windowOffice === "string" ? officeHiveOf(windowOffice) : home ? `${home.replace(/[\\/]+$/, "")}/hive` : null;
@@ -145402,18 +145319,6 @@ function ProShell({
     }
     const mateId = teammateIdOf(s);
     if (mateId) return OFFICE_WINDOW.inOffice ? /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeMainOnly, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(TeammateScreen, { memberId: mateId, onGone: goHome }, mateId);
-    const cloudPty = cloudPtyOf(s);
-    if (cloudPty) {
-      const a = agents.find((x) => x.ptyId === cloudPty);
-      if (a) return renderScreen(`agent:${a.id}`);
-      return OFFICE_WINDOW.inOffice ? agentsScreen : /* @__PURE__ */ jsxRuntimeExports.jsx(CloudAgentScreen, { ptyId: cloudPty, missing: agentsScreen, onGone: () => go("agents") }, cloudPty);
-    }
-    const tempsOffice = officeTempsOf(s);
-    if (tempsOffice) return OFFICE_WINDOW.inOffice ? agentsScreen : /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeTempsScreen, { officeId: tempsOffice, onSelect: go, missing: agentsScreen }, tempsOffice);
-    const agentsOffice = officeAgentsOf(s);
-    if (agentsOffice) return OFFICE_WINDOW.inOffice ? agentsScreen : /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeAgentsScreen, { officeId: agentsOffice, current: s, onSelect: go, missing: agentsScreen }, agentsOffice);
-    const projectsOffice = officeProjectsOf(s);
-    if (projectsOffice) return OFFICE_WINDOW.inOffice ? agentsScreen : /* @__PURE__ */ jsxRuntimeExports.jsx(CloudProjectsHomeScreen, { officeId: projectsOffice, missing: agentsScreen }, projectsOffice);
     const project2 = projectOf$1(s);
     if (project2) return /* @__PURE__ */ jsxRuntimeExports.jsx(ProjectScreen, { side: project2.side, rowKey: project2.key, editor: config2?.projectEditor ?? null, fallback: agentsScreen }, s);
     switch (s) {
@@ -145525,40 +145430,31 @@ const PANEL_WIDTH = 430;
 const EDGE_GAP = 8;
 const LOADING_ENGINES = LIMIT_ENGINES.filter((e) => e !== "opencode");
 const engineName = (e) => e === "grok" ? "Grok Build" : ENGINE_NAME$2[e];
-function useLimits(needCloud) {
-  const { office: office2 } = useWindowOfficeKind();
-  const { offices } = useCloudOffices();
-  const cloudId = office2 === null ? offices.find((o) => o.input.kind === "cloud")?.officeId ?? null : null;
-  const atWork = useOfficeAtWork(cloudId);
+function useLimits() {
   const [own2, setOwn] = reactExports.useState(null);
-  const [cloud, setCloud] = reactExports.useState(null);
   const [checking, setChecking] = reactExports.useState(false);
-  const fresh = reactExports.useRef(0);
-  const started2 = reactExports.useRef({ own: false, cloud: null });
-  const read2 = reactExports.useCallback(async (isFresh, withCloud, start2 = {}) => {
-    if (isFresh) {
-      fresh.current += 1;
-      setChecking(true);
+  const round = reactExports.useRef(0);
+  const read2 = reactExports.useCallback(async (fresh) => {
+    const current = ++round.current;
+    if (fresh) setChecking(true);
+    try {
+      const snapshot = await window.cth.usageLimits({ fresh });
+      if (current === round.current) setOwn(snapshot);
+    } catch {
+      if (current === round.current) setOwn((previous) => previous ?? "not-read");
+    } finally {
+      if (current === round.current) setChecking(false);
     }
-    const ownP = window.cth.usageLimits({ fresh: isFresh || start2.own === true }).then((s) => setOwn(s), () => setOwn((was) => was ?? "not-read"));
-    const cloudP = withCloud && cloudId ? askOffice(cloudId, "telemetry:usageLimits", [{ fresh: isFresh || start2.cloud === true }]).then((s) => setCloud(s), () => setCloud("not-read")) : Promise.resolve();
-    await Promise.all([ownP, cloudP]);
-    if (isFresh) {
-      fresh.current -= 1;
-      if (fresh.current === 0) setChecking(false);
-    }
-  }, [cloudId]);
+  }, []);
   reactExports.useEffect(() => {
-    const next = startReads(started2.current, needCloud, cloudId);
-    started2.current = next.started;
-    const { start: start2 } = next;
-    void read2(false, needCloud).then(() => start2.own || start2.cloud ? read2(false, start2.cloud, start2) : void 0);
-    const id = window.setInterval(() => {
-      void read2(false, needCloud && atWork);
-    }, POLL_MS$1);
-    return () => window.clearInterval(id);
-  }, [read2, needCloud, atWork, cloudId]);
-  return { own: own2, cloud, cloudId, inOffice: office2 !== null && office2 !== void 0, checking, read: read2 };
+    void read2(true);
+    const timer = window.setInterval(() => void read2(false), POLL_MS$1);
+    return () => {
+      ++round.current;
+      window.clearInterval(timer);
+    };
+  }, [read2]);
+  return { own: own2, cloud: null, cloudId: null, inOffice: false, checking, read: read2 };
 }
 function useAgentName(id, officeId) {
   const [name2, setName] = reactExports.useState(null);
@@ -145944,7 +145840,7 @@ function AllowanceRow({ a, offer }) {
 }
 function HomeUsageBoard({ onWall }) {
   const { t: t2 } = useTranslation();
-  const { own } = useLimits(false);
+  const { own } = useLimits();
   const readings = listOf(own);
   const now2 = Date.now();
   return /* @__PURE__ */ jsxRuntimeExports.jsx("ul", {
@@ -146014,7 +145910,7 @@ function LimitsChip({ skin }) {
     window.addEventListener(TOUR_OPEN_EVENT, onTour);
     return () => window.removeEventListener(TOUR_OPEN_EVENT, onTour);
   }, []);
-  const { own: own2, cloud, cloudId, inOffice, checking, read: read2 } = useLimits(prefs.office !== "local" || open2);
+  const { own: own2, cloud, cloudId, inOffice, checking, read: read2 } = useLimits();
   const hasCloud = cloudId !== null;
   const busy = checking || turning;
   const { free } = useFreeAccount();

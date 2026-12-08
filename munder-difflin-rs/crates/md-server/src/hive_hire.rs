@@ -31,11 +31,9 @@ pub(crate) fn file_hire_result(
 ) {
     let target_dir = dir.join(sub);
     let _ = std::fs::create_dir_all(&target_dir);
-    let _ = std::fs::write(
-        target_dir.join(name),
-        serde_json::to_string_pretty(body).unwrap_or_default(),
-    );
-    let _ = std::fs::remove_file(src);
+    if md_core::repo_fs::atomic_write_json(&target_dir.join(name), body).is_ok() {
+        let _ = std::fs::remove_file(src);
+    }
 }
 
 pub(crate) fn inform_god_hire(state: &AppState, subject: &str, body: &str) {
@@ -46,7 +44,8 @@ pub(crate) fn inform_god_hire(state: &AppState, subject: &str, body: &str) {
         "subject": subject,
         "body": body,
     });
-    if let Ok(saved) = state.hive.lock().send_message(msg, "app") {
+    let result = state.hive.lock().send_message(msg, "app");
+    if let Ok(saved) = result {
         state.emit("hive:message", saved);
         let text = format!("[HIRE] {subject}\n{body}");
         deliver_or_enqueue_inner(state, "god", text, None, true);
@@ -409,7 +408,7 @@ pub fn process_hire_requests(state: &AppState) {
         .and_then(|v| v.as_object())
         .or_else(|| raw_val.as_object());
     if let Some(c) = src_obj {
-        for key in ["role", "goal", "character", "accent", "provider", "model", "commandFlags", "capabilities"] {
+        for key in ["role", "goal", "character", "accent", "provider", "model", "capabilities"] {
             let val = c.get(key).or_else(|| raw_val.get(key));
             if let Some(val) = val
                 && !val.is_null()

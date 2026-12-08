@@ -83,6 +83,8 @@ fn test_state(dir: &std::path::Path) -> AppState {
             wake_failures: Arc::new(Mutex::new(HashMap::new())),
         maintenance: Arc::new(tokio::sync::RwLock::new(())),
         delivery: md_server::delivery_actor::DeliveryCoordinator::new(),
+        launching_agents: Default::default(),
+        temp_launch_commands: ["/bin/sh -c true", "/bin/sh -c 'sleep 30'", "/bin/sleep 30"].map(String::from).to_vec(),
         fleet_sync: md_server::fleet_sync::FleetSyncCoordinator::new(),
         memory: memory_automation::Automation::default(),
         events_tx,
@@ -2091,7 +2093,7 @@ async fn hive_bootstrap_hooks_temp_comms_and_wake_work() {
         serde_json::json!({
             "name": "Temp Analyst",
             "objective": "Write report and reply",
-            "cwd": dir.to_string_lossy().into_owned(),
+            "cwd": hive_root.join("projects/temp-report"),
             "command": "/bin/sh -c true",
             "provider": "opencode"
         })
@@ -3279,9 +3281,9 @@ async fn worker_release_cleans_worktree_logs_unread_mail_and_seeds_artifacts() {
     .unwrap();
     routes_hive::process_outboxes_tick(&state);
 
-    // Worktree directory is cleaned up after release, while commit remains in main repo branch,
-    // unread mail was settled, and god received `[worker released — mail filed unread]`.
-    assert!(!wt_dir.exists());
+    // Keep the unintegrated deliverable available for QA and integration.
+    assert!(wt_dir.join("poster.txt").is_file());
+    assert!(state.preserved_worktrees.lock().values().any(|w| w.worker_id == "worker-poster-task"));
     let proj_dir = home_dir.join("hive/projects/worker-poster-task");
     let log_raw = std::fs::read_to_string(home_dir.join("hive/log.jsonl")).unwrap();
     assert!(log_raw.contains("\"kind\":\"inbox-settled\""));
@@ -6379,11 +6381,14 @@ async fn browser_can_resolve_concurrent_questions_without_overwriting_the_card()
         .unwrap();
     let mut events = state.events_tx.subscribe();
     let app = build_router(state.clone());
+    let god_token = state.broker.lock().grant_capability("god", vec![], true);
     let call = |path: &'static str, body: Option<serde_json::Value>| {
         let app = app.clone();
+        let token = god_token.clone();
         async move {
             let req = Request::builder()
                 .uri(path)
+                .header("authorization", format!("Bearer {token}"))
                 .header("content-type", "application/json")
                 .method(if body.is_some() { "POST" } else { "GET" })
                 .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))

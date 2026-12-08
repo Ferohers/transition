@@ -134,10 +134,11 @@ async fn poll(
     Path((agent, id)): Path<(String, Uuid)>,
     headers: HeaderMap,
 ) -> Result<([(header::HeaderName, &'static str); 1], Json<Value>), StatusCode> {
-    if !state.hooks.token_valid(
+    if !state.hooks.authorizes_agent(
         headers
             .get(header::AUTHORIZATION)
             .and_then(|v| v.to_str().ok()),
+        &agent, None,
     ) {
         return Err(StatusCode::UNAUTHORIZED);
     }

@@ -140,12 +140,36 @@ pub struct AppState {
     pub reset_epoch: Arc<AtomicU64>,
     pub maintenance: Arc<tokio::sync::RwLock<()>>,
     pub delivery: crate::delivery_actor::DeliveryCoordinator,
+    pub launching_agents: Arc<Mutex<HashSet<String>>>,
+    pub temp_launch_commands: Vec<String>,
     pub fleet_sync: crate::fleet_sync::FleetSyncCoordinator,
     pub memory: crate::memory_automation::Automation,
     pub events_tx: broadcast::Sender<ServerEvent>,
 }
 
+pub(crate) struct LaunchReservation<'a> {
+    state: &'a AppState,
+    agent: String,
+}
+
+impl Drop for LaunchReservation<'_> {
+    fn drop(&mut self) {
+        self.state.launching_agents.lock().remove(&self.agent);
+    }
+}
+
 impl AppState {
+    pub(crate) fn reserve_launch(&self, agent: &str) -> Option<LaunchReservation<'_>> {
+        let mut pending = self.launching_agents.lock();
+        if pending.contains(agent) || self.pty.info(&format!("pty-{agent}")).is_some()
+            || self.workers.lock().iter().any(|w| w.worker_id == agent && w.command.starts_with("structured:"))
+        {
+            return None;
+        }
+        pending.insert(agent.to_owned());
+        Some(LaunchReservation { state: self, agent: agent.to_owned() })
+    }
+
     pub fn emit(&self, channel: &str, payload: serde_json::Value) {
         let _ = self.events_tx.send(ServerEvent {
             channel: channel.to_string(),
@@ -325,6 +349,8 @@ impl AppState {
             wake_failures: Arc::new(Mutex::new(HashMap::new())),
             maintenance: Arc::new(tokio::sync::RwLock::new(())),
             delivery: crate::delivery_actor::DeliveryCoordinator::new(),
+            launching_agents: Default::default(),
+            temp_launch_commands: Vec::new(),
             fleet_sync: crate::fleet_sync::FleetSyncCoordinator::new(),
             memory: crate::memory_automation::Automation::default(),
             events_tx,

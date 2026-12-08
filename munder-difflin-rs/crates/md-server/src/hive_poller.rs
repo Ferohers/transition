@@ -398,6 +398,9 @@ fn run_hive_poller_tick(state: &AppState, ps: &mut PollerState) {
     prune_exited_workers(state);
     if ps.ticks.is_multiple_of(4) {
         reconcile_human_qa_states(state);
+        if let Err(error) = crate::routes_hive_orchestration::reconcile_handoffs(state, None) {
+            tracing::warn!(reason = %error.message, "Hive handoff will retry");
+        }
         run_wake_filing_quiet_tick(state);
         run_compact_and_clear_requests(state);
         run_scheduled_missions(state);

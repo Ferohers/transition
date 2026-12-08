@@ -1089,6 +1089,8 @@ mod tests {
             reset_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             memory: crate::memory_automation::Automation::default(),
             delivery: crate::delivery_actor::DeliveryCoordinator::new(),
+            launching_agents: Default::default(),
+            temp_launch_commands: Vec::new(),
             fleet_sync: crate::fleet_sync::FleetSyncCoordinator::new(),
             maintenance: Arc::new(tokio::sync::RwLock::new(())),
             events_tx,

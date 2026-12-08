@@ -611,6 +611,7 @@ impl IntegrationBroker {
         allowed_ids: Vec<String>,
         allow_secrets_read: bool,
     ) -> String {
+        self.revoke_worker(worker_id);
         let token = format!("mdb_{}", Uuid::new_v4().simple());
         self.tokens.insert(
             token.clone(),
@@ -633,6 +634,10 @@ impl IntegrationBroker {
             }
         }
         matched
+    }
+
+    pub fn revoke_worker(&mut self, worker_id: &str) {
+        self.tokens.retain(|_, cap| cap.worker_id != worker_id);
     }
 
     pub fn revoke_token(&mut self, token: &str) -> bool {
@@ -685,6 +690,9 @@ mod tests {
         let cap = broker.validate_token(&tok).unwrap();
         assert_eq!(cap.worker_id, "michael");
         assert!(cap.allowed_ids.contains("github"));
+        let replacement = broker.grant_capability("michael", vec![], false);
+        assert!(broker.validate_token(&tok).is_none());
+        assert!(broker.validate_token(&replacement).is_some());
     }
 
     #[test]

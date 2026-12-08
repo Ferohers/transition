@@ -500,6 +500,27 @@ fn build_router_with_origin(
         .layer(TraceLayer::new_for_http())
 }
 
+fn lock_office_data(dir: &std::path::Path) -> anyhow::Result<std::fs::File> {
+    std::fs::create_dir_all(dir)?;
+    let file = std::fs::File::options().create(true).truncate(false)
+        .read(true).write(true).open(dir.join(".office.lock"))?;
+    file.try_lock().with_context(|| format!("Cannot acquire Office data lock in {}", dir.display()))?;
+    Ok(file)
+}
+
+#[cfg(test)]
+mod office_lock_tests {
+    #[test]
+    fn concurrent_offices_cannot_recover_the_same_data() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let first = super::lock_office_data(&root).unwrap();
+        assert!(super::lock_office_data(&root).is_err());
+        drop(first);
+        drop(super::lock_office_data(&root).unwrap());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
 pub async fn run_server() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
@@ -534,7 +555,16 @@ pub async fn run_server() -> anyhow::Result<()> {
         Ok(_) | Err(std::env::VarError::NotPresent) => {}
         Err(err) => return Err(err).context("read MD_TRUSTED_SHARE_PROXY_IP"),
     }
+    let port: u16 = std::env::var("MD_PORT")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(3110);
+    // Own the socket and the state directory before recovery can wake any agents.
+    let listener = tokio::net::TcpListener::bind(SocketAddr::new(bind_ip, port)).await?;
+    let addr = listener.local_addr()?;
+    let port = addr.port();
     let data_dir = default_data_dir();
+    let _office_lock = lock_office_data(&data_dir)?;
     let mounted_home = std::env::var_os("MD_MOUNTED_HOME")
         .map(|path| std::fs::canonicalize(PathBuf::from(path)))
         .transpose()
@@ -564,10 +594,6 @@ pub async fn run_server() -> anyhow::Result<()> {
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
-    let port: u16 = std::env::var("MD_PORT")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(3110);
     let provider_registry = Arc::new(tokio::task::spawn_blocking(|| {
         md_providers::ProviderRegistry::probe_installed(|b| {
             md_pty::manager::resolve_command(b).map(|p| p.to_string_lossy().into_owned())
@@ -617,6 +643,8 @@ pub async fn run_server() -> anyhow::Result<()> {
         reset_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         maintenance: Arc::new(tokio::sync::RwLock::new(())),
         delivery: delivery_actor::DeliveryCoordinator::new(),
+        launching_agents: Default::default(),
+        temp_launch_commands: Vec::new(),
         fleet_sync: fleet_sync::FleetSyncCoordinator::new(),
         memory: memory_automation::Automation::default(),
         events_tx,
@@ -656,9 +684,7 @@ pub async fn run_server() -> anyhow::Result<()> {
     let shutdown_pty = state.pty.clone();
     let shutdown_delivery = state.delivery.clone();
     let browser_data_dir = state.data_dir.clone();
-    let addr = SocketAddr::new(bind_ip, port);
     tracing::info!("listening on http://{addr}");
-    let listener = tokio::net::TcpListener::bind(addr).await?;
     let published_web = match web_release::WebRelease::prepare(&web_root(), &state.data_dir) {
         Ok(release) => Some(release),
         Err(error) => {

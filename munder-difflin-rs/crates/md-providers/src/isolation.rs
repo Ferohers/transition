@@ -280,3 +280,40 @@ mod tests {
         assert!(plan.extra_args.contains(&"--dangerously-bypass-hook-trust".to_string()));
     }
 }
+
+/// Inherit runtime settings individually. Provider credentials supplied in the
+/// launch configuration are applied separately by the caller.
+pub fn agent_parent_environment() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    let extra = std::env::var("MD_AGENT_INHERIT_ENV").unwrap_or_default();
+    std::env::vars_os()
+        .filter(|(name, _)| name.to_str().is_some_and(|name| agent_inherits(name, &extra)))
+        .collect()
+}
+
+fn agent_inherits(name: &str, extra: &str) -> bool {
+    matches!(name.to_ascii_uppercase().as_str(),
+        "PATH" | "HOME" | "USER" | "LOGNAME" | "SHELL" | "LANG" | "TZ" |
+        "TMP" | "TEMP" | "TMPDIR" | "USERPROFILE" | "SYSTEMROOT" | "WINDIR" |
+        "COMSPEC" | "PATHEXT" | "HOMEDRIVE" | "HOMEPATH" | "APPDATA" | "LOCALAPPDATA" |
+        "DISPLAY" | "WAYLAND_DISPLAY" | "XAUTHORITY" | "DBUS_SESSION_BUS_ADDRESS" |
+        "XDG_RUNTIME_DIR" | "XDG_DATA_HOME" | "XDG_CONFIG_HOME" | "XDG_STATE_HOME" |
+        "XDG_CACHE_HOME" | "HTTP_PROXY" | "HTTPS_PROXY" | "ALL_PROXY" | "NO_PROXY" |
+        "SSL_CERT_FILE" | "SSL_CERT_DIR" | "NODE_EXTRA_CA_CERTS" | "REQUESTS_CA_BUNDLE" |
+        "OLLAMA_HOST" | "OLLAMA_BASE_URL" | "OPENAI_BASE_URL" | "LM_STUDIO_BASE_URL")
+        || name.starts_with("LC_")
+        || extra.split(',').any(|key| key.trim() == name)
+}
+
+#[cfg(test)]
+mod child_environment_tests {
+    use super::agent_inherits;
+
+    #[test]
+    fn inherit_local_endpoints_and_only_explicit_host_credentials() {
+        assert!(agent_inherits("OLLAMA_HOST", ""));
+        assert!(agent_inherits("https_proxy", ""));
+        assert!(!agent_inherits("SSH_AUTH_SOCK", ""));
+        assert!(!agent_inherits("GITHUB_TOKEN", "LOCAL_MODEL_TOKEN"));
+        assert!(agent_inherits("LOCAL_MODEL_TOKEN", "OTHER, LOCAL_MODEL_TOKEN"));
+    }
+}

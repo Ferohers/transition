@@ -163,6 +163,14 @@ pub fn read_opencode_session_items_for(
     }
 }
 
+/// A provider receipt must identify this submission in the intended session.
+pub fn has_opencode_queue_message(path: &Path, session: &str, message: &str) -> bool {
+    open_readonly(path).ok().is_some_and(|conn| conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM session_message WHERE session_id = ?1 AND id = ?2 AND type = 'user')",
+        params![session, message], |row| row.get::<_, bool>(0),
+    ).unwrap_or(false))
+}
+
 fn read_v2_session_items(conn: &Connection, session_id: String) -> Option<(String, Vec<Value>)> {
     let mut msg_stmt = conn
         .prepare("SELECT id, type, time_created, data FROM session_message WHERE session_id = ?1 ORDER BY seq ASC, time_created ASC, id ASC")
@@ -500,6 +508,10 @@ mod tests {
         )
         .unwrap();
         drop(conn);
+
+        assert!(has_opencode_queue_message(&oc_db, "ses-designer", "m-ds"));
+        assert!(!has_opencode_queue_message(&oc_db, "ses-designer", "m-dw"));
+        assert!(!has_opencode_queue_message(&oc_db, "ses-designer", "designer prompt"));
 
         let mut exclude = HashSet::new();
         exclude.insert("ses-dwight".to_string());

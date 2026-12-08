@@ -372,6 +372,12 @@ impl PtyManager {
         cmd.cwd(&cwd_path);
         // Strip parent session/package-manager markers that break nested agent CLIs
         // (matching upstream `src/main/ptyEnv.ts`).
+        if opts.env.contains_key("AGENT_ID") || opts.provider.is_some() {
+            cmd.env_clear();
+            for (name, value) in md_providers::isolation::agent_parent_environment() {
+                cmd.env(name, value);
+            }
+        }
         for (k, _) in std::env::vars_os() {
             let ks = k.to_string_lossy();
             if ks.starts_with("CLAUDE") || ks.starts_with("npm_") {

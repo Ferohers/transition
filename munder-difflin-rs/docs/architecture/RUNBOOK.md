@@ -59,3 +59,8 @@ Use this lookup guide when an office agent stalls, queues stack up, MCPs fail, o
 
 ## A scheduled mission fired twice, or not at all
 Check the `scheduled_occurrences` ledger row `mission-<id>-<dueAt>` and the queue item with the same `dedupe_key`. A `coalesced` outcome means the agent still had the previous run queued. Never hand-edit `lastFiredAt` to force a run; delete the ledger row instead.
+
+
+### A provider credential or custom endpoint is missing after launch
+
+Managed provider processes inherit the host's path, locale, proxy, certificate and local model endpoint settings. Assign provider credentials through Office configuration. For a provider configured through host environment variables, set `MD_AGENT_INHERIT_ENV` on the Office server to a comma-separated list of the exact variable names it should pass to managed agents. Every managed agent receives those selected values. Relaunch the agent to apply a change.

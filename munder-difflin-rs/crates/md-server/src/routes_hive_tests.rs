@@ -88,6 +88,8 @@ pub(crate) fn hive_test_state(tag: &str) -> (std::path::PathBuf, std::path::Path
         wake_failures: std::sync::Arc::new(parking_lot::Mutex::new(HashMap::new())),
         memory: crate::memory_automation::Automation::default(),
         delivery: crate::delivery_actor::DeliveryCoordinator::new(),
+        launching_agents: Default::default(),
+        temp_launch_commands: Vec::new(),
         fleet_sync: crate::fleet_sync::FleetSyncCoordinator::new(),
         maintenance: std::sync::Arc::new(tokio::sync::RwLock::new(())),
         events_tx,
@@ -150,7 +152,7 @@ async fn headless_hire_executes_without_browser_and_registers_agent() {
 async fn opencode_temp_passes_inherited_model_to_the_interactive_cli_config() {
     use std::os::unix::fs::PermissionsExt;
 
-    let (tmp, home, state) = hive_test_state("headless-temp-model");
+    let (tmp, home, mut state) = hive_test_state("headless-temp-model");
     let inherited = "office-gateway/ember";
     state.config.lock().update(serde_json::json!({
         "godProvider": "opencode",
@@ -160,6 +162,7 @@ async fn opencode_temp_passes_inherited_model_to_the_interactive_cli_config() {
     state.hive.lock().ensure_hive().unwrap();
 
     let fixture = tmp.join("capture-model.sh");
+    state.temp_launch_commands.push(fixture.to_string_lossy().into_owned());
     let proof = tmp.join("opencode-config.json");
     std::fs::write(&fixture, format!(
         "#!/bin/sh\nprintf '%s' \"$OPENCODE_CONFIG_CONTENT\" > '{}'\nexec sleep 30\n",
@@ -170,7 +173,7 @@ async fn opencode_temp_passes_inherited_model_to_the_interactive_cli_config() {
     std::fs::create_dir_all(&requests).unwrap();
     std::fs::write(requests.join("model-proof.json"), serde_json::json!({
         "provider": "opencode", "objective": "Capture the interactive configuration",
-        "model": "", "command": fixture, "cwd": home, "isolate": false,
+        "model": "", "command": fixture, "cwd": home.join("hive/projects/model-proof"), "isolate": false,
     }).to_string()).unwrap();
     process_spawn_requests(&state);
 
@@ -338,8 +341,20 @@ fn dag_preflight_blocks_missing_mcp_and_defers_unfinished_deps() {
     )
     .unwrap();
 
+    for (file, payload) in [
+        ("custom-command", serde_json::json!({"command":"unapproved-executable"})),
+        ("external-dir", serde_json::json!({"cwd":tmp})),
+        ("custom-worktree", serde_json::json!({"worktree":tmp})),
+    ] {
+        let mut request = payload;
+        request["objective"] = Value::String("Check launch policy".into());
+        std::fs::write(sr_dir.join(format!("{file}.json")), request.to_string()).unwrap();
+    }
     process_spawn_requests(&state);
 
+    for id in ["custom-command", "external-dir", "custom-worktree"] {
+        assert!(sr_dir.join(".failed").join(format!("{id}.json")).is_file());
+    }
     assert!(sr_dir.join(".failed/req-mcp.json").is_file());
     assert!(sr_dir.join("req-dep.json").is_file());
     assert!(sr_dir.join("req-template.json").is_file());

@@ -415,9 +415,7 @@ pub(crate) fn wake_agent_pty_with(
     cmd_override: Option<(String, Vec<String>)>,
 ) -> bool {
     let pty_id = format!("pty-{agent_id}");
-    if state.pty.info(&pty_id).is_some() {
-        return true;
-    }
+    let Some(_launch) = state.reserve_launch(agent_id) else { return true; };
     let cwd = info
         .get("cwd")
         .and_then(|v| v.as_str())

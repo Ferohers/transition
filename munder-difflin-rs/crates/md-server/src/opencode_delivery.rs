@@ -166,6 +166,17 @@ pub(crate) fn clear_saved_opencode_sessions(agent_dir: &Path) {
     }
 }
 
+fn workspace_hash(cwd: &Path) -> String {
+    format!("{:x}", Sha256::digest(cwd.as_os_str().as_encoded_bytes()))
+}
+
+pub(crate) fn saved_session(home: &Path, agent: &str, cwd: &str) -> Option<String> {
+    if !md_core::repo_fs::is_safe_id(agent) { return None; }
+    let cwd = md_core::config::expand_tilde(cwd).canonicalize().ok()?;
+    let name = format!("opencode-session-{}", workspace_hash(&cwd));
+    std::fs::read_to_string(home.join("hive/agents").join(agent).join(name)).ok()
+}
+
 fn start_attached_terminal(
     state: &AppState,
     mut opts: SpawnOptions,
@@ -183,7 +194,7 @@ fn start_attached_terminal(
                 .filter(|id| md_core::repo_fs::is_safe_id(id))
                 .ok_or_else(|| anyhow::anyhow!("Invalid Office agent ID"))?,
         );
-    let location_hash = format!("{:x}", Sha256::digest(cwd.as_os_str().as_encoded_bytes()));
+    let location_hash = workspace_hash(&cwd);
     let session_path = agent_dir.join(format!("opencode-session-{location_hash}"));
     let model_path = agent_dir.join(format!("opencode-model-{location_hash}"));
     let current_model = configured_opencode_model(&opts);
@@ -230,6 +241,8 @@ fn start_attached_terminal(
         Command::new(&binary)
             .args(["serve", "--hostname", "127.0.0.1", "--port", "0"])
             .current_dir(&cwd)
+            .env_clear()
+            .envs(md_providers::isolation::agent_parent_environment())
             .envs(&opts.env)
             .env("OPENCODE_PASSWORD", &password)
             .env("MD_OPENCODE_HIVE_SESSION", &session_id)

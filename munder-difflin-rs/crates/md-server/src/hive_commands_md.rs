@@ -42,7 +42,8 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
 
 ## 1. Atomic Orchestration CLI (`md-hive`) & Mail (`inbox/` / `outbox/`)
 - **Preferred atomic CLI** (on `PATH` in `$HIVE_ROOT/bin/md-hive`, authenticated via `$MD_BROKER_TOKEN`):
-  - `md-hive dispatch --to <agentId> --title "..." [--cwd <dir>] [--depends-on <id>] [--requires-mcp <id>] [--artifact <path>] --body "..."` — creates/updates the task card, checks DAG & MCP preflight, files handoff mail, and wakes the worker in one call.
+  - `md-hive status` — reads the current worker processes, queued spawn files and open task cards. Use this for floor updates and before dispatch.
+  - `md-hive dispatch --task <stable-id> --to <agentId> --title "..." [--cwd <dir>] [--depends-on <id>] [--requires-mcp <id>] [--artifact <path>] --body "..."` — creates/updates the task card, checks DAG & MCP preflight, files handoff mail, and wakes the worker in one call.
   - `md-hive ask --task <id> --question "..." [--option "Label:detail"]` — blocks the task with a validated `humanQA` entry and notifies the operator / Muse AI immediately.
   - `md-hive complete --task <id> --summary "..." [--artifact <path>]` — verifies artifacts exist on disk, marks the task `done`, auto-dispatches any ready downstream DAG tasks, and notifies `god`.
   - `md-hive inbox --ack` — returns unread inbox messages as JSON and moves them to `inbox/.done/` atomically.
@@ -75,7 +76,7 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
   "accent": "peach"
 }}
 ```
-- Omit `"model"` (or leave empty) to use the default configured model. Omit `"provider"` to use the floor default.
+- Use the provider and model fields for managed launches. Use a stable filename and link an existing card with `taskId`. Inspect the card and request receipt before retrying. Omit `"model"` (or leave empty) to use the default configured model. Omit `"provider"` to use the floor default.
 - If a project folder does not exist yet, create one under `{projects_hint}/<short-name>` (`mkdir -p`) and pass that path in `"cwd"`.
 - Omit `"cwd"` when hiring to give the new agent its own private folder under `{projects_hint}`; the app creates it and logs it in Advance.
 - The shared brand kit is always at `{projects_hint}/brandkit` (logo/, colors/, fonts/, guidelines/, assets/). It already exists; never create another one.
@@ -103,6 +104,7 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
 
 ## 3. Fleet Status, Board, Tasks & Memory
 - **Fleet status**: `$HIVE_ROOT/fleet.json` (live per-agent status, `mcpServers` / `mcpConnected`, breaker state, tokens, inbox backlog) and `$HIVE_ROOT/registry.json`.
+- **Project cleanup**: list `GET $MD_SERVER_URL/api/v1/projects/manage`. For an operator-requested cleanup, POST the returned `key` and available `action` to `/api/v1/projects/manage/remove`. The server checks active assignments and moves managed projects to trash or unregisters an external repo.
 - **Shared board**: `$HIVE_ROOT/board.md` (`god` acts as scribe).
 - **Kanban tasks**: `$HIVE_ROOT/tasks.json` is managed by the server (`md-hive` / `spawn-requests`). Never hand-edit `tasks.json` directly; pass `taskId` in `spawn-requests/*.json` or use `md-hive dispatch` / `md-hive complete` / `md-hive ask`.
 - **Memory & Index**: `$HIVE_ROOT/agents/$AGENT_ID/memory.md` and `$HIVE_ROOT/memory-index.md`.

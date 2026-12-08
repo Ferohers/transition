@@ -212,7 +212,7 @@ fn mcp_enabled_flag(val: Option<&Value>) -> Option<bool> {
 }
 
 fn is_safe_mcp_or_skill_name(raw: &str) -> bool {
-    !raw.is_empty() && !raw.contains('/') && !raw.contains('\\') && !raw.contains("..")
+    raw != "." && !raw.is_empty() && !raw.contains('/') && !raw.contains('\\') && !raw.contains("..")
 }
 
 pub(crate) fn resolve_agent_mcp_servers(
@@ -770,7 +770,7 @@ fn agy_hook_events_value() -> Value {
             "curl --noproxy '127.0.0.1,localhost,::1' -fsS -m 5 -X POST \"${{MD_HOOK_URL}}?event={ev}&format=agy\" -H \"Authorization: Bearer $MD_HOOK_TOKEN\" -H \"Content-Type: application/json\" --data-binary @-"
         );
         let cmd = if ev == "PreToolUse" {
-            format!(r#"if [ -n "$MD_HOOK_URL" ] && [ -n "$MD_HOOK_TOKEN" ] && reply=$({curl}); then printf '%s\n' "$reply"; elif [ "$AGENT_ID" = "god" ]; then printf '%s\n' '{{"decision":"deny","reason":"Office tool policy is unavailable. Retry when the office is online."}}'; else printf '%s\n' '{{"decision":"allow"}}'; fi"#)
+            format!(r#"if [ -n "$MD_HOOK_URL" ] && [ -n "$MD_HOOK_TOKEN" ] && reply=$({curl}); then printf '%s\n' "$reply"; else printf '%s\n' '{{"decision":"deny","reason":"Office tool policy is unavailable. Retry when the office is online."}}'; fi"#)
         } else {
             format!(r#"if [ -n "$MD_HOOK_URL" ] && [ -n "$MD_HOOK_TOKEN" ]; then {curl} >/dev/null || true; fi"#)
         };
@@ -903,7 +903,7 @@ mod tests {
                 "designer": ["skill:canvas-design", "md-hive-sync"]
             },
             "agentSkillsOff": {
-                "designer": ["skill:temporal"]
+                "designer": ["skill:temporal", "."]
             }
         });
         let extra: Map<String, Value> = extra_val.as_object().cloned().unwrap();
@@ -927,6 +927,7 @@ mod tests {
         let (req, off) = resolve_agent_skill_prefs(&extra, "designer");
         assert_eq!(req, vec!["canvas-design", "md-hive-sync"]);
         assert!(off.contains("temporal"));
+        assert!(!off.contains("."));
 
         let tmp = std::env::temp_dir().join(format!("md-boot-test-{}", uuid::Uuid::new_v4()));
         let agent_dir = tmp.join("agents/designer");

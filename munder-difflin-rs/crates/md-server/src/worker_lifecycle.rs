@@ -206,9 +206,11 @@ pub(crate) fn finish_worker_record(
         .map(|b| Value::String(b.chars().take(1200).collect()))
         .unwrap_or_else(|| extract_final_response(state, &w.pty_id));
     if kill_pty {
+        state.delivery.structured_stops.lock().remove(&w.worker_id);
         state.delivery.native.remove(&w.pty_id);
         let _ = state.pty.kill(&w.pty_id);
     }
+    state.broker.lock().revoke_worker(&w.worker_id);
     state.asked_compact.lock().forget(&w.worker_id);
     if w.template_applied || w.clone_of.is_some() {
         crate::routes_agent_file::forget_template_temp_rows(state, &w.worker_id);
@@ -224,14 +226,13 @@ pub(crate) fn finish_worker_record(
         if p.is_dir() {
             match finalize_worker_worktree(p, &w.base_branch, &w.worker_id, result) {
                 WorktreeFinalizeOutcome::NotGit => {
-                    if p.exists()
-                        && state
-                            .harness_home()
-                            .is_some_and(|h| p.starts_with(h.join("worktrees")))
-                    {
-                        let _ = std::fs::remove_dir_all(p);
+                    let owned = state.harness_home().is_some_and(|h|
+                        p == h.join("worktrees").join(md_hive::manager::project_folder_name(&w.worker_id)));
+                    let removed = owned && std::fs::remove_dir(p).is_ok();
+                    w.worktree = Some(if removed { "removed" } else { "preserved" }.to_string());
+                    if !removed {
+                        send_worker_inform(state, &recipient, "Worker folder retained", &format!("Inspect files in {wt_path}."));
                     }
-                    w.worktree = Some("removed".to_string());
                 }
                 WorktreeFinalizeOutcome::Removed {
                     branch,
@@ -331,6 +332,12 @@ pub(crate) fn finish_worker_record(
         persist_workers_history(state, &history);
     }
     state.sync_hive_home();
+    let task_home = state.harness_home();
+    let wt = std::path::Path::new(&w.cwd);
+    let integration = if w.worktree.as_deref() == Some("preserved") && md_git::status_dirty_sync(wt) == Ok(false) {
+        md_git::main_repo_sync(wt).zip(md_git::head_commit_sync(wt)).map(|(repo, commit)|
+            serde_json::json!({"repo":repo,"commit":commit,"base":w.base_branch}))
+    } else { None };
     let unread_notice_lines: Vec<String> = {
         let mut hive = state.hive.lock();
         let mut extra_unread = Vec::new();
@@ -390,7 +397,16 @@ pub(crate) fn finish_worker_record(
                 continue;
             };
             let mut patch = serde_json::Map::new();
-            if result == "done" {
+            let expected = md_hive::dag::extract_string_list(t, &["expectedArtifacts"]);
+            let missing = crate::routes_hive_orchestration::verify_artifacts(
+                task_home.as_deref(), t["cwd"].as_str().or(Some(&w.cwd)), &expected,
+            );
+            if result == "done" && md_hive::dag::open_human_qa_count(t) == 0 && missing.is_empty() {
+                // Keep the merge gate on the durable card across a server restart.
+                if w.worktree.as_deref() == Some("preserved") {
+                    patch.insert("integrationPending".into(), Value::Bool(true));
+                    if let Some(proof) = &integration { patch.insert("integration".into(), proof.clone()); }
+                }
                 patch.insert("status".to_string(), Value::String("done".to_string()));
                 patch.insert("completedAt".to_string(), Value::Number(now.into()));
                 patch.insert("completedBy".to_string(), Value::String(w.worker_id.clone()));
@@ -404,7 +420,11 @@ pub(crate) fn finish_worker_record(
                 patch.insert("status".to_string(), Value::String("blocked".to_string()));
                 patch.insert(
                     "lastError".to_string(),
-                    Value::String(format!("Temp worker {} ended ({result})", w.worker_id)),
+                    Value::String(if !missing.is_empty() {
+                        format!("Missing expected artifacts: {}", missing.join(", "))
+                    } else if md_hive::dag::open_human_qa_count(t) > 0 {
+                        "Waiting for an answer to the open question.".into()
+                    } else { format!("Temp worker {} ended ({result})", w.worker_id) }),
                 );
             }
             let _ = hive.patch_task(tid, &patch);
@@ -416,6 +436,7 @@ pub(crate) fn finish_worker_record(
         }));
         extra_unread
     };
+    crate::routes_hive::emit_tasks_changed(state);
     state.delivery.release_provider_slot(&w.worker_id);
     state.delivery.notify_all();
     if !unread_notice_lines.is_empty() {
@@ -483,9 +504,9 @@ pub(crate) fn finish_worker_record(
 }
 
 pub fn prune_exited_workers(state: &AppState) {
-    let ptys = state.pty.list();
     let exited_records = {
         let mut workers = state.workers.lock();
+        let ptys = state.pty.list();
         let mut exited = Vec::new();
         let mut i = 0;
         while i < workers.len() {
@@ -973,6 +994,8 @@ mod tests {
             wake_failures: std::sync::Arc::new(parking_lot::Mutex::new(HashMap::new())),
             memory: crate::memory_automation::Automation::default(),
             delivery: crate::delivery_actor::DeliveryCoordinator::new(),
+            launching_agents: Default::default(),
+            temp_launch_commands: Vec::new(),
             fleet_sync: crate::fleet_sync::FleetSyncCoordinator::new(),
             maintenance: std::sync::Arc::new(tokio::sync::RwLock::new(())),
             events_tx,
@@ -1095,6 +1118,9 @@ mod tests {
         assert_eq!(state.workers.lock().len(), 1, "the runner still owns the child");
         assert!(state.workers_history.lock().is_empty());
 
+        crate::hive_bootstrap::sync_fleet_json(&state);
+        let fleet: Value = serde_json::from_slice(&std::fs::read(home_dir.join("hive/fleet.json")).unwrap()).unwrap();
+        assert!(fleet["agents"].as_array().unwrap().iter().any(|a| a["id"] == "worker-s1" && a["stopped"] == false));
         finish_structured_turn(
             &state,
             "worker-s1",

@@ -143,9 +143,9 @@ pub fn evaluate_dispatch_preflight(
         req_mcps.extend(extract_string_list(t, &["requiresMcp", "requiredMcp"]));
     }
 
-    if let Some(tid) = request_or_task
-        .get("id")
+    if let Some(tid) = linked_task.and_then(|t| t.get("id"))
         .or_else(|| request_or_task.get("taskId"))
+        .or_else(|| request_or_task.get("id"))
         .and_then(Value::as_str)
         && has_dependency_cycle(tid, &deps, all_tasks)
     {
@@ -194,7 +194,7 @@ pub fn evaluate_dispatch_preflight(
                 let st = t.get("status").and_then(Value::as_str).unwrap_or("todo");
                 if st != "done" {
                     waiting_deps.push(format!("{dep_id} ({st})"));
-                } else if preserved_unmerged_keys.contains(dep_id)
+                } else if t["integrationPending"] == true || preserved_unmerged_keys.contains(dep_id)
                     || t.get("assignee")
                         .and_then(Value::as_str)
                         .is_some_and(|a| preserved_unmerged_keys.contains(a))

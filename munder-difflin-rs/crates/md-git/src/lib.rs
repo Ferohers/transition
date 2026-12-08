@@ -745,13 +745,9 @@ pub fn add_worktree_sync(
     run_git_sync_in(repo_dir, &args).map(|_| ())
 }
 
-/// Removes a git worktree cleanly (falling back to directory removal + prune).
+/// Best-effort cleanup of an unused launch worktree. Git retains dirty or locked trees.
 pub fn remove_worktree_sync(repo_dir: &Path, worktree_dir: &Path) {
-    let wt_str = worktree_dir.to_string_lossy().into_owned();
-    if run_git_sync_in(repo_dir, &["worktree", "remove", "--force", &wt_str]).is_err() {
-        let _ = std::fs::remove_dir_all(worktree_dir);
-        let _ = run_git_sync_in(repo_dir, &["worktree", "prune"]);
-    }
+    let _ = try_remove_worktree_strict_sync(repo_dir, worktree_dir);
 }
 
 /// Returns the current branch name in `cwd`, or `None` when detached / non-git.
@@ -765,6 +761,17 @@ pub fn branch_sync(cwd: &Path) -> Option<String> {
 /// Returns `true` when `cwd` has uncommitted / untracked changes.
 pub fn status_dirty_sync(cwd: &Path) -> Result<bool, String> {
     run_git_sync_in(cwd, &["status", "--porcelain"]).map(|s| !s.trim().is_empty())
+}
+
+pub fn head_commit_sync(repo: &Path) -> Option<String> {
+    run_git_sync_in(repo, &["rev-parse", "--verify", "HEAD^{commit}"]).ok()
+        .map(|output| output.trim().to_owned())
+}
+
+pub fn contains_commit_sync(repo: &Path, base: &str, commit: &str) -> bool {
+    is_safe_rev(base) && matches!(commit.len(), 40 | 64)
+        && commit.bytes().all(|byte| byte.is_ascii_hexdigit())
+        && run_git_sync_in(repo, &["merge-base", "--is-ancestor", commit, base]).is_ok()
 }
 
 /// Counts commits on `HEAD` ahead of `base_branch` in `cwd`.
@@ -841,7 +848,7 @@ pub fn try_remove_worktree_strict_sync(
     worktree_dir: &Path,
 ) -> Result<(), (String, bool)> {
     let wt_str = worktree_dir.to_string_lossy().into_owned();
-    if let Err(err) = run_git_sync_in(repo_dir, &["worktree", "remove", "--force", &wt_str]) {
+    if let Err(err) = run_git_sync_in(repo_dir, &["worktree", "remove", &wt_str]) {
         let refused = err.contains("contains modified or untracked files")
             || err.contains("Permission denied")
             || err.contains("submodules");
@@ -953,6 +960,8 @@ mod tests {
         add_worktree_sync(&proj, &wt, "temp-worker-1", None).unwrap();
         assert!(is_repo_sync(&wt));
         std::fs::write(wt.join("hello.txt"), "anvil").unwrap();
+        remove_worktree_sync(&proj, &wt);
+        assert_eq!(std::fs::read_to_string(wt.join("hello.txt")).unwrap(), "anvil");
         assert!(commit_all_sync(&wt, "temp work").unwrap());
         assert!(!commit_all_sync(&wt, "nothing left").unwrap());
 

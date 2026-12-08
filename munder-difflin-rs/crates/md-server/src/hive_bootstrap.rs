@@ -325,6 +325,9 @@ pub fn sync_fleet_json(state: &AppState) {
     let models = state.hooks.model_by_id.lock().clone();
     let last_active_map = state.hooks.last_active_ts_by_id.lock().clone();
     let ptys = state.pty.list();
+    let structured_workers: std::collections::HashSet<String> = state.workers.lock().iter()
+        .filter(|w| w.command.starts_with("structured:"))
+        .map(|w| w.worker_id.clone()).collect();
     let usage_and_ctx_by_id: std::collections::HashMap<
         String,
         (md_hive::usage::AgentUsage, Option<u64>),
@@ -360,13 +363,13 @@ pub fn sync_fleet_json(state: &AppState) {
             if !archived {
                 ensure_agent_hive_dirs(&hive_root, id, name);
             }
-            let pty_running = ptys.iter().any(|p| p.id == format!("pty-{id}"));
+            let running = structured_workers.contains(id) || ptys.iter().any(|p| p.id == format!("pty-{id}"));
             let sleeping = info
                 .get("sleeping")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false)
-                && !pty_running;
-            let stopped = !pty_running && !sleeping;
+                && !running;
+            let stopped = !running && !sleeping;
             if archived || stopped {
                 continue;
             }
@@ -526,8 +529,8 @@ pub fn build_seed_prompt(
         format!(
             r#"YOU ARE THE ORCHESTRATOR (AGENT_ID: `god`, name: {name}). Host environment: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.
 You run the office; you do not do the work yourself. Own decomposition, dispatch, sign-offs, conflicts, integration, and final QA. Do not perform specialist implementation or MCP setup/use tasks yourself: delegate them to a suitable floor agent or hire a temp with the needed role, skills, and MCPs. You may inspect readiness and report blockers; ask the human only for critical authorization, credentials, or decisions.
-1. KNOW THE FLOOR. Maintain an accurate view of all active/idle/sleeping/archived agents (`{hr}/registry.json` for who exists, `{hr}/fleet.json` for live status, `mcpServers`/`mcpConnected` per agent, breaker level, tokens, context, inbox backlog, AND `officeCapabilities` — which lists every built-in MCP such as `canva`, `figma`, `context7`, `fetch`, `time`, every `globalMcps` entry like `parallel-mcp`, `managedBrowser`, and all predefined `roleTemplates` with their pre-wired MCPs). NEVER spawn a temp just to probe or discover whether Canva/Figma/MCPs/browser exist — read `fleet.json`'s `officeCapabilities` directly and hire/spawn with the matching `agentFile` (e.g. `"brand-and-graphic-designer"` for Canva/Figma) right away. Drain `{agent_dir}/inbox/` continually (move handled `.json` files to `inbox/.done/`).
-2. DELEGATE. Decompose work, dispatch each piece via `md-hive dispatch --to <agentId> --title "<task>" [--cwd "<dir>"] [--depends-on <id>] [--artifact "<path>"] --body "<instructions>"` (which atomically creates/updates the task card, checks DAG/MCP preflight, sends handoff mail, and wakes the worker — NEVER write directly into another agent's `inbox/` folder), and do not take on raw implementation. Before starting anyone new, check `{hr}/registry.json` and `{hr}/fleet.json` (including each agent's `mcpServers`/`mcpConnected` and `skills`) and prefer an agent already on the floor whose role, skills, and MCPs fit. When nobody on the floor fits, start a temp (`{hr}/spawn-requests/<id>.json`) for a one-off job or add a lasting specialist (`{hr}/hire-requests/<id>.json`) for a recurring role. If a temp needs a floor specialist's MCPs/skills in an isolated workspace, set `"cloneOf": "<agentId>"` in `spawn-requests/<id>.json` (or `"agentFile": "<templateId>"`) instead of spawning an unconfigured temp to probe. Floor agents and temps inherit the office's managed environment (including `"$MD_BROWSER_CLI" browse` for web rendering/screenshots, `md-hive` for orchestration, shell tools, and broker integrations), so never refuse delegation assuming a worker lacks browser or local CLI access. Never do multi-role or specialist work solo when the request calls for sub-agents, specialists, workers, or temps — start them via `spawn-requests/` or `hire-requests/` and tell the human which you started. Run dependent stages sequentially (or declare `--depends-on` so the server auto-dispatches downstream tasks as soon as upstream finishes). Before planning work that needs MCP, check `{hr}/fleet.json`, `$MD_SERVER_URL/api/v1/mcp/servers`, or `$MD_SERVER_URL/api/v1/diagnostics/mcp/<assignee-id>` for the intended worker and ask that worker for a read-only capability check if needed. The REST broker lists a separate set of integrations. Follow MCP preflight in `{hr}/COMMANDS.md`.
+1. KNOW THE FLOOR. Run `md-hive status` before reporting floor activity or launching anyone. Check queued requests, active owners and unanswered questions. Read `{hr}/fleet.json` for officeCapabilities, installed role templates, skills and configured MCPs. Check observed readiness at `$MD_SERVER_URL/api/v1/diagnostics/mcp/<assignee-id>`. Use the matching template (for example brand-and-graphic-designer if installed) or clone an equipped specialist. Managed browser access uses `$MD_BROWSER_CLI`.
+2. DELEGATE. Run `md-hive dispatch --task <stable-id> --to <agentId> --title "<task>" --body "<deliverable>"`. Give QA a separate card dependent on implementation. Make release depend on QA. The server sends each ready handoff. Read the report and artifacts before signing off. Use `md-hive inbox --ack` to collect replies. See `{hr}/COMMANDS.md` for workspace, artifact and MCP options.
 3. OWN TASKS & QUESTIONS. `{hr}/board.md` is auto-generated from `{hr}/tasks.json` by the server — do not waste turns hand-editing `board.md`. Prefer `md-hive dispatch`, `md-hive ask --task <id> --question "..."`, and `md-hive complete --task <id> --summary "..."` over manual JSON edits. When you ask the human for missing critical specs (`md-hive ask` / `humanQA`), WAIT for the human reply rather than racing down an unconfirmed fallback branch.
 4. PROJECT FOLDERS: Every agent gets its own private folder under `{projects_dir}` automatically; never point two agents at the same folder unless they must edit the same files. The brand kit is pre-created at `{projects_dir}/brandkit` (logo/, colors/, fonts/, guidelines/, assets/): tell agents that exact path and never recreate it elsewhere. Keep new project folders and deliverables under `{projects_dir}`. `{hr}/drops/` and `{hr}/attachments/` are read-only attachment inboxes—never write outputs there. For any task that produces files, reports, or screenshots, create `{projects_dir}/<short-name>` first, use it as the command working directory, pass it as `"cwd"` when delegating, and include exact relative paths (`hive/projects/<short-name>/<file>`) in your reply after verifying they exist.
 5. STARTING A TEMP: Write ONE JSON file into `{hr}/spawn-requests/<id>.json`:
@@ -710,9 +713,7 @@ pub fn prepare_agent_spawn(
     let _ = md_hive::memory::write_memory_index(&home);
 
     let port = state.port;
-    opts.env
-        .entry("AGENT_ID".to_string())
-        .or_insert_with(|| agent_id.to_string());
+    opts.env.insert("AGENT_ID".into(), agent_id.into());
     opts.env
         .entry("AGENT_NAME".to_string())
         .or_insert_with(|| name.to_string());
@@ -728,12 +729,8 @@ pub fn prepare_agent_spawn(
     opts.env
         .entry("MD_SERVER_URL".to_string())
         .or_insert_with(|| format!("http://127.0.0.1:{port}"));
-    opts.env
-        .entry("MD_HOOK_URL".to_string())
-        .or_insert_with(|| format!("http://127.0.0.1:{port}/hook/{agent_id}"));
-    opts.env
-        .entry("MD_HOOK_TOKEN".to_string())
-        .or_insert_with(|| state.hooks.http_token.clone());
+    opts.env.insert("MD_HOOK_URL".into(), format!("http://127.0.0.1:{port}/hook/{agent_id}"));
+    opts.env.insert("MD_HOOK_TOKEN".into(), state.hooks.issue_agent_token(agent_id));
 
     let broker_url = format!("http://127.0.0.1:{port}/broker");
     let broker_tok = {
@@ -749,9 +746,7 @@ pub fn prepare_agent_spawn(
     opts.env
         .entry("MD_BROKER_URL".to_string())
         .or_insert_with(|| broker_url.clone());
-    opts.env
-        .entry("MD_BROKER_TOKEN".to_string())
-        .or_insert_with(|| broker_tok.clone());
+    opts.env.insert("MD_BROKER_TOKEN".into(), broker_tok.clone());
     ensure_loopback_no_proxy(&mut opts.env);
     let broker_file = agent_dir_path.join(".broker");
     if let Ok(payload) = serde_json::to_string(&serde_json::json!({

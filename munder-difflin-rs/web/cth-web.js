@@ -1219,7 +1219,6 @@ scrubWakeSpamQueues();
     // Silenced external/omitted services & safe empty containers
     cloudList: () => Promise.resolve([]),
     officesList: () => Promise.resolve([]),
-    cloudSelectedOffice: () => Promise.resolve(null),
     teamsMode: () => Promise.resolve('solo'),
     teamsMembership: () => Promise.resolve(null),
     teamsOrg: () => Promise.resolve(null),

@@ -488,7 +488,6 @@ test('settings-integrations guards unread context triggers and creates webhooks 
   let failRead = true;
   const client = createSettingsIntegrationsClient({
     getBridge: () => ({
-      cloudSelectedOffice: async () => (failRead ? 'office-1' : null),
       getContextTrigger: async () => {
         if (failRead) throw new Error('offline');
         return { compact: { enabled: true }, clear: {}, switchClear: {} };
@@ -507,23 +506,22 @@ test('settings-integrations guards unread context triggers and creates webhooks 
   await client.getContextTrigger();
   assert.equal(client.contextTriggerUnread(), true);
   assert.equal(await client.setContextTrigger({ compact: {} }), false);
-  await assert.rejects(() => client.assertRestartOnThisComputer(), /cloud office/);
 
   failRead = false;
   await client.getContextTrigger();
   assert.equal(client.contextTriggerUnread(), false);
   assert.equal(await client.setContextTrigger({ compact: {} }), true);
-  await client.assertRestartOnThisComputer();
   assert.equal((await client.generateWebhookSecret()).length, 64);
 });
 
 test('pro-screens parses routes, office screen helpers, and teammate sidebar state', () => {
   const pScreen = projectScreen('cloud', 'proj-1');
   assert.deepEqual(projectOf(pScreen), { side: 'cloud', key: 'proj-1' });
-  assert.equal(isProScreen(pScreen), true);
-  assert.equal(isProScreen(officeTempsScreen('off1')), true);
+  assert.equal(isProScreen(pScreen), false);
+  assert.equal(isProScreen(projectScreen('here', 'proj-1')), true);
+  assert.equal(isProScreen(officeTempsScreen('off1')), false);
   assert.equal(officeAgentsOf(officeAgentsScreen('off2')), 'off2');
-  assert.equal(isProScreen(officeProjectsScreen('off3')), true);
+  assert.equal(isProScreen(officeProjectsScreen('off3')), false);
 
   rememberTeammates([{ id: 'm1', name: 'Sam', presence: 'online', isSelf: false }]);
   assert.equal(knownTeammate('m1')?.name, 'Sam');

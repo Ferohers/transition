@@ -95,6 +95,11 @@ pub(crate) fn finalize_worker_worktree(
     let Some(main_repo) = md_git::main_repo_sync(wt_path).filter(|r| r != wt_path) else {
         return WorktreeFinalizeOutcome::NotGit;
     };
+    if md_git::commits_ahead_sync(wt_path, base_branch) != Some(0) {
+        return WorktreeFinalizeOutcome::Preserved {
+            branch, detail, reason: format!("integration into {base_branch} is pending"), refused: false,
+        };
+    }
     if let Err((err, refused)) = md_git::try_remove_worktree_strict_sync(&main_repo, wt_path) {
         return WorktreeFinalizeOutcome::Preserved {
             branch,
@@ -166,6 +171,18 @@ pub(crate) fn gc_preserved_worktrees(state: &AppState) {
         }
         let _ = md_git::delete_branch_if_merged_sync(&main_repo, &entry.branch, &entry.base_branch);
         state.preserved_worktrees.lock().remove(&key);
+        {
+            let mut hive = state.hive.lock();
+            let ledger = hive.tasks();
+            for card in ledger["tasks"].as_array().into_iter().flatten() {
+                if card["integrationPending"] == true && card["assignee"] == entry.worker_id
+                    && let Some(id) = card["id"].as_str()
+                {
+                    let _ = hive.patch_task(id, &serde_json::Map::from_iter([("integrationPending".into(), false.into())]));
+                }
+            }
+        }
+        crate::routes_hive::emit_tasks_changed(state);
         let recip = if entry.requested_by.is_empty() {
             "god"
         } else {

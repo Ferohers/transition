@@ -75,6 +75,10 @@ pub(crate) fn pty_spawn_sync(state: &AppState, mut opts: SpawnOptions) -> SpawnR
                 .unwrap_or(&opts.id)
                 .to_string()
         });
+    let Some(_launch) = state.reserve_launch(&agent_id) else {
+        return SpawnResult { ok: false, error: Some(format!("Agent {agent_id} is running or starting")),
+            cwd: None, cli_missing: None, seed_prompt: None, resumed: None, resume_not_found: None };
+    };
     let name = hive_meta
         .and_then(|m| m.get("name").and_then(|v| v.as_str()))
         .map(ToString::to_string)

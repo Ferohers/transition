@@ -1,5 +1,5 @@
 /**
- * Settings context-trigger persistence, restart computer guard, and inbound
+ * Settings context-trigger persistence and inbound
  * webhook management helpers extracted from legacy frontend bundle.
  */
 
@@ -45,36 +45,6 @@ export function createSettingsIntegrationsClient({
 
   function contextTriggerUnread() {
     return contextReadFailed;
-  }
-
-  async function windowCloudOffice() {
-    try {
-      return (await getBridge()?.cloudSelectedOffice?.()) ?? null;
-    } catch (err) {
-      logger.warn(
-        '[triggers] the office of this window could not be asked; read as this computer\'s:',
-        err instanceof Error ? err.message : err,
-      );
-      return null;
-    }
-  }
-
-  async function assertRestartOnThisComputer() {
-    let office;
-    try {
-      office = await getBridge()?.cloudSelectedOffice?.();
-    } catch (err) {
-      throw new Error(
-        `not restarted: the office of this window could not be asked (${
-          err instanceof Error ? err.message : String(err)
-        }), so the agent was left running`,
-      );
-    }
-    if (office) {
-      throw new Error(
-        'not restarted: this window is on a cloud office, and this agent runs on this computer',
-      );
-    }
   }
 
   async function getContextTrigger() {
@@ -176,8 +146,6 @@ export function createSettingsIntegrationsClient({
 
   return {
     contextTriggerUnread,
-    windowCloudOffice,
-    assertRestartOnThisComputer,
     getContextTrigger,
     setContextTrigger,
     listWebhooks,

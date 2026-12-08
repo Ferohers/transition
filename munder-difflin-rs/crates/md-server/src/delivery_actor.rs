@@ -43,6 +43,7 @@ pub struct DeliveryCoordinator {
     /// Short-lived atomic dispatch reservations (`agent_id -> (provider_key, expires_at_ms)`)
     /// that close the TOCTOU window between PTY submission and the async `UserPromptSubmit` hook.
     provider_leases: Arc<Mutex<HashMap<String, (String, u64)>>>,
+    pub(crate) structured_stops: Arc<Mutex<HashMap<String, tokio::sync::oneshot::Sender<()>>>>,
     pub(crate) native: crate::opencode_delivery::NativeDelivery,
 }
 
@@ -127,21 +128,12 @@ impl DeliveryCoordinator {
                         .and_then(|a| a.get("cwd"))
                         .and_then(|v| v.as_str())
                 {
-                    let needle = item.text.trim();
-                    if !needle.is_empty()
-                        && let Some((_, msgs)) = md_db::provider_dbs::read_opencode_session_items_for(
-                            db_path,
-                            cwd,
-                            None,
-                            true,
-                            &Default::default(),
-                        )
-                        && msgs.iter().any(|m| {
-                            m.get("kind").and_then(|v| v.as_str()) == Some("user")
-                                && m.get("text")
-                                    .and_then(|v| v.as_str())
-                                    .is_some_and(|t| t.trim() == needle)
-                        })
+                    let session = state.harness_home().and_then(|home|
+                        crate::opencode_delivery::saved_session(&home, &item.agent_id, cwd));
+                    let message = md_providers::opencode_session::queue_message_id(&item.id);
+                    if session.is_some_and(|sid| md_db::provider_dbs::has_opencode_queue_message(
+                        db_path, sid.trim(), &message,
+                    ))
                         && state
                             .db
                             .lock()
@@ -227,6 +219,7 @@ impl DeliveryCoordinator {
     pub fn clear_all(&self) {
         self.actors.lock().clear();
         self.provider_leases.lock().clear();
+        self.structured_stops.lock().clear();
         self.native.clear();
     }
 }

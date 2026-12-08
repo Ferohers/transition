@@ -39,6 +39,7 @@ pub struct HookEngine {
     /// Maps `agent_id -> (session_id, last_delivered_standing_goal)` for SessionStart/UserPromptSubmit dedup.
     pub delivered_goal_by_agent: Arc<Mutex<DeliveredGoalMap>>,
     pub http_token: String,
+    agent_tokens: Arc<Mutex<HashMap<String, String>>>,
 }
 
 pub fn normalize_hook_event(raw: &str) -> &str {
@@ -79,11 +80,13 @@ impl HookEngine {
             last_active_ts_by_id: Arc::new(Mutex::new(HashMap::new())),
             delivered_goal_by_agent: Arc::new(Mutex::new(HashMap::new())),
             http_token,
+            agent_tokens: Arc::default(),
         }
     }
 
     pub fn clear_all(&self) {
         *self.proof.lock() = HookProofRecord::new();
+        self.agent_tokens.lock().clear();
         self.context_by_id.lock().clear();
         self.model_by_id.lock().clear();
         self.session_by_id.lock().clear();
@@ -93,6 +96,7 @@ impl HookEngine {
     }
 
     pub fn forget_agent(&self, agent_id: &str) {
+        self.agent_tokens.lock().remove(agent_id);
         self.proof.lock().forget(agent_id);
         self.control.lock().forget(agent_id);
         self.breaker.lock().forget(agent_id);
@@ -102,6 +106,26 @@ impl HookEngine {
         self.transcript_paths.lock().remove(agent_id);
         self.last_active_ts_by_id.lock().remove(agent_id);
         self.delivered_goal_by_agent.lock().remove(agent_id);
+    }
+
+    pub fn issue_agent_token(&self, agent: &str) -> String {
+        let token = uuid::Uuid::new_v4().to_string();
+        self.agent_tokens.lock().insert(agent.to_owned(), token.clone());
+        token
+    }
+
+    /// Trusted server calls may relay events. A launched provider may only
+    /// publish events and poll approvals for its own agent.
+    pub fn authorizes_agent(&self, header: Option<&str>, agent: &str, reported: Option<&str>) -> bool {
+        if self.token_valid(header) {
+            return true;
+        }
+        let Some(token) = header.and_then(|h| h.strip_prefix("Bearer ")) else {
+            return false;
+        };
+        reported.is_none_or(|id| id.is_empty() || id == agent)
+            && self.agent_tokens.lock().get(agent)
+                .is_some_and(|expected| constant_time_eq(token.as_bytes(), expected.as_bytes()))
     }
 
     pub fn token_valid(&self, auth_header: Option<&str>) -> bool {
@@ -289,7 +313,7 @@ impl HookEngine {
         if event == "PreToolUse" {
             let decision = {
                 let ctl = self.control.lock();
-                ctl.tool_decision(agent_id, tool_name.unwrap_or(""))
+                ctl.invocation_decision(agent_id, tool_name.unwrap_or(""), tool_input)
             };
             if decision.deny {
                 let reason = decision
@@ -442,6 +466,19 @@ use md_core::time::now_ms;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_hook_credentials_bind_both_identities_and_expire() {
+        let engine = HookEngine::new(Arc::default(), Arc::default(), "server".into());
+        let header = format!("Bearer {}", engine.issue_agent_token("qa"));
+        assert!(engine.authorizes_agent(Some(&header), "qa", Some("qa")));
+        assert!(!engine.authorizes_agent(Some(&header), "qa", Some("god")));
+        assert!(!engine.authorizes_agent(Some(&header), "god", None));
+        let next = format!("Bearer {}", engine.issue_agent_token("qa"));
+        assert!(!engine.authorizes_agent(Some(&header), "qa", None));
+        engine.forget_agent("qa");
+        assert!(!engine.authorizes_agent(Some(&next), "qa", None));
+    }
 
     #[test]
     fn pre_tool_use_denied_when_paused_and_steer_ordered_last() {

@@ -1,5 +1,7 @@
 //! SQLite persistence store mirroring `PersistStore` (`harness.db`) from Munder Difflin 0.5.10.
 
+mod inbox_delivery;
+pub use inbox_delivery::ProviderClaim;
 pub mod provider_dbs;
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -329,6 +331,10 @@ impl PersistStore {
             )?;
         }
 
+        if version < 5 {
+            Self::migrate_inbox_delivery(&conn)?;
+        }
+
         let store = Self { conn };
         store.scrub_external_services()?;
         store.trim_history()?;
@@ -469,6 +475,7 @@ impl PersistStore {
         self.conn.execute("DELETE FROM kv", [])?;
         self.conn.execute("DELETE FROM command_history", [])?;
         self.conn.execute("DELETE FROM outbound_queue", [])?;
+        self.conn.execute("DELETE FROM inbox_delivery", [])?;
         self.conn.execute("DELETE FROM sent_receipts", [])?;
         self.conn.execute("DELETE FROM agent_ephemeral_state", [])?;
         self.conn.execute("DELETE FROM scheduled_occurrences", [])?;
@@ -788,6 +795,18 @@ impl PersistStore {
         }
     }
 
+    /// New attachments must finish their native bootstrap before assignments are admitted.
+    pub fn latest_native_seed(&self, agent: &str, attached_at: i64, proof: &str) -> Result<Option<String>, DbError> {
+        Ok(self.conn.query_row(
+            "SELECT id FROM outbound_queue WHERE agent_id = ?1 AND kind = 'seed'
+             AND state = 'delivered' AND updated_at >= ?2
+             AND json_extract(meta_json, '$.deliveryProof') = ?3
+             ORDER BY updated_at DESC, id DESC LIMIT 1",
+            params![agent, attached_at, proof],
+            |row| row.get(0),
+        ).optional()?)
+    }
+
     /// Counts active queue states and reads the latest receipt for a transport.
     pub fn outbound_health(&self, proof: &str) -> Result<(i64, i64, i64, Option<i64>), DbError> {
         Ok(self.conn.query_row(
@@ -866,7 +885,8 @@ impl PersistStore {
                 WHERE agent_id = ?1 AND dedupe_key = ?2 AND id IS NOT ?4
                   AND (state IN ('queued', 'delivering', 'stuck', 'uncertain') OR
                        (state = 'delivered' AND
-                        COALESCE(json_extract(meta_json, '$.deliveryOutcome'), 'submitted') = 'submitted'))
+                        COALESCE(json_extract(meta_json, '$.deliveryOutcome'), 'submitted') = 'submitted'
+                        AND COALESCE(json_extract(meta_json, '$.deliveryProof'), '') != 'inbox-notification'))
                   AND (?4 IS NULL OR state IN ('uncertain', 'delivered'))
              ) OR EXISTS (
                 SELECT 1 FROM outbound_queue AS q, json_each(q.meta_json, '$.inboxMessageIds') AS m
@@ -955,6 +975,17 @@ impl PersistStore {
         Ok(())
     }
 
+    /// Keeps the manual inbox closed while a provider admission is retried with the same ID.
+    pub fn note_uncertain_admission(&self, id: &str) -> Result<bool, DbError> {
+        let changed = self.conn.execute(
+            "UPDATE outbound_queue
+             SET meta_json = json_set(COALESCE(meta_json, '{}'), '$.admissionUncertain', 1)
+             WHERE id = ?1 AND state = 'delivering'",
+            [id],
+        )?;
+        Ok(changed > 0)
+    }
+
     pub fn fail_outbound(
         &self,
         id: &str,
@@ -977,7 +1008,11 @@ impl PersistStore {
         let changed = self.conn.execute(
             "UPDATE outbound_queue
              SET text = ?2, state = 'queued', next_attempt_at = ?3, last_error = NULL, updated_at = ?3
-             WHERE id = ?1 AND state IN ('queued', 'stuck', 'uncertain')",
+             WHERE id = ?1 AND state IN ('queued', 'stuck', 'uncertain')
+               AND NOT (precondition IS 'inbox-nonempty' AND
+                   (source IN ('nudge', 'hive-wake') OR
+                    COALESCE(substr(dedupe_key, 1, length(agent_id) + 7), '') = 'inbox:' || agent_id || ':'))
+               AND NOT EXISTS (SELECT 1 FROM inbox_delivery WHERE queue_id = ?1)",
             params![id, new_text, now_ms],
         )?;
         Ok(changed > 0)
@@ -996,7 +1031,8 @@ impl PersistStore {
     pub fn cancel_outbound(&self, id: &str) -> Result<bool, DbError> {
         let changed = self
             .conn
-            .execute("DELETE FROM outbound_queue WHERE id = ?1 AND state IN ('queued', 'stuck', 'uncertain')", [id])?;
+            .execute("DELETE FROM outbound_queue WHERE id = ?1 AND state IN ('queued', 'stuck', 'uncertain')
+             AND NOT EXISTS (SELECT 1 FROM inbox_delivery WHERE queue_id = ?1)", [id])?;
         Ok(changed > 0)
     }
 
@@ -1013,6 +1049,15 @@ impl PersistStore {
     /// Transitions interrupted `'delivering'` rows to `'uncertain'` (never silently double-sending)
     /// and restores transient `'stuck'` waits back to `'queued'`.
     pub fn recover_inflight_outbound(&self, now_ms: i64) -> Result<usize, DbError> {
+        let restartable = self.conn.execute(
+            "UPDATE outbound_queue
+             SET state = 'queued', next_attempt_at = ?1, updated_at = ?1
+             WHERE state = 'delivering' AND precondition = 'inbox-nonempty'
+               AND substr(dedupe_key, 1, length(agent_id) + 7) = 'inbox:' || agent_id || ':'
+               AND NOT EXISTS (SELECT 1 FROM inbox_delivery
+                               WHERE queue_id = outbound_queue.id AND state = 'legacy')",
+            [now_ms],
+        )?;
         let uncertain = self.conn.execute(
             "UPDATE outbound_queue
              SET state = 'uncertain', last_error = 'delivery-uncertain', updated_at = ?1
@@ -1026,7 +1071,7 @@ impl PersistStore {
                AND last_error IN ('turn-open', 'compacting', 'ask-open', 'workspace-trust', 'terminal-not-ready', 'draft-in-box')",
             [now_ms],
         )?;
-        Ok(uncertain + requeued)
+        Ok(restartable + uncertain + requeued)
     }
 
     /// Re-queues transient `'stuck'` items for `agent_id` when the turn/terminal recovers.
@@ -1045,7 +1090,8 @@ impl PersistStore {
     /// Deletes all queued/stuck items for `agent_id` once a temp/agent finishes and archives.
     pub fn cancel_agent_outbound(&self, agent_id: &str) -> Result<usize, DbError> {
         let changed = self.conn.execute(
-            "DELETE FROM outbound_queue WHERE agent_id = ?1 AND state IN ('queued', 'stuck')",
+            "DELETE FROM outbound_queue WHERE agent_id = ?1 AND state IN ('queued', 'stuck')
+             AND NOT EXISTS (SELECT 1 FROM inbox_delivery WHERE queue_id = outbound_queue.id)",
             [agent_id],
         )?;
         Ok(changed)
@@ -1238,7 +1284,7 @@ mod tests {
     #[test]
     fn queue_v2_migration_enqueue_claim_dedupe_edit_cancel_and_ephemeral() {
         let store = PersistStore::open_in_memory().unwrap();
-        assert_eq!(store.schema_version().unwrap(), 4);
+        assert_eq!(store.schema_version().unwrap(), 5);
         let ord = store
             .create_order("ord-1", "Ship homepage", "human", 250_000, 900)
             .unwrap();

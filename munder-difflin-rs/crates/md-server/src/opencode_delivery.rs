@@ -23,6 +23,8 @@ struct Service {
     inbox: SessionInbox,
     db_path: Option<PathBuf>,
     attached_at: u64,
+    context_limits: HashMap<String, u64>,
+    configured_model: Option<String>,
 }
 
 struct StartingService(Option<Child>);
@@ -47,6 +49,18 @@ fn stop(process: &mut Child) {
 }
 
 impl NativeDelivery {
+    pub(crate) fn context_limit(&self, agent_id: &str, model: Option<&str>) -> Option<u64> {
+        let services = self.services.lock();
+        let service = services.get(&format!("pty-{agent_id}"))?;
+        let model = match (model, service.configured_model.as_deref()) {
+            (Some(reported), Some(configured))
+                if configured.split_once('/').is_some_and(|(_, id)| id == reported) => configured,
+            (Some(reported), _) => reported,
+            (None, configured) => configured?,
+        };
+        service.context_limits.get(model).copied()
+    }
+
     pub(crate) fn inbox(&self, pty_id: &str, generation: u64) -> Option<SessionInbox> {
         self.services
             .lock()
@@ -299,14 +313,16 @@ fn start_attached_terminal(
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
             rt.block_on(async {
                 let inbox = SessionInbox::new(&endpoint, password.clone(), requested_id.clone(), current_model.as_deref())?;
-                if previous.is_some() && inbox.saved_session_exists().await? {
-                    return Ok((inbox, true));
-                }
-                if previous.is_some() {
-                    return Err(InboxError::SavedSessionMissing.into());
-                }
-                inbox.ensure_session().await?;
-                Ok((inbox, false))
+                let resumed = if previous.is_some() {
+                    if !inbox.saved_session_exists().await? {
+                        return Err(InboxError::SavedSessionMissing.into());
+                    }
+                    true
+                } else {
+                    inbox.ensure_session().await?;
+                    false
+                };
+                Ok((inbox, resumed))
             })
         }).join().map_err(|_| anyhow::anyhow!("OpenCode session readiness check stopped"))?
     })?;
@@ -364,19 +380,92 @@ fn start_attached_terminal(
             .take()
             .ok_or_else(|| anyhow::anyhow!("OpenCode process unavailable"))?;
         let replaced = services.insert(
-            pty_id,
+            pty_id.clone(),
             Service {
                 process,
                 generation,
                 inbox,
                 db_path,
                 attached_at: md_core::time::now_ms(),
+                context_limits: HashMap::new(),
+                configured_model: current_model,
             },
         );
         drop(services);
         drop(replaced);
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(refresh_context_limits(state.clone(), pty_id, generation));
+        }
     }
     Ok(result)
+}
+
+async fn refresh_context_limits(state: AppState, pty_id: String, generation: u64) {
+    let native = &state.delivery.native;
+    for delay in [250, 500, 1_000, 2_000, 4_000] {
+        tokio::time::sleep(Duration::from_millis(delay)).await;
+        let Some(inbox) = native.inbox(&pty_id, generation) else { return; };
+        // OpenCode may return an empty catalog until the terminal has connected.
+        let Ok(Ok(limits)) = tokio::time::timeout(Duration::from_secs(2), inbox.context_limits()).await
+            else { continue; };
+        {
+            let mut services = native.services.lock();
+            let Some(service) = services.get_mut(&pty_id).filter(|service| service.generation == generation)
+                else { return; };
+            if limits.is_empty() || service.configured_model.as_ref().is_some_and(|model| !limits.contains_key(model)) {
+                continue;
+            }
+            service.context_limits = limits;
+        }
+        if let Some(agent) = pty_id.strip_prefix("pty-") {
+            let model = state.hooks.model_by_id.lock().get(agent).cloned();
+            if let Some(limit) = native.context_limit(agent, model.as_deref()) {
+                let pending = {
+                    let mut contexts = state.hooks.context_by_id.lock();
+                    contexts.get_mut(agent).filter(|context| context.limit != limit).map(|context| {
+                        context.limit = limit;
+                        context.tokens
+                    })
+                };
+                if let Some(tokens) = pending {
+                    state.emit("hive:contextUpdate", serde_json::json!({"agentId":agent,"tokens":tokens,"limit":limit}));
+                    state.fleet_sync.notify_dirty(&state, false);
+                }
+            }
+        }
+        return;
+    }
+}
+
+pub(crate) fn assignment_turn_pending(state: &AppState, agent: &str, generation: u64) -> bool {
+    let attachment = state.delivery.native.services.lock().get(&format!("pty-{agent}"))
+        .filter(|service| service.generation == generation)
+        .map(|service| (service.inbox.session_id().to_owned(), service.attached_at, service.db_path.clone()));
+    let Some((session, attached_at, db_path)) = attachment else { return false; };
+    let hooks_open = state.hooks.proof.lock().open_turn_agents(md_core::time::now_ms(), 180_000)
+        .iter().any(|active| active == agent);
+    if hooks_open {
+        return true;
+    }
+    let Some(db_path) = db_path else { return false; };
+    if md_db::provider_dbs::opencode_session_has_open_turn_since(&db_path, &session, attached_at) {
+        return true;
+    }
+    let seed = state.db.lock().latest_native_seed(agent, attached_at as i64,
+        crate::delivery_actor::NATIVE_ADMISSION_PROOF).ok().flatten();
+    seed.is_some_and(|seed| {
+        let message = md_providers::opencode_session::queue_message_id(&seed);
+        !md_db::provider_dbs::has_opencode_queue_message(&db_path, &session, &message)
+    })
+}
+
+pub(crate) fn inbox_db(state: &AppState, agent: &str, session: &str) -> Option<PathBuf> {
+    let db = state.delivery.native.services.lock().get(&format!("pty-{agent}"))
+        .filter(|service| service.inbox.session_id() == session)
+        .and_then(|service| service.db_path.clone());
+    db.or_else(|| crate::routes_usage_memory_kg::resolve_office_opencode_db_path(
+        state.harness_home().as_deref(),
+    ))
 }
 
 pub(crate) fn worker_turn_activity(state: &AppState, agent: &str) -> Option<(u64, u64, u64)> {
@@ -412,6 +501,14 @@ mod tests {
         let submissions = Arc::new(Mutex::new(Vec::<Value>::new()));
         let captured = submissions.clone();
         let app = Router::new()
+            .route("/api/model", get(|headers: HeaderMap| async move {
+                assert_eq!(headers["authorization"], "Basic b3BlbmNvZGU6Zml4dHVyZQ==");
+                Json(json!({"data":[
+                    {"providerID":"local","id":"google/gemma","limit":{"context":1000000}},
+                    {"providerID":"another","id":"google/gemma","limit":{"context":64000}},
+                    {"providerID":"local","id":"unavailable","limit":{"context":0}},
+                ]}))
+            }))
             .route(
                 "/api/session",
                 post(|Json(body): Json<Value>| async move {
@@ -465,6 +562,10 @@ mod tests {
 
         inbox.ensure_session().await.unwrap();
         assert!(inbox.saved_session_exists().await.unwrap());
+        let context_limits = inbox.context_limits().await.unwrap();
+        assert_eq!(context_limits["local/google/gemma"], 1_000_000);
+        assert_eq!(context_limits["another/google/gemma"], 64_000);
+        assert!(!context_limits.contains_key("local/unavailable"));
         let missing = SessionInbox::new(&format!("http://{address}"), "fixture".into(), "ses_missing".into(), None).unwrap();
         assert!(!missing.saved_session_exists().await.unwrap());
         let unavailable = SessionInbox::new(&format!("http://{address}"), "fixture".into(), "ses_unavailable".into(), None).unwrap();
@@ -480,7 +581,7 @@ mod tests {
             inbox
                 .submit("oq-other", "hive-wake", "wrong receipt", true)
                 .await,
-            Err(md_providers::opencode_session::InboxError::Receipt)
+            Err(InboxError::AdmissionUncertain(reason)) if reason == "unexpected receipt"
         ));
 
         let submissions = submissions.lock();

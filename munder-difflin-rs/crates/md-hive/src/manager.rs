@@ -113,7 +113,16 @@ impl HiveManager {
                 present.insert(id.to_string());
                 let is_god = obj.get("isGod").and_then(|v| v.as_bool()).unwrap_or(false)
                     || id == "god";
-                if let Some(existing) = agents_map.get_mut(id).and_then(|v| v.as_object_mut()) {
+                if let Some(existing) = agents_map.get_mut(id) {
+                    if crate::roster::temp_has_finished(existing) {
+                        if existing["archived"] != true || existing["sleeping"] != false {
+                            existing["archived"] = Value::Bool(true);
+                            existing["sleeping"] = Value::Bool(false);
+                            changed = true;
+                        }
+                        continue;
+                    }
+                    let Some(existing) = existing.as_object_mut() else { continue; };
                     let prev_provider = existing
                         .get("provider")
                         .and_then(|v| v.as_str())
@@ -606,8 +615,9 @@ impl HiveManager {
             .iter()
             .filter(|e| crate::dag::qa_entry_is_open(e))
             .count();
-        if now_open_qa == 0 && card.get("status").and_then(Value::as_str) == Some("blocked") {
-            card.insert("status".into(), Value::String("todo".into()));
+        if now_open_qa == 0 && card["status"] == "blocked" {
+            let status = if crate::dag::resolved_question_card(&list[card_index]) { "done" } else { "todo" };
+            list[card_index]["status"] = Value::String(status.into());
         }
         atomic_write_json(&path, &ledger).map_err(|e| AnswerQaError::Storage(e.to_string()))?;
         self.damage.mark_wrote(&path);
@@ -668,7 +678,12 @@ impl HiveManager {
 
     /// Reads unread inbox `.json` messages for `agent_id` and, when `ack` is true,
     /// atomically moves each processed file into `inbox/.done/`.
-    pub fn drain_inbox(&mut self, agent_id: &str, ack: bool) -> Result<Vec<Value>, CoreError> {
+    pub fn drain_inbox(
+        &mut self,
+        agent_id: &str,
+        ack: bool,
+        mut available: impl FnMut(&Value) -> bool,
+    ) -> Result<Vec<Value>, CoreError> {
         if !is_safe_id(agent_id) {
             return Err(CoreError::InvalidPath(format!("invalid agent id: {agent_id}")));
         }
@@ -695,7 +710,9 @@ impl HiveManager {
             let Ok(val) = serde_json::from_str::<Value>(&raw) else {
                 continue;
             };
-            messages.push(val);
+            if !available(&val) {
+                continue;
+            }
             if ack && let Some(fname) = file.file_name() {
                 let mut dst = done_dir.join(fname);
                 if dst.exists() {
@@ -705,8 +722,11 @@ impl HiveManager {
                         fname.to_string_lossy()
                     ));
                 }
-                let _ = fs::rename(&file, dst);
+                if fs::rename(&file, dst).is_err() {
+                    continue;
+                }
             }
+            messages.push(val);
         }
         Ok(messages)
     }
@@ -739,7 +759,7 @@ impl HiveManager {
                 .and_then(Value::as_str)
                 .map(|o| format!(" · order `{o}`"))
                 .unwrap_or_default();
-            let deps = crate::dag::extract_string_list(t, &["dependsOn", "blockedBy"]);
+            let deps = crate::dag::dependency_ids(t);
             let deps_str = if deps.is_empty() {
                 String::new()
             } else {

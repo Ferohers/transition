@@ -194,14 +194,15 @@ fn handle_hook_sync(
         let sid = payload["session_id"].as_str().ok_or(StatusCode::BAD_REQUEST)?;
         let queue_id = payload["office_queue_id"].as_str().ok_or(StatusCode::BAD_REQUEST)?;
         let inbox_id = payload["inbox_id"].as_str().ok_or(StatusCode::BAD_REQUEST)?;
-        let owns_session = state.hooks.session_by_id.lock().get(&agent_id)
+        let current_session = state.hooks.session_by_id.lock().get(&agent_id)
             .is_some_and(|current| current == sid);
+        let owns_session = current_session
+            || state.db.lock().provider_inbox_receipt(&agent_id, queue_id).ok().flatten()
+                .is_some_and(|(_, bound)| bound.as_deref() == Some(sid));
         if owns_session && queue_id.starts_with("oq-") && queue_id.len() < 128
             && md_providers::opencode_session::queue_message_id(queue_id) == inbox_id
         {
-            state.emit("queue:changed", serde_json::json!({
-                "agentId": agent_id, "deliveredId": queue_id,
-            }));
+            crate::delivery_actor::record_provider_consumption(&state, &agent_id, queue_id, sid);
         }
         return Ok(Json(serde_json::json!({ "ok": true })));
     }
@@ -246,6 +247,12 @@ fn handle_hook_sync(
         if foreign_conflict {
             return Ok(Json(serde_json::json!({})));
         }
+    }
+    if payload["hook_event_name"] == "Status"
+        && let Some(limit) = state.delivery.native.context_limit(&eff_agent_id, payload["model"].as_str())
+        && let Some(window) = payload["context_window"].as_object_mut()
+    {
+        window.insert("context_window_size".into(), limit.into());
     }
     let event_name = md_hive::hooks::normalize_hook_event(
         payload
@@ -348,33 +355,19 @@ fn handle_hook_sync(
         let provider = state
             .resolve_agent_provider(None, &eff_agent_id)
             .unwrap_or_default();
-        let (unread, supports_blocking_stop) = {
+        let unread = if md_providers::blocking_stop_supported(&provider) {
             let hive = state.hive.lock();
-            (
-                hive.inbox(&eff_agent_id),
-                md_providers::blocking_stop_supported(&provider),
-            )
+            let db = state.db.lock();
+            hive.inbox(&eff_agent_id).iter().any(|msg| msg["id"].as_str()
+                .is_some_and(|id| matches!(db.can_claim_manual_inbox(&eff_agent_id, id), Ok(true))))
+        } else {
+            false
         };
-        if supports_blocking_stop && !unread.is_empty() {
+        if unread {
             stop_blocked = true;
-            let inbox_dir = state
-                .harness_home()
-                .map(|h| {
-                    h.join("hive")
-                        .join("agents")
-                        .join(&eff_agent_id)
-                        .join("inbox")
-                        .to_string_lossy()
-                        .into_owned()
-                })
-                .unwrap_or_else(|| format!("agents/{eff_agent_id}/inbox"));
             reply = serde_json::json!({
                 "decision": "block",
-                "reason": format!(
-                    "You have {} unread hive inbox message(s) in {}. Read and act on them, then move processed files to inbox/.done before stopping.",
-                    unread.len(),
-                    inbox_dir
-                )
+                "reason": crate::delivery_actor::INBOX_NOTICE
             });
             for (ch, ev) in &mut side.events {
                 if ch == "hive:hookEvent"

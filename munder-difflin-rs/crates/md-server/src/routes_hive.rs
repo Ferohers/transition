@@ -282,7 +282,7 @@ async fn hive_add_task(
         .cloned()
         .unwrap_or_default();
 
-    let deps = md_hive::dag::extract_string_list(&task, &["dependsOn", "blockedBy"]);
+    let deps = md_hive::dag::dependency_ids(&task);
     if let Some(tid) = task.get("id").and_then(Value::as_str)
         && md_hive::dag::has_dependency_cycle(tid, &deps, &all_tasks)
     {
@@ -292,7 +292,10 @@ async fn hive_add_task(
         ));
     }
     let force = task.get("force").and_then(Value::as_bool).unwrap_or(false);
-    if !force && task.get("status").and_then(Value::as_str) == Some("doing") {
+    if task["status"] == "done" {
+        ensure_task_artifacts(&state, &task)?;
+    }
+    if (!force || md_hive::dag::has_approval_gate(&task)) && task["status"] == "doing" {
         let unmerged = preserved_unmerged_keys(&state);
         let assignee = task.get("assignee").and_then(Value::as_str).unwrap_or("");
         let avail_mcp = dispatch_mcp_ids(&state, assignee, &[]);
@@ -317,6 +320,18 @@ async fn hive_add_task(
         emit_tasks_changed(&state);
     }
     Ok(Json(serde_json::json!({ "ok": ok })))
+}
+
+fn ensure_task_artifacts(state: &AppState, task: &Value) -> Result<(), crate::error::ApiError> {
+    let home = state.harness_home();
+    let invalid = crate::routes_hive_orchestration::invalid_task_artifacts(home.as_deref(), task);
+    if invalid.is_empty() {
+        return Ok(());
+    }
+    Err(crate::error::ApiError::unprocessable(
+        "artifact_verification_failed",
+        format!("Expected nonempty deliverable files: {}", invalid.join(", ")),
+    ))
 }
 
 pub(crate) fn emit_tasks_changed(state: &AppState) {
@@ -625,7 +640,7 @@ fn hive_patch_task_sync(
         }
     }
 
-    let deps = md_hive::dag::extract_string_list(&merged_candidate, &["dependsOn", "blockedBy"]);
+    let deps = md_hive::dag::dependency_ids(&merged_candidate);
     if md_hive::dag::has_dependency_cycle(&id, &deps, &all_tasks) {
         return Err(crate::error::ApiError::unprocessable(
             "dag_cycle",
@@ -638,18 +653,15 @@ fn hive_patch_task_sync(
         .is_some_and(|t| md_hive::dag::open_human_qa_count(t) > 0);
     let now_open_qa = md_hive::dag::open_human_qa_count(&merged_candidate);
 
-    if had_open_qa
-        && now_open_qa == 0
-        && !patch.contains_key("status")
-        && existing.as_ref().and_then(|t| t.get("status")).and_then(Value::as_str) == Some("blocked")
+    if had_open_qa && now_open_qa == 0 && !patch.contains_key("status")
+        && existing.as_ref().is_some_and(|task| task["status"] == "blocked")
     {
-        patch.insert("status".to_string(), Value::String("todo".to_string()));
-        if let Some(obj) = merged_candidate.as_object_mut() {
-            obj.insert("status".to_string(), Value::String("todo".to_string()));
-        }
+        let status = if md_hive::dag::resolved_question_card(&merged_candidate) { "done" } else { "todo" };
+        patch.insert("status".into(), serde_json::json!(status));
+        merged_candidate["status"] = serde_json::json!(status);
     }
 
-    if (!force || merged_candidate["requireApprovedDependencies"] == true)
+    if (!force || md_hive::dag::has_approval_gate(&merged_candidate))
         && merged_candidate.get("status").and_then(Value::as_str) == Some("doing")
     {
         let unmerged = preserved_unmerged_keys(&state);
@@ -669,6 +681,13 @@ fn hive_patch_task_sync(
                 return Err(crate::error::ApiError::conflict("preflight_blocked", reason));
             }
         }
+    }
+
+    if merged_candidate["status"] == "done"
+        && (existing.as_ref().is_none_or(|task| task["status"] != "done")
+            || ["expectedArtifacts", "artifacts", "cwd"].iter().any(|key| patch.contains_key(*key)))
+    {
+        ensure_task_artifacts(&state, &merged_candidate)?;
     }
 
     let ok = state.hive.lock().patch_task_if_current(&id, existing.as_ref(), patch)?;
@@ -933,18 +952,22 @@ async fn hive_context(Path(id): Path<String>, State(state): State<AppState>) -> 
                         .or(oc_u.model)
                         .or_else(|| info.get("model").and_then(|v| v.as_str()).map(ToString::to_string));
                     let limit = crate::routes_usage_memory_kg::opencode_model_context_limit(
-                        None,
-                        m.as_deref().unwrap_or(""),
+                        None, m.as_deref().unwrap_or(""),
                     );
                     model = m;
                     ctx = Some(md_hive::hooks::ContextSnapshot {
-                        agent_id: id,
+                        agent_id: id.clone(),
                         tokens: tok,
                         limit,
                         ts: now_ms(),
                     });
                 }
             }
+        }
+        if let Some(context) = &mut ctx
+            && let Some(limit) = state.delivery.native.context_limit(&id, model.as_deref())
+        {
+            context.limit = limit;
         }
         Json(serde_json::json!({ "context": ctx, "model": model }))
     })

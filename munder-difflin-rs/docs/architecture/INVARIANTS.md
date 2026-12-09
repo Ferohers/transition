@@ -8,6 +8,7 @@ Every invariant below protects against a failure class already observed in this 
    - Resolving an agent or office provider must never silently default `.unwrap_or("claude")`. Always use `config.godProvider` / agent record / registry default, or return an explicit error/warning.
 3. **Single Queue & Compaction Authority:**
    - Rust owns inbox routing, wake eligibility, and context compaction/clear scheduling. Pre-turn maintenance (`/compact`, `/clear`) runs on a control lane and must **never** stack inside the same UI `QUEUED` list behind boot prompts (`YOU ARE THE ORCHESTRATOR...`) or human messages.
+   - Inbox handoffs share one durable ownership record per recipient and message ID. A manual claim stays readable with the same receipt until acknowledged. OpenCode claims store the queue ID and target session before submission. Queue controls preserve that ownership until consumption is known. Fallback wakes only notify the recipient to claim mail.
 4. **Respect `humanQA` & Sequential Stage Gates (`dependsOn` / `requiresMcp`):**
    - When a card is blocked waiting on `humanQA` or missing a required MCP/integration, downstream dependent work MUST NOT launch. Answering or dismissing `humanQA` updates `tasks.json` and immediately wakes the owning orchestrator/agent.
 5. **Per-Office Isolation & Bounded Log Growth:**

@@ -223,6 +223,36 @@ async fn stale_browser_roster_preserves_new_looks_but_accepts_a_deliberate_edit(
 }
 
 #[tokio::test]
+async fn stale_browser_roster_cannot_revive_an_archived_temp() {
+    let dir = std::env::temp_dir().join(format!("md-roster-temp-{}", uuid::Uuid::new_v4()));
+    let state = test_state(&dir);
+    state.config.lock().update(serde_json::json!({ "harnessHome": dir.join("office") })).unwrap();
+    state.sync_hive_home();
+    let id = "worker-complete";
+    state.hive.lock().register_worker(id, serde_json::json!({
+        "id":id, "isTemp":true, "status":"done", "stopped":true, "archived":true,
+    }).as_object().unwrap().clone()).unwrap();
+    let app = build_router(state.clone());
+    let stale = serde_json::json!({
+        "agents":[{"id":"resident"}, {"id":id,"sleeping":true}],
+        "archived":[], "restorable":[],
+    });
+    for _ in 0..2 {
+        let request = Request::put("/api/v1/roster").header("content-type", "application/json")
+            .body(Body::from(stale.to_string())).unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    let snapshot = state.roster.lock().read(state.harness_home().as_deref()).unwrap();
+    assert_eq!(snapshot.agents.len(), 1);
+    assert_eq!(snapshot.agents[0]["id"], "resident");
+    assert_eq!(snapshot.archived.len(), 1);
+    assert_eq!(snapshot.archived[0]["id"], id);
+    assert_eq!(state.hive.lock().registry()["agents"][id]["archived"], true);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[tokio::test]
 async fn unsupported_codex_engine_is_rejected_before_spawn() {
     let dir = std::env::temp_dir().join(format!("md-unsupported-engine-{}", uuid::Uuid::new_v4()));
     let state = test_state(&dir);
@@ -1951,7 +1981,7 @@ async fn hive_bootstrap_hooks_temp_comms_and_wake_work() {
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
 
-    // 2b. wake-text returns structured wake -> pty_submit + Stop auto-files inbox to inbox/.done
+    // 2b. A wake is a notification. The inbox item remains until the agent acknowledges it.
     let wake_text_res = app
         .clone()
         .oneshot(
@@ -1969,8 +1999,9 @@ async fn hive_bootstrap_hooks_temp_comms_and_wake_work() {
     )
     .unwrap();
     let wake_str = wake_text_json.as_str().expect("wake-text should return string");
-    assert!(wake_str.contains("You have new hive inbox message(s): 1, printed below."));
-    assert!(wake_str.contains("These messages are filed for you when your turn ends:"));
+    assert!(wake_str.contains("md-hive inbox --claim"));
+    assert!(!wake_str.contains("printed below"));
+    assert!(!wake_str.contains("Add Q4 plan"));
 
     let submit_stuck = app
         .clone()
@@ -2085,8 +2116,23 @@ async fn hive_bootstrap_hooks_temp_comms_and_wake_work() {
     .unwrap();
     assert!(
         hook_after_json.get("decision").is_none(),
-        "Stop should not block after WakeFiling files the inbox message: {hook_after_json}"
+        "OpenCode can stop after a notification: {hook_after_json}"
     );
+    assert!(!state.hive.lock().inbox("god").is_empty());
+    let token = state.broker.lock().grant_capability("god", vec![], false);
+    let drain = |body: serde_json::Value| app.clone().oneshot(
+        Request::post("/api/v1/hive/inbox/drain")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::from(body.to_string())).unwrap()
+    );
+    let claim = drain(serde_json::json!({"claim":true})).await.unwrap();
+    let claim: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(claim.into_body(), usize::MAX).await.unwrap()
+    ).unwrap();
+    assert_eq!(claim["messages"][0]["body"], "Add Q4 plan");
+    let ack = drain(serde_json::json!({"receipts":[claim["messages"][0]["receipt"]]})).await.unwrap();
+    assert_eq!(ack.status(), StatusCode::OK);
     assert!(state.hive.lock().inbox("god").is_empty());
     assert!(hive_root.join("agents/god/inbox/.done").is_dir());
 

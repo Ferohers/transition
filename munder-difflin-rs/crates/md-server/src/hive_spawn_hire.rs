@@ -570,9 +570,9 @@ pub fn process_spawn_requests(state: &AppState) {
             let mut req = req.clone();
             if req.get("requireApprovedDependencies").is_none()
                 && req["agentFile"] == "legal-and-compliance" && template_file.is_some()
-                && (!md_hive::dag::extract_string_list(&req, &["dependsOn", "blockedBy"]).is_empty()
+                && (!md_hive::dag::dependency_ids(&req).is_empty()
                     || linked_task.as_ref().is_some_and(|task|
-                        !md_hive::dag::extract_string_list(task, &["dependsOn", "blockedBy"]).is_empty()))
+                        !md_hive::dag::dependency_ids(task).is_empty()))
             {
                 req["requireApprovedDependencies"] = Value::Bool(true);
             }
@@ -1059,7 +1059,7 @@ pub fn process_spawn_requests(state: &AppState) {
                     && !(requester == "god" && replacing.is_some()) {
                     patch.insert("brandKitWrites".into(), Value::Null);
                 }
-                for field in ["dependsOn", "requiresMcp", "expectedArtifacts"] {
+                for field in ["dependsOn", "requiresApproved", "requiresMcp", "expectedArtifacts"] {
                     let requested = md_hive::dag::extract_string_list(&req, &[field]);
                     if requested.is_empty() {
                         continue;
@@ -1193,6 +1193,7 @@ pub fn process_spawn_requests(state: &AppState) {
             }
             entry.insert("cwd".to_string(), Value::String(cwd_path.to_string_lossy().into_owned()));
             entry.insert("isTemp".to_string(), Value::Bool(true));
+            entry.insert("tempFinishedAt".into(), Value::Null);
             entry.insert("archived".to_string(), Value::Bool(false));
             entry.insert("sleeping".to_string(), Value::Bool(false));
             entry.insert("stopped".to_string(), Value::Bool(false));
@@ -1207,8 +1208,6 @@ pub fn process_spawn_requests(state: &AppState) {
                 "taskId": linked_task_id, "replacesWorkerId": replacing,
             }));
 
-            let full_objective = format!("{job_context}{objective}{browser_guidance}{skill_guidance}");
-
             let task_id = claim.map(|(id, _, _)| id);
             let mut temp_msg_id: Option<String> = None;
             {
@@ -1222,7 +1221,7 @@ pub fn process_spawn_requests(state: &AppState) {
                         "to": worker_id,
                         "act": "request",
                         "subject": "Temp objective",
-                        "body": full_objective,
+                        "body": job_prompt,
                     }),
                     &requester,
                 ) {
@@ -1230,6 +1229,11 @@ pub fn process_spawn_requests(state: &AppState) {
                         .get("id")
                         .and_then(|v| v.as_str())
                         .map(ToString::to_string);
+                }
+                if structured_mode && let Some(id) = temp_msg_id.as_ref() {
+                    // Structured runs already carry the launch prompt. Keep its history copy
+                    // outside the manual inbox before exposing the worker registration.
+                    hive.file_inbox_messages(&worker_id, std::slice::from_ref(id));
                 }
                 hive.append_log(&serde_json::json!({
                     "kind": "spawn",
@@ -1321,9 +1325,6 @@ pub fn process_spawn_requests(state: &AppState) {
                 }),
             );
             if structured_mode {
-                if let Some(mid) = temp_msg_id {
-                    let _ = state.hive.lock().file_inbox_messages(&worker_id, &[mid]);
-                }
                 let _ = registered.send(());
             } else if state
                 .pty
@@ -1331,23 +1332,16 @@ pub fn process_spawn_requests(state: &AppState) {
                 .and_then(|generation| state.delivery.native.inbox(&pty_id, generation))
                 .is_some()
             {
-                if let Some(mid) = temp_msg_id {
-                    let _ = state.hive.lock().file_inbox_messages(&worker_id, &[mid]);
-                }
-                deliver_or_enqueue_temp_job(state, &worker_id, job_prompt, &provider);
+                deliver_or_enqueue_temp_job(state, &worker_id, job_prompt, &provider, temp_msg_id.as_deref());
             } else {
                 let st_delayed = state.clone();
                 let tid_delayed = worker_id.clone();
                 let prov_delayed = provider.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(std::time::Duration::from_millis(2200)).await;
-                    if let Some(mid) = temp_msg_id {
-                        let _ = st_delayed
-                            .hive
-                            .lock()
-                            .file_inbox_messages(&tid_delayed, &[mid]);
-                    }
-                    deliver_or_enqueue_temp_job(&st_delayed, &tid_delayed, job_prompt, &prov_delayed);
+                    deliver_or_enqueue_temp_job(
+                        &st_delayed, &tid_delayed, job_prompt, &prov_delayed, temp_msg_id.as_deref(),
+                    );
                 });
             }
         }

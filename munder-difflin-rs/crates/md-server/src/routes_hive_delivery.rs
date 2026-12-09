@@ -100,8 +100,11 @@ pub(crate) fn deliver_or_enqueue_temp_job(
     target_id: &str,
     text: String,
     provider: &str,
+    message_id: Option<&str>,
 ) {
-    deliver_or_enqueue_opts(state, target_id, text, Some(provider), false, false, TEMP_JOB_SOURCE, None);
+    deliver_or_enqueue_opts(
+        state, target_id, text, Some(provider), message_id.is_some(), false, TEMP_JOB_SOURCE, message_id,
+    );
 }
 
 pub(crate) fn deliver_or_enqueue_human_message(
@@ -168,7 +171,7 @@ fn deliver_or_enqueue_opts(
     }
     let (kind, dedupe_key, precondition) = if source == "wake-seed" {
         (QueueItemKind::Seed, None, None)
-    } else if source == TEMP_JOB_SOURCE {
+    } else if source == TEMP_JOB_SOURCE && msg_id.is_none() {
         (QueueItemKind::InboxWake, None, None)
     } else if from_inbox {
         let key = msg_id
@@ -324,8 +327,9 @@ pub fn reconcile_floor_boot_with(
     else {
         return Vec::new();
     };
-    let roster_snap = state.roster.lock().read(Some(&home));
     state.sync_hive_home();
+    crate::routes_core::reconcile_finished_temps(state);
+    let roster_snap = state.roster.lock().read(Some(&home));
     if let Some(ref snap) = roster_snap {
         let _ = state.hive.lock().sync_roster(&snap.agents, &snap.archived);
     }
@@ -1009,7 +1013,14 @@ async fn queue_receipt(
     State(state): State<AppState>,
 ) -> Json<Value> {
     crate::error::run_blocking_json(move || {
-        let record = state.db.lock().outbound_delivery_status(&agent, &id).ok().flatten();
+        let (record, receipt) = {
+            let db = state.db.lock();
+            (db.outbound_delivery_status(&agent, &id).ok().flatten(),
+                db.provider_inbox_receipt(&agent, &id).ok().flatten())
+        };
+        if receipt.as_ref().is_some_and(|(consumed, _)| *consumed) {
+            return Json(serde_json::json!({ "status": "delivered" }));
+        }
         let status = record.and_then(|(status, proof, outcome)| match status.as_str() {
             "stuck" | "failed" | "uncertain" => Some("failed"),
             "delivered" if outcome.as_deref() == Some("unconfirmed") => Some("failed"),
@@ -1017,7 +1028,8 @@ async fn queue_receipt(
                 proof != crate::delivery_actor::NATIVE_ADMISSION_PROOF) => Some("delivered"),
             "delivered" => {
                 let home = state.harness_home();
-                let sid = state.hooks.session_by_id.lock().get(&agent).cloned();
+                let sid = receipt.and_then(|(_, sid)| sid)
+                    .or_else(|| state.hooks.session_by_id.lock().get(&agent).cloned());
                 let db = crate::routes_usage_memory_kg::resolve_office_opencode_db_path(home.as_deref());
                 if let (Some(sid), Some(db)) = (sid, db)
                     && md_db::provider_dbs::has_opencode_queue_message(
@@ -1144,7 +1156,15 @@ async fn queue_edit(
 
 async fn queue_cancel(Path(id): Path<String>, State(state): State<AppState>) -> Json<Value> {
     let agent_id = find_queue_agent_id(&state, &id);
-    let ok = state.db.lock().cancel_outbound(&id).unwrap_or(false);
+    let (ok, owned) = {
+        let db = state.db.lock();
+        (db.cancel_outbound(&id).unwrap_or(false), db.provider_owns_outbound(&id).unwrap_or(false))
+    };
+    if owned {
+        return Json(serde_json::json!({
+            "ok": false, "reason": "OpenCode may already have accepted this handoff."
+        }));
+    }
     if ok && let Some(ref aid) = agent_id {
         state.emit(
             "queue:changed",

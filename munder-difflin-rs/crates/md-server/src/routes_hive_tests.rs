@@ -203,6 +203,7 @@ async fn opencode_graphic_designer_temp_loads_its_template_and_inherited_model()
     assert_eq!(hive.registry()["agents"][agent_id]["model"], inherited);
     let inbox = hive.inbox(agent_id);
     let objective = inbox.iter().find(|message| message["subject"] == "Temp objective").unwrap();
+    let objective_id = objective["id"].as_str().unwrap();
     let body = objective["body"].as_str().unwrap();
     assert!(body.contains("Capture the interactive configuration"));
     assert!(body.contains("An empty brand kit does not block a draft"), "{body}");
@@ -220,7 +221,8 @@ async fn opencode_graphic_designer_temp_loads_its_template_and_inherited_model()
         }
     }).await.expect("temp job did not reach the delivery queue");
     assert_eq!(job.kind, md_db::QueueItemKind::InboxWake);
-    assert!(job.precondition.is_none());
+    assert_eq!(job.precondition.as_deref(), Some("inbox-nonempty"));
+    assert_eq!(job.dedupe_key, Some(format!("inbox:{agent_id}:{objective_id}")));
     state.pty.kill_all();
     std::fs::remove_dir_all(tmp).ok();
 }
@@ -821,7 +823,7 @@ async fn interrupted_temp_handoff_keeps_the_task_and_quiet_turns_keep_their_owne
     state.hooks.proof.lock().note(Some("worker-first"), "UserPromptSubmit", None, None, None, at);
     let ledger = state.hive.lock().tasks();
     let cards = ledger["tasks"].as_array().unwrap();
-    assert_eq!(crate::worker_lifecycle::worker_activity(&state, &original, cards, now).0, "waiting");
+    assert_eq!(crate::worker_lifecycle::worker_activity(&state, &original, cards, now), ("working", Some(at)));
 
     file("early", Some("worker-first"), "evren/strong");
     process_spawn_requests(&state);

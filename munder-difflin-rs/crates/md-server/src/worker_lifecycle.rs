@@ -115,8 +115,7 @@ pub(crate) fn worker_activity(
         return ("needs_recovery", last_progress);
     }
     if started > finished {
-        let status = if now.saturating_sub(latest) < 180_000 { "working" } else { "waiting" };
-        return (status, last_progress);
+        return ("working", last_progress);
     }
     if structured && finished == 0 {
         let status = if structured_progress > 0 && now.saturating_sub(structured_progress) < 180_000 { "working" } else { "waiting" };
@@ -415,6 +414,7 @@ pub(crate) fn finish_worker_record(
         let _ = hive.patch_agent_field(&w.worker_id, "sleeping", Some(Value::Bool(false)));
         let _ = hive.patch_agent_field(&w.worker_id, "stopped", Some(Value::Bool(true)));
         let _ = hive.patch_agent_field(&w.worker_id, "archived", Some(Value::Bool(true)));
+        let _ = hive.patch_agent_field(&w.worker_id, "tempFinishedAt", Some(serde_json::json!(now)));
         let _ = hive.patch_agent_field(
             &w.worker_id,
             "status",
@@ -463,7 +463,7 @@ pub(crate) fn finish_worker_record(
                 patch.insert(
                     "lastError".to_string(),
                     Value::String(if !missing.is_empty() {
-                        format!("Missing expected artifacts: {}", missing.join(", "))
+                        format!("Expected nonempty deliverable files: {}", missing.join(", "))
                     } else if md_hive::dag::open_human_qa_count(t) > 0 {
                         "Waiting for an answer to the open question.".into()
                     } else { format!("Temp worker {} ended ({result})", w.worker_id) }),
@@ -478,6 +478,7 @@ pub(crate) fn finish_worker_record(
         }));
         extra_unread
     };
+    crate::routes_core::reconcile_finished_temps(state);
     crate::routes_hive::emit_tasks_changed(state);
     state.delivery.release_provider_slot(&w.worker_id);
     state.delivery.notify_all();

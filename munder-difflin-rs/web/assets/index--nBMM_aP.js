@@ -86514,7 +86514,7 @@ function bootSkippable(i8) {
 const SPLASH_CEILING_MS = 1e4;
 const SPLASH_FADE_MS = 220;
 const SPLASH_Z = "100000";
-const SPLASH_FACTS = ["roster", "orchestrator", "board", "offices", "screen"];
+const SPLASH_FACTS = ["roster", "orchestrator", "board", "offices", "screen", "recovery"];
 let el = null;
 let releasedBy = null;
 let ceiling = null;
@@ -103647,7 +103647,7 @@ function ProSidebar({
       active: isOn("agents"),
       collapsed: collapsed2,
       onClick: () => onSelect("agents"),
-      inlineStatus: !onOffice && /* @__PURE__ */ jsxRuntimeExports.jsx(Live, { n: live2, word: t2("pro.live"), style: { marginInlineStart: 0 } }),
+      inlineStatus: !onOffice && /* @__PURE__ */ jsxRuntimeExports.jsx(Live, { n: live2, word: t2("pro.agents.running", "running"), style: { marginInlineStart: 0 } }),
       trailing: /* @__PURE__ */ jsxRuntimeExports.jsx(
         "span",
         {
@@ -121022,7 +121022,14 @@ function DictationPanel({ shared, config: config2 }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(EngineLine, { shared }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ModelRows, { shared, models }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(GroqFields, { shared, config: config2 }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(VocabularyLines, { shared })
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: {
+        display: "flex",
+        flexDirection: "column",
+        gap: 10,
+        paddingTop: 16,
+        marginTop: 6,
+        borderTop: "1px solid var(--cth-ink-100)"
+      }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(VocabularyLines, { shared }) })
     ] })
   ] });
 }
@@ -121096,8 +121103,8 @@ function ModelRows({ shared, models }) {
       const percent = mine && mine.total ? Math.round(100 * mine.received / mine.total) : null;
       const error = models.error?.id === id && !mine && !installed ? models.error.text : "";
       const inUse = picked2 === id;
-      return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-transcribe-model-row": id, style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, minWidth: 0 }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }, children: [
+      return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-transcribe-model-row": id, style: { display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, minWidth: 0 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 2, flex: "1 1 240px", minWidth: 0 }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, color: "var(--cth-ink-900)" }, children: t2(MODEL_ROW_TEXT[id].name) }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: hint$1, children: t2(MODEL_ROW_TEXT[id].desc) }),
           error && /* @__PURE__ */ jsxRuntimeExports.jsx(Rattled, { children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "alert", style: { ...hint$1, color: "var(--cth-ink-900)" }, "data-transcribe-download-error": true, children: error }) })
@@ -121288,7 +121295,7 @@ function DefaultWords({ shared }) {
 }
 function ClassicDictationSettings({ config: config2 }) {
   const shared = useTranscribeShared(config2);
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-classic-dictation": true, style: { display: "flex", flexDirection: "column", gap: 14, maxWidth: 640 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(DictationPanel, { shared, config: config2 }) });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-classic-dictation": true, style: { width: "100%", maxWidth: 760, minWidth: 0 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(DictationPanel, { shared, config: config2 }) });
 }
 const MUTED$6 = { fontSize: 11.5, lineHeight: 1.45, color: "var(--cth-ink-500)" };
 function dayLabel(day, lang) {
@@ -145600,6 +145607,11 @@ function ProShell({
   const selectAgent = useStore((s) => s.select);
   const audience = config2?.audience;
   const { recovering, remaining, skippable, skip } = useBootRecovery(config2 ? config2.onboardingComplete === true : void 0);
+  reactExports.useLayoutEffect(() => {
+    // Keep the splash over brief reconnects. Hand off to the recovery panel
+    // only once the operator can skip the remaining wait.
+    if (!recovering || skippable) noteSplashFact("recovery");
+  }, [recovering, skippable]);
   reactExports.useEffect(() => {
     setAudience(audience);
   }, [audience]);

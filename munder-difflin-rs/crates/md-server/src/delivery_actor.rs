@@ -117,7 +117,8 @@ impl DeliveryCoordinator {
             (agents, uncertain)
         };
         if !uncertain_items.is_empty() {
-            let oc_db = crate::routes_usage_memory_kg::resolve_opencode_db_path();
+            let home = state.harness_home();
+            let oc_db = crate::routes_usage_memory_kg::resolve_office_opencode_db_path(home.as_deref());
             let reg = state.hive.lock().registry();
             for item in uncertain_items {
                 let mut reconciled = false;
@@ -131,7 +132,7 @@ impl DeliveryCoordinator {
                     let session = state.harness_home().and_then(|home|
                         crate::opencode_delivery::saved_session(&home, &item.agent_id, cwd));
                     let message = md_providers::opencode_session::queue_message_id(&item.id);
-                    if session.is_some_and(|sid| md_db::provider_dbs::has_opencode_queue_message(
+                    if session.as_deref().is_some_and(|sid| md_db::provider_dbs::has_opencode_queue_message(
                         db_path, sid.trim(), &message,
                     ))
                         && state
@@ -140,6 +141,9 @@ impl DeliveryCoordinator {
                             .mark_uncertain_delivered(&item.id, "reconciled-from-opencode-db", now)
                             .unwrap_or(false)
                     {
+                        if let Some(sid) = session.as_deref() {
+                            record_provider_consumption(state, &item.agent_id, &item.id, sid.trim());
+                        }
                         reconciled = true;
                     }
                 }
@@ -416,6 +420,53 @@ async fn sleep_or_wake(wake: &ActorWakeHandle, wait: Duration) {
     }
 }
 
+pub(crate) const INBOX_NOTICE: &str =
+    "Office has inbox mail. Run `md-hive inbox --claim`, then acknowledge each handled item with `md-hive inbox --ack <receipt>`.";
+
+fn inline_message_id(item: &OutboundQueueItem) -> Option<&str> {
+    if item.precondition.as_deref() != Some("inbox-nonempty") {
+        return None;
+    }
+    item.dedupe_key.as_deref()?.strip_prefix(&format!("inbox:{}:", item.agent_id))
+}
+
+// Claim exactly the row whose delivery gates were checked.
+fn claim_delivery(state: &AppState, agent_id: &str, now: i64, expected: &str) -> Option<OutboundQueueItem> {
+    let mut hive = state.hive.lock();
+    let db = state.db.lock();
+    if db.peek_next_outbound(agent_id, now).ok().flatten()?.id != expected {
+        return None;
+    }
+    let item = db.claim_next_outbound(agent_id, now).ok().flatten()?;
+    if let Some(id) = inline_message_id(&item) {
+        let message = hive.inbox(agent_id).into_iter().find(|message| message["id"] == id);
+        if let Some(message) = &message
+            && id.starts_with("assignment-")
+        {
+            let ledger = hive.tasks();
+            let tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
+            if crate::routes_hive_orchestration::stale_assignment(message, tasks, agent_id) {
+                if !db.provider_owns_outbound(&item.id).unwrap_or(true) {
+                    hive.file_inbox_messages(agent_id, &[id.to_owned()]);
+                }
+                let _ = db.fail_outbound(&item.id, Some("assignment-no-longer-current"), now);
+                drop(db);
+                drop(hive);
+                state.emit("queue:changed", serde_json::json!({"agentId":agent_id,"cancelledId":item.id}));
+                return None;
+            }
+        }
+        if message.is_none() || db.inbox_claimed_manually(agent_id, id).unwrap_or(false) {
+            let _ = db.fail_outbound(&item.id, Some("inbox-already-filed"), now);
+            drop(db);
+            drop(hive);
+            state.emit("queue:changed", serde_json::json!({"agentId":agent_id,"cancelledId":item.id}));
+            return None;
+        }
+    }
+    Some(item)
+}
+
 async fn run_agent_actor(
     agent_id: String,
     wake: Arc<ActorWakeHandle>,
@@ -478,11 +529,7 @@ async fn run_agent_actor(
             let inbox = state.hive.lock().inbox(&agent_id);
             let prefix = format!("inbox:{agent_id}:");
             let stale = if candidate.source == "nudge" {
-                let ids = md_hive::wake_filing::wake_ids(&candidate.text);
-                let pending = crate::hive_poller_wake::pending_inbox_wake(&state, &agent_id, &inbox);
-                pending.is_empty() || ids.filed.iter().chain(&ids.yours).any(|id| {
-                    !pending.iter().any(|message| message["id"].as_str() == Some(id.as_str()))
-                })
+                crate::hive_poller_wake::pending_inbox_wake(&state, &agent_id, &inbox).is_empty()
             } else if candidate.source == "hive-wake" {
                 // Older manual wake rows send the agent to the entire inbox.
                 let pending = crate::hive_poller_wake::pending_inbox_wake(&state, &agent_id, &inbox);
@@ -494,7 +541,13 @@ async fn run_agent_actor(
                 inbox.is_empty()
             };
             if stale {
-                let _ = state.db.lock().cancel_outbound(&candidate.id);
+                let db = state.db.lock();
+                if matches!(db.cancel_outbound(&candidate.id), Ok(false))
+                    && db.provider_owns_outbound(&candidate.id).unwrap_or(false)
+                {
+                    let _ = db.fail_outbound(&candidate.id, Some("inbox-already-filed"), now);
+                }
+                drop(db);
                 state.emit(
                     "queue:changed",
                     serde_json::json!({ "agentId": agent_id, "cancelledId": candidate.id }),
@@ -514,6 +567,13 @@ async fn run_agent_actor(
             continue;
         };
 
+        if inline_message_id(&candidate).is_some_and(|id| id.starts_with("assignment-"))
+            && crate::opencode_delivery::assignment_turn_pending(&state, &agent_id, generation)
+        {
+            sleep_or_wake(&wake, Duration::from_millis(1_500)).await;
+            continue;
+        }
+
         if !state
             .delivery
             .try_acquire_provider_slot(&state, &agent_id, candidate.kind)
@@ -522,12 +582,7 @@ async fn run_agent_actor(
             continue;
         }
 
-        let Some(claimed) = state
-            .db
-            .lock()
-            .claim_next_outbound(&agent_id, now)
-            .ok()
-            .flatten()
+        let Some(claimed) = claim_delivery(&state, &agent_id, now, &candidate.id)
         else {
             state.delivery.release_provider_slot(&agent_id);
             continue;
@@ -542,7 +597,10 @@ async fn run_agent_actor(
             .clone()
             .or_else(|| state.resolve_agent_provider(None, &agent_id))
             .unwrap_or_default();
-        let submit_text = prepare_submission_payload(&state, &claimed);
+        let inline = inline_message_id(&claimed);
+        let notice = matches!(claimed.source.as_str(), "nudge" | "hive-wake")
+            && claimed.precondition.as_deref() == Some("inbox-nonempty");
+        let current_notice = claimed.meta_json.as_ref().is_some_and(|meta| meta["inboxNotice"] == true);
         let inbox = match claimed.kind {
             QueueItemKind::Seed
             | QueueItemKind::Control
@@ -550,14 +608,30 @@ async fn run_agent_actor(
             | QueueItemKind::Human
             | QueueItemKind::Slack
             | QueueItemKind::Webhook
-                if !submit_text.trim_start().starts_with('/') =>
+                if !claimed.text.trim_start().starts_with('/') =>
             {
                 state.delivery.native.inbox(&pty_id, generation)
             }
             _ => None,
         };
+        let fallback_notice = inline.is_some() && inbox.is_none();
+        let submit_text = if fallback_notice || notice && !current_notice {
+            INBOX_NOTICE.to_owned()
+        } else {
+            prepare_submission_payload(&state, &claimed)
+        };
+        if inline.is_some() && inbox.is_none()
+            && state.db.lock().provider_owns_outbound(&claimed.id).unwrap_or(true)
+        {
+            state.delivery.release_provider_slot(&agent_id);
+            let _ = state.db.lock().reschedule_outbound(
+                &claimed.id, now + 5000, Some("inbox-provider-unavailable"), false, now,
+            );
+            state.emit("queue:changed", serde_json::json!({ "agentId": agent_id, "itemId": claimed.id }));
+            continue;
+        }
         let submit_res: anyhow::Result<md_pty::submitter::SubmitResult> = if let Some(inbox) = inbox {
-            submit_native(&state, inbox, &claimed, submit_text).await.map_err(Into::into)
+            submit_native(&state, inbox, &claimed, submit_text).await
         } else {
             let st_clone = state.clone();
             let probe = AppScreenProbe::new(&state);
@@ -591,13 +665,18 @@ async fn run_agent_actor(
         };
 
         let done_now = now_ms() as i64;
-        let submit_res = submit_res.and_then(|res| {
-            if matches!(res.outcome.as_str(), "submitted" | "unconfirmed")
-                && !state.db.lock().mark_outbound_delivered(
-                    &claimed.id, &res.outcome, &res.proof, done_now,
-                )?
-            {
-                anyhow::bail!("Delivery claim ended before the receipt could be saved");
+        let submit_res = submit_res.and_then(|mut res| {
+            if fallback_notice && res.outcome == "submitted" {
+                res.proof = "inbox-notification".into();
+            }
+            if matches!(res.outcome.as_str(), "submitted" | "unconfirmed") {
+                let db = state.db.lock();
+                if !db.mark_outbound_delivered(&claimed.id, &res.outcome, &res.proof, done_now)? {
+                    match db.outbound_delivery_status(&agent_id, &claimed.id)? {
+                        Some((status, Some(proof), _)) if status == "delivered" => res.proof = proof,
+                        _ => anyhow::bail!("Delivery claim ended before the receipt could be saved"),
+                    }
+                }
             }
             Ok(res)
         });
@@ -675,13 +754,18 @@ async fn run_agent_actor(
                 let err_str = err.to_string();
                 let stuck = delivery_is_stuck(claimed.attempts, None);
                 let delay = backoff_ms_for(claimed.attempts, None);
-                let _ = state.db.lock().reschedule_outbound(
-                    &claimed.id,
-                    done_now + delay,
-                    Some(&err_str),
-                    stuck,
-                    done_now,
-                );
+                {
+                    let db = state.db.lock();
+                    let admission_uncertain = matches!(
+                        err.downcast_ref::<md_providers::opencode_session::InboxError>(),
+                        Some(md_providers::opencode_session::InboxError::AdmissionUncertain(_))
+                    );
+                    if !admission_uncertain || db.note_uncertain_admission(&claimed.id).is_ok_and(|saved| saved) {
+                        let _ = db.reschedule_outbound(
+                            &claimed.id, done_now + delay, Some(&err_str), stuck, done_now,
+                        );
+                    }
+                }
                 state.emit(
                     "queue:changed",
                     serde_json::json!({ "agentId": agent_id, "itemId": claimed.id }),
@@ -696,7 +780,7 @@ async fn submit_native(
     inbox: md_providers::opencode_session::SessionInbox,
     item: &OutboundQueueItem,
     mut text: String,
-) -> Result<md_pty::submitter::SubmitResult, md_providers::opencode_session::InboxError> {
+) -> anyhow::Result<md_pty::submitter::SubmitResult> {
     let started = std::time::Instant::now();
     inbox.ensure_session().await?;
     if item.kind == QueueItemKind::Seed {
@@ -711,7 +795,23 @@ async fn submit_native(
     }
     let synthetic = item.kind == QueueItemKind::InboxWake
         && item.source != crate::routes_hive_delivery::TEMP_JOB_SOURCE;
-    inbox.submit(&item.id, &item.source, &text, synthetic).await?;
+    let send = if let Some(message) = inline_message_id(item) {
+        match state.db.lock().claim_provider_inbox(&item.agent_id, message, &item.id, inbox.session_id())? {
+            md_db::ProviderClaim::Send => true,
+            md_db::ProviderClaim::AlreadyAccepted => false,
+            md_db::ProviderClaim::Unavailable => {
+                anyhow::bail!("Inbox message is claimed manually or bound to an earlier provider session");
+            }
+        }
+    } else {
+        true
+    };
+    if send {
+        inbox.submit(&item.id, &item.source, &text, synthetic).await?;
+        if inline_message_id(item).is_some() {
+            state.db.lock().admit_provider_inbox(&item.id)?;
+        }
+    }
     Ok(md_pty::submitter::SubmitResult {
         ok: true,
         outcome: "submitted".into(),
@@ -724,6 +824,35 @@ async fn submit_native(
         moved: false,
         left: false,
     })
+}
+
+pub(crate) fn record_provider_consumption(state: &AppState, agent: &str, queue: &str, session: &str) {
+    let message = {
+        let db = state.db.lock();
+        let message = db.consume_provider_inbox(agent, queue, session).ok().flatten();
+        if message.is_some() {
+            let _ = db.settle_consumed_queue(agent, queue, now_ms() as i64);
+        } else if db.provider_owns_outbound(queue).unwrap_or(true) {
+            return;
+        }
+        message
+    };
+    if let Some(id) = message {
+        state.sync_hive_home();
+        state.hive.lock().file_inbox_messages(agent, &[id]);
+    }
+    state.emit("queue:changed", serde_json::json!({ "agentId": agent, "deliveredId": queue }));
+}
+
+pub(crate) fn reconcile_provider_inbox(state: &AppState) {
+    let attempts = state.db.lock().pending_provider_inbox().unwrap_or_default();
+    for (agent, queue, session) in attempts {
+        let Some(db) = crate::opencode_delivery::inbox_db(state, &agent, &session) else { continue; };
+        let id = md_providers::opencode_session::queue_message_id(&queue);
+        if md_db::provider_dbs::has_opencode_queue_message(&db, &session, &id) {
+            record_provider_consumption(state, &agent, &queue, &session);
+        }
+    }
 }
 
 const LARGE_PROMPT_FILE_THRESHOLD_BYTES: usize = 65_536;
@@ -914,6 +1043,118 @@ mod tests {
         state.delivery.clear_all();
         state.pty.kill_all();
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[tokio::test]
+    async fn manual_inbox_and_inline_delivery_have_one_owner() {
+        let (dir, _, state) = crate::routes_hive::tests::hive_test_state("inbox-ownership");
+        let enqueue = |id: &str| {
+            let message = serde_json::json!({
+                "id": id, "to": "designer", "act": "request", "body": "Make the export"
+            });
+            assert!(state.hive.lock().save_message(message, "god").unwrap().1);
+            state.db.lock().enqueue_outbound(EnqueueRequest {
+                agent_id: "designer".into(),
+                kind: QueueItemKind::InboxWake,
+                priority: None,
+                text: "Make the export".into(),
+                source: "server-enqueue".into(),
+                provider_hint: Some("opencode".into()),
+                precondition: Some("inbox-nonempty".into()),
+                dedupe_key: Some(format!("inbox:designer:{id}")),
+                meta_json: None,
+                now_ms: 1000,
+            }).unwrap()
+        };
+        let token = state.broker.lock().grant_capability("designer", vec![], false);
+        let app = crate::build_router(state.clone());
+        let drain = |body: &'static str| {
+            use tower::ServiceExt;
+            let request = axum::http::Request::post("/api/v1/hive/inbox/drain")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {token}"))
+                .body(axum::body::Body::from(body)).unwrap();
+            let response = app.clone().oneshot(request);
+            async move {
+                let response = response.await.unwrap();
+                serde_json::from_slice::<serde_json::Value>(
+                    &axum::body::to_bytes(response.into_body(), 4096).await.unwrap(),
+                ).unwrap()
+            }
+        };
+
+        let manual = enqueue("manual-first");
+        assert!(drain("{}").await["messages"][0].get("body").is_none());
+        let claim = drain(r#"{"claim":true}"#).await;
+        assert_eq!(claim["messages"][0]["body"], "Make the export");
+        assert_eq!(drain(r#"{"claim":true}"#).await, claim);
+        assert!(claim_delivery(&state, "designer", 1000, &manual.id).is_none());
+        let ack = r#"{"receipts":["manual-first"]}"#;
+        assert_eq!(drain(ack).await["acknowledged"], serde_json::json!(["manual-first"]));
+        assert_eq!(drain(ack).await["acknowledged"], serde_json::json!(["manual-first"]));
+
+        let crash = enqueue("before-send");
+        assert!(claim_delivery(&state, "designer", 1000, &crash.id).is_some());
+        state.db.lock().recover_inflight_outbound(1100).unwrap();
+        assert!(claim_delivery(&state, "designer", 1100, &crash.id).is_some());
+        assert_eq!(drain(r#"{"claim":true}"#).await["messages"][0]["id"], "before-send");
+        assert_eq!(state.db.lock().claim_provider_inbox("designer", "before-send", &crash.id, "ses_original").unwrap(),
+            md_db::ProviderClaim::Unavailable);
+        drain(r#"{"receipts":["before-send"]}"#).await;
+
+        let inline = enqueue("inline");
+        assert!(claim_delivery(&state, "designer", 1100, &inline.id).is_some());
+        let db = &state.db;
+        assert_eq!(db.lock().claim_provider_inbox("designer", "inline", &inline.id, "ses_original").unwrap(),
+            md_db::ProviderClaim::Send);
+        db.lock().recover_inflight_outbound(1200).unwrap();
+        assert_eq!(drain(r#"{"claim":true}"#).await["count"], 0);
+        assert!(!db.lock().cancel_outbound(&inline.id).unwrap());
+        assert!(db.lock().promote_outbound_now(&inline.id, 1200).unwrap());
+        assert_eq!(db.lock().claim_provider_inbox("designer", "inline", &inline.id, "ses_new").unwrap(),
+            md_db::ProviderClaim::Unavailable);
+        assert_eq!(db.lock().claim_provider_inbox("designer", "inline", &inline.id, "ses_original").unwrap(),
+            md_db::ProviderClaim::Send);
+        record_provider_consumption(&state, "designer", &inline.id, "ses_new");
+        assert!(!state.hive.lock().inbox("designer").is_empty());
+        record_provider_consumption(&state, "designer", &inline.id, "ses_original");
+        assert_eq!(db.lock().outbound_delivery_status("designer", &inline.id).unwrap().unwrap().0, "delivered");
+        assert!(state.hive.lock().inbox("designer").is_empty());
+        assert_eq!(drain(r#"{"claim":true}"#).await["count"], 0);
+
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn board_completion_retires_an_unadmitted_assignment_without_sending_it() {
+        let (dir, _, state) = crate::routes_hive::tests::hive_test_state("board-first");
+        {
+            let mut hive = state.hive.lock();
+            hive.add_task(serde_json::json!({
+                "id":"ART", "status":"done", "assignee":"designer",
+                "assignmentReceipt":"assignment-ready",
+            })).unwrap();
+            hive.save_message(serde_json::json!({
+                "id":"assignment-ready", "to":"designer", "act":"request",
+                "work":"ART", "body":"Make the export",
+            }), "office").unwrap();
+        }
+        let item = state.db.lock().enqueue_outbound(EnqueueRequest {
+            agent_id: "designer".into(),
+            kind: QueueItemKind::InboxWake,
+            priority: None,
+            text: "Make the export".into(),
+            source: "server-enqueue".into(),
+            provider_hint: Some("opencode".into()),
+            precondition: Some("inbox-nonempty".into()),
+            dedupe_key: Some("inbox:designer:assignment-ready".into()),
+            meta_json: None,
+            now_ms: 10,
+        }).unwrap();
+        assert!(claim_delivery(&state, "designer", 10, &item.id).is_none());
+        assert!(!state.db.lock().provider_owns_outbound(&item.id).unwrap());
+        assert!(state.hive.lock().inbox("designer").is_empty());
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

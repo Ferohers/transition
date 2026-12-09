@@ -65,6 +65,22 @@ pub fn open_human_qa_count(task: &Value) -> usize {
         .unwrap_or(0)
 }
 
+/// Standalone ask-mail cards track the question itself. Work cards resume when answered.
+pub fn resolved_question_card(task: &Value) -> bool {
+    let standalone = task["questionOnly"] == true || task.as_object().is_some_and(|fields| {
+        fields.keys().all(|key| matches!(key.as_str(), "id" | "title" | "assignee" | "status" | "humanQA"))
+            && task["assignee"].as_str().zip(task["id"].as_str()).is_some_and(|(assignee, id)| {
+                id.starts_with(&format!("ask-{assignee}-"))
+            })
+    });
+    standalone && task["humanQA"].as_array().is_some_and(|entries| {
+        !entries.is_empty() && entries.iter().all(|entry| {
+            ["answeredAt", "dismissedAt"].iter().any(|key| entry[*key].as_str().is_some_and(|s| !s.is_empty()))
+                && !qa_entry_is_open(entry)
+        })
+    })
+}
+
 pub fn qa_asker<'a>(task: &'a Value, question: &'a Value) -> Option<&'a str> {
     let valid = |value: &'a Value| {
         value.as_str().map(str::trim)
@@ -100,6 +116,15 @@ pub fn agent_has_open_human_qa(agent_id: &str, all_tasks: &[Value]) -> Option<St
     None
 }
 
+pub fn dependency_ids(task: &Value) -> Vec<String> {
+    extract_string_list(task, &["dependsOn", "blockedBy", "requiresApproved"])
+}
+
+pub fn has_approval_gate(task: &Value) -> bool {
+    task["requireApprovedDependencies"] == true
+        || !extract_string_list(task, &["requiresApproved"]).is_empty()
+}
+
 pub fn has_dependency_cycle(
     task_id: &str,
     direct_deps: &[String],
@@ -108,7 +133,7 @@ pub fn has_dependency_cycle(
     let mut deps_by_id: HashMap<&str, Vec<String>> = HashMap::new();
     for t in all_tasks {
         if let Some(id) = t.get("id").and_then(Value::as_str) {
-            deps_by_id.insert(id, extract_string_list(t, &["dependsOn", "blockedBy"]));
+            deps_by_id.insert(id, dependency_ids(t));
         }
     }
     let mut stack: Vec<String> = direct_deps.to_vec();
@@ -164,12 +189,14 @@ pub fn evaluate_dispatch_preflight(
     available_mcps: &HashSet<String>,
     non_git_folder_busy_by: Option<&str>,
 ) -> DispatchPreflight {
-    let mut deps = extract_string_list(request_or_task, &["dependsOn", "blockedBy"]);
+    let mut deps = dependency_ids(request_or_task);
     let requires_approval = request_or_task["requireApprovedDependencies"] == true
         || linked_task.is_some_and(|task| task["requireApprovedDependencies"] == true);
+    let mut approved = extract_string_list(request_or_task, &["requiresApproved"]);
     let mut req_mcps = extract_string_list(request_or_task, &["requiresMcp", "requiredMcp"]);
     if let Some(t) = linked_task {
-        deps.extend(extract_string_list(t, &["dependsOn", "blockedBy"]));
+        deps.extend(dependency_ids(t));
+        approved.extend(extract_string_list(t, &["requiresApproved"]));
         req_mcps.extend(extract_string_list(t, &["requiresMcp", "requiredMcp"]));
     }
 
@@ -229,7 +256,9 @@ pub fn evaluate_dispatch_preflight(
             Some(t) => {
                 if let Some(reason) = dependency_wait_reason(t, preserved_unmerged_keys) {
                     waiting_deps.push(format!("{dep_id} ({reason})"));
-                } else if requires_approval && !approval_is_current(t, all_tasks, preserved_unmerged_keys) {
+                } else if (requires_approval || approved.contains(dep_id))
+                    && !approval_is_current(t, all_tasks, preserved_unmerged_keys)
+                {
                     waiting_deps.push(format!("{dep_id} (awaiting God approval via md-hive approve)"));
                 }
             }

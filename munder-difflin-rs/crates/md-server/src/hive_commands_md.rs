@@ -4,7 +4,7 @@ use md_core::repo_fs::{atomic_write_string, is_safe_id};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub(crate) const MANAGED_WORK_GUIDANCE: &str = "Delegate through Office. Use `md-hive dispatch` for an existing specialist. If an idle resident has the right skills and a different project, use `md-hive assign-project --agent <id> --cwd <project-dir>` before dispatch. Submit a managed temp in `$AGENT_DIR/spawn-requests` with the matching role template when a suitable resident is unavailable. Give every stage a task card. Use the temp's `taskId` from its `.done` receipt with `--depends-on` for dependent handoffs or `dependsOn` for dependent temp requests. Research that informs a deliverable is its prerequisite. Use `--require-approved-dependencies` or `requireApprovedDependencies: true` for release and claims reviews. Inspect the integrated outputs and corrections before running `md-hive approve --task <producer-id> [--after <correction-id>]`. When commissioning Brand Kit edits, grant the exact files with `--brand-kit-write <kit-relative-file>` or `brandKitWrites`. Provider-internal subagents cannot be used for Office delegation.";
+pub(crate) const MANAGED_WORK_GUIDANCE: &str = "Delegate through Office. Use `md-hive dispatch` for an existing specialist. If an idle resident has the right skills and a different project, use `md-hive assign-project --agent <id> --cwd <project-dir>` before dispatch. Submit a managed temp in `$AGENT_DIR/spawn-requests` with the matching role template when a suitable resident is unavailable. Give every stage a task card. Use the temp's `taskId` from its `.done` receipt with `--depends-on` for dependent handoffs or `dependsOn` for dependent temp requests. Put every upstream deliverable on the downstream card before dispatch, including research and Brand Kit decisions it uses. Use `--requires-approved <task-id>` or `requiresApproved` when work needs signed-off inputs. Declare each required output with its own `--artifact <path>` at dispatch or list it in `expectedArtifacts` for a temp. Review actual content and format against the brief before approval. Use `--require-approved-dependencies` or `requireApprovedDependencies: true` for release and claims reviews. Inspect the integrated outputs and corrections before running `md-hive approve --task <producer-id> [--after <correction-id>]`. When commissioning Brand Kit edits, grant the exact files with `--brand-kit-write <kit-relative-file>` or `brandKitWrites`. Provider-internal subagents cannot be used for Office delegation.";
 
 pub fn write_commands_md(hive_root: &Path) {
     let root_str = hive_root.to_string_lossy();
@@ -18,7 +18,7 @@ pub fn write_commands_md(hive_root: &Path) {
 Host environment: `{platform}` (`{arch}`).
 Hive root (`$HIVE_ROOT`): `{root_str}`.
 
-1. **Inbox**: your inbox is `$HIVE_ROOT/agents/$AGENT_ID/inbox/`. Read every `.json` file there and move processed files into `inbox/.done/` so they are not re-delivered.
+1. **Inbox**: use `md-hive inbox --claim` to claim unread messages and `md-hive inbox --ack <receipt>` once handled. Act on inline handoffs delivered to your session.
 2. **Outbox**: to message another agent, the orchestrator (`god`), everyone (`broadcast`), or the human (`human`), write ONE `.json` file with a unique filename into `$HIVE_ROOT/agents/$AGENT_ID/outbox/<msg-id>.json`. Never write directly into another agent's folder.
    - Schema: `{{"to":"god|<agentId>|broadcast|human","act":"request|inform|done|ask|propose|note","subject":"...","body":"...","work":"<optional task key>"}}`
    - Valid `act` values: `request`, `inform`, `done`, `ask`, `propose`, `note`.
@@ -46,15 +46,15 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
 - **Preferred atomic CLI** (on `PATH` in `$HIVE_ROOT/bin/md-hive`, authenticated via `$MD_BROKER_TOKEN`):
   - `md-hive status` — reads the current worker processes, queued spawn files and open task cards. Use this for floor updates and before dispatch.
   - `md-hive assign-project --agent <resident-id> --cwd <project-dir>` — God can reassign an idle resident to an existing shared Office project. Office reopens a live terminal in that project and keeps the previous project's conversation available. Then dispatch the card with the new project path.
-  - `md-hive dispatch --task <stable-id> --to <agentId> --title "..." [--cwd <dir>] [--depends-on <id>] [--requires-mcp <id>] [--artifact <path>] --body "..."` — creates/updates the task card, checks DAG & MCP preflight, files handoff mail, and wakes the worker in one call.
+  - `md-hive dispatch --task <stable-id> --to <agentId> --title "..." [--cwd <dir>] [--depends-on <id>] [--requires-approved <id>] [--requires-mcp <id>] [--artifact <path>] --body "..."` — creates/updates the task card, checks DAG & MCP preflight, files handoff mail, and wakes the worker in one call.
 - {MANAGED_WORK_GUIDANCE}
   - After sign-off, dispatch changes on a new card with `--follow-up <completed-task-id>`. Name the exact files or commit in the brief and put any new QA on that follow-up. Use the new task ID for the completion.
   - For claims or release review, use `--require-approved-dependencies` with `--depends-on <producer-id>`. The review waits for God to inspect the integrated files and run `md-hive approve --task <producer-id>`. If God orders corrections, repeat `--after <correction-id>` for each and approve only when those files are verified. Merging a producer branch alone does not release the review.
   - God can repeat `--brand-kit-write <kit-relative-file>` on a designer's dispatch. The named files are writable through file-edit tools while the card is active.
   - `md-hive ask --task <id> --question "..." [--option "Label:detail"]` — blocks the task with a validated `humanQA` entry and notifies the operator / Muse AI immediately.
   - `md-hive complete --task <id> --summary "..." [--artifact <path>]` — verifies artifacts exist on disk, marks the task `done`, auto-dispatches any ready downstream DAG tasks, and notifies `god`.
-  - `md-hive inbox --ack` — returns unread inbox messages as JSON and moves them to `inbox/.done/` atomically.
-- **Fallback raw mail**: read `$HIVE_ROOT/agents/$AGENT_ID/inbox/*.json` -> move processed files into `inbox/.done/`; send mail by writing ONE `.json` file to `$HIVE_ROOT/agents/$AGENT_ID/outbox/<msg-id>.json` (never write into another agent's `inbox/`):
+  - `md-hive inbox` shows sender and subject. `md-hive inbox --claim` returns available messages and stable receipts. Repeat the claim to recover an interrupted response. Acknowledge each handled message with `md-hive inbox --ack <receipt>`.
+- **Fallback outbox**: send mail by writing ONE `.json` file to `$HIVE_ROOT/agents/$AGENT_ID/outbox/<msg-id>.json` (never write into another agent's `inbox/`):
 ```json
 {{
   "to": "god",
@@ -83,7 +83,7 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
   "accent": "peach"
 }}
 ```
-- Use the provider and model fields for managed launches. Use a stable filename and link an existing card with `taskId`. For a new task, the server creates a card and records `taskId`, `workerId`, and `resolvedModel` in the `.done` receipt. Use `dependsOn` for prerequisite task IDs and `expectedArtifacts` for required outputs. Inspect the card and receipt before retrying. Omit `"model"` (or leave empty) to use the default configured model. Omit `"provider"` to use the floor default.
+- Use the provider and model fields for managed launches. Use a stable filename and link an existing card with `taskId`. For a new task, the server creates a card and records `taskId`, `workerId`, and `resolvedModel` in the `.done` receipt. Use `dependsOn` for prerequisite task IDs and `expectedArtifacts` for exact output file paths. Use `requiresApproved` for inputs that must be approved before the temp runs. Inspect the card and receipt before retrying. Omit `"model"` (or leave empty) to use the default configured model. Omit `"provider"` to use the floor default.
 - Set `"requireApprovedDependencies": true` for claims or release review. Dependent temps using the legal-and-compliance template use this gate by default. Set it to false for a preliminary legal review.
 - When changing models to replace a temp on existing work, keep the original task card. Set `taskId`, `replaceWorkerId` (the current owner), and the new `model` in the same request. Review the original worker’s saved output and point the replacement to useful artifacts. The Office retires a confirmed interrupted owner before launching the replacement. A quiet model with an open turn keeps its assignment. If the Office rejects the handoff, read the receipt and the card before retrying.
 - If a project folder does not exist yet, create one under `{projects_hint}/<short-name>` (`mkdir -p`) and pass that path in `"cwd"`.

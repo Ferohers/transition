@@ -590,6 +590,47 @@ fn protect_server_owned_agent_fields(
     }
 }
 
+fn archive_finished_temps(snapshot: &mut RosterSnapshot, registry: &serde_json::Value) -> bool {
+    let mut archived = Vec::new();
+    for rows in [&mut snapshot.agents, &mut snapshot.restorable] {
+        rows.retain(|row| {
+            let Some(id) = row["id"].as_str() else { return true; };
+            let agent = &registry["agents"][id];
+            if !md_hive::roster::temp_has_finished(agent) {
+                return true;
+            }
+            let mut row = row.clone();
+            row["archived"] = serde_json::json!(true);
+            row["stopped"] = serde_json::json!(true);
+            row["sleeping"] = serde_json::json!(false);
+            row["status"] = agent["status"].clone();
+            archived.push(row);
+            false
+        });
+    }
+    let changed = !archived.is_empty();
+    for row in archived {
+        if !snapshot.archived.iter().any(|existing| existing["id"] == row["id"]) {
+            snapshot.archived.push(row);
+        }
+    }
+    changed
+}
+
+pub(crate) fn reconcile_finished_temps(state: &AppState) {
+    let Some(home) = state.harness_home() else { return; };
+    let mut roster = state.roster.lock();
+    let Some(mut snapshot) = roster.read(Some(&home)) else { return; };
+    let mut hive = state.hive.lock();
+    let registry = hive.registry();
+    if archive_finished_temps(&mut snapshot, &registry) && roster.write(Some(&home), &snapshot).ok {
+        let _ = hive.sync_roster(&snapshot.agents, &snapshot.archived);
+        drop(hive);
+        drop(roster);
+        state.emit("roster:updated", serde_json::json!({ "count": snapshot.entry_count() }));
+    }
+}
+
 async fn roster_put(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -621,13 +662,12 @@ async fn roster_put(
     let home = state.harness_home();
     let hook_sessions = state.hooks.session_by_id.lock().clone();
     let res = {
-        let reg_val = {
-            let mut hive = state.hive.lock();
-            hive.set_home(home.clone());
-            hive.registry()
-        };
-        let reg_agents = reg_val.get("agents").and_then(serde_json::Value::as_object);
         let mut store = state.roster.lock();
+        let mut hive = state.hive.lock();
+        hive.set_home(home.clone());
+        let reg_val = hive.registry();
+        archive_finished_temps(&mut snap, &reg_val);
+        let reg_agents = reg_val.get("agents").and_then(serde_json::Value::as_object);
         let existing = store.read(home.as_deref());
         let previous_agents: HashMap<String, serde_json::Value> = existing
             .as_ref()
@@ -716,8 +756,6 @@ async fn roster_put(
         }
         let res = store.write(home.as_deref(), &snap);
         if res.ok {
-            let mut hive = state.hive.lock();
-            hive.set_home(home.clone());
             let _ = hive.sync_roster(&snap.agents, &snap.archived);
         }
         res

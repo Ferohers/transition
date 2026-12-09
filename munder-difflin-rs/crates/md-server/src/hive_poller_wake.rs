@@ -84,10 +84,18 @@ fn switch_facts_for(state: &AppState, provider: &str, mail: &[Value]) -> WakeFac
 
 pub(crate) fn pending_inbox_wake(state: &AppState, agent_id: &str, inbox: &[Value]) -> Vec<Value> {
     let pending = state.wake_filing.lock().pending(agent_id, inbox);
+    let ledger = pending.iter().any(|message| message["from"] == "office")
+        .then(|| state.hive.lock().tasks());
+    let tasks = ledger.as_ref().and_then(|ledger| ledger["tasks"].as_array())
+        .map(Vec::as_slice).unwrap_or_default();
     let db = state.db.lock();
     pending.into_iter().filter(|message| {
+        if crate::routes_hive_orchestration::stale_assignment(message, tasks, agent_id) {
+            return false;
+        }
         message["id"].as_str().is_none_or(|id| {
             matches!(db.inbox_has_delivery(agent_id, id, None), Ok(false))
+                && matches!(db.can_claim_manual_inbox(agent_id, id), Ok(true))
         })
     }).collect()
 }
@@ -102,21 +110,8 @@ pub fn inbox_wake_for(
     if pending.is_empty() {
         return None;
     }
-    let inbox_path = state.harness_home().map(|h| {
-        h.join("hive")
-            .join("agents")
-            .join(agent_id)
-            .join("inbox")
-            .to_string_lossy()
-            .into_owned()
-    });
-    let (one_line, self_file) = md_hive::wake_filing::wake_options_for_provider(provider);
-    let (wake_text, _) = md_hive::wake_filing::build_inbox_wake(
-        &pending,
-        inbox_path.as_deref(),
-        one_line,
-        self_file,
-    );
+    let (one_line, _) = md_hive::wake_filing::wake_options_for_provider(provider);
+    let wake_text = crate::delivery_actor::INBOX_NOTICE.to_owned();
     let handoff_path = handoff_path_for(state, agent_id);
     let facts = switch_facts_for(state, provider, &pending);
     let step = state
@@ -136,7 +131,6 @@ pub fn inbox_wake_for(
 }
 
 pub(crate) fn enqueue_inbox_wake(state: &AppState, agent_id: &str, provider: String, text: String) {
-    let ids = md_hive::wake_filing::wake_ids(&text);
     let _ = state.delivery.enqueue_and_notify(
         state,
         md_db::EnqueueRequest {
@@ -148,9 +142,7 @@ pub(crate) fn enqueue_inbox_wake(state: &AppState, agent_id: &str, provider: Str
             provider_hint: Some(provider),
             precondition: Some("inbox-nonempty".into()),
             dedupe_key: Some(format!("inbox:{agent_id}")),
-            meta_json: Some(serde_json::json!({
-                "inboxMessageIds": ids.filed.into_iter().chain(ids.yours).collect::<Vec<_>>()
-            })),
+            meta_json: Some(serde_json::json!({"inboxNotice":true})),
             now_ms: now_ms() as i64,
         },
     );
@@ -735,6 +727,7 @@ pub(crate) fn escalate_human_ask_from_message(state: &AppState, msg: &Value) {
                     "title": title,
                     "status": "blocked",
                     "assignee": from,
+                    "questionOnly": true,
                     "humanQA": [qa_entry],
                 });
                 if hive.add_task(card).unwrap_or(false) {
@@ -754,14 +747,24 @@ pub(crate) fn escalate_human_ask_from_message(state: &AppState, msg: &Value) {
 
 /// Reconciles `humanQA` changes written directly to `tasks.json` on disk into `AgentSupervisor`.
 pub(crate) fn reconcile_human_qa_states(state: &AppState) {
-    let tasks = {
+    let (tasks, closed_cards) = {
         let mut hive = state.hive.lock();
-        hive.tasks()
-            .get("tasks")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
+        let tasks = hive.tasks()["tasks"].as_array().cloned().unwrap_or_default();
+        let mut closed_cards = false;
+        for card in &tasks {
+            if matches!(card["status"].as_str(), Some("todo" | "blocked"))
+                && md_hive::dag::resolved_question_card(card)
+                && let Some(id) = card["id"].as_str()
+            {
+                closed_cards |= hive.patch_task_if_current(id, Some(card),
+                    &Map::from_iter([("status".into(), "done".into())])).unwrap_or(false);
+            }
+        }
+        (tasks, closed_cards)
     };
+    if closed_cards {
+        crate::routes_hive::emit_tasks_changed(state);
+    }
     let mut open_by_agent: HashMap<String, String> = HashMap::new();
     for card in &tasks {
         for question in open_qa_entries(card) {
@@ -886,6 +889,8 @@ mod tests {
         }
         let interrupted = db.enqueue_outbound(request(format!("inbox:{agent}:interrupted"))).unwrap();
         db.claim_next_outbound(agent, 1150).unwrap().unwrap();
+        assert_eq!(db.claim_provider_inbox(agent, "interrupted", &interrupted.id, "ses-original").unwrap(),
+            md_db::ProviderClaim::Send);
         drop(db);
 
         let mut state = AppState::test_in(root);
@@ -899,10 +904,10 @@ mod tests {
         mixed.push(mail("interrupted"));
         mixed.push(mail("new"));
         assert_eq!(pending_inbox_wake(&state, agent, &mixed), [mail("new")]);
-        assert!(state.db.lock().mark_uncertain_delivered(&interrupted.id, "reconciled-from-opencode-db", 1250).unwrap());
+        crate::delivery_actor::record_provider_consumption(&state, agent, &interrupted.id, "ses-original");
         let wake = inbox_wake_for(&state, agent, "opencode", &mixed).unwrap();
-        let ids = md_hive::wake_filing::wake_ids(&wake);
-        assert_eq!(ids.filed.into_iter().chain(ids.yours).collect::<Vec<_>>(), ["new"]);
+        assert_eq!(wake, crate::delivery_actor::INBOX_NOTICE);
+        assert!(!wake.contains("Review this"));
     }
 
     #[tokio::test]
@@ -1089,6 +1094,40 @@ mod tests {
 
         state.pty.kill_all();
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn answered_standalone_questions_close_without_completing_work_cards() {
+        use md_hive::manager::{QaResolution, QaSelector};
+        let (dir, _, state) = crate::routes_hive::tests::hive_test_state("standalone-question");
+        let question = serde_json::json!({"q":"Confirm dimensions", "from":"god"});
+        {
+            let mut hive = state.hive.lock();
+            hive.add_task(serde_json::json!({
+                "id":"ask-god-current","title":"Confirm dimensions","assignee":"god",
+                "status":"blocked","questionOnly":true,"humanQA":[question],
+            })).unwrap();
+            hive.add_task(serde_json::json!({
+                "id":"production","title":"Make the export","assignee":"god",
+                "status":"blocked","humanQA":[question],
+            })).unwrap();
+            hive.add_task(serde_json::json!({
+                "id":"ask-god-out-legacy","title":"Previously answered","assignee":"god",
+                "status":"todo","humanQA":[{"q":"Ready?","from":"god","a":"yes","answeredAt":"2026-12-09T17:00:00Z"}],
+            })).unwrap();
+            for id in ["ask-god-current", "production"] {
+                hive.resolve_human_qa(id, QaSelector::Index(None),
+                    QaResolution::Answer { text: "1080 px", chosen: &[] }, "human", now_ms()).unwrap();
+            }
+        }
+        reconcile_human_qa_states(&state);
+        let cards = state.hive.lock().tasks()["tasks"].as_array().unwrap().clone();
+        let card = |id: &str| cards.iter().find(|card| card["id"] == id).unwrap();
+        assert_eq!(card("ask-god-current")["status"], "done");
+        assert_eq!(card("ask-god-out-legacy")["status"], "done");
+        assert_eq!(card("production")["status"], "todo");
+        assert_eq!(card("ask-god-current")["humanQA"][0]["a"], "1080 px");
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

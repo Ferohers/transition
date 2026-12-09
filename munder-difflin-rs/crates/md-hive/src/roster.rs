@@ -48,6 +48,12 @@ pub struct RosterWriteResult {
     pub error: Option<String>,
 }
 
+pub fn temp_has_finished(agent: &Value) -> bool {
+    agent["isTemp"] == true && (agent["tempFinishedAt"].is_u64()
+        || (agent["stopped"] == true && matches!(agent["status"].as_str(),
+            Some("done" | "stopped" | "exited" | "crashed" | "superseded" | "failed" | "quota"))))
+}
+
 pub struct RosterStore {
     wrote: bool,
     backup_seq: u64,

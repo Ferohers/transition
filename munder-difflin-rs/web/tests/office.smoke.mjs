@@ -318,6 +318,14 @@ try {
       await page.addInitScript(code => {
         localStorage.setItem('cth.language', code);
         localStorage.setItem('cth.voiceActiveMode', 'off');
+        window.__briefRecoveryExposed = false;
+        const boot = new MutationObserver(() => {
+          const recovery = document.querySelector('[data-boot-overlay]');
+          if (!recovery || recovery.querySelector('button')) return;
+          const splash = document.getElementById('cth-splash');
+          if (!splash || splash.style.opacity === '0') window.__briefRecoveryExposed = true;
+        });
+        boot.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
       }, saved);
       if (saved === 'en' && taskId) {
         checkTempCompletion = await tempCompletionFixture(page);
@@ -339,6 +347,8 @@ try {
       // Rendering behind the boot overlay is not sufficient. Check that a user
       // can reach the control without starting a real provider session.
       await button.click({ trial: true });
+      assert.equal(await page.evaluate(() => window.__briefRecoveryExposed), false,
+        'Startup keeps brief reconnects behind the splash');
       assert.equal(await page.locator('[data-error-boundary="app"]').count(), 0);
       console.log(`Office home rendered (${language}${missingLocale ? ' fallback' : ''}, ${startupScriptBytes} decoded script bytes)`);
       if (saved === 'en') {

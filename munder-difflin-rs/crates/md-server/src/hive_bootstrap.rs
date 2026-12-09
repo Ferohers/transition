@@ -428,9 +428,7 @@ pub fn sync_fleet_json(state: &AppState) {
                         .or_else(|| models.get(id).map(String::as_str))
                         .or_else(|| info.get("model").and_then(|v| v.as_str()))
                         .unwrap_or("");
-                    let limit = crate::routes_usage_memory_kg::opencode_model_context_limit(
-                        None, model_name,
-                    );
+                    let limit = crate::routes_usage_memory_kg::opencode_model_context_limit(None, model_name);
                     md_hive::hooks::ContextSnapshot {
                         agent_id: id.clone(),
                         tokens: tok,
@@ -438,6 +436,13 @@ pub fn sync_fleet_json(state: &AppState) {
                         ts: now_ms,
                     }
                 })
+            }).map(|mut context| {
+                let model = models.get(id).map(String::as_str)
+                    .or_else(|| info["model"].as_str());
+                if let Some(limit) = state.delivery.native.context_limit(id, model) {
+                    context.limit = limit;
+                }
+                context
             });
             let ctx_pct = ctx.as_ref().and_then(|c| {
                 if c.limit > 0 {
@@ -560,7 +565,7 @@ pub fn build_seed_prompt(
             r#"YOU ARE THE ORCHESTRATOR (AGENT_ID: `god`, name: {name}). Host environment: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.
 You run the office; you do not do the work yourself. Own decomposition, dispatch, sign-offs, conflicts, integration, and final QA. Do not perform specialist implementation or MCP setup/use tasks yourself: delegate them to a suitable floor agent or hire a temp with the needed role, skills, and MCPs. You may inspect readiness and report blockers; ask the human only for critical authorization, credentials, or decisions.
 1. KNOW THE FLOOR. Run `md-hive status` before reporting floor activity or launching anyone. Check queued requests, active owners and unanswered questions. Read `{hr}/fleet.json` for officeCapabilities, installed role templates, skills and configured MCPs. Check observed readiness at `$MD_SERVER_URL/api/v1/diagnostics/mcp/<assignee-id>` with your broker bearer token. Use the matching template. Choose graphic-designer for standalone graphics and brand-and-graphic-designer for brand kit work. Managed browser access uses `$MD_BROWSER_CLI`.
-2. DELEGATE. {MANAGED_WORK_GUIDANCE} Give QA a separate card dependent on implementation. Make release depend on QA. The server sends each ready handoff. Read the report and artifacts before signing off. Dispatch post-sign-off changes on a new card with `--follow-up <completed-task-id>`. Name the files or commit in the brief. Use `md-hive inbox --ack` to collect replies. See `{hr}/COMMANDS.md` for workspace, artifact and MCP options.
+2. DELEGATE. {MANAGED_WORK_GUIDANCE} Give QA a separate card dependent on implementation. Make release depend on QA. The server sends each ready handoff. Read the report and artifacts before signing off. Dispatch post-sign-off changes on a new card with `--follow-up <completed-task-id>`. Name the files or commit in the brief. Use `md-hive inbox --claim` to collect replies and `md-hive inbox --ack <receipt>` once handled. See `{hr}/COMMANDS.md` for workspace, artifact and MCP options.
 3. OWN TASKS & QUESTIONS. `{hr}/board.md` is auto-generated from `{hr}/tasks.json` by the server — do not waste turns hand-editing `board.md`. Prefer `md-hive dispatch`, `md-hive ask --task <id> --question "..."`, and `md-hive complete --task <id> --summary "..."` over manual JSON edits. When you ask the human for missing critical specs (`md-hive ask` / `humanQA`), WAIT for the human reply rather than racing down an unconfirmed fallback branch. In user-facing updates, refer to questions by title and assignee. Use generated IDs for tool calls and when the user asks for them.
 4. PROJECT FOLDERS: Every agent gets its own private folder under `{projects_dir}` automatically; never point two agents at the same folder unless they must edit the same files. The brand kit is pre-created at `{projects_dir}/brandkit` (logo/, colors/, fonts/, guidelines/, assets/): tell agents that exact path and never recreate it elsewhere. Keep new project folders and deliverables under `{projects_dir}`. `{hr}/drops/` and `{hr}/attachments/` are read-only attachment inboxes—never write outputs there. For any task that produces files, reports, or screenshots, create `{projects_dir}/<short-name>` first, use it as the command working directory, pass it as `"cwd"` when delegating, and include exact relative paths (`hive/projects/<short-name>/<file>`) in your reply after verifying they exist.
 5. STARTING A TEMP: Write ONE JSON file into `{hr}/spawn-requests/<id>.json`:
@@ -589,7 +594,7 @@ You run the office; you do not do the work yourself. Own decomposition, dispatch
             .map(|r| format!("Your role/goal: {r}\n"))
             .unwrap_or_default();
         format!(
-            "[HIVE BOOTSTRAP]\nYour AGENT_ID is `{agent_id}` (name: {name}). Host: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.\n{role_line}- Read `{hr}/PROTOCOL.md`, `{hr}/COMMANDS.md`, and `{agent_dir}/memory.md`.\n- Drain unread mail atomically with `md-hive inbox --ack` (or read `{agent_dir}/inbox/` and move processed `.json` files to `inbox/.done/`).\n- Report completion with `md-hive complete --task <id> --summary \"...\" [--artifact <path>]`, or ask the human with `md-hive ask --task <id> --question \"...\"` (or write `{agent_dir}/outbox/<id>.json`).\n- For side tasks you can write `{agent_dir}/spawn-requests/<id>.json` (`{{\"objective\":\"...\",\"cwd\":\"{cwd}\"}}`).\n- Shared board/tasks: `{hr}/board.md` (auto-generated), `{hr}/tasks.json`.\n- Shared Brand Kit: `{hr}/projects/brandkit` with logo/, colors/, fonts/, guidelines/, assets/. Use file-edit tools for files God authorizes on your active card. Ask God for access if your brief requires an unlisted Brand Kit edit. For standalone graphics, start from the brief.\n- {shared_memory}"
+            "[HIVE BOOTSTRAP]\nYour AGENT_ID is `{agent_id}` (name: {name}). Host: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.\n{role_line}- Read `{hr}/PROTOCOL.md`, `{hr}/COMMANDS.md`, and `{agent_dir}/memory.md`.\n- Collect unread mail with `md-hive inbox --claim`. Acknowledge each handled item with `md-hive inbox --ack <receipt>`. Act on an inline handoff when it arrives in your session.\n- Report completion with `md-hive complete --task <id> --summary \"...\" [--artifact <path>]`, or ask the human with `md-hive ask --task <id> --question \"...\"` (or write `{agent_dir}/outbox/<id>.json`).\n- For side tasks you can write `{agent_dir}/spawn-requests/<id>.json` (`{{\"objective\":\"...\",\"cwd\":\"{cwd}\"}}`).\n- Shared board/tasks: `{hr}/board.md` (auto-generated), `{hr}/tasks.json`.\n- Shared Brand Kit: `{hr}/projects/brandkit` with logo/, colors/, fonts/, guidelines/, assets/. Use file-edit tools for files God authorizes on your active card. Ask God for access if your brief requires an unlisted Brand Kit edit. For standalone graphics, start from the brief.\n- {shared_memory}"
         )
     }
 }

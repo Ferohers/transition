@@ -3,6 +3,7 @@
 use reqwest::{Client, Method, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::time::Duration;
 
 #[derive(Clone)]
@@ -24,6 +25,8 @@ pub enum InboxError {
     Status(StatusCode),
     #[error("OpenCode inbox returned an unexpected receipt")]
     Receipt,
+    #[error("OpenCode inbox admission could not be confirmed: {0}")]
+    AdmissionUncertain(String),
     #[error("OpenCode model must use provider/model format")]
     ModelFormat,
     #[error("OpenCode session did not select the configured model")]
@@ -41,6 +44,19 @@ struct Envelope<T> {
 struct SessionInfo {
     id: String,
     model: Option<ModelRef>,
+}
+
+#[derive(Deserialize)]
+struct CatalogModel {
+    #[serde(rename = "providerID")]
+    provider_id: String,
+    id: String,
+    limit: Option<CatalogLimit>,
+}
+
+#[derive(Deserialize)]
+struct CatalogLimit {
+    context: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,6 +137,15 @@ impl SessionInbox {
 
     pub fn session_id(&self) -> &str {
         &self.session_id
+    }
+
+    pub async fn context_limits(&self) -> Result<HashMap<String, u64>, InboxError> {
+        let catalog: Envelope<Vec<CatalogModel>> = self.request(Method::GET, "api/model")?
+            .send().await?.error_for_status()?.json().await?;
+        Ok(catalog.data.into_iter().filter_map(|model| {
+            let context = model.limit?.context.filter(|limit| *limit > 0)?;
+            Some((format!("{}/{}", model.provider_id, model.id), context))
+        }).collect())
     }
 
     pub async fn saved_session_exists(&self) -> Result<bool, InboxError> {
@@ -212,13 +237,25 @@ impl SessionInbox {
                 },
             })
             .send()
-            .await?;
-        if !response.status().is_success() {
-            return Err(InboxError::Status(response.status()));
+            .await
+            .map_err(|error| {
+                if error.is_connect() || error.is_builder() {
+                    InboxError::from(error)
+                } else {
+                    InboxError::AdmissionUncertain(error.to_string())
+                }
+            })?;
+        let status = response.status();
+        if status.is_server_error() {
+            return Err(InboxError::AdmissionUncertain(status.to_string()));
         }
-        let queued: Envelope<Admission> = response.json().await?;
+        if !status.is_success() {
+            return Err(InboxError::Status(status));
+        }
+        let queued: Envelope<Admission> = response.json().await
+            .map_err(|error| InboxError::AdmissionUncertain(error.to_string()))?;
         if queued.data.session_id != self.session_id || queued.data.id != id {
-            return Err(InboxError::Receipt);
+            return Err(InboxError::AdmissionUncertain("unexpected receipt".into()));
         }
         Ok(())
     }

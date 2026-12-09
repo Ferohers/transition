@@ -216,7 +216,7 @@ fn agent_api(method: &Method, path: &str, caller: &str) -> bool {
         Method::POST => matches!(path,
             "/api/v1/hive/ask" | "/api/v1/hive/complete" | "/api/v1/hive/inbox/drain"
             | "/api/v1/hive/dispatch" | "/api/v1/skills/proposals"
-        ) || caller == "god" && (path == "/api/v1/projects/manage/remove"
+        ) || caller == "god" && (matches!(path, "/api/v1/projects/manage/remove" | "/api/v1/hive/assign-project" | "/api/v1/hive/approve")
             || path.strip_prefix("/api/v1/skills/proposals/").is_some_and(|suffix| {
                 suffix.split_once('/').is_some_and(|(id, action)| !id.is_empty() && action == "triage")
             })),

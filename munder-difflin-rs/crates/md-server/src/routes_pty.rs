@@ -50,7 +50,14 @@ async fn pty_spawn(
     State(state): State<AppState>,
     Json(opts): Json<SpawnOptions>,
 ) -> Json<SpawnResult> {
-    match tokio::task::spawn_blocking(move || pty_spawn_sync(&state, opts)).await {
+    match tokio::task::spawn_blocking(move || {
+        let Ok(_maintenance) = state.maintenance.try_read() else {
+            return SpawnResult { ok: false, cwd: None, cli_missing: None,
+                error: Some("Office is applying a workspace change. Retry opening the terminal shortly.".into()),
+                seed_prompt: None, resumed: None, resume_not_found: None };
+        };
+        pty_spawn_sync(&state, opts)
+    }).await {
         Ok(res) => Json(res),
         Err(err) => Json(SpawnResult {
             ok: false,
@@ -266,6 +273,9 @@ async fn pty_write(
     State(state): State<AppState>,
     Json(req): Json<PtyWriteReq>,
 ) -> Json<serde_json::Value> {
+    let Ok(_maintenance) = state.maintenance.try_read() else {
+        return Json(serde_json::json!({ "ok": false, "error": "Office is applying a workspace change. Retry the terminal input shortly." }));
+    };
     match state.pty.write(&req.id, &req.data).await {
         Ok(()) => Json(serde_json::json!({ "ok": true })),
         Err(e) => Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
@@ -302,6 +312,9 @@ async fn pty_kill(
     State(state): State<AppState>,
     Json(req): Json<PtyIdReq>,
 ) -> Json<serde_json::Value> {
+    let Ok(_maintenance) = state.maintenance.try_read() else {
+        return Json(serde_json::json!({ "ok": false, "error": "Office is applying a workspace change. Retry closing the terminal shortly." }));
+    };
     state.delivery.native.remove(&req.id);
     match state.pty.kill(&req.id) {
         Ok(()) => {

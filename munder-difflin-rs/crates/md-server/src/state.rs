@@ -160,8 +160,16 @@ impl Drop for LaunchReservation<'_> {
 
 impl AppState {
     pub(crate) fn reserve_launch(&self, agent: &str) -> Option<LaunchReservation<'_>> {
+        self.reserve_agent_transition(agent, false)
+    }
+
+    pub(crate) fn reserve_project_assignment(&self, agent: &str) -> Option<LaunchReservation<'_>> {
+        self.reserve_agent_transition(agent, true)
+    }
+
+    fn reserve_agent_transition(&self, agent: &str, replace_terminal: bool) -> Option<LaunchReservation<'_>> {
         let mut pending = self.launching_agents.lock();
-        if pending.contains(agent) || self.pty.info(&format!("pty-{agent}")).is_some()
+        if pending.contains(agent) || (!replace_terminal && self.pty.info(&format!("pty-{agent}")).is_some())
             || self.workers.lock().iter().any(|w| w.worker_id == agent && w.command.starts_with("structured:"))
         {
             return None;

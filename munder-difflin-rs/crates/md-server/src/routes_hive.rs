@@ -605,6 +605,17 @@ fn hive_patch_task_sync(
         .find(|t| t.get("id").and_then(Value::as_str) == Some(id.as_str()))
         .cloned();
 
+    let reopening = existing.as_ref().is_some_and(|task| task["status"] == "done")
+        && patch.get("status").is_some_and(|status| status != "done");
+    if reopening {
+        patch.insert("approvedAt".into(), Value::Null);
+        patch.insert("approvalAfter".into(), Value::Null);
+    }
+    if existing.as_ref().is_some_and(|task| task.get("brandKitWrites").is_some()
+        && (reopening || patch.get("assignee").is_some_and(|assignee| *assignee != task["assignee"])))
+    {
+        patch.insert("brandKitWrites".into(), Value::Null);
+    }
     let mut merged_candidate = existing.clone().unwrap_or_else(|| serde_json::json!({ "id": id }));
     if let Some(obj) = merged_candidate.as_object_mut() {
         for (k, v) in &*patch {
@@ -638,7 +649,9 @@ fn hive_patch_task_sync(
         }
     }
 
-    if !force && merged_candidate.get("status").and_then(Value::as_str) == Some("doing") {
+    if (!force || merged_candidate["requireApprovedDependencies"] == true)
+        && merged_candidate.get("status").and_then(Value::as_str) == Some("doing")
+    {
         let unmerged = preserved_unmerged_keys(&state);
         let assignee = merged_candidate.get("assignee").and_then(Value::as_str).unwrap_or("");
         let avail_mcp = dispatch_mcp_ids(&state, assignee, &[]);

@@ -5,9 +5,9 @@
 //! per-folder transcripts. Cleanup only moves marked folders to
 //! `<harness_home>/hive/.trash/projects`; purging that trash is a separate step.
 
-use crate::{routes_projects::build_projects_payload, state::AppState};
+use crate::{error::ApiError, routes_projects::build_projects_payload, state::AppState};
 use axum::{Json, Router, extract::State, routing::{get, post}};
-use md_core::{domain::FlowHopStatus, time::now_ms};
+use md_core::{domain::{AgentFsmState, FlowHopStatus}, time::now_ms};
 use md_hive::workspace;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -71,6 +71,131 @@ pub(crate) fn warn_if_shared(state: &AppState, agent_id: &str, cwd: &Path) {
             ),
         );
     }
+}
+
+/// Moves an idle resident into an existing Office project and reattaches its terminal.
+pub(crate) fn assign_idle_project(
+    state: &AppState,
+    agent_id: &str,
+    cwd: &str,
+    command_override: Option<(String, Vec<String>)>,
+) -> Result<Value, ApiError> {
+    let maintenance = state.maintenance.try_write().map_err(|_| {
+        ApiError::conflict("office_busy", "Office is processing another operation. Retry the project assignment shortly.")
+    })?;
+    let home = state.harness_home().ok_or_else(|| {
+        ApiError::conflict("no_workspace", "Set up an Office workspace first.")
+    })?;
+    let projects = workspace::projects_dir(&home.join("hive")).canonicalize().map_err(|_| {
+        ApiError::conflict("no_projects", "Office could not open its projects directory.")
+    })?;
+    let requested = md_core::config::expand_tilde(cwd);
+    let invalid_project = || ApiError::conflict("invalid_project", "Choose an existing shared project folder inside the Office projects directory.");
+    let target = requested.canonicalize().map_err(|_| invalid_project())?;
+    let top = target.strip_prefix(&projects).ok()
+        .and_then(|relative| relative.components().next())
+        .and_then(|part| part.as_os_str().to_str())
+        .filter(|part| !part.starts_with('.') && !matches!(*part, "agents" | "brandkit"));
+    if !target.is_dir() || top.is_none()
+        || home.canonicalize().ok().is_none_or(|root| projects != root.join("hive/projects"))
+        || (state.mounted_home.is_some() && state.mounted_project_path(&projects, &target).is_err())
+    {
+        return Err(invalid_project());
+    }
+
+    state.sync_hive_home();
+    let previous = state.roster.lock().read(Some(&home)).ok_or_else(|| {
+        ApiError::conflict("no_roster", "Office has no active roster.")
+    })?;
+    let mut next = previous.clone();
+    let row = next.agents.iter_mut().find(|entry| entry["id"] == agent_id)
+        .and_then(Value::as_object_mut).ok_or_else(|| {
+            ApiError::conflict("agent_not_found", "Choose an active resident agent from the roster.")
+        })?;
+    let (registry, ledger, inbox) = {
+        let mut hive = state.hive.lock();
+        (hive.registry(), hive.tasks(), hive.inbox(agent_id))
+    };
+    let resident = &registry["agents"][agent_id];
+    if agent_id == "god" || agent_id.starts_with("worker-")
+        || resident["isGod"] == true || resident["isTemp"] == true || resident["archived"] == true
+        || ["isGod", "isTemp", "archived"].iter().any(|key| row.get(*key) == Some(&Value::Bool(true)))
+    {
+        return Err(ApiError::conflict("not_resident", "Only active resident specialists can change projects through this command."));
+    }
+    let old_cwd = row.get("cwd").and_then(Value::as_str).map(md_core::config::expand_tilde)
+        .and_then(|path| path.canonicalize().ok());
+    if old_cwd.as_ref() == Some(&target) {
+        return Ok(json!({"ok":true, "agentId":agent_id, "cwd":target, "changed":false}));
+    }
+    let launch = state.reserve_project_assignment(agent_id).ok_or_else(|| {
+        ApiError::conflict("agent_busy", "Another operation is starting this agent. Retry when its terminal is ready.")
+    })?;
+
+    let pty_id = format!("pty-{agent_id}");
+    let was_live = state.pty.info(&pty_id).is_some();
+    let ctl = state.control.lock().snapshot(agent_id);
+    let has_open_task = ledger["tasks"].as_array().into_iter().flatten().any(|task| {
+        task["assignee"] == agent_id && md_hive::dag::task_accepts_human_qa(task)
+    });
+    let has_active_queue = !state.db.lock().list_outbound(Some(agent_id), false)
+        .map_err(|error| ApiError::internal("queue_read_failed", error.to_string()))?.is_empty();
+    let terminal_ready = state.supervisor.lock().agent_state(agent_id)
+        .is_some_and(|agent| agent.fsm == AgentFsmState::Ready);
+    let turn_open = crate::opencode_delivery::worker_turn_activity(state, agent_id)
+        .is_some_and(|(busy, idle, _)| busy > idle);
+    if has_open_task || has_active_queue || ctl.paused || ctl.halted || ctl.auto_delivery_paused
+        || !ctl.tool_approvals.is_empty()
+        || ["onHold", "manualWakeOnly", "sleepLocked"].iter().any(|flag| {
+            resident[*flag] == true || row.get(*flag) == Some(&Value::Bool(true))
+        })
+        || (was_live && (!terminal_ready || turn_open))
+        || !crate::hive_poller_wake::pending_inbox_wake(state, agent_id, &inbox).is_empty()
+    {
+        return Err(ApiError::conflict("agent_busy", "The resident has an active turn, assignment, queued work, unread mail, or a hold. Wait until the resident is idle."));
+    }
+    row.insert("cwd".into(), json!(target));
+    row.remove("sessionId");
+    let target_info = row.clone();
+    if let Err(error) = save_project_roster(state, &home, &next) {
+        if let Err(restore) = save_project_roster(state, &home, &previous) {
+            tracing::error!(%agent_id, error = %restore.message, "could not restore the resident's prior project assignment");
+        }
+        return Err(error);
+    }
+
+    if was_live {
+        if let Err(error) = state.pty.kill(&pty_id) {
+            save_project_roster(state, &home, &previous)?;
+            return Err(ApiError::conflict("terminal_stop_failed", error.to_string()));
+        }
+        state.delivery.native.remove(&pty_id);
+        state.submitter.forget_pty(&pty_id);
+        state.hooks.reset_agent_session(agent_id);
+    }
+    // The old terminal is closed and the new scope is durable. Allow startup
+    // hooks through while keeping reset and floor-switch operations excluded.
+    let _maintenance = tokio::sync::RwLockWriteGuard::downgrade(maintenance);
+    let restarted = !was_live
+        || crate::routes_hive_delivery::wake_reserved_agent_pty(state, agent_id, &target_info, command_override, &launch);
+
+    log_workspace_event(state, agent_id, "Project reassigned", format!("{agent_id} works in {}", target.display()));
+    crate::hive_bootstrap::sync_fleet_json(state);
+    let roster = state.roster.lock().read(Some(&home)).unwrap_or(next);
+    state.emit("roster:updated", serde_json::to_value(roster).unwrap_or_default());
+    if !restarted {
+        return Err(ApiError::conflict("project_start_failed", "The assignment was saved. The resident's terminal failed to reopen in the new project. Retry opening it there before dispatching work."));
+    }
+    Ok(json!({"ok":true, "agentId":agent_id, "cwd":target, "changed":true}))
+}
+
+fn save_project_roster(state: &AppState, home: &Path, roster: &md_hive::roster::RosterSnapshot) -> Result<(), ApiError> {
+    let write = state.roster.lock().write(Some(home), roster);
+    if !write.ok {
+        return Err(ApiError::internal("roster_write_failed", write.error.unwrap_or_else(|| "Office could not save the project assignment.".into())));
+    }
+    state.hive.lock().sync_roster(&roster.agents, &roster.archived)
+        .map_err(|error| ApiError::internal("registry_write_failed", error.to_string()))
 }
 
 fn live_agents(state: &AppState) -> (HashSet<String>, Vec<PathBuf>) {

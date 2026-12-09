@@ -452,8 +452,18 @@ pub(crate) fn wake_agent_pty_with(
     info: &Map<String, Value>,
     cmd_override: Option<(String, Vec<String>)>,
 ) -> bool {
+    let Some(launch) = state.reserve_launch(agent_id) else { return true; };
+    wake_reserved_agent_pty(state, agent_id, info, cmd_override, &launch)
+}
+
+pub(crate) fn wake_reserved_agent_pty(
+    state: &AppState,
+    agent_id: &str,
+    info: &Map<String, Value>,
+    cmd_override: Option<(String, Vec<String>)>,
+    _launch: &crate::state::LaunchReservation<'_>,
+) -> bool {
     let pty_id = format!("pty-{agent_id}");
-    let Some(_launch) = state.reserve_launch(agent_id) else { return true; };
     let cwd = info
         .get("cwd")
         .and_then(|v| v.as_str())
@@ -1030,6 +1040,11 @@ async fn enqueue_agent_message(
     State(state): State<AppState>,
     Json(req): Json<AgentMessageReq>,
 ) -> axum::response::Response {
+    let Ok(_maintenance) = state.maintenance.try_read() else {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "ok": false, "error": "Office is applying a workspace change. Retry the message shortly."
+        }))).into_response();
+    };
     if req.text.trim().is_empty() {
         return (
             StatusCode::BAD_REQUEST,

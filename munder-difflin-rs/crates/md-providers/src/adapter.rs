@@ -8,6 +8,15 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// Tools that launch provider-owned workers outside the Office scheduler.
+pub fn is_native_delegation_tool(provider: ProviderKind, tool: &str) -> bool {
+    match provider {
+        ProviderKind::OpenCode => matches!(tool.to_ascii_lowercase().as_str(), "subagent" | "task"),
+        ProviderKind::Antigravity => tool.eq_ignore_ascii_case("invoke_subagent"),
+        _ => false,
+    }
+}
+
 /// OpenCode's text model list has no pricing fields. Its free catalog uses
 /// `-free` IDs and also includes Big Pickle.
 pub fn is_opencode_free_model(id: &str) -> bool {

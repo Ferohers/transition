@@ -595,6 +595,11 @@ async fn roster_put(
     headers: axum::http::HeaderMap,
     Json(RosterWriteRequest { snapshot: mut snap, look_changes, agent_changes }): Json<RosterWriteRequest>,
 ) -> axum::response::Response {
+    let Ok(_maintenance) = state.maintenance.try_read() else {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "ok": false, "error": "Office is applying a workspace change. Retry the roster update shortly."
+        }))).into_response();
+    };
     if let Some(raw_epoch) = headers.get("x-md-epoch").and_then(|v| v.to_str().ok())
         && let Ok(client_epoch) = raw_epoch.trim().parse::<u64>()
     {
@@ -732,6 +737,11 @@ async fn roster_agent_patch(
     State(state): State<AppState>,
     Json(patch_val): Json<serde_json::Value>,
 ) -> axum::response::Response {
+    let Ok(_maintenance) = state.maintenance.try_read() else {
+        return (StatusCode::CONFLICT, Json(serde_json::json!({
+            "ok": false, "error": "Office is applying a workspace change. Retry the roster update shortly."
+        }))).into_response();
+    };
     let Some(patch_obj) = patch_val.as_object() else {
         return (
             StatusCode::BAD_REQUEST,

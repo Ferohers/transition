@@ -4,6 +4,8 @@ use md_core::repo_fs::{atomic_write_string, is_safe_id};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+pub(crate) const MANAGED_WORK_GUIDANCE: &str = "Delegate through Office. Use `md-hive dispatch` for an existing specialist. If an idle resident has the right skills and a different project, use `md-hive assign-project --agent <id> --cwd <project-dir>` before dispatch. Submit a managed temp in `$AGENT_DIR/spawn-requests` with the matching role template when a suitable resident is unavailable. Give every stage a task card. Use the temp's `taskId` from its `.done` receipt with `--depends-on` for dependent handoffs or `dependsOn` for dependent temp requests. Research that informs a deliverable is its prerequisite. Use `--require-approved-dependencies` or `requireApprovedDependencies: true` for release and claims reviews. Inspect the integrated outputs and corrections before running `md-hive approve --task <producer-id> [--after <correction-id>]`. When commissioning Brand Kit edits, grant the exact files with `--brand-kit-write <kit-relative-file>` or `brandKitWrites`. Provider-internal subagents cannot be used for Office delegation.";
+
 pub fn write_commands_md(hive_root: &Path) {
     let root_str = hive_root.to_string_lossy();
     let projects_hint = hive_root.join("projects").to_string_lossy().into_owned();
@@ -43,8 +45,12 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
 ## 1. Atomic Orchestration CLI (`md-hive`) & Mail (`inbox/` / `outbox/`)
 - **Preferred atomic CLI** (on `PATH` in `$HIVE_ROOT/bin/md-hive`, authenticated via `$MD_BROKER_TOKEN`):
   - `md-hive status` — reads the current worker processes, queued spawn files and open task cards. Use this for floor updates and before dispatch.
+  - `md-hive assign-project --agent <resident-id> --cwd <project-dir>` — God can reassign an idle resident to an existing shared Office project. Office reopens a live terminal in that project and keeps the previous project's conversation available. Then dispatch the card with the new project path.
   - `md-hive dispatch --task <stable-id> --to <agentId> --title "..." [--cwd <dir>] [--depends-on <id>] [--requires-mcp <id>] [--artifact <path>] --body "..."` — creates/updates the task card, checks DAG & MCP preflight, files handoff mail, and wakes the worker in one call.
+- {MANAGED_WORK_GUIDANCE}
   - After sign-off, dispatch changes on a new card with `--follow-up <completed-task-id>`. Name the exact files or commit in the brief and put any new QA on that follow-up. Use the new task ID for the completion.
+  - For claims or release review, use `--require-approved-dependencies` with `--depends-on <producer-id>`. The review waits for God to inspect the integrated files and run `md-hive approve --task <producer-id>`. If God orders corrections, repeat `--after <correction-id>` for each and approve only when those files are verified. Merging a producer branch alone does not release the review.
+  - God can repeat `--brand-kit-write <kit-relative-file>` on a designer's dispatch. The named files are writable through file-edit tools while the card is active.
   - `md-hive ask --task <id> --question "..." [--option "Label:detail"]` — blocks the task with a validated `humanQA` entry and notifies the operator / Muse AI immediately.
   - `md-hive complete --task <id> --summary "..." [--artifact <path>]` — verifies artifacts exist on disk, marks the task `done`, auto-dispatches any ready downstream DAG tasks, and notifies `god`.
   - `md-hive inbox --ack` — returns unread inbox messages as JSON and moves them to `inbox/.done/` atomically.
@@ -77,11 +83,12 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
   "accent": "peach"
 }}
 ```
-- Use the provider and model fields for managed launches. Use a stable filename and link an existing card with `taskId`. Inspect the card and request receipt before retrying. Omit `"model"` (or leave empty) to use the default configured model. Omit `"provider"` to use the floor default.
+- Use the provider and model fields for managed launches. Use a stable filename and link an existing card with `taskId`. For a new task, the server creates a card and records `taskId`, `workerId`, and `resolvedModel` in the `.done` receipt. Use `dependsOn` for prerequisite task IDs and `expectedArtifacts` for required outputs. Inspect the card and receipt before retrying. Omit `"model"` (or leave empty) to use the default configured model. Omit `"provider"` to use the floor default.
+- Set `"requireApprovedDependencies": true` for claims or release review. Dependent temps using the legal-and-compliance template use this gate by default. Set it to false for a preliminary legal review.
 - When changing models to replace a temp on existing work, keep the original task card. Set `taskId`, `replaceWorkerId` (the current owner), and the new `model` in the same request. Review the original worker’s saved output and point the replacement to useful artifacts. The Office retires a confirmed interrupted owner before launching the replacement. A quiet model with an open turn keeps its assignment. If the Office rejects the handoff, read the receipt and the card before retrying.
 - If a project folder does not exist yet, create one under `{projects_hint}/<short-name>` (`mkdir -p`) and pass that path in `"cwd"`.
 - Omit `"cwd"` when hiring to give the new agent its own private folder under `{projects_hint}`; the app creates it and logs it in Advance.
-- The shared brand kit is always at `{projects_hint}/brandkit` (logo/, colors/, fonts/, guidelines/, assets/). It already exists; never create another one.
+- The shared brand kit is always at `{projects_hint}/brandkit` (logo/, colors/, fonts/, guidelines/, assets/). For a designer's temp request, God can include `"brandKitWrites": ["logo/mark.svg", "colors/palette.md"]`. Use file-edit tools for authorized files and work inside your project for other outputs.
 - The harness spawns `worker-<id>`, briefs it with the objective, moves accepted requests to `.done/` and rejected ones to `.failed/` with `{{"error": "..."}}`.
 - NEVER use CLI-internal subagent tools (`Task`, `Agent`, `General Task`) for delegated floor work — internal subagents are invisible on the office floor and bypass token caps, circuit breakers, and worker history. Always start managed temps via `spawn-requests/<id>.json`.
 - Note: Respects Settings -> Autonomy & Budgets (`orchestratorMaySpawn` & `maxConcurrentWorkers`). While `orchestratorMaySpawn` is off, requests wait in `spawn-requests/`.

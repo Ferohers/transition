@@ -4,6 +4,7 @@
 use crate::error::ApiError;
 use crate::routes_hive::{dispatch_mcp_ids, now_ms, preserved_unmerged_keys};
 use crate::state::AppState;
+use anyhow::Context;
 use axum::{
     Json, Router,
     extract::State,
@@ -106,6 +107,10 @@ struct DispatchReq {
     #[serde(default)]
     depends_on: Vec<String>,
     #[serde(default)]
+    require_approved_dependencies: bool,
+    #[serde(default)]
+    brand_kit_writes: Option<Vec<String>>,
+    #[serde(default)]
     follows_up: Option<String>,
     #[serde(default)]
     requires_mcp: Vec<String>,
@@ -126,10 +131,42 @@ async fn post_dispatch(
         .map_err(|e| ApiError::internal("join_error", e.to_string()))?
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AssignProjectReq {
+    agent_id: String,
+    cwd: String,
+}
+
+async fn post_assign_project(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<AssignProjectReq>,
+) -> Result<Json<Value>, ApiError> {
+    if resolve_caller(&state, &headers)? != "god" {
+        return Err(ApiError::conflict("assignment_denied", "Ask God to assign the resident to the project."));
+    }
+    if !is_routable_agent(&req.agent_id) {
+        return Err(ApiError::bad_request("invalid_assignee", "Choose a resident agent ID."));
+    }
+    tokio::task::spawn_blocking(move || {
+        crate::routes_agent_workspaces::assign_idle_project(&state, &req.agent_id, &req.cwd, None).map(Json)
+    }).await.map_err(|error| ApiError::internal("join_error", error.to_string()))?
+}
+
 fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Json<Value>, ApiError> {
+    let _maintenance = state.maintenance.try_read().map_err(|_| {
+        ApiError::conflict("office_busy", "Office is applying a workspace change. Retry the dispatch shortly.")
+    })?;
     if req.force && caller != "god" {
         return Err(ApiError::conflict("override_denied", "Ask God to resolve the dispatch conflict."));
     }
+    if req.brand_kit_writes.is_some() && caller != "god" {
+        return Err(ApiError::conflict("brand_kit_grant_denied", "Only God can grant Brand Kit writes."));
+    }
+    let brand_kit_writes = req.brand_kit_writes.as_deref()
+        .map(md_hive::workspace::validate_brand_kit_writes).transpose()
+        .map_err(|reason| ApiError::bad_request("invalid_brand_kit_path", reason))?;
     let to = req.to.trim().to_string();
     let title = req.title.trim().to_string();
     if title.is_empty() {
@@ -185,7 +222,7 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         let requested = md_core::config::expand_tilde(raw).canonicalize().ok();
         if !assigned.zip(requested).is_some_and(|(root, cwd)| cwd.starts_with(root)) {
             return Err(ApiError::conflict("workspace_mismatch",
-                "Use a directory inside the assignee's current project. Change project assignments through Office first."));
+                "Use a directory inside the assignee's current project. To reuse an idle resident, run `md-hive assign-project --agent <id> --cwd <project-dir>` before dispatch."));
         }
     }
 
@@ -201,6 +238,14 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         }
         if !req.depends_on.is_empty() {
             obj.insert("dependsOn".to_string(), json!(req.depends_on));
+        }
+        if req.require_approved_dependencies {
+            obj.insert("requireApprovedDependencies".into(), Value::Bool(true));
+        }
+        if let Some(paths) = brand_kit_writes {
+            obj.insert("brandKitWrites".into(), json!(paths));
+        } else if existing.as_ref().is_some_and(|old| old["assignee"] != to || old["status"] == "done") {
+            obj.insert("brandKitWrites".into(), Value::Null);
         }
         if !req.requires_mcp.is_empty() {
             obj.insert("requiresMcp".to_string(), json!(req.requires_mcp));
@@ -234,15 +279,15 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         return Err(ApiError::conflict("human_qa_pending", "Resolve the open question before dispatching this card."));
     }
     let mut deferred_reason: Option<String> = None;
-    if !req.force {
-        let unmerged = preserved_unmerged_keys(state);
-        let avail_mcp = dispatch_mcp_ids(state, &to, &[]);
+    let preflight = (!req.force || candidate["requireApprovedDependencies"] == true)
+        .then(|| (preserved_unmerged_keys(state), dispatch_mcp_ids(state, &to, &[])));
+    if let Some((unmerged, avail_mcp)) = &preflight {
         match md_hive::dag::evaluate_dispatch_preflight(
             &candidate,
             Some(&candidate),
             &all_tasks,
-            &unmerged,
-            &avail_mcp,
+            unmerged,
+            avail_mcp,
             None,
         ) {
             md_hive::dag::DispatchPreflight::Ready => {}
@@ -278,7 +323,7 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         if old["integrationPending"] == true {
             return Err(ApiError::conflict("integration_pending", "Integrate the previous assignee's work before reopening this card."));
         }
-        for field in ["completedAt", "completedBy", "summary", "artifacts", "integration", "tempOwner"] {
+        for field in ["completedAt", "completedBy", "summary", "artifacts", "integration", "tempOwner", "approvedAt", "approvalAfter"] {
             if old.get(field).is_some() { candidate[field] = Value::Null; }
         }
     }
@@ -288,12 +333,29 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
     } else {
         Value::Null
     };
-    let changed = if existing.is_some() {
-        let mut patch = candidate.as_object().cloned().unwrap_or_default();
-        patch.remove("humanQA");
-        state.hive.lock().patch_task_if_current(&task_id, existing.as_ref(), &patch)?
-    } else {
-        state.hive.lock().add_task(candidate.clone())?
+    let changed = {
+        let mut hive = state.hive.lock();
+        if candidate["requireApprovedDependencies"] == true && deferred_reason.is_none()
+            && let Some((unmerged, avail_mcp)) = &preflight
+        {
+            let ledger = hive.tasks();
+            let tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
+            let ready = md_hive::dag::evaluate_dispatch_preflight(
+                &candidate, Some(&candidate), tasks, unmerged, avail_mcp, None,
+            );
+            if let md_hive::dag::DispatchPreflight::Deferred { reason }
+                | md_hive::dag::DispatchPreflight::Blocked { reason } = ready
+            {
+                return Err(ApiError::conflict("prerequisites_changed", reason));
+            }
+        }
+        if existing.is_some() {
+            let mut patch = candidate.as_object().cloned().unwrap_or_default();
+            patch.remove("humanQA");
+            hive.patch_task_if_current(&task_id, existing.as_ref(), &patch)?
+        } else {
+            hive.add_task(candidate.clone())?
+        }
     };
     if !changed {
         return Err(ApiError::conflict("task_changed", "Task changed during dispatch. Read the current card."));
@@ -312,6 +374,64 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         "deferredReason": deferred_reason,
         "task": candidate,
     })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ApproveReq {
+    task_id: String,
+    #[serde(default)]
+    after: Vec<String>,
+}
+
+async fn post_approve(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<ApproveReq>,
+) -> Result<Json<Value>, ApiError> {
+    if resolve_caller(&state, &headers)? != "god" {
+        return Err(ApiError::conflict("approval_denied", "Only God can approve a review handoff."));
+    }
+    tokio::task::spawn_blocking(move || approve_sync(&state, req)).await
+        .map_err(|error| ApiError::internal("join_error", error.to_string()))?
+}
+
+fn approve_sync(state: &AppState, req: ApproveReq) -> Result<Json<Value>, ApiError> {
+    let task_id = req.task_id.trim();
+    if !is_safe_id(task_id) || req.after.iter().any(|id| !is_safe_id(id)) {
+        return Err(ApiError::bad_request("invalid_approval", "Name the completed task and any correction task IDs."));
+    }
+    state.sync_hive_home();
+    let unmerged = preserved_unmerged_keys(state);
+    {
+        let mut hive = state.hive.lock();
+        let ledger = hive.tasks();
+        let tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let task = tasks.iter().find(|task| task["id"] == task_id)
+            .ok_or_else(|| ApiError::bad_request("task_not_found", "The task is missing from the board."))?;
+        let dependencies = std::iter::once(task_id).chain(req.after.iter().map(String::as_str)).collect::<Vec<_>>();
+        let prerequisites = json!({"dependsOn": dependencies});
+        match md_hive::dag::evaluate_dispatch_preflight(&prerequisites, None, tasks, &unmerged, &Default::default(), None) {
+            md_hive::dag::DispatchPreflight::Ready => {}
+            md_hive::dag::DispatchPreflight::Deferred { reason } | md_hive::dag::DispatchPreflight::Blocked { reason } => {
+                return Err(ApiError::conflict("approval_not_ready", reason));
+            }
+        }
+        let after = json!(req.after);
+        if md_hive::dag::approval_is_current(task, tasks, &unmerged) {
+            if task["approvalAfter"] != after {
+                return Err(ApiError::conflict("already_approved", "The task was already approved with different correction cards."));
+            }
+        } else {
+            let patch = Map::from_iter([("approvedAt".into(), json!(now_ms())), ("approvalAfter".into(), after)]);
+            if !hive.patch_task_if_current(task_id, Some(task), &patch)? {
+                return Err(ApiError::conflict("task_changed", "Task changed during approval. Read the current card."));
+            }
+        }
+    }
+    let auto_dispatched = reconcile_handoffs(state, Some(task_id))?;
+    crate::routes_hive::emit_tasks_changed(state);
+    Ok(Json(json!({"ok":true, "taskId":task_id, "autoDispatched":auto_dispatched})))
 }
 
 #[derive(Debug, Deserialize)]
@@ -596,6 +716,13 @@ fn new_handoff() -> Value {
     json!(format!("assignment-{}", uuid::Uuid::new_v4().simple()))
 }
 
+pub(crate) fn brand_kit_write_guidance(hive_root: &FsPath, files: &[String]) -> String {
+    if files.is_empty() { return String::new(); }
+    let kit = md_hive::workspace::brandkit_dir(hive_root);
+    format!("\nUse your file-edit tools on the Brand Kit files authorized for this task: {}.",
+        files.iter().map(|file| kit.join(file).display().to_string()).collect::<Vec<_>>().join(", "))
+}
+
 // The card owns the delivery receipt. If the office stops between the ledger
 // write and inbox delivery, the poller retries the same message ID.
 fn deliver_handoff(state: &AppState, card: &Value) -> Result<(), ApiError> {
@@ -612,6 +739,10 @@ fn deliver_handoff(state: &AppState, card: &Value) -> Result<(), ApiError> {
     if let Some(cwd) = card["cwd"].as_str() { body.push_str(&format!("\nWorkspace: {cwd}")); }
     if !deps.is_empty() { body.push_str(&format!("\nRead completed reports on cards: {}", deps.join(", "))); }
     if !artifacts.is_empty() { body.push_str(&format!("\nExpected artifacts: {}", artifacts.join(", "))); }
+    if let Some(home) = state.harness_home() {
+        let files = md_hive::dag::extract_string_list(card, &["brandKitWrites"]);
+        body.push_str(&brand_kit_write_guidance(&home.join("hive"), &files));
+    }
     body.push_str(&format!("\nWhen finished, run `md-hive complete --task {id} --summary \"...\"`."));
     publish_card_receipt(state, card, "pendingHandoff", "office",
         json!({"id":receipt,"to":to,"act":"request","work":id,"subject":format!("[{id}] {title}"),"body":body}))
@@ -741,7 +872,9 @@ async fn floor_status(State(state): State<AppState>) -> Result<Json<Value>, ApiE
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/hive/status", axum::routing::get(floor_status))
+        .route("/api/v1/hive/assign-project", post(post_assign_project))
         .route("/api/v1/hive/dispatch", post(post_dispatch))
+        .route("/api/v1/hive/approve", post(post_approve))
         .route("/api/v1/hive/ask", post(post_ask))
         .route("/api/v1/hive/complete", post(post_complete))
         .route("/api/v1/hive/inbox/drain", post(post_inbox_drain))
@@ -813,8 +946,15 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
 
     let response = match sub {
         "status" => send_json(reqwest::Method::GET, format!("{base}/api/v1/hive/status"), None).send().await?,
+        "assign-project" => {
+            let agent = flag_one(rest, "--agent").context("Use --agent <resident-id>.")?;
+            let cwd = flag_one(rest, "--cwd").context("Use --cwd <existing-office-project>.")?;
+            send_json(reqwest::Method::POST, format!("{base}/api/v1/hive/assign-project"),
+                Some(json!({"agentId":agent, "cwd":cwd}))).send().await?
+        }
         "dispatch" => {
-            let payload = json!({
+            let brand_kit_writes = flag_values(rest, "--brand-kit-write");
+            let mut payload = json!({
                 "taskId": flag_one(rest, "--task"),
                 "to": flag_one(rest, "--to").unwrap_or_default(),
                 "title": flag_one(rest, "--title").unwrap_or_default(),
@@ -822,14 +962,23 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
                 "orderId": flag_one(rest, "--order"),
                 "cwd": flag_one(rest, "--cwd"),
                 "dependsOn": flag_values(rest, "--depends-on"),
+                "requireApprovedDependencies": has_flag(rest, "--require-approved-dependencies"),
                 "followsUp": flag_one(rest, "--follow-up"),
                 "requiresMcp": flag_values(rest, "--requires-mcp"),
                 "expectedArtifacts": flag_values(rest, "--artifact"),
                 "force": has_flag(rest, "--force"),
             });
+            if !brand_kit_writes.is_empty() {
+                payload["brandKitWrites"] = json!(brand_kit_writes);
+            }
             send_json(reqwest::Method::POST, format!("{base}/api/v1/hive/dispatch"), Some(payload))
                 .send()
                 .await?
+        }
+        "approve" => {
+            let task = flag_one(rest, "--task").context("Use --task <completed-task-id>.")?;
+            send_json(reqwest::Method::POST, format!("{base}/api/v1/hive/approve"),
+                Some(json!({"taskId":task, "after":flag_values(rest, "--after")}))).send().await?
         }
         "ask" => {
             let options: Vec<Value> = flag_values(rest, "--option")
@@ -873,8 +1022,11 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
         }
         _ => {
             println!(
-                "Usage: md-hive <status|dispatch|ask|complete|inbox> [options]\n\
+                "Usage: md-hive <status|assign-project|dispatch|approve|ask|complete|inbox> [options]\n\
+                 - assign-project --agent <resident-id> --cwd <existing-office-project>\n\
                  - dispatch --to <agent> --title <text> [--task <id>] [--cwd <dir>] [--depends-on <id>] [--requires-mcp <id>] [--artifact <path>] [--body <text>]\n\
+                 -          [--require-approved-dependencies] [--brand-kit-write <kit-relative-file>]\n\
+                 - approve  --task <completed-task-id> [--after <correction-task-id>]\n\
                  - ask      --task <id> --question <text> [--option \"Label:detail\"]\n\
                  - complete --task <id> --summary <text> [--artifact <path>]\n\
                  - inbox    [--ack]"
@@ -917,6 +1069,206 @@ mod tests {
         let next = floor_status(State(state)).await.unwrap().0;
         assert_eq!(next["starting"], json!([]));
         assert_eq!(next["tasks"], json!([]));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn god_can_reassign_a_resident_and_dispatch_in_the_shared_project() {
+        use axum::{body::{Body, to_bytes}, http::Request};
+        use tower::ServiceExt;
+
+        let (dir, home, state) = crate::routes_hive::tests::hive_test_state("resident-assignment");
+        let old = home.join("hive/projects/agents/designer");
+        let new = home.join("hive/projects/Shared Campaign");
+        let outsider = home.join("outside");
+        for folder in [&old, &new, &outsider] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let roster: md_hive::roster::RosterSnapshot = serde_json::from_value(json!({
+            "agents":[{"id":"designer","name":"Designer","provider":"opencode","cwd":old}],
+            "archived":[],"restorable":[],
+        })).unwrap();
+        assert!(state.roster.lock().write(Some(&home), &roster).ok);
+        state.hive.lock().sync_roster(&roster.agents, &roster.archived).unwrap();
+        let god = state.broker.lock().grant_capability("god", vec![], false);
+        let designer = state.broker.lock().grant_capability("designer", vec![], false);
+        let app = crate::build_router(state.clone());
+        let request = |token: &str, path: &FsPath| {
+            Request::builder().method("POST").uri("/api/v1/hive/assign-project")
+                .header("authorization", format!("Bearer {token}"))
+                .header("content-type", "application/json")
+                .body(Body::from(json!({"agentId":"designer","cwd":path}).to_string())).unwrap()
+        };
+        let expect_error = |response: axum::response::Response, code: &'static str| async move {
+            assert_eq!(response.status(), StatusCode::CONFLICT);
+            let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 8192).await.unwrap()).unwrap();
+            assert_eq!(body["code"], code);
+        };
+        assert_eq!(app.clone().oneshot(request(&designer, &new)).await.unwrap().status(), StatusCode::FORBIDDEN);
+        expect_error(app.clone().oneshot(request(&god, &outsider)).await.unwrap(), "invalid_project").await;
+        expect_error(app.clone().oneshot(request(&god, &old)).await.unwrap(), "invalid_project").await;
+
+        let dispatch = || serde_json::from_value(json!({
+            "taskId":"poster","to":"designer","title":"Lay out poster","cwd":new,
+        })).unwrap();
+        assert_eq!(dispatch_sync(&state, "god", dispatch()).unwrap_err().code, "workspace_mismatch");
+        state.hive.lock().add_task(json!({"id":"current","assignee":"designer","status":"doing"})).unwrap();
+        expect_error(app.clone().oneshot(request(&god, &new)).await.unwrap(), "agent_busy").await;
+        state.hive.lock().patch_task("current", &Map::from_iter([("status".into(), json!("done"))])).unwrap();
+        let response = app.oneshot(request(&god, &new)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let canonical = new.canonicalize().unwrap();
+        assert_eq!(state.hive.lock().registry()["agents"]["designer"]["cwd"], json!(canonical));
+        assert!(old.is_dir());
+        assert!(state.workers.lock().is_empty());
+        assert!(dispatch_sync(&state, "god", dispatch()).is_ok());
+        assert_eq!(state.hive.lock().inbox("designer").len(), 1);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn project_reassignment_reopens_a_live_resident_without_clearing_its_tool_controls() {
+        use crate::routes_agent_workspaces::assign_idle_project;
+        use md_pty::manager::SpawnOptions;
+
+        let (dir, home, state) = crate::routes_hive::tests::hive_test_state("resident-terminal-assignment");
+        let old = home.join("hive/projects/agents/editor");
+        let new = home.join("hive/projects/campaign");
+        for folder in [&old, &new] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let roster: md_hive::roster::RosterSnapshot = serde_json::from_value(json!({
+            "agents":[{"id":"editor","provider":"opencode","cwd":old,"role":"Editor"}],
+            "archived":[],"restorable":[],
+        })).unwrap();
+        assert!(state.roster.lock().write(Some(&home), &roster).ok);
+        state.hive.lock().sync_roster(&roster.agents, &roster.archived).unwrap();
+        let original=state.pty.spawn(SpawnOptions {
+            id:"pty-editor".into(), cwd:old.to_string_lossy().into_owned(), command:"/bin/cat".into(), args:vec![],
+            cols:Some(80), rows:Some(24), env:Default::default(), shell_script:None, provider:Some("opencode".into()), resume:None, hive:None,
+        });
+        assert!(original.ok);
+        let previous_generation = state.pty.active_generation("pty-editor").unwrap();
+        state.control.lock().gate_tool("editor", "shell", true);
+        state.supervisor.lock().note_hook("editor", "UserPromptSubmit", None, false, now_ms());
+        let target = new.to_str().unwrap();
+        assert_eq!(assign_idle_project(&state, "editor", target, None).unwrap_err().code, "agent_busy");
+        assert_eq!(state.pty.active_generation("pty-editor"), Some(previous_generation));
+        state.supervisor.lock().note_hook("editor", "Stop", None, false, now_ms());
+        let cmd=Some(("/bin/sh".into(), vec!["-c".into(), "pwd; exec cat".into()]));
+        let result=assign_idle_project(&state, "editor", target, cmd).unwrap();
+        assert_eq!(result["changed"], true);
+        assert!(state.pty.active_generation("pty-editor").unwrap() > previous_generation);
+        assert!(state.control.lock().tool_decision("editor", "shell").deny);
+        let cwd = new.canonicalize().unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while !state.pty.tail("pty-editor").contains(cwd.to_str().unwrap()) {
+                tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+            }
+        }).await.expect("the new terminal did not open in the assigned project");
+        assert_eq!(state.hooks.agent_project("editor"), Some(cwd));
+        state.pty.kill("pty-editor").unwrap();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn managed_temp_result_releases_dependent_work_from_its_receipt_task_id() {
+        let (dir, home, mut state) = crate::routes_hive::tests::hive_test_state("managed-workflow");
+        state.config.lock().update(json!({
+            "godProvider":"opencode", "godModel":"office-gateway/fast", "orchestratorMaySpawn":true,
+        })).unwrap();
+        state.hive.lock().ensure_hive().unwrap();
+        let project = home.join("hive/projects/workflow");
+        std::fs::create_dir_all(&project).unwrap();
+        state.temp_launch_commands.push("/bin/cat".into());
+        let requests = home.join("hive/spawn-requests");
+        std::fs::create_dir_all(&requests).unwrap();
+        std::fs::write(requests.join("evidence.json"), json!({
+            "provider":"opencode", "name":"Gather evidence", "objective":"Write an evidence brief",
+            "agentFile":"research-analyst", "cwd":project, "command":"/bin/cat", "isolate":false,
+            "expectedArtifacts":["evidence.md"],
+        }).to_string()).unwrap();
+        crate::hive_spawn_hire::process_spawn_requests(&state);
+        let receipt: Value = serde_json::from_str(&std::fs::read_to_string(requests.join(".done/evidence.json")).unwrap()).unwrap();
+        let task_id = receipt["taskId"].as_str().expect("managed spawn receipt must identify the task");
+        assert_eq!(receipt["workerId"], "worker-evidence");
+        assert_eq!(receipt["resolvedModel"], "office-gateway/fast");
+
+        let dependent = dispatch_sync(&state, "god", serde_json::from_value(json!({
+            "taskId":"downstream", "to":"editor", "title":"Use the evidence brief",
+            "dependsOn":[task_id],
+        })).unwrap()).unwrap().0;
+        assert_eq!(dependent["deferred"], true);
+        assert!(state.hive.lock().inbox("editor").is_empty());
+
+        let worker = state.workers.lock().pop().unwrap();
+        std::fs::write(project.join("evidence.md"), "Verified evidence").unwrap();
+        crate::worker_lifecycle::finish_worker_record(&state, worker, "done", true, Some("Evidence filed"));
+        reconcile_handoffs(&state, Some(task_id)).unwrap();
+        reconcile_handoffs(&state, Some(task_id)).unwrap();
+        let tasks = state.hive.lock().tasks();
+        let evidence = tasks["tasks"].as_array().unwrap().iter().find(|t| t["id"] == task_id).unwrap();
+        assert_eq!(evidence["expectedArtifacts"], json!(["evidence.md"]));
+        assert_eq!(evidence["status"], "done");
+        assert_eq!(state.hive.lock().inbox("editor").len(), 1);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn claims_review_waits_for_explicit_approval_after_corrections_integrate() {
+        use axum::{body::Body, http::Request};
+        use tower::ServiceExt;
+
+        let (dir, home, mut state) = crate::routes_hive::tests::hive_test_state("claims-approval");
+        state.config.lock().update(json!({"godProvider":"opencode", "orchestratorMaySpawn":true})).unwrap();
+        state.temp_launch_commands.push("/bin/cat".into());
+        let root = state.hive.lock().ensure_hive().unwrap();
+        let project = home.join("hive/projects/release");
+        std::fs::create_dir_all(&project).unwrap();
+        {
+            let mut hive = state.hive.lock();
+            hive.add_task(json!({"id":"production", "status":"done"})).unwrap();
+            hive.add_task(json!({"id":"corrections", "status":"done", "integrationPending":true})).unwrap();
+        }
+        let claims_request = root.join("spawn-requests/claims.json");
+        std::fs::create_dir_all(claims_request.parent().unwrap()).unwrap();
+        std::fs::write(&claims_request, json!({
+            "name":"Claims review", "objective":"Review the release", "agentFile":"legal-and-compliance",
+            "command":"/bin/cat", "cwd":project, "isolate":false, "dependsOn":["production"],
+        }).to_string()).unwrap();
+        let resident_review: DispatchReq = serde_json::from_value(json!({
+            "taskId":"resident-review", "to":"reviewer", "title":"Review release",
+            "dependsOn":["production"], "requireApprovedDependencies":true,
+        })).unwrap();
+        assert_eq!(dispatch_sync(&state, "god", resident_review).unwrap().0["deferred"], true);
+        crate::hive_spawn_hire::process_spawn_requests(&state);
+        assert!(claims_request.is_file());
+        assert!(state.workers.lock().is_empty());
+        assert!(state.hive.lock().inbox("reviewer").is_empty());
+
+        let god = state.broker.lock().grant_capability("god", vec![], false);
+        let reviewer = state.broker.lock().grant_capability("reviewer", vec![], false);
+        let app = crate::build_router(state.clone());
+        let approve = |token: &str| Request::post("/api/v1/hive/approve")
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::from(r#"{"taskId":"production","after":["corrections"]}"#)).unwrap();
+        assert_eq!(app.clone().oneshot(approve(&reviewer)).await.unwrap().status(), StatusCode::FORBIDDEN);
+        assert_eq!(app.clone().oneshot(approve(&god)).await.unwrap().status(), StatusCode::CONFLICT);
+        crate::hive_spawn_hire::process_spawn_requests(&state);
+        assert!(claims_request.is_file());
+
+        state.hive.lock().patch_task("corrections",
+            &Map::from_iter([("integrationPending".into(), Value::Bool(false))])).unwrap();
+        assert_eq!(app.clone().oneshot(approve(&god)).await.unwrap().status(), StatusCode::OK);
+        assert_eq!(app.oneshot(approve(&god)).await.unwrap().status(), StatusCode::OK);
+        crate::hive_spawn_hire::process_spawn_requests(&state);
+        crate::hive_spawn_hire::process_spawn_requests(&state);
+        assert_eq!(state.workers.lock().len(), 1);
+        assert_eq!(state.hive.lock().inbox("reviewer").len(), 1);
+        assert!(root.join("spawn-requests/.done/claims.json").is_file());
+        state.pty.kill_all();
         std::fs::remove_dir_all(dir).ok();
     }
 

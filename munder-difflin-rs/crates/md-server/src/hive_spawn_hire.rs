@@ -459,14 +459,14 @@ pub fn process_spawn_requests(state: &AppState) {
                 fail_file("Use cwd for an existing workspace, or isolate:true for an office-managed worktree.");
                 continue;
             }
-            let linked_task_id = req
+            let requested_task_id = req
                 .get("taskId")
                 .and_then(|v| v.as_str())
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(ToString::to_string);
             let replacing = req["replaceWorkerId"].as_str();
-            if req.get("replaceWorkerId").is_some() && !(requester == "god" && linked_task_id.is_some()
+            if req.get("replaceWorkerId").is_some() && !(requester == "god" && requested_task_id.is_some()
                 && replacing.is_some_and(|id| id.starts_with("worker-") && md_core::repo_fs::is_safe_id(id) && id != worker_id))
             {
                 fail_file("Only the orchestrator can replace a temp. Supply taskId and the current temp ID in replaceWorkerId.");
@@ -480,13 +480,17 @@ pub fn process_spawn_requests(state: &AppState) {
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default();
-            let linked_task = linked_task_id.as_ref().and_then(|tid| {
-                all_tasks
-                    .iter()
-                    .find(|t| t.get("id").and_then(Value::as_str) == Some(tid.as_str()))
-                    .cloned()
-            });
-            if linked_task_id.is_some() && linked_task.as_ref().is_none_or(|t| !md_hive::dag::task_accepts_human_qa(t)) {
+            let short_id = worker_id.strip_prefix("worker-").unwrap_or(&worker_id);
+            let linked_task = all_tasks.iter().find(|task| {
+                if let Some(id) = &requested_task_id {
+                    return task["id"] == id.as_str();
+                }
+                task["id"].is_string()
+                    && md_hive::dag::task_accepts_human_qa(task)
+                    && matches!(task["assignee"].as_str(), Some(id) if id == worker_id || id == short_id)
+            }).cloned();
+            let linked_task_id = linked_task.as_ref().and_then(|task| task["id"].as_str());
+            if requested_task_id.is_some() && linked_task.as_ref().is_none_or(|t| !md_hive::dag::task_accepts_human_qa(t)) {
                 fail_file("Linked task is missing or closed. Read the current task board.");
                 continue;
             }
@@ -506,7 +510,7 @@ pub fn process_spawn_requests(state: &AppState) {
             }
             if let Some(task) = &linked_task
                 && task["status"] == "doing"
-                && task["assignee"].as_str().is_some_and(|id| !id.is_empty() && id != worker_id && id != requester && replacing != Some(id))
+                && task["assignee"].as_str().is_some_and(|id| !id.is_empty() && id != worker_id && id != short_id && id != requester && replacing != Some(id))
             {
                 fail_file("The card already has an active assignee. Use a separate dependent card for this temp.");
                 continue;
@@ -562,6 +566,28 @@ pub fn process_spawn_requests(state: &AppState) {
                     .and_then(|tid| crate::routes_catalog::read_template_file(state, tid))
             } else {
                 None
+            };
+            let mut req = req.clone();
+            if req.get("requireApprovedDependencies").is_none()
+                && req["agentFile"] == "legal-and-compliance" && template_file.is_some()
+                && (!md_hive::dag::extract_string_list(&req, &["dependsOn", "blockedBy"]).is_empty()
+                    || linked_task.as_ref().is_some_and(|task|
+                        !md_hive::dag::extract_string_list(task, &["dependsOn", "blockedBy"]).is_empty()))
+            {
+                req["requireApprovedDependencies"] = Value::Bool(true);
+            }
+            let brand_kit_writes = match req.get("brandKitWrites") {
+                None => None,
+                Some(value) if requester == "god" && !is_inbound => {
+                    let result = serde_json::from_value::<Vec<String>>(value.clone())
+                        .map_err(|_| "brandKitWrites must be a list of Brand Kit file paths.")
+                        .and_then(|paths| md_hive::workspace::validate_brand_kit_writes(&paths));
+                    match result {
+                        Ok(paths) => Some(paths),
+                        Err(reason) => { fail_file(reason); continue; }
+                    }
+                }
+                Some(_) => { fail_file("Only God can grant Brand Kit writes."); continue; }
             };
             let tpl_cfg = template_file.as_ref().and_then(|t| t.get("configs"));
             let explicit_req_cmd = req
@@ -687,7 +713,7 @@ pub fn process_spawn_requests(state: &AppState) {
                                     &trace_id,
                                     &objective.chars().take(80).collect::<String>(),
                                     Some(&worker_id),
-                                    linked_task_id.as_deref(),
+                                    linked_task_id,
                                     "Preflight",
                                     Some(reason.clone()),
                                     now_ms(),
@@ -738,7 +764,7 @@ pub fn process_spawn_requests(state: &AppState) {
                             &trace_id,
                             &objective.chars().take(80).collect::<String>(),
                             Some(&worker_id),
-                            linked_task_id.as_deref(),
+                            linked_task_id,
                             "Preflight",
                             Some(reason.clone()),
                             now_ms(),
@@ -986,44 +1012,102 @@ pub fn process_spawn_requests(state: &AppState) {
                 &hive_root.join("agents").join(&worker_id), &cwd_path, &worker_id, &provider,
                 &state.config.lock().read().extra,
             );
+            let brand_kit_guidance = crate::routes_hive_orchestration::brand_kit_write_guidance(
+                std::path::Path::new(&hr_str),
+                brand_kit_writes.as_deref().unwrap_or_default(),
+            );
             let job_prompt = format!(
-                "{job_context}[TEMP JOB from {requester}] {objective}\nYour workspace: `{cwd_disp}`\nYour AGENT_ID is `{worker_id}`. Read `{hr_str}/COMMANDS.md` if needed.{browser_guidance}{skill_guidance}\nWhen finished, write ONE JSON file to `{hr_str}/agents/{worker_id}/outbox/done-{worker_id}.json` containing:\n{{\"to\":\"{requester}\",\"act\":\"done\",\"subject\":\"Result\",\"body\":\"<concise summary of your findings/files written>\"}}"
+                "{job_context}[TEMP JOB from {requester}] {objective}\nYour workspace: `{cwd_disp}`\nYour AGENT_ID is `{worker_id}`. Read `{hr_str}/COMMANDS.md` if needed.{brand_kit_guidance}{browser_guidance}{skill_guidance}\nWhen finished, write ONE JSON file to `{hr_str}/agents/{worker_id}/outbox/done-{worker_id}.json` containing:\n{{\"to\":\"{requester}\",\"act\":\"done\",\"subject\":\"Result\",\"body\":\"<concise summary of your findings/files written>\"}}"
             );
             let trace_id = format!("tr-{worker_id}-{}", now_ms());
 
             let (registered, registration) = tokio::sync::oneshot::channel();
             let mut claim = None;
+            let mut retry_preflight = false;
             let started = prepared.and_then(|seed_prompt| {
-                if let (Some(tid), Some(original)) = (&linked_task_id, &linked_task) {
+                let original_card = if let (Some(tid), Some(original)) = (linked_task_id, &linked_task) {
                     let card = if let Some(owner) = replacing {
                         retire_replaced_worker(state, original, owner)?;
                         let ledger = state.hive.lock().tasks();
                         ledger["tasks"].as_array().into_iter().flatten()
-                            .find(|card| card["id"] == tid.as_str() && card["assignee"] == owner
+                            .find(|card| card["id"] == tid && card["assignee"] == owner
                                 && md_hive::dag::task_accepts_human_qa(card)
                                 && md_hive::dag::open_human_qa_count(card) == 0)
                             .cloned().ok_or("Task changed during handoff. Read the current board.")?
                     } else {
                         original.clone()
                     };
-                    if state.workers.lock().len() >= max_workers {
-                        return Err("Temp capacity changed before launch. Read the current board.".into());
-                    }
-                    let patch = Map::from_iter([
-                        ("assignee".into(), Value::String(worker_id.clone())),
-                        ("tempOwner".into(), Value::String(worker_id.clone())),
-                        ("status".into(), Value::String("doing".into())),
-                        ("lastError".into(), Value::Null),
-                    ]);
-                    if !state.hive.lock().patch_task_if_current(tid, Some(&card), &patch).map_err(|e| e.to_string())? {
-                        return Err("Task changed before launch. Read the current board.".into());
-                    }
-                    let mut claimed = card.clone();
-                    for (key, value) in patch {
-                        claimed[key] = value;
-                    }
-                    claim = Some((tid, claimed, card));
+                    Some(card)
+                } else {
+                    None
+                };
+                if state.workers.lock().len() >= max_workers {
+                    return Err("Temp capacity changed before launch. Read the current board.".into());
                 }
+                let mut patch = Map::from_iter([
+                    ("assignee".into(), Value::String(worker_id.clone())),
+                    ("tempOwner".into(), Value::String(worker_id.clone())),
+                    ("status".into(), Value::String("doing".into())),
+                    ("lastError".into(), Value::Null),
+                ]);
+                if req["requireApprovedDependencies"] == true {
+                    patch.insert("requireApprovedDependencies".into(), Value::Bool(true));
+                }
+                if let Some(paths) = &brand_kit_writes {
+                    patch.insert("brandKitWrites".into(), serde_json::json!(paths));
+                } else if original_card.as_ref().is_some_and(|card| card.get("brandKitWrites").is_some())
+                    && !(requester == "god" && replacing.is_some()) {
+                    patch.insert("brandKitWrites".into(), Value::Null);
+                }
+                for field in ["dependsOn", "requiresMcp", "expectedArtifacts"] {
+                    let requested = md_hive::dag::extract_string_list(&req, &[field]);
+                    if requested.is_empty() {
+                        continue;
+                    }
+                    let mut values = original_card.as_ref().map(|card| {
+                        md_hive::dag::extract_string_list(card, &[field])
+                    }).unwrap_or_default();
+                    for value in requested {
+                        if !values.contains(&value) {
+                            values.push(value);
+                        }
+                    }
+                    patch.insert(field.into(), serde_json::json!(values));
+                }
+                let mut hive = state.hive.lock();
+                let current = hive.tasks();
+                let tasks = current["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
+                if md_hive::dag::evaluate_dispatch_preflight(
+                    &req, original_card.as_ref(), tasks, &unmerged_keys, &avail_mcps, None,
+                ) != md_hive::dag::DispatchPreflight::Ready
+                    || std::fs::read_to_string(&path).ok().as_deref() != Some(raw.as_str())
+                {
+                    retry_preflight = true;
+                    return Err("Prerequisites changed before launch. Read the current board.".into());
+                }
+                let task_id = match linked_task_id {
+                    Some(id) => id.to_owned(),
+                    None => hive.next_task_id().map_err(|e| e.to_string())?,
+                };
+                let mut claimed = original_card.clone().unwrap_or_else(|| serde_json::json!({
+                    "id": task_id,
+                    "title": name,
+                    "cwd": cwd_path.to_string_lossy(),
+                    "humanQA": [],
+                }));
+                for (key, value) in &patch {
+                    claimed[key] = value.clone();
+                }
+                let saved = if original_card.is_some() {
+                    hive.patch_task_if_current(&task_id, original_card.as_ref(), &patch)
+                } else {
+                    hive.add_task(claimed.clone())
+                }.map_err(|e| e.to_string())?;
+                if !saved {
+                    return Err("Task changed before launch. Read the current board.".into());
+                }
+                claim = Some((task_id, claimed, original_card));
+                drop(hive);
                 if structured_mode
                     && md_providers::capabilities_for(
                         &provider,
@@ -1055,14 +1139,17 @@ pub fn process_spawn_requests(state: &AppState) {
                 }
             });
             if let Err(error) = started {
-                if let Some((tid, claimed, previous)) = claim {
-                    let patch = Map::from_iter([
+                if let Some((tid, claimed, previous)) = &claim {
+                    let mut patch = Map::from_iter([
                         ("status".into(), Value::String("blocked".into())),
                         ("lastError".into(), Value::String(error.clone())),
-                        ("assignee".into(), previous["assignee"].clone()),
-                        ("tempOwner".into(), previous["tempOwner"].clone()),
                     ]);
-                    let _ = state.hive.lock().patch_task_if_current(tid, Some(&claimed), &patch);
+                    if let Some(previous) = previous {
+                        patch.insert("assignee".into(), previous["assignee"].clone());
+                        patch.insert("tempOwner".into(), previous["tempOwner"].clone());
+                    }
+                    let _ = state.hive.lock().patch_task_if_current(tid, Some(claimed), &patch);
+                    crate::routes_hive::emit_tasks_changed(state);
                 }
                 if template_applied || clone_config_inherited {
                     crate::routes_agent_file::forget_template_temp_rows(state, &worker_id);
@@ -1073,29 +1160,11 @@ pub fn process_spawn_requests(state: &AppState) {
                 if let Some(ref cf) = clone_folder {
                     let _ = std::fs::remove_dir(cf);
                 }
-                fail_file(&error);
+                if !retry_preflight {
+                    fail_file(&error);
+                }
                 continue;
             }
-
-            let done_dir = dir.join(".done");
-            let _ = std::fs::create_dir_all(&done_dir);
-            let _ = std::fs::rename(&path, done_dir.join(&fname));
-
-            {
-                let mut sup = state.supervisor.lock();
-                let now = now_ms();
-                sup.note_spawn(&worker_id, Some(&provider), now);
-                sup.begin_trace(
-                    &trace_id,
-                    &objective.chars().take(80).collect::<String>(),
-                    Some(&worker_id),
-                    linked_task_id.as_deref(),
-                    if structured_mode { "Structured Runner" } else { "PTY Spawned" },
-                    Some(format!("{provider} in {}", cwd_path.display())),
-                    now,
-                );
-            }
-            crate::routes_diagnostics::emit_flow_health(state);
 
             let base_branch = req["baseBranch"].as_str().map(str::to_owned)
                 .or_else(|| md_git::branch_sync(&base_cwd)).unwrap_or_else(|| "main".into());
@@ -1140,55 +1209,14 @@ pub fn process_spawn_requests(state: &AppState) {
 
             let full_objective = format!("{job_context}{objective}{browser_guidance}{skill_guidance}");
 
+            let task_id = claim.map(|(id, _, _)| id);
             let mut temp_msg_id: Option<String> = None;
             {
                 let mut hive = state.hive.lock();
-                let _ = hive.register_worker(&worker_id, entry);
-                // Auto-create a `doing` task card for temps spawned without an explicit taskId
-                // so the Tasks board tracks them and skill discovery `check_assignment` succeeds.
-                // If an open task already targets this worker (with or without the `worker-` prefix),
-                // reuse and normalize it instead of creating a duplicate card.
-                if linked_task_id.is_none() {
-                    let short_id = worker_id.strip_prefix("worker-").unwrap_or(&worker_id);
-                    let existing_tid = hive
-                        .tasks()
-                        .get("tasks")
-                        .and_then(Value::as_array)
-                        .and_then(|arr| {
-                            arr.iter().find_map(|t| {
-                                let st = t.get("status").and_then(Value::as_str).unwrap_or("");
-                                if matches!(st, "done" | "cancelled" | "canceled" | "archived") {
-                                    return None;
-                                }
-                                let asg = t.get("assignee").and_then(Value::as_str).unwrap_or("");
-                                (asg == worker_id || asg == short_id)
-                                    .then(|| t.get("id").and_then(Value::as_str).map(ToString::to_string))
-                                    .flatten()
-                            })
-                        });
-                    if let Some(tid) = existing_tid {
-                        let mut patch = serde_json::Map::new();
-                        patch.insert("assignee".to_string(), Value::String(worker_id.clone()));
-                        patch.insert("tempOwner".into(), Value::String(worker_id.clone()));
-                        patch.insert("status".to_string(), Value::String("doing".to_string()));
-                        patch.insert(
-                            "cwd".to_string(),
-                            Value::String(cwd_path.to_string_lossy().into_owned()),
-                        );
-                        let _ = hive.patch_task(&tid, &patch);
-                    } else if let Ok(auto_tid) = hive.next_task_id() {
-                        let card = serde_json::json!({
-                            "id": auto_tid,
-                            "title": name,
-                            "assignee": worker_id,
-                            "tempOwner": worker_id,
-                            "status": "doing",
-                            "cwd": cwd_path.to_string_lossy().into_owned(),
-                            "humanQA": [],
-                        });
-                        let _ = hive.add_task(card);
-                    }
+                if let Some(launch) = entry.get_mut("tempLaunch") {
+                    launch["taskId"] = serde_json::json!(task_id);
                 }
+                let _ = hive.register_worker(&worker_id, entry);
                 if let Ok(saved_msg) = hive.send_message(
                     serde_json::json!({
                         "to": worker_id,
@@ -1243,6 +1271,35 @@ pub fn process_spawn_requests(state: &AppState) {
                 peak_tokens: 0,
             });
 
+            // Publish the receipt after the board and runtime contain the same worker/task link.
+            let done_path = dir.join(".done").join(&fname);
+            let mut receipt = req.clone();
+            receipt["taskId"] = serde_json::json!(task_id);
+            receipt["workerId"] = serde_json::json!(worker_id);
+            receipt["resolvedModel"] = serde_json::json!(effective_model);
+            if let Err(error) = md_core::repo_fs::atomic_write_json(&done_path, &receipt) {
+                tracing::warn!(%worker_id, %error, "could not publish the managed spawn receipt");
+                let _ = std::fs::rename(&path, &done_path);
+            } else if let Err(error) = std::fs::remove_file(&path) {
+                tracing::warn!(%worker_id, %error, "could not remove the filed spawn request");
+            }
+
+            {
+                let mut sup = state.supervisor.lock();
+                let now = now_ms();
+                sup.note_spawn(&worker_id, Some(&provider), now);
+                sup.begin_trace(
+                    &trace_id,
+                    &objective.chars().take(80).collect::<String>(),
+                    Some(&worker_id),
+                    task_id.as_deref(),
+                    if structured_mode { "Structured Runner" } else { "PTY Spawned" },
+                    Some(format!("{provider} in {}", cwd_path.display())),
+                    now,
+                );
+            }
+            crate::routes_hive::emit_tasks_changed(state);
+            crate::routes_diagnostics::emit_flow_health(state);
             crate::hive_bootstrap::sync_fleet_json(state);
             state.emit(
                 "projects:changed",

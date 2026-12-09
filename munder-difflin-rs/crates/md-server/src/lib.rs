@@ -186,6 +186,11 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                     hook_review_notified.remove(&id);
                     credit_notified.remove(&id);
                     let intentional = pty.take_intentional_kill(&id, generation);
+                    if intentional && id.strip_prefix("pty-").is_some_and(|agent_id| {
+                        st.launching_agents.lock().contains(agent_id)
+                    }) {
+                        continue;
+                    }
                     if pty
                         .stream_snapshot(&id, false)
                         .is_some_and(|active| active.generation > generation)
@@ -382,6 +387,7 @@ async fn workspace_maintenance_guard(
             | "/api/v1/reset"
             | "/api/v1/floor/switch"
             | "/api/v1/projects/manage/remove"
+            | "/api/v1/hive/assign-project"
     ) || !matches!(
         path.split('/').nth(1),
         Some("api" | "hook" | "webhooks" | "share")

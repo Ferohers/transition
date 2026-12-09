@@ -81,6 +81,28 @@ pub fn brandkit_dir(hive_root: &Path) -> PathBuf {
     projects_dir(hive_root).join(BRANDKIT_DIR)
 }
 
+/// Grants name individual files under the kit's existing content folders.
+pub fn validate_brand_kit_writes(paths: &[String]) -> Result<Vec<String>, &'static str> {
+    use std::path::Component;
+    let mut files = Vec::new();
+    for raw in paths {
+        let path = Path::new(raw.trim());
+        let mut parts = path.components();
+        let allowed = matches!(parts.next(), Some(Component::Normal(folder))
+            if folder.to_str().is_some_and(|folder| BRANDKIT_SUBDIRS.contains(&folder)))
+            && parts.clone().next().is_some()
+            && parts.all(|part| matches!(part, Component::Normal(name) if !name.to_string_lossy().starts_with('.')));
+        if !allowed {
+            return Err("Name individual files relative to the Brand Kit, such as logo/mark.svg.");
+        }
+        let clean = path.components().collect::<PathBuf>().to_string_lossy().into_owned();
+        if !files.contains(&clean) {
+            files.push(clean);
+        }
+    }
+    Ok(files)
+}
+
 fn trash_dir(hive_root: &Path) -> PathBuf {
     hive_root.join(TRASH_DIR).join("projects")
 }

@@ -557,7 +557,7 @@ async fn run_agent_actor(
             _ => None,
         };
         let submit_res: anyhow::Result<md_pty::submitter::SubmitResult> = if let Some(inbox) = inbox {
-            submit_native(inbox, &claimed, &submit_text).await.map_err(Into::into)
+            submit_native(&state, inbox, &claimed, submit_text).await.map_err(Into::into)
         } else {
             let st_clone = state.clone();
             let probe = AppScreenProbe::new(&state);
@@ -692,22 +692,26 @@ async fn run_agent_actor(
 }
 
 async fn submit_native(
+    state: &AppState,
     inbox: md_providers::opencode_session::SessionInbox,
     item: &OutboundQueueItem,
-    text: &str,
+    mut text: String,
 ) -> Result<md_pty::submitter::SubmitResult, md_providers::opencode_session::InboxError> {
     let started = std::time::Instant::now();
     inbox.ensure_session().await?;
-    let seed;
-    let text = if item.kind == QueueItemKind::Seed {
-        seed = format!("{text}\n\nUse the hive_send tool to send an office request or report a result. Include the task ID in work when there is one.");
-        seed.as_str()
-    } else {
-        text
-    };
+    if item.kind == QueueItemKind::Seed {
+        text.push_str("\n\nUse the hive_send tool to send an office request or report a result. Include the task ID in work when there is one.");
+    }
+    if item.agent_id == "god" && !matches!(item.kind, QueueItemKind::Seed | QueueItemKind::Control) {
+        // The OpenCode inbox hook reports admission but cannot add Office context to the queued prompt.
+        let (_, _, _, roster) = crate::hive_bootstrap::build_hook_context_for_agent(state, "god");
+        let roster = roster.as_deref().unwrap_or_default();
+        let guidance = crate::hive_commands_md::MANAGED_WORK_GUIDANCE;
+        text.insert_str(0, &format!("<office-context>\n{guidance}\n{roster}\n</office-context>\n\n"));
+    }
     let synthetic = item.kind == QueueItemKind::InboxWake
         && item.source != crate::routes_hive_delivery::TEMP_JOB_SOURCE;
-    inbox.submit(&item.id, &item.source, text, synthetic).await?;
+    inbox.submit(&item.id, &item.source, &text, synthetic).await?;
     Ok(md_pty::submitter::SubmitResult {
         ok: true,
         outcome: "submitted".into(),

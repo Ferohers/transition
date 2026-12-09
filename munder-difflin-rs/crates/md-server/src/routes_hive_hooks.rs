@@ -109,7 +109,7 @@ fn project_write_denied(state: &AppState, agent: &str, payload: &Value) -> bool 
             [ "filePath", "file_path", "path" ].iter()
                 .find_map(|key| input[*key].as_str()).into_iter().collect()
         }
-        "apply_patch" => input["patchText"].as_str().or_else(|| input["patch"].as_str())
+        "apply_patch" | "patch" => input["patchText"].as_str().or_else(|| input["patch"].as_str())
             .unwrap_or_default().lines().filter_map(|line| {
                 ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "]
                     .iter().find_map(|prefix| line.strip_prefix(prefix))
@@ -117,8 +117,11 @@ fn project_write_denied(state: &AppState, agent: &str, payload: &Value) -> bool 
         _ => return false,
     };
     let project = state.hooks.agent_project(agent);
-    let own = state.harness_home().filter(|_| md_core::repo_fs::is_safe_id(agent))
-        .map(|home| home.join("hive/agents").join(agent));
+    let hive_home = state.harness_home().and_then(|home| home.canonicalize().ok())
+        .map(|home| home.join("hive"));
+    let brand_kit = hive_home.as_deref().map(md_hive::workspace::brandkit_dir);
+    let own = hive_home.filter(|_| md_core::repo_fs::is_safe_id(agent))
+        .map(|hive| hive.join("agents").join(agent));
     let mut roots: Vec<_> = project.iter().cloned().collect();
     if let Some(own) = own {
         roots.extend(["outbox", "spawn-requests"].into_iter()
@@ -126,6 +129,33 @@ fn project_write_denied(state: &AppState, agent: &str, payload: &Value) -> bool 
             .filter(|path| path.starts_with(&own)));
     }
     paths.is_empty() || paths.iter().any(|path| {
+        let raw = std::path::Path::new(path);
+        let absolute = if raw.is_absolute() {
+            Some(raw.to_path_buf())
+        } else {
+            project.as_ref().map(|root| root.join(raw))
+        };
+        if let Some((kit, target)) = brand_kit.as_ref().zip(absolute.as_ref())
+            && let Ok(relative) = target.strip_prefix(kit)
+        {
+            let Some(file) = relative.to_str() else { return true; };
+            if md_hive::workspace::validate_brand_kit_writes(&[file.to_owned()]).is_err()
+                || kit.canonicalize().ok().as_ref() != Some(kit)
+                || !writable_tool_path(kit, file)
+                || md_core::repo_fs::safe_resolve(&kit.to_string_lossy(), file).as_ref() != Some(target)
+                || target.is_dir()
+            {
+                return true;
+            }
+            let ledger = state.hive.lock().tasks();
+            return !ledger["tasks"].as_array().into_iter().flatten().any(|task| {
+                task["assignee"] == agent && task["status"] == "doing"
+                    && md_hive::dag::open_human_qa_count(task) == 0
+                    && task["brandKitWrites"].as_array().is_some_and(|files| {
+                        files.iter().any(|granted| granted == file)
+                    })
+            });
+        }
         if std::path::Path::new(path).is_absolute() {
             !roots.iter().any(|root| writable_tool_path(root, path))
         } else {
@@ -223,19 +253,33 @@ fn handle_hook_sync(
             .and_then(|v| v.as_str())
             .unwrap_or("Unknown"),
     );
-    if event_name == "PreToolUse" && project_write_denied(&state, &eff_agent_id, &payload) {
-        let denial = serde_json::json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": "Write inside your assigned project or use the documented Hive queues."
-            }
-        });
-        return Ok(Json(if query.format.as_deref() == Some("agy") {
-            crate::provider_bridges::agy_pre_tool_reply(&denial)
+    if event_name == "PreToolUse" {
+        let denial_reason = if eff_agent_id == "god"
+            && let Some(tool) = payload["tool_name"].as_str()
+            && let Some(provider) = state.resolve_agent_provider(None, &eff_agent_id)
+                .as_deref().and_then(md_core::domain::ProviderKind::parse)
+            && md_providers::adapter::is_native_delegation_tool(provider, tool)
+        {
+            Some(crate::hive_commands_md::MANAGED_WORK_GUIDANCE)
+        } else if project_write_denied(&state, &eff_agent_id, &payload) {
+            Some("Write inside your assigned project, use the documented Hive queues, or ask God to authorize the specific Brand Kit file on your card.")
         } else {
-            denial
-        }));
+            None
+        };
+        if let Some(reason) = denial_reason {
+            let denial = serde_json::json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": reason
+                }
+            });
+            return Ok(Json(if query.format.as_deref() == Some("agy") {
+                crate::provider_bridges::agy_pre_tool_reply(&denial)
+            } else {
+                denial
+            }));
+        }
     }
     let (goal, style, identity, roster_ctx) =
         crate::hive_bootstrap::build_hook_context_for_agent(&state, &eff_agent_id);
@@ -632,6 +676,41 @@ mod tests {
     }
 
     #[test]
+    fn brand_kit_grant_allows_only_the_active_designers_named_files() {
+        let (dir, home, state) = crate::routes_hive::tests::hive_test_state("brand-kit-write");
+        let root = state.hive.lock().ensure_hive().unwrap().canonicalize().unwrap();
+        let kit = md_hive::workspace::brandkit_dir(&root);
+        let approved = kit.join("colors/launch-palette.md");
+        let outside = home.join("outside.md");
+        std::fs::write(&outside, "Existing file").unwrap();
+        #[cfg(unix)]
+        let alias = {
+            let alias = kit.join("colors/alias.md");
+            std::os::unix::fs::symlink(&outside, &alias).unwrap();
+            alias
+        };
+        state.hive.lock().add_task(serde_json::json!({
+            "id":"HRM-1", "assignee":"designer", "status":"doing",
+            "brandKitWrites":["colors/launch-palette.md", "colors/alias.md"]
+        })).unwrap();
+        let denied = |agent: &str, target: &std::path::Path| project_write_denied(
+            &state, agent, &serde_json::json!({"tool_name":"write","tool_input":{"filePath":target}}));
+
+        assert!(!denied("designer", &approved));
+        assert!(denied("another-agent", &approved));
+        assert!(denied("designer", &kit.join("colors/another.md")));
+        assert!(denied("designer", &kit.join("colors/../fonts/blocked.md")));
+        assert!(denied("designer", &outside));
+        #[cfg(unix)]
+        assert!(denied("designer", &alias));
+
+        state.hive.lock().patch_task("HRM-1",
+            &serde_json::Map::from_iter([("status".into(), "done".into())])).unwrap();
+        assert!(denied("designer", &approved));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
     fn normalize_hook_payload_handles_grok_and_query_override() {
         let mut grok_payload = serde_json::json!({
             "hookEventName": "pre_tool_use",
@@ -652,6 +731,41 @@ mod tests {
         assert_eq!(agy_payload["hook_event_name"], "PreToolUse");
         assert_eq!(agy_payload["tool_name"], "bash");
         assert_eq!(agy_payload["session_id"], "conv-9");
+    }
+
+    #[test]
+    fn god_cannot_launch_provider_children_for_managed_work() {
+        let (dir, _home, state) = crate::routes_hive::tests::hive_test_state("managed-delegation");
+        let mut headers = HeaderMap::new();
+        headers.insert(axum::http::header::AUTHORIZATION, "Bearer tok".parse().unwrap());
+        for (provider, format, tool) in [
+            ("opencode", None, "subagent"),
+            ("antigravity", Some("agy"), "invoke_subagent"),
+        ] {
+            state.config.lock().update(serde_json::json!({"godProvider": provider})).unwrap();
+            let call = |agent: &str, tool: &str| {
+                handle_hook_sync(
+                    agent.into(),
+                    HookQuery { event: Some("PreToolUse".into()), format: format.map(str::to_owned) },
+                    state.clone(),
+                    headers.clone(),
+                    serde_json::json!({"toolCall": {"name": tool, "args": {}}}),
+                ).unwrap().0
+            };
+            let blocked = call("god", tool);
+            let (decision, reason) = if format.is_some() {
+                (&blocked["decision"], &blocked["reason"])
+            } else {
+                let decision = &blocked["hookSpecificOutput"];
+                (&decision["permissionDecision"], &decision["permissionDecisionReason"])
+            };
+            assert_eq!(decision, "deny", "{provider}");
+            assert!(reason.as_str().unwrap().contains("spawn-requests"));
+            let shell = call("god", "shell");
+            assert_ne!(shell["decision"], "deny");
+            assert_ne!(shell["hookSpecificOutput"]["permissionDecision"], "deny");
+        }
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

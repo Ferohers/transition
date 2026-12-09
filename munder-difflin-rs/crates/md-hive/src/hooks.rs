@@ -101,10 +101,14 @@ impl HookEngine {
     }
 
     pub fn forget_agent(&self, agent_id: &str) {
-        self.agent_tokens.lock().remove(agent_id);
-        self.proof.lock().forget(agent_id);
+        self.reset_agent_session(agent_id);
         self.control.lock().forget(agent_id);
         self.breaker.lock().forget(agent_id);
+    }
+
+    pub fn reset_agent_session(&self, agent_id: &str) {
+        self.agent_tokens.lock().remove(agent_id);
+        self.proof.lock().forget(agent_id);
         self.context_by_id.lock().remove(agent_id);
         self.model_by_id.lock().remove(agent_id);
         self.session_by_id.lock().remove(agent_id);

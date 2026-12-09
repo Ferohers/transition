@@ -127,6 +127,34 @@ pub fn has_dependency_cycle(
     false
 }
 
+fn dependency_wait_reason<'a>(
+    task: &'a Value,
+    preserved_unmerged_keys: &HashSet<String>,
+) -> Option<&'a str> {
+    let status = task["status"].as_str().unwrap_or("todo");
+    if status != "done" {
+        Some(status)
+    } else if task["integrationPending"] == true
+        || ["id", "assignee"].iter().any(|key| task[*key].as_str()
+            .is_some_and(|id| preserved_unmerged_keys.contains(id)))
+    {
+        Some("unmerged worktree")
+    } else {
+        None
+    }
+}
+
+/// Approval covers the completed versions of the producer and the named corrections.
+pub fn approval_is_current(task: &Value, all_tasks: &[Value], unmerged: &HashSet<String>) -> bool {
+    let Some(approved_at) = task["approvedAt"].as_u64() else { return false; };
+    task["completedAt"].as_u64().is_none_or(|completed_at| completed_at <= approved_at)
+        && extract_string_list(task, &["approvalAfter"]).iter().all(|id| {
+            all_tasks.iter().find(|correction| correction["id"] == id.as_str())
+                .is_some_and(|correction| dependency_wait_reason(correction, unmerged).is_none()
+                    && correction["completedAt"].as_u64().is_none_or(|completed_at| completed_at <= approved_at))
+        })
+}
+
 /// Evaluates whether a task or spawn request is safe to dispatch right now.
 pub fn evaluate_dispatch_preflight(
     request_or_task: &Value,
@@ -137,6 +165,8 @@ pub fn evaluate_dispatch_preflight(
     non_git_folder_busy_by: Option<&str>,
 ) -> DispatchPreflight {
     let mut deps = extract_string_list(request_or_task, &["dependsOn", "blockedBy"]);
+    let requires_approval = request_or_task["requireApprovedDependencies"] == true
+        || linked_task.is_some_and(|task| task["requireApprovedDependencies"] == true);
     let mut req_mcps = extract_string_list(request_or_task, &["requiresMcp", "requiredMcp"]);
     if let Some(t) = linked_task {
         deps.extend(extract_string_list(t, &["dependsOn", "blockedBy"]));
@@ -179,6 +209,12 @@ pub fn evaluate_dispatch_preflight(
         };
     }
 
+    if requires_approval && deps.is_empty() {
+        return DispatchPreflight::Blocked {
+            reason: "A release review must name the task it reviews in dependsOn.".into(),
+        };
+    }
+
     let mut waiting_deps = Vec::new();
     let mut seen_deps = HashSet::new();
     for dep_id in &deps {
@@ -191,15 +227,10 @@ pub fn evaluate_dispatch_preflight(
         match dep_task {
             None => waiting_deps.push(format!("{dep_id} (not found)")),
             Some(t) => {
-                let st = t.get("status").and_then(Value::as_str).unwrap_or("todo");
-                if st != "done" {
-                    waiting_deps.push(format!("{dep_id} ({st})"));
-                } else if t["integrationPending"] == true || preserved_unmerged_keys.contains(dep_id)
-                    || t.get("assignee")
-                        .and_then(Value::as_str)
-                        .is_some_and(|a| preserved_unmerged_keys.contains(a))
-                {
-                    waiting_deps.push(format!("{dep_id} (unmerged worktree)"));
+                if let Some(reason) = dependency_wait_reason(t, preserved_unmerged_keys) {
+                    waiting_deps.push(format!("{dep_id} ({reason})"));
+                } else if requires_approval && !approval_is_current(t, all_tasks, preserved_unmerged_keys) {
+                    waiting_deps.push(format!("{dep_id} (awaiting God approval via md-hive approve)"));
                 }
             }
         }

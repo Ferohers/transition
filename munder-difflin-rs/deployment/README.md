@@ -1,7 +1,7 @@
 # Duman Office on amd64
 
 The app runs directly as a Rust server in Debian, as UID 10001. The image pins
-OpenCode 2.4.3 and Agy 1.5.22, plus Node.js 22, Firefox, the managed browser
+OpenCode 2.5.1 and Agy 1.5.27, plus Node.js 22, Firefox, the managed browser
 driver, Git, uv, and MemPalace 3.3.5 with uv-managed Python 3.10. Codex and
 Claude Code are not installed in the office image.
 

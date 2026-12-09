@@ -47,6 +47,8 @@ jobs:
         run: |
           sudo install -d -m 0700 -o 10001 -g 10001 "$MD_OFFICE_HOME" "$MD_OFFICE_HOME/workspace"
           sh munder-difflin-rs/deployment/smoke.sh
+          docker compose -f munder-difflin-rs/deployment/compose.yaml exec -T app node --input-type=module \
+            < munder-difflin-rs/deployment/provider-smoke.mjs
           docker compose -f munder-difflin-rs/deployment/compose.yaml exec -T app sh -eu \
             < munder-difflin-rs/deployment/browser-smoke.sh
           sudo install -m 0644 "$MD_OFFICE_HOME/workspace/hive/projects/browser-smoke-test/browser-proof.jpg" \

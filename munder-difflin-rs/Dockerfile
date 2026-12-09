@@ -11,7 +11,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
 
 FROM node:22-bookworm-slim AS node_tools
-RUN npm install -g --no-audit --no-fund @opencode/cli-linux-x64-baseline@2.4.3 \
+RUN npm install -g --no-audit --no-fund @opencode/cli-linux-x64-baseline@2.5.1 \
     && install -D /usr/local/lib/node_modules/@opencode/cli-linux-x64-baseline/bin/opencode /out/opencode \
     && /out/opencode --version
 
@@ -65,13 +65,13 @@ RUN set -eu; \
 RUN set -eu; \
     temp="$(mktemp -d)"; \
     curl -fsSL --retry 3 \
-      https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.22/agy_cli_linux_x64.tar.gz \
+      https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.27/agy_cli_linux_x64.tar.gz \
       -o "$temp/agy.tar.gz"; \
-    echo "20bb40340b92eaa59adac40b4b7afa02da0d10eed87faeac46d89bea009c648b  $temp/agy.tar.gz" | sha256sum -c -; \
+    echo "7265b9b1ce68fce4e5b29e12bcfbb2c67a04c675d5b1f7698ed6d693e93422d2  $temp/agy.tar.gz" | sha256sum -c -; \
     tar -xzf "$temp/agy.tar.gz" -C "$temp" antigravity; \
     install "$temp/antigravity" /usr/local/bin/agy; \
-    opencode --version | grep -F '2.4.3'; \
-    agy --version | grep -F '1.5.22'; \
+    opencode --version | grep -F '2.5.1'; \
+    agy --version | grep -F '1.5.27'; \
     rm -rf "$temp"
 
 RUN useradd --uid 10001 --create-home --shell /bin/bash office \

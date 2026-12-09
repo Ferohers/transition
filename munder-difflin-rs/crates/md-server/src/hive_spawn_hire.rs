@@ -65,6 +65,40 @@ fn spawn_request_id(req: &Value, fname: &str) -> String {
     }
 }
 
+/// Only a named, interrupted temp may be retired by a replacement request.
+fn retire_replaced_worker(state: &AppState, task: &Value, owner: &str) -> Result<(), String> {
+    let id = task["id"].as_str().ok_or("Missing task ID")?;
+    let pty_id = format!("pty-{owner}");
+    let ledger = state.hive.lock().tasks();
+    let tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
+    if !tasks.iter().any(|current| current == task) {
+        return Err("Task changed before handoff. Read the current board.".into());
+    }
+    if state.launching_agents.lock().contains(owner) {
+        return Err("The original temp is starting. Wait and check its progress.".into());
+    }
+    let worker = state.workers.lock().iter().find(|w| w.worker_id == owner).cloned();
+    if let Some(worker) = worker {
+        if crate::worker_lifecycle::worker_activity(state, &worker, tasks, now_ms()).0 != "needs_recovery"
+            || crate::opencode_delivery::recovery_wait_since(state, id, owner).is_none()
+        {
+            return Err("The original temp has no confirmed interrupted turn. Leave it running or stop it explicitly before replacing it.".into());
+        }
+        let removed = {
+            let mut workers = state.workers.lock();
+            workers.iter().position(|w| w.worker_id == owner && !w.releasing)
+                .map(|i| workers.remove(i))
+        };
+        let Some(removed) = removed else {
+            return Err("The original temp is finishing. Read the current board.".into());
+        };
+        crate::worker_lifecycle::finish_worker_record(state, removed, "superseded", true, None);
+    } else if state.pty.info(&pty_id).is_some() {
+        return Err("The original temp still has a terminal. Stop it before replacing it.".into());
+    }
+    Ok(())
+}
+
 fn temp_id_filed(dirs: &[(PathBuf, String)], req_id: &str) -> bool {
     let file = format!("{req_id}.json");
     dirs.iter()
@@ -252,7 +286,11 @@ pub fn process_spawn_requests(state: &AppState) {
                 continue;
             }
             prune_exited_workers(state);
-            if state.workers.lock().len() >= max_workers {
+            let replacement_slot = parsed_req.as_ref()
+                .and_then(|req| req["replaceWorkerId"].as_str())
+                .filter(|_| requester == "god")
+                .is_some_and(|id| state.workers.lock().iter().any(|worker| worker.worker_id == id));
+            if state.workers.lock().len() >= max_workers && !replacement_slot {
                 handle_floor_full_spawn(state, &dir, &path, &fname, &requester, max_workers);
                 if requester == "god" {
                     continue;
@@ -427,6 +465,13 @@ pub fn process_spawn_requests(state: &AppState) {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(ToString::to_string);
+            let replacing = req["replaceWorkerId"].as_str();
+            if req.get("replaceWorkerId").is_some() && !(requester == "god" && linked_task_id.is_some()
+                && replacing.is_some_and(|id| id.starts_with("worker-") && md_core::repo_fs::is_safe_id(id) && id != worker_id))
+            {
+                fail_file("Only the orchestrator can replace a temp. Supply taskId and the current temp ID in replaceWorkerId.");
+                continue;
+            }
             let all_tasks = state
                 .hive
                 .lock()
@@ -445,8 +490,15 @@ pub fn process_spawn_requests(state: &AppState) {
                 fail_file("Linked task is missing or closed. Read the current task board.");
                 continue;
             }
+            if let Some(owner) = replacing
+                && linked_task.as_ref().and_then(|task| task["assignee"].as_str()) != Some(owner)
+            {
+                fail_file("The original temp no longer owns this task. Read the current board.");
+                continue;
+            }
             if let Some(task) = &linked_task
                 && let Some(owner) = task["assignee"].as_str()
+                && replacing != Some(owner)
                 && state.workers.lock().iter().any(|w| w.worker_id == owner)
             {
                 fail_file(&format!("Task already has a running temp: {owner}. Read its card before retrying."));
@@ -454,10 +506,37 @@ pub fn process_spawn_requests(state: &AppState) {
             }
             if let Some(task) = &linked_task
                 && task["status"] == "doing"
-                && task["assignee"].as_str().is_some_and(|id| !id.is_empty() && id != worker_id && id != requester)
+                && task["assignee"].as_str().is_some_and(|id| !id.is_empty() && id != worker_id && id != requester && replacing != Some(id))
             {
                 fail_file("The card already has an active assignee. Use a separate dependent card for this temp.");
                 continue;
+            }
+            if requester == "god" && linked_task_id.is_none() && !is_inbound {
+                let workers = state.workers.lock().clone();
+                let project = base_cwd.canonicalize().ok();
+                let prior_task = all_tasks.iter().find(|task| {
+                    let Some((task_id, owner)) = task["id"].as_str().zip(task["assignee"].as_str()) else { return false; };
+                    if task["status"] != "doing" || crate::opencode_delivery::recovery_wait_since(state, task_id, owner).is_none() {
+                        return false;
+                    }
+                    let Some(worker) = workers.iter().find(|w| w.worker_id == owner && w.requested_by == requester) else { return false; };
+                    if crate::worker_lifecycle::worker_activity(state, worker, &all_tasks, now_ms()).0 != "needs_recovery" {
+                        return false;
+                    }
+                    let receipt = dir.join(".done").join(format!("{}.json", worker.req_id));
+                    let original_cwd = std::fs::read_to_string(receipt).ok()
+                        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+                        .and_then(|request| request["cwd"].as_str().map(expand_tilde))
+                        .unwrap_or_else(|| PathBuf::from(&worker.cwd));
+                    project.is_some() && original_cwd.canonicalize().ok() == project
+                });
+                if let Some(task) = prior_task {
+                    fail_file(&format!(
+                        "This project has interrupted work on {}. Link the existing task with taskId and replaceWorkerId, or link a separate card for genuinely new work.",
+                        task["id"]
+                    ));
+                    continue;
+                }
             }
             let in_git_repo = md_git::is_repo_sync(&base_cwd);
             let non_git_busy = if isolate && clone_folder.is_none() && !in_git_repo {
@@ -578,7 +657,7 @@ pub fn process_spawn_requests(state: &AppState) {
                 &all_tasks,
                 &unmerged_keys,
                 &avail_mcps,
-                non_git_busy.as_deref(),
+                non_git_busy.as_deref().filter(|id| Some(*id) != replacing),
             ) {
                 md_hive::dag::DispatchPreflight::Ready => {
                     let mut req_mcps =
@@ -915,20 +994,35 @@ pub fn process_spawn_requests(state: &AppState) {
             let (registered, registration) = tokio::sync::oneshot::channel();
             let mut claim = None;
             let started = prepared.and_then(|seed_prompt| {
-                if let (Some(tid), Some(card)) = (&linked_task_id, &linked_task) {
+                if let (Some(tid), Some(original)) = (&linked_task_id, &linked_task) {
+                    let card = if let Some(owner) = replacing {
+                        retire_replaced_worker(state, original, owner)?;
+                        let ledger = state.hive.lock().tasks();
+                        ledger["tasks"].as_array().into_iter().flatten()
+                            .find(|card| card["id"] == tid.as_str() && card["assignee"] == owner
+                                && md_hive::dag::task_accepts_human_qa(card)
+                                && md_hive::dag::open_human_qa_count(card) == 0)
+                            .cloned().ok_or("Task changed during handoff. Read the current board.")?
+                    } else {
+                        original.clone()
+                    };
+                    if state.workers.lock().len() >= max_workers {
+                        return Err("Temp capacity changed before launch. Read the current board.".into());
+                    }
                     let patch = Map::from_iter([
                         ("assignee".into(), Value::String(worker_id.clone())),
                         ("tempOwner".into(), Value::String(worker_id.clone())),
                         ("status".into(), Value::String("doing".into())),
+                        ("lastError".into(), Value::Null),
                     ]);
-                    if !state.hive.lock().patch_task_if_current(tid, Some(card), &patch).map_err(|e| e.to_string())? {
+                    if !state.hive.lock().patch_task_if_current(tid, Some(&card), &patch).map_err(|e| e.to_string())? {
                         return Err("Task changed before launch. Read the current board.".into());
                     }
                     let mut claimed = card.clone();
-                    claimed["status"] = "doing".into();
-                    claimed["assignee"] = worker_id.clone().into();
-                    claimed["tempOwner"] = worker_id.clone().into();
-                    claim = Some((tid, claimed));
+                    for (key, value) in patch {
+                        claimed[key] = value;
+                    }
+                    claim = Some((tid, claimed, card));
                 }
                 if structured_mode
                     && md_providers::capabilities_for(
@@ -961,10 +1055,12 @@ pub fn process_spawn_requests(state: &AppState) {
                 }
             });
             if let Err(error) = started {
-                if let Some((tid, claimed)) = claim {
+                if let Some((tid, claimed, previous)) = claim {
                     let patch = Map::from_iter([
                         ("status".into(), Value::String("blocked".into())),
                         ("lastError".into(), Value::String(error.clone())),
+                        ("assignee".into(), previous["assignee"].clone()),
+                        ("tempOwner".into(), previous["tempOwner"].clone()),
                     ]);
                     let _ = state.hive.lock().patch_task_if_current(tid, Some(&claimed), &patch);
                 }
@@ -1039,6 +1135,7 @@ pub fn process_spawn_requests(state: &AppState) {
                 "requestedBy": requester, "cloneOf": clone_of,
                 "hasSlack": req.get("slack").is_some(), "effort": req.get("effort").and_then(Value::as_str),
                 "templateApplied": template_applied, "structured": structured_mode,
+                "taskId": linked_task_id, "replacesWorkerId": replacing,
             }));
 
             let full_objective = format!("{job_context}{objective}{browser_guidance}{skill_guidance}");

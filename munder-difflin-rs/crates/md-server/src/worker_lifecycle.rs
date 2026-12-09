@@ -83,6 +83,48 @@ pub(crate) fn worker_tokens_used(state: &AppState, worker_id: &str, cwd: &str) -
     u.input_tokens + u.output_tokens + u.cache_write_tokens + u.cache_read_tokens
 }
 
+/// Report progress independently of PTY redraws. Quiet turns keep their owner.
+pub(crate) fn worker_activity(
+    state: &AppState, worker: &WorkerRecord, tasks: &[Value], now: u64,
+) -> (&'static str, Option<u64>) {
+    let id = &worker.worker_id;
+    if worker.releasing { return ("releasing", None); }
+    let (start, stop, tool) = {
+        let proof = state.hooks.proof.lock();
+        (proof.last_event_at(id, "UserPromptSubmit"), proof.last_event_at(id, "Stop"),
+         proof.last_event_at(id, "PostToolUse").max(proof.last_event_at(id, "PreToolUse")))
+    };
+    let structured = worker.command.starts_with("structured:");
+    let native = (worker.provider == md_core::domain::ProviderKind::OpenCode.as_str() && !structured)
+        .then(|| crate::opencode_delivery::worker_turn_activity(state, id)).flatten();
+    let (busy, idle, progress) = native.unwrap_or_default();
+    let started = start.max(busy);
+    let finished = stop.max(idle);
+    let structured_progress = if structured {
+        state.hooks.last_active_ts_by_id.lock().get(id).copied()
+            .filter(|at| *at >= worker.started_at).unwrap_or(0)
+    } else { 0 };
+    let latest = started.max(progress).max(tool).max(structured_progress);
+    let last_progress = (latest > 0).then_some(latest);
+    if tasks.iter().any(|task| task["status"] == "doing" && task["assignee"] == id.as_str()
+        && task["id"].as_str().is_some_and(|task_id| {
+            crate::opencode_delivery::recovery_wait_since(state, task_id, id)
+                .is_some_and(|restored| started <= restored && progress <= restored)
+        }))
+    {
+        return ("needs_recovery", last_progress);
+    }
+    if started > finished {
+        let status = if now.saturating_sub(latest) < 180_000 { "working" } else { "waiting" };
+        return (status, last_progress);
+    }
+    if structured && finished == 0 {
+        let status = if structured_progress > 0 && now.saturating_sub(structured_progress) < 180_000 { "working" } else { "waiting" };
+        return (status, last_progress);
+    }
+    ("idle", last_progress)
+}
+
 fn is_tui_spinner_noise(line: &str) -> bool {
     line.chars().any(|c| {
         matches!(

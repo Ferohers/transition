@@ -69,6 +69,8 @@ struct TemplateSaveReq {
     file: Value,
     #[serde(default)]
     accepted: Vec<String>,
+    #[serde(default, rename = "createOnly")]
+    create_only: bool,
 }
 
 fn slugify(raw: &str) -> String {
@@ -232,7 +234,7 @@ pub(crate) fn apply_agent_file_sync(
     // Apply MCP servers into config.agentMcp[agentId]
     let mcp_ids: Vec<String> = accepted
         .iter()
-        .filter(|id| id.starts_with("mcp:catalog:") || id.starts_with("mcp:custom:"))
+        .filter(|id| id.starts_with("mcp:catalog:") || id.starts_with("mcp:custom:") || id.starts_with("mcp:off:"))
         .cloned()
         .collect();
     if !mcp_ids.is_empty() {
@@ -251,6 +253,13 @@ pub(crate) fn apply_agent_file_sync(
             .unwrap_or_default();
         let builtins = crate::provider_bridges::builtin_mcp_entries();
         for id in &mcp_ids {
+            if let Some(name) = id.strip_prefix("mcp:off:")
+                && builtins.iter().any(|(key, _, _)| key == name)
+            {
+                mine.insert(name.to_string(), Value::Bool(false));
+                applied.push(id.clone());
+                continue;
+            }
             match id.strip_prefix("mcp:catalog:") {
                 Some(name) if builtins.iter().any(|(key, _, _)| key == name) => {
                     mine.insert(name.to_string(), Value::Bool(true));
@@ -271,7 +280,7 @@ pub(crate) fn apply_agent_file_sync(
     // Apply skills into config.agentSkills[agentId] & clear from agentSkillsOff
     let skill_ids: Vec<String> = accepted
         .iter()
-        .filter(|id| id.starts_with("skill:catalog:") || id.starts_with("skill:custom:"))
+        .filter(|id| id.starts_with("skill:catalog:") || id.starts_with("skill:custom:") || id.starts_with("skill:off:"))
         .cloned()
         .collect();
     if !skill_ids.is_empty() {
@@ -308,6 +317,17 @@ pub(crate) fn apply_agent_file_sync(
             })
             .unwrap_or_default();
         for id in &skill_ids {
+            if let Some(name) = id.strip_prefix("skill:off:") {
+                let name = name.strip_prefix("skill:").unwrap_or(name);
+                if is_safe_id(name) {
+                    mine.retain(|x| x != name);
+                    if !off_mine.iter().any(|x| x == name) {
+                        off_mine.push(name.to_string());
+                    }
+                    applied.push(id.clone());
+                }
+                continue;
+            }
             let name = id
                 .strip_prefix("skill:catalog:")
                 .or_else(|| {
@@ -577,12 +597,23 @@ async fn template_save(
         }
         let id = slugify(name);
         let path = dir.join(format!("{id}.agent.json"));
+        if req.create_only && crate::routes_catalog::read_base_template_file(&state, &id).is_some() {
+            return Json(json!({ "ok": false, "error": "A role with this name already exists." }));
+        }
         let Ok(text) = serde_json::to_string_pretty(&file) else {
             return Json(json!({ "ok": false, "error": "serialization failed" }));
         };
-        if let Err(e) = std::fs::write(&path, text) {
+        let result = if req.create_only {
+            use std::io::Write;
+            std::fs::OpenOptions::new().write(true).create_new(true).open(&path)
+                .and_then(|mut file| file.write_all(text.as_bytes()))
+        } else {
+            md_core::repo_fs::atomic_write_string(&path, &text)
+        };
+        if let Err(e) = result {
             return Json(json!({ "ok": false, "error": e.to_string() }));
         }
+        state.fleet_sync.notify_dirty(&state, false);
         state.emit("agent:templates", json!({ "id": id }));
         Json(json!({ "ok": true, "id": id }))
     })
@@ -602,6 +633,7 @@ async fn template_remove(State(state): State<AppState>, Path(id): Path<String>) 
             if cand.is_file() {
                 return match std::fs::remove_file(&cand) {
                     Ok(()) => {
+                        state.fleet_sync.notify_dirty(&state, false);
                         state.emit("agent:templates", json!({ "id": id, "removed": true }));
                         Json(json!({ "ok": true }))
                     }
@@ -621,8 +653,20 @@ pub(crate) fn apply_role_to_agent_sync(
     agent_id: &str,
     tpl: &Value,
     provider_override: Option<&str>,
+    template_id: Option<&str>,
 ) -> Value {
     let existing = find_agent_card(state, agent_id);
+    if agent_id == "god" || existing.as_ref().is_some_and(|agent| agent.get("isGod") == Some(&Value::Bool(true))) {
+        return json!({ "ok": false, "error": "The orchestrator delegates role work to agents." });
+    }
+    if existing.is_none() {
+        return json!({ "ok": false, "error": "Agent not found." });
+    }
+    if let (Some(actual), Some(requested)) = (existing.as_ref().and_then(|a| a.get("provider")).and_then(Value::as_str), provider_override)
+        && normalize_profile_provider(actual) != normalize_profile_provider(requested)
+    {
+        return json!({ "ok": false, "error": "The agent engine changed. Refresh the agent and apply again." });
+    }
     let default_provider = state
         .config
         .lock()
@@ -654,6 +698,12 @@ pub(crate) fn apply_role_to_agent_sync(
     let resolved = resolve_agent_file_for_provider(tpl, &norm_provider);
     let accept = collect_template_accept_ids(state, &resolved);
     let mut res = apply_agent_file_sync(state, agent_id, &resolved, &accept);
+    if res["ok"] == true
+        && let Some(id) = template_id
+        && let Some(card) = res.get_mut("card").and_then(Value::as_object_mut)
+    {
+        card.insert("agentFile".into(), json!(id));
+    }
 
     if let Some(card_updates) = res.get("card").and_then(|v| v.as_object()).cloned()
         && !card_updates.is_empty()
@@ -678,19 +728,23 @@ pub(crate) fn apply_role_to_agent_sync(
         {
             apply_fields(agent_obj);
             let wr = roster.write(home.as_deref(), &snap);
-            if wr.ok {
-                let _ = hive.sync_roster(&snap.agents, &snap.archived);
-                state.emit("roster:updated", json!({ "count": snap.entry_count() }));
+            if !wr.ok {
+                return json!({ "ok": false, "error": wr.error.or(wr.skipped).unwrap_or_else(|| "Roster write failed".into()) });
             }
-        } else {
-            let _ = hive.patch_agent(agent_id, apply_fields);
+            if let Err(err) = hive.sync_roster(&snap.agents, &snap.archived) {
+                return json!({ "ok": false, "error": err.to_string() });
+            }
+            state.emit("roster:updated", json!({ "count": snap.entry_count() }));
         }
-        if let Some(role) = card_updates.get("description") {
-            let _ = hive.patch_agent(agent_id, |agent| {
-                if agent_id != "god" && agent.get("isGod").and_then(Value::as_bool) != Some(true) {
-                    agent.insert("role".to_string(), role.clone());
-                }
-            });
+        match hive.patch_agent(agent_id, |agent| {
+            apply_fields(agent);
+            if let Some(role) = card_updates.get("description") {
+                agent.insert("role".into(), role.clone());
+            }
+        }) {
+            Ok(true) => {}
+            Ok(false) => return json!({ "ok": false, "error": "Agent missing from registry" }),
+            Err(err) => return json!({ "ok": false, "error": err.to_string() }),
         }
     }
 
@@ -717,7 +771,7 @@ async fn agent_apply_role(
             return Json(json!({ "ok": false, "error": "template not found" }));
         };
         let mut out =
-            apply_role_to_agent_sync(&state, &req.agent_id, &tpl, req.provider.as_deref());
+            apply_role_to_agent_sync(&state, &req.agent_id, &tpl, req.provider.as_deref(), Some(tid));
         if let Some(obj) = out.as_object_mut() {
             obj.insert("templateId".to_string(), json!(tid));
         }
@@ -958,7 +1012,7 @@ mod tests {
             .join("agent-templates/brand-and-graphic-designer.agent.json");
         let tpl: Value = serde_json::from_str(&std::fs::read_to_string(tpl_path).unwrap()).unwrap();
 
-        let res = apply_role_to_agent_sync(&state, "opencode-designer", &tpl, None);
+        let res = apply_role_to_agent_sync(&state, "opencode-designer", &tpl, None, None);
         assert_eq!(res["ok"], true);
         assert_eq!(res["provider"], "opencode");
         assert_eq!(res["nextStart"], true);

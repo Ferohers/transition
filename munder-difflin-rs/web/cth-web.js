@@ -319,7 +319,7 @@ scrubWakeSpamQueues();
   const backupPausedIds = new Set();
   let agentNamesRefresh = null;
   const rosterLookFields = ['character', 'accent', 'appearanceByTheme'];
-  const rosterDurableFields = ['cwd', 'model', 'provider'];
+  const rosterDurableFields = ['cwd', 'model', 'provider', 'agentFile', 'capabilities', 'description', 'goal'];
   let rosterLooks = null;
   let rosterDurable = null;
   let rosterWriteSeq = 0;
@@ -1055,6 +1055,13 @@ scrubWakeSpamQueues();
     // which is what emitLocal dispatches; explicit here for discoverability.
     onProviderFreeMessagesExhausted: (fn) => addListener('providerFreeMessagesExhausted', fn),
     agentTemplateRead: (id) => req(`/api/v1/templates/pro/${encodeURIComponent(id)}`).then((r) => r || { ok: false, error: 'not found' }),
+    roleProfile: (id, provider, check = false) => req(
+      `/api/v1/templates/pro/${encodeURIComponent(id)}/profile?${new URLSearchParams({ provider, check })}`,
+      { cache: 'no-store' },
+    ),
+    updateRoleProfile: (id, change) => req(`/api/v1/templates/pro/${encodeURIComponent(id)}/profile`, {
+      method: 'PATCH', body: JSON.stringify(change),
+    }),
     agentFilePlan: (arg1, arg2) => {
       const payload = (arg1 && typeof arg1 === 'object' && 'file' in arg1 && arg2 === undefined)
         ? arg1

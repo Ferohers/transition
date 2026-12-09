@@ -112,6 +112,10 @@ export function getMcpBuiltins() {
   return jsonFetch('/api/v1/catalog/mcp-builtins', { cache: 'no-store' });
 }
 
+export function getOfficeConnections() {
+  return jsonFetch('/api/v1/integrations', { cache: 'no-store' });
+}
+
 export function getMcpEvidence(agentId) {
   return jsonFetch(`/api/v1/diagnostics/mcp/${encodeURIComponent(agentId)}`, { cache: 'no-store' });
 }

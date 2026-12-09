@@ -34,16 +34,9 @@ async function checkGraphicDesignerTemplate(page) {
   await picker.getByRole('button', { name: /template/i }).click();
   await page.locator('[data-template="graphic-designer"]').getByRole('button').click();
   const card = page.locator('[data-agent-file-card="add"]');
-  for (const id of [
-    'skill:catalog:graphic-design-production', 'skill:catalog:image', 'skill:catalog:md-hive-sync',
-    'mcp:catalog:canva', 'mcp:catalog:fetch',
-  ]) {
-    const selected = card.locator(`[data-change="${id}"] input:checked`);
-    await selected.waitFor();
-  }
-  const canva = card.locator('[data-change="mcp:catalog:canva"]').getByRole('checkbox');
-  await canva.uncheck();
-  assert.equal(await canva.isChecked(), false);
+  await card.getByRole('button', { name: 'Manage in Advance' }).waitFor();
+  assert.match(await card.innerText(), /starts with the role’s defaults/);
+  assert.equal(await card.getByRole('checkbox').count(), 0);
   await page.locator('[data-agent-sheet-actions]').getByRole('button', { name: 'Cancel', exact: true }).click();
   await card.waitFor({ state: 'hidden' });
   console.log('Graphic Designer opens with its bundled skills and MCPs selected');
@@ -53,7 +46,7 @@ async function tempCompletionFixture(page) {
   const workerId = 'worker-smoke-completion';
   const name = 'Completion smoke temp';
   const finalResponse = 'Temp completed and saved the screenshot.';
-  const worker = { workerId, name, job: 'Capture a screenshot', status: 'working',
+  const worker = { workerId, name, job: 'Capture a screenshot', status: 'needs_recovery',
     provider: 'opencode', model: 'local/test', ageMs: 5000, tokensUsed: 10, baseBranch: 'main' };
   let finished = false;
   let events;
@@ -70,6 +63,7 @@ async function tempCompletionFixture(page) {
   }));
   return async () => {
     await page.locator('nav [data-screen="temps"]').click();
+    await page.getByText('Needs recovery', { exact: true }).waitFor();
     await page.getByRole('button', { name, exact: true }).click();
     const result = page.locator(`[data-temp-result="${workerId}"]`);
     const terminalTab = page.locator("[data-agent-tabs]").getByText("Terminal", { exact: true });

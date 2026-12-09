@@ -654,10 +654,23 @@ async fn roster_put(
                     &id,
                     true,
                 );
+                // Applying a profile writes its identity and instructions together. A
+                // browser still displaying the former role cannot edit that new profile.
+                if agent_changes.is_some() && previous.get("agentFile").is_some()
+                    && previous.get("agentFile") != row.get("agentFile")
+                {
+                    for field in ["agentFile", "capabilities", "description", "goal"] {
+                        if let Some(value) = previous.get(field) {
+                            row.insert(field.into(), value.clone());
+                        } else {
+                            row.remove(field);
+                        }
+                    }
+                }
                 preserve_unchanged_fields(
                     row,
                     previous,
-                    &["cwd", "model", "provider"],
+                    &["cwd", "model", "provider", "agentFile", "capabilities", "description", "goal"],
                     agent_changes.as_ref(),
                     &id,
                     false,

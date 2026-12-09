@@ -212,7 +212,7 @@ async fn agent_import(Json(bundle): Json<Value>) -> Json<Value> {
     Json(json!({ "ok": true, "agent": bundle["agent"] }))
 }
 
-fn collect_templates_from(dir: &std::path::Path, built_in: bool, out: &mut Vec<Value>) {
+pub(crate) fn collect_templates_from(dir: &std::path::Path, built_in: bool, out: &mut Vec<Value>) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
@@ -283,6 +283,15 @@ async fn templates_pro_list(State(state): State<AppState>) -> Json<Value> {
 }
 
 pub(crate) fn read_template_file(state: &AppState, id: &str) -> Option<Value> {
+    read_base_template_file(state, id).map(|file| effective_template(state, id, file))
+}
+
+fn effective_template(state: &AppState, id: &str, file: Value) -> Value {
+    let cfg = state.config.lock().read();
+    crate::role_profiles::with_overrides(file, cfg.extra.get("roleProfileOverrides").and_then(|roles| roles.get(id)).unwrap_or(&Value::Null))
+}
+
+pub(crate) fn read_base_template_file(state: &AppState, id: &str) -> Option<Value> {
     read_template_file_with_origin(state, id).map(|(file, _)| file)
 }
 
@@ -328,6 +337,7 @@ async fn templates_pro_read(
             return Json(json!({ "ok": false, "error": "invalid template id" }));
         }
         if let Some((val, built_in)) = read_template_file_with_origin(&state, &id) {
+            let val = effective_template(&state, &id, val);
             let out = if let Some(ref prov) = q.provider
                 && !prov.trim().is_empty()
             {
@@ -686,6 +696,10 @@ pub fn catalog_router() -> Router<AppState> {
         .route("/api/v1/templates", get(templates_list))
         .route("/api/v1/templates/pro", get(templates_pro_list))
         .route("/api/v1/templates/pro/{id}", get(templates_pro_read))
+        .route(
+            "/api/v1/templates/pro/{id}/profile",
+            get(crate::role_profiles::get_profile).patch(crate::role_profiles::update_profile),
+        )
         .route("/api/v1/presets", get(presets_list))
         .route("/api/v1/skills", get(skills_list))
         .route(

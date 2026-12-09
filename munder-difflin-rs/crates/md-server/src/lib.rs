@@ -12,6 +12,7 @@ pub mod hive_spawn_hire;
 pub mod memory_automation;
 pub mod provider_bridges;
 mod provider_bridges_opencode;
+mod role_profiles;
 pub mod routes_agent_file;
 mod routes_agent_file_plan;
 mod routes_avatars;

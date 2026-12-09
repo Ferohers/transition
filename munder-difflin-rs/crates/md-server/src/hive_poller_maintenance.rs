@@ -756,21 +756,24 @@ pub(crate) fn run_temp_wrapup_nudge_tick(state: &AppState) {
     }
     let threshold_ms = wrapup_minutes.saturating_mul(60_000);
     let now = now_ms();
-    let candidates: Vec<(String, u64, String)> = state
-        .workers
-        .lock()
-        .iter()
+    let candidates: Vec<_> = state.workers.lock().iter()
         .filter(|w| !w.releasing && now.saturating_sub(w.started_at) >= threshold_ms)
-        .map(|w| (w.worker_id.clone(), w.started_at, w.provider.clone()))
-        .collect();
+        .cloned().collect();
     if candidates.is_empty() {
         return;
     }
+    let ledger = state.hive.lock().tasks();
+    let tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
     let nudged = NUDGED.get_or_init(|| parking_lot::Mutex::new(std::collections::HashSet::new()));
-    for (worker_id, started_at, provider) in candidates {
-        if state.pty.info(&format!("pty-{worker_id}")).is_none() {
+    for worker in candidates {
+        if state.pty.info(&worker.pty_id).is_none()
+            || crate::worker_lifecycle::worker_activity(state, &worker, tasks, now).0 != "idle"
+        {
             continue;
         }
+        let worker_id = worker.worker_id;
+        let started_at = worker.started_at;
+        let provider = worker.provider;
         {
             let mut set = nudged.lock();
             if !set.insert((worker_id.clone(), started_at)) {
@@ -778,13 +781,13 @@ pub(crate) fn run_temp_wrapup_nudge_tick(state: &AppState) {
             }
         }
         let text = format!(
-            "[WRAP-UP NUDGE] You have been working for over {wrapup_minutes} minutes. Please stop additional exploratory loops, finalize your deliverables on disk, mark your task complete, and send your concise summary to god now."
+            "[WRAP-UP NUDGE] This task has been open for over {wrapup_minutes} minutes. Please stop additional exploratory loops, finalize your deliverables on disk, mark your task complete, and send your concise summary to god now."
         );
         let _ = state.delivery.enqueue_and_notify(
             state,
             md_db::EnqueueRequest {
                 agent_id: worker_id.clone(),
-                kind: md_db::QueueItemKind::Control,
+                kind: md_db::QueueItemKind::InboxWake,
                 priority: Some(2),
                 text,
                 source: "temp-wrapup-nudge".to_string(),

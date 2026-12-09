@@ -21,7 +21,7 @@ import {
 } from './api-client.js';
 import { snapshotFingerprint } from './advance-flow.js';
 
-export function createDiagnosticsStore() {
+export function createDiagnosticsStore({ onRoleApplied } = {}) {
   const state = {
     open: false,
     loading: false,
@@ -255,6 +255,7 @@ export function createDiagnosticsStore() {
         templateId,
         provider: agent.provider,
       });
+      if (res?.ok && res.card) onRoleApplied?.(agent.id, res.card);
       const count = Array.isArray(res?.applied) ? res.applied.length : 0;
       state.lastActionMsg = res?.ok
         ? `Applied '${templateId}' (${res.provider || agent.provider}) profile (${count} items) to ${agent.name || agent.id}. Click Restart Agent to Apply.`

@@ -945,11 +945,11 @@ async fn get_mcp_evidence(
                 "floorAgents": floor["agents"],
             }));
         }
+        let mut configured: Vec<_> = crate::routes_hive::dispatch_mcp_ids(&state, &agent_id, &[])
+            .into_iter().collect();
+        configured.sort();
         let (observations, reason) = collect_opencode_observations_map(&state, &agent_id);
-        match reason {
-            Some(r) => Json(json!({ "observations": Value::Object(observations), "reason": r })),
-            None => Json(json!({ "observations": Value::Object(observations) })),
-        }
+        Json(json!({ "configured": configured, "observations": observations, "reason": reason }))
     })
     .await
 }

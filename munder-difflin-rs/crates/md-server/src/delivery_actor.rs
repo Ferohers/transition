@@ -191,7 +191,7 @@ impl DeliveryCoordinator {
             return true;
         }
         let now = now_ms();
-        let open = state.hooks.proof.lock().open_turn_agents(now, 180_000);
+        let open = active_model_turns(state, now);
         let mut leases = self.provider_leases.lock();
         leases.retain(|_, (_, exp)| *exp > now);
         let mut active_others: std::collections::HashSet<String> = open
@@ -340,6 +340,15 @@ fn provider_concurrency_limit(state: &AppState) -> usize {
         .unwrap_or(0) as usize
 }
 
+fn active_model_turns(state: &AppState, now: u64) -> std::collections::HashSet<String> {
+    let mut active: std::collections::HashSet<_> =
+        state.hooks.proof.lock().open_turn_agents(now, 180_000).into_iter().collect();
+    // A native turn from this attachment owns capacity until the provider closes it.
+    // A busy marker from a previous attachment is an interrupted turn, not a lease.
+    active.extend(state.delivery.native.open_turn_agents());
+    active
+}
+
 fn provider_concurrency_full(state: &AppState, agent_id: &str, kind: QueueItemKind) -> bool {
     if kind == QueueItemKind::Control {
         return false;
@@ -353,7 +362,7 @@ fn provider_concurrency_full(state: &AppState, agent_id: &str, kind: QueueItemKi
         return false;
     }
     let now = now_ms();
-    let open = state.hooks.proof.lock().open_turn_agents(now, 180_000);
+    let open = active_model_turns(state, now);
     let mut active_others: std::collections::HashSet<String> = open
         .into_iter()
         .filter(|other| other.as_str() != agent_id)

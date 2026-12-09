@@ -65,6 +65,28 @@
       "why": "Resizes and converts assets for each use."
     }
   ],
+  "toolRequirements": [
+    {
+      "id": "svg-to-png",
+      "label": "SVG to PNG export",
+      "why": "Exports SVG logos and graphics as PNG files at the requested sizes.",
+      "required": true,
+      "commands": [
+        "rsvg-convert",
+        "resvg"
+      ]
+    },
+    {
+      "id": "imagemagick",
+      "label": "ImageMagick",
+      "why": "Resizes and converts raster assets.",
+      "required": false,
+      "commands": [
+        "magick",
+        "convert"
+      ]
+    }
+  ],
   "profiles": {
     "opencode": {
       "mcpServers": {

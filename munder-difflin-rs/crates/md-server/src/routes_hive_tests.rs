@@ -157,6 +157,7 @@ async fn opencode_graphic_designer_temp_loads_its_template_and_inherited_model()
     state.config.lock().update(serde_json::json!({
         "godProvider": "opencode",
         "godModel": inherited,
+        "roleProfileOverrides": { "graphic-designer": { "opencode": { "skills": { "copywriting": false }, "mcpServers": { "time": false } } } },
         "orchestratorMaySpawn": true,
     })).unwrap();
     state.hive.lock().ensure_hive().unwrap();
@@ -196,6 +197,8 @@ async fn opencode_graphic_designer_temp_loads_its_template_and_inherited_model()
         assert!(skills_dir.join(skill).join("SKILL.md").is_file(), "Missing {skill}");
     }
     assert_eq!(state.config.lock().read().extra["agentMcp"][agent_id]["canva"], true);
+    assert_eq!(state.config.lock().read().extra["agentMcp"][agent_id]["time"], false);
+    assert!(state.config.lock().read().extra["agentSkillsOff"][agent_id].as_array().unwrap().contains(&serde_json::json!("copywriting")));
     let mut hive = state.hive.lock();
     assert_eq!(hive.registry()["agents"][agent_id]["model"], inherited);
     let inbox = hive.inbox(agent_id);
@@ -312,6 +315,8 @@ fn dispatch_mcp_inventory_respects_agent_overrides_and_template_scope() {
     let template = ["mcp:catalog:canva".to_owned(), "mcp:catalog:unknown".to_owned()];
     let preview = super::dispatch_mcp_ids(&state, "new-designer", &template);
     assert!(preview.contains("canva"));
+    let off = vec!["mcp:off:canva".to_owned()];
+    assert!(!super::dispatch_mcp_ids(&state, "designer", &off).contains("canva"));
     assert!(!preview.contains("unknown"));
     assert!(!super::dispatch_mcp_ids(&state, "new-designer", &[]).contains("canva"));
     std::fs::remove_dir_all(&tmp).ok();
@@ -777,4 +782,81 @@ async fn rename_agent_returns_new_name_and_updates_registry_and_roster() {
     assert_eq!(updated_roster.agents[0]["name"], serde_json::json!("Kelly"));
 
     std::fs::remove_dir_all(&tmp).ok();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn interrupted_temp_handoff_keeps_the_task_and_quiet_turns_keep_their_owner() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (tmp, home, mut state) = hive_test_state("temp-handoff");
+    state.config.lock().update(serde_json::json!({
+        "godProvider": "opencode", "orchestratorMaySpawn": true, "maxConcurrentWorkers": 1,
+    })).unwrap();
+    let fixture = tmp.join("qa-fixture.sh");
+    std::fs::write(&fixture, "#!/bin/sh\nexec sleep 60\n").unwrap();
+    std::fs::set_permissions(&fixture, std::fs::Permissions::from_mode(0o700)).unwrap();
+    state.temp_launch_commands.push(fixture.to_string_lossy().into_owned());
+    let root = state.hive.lock().ensure_hive().unwrap();
+    let requests = root.join("spawn-requests");
+    std::fs::create_dir_all(&requests).unwrap();
+    let cwd = home.join("hive/projects/handoff");
+    std::fs::create_dir_all(&cwd).unwrap();
+    state.hive.lock().add_task(serde_json::json!({"id":"QA","title":"Check the logos","status":"todo"})).unwrap();
+    let file = |name: &str, owner: Option<&str>, model: &str| {
+        let mut req = serde_json::json!({
+            "name": name, "objective": "Verify the measurements", "provider": "opencode",
+            "command": fixture, "cwd": cwd, "isolate": false, "taskId": "QA", "model": model,
+        });
+        if let Some(owner) = owner {
+            req["replaceWorkerId"] = serde_json::json!(owner);
+        }
+        std::fs::write(requests.join(format!("{name}.json")), req.to_string()).unwrap();
+    };
+    file("first", None, "local/small");
+    process_spawn_requests(&state);
+    let original = state.workers.lock().first().unwrap().clone();
+    let now = now_ms();
+    let at = now.saturating_sub(600_000);
+    state.hooks.proof.lock().note(Some("worker-first"), "UserPromptSubmit", None, None, None, at);
+    let ledger = state.hive.lock().tasks();
+    let cards = ledger["tasks"].as_array().unwrap();
+    assert_eq!(crate::worker_lifecycle::worker_activity(&state, &original, cards, now).0, "waiting");
+
+    file("early", Some("worker-first"), "evren/strong");
+    process_spawn_requests(&state);
+    assert!(requests.join(".failed/early.json").is_file());
+    assert_eq!(state.workers.lock()[0].worker_id, "worker-first");
+
+    state.db.lock().set_kv("opencode.interrupted:QA:worker-first", &serde_json::json!({
+        "restoredAtMs": now, "session": "ses-old",
+    })).unwrap();
+    assert_eq!(crate::worker_lifecycle::worker_activity(&state, &original, cards, now).0, "needs_recovery");
+    state.config.lock().update(serde_json::json!({"maxConcurrentWorkers": 2})).unwrap();
+    file("unlinked", None, "evren/strong");
+    let path = requests.join("unlinked.json");
+    let mut unlinked: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    unlinked.as_object_mut().unwrap().remove("taskId");
+    std::fs::write(&path, unlinked.to_string()).unwrap();
+    process_spawn_requests(&state);
+    let rejection = std::fs::read_to_string(requests.join(".failed/unlinked.json")).unwrap();
+    assert!(rejection.contains("Link the existing task"));
+    state.config.lock().update(serde_json::json!({"maxConcurrentWorkers": 1})).unwrap();
+
+    file("second", Some("worker-first"), "evren/strong");
+    process_spawn_requests(&state);
+
+    let workers = state.workers.lock().clone();
+    assert_eq!(workers.len(), 1);
+    assert_eq!(workers[0].worker_id, "worker-second");
+    assert_eq!(workers[0].model.as_deref(), Some("evren/strong"));
+    assert!(state.pty.info("pty-worker-first").is_none());
+    let ledger = state.hive.lock().tasks();
+    let cards = ledger["tasks"].as_array().unwrap();
+    assert_eq!(cards.len(), 1);
+    assert_eq!(cards[0]["id"], "QA");
+    assert_eq!(cards[0]["assignee"], "worker-second");
+    assert_eq!(cards[0]["status"], "doing");
+    state.pty.kill_all();
+    let _ = std::fs::remove_dir_all(tmp);
 }

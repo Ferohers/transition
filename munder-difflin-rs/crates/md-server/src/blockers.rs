@@ -199,11 +199,10 @@ pub(crate) fn collect(state: &AppState) -> (Vec<Blocker>, usize) {
         let live = live_worker_ids.contains(owner) || live_pty_ids.contains(&format!("pty-{owner}"));
         let inactive_temp = (owner.starts_with("worker-") || known_temp)
             && !live && !launching.contains(owner);
-        let restored_at = state.db.lock()
-            .get_kv(&format!("opencode.interrupted:{id}:{owner}"))
-            .ok().flatten().and_then(|record| record["restoredAtMs"].as_u64());
-        let interrupted = live && restored_at.is_some_and(|at| {
-            state.hooks.proof.lock().last_event_at(owner, "Stop") < at
+        let restored_at = crate::opencode_delivery::recovery_wait_since(state, id, owner);
+        let interrupted = live && restored_at.is_some_and(|restored| {
+            !crate::opencode_delivery::worker_turn_activity(state, owner)
+                .is_some_and(|(busy, _, progress)| busy > restored || progress > restored)
         });
         if !inactive_temp && !interrupted {
             continue;
@@ -219,7 +218,7 @@ pub(crate) fn collect(state: &AppState) -> (Vec<Blocker>, usize) {
             } else {
                 format!("{owner} has no active session. Review its saved output before deciding how to continue.")
             },
-            since_ms: None,
+            since_ms: restored_at,
             resumes_when: "An operator verifies the completed work or resumes or reassigns the work from the task board.".into(),
             resolve: json!({ "type": "task", "taskId": id }),
         });

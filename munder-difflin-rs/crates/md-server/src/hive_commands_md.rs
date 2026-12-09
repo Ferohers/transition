@@ -78,6 +78,7 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
 }}
 ```
 - Use the provider and model fields for managed launches. Use a stable filename and link an existing card with `taskId`. Inspect the card and request receipt before retrying. Omit `"model"` (or leave empty) to use the default configured model. Omit `"provider"` to use the floor default.
+- When changing models to replace a temp on existing work, keep the original task card. Set `taskId`, `replaceWorkerId` (the current owner), and the new `model` in the same request. Review the original worker’s saved output and point the replacement to useful artifacts. The Office retires a confirmed interrupted owner before launching the replacement. A quiet model with an open turn keeps its assignment. If the Office rejects the handoff, read the receipt and the card before retrying.
 - If a project folder does not exist yet, create one under `{projects_hint}/<short-name>` (`mkdir -p`) and pass that path in `"cwd"`.
 - Omit `"cwd"` when hiring to give the new agent its own private folder under `{projects_hint}`; the app creates it and logs it in Advance.
 - The shared brand kit is always at `{projects_hint}/brandkit` (logo/, colors/, fonts/, guidelines/, assets/). It already exists; never create another one.

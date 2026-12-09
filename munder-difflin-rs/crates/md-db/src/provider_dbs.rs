@@ -30,12 +30,37 @@ fn sqlite_has_table(conn: &Connection, table: &str) -> bool {
     .unwrap_or(false)
 }
 
-/// Reads the last provider turn boundary without changing the saved conversation.
+/// Reads provider turn boundaries and assistant output, excluding queued inbox items.
+pub fn opencode_turn_activity(path: &Path, session: &str) -> Option<(u64, u64, u64)> {
+    let conn = open_readonly(path).ok()?;
+    let (busy, idle) = conn.query_row(
+        "SELECT coalesce(time_busy, 0), coalesce(time_idle, 0) FROM session_v2 WHERE id = ?1",
+        [session],
+        |row| Ok((row.get::<_, u64>(0)?, row.get::<_, u64>(1)?)),
+    ).ok()?;
+    let progress = if busy > idle {
+        conn.query_row(
+            "SELECT coalesce(max(p.time_updated), 0)
+               FROM session_part p JOIN session_message m ON m.id = p.message_id
+              WHERE p.session_id = ?1 AND m.type = 'assistant' AND p.time_created >= ?2
+                AND p.type IN ('text', 'reasoning', 'tool')",
+            params![session, busy],
+            |row| row.get::<_, u64>(0),
+        ).unwrap_or(0)
+    } else { 0 };
+    Some((busy, idle, progress))
+}
+
 pub fn opencode_session_has_open_turn(path: &Path, session: &str) -> bool {
+    opencode_session_has_open_turn_since(path, session, 0)
+}
+
+pub fn opencode_session_has_open_turn_since(path: &Path, session: &str, attached: u64) -> bool {
     open_readonly(path).ok().and_then(|conn| {
         conn.query_row(
-            "SELECT coalesce(time_busy, 0) > coalesce(time_idle, 0) FROM session_v2 WHERE id = ?1",
-            [session],
+            "SELECT coalesce(time_busy, 0) > coalesce(time_idle, 0) AND time_busy >= ?2
+               FROM session_v2 WHERE id = ?1",
+            params![session, attached],
             |row| row.get::<_, bool>(0),
         ).ok()
     }).unwrap_or(false)
@@ -461,6 +486,30 @@ pub fn read_opencode_usage_rows(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn open_turn_is_scoped_to_the_attachment_and_only_assistant_parts_count_as_progress() {
+        let temp = std::env::temp_dir().join(format!("md-turn-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&temp);
+        let conn = Connection::open(&temp).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, time_busy INTEGER, time_idle INTEGER);
+             CREATE TABLE session_message (id TEXT PRIMARY KEY, type TEXT);
+             CREATE TABLE session_part (session_id TEXT, message_id TEXT, type TEXT, time_created INTEGER, time_updated INTEGER);
+             INSERT INTO session_v2 VALUES ('qa', 100, 50);
+             INSERT INTO session_message VALUES ('old', 'assistant'), ('new', 'assistant'), ('queued', 'user');
+             INSERT INTO session_part VALUES ('qa', 'old', 'text', 40, 60),
+                ('qa', 'new', 'tool', 125, 150), ('qa', 'queued', 'text', 160, 170);"
+        ).unwrap();
+        assert!(opencode_session_has_open_turn_since(&temp, "qa", 90));
+        assert!(!opencode_session_has_open_turn_since(&temp, "qa", 110));
+        assert_eq!(opencode_turn_activity(&temp, "qa"), Some((100, 50, 150)));
+        conn.execute("UPDATE session_v2 SET time_idle = 175 WHERE id = 'qa'", []).unwrap();
+        assert!(!opencode_session_has_open_turn_since(&temp, "qa", 90));
+        assert_eq!(opencode_turn_activity(&temp, "qa"), Some((100, 175, 0)));
+        drop(conn);
+        std::fs::remove_file(temp).unwrap();
+    }
+
     use super::*;
 
     #[test]

@@ -71,6 +71,10 @@
       "why": "Researches the account and the people before a call."
     },
     {
+      "id": "slack",
+      "why": "Shares deal updates and coordinates next steps with the team."
+    },
+    {
       "id": "kw-sales",
       "why": "Anthropic sales plugin: call prep, follow up, deal and pipeline review, forecast."
     }
@@ -122,6 +126,10 @@
         {
           "id": "exa",
           "why": "Researches the account and the people before a call."
+        },
+        {
+          "id": "slack",
+          "why": "Shares deal updates and coordinates next steps with the team."
         }
       ]
     },
@@ -171,6 +179,10 @@
         {
           "id": "exa",
           "why": "Researches the account and the people before a call."
+        },
+        {
+          "id": "slack",
+          "why": "Shares deal updates and coordinates next steps with the team."
         }
       ]
     }

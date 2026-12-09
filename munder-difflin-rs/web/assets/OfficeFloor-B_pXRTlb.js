@@ -4356,6 +4356,7 @@ function OfficeScene({ onPage, onCannotDraw, onSpots, onThemeFailed }) {
       };
       syncAgents();
       const readSpot = (id) => {
+        if (mountIdRef.current !== mountId) return null;
         const c = runtimes.get(id)?.character;
         if (!c) return null;
         const b = c.getScreenBox(), at = offsetRef.current;

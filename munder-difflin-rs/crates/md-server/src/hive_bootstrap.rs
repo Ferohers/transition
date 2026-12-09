@@ -285,15 +285,41 @@ fn classify_office_mcps() -> (Vec<String>, Vec<String>, Vec<String>) {
     (ready, needs_auth, global)
 }
 
-fn build_office_capabilities_summary() -> Value {
+fn build_office_capabilities_summary(state: &AppState) -> Value {
     let (ready, needs_auth, global) = classify_office_mcps();
+    let mut roles = Vec::new();
+    crate::routes_catalog::collect_templates_from(
+        &crate::routes_agent_file::user_templates_dir(state), false, &mut roles,
+    );
+    roles.extend_from_slice(cached_role_templates_summary());
+    let config = state.config.lock().read();
+    let overrides = config.extra.get("roleProfileOverrides");
+    let mut seen = std::collections::HashSet::new();
+    roles.retain(|role| role["id"].as_str().is_some_and(|id| seen.insert(id.to_owned())));
+    for role in &mut roles {
+        let Some(id) = role["id"].as_str() else { continue };
+        let settings = overrides.and_then(|all| all.get(id));
+        if role["builtIn"] != false && settings.is_none() { continue; }
+        let Some(file) = crate::routes_catalog::read_base_template_file(state, id) else { continue };
+        let file = crate::role_profiles::with_overrides(file, settings.unwrap_or(&Value::Null));
+        let mut profiles = Map::new();
+        for engine in ["opencode", "antigravity"] {
+            let resolved = Value::Object(crate::routes_agent_file_plan::overlay_profile(&file, engine));
+            profiles.insert(engine.to_owned(), json!({
+                "skills": resolved["skills"]["catalog"], "mcps": resolved["mcpServers"]["catalog"]
+            }));
+        }
+        role["skills"] = profiles["opencode"]["skills"].clone();
+        role["mcps"] = profiles["opencode"]["mcps"].clone();
+        role["profiles"] = Value::Object(profiles);
+    }
     json!({
         "readyMcps": ready,
         "catalogNeedsAuthMcps": needs_auth,
         "builtinMcps": builtin_mcp_names(),
         "globalMcps": global,
         "managedBrowser": true,
-        "roleTemplates": cached_role_templates_summary(),
+        "roleTemplates": roles,
     })
 }
 
@@ -310,7 +336,7 @@ pub fn sync_fleet_json(state: &AppState) {
 
     let floor_mcp = crate::routes_diagnostics::collect_floor_mcp_summary(state);
     let floor_mcp_agents = floor_mcp.get("agents").and_then(|v| v.as_object());
-    let (reg, inbox_backlogs) = {
+    let (reg, inbox_backlogs, ledger) = {
         let mut hive = state.hive.lock();
         let reg = hive.registry();
         let mut backlogs = std::collections::HashMap::new();
@@ -319,13 +345,15 @@ pub fn sync_fleet_json(state: &AppState) {
                 backlogs.insert(id.clone(), hive.inbox(id).len());
             }
         }
-        (reg, backlogs)
+        (reg, backlogs, hive.tasks())
     };
     let contexts = state.hooks.context_by_id.lock().clone();
     let models = state.hooks.model_by_id.lock().clone();
     let last_active_map = state.hooks.last_active_ts_by_id.lock().clone();
     let ptys = state.pty.list();
-    let structured_workers: std::collections::HashSet<String> = state.workers.lock().iter()
+    let workers = state.workers.lock().clone();
+    let tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let structured_workers: std::collections::HashSet<String> = workers.iter()
         .filter(|w| w.command.starts_with("structured:"))
         .map(|w| w.worker_id.clone()).collect();
     let usage_and_ctx_by_id: std::collections::HashMap<
@@ -335,7 +363,6 @@ pub fn sync_fleet_json(state: &AppState) {
         .into_iter()
         .map(|(id, u, ctx)| (id, (u, ctx)))
         .collect();
-    let breakers = state.breaker.lock();
     let now_ms = md_core::time::now_ms();
 
     let mut god_id: Option<String> = None;
@@ -432,6 +459,8 @@ pub fn sync_fleet_json(state: &AppState) {
             let last_active_sec_ago = last_ts.map(|t| now_ms.saturating_sub(t) / 1000);
             let status = if sleeping {
                 "sleeping"
+            } else if let Some(worker) = workers.iter().find(|worker| worker.worker_id == *id) {
+                crate::worker_lifecycle::worker_activity(state, worker, tasks, now_ms).0
             } else {
                 info.get("status")
                     .and_then(|v| v.as_str())
@@ -470,7 +499,7 @@ pub fn sync_fleet_json(state: &AppState) {
                 "isGod": is_god,
                 "isTemp": is_temp,
                 "cwd": info.get("cwd").cloned().unwrap_or(Value::Null),
-                "breaker": breakers.state_for(id).level,
+                "breaker": state.breaker.lock().state_for(id).level,
                 "tokens": tokens,
                 "usd": usd,
                 "sessionUsd": usd,
@@ -497,7 +526,7 @@ pub fn sync_fleet_json(state: &AppState) {
         "ts": now_ms,
         "godId": god_id,
         "hiveRoot": hive_root.to_string_lossy().into_owned(),
-        "officeCapabilities": build_office_capabilities_summary(),
+        "officeCapabilities": build_office_capabilities_summary(state),
         "agents": rows,
     });
     let serialized = serde_json::to_string_pretty(&doc).unwrap_or_default();
@@ -660,7 +689,7 @@ pub fn prepare_agent_spawn(
             let global_list = fmt_list(&global);
             let needs_auth_list = fmt_list(&needs_auth);
             format!(
-                "# {name} ({agent_id})\n- Role: {role_label}\n- Working directory: {cwd_disp}\n- Workspace boundary: ONLY inspect and work inside `{cwd_disp}` and `$HIVE_ROOT`. Never list, search, read, or reuse files from sibling folders in `$HOME` (such as older office workspaces).\n- You are the **god / orchestrator**. Coordinate the floor, delegate execution to agents or temps, and own decomposition, sign-offs, and final QA.\n- Office capabilities: Ready now (no extra auth needed): `{ready_list}` | Global OpenCode MCPs: `{global_list}` | Managed browser: `\"$MD_BROWSER_CLI\" browse` | Available in catalog (requires user OAuth/API key — do NOT assume connected unless listed in Ready now): `{needs_auth_list}`. See `fleet.json` `officeCapabilities.roleTemplates` (each entry lists `id`, `description`, `skills`, and `mcps`). Always pick the closest `agentFile` from `roleTemplates` when spawning a temp (e.g. `research-analyst`, `brand-and-graphic-designer`) so it inherits the right domain skills. NEVER spawn an exploratory temp just to probe whether capabilities exist; only require a catalog MCP in a brief if the user asked for it or it is in Ready now. Never hand-edit `tasks.json` directly — pass `taskId` in `spawn-requests/*.json` or let `spawn-requests` auto-create `HAR-N` cards.\n- Monitor the team with `fleet.json` and `registry.json`; full command reference in `COMMANDS.md`.\n"
+                "# {name} ({agent_id})\n- Role: {role_label}\n- Working directory: {cwd_disp}\n- Workspace boundary: ONLY inspect and work inside `{cwd_disp}` and `$HIVE_ROOT`. Never list, search, read, or reuse files from sibling folders in `$HOME` (such as older office workspaces).\n- You are the **god / orchestrator**. Coordinate the floor, delegate execution to agents or temps, and own decomposition, sign-offs, and final QA.\n- Office capabilities: Ready now (no extra auth needed): `{ready_list}` | Global OpenCode MCPs: `{global_list}` | Managed browser: `\"$MD_BROWSER_CLI\" browse` | Available in catalog (requires user OAuth/API key — do NOT assume connected unless listed in Ready now): `{needs_auth_list}`. See `fleet.json` `officeCapabilities.roleTemplates` (each entry lists `id`, `description`, `skills`, and `mcps`). Always pick the closest `agentFile` from `roleTemplates` when spawning a temp (e.g. `research-analyst`, `brand-and-graphic-designer`) so it inherits the right domain skills. For a model switch on existing temp work use taskId, replaceWorkerId, and model in the same spawn request; see COMMANDS.md. NEVER spawn an exploratory temp just to probe whether capabilities exist; only require a catalog MCP in a brief if the user asked for it or it is in Ready now. Never hand-edit `tasks.json` directly — pass `taskId` in `spawn-requests/*.json` or let `spawn-requests` auto-create `HAR-N` cards.\n- Monitor the team with `fleet.json` and `registry.json`; full command reference in `COMMANDS.md`.\n"
             )
         } else {
             format!(

@@ -131,19 +131,15 @@ fn collect_json_mcp_servers(
     }
 }
 
+pub(crate) fn read_capabilities_catalog() -> Value {
+    resources_root()
+        .and_then(|root| std::fs::read_to_string(root.join("capabilities/catalog.json")).ok())
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_else(|| json!({ "version": 1, "entries": [], "purposes": [] }))
+}
+
 async fn capabilities_catalog() -> Json<Value> {
-    crate::error::run_blocking_json(|| {
-        if let Some(root) = resources_root() {
-            let p = root.join("capabilities").join("catalog.json");
-            if let Ok(raw) = std::fs::read_to_string(&p)
-                && let Ok(val) = serde_json::from_str::<Value>(&raw)
-            {
-                return Json(val);
-            }
-        }
-        Json(json!({ "version": 1, "entries": [], "purposes": [] }))
-    })
-    .await
+    crate::error::run_blocking_json(|| Json(read_capabilities_catalog())).await
 }
 
 async fn capabilities_installed(State(state): State<AppState>) -> Json<Value> {

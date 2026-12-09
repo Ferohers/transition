@@ -7,7 +7,7 @@ use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
@@ -21,6 +21,8 @@ struct Service {
     process: Child,
     generation: u64,
     inbox: SessionInbox,
+    db_path: Option<PathBuf>,
+    attached_at: u64,
 }
 
 struct StartingService(Option<Child>);
@@ -51,6 +53,16 @@ impl NativeDelivery {
             .get(pty_id)
             .filter(|service| service.generation == generation)
             .map(|service| service.inbox.clone())
+    }
+
+    pub(crate) fn open_turn_agents(&self) -> Vec<String> {
+        let sessions: Vec<_> = self.services.lock().iter().filter_map(|(pty_id, service)| {
+            Some((pty_id.strip_prefix("pty-")?.to_owned(), service.inbox.session_id().to_owned(),
+                service.db_path.clone()?, service.attached_at))
+        }).collect();
+        sessions.into_iter().filter_map(|(agent, session, db, attached)| {
+            md_db::provider_dbs::opencode_session_has_open_turn_since(&db, &session, attached).then_some(agent)
+        }).collect()
     }
 
     pub(crate) fn end(&self, pty_id: &str, generation: u64) {
@@ -237,10 +249,11 @@ fn start_attached_terminal(
     let previous = matching_saved_session(
         &session_path, opts.resume, saved_model.as_deref(), current_model.as_deref(),
     )?;
+    let db_path = opts.env.get("OPENCODE_DB").map(PathBuf::from).or_else(|| {
+        md_providers::isolation::opencode_user_db(None, opts.env.get("XDG_DATA_HOME").map(Path::new))
+    });
     let interrupted = previous.as_ref().is_some_and(|session| {
-        opts.env.get("OPENCODE_DB")
-            .map(Path::new)
-            .is_some_and(|db| md_db::provider_dbs::opencode_session_has_open_turn(db, session))
+        db_path.as_deref().is_some_and(|db| md_db::provider_dbs::opencode_session_has_open_turn(db, session))
     });
     let new_session_id = || format!("ses_{}", uuid::Uuid::new_v4().simple());
     let requested_id = previous.clone().unwrap_or_else(new_session_id);
@@ -356,12 +369,36 @@ fn start_attached_terminal(
                 process,
                 generation,
                 inbox,
+                db_path,
+                attached_at: md_core::time::now_ms(),
             },
         );
         drop(services);
         drop(replaced);
     }
     Ok(result)
+}
+
+pub(crate) fn worker_turn_activity(state: &AppState, agent: &str) -> Option<(u64, u64, u64)> {
+    let (session, db) = {
+        let services = state.delivery.native.services.lock();
+        let service = services.get(&format!("pty-{agent}"))?;
+        (service.inbox.session_id().to_owned(), service.db_path.clone()?)
+    };
+    md_db::provider_dbs::opencode_turn_activity(&db, &session)
+}
+
+pub(crate) fn recovery_wait_since(state: &AppState, task: &str, owner: &str) -> Option<u64> {
+    let record = state.db.lock().get_kv(&format!("opencode.interrupted:{task}:{owner}")).ok()??;
+    let restored = record["restoredAtMs"].as_u64()?;
+    let session = state.hooks.session_by_id.lock().get(owner).cloned();
+    if session.as_deref().is_some_and(|id| record["session"] != id) {
+        return None;
+    }
+    let hook = state.hooks.proof.lock();
+    let resumed = hook.last_event_at(owner, "UserPromptSubmit").max(hook.last_event_at(owner, "Stop"));
+    drop(hook);
+    (resumed <= restored).then_some(restored)
 }
 
 #[cfg(test)]

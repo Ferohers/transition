@@ -52,35 +52,8 @@ pub(crate) fn catalog_ids_disallowed_for_provider(norm_provider: &str) -> HashSe
 /// `antigravity`, `gemini`).
 pub(crate) fn resolve_agent_file_for_provider(file: &Value, provider: &str) -> Value {
     let norm = normalize_profile_provider(provider);
-    let Some(mut out) = file.as_object().cloned() else {
-        return file.clone();
-    };
-    if let Some(prof) = file
-        .get("profiles")
-        .and_then(|v| v.as_object())
-        .and_then(|p| {
-            p.get(&norm)
-                .or_else(|| (norm == "antigravity").then(|| p.get("agy")).flatten())
-        })
-        .and_then(|v| v.as_object())
-    {
-        if let Some(prof_cfg) = prof.get("configs").and_then(|v| v.as_object()) {
-            let mut merged = out
-                .get("configs")
-                .and_then(|v| v.as_object())
-                .cloned()
-                .unwrap_or_default();
-            for (k, v) in prof_cfg {
-                merged.insert(k.clone(), v.clone());
-            }
-            out.insert("configs".to_string(), Value::Object(merged));
-        }
-        for key in ["mcpServers", "skills", "catalog"] {
-            if let Some(val) = prof.get(key) {
-                out.insert(key.to_string(), val.clone());
-            }
-        }
-    }
+    if !file.is_object() { return file.clone(); }
+    let mut out = overlay_profile(file, &norm);
     if norm != "claude"
         && let Some(cat_arr) = out.get("catalog").and_then(|v| v.as_array()).cloned()
     {
@@ -98,6 +71,39 @@ pub(crate) fn resolve_agent_file_for_provider(file: &Value, provider: &str) -> V
         out.insert("catalog".to_string(), Value::Array(filtered));
     }
     Value::Object(out)
+}
+
+pub(crate) fn overlay_profile(file: &Value, norm: &str) -> serde_json::Map<String, Value> {
+    let Some(mut out) = file.as_object().cloned() else {
+        return serde_json::Map::new();
+    };
+    if let Some(prof) = file
+        .get("profiles")
+        .and_then(|v| v.as_object())
+        .and_then(|p| {
+            p.get(norm)
+                .or_else(|| (norm == "antigravity").then(|| p.get("agy")).flatten())
+        })
+        .and_then(|v| v.as_object())
+    {
+        if let Some(prof_cfg) = prof.get("configs").and_then(|v| v.as_object()) {
+            let mut merged = out
+                .get("configs")
+                .and_then(|v| v.as_object())
+                .cloned()
+                .unwrap_or_default();
+            for (k, v) in prof_cfg {
+                merged.insert(k.clone(), v.clone());
+            }
+            out.insert("configs".to_string(), Value::Object(merged));
+        }
+        for key in ["mcpServers", "skills", "catalog", "roleDefaultsOff", "toolRequirements"] {
+            if let Some(val) = prof.get(key) {
+                out.insert(key.to_string(), val.clone());
+            }
+        }
+    }
+    out
 }
 
 pub(crate) fn file_parts(file: &Value) -> HashSet<String> {
@@ -184,6 +190,15 @@ pub(crate) fn plan_agent_file_changes(
     let agent_id_str = agent_id.unwrap_or("");
 
     let mut changes = Vec::new();
+    for (section, kind) in [("skills", "skill"), ("mcpServers", "mcp")] {
+        for name in file["roleDefaultsOff"][section].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            changes.push(make_change(
+                format!("{kind}:off:{name}"), section, name, None,
+                Some("Disabled by role profile".to_string()), None, "review", true, false,
+            ));
+        }
+    }
+
 
     if parts.contains("configs")
         && let Some(c) = file.get("configs").and_then(|v| v.as_object())
@@ -507,6 +522,8 @@ pub(crate) fn collect_template_accept_ids(state: &AppState, file: &Value) -> Vec
             ) || id.starts_with("mcp:catalog:")
                 || id.starts_with("skill:catalog:")
                 || id.starts_with("skill:custom:")
+                || id.starts_with("skill:off:")
+                || id.starts_with("mcp:off:")
         })
         .collect()
 }

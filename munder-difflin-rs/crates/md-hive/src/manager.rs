@@ -133,6 +133,8 @@ impl HiveManager {
                         "character",
                         "accent",
                         "appearanceByTheme",
+                        "agentFile",
+                        "capabilities",
                     ] {
                         if let Some(v) = obj.get(k).cloned()
                             && existing.get(k) != Some(&v)
@@ -214,6 +216,8 @@ impl HiveManager {
                     "character",
                     "accent",
                     "appearanceByTheme",
+                    "agentFile",
+                    "capabilities",
                 ] {
                     if let Some(v) = obj.get(k).cloned() {
                         entry.insert(k.to_string(), v);

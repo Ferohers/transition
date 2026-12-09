@@ -703,7 +703,11 @@ async fn floor_status(State(state): State<AppState>) -> Result<Json<Value>, ApiE
             if row["archived"] == true { continue; }
             let worker = workers.iter().find(|w| &w.worker_id == id);
             let running = worker.is_some() || terminals.iter().any(|p| p.id == format!("pty-{id}"));
-            let status = if starting.contains(id) { "starting" } else if running {
+            let status = if starting.contains(id) { "starting" } else if let Some(worker) = worker {
+                crate::worker_lifecycle::worker_activity(
+                    &state, worker, ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default(), md_core::time::now_ms(),
+                ).0
+            } else if running {
                 row["status"].as_str().filter(|s| !matches!(*s, "stopped" | "sleeping")).unwrap_or("running")
             } else if row["sleeping"] == true { "sleeping" } else { "stopped" };
             agents.push(json!({"id":id, "status":status, "running":running,

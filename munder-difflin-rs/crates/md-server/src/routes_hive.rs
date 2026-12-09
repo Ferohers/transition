@@ -243,8 +243,12 @@ pub(crate) fn dispatch_mcp_ids_with_clone(
     if !accepted_template_parts.is_empty() {
         let mut agents = extra.get("agentMcp").and_then(Value::as_object).cloned().unwrap_or_default();
         let mut agent = agents.get(agent_id).and_then(Value::as_object).cloned().unwrap_or_default();
-        for name in accepted_template_parts.iter().filter_map(|part| part.strip_prefix("mcp:catalog:")) {
-            agent.insert(name.to_owned(), Value::Bool(true));
+        for part in accepted_template_parts {
+            if let Some(name) = part.strip_prefix("mcp:catalog:") {
+                agent.insert(name.to_owned(), Value::Bool(true));
+            } else if let Some(name) = part.strip_prefix("mcp:off:") {
+                agent.insert(name.to_owned(), Value::Bool(false));
+            }
         }
         agents.insert(agent_id.to_owned(), Value::Object(agent));
         extra.insert("agentMcp".into(), Value::Object(agents));
@@ -1048,6 +1052,8 @@ async fn workers_list(State(state): State<AppState>) -> Json<Value> {
     };
     state.sync_hive_home();
     let reg = state.hive.lock().registry();
+    let ledger = state.hive.lock().tasks();
+    let tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
     let live_records = state.workers.lock().clone();
     let live_ids: std::collections::HashSet<String> =
         live_records.iter().map(|w| w.worker_id.clone()).collect();
@@ -1082,22 +1088,7 @@ async fn workers_list(State(state): State<AppState>) -> Json<Value> {
                         .cloned()
                 })
                 .unwrap_or_default();
-            let turn_open = state.hooks.proof.lock().turn_open(&w.worker_id, now, 180_000);
-            let reg_status = reg
-                .get("agents")
-                .and_then(|a| a.get(&w.worker_id))
-                .and_then(|e| e.get("status"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let live_status = if w.releasing {
-                "releasing"
-            } else if turn_open {
-                "working"
-            } else if reg_status == "idle" || idle_ms.is_some_and(|m| m >= 15_000) {
-                "idle"
-            } else {
-                "working"
-            };
+            let (live_status, last_progress) = crate::worker_lifecycle::worker_activity(&state, w, tasks, now);
             serde_json::json!({
                 "workerId": w.worker_id,
                 "ptyId": w.pty_id,
@@ -1110,6 +1101,7 @@ async fn workers_list(State(state): State<AppState>) -> Json<Value> {
                 "baseBranch": w.base_branch,
                 "ageMs": now.saturating_sub(w.started_at),
                 "idleMs": idle_ms,
+                "lastProgressAt": last_progress,
                 "tokensUsed": tokens_used,
                 "tokenCap": w.token_cap,
                 "hasSlack": w.has_slack,

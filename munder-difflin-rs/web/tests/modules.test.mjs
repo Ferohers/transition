@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createStartupSnapshots } from '../src/startup-snapshot.js';
-import { floorActivityLabel } from '../src/office-agent-policy.js';
+import { floorActivityLabel, sidebarProjectLabel } from '../src/office-agent-policy.js';
 
 test('floor activity follows status changes while the activity text catches up', () => {
   const label = (status, action) => floorActivityLabel(status, action, (text) => text, (value) => `status:${value}`);
@@ -921,3 +921,13 @@ test('cth-web suppresses legacy client orchestration listeners and exposes serve
 
 
 
+
+test('the sidebar ignores generated agent workspace labels and preserves real project groups', () => {
+  const officeHome = '/office';
+  const agent = { project: 'design-chick-mxeza2xx', cwd: '/office/hive/projects/agents/design-chick-mxeza2xx/' };
+
+  assert.equal(sidebarProjectLabel(agent, officeHome), '');
+  assert.equal(sidebarProjectLabel({ ...agent, project: 'Kuku launch' }, officeHome), 'Kuku launch');
+  assert.equal(sidebarProjectLabel({ ...agent, cwd: '/elsewhere/hive/projects/agents/design-chick-mxeza2xx' }, officeHome), agent.project);
+  assert.equal(sidebarProjectLabel({ project: 'Kuku launch', cwd: '/office/hive/projects/kuku-launch' }, officeHome), 'Kuku launch');
+});

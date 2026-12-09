@@ -141,6 +141,12 @@ pub(crate) fn spawn_structured_turn(
                 let mut reader = BufReader::new(out_stream).lines();
                 while let Ok(Some(line)) = reader.next_line().await {
                     let ev = parse_structured_event_line(&provider, &line);
+                    if matches!(&ev, StructuredStreamEvent::TextDelta { .. }
+                        | StructuredStreamEvent::ToolCall { .. }
+                        | StructuredStreamEvent::ToolResult { .. })
+                    {
+                        state.hooks.last_active_ts_by_id.lock().insert(worker_id.clone(), now_ms());
+                    }
                     match ev {
                         StructuredStreamEvent::SessionStarted { ref session_id } => {
                             last_session_id = Some(session_id.clone());

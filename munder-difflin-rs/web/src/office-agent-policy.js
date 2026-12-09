@@ -39,6 +39,20 @@ export function floorActivityLabel(status, action, translate, statusLabel) {
   return text ? translate(text) : '';
 }
 
+// Add Agent stores the working folder name as the default project label.
+export function sidebarProjectLabel(agent, officeHome) {
+  const label = (agent.project ?? '').trim();
+  if (!label || !agent.cwd || !officeHome) return label;
+
+  const normalizedPath = (value) => value.replaceAll('\\', '/').replace(/\/+$/, '');
+  const managedRoot = normalizedPath(officeHome) + '/hive/projects/agents/';
+  const cwd = normalizedPath(agent.cwd);
+  if (!cwd.startsWith(managedRoot)) return label;
+
+  const [folder] = cwd.slice(managedRoot.length).split('/');
+  return label === folder ? '' : label;
+}
+
 export function startedRowPatch(agent, rec) {
   if (!rowIsDown(agent)) return null;
   return {

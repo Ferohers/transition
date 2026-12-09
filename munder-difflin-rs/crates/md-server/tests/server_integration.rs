@@ -4876,6 +4876,30 @@ async fn opencode_role_profile_skills_and_mcp_builtins_work_end_to_end() {
     let role = registry["agents"]["opencode-brand"]["role"].as_str().unwrap();
     assert!(role.contains("Start with the bundled graphic-design-production skill"));
 
+    // A browser holding the pre-apply roster must not undo the saved role.
+    let mut stale = get_json("/api/v1/roster").await;
+    let designer = stale["agents"].as_array_mut().unwrap().iter_mut()
+        .find(|agent| agent["id"] == "opencode-brand").unwrap();
+    designer["agentFile"] = serde_json::json!("previous-role");
+    designer["description"] = serde_json::json!("previous description");
+    stale["agentChanges"] = serde_json::json!({"opencode-brand": ["description", "agentFile"]});
+    assert_eq!(send_json("PUT", "/api/v1/roster", stale).await["ok"], true);
+    let after_save = get_json("/api/v1/roster").await;
+    let saved = after_save["agents"].as_array().unwrap().iter()
+        .find(|agent| agent["id"] == "opencode-brand").unwrap();
+    assert_eq!(saved["agentFile"], "graphic-designer");
+    assert_eq!(saved["description"], role);
+
+    send_json("PATCH", "/api/v1/config", serde_json::json!({
+        "agentCustomMcp": {
+            "opencode-brand": [{"name": "design-library", "url": "https://example.invalid/mcp"}]
+        }
+    })).await;
+    let evidence = get_json("/api/v1/diagnostics/mcp/opencode-brand").await;
+    assert_eq!(evidence["reason"], "inactive");
+    assert!(evidence["configured"].as_array().unwrap().contains(&serde_json::json!("design-library")));
+    assert_eq!(evidence["observations"], serde_json::json!({}));
+
     // 6. Diagnostics flow endpoint returns 8 subsystem nodes cleanly.
     let flow_json = get_json("/api/v1/diagnostics/flow").await;
     assert_eq!(flow_json["nodes"].as_array().unwrap().len(), 8);
@@ -5047,7 +5071,8 @@ for line in sys.stdin:
             "---\nname: copywriting\ndescription: Private copywriting test revision.\n---\n\nPrivate revision fixture.\n",
         )
         .unwrap();
-        assert!(!home.join("hive/agents/tier2-oc/.opencode/skills/customer-research").exists());
+        // The host can also have customer-research installed as a shared skill.
+        // Verify discovery through the CLI below regardless of which root supplies it.
 
         // A cold OpenCode location can report an empty MCP registry before its
         // connections finish starting. Poll the same private service throughout.

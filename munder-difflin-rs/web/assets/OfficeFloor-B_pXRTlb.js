@@ -1,3 +1,4 @@
+import { floorActivityLabel } from "../src/office-agent-policy.js";
 import { t as useTranslation, n as reactExports, l as jsxRuntimeExports } from "./index-ChdtDDPz.js";
 import { g as colors, b as OFFICE_FLOOR, v as readThemeOverlay, z as savedThemeName, r as openFloorDataFeed, j as fitRect, m as floorPowerPreference, w as recordFloorRenderer, H as watchWindowOfficeAsleep, E as waitsOnHuman } from "./index--nBMM_aP.js";
 import { Q as Sprite, X as Texture, a0 as Ticker, a3 as UPDATE_PRIORITY, k as Container, R as Rectangle, H as Graphics, W as Text, aG as toolIcon, U as StationFloor, an as floorPaused, a8 as applyFloorPause, a as Application, aB as planInitFailure, D as DEFAULT_MAX_INIT_RETRIES, r as FloorEdge, ay as installContextLossRecovery, F as FLOOR_MAX_FPS, a7 as announceWhenWhole, ak as drawSettledWhilePaused, aj as drawOnceWhilePaused, I as MessageEnvelope } from "./StationFloor-C8oG0qID.js";
@@ -3017,11 +3018,11 @@ function loadTexture(url) {
   });
 }
 function liveActivity(agent, fallback, t) {
-  const action = (agent.action || "").trim();
-  const word = floorActionWord(action);
-  if (word) return t(word.key, word.vars);
-  if (action) return action;
-  return firstWords(agent.lastPrompt) || fallback;
+  const label = floorActivityLabel(agent.status, agent.action, (action) => {
+    const word = floorActionWord(action);
+    return word ? t(word.key, word.vars) : action;
+  }, (status) => t(`pro.status.${status}`));
+  return label || firstWords(agent.lastPrompt) || fallback;
 }
 function firstWords(prompt, maxWords = 6, maxChars = 42) {
   if (!prompt) return "";

@@ -1,3 +1,4 @@
+import { floorActivityLabel, isFloorWorking } from "../src/office-agent-policy.js";
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./browserAll-CF3ojrs3.js","./webworkerAll-4FnU5m72.js","./canvasUtils-W9i9qDUu.js","./Filter-Dlopbmf-.js","./index-ChdtDDPz.js","./ui-CyUfM8WT.js","./ui-J-tJ2CZk.css","./index--nBMM_aP.js","./global-DYy7uepk.js","./global-BTapEx7T.css","./glyph-CD_xZXfA.js",null,null,"./lookArt-BobBg7Xf.js","./themeCatalog-CVKmJPh3.js","./portraitArt-B3eZ2mvW.js","./index-C_3hWzl0.css","./WebGPURenderer-B2d9dxax.js","./GpuStencilModesToPixi-DbGHdb6F.js","./RenderTargetSystem-DTkJjLwV.js","./WebGLRenderer-CcHIyMs8.js","./CanvasRenderer-BvVlc9sC.js"])))=>i.map(i=>d[i]).filter(Boolean);
 import { _ as __vitePreload, g as getDefaultExportFromCjs, n as reactExports, l as jsxRuntimeExports, t as useTranslation } from "./index-ChdtDDPz.js";
 import { a7 as LINE_PLACEHOLDERS, eb as useStore, aq as OWN_CAPS, d2 as presetIdOf, bJ as floorLookOf, dl as resolveLook, bI as floorActionWord } from "./ui-CyUfM8WT.js";
@@ -28808,7 +28809,7 @@ function firstWords(prompt, maxWords = 6, maxChars = 42) {
 }
 function liveActivity(agent, words, fallback = "") {
   const action = agent.bootAction && agent.action === agent.bootAction.text ? "" : agent.action?.trim();
-  return action && (words.live?.(action) ?? action) || firstWords(agent.lastPrompt) || fallback;
+  return floorActivityLabel(agent.status, action, words.live, words.status) || firstWords(agent.lastPrompt) || fallback;
 }
 const CLOUD_SHOW_MS = 2600;
 const CLOUD_QUIET_MS = 3e4;
@@ -28816,7 +28817,7 @@ const CLOUD_RESURFACE_MS = [2e4, 4e4];
 const CALLS = /* @__PURE__ */ new Set(["compacting", "looping"]);
 const STICKY = /* @__PURE__ */ new Set(["blocked", "crashed", "stuck"]);
 function createCloudGate() {
-  return { status: null, text: null, until: -Infinity, quiet: -Infinity, next: Infinity };
+  return { status: null, text: null, until: -Infinity, statusUntil: -Infinity, quiet: -Infinity, next: Infinity };
 }
 function cloudShows(g2, now, thought, rand) {
   if (!thought) {
@@ -28826,11 +28827,18 @@ function cloudShows(g2, now, thought, rand) {
   }
   const first = g2.status === null;
   const changedStatus = !first && thought.status !== g2.status, changed = changedStatus || !first && thought.text !== g2.text;
+  const working = isFloorWorking(thought.status);
+  const workingChanged = working !== isFloorWorking(g2.status);
   g2.status = thought.status;
   g2.text = thought.text;
   if (STICKY.has(thought.status)) return true;
   const lo = CLOUD_RESURFACE_MS[0], hi = CLOUD_RESURFACE_MS[1];
-  if (first) g2.next = now + rand() * hi;
+  if (workingChanged) {
+    g2.until = now + CLOUD_SHOW_MS;
+    g2.statusUntil = g2.until;
+    g2.quiet = now + CLOUD_QUIET_MS;
+    g2.next = now + lo + rand() * (hi - lo);
+  } else if (first) g2.next = now + rand() * hi;
   else if (changedStatus && CALLS.has(thought.status) || thought.status !== "idle" && (changed && now >= g2.quiet || now >= g2.next) && now >= g2.until) {
     g2.until = now + CLOUD_SHOW_MS;
     g2.quiet = g2.until + CLOUD_QUIET_MS;
@@ -29063,11 +29071,13 @@ class BubbleLayer {
     return true;
   }
   render(active) {
-    const next = active.say ? active.say.text : active.up ? active.thought?.text ?? null : null;
+    const showActivity = active.up && (isFloorWorking(active.thought?.status) || this.now < active.gate.statusUntil);
+    const speech = showActivity ? null : active.say;
+    const next = speech ? speech.text : active.up ? active.thought?.text ?? null : null;
     if (next === active.shown) return;
     active.shown = next;
     if (next === null) active.bubble.startLinger();
-    else active.bubble.show(next, active.say ? void 0 : active.thought?.tool);
+    else active.bubble.show(next, speech ? void 0 : active.thought?.tool);
   }
 }
 const PANEL_GREEN = ["#a6ffb8", "#5cf07f", "#5cf07f", "#2fbf55", "#17602c"];
@@ -29880,6 +29890,7 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
       looping: t2("office.activity.looping"),
       runningFloor: t2("office.activity.runningFloor"),
       idle: t2("office.activity.idle"),
+      status: (status) => t2(`pro.status.${status}`),
       live: (action) => {
         const word = floorActionWord(action);
         return word ? t2(word.key, word.vars) : action;

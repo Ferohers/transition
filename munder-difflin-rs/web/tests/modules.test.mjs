@@ -2,6 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createStartupSnapshots } from '../src/startup-snapshot.js';
+import { floorActivityLabel } from '../src/office-agent-policy.js';
+
+test('floor activity follows status changes while the activity text catches up', () => {
+  const label = (status, action) => floorActivityLabel(status, action, (text) => text, (value) => `status:${value}`);
+  assert.equal(label('idle', 'idle'), 'idle');
+  assert.equal(label('working', ' idle '), 'status:working');
+  assert.equal(label('working', ''), 'status:working');
+  assert.equal(label('working', 'using a tool'), 'using a tool');
+  assert.equal(label('idle', 'working'), 'status:idle');
+  assert.equal(label('idle', 'idle'), 'idle');
+});
 
 import {
   applyProviderCapabilities,

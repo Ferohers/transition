@@ -22,6 +22,23 @@ export function rowIsDown(agent) {
   return agent?.sleeping === true || !agent?.ptyId || !!agent?.exit;
 }
 
+export function isFloorWorking(status) {
+  return status === 'working' || status === 'thinking';
+}
+
+// Status and activity can arrive in separate updates. Keep a specific activity
+// when present, and use the current status for a missing or stale generic label.
+export function floorActivityLabel(status, action, translate, statusLabel) {
+  const text = action?.trim();
+  const generic = text?.toLowerCase();
+  const staleIdle = isFloorWorking(status) && (!text || generic === 'idle');
+  const staleWorking = status === 'idle' && isFloorWorking(generic);
+  if (staleIdle || staleWorking) {
+    return statusLabel(status);
+  }
+  return text ? translate(text) : '';
+}
+
 export function startedRowPatch(agent, rec) {
   if (!rowIsDown(agent)) return null;
   return {

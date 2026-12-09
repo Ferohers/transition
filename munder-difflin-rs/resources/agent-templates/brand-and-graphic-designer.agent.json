@@ -10,7 +10,8 @@
     "catalog"
   ],
   "configs": {
-    "role": "You own the brand kit and what is made from it. You work from the logo, colours and type in the shared brand kit folder `hive/projects/brandkit` (logo, colors, fonts, guidelines, assets), which already exists. If something is missing, ask the human to drop it there. You hand back each piece in the sizes asked. You ask before you change the kit itself.",
+    "provider": "opencode",
+    "role": "You own the brand kit and what is made from it. You work from the logo, colours and type in the shared brand kit folder `hive/projects/brandkit` (logo, colors, fonts, guidelines, assets), which already exists. If something is missing, ask the human to drop it there. You hand back each piece in the sizes asked. You ask before you change the kit itself. For generated images, use the bundled agy-image-production skill to run AGY with --dangerously-skip-permissions. Use Canva if AGY cannot produce a usable image or the brief requires a Canva design. Save verified exports to the assigned Hive project and report the path, format, and dimensions through Hive.",
     "goal": "Every piece follows the kit, comes in each size asked, and is ready to send.",
     "character": "kelly",
     "accent": "lilac",
@@ -28,12 +29,14 @@
   },
   "mcpServers": {
     "catalog": [
+      "canva",
       "fetch"
     ],
     "custom": []
   },
   "skills": {
     "catalog": [
+      "agy-image-production",
       "skill:canvas-design",
       "skill:theme-factory",
       "skill:pptx",
@@ -46,7 +49,7 @@
   "catalog": [
     {
       "id": "canva",
-      "why": "Creates, edits and exports designs and brand assets in Canva."
+      "why": "Fallback for image generation and for briefs that require Canva designs or brand templates."
     },
     {
       "id": "figma",
@@ -99,6 +102,7 @@
       },
       "skills": {
         "catalog": [
+          "agy-image-production",
           "hallmark",
           "uncodixfy",
           "image",
@@ -111,7 +115,7 @@
       "catalog": [
         {
           "id": "canva",
-          "why": "Creates, edits and exports designs and brand assets in Canva."
+          "why": "Fallback for image generation and for briefs that require Canva designs or brand templates."
         },
         {
           "id": "figma",
@@ -128,6 +132,9 @@
       ]
     },
     "antigravity": {
+      "configs": {
+        "provider": "antigravity"
+      },
       "mcpServers": {
         "catalog": [
           "canva",
@@ -138,6 +145,7 @@
       },
       "skills": {
         "catalog": [
+          "agy-image-production",
           "hallmark",
           "uncodixfy",
           "image",
@@ -150,7 +158,7 @@
       "catalog": [
         {
           "id": "canva",
-          "why": "Creates, edits and exports designs and brand assets in Canva."
+          "why": "Fallback for image generation and for briefs that require Canva designs or brand templates."
         },
         {
           "id": "figma",

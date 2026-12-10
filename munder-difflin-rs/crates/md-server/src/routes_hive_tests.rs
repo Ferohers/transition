@@ -199,9 +199,11 @@ async fn opencode_graphic_designer_temp_loads_its_template_and_inherited_model()
     assert_eq!(state.config.lock().read().extra["agentMcp"][agent_id]["canva"], true);
     assert_eq!(state.config.lock().read().extra["agentMcp"][agent_id]["time"], false);
     assert!(state.config.lock().read().extra["agentSkillsOff"][agent_id].as_array().unwrap().contains(&serde_json::json!("copywriting")));
-    let mut hive = state.hive.lock();
-    assert_eq!(hive.registry()["agents"][agent_id]["model"], inherited);
-    let inbox = hive.inbox(agent_id);
+    let inbox = {
+        let mut hive = state.hive.lock();
+        assert_eq!(hive.registry()["agents"][agent_id]["model"], inherited);
+        hive.inbox(agent_id)
+    };
     let objective = inbox.iter().find(|message| message["subject"] == "Temp objective").unwrap();
     let objective_id = objective["id"].as_str().unwrap();
     let body = objective["body"].as_str().unwrap();
@@ -210,7 +212,6 @@ async fn opencode_graphic_designer_temp_loads_its_template_and_inherited_model()
     assert!(body.contains("Deliver a usable draft early"), "{body}");
     assert!(body.contains("graphic-design-production: Design and deliver"), "{body}");
     assert!(body.contains("If no installed skill fits"), "{body}");
-    drop(hive);
     let job = tokio::time::timeout(std::time::Duration::from_secs(6), async {
         loop {
             let items = state.db.lock().list_outbound(Some(agent_id), true).unwrap();

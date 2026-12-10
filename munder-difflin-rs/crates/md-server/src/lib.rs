@@ -520,19 +520,6 @@ fn lock_office_data(dir: &std::path::Path) -> anyhow::Result<std::fs::File> {
     Ok(file)
 }
 
-#[cfg(test)]
-mod office_lock_tests {
-    #[test]
-    fn concurrent_offices_cannot_recover_the_same_data() {
-        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let first = super::lock_office_data(&root).unwrap();
-        assert!(super::lock_office_data(&root).is_err());
-        drop(first);
-        drop(super::lock_office_data(&root).unwrap());
-        std::fs::remove_dir_all(root).unwrap();
-    }
-}
-
 pub async fn run_server() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
@@ -748,4 +735,17 @@ async fn shutdown_signal(
     delivery.clear_all();
     pty.kill_all();
     routes_browser::close_all(&browser_data_dir).await;
+}
+
+#[cfg(test)]
+mod office_lock_tests {
+    #[test]
+    fn concurrent_offices_cannot_recover_the_same_data() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let first = super::lock_office_data(&root).unwrap();
+        assert!(super::lock_office_data(&root).is_err());
+        drop(first);
+        drop(super::lock_office_data(&root).unwrap());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

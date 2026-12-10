@@ -192,6 +192,9 @@ pub struct SentReceipt {
     pub created_at: i64,
 }
 
+/// Queue state, delivery proof, and delivery outcome, in that order.
+pub type OutboundDeliveryStatus = (String, Option<String>, Option<String>);
+
 pub struct PersistStore {
     conn: Connection,
 }
@@ -903,7 +906,7 @@ impl PersistStore {
         &self,
         agent: &str,
         id: &str,
-    ) -> Result<Option<(String, Option<String>, Option<String>)>, DbError> {
+    ) -> Result<Option<OutboundDeliveryStatus>, DbError> {
         Ok(self.conn.query_row(
             "SELECT state, json_extract(meta_json, '$.deliveryProof'),
                     json_extract(meta_json, '$.deliveryOutcome')

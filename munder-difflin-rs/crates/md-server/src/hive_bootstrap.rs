@@ -1024,7 +1024,6 @@ pub fn prepare_agent_spawn(
         sync_agent_skills(
             &agent_dir,
             provider,
-            None,
             scoped_skills.as_deref(),
             &requested_skills,
             &skills_off,

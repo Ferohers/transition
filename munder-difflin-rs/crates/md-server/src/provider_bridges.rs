@@ -530,7 +530,6 @@ fn refresh_bundled_agy_image_skill(source: &Path, destination: &Path) -> std::io
 pub(crate) fn sync_agent_skills(
     agent_dir: &Path,
     provider: &str,
-    codex_dir: Option<&Path>,
     scoped_skills: Option<&Path>,
     requested: &[String],
     off: &HashSet<String>,
@@ -555,13 +554,8 @@ pub(crate) fn sync_agent_skills(
     }
 
     let caps = md_providers::capabilities_for(provider, None);
-    let base = if caps.id == "codex" {
-        codex_dir
-    } else {
-        Some(agent_dir)
-    };
-    if let (Some(root), Some(subpath)) = (base, caps.agent_skill_subpath.as_deref()) {
-        let dst = root.join(subpath);
+    if let Some(subpath) = caps.agent_skill_subpath.as_deref().filter(|_| caps.id != "codex") {
+        let dst = agent_dir.join(subpath);
         sync_skills_from_roots(&dst, &auto_roots, &requested_roots, requested, off);
         if let Some(source) = bundled_skills
             .as_ref()

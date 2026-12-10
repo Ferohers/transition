@@ -138758,8 +138758,9 @@ function AdvanceItemGroups({ groups, preferred, label, renderItem, empty, onGrou
       }, group.id))
     }),
     jsxRuntimeExports.jsx("div", {
-      key: current.id, "data-advance-skill-group": current.id, role: "region", "aria-label": current.label, tabIndex: 0,
-      style: { ...ROLE_PANEL, gap: 0, padding: 0, maxHeight: height, overflowY: "auto", overflowX: "hidden", overscrollBehavior: "contain" },
+      key: current.id, "data-advance-skill-group": current.id, role: "region", "aria-label": current.label,
+      tabIndex: height == null ? void 0 : 0,
+      style: { ...ROLE_PANEL, gap: 0, padding: 0, ...(height == null ? {} : { maxHeight: height, overflowY: "auto", overflowX: "hidden", overscrollBehavior: "contain" }) },
       children: current.items.map(renderItem)
     })
   ] });
@@ -139665,6 +139666,7 @@ function AdvanceScreen() {
           groups: groupAdvanceSkills(agentSkillRows, skillMembership),
           preferred: advanceRoleGroup(assignedId),
           label: "Agent skill groups",
+          height: null,
           empty: q.trim() ? "No skills match your search." : "No skills in this view.",
           renderItem: (sk) => {
           const folder = sk.folder;

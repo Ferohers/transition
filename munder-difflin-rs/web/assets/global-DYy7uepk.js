@@ -17999,6 +17999,8 @@ function IdePanel() {
   const [target, setTarget] = reactExports.useState(() => targetForHandoff(handoff) ?? pickIdeTarget());
   const root2 = target.root;
   const cloud = !!root2 && looksLikeCloudPath(root2);
+  const officeHome = window.cth?.harnessHomeSync?.()?.replace(/\/+$/, "");
+  const brandKit = !cloud && !!officeHome && root2 === `${officeHome}/hive/projects/brandkit`;
   const cloudOffice = cloud ? parseCloudPath(root2)?.officeId ?? "" : "";
   const officeView = useProjectOffice(cloudOffice);
   const officeNameAt = officeNameKey(officeView?.input.kind);
@@ -18772,7 +18774,7 @@ function IdePanel() {
                   target.agent ? /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: target.agent.character, size: 22, agent: target.agent }) : /* @__PURE__ */ jsxRuntimeExports.jsx(IdeIcon, { name: "folder", size: 16, style: { color: "var(--cth-ink-500)" } }),
                   /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { minWidth: 0, display: "grid", lineHeight: 1.2 }, children: [
                     /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: [
-                      target.agent ? t("idePanel.workspace", { name: target.agent.name }) : target.project ? basename(target.project) : t("idePanel.noAgent"),
+                      brandKit ? t("settings.nav.brandKit", "Brand Kit") : target.agent ? t("idePanel.workspace", { name: target.agent.name }) : target.project ? basename(target.project) : t("idePanel.noAgent"),
                       target.inferred ? /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { fontWeight: 400, color: "var(--cth-ink-500)" }, children: [
                         " (",
                         t("idePanel.assumed"),
@@ -19309,7 +19311,7 @@ function IdePanel() {
           /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => setKeysOpen(true), title: t("ide.keys.title"), "aria-label": t("ide.keys.title"), style: { ...iconBtn, width: 22, height: 22 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(IdeIcon, { name: "keys", size: 13 }) })
         ] })
       ] }),
-      target.project ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+      target.project && !brandKit ? /* @__PURE__ */ jsxRuntimeExports.jsx(
         ProjectAgentsPanel,
         {
           project: target.project,

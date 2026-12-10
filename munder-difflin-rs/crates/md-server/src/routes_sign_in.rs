@@ -318,6 +318,29 @@ async fn effective_model(State(state): State<AppState>) -> Json<AntigravityRunti
     Json(AntigravityRuntime { model, effort_support })
 }
 
+#[derive(Default, Serialize)]
+struct AntigravityAccount {
+    email: Option<String>,
+}
+
+async fn account(State(state): State<AppState>) -> Json<AntigravityAccount> {
+    #[cfg(unix)]
+    if state.harness_home().is_some_and(|path| path.is_dir())
+        && let Some(exe) = md_pty::manager::resolve_command("agy")
+    {
+        let email = tokio::task::spawn_blocking(move || {
+            md_providers::antigravity_account::signed_in_email(&exe)
+        })
+        .await
+        .ok()
+        .flatten();
+        return Json(AntigravityAccount { email });
+    }
+    #[cfg(not(unix))]
+    let _ = state;
+    Json(AntigravityAccount::default())
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 enum AntigravityImageOutcome {
@@ -344,6 +367,7 @@ async fn image_status(State(state): State<AppState>) -> Json<Option<AntigravityI
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/antigravity/effective-model", get(effective_model))
+        .route("/api/v1/antigravity/account", get(account))
         .route("/api/v1/antigravity/image-status", get(image_status))
         .route("/api/v1/sign-in/antigravity", post(start))
         .route(

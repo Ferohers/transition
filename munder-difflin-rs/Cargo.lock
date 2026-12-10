@@ -1027,6 +1027,7 @@ dependencies = [
  "json5",
  "md-core",
  "parking_lot",
+ "portable-pty",
  "regex",
  "reqwest",
  "serde",

@@ -176,6 +176,7 @@ import {
   createOfficeQueueSender,
 } from "../src/task-board.js";
 import { createSettingsIntegrationsClient, localSecret } from "../src/settings-integrations.js";
+import { createBrandKitSection } from "../src/brand-kit.js";
 import {
   TEAMMATE_PREFIX,
   PRO_HOME,
@@ -226,6 +227,7 @@ import {
 } from "../src/advance-flow.js";
 import { createDiagnosticsStore } from "../src/diagnostics-store.js";
 import { agentFileForProvider, officeMcpRows, additionalAgentMcpRows, mcpEvidenceBadge, automaticRoleChange, roleDependencies, roleConnections, roleConnectionStatus } from "../src/agent-capabilities.js";
+import { advanceRoleGroup, advanceSkillMembership, groupAdvanceSkills } from "../src/advance-skill-groups.js";
 import { applySkillUpstream, decideSkillProposal, getMcpEvidence, getOfficeConnections, rollbackSkillUpstream } from "../src/api-client.js";
 import { deliveryReceiptState, receiptDismissDelay } from "../src/receipt-policy.js";
 import { submitGodBootSeed } from "../src/hive-policy.js";
@@ -119747,6 +119749,7 @@ function AntigravitySignIn() {
   const [pending, setPending] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
   const [effectiveModel, setEffectiveModel] = reactExports.useState(void 0);
+  const [account, setAccount] = reactExports.useState(null);
   const [imageStatus, setImageStatus] = reactExports.useState(null);
   const phase = attempt?.phase;
   const active = !!id && (!phase || activeSignInPhases.includes(phase));
@@ -119754,8 +119757,12 @@ function AntigravitySignIn() {
     if (active) return;
     let cancelled = false;
     setEffectiveModel(void 0);
+    setAccount(null);
     void api.antigravityEffectiveModel().catch(() => null).then((runtime) => {
       if (!cancelled) setEffectiveModel(runtime);
+    });
+    void api.antigravityAccount().catch(() => null).then((profile) => {
+      if (!cancelled) setAccount(profile?.email ?? null);
     });
     return () => { cancelled = true; };
   }, [api, active, phase]);
@@ -119844,9 +119851,7 @@ function AntigravitySignIn() {
       jsxRuntimeExports.jsx("p", { style: officeSettingsText, children: "Approve with your Google account. This office saves the sign-in for Antigravity agents." }),
       !active && jsxRuntimeExports.jsxs("div", { style: { ...officeSettingsText, display: "grid", gap: 4 }, "data-agy-effective-model": true, children: [
         jsxRuntimeExports.jsxs("div", { children: ["Effective model · ", effectiveModel?.model?.label ?? (effectiveModel === void 0 ? "Checking…" : "Unavailable")] }),
-        effectiveModel?.model && jsxRuntimeExports.jsxs("div", { children: ["Reasoning effort · ", effectiveModel.model.effort ?? "Model default"] }),
-        jsxRuntimeExports.jsxs("div", { children: ["Latest Office image run · ", imageOutcome ?? "No result recorded", imageOutcome && ` · ${new Date(imageStatus.observedAt).toLocaleString()}`] }),
-        jsxRuntimeExports.jsx("div", { children: "AGY Usage limits show model-group quota. A separate image balance is unavailable." })
+        jsxRuntimeExports.jsxs("div", { children: ["Latest Office image run · ", imageOutcome ?? "No result recorded", imageOutcome && ` · ${new Date(imageStatus.observedAt).toLocaleString()}`] })
       ] }),
       messages[phase] && jsxRuntimeExports.jsx("p", { role: "status", style: officeSettingsText, children: messages[phase] }),
       error && jsxRuntimeExports.jsx("p", { role: "alert", style: officeSettingsText, children: error }),
@@ -119856,10 +119861,11 @@ function AntigravitySignIn() {
         jsxRuntimeExports.jsx("input", { id: "md-agy-code", name: "antigravityCode", type: "password", autoComplete: "off", spellCheck: false, maxLength: 4096, value: code, onChange: (event) => setCode(event.target.value), style: { ...settingsChrome("inline").input, maxWidth: "100%" } }),
         jsxRuntimeExports.jsx("div", { style: officeSettingsActions, children: jsxRuntimeExports.jsx("button", { type: "submit", disabled: pending || !code.trim(), style: { ...btn$1, background: "var(--cth-accent)", color: "var(--cth-accent-ink)", boxShadow: "inset 0 0 0 1px var(--cth-accent)", opacity: pending || !code.trim() ? 0.5 : 1 }, children: "Verify sign-in" }) })
       ] }),
-      jsxRuntimeExports.jsx("div", { style: officeSettingsActions, children: active
+      jsxRuntimeExports.jsxs("div", { style: officeSettingsActions, children: [active
         ? jsxRuntimeExports.jsx("button", { type: "button", onClick: cancel, disabled: pending || phase === "cancelling", style: { ...btn$1, opacity: pending || phase === "cancelling" ? 0.5 : 1 }, children: "Cancel sign-in" })
-        : jsxRuntimeExports.jsx("button", { type: "button", onClick: start, disabled: pending, style: { ...btn$1, opacity: pending ? 0.5 : 1 }, children: "Sign in to Antigravity" })
-      })
+        : jsxRuntimeExports.jsx("button", { type: "button", onClick: start, disabled: pending, style: { ...btn$1, opacity: pending ? 0.5 : 1 }, children: "Sign in to Antigravity" }),
+        !active && account && jsxRuntimeExports.jsxs("span", { role: "status", style: { ...officeSettingsText, overflowWrap: "anywhere" }, children: ["Signed in as ", account] })
+      ] })
     ] })
   ] });
 }
@@ -128030,7 +128036,7 @@ function clearLocalState() {
   }
 }
 const DEV_BUILD = false;
-const NAV_SECTIONS = settingsNavFor(["General", "Theme", "Prerequisites", "OpenCode", "Agents & Models", ...[], "Autonomy & Budgets", "Integrations", "Voice", "Dictation & Meetings", "Memory & Knowledge", "File sharing", "Project Management", "Backup Management", "Developer"], DEV_BUILD);
+const NAV_SECTIONS = settingsNavFor(["General", "Theme", "Prerequisites", "OpenCode", "Agents & Models", ...[], "Autonomy & Budgets", "Integrations", "Voice", "Dictation & Meetings", "Memory & Knowledge", "File sharing", "Brand Kit", "Project Management", "Backup Management", "Developer"], DEV_BUILD);
 const navSectionsFor = (chrome2) => NAV_SECTIONS.filter((s) =>
   (s !== "Integrations" || chrome2 === "modal") && (s !== "File sharing" || window.cth?.isWeb)
 );
@@ -128048,10 +128054,12 @@ const NAV_SECTION_KEYS = {
   "Dictation & Meetings": "settings.nav.dictation",
   "Memory & Knowledge": "settings.nav.memoryKnowledge",
   "File sharing": "settings.nav.fileSharing",
+  "Brand Kit": "settings.nav.brandKit",
   "Project Management": "settings.nav.projectManagement",
   "Backup Management": "settings.nav.backupManagement",
   "Developer": "settings.nav.developer"
 };
+const BrandKitSection = createBrandKitSection(reactExports, Btn, ProIcon);
 function ProjectManagementSection({ chrome: chrome2, onOpen }) {
   const { t: t2 } = useTranslation();
   const { sectionHeadTight, panel, card: card2, errorText } = settingsChrome(chrome2);
@@ -129205,6 +129213,34 @@ function AntigravityEffortSetting({ draft, configured }) {
     }), status && jsxRuntimeExports.jsx("span", { style: officeSettingsText, children: status })] })
   });
 }
+function DefaultAgentModelSetting({ config: config2, godName, heading }) {
+  const { t: t2 } = useTranslation();
+  useModelCatalogVersion();
+  const [model, setModel] = useConfigValue(config2, "defaultModel", null);
+  const provider = inferAgentProvider(config2.defaultCommand);
+  const options = new Map([["", t2("pro.agents.cliDefault")]]);
+  for (const entry of agentModels(provider)) {
+    if (entry.id) options.set(entry.id, entry.label);
+  }
+  if (model && !options.has(model)) {
+    options.set(model, t2("pro.sheet.modelCurrent", { model }));
+  }
+  const label = t2("settings.agentsModels.defaultModel");
+  return jsxRuntimeExports.jsxs("div", { "data-default-agent-model": true, children: [
+    jsxRuntimeExports.jsx("label", { htmlFor: "settings-default-agent-model", style: { ...heading, display: "block" }, children: label }),
+    jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }, children: [
+      jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "16px", color: "var(--cth-ink-500)" }, children: t2("settings.agentsModels.defaultModelDesc", { godName }) }),
+      jsxRuntimeExports.jsx(SelectBox, {
+        id: "settings-default-agent-model",
+        ariaLabel: label,
+        value: model ?? "",
+        options: Array.from(options, ([value, label]) => ({ value, label })),
+        onChange: (value) => setModel(value || null),
+        style: { maxWidth: 440, borderRadius: 0 }
+      })
+    ] })
+  ] });
+}
 function SettingsModal({ config: config2, onClose, initialSection, chrome: chrome2 = "modal" }) {
   const skin = useAppSkin();
   const {
@@ -129220,7 +129256,6 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
     footer,
     panel,
     optionCard,
-    chip: chip2,
     statusDot,
     warnTile,
     dangerHead,
@@ -129327,11 +129362,6 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
     const next = !skillDiscoveryOn;
     setSkillDiscoveryOn(next);
     stage2({ skillDiscoveryEnabled: next });
-  };
-  const [defaultModelSel, setDefaultModelSel] = reactExports.useState(cfgX.defaultModel ?? "claude-opus-5-5");
-  const saveDefaultModel = (id) => {
-    setDefaultModelSel(id);
-    stage2({ defaultModel: id });
   };
   const [maxTurnsVal, setMaxTurnsVal] = reactExports.useState(cfgX.maxTurns != null ? String(cfgX.maxTurns) : "");
   const maxTurnsPatch = () => {
@@ -129463,6 +129493,11 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
     const openProject = () => useStore.getState().openProjectInIde(path);
     if (chrome2 === "modal") closeSettings(openProject);
     else openProject();
+  };
+  const openBrandKitFile = (root, rel) => {
+    const open = () => useStore.getState().openFileInIde(`${root}/${rel}`, { line: 1, column: 1 }, root, true);
+    if (chrome2 === "modal") closeSettings(open);
+    else return open();
   };
   const ticketPrefixField = /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", flexDirection: "column", gap: 4, ...slackLabelStyle }, children: [
     t2("settings.autonomy.ticketPrefix"),
@@ -129900,25 +129935,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
         activeSection === "Theme" && /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeThemePicker, { config: config2 }),
         activeSection === "Prerequisites" && (chrome2 === "inline" ? /* @__PURE__ */ jsxRuntimeExports.jsx(PrerequisitesCheck, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(SetupPanel, { onDone: onClose })),
         activeSection === "Agents & Models" && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHead2, children: t2("settings.agentsModels.defaultModel") }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "16px", color: "var(--cth-ink-500)" }, children: t2("settings.agentsModels.defaultModelDesc", { godName }) }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: agentModels(inferAgentProvider(config2?.defaultCommand)).map((m) => /* @__PURE__ */ jsxRuntimeExports.jsx(
-                "button",
-                {
-                  type: "button",
-                  "aria-pressed": defaultModelSel === m.id,
-                  onClick: () => {
-                    if (m.id) void saveDefaultModel(m.id);
-                  },
-                  style: chip2(defaultModelSel === m.id),
-                  children: m.label
-                },
-                m.label
-              )) })
-            ] })
-          ] }),
+          jsxRuntimeExports.jsx(DefaultAgentModelSetting, { config: config2, godName, heading: sectionHead2 }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { height: 1, background: "var(--cth-ink-300)" } }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(AiEnginesSettings, { config: config2, draw: enginesDraw }),
           window.cth?.isWeb && jsxRuntimeExports.jsx(AntigravityEffortSetting, {
@@ -130175,6 +130192,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
         activeSection === "OpenCode" && /* @__PURE__ */ jsxRuntimeExports.jsx(OpenCodeSettingsSection, { chrome: chrome2 }),
         activeSection === "File sharing" && window.cth?.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsx(ShareFileButton, { flat: true }),
         activeSection === "Project Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(ProjectManagementSection, { chrome: chrome2, onOpen: openManagedProject }),
+        activeSection === "Brand Kit" && /* @__PURE__ */ jsxRuntimeExports.jsx(BrandKitSection, { onOpen: openBrandKitFile, key: config2.harnessHome, panel, heading: sectionHeadFlush }),
         activeSection === "Backup Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(BackupManagementSection, { chrome: chrome2 }),
         activeSection === "Integrations" && /* @__PURE__ */ jsxRuntimeExports.jsx(IntegrationsScreen, { config: config2, framed: "settings" }),
         activeSection === "Developer" && DEV_BUILD,
@@ -138715,12 +138733,37 @@ function openAdvanceRole(id, provider) {
   window.dispatchEvent(new Event("office:advance-role"));
 }
 
-const ROLE_PANEL = { display: "flex", flexDirection: "column", gap: 12, padding: 14, border: "1px solid var(--cth-ink-300)", borderRadius: 8, background: "var(--cth-cream-100)", minWidth: 0 };
+const ROLE_PANEL = { display: "flex", flexDirection: "column", gap: 10, padding: 12, border: "1px solid var(--cth-ink-300)", borderRadius: 8, background: "var(--cth-cream-100)", minWidth: 0 };
 const ROLE_HINT = { margin: 0, color: "var(--cth-ink-500)", fontSize: 12, lineHeight: 1.5, overflowWrap: "anywhere" };
 const ROLE_CONTROLS = { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" };
-const ROLE_DEPENDENCY = { padding: "8px 0", borderTop: "1px solid var(--cth-ink-300)", minWidth: 0 };
+const ROLE_DEPENDENCY = { minWidth: 0, borderTop: "1px solid var(--cth-ink-100)" };
 const ROLE_SELECT = { flex: "1 1 250px", minWidth: 0, maxWidth: 320 };
 const ROLE_ENGINE_SELECT = { ...ROLE_SELECT, flex: "0 1 140px", maxWidth: 180 };
+
+function AdvanceItemGroups({ groups, preferred, label, renderItem, empty, onGroupChange, height = 340 }) {
+  const [selected, setSelected] = reactExports.useState(null);
+  const current = groups.find((group) => group.id === selected)
+    ?? groups.find((group) => group.id === preferred) ?? groups[0];
+  if (!current) return jsxRuntimeExports.jsx("p", { style: ROLE_HINT, children: empty });
+  return jsxRuntimeExports.jsxs("div", { style: { display: "grid", gap: 10, minWidth: 0 }, children: [
+    jsxRuntimeExports.jsx("div", { role: "group", "aria-label": label, style: { ...ROLE_CONTROLS, gap: 6 }, children:
+      groups.map((group) => jsxRuntimeExports.jsx(FilterChip, {
+        on: group.id === current.id,
+        onClick: () => {
+          if (group.id === current.id) return;
+          setSelected(group.id);
+          onGroupChange?.();
+        },
+        children: `${group.label} · ${group.items.length}`
+      }, group.id))
+    }),
+    jsxRuntimeExports.jsx("div", {
+      key: current.id, "data-advance-skill-group": current.id, role: "region", "aria-label": current.label, tabIndex: 0,
+      style: { ...ROLE_PANEL, gap: 0, padding: 0, maxHeight: height, overflowY: "auto", overflowX: "hidden", overscrollBehavior: "contain" },
+      children: current.items.map(renderItem)
+    })
+  ] });
+}
 
 const CONNECTION_COLUMNS = { display: "grid", gridTemplateColumns: "minmax(100px, 1fr) minmax(0, 2.3fr) minmax(90px, max-content) 14px", alignItems: "center", gap: 10, padding: "10px 12px", textAlign: "start" };
 
@@ -138781,7 +138824,7 @@ function RoleConnectionsPane({ file, catalog, matching, check, selected, onSelec
   ] });
 }
 
-function RoleProfilePane({ role, roles, selectRole, provider, selectProvider, agents, skills, mcps, config, updates, checkState, installSkill, checkUpdates, refreshRoles, query }) {
+function RoleProfilePane({ role, roles, selectRole, provider, selectProvider, agents, skills, mcps, config, updates, checkState, installSkill, checkUpdates, refreshRoles, query, skillMembership }) {
   const key = role ? role.id + ":" + provider : "";
   const [state2, setState] = reactExports.useState(null);
   const [catalog, setCatalog] = reactExports.useState([]);
@@ -138864,10 +138907,19 @@ function RoleProfilePane({ role, roles, selectRole, provider, selectProvider, ag
   const skillById = new Map(skills.map((skill) => [skill.folder, skill]));
   const mcpById = new Map(mcps.map((mcp) => [mcp.id, mcp]));
   const extras = [
-    ...skills.filter((skill) => skill.folder && !skill.provider).map((skill) => ({ section: "skills", id: skill.folder, label: skill.name, description: skill.description })),
+    ...skills.filter((skill) => skill.folder && !skill.provider).map((skill) => ({ ...skill, section: "skills", id: skill.folder, label: skill.name })),
     ...mcps.map((mcp) => ({ section: "mcpServers", id: mcp.id, label: catalogById.get(mcp.id)?.name || mcp.name || mcp.id, description: catalogById.get(mcp.id)?.what || mcp.desc }))
   ].filter((item) => !rows.some((row) => row.section === item.section && row.id === item.id));
   const visibleExtras = filterAdvanceItems(extras.filter((item) => item.section === pickerType), pickerSearch, (item) => [item.label, item.id, item.description]);
+  const dependencyRows = filterAdvanceItems(rows, query, (row) => [
+    row.id, row.why, skillById.get(row.id.replace(/^skill:/, ""))?.description, catalogById.get(row.id)?.name
+  ]);
+  const dependencySkills = dependencyRows.filter((row) => row.section === "skills").map((row) => ({
+    ...row, defaultOn: skillById.get(row.id.replace(/^skill:/, ""))?.defaultOn
+  }));
+  const dependencyGroups = groupAdvanceSkills(dependencySkills, skillMembership);
+  const serverDependencies = dependencyRows.filter((row) => row.section === "mcpServers");
+  if (serverDependencies.length) dependencyGroups.push({ id: "mcp", label: "MCP servers", items: serverDependencies });
   const choice = visibleExtras.find((item) => item.id === extra);
   const closePicker = () => {
     setPickerOpen(false);
@@ -138876,9 +138928,13 @@ function RoleProfilePane({ role, roles, selectRole, provider, selectProvider, ag
     setError("");
     requestAnimationFrame(() => pickerTrigger.current?.querySelector("button")?.focus());
   };
-  const change = (row, enabled) => load(false, () => window.cth.updateRoleProfile(role.id, {
-    provider, section: row.section, dependency: row.id, enabled
-  }));
+  const change = async (row, enabled) => {
+    const updated = await load(false, () => window.cth.updateRoleProfile(role.id, {
+      provider, section: row.section, dependency: row.id, enabled
+    }));
+    if (updated) void refreshRoles();
+    return updated;
+  };
   const connectionFor = (id) => Object.entries(current?.evidence?.observations ?? {}).find(([name]) => name.toLowerCase() === id.toLowerCase())?.[1];
   const duplicateRole = async () => {
     if (!variantName?.trim() || !role || working) return;
@@ -138919,11 +138975,13 @@ function RoleProfilePane({ role, roles, selectRole, provider, selectProvider, ag
         : observation ? mcpEvidenceBadge({ observations: { [row.id]: observation } }, row.id).text
         : !mcp ? "Provider setup needed" : selectedAgent ? "Runtime unverified" : savedSignIn ? "OpenCode sign-in found" : "Office configuration available";
     return /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { "data-role-dependency": row.id, style: ROLE_DEPENDENCY, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { style: { cursor: "pointer", overflowWrap: "anywhere", lineHeight: 1.7 }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: kind === "Skill" ? skill?.name || row.id : meta?.name || mcp?.name || row.id }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { color: "var(--cth-ink-500)", fontSize: 12 }, children: " · " + (row.enabled ? status : "Off in role") + (update ? " · Update available" : "") })
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { style: { ...ROLE_CONTROLS, cursor: "pointer", padding: "8px 12px", minHeight: 36, boxSizing: "border-box", overflowWrap: "anywhere" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { style: { fontSize: 12.5, fontWeight: 600, minWidth: 0, flex: "1 1 150px" }, children: kind === "Skill" ? skill?.name || row.id : meta?.name || mcp?.name || row.id }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "muted", children: row.enabled ? status : "Off in role" }),
+        update && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "warn", children: "Update available" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "chevronDown", size: 12 })
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 7, padding: "4px 0 2px 16px" }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 7, padding: "4px 12px 12px", background: "var(--cth-cream-50)" }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: ROLE_HINT, children: row.why || skill?.description || meta?.what || (row.declared ? "Listed in the role template." : "Added to this role profile.") }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: ROLE_HINT, children: row.declared ? "Role default. Individual tasks may have additional requirements." : "Optional role addition." }),
         kind === "MCP" && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: ROLE_HINT, children: observation?.atMs ? "Connection evidence from " + new Date(observation.atMs).toLocaleString() : meta?.signIn?.kind === "oauth" ? "Requires provider sign-in. Run diagnostics with an agent to check its connection." : "Select an agent to check its runtime connection." }),
@@ -138942,8 +139000,19 @@ function RoleProfilePane({ role, roles, selectRole, provider, selectProvider, ag
       ] })
     ] }, row.section + ":" + row.id);
   };
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "data-role-profile": role?.id, style: ROLE_PANEL, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: "Role profiles" }),
+  const renderExtra = (item) => jsxRuntimeExports.jsx(Btn, {
+    kind: extra === item.id ? "primary" : "ghost", fullWidth: true,
+    style: { textAlign: "start", justifyContent: "flex-start", whiteSpace: "normal", minHeight: 38, height: "auto", padding: "8px 10px" },
+    disabled: working, dataAttrs: { "aria-pressed": extra === item.id },
+    onClick: () => setExtra(item.id),
+    children: jsxRuntimeExports.jsxs("span", { style: { minWidth: 0, display: "grid", gap: 3 }, children: [
+      jsxRuntimeExports.jsx("strong", { style: { overflowWrap: "anywhere" }, children: item.label }),
+      item.description && jsxRuntimeExports.jsx("span", { style: extra === item.id ? { ...ROLE_HINT, color: "inherit" } : ROLE_HINT, children: item.description })
+    ] })
+  }, item.id);
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "data-role-profile": role?.id, style: { display: "grid", gap: 14, minWidth: 0, width: "100%", maxWidth: 1060 }, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: "Role profile" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: ROLE_PANEL, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: ROLE_CONTROLS, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(SelectBox, { value: role?.id ?? "", ariaLabel: "Role profile", style: ROLE_SELECT, onChange: selectRole, options: roles.map((item) => ({ value: item.id, label: item.name || item.id })) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(SelectBox, { value: provider, ariaLabel: "Role engine", style: ROLE_ENGINE_SELECT, onChange: selectProvider, options: [{ value: "opencode", label: "OpenCode" }, { value: "antigravity", label: "Agy" }] })
@@ -138958,8 +139027,8 @@ function RoleProfilePane({ role, roles, selectRole, provider, selectProvider, ag
         setSelectedConnection(null);
         void load(false);
       }, options: [{ value: "", label: "Check role without a running agent" }, ...matching.map((agent) => ({ value: agent.id, label: "Check " + (agent.name || agent.id) }))] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", disabled: working || !role, onClick: () => void load(true), children: working ? "Checking…" : "Run diagnostics" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { disabled: working || checkState.checkingSkillUpdates, onClick: () => void checkUpdates(), children: checkState.checkingSkillUpdates ? "Checking updates…" : "Check skill updates" })
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", size: "sm", disabled: working || !role, onClick: () => void load(true), children: working ? "Checking…" : "Run diagnostics" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: working || checkState.checkingSkillUpdates, onClick: () => void checkUpdates(), children: checkState.checkingSkillUpdates ? "Checking updates…" : "Check skill updates" })
     ] }),
     checkState.skillUpdateError && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", style: ROLE_HINT, children: "The publisher check failed. Try again to get current results." }),
     error && !pickerOpen && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", style: { ...ROLE_HINT, color: "var(--cth-status-blocked)" }, children: error }),
@@ -138974,19 +139043,20 @@ function RoleProfilePane({ role, roles, selectRole, provider, selectProvider, ag
       children: [...connectionSummary].map(([status, count]) => count + " " + status.toLowerCase()).join(" · ")
     }),
     report?.checkedAtMs && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", style: ROLE_HINT, children: "Checked " + new Date(report.checkedAtMs).toLocaleString() + (current.agent && current.agent === exampleAgent ? Object.keys(current.evidence?.observations ?? {}).length ? " · Agent observation included" : " · Agent observation unavailable" : " · Office host") }),
+    ] }),
     report && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(RoleConnectionsPane, {
         file: report.file, catalog, matching, check: connectionStatus, selected: selectedConnection, onSelect: setSelectedConnection, query
       }),
       report.tools.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: "Local tools" }),
       ...report.tools.map((tool) => /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { "data-role-tool": tool.id, style: ROLE_DEPENDENCY, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { style: { cursor: "pointer", fontSize: 13 }, children: [tool.label, " · ", report.checkedAtMs ? tool.found ? "Available on Office host" : "Missing" : "Run diagnostics"] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { style: { padding: "8px 0", cursor: "pointer", fontSize: 13 }, children: [tool.label, " · ", report.checkedAtMs ? tool.found ? "Available on Office host" : "Missing" : "Run diagnostics"] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { ...ROLE_HINT, margin: "6px 0 0 16px" }, children: (tool.required ? "Required for this output. " : "Optional. ") + tool.why + (tool.found ? " Found " + tool.found + "." : " Checks for " + tool.commands.join(" or ") + ".") })
       ] }, tool.id)),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { ...ROLE_CONTROLS, justifyContent: "space-between" }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: "Skills and MCP servers" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ref: pickerTrigger, children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, {
-          kind: "primary", disabled: working,
+          kind: "primary", size: "sm", disabled: working,
           dataAttrs: { "aria-expanded": pickerOpen, "aria-controls": pickerOpen ? pickerId : void 0 },
           onClick: pickerOpen ? closePicker : () => { setError(""); setPickerOpen(true); },
           children: [/* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "plus", size: 15 }), "Add skill or MCP server"]
@@ -139018,20 +139088,13 @@ function RoleProfilePane({ role, roles, selectRole, provider, selectProvider, ag
             value: pickerSearch,
             onChange: (event) => setPickerSearch(event.target.value)
           }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "grid", gap: 4, maxHeight: 230, overflowY: "auto" }, children: visibleExtras.length
-            ? visibleExtras.map((item) => /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, {
-              kind: extra === item.id ? "primary" : "ghost",
-              fullWidth: true,
-              style: { textAlign: "start", justifyContent: "flex-start", whiteSpace: "normal", minHeight: 40, height: "auto", padding: "8px 10px" },
-              disabled: working,
-              dataAttrs: { "aria-pressed": extra === item.id },
-              onClick: () => setExtra(item.id),
-              children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { minWidth: 0, display: "grid", gap: 3 }, children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: item.label }),
-                item.description && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: ROLE_HINT, children: item.description })
-              ] })
-            }, item.id))
-            : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: ROLE_HINT, children: pickerSearch.trim() ? "No matches." : "All available items of this type are already listed for this role." })
+          pickerType === "skills" ? jsxRuntimeExports.jsx(AdvanceItemGroups, {
+            groups: groupAdvanceSkills(visibleExtras, skillMembership), preferred: advanceRoleGroup(role.id),
+            label: "Available skill groups", renderItem: renderExtra, onGroupChange: () => setExtra(""), height: 230,
+            empty: pickerSearch.trim() ? "No matching skills." : "All available skills are already listed for this role."
+          }) : jsxRuntimeExports.jsx("div", { style: { ...ROLE_PANEL, padding: 0, gap: 0, maxHeight: 230, overflowY: "auto" }, children:
+            visibleExtras.length ? visibleExtras.map(renderExtra)
+              : jsxRuntimeExports.jsx("p", { style: { ...ROLE_HINT, padding: 10 }, children: pickerSearch.trim() ? "No matching MCP servers." : "All available MCP servers are already listed for this role." })
           }),
           error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", style: { ...ROLE_HINT, color: "var(--cth-status-blocked)" }, children: error }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { ...ROLE_CONTROLS, justifyContent: "flex-end" }, children: [
@@ -139045,8 +139108,11 @@ function RoleProfilePane({ role, roles, selectRole, provider, selectProvider, ag
           ] })
         ]
       }),
-      ...rows.map(renderDependency),
-      variantName === null ? /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "ghost", size: "sm", style: { alignSelf: "flex-start" }, onClick: () => setVariantName(role.name + " for temps"), children: "Create role variant" })
+      jsxRuntimeExports.jsx(AdvanceItemGroups, {
+        key, groups: dependencyGroups, preferred: advanceRoleGroup(role.id), label: "Role skill and MCP groups", renderItem: renderDependency,
+        empty: query.trim() ? "No dependencies match your search." : "This profile has no skills or MCP servers yet."
+      }),
+      variantName === null ? /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "ghost", size: "sm", style: { justifySelf: "start" }, onClick: () => setVariantName(role.name + " for temps"), children: "Create role variant" })
         : /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { style: ROLE_CONTROLS, onSubmit: (event) => { event.preventDefault(); void duplicateRole(); }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("input", { value: variantName, onChange: (event) => setVariantName(event.target.value), "aria-label": "Variant name", style: { ...inputStyle$3, width: "auto", flex: "1 1 165px" } }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: working || !variantName.trim(), onClick: () => void duplicateRole(), children: "Save variant" }),
@@ -139158,6 +139224,10 @@ function AdvanceScreen() {
   const recoveryModel = recoverySelection?.agentId === activeRecoveryAgent?.id && recoveryModels.some((m) => m.id === recoverySelection?.model)
     ? recoverySelection.model : "";
   const roleTemplates = Array.isArray(st.roleTemplates) ? st.roleTemplates : [];
+  const skillMembership = reactExports.useMemo(
+    () => advanceSkillMembership(roleTemplates, st.config?.roleProfileOverrides),
+    [roleTemplates, st.config?.roleProfileOverrides]
+  );
   const activeRole = roleTemplates.find((r) => r.id === st.selectedRoleTemplateId) ?? roleTemplates[0] ?? null;
   const runToastAction = async (fn, fallbackOk) => {
     await fn();
@@ -139327,7 +139397,7 @@ function AdvanceScreen() {
       chip: /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: chipToneForLevel(overall), children: levelWord(overall) }),
       sub: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontVariantNumeric: "tabular-nums" }, children: `${nodes.length} nodes · ${traces.length} traces · ${agents.length} agents` }),
       children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(SearchBox, { value: q, onChange: setQ, placeholder: view2 === "config" ? configScope === "role" ? "Search connections…" : "Search skills and servers…" : "Search nodes and traces…", style: { flex: "0 1 230px", minWidth: 180 } }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(SearchBox, { value: q, onChange: setQ, placeholder: view2 === "config" ? configScope === "role" ? "Search skills and connections…" : "Search skills and servers…" : "Search nodes and traces…", style: { flex: "0 1 230px", minWidth: 180 } }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0, maxWidth: "100%", flexWrap: "wrap" }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(Seg$1, {
             value: view2,
@@ -139462,14 +139532,15 @@ function AdvanceScreen() {
           ] }, `${pa.atMs || idx}-${idx}`)) })
         ] })
       ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { overflowY: "auto", padding: 18, display: "flex", flexDirection: "column", gap: 14 }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { alignSelf: "flex-start" }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Seg$1, { value: configScope, ariaLabel: "Manage capabilities for", onChange: setConfigScope, options: [
-          { value: "role", label: "Role profiles" }, { value: "agent", label: "Agents" }
-        ] }) }),
+        jsxRuntimeExports.jsxs("div", { role: "group", "aria-label": "Manage capabilities for", style: ROLE_CONTROLS, children: [
+          jsxRuntimeExports.jsx(FilterChip, { on: configScope === "role", onClick: () => setConfigScope("role"), children: "Role profiles" }),
+          jsxRuntimeExports.jsx(FilterChip, { on: configScope === "agent", onClick: () => setConfigScope("agent"), children: "Agents" })
+        ] }),
         configScope === "role" ? /* @__PURE__ */ jsxRuntimeExports.jsx(RoleProfilePane, {
           role: activeRole, roles: roleTemplates, selectRole: (id) => store.selectRoleTemplate(id), query: q,
           provider: profileProvider, selectProvider: setProfileProvider, agents,
           skills: (st.skills ?? []).map(normalizeSkillEntry), mcps: officeMcpRows(st.mcpBuiltins, st.config?.mcpDefaults),
-          config: st.config, updates: updatesBySkill, checkState: st, installSkill,
+          config: st.config, updates: updatesBySkill, checkState: st, installSkill, skillMembership,
           checkUpdates: () => store.checkSkillUpdates(), refreshRoles: () => store.refresh({ includeCatalog: true })
         }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: "Target Agent" }),
@@ -139589,7 +139660,13 @@ function AdvanceScreen() {
             : skillCheckDate ? `Publishers checked ${skillCheckDate}.`
             : "Use Refresh to check publishers for changes."
         }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: agentSkillRows.map((sk) => {
+        jsxRuntimeExports.jsx(AdvanceItemGroups, {
+          key: `${configAgent?.id ?? ""}:${showInventory}`,
+          groups: groupAdvanceSkills(agentSkillRows, skillMembership),
+          preferred: advanceRoleGroup(assignedId),
+          label: "Agent skill groups",
+          empty: q.trim() ? "No skills match your search." : "No skills in this view.",
+          renderItem: (sk) => {
           const folder = sk.folder;
           const agentId = configAgent?.id;
           const isOff = agentId && skillOffFor(st.config?.agentSkillsOff, agentId, folder);
@@ -139611,9 +139688,9 @@ function AdvanceScreen() {
             { label: "Versions", url: sk.source.versionsUrl },
             { label: "Review upstream changes", url: upstream?.status === "updateAvailable" ? upstream.reviewUrl : null }
           ];
-          return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: "8px 10px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", display: "flex", alignItems: "center", gap: 10 }, children: [
+          return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { ...ROLE_DEPENDENCY, padding: "8px 12px", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minWidth: 0 }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6 }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { ...ROLE_CONTROLS, gap: 6, overflowWrap: "anywhere" }, children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, fontWeight: 600, color: "var(--cth-ink-900)" }, children: sk.name }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "outline", children: isOff ? "Disabled for agent" : assignedSkills.has(folder) ? "Role skill" : selected ? "Agent setting" : shared || sk.defaultOn ? "Office default" : "Office inventory" }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, {
@@ -139660,7 +139737,7 @@ function AdvanceScreen() {
               onChange: (next) => void runToastAction(() => store.updateAgentSetting({ kind: "skillOff", agentId: configAgent.id, key: folder, value: !next }, `${sk.name} ${next ? "enabled" : "disabled"} for ${configAgent.name || configAgent.id}`), "Updated skill setting.")
             })
           ] }, `${sk.provider || "any"}-${sk.path || folder}`);
-        }) }),
+        } }),
         skillUpdate && /* @__PURE__ */ jsxRuntimeExports.jsx(ConfirmDialog, {
           title: skillUpdate.rollback ? `Roll back ${skillUpdate.skill.name}?` : `Update ${skillUpdate.skill.name}?`,
           body: skillUpdate.rollback

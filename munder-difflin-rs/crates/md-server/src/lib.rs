@@ -46,6 +46,7 @@ mod routes_workbench;
 mod blockers;
 mod mission_schedule;
 mod routes_agent_workspaces;
+mod routes_brand_kit;
 mod routes_workspaces;
 mod security;
 mod skills_upstream;
@@ -477,6 +478,7 @@ fn build_router_with_origin(
         .merge(routes_skill_proposals::router())
         .merge(routes_tool_approvals::router())
         .merge(routes_fs_git::fs_git_router())
+        .merge(routes_brand_kit::router())
         .merge(routes_silenced::silenced_router())
         .merge(
             routes_usage_memory_kg::usage_memory_kg_router()

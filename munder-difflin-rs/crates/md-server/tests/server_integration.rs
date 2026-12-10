@@ -4877,6 +4877,10 @@ async fn opencode_role_profile_skills_and_mcp_builtins_work_end_to_end() {
     // 1. Pro templates endpoint returns 37 roles with profileEngines.
     let list_json = get_json("/api/v1/templates/pro").await;
     assert_eq!(list_json.as_array().unwrap().len(), 37);
+    for id in ["email-and-lifecycle-marketer", "account-executive"] {
+        let role = list_json.as_array().unwrap().iter().find(|role| role["id"] == id).unwrap();
+        assert!(role["skillIds"].as_array().unwrap().iter().any(|skill| skill == "cold-email"));
+    }
 
     // 2. Reading template with ?provider=opencode selects OpenCode MCPs and skills.
     let read_json = get_json("/api/v1/templates/pro/brand-and-graphic-designer?provider=opencode").await;
@@ -6361,6 +6365,105 @@ async fn headless_standalone_boot_outbox_wake_large_prompt_cadence_and_recovery_
     std::fs::remove_dir_all(&root).ok();
 }
 
+
+#[tokio::test]
+async fn brand_kit_is_managed_separately_and_keeps_file_changes() {
+    use serde_json::{Value, json};
+    use std::fs;
+
+    let dir = std::env::temp_dir().join(format!("md-brand-kit-{}", uuid::Uuid::new_v4()));
+    let data = dir.join("data");
+    let home = dir.join("workspace");
+    let kit = home.join("hive/projects/brandkit");
+    let project = home.join("hive/projects/website");
+    fs::create_dir_all(kit.join("logo")).unwrap();
+    fs::create_dir_all(&project).unwrap();
+    fs::write(kit.join("logo.svg"), b"legacy logo").unwrap();
+    fs::write(project.join("keep.txt"), b"project contents").unwrap();
+    let state = test_state(&data);
+    state.config.lock().update(json!({
+        "harnessHome": home, "registeredRepos": [kit.join("logo")]
+    })).unwrap();
+    state.sync_hive_home();
+    let app = build_router(state.clone());
+    let call = async |method: &str, uri: &str, content_type: &str, body: Body| {
+        let response = app.clone().oneshot(Request::builder()
+            .method(method).uri(uri).header("content-type", content_type)
+            .body(body).unwrap()).await.unwrap();
+        let status = response.status().as_u16();
+        let bytes = axum::body::to_bytes(response.into_body(), 128 * 1024).await.unwrap();
+        let value: Value = serde_json::from_slice(&bytes).unwrap();
+        (status, value)
+    };
+    let get = async |uri: &str| call("GET", uri, "application/json", Body::empty()).await.1;
+    let post_json = async |uri: &str, value: Value| {
+        call("POST", uri, "application/json", Body::from(value.to_string())).await
+    };
+    let listed = get("/api/v1/brand-kit").await;
+    assert_eq!(listed["ok"], true, "{listed}");
+    let root = listed["root"].as_str().unwrap();
+    assert_eq!(std::path::Path::new(root), kit.canonicalize().unwrap());
+    let files = listed["files"].as_array().unwrap();
+    assert!(files.contains(&json!("logo.svg")));
+    assert!(files.contains(&json!("guidelines/voice-and-tone.md")));
+    assert!(!files.contains(&json!(".md-brandkit-initialized")));
+    for endpoint in ["/api/v1/projects/list", "/api/v1/projects/manage", "/api/v1/workspaces/list"] {
+        let projects = get(endpoint).await.to_string();
+        assert!(projects.contains("website"), "{projects}");
+        assert!(!projects.contains("brandkit"), "{projects}");
+    }
+    assert_eq!(post_json("/api/v1/workspaces/ensure", json!({
+        "path": kit.join("another-folder")
+    })).await.1["ok"], false);
+    assert_eq!(post_json("/api/v1/projects/manage/remove", json!({
+        "key": root, "action": "trash"
+    })).await.1["ok"], false);
+
+    let upload = async |root: &str, path: &str, content: &'static [u8]| {
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("root", root).append_pair("path", path).finish();
+        call("POST", &format!("/api/v1/brand-kit/upload?{query}"),
+            "application/octet-stream", Body::from(content)).await
+    };
+    let delete = async |path: &str| {
+        post_json("/api/v1/brand-kit/delete", json!({ "root": root, "path": path })).await
+    };
+    let font = "fonts/Display Regular.woff2";
+    let (first, second) = tokio::join!(upload(root, font, b"font A"), upload(root, font, b"font B"));
+    let mut codes = [first.0, second.0];
+    codes.sort_unstable();
+    assert_eq!(codes, [200, 409]);
+    let expected: &[u8] = if first.0 == 200 { b"font A" } else { b"font B" };
+    assert_eq!(fs::read(kit.join(font)).unwrap(), expected);
+
+    assert_eq!(upload(root, "logo/../../website/keep.txt", b"outside").await.0, 400);
+    assert_eq!(upload(root, "fonts/.hidden", b"hidden").await.0, 400);
+    assert_eq!(upload(project.to_str().unwrap(), font, b"wrong Office").await.0, 409);
+    assert_eq!(delete("logo").await.0, 400);
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(kit.join(font), kit.join("assets/alias.woff2")).unwrap();
+        assert_eq!(delete("assets/alias.woff2").await.0, 400);
+        assert_eq!(upload(root, "assets/alias.woff2", b"alias").await.0, 400);
+        assert!(!get("/api/v1/brand-kit").await.to_string().contains("alias.woff2"));
+    }
+    assert_eq!(fs::read(project.join("keep.txt")).unwrap(), b"project contents");
+
+    let palette = "colors/palette.md";
+    assert_eq!(post_json("/api/v1/fs/write", json!({
+        "root": root, "rel": palette, "content": "# Approved palette"
+    })).await.1["ok"], true);
+    assert_eq!(fs::read_to_string(kit.join(palette)).unwrap(), "# Approved palette");
+    post_json("/api/v1/ide/dirty", json!({ "unsaved": 1 })).await;
+    assert_eq!(delete(palette).await.0, 409);
+    assert!(kit.join(palette).is_file());
+    post_json("/api/v1/ide/dirty", json!({ "unsaved": 0 })).await;
+    assert_eq!(delete(palette).await.0, 200);
+    state.hive.lock().ensure_hive().unwrap();
+    assert!(!get("/api/v1/brand-kit").await.to_string().contains(palette));
+    assert!(!kit.join(palette).exists());
+    fs::remove_dir_all(dir).unwrap();
+}
 
 #[tokio::test]
 async fn automatic_agent_folders_brandkit_and_safe_cleanup_work() {

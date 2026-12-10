@@ -2,6 +2,8 @@
 //! log hygiene, and quota error parsing grounded in `docs/providers/PROVIDER_FACTS.md`.
 
 pub mod adapter;
+#[cfg(unix)]
+pub mod antigravity_account;
 pub mod antigravity_effort;
 pub mod antigravity_skills;
 pub mod isolation;

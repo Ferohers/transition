@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use std::{
     collections::HashSet,
     fs, io,
+    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -21,9 +22,10 @@ pub const BRANDKIT_DIR: &str = "brandkit";
 /// Sentinel `cwd` meaning "pick a safe private folder for me".
 pub const AUTO_CWD: &str = "@auto";
 const TRASH_DIR: &str = ".trash";
-const BRANDKIT_SUBDIRS: [&str; 5] = ["logo", "colors", "fonts", "guidelines", "assets"];
+pub const BRANDKIT_SUBDIRS: [&str; 5] = ["logo", "colors", "fonts", "guidelines", "assets"];
+const BRANDKIT_INITIALIZED: &str = ".md-brandkit-initialized";
 const BRANDKIT_README: &str = "# Brand kit\n\n\
-Drop your brand files here. Every agent on this floor looks in this folder, and nowhere else.\n\n\
+Manage these shared brand references in Office Settings → Brand Kit. Open the starter documents and replace the sample values with approved brand decisions before using them in a brief.\n\n\
 - `logo/` logo files (SVG or PNG, light and dark versions)\n\
 - `colors/` palette (a `palette.md` or `colors.json`)\n\
 - `fonts/` font files or a `fonts.md` naming them\n\
@@ -150,21 +152,39 @@ fn write_marker(dir: &Path, agent_id: &str, now_ms: u64) -> io::Result<()> {
 
 /// Pre-creates the shared brand kit. Never overwrites anything the user placed there.
 pub fn ensure_brandkit(hive_root: &Path) -> io::Result<PathBuf> {
+    let projects = projects_dir(hive_root);
+    ensure_real_dir(&projects)?;
     let dir = brandkit_dir(hive_root);
+    ensure_real_dir(&dir)?;
     for sub in BRANDKIT_SUBDIRS {
-        fs::create_dir_all(dir.join(sub))?;
+        ensure_real_dir(&dir.join(sub))?;
     }
-    let readme = dir.join("README.md");
-    if !readme.exists() {
-        fs::write(readme, BRANDKIT_README)?;
-    }
-    for (rel, content) in BRANDKIT_STARTER_FILES {
-        let p = dir.join(rel);
-        if !p.exists() {
-            fs::write(p, content)?;
+    let initialized = hive_root.join(BRANDKIT_INITIALIZED);
+    if !initialized.is_file() {
+        for (rel, content) in [("README.md", BRANDKIT_README)]
+            .into_iter()
+            .chain(BRANDKIT_STARTER_FILES)
+        {
+            write_starter(&dir.join(rel), content)?;
         }
+        write_starter(&initialized, "")?;
     }
     Ok(dir)
+}
+
+fn ensure_real_dir(path: &Path) -> io::Result<()> {
+    match fs::create_dir(path) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists && is_real_dir(path) => Ok(()),
+        result => result,
+    }
+}
+
+fn write_starter(path: &Path, content: &str) -> io::Result<()> {
+    match fs::File::create_new(path) {
+        Ok(mut file) => file.write_all(content.as_bytes()),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -187,13 +207,14 @@ pub fn list_managed(
         .map(|p| fs::canonicalize(p).unwrap_or_else(|_| p.clone()))
         .collect();
     let mut out = Vec::new();
+    let kit = brandkit_dir(hive_root);
     for root in [agent_workspaces_dir(hive_root), projects_dir(hive_root)] {
         let Ok(entries) = fs::read_dir(&root) else {
             continue;
         };
         for e in entries.flatten() {
             let path = e.path();
-            if !is_real_dir(&path) {
+            if path == kit || !is_real_dir(&path) {
                 continue;
             }
             let Some(owner) = marker_owner(&path) else {

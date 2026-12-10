@@ -171,7 +171,7 @@ scrubWakeSpamQueues();
     };
   }
 
-  async function req(url, opts = {}) {
+  async function req(url, opts = {}, readError = false) {
     if (authExpired) return null;
     const method = (opts.method || 'GET').toUpperCase();
     const ttlMs = method === 'GET' && opts.cache !== 'no-store' ? GET_COALESCE_TTL_MS[url] : 0;
@@ -197,8 +197,8 @@ scrubWakeSpamQueues();
         if (url.startsWith('/api/')) handleAuthExpired();
         return null;
       }
-      if (!res.ok) return null;
       const ct = res.headers.get('content-type') || '';
+      if (!res.ok && !(readError && ct.includes('application/json'))) return null;
       const data = ct.includes('application/json') ? await res.json() : await res.text();
       if (ttlMs > 0 && inflightGets.get(url) === promise) {
         recentGets.set(url, { at: Date.now(), value: data });
@@ -1032,6 +1032,7 @@ scrubWakeSpamQueues();
     antigravitySignInSubmit: (id, code) => req('/api/v1/sign-in/antigravity/' + encodeURIComponent(id), { method: 'POST', body: JSON.stringify({ code }) }),
     antigravitySignInCancel: (id) => req('/api/v1/sign-in/antigravity/' + encodeURIComponent(id), { method: 'DELETE' }),
     antigravityEffectiveModel: () => req('/api/v1/antigravity/effective-model'),
+    antigravityAccount: () => req('/api/v1/antigravity/account'),
     antigravityImageStatus: () => req('/api/v1/antigravity/image-status'),
     hiveAnswerQuestion: async (taskId, ref, change) => {
       const resolution = typeof change?.a === 'string'
@@ -1058,6 +1059,15 @@ scrubWakeSpamQueues();
     kgGet: (id) => req(`/api/v1/kg/docs/${encodeURIComponent(id)}`),
     kgRemove: (id) => req(`/api/v1/kg/docs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     agentTemplates: () => req('/api/v1/templates/pro').then((r) => (Array.isArray(r) ? r : [])),
+    brandKitList: () => req('/api/v1/brand-kit', { cache: 'no-store' }, true),
+    brandKitUpload: (root, path, file) => req(
+      `/api/v1/brand-kit/upload?${new URLSearchParams({ root, path })}`,
+      { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file },
+      true,
+    ),
+    brandKitDelete: (root, path) => req('/api/v1/brand-kit/delete', {
+      method: 'POST', body: JSON.stringify({ root, path }),
+    }, true),
     projectManagementList: () => req('/api/v1/projects/manage', { cache: 'no-store' }).then((r) => r || { ok: false, error: 'Could not load projects.' }),
     projectManagementDownloadUrl: (key) => `/api/v1/projects/manage/download?format=zip&key=${encodeURIComponent(key)}`,
     projectManagementRemove: (key, action) => req('/api/v1/projects/manage/remove', {

@@ -9,6 +9,7 @@ use axum::{
     extract::{Query, State},
     routing::{get, post},
 };
+use md_hive::workspace::brandkit_dir;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -54,6 +55,10 @@ fn is_app_or_floor_dir(
         let projects_dir = canon_h.join("projects");
         let hive_projects_dir = hive_dir.join("projects");
         if canon_p == hive_dir || canon_p == projects_dir || canon_p == hive_projects_dir {
+            return true;
+        }
+        let brandkit = brandkit_dir(&hive_dir);
+        if path.starts_with(&brandkit) || same_or_inside_path(&canon_p, &brandkit) {
             return true;
         }
         if same_or_inside_path(&canon_p, &canon_h.join("worktrees"))
@@ -457,6 +462,12 @@ fn workspaces_ensure_inner(state: &AppState, req: &PathReq) -> Json<Value> {
     } else {
         md_core::config::expand_tilde(raw)
     };
+
+    if home.as_ref().is_some_and(|home| {
+        same_or_inside_path(&resolved, &brandkit_dir(&home.join("hive")))
+    }) {
+        return Json(json!({ "ok": false, "error": "Manage this folder in Settings → Brand Kit." }));
+    }
 
     if resolved.is_dir() {
         return Json(json!({

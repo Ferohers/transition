@@ -202,6 +202,7 @@ Observed output of `opencode debug paths` on host:
 ### B. Exact Config, Storage & Isolation Quirks
 > **Critical Path Distinction (Verified in `/docs/hooks.md`, `/docs/mcp.md`, `/docs/settings.md`):**
 - **Settings:** `~/.gemini/antigravity-cli/settings.json` (`agentMode`: `""` | `"accept-edits"` | `"auto"` | `"plan"`, `toolPermission`: `"request-review"` | `"proceed-in-sandbox"` | `"strict"` | `"always-proceed"`, `enableTerminalSandbox`, `allowNonWorkspaceAccess`, `model`, `modelProvider`, `permissions.{allow,ask,deny}`, `statusLine`, `title`, `customModelsConfig`). Supports `$schema`: `https://antigravity.google/schemas/v1/settings.json`.
+- **Account display:** The documented `statusLine` command receives JSON with the signed-in account's `email`. Agy 1.5.15 on macOS emitted it during interactive terminal startup before workspace trust was granted. Office reads it using a temporary session settings override and sends no input to the CLI. [Status line customization](https://antigravity.google/docs/cli/statusline/)
 - **Hooks:** `~/.gemini/config/hooks.json` (global) or `<workspace>/.agents/hooks.json` (workspace) or plugin `hooks.json`.
   - **Official warning:** *"Hooks in `~/.gemini/antigravity-cli/settings.json` aren’t loaded."*
 - **MCP Servers:** `~/.gemini/config/mcp_config.json` (global) or `<workspace>/.agents/mcp_config.json` (workspace) or `<plugin-root>/mcp_config.json`.

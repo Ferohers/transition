@@ -255,6 +255,18 @@ pub(crate) fn collect_templates_from(dir: &std::path::Path, built_in: bool, out:
                 .and_then(|v| v.as_object())
                 .map(|o| o.keys().cloned().collect())
                 .unwrap_or_default();
+            let skill_ids: std::collections::BTreeSet<String> = ["opencode", "antigravity"]
+                .into_iter()
+                .flat_map(|provider| {
+                    let file = crate::routes_agent_file_plan::overlay_profile(&val, provider);
+                    file.get("skills")
+                        .and_then(|skills| skills["catalog"].as_array())
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|id| id.as_str().map(str::to_owned))
+                        .collect::<Vec<_>>()
+                })
+                .collect();
             out.push(json!({
                 "id": id,
                 "name": name,
@@ -263,6 +275,7 @@ pub(crate) fn collect_templates_from(dir: &std::path::Path, built_in: bool, out:
                 "builtIn": built_in,
                 "parts": parts,
                 "profileEngines": profile_engines,
+                "skillIds": skill_ids,
             }));
         }
     }

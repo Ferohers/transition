@@ -148,6 +148,9 @@ fn managed_projects(state: &AppState) -> Vec<ManagedProject> {
     let canonical_home = home
         .as_deref()
         .and_then(|path| std::fs::canonicalize(path).ok());
+    let brandkit = canonical_home
+        .as_ref()
+        .map(|home| md_hive::workspace::brandkit_dir(&home.join("hive")));
     let mut protected: Vec<PathBuf> = cfg
         .recent_hives
         .iter()
@@ -165,6 +168,7 @@ fn managed_projects(state: &AppState) -> Vec<ManagedProject> {
         };
         // An enclosing folder could also contain app state or a different floor.
         if !seen.insert(path.clone())
+            || brandkit.as_ref().is_some_and(|root| same_or_inside_path(&path, root))
             || protected
                 .iter()
                 .any(|root| same_or_inside_path(root, &path))

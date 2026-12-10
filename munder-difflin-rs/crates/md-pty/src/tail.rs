@@ -106,7 +106,7 @@ fn discarded_prefix_left_alt_screen(prefix: &str, kept: &str) -> bool {
     active_at_cut && !kept.starts_with("\x1b[?1049h") && !kept.starts_with("\x1b[?47h")
 }
 
-pub(crate) fn append_tail(tail: &mut String, chunk: &str) {
+pub(crate) fn append_tail(tail: &mut String, chunk: &str) -> bool {
     tail.push_str(chunk);
     if tail.len() > TAIL_MAX {
         let mut cut = tail.len() - TAIL_MAX;
@@ -126,7 +126,9 @@ pub(crate) fn append_tail(tail: &mut String, chunk: &str) {
         if restore_alt {
             tail.insert_str(0, "\x1b[?1049h");
         }
+        return true;
     }
+    false
 }
 
 fn is_executable(path: &Path) -> bool {

@@ -556,7 +556,7 @@ pub fn build_seed_prompt(
     let arch = md_core::host_node_arch();
     let is_temp = role == Some("temp") || agent_id.starts_with("worker-");
     let shared_memory = format!(
-        "Shared memory: every agent on this floor keeps durable notes at `{hr}/agents/<id>/memory.md`, and `{hr}/memory-index.md` lists them with path, size, and last update. Read any sibling's notes when a task touches their work; write only your own `{agent_dir}/memory.md` (with `# Rules` for hard constraints)."
+        "Shared memory: read relevant sibling notes listed in `{hr}/memory-index.md`. After each meaningful milestone and before a pause or long operation, save the task ID, verified findings, evidence paths and next step in your own `{agent_dir}/memory.md`. Update the same task section as it changes. Keep hard constraints under `# Rules`."
     );
 
     if is_god {

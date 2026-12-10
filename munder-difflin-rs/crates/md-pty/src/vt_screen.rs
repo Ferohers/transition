@@ -4,6 +4,8 @@
 //! reflects the current rendered `(cols, rows)` terminal viewport in memory without
 //! requiring a browser/xterm.js `terminal:probe` round-trip.
 
+use std::fmt::Write as _;
+
 #[derive(Debug, Clone)]
 struct ScreenGrid {
     cols: usize,
@@ -76,7 +78,7 @@ impl ScreenGrid {
         }
         let span = bottom - top + 1;
         let shift = count.min(span);
-        for r in top..=(bottom - shift) {
+        for r in top..(bottom + 1 - shift) {
             let dst = r * self.cols;
             let src = (r + shift) * self.cols;
             self.cells.copy_within(src..src + self.cols, dst);
@@ -188,6 +190,8 @@ pub struct VtScreen {
     primary: ScreenGrid,
     alt: ScreenGrid,
     in_alt: bool,
+    mouse_protocol: Option<usize>,
+    mouse_encoding: Option<usize>,
     state: ParseState,
     csi_buf: String,
 }
@@ -198,6 +202,8 @@ impl VtScreen {
             primary: ScreenGrid::new(cols, rows),
             alt: ScreenGrid::new(cols, rows),
             in_alt: false,
+            mouse_protocol: None,
+            mouse_encoding: None,
             state: ParseState::Ground,
             csi_buf: String::new(),
         }
@@ -210,6 +216,29 @@ impl VtScreen {
 
     pub fn in_alt_screen(&self) -> bool {
         self.in_alt
+    }
+
+    /// Rebuilds the visible alternate buffer without replaying old cursor
+    /// deltas against a new grid. The application supplies styling on redraw.
+    pub(crate) fn alternate_replay(&self) -> Option<(u16, u16, String)> {
+        if !self.in_alt {
+            return None;
+        }
+        let grid = self.active();
+        let mut frame = String::from("\x1b[?1049h\x1b[0m\x1b[2J");
+        for (idx, line) in grid.lines().iter().enumerate().filter(|(_, line)| !line.is_empty()) {
+            let _ = write!(frame, "\x1b[{};1H{line}", idx + 1);
+        }
+        let _ = write!(frame, "\x1b[{};{}H", grid.row + 1, grid.col + 1);
+        Some((grid.cols as u16, grid.rows as u16, frame))
+    }
+
+    pub(crate) fn mouse_replay_prefix(&self) -> String {
+        match (self.mouse_protocol, self.mouse_encoding) {
+            (Some(protocol), Some(encoding)) => format!("\x1b[?{protocol};{encoding}h"),
+            (Some(mode), None) | (None, Some(mode)) => format!("\x1b[?{mode}h"),
+            (None, None) => String::new(),
+        }
     }
 
     pub fn lines(&self) -> Vec<String> {
@@ -352,6 +381,8 @@ impl VtScreen {
             if enable || disable {
                 for p in params {
                     match p {
+                        9 | 1000 | 1002 | 1003 => self.mouse_protocol = enable.then_some(p),
+                        1006 | 1016 => self.mouse_encoding = enable.then_some(p),
                         1049 => {
                             if enable {
                                 self.primary.saved = (self.primary.row, self.primary.col);
@@ -500,6 +531,34 @@ impl VtScreen {
 mod tests {
     use super::*;
     use crate::screen::input_box_text;
+
+    #[test]
+    fn alternate_replay_rebuilds_the_current_grid_without_old_cells() {
+        let mut vt = VtScreen::new(20, 4);
+        assert!(vt.alternate_replay().is_none());
+        vt.feed("\x1b[?1049h\x1b[1;1Hold footer 217\x1b[2J\x1b[2;3HCurrent");
+        vt.resize(12, 3);
+        let (cols, rows, frame) = vt.alternate_replay().unwrap();
+        assert!(!frame.contains("217"));
+        let mut viewer = VtScreen::new(cols, rows);
+        viewer.feed(&frame);
+        assert_eq!(viewer.lines(), vt.lines());
+        assert_eq!((viewer.active().row, viewer.active().col), (vt.active().row, vt.active().col));
+    }
+
+    #[test]
+    fn mouse_tracking_survives_truncated_replay_and_respects_mode_changes() {
+        let mut vt = VtScreen::new(96, 29);
+        let mut tail = String::new();
+        for chunk in ["\x1b[?1049h\x1b[?1000;100", "6h\x1b[?1003h", &"a".repeat(262_144)] {
+            vt.feed(chunk);
+            crate::tail::append_tail(&mut tail, chunk);
+        }
+        assert!(!tail.contains("1003"));
+        assert_eq!(vt.mouse_replay_prefix(), "\x1b[?1003;1006h");
+        vt.feed("\x1b[?1003;1006l\x1b[?1049l");
+        assert!(vt.mouse_replay_prefix().is_empty());
+    }
 
     #[test]
     fn renders_cursor_positioned_prompt_box_and_alt_screen_across_chunks() {

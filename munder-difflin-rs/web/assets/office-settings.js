@@ -2520,6 +2520,7 @@ function BackupManagementSection({ chrome: chrome2 }) {
   const { sectionHead: sectionHead2, panel, card: card2, warnTile, errorText, input: inputStyle2, statusDot } = settingsChrome(chrome2);
   const [status, setStatus] = reactExports.useState(null);
   const [loading, setLoading] = reactExports.useState(true);
+  const [statusError, setStatusError] = reactExports.useState("");
   const [busy, setBusy] = reactExports.useState("");
   const [err, setErr] = reactExports.useState("");
   const [note, setNote] = reactExports.useState("");
@@ -2530,14 +2531,17 @@ function BackupManagementSection({ chrome: chrome2 }) {
   const fileInputRef = reactExports.useRef(null);
   const load = reactExports.useCallback(async () => {
     setLoading(true);
+    setStatusError("");
     try {
       const res = await window.cth.backupStatus?.();
-      if (res) {
-        setStatus(res);
-        setDirDraft(res.backupsDir || "");
+      if (!Array.isArray(res?.backups)) {
+        setStatusError(res?.error || "Backup status is unavailable. Select Refresh to try again.");
+        return;
       }
+      setStatus(res);
+      setDirDraft(res.backupsDir || "");
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setStatusError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
@@ -2691,7 +2695,7 @@ function BackupManagementSection({ chrome: chrome2 }) {
   const backups = status?.backups ?? [];
   const runningCount = status?.runningCount ?? 0;
   const dirCheck = status?.dirCheck;
-  const dirWritable = dirCheck ? !!dirCheck.writable : true;
+  const dirWritable = !loading && !statusError && !!dirCheck?.writable;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 14 }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHead2, children: "Backup Management" }),
@@ -2701,7 +2705,7 @@ function BackupManagementSection({ chrome: chrome2 }) {
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12.5, fontWeight: 600, color: "var(--cth-ink-900)" }, children: "Backup Folder" }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11.5, color: dirWritable ? "var(--cth-ink-700)" : "var(--cth-status-blocked)" }, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: statusDot(dirWritable) }),
-              dirCheck ? dirWritable ? "Writable · ready" : dirCheck.error || "Not writable" : "Checking…"
+              loading ? "Checking…" : statusError ? "Status unavailable" : dirWritable ? "Writable · ready" : dirCheck?.error || "Not writable"
             ] })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }, children: [
@@ -2724,7 +2728,7 @@ function BackupManagementSection({ chrome: chrome2 }) {
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: statusDot(runningCount === 0) }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, color: "var(--cth-ink-900)", fontWeight: 500 }, children: runningCount > 0 ? `${runningCount} active session(s) running` : "All agents & workers stopped" })
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, color: "var(--cth-ink-900)", fontWeight: 500 }, children: loading || statusError || !status ? "Session status unavailable" : runningCount > 0 ? `${runningCount} active session(s) running` : "All agents & workers stopped" })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: "settings-backup-import", name: "backupImport", ref: fileInputRef, type: "file", accept: ".tar.gz,.tgz,application/gzip", style: { display: "none" }, onChange: (e) => void onImportFile(e) }),
@@ -2785,10 +2789,11 @@ function BackupManagementSection({ chrome: chrome2 }) {
       ] })
     ] }),
     err && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: errorText, children: err }),
+    statusError && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", style: errorText, children: statusError }),
     note && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-mint)" }, children: note }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHead2, children: `Available Backups (${backups.length})` }),
-      loading && !status ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "Loading backups…" }) : backups.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...panel, fontSize: 12.5, color: "var(--cth-ink-500)" }, children: "No backups created yet. Click Create Backup above to save a compressed snapshot." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 8 }, children: backups.map((b) => {
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHead2, children: status ? `Available Backups (${backups.length})` : "Available Backups" }),
+      !status ? loading && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "Loading backups…" }) : backups.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...panel, fontSize: 12.5, color: "var(--cth-ink-500)" }, children: "No backups created yet. Click Create Backup above to save a compressed snapshot." }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 8 }, children: backups.map((b) => {
         const m = b.manifest;
         const tsText = b.createdAtMs ? new Date(b.createdAtMs).toLocaleString() : "";
         return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: card2(restorePrompt?.name === b.name), children: [

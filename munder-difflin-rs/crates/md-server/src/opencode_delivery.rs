@@ -468,13 +468,20 @@ pub(crate) fn inbox_db(state: &AppState, agent: &str, session: &str) -> Option<P
     ))
 }
 
+fn attached_session_db(state: &AppState, agent: &str) -> Option<(String, PathBuf)> {
+    let services = state.delivery.native.services.lock();
+    let service = services.get(&format!("pty-{agent}"))?;
+    Some((service.inbox.session_id().to_owned(), service.db_path.clone()?))
+}
+
 pub(crate) fn worker_turn_activity(state: &AppState, agent: &str) -> Option<(u64, u64, u64)> {
-    let (session, db) = {
-        let services = state.delivery.native.services.lock();
-        let service = services.get(&format!("pty-{agent}"))?;
-        (service.inbox.session_id().to_owned(), service.db_path.clone()?)
-    };
+    let (session, db) = attached_session_db(state, agent)?;
     md_db::provider_dbs::opencode_turn_activity(&db, &session)
+}
+
+pub(crate) fn idle_after_interrupt(state: &AppState, agent: &str) -> bool {
+    attached_session_db(state, agent)
+        .is_some_and(|(session, db)| md_db::provider_dbs::opencode_idle_after_interrupt(&db, &session))
 }
 
 pub(crate) fn recovery_wait_since(state: &AppState, task: &str, owner: &str) -> Option<u64> {
@@ -495,6 +502,105 @@ mod tests {
     use super::*;
     use axum::{Json, Router, http::{HeaderMap, StatusCode}, routing::{get, post}};
     use serde_json::{Value, json};
+
+    #[tokio::test]
+    async fn wrapup_does_not_resume_an_interrupted_opencode_temp() {
+        use crate::hive_poller_maintenance::{TEMP_WRAPUP_SOURCE, run_temp_wrapup_nudge_tick};
+
+        let scratch = crate::routes_backup::ScratchDir::new(
+            &std::env::temp_dir(), "md-interrupted-wrapup",
+        ).unwrap();
+        let root = &scratch.0;
+        let state = AppState::test_in(root);
+        state.config.lock().update(json!({"harnessHome": root})).unwrap();
+        state.sync_hive_home();
+        let agent = "worker-wrapup";
+        let pty_id = format!("pty-{agent}");
+        let now = md_core::time::now_ms();
+        let started_at = now - 25 * 60 * 1_000;
+        let db_path = root.join("opencode.db");
+        let db = rusqlite::Connection::open(&db_path).unwrap();
+        db.execute_batch(
+            "CREATE TABLE session_v2 (
+                id TEXT PRIMARY KEY, time_busy INTEGER, time_idle INTEGER, idle_outcome TEXT
+             );",
+        ).unwrap();
+        db.execute(
+            "INSERT INTO session_v2 VALUES ('ses_wrapup', ?1, ?2, 'interrupted')",
+            rusqlite::params![started_at, now - 1_000],
+        ).unwrap();
+        let cwd = root.to_string_lossy().into_owned();
+        assert!(state.pty.spawn(SpawnOptions {
+            id: pty_id.clone(),
+            cwd: cwd.clone(),
+            command: "/bin/sleep".into(),
+            args: vec!["30".into()],
+            cols: None,
+            rows: None,
+            env: HashMap::new(),
+            provider: Some("opencode".into()),
+            resume: None,
+            shell_script: None,
+            hive: None,
+        }).ok);
+        state.delivery.native.services.lock().insert(pty_id.clone(), Service {
+            process: Command::new("/bin/sleep").arg("30").spawn().unwrap(),
+            generation: state.pty.active_generation(&pty_id).unwrap(),
+            inbox: SessionInbox::new(
+                "http://127.0.0.1:1", "fixture".into(), "ses_wrapup".into(), None,
+            ).unwrap(),
+            db_path: Some(db_path),
+            attached_at: started_at,
+            context_limits: HashMap::new(),
+            configured_model: None,
+        });
+        state.workers.lock().push(crate::state::WorkerRecord {
+            worker_id: agent.into(), req_id: "test".into(), pty_id: pty_id.clone(),
+            name: "Wrap-up test".into(), job: "Verify cancellation".into(), cwd,
+            base_branch: "main".into(), provider: "opencode".into(), model: None,
+            command: "/bin/sleep".into(), started_at, token_cap: None, has_slack: false,
+            releasing: false, worktree: None, effort: None, requested_by: "god".into(),
+            clone_of: None, template_applied: false, peak_tokens: 0,
+        });
+        state.control.lock().pause(agent, true);
+        run_temp_wrapup_nudge_tick(&state);
+        let active_rows = || state.db.lock().list_outbound(Some(agent), false).unwrap();
+        assert!(active_rows().is_empty(), "an interrupted temp must not get a new nudge");
+
+        state.delivery.enqueue_and_notify(&state, md_db::EnqueueRequest {
+            agent_id: agent.into(),
+            kind: md_db::QueueItemKind::InboxWake,
+            priority: Some(2),
+            text: "Previously queued wrap-up".into(),
+            source: TEMP_WRAPUP_SOURCE.into(),
+            provider_hint: Some("opencode".into()),
+            precondition: None,
+            dedupe_key: None,
+            meta_json: None,
+            now_ms: now as i64,
+        }).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !active_rows().is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.unwrap();
+
+        db.execute(
+            "UPDATE session_v2 SET time_busy = ?1, time_idle = ?2",
+            rusqlite::params![now - 500, now - 750],
+        ).unwrap();
+        assert!(!idle_after_interrupt(&state, agent), "a newer turn supersedes the interrupt");
+        db.execute(
+            "UPDATE session_v2 SET time_idle = ?1, idle_outcome = 'completed'", [now],
+        ).unwrap();
+        run_temp_wrapup_nudge_tick(&state);
+        let rows = active_rows();
+        assert_eq!(rows.len(), 1, "normal completed turns still allow one wrap-up");
+        assert_eq!(rows[0].source, TEMP_WRAPUP_SOURCE);
+
+        state.delivery.native.remove(&pty_id);
+        state.pty.kill(&pty_id).unwrap();
+    }
 
     #[tokio::test]
     async fn native_inbox_reuses_message_identity_and_checks_provider_receipts() {

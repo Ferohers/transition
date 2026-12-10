@@ -28,6 +28,38 @@ use axum::http::Request;
 use tower::ServiceExt;
 
 #[tokio::test]
+async fn startup_waits_for_workspace_maintenance() {
+    let dir = std::env::temp_dir().join(format!("md-maintenance-startup-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let state = test_state(&dir);
+    let app = md_server::build_router(state.clone());
+    let guard = state.maintenance.write().await;
+    let startup = app.clone().oneshot(
+        Request::get("/api/v1/startup").body(Body::empty()).unwrap(),
+    );
+    tokio::pin!(startup);
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(50), startup.as_mut())
+            .await
+            .is_err(),
+        "startup should wait while maintenance holds the workspace",
+    );
+
+    let status = app.oneshot(
+        Request::get("/api/v1/backups/status").body(Body::empty()).unwrap(),
+    ).await.unwrap();
+    assert_eq!(status.status(), StatusCode::SERVICE_UNAVAILABLE);
+    drop(guard);
+
+    let response = startup.await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    let snapshot: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(snapshot["config"].is_object() && snapshot["info"].is_object());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
 async fn github_save_keeps_rejected_tokens_out_of_the_broker() {
     let dir = std::env::temp_dir().join(format!("md-github-save-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();

@@ -774,6 +774,17 @@ pub fn contains_commit_sync(repo: &Path, base: &str, commit: &str) -> bool {
         && run_git_sync_in(repo, &["merge-base", "--is-ancestor", commit, base]).is_ok()
 }
 
+pub fn changed_files_in_commit_sync(repo: &Path, commit: &str) -> Vec<String> {
+    if !matches!(commit.len(), 40 | 64) || !commit.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Vec::new();
+    }
+    run_git_sync_in(repo, &[
+        "diff-tree", "--root", "--no-commit-id", "--name-only", "--diff-filter=AMR",
+        "-r", "-z", commit, "--",
+    ]).map(|output| output.split('\0').filter(|path| !path.is_empty()).take(32).map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
 /// Counts commits on `HEAD` ahead of `base_branch` in `cwd`.
 pub fn commits_ahead_sync(cwd: &Path, base_branch: &str) -> Option<usize> {
     if !is_safe_rev(base_branch) {

@@ -428,7 +428,21 @@ impl HiveManager {
                 {
                     continue;
                 }
+                let mut completion_indent = None;
                 for (idx, line) in raw.lines().enumerate() {
+                    if name == "tasks.json" {
+                        let text = line.trim_start();
+                        let indent = line.len() - text.len();
+                        if let Some(start) = completion_indent {
+                            if indent <= start { completion_indent = None; }
+                            if indent >= start { continue; }
+                        }
+                        if text == "\"completionMemory\": {" {
+                            // Memory search shows this projection. Keep task hit line numbers intact.
+                            completion_indent = Some(indent);
+                            continue;
+                        }
+                    }
                     if line.to_lowercase().contains(&q) {
                         hits.push(HiveSearchHit {
                             file: name.to_string(),

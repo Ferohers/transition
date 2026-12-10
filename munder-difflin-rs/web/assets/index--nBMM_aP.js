@@ -12348,14 +12348,29 @@ function acquireTerminal(ptyId, theme2, fontSize = 14) {
     if (!livePainted) void window.cth.sleepScreen?.(ptyId).then((screen) => {
       if (screen && !livePainted && entry.stopStream) term.write(screen);
     }).catch(() => {});
-    const offData = window.cth.onPtyData(ptyId, (rawChunk) => {
+    const offData = window.cth.onPtyData(ptyId, (rawChunk, viewport) => {
       livePainted = true;
       entry.exited = false;
       const chunk = normalizePtyChunk(rawChunk);
       if (!chunk) return;
-      if (entry.held && !entry.sizing) void sizeToProcessGrid(entry);
-      if (entry.held) entry.held.push(chunk);
-      else term.write(chunk);
+      if (viewport && Number.isInteger(viewport.cols) && viewport.cols > 0 &&
+          Number.isInteger(viewport.rows) && viewport.rows > 0) {
+        entry.replayViewport = viewport;
+        entry.ptyGrid = viewport;
+        term.resize(viewport.cols, viewport.rows);
+        term.write(chunk, () => {
+          if (entry.replayViewport !== viewport) return;
+          entry.replayViewport = null;
+          if (!entry.host.isConnected) return;
+          entry.fit.fit();
+          resizeCoalescers.get(entry.ptyId)?.cancel();
+          resizeTerminalPty(entry, entry.term.cols, entry.term.rows, true);
+        });
+      } else {
+        if (entry.held && !entry.sizing) void sizeToProcessGrid(entry);
+        if (entry.held) entry.held.push(chunk);
+        else term.write(chunk);
+      }
       entry.onData?.(chunk);
     }, entry.streamCursor);
     const offExit = window.cth.onPtyExit(ptyId, ({ exitCode, signal }) => {
@@ -12954,7 +12969,7 @@ function attachTerminal(entry, container) {
   }
   leaseWebglRenderer(entry);
   if (!window.cth.isWeb || !document.hidden) entry.startStream();
-  requestInitialPtyRedraw(entry.recovery, () => window.cth.redrawPty(entry.ptyId));
+  if (!window.cth.isWeb) requestInitialPtyRedraw(entry.recovery, () => window.cth.redrawPty(entry.ptyId));
   if (entry.needsRendererRepaint) {
     scheduleWebglRecovery(entry.recovery, requestAnimationFrame, () => repaintTerminalAfterRendererLoss(entry));
   }
@@ -12978,9 +12993,31 @@ function repaintTerminalAfterRendererLoss(entry) {
     entry.needsRendererRepaint = true;
   }
 }
+function resizeTerminalPty(entry, cols, rows, repaint = false) {
+  if (entry.replayViewport) return;
+  const previous = entry.ptyGrid;
+  const grid = { cols, rows };
+  if (previous && (previous.cols !== cols || previous.rows !== rows) &&
+      entry.term.buffer.active.type === "alternate") {
+    // OpenCode repaints the full screen at the new size. Discard the old visible
+    // cells so its cursor deltas cannot leave fragments from the old layout.
+    entry.term.write("\x1B[2J\x1B[H");
+  }
+  entry.ptyGrid = grid;
+  const resize = window.cth.resizePty(entry.ptyId, cols, rows);
+  if (window.cth.isWeb) {
+    void Promise.resolve(resize).then((result) => {
+      if (result?.ok === false || entry.ptyGrid !== grid || !entry.host.isConnected) return;
+      if (repaint && entry.recovery.initialRedrawRequested) {
+        return window.cth.redrawPty(entry.ptyId);
+      }
+      requestInitialPtyRedraw(entry.recovery, () => window.cth.redrawPty(entry.ptyId));
+    }).catch(() => {});
+  }
+}
 function reflowTerminal(ptyId) {
   const entry = pool.get(ptyId);
-  if (!entry || !entry.opened) return;
+  if (!entry || !entry.opened || entry.replayViewport) return;
   const host = entry.host;
   if (!host.isConnected || !host.clientWidth || !host.clientHeight) return;
   try {
@@ -12990,7 +13027,7 @@ function reflowTerminal(ptyId) {
     const before = { cols: entry.term.cols, rows: entry.term.rows };
     entry.fit.fit();
     if (entry.term.cols !== before.cols || entry.term.rows !== before.rows) {
-      window.cth.resizePty(ptyId, entry.term.cols, entry.term.rows);
+      resizeTerminalPty(entry, entry.term.cols, entry.term.rows);
     }
     entry.term.refresh(0, Math.max(0, entry.term.rows - 1));
   } catch {
@@ -15495,7 +15532,8 @@ function resizeCoalescerFor(ptyId) {
   let c = resizeCoalescers.get(ptyId);
   if (!c) {
     c = createPtyResizeCoalescer((g) => {
-      window.cth.resizePty(ptyId, g.cols, g.rows);
+      const entry = pool.get(ptyId);
+      if (entry) resizeTerminalPty(entry, g.cols, g.rows);
     });
     resizeCoalescers.set(ptyId, c);
   }
@@ -15597,14 +15635,14 @@ function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen
     }
     let initialFitDone = false;
     const tryFit = (place = false) => {
-      if (!container.clientWidth || !container.clientHeight) return;
+      if (!container.clientWidth || !container.clientHeight || entry.replayViewport) return;
       try {
         const before = { cols: entry.term.cols, rows: entry.term.rows };
         entry.fit.fit();
         const resizes = resizeCoalescerFor(ptyId);
         if (!initialFitDone) {
           resizes.cancel();
-          window.cth.resizePty(ptyId, entry.term.cols, entry.term.rows);
+          resizeTerminalPty(entry, entry.term.cols, entry.term.rows);
         } else if (entry.term.cols !== before.cols || entry.term.rows !== before.rows) {
           resizes.request(before, { cols: entry.term.cols, rows: entry.term.rows });
         }
@@ -15677,11 +15715,11 @@ function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen
     const entry = acquireTerminal(ptyId, termThemeRef.current, fontSize);
     entry.term.options.fontSize = fontSize;
     const host = hostRef.current;
-    if (!host || !host.clientWidth || !host.clientHeight) return;
+    if (!host || !host.clientWidth || !host.clientHeight || entry.replayViewport) return;
     try {
       entry.fit.fit();
       resizeCoalescers.get(ptyId)?.cancel();
-      window.cth.resizePty(ptyId, entry.term.cols, entry.term.rows);
+      resizeTerminalPty(entry, entry.term.cols, entry.term.rows);
     } catch {
     }
   }, [fontSize, ptyId]);
@@ -20194,6 +20232,7 @@ function parseTasks(raw2) {
     // Set only when the card carries one, for the same reason as the stamps:
     // an explicit `undefined` riding a spread would erase the god's own text.
     ...typeof t2.result === "string" && t2.result.trim() ? { result: t2.result } : {},
+    ...t2.completionMemory && typeof t2.completionMemory === "object" ? { completionMemory: t2.completionMemory } : {},
     humanQA: Array.isArray(t2.humanQA) ? t2.humanQA.filter((e) => !!e && typeof e === "object" && typeof e.q === "string").map((e) => ({
       q: e.q,
       a: typeof e.a === "string" ? e.a : void 0,
@@ -52472,7 +52511,7 @@ function SentStatus({ sent: sent2 }) {
     "✓✓ ",
     t2("pro.room.delivered")
   ] });
-  if (sent2.status === "sent") return /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { color: "var(--cth-ink-500)" }, children: [
+  if (deliveryReceiptState("queued", sent2.status, false) === "sent") return /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { color: "var(--cth-ink-500)" }, children: [
     "✓ ",
     t2("pro.room.sendStatus.sent")
   ] });
@@ -69605,7 +69644,8 @@ function ticketResult(task, roster, memories = []) {
     ref: task.id,
     title: task.title || task.id,
     subtitle: task.id,
-    excerpt: plain(task.result || task.description || ""),
+    excerpt: plain(task.completionMemory?.summary || task.result || task.description || ""),
+    deliverables: task.completionMemory?.deliverables,
     status: task.status
   }, [...owner ? [agentLink(owner)] : [], ...memories]);
 }
@@ -69632,9 +69672,10 @@ function memoryResult(hit, join, roster) {
     type: "memory",
     id: `hit:${key}`,
     ref: key,
-    title: noteTitle(hit.excerpt),
+    title: hit.completion?.title || noteTitle(hit.excerpt),
     subtitle: hit.source,
-    excerpt: hit.excerpt
+    excerpt: hit.completion?.summary || hit.excerpt,
+    deliverables: hit.completion?.deliverables
   }, [...tickets, ...people]);
 }
 function topicResult(topic, roster, tasks = []) {
@@ -70835,6 +70876,13 @@ function ResultsPane({
     ] })
   ] });
 }
+function CompletionFileLinks({ paths }) {
+  const home = window.cth.harnessHomeSync?.();
+  if (!home || !paths?.length) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: paths.map((path) =>
+    /* @__PURE__ */ jsxRuntimeExports.jsx(FileChip, { path: home + "/" + path }, path)
+  ) });
+}
 function ResultCard({ result, on, dense, lead, onOpen, onOpenLink }) {
   const { t: t2 } = useTranslation();
   const cut2 = clampLines(result.excerpt, dense ? { maxLines: 6, maxChars: 420 } : { maxLines: 3, maxChars: 200 });
@@ -70866,6 +70914,7 @@ function ResultCard({ result, on, dense, lead, onOpen, onOpenLink }) {
       cut2.text,
       cut2.clipped ? "…" : ""
     ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(CompletionFileLinks, { paths: result.deliverables }),
     cut2.hiddenLines > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11.5, color: "var(--cth-ink-500)" }, children: cut2.hiddenLines === 1 ? t2("pro.memory.moreLinesOne") : t2("pro.memory.moreLines", { count: cut2.hiddenLines }) }),
     result.links.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)", lineHeight: 1.45 }, children: t2("pro.memory.noConnections") }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: subHead, children: t2("pro.memory.connected", { count: result.links.length }) }),
@@ -70916,6 +70965,7 @@ function HitCard({ hit, join, godName, technical, on, onPick, onOpenAgent }) {
       technical && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: hit.source, style: { minWidth: 0, fontSize: 11, color: "var(--cth-ink-500)", fontFamily: "var(--cth-font-mono)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: hit.source })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { margin: 0, fontSize: 12.5, lineHeight: 1.5, color: "var(--cth-ink-900)", overflowWrap: "anywhere" }, children: hit.excerpt }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(CompletionFileLinks, { paths: hit.completion?.deliverables }),
     join.empty ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)", lineHeight: 1.45 }, children: t2("pro.memory.noJoin") }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: subHead, children: t2("pro.memory.tickets") }),
       join.tasks.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: t2("pro.memory.noTicketYet") }) : join.tasks.slice(0, JOIN_CAP).map((link) => /* @__PURE__ */ jsxRuntimeExports.jsx(TicketRow, { link }, link.task.id)),

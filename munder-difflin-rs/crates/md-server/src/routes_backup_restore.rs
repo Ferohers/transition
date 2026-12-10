@@ -763,10 +763,10 @@ fn backup_restore_inner(
     }
 
     let epoch = state.reset_epoch.fetch_add(1, Ordering::SeqCst) + 1;
+    drop(guard);
     if let Ok(val) = serde_json::to_value(&restored_cfg) {
         state.emit("config:changed", val);
     }
-    drop(guard);
     state.emit(
         "app:reset",
         serde_json::json!({ "epoch": epoch, "restored": true }),

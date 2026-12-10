@@ -418,7 +418,13 @@ async fn workspace_maintenance_guard(
     ) {
         return next.run(request).await;
     }
-    let Ok(_guard) = state.maintenance.try_read() else {
+    // A new browser needs a coherent startup snapshot. Other requests may
+    // fail fast and retry without crossing the maintenance boundary.
+    let _guard = if path == "/api/v1/startup" && request.method() == axum::http::Method::GET {
+        state.maintenance.read().await
+    } else if let Ok(guard) = state.maintenance.try_read() {
+        guard
+    } else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(serde_json::json!({

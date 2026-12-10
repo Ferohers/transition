@@ -524,6 +524,21 @@ async fn run_agent_actor(
             continue;
         };
 
+        if candidate.source == crate::hive_poller_maintenance::TEMP_WRAPUP_SOURCE
+            && crate::opencode_delivery::idle_after_interrupt(&state, &agent_id)
+        {
+            let cancelled = state.db.lock().cancel_outbound(&candidate.id).unwrap_or(false);
+            if cancelled {
+                state.emit(
+                    "queue:changed",
+                    serde_json::json!({ "agentId": agent_id, "cancelledId": candidate.id }),
+                );
+            } else {
+                sleep_or_wake(&wake, Duration::from_millis(1_500)).await;
+            }
+            continue;
+        }
+
         if candidate.precondition.as_deref() == Some("inbox-nonempty") {
             state.sync_hive_home();
             let inbox = state.hive.lock().inbox(&agent_id);

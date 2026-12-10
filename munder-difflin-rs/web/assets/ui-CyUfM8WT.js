@@ -1,6 +1,7 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./lookArt-BobBg7Xf.js","./index-ChdtDDPz.js","./portraitArt-B3eZ2mvW.js"])))=>i.map(i=>d[i]);
 import { q as shimExports, n as reactExports, g as getDefaultExportFromCjs, W as We, _ as __vitePreload, l as jsxRuntimeExports, t as useTranslation, i as i18nInstance, o as resolveGodName$1 } from "./index-ChdtDDPz.js";
 import { defaultProvider } from "../src/provider-capabilities.js";
+import { agentMissingPty, isSleepingAgent } from "../src/office-agent-policy.js";
 import {
   isAgentProvider,
   normalizeAgentProvider,
@@ -3578,16 +3579,20 @@ function loadPersistedAgents() {
   try {
     const parsed = persistedSlice(LS_AGENTS, fileRoster?.agents);
     if (!parsed.length) return [];
-    return parsed.map((a) => ({
-      ...a,
-      progress: 0,
-      status: "idle",
-      // One that has not run here has nothing to reconnect to.
-      action: a.neverStarted ? NEVER_STARTED_ACTION : "reconnecting…",
-      currentStation: "desk",
-      carrying: void 0,
-      recentTextTs: Date.now()
-    }));
+    return parsed.map((a) => {
+      const sleeping = isSleepingAgent(a);
+      return {
+        ...a,
+        progress: 0,
+        sleeping,
+        status: sleeping ? "sleeping" : "idle",
+        // A sleeping agent has no live terminal to reconnect to.
+        action: sleeping ? "Sleeping" : a.neverStarted ? NEVER_STARTED_ACTION : "reconnecting…",
+        currentStation: "desk",
+        carrying: void 0,
+        recentTextTs: Date.now()
+      };
+    });
   } catch {
     return [];
   }
@@ -4290,8 +4295,10 @@ const useStore = create((set2, get) => ({
     if (OFFICE_WINDOW.inOffice) return s;
     const live = new Set(livePtyIds);
     const endedBy = new Map((ended ?? []).map((e) => [e.agentId, e]));
-    const endedHere = (a) => !!a.ptyId && !live.has(a.ptyId) && !a.isGod && !a.isAssistant && endedBy.has(a.id);
-    const agents = s.agents.filter((a) => a.isGod || a.isAssistant || !a.ptyId || live.has(a.ptyId) || endedHere(a)).map((a) => {
+    const missingPty = (a) => agentMissingPty(a, live);
+    const endedHere = (a) => missingPty(a) && endedBy.has(a.id);
+    const needsRestore = (a) => missingPty(a) && !endedBy.has(a.id);
+    const agents = s.agents.filter((a) => !needsRestore(a)).map((a) => {
       const e = endedHere(a) ? endedBy.get(a.id) : void 0;
       if (e) {
         if (a.exit) return a;
@@ -4301,9 +4308,7 @@ const useStore = create((set2, get) => ({
       return a.action === "reconnecting…" ? { ...a, action: "idle" } : a;
     });
     if (agents.length === s.agents.length) return agents.some((a, i) => a !== s.agents[i]) ? { agents } : s;
-    const dead = s.agents.filter(
-      (a) => a.ptyId && !live.has(a.ptyId) && !a.isGod && !a.isAssistant && !endedHere(a)
-    );
+    const dead = s.agents.filter(needsRestore);
     const restorableAgents = [
       ...s.restorableAgents.filter((r) => !dead.some((d) => d.id === r.id)),
       ...dead

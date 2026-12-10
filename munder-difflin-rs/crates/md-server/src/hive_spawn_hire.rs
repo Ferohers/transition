@@ -997,7 +997,7 @@ pub fn process_spawn_requests(state: &AppState) {
                 })
                 .unwrap_or_default();
             let memory_ctx_line = format!(
-                "[CONTEXT] Before you start, read `{hr_str}/memory-index.md` and read the `memory.md` of any sibling whose role touches your task (read-only; write only your own).\n"
+                "[CONTEXT] Before starting, read `{hr_str}/memory-index.md` and relevant sibling notes. At each meaningful milestone, save the task ID, verified findings, evidence paths and next step in your own `{hr_str}/agents/{worker_id}/memory.md`. Save before pausing or starting a long follow-up. Include deliverable paths in your done report.\n"
             );
             let mut role_context = String::new();
             if let Some(config) = resolved_template.as_ref().and_then(|file| file.get("configs")) {

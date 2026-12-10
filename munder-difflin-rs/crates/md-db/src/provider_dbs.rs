@@ -51,6 +51,22 @@ pub fn opencode_turn_activity(path: &Path, session: &str) -> Option<(u64, u64, u
     Some((busy, idle, progress))
 }
 
+/// An interrupted turn stays interrupted until the provider starts another turn.
+pub fn opencode_idle_after_interrupt(path: &Path, session: &str) -> bool {
+    open_readonly(path)
+        .ok()
+        .and_then(|conn| {
+            conn.query_row(
+                "SELECT coalesce(idle_outcome = 'interrupted' AND time_idle > 0
+                         AND time_idle >= coalesce(time_busy, 0), 0)
+                   FROM session_v2 WHERE id = ?1",
+                [session],
+                |row| row.get(0),
+            ).ok()
+        })
+        .unwrap_or(false)
+}
+
 pub fn opencode_session_has_open_turn(path: &Path, session: &str) -> bool {
     opencode_session_has_open_turn_since(path, session, 0)
 }
@@ -501,6 +517,7 @@ mod tests {
                 ('qa', 'new', 'tool', 125, 150), ('qa', 'queued', 'text', 160, 170);"
         ).unwrap();
         assert!(opencode_session_has_open_turn_since(&temp, "qa", 90));
+        assert!(!opencode_idle_after_interrupt(&temp, "qa"));
         assert!(!opencode_session_has_open_turn_since(&temp, "qa", 110));
         assert_eq!(opencode_turn_activity(&temp, "qa"), Some((100, 50, 150)));
         conn.execute("UPDATE session_v2 SET time_idle = 175 WHERE id = 'qa'", []).unwrap();

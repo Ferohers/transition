@@ -16,6 +16,7 @@ use md_pty::{
     submitter::{PtySubmitRequest, TerminalProbeReply},
 };
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use tokio::sync::broadcast;
 
 #[derive(Debug, Deserialize)]
@@ -653,10 +654,19 @@ async fn sync_pty_socket(
         .filter(|_| same_stream)
         .and_then(|previous| pty_replay_offset(tail, snapshot.offset, previous));
     let reset = cursor.stream_id.is_some() && !cursor.exit_sent && start.is_none();
-    let replay = &tail[start.unwrap_or(0)..];
+    let viewport = snapshot.viewport.as_ref().filter(|_| start.is_none());
+    let replay = viewport.map_or(&tail[start.unwrap_or(0)..], |frame| frame.data.as_str());
+    // A new viewport may start after the TUI enabled mouse tracking. Keep
+    // synthetic mode bytes out of cursor-based replay and its byte offsets.
+    let data = if start.is_none() && !snapshot.mouse_replay_prefix.is_empty() {
+        Cow::Owned(snapshot.mouse_replay_prefix + replay)
+    } else {
+        Cow::Borrowed(replay)
+    };
     let msg = serde_json::json!({
-        "kind": "data", "id": id, "data": replay, "reset": reset,
+        "kind": "data", "id": id, "data": data, "reset": reset,
         "streamId": snapshot.stream_id, "offset": snapshot.offset,
+        "viewport": viewport.map(|frame| serde_json::json!({"cols": frame.cols, "rows": frame.rows})),
     });
     socket.send(Message::Text(msg.to_string().into())).await?;
     cursor.stream_id = Some(snapshot.stream_id);

@@ -442,7 +442,7 @@ impl HiveManager {
             .unwrap_or_else(|| serde_json::json!({ "tasks": [] }))
     }
 
-    pub fn add_task(&mut self, task: Value) -> Result<bool, CoreError> {
+    pub fn add_task(&mut self, mut task: Value) -> Result<bool, CoreError> {
         let root = self.ensure_hive()?;
         let path = root.join("tasks.json");
         let mut ledger = self.read_tasks_for_write(&path)?;
@@ -453,6 +453,9 @@ impl HiveManager {
                 .any(|existing| existing.get("id").and_then(|v| v.as_str()) == Some(id))
         {
             return Ok(false);
+        }
+        if let Some(home) = &self.home {
+            crate::memory::record_completion_memory(home, &mut task);
         }
         list.push(task);
         atomic_write_json(&path, &ledger)?;
@@ -475,14 +478,18 @@ impl HiveManager {
             .iter_mut()
             .find(|c| c.get("id").and_then(|v| v.as_str()) == Some(id))
             .filter(|card| expected.is_none_or(|old| *card == old))
-            .and_then(|v| v.as_object_mut())
         else {
             return Ok(false);
         };
-        for (k, v) in patch {
-            if k != "id" {
-                card.insert(k.clone(), v.clone());
+        if let Some(fields) = card.as_object_mut() {
+            for (k, v) in patch {
+                if k != "id" && k != "completionMemory" {
+                    fields.insert(k.clone(), v.clone());
+                }
             }
+        }
+        if let Some(home) = &self.home {
+            crate::memory::record_completion_memory(home, card);
         }
         atomic_write_json(&path, &ledger)?;
         self.damage.mark_wrote(&path);
@@ -618,6 +625,9 @@ impl HiveManager {
         if now_open_qa == 0 && card["status"] == "blocked" {
             let status = if crate::dag::resolved_question_card(&list[card_index]) { "done" } else { "todo" };
             list[card_index]["status"] = Value::String(status.into());
+        }
+        if let Some(home) = &self.home {
+            crate::memory::record_completion_memory(home, &mut list[card_index]);
         }
         atomic_write_json(&path, &ledger).map_err(|e| AnswerQaError::Storage(e.to_string()))?;
         self.damage.mark_wrote(&path);

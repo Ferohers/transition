@@ -93,6 +93,33 @@ pub(crate) fn verify_artifacts(
     missing
 }
 
+pub(crate) fn verify_worktree_artifacts(
+    home: Option<&FsPath>,
+    worktree: &FsPath,
+    repo: &FsPath,
+    artifacts: &[String],
+) -> Vec<String> {
+    let worktree_root = worktree.canonicalize().ok();
+    artifacts.iter().filter(|raw| {
+        let path = FsPath::new(raw);
+        let project_path = if path.is_absolute() {
+            path.to_path_buf()
+        } else if path.starts_with("hive") {
+            home.map_or_else(|| path.to_path_buf(), |root| root.join(path))
+        } else {
+            repo.join(path)
+        };
+        if let Ok(relative) = project_path.strip_prefix(repo) {
+            return !worktree.join(relative).canonicalize().is_ok_and(|candidate| {
+                worktree_root.as_ref().is_some_and(|root| candidate.starts_with(root))
+                    && std::fs::metadata(candidate).is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0)
+            });
+        }
+        let cwd = worktree.to_string_lossy();
+        !verify_artifacts(home, Some(cwd.as_ref()), std::slice::from_ref(*raw)).is_empty()
+    }).cloned().collect()
+}
+
 pub(crate) fn invalid_task_artifacts(home: Option<&FsPath>, task: &Value) -> Vec<String> {
     let declared = md_hive::dag::extract_string_list(task, &["expectedArtifacts", "artifacts"]);
     let cwd = task["cwd"].as_str();
@@ -864,6 +891,7 @@ pub(crate) fn reconcile_handoffs(state: &AppState, completed: Option<&str>) -> R
     let ledger = state.hive.lock().tasks();
     let Some(tasks) = ledger["tasks"].as_array() else { return Ok(Vec::new()); };
     let mut dispatched = Vec::new();
+    let mut integration_changed = false;
     for task in tasks {
         if task["status"] == "done" && let (Some(receipt), Some(id), Some(author)) =
             (task["pendingReport"].as_str(), task["id"].as_str(), task["completedBy"].as_str()) {
@@ -879,8 +907,13 @@ pub(crate) fn reconcile_handoffs(state: &AppState, completed: Option<&str>) -> R
             if let (Some(id), Some(repo), Some(base), Some(commit)) = (
                 task["id"].as_str(), proof["repo"].as_str(), proof["base"].as_str(), proof["commit"].as_str()
             ) && md_git::contains_commit_sync(FsPath::new(repo), base, commit) {
-                state.hive.lock().patch_task_if_current(id, Some(task),
-                    &Map::from_iter([("integrationPending".into(), false.into())]))?;
+                let mut integrated = task.clone();
+                integrated["integrationPending"] = false.into();
+                let home = state.harness_home();
+                if invalid_task_artifacts(home.as_deref(), &integrated).is_empty() {
+                    integration_changed |= state.hive.lock().patch_task_if_current(id, Some(task),
+                        &Map::from_iter([("integrationPending".into(), false.into())]))?;
+                }
             }
         }
         if task["status"] == "doing" && task["pendingHandoff"].is_string() {
@@ -911,7 +944,7 @@ pub(crate) fn reconcile_handoffs(state: &AppState, completed: Option<&str>) -> R
         deliver_handoff(state, &claimed)?;
         dispatched.push(id.to_string());
     }
-    if !dispatched.is_empty() { crate::routes_hive::emit_tasks_changed(state); }
+    if integration_changed || !dispatched.is_empty() { crate::routes_hive::emit_tasks_changed(state); }
     Ok(dispatched)
 }
 
@@ -1377,6 +1410,49 @@ mod tests {
         assert_eq!(state.hive.lock().inbox("reviewer").len(), 1);
         assert!(root.join("spawn-requests/.done/claims.json").is_file());
         state.pty.kill_all();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn worktree_completion_checks_local_outputs_and_waits_for_final_files() {
+        let (dir, home, state) = crate::routes_hive::tests::hive_test_state("worktree-completion");
+        let repo = home.join("hive/projects/research");
+        let worktree = home.join("worktrees/research-worker");
+        let output = "research/report.md";
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::create_dir_all(worktree.join("research")).unwrap();
+        assert!(md_git::init_repo_sync(&repo, Some("Initial project")));
+        let commit = md_git::head_commit_sync(&repo).unwrap();
+        std::fs::write(worktree.join(output), b"Verified research").unwrap();
+        let declared = [
+            repo.join(output).to_string_lossy().into_owned(),
+            "hive/projects/research/research/report.md".to_owned(),
+            output.to_owned(),
+        ];
+        assert!(verify_worktree_artifacts(Some(&home), &worktree, &repo, &declared).is_empty());
+        std::fs::create_dir_all(repo.join("research")).unwrap();
+        std::fs::write(repo.join("research/stale.md"), b"Only present in main").unwrap();
+        let stale = [repo.join("research/stale.md").to_string_lossy().into_owned()];
+        assert_eq!(verify_worktree_artifacts(Some(&home), &worktree, &repo, &stale), stale);
+
+        let id = "HAR-12";
+        state.hive.lock().add_task(json!({
+            "id": id, "status": "done", "cwd": worktree,
+            "summary": "Verified research", "integrationPending": true,
+            "expectedArtifacts": declared,
+            "integration": {"repo": repo, "base": "HEAD", "commit": commit},
+        })).unwrap();
+        reconcile_handoffs(&state, None).unwrap();
+        assert_eq!(state.hive.lock().tasks()["tasks"][0]["integrationPending"], true);
+        std::fs::write(repo.join(output), b"Verified research").unwrap();
+        reconcile_handoffs(&state, None).unwrap();
+        reconcile_handoffs(&state, None).unwrap();
+        assert_eq!(state.hive.lock().tasks()["tasks"][0]["integrationPending"], false);
+        let hits = md_hive::memory::search_memory(&home, id, 10);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].completion.as_ref().unwrap().deliverables, [
+            home.join("hive/projects/research/research/report.md").strip_prefix(&home).unwrap(),
+        ]);
         std::fs::remove_dir_all(dir).ok();
     }
 

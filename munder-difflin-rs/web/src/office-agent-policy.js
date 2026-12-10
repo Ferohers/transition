@@ -18,8 +18,17 @@ export function shouldAutoOpenHive(cfg) {
   );
 }
 
+export function isSleepingAgent(agent) {
+  return agent?.sleeping === true || agent?.status === 'sleeping';
+}
+
+export function agentMissingPty(agent, livePtyIds) {
+  return Boolean(agent.ptyId && !livePtyIds.has(agent.ptyId) &&
+    !agent.isGod && !agent.isAssistant && !isSleepingAgent(agent));
+}
+
 export function rowIsDown(agent) {
-  return agent?.sleeping === true || !agent?.ptyId || !!agent?.exit;
+  return isSleepingAgent(agent) || !agent?.ptyId || !!agent?.exit;
 }
 
 export function isFloorWorking(status) {

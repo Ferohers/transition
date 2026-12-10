@@ -215,11 +215,20 @@ pub enum PtyEvent {
 }
 
 #[derive(Debug, Clone)]
+pub struct PtyViewportReplay {
+    pub cols: u16,
+    pub rows: u16,
+    pub data: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct PtyStreamSnapshot {
     pub generation: u64,
     pub stream_id: String,
     pub offset: u64,
     pub tail: String,
+    pub mouse_replay_prefix: String,
+    pub viewport: Option<PtyViewportReplay>,
     pub exit: Option<PtyEvent>,
 }
 
@@ -235,6 +244,7 @@ struct PtySession {
     last_output_at: u64,
     has_output: bool,
     tail: String,
+    needs_viewport_replay: bool,
     screen: crate::vt_screen::VtScreen,
     stream_id: String,
     offset: u64,
@@ -481,6 +491,7 @@ impl PtyManager {
                     last_output_at: now,
                     has_output: false,
                     tail: String::new(),
+                    needs_viewport_replay: false,
                     screen: crate::vt_screen::VtScreen::new(cols, rows),
                     stream_id: uuid::Uuid::new_v4().simple().to_string(),
                     offset: 0,
@@ -521,7 +532,7 @@ impl PtyManager {
                             sess.has_output = true;
                             sess.last_output_at = now_ms();
                             sess.offset += chunk.len() as u64;
-                            append_tail(&mut sess.tail, &chunk);
+                            sess.needs_viewport_replay |= append_tail(&mut sess.tail, &chunk);
                             sess.screen.feed(&chunk);
                             let _ = tx_reader.send(PtyEvent::Data {
                                 id: id_reader.clone(),
@@ -575,6 +586,8 @@ impl PtyManager {
                         offset: sess.offset,
                         // The exit event already carries this buffer.
                         tail: String::new(),
+                        mouse_replay_prefix: String::new(),
+                        viewport: None,
                         exit: Some(event.clone()),
                     },
                 );
@@ -656,6 +669,7 @@ impl PtyManager {
             .map_err(|e| PtyError::Pty(e.to_string()))?;
         sess.cols = cols;
         sess.rows = rows;
+        sess.needs_viewport_replay |= sess.has_output;
         sess.screen.resize(cols, rows);
         Ok(false)
     }
@@ -791,6 +805,9 @@ impl PtyManager {
                 stream_id: session.stream_id.clone(),
                 offset: session.offset,
                 tail: session.tail.clone(),
+                mouse_replay_prefix: session.screen.mouse_replay_prefix(),
+                viewport: session.needs_viewport_replay.then(|| session.screen.alternate_replay()).flatten()
+                    .map(|(cols, rows, data)| PtyViewportReplay { cols, rows, data }),
                 exit: None,
             })
         } else if include_exit {

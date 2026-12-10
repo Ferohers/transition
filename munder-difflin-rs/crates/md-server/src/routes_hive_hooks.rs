@@ -104,15 +104,20 @@ fn writable_tool_path(root: &std::path::Path, raw: &str) -> bool {
 fn project_write_denied(state: &AppState, agent: &str, payload: &Value) -> bool {
     let tool = payload["tool_name"].as_str().unwrap_or("").to_ascii_lowercase();
     let input = &payload["tool_input"];
-    let paths: Vec<&str> = match tool.as_str() {
+    let paths: Vec<(&str, bool)> = match tool.as_str() {
         "write" | "edit" | "multiedit" | "write_file" | "edit_file" => {
-            [ "filePath", "file_path", "path" ].iter()
-                .find_map(|key| input[*key].as_str()).into_iter().collect()
+            ["filePath", "file_path", "path"].iter()
+                .find_map(|key| input[*key].as_str()).map(|path| (path, true))
+                .into_iter().collect()
         }
         "apply_patch" | "patch" => input["patchText"].as_str().or_else(|| input["patch"].as_str())
             .unwrap_or_default().lines().filter_map(|line| {
-                ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "]
-                    .iter().find_map(|prefix| line.strip_prefix(prefix))
+                [
+                    ("*** Add File: ", true), ("*** Update File: ", true),
+                    ("*** Delete File: ", false), ("*** Move to: ", false),
+                ].iter().find_map(|(prefix, can_checkpoint)| {
+                    line.strip_prefix(*prefix).map(|path| (path, *can_checkpoint))
+                })
             }).collect(),
         _ => return false,
     };
@@ -120,21 +125,29 @@ fn project_write_denied(state: &AppState, agent: &str, payload: &Value) -> bool 
     let hive_home = state.harness_home().and_then(|home| home.canonicalize().ok())
         .map(|home| home.join("hive"));
     let brand_kit = hive_home.as_deref().map(md_hive::workspace::brandkit_dir);
-    let own = hive_home.filter(|_| md_core::repo_fs::is_safe_id(agent))
+    let own = hive_home.as_ref().filter(|_| md_core::repo_fs::is_safe_id(agent))
         .map(|hive| hive.join("agents").join(agent));
+    let own_checkpoint = own.as_ref().map(|dir| dir.join("memory.md"));
     let mut roots: Vec<_> = project.iter().cloned().collect();
     if let Some(own) = own {
         roots.extend(["outbox", "spawn-requests"].into_iter()
             .filter_map(|folder| own.join(folder).canonicalize().ok())
             .filter(|path| path.starts_with(&own)));
     }
-    paths.is_empty() || paths.iter().any(|path| {
+    paths.is_empty() || paths.iter().any(|(path, can_checkpoint)| {
         let raw = std::path::Path::new(path);
         let absolute = if raw.is_absolute() {
             Some(raw.to_path_buf())
         } else {
             project.as_ref().map(|root| root.join(raw))
         };
+        if let Some(target) = absolute.as_ref()
+            && own_checkpoint.as_ref() == Some(target)
+        {
+            return !*can_checkpoint || target.is_dir() || hive_home.as_ref()
+                .and_then(|hive| md_core::repo_fs::safe_resolve(hive.to_str()?, target.to_str()?))
+                .as_ref() != Some(target);
+        }
         if let Some((kit, target)) = brand_kit.as_ref().zip(absolute.as_ref())
             && let Ok(relative) = target.strip_prefix(kit)
         {
@@ -666,6 +679,47 @@ mod tests {
         assert!(!super::writable_tool_path(&project, "dangling"));
         assert!(!super::writable_tool_path(&project, sibling.to_str().unwrap()));
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn isolated_worker_can_write_its_own_searchable_checkpoint() {
+        let (dir, home, state) = crate::routes_hive::tests::hive_test_state("worker-checkpoint-write");
+        let home = home.canonicalize().unwrap();
+        let agent = "worker-canary";
+        let project = home.join("worktrees/worker-canary");
+        std::fs::create_dir_all(&project).unwrap();
+        state.hooks.issue_agent_token(agent, Some(project));
+        let own = home.join("hive/agents").join(agent);
+        std::fs::create_dir_all(&own).unwrap();
+        let checkpoint = own.join("memory.md");
+
+        let denied = |caller, tool, input| project_write_denied(
+            &state, caller, &serde_json::json!({"tool_name":tool,"tool_input":input}),
+        );
+        assert!(!denied(agent, "write", serde_json::json!({"path":checkpoint})));
+        assert!(!denied(agent, "apply_patch", serde_json::json!({"patchText":
+            format!("*** Update File: {}\n", checkpoint.display())})));
+        assert!(denied(agent, "apply_patch", serde_json::json!({"patchText":
+            format!("*** Delete File: {}\n", checkpoint.display())})));
+        assert!(denied("another-worker", "edit", serde_json::json!({"path":checkpoint})));
+        assert!(denied(agent, "write", serde_json::json!({"path":own.join("identity.md")})));
+
+        #[cfg(unix)]
+        {
+            let foreign = home.join("hive/tasks.json");
+            std::fs::write(&foreign, "{}").unwrap();
+            std::os::unix::fs::symlink(&foreign, &checkpoint).unwrap();
+            assert!(denied(agent, "write", serde_json::json!({"path":checkpoint})));
+            std::fs::remove_file(&checkpoint).unwrap();
+        }
+        state.hive.lock().add_task(serde_json::json!({
+            "id":"HAR-14", "status":"doing", "assignee":agent, "tempOwner":agent,
+        })).unwrap();
+        md_hive::memory::write_agent_memory(&home, agent, "# Canary\n## Milestone\nSaved sources.\n").unwrap();
+        let hits = md_hive::memory::search_memory(&home, "HAR-14", 10);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].snippet, "HAR-14 · ## Milestone");
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

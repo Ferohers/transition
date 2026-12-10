@@ -738,6 +738,8 @@ pub(crate) fn run_idle_sleep_tick(state: &AppState) {
     }
 }
 
+pub(crate) const TEMP_WRAPUP_SOURCE: &str = "temp-wrapup-nudge";
+
 /// Soft wrap-up nudge for long-running temps (default 15 min, configurable via
 /// `config.tempWrapupMinutes`, `0` disables). Fires at most once per `(worker_id, started_at)`.
 pub(crate) fn run_temp_wrapup_nudge_tick(state: &AppState) {
@@ -768,6 +770,7 @@ pub(crate) fn run_temp_wrapup_nudge_tick(state: &AppState) {
     for worker in candidates {
         if state.pty.info(&worker.pty_id).is_none()
             || crate::worker_lifecycle::worker_activity(state, &worker, tasks, now).0 != "idle"
+            || crate::opencode_delivery::idle_after_interrupt(state, &worker.worker_id)
         {
             continue;
         }
@@ -790,7 +793,7 @@ pub(crate) fn run_temp_wrapup_nudge_tick(state: &AppState) {
                 kind: md_db::QueueItemKind::InboxWake,
                 priority: Some(2),
                 text,
-                source: "temp-wrapup-nudge".to_string(),
+                source: TEMP_WRAPUP_SOURCE.to_string(),
                 provider_hint: Some(provider),
                 precondition: None,
                 dedupe_key: Some(format!("wrapup:{worker_id}:{started_at}")),

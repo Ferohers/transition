@@ -55,7 +55,7 @@ export function createWsClient({
     return () => listeners.get(channel)?.delete(fn);
   }
 
-  function emitLocal(channel, payload) {
+  function emitLocal(channel, payload, details) {
     const targets = [channel];
     const norm = normalizeEventChannel(channel);
     if (norm !== channel) targets.push(norm);
@@ -64,7 +64,7 @@ export function createWsClient({
       if (!set) continue;
       for (const fn of set) {
         try {
-          fn(payload);
+          fn(payload, details);
         } catch (err) {
           onListenerError(ch, err);
         }
@@ -156,7 +156,7 @@ export function createWsClient({
           }
         }
         if (msg.reset || msg.data) {
-          emitLocal(`pty:data:${id}`, (msg.reset ? '\x1bc' : '') + (msg.data || ''));
+          emitLocal(`pty:data:${id}`, (msg.reset ? '\x1bc' : '') + (msg.data || ''), msg.viewport);
         }
       } else if (kind === 'exit') {
         subscription.streamId = subscription.includeExit ? msg.streamId ?? null : null;

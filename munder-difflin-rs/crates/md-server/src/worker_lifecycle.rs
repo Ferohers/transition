@@ -377,7 +377,11 @@ pub(crate) fn finish_worker_record(
     let wt = std::path::Path::new(&w.cwd);
     let integration = if w.worktree.as_deref() == Some("preserved") && md_git::status_dirty_sync(wt) == Ok(false) {
         md_git::main_repo_sync(wt).zip(md_git::head_commit_sync(wt)).map(|(repo, commit)|
-            serde_json::json!({"repo":repo,"commit":commit,"base":w.base_branch}))
+            serde_json::json!({
+                "repo": repo, "base": w.base_branch,
+                "files": md_git::changed_files_in_commit_sync(wt, &commit),
+                "commit": commit,
+            }))
     } else { None };
     let unread_notice_lines: Vec<String> = {
         let mut hive = state.hive.lock();
@@ -439,10 +443,15 @@ pub(crate) fn finish_worker_record(
                 continue;
             };
             let mut patch = serde_json::Map::new();
-            let expected = md_hive::dag::extract_string_list(t, &["expectedArtifacts"]);
-            let missing = crate::routes_hive_orchestration::verify_artifacts(
-                task_home.as_deref(), t["cwd"].as_str().or(Some(&w.cwd)), &expected,
-            );
+            let expected = md_hive::dag::extract_string_list(t, &["expectedArtifacts", "artifacts"]);
+            let missing = match integration.as_ref().and_then(|proof| proof["repo"].as_str()) {
+                Some(repo) => crate::routes_hive_orchestration::verify_worktree_artifacts(
+                    task_home.as_deref(), wt, std::path::Path::new(repo), &expected,
+                ),
+                None => crate::routes_hive_orchestration::verify_artifacts(
+                    task_home.as_deref(), t["cwd"].as_str().or(Some(&w.cwd)), &expected,
+                ),
+            };
             if result == "done" && md_hive::dag::open_human_qa_count(t) == 0 && missing.is_empty() {
                 // Keep the merge gate on the durable card across a server restart.
                 if w.worktree.as_deref() == Some("preserved") {
@@ -452,6 +461,7 @@ pub(crate) fn finish_worker_record(
                 patch.insert("status".to_string(), Value::String("done".to_string()));
                 patch.insert("completedAt".to_string(), Value::Number(now.into()));
                 patch.insert("completedBy".to_string(), Value::String(w.worker_id.clone()));
+                patch.insert("lastError".into(), Value::Null);
                 if let Some(summary) = done_body.map(str::trim).filter(|s| !s.is_empty()) {
                     patch.insert(
                         "summary".to_string(),

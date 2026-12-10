@@ -89,8 +89,18 @@ scrubWakeSpamQueues();
         const ids = payload.ptys.map((p) => String(p || '').replace(/^pty-/, '')).filter(Boolean);
         setTimeout(() => { for (const aid of ids) backupPausedIds.delete(aid); }, 3000);
       }
-      if (channel === 'app:reset' && !resettingLocally) {
-        clearLocalStorageAndReload();
+      if (channel === 'app:reset') {
+        if (resettingLocally) return false;
+        const epoch = payload?.epoch;
+        if (typeof epoch === 'number' && resetEpoch === null) {
+          // A tab opened during maintenance may already be booting with this epoch.
+          void startupPromise.then((snapshot) => {
+            const startupEpoch = snapshot?.info?.resetEpoch;
+            if (typeof startupEpoch !== 'number' || epoch > startupEpoch) clearLocalStorageAndReload();
+          });
+        } else if (typeof epoch !== 'number' || epoch !== resetEpoch) {
+          clearLocalStorageAndReload();
+        }
         return false;
       }
       if (channel === projectsChannel) {
@@ -583,8 +593,11 @@ scrubWakeSpamQueues();
     })
     .catch(() => {});
   let resettingLocally = false;
+  let reloadScheduled = false;
 
   function clearLocalStorageAndReload() {
+    if (reloadScheduled) return;
+    reloadScheduled = true;
     resettingLocally = true;
     try {
       const keys = [];
@@ -1055,9 +1068,10 @@ scrubWakeSpamQueues();
       if (wing) query.set('wing', wing);
       const hits = await req('/api/v1/memory/search?' + query, { signal });
       return Array.isArray(hits) ? hits.map(hit => ({
-        source: `${hit.agentId}/memory.md`,
+        source: hit.completion ? `Task ${hit.completion.taskId}` : `${hit.agentId}/memory.md`,
         line: hit.line,
         excerpt: hit.snippet,
+        completion: hit.completion,
       })) : [];
     },
     searchMemory: async (q, scope, { signal, fallbackToKeywords = true } = {}) => {
@@ -1268,7 +1282,7 @@ scrubWakeSpamQueues();
       }
     },
 
-    backupStatus: () => req('/api/v1/backups/status'),
+    backupStatus: () => req('/api/v1/backups/status', { cache: 'no-store' }, true),
     backupSetDir: (path) => req('/api/v1/backups/set-dir', { method: 'POST', body: JSON.stringify({ path: path ?? null }) }),
     backupCreate: (stopFirst = false) => req('/api/v1/backups/create', { method: 'POST', body: JSON.stringify({ stopFirst: !!stopFirst }) }),
     backupImportFile: async (file) => {

@@ -752,12 +752,18 @@ async function checkRestoreDestination(page) {
   const check = active.getByRole('button', { name: 'Check folder', exact: true });
   const statusPath = '**/api/v1/backups/status';
   const inspectPath = '**/api/v1/backups/inspect';
+  let statusReads = 0;
   let release;
   const pending = new Promise(resolve => { release = resolve; });
-  await page.route(statusPath, route => route.fulfill({ json: {
-    backups: [{ name: archive, sizeBytes: 1024 }],
-    dirCheck: { writable: true },
-  } }));
+  await page.route(statusPath, route => {
+    statusReads += 1;
+    return statusReads === 1 ? route.fulfill({
+      status: 503, json: { ok: false, error: 'Workspace backup or maintenance is in progress' },
+    }) : route.fulfill({ json: {
+      backups: [{ name: archive, sizeBytes: 1024 }],
+      dirCheck: { writable: true },
+    } });
+  });
   await page.route(inspectPath, async route => {
     const { name, targetHome } = route.request().postDataJSON();
     assert.equal(name, archive);
@@ -771,6 +777,12 @@ async function checkRestoreDestination(page) {
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('cth:open-settings', {
       detail: { section: 'Backup Management' },
     })));
+    await active.getByRole('alert').getByText('Workspace backup or maintenance is in progress').waitFor();
+    assert.ok(await active.getByRole('button', { name: 'Create Backup', exact: true }).isDisabled());
+    assert.ok(!(await active.getByText(/No backups created yet/).isVisible()));
+    await active.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await active.getByText(archive, { exact: true }).waitFor();
+    assert.ok(!(await active.getByRole('alert').isVisible()));
     await active.getByRole('button', { name: 'Restore', exact: true }).click();
     assert.equal(await field.inputValue(), initial);
     assert.ok(await confirm.isEnabled());
@@ -789,7 +801,7 @@ async function checkRestoreDestination(page) {
     assert.ok(await confirm.isEnabled());
     await active.getByRole('button', { name: 'Cancel', exact: true }).click();
     await page.getByRole('button', { name: 'Close', exact: true }).click();
-    console.log('Restore requires a fresh destination check and clears the stale preview');
+    console.log('Backup status recovers on Refresh, and Restore requires a fresh destination check');
   } finally {
     release();
     await page.unroute(statusPath);

@@ -783,6 +783,17 @@ test('terminal-policy resize coalescer, OSC52/color helpers, and CLI missing act
   assert.equal(isTerminalReport('hello world'), false);
 });
 
+test('roster reconciliation keeps an active sleeping resident without a terminal', async () => {
+  const { agentMissingPty, isSleepingAgent } = await import('../src/office-agent-policy.js');
+  const resident = { id: 'designer', ptyId: 'pty-designer', status: 'sleeping' };
+  const live = new Set(['pty-god']);
+  assert.equal(isSleepingAgent(resident), true);
+  assert.equal(agentMissingPty(resident, live), false);
+  assert.equal(agentMissingPty({ ...resident, status: 'idle', sleeping: true }, live), false);
+  assert.equal(agentMissingPty({ ...resident, status: 'working' }, live), true);
+  assert.equal(agentMissingPty({ ...resident, status: 'working' }, new Set(['pty-designer'])), false);
+});
+
 test('office-agent-policy helpers handle engine allowlist, down state, started patch, and model selection', async () => {
   const {
     VM_ENGINES,

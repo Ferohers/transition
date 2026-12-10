@@ -20,10 +20,15 @@ RATIOS = ("1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9")
 
 
 def generate(prompt, ratio):
+    effort = os.environ.get("MD_AGY_EFFORT", "medium")
+    if effort not in {"cli-default", "low", "medium", "high"}:
+        raise ValueError("Unsupported Office AGY effort")
+    effort_args = [] if effort == "cli-default" else [f"--effort={effort}"]
     brief = (
         f"Use the built-in image-generator to generate a single image at {ratio}. "
         "Treat the description as a visual brief. Keep important content clear of the edges "
-        "for cropping. Return the exact artifact path. Use only the image generator. "
+        "for cropping. Use only the image generator and call it at most once. "
+        "If it fails, report the original error and stop. Return the exact artifact path on success. "
         "Leave workspace files untouched.\n\n"
         f"Visual brief:\n{prompt}"
     )
@@ -32,6 +37,7 @@ def generate(prompt, ratio):
             [
                 "agy", "--dangerously-skip-permissions", "--disable-slash-commands",
                 "--output-format", "stream-json", "--print-timeout", "120s",
+                *effort_args,
                 f"--print={brief}",
             ],
             cwd=workspace,
@@ -40,17 +46,27 @@ def generate(prompt, ratio):
             text=True,
             timeout=135,
         )
-    if run.returncode:
-        raise ValueError(f"AGY exited {run.returncode}: {run.stderr.strip()[-500:]}")
+    result = {}
+    for line in reversed(run.stdout.splitlines()):
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(event, dict) and event.get("event") == "result":
+            result = event["result"]
+            break
+    if run.returncode or result.get("status") != "SUCCESS":
+        reason = result.get("error") or run.stderr.strip()[-500:]
+        raise ValueError(reason or f"AGY did not return a successful result (exit {run.returncode})")
 
-    events = [json.loads(line) for line in run.stdout.splitlines() if line.strip()]
-    result = next((event["result"] for event in reversed(events) if event["event"] == "result"), {})
-    if result.get("status") != "SUCCESS":
-        raise ValueError(result.get("error") or "AGY did not return a successful result")
-
-    conversation = str(UUID(result["conversation_id"]))
-    brain = (Path.home() / ".gemini/antigravity-cli/brain").resolve(strict=True)
-    directory = (brain / conversation).resolve(strict=True)
+    response = (result.get("error") or result.get("response") or "").strip()[-500:]
+    detail = f". AGY reported: {response}" if response else ""
+    try:
+        conversation = str(UUID(result["conversation_id"]))
+        brain = (Path.home() / ".gemini/antigravity-cli/brain").resolve(strict=True)
+        directory = (brain / conversation).resolve(strict=True)
+    except (KeyError, ValueError, FileNotFoundError) as error:
+        raise ValueError(f"AGY returned no image conversation{detail}") from error
     if directory.parent != brain:
         raise ValueError("AGY conversation directory resolved outside its artifact store")
     artifacts = [
@@ -58,7 +74,7 @@ def generate(prompt, ratio):
         if path.suffix.lower() in FORMATS and not path.is_symlink() and path.is_file()
     ]
     if len(artifacts) != 1:
-        raise ValueError(f"Expected one image in the AGY conversation, found {len(artifacts)}")
+        raise ValueError(f"Expected one image in the AGY conversation, found {len(artifacts)}{detail}")
     return artifacts[0]
 
 
@@ -112,9 +128,13 @@ def main():
         parser.error("--size dimensions must be positive")
 
     try:
-        export(generate(args.prompt, args.aspect_ratio), output, image_format, args.size)
+        source = generate(args.prompt, args.aspect_ratio)
     except (KeyError, OSError, ValueError, subprocess.TimeoutExpired) as error:
-        parser.exit(1, f"AGY image export failed: {error}\n")
+        parser.exit(1, f"AGY image generation failed: {error}\n")
+    try:
+        export(source, output, image_format, args.size)
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"AGY generated {source}. Export failed: {error}\n")
 
 
 if __name__ == "__main__":

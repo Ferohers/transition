@@ -119729,8 +119729,18 @@ function AntigravitySignIn() {
   const [code, setCode] = reactExports.useState("");
   const [pending, setPending] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
+  const [effectiveModel, setEffectiveModel] = reactExports.useState(void 0);
   const phase = attempt?.phase;
   const active = !!id && (!phase || activeSignInPhases.includes(phase));
+  reactExports.useEffect(() => {
+    if (active) return;
+    let cancelled = false;
+    setEffectiveModel(void 0);
+    void api.antigravityEffectiveModel().catch(() => null).then((model) => {
+      if (!cancelled) setEffectiveModel(model?.label ? model : null);
+    });
+    return () => { cancelled = true; };
+  }, [api, active, phase]);
   const messages = {
     starting: "Starting Antigravity CLI…",
     verifying: "Checking sign-in with Antigravity CLI…",
@@ -119799,6 +119809,10 @@ function AntigravitySignIn() {
     jsxRuntimeExports.jsx("div", { style: kindHead, children: "Antigravity sign-in" }),
     jsxRuntimeExports.jsxs("div", { style: row$1, children: [
       jsxRuntimeExports.jsx("p", { style: officeSettingsText, children: "Approve with your Google account. This office saves the sign-in for Antigravity agents." }),
+      !active && jsxRuntimeExports.jsxs("div", { style: { ...officeSettingsText, display: "grid", gap: 4 }, "data-agy-effective-model": true, children: [
+        jsxRuntimeExports.jsxs("div", { children: ["Effective model · ", effectiveModel?.label ?? (effectiveModel === void 0 ? "Checking…" : "Unavailable")] }),
+        effectiveModel && jsxRuntimeExports.jsxs("div", { children: ["Reasoning effort · ", effectiveModel.effort ?? "Model default"] })
+      ] }),
       messages[phase] && jsxRuntimeExports.jsx("p", { role: "status", style: officeSettingsText, children: messages[phase] }),
       error && jsxRuntimeExports.jsx("p", { role: "alert", style: officeSettingsText, children: error }),
       phase === "approval" && attempt.approvalUrl && jsxRuntimeExports.jsxs("form", { onSubmit: submit, style: { display: "grid", gap: 8 }, children: [
@@ -129339,6 +129353,9 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
       const result = await draft.commit(base2, async (patch) => {
         const configPatch = officeSavePatch(patch, windowOffice);
         const savedConfig = await window.cth.updateConfig(configPatch);
+        if (Object.hasOwn(configPatch, "antigravityEffort") && savedConfig?.antigravityEffort !== configPatch.antigravityEffort) {
+          throw new Error("Could not save the Antigravity reasoning effort.");
+        }
         if (Object.hasOwn(configPatch, "realtimeVoiceName")) {
           if (!savedConfig || savedConfig.error || savedConfig.realtimeVoiceName !== configPatch.realtimeVoiceName) {
             throw new Error("Could not save the Gemini voice.");
@@ -129835,6 +129852,24 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { height: 1, background: "var(--cth-ink-300)" } }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(AiEnginesSettings, { config: config2, draw: enginesDraw }),
+          window.cth?.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, {
+            label: "Antigravity default reasoning effort",
+            info: "Applies to new AGY sessions and the AGY image helper when its Office agent next starts. Explicit AGY model and effort choices take precedence.",
+            children: /* @__PURE__ */ jsxRuntimeExports.jsx(SelectBox, {
+              ariaLabel: "Antigravity default reasoning effort",
+              value: draft.value("antigravityEffort", config2.antigravityEffort ?? "medium"),
+              options: [
+                { value: "medium", label: "Medium" },
+                { value: "low", label: "Low" },
+                { value: "high", label: "High" },
+                { value: "cli-default", label: "CLI default" }
+              ],
+              onChange: (value) => {
+                if (value === (config2.antigravityEffort ?? "medium")) draft.unstage(["antigravityEffort"]);
+                else draft.stage({ antigravityEffort: value });
+              }
+            })
+          }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { height: 1, background: "var(--cth-ink-300)" } }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(ResponseStyleSection, { config: config2, chrome: chrome2 }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { height: 1, background: "var(--cth-ink-300)" } }),

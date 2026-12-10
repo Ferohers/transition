@@ -11,7 +11,7 @@
   ],
   "configs": {
     "provider": "opencode",
-    "role": "Start with the bundled graphic-design-production skill. Make standalone graphics from the brief in your assigned project. Use supplied brand assets only when the assignment calls for them. An empty brand kit does not block a draft. Use the image skill for sourcing guidance. For generated images, use the bundled agy-image-production skill to run AGY with --dangerously-skip-permissions. Use Canva if AGY cannot produce a usable image or the brief requires a Canva design. Draft early, save verified exports to the assigned Hive project, and report the path, format, and dimensions through Hive.",
+    "role": "Start with the bundled graphic-design-production skill. Make standalone graphics from the brief in your assigned project. Use supplied brand assets only when the assignment calls for them. An empty brand kit does not block a draft. Use the image skill for sourcing guidance. For generated images, use the bundled agy-image-production skill to run AGY with --dangerously-skip-permissions. Pass the requested pixel dimensions to the helper. Budget one AGY attempt per asset and allow one retry only for a confirmed temporary failure before generation completes. On a quota or rate limit, stop AGY for the assignment and go straight to Canva. Also use Canva if AGY cannot produce a usable image or the brief requires a Canva design. Draft early, save verified exports to the assigned Hive project, and report the path, format, and dimensions through Hive.",
     "goal": "Deliver a usable draft early and a verified export in the requested format.",
     "character": "kelly",
     "accent": "lilac",

@@ -500,6 +500,32 @@ fn provider_user_skill_roots(user_home: &Path, provider: &str) -> (Vec<PathBuf>,
     (auto, requested)
 }
 
+fn refresh_bundled_agy_image_skill(source: &Path, destination: &Path) -> std::io::Result<()> {
+    const PREVIOUS: &[(&str, &[&str])] = &[
+        (
+            "SKILL.md",
+            &["8232ae318cdb5ad538d39bf90a5ff9bec625c26917bfbfec2a9615d9af13795b"],
+        ),
+        (
+            "scripts/generate-image.py",
+            &[
+                "33435e2302e6cfbe0ff5ba91949e8b4ba8cb53db7969b2bf2fa176eb085a5a1a",
+                "d75f13f902e8c8f81a6451487d7284be915b5035c99437a7e35af4cce727de60",
+            ],
+        ),
+    ];
+    // Upgrade previously bundled files while preserving edited copies.
+    for (relative_path, previous_hashes) in PREVIOUS {
+        let installed_path = destination.join("agy-image-production").join(relative_path);
+        if let Ok(installed) = fs::read(&installed_path)
+            && previous_hashes.contains(&format!("{:x}", Sha256::digest(&installed)).as_str())
+        {
+            atomic_write_string(&installed_path, &fs::read_to_string(source.join(relative_path))?)?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn sync_agent_skills(
     agent_dir: &Path,
     provider: &str,
@@ -511,12 +537,11 @@ pub(crate) fn sync_agent_skills(
     args: &mut Vec<String>,
 ) -> std::io::Result<()> {
     let res_root = crate::routes_catalog::resources_root();
-    let mut auto_roots: Vec<PathBuf> = res_root
+    let bundled_skills = res_root
         .as_ref()
         .map(|r| r.join("skills"))
-        .filter(|p| p.is_dir())
-        .into_iter()
-        .collect();
+        .filter(|p| p.is_dir());
+    let mut auto_roots: Vec<PathBuf> = bundled_skills.iter().cloned().collect();
     let role_skills_root = res_root
         .map(|r| r.join("role-skills"))
         .filter(|p| p.is_dir());
@@ -537,6 +562,13 @@ pub(crate) fn sync_agent_skills(
     if let (Some(root), Some(subpath)) = (base, caps.agent_skill_subpath.as_deref()) {
         let dst = root.join(subpath);
         sync_skills_from_roots(&dst, &auto_roots, &requested_roots, requested, off);
+        if let Some(source) = bundled_skills
+            .as_ref()
+            .map(|path| path.join("agy-image-production"))
+            .filter(|path| path.is_dir())
+        {
+            refresh_bundled_agy_image_skill(&source, &dst)?;
+        }
         if caps.id == "antigravity" {
             let bundled = role_skills_root.as_deref().filter(|_| !orchestrator);
             md_providers::configure_antigravity_skill_workspace(

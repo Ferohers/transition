@@ -1018,6 +1018,7 @@ scrubWakeSpamQueues();
     antigravitySignInStatus: (id) => req('/api/v1/sign-in/antigravity/' + encodeURIComponent(id)),
     antigravitySignInSubmit: (id, code) => req('/api/v1/sign-in/antigravity/' + encodeURIComponent(id), { method: 'POST', body: JSON.stringify({ code }) }),
     antigravitySignInCancel: (id) => req('/api/v1/sign-in/antigravity/' + encodeURIComponent(id), { method: 'DELETE' }),
+    antigravityEffectiveModel: () => req('/api/v1/antigravity/effective-model'),
     hiveAnswerQuestion: async (taskId, ref, change) => {
       const resolution = typeof change?.a === 'string'
         ? { action: 'answer', text: change.a, chosen: change.chosen || [] }

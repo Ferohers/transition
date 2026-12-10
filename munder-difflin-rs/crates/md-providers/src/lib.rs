@@ -2,6 +2,7 @@
 //! log hygiene, and quota error parsing grounded in `docs/providers/PROVIDER_FACTS.md`.
 
 pub mod adapter;
+pub mod antigravity_effort;
 pub mod antigravity_skills;
 pub mod isolation;
 pub mod log_hygiene;

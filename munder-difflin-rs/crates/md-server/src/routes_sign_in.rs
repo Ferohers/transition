@@ -1,7 +1,6 @@
 //! Browser-guided authentication using Antigravity's native terminal login.
 
 use crate::{routes_usage_memory_kg::AntigravityLimitsCache, state::AppState};
-use parking_lot::Mutex;
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
@@ -10,6 +9,10 @@ use axum::{
     response::Response,
     routing::{get, post},
 };
+use md_providers::antigravity_effort::{
+    EffectiveAntigravityModel, model_probe_args, parse_model_probe,
+};
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::{
     path::{Path as FsPath, PathBuf},
@@ -277,8 +280,32 @@ async fn cancel(Extension(sign_in): Extension<SignIn>, Path(id): Path<Uuid>) -> 
     Json(attempt.status.clone())
 }
 
+async fn effective_model(State(state): State<AppState>) -> Json<Option<EffectiveAntigravityModel>> {
+    let exe = md_pty::manager::resolve_command("agy");
+    let cwd = state.harness_home().filter(|path| path.is_dir());
+    let (Some(exe), Some(cwd)) = (exe, cwd) else {
+        return Json(None);
+    };
+    let effort = state.config.lock().read().antigravity_effort;
+    let output = tokio::time::timeout(
+        Duration::from_secs(8),
+        agy(&exe, &cwd)
+            .args(model_probe_args(effort))
+            .stdin(Stdio::null())
+            .output(),
+    )
+    .await;
+    let model = output
+        .ok()
+        .and_then(Result::ok)
+        .filter(|output| output.status.success())
+        .and_then(|output| parse_model_probe(&output.stdout));
+    Json(model)
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route("/api/v1/antigravity/effective-model", get(effective_model))
         .route("/api/v1/sign-in/antigravity", post(start))
         .route(
             "/api/v1/sign-in/antigravity/{id}",

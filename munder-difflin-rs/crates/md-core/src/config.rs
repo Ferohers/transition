@@ -51,8 +51,20 @@ pub struct HarnessConfig {
     pub notifications: bool,
     #[serde(default)]
     pub office_theme: Option<String>,
+    #[serde(default)]
+    pub antigravity_effort: AntigravityEffort,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AntigravityEffort {
+    CliDefault,
+    Low,
+    #[default]
+    Medium,
+    High,
 }
 
 fn default_theme() -> String {
@@ -159,6 +171,7 @@ impl Default for HarnessConfig {
             onboarding_complete: false,
             notifications: false,
             office_theme: None,
+            antigravity_effort: AntigravityEffort::default(),
             extra: Map::new(),
         };
         sanitize_config(&mut cfg);

@@ -817,7 +817,7 @@ pub fn prepare_agent_spawn(
     }
 
     // Apply per-agent MCP servers, skills, and OpenCode / Agy config & hook bridges.
-    let (auto_mode, cfg_extra, registered_repos) = {
+    let (auto_mode, cfg_extra, registered_repos, antigravity_effort) = {
         let mut store = state.config.lock();
         let cfg = store.read();
         let am = cfg
@@ -825,12 +825,24 @@ pub fn prepare_agent_spawn(
             .get("autoMode")
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
-        (am, cfg.extra, cfg.registered_repos)
+        (am, cfg.extra, cfg.registered_repos, cfg.antigravity_effort)
     };
     let opencode_run = provider == "opencode" && opts.args.first().is_some_and(|arg| arg == "run");
     if !opencode_run {
         md_providers::apply_auto_mode_flags(provider, &opts.command, &mut opts.args, auto_mode);
     }
+    let model_selected = opts.hive.as_ref()
+        .and_then(|meta| meta.get("model"))
+        .and_then(Value::as_str)
+        .is_some_and(|model| !model.trim().is_empty());
+    md_providers::antigravity_effort::apply_office_effort(
+        provider,
+        &opts.command,
+        &mut opts.args,
+        &mut opts.env,
+        antigravity_effort,
+        model_selected,
+    );
     let cwd_expanded = expand_tilde(&opts.cwd);
     let cwd_str_resolved = cwd_expanded.to_string_lossy().into_owned();
     let mcp_servers = if is_god {

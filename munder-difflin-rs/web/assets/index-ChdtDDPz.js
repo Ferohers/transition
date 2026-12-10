@@ -16899,7 +16899,7 @@ const pro$a = {
     sendNowCliTitle: "Types this into {{name}}'s terminal now, ahead of the rest of the queue. If a turn is running, the terminal holds it and runs it next.",
     sendNowSending: "sending now",
     remove: "Remove from queue",
-    delivered: "delivered",
+    delivered: "Received by agent",
     placeholder: "Message {{name}}. Enter sends, Shift Enter for a new line.",
     steerPlaceholder: "Steer {{name}}. Lands on the next turn.",
     modeLabel: "How the message reaches the agent",
@@ -16961,6 +16961,7 @@ const pro$a = {
     waitingToSend: "{{count}} waiting to go to {{name}}, sent the moment it is free",
     sendStatus: {
       queued: "Queued",
+      admitted: "Queued in OpenCode",
       sent: "sent",
       failed: "Not delivered",
       dropped: "You took this back"

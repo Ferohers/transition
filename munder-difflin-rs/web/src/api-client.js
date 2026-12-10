@@ -25,6 +25,20 @@ export function getFlowHealth() {
   return jsonFetch('/api/v1/diagnostics/flow', { cache: 'no-store' });
 }
 
+export async function getWorkspaceDiagnostics(signal) {
+  const result = await jsonFetch('/api/v1/diagnostics/workspaces', { cache: 'no-store', signal });
+  if (!result.ok || !Array.isArray(result.agents)) {
+    throw new Error(result.error || 'Workspace check failed.');
+  }
+  return result;
+}
+
+export function updateResidentReassignment(agentId, action, signal) {
+  return jsonFetch('/api/v1/hive/assign-project', {
+    method: 'POST', signal, body: JSON.stringify({ agentId, action }),
+  });
+}
+
 export function getProviders() {
   return jsonFetch('/api/v1/providers', { cache: 'no-store' });
 }

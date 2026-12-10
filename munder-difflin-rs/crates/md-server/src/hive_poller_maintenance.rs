@@ -677,7 +677,9 @@ pub(crate) fn run_idle_sleep_tick(state: &AppState) {
         let Some(aid) = entry.id.strip_prefix("pty-") else {
             continue;
         };
-        if aid == "god" || aid.starts_with("worker-") || busy_assignees.contains(aid) {
+        if aid == "god" || aid.starts_with("worker-") || busy_assignees.contains(aid)
+            || crate::resident_reassignment::holds_delivery(state, aid)
+        {
             continue;
         }
         let Some(info) = agents.get(aid) else {

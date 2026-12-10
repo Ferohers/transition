@@ -12,7 +12,7 @@ use axum::{
     routing::post,
 };
 use md_core::repo_fs::is_safe_id;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::path::{Path as FsPath, PathBuf};
 
@@ -47,7 +47,7 @@ fn is_routable_agent(id: &str) -> bool {
     !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("human") && is_safe_id(trimmed)
 }
 
-fn resolve_artifact_path(base_home: Option<&FsPath>, task_cwd: Option<&str>, raw: &str) -> PathBuf {
+pub(crate) fn resolve_artifact_path(base_home: Option<&FsPath>, task_cwd: Option<&str>, raw: &str) -> PathBuf {
     let trimmed = raw.trim();
     let p = PathBuf::from(trimmed);
     if p.is_absolute() {
@@ -139,17 +139,17 @@ pub(crate) fn invalid_task_artifacts(home: Option<&FsPath>, task: &Value) -> Vec
     }).collect()
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct DispatchReq {
+pub(crate) struct DispatchReq {
     #[serde(default)]
-    task_id: Option<String>,
-    title: String,
-    to: String,
+    pub(crate) task_id: Option<String>,
+    pub(crate) title: String,
+    pub(crate) to: String,
     #[serde(default)]
     body: String,
     #[serde(default)]
-    cwd: Option<String>,
+    pub(crate) cwd: Option<String>,
     #[serde(default)]
     depends_on: Vec<String>,
     #[serde(default)]
@@ -165,7 +165,7 @@ struct DispatchReq {
     #[serde(default)]
     expected_artifacts: Vec<String>,
     #[serde(default)]
-    force: bool,
+    pub(crate) force: bool,
 }
 
 async fn post_dispatch(
@@ -183,7 +183,12 @@ async fn post_dispatch(
 #[serde(rename_all = "camelCase")]
 struct AssignProjectReq {
     agent_id: String,
-    cwd: String,
+    #[serde(default)]
+    cwd: Option<String>,
+    #[serde(default)]
+    action: Option<crate::resident_reassignment::Action>,
+    #[serde(default)]
+    handoff: Option<DispatchReq>,
 }
 
 async fn post_assign_project(
@@ -191,18 +196,33 @@ async fn post_assign_project(
     headers: HeaderMap,
     Json(req): Json<AssignProjectReq>,
 ) -> Result<Json<Value>, ApiError> {
-    if resolve_caller(&state, &headers)? != "god" {
-        return Err(ApiError::conflict("assignment_denied", "Ask God to assign the resident to the project."));
+    if (req.action.is_none() || extract_bearer(&headers).is_some())
+        && resolve_caller(&state, &headers)? != "god"
+    {
+        return Err(ApiError::conflict("assignment_denied", "Ask God or an Office operator to assign the resident to the project."));
     }
     if !is_routable_agent(&req.agent_id) {
         return Err(ApiError::bad_request("invalid_assignee", "Choose a resident agent ID."));
     }
     tokio::task::spawn_blocking(move || {
-        crate::routes_agent_workspaces::assign_idle_project(&state, &req.agent_id, &req.cwd, None).map(Json)
+        if let Some(action) = req.action {
+            crate::resident_reassignment::request(&state, &req.agent_id, action, req.cwd.as_deref(), req.handoff).map(Json)
+        } else {
+            let cwd = req.cwd.as_deref().ok_or_else(|| ApiError::bad_request("missing_workspace", "Choose a destination workspace."))?;
+            crate::routes_agent_workspaces::assign_idle_project(&state, &req.agent_id, cwd, None).map(Json)
+        }
     }).await.map_err(|error| ApiError::internal("join_error", error.to_string()))?
 }
 
 fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Json<Value>, ApiError> {
+    dispatch_with_reassignment(state, caller, req, None)
+}
+
+pub(crate) fn dispatch_reassignment(state: &AppState, req: DispatchReq, plan_id: &str) -> Result<Json<Value>, ApiError> {
+    dispatch_with_reassignment(state, "god", req, Some(plan_id))
+}
+
+fn dispatch_with_reassignment(state: &AppState, caller: &str, req: DispatchReq, plan_id: Option<&str>) -> Result<Json<Value>, ApiError> {
     let _maintenance = state.maintenance.try_read().map_err(|_| {
         ApiError::conflict("office_busy", "Office is applying a workspace change. Retry the dispatch shortly.")
     })?;
@@ -227,6 +247,9 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         ));
     }
 
+    if plan_id.is_none() && crate::resident_reassignment::holds_delivery(state, &to) {
+        return Err(ApiError::conflict("reassignment_pending", "This resident has a workspace move pending. Wait for it or attach the task when scheduling the move."));
+    }
     state.sync_hive_home();
     let task_id = match req.task_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(id) => id.to_string(),
@@ -246,6 +269,15 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         .find(|t| t.get("id").and_then(Value::as_str) == Some(task_id.as_str()))
         .cloned();
 
+    if let (Some(plan_id), Some(card)) = (plan_id, &existing) {
+        if card["reassignmentId"] == plan_id {
+            if card["pendingHandoff"].is_string() { deliver_handoff(state, card)?; }
+            return Ok(Json(json!({ "ok": true, "taskId": task_id, "task": card })));
+        }
+        if card["status"] != "todo" || card["assignee"].as_str().is_some_and(|owner| !owner.is_empty() && owner != to) {
+            return Err(ApiError::conflict("handoff_task_unavailable", "Choose an unassigned or matching to-do card for the reassignment."));
+        }
+    }
     if caller != "god" && (to != caller || existing.as_ref().is_some_and(|card|
         card["assignee"].as_str() != Some(caller))) {
         return Err(ApiError::conflict("dispatch_denied", "Ask God to hand off work to another agent."));
@@ -282,6 +314,9 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         obj.insert("title".to_string(), Value::String(title.clone()));
         obj.insert("assignee".to_string(), Value::String(to.clone()));
         obj.insert("status".to_string(), Value::String("doing".to_string()));
+        if let Some(plan_id) = plan_id {
+            obj.insert("reassignmentId".into(), json!(plan_id));
+        }
         if let Some(cwd) = &workspace {
             if let Some(previous) = obj.get("cwd").and_then(Value::as_str).map(str::to_owned)
                 && md_core::config::expand_tilde(&previous).canonicalize().ok().as_ref() != Some(cwd)
@@ -999,7 +1034,7 @@ pub(crate) fn reconcile_handoffs(state: &AppState, completed: Option<&str>) -> R
 /// A compact observation for the operator and smaller models. Process state is
 /// sampled for this request, independently of the debounced telemetry export.
 async fn floor_status(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
-    tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || -> Result<_, ApiError> {
         state.sync_hive_home();
         let (registry, ledger) = {
             let mut hive = state.hive.lock();
@@ -1044,8 +1079,9 @@ async fn floor_status(State(state): State<AppState>) -> Result<Json<Value>, ApiE
                 }
             }
         }
-        Json(json!({"observedAt":now_ms(), "agents":agents, "starting":starting, "tasks":tasks, "queuedSpawns":queued}))
-    }).await.map_err(|e| ApiError::internal("join_error", e.to_string()))
+        Ok(Json(json!({"observedAt":now_ms(), "agents":agents, "starting":starting, "tasks":tasks, "queuedSpawns":queued,
+            "reassignments":crate::resident_reassignment::snapshot(&state)?})))
+    }).await.map_err(|e| ApiError::internal("join_error", e.to_string()))?
 }
 
 pub(crate) fn router() -> Router<AppState> {
@@ -1057,6 +1093,29 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/hive/ask", post(post_ask))
         .route("/api/v1/hive/complete", post(post_complete))
         .route("/api/v1/hive/inbox/drain", post(post_inbox_drain))
+}
+
+fn dispatch_payload(rest: &[String]) -> Value {
+    let brand_kit_writes = flag_values(rest, "--brand-kit-write");
+    let mut payload = json!({
+        "taskId": flag_one(rest, "--task"),
+        "to": flag_one(rest, "--to").unwrap_or_default(),
+        "title": flag_one(rest, "--title").unwrap_or_default(),
+        "body": flag_one(rest, "--body").unwrap_or_default(),
+        "orderId": flag_one(rest, "--order"),
+        "cwd": flag_one(rest, "--cwd"),
+        "dependsOn": flag_values(rest, "--depends-on"),
+        "requiresApproved": flag_values(rest, "--requires-approved"),
+        "requireApprovedDependencies": has_flag(rest, "--require-approved-dependencies"),
+        "followsUp": flag_one(rest, "--follow-up"),
+        "requiresMcp": flag_values(rest, "--requires-mcp"),
+        "expectedArtifacts": flag_values(rest, "--artifact"),
+        "force": has_flag(rest, "--force"),
+    });
+    if !brand_kit_writes.is_empty() {
+        payload["brandKitWrites"] = json!(brand_kit_writes);
+        }
+    payload
 }
 
 fn cli_broker_token() -> Option<String> {
@@ -1127,34 +1186,25 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
         "status" => send_json(reqwest::Method::GET, format!("{base}/api/v1/hive/status"), None).send().await?,
         "assign-project" => {
             let agent = flag_one(rest, "--agent").context("Use --agent <resident-id>.")?;
-            let cwd = flag_one(rest, "--cwd").context("Use --cwd <existing-office-project>.")?;
-            send_json(reqwest::Method::POST, format!("{base}/api/v1/hive/assign-project"),
-                Some(json!({"agentId":agent, "cwd":cwd}))).send().await?
-        }
-        "dispatch" => {
-            let brand_kit_writes = flag_values(rest, "--brand-kit-write");
-            let mut payload = json!({
-                "taskId": flag_one(rest, "--task"),
-                "to": flag_one(rest, "--to").unwrap_or_default(),
-                "title": flag_one(rest, "--title").unwrap_or_default(),
-                "body": flag_one(rest, "--body").unwrap_or_default(),
-                "orderId": flag_one(rest, "--order"),
-                "cwd": flag_one(rest, "--cwd"),
-                "dependsOn": flag_values(rest, "--depends-on"),
-                "requiresApproved": flag_values(rest, "--requires-approved"),
-                "requireApprovedDependencies": has_flag(rest, "--require-approved-dependencies"),
-                "followsUp": flag_one(rest, "--follow-up"),
-                "requiresMcp": flag_values(rest, "--requires-mcp"),
-                "expectedArtifacts": flag_values(rest, "--artifact"),
-                "force": has_flag(rest, "--force"),
-            });
-            if !brand_kit_writes.is_empty() {
-                payload["brandKitWrites"] = json!(brand_kit_writes);
+            let action = if has_flag(rest, "--interrupt") { Some("interrupt") }
+                else if has_flag(rest, "--cancel") { Some("cancel") }
+                else if has_flag(rest, "--retry") { Some("retry") }
+                else if has_flag(rest, "--when-idle") { Some("schedule") }
+                else { None };
+            let cwd = flag_one(rest, "--cwd");
+            if (action.is_none() || action == Some("schedule")) && cwd.is_none() {
+                anyhow::bail!("Use --cwd <existing-office-project>.");
             }
-            send_json(reqwest::Method::POST, format!("{base}/api/v1/hive/dispatch"), Some(payload))
-                .send()
-                .await?
+            let handoff = if action == Some("schedule") && flag_one(rest, "--task").is_some() {
+                Some(dispatch_payload(rest))
+            } else {
+                None
+            };
+            send_json(reqwest::Method::POST, format!("{base}/api/v1/hive/assign-project"),
+                Some(json!({"agentId":agent, "cwd":cwd, "action":action, "handoff":handoff}))).send().await?
         }
+        "dispatch" => send_json(reqwest::Method::POST, format!("{base}/api/v1/hive/dispatch"), Some(dispatch_payload(rest)))
+                .send().await?,
         "approve" => {
             let task = flag_one(rest, "--task").context("Use --task <completed-task-id>.")?;
             send_json(reqwest::Method::POST, format!("{base}/api/v1/hive/approve"),
@@ -1204,7 +1254,7 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
         _ => {
             println!(
                 "Usage: md-hive <status|assign-project|dispatch|approve|ask|complete|inbox> [options]\n\
-                 - assign-project --agent <resident-id> --cwd <existing-office-project>\n\
+                 - assign-project --agent <resident-id> --cwd <existing-office-project> [--when-idle [--task <id> --title <text> --body <text>]]\n\
                  - dispatch --to <agent> --title <text> [--task <id>] [--cwd <dir>] [--depends-on <id>] [--requires-mcp <id>] [--artifact <path>] [--body <text>]\n\
                  -          [--require-approved-dependencies] [--brand-kit-write <kit-relative-file>]\n\
                  - approve  --task <completed-task-id> [--after <correction-task-id>]\n\

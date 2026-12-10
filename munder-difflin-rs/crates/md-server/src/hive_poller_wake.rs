@@ -277,6 +277,9 @@ pub fn run_worker_wake_tick_with(
         state.wake_filing.lock().waiting().into_iter().collect();
 
     for (agent_id, info) in agents {
+        if crate::resident_reassignment::holds_delivery(state, agent_id) {
+            continue;
+        }
         let is_temp = info.get("isTemp").and_then(Value::as_bool).unwrap_or(false)
             || agent_id.starts_with("temp-")
             || agent_id.starts_with("worker-");

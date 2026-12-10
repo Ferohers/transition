@@ -382,6 +382,9 @@ fn provider_concurrency_full(state: &AppState, agent_id: &str, kind: QueueItemKi
 }
 
 fn blocks_item_delivery(state: &AppState, agent_id: &str, kind: QueueItemKind) -> bool {
+    if crate::resident_reassignment::holds_delivery(state, agent_id) {
+        return true;
+    }
     let ctl = state.control.lock().snapshot(agent_id);
     if ctl.halted {
         return true;

@@ -692,6 +692,33 @@ async function checkCapabilityLayout(page) {
   assert.equal(await diagnostics.getAttribute('aria-selected'), 'true');
   assert.equal(await page.locator('nav [data-screen="capabilities"]').getAttribute('aria-current'), 'page');
   const panel = page.getByRole('tabpanel', { name: 'Diagnostics' });
+  const workspaceCheck = panel.getByRole('button', { name: 'Run workspace check' });
+  const workspaceSection = panel.getByRole('region', { name: 'Workspace and deliverables' });
+  assert.equal(await workspaceSection.getByText('Unchecked', { exact: true }).isVisible(), true);
+  const workspaceReport = page.waitForResponse(response => response.url().endsWith('/diagnostics/workspaces'));
+  await workspaceCheck.click();
+  assert.ok((await workspaceReport).ok());
+  await workspaceSection.getByText(/Server reachable/).waitFor();
+
+  const sample = '/office/worktrees/research/notes';
+  await page.route('**/api/v1/diagnostics/workspaces', route => route.fulfill({
+    json: { ok: true, agents: [
+      { id: 'god', name: 'God', isGod: true, assignedWorkspace: '/office', issues: [], tasks: [] },
+      { id: 'researcher', name: 'Researcher', assignedWorkspace: sample,
+        sessionWorkspace: sample, writeWorkspace: sample, issues: [],
+        tasks: [{ id: 'HAR-17', officeWorkspace: '/office/research',
+          artifactPaths: ['/office/research/brief.md'], workspaceMismatch: true }] },
+    ] },
+  }), { times: 1 });
+  await workspaceCheck.click();
+  const agents = workspaceSection.getByRole('combobox', { name: 'Agent workspace' });
+  await agents.locator('option[value="researcher"]').waitFor({ state: 'attached' });
+  await agents.selectOption('researcher');
+  await workspaceSection.getByText('Needs review', { exact: true }).waitFor();
+  await workspaceSection.getByText('HAR-17 · Workspace needs review', { exact: true }).click();
+  await workspaceSection.getByText('/office/research/brief.md', { exact: true }).waitFor();
+  assert.equal(await workspaceSection.getByText(sample, { exact: true }).count(), 3);
+  console.log('The independent workspace check shows Office, session, write scope, and task file paths');
   const target = panel.getByRole('combobox', { name: 'Role or agent' });
   const role = await target.locator('option[value^="role/"]').first().getAttribute('value');
   await target.selectOption(role);

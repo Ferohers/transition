@@ -52511,6 +52511,10 @@ function SentStatus({ sent: sent2 }) {
     "✓✓ ",
     t2("pro.room.delivered")
   ] });
+  if (sent2.status === "admitted") return /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, {
+    tone: "warn", style: { height: 16, fontSize: 10 },
+    children: t2("pro.room.sendStatus.admitted", { defaultValue: "Queued in OpenCode" })
+  });
   if (deliveryReceiptState("queued", sent2.status, false) === "sent") return /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { color: "var(--cth-ink-500)" }, children: [
     "✓ ",
     t2("pro.room.sendStatus.sent")

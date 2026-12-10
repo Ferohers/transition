@@ -80,9 +80,10 @@ pub(crate) fn assign_idle_project(
     cwd: &str,
     command_override: Option<(String, Vec<String>)>,
 ) -> Result<Value, ApiError> {
-    let maintenance = state.maintenance.try_write().map_err(|_| {
-        ApiError::conflict("office_busy", "Office is processing another operation. Retry the project assignment shortly.")
-    })?;
+    assign_project(state, agent_id, cwd, command_override, None)
+}
+
+pub(crate) fn validate_reassignment_target(state: &AppState, cwd: &str) -> Result<(PathBuf, PathBuf), ApiError> {
     let home = state.harness_home().ok_or_else(|| {
         ApiError::conflict("no_workspace", "Set up an Office workspace first.")
     })?;
@@ -103,6 +104,23 @@ pub(crate) fn assign_idle_project(
         return Err(invalid_project());
     }
 
+    Ok((home, target))
+}
+
+pub(crate) fn assign_project(
+    state: &AppState,
+    agent_id: &str,
+    cwd: &str,
+    command_override: Option<(String, Vec<String>)>,
+    scheduled: Option<&str>,
+) -> Result<Value, ApiError> {
+    let maintenance = state.maintenance.try_write().map_err(|_| {
+        ApiError::conflict("office_busy", "Office is processing another operation. Retry the project assignment shortly.")
+    })?;
+    if scheduled.is_none() && crate::resident_reassignment::holds_delivery(state, agent_id) {
+        return Err(ApiError::conflict("reassignment_pending", "A scheduled reassignment already owns this resident."));
+    }
+    let (home, target) = validate_reassignment_target(state, cwd)?;
     state.sync_hive_home();
     let previous = state.roster.lock().read(Some(&home)).ok_or_else(|| {
         ApiError::conflict("no_roster", "Office has no active roster.")
@@ -125,7 +143,7 @@ pub(crate) fn assign_idle_project(
     }
     let old_cwd = row.get("cwd").and_then(Value::as_str).map(md_core::config::expand_tilde)
         .and_then(|path| path.canonicalize().ok());
-    if old_cwd.as_ref() == Some(&target) {
+    if scheduled.is_none() && old_cwd.as_ref() == Some(&target) {
         return Ok(json!({"ok":true, "agentId":agent_id, "cwd":target, "changed":false}));
     }
     let launch = state.reserve_project_assignment(agent_id).ok_or_else(|| {
@@ -137,22 +155,38 @@ pub(crate) fn assign_idle_project(
     let ctl = state.control.lock().snapshot(agent_id);
     let has_open_task = ledger["tasks"].as_array().into_iter().flatten().any(|task| {
         task["assignee"] == agent_id && md_hive::dag::task_accepts_human_qa(task)
+            && !(scheduled.is_some_and(|id| task["id"] == id) && task["status"] == "todo")
     });
     let has_active_queue = !state.db.lock().list_outbound(Some(agent_id), false)
         .map_err(|error| ApiError::internal("queue_read_failed", error.to_string()))?.is_empty();
     let terminal_ready = state.supervisor.lock().agent_state(agent_id)
         .is_some_and(|agent| agent.fsm == AgentFsmState::Ready);
-    let turn_open = crate::opencode_delivery::worker_turn_activity(state, agent_id)
-        .is_some_and(|(busy, idle, _)| busy > idle);
-    if has_open_task || has_active_queue || ctl.paused || ctl.halted || ctl.auto_delivery_paused
+    let turn_activity = crate::opencode_delivery::worker_turn_activity(state, agent_id);
+    let turn_open = turn_activity.is_some_and(|(busy, idle, _)| busy > idle);
+    let ready = if scheduled.is_some() {
+        turn_activity.map_or(terminal_ready, |(busy, idle, _)| idle > 0 && idle >= busy)
+    } else {
+        terminal_ready && !turn_open
+    };
+    if has_open_task || (scheduled.is_none() && has_active_queue) || ctl.paused || ctl.halted || ctl.auto_delivery_paused
         || !ctl.tool_approvals.is_empty()
         || ["onHold", "manualWakeOnly", "sleepLocked"].iter().any(|flag| {
             resident[*flag] == true || row.get(*flag) == Some(&Value::Bool(true))
         })
-        || (was_live && (!terminal_ready || turn_open))
-        || !crate::hive_poller_wake::pending_inbox_wake(state, agent_id, &inbox).is_empty()
+        || (was_live && !ready)
+        || (scheduled.is_none() && !crate::hive_poller_wake::pending_inbox_wake(state, agent_id, &inbox).is_empty())
     {
-        return Err(ApiError::conflict("agent_busy", "The resident has an active turn, assignment, queued work, unread mail, or a hold. Wait until the resident is idle."));
+        let reason = if has_open_task {
+            "The resident has an open task in its current workspace."
+        } else if was_live && !ready {
+            "Waiting for the provider to confirm the resident is idle."
+        } else {
+            "The resident has queued work, pending approvals or a manual hold."
+        };
+        return Err(ApiError::conflict("agent_busy", reason));
+    }
+    if old_cwd.as_ref() == Some(&target) {
+        return Ok(json!({"ok":true, "agentId":agent_id, "cwd":target, "changed":false}));
     }
     row.insert("cwd".into(), json!(target));
     row.remove("sessionId");
@@ -176,7 +210,7 @@ pub(crate) fn assign_idle_project(
     // The old terminal is closed and the new scope is durable. Allow startup
     // hooks through while keeping reset and floor-switch operations excluded.
     let _maintenance = tokio::sync::RwLockWriteGuard::downgrade(maintenance);
-    let restarted = !was_live
+    let restarted = (!was_live && scheduled.is_none())
         || crate::routes_hive_delivery::wake_reserved_agent_pty(state, agent_id, &target_info, command_override, &launch);
 
     log_workspace_event(state, agent_id, "Project reassigned", format!("{agent_id} works in {}", target.display()));

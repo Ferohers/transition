@@ -592,6 +592,9 @@ pub(crate) fn spawn_hive_poller_until(
             })
             .await
             .unwrap_or_else(|_| PollerState::new());
+            if ps.ticks.is_multiple_of(4) {
+                crate::resident_reassignment::tick(&state).await;
+            }
         }
     });
 }

@@ -3,6 +3,8 @@ import {
   getMcpBuiltins,
   getMcpEvidence,
   getOfficeConnections,
+  getWorkspaceDiagnostics,
+  updateResidentReassignment,
   getConfig,
 } from "./api-client.js";
 import { roleConnectionStatus, roleConnections } from "./agent-capabilities.js";
@@ -346,6 +348,115 @@ export function capabilityControls(
             ),
     );
   }
+  function WorkspaceDiagnostics() {
+    const [results, setResults] = React.useState(null);
+    const [selected, select] = React.useState("");
+    const [busy, setBusy] = React.useState(false);
+    const [error, setError] = React.useState("");
+    const request = React.useRef(null);
+    React.useEffect(() => () => request.current?.abort(), []);
+
+    async function check(action) {
+      const controller = new AbortController();
+      request.current = controller;
+      setBusy(true);
+      setError("");
+      try {
+        if (typeof action === "string") await updateResidentReassignment(agent.id, action, controller.signal);
+        setResults(await getWorkspaceDiagnostics(controller.signal));
+      } catch (e) {
+        if (!controller.signal.aborted) setError(e.message);
+      } finally {
+        if (!controller.signal.aborted) setBusy(false);
+      }
+    }
+
+    const options = (results?.agents || []).map((row) => {
+      const needsReview = row.issues.length || row.tasks.some((task) => task.workspaceMismatch);
+      return {
+        value: row.id,
+        label: [row.isGod ? `God · ${row.name}` : row.name, needsReview && "Needs review"]
+          .filter(Boolean).join(" · "),
+      };
+    });
+    const agent = results?.agents.find((row) => row.id === selected) || results?.agents[0];
+    const move = results?.reassignments?.find((row) => row.agentId === agent?.id);
+    const mismatched = agent && (agent.issues.length || agent.tasks.some((task) => task.workspaceMismatch));
+    const pathStyle = { minWidth: 0, overflowWrap: "anywhere", whiteSpace: "pre-wrap" };
+    function pathRow(label, path, empty) {
+      return h(
+        "div",
+        { style: { ...controls, columnGap: 16, alignItems: "baseline" } },
+        h("dt", { style: { flex: "0 1 155px" } }, label),
+        h("dd", { style: { flex: "1 1 220px", minWidth: 0, margin: 0 } },
+          path ? h("code", { style: pathStyle }, path) : h(Muted, null, empty)),
+      );
+    }
+
+    return h(
+      "section",
+      { "aria-labelledby": "capability-workspace-check", style: { ...column, gap: 12, maxWidth: 1080 } },
+      h("h3", { id: "capability-workspace-check", style: { margin: 0, fontSize: 14 } }, "Workspace and deliverables"),
+      h(Muted, null, "Compare where Office looks for files with the agent’s session and allowed write folder."),
+      h(BarBox, null,
+        h("div", { style: { ...controls, gap: 10 } },
+          button(busy ? "Checking workspaces…" : "Run workspace check", check, { disabled: busy, kind: "primary" }),
+          agent && h(SelectBox, {
+            ariaLabel: "Agent workspace",
+            value: agent.id,
+            options,
+            onChange: select,
+            style: { maxWidth: "100%" },
+          }),
+        ),
+      ),
+      error && h(Problem, null, error),
+      !error && !busy && !results && h(Muted, null, "Unchecked"),
+      !error && results && !results.agents.length && h(Muted, null, "Server reachable. No agents are registered."),
+      !error && agent && h(
+        "div",
+        { style: panel },
+        h("div", { style: controls, role: "status" },
+          h(Muted, null, "Server reachable"),
+          h(Chip, { tone: mismatched ? "warn" : agent.sessionWorkspace ? "ok" : "muted" },
+            mismatched ? "Needs review" : agent.sessionWorkspace ? "Paths agree" : "No active session"),
+        ),
+        h("dl", { style: { ...column, margin: 0 } },
+          pathRow("Office assignment", agent.assignedWorkspace, "No workspace assigned"),
+          pathRow("Agent session", agent.sessionWorkspace, "No active session"),
+          pathRow("Write policy", agent.writeWorkspace, "No registered write scope"),
+        ),
+        move && h(
+          "div",
+          { style: column, "aria-label": "Resident reassignment" },
+          h("strong", null, "Resident reassignment"),
+          h("div", null, move.detail),
+          h("code", { style: pathStyle }, move.cwd),
+          h("div", { style: controls },
+            move.phase === "waiting" && button("Interrupt now", () => check("interrupt"), { disabled: busy }),
+            move.phase === "blocked" && button("Retry reassignment", () => check("retry"), { disabled: busy }),
+            ["waiting", "blocked", "requestInterrupt"].includes(move.phase) &&
+              button("Cancel reassignment", () => check("cancel"), { disabled: busy }),
+          ),
+        ),
+        agent.issues.map((issue) => h(Problem, { key: issue }, issue)),
+        !agent.tasks.length && h(Muted, null, "No open tasks."),
+        agent.tasks.map((task) => h(
+          "details",
+          { key: task.id },
+          h("summary", { style: { cursor: "pointer", paddingBlock: 6 } },
+            task.id + (task.workspaceMismatch ? " · Workspace needs review" : " · Expected deliverables"),
+          ),
+          h("dl", { style: { ...column, margin: "4px 0 8px" } },
+            pathRow("Office checks in", task.officeWorkspace, "No workspace saved on the task"),
+            task.artifactPaths.map((path) =>
+              h(React.Fragment, { key: path }, pathRow("Expected file", path))),
+          ),
+          !task.artifactPaths.length && h(Muted, null, "No expected files declared."),
+        )),
+      ),
+    );
+  }
   function Diagnostics({ agents, roles, onFindSkill, panelId }) {
     const options = [
       ...roles.map((r) => ({
@@ -485,11 +596,12 @@ export function capabilityControls(
         id: panelId,
         role: "tabpanel",
         "aria-labelledby": `${panelId}-tab`,
-        style: { flex: 1, minHeight: 0, overflow: "auto", padding: 18 },
+        style: { flex: 1, minHeight: 0, overflow: "auto", padding: 18, display: "grid", alignContent: "start", gap: 24 },
       },
       h(
         "section",
         { style: { ...column, gap: 12, maxWidth: 1080 } },
+        h("h3", { style: { margin: 0, fontSize: 14 } }, "Skills and MCP connections"),
         h(Muted, null, "Check skill availability and MCP connections for an agent or role."),
         h(
           BarBox,
@@ -541,6 +653,7 @@ export function capabilityControls(
               )
             : h(Muted, null, "No skill or MCP requirements.")),
       ),
+      h(WorkspaceDiagnostics),
     );
   }
   return { Picker, RoleEditor, Diagnostics };

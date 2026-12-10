@@ -15,7 +15,8 @@ use md_hive::supervisor::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 use crate::state::AppState;
 
@@ -527,6 +528,113 @@ async fn get_flow_diagnostics(State(state): State<AppState>) -> Json<Value> {
     .await
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkspaceTaskDiagnostic {
+    id: String,
+    office_workspace: Option<String>,
+    artifact_paths: Vec<PathBuf>,
+    workspace_mismatch: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentWorkspaceDiagnostic {
+    id: String,
+    name: String,
+    is_god: bool,
+    assigned_workspace: Option<String>,
+    session_workspace: Option<String>,
+    write_workspace: Option<PathBuf>,
+    issues: Vec<&'static str>,
+    tasks: Vec<WorkspaceTaskDiagnostic>,
+}
+
+async fn get_workspace_diagnostics(State(state): State<AppState>) -> Json<Value> {
+    crate::error::run_blocking_json(move || {
+        state.sync_hive_home();
+        let home = state.harness_home();
+        let (registry, ledger) = {
+            let mut hive = state.hive.lock();
+            (hive.registry(), hive.tasks())
+        };
+        let mut sessions: HashMap<_, _> = state.pty.list().into_iter()
+            .map(|entry| (entry.id, entry.cwd))
+            .collect();
+        for worker in state.workers.lock().iter().filter(|worker| worker.command.starts_with("structured:") && !worker.releasing) {
+            sessions.entry(worker.pty_id.clone()).or_insert_with(|| worker.cwd.clone());
+        }
+        let mut tasks_by_agent: HashMap<&str, Vec<&Value>> = HashMap::new();
+        for task in ledger["tasks"].as_array().into_iter().flatten()
+            .filter(|task| md_hive::dag::task_accepts_human_qa(task))
+        {
+            if let Some(assignee) = task["assignee"].as_str() {
+                tasks_by_agent.entry(assignee).or_default().push(task);
+            }
+        }
+
+        let mut agents = Vec::new();
+        for (id, agent) in registry["agents"].as_object().into_iter().flatten() {
+            if agent["archived"] == true && !tasks_by_agent.contains_key(id.as_str()) {
+                continue;
+            }
+            let assigned_workspace = agent["cwd"].as_str().filter(|cwd| !cwd.is_empty());
+            let session_workspace = sessions.get(&format!("pty-{id}")).cloned();
+            let write_workspace = state.hooks.agent_project(id);
+            let canonical = |cwd: &str| md_core::config::expand_tilde(cwd).canonicalize().ok();
+            let assigned = assigned_workspace.and_then(canonical);
+            let session = session_workspace.as_deref().and_then(canonical);
+            let mut issues = Vec::new();
+            if assigned.is_none() {
+                issues.push("Office has no accessible assigned workspace.");
+            }
+            if session_workspace.is_some() && (session.is_none() || session != assigned) {
+                issues.push("The running session opened in a different or unavailable workspace.");
+            }
+            if session_workspace.is_some() && (write_workspace.is_none() || write_workspace != session) {
+                issues.push("The write policy does not match the running session.");
+            }
+
+            let tasks = tasks_by_agent.remove(id.as_str()).into_iter().flatten()
+                .filter_map(|task| {
+                    let task_id = task["id"].as_str()?;
+                    let office_workspace = task["cwd"].as_str().filter(|cwd| !cwd.is_empty());
+                    let actual = office_workspace.and_then(canonical);
+                    let workspace_mismatch = actual.is_none() || actual != assigned
+                        || (session_workspace.is_some() && (actual != session || actual != write_workspace));
+                    let artifact_paths = md_hive::dag::extract_string_list(task, &["expectedArtifacts"])
+                        .iter().map(|path| crate::routes_hive_orchestration::resolve_artifact_path(
+                            home.as_deref(), office_workspace, path,
+                        ))
+                        .collect();
+                    Some(WorkspaceTaskDiagnostic {
+                        id: task_id.to_owned(),
+                        office_workspace: office_workspace.map(str::to_owned),
+                        artifact_paths,
+                        workspace_mismatch,
+                    })
+                })
+                .collect();
+            agents.push(AgentWorkspaceDiagnostic {
+                id: id.clone(),
+                name: agent["name"].as_str().unwrap_or(id).to_owned(),
+                is_god: id == "god",
+                assigned_workspace: assigned_workspace.map(str::to_owned),
+                session_workspace,
+                write_workspace,
+                issues,
+                tasks,
+            });
+        }
+        agents.sort_by(|a, b| b.is_god.cmp(&a.is_god).then_with(|| a.name.cmp(&b.name)));
+        match crate::resident_reassignment::snapshot(&state) {
+            Ok(reassignments) => Json(json!({ "ok": true, "agents": agents, "reassignments": reassignments })),
+            Err(error) => Json(json!({ "ok": false, "error": error.message })),
+        }
+    })
+    .await
+}
+
 pub fn prune_logs_for(state: &AppState, user_home: Option<&std::path::Path>) -> Value {
     let home = state.harness_home();
     let oc_log = md_providers::opencode_log_path_for(home.as_deref(), user_home);
@@ -995,6 +1103,7 @@ async fn get_health_metrics(State(state): State<AppState>) -> Json<Value> {
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/diagnostics/flow", get(get_flow_diagnostics))
+        .route("/api/v1/diagnostics/workspaces", get(get_workspace_diagnostics))
         .route("/api/v1/diagnostics/health-metrics", get(get_health_metrics))
         .route("/api/v1/diagnostics/mcp", get(get_floor_mcp_summary))
         .route("/api/v1/mcp/servers", get(get_floor_mcp_summary))
@@ -1013,6 +1122,79 @@ mod tests {
     use std::sync::Arc;
     use tokio::sync::broadcast;
     use tower::ServiceExt;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn workspace_check_reports_task_session_and_write_scope_independently() {
+        let (dir, home, state) = crate::routes_hive::tests::hive_test_state("workspace-check");
+        let project = home.join("hive/projects/research");
+        let worktree = home.join("worktrees/worker-research/notes");
+        for workspace in [&project, &worktree] {
+            std::fs::create_dir_all(workspace).unwrap();
+        }
+        let home = home.canonicalize().unwrap();
+        let project = project.canonicalize().unwrap();
+        let worktree = worktree.canonicalize().unwrap();
+        {
+            let mut hive = state.hive.lock();
+            hive.sync_roster(&[
+                json!({"id":"god", "name":"God", "isGod":true, "cwd":home}),
+                json!({"id":"worker-research", "name":"Researcher", "cwd":worktree}),
+            ], &[]).unwrap();
+            hive.add_task(json!({
+                "id":"HAR-17", "status":"doing", "assignee":"worker-research",
+                "cwd":project, "expectedArtifacts":["brief.md"],
+            })).unwrap();
+        }
+        let spawned = state.pty.spawn(md_pty::manager::SpawnOptions {
+            id: "pty-worker-research".into(),
+            cwd: worktree.to_string_lossy().into_owned(),
+            command: "/bin/cat".into(),
+            args: vec![],
+            cols: None,
+            rows: None,
+            env: HashMap::new(),
+            shell_script: None,
+            provider: None,
+            resume: None,
+            hive: None,
+        });
+        assert!(spawned.ok, "{:?}", spawned.error);
+        state.hooks.issue_agent_token("worker-research", Some(worktree.clone()));
+        let app = router().with_state(state.clone());
+        async fn check(app: Router) -> Value {
+            let response = app.oneshot(Request::get("/api/v1/diagnostics/workspaces")
+                .body(Body::empty()).unwrap()).await.unwrap();
+            assert_eq!(response.status(), axum::http::StatusCode::OK);
+            let bytes = axum::body::to_bytes(response.into_body(), 16384).await.unwrap();
+            serde_json::from_slice(&bytes).unwrap()
+        }
+        let report = check(app.clone()).await;
+        assert_eq!(report["agents"][0]["id"], "god");
+        assert!(report["agents"][0]["sessionWorkspace"].is_null());
+        let researcher = &report["agents"][1];
+        assert_eq!(researcher["assignedWorkspace"], json!(worktree));
+        assert_eq!(researcher["sessionWorkspace"], json!(worktree));
+        assert_eq!(researcher["writeWorkspace"], json!(worktree));
+        assert_eq!(researcher["issues"], json!([]));
+        assert_eq!(researcher["tasks"][0]["workspaceMismatch"], true);
+        assert_eq!(researcher["tasks"][0]["artifactPaths"], json!([project.join("brief.md")]));
+
+        state.hive.lock().patch_task("HAR-17", &serde_json::Map::from_iter([
+            ("cwd".into(), json!(worktree)),
+        ])).unwrap();
+        let report = check(app.clone()).await;
+        assert_eq!(report["agents"][1]["tasks"][0]["workspaceMismatch"], false);
+        assert_eq!(report["agents"][1]["tasks"][0]["artifactPaths"], json!([worktree.join("brief.md")]));
+        assert!(!worktree.join("brief.md").exists());
+
+        state.hooks.issue_agent_token("worker-research", Some(project));
+        let report = check(app).await;
+        assert_eq!(report["agents"][1]["issues"].as_array().unwrap().len(), 1);
+        assert_eq!(report["agents"][1]["tasks"][0]["workspaceMismatch"], true);
+        state.pty.kill_all();
+        std::fs::remove_dir_all(dir).ok();
+    }
 
     fn temp_home(tag: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(

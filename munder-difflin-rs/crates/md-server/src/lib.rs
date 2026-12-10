@@ -47,6 +47,7 @@ mod routes_workbench;
 mod blockers;
 mod mission_schedule;
 mod routes_agent_workspaces;
+mod resident_reassignment;
 mod routes_brand_kit;
 mod routes_workspaces;
 mod security;

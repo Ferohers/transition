@@ -212,6 +212,15 @@ impl SessionInbox {
         Ok(())
     }
 
+    /// Interrupts the current execution without asking the provider to resume queued work.
+    pub async fn interrupt(&self) -> Result<(), InboxError> {
+        self.request(Method::POST, &format!("api/session/{}/interrupt", self.session_id))?
+            .query(&[("resume", false)])
+            .send().await?
+            .error_for_status()?;
+        Ok(())
+    }
+
     /// Admits a message to the inbox under a stable Duman queue identity.
     pub async fn submit(
         &self,

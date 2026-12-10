@@ -10036,6 +10036,7 @@ const settings$a = {
     general: "General",
     theme: "Theme",
     prerequisites: "Prerequisites",
+    antigravity: "Antigravity",
     agentsModels: "Agents & Models",
     cloudOffice: "Cloud Office",
     billing: "Billing",
@@ -18463,7 +18464,8 @@ const pro$a = {
   },
   catalog: {
     tab: {
-      templates: "Agent templates"
+      templates: "Agent templates",
+      diagnostics: "Diagnostics"
     },
     hero: {
       eyebrow: "Agent templates",

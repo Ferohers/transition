@@ -103419,7 +103419,6 @@ const ICON_FOR = {
   automations: "automations",
   memory: "memory",
   capabilities: "capabilities",
-  diagnostics: "advance",
   integrations: "integrations",
   advance: "advance",
   agents: "agents",
@@ -103653,7 +103652,7 @@ function ProSidebar({
     work: PRO_SCREENS.filter((s) => !["agents", "temps"].includes(s))
   }), []);
   const advanceOverall = useAdvanceHealth();
-  const label2 = (s) => s === "integrations" ? t2("integrations.screen.title") : s === "diagnostics" ? "Diagnostics" : t2(`pro.nav.${s}`);
+  const label2 = (s) => s === "integrations" ? t2("integrations.screen.title") : t2(`pro.nav.${s}`);
   const isOn = (id) => current2 === id || id === "agents" && (current2.startsWith("agent:") || cloudPtyOf(current2) !== null);
   const agentsRow = /* @__PURE__ */ jsxRuntimeExports.jsx(
     NavRow,
@@ -119760,7 +119759,7 @@ const officeSettingsText = { margin: 0, color: "var(--cth-ink-700)", fontSize: 1
 const officeSettingsActions = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 };
 const activeSignInPhases = ["starting", "approval", "verifying", "cancelling"];
 
-function AntigravitySignIn() {
+function AntigravitySettingsSection({ draft, configured }) {
   const api = window.cth;
   const [id, setId] = reactExports.useState(() => window.sessionStorage.getItem("md-agy-sign-in"));
   const [attempt, setAttempt] = reactExports.useState(null);
@@ -119775,16 +119774,19 @@ function AntigravitySignIn() {
   reactExports.useEffect(() => {
     if (active) return;
     let cancelled = false;
-    setEffectiveModel(void 0);
-    setAccount(null);
     void api.antigravityEffectiveModel().catch(() => null).then((runtime) => {
       if (!cancelled) setEffectiveModel(runtime);
     });
+    return () => { cancelled = true; };
+  }, [api, active, configured]);
+  reactExports.useEffect(() => {
+    if (active) return;
+    let cancelled = false;
     void api.antigravityAccount().catch(() => null).then((profile) => {
       if (!cancelled) setAccount(profile?.email ?? null);
     });
     return () => { cancelled = true; };
-  }, [api, active, phase]);
+  }, [api, active]);
   reactExports.useEffect(() => {
     let cancelled = false;
     const refresh = () => void api.antigravityImageStatus().catch(() => null).then((status) => {
@@ -119864,14 +119866,15 @@ function AntigravitySignIn() {
     if (result) setAttempt(result);
     else setError("Could not cancel sign-in. Try again.");
   };
-  return jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+  const support = effectiveModel?.effortSupport;
+  return jsxRuntimeExports.jsxs("div", { "data-antigravity-settings": true, style: { display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }, children: [
+    jsxRuntimeExports.jsx("div", { style: { marginBottom: 12 }, children: jsxRuntimeExports.jsx(AntigravityEffortSetting, { draft, configured, support }) }),
     jsxRuntimeExports.jsx("div", { style: kindHead, children: "Antigravity sign-in" }),
     jsxRuntimeExports.jsxs("div", { style: row$1, children: [
       jsxRuntimeExports.jsx("p", { style: officeSettingsText, children: "Approve with your Google account. This office saves the sign-in for Antigravity agents." }),
-      !active && jsxRuntimeExports.jsxs("div", { style: { ...officeSettingsText, display: "grid", gap: 4 }, "data-agy-effective-model": true, children: [
-        jsxRuntimeExports.jsxs("div", { children: ["Effective model · ", effectiveModel?.model?.label ?? (effectiveModel === void 0 ? "Checking…" : "Unavailable")] }),
-        jsxRuntimeExports.jsxs("div", { children: ["Latest Office image run · ", imageOutcome ?? "No result recorded", imageOutcome && ` · ${new Date(imageStatus.observedAt).toLocaleString()}`] })
-      ] }),
+      jsxRuntimeExports.jsx("div", { style: officeSettingsActions, children: active
+        ? jsxRuntimeExports.jsx("button", { type: "button", onClick: cancel, disabled: pending || phase === "cancelling", style: { ...btn$1, opacity: pending || phase === "cancelling" ? 0.5 : 1 }, children: "Cancel sign-in" })
+        : jsxRuntimeExports.jsx("button", { type: "button", onClick: start, disabled: pending, style: { ...btn$1, opacity: pending ? 0.5 : 1 }, children: "Sign in to Antigravity" }) }),
       messages[phase] && jsxRuntimeExports.jsx("p", { role: "status", style: officeSettingsText, children: messages[phase] }),
       error && jsxRuntimeExports.jsx("p", { role: "alert", style: officeSettingsText, children: error }),
       phase === "approval" && attempt.approvalUrl && jsxRuntimeExports.jsxs("form", { onSubmit: submit, style: { display: "grid", gap: 8 }, children: [
@@ -119879,12 +119882,16 @@ function AntigravitySignIn() {
         jsxRuntimeExports.jsx("label", { htmlFor: "md-agy-code", style: officeSettingsText, children: "Paste the authorization code or the return URL from your browser." }),
         jsxRuntimeExports.jsx("input", { id: "md-agy-code", name: "antigravityCode", type: "password", autoComplete: "off", spellCheck: false, maxLength: 4096, value: code, onChange: (event) => setCode(event.target.value), style: { ...settingsChrome("inline").input, maxWidth: "100%" } }),
         jsxRuntimeExports.jsx("div", { style: officeSettingsActions, children: jsxRuntimeExports.jsx("button", { type: "submit", disabled: pending || !code.trim(), style: { ...btn$1, background: "var(--cth-accent)", color: "var(--cth-accent-ink)", boxShadow: "inset 0 0 0 1px var(--cth-accent)", opacity: pending || !code.trim() ? 0.5 : 1 }, children: "Verify sign-in" }) })
-      ] }),
-      jsxRuntimeExports.jsxs("div", { style: officeSettingsActions, children: [active
-        ? jsxRuntimeExports.jsx("button", { type: "button", onClick: cancel, disabled: pending || phase === "cancelling", style: { ...btn$1, opacity: pending || phase === "cancelling" ? 0.5 : 1 }, children: "Cancel sign-in" })
-        : jsxRuntimeExports.jsx("button", { type: "button", onClick: start, disabled: pending, style: { ...btn$1, opacity: pending ? 0.5 : 1 }, children: "Sign in to Antigravity" }),
-        !active && account && jsxRuntimeExports.jsxs("span", { role: "status", style: { ...officeSettingsText, overflowWrap: "anywhere" }, children: ["Signed in as ", account] })
       ] })
+    ] }),
+    !active && jsxRuntimeExports.jsxs("div", { style: { ...row$1, ...officeSettingsText, overflowWrap: "anywhere" }, "data-agy-effective-model": true, children: [
+      account && jsxRuntimeExports.jsxs("div", { children: ["Signed in as ", account] }),
+      jsxRuntimeExports.jsxs("div", { children: ["Effective model · ", effectiveModel?.model?.label ?? (effectiveModel === void 0 ? "Checking…" : "Unavailable")] }),
+      (effectiveModel?.model?.effort || !support?.adjustable) && jsxRuntimeExports.jsxs("div", { children: [
+        "Reasoning effort · ",
+        effectiveModel?.model?.effort ?? (effectiveModel === void 0 ? "Checking host…" : support ? "Fixed by the host model" : "Host levels unavailable")
+      ] }),
+      jsxRuntimeExports.jsxs("div", { children: ["Latest Office image run · ", imageOutcome ?? "No result recorded", imageOutcome && ` · ${new Date(imageStatus.observedAt).toLocaleString()}`] })
     ] })
   ] });
 }
@@ -128055,15 +128062,16 @@ function clearLocalState() {
   }
 }
 const DEV_BUILD = false;
-const NAV_SECTIONS = settingsNavFor(["General", "Theme", "Prerequisites", "OpenCode", "Agents & Models", ...[], "Autonomy & Budgets", "Integrations", "Voice", "Dictation & Meetings", "Memory & Knowledge", "File sharing", "Brand Kit", "Project Management", "Backup Management", "Developer"], DEV_BUILD);
+const NAV_SECTIONS = settingsNavFor(["General", "Theme", "Prerequisites", "OpenCode", "Antigravity", "Agents & Models", ...[], "Autonomy & Budgets", "Integrations", "Voice", "Dictation & Meetings", "Memory & Knowledge", "File sharing", "Brand Kit", "Project Management", "Backup Management", "Developer"], DEV_BUILD);
 const navSectionsFor = (chrome2) => NAV_SECTIONS.filter((s) =>
-  (s !== "Integrations" || chrome2 === "modal") && (s !== "File sharing" || window.cth?.isWeb)
+  (s !== "Integrations" || chrome2 === "modal") && (!["File sharing", "Antigravity"].includes(s) || window.cth?.isWeb)
 );
 const NAV_SECTION_KEYS = {
   "General": "settings.nav.general",
   "Theme": "settings.nav.theme",
   "Prerequisites": "settings.nav.prerequisites",
   "OpenCode": "settings.nav.opencode",
+  "Antigravity": "settings.nav.antigravity",
   "Agents & Models": "settings.nav.agentsModels",
   "Cloud Office": "settings.nav.cloudOffice",
   "Billing": "settings.nav.billing",
@@ -129172,8 +129180,6 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
       })
     ] }),
 
-    window.cth?.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsx(AntigravitySignIn, {}),
-
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: kindHead, children: `Plugins (${plugins.length}) & Skills (${skills.length})` }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: row$1, children: [
@@ -129199,15 +129205,7 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
   ] });
 }
 const antigravityEffortLabels = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Maximum" };
-function AntigravityEffortSetting({ draft, configured }) {
-  const [support, setSupport] = reactExports.useState(void 0);
-  reactExports.useEffect(() => {
-    let cancelled = false;
-    void window.cth.antigravityEffectiveModel().catch(() => null).then((runtime) => {
-      if (!cancelled) setSupport(runtime?.effortSupport ?? null);
-    });
-    return () => { cancelled = true; };
-  }, []);
+function AntigravityEffortSetting({ draft, configured, support }) {
   const selected = draft.value("antigravityEffort", configured);
   const levels = support?.adjustable
     ? Object.keys(antigravityEffortLabels).filter((level) => support.available.includes(level))
@@ -129216,20 +129214,19 @@ function AntigravityEffortSetting({ draft, configured }) {
   if (!options.some((option) => option.value === selected)) {
     options.push({ value: selected, label: `${antigravityEffortLabels[selected]} (saved)` });
   }
-  const status = support === void 0 ? "Checking host…" : !support ? "Host levels unavailable" :
-    support.adjustable ? null : "The host model has fixed effort";
   return jsxRuntimeExports.jsx(Line$2, {
     label: "Antigravity default reasoning effort",
     info: "Uses the selected level if supported, then Medium, then the host model’s default. Explicit agent model and effort choices take precedence.",
-    children: jsxRuntimeExports.jsxs("span", { style: { display: "grid", gap: 4, justifyItems: "end" }, children: [jsxRuntimeExports.jsx(SelectBox, {
+    children: jsxRuntimeExports.jsx(SelectBox, {
       ariaLabel: "Antigravity default reasoning effort",
       value: selected,
       options,
+      style: { width: 152, minWidth: 0 },
       onChange: (value) => {
         if (value === configured) draft.unstage(["antigravityEffort"]);
         else draft.stage({ antigravityEffort: value });
       }
-    }), status && jsxRuntimeExports.jsx("span", { style: officeSettingsText, children: status })] })
+    })
   });
 }
 function DefaultAgentModelSetting({ config: config2, godName, heading }) {
@@ -129957,9 +129954,6 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
           jsxRuntimeExports.jsx(DefaultAgentModelSetting, { config: config2, godName, heading: sectionHead2 }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { height: 1, background: "var(--cth-ink-300)" } }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(AiEnginesSettings, { config: config2, draw: enginesDraw }),
-          window.cth?.isWeb && jsxRuntimeExports.jsx(AntigravityEffortSetting, {
-            draft, configured: config2.antigravityEffort ?? "medium"
-          }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { height: 1, background: "var(--cth-ink-300)" } }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(ResponseStyleSection, { config: config2, chrome: chrome2 }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { height: 1, background: "var(--cth-ink-300)" } }),
@@ -130209,6 +130203,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
           ] })
         ] }),
         activeSection === "OpenCode" && /* @__PURE__ */ jsxRuntimeExports.jsx(OpenCodeSettingsSection, { chrome: chrome2 }),
+        activeSection === "Antigravity" && jsxRuntimeExports.jsx(AntigravitySettingsSection, { draft, configured: config2.antigravityEffort ?? "medium" }),
         activeSection === "File sharing" && window.cth?.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsx(ShareFileButton, { flat: true }),
         activeSection === "Project Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(ProjectManagementSection, { chrome: chrome2, onOpen: openManagedProject }),
         activeSection === "Brand Kit" && /* @__PURE__ */ jsxRuntimeExports.jsx(BrandKitSection, { onOpen: openBrandKitFile, key: config2.harnessHome, panel, heading: sectionHeadFlush }),
@@ -134305,7 +134300,7 @@ function skillWord(id) {
   return id.startsWith("skill:") ? id.slice("skill:".length) : id;
 }
 const {Picker: CapabilityPicker, RoleEditor, Diagnostics: CapabilityDiagnostics} = capabilityControls(reactExports, {
-  Btn, Chip: Chip$2, SelectBox, SearchBox, Bar: Bar$1, providerOf,
+  Btn, Chip: Chip$2, SelectBox, SearchBox, BarBox, Muted: Muted$1, Problem, providerOf,
   openSetup(connection,status,provider) {
     if (status.providerAuth && provider === "opencode") {
       window.dispatchEvent(new CustomEvent("cth:open-settings",{detail:{section:"OpenCode"}}));
@@ -134313,14 +134308,8 @@ const {Picker: CapabilityPicker, RoleEditor, Diagnostics: CapabilityDiagnostics}
     }
     const template = connectionTemplate(connection.name);
     openIntegrations(status.record?.id ? connItem(status.record.id) : template ? newConnItem(template.idSuggestion) : undefined);
-  },
-  openMarket(name) { capabilitySearch = name; proNavigate("capabilities"); }
+  }
 });
-function CapabilityDiagnosticsScreen() {
-  const agents = useStore(s => s.agents);
-  const templates = useAgentTemplates$1();
-  return jsxRuntimeExports.jsx(CapabilityDiagnostics, {agents, roles:templates.list || []});
-}
 function AgentTemplateDetail({ template, busy, problem, canUpdate, onMake, onUpdate, onDownload, onClose }) {
   const { t: t2 } = useTranslation();
   const [read2, setRead] = reactExports.useState({ status: "loading" });
@@ -134749,8 +134738,12 @@ function CapabilitiesScreen({ config: config2 }) {
     window.addEventListener(CAPS_VIEW_EVENT, onView);
     return () => window.removeEventListener(CAPS_VIEW_EVENT, onView);
   }, []);
-  const [query, setQuery] = reactExports.useState(() => ({...EMPTY_QUERY,q:capabilitySearch}));
-  reactExports.useEffect(() => { capabilitySearch = ""; },[]);
+  const [query, setQuery] = reactExports.useState(EMPTY_QUERY);
+  const diagnosticsId = reactExports.useId();
+  const findSkill = (name) => {
+    setQuery({ ...EMPTY_QUERY, q: name });
+    setView("market");
+  };
   const [openId, setOpenId] = reactExports.useState(null);
   const [skillPath, setSkillPath] = reactExports.useState(null);
   const [itemKey, setItemKey] = reactExports.useState(null);
@@ -134822,7 +134815,12 @@ function CapabilitiesScreen({ config: config2 }) {
         tabs: [
           { value: "market", label: t2("pro.market.tab.market") },
           { value: "installed", label: t2("pro.market.tab.installed"), count: ready2 ? rows.length : void 0 },
-          { value: "templates", label: t2("pro.catalog.tab.templates"), count: templates.list?.length }
+          { value: "templates", label: t2("pro.catalog.tab.templates"), count: templates.list?.length },
+          {
+            value: "diagnostics",
+            label: t2("pro.catalog.tab.diagnostics"),
+            dataAttrs: { id: `${diagnosticsId}-tab`, "aria-controls": view2 === "diagnostics" ? diagnosticsId : void 0 }
+          }
         ]
       }
     ),
@@ -134859,6 +134857,9 @@ function CapabilitiesScreen({ config: config2 }) {
       }
     ),
     view2 === "templates" && /* @__PURE__ */ jsxRuntimeExports.jsx(AgentTemplatesTab, { templates, agents }),
+    view2 === "diagnostics" && jsxRuntimeExports.jsx(CapabilityDiagnostics, {
+      agents, roles: templates.list ?? [], onFindSkill: findSkill, panelId: diagnosticsId
+    }),
     opened && payload && /* @__PURE__ */ jsxRuntimeExports.jsx(
       CapabilityDetail,
       {
@@ -134893,6 +134894,7 @@ function Marketplace({ state: state2, onRetry, query, onQuery, onOpen, shippedTe
   const { t: t2 } = useTranslation();
   const technical = useTechnical();
   const scroller = reactExports.useRef(null);
+  const content = reactExports.useRef(null);
   const bar = reactExports.useRef(null);
   const list2 = reactExports.useRef(null);
   const payload = state2.status === "ready" ? state2.payload : null;
@@ -134906,7 +134908,7 @@ function Marketplace({ state: state2, onRetry, query, onQuery, onOpen, shippedTe
   const [columns, setColumns] = reactExports.useState(DEFAULT_COLUMNS);
   const layout = reactExports.useMemo(() => layoutRows(view2.sections, columns), [view2.sections, columns]);
   const hasList = view2.shown > 0;
-  const range = useRowWindow(scroller, list2, layout, hasList, setColumns);
+  const range = useRowWindow(scroller, content, list2, layout, setColumns);
   const featured = reactExports.useMemo(() => payload ? featuredSection(payload.entries, featuredIds) : [], [payload, featuredIds]);
   const showFeatured = featured.length > 0 && !queryNarrows(asked2);
   const builtIn = reactExports.useMemo(() => payload ? builtInSection(payload.entries) : [], [payload]);
@@ -134946,7 +134948,7 @@ function Marketplace({ state: state2, onRetry, query, onQuery, onOpen, shippedTe
     if (gap2 === null || at2 === void 0 || !scroller.current) return;
     scroller.current.scrollTop += gap2 + at2;
   };
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ref: scroller, "data-market-scroller": true, style: { flex: 1, minHeight: 0, overflow: "auto", padding: MARKET_PAD }, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 12, maxWidth: 1080 }, children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ref: scroller, "data-market-scroller": true, style: { flex: 1, minHeight: 0, overflow: "auto", padding: MARKET_PAD }, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: content, style: { display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(TemplatesHero, { shipped: shippedTemplates, onOpen: onTemplates }),
     state2.status === "loading" && /* @__PURE__ */ jsxRuntimeExports.jsx(Muted, { children: t2("pro.catalog.loading") }),
     state2.status === "failed" && /* @__PURE__ */ jsxRuntimeExports.jsx(CatalogMissing, { title: t2("pro.catalog.failedTitle"), lead: t2("pro.catalog.failedLead"), detail: technical ? state2.error : "", onRetry }),
@@ -134969,7 +134971,7 @@ function Marketplace({ state: state2, onRetry, query, onQuery, onOpen, shippedTe
   ] }) });
 }
 const ROW = { position: "absolute", left: 0, right: 0 };
-function useRowWindow(scroller, list2, layout, hasList, onColumns) {
+function useRowWindow(scroller, content, list2, layout, onColumns) {
   const [range, setRange] = reactExports.useState(() => visibleRows(layout.rows, 0, FALLBACK_VIEW_H));
   const measure = reactExports.useCallback(() => {
     const sc = scroller.current;
@@ -134993,8 +134995,8 @@ function useRowWindow(scroller, list2, layout, hasList, onColumns) {
   }, [scroller]);
   reactExports.useLayoutEffect(() => {
     const sc = scroller.current;
-    const el2 = list2.current;
-    if (!hasList || !sc || !el2) return;
+    const el2 = content.current;
+    if (!sc || !el2) return;
     const fit = () => {
       onColumns(columnsFor(el2.clientWidth));
       latest.current();
@@ -135005,7 +135007,7 @@ function useRowWindow(scroller, list2, layout, hasList, onColumns) {
     watch2.observe(sc);
     watch2.observe(el2);
     return () => watch2.disconnect();
-  }, [scroller, list2, hasList, onColumns]);
+  }, [scroller, content, onColumns]);
   return range;
 }
 function TemplatesHero({ shipped, onOpen }) {
@@ -135061,7 +135063,8 @@ function TemplatesHero({ shipped, onOpen }) {
     ] })
   ] });
 }
-const SELECT_IN_BAR = { flex: "1 1 0", minWidth: 150, maxWidth: 230, height: 30 };
+const SELECT_IN_BAR = { flex: "1 1 150px", minWidth: 0, maxWidth: "min(230px, 100%)", height: 30 };
+const WRAPPING_FILTERS = { flexWrap: "wrap", minWidth: 0, maxWidth: "100%", boxSizing: "border-box" };
 function BarBox({ data, children }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ...data, style: { padding: 12, borderRadius: 12, border: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }, children });
 }
@@ -135071,7 +135074,7 @@ function kindOption(t2, value, count) {
 function engineChoices(t2, engines) {
   return [{ value: "", label: t2("pro.catalog.engineAll") }, ...engines.map((e) => ({ value: e.id, label: `${e.label} (${e.count.toLocaleString("en-US")})` }))];
 }
-const SEARCH_IN_BAR = { flex: 1, height: 34, background: "var(--cth-cream-50)" };
+const SEARCH_IN_BAR = { flex: "1 1 180px", minWidth: 0, height: 34, background: "var(--cth-cream-50)" };
 function FilterBar({ query, onQuery, view: view2, total, purposes, engines, onJump }) {
   const { t: t2 } = useTranslation();
   const present = new Set(view2.sections.map((s) => s.letter));
@@ -135082,7 +135085,7 @@ function FilterBar({ query, onQuery, view: view2, total, purposes, engines, onJu
       queryNarrows(query) && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", onClick: () => onQuery(EMPTY_QUERY), children: t2("pro.catalog.clear") })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Seg$1, { value: query.filter, ariaLabel: t2("pro.catalog.kindLabel"), onChange: (filter) => onQuery({ ...query, filter }), options: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Seg$1, { value: query.filter, ariaLabel: t2("pro.catalog.kindLabel"), style: WRAPPING_FILTERS, onChange: (filter) => onQuery({ ...query, filter }), options: [
         kindOption(t2, "all", view2.counts.all),
         kindOption(t2, "featured", view2.counts.featured),
         ...CATALOG_FILTERS.map((f) => kindOption(t2, f, view2.counts[f]))
@@ -135209,7 +135212,7 @@ function Installed({ rows, reading, query, onQuery, agents, config: config2, onO
       }
     ),
     refresh
-  ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { style: { minWidth: 0, maxWidth: 1080, display: "flex", flexDirection: "column", gap: 12 }, children: [
+  ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { style: { minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs(BarBox, { data: { "data-installed-bar": "" }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 12 }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(SearchBox, { value: query.q, onChange: (q) => onQuery({ ...query, q }), placeholder: t2("pro.catalog.installedTab.search"), style: SEARCH_IN_BAR }),
@@ -135218,7 +135221,7 @@ function Installed({ rows, reading, query, onQuery, agents, config: config2, onO
         jsxRuntimeExports.jsx(Btn,{size:"sm",onClick:() => onManage(true),children:"Check skill updates"}), refresh
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Seg$1, { value: query.kind, ariaLabel: t2("pro.catalog.kindLabel"), onChange: (kind) => onQuery({ ...query, kind }), options: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Seg$1, { value: query.kind, ariaLabel: t2("pro.catalog.kindLabel"), style: WRAPPING_FILTERS, onChange: (kind) => onQuery({ ...query, kind }), options: [
           kindOption(t2, "all", view2.counts.all),
           ...INSTALLED_KINDS.map((f) => kindOption(t2, f, view2.counts[f]))
         ] }),
@@ -135234,7 +135237,7 @@ function Installed({ rows, reading, query, onQuery, agents, config: config2, onO
         )
       ] })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("h2", { style: { margin: "4px 0 0", fontSize: 13, fontWeight: 600, color: "var(--cth-ink-900)", display: "flex", alignItems: "center", gap: 8 }, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("h2", { style: { margin: "4px 0 0", fontSize: 13, fontWeight: 600, color: "var(--cth-ink-900)", display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }, children: [
       t2(`pro.catalog.installedTab.heading.${query.kind}`),
       " ",
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { color: "var(--cth-ink-500)", fontWeight: 500, fontSize: 12, fontFamily: "var(--cth-font-mono)" }, children: view2.rows.length }),
@@ -135243,7 +135246,7 @@ function Installed({ rows, reading, query, onQuery, agents, config: config2, onO
     view2.rows.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-installed-none": query.kind, style: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "4px 0", fontSize: 12 }, children: query.q.trim() || query.engine ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(Muted, { children: t2("pro.catalog.installedTab.noMatch") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => onQuery(EMPTY_INSTALLED_QUERY), children: t2("pro.catalog.clear") })
-    ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Muted, { children: t2(`pro.catalog.installedTab.none.${query.kind}`) }) }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-installed-list": true, style: { display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))" }, children: view2.rows.map((r6) => /* @__PURE__ */ jsxRuntimeExports.jsx(SkillCard, { row: r6, who: whoUses(r6, agents, config2), path: technical ? r6.where : void 0, onOpen: () => onOpen(r6) }, r6.key)) })
+    ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Muted, { children: t2(`pro.catalog.installedTab.none.${query.kind}`) }) }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-installed-list": true, style: { display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 300px), 1fr))" }, children: view2.rows.map((r6) => /* @__PURE__ */ jsxRuntimeExports.jsx(SkillCard, { row: r6, who: whoUses(r6, agents, config2), path: technical ? r6.where : void 0, onOpen: () => onOpen(r6) }, r6.key)) })
   ] }) });
 }
 function whoUses(row2, agents, config2) {
@@ -138849,7 +138852,6 @@ function AdvanceGraphStage({ nodes, selectedNodeId, selectedTrace, query, genera
   ] });
 }
 let capabilityIntent = null;
-let capabilitySearch = "";
 function AdvanceScreen() {
   const { t: t2 } = useTranslation();
   const { store, state: st } = useAdvanceStore();
@@ -145272,8 +145274,6 @@ function ProShell({
         return /* @__PURE__ */ jsxRuntimeExports.jsx(AutomationsScreen, {});
       case "memory":
         return /* @__PURE__ */ jsxRuntimeExports.jsx(MemoryScreen, { config: config2 });
-      case "diagnostics":
-        return jsxRuntimeExports.jsx(CapabilityDiagnosticsScreen, {});
       case "capabilities":
         return /* @__PURE__ */ jsxRuntimeExports.jsx(CapabilitiesScreen, { config: config2 });
       case "integrations":

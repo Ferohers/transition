@@ -359,6 +359,7 @@ const settings = {
     general: "Genel",
     theme: "Tema",
     prerequisites: "Ön koşullar",
+    antigravity: "Antigravity",
     agentsModels: "Ajanlar ve modeller",
     cloudOffice: "Cloud Office",
     billing: "Faturalandırma",
@@ -8791,7 +8792,8 @@ const pro = {
   },
   catalog: {
     tab: {
-      templates: "Ajan şablonları"
+      templates: "Ajan şablonları",
+      diagnostics: "Tanılama"
     },
     hero: {
       eyebrow: "Ajan şablonları",

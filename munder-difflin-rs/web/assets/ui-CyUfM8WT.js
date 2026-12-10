@@ -6923,8 +6923,8 @@ function SearchBox({ value, onChange, placeholder, style, id, name }) {
     )
   ] });
 }
-function Seg({ value, options, onChange, ariaLabel }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "radiogroup", "aria-label": ariaLabel, style: { display: "inline-flex", padding: 2, borderRadius: 8, background: "var(--cth-cream-200)", border: "1px solid var(--cth-ink-300)" }, children: options.map((o) => {
+function Seg({ value, options, onChange, ariaLabel, style }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "radiogroup", "aria-label": ariaLabel, style: { display: "inline-flex", padding: 2, borderRadius: 8, background: "var(--cth-cream-200)", border: "1px solid var(--cth-ink-300)", ...style }, children: options.map((o) => {
     const on = o.value === value;
     return /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", role: "radio", "aria-checked": on, onClick: () => onChange(o.value), style: {
       height: 24,

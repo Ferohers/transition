@@ -99,7 +99,7 @@ export function selectedCapabilities(file, assigned, section) {
 
 export function capabilityControls(
   React,
-  { Btn, Chip, SelectBox, SearchBox, Bar, providerOf, openSetup, openMarket },
+  { Btn, Chip, SelectBox, SearchBox, BarBox, Muted, Problem, providerOf, openSetup },
 ) {
   const h = React.createElement;
   const controls = {
@@ -346,7 +346,7 @@ export function capabilityControls(
             ),
     );
   }
-  function Diagnostics({ agents, roles }) {
+  function Diagnostics({ agents, roles, onFindSkill, panelId }) {
     const options = [
       ...roles.map((r) => ({
         value: "role/" + r.id,
@@ -414,7 +414,7 @@ export function capabilityControls(
                 ? "Available"
                 : "Skill missing",
             tone: !installed || disabled ? "warn" : "ok",
-            action: !installed && (() => openMarket(name)),
+            action: !installed && (() => onFindSkill(name)),
             label: "Find skill",
           });
         }
@@ -482,50 +482,44 @@ export function capabilityControls(
     return h(
       "div",
       {
-        style: {
-          position: "absolute",
-          inset: 0,
-          display: "flex",
-          flexDirection: "column",
-        },
+        id: panelId,
+        role: "tabpanel",
+        "aria-labelledby": `${panelId}-tab`,
+        style: { flex: 1, minHeight: 0, overflow: "auto", padding: 18 },
       },
-      h(Bar, {
-        title: "Diagnostics",
-        sub: "Skill availability and MCP connections",
-      }),
       h(
-        "div",
-        {
-          style: {
-            overflow: "auto",
-            padding: 18,
-            ...column,
-            alignContent: "start",
-          },
-        },
+        "section",
+        { style: { ...column, gap: 12, maxWidth: 1080 } },
+        h(Muted, null, "Check skill availability and MCP connections for an agent or role."),
         h(
-          "div",
-          { style: controls },
-          h(SelectBox, {
-            ariaLabel: "Role or agent",
-            value: target,
-            options,
-            onChange: choose,
-          }),
-          !agent &&
+          BarBox,
+          null,
+          h(
+            "div",
+            { style: { ...controls, gap: 10 } },
             h(SelectBox, {
-              ariaLabel: "Engine",
-              value: provider,
-              options: officeEngines,
-              onChange: engine,
+              ariaLabel: "Role or agent",
+              value: target,
+              options,
+              onChange: choose,
+              disabled: !options.length,
+              style: { maxWidth: "100%" },
             }),
-          button(busy ? "Checking…" : "Run check", check, {
-            disabled: busy || !id,
-            kind: "primary",
-          }),
+            !agent &&
+              h(SelectBox, {
+                ariaLabel: "Engine",
+                value: provider,
+                options: officeEngines,
+                onChange: engine,
+              }),
+            button(busy ? "Checking…" : "Run check", check, {
+              disabled: busy || !id,
+              kind: "primary",
+            }),
+          ),
         ),
-        error && h("span", { role: "alert" }, error),
-        !rows && !busy && !error && h("span", null, "Unchecked"),
+        error && h(Problem, null, error),
+        !rows && !busy && !error && h(Muted, null, "Unchecked"),
         rows &&
           (rows.length
             ? h(
@@ -537,7 +531,7 @@ export function capabilityControls(
                     { key: i, style: { ...controls, minHeight: 32 } },
                     h(
                       "strong",
-                      { style: { flex: 1 }, title: r.detail },
+                      { style: { flex: "1 1 180px", minWidth: 0, overflowWrap: "anywhere", fontSize: 12.5 }, title: r.detail },
                       r.name,
                     ),
                     h(Chip, { tone: r.tone }, r.text),
@@ -545,7 +539,7 @@ export function capabilityControls(
                   ),
                 ),
               )
-            : "No skill or MCP requirements."),
+            : h(Muted, null, "No skill or MCP requirements.")),
       ),
     );
   }

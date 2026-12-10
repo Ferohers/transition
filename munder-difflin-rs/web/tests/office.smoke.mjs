@@ -20,7 +20,8 @@ async function api(page, method, path, data) {
 }
 
 async function checkOfficeScreens(page) {
-  for (const screen of ['tasks', 'inbox', 'automations', 'memory', 'capabilities', 'diagnostics', 'integrations', 'advance', 'home']) {
+  assert.equal(await page.locator('nav [data-screen="diagnostics"]').count(), 0);
+  for (const screen of ['tasks', 'inbox', 'automations', 'memory', 'capabilities', 'integrations', 'advance', 'home']) {
     const row = page.locator(`nav [data-screen="${screen}"]`);
     await row.click();
     assert.equal(await row.getAttribute('aria-current'), 'page', `${screen} opened`);
@@ -31,7 +32,12 @@ async function checkOfficeScreens(page) {
 }
 
 async function checkCapabilityLayout(page) {
+  const viewport = page.viewportSize();
+  const market = page.getByRole('tab', { name: 'Marketplace', exact: true });
+  await market.click();
+  await checkCatalogWidths(page, '[data-market-scroller]', '[data-catalog-bar]', '[data-catalog-list]', '> div');
   await page.getByRole('tab', { name: /Installed/ }).click();
+  await checkCatalogWidths(page, '[data-installed-tab]', '[data-installed-bar]', '[data-installed-list]');
   const installed = page.locator('[data-installed-tab]');
   await installed.locator('[data-installed-skill]').first().waitFor();
   const count = await installed.locator('[data-installed-skill]').count();
@@ -41,7 +47,9 @@ async function checkCapabilityLayout(page) {
   assert.equal(await manager.getByRole('button', { name: 'Open folder', exact: true }).count(), count);
   await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: /Agent templates/ }).click();
-  const viewport = page.viewportSize();
+  const tabs = page.getByRole('tab', { name: /^(Marketplace|Installed|Agent templates|Diagnostics)/ });
+  assert.deepEqual((await tabs.allTextContents()).map(text => text.replace(/\s*\d+$/, '')),
+    ['Marketplace', 'Installed', 'Agent templates', 'Diagnostics']);
   for (const width of [1660, 800]) {
     await page.setViewportSize({ width, height: viewport.height });
     const grid = page.locator('[data-agent-templates-tab]');
@@ -52,6 +60,127 @@ async function checkCapabilityLayout(page) {
     }), `Templates fill the pane at ${width}px`);
   }
   await page.setViewportSize(viewport);
+
+  const diagnostics = page.getByRole('tab', { name: 'Diagnostics', exact: true });
+  await diagnostics.click();
+  assert.equal(await diagnostics.getAttribute('aria-selected'), 'true');
+  assert.equal(await page.locator('nav [data-screen="capabilities"]').getAttribute('aria-current'), 'page');
+  const panel = page.getByRole('tabpanel', { name: 'Diagnostics' });
+  const target = panel.getByRole('combobox', { name: 'Role or agent' });
+  const role = await target.locator('option[value^="role/"]').first().getAttribute('value');
+  await target.selectOption(role);
+
+  const skill = 'office-smoke-missing-skill';
+  await page.route('**/api/v1/templates/pro/*/profile?*', route => route.fulfill({
+    json: { ok: true, file: { skills: { catalog: [skill] } } },
+  }), { times: 1 });
+  await panel.getByRole('button', { name: 'Run check' }).click();
+  await panel.getByText('Skill missing', { exact: true }).waitFor();
+  await panel.getByRole('button', { name: 'Find skill' }).click();
+  assert.equal(await page.getByRole('tab', { name: 'Marketplace' }).getAttribute('aria-selected'), 'true');
+  assert.equal(await page.locator('[data-catalog-bar] input').inputValue(), skill);
+  assert.equal(await panel.count(), 0);
+}
+
+async function checkCatalogWidths(page, pane, toolbar, list, row = '') {
+  const viewport = page.viewportSize();
+  const grid = row ? `${list} ${row}` : list;
+  for (const [width, wide] of [[1660, true], [600, false]]) {
+    await page.setViewportSize({ width, height: viewport.height });
+    await page.locator(`${pane} ${list}`).evaluate(el => el.scrollIntoView({ block: 'start' }));
+    const dimensions = ({ pane, toolbar, grid }) => {
+      const content = document.querySelector(pane);
+      const bar = content?.querySelector(toolbar);
+      const cards = content?.querySelector(grid);
+      if (!bar || !cards) return null;
+      return {
+        padding: content.clientWidth - bar.clientWidth,
+        overflow: content.scrollWidth - content.clientWidth,
+        columns: getComputedStyle(cards).gridTemplateColumns.split(' ').length,
+      };
+    };
+    const selectors = { pane, toolbar, grid };
+    await page.locator(`${pane} ${grid}`).first().waitFor();
+    await page.waitForFunction(({ selector, wide }) => {
+      const cards = document.querySelector(selector);
+      if (!cards) return false;
+      const columns = getComputedStyle(cards).gridTemplateColumns.split(' ').length;
+      return wide ? columns >= 4 : columns === 1;
+    }, { selector: `${pane} ${grid}`, wide }, { timeout: 5000 }).catch(async () => {
+      assert.fail(`${pane} at ${width}px has unexpected columns: ${JSON.stringify(await page.evaluate(dimensions, selectors))}`);
+    });
+    const measured = await page.evaluate(dimensions, selectors);
+    assert.ok(measured.padding <= 40 && measured.overflow <= 1,
+      `${pane} fills the pane at ${width}px: ${JSON.stringify(measured)}`);
+  }
+  await page.setViewportSize(viewport);
+}
+
+async function checkAntigravitySettings(page) {
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const model = { label: 'Fixture Antigravity model with a long name', effort: 'medium' };
+  const antigravity = '**/api/v1/antigravity/';
+  await page.route(antigravity + 'effective-model', async route => {
+    await pending;
+    await route.fulfill({ json: { model, effortSupport: { adjustable: true, available: ['medium', 'high'] } } });
+  });
+  await page.route(antigravity + 'account', async route => {
+    await pending;
+    await route.fulfill({ json: { email: 'fixture-account-for-antigravity@example.test' } });
+  });
+  await page.route(antigravity + 'image-status', async route => {
+    await pending;
+    await route.fulfill({ json: { outcome: 'exported', observedAt: Date.now() } });
+  });
+
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('cth:open-settings', {
+    detail: { section: 'OpenCode' },
+  })));
+  const settings = page.getByRole('navigation', { name: /^settings$/i });
+  const effort = page.getByRole('combobox', { name: 'Antigravity default reasoning effort', exact: true });
+  const signIn = page.getByRole('button', { name: 'Sign in to Antigravity', exact: true });
+  await page.locator('[data-opencode-settings]').waitFor();
+  assert.equal(await signIn.count(), 0);
+  await settings.getByRole('button', { name: 'Agents & Models', exact: true }).click();
+  assert.equal(await effort.count(), 0);
+  await settings.getByRole('button', { name: 'Antigravity', exact: true }).click();
+  const panel = page.locator('[data-antigravity-settings]');
+  await panel.getByText('Effective model · Checking…', { exact: true }).waitFor();
+  const before = await Promise.all([effort.boundingBox(), signIn.boundingBox()]);
+  release();
+  await panel.getByText(`Effective model · ${model.label}`, { exact: true }).waitFor();
+  await panel.getByText(/Signed in as fixture-account/).waitFor();
+  await panel.getByText(/Latest Office image run · Verified export/).waitFor();
+  assert.deepEqual(await Promise.all([effort.boundingBox(), signIn.boundingBox()]), before);
+
+  if (workspace) {
+    const configRoute = '**/api/v1/config';
+    const saveEffort = route => {
+      const request = route.request();
+      return request.method() === 'PATCH' && request.postDataJSON().antigravityEffort === 'high'
+        ? route.continue() : route.fallback();
+    };
+    await page.route(configRoute, saveEffort);
+    try {
+      await effort.selectOption('high');
+      const saved = page.waitForResponse(response =>
+        response.url().endsWith('/api/v1/config') && response.request().method() === 'PATCH');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      assert.equal((await (await saved).json()).antigravityEffort, 'high');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.locator('nav [data-screen="home"]').waitFor();
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('cth:open-settings', {
+        detail: { section: 'Antigravity' },
+      })));
+      assert.equal(await effort.inputValue(), 'high');
+    } finally {
+      await page.unroute(configRoute, saveEffort);
+    }
+  }
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await panel.waitFor({ state: 'hidden' });
+  console.log('Antigravity controls stayed in place while account, model, and image details loaded');
 }
 
 async function checkDictationSettingsLayout(page) {
@@ -411,6 +540,7 @@ try {
           await checkTempCompletion();
           await checkProviderConcurrencySetting(page);
         }
+        await checkAntigravitySettings(page);
         await page.evaluate(async () => {
           const entry = document.querySelector('link[href$="/assets/index-ChdtDDPz.js"]');
           const { p: setLanguage } = await import(entry.href);

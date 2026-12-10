@@ -28,6 +28,30 @@ async function checkOfficeScreens(page) {
   }
 }
 
+async function checkDictationSettingsLayout(page) {
+  const original = page.viewportSize();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('cth:open-settings', {
+    detail: { section: 'Dictation & Meetings' },
+  })));
+  const pane = page.locator('[data-settings-flat]');
+  await pane.locator('[data-classic-dictation]').waitFor();
+  for (const width of [1440, 850]) {
+    await page.setViewportSize({ width, height: original.height });
+    const { available, used } = await pane.evaluate(element => {
+      const style = getComputedStyle(element);
+      return {
+        available: element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+        used: element.querySelector('[data-classic-dictation]').getBoundingClientRect().width,
+      };
+    });
+    assert.ok(Math.abs(available - used) <= 1, `Dictation uses the available Settings width at ${width}px`);
+  }
+  await page.setViewportSize(original);
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await pane.waitFor({ state: 'hidden' });
+  console.log('Dictation fills the Settings pane at wide and narrow widths');
+}
+
 async function checkGraphicDesignerTemplate(page) {
   await page.getByRole('button', { name: 'Add an agent', exact: true }).first().click();
   const picker = page.locator('[data-agent-file-source]');
@@ -353,6 +377,7 @@ try {
       console.log(`Office home rendered (${language}${missingLocale ? ' fallback' : ''}, ${startupScriptBytes} decoded script bytes)`);
       if (saved === 'en') {
         await checkOfficeScreens(page);
+        await checkDictationSettingsLayout(page);
         if (taskId) {
           await checkGraphicDesignerTemplate(page);
           await checkTaskWorkflow(page);

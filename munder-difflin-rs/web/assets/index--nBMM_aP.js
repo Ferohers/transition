@@ -121295,7 +121295,7 @@ function DefaultWords({ shared }) {
 }
 function ClassicDictationSettings({ config: config2 }) {
   const shared = useTranscribeShared(config2);
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-classic-dictation": true, style: { width: "100%", maxWidth: 760, minWidth: 0 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(DictationPanel, { shared, config: config2 }) });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-classic-dictation": true, style: { width: "100%", minWidth: 0 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(DictationPanel, { shared, config: config2 }) });
 }
 const MUTED$6 = { fontSize: 11.5, lineHeight: 1.45, color: "var(--cth-ink-500)" };
 function dayLabel(day, lang) {

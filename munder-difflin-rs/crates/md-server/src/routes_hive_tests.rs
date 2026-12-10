@@ -150,6 +150,17 @@ async fn headless_hire_executes_without_browser_and_registers_agent() {
 #[cfg(unix)]
 #[tokio::test]
 async fn isolated_radikal_brief_names_the_same_write_root_as_the_hook() {
+    check_radikal_workspace(false).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn isolated_subfolder_uses_one_workspace_through_integration() {
+    check_radikal_workspace(true).await;
+}
+
+#[cfg(unix)]
+async fn check_radikal_workspace(nested: bool) {
     use axum::{body::{Body, to_bytes}, http::Request};
     use std::os::unix::fs::PermissionsExt;
     use tower::ServiceExt;
@@ -161,23 +172,40 @@ async fn isolated_radikal_brief_names_the_same_write_root_as_the_hook() {
     let root = state.hive.lock().ensure_hive().unwrap();
     let project = home.join("hive/projects/radikal");
     std::fs::create_dir_all(&project).unwrap();
+    let subfolder = "editions/print";
+    let source = if nested { project.join(subfolder) } else { project.clone() };
+    if nested {
+        std::fs::create_dir_all(&source).unwrap();
+        assert!(md_git::init_repo_sync(&project, Some("Initial project")));
+    }
     let fixture = tmp.join("radikal-worker.sh");
     std::fs::write(&fixture, "#!/bin/sh\nexec sleep 30\n").unwrap();
     std::fs::set_permissions(&fixture, std::fs::Permissions::from_mode(0o700)).unwrap();
     state.temp_launch_commands.push(fixture.to_string_lossy().into_owned());
     let artifacts = ["research/brief.md", "research/famous-writers.md", "research/sources.md"];
-    let request = serde_json::json!({
+    let mut declared = artifacts.map(str::to_owned);
+    if nested {
+        declared[0] = source.join(artifacts[0]).to_string_lossy().into_owned();
+    }
+    let mut request = serde_json::json!({
         "name": "Radikal researcher",
         "objective": format!(
             "Research the Turkish newspaper Radikal, keeping research small and focused. Working dir: {}. Deliver three files under research/: (1) research/brief.md - a compact sourced brief (max ~600 words + a table) covering: who owned Radikal (Dogan Holding / Aydin Dogan; any later ownership changes before closure), foundation and closure dates, its editorial identity; (2) research/famous-writers.md - its famous journalists/writers (e.g. Hrant Dink, Hasan Cemal, Ertugrul Mavioglu, and a few others) and where each is now, with clear status notes; (3) research/sources.md - dated citations with URLs. Use websearch/webfetch. Do NOT waste turns on image work - that is a separate design stage. When done, complete the task card with --artifact for each file and a Handoff Box of verified facts.",
-            project.display(),
+            source.display(),
         ),
-        "cwd": project,
+        "cwd": source,
         "command": fixture,
         "provider": "opencode",
         "isolate": true,
-        "expectedArtifacts": artifacts,
+        "expectedArtifacts": declared,
     });
+    if nested {
+        let id = "HAR-1";
+        request["taskId"] = serde_json::json!(id);
+        state.hive.lock().add_task(serde_json::json!({
+            "id": id, "title": "Radikal research", "status": "todo", "cwd": source,
+        })).unwrap();
+    }
     let requests = root.join("spawn-requests");
     std::fs::create_dir_all(&requests).unwrap();
     std::fs::write(requests.join("radikal-rsrch-1.json"), request.to_string()).unwrap();
@@ -185,20 +213,22 @@ async fn isolated_radikal_brief_names_the_same_write_root_as_the_hook() {
 
     let worker = "worker-radikal-rsrch-1";
     let worktree = home.join("worktrees").join(worker).canonicalize().unwrap();
-    assert_eq!(state.hooks.agent_project(worker).as_deref(), Some(worktree.as_path()));
+    let workspace = if nested { worktree.join(subfolder) } else { worktree.clone() };
+    assert_eq!(state.hooks.agent_project(worker).as_deref(), Some(workspace.as_path()));
     let mut hive = state.hive.lock();
     let inbox = hive.inbox(worker);
     let cards = hive.tasks();
     drop(hive);
     let body = inbox.iter().find(|m| m["subject"] == "Temp objective").unwrap()["body"].as_str().unwrap();
-    assert!(body.starts_with(&format!("[WRITE LOCATION] Write all project deliverables under `{}`", worktree.display())));
-    assert!(body.contains(&format!("Working dir: {}.", worktree.display())));
+    assert!(body.starts_with(&format!("[WRITE LOCATION] Write all project deliverables under `{}`", workspace.display())));
+    assert!(body.contains(&format!("Working dir: {}.", workspace.display())));
     assert!(!body.contains(project.to_str().unwrap()));
-    assert_eq!(cards["tasks"][0]["cwd"], worktree.to_string_lossy().as_ref());
+    let card_cwd = std::path::Path::new(cards["tasks"][0]["cwd"].as_str().unwrap());
+    assert_eq!(card_cwd.canonicalize().unwrap(), workspace);
     assert_eq!(cards["tasks"][0]["expectedArtifacts"], serde_json::json!(artifacts));
 
     let app = crate::routes_hive_hooks::hive_hook_control_router().with_state(state.clone());
-    for (target, denied) in [(worktree.join(artifacts[0]), false), (project.join(artifacts[0]), true)] {
+    for (target, denied) in [(workspace.join(artifacts[0]), false), (source.join(artifacts[0]), true)] {
         let response = app.clone().oneshot(Request::post(format!("/hook/{worker}?format=opencode"))
             .header("authorization", "Bearer tok")
             .header("content-type", "application/json")
@@ -212,14 +242,46 @@ async fn isolated_radikal_brief_names_the_same_write_root_as_the_hook() {
         assert_eq!(body["hookSpecificOutput"]["permissionDecision"] == "deny", denied, "{body}");
     }
 
-    std::fs::create_dir(worktree.join("research")).unwrap();
+    std::fs::create_dir(workspace.join("research")).unwrap();
     for artifact in artifacts {
-        std::fs::write(worktree.join(artifact), "Radikal fixture").unwrap();
+        std::fs::write(workspace.join(artifact), "Radikal fixture").unwrap();
     }
     assert!(crate::routes_hive_orchestration::verify_worktree_artifacts(
-        Some(&home), &worktree, &project, &artifacts.map(str::to_owned),
+        Some(&home), &workspace, &source, &artifacts.map(str::to_owned),
     ).is_empty());
-    assert!(!project.join(artifacts[0]).exists());
+    assert!(!source.join(artifacts[0]).exists());
+    if nested {
+        let worker = state.workers.lock().pop().unwrap();
+        assert_eq!(worker.worktree.as_deref().map(std::path::Path::new).unwrap().canonicalize().unwrap(), worktree);
+        crate::worker_lifecycle::finish_worker_record(&state, worker, "done", true, Some("Research complete"));
+        let task = state.hive.lock().tasks()["tasks"][0].clone();
+        assert_eq!(task["status"], "done", "{task}");
+        assert_eq!(task["integrationPending"], true);
+        assert_eq!(task["integration"]["workspace"], serde_json::json!(source.canonicalize().unwrap()));
+        assert_eq!(
+            crate::routes_hive_orchestration::invalid_task_artifacts(Some(&home), &task),
+            Vec::<String>::new(),
+        );
+        let mut integrated = task;
+        integrated["integrationPending"] = false.into();
+        assert!(!crate::routes_hive_orchestration::invalid_task_artifacts(Some(&home), &integrated).is_empty());
+        let output = std::process::Command::new("git")
+            .current_dir(&project)
+            .args(["merge", "--ff-only", "temp/worker-radikal-rsrch-1"])
+            .output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        crate::routes_hive_orchestration::reconcile_handoffs(&state, None).unwrap();
+        let task = state.hive.lock().tasks()["tasks"][0].clone();
+        assert_eq!(task["integrationPending"], false, "{task}");
+        assert!(crate::routes_hive_orchestration::invalid_task_artifacts(Some(&home), &task).is_empty());
+        assert!(source.join(artifacts[0]).is_file());
+        assert!(!project.join(artifacts[0]).exists());
+        let memory = md_hive::memory::search_memory(&home, "HAR-1", 10);
+        assert_eq!(memory.len(), 1);
+        assert!(memory[0].completion.as_ref().unwrap().deliverables.contains(
+            &std::path::Path::new("hive/projects/radikal").join(subfolder).join(artifacts[0]),
+        ));
+    }
     state.pty.kill_all();
     std::fs::remove_dir_all(tmp).ok();
 }

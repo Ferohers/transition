@@ -674,6 +674,13 @@ pub fn is_repo_sync(cwd: &Path) -> bool {
         .is_ok_and(|s| s.trim() == "true")
 }
 
+/// Resolves the root of the checkout containing `cwd`, including linked worktrees.
+pub fn checkout_root_sync(cwd: &Path) -> Option<PathBuf> {
+    run_git_sync_in(cwd, &["rev-parse", "--show-toplevel"])
+        .ok()
+        .map(|s| PathBuf::from(s.trim()))
+}
+
 /// Resolves the main repository root (or top-level working tree) for `cwd`.
 pub fn main_repo_sync(cwd: &Path) -> Option<PathBuf> {
     let common = run_git_sync_in(cwd, &["rev-parse", "--path-format=absolute", "--git-common-dir"])
@@ -682,9 +689,7 @@ pub fn main_repo_sync(cwd: &Path) -> Option<PathBuf> {
     if p.file_name().and_then(|n| n.to_str()) == Some(".git") {
         p.parent().map(Path::to_path_buf)
     } else {
-        run_git_sync_in(cwd, &["rev-parse", "--show-toplevel"])
-            .ok()
-            .map(|s| PathBuf::from(s.trim()))
+        checkout_root_sync(cwd)
     }
 }
 

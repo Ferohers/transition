@@ -45,7 +45,7 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
 ## 1. Atomic Orchestration CLI (`md-hive`) & Mail (`inbox/` / `outbox/`)
 - **Preferred atomic CLI** (on `PATH` in `$HIVE_ROOT/bin/md-hive`, authenticated via `$MD_BROKER_TOKEN`):
   - `md-hive status` — reads the current worker processes, queued spawn files and open task cards. Use this for floor updates and before dispatch.
-  - `md-hive assign-project --agent <resident-id> --cwd <project-dir>` — God can reassign an idle resident to an existing shared Office project. Office reopens a live terminal in that project and keeps the previous project's conversation available. Then dispatch the card with the new project path.
+  - `md-hive assign-project --agent <resident-id> --cwd <project-dir>` — God can reassign an idle resident to an existing shared Office project. Office reopens a live terminal in that project and keeps the previous project's conversation available. Dispatch uses the assigned workspace automatically. If you pass `--cwd`, use that exact workspace and include any subfolders in the artifact paths.
   - `md-hive dispatch --task <stable-id> --to <agentId> --title "..." [--cwd <dir>] [--depends-on <id>] [--requires-approved <id>] [--requires-mcp <id>] [--artifact <path>] --body "..."` — creates/updates the task card, checks DAG & MCP preflight, files handoff mail, and wakes the worker in one call.
 - {MANAGED_WORK_GUIDANCE}
   - After sign-off, dispatch changes on a new card with `--follow-up <completed-task-id>`. Name the exact files or commit in the brief and put any new QA on that follow-up. Use the new task ID for the completion.

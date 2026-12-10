@@ -76,18 +76,23 @@ pub(crate) fn record_completion_memory(home: &Path, task: &mut serde_json::Value
         let cwd = task["cwd"].as_str().map(md_core::config::expand_tilde);
         let repo = task["integration"]["repo"].as_str().map(Path::new).filter(|path| path.is_absolute());
         let mut declared = crate::dag::extract_string_list(task, &["artifacts", "expectedArtifacts"]);
-        if declared.is_empty() {
+        let workspace = if declared.is_empty() {
             declared = crate::dag::extract_string_list(&task["integration"], &["files"]);
-        }
+            repo
+        } else {
+            task["integration"]["workspace"].as_str().map(Path::new)
+                .filter(|workspace| repo.is_some_and(|repo| workspace.starts_with(repo)))
+                .or(repo)
+        };
         if let Ok(root) = home.canonicalize() {
             for raw in declared {
                 let path = Path::new(&raw);
                 let candidates = if path.is_absolute() {
-                    let integrated = repo.zip(cwd.as_deref())
+                    let integrated = workspace.zip(cwd.as_deref())
                         .and_then(|(repo, cwd)| path.strip_prefix(cwd).ok().map(|rel| repo.join(rel)));
                     [integrated, Some(path.to_path_buf())]
                 } else {
-                    [repo.or(cwd.as_deref()).map(|dir| dir.join(path)), Some(root.join(path))]
+                    [workspace.or(cwd.as_deref()).map(|dir| dir.join(path)), Some(root.join(path))]
                 };
                 let Some(path) = candidates.into_iter().flatten().find_map(|candidate| {
                     candidate.canonicalize().ok().filter(|path| path.starts_with(&root) && path.is_file())

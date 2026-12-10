@@ -675,13 +675,15 @@ pub fn prepare_agent_spawn(
     ensure_agent_hive_dirs(&hive_root, agent_id, name);
 
     let agent_dir_path = hive_root.join("agents").join(agent_id);
+    let requested_cwd = expand_tilde(&opts.cwd);
+    let project = requested_cwd.canonicalize().ok();
+    let cwd_disp = project.as_ref().unwrap_or(&requested_cwd).to_string_lossy().into_owned();
     if is_safe_id(agent_id) {
         let role_label = if is_god {
             "orchestrator (god)"
         } else {
             role.filter(|s| !s.trim().is_empty()).unwrap_or("agent")
         };
-        let cwd_disp = expand_tilde(&opts.cwd).to_string_lossy().into_owned();
         let identity_body = if is_god {
             let (ready, needs_auth, global) = classify_office_mcps();
             let fmt_list = |xs: &[String]| {
@@ -699,7 +701,7 @@ pub fn prepare_agent_spawn(
             )
         } else {
             format!(
-                "# {name} ({agent_id})\n- Role: {role_label}\n- Working directory: {cwd_disp}\n- Workspace boundary: ONLY inspect and work inside `{cwd_disp}` and `$HIVE_ROOT`. Never list, search, read, or reuse files from sibling folders in `$HOME`.\n"
+                "# {name} ({agent_id})\n- Role: {role_label}\n- Working directory: {cwd_disp}\n- Write project deliverables under `{cwd_disp}`. Read Office context under `$HIVE_ROOT`. Save checkpoints in `$AGENT_DIR/memory.md` and use your own `outbox/` and `spawn-requests/` for Office messages and requests. Edit shared Brand Kit files only when your active task explicitly grants those files. Never list, search, read, or reuse files from sibling folders in `$HOME`.\n"
             )
         };
         let id_path = agent_dir_path.join("identity.md");
@@ -765,7 +767,6 @@ pub fn prepare_agent_spawn(
         .entry("MD_SERVER_URL".to_string())
         .or_insert_with(|| format!("http://127.0.0.1:{port}"));
     opts.env.insert("MD_HOOK_URL".into(), format!("http://127.0.0.1:{port}/hook/{agent_id}"));
-    let project = expand_tilde(&opts.cwd).canonicalize().ok();
     opts.env.insert("MD_HOOK_TOKEN".into(), state.hooks.issue_agent_token(agent_id, project));
 
     let broker_url = format!("http://127.0.0.1:{port}/broker");
@@ -1036,7 +1037,7 @@ pub fn prepare_agent_spawn(
     let browser_enabled =
         crate::routes_browser::add_agent_environment(state, &home, agent_id, opts);
     sync_fleet_json(state);
-    let mut seed = build_seed_prompt(&hive_root, agent_id, name, is_god, role, &opts.cwd);
+    let mut seed = build_seed_prompt(&hive_root, agent_id, name, is_god, role, &cwd_disp);
     if browser_enabled {
         seed.push_str(crate::routes_browser::AGENT_GUIDANCE);
     }

@@ -262,6 +262,16 @@ pub(crate) fn finish_worker_record(
         w.requested_by.clone()
     };
     let mut clone_where: Option<String> = None;
+    let worker_workspace = std::path::PathBuf::from(&w.cwd);
+    let checkout = w.worktree.as_deref().map(std::path::Path::new)
+        .and_then(|root| root.canonicalize().ok());
+    let project = checkout.as_deref().and_then(|root| {
+        let workspace = worker_workspace.canonicalize().ok()?;
+        let relative = workspace.strip_prefix(root).ok()?;
+        let repo = md_git::main_repo_sync(root)?.canonicalize().ok()?;
+        let workspace = repo.join(relative);
+        Some((repo, workspace))
+    });
     if let Some(ref wt_path) = w.worktree.clone() {
         let p = std::path::Path::new(wt_path);
         if p.is_dir() {
@@ -374,15 +384,23 @@ pub(crate) fn finish_worker_record(
     }
     state.sync_hive_home();
     let task_home = state.harness_home();
-    let wt = std::path::Path::new(&w.cwd);
-    let integration = if w.worktree.as_deref() == Some("preserved") && md_git::status_dirty_sync(wt) == Ok(false) {
-        md_git::main_repo_sync(wt).zip(md_git::head_commit_sync(wt)).map(|(repo, commit)|
-            serde_json::json!({
-                "repo": repo, "base": w.base_branch,
-                "files": md_git::changed_files_in_commit_sync(wt, &commit),
-                "commit": commit,
-            }))
-    } else { None };
+    let integration = match (w.worktree.as_deref(), project.as_ref(), checkout.as_deref()) {
+        (Some("preserved"), Some((repo, workspace)), Some(root))
+            if md_git::status_dirty_sync(root) == Ok(false) =>
+        {
+            md_git::head_commit_sync(root).map(|commit| {
+                serde_json::json!({
+                    "repo": repo, "workspace": workspace, "base": w.base_branch,
+                    "files": md_git::changed_files_in_commit_sync(root, &commit),
+                    "commit": commit,
+                })
+            })
+        }
+        (Some("removed"), Some((repo, workspace)), _) => {
+            Some(serde_json::json!({ "repo": repo, "workspace": workspace }))
+        }
+        _ => None,
+    };
     let unread_notice_lines: Vec<String> = {
         let mut hive = state.hive.lock();
         let mut extra_unread = Vec::new();
@@ -444,19 +462,28 @@ pub(crate) fn finish_worker_record(
             };
             let mut patch = serde_json::Map::new();
             let expected = md_hive::dag::extract_string_list(t, &["expectedArtifacts", "artifacts"]);
-            let missing = match integration.as_ref().and_then(|proof| proof["repo"].as_str()) {
-                Some(repo) => crate::routes_hive_orchestration::verify_worktree_artifacts(
-                    task_home.as_deref(), wt, std::path::Path::new(repo), &expected,
-                ),
-                None => crate::routes_hive_orchestration::verify_artifacts(
-                    task_home.as_deref(), t["cwd"].as_str().or(Some(&w.cwd)), &expected,
+            let missing = match (w.worktree.as_deref(), project.as_ref()) {
+                (Some("preserved"), Some((_, workspace))) => {
+                    crate::routes_hive_orchestration::verify_worktree_artifacts(
+                        task_home.as_deref(), &worker_workspace, workspace, &expected,
+                    )
+                }
+                (Some("removed"), Some((_, workspace))) => {
+                    crate::routes_hive_orchestration::verify_worktree_artifacts(
+                        task_home.as_deref(), workspace, &worker_workspace, &expected,
+                    )
+                }
+                _ => crate::routes_hive_orchestration::verify_artifacts(
+                    task_home.as_deref(), Some(&w.cwd), &expected,
                 ),
             };
             if result == "done" && md_hive::dag::open_human_qa_count(t) == 0 && missing.is_empty() {
                 // Keep the merge gate on the durable card across a server restart.
                 if w.worktree.as_deref() == Some("preserved") {
                     patch.insert("integrationPending".into(), Value::Bool(true));
-                    if let Some(proof) = &integration { patch.insert("integration".into(), proof.clone()); }
+                }
+                if let Some(proof) = &integration {
+                    patch.insert("integration".into(), proof.clone());
                 }
                 patch.insert("status".to_string(), Value::String("done".to_string()));
                 patch.insert("completedAt".to_string(), Value::Number(now.into()));

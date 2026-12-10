@@ -6,6 +6,7 @@ pub(crate) use crate::hive_hire::{file_hire_result, inform_god_hire};
 
 use crate::routes_hive::{dispatch_mcp_ids_with_clone, now_ms, preserved_unmerged_keys};
 use crate::routes_hive_delivery::{deliver_or_enqueue_inner, deliver_or_enqueue_temp_job};
+use crate::routes_hive_orchestration::{brief_in_workspace, workspace_write_guidance};
 use crate::state::{AppState, WorkerRecord};
 use crate::worker_lifecycle::{
     provider_default_command, prune_exited_workers, send_worker_inform,
@@ -63,30 +64,6 @@ fn spawn_request_id(req: &Value, fname: &str) -> String {
     } else {
         stripped.to_string()
     }
-}
-
-// Remap only a reference to this project's root or a file beneath it.
-fn brief_in_workspace(brief: &str, project: &str, workspace: &str) -> String {
-    let mut result = String::new();
-    let mut copied = 0;
-    for (start, path) in brief.match_indices(project) {
-        let end = start + path.len();
-        let before = brief[..start].chars().next_back();
-        let after = &brief[end..];
-        let starts_path = before.is_none_or(|c| c.is_whitespace() || "`'\"([<=:".contains(c));
-        let ends_root = after.starts_with('/')
-            || after.chars().next().is_none_or(|c| c.is_whitespace() || "`'\")]>,;:!?".contains(c))
-            || after.strip_prefix('.').is_some_and(|rest| {
-                rest.chars().next().is_none_or(|c| c.is_whitespace())
-            });
-        if starts_path && ends_root {
-            result.push_str(&brief[copied..start]);
-            result.push_str(workspace);
-            copied = end;
-        }
-    }
-    result.push_str(&brief[copied..]);
-    result
 }
 
 /// Only a named, interrupted temp may be retired by a replacement request.
@@ -816,16 +793,36 @@ pub fn process_spawn_requests(state: &AppState) {
                 }
             }
 
+            let source_workspace = base_cwd.canonicalize().unwrap_or_else(|_| base_cwd.clone());
             let mut created_worktree: Option<PathBuf> = None;
             let cwd_path = if isolate && in_git_repo {
+                let Some(relative) = md_git::checkout_root_sync(&source_workspace)
+                    .and_then(|root| root.canonicalize().ok())
+                    .and_then(|root| source_workspace.strip_prefix(root).ok().map(std::path::Path::to_path_buf))
+                else {
+                    fail_file("Could not resolve the project folder inside its Git checkout.");
+                    continue;
+                };
                 let wt_dir = home.join("worktrees").join(project_folder_name(&worker_id));
                 let branch = format!("temp/{worker_id}");
                 let base_br = req.get("baseBranch").and_then(|v| v.as_str());
                 if !wt_dir.exists()
                     && md_git::add_worktree_sync(&base_cwd, &wt_dir, &branch, base_br).is_ok()
                 {
-                    created_worktree = Some(wt_dir.clone());
-                    wt_dir
+                    let workspace = if relative.as_os_str().is_empty() {
+                        Some(wt_dir.clone())
+                    } else {
+                        wt_dir.to_str().zip(relative.to_str())
+                            .and_then(|(root, rel)| md_core::repo_fs::safe_resolve(root, rel))
+                            .filter(|folder| std::fs::create_dir_all(folder).is_ok())
+                    };
+                    let Some(workspace) = workspace else {
+                        md_git::remove_worktree_sync(&base_cwd, &wt_dir);
+                        fail_file("Could not open the project folder inside the isolated worktree.");
+                        continue;
+                    };
+                    created_worktree = Some(wt_dir);
+                    workspace
                 } else {
                     fail_file("Could not create the isolated Git worktree. Inspect the base branch and existing worktree before retrying.");
                     continue;
@@ -1003,7 +1000,12 @@ pub fn process_spawn_requests(state: &AppState) {
                 .unwrap_or_else(|| cwd_path.clone());
             let cwd_disp = write_root.to_string_lossy();
             let worker_objective = if created_worktree.is_some() {
-                brief_in_workspace(objective, &base_cwd.to_string_lossy(), &cwd_disp)
+                let mapped = brief_in_workspace(objective, &base_cwd.to_string_lossy(), &cwd_disp);
+                if source_workspace != base_cwd {
+                    brief_in_workspace(&mapped, &source_workspace.to_string_lossy(), &cwd_disp)
+                } else {
+                    mapped
+                }
             } else {
                 objective.to_owned()
             };
@@ -1047,8 +1049,9 @@ pub fn process_spawn_requests(state: &AppState) {
                 std::path::Path::new(&hr_str),
                 brand_kit_writes.as_deref().unwrap_or_default(),
             );
+            let write_guidance = workspace_write_guidance(&cwd_disp);
             let job_prompt = format!(
-                "[WRITE LOCATION] Write all project deliverables under `{cwd_disp}`. Resolve every project-relative path in the brief against this directory. Use this location for project outputs even if the brief mentions another checkout.\n{job_context}[TEMP JOB from {requester}] {worker_objective}\nYour AGENT_ID is `{worker_id}`. Read `{hr_str}/COMMANDS.md` if needed.{brand_kit_guidance}{browser_guidance}{skill_guidance}\nWhen finished, write ONE JSON file to `{hr_str}/agents/{worker_id}/outbox/done-{worker_id}.json` containing:\n{{\"to\":\"{requester}\",\"act\":\"done\",\"subject\":\"Result\",\"body\":\"<concise summary of your findings/files written>\"}}"
+                "{write_guidance}\n{job_context}[TEMP JOB from {requester}] {worker_objective}\nYour AGENT_ID is `{worker_id}`. Read `{hr_str}/COMMANDS.md` if needed.{brand_kit_guidance}{browser_guidance}{skill_guidance}\nWhen finished, write ONE JSON file to `{hr_str}/agents/{worker_id}/outbox/done-{worker_id}.json` containing:\n{{\"to\":\"{requester}\",\"act\":\"done\",\"subject\":\"Result\",\"body\":\"<concise summary of your findings/files written>\"}}"
             );
             let trace_id = format!("tr-{worker_id}-{}", now_ms());
 
@@ -1078,6 +1081,7 @@ pub fn process_spawn_requests(state: &AppState) {
                 let mut patch = Map::from_iter([
                     ("assignee".into(), Value::String(worker_id.clone())),
                     ("tempOwner".into(), Value::String(worker_id.clone())),
+                    ("cwd".into(), serde_json::json!(write_root)),
                     ("status".into(), Value::String("doing".into())),
                     ("lastError".into(), Value::Null),
                 ]);
@@ -1092,7 +1096,7 @@ pub fn process_spawn_requests(state: &AppState) {
                 }
                 for field in ["dependsOn", "requiresApproved", "requiresMcp", "expectedArtifacts"] {
                     let requested = md_hive::dag::extract_string_list(&req, &[field]);
-                    if requested.is_empty() {
+                    if requested.is_empty() && field != "expectedArtifacts" {
                         continue;
                     }
                     let mut values = original_card.as_ref().map(|card| {
@@ -1103,7 +1107,26 @@ pub fn process_spawn_requests(state: &AppState) {
                             values.push(value);
                         }
                     }
-                    patch.insert(field.into(), serde_json::json!(values));
+                    if field == "expectedArtifacts" && created_worktree.is_some() {
+                        for value in &mut values {
+                            let path = std::path::Path::new(value);
+                            if let Ok(relative) = path.strip_prefix(&base_cwd)
+                                .or_else(|_| path.strip_prefix(&source_workspace))
+                                .or_else(|_| {
+                                    base_cwd.strip_prefix(&home)
+                                        .and_then(|project| path.strip_prefix(project))
+                                })
+                                && !relative.as_os_str().is_empty()
+                            {
+                                *value = relative.to_string_lossy().into_owned();
+                            }
+                        }
+                        let mut seen = std::collections::HashSet::new();
+                        values.retain(|value| seen.insert(value.clone()));
+                    }
+                    if !values.is_empty() {
+                        patch.insert(field.into(), serde_json::json!(values));
+                    }
                 }
                 let mut hive = state.hive.lock();
                 let current = hive.tasks();
@@ -1123,7 +1146,6 @@ pub fn process_spawn_requests(state: &AppState) {
                 let mut claimed = original_card.clone().unwrap_or_else(|| serde_json::json!({
                     "id": task_id,
                     "title": name,
-                    "cwd": cwd_path.to_string_lossy(),
                     "humanQA": [],
                 }));
                 for (key, value) in &patch {

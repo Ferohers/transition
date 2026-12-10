@@ -53,22 +53,16 @@ fn resolve_artifact_path(base_home: Option<&FsPath>, task_cwd: Option<&str>, raw
     if p.is_absolute() {
         return p;
     }
-    if let Some(cwd) = task_cwd.map(str::trim).filter(|s| !s.is_empty()) {
-        let candidate = md_core::config::expand_tilde(cwd).join(trimmed);
-        if candidate.exists() {
+    let cwd = task_cwd.map(str::trim).filter(|cwd| !cwd.is_empty())
+        .map(md_core::config::expand_tilde);
+    if let Some(cwd) = cwd.as_ref() {
+        let candidate = cwd.join(&p);
+        // Older cards can declare an explicit Office-relative path.
+        if !p.starts_with("hive") || candidate.exists() {
             return candidate;
         }
     }
-    if let Some(home) = base_home {
-        let candidate = home.join(trimmed);
-        if candidate.exists() {
-            return candidate;
-        }
-    }
-    if let Some(cwd) = task_cwd.map(str::trim).filter(|s| !s.is_empty()) {
-        return md_core::config::expand_tilde(cwd).join(trimmed);
-    }
-    base_home.map(|h| h.join(trimmed)).unwrap_or(p)
+    base_home.or(cwd.as_deref()).map_or_else(|| p.clone(), |root| root.join(&p))
 }
 
 pub(crate) fn verify_artifacts(
@@ -126,19 +120,20 @@ pub(crate) fn invalid_task_artifacts(home: Option<&FsPath>, task: &Value) -> Vec
     let integrated_repo = task["integration"]["repo"].as_str().filter(|repo| {
         task["integrationPending"] != true && FsPath::new(repo).is_absolute()
     });
-    let Some(repo) = integrated_repo else {
+    let Some(integrated_repo) = integrated_repo else {
         return verify_artifacts(home, cwd, &declared);
     };
+    let workspace = task["integration"]["workspace"].as_str()
+        .filter(|path| FsPath::new(path).starts_with(integrated_repo))
+        .unwrap_or(integrated_repo);
     // Worktree-local paths retain the same relative location in the integrated checkout.
     declared.into_iter().filter(|raw| {
         let path = FsPath::new(raw);
         let resolved = if path.is_absolute() {
             cwd.and_then(|temp| path.strip_prefix(temp).ok())
-                .map_or_else(|| path.to_path_buf(), |relative| FsPath::new(repo).join(relative))
-        } else if path.starts_with("hive") {
-            resolve_artifact_path(home, Some(repo), raw)
+                .map_or_else(|| path.to_path_buf(), |relative| FsPath::new(workspace).join(relative))
         } else {
-            FsPath::new(repo).join(path)
+            resolve_artifact_path(home, Some(workspace), raw)
         };
         !std::fs::metadata(resolved).is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0)
     }).collect()
@@ -268,14 +263,15 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
             return Err(ApiError::bad_request("follow_up_brief_required", "Describe the requested change and identify the exact files or commit it concerns."));
         }
     }
-    if let Some(raw) = req.cwd.as_deref().filter(|cwd| !cwd.trim().is_empty()) {
-        let registry = state.hive.lock().registry();
-        let assigned = registry["agents"][&to]["cwd"].as_str()
-            .and_then(|cwd| md_core::config::expand_tilde(cwd).canonicalize().ok());
+    let workspace = state.hooks.agent_project(&to).or_else(|| {
+        state.hive.lock().registry()["agents"][&to]["cwd"].as_str()
+            .and_then(|cwd| md_core::config::expand_tilde(cwd).canonicalize().ok())
+    });
+    if let Some(raw) = req.cwd.as_deref().map(str::trim).filter(|cwd| !cwd.is_empty()) {
         let requested = md_core::config::expand_tilde(raw).canonicalize().ok();
-        if !assigned.zip(requested).is_some_and(|(root, cwd)| cwd.starts_with(root)) {
+        if workspace.is_none() || workspace != requested {
             return Err(ApiError::conflict("workspace_mismatch",
-                "Use a directory inside the assignee's current project. To reuse an idle resident, run `md-hive assign-project --agent <id> --cwd <project-dir>` before dispatch."));
+                "Use the assignee's exact workspace as cwd and put subfolders in the artifact paths. To move an idle resident, run `md-hive assign-project --agent <id> --cwd <project-dir>` before dispatch."));
         }
     }
 
@@ -286,8 +282,29 @@ fn dispatch_sync(state: &AppState, caller: &str, req: DispatchReq) -> Result<Jso
         obj.insert("title".to_string(), Value::String(title.clone()));
         obj.insert("assignee".to_string(), Value::String(to.clone()));
         obj.insert("status".to_string(), Value::String("doing".to_string()));
-        if let Some(cwd) = req.cwd.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            obj.insert("cwd".to_string(), Value::String(cwd.to_string()));
+        if let Some(cwd) = &workspace {
+            if let Some(previous) = obj.get("cwd").and_then(Value::as_str).map(str::to_owned)
+                && md_core::config::expand_tilde(&previous).canonicalize().ok().as_ref() != Some(cwd)
+            {
+                if let Some(description) = obj.get("description").and_then(Value::as_str) {
+                    let description = brief_in_workspace(description, &previous, &cwd.to_string_lossy());
+                    obj.insert("description".into(), json!(description));
+                }
+                let mut artifacts = md_hive::dag::extract_string_list(existing.as_ref().unwrap_or(&Value::Null), &["expectedArtifacts"]);
+                for artifact in &mut artifacts {
+                    if let Ok(relative) = FsPath::new(artifact).strip_prefix(&previous)
+                        && !relative.as_os_str().is_empty()
+                    {
+                        *artifact = relative.to_string_lossy().into_owned();
+                    }
+                }
+                if !artifacts.is_empty() {
+                    obj.insert("expectedArtifacts".into(), json!(artifacts));
+                }
+            }
+            obj.insert("cwd".into(), json!(cwd));
+        } else if existing.as_ref().is_some_and(|old| old["assignee"] != to) {
+            obj.insert("cwd".into(), Value::Null);
         }
         if !req.depends_on.is_empty() {
             obj.insert("dependsOn".to_string(), json!(req.depends_on));
@@ -848,6 +865,34 @@ pub(crate) fn stale_assignment(message: &Value, tasks: &[Value], agent: &str) ->
 
 // The card owns the delivery receipt. If the office stops between the ledger
 // write and inbox delivery, the poller retries the same message ID.
+pub(crate) fn workspace_write_guidance(cwd: &str) -> String {
+    format!("[WRITE LOCATION] Write all project deliverables under `{cwd}`. Resolve project-relative paths against this directory. Use this location for project outputs even if the brief mentions another checkout.")
+}
+
+// Remap only a reference to this project's root or a file beneath it.
+pub(crate) fn brief_in_workspace(brief: &str, project: &str, workspace: &str) -> String {
+    let mut result = String::new();
+    let mut copied = 0;
+    for (start, path) in brief.match_indices(project) {
+        let end = start + path.len();
+        let before = brief[..start].chars().next_back();
+        let after = &brief[end..];
+        let starts_path = before.is_none_or(|c| c.is_whitespace() || "`'\"([<=:".contains(c));
+        let ends_root = after.starts_with('/')
+            || after.chars().next().is_none_or(|c| c.is_whitespace() || "`'\")]>,;:!?".contains(c))
+            || after.strip_prefix('.').is_some_and(|rest| {
+                rest.chars().next().is_none_or(|c| c.is_whitespace())
+            });
+        if starts_path && ends_root {
+            result.push_str(&brief[copied..start]);
+            result.push_str(workspace);
+            copied = end;
+        }
+    }
+    result.push_str(&brief[copied..]);
+    result
+}
+
 fn deliver_handoff(state: &AppState, card: &Value) -> Result<(), ApiError> {
     let (Some(id), Some(receipt), Some(to)) = (
         card["id"].as_str(), card["pendingHandoff"].as_str(), card["assignee"].as_str()
@@ -855,11 +900,14 @@ fn deliver_handoff(state: &AppState, card: &Value) -> Result<(), ApiError> {
     let title = card["title"].as_str().unwrap_or(id);
     let deps = md_hive::dag::dependency_ids(card);
     let artifacts = md_hive::dag::extract_string_list(card, &["expectedArtifacts"]);
-    let mut body = card["description"].as_str().unwrap_or(title).to_owned();
+    let description = card["description"].as_str().unwrap_or(title);
+    let mut body = card["cwd"].as_str().map_or_else(
+        || description.to_owned(),
+        |cwd| format!("{}\n{description}", workspace_write_guidance(cwd)),
+    );
     if let Some(parent) = card["followsUp"].as_str() {
         body.push_str(&format!("\nThis follow-up has its own task ID. Keep the completion and QA record on {parent}. Report changes and verification on {id}."));
     }
-    if let Some(cwd) = card["cwd"].as_str() { body.push_str(&format!("\nWorkspace: {cwd}")); }
     if !deps.is_empty() { body.push_str(&format!("\nRead completed reports on cards: {}", deps.join(", "))); }
     if !artifacts.is_empty() { body.push_str(&format!("\nExpected artifacts: {}", artifacts.join(", "))); }
     if let Some(home) = state.harness_home() {
@@ -1254,8 +1302,30 @@ mod tests {
         assert_eq!(state.hive.lock().registry()["agents"]["designer"]["cwd"], json!(canonical));
         assert!(old.is_dir());
         assert!(state.workers.lock().is_empty());
-        assert!(dispatch_sync(&state, "god", dispatch()).is_ok());
-        assert_eq!(state.hive.lock().inbox("designer").len(), 1);
+        state.hive.lock().add_task(json!({
+            "id":"poster", "status":"todo", "cwd":old,
+            "description":format!("Write `{}`", old.join("poster.md").display()),
+            "expectedArtifacts":[old.join("poster.md")],
+        })).unwrap();
+        let dispatched = dispatch_sync(&state, "god", serde_json::from_value(json!({
+            "taskId":"poster","to":"designer","title":"Lay out poster",
+        })).unwrap()).unwrap();
+        assert_eq!(dispatched.0["task"]["cwd"], json!(canonical));
+        let inbox = state.hive.lock().inbox("designer");
+        assert_eq!(inbox.len(), 1);
+        let handoff = inbox[0]["body"].as_str().unwrap();
+        assert!(handoff.contains(&format!("Write all project deliverables under `{}`", canonical.display())));
+        assert!(handoff.contains(&format!("`{}`", canonical.join("poster.md").display())));
+        assert!(!handoff.contains(old.to_str().unwrap()));
+        assert_eq!(dispatched.0["task"]["expectedArtifacts"], json!(["poster.md"]));
+        std::fs::write(old.join("poster.md"), "Previous poster").unwrap();
+        std::fs::write(home.join("poster.md"), "Unrelated poster").unwrap();
+        let complete = || serde_json::from_value(json!({
+            "taskId":"poster","summary":"Poster delivered",
+        })).unwrap();
+        assert_eq!(complete_sync(&state, "designer", complete()).unwrap_err().code, "artifact_verification_failed");
+        std::fs::write(new.join("poster.md"), "New poster").unwrap();
+        assert!(complete_sync(&state, "designer", complete()).is_ok());
         std::fs::remove_dir_all(dir).ok();
     }
 
@@ -1300,7 +1370,11 @@ mod tests {
                 tokio::time::sleep(std::time::Duration::from_millis(15)).await;
             }
         }).await.expect("the new terminal did not open in the assigned project");
-        assert_eq!(state.hooks.agent_project("editor"), Some(cwd));
+        assert_eq!(state.hooks.agent_project("editor").as_deref(), Some(cwd.as_path()));
+        let identity = std::fs::read_to_string(home.join("hive/agents/editor/identity.md")).unwrap();
+        assert!(identity.contains(&format!("Write project deliverables under `{}`", cwd.display())));
+        assert!(identity.contains("Read Office context under `$HIVE_ROOT`"));
+        assert!(!identity.contains("inspect and work inside"));
         state.pty.kill("pty-editor").unwrap();
         std::fs::remove_dir_all(dir).ok();
     }

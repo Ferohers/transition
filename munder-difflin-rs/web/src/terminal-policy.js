@@ -261,6 +261,17 @@ export function sanitizeTerminalSelection(text) {
   return text.split('\n').map(stripLeadingRail).join('\n');
 }
 
+export function createHistoryWheelAccumulator() {
+  let partial = 0;
+  return (deltaY, deltaMode, rowHeight, rows) => {
+    const delta = deltaY * (deltaMode === 1 ? 1 : deltaMode === 2 ? rows : 1 / rowHeight);
+    partial = (Math.sign(delta) === Math.sign(partial) ? partial : 0) + delta;
+    const lines = Math.trunc(partial);
+    partial -= lines;
+    return lines || 0;
+  };
+}
+
 export function terminalKeySequence(ev) {
   if (ev.type !== 'keydown') return null;
   if (ev.key !== 'Enter') return null;

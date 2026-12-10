@@ -121,6 +121,7 @@ import {
   canAutomateTerminal,
   stripLeadingRail,
   sanitizeTerminalSelection,
+  createHistoryWheelAccumulator,
   terminalKeySequence,
   TERMINAL_COPY_WINDOW_MS,
   PTY_RESIZE_SETTLE_MS,
@@ -12291,6 +12292,7 @@ function acquireTerminal(ptyId, theme2, fontSize = 14) {
     // cream paper. Untouched for already-high-contrast cells (the dark theme).
     minimumContrastRatio: 4.5,
     allowProposedApi: true,
+    macOptionClickForcesSelection: true,
     // OSC 8 (for example a displayed filename with a file:// destination)
     // must use our stat/IDE/reveal path, never xterm's default browser opener.
     linkHandler: {
@@ -12404,12 +12406,30 @@ function acquireTerminal(ptyId, theme2, fontSize = 14) {
     setLogin(entry, null);
     if (e.done.outcome === "success") proToast(instance.t("terminal.cliLogin.signedIn"));
   }));
-  const copySelection = () => {
+  const safari = window.cth?.isWeb && /AppleWebKit/.test(navigator.userAgent) && /Version\/[\d.]+.*Safari/.test(navigator.userAgent);
+  const copySelection = (clear = false) => {
     if (!term.hasSelection()) return false;
-    const text2 = sanitizeTerminalSelection(term.getSelection());
-    if (text2) void window.cth.copyToClipboard(text2);
+    const selected = term.getSelection();
+    const text2 = sanitizeTerminalSelection(selected);
+    if (text2) void window.cth.copyToClipboard(text2, safari).then((result) => {
+      if (result?.ok && clear && term.getSelection() === selected) term.clearSelection();
+    });
     return true;
   };
+  if (safari) {
+    const wheelLines = createHistoryWheelAccumulator();
+    host.addEventListener("wheel", (ev) => {
+      const buffer = term.buffer.active;
+      if (!ev.deltaY || ev.shiftKey || ev.ctrlKey || buffer.type !== "normal" || term.modes.mouseTrackingMode !== "none" || !buffer.baseY) return;
+      const rowHeight = host.querySelector(".xterm-screen")?.getBoundingClientRect().height / term.rows;
+      if (!(rowHeight > 0)) return;
+      // Scroll xterm's buffer directly so WebKit momentum and viewport scroll events do not race.
+      const lines = wheelLines(ev.deltaY, ev.deltaMode, rowHeight, term.rows);
+      if (lines) term.scrollLines(lines);
+      ev.preventDefault();
+      ev.stopPropagation();
+    }, { capture: true, passive: false });
+  }
   const pasteClipboard = () => {
     if (entry.exited) return;
     try {
@@ -12441,7 +12461,7 @@ function acquireTerminal(ptyId, theme2, fontSize = 14) {
     })) return false;
     const key = ev.key.toLowerCase();
     if (key === "c" && (ev.shiftKey || term.hasSelection())) {
-      if (copySelection() && !ev.shiftKey) term.clearSelection();
+      copySelection(!ev.shiftKey);
       ev.preventDefault();
       return false;
     }
@@ -12454,10 +12474,7 @@ function acquireTerminal(ptyId, theme2, fontSize = 14) {
   });
   host.addEventListener("contextmenu", (ev) => {
     ev.preventDefault();
-    if (copySelection()) {
-      term.clearSelection();
-      return;
-    }
+    if (copySelection(true)) return;
     pasteClipboard();
   });
   const oscColorReply = (index2) => (data) => {
@@ -119730,17 +119747,33 @@ function AntigravitySignIn() {
   const [pending, setPending] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
   const [effectiveModel, setEffectiveModel] = reactExports.useState(void 0);
+  const [imageStatus, setImageStatus] = reactExports.useState(null);
   const phase = attempt?.phase;
   const active = !!id && (!phase || activeSignInPhases.includes(phase));
   reactExports.useEffect(() => {
     if (active) return;
     let cancelled = false;
     setEffectiveModel(void 0);
-    void api.antigravityEffectiveModel().catch(() => null).then((model) => {
-      if (!cancelled) setEffectiveModel(model?.label ? model : null);
+    void api.antigravityEffectiveModel().catch(() => null).then((runtime) => {
+      if (!cancelled) setEffectiveModel(runtime);
     });
     return () => { cancelled = true; };
   }, [api, active, phase]);
+  reactExports.useEffect(() => {
+    let cancelled = false;
+    const refresh = () => void api.antigravityImageStatus().catch(() => null).then((status) => {
+      if (!cancelled) setImageStatus(status);
+    });
+    refresh();
+    const timer = setInterval(refresh, 15000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [api]);
+  const imageOutcome = {
+    exported: "Verified export",
+    limited: "Limit reported by AGY",
+    generationFailed: "Generation failed",
+    exportFailed: "Generation finished, export failed"
+  }[imageStatus?.outcome];
   const messages = {
     starting: "Starting Antigravity CLI…",
     verifying: "Checking sign-in with Antigravity CLI…",
@@ -119810,8 +119843,10 @@ function AntigravitySignIn() {
     jsxRuntimeExports.jsxs("div", { style: row$1, children: [
       jsxRuntimeExports.jsx("p", { style: officeSettingsText, children: "Approve with your Google account. This office saves the sign-in for Antigravity agents." }),
       !active && jsxRuntimeExports.jsxs("div", { style: { ...officeSettingsText, display: "grid", gap: 4 }, "data-agy-effective-model": true, children: [
-        jsxRuntimeExports.jsxs("div", { children: ["Effective model · ", effectiveModel?.label ?? (effectiveModel === void 0 ? "Checking…" : "Unavailable")] }),
-        effectiveModel && jsxRuntimeExports.jsxs("div", { children: ["Reasoning effort · ", effectiveModel.effort ?? "Model default"] })
+        jsxRuntimeExports.jsxs("div", { children: ["Effective model · ", effectiveModel?.model?.label ?? (effectiveModel === void 0 ? "Checking…" : "Unavailable")] }),
+        effectiveModel?.model && jsxRuntimeExports.jsxs("div", { children: ["Reasoning effort · ", effectiveModel.model.effort ?? "Model default"] }),
+        jsxRuntimeExports.jsxs("div", { children: ["Latest Office image run · ", imageOutcome ?? "No result recorded", imageOutcome && ` · ${new Date(imageStatus.observedAt).toLocaleString()}`] }),
+        jsxRuntimeExports.jsx("div", { children: "AGY Usage limits show model-group quota. A separate image balance is unavailable." })
       ] }),
       messages[phase] && jsxRuntimeExports.jsx("p", { role: "status", style: officeSettingsText, children: messages[phase] }),
       error && jsxRuntimeExports.jsx("p", { role: "alert", style: officeSettingsText, children: error }),
@@ -129136,6 +129171,40 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
     ] })
   ] });
 }
+const antigravityEffortLabels = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Maximum" };
+function AntigravityEffortSetting({ draft, configured }) {
+  const [support, setSupport] = reactExports.useState(void 0);
+  reactExports.useEffect(() => {
+    let cancelled = false;
+    void window.cth.antigravityEffectiveModel().catch(() => null).then((runtime) => {
+      if (!cancelled) setSupport(runtime?.effortSupport ?? null);
+    });
+    return () => { cancelled = true; };
+  }, []);
+  const selected = draft.value("antigravityEffort", configured);
+  const levels = support?.adjustable
+    ? Object.keys(antigravityEffortLabels).filter((level) => support.available.includes(level))
+    : [];
+  const options = [{ value: "cli-default", label: "CLI default" }, ...levels.map((level) => ({ value: level, label: antigravityEffortLabels[level] }))];
+  if (!options.some((option) => option.value === selected)) {
+    options.push({ value: selected, label: `${antigravityEffortLabels[selected]} (saved)` });
+  }
+  const status = support === void 0 ? "Checking host…" : !support ? "Host levels unavailable" :
+    support.adjustable ? null : "The host model has fixed effort";
+  return jsxRuntimeExports.jsx(Line$2, {
+    label: "Antigravity default reasoning effort",
+    info: "Uses the selected level if supported, then Medium, then the host model’s default. Explicit agent model and effort choices take precedence.",
+    children: jsxRuntimeExports.jsxs("span", { style: { display: "grid", gap: 4, justifyItems: "end" }, children: [jsxRuntimeExports.jsx(SelectBox, {
+      ariaLabel: "Antigravity default reasoning effort",
+      value: selected,
+      options,
+      onChange: (value) => {
+        if (value === configured) draft.unstage(["antigravityEffort"]);
+        else draft.stage({ antigravityEffort: value });
+      }
+    }), status && jsxRuntimeExports.jsx("span", { style: officeSettingsText, children: status })] })
+  });
+}
 function SettingsModal({ config: config2, onClose, initialSection, chrome: chrome2 = "modal" }) {
   const skin = useAppSkin();
   const {
@@ -129852,23 +129921,8 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { height: 1, background: "var(--cth-ink-300)" } }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(AiEnginesSettings, { config: config2, draw: enginesDraw }),
-          window.cth?.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsx(Line$2, {
-            label: "Antigravity default reasoning effort",
-            info: "Applies to new AGY sessions and the AGY image helper when its Office agent next starts. Explicit AGY model and effort choices take precedence.",
-            children: /* @__PURE__ */ jsxRuntimeExports.jsx(SelectBox, {
-              ariaLabel: "Antigravity default reasoning effort",
-              value: draft.value("antigravityEffort", config2.antigravityEffort ?? "medium"),
-              options: [
-                { value: "medium", label: "Medium" },
-                { value: "low", label: "Low" },
-                { value: "high", label: "High" },
-                { value: "cli-default", label: "CLI default" }
-              ],
-              onChange: (value) => {
-                if (value === (config2.antigravityEffort ?? "medium")) draft.unstage(["antigravityEffort"]);
-                else draft.stage({ antigravityEffort: value });
-              }
-            })
+          window.cth?.isWeb && jsxRuntimeExports.jsx(AntigravityEffortSetting, {
+            draft, configured: config2.antigravityEffort ?? "medium"
           }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { height: 1, background: "var(--cth-ink-300)" } }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(ResponseStyleSection, { config: config2, chrome: chrome2 }),

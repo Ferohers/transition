@@ -10,7 +10,8 @@ use axum::{
     routing::{get, post},
 };
 use md_providers::antigravity_effort::{
-    EffectiveAntigravityModel, model_probe_args, parse_model_probe,
+    AntigravityEffortSupport, EffectiveAntigravityModel, model_probe_args, parse_effort_probe,
+    parse_model_probe,
 };
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -280,32 +281,70 @@ async fn cancel(Extension(sign_in): Extension<SignIn>, Path(id): Path<Uuid>) -> 
     Json(attempt.status.clone())
 }
 
-async fn effective_model(State(state): State<AppState>) -> Json<Option<EffectiveAntigravityModel>> {
-    let exe = md_pty::manager::resolve_command("agy");
-    let cwd = state.harness_home().filter(|path| path.is_dir());
-    let (Some(exe), Some(cwd)) = (exe, cwd) else {
-        return Json(None);
-    };
-    let effort = state.config.lock().read().antigravity_effort;
+async fn probe(exe: &FsPath, cwd: &FsPath, args: &[String]) -> Option<Vec<u8>> {
     let output = tokio::time::timeout(
         Duration::from_secs(8),
-        agy(&exe, &cwd)
-            .args(model_probe_args(effort))
+        agy(exe, cwd)
+            .args(args)
             .stdin(Stdio::null())
             .output(),
     )
     .await;
-    let model = output
-        .ok()
-        .and_then(Result::ok)
+    output.ok().and_then(Result::ok)
         .filter(|output| output.status.success())
-        .and_then(|output| parse_model_probe(&output.stdout));
-    Json(model)
+        .map(|output| output.stdout)
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AntigravityRuntime {
+    model: Option<EffectiveAntigravityModel>,
+    effort_support: Option<AntigravityEffortSupport>,
+}
+
+async fn effective_model(State(state): State<AppState>) -> Json<AntigravityRuntime> {
+    let exe = md_pty::manager::resolve_command("agy");
+    let cwd = state.harness_home().filter(|path| path.is_dir());
+    let (Some(exe), Some(cwd)) = (exe, cwd) else {
+        return Json(AntigravityRuntime::default());
+    };
+    let effort = state.config.lock().read().antigravity_effort;
+    let effort_support = probe(&exe, &cwd, &["--output-format=json".into(), "--print=/effort".into()])
+        .await
+        .as_deref()
+        .and_then(parse_effort_probe);
+    let applied = effort_support.as_ref().and_then(|support| support.resolve(effort));
+    let model = probe(&exe, &cwd, &model_probe_args(applied)).await.as_deref().and_then(parse_model_probe);
+    Json(AntigravityRuntime { model, effort_support })
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum AntigravityImageOutcome {
+    Exported,
+    Limited,
+    GenerationFailed,
+    ExportFailed,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AntigravityImageStatus {
+    outcome: AntigravityImageOutcome,
+    observed_at: u64,
+}
+
+async fn image_status(State(state): State<AppState>) -> Json<Option<AntigravityImageStatus>> {
+    let status = state.harness_home()
+        .and_then(|home| std::fs::read(home.join("hive/.agy-image-status.json")).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    Json(status)
 }
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/antigravity/effective-model", get(effective_model))
+        .route("/api/v1/antigravity/image-status", get(image_status))
         .route("/api/v1/sign-in/antigravity", post(start))
         .route(
             "/api/v1/sign-in/antigravity/{id}",

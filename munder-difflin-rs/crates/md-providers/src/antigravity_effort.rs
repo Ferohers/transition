@@ -2,7 +2,13 @@
 
 use md_core::{config::AntigravityEffort, domain::ProviderKind};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::HashMap,
+    path::Path,
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
 
 const EFFORT_ENV: &str = "MD_AGY_EFFORT";
 
@@ -12,6 +18,8 @@ fn cli_effort(effort: AntigravityEffort) -> Option<&'static str> {
         AntigravityEffort::Low => Some("low"),
         AntigravityEffort::Medium => Some("medium"),
         AntigravityEffort::High => Some("high"),
+        AntigravityEffort::Xhigh => Some("xhigh"),
+        AntigravityEffort::Max => Some("max"),
     }
 }
 
@@ -22,6 +30,7 @@ pub fn apply_office_effort(
     env: &mut HashMap<String, String>,
     effort: AntigravityEffort,
     model_selected: bool,
+    cwd: &Path,
 ) {
     let effort_arg = cli_effort(effort);
     // OpenCode's bundled image helper is a separate AGY process.
@@ -43,7 +52,9 @@ pub fn apply_office_effort(
                 matches!(
                     option,
                     "--model"
+                        | "-m"
                         | "--effort"
+                        | "--agent"
                         | "--continue"
                         | "-c"
                         | "--conversation"
@@ -54,14 +65,78 @@ pub fn apply_office_effort(
     {
         return;
     }
-    if let Some(effort) = effort_arg {
+    if effort_arg.is_some()
+        && let Some(support) = probe_effort(command, cwd, env)
+        && let Some(effort) = support.resolve(effort)
+    {
         args.insert(0, format!("--effort={effort}"));
     }
 }
 
-pub fn model_probe_args(effort: AntigravityEffort) -> Vec<String> {
+#[derive(Debug, Deserialize, Serialize)]
+pub struct AntigravityEffortSupport {
+    pub adjustable: bool,
+    pub current: Option<String>,
+    #[serde(default)]
+    pub available: Vec<String>,
+}
+
+impl AntigravityEffortSupport {
+    pub fn resolve(&self, configured: AntigravityEffort) -> Option<&'static str> {
+        let requested = cli_effort(configured)?;
+        self.adjustable.then_some(())?;
+        [requested, "medium"]
+            .into_iter()
+            .find(|level| self.available.iter().any(|available| available == level))
+    }
+}
+
+pub fn parse_effort_probe(stdout: &[u8]) -> Option<AntigravityEffortSupport> {
+    parse_probe(stdout, "effort")
+}
+
+fn probe_effort(
+    command: &str,
+    cwd: &Path,
+    env: &HashMap<String, String>,
+) -> Option<AntigravityEffortSupport> {
+    let mut child = Command::new(command)
+        .current_dir(cwd)
+        .env_clear()
+        .envs(crate::isolation::agent_parent_environment())
+        .envs(env)
+        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+        .env("BROWSER", "/usr/bin/true")
+        .env("NO_BROWSER", "1")
+        .args(["--output-format=json", "--print=/effort"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    // The local slash command returns one small JSON envelope. Bound CLI startup as well.
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => {
+                return parse_effort_probe(&child.wait_with_output().ok()?.stdout);
+            }
+            Ok(Some(_)) => return None,
+            Ok(None) if start.elapsed() < Duration::from_secs(3) => {
+                thread::sleep(Duration::from_millis(20));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
+pub fn model_probe_args(effort: Option<&str>) -> Vec<String> {
     let mut args = vec!["--output-format=json".into()];
-    if let Some(effort) = cli_effort(effort) {
+    if let Some(effort) = effort {
         args.push(format!("--effort={effort}"));
     }
     args.push("--print=/model".into());
@@ -76,23 +151,26 @@ pub struct EffectiveAntigravityModel {
 }
 
 pub fn parse_model_probe(stdout: &[u8]) -> Option<EffectiveAntigravityModel> {
+    parse_probe::<EffectiveAntigravityModel>(stdout, "model")
+        .filter(|model| !model.id.trim().is_empty())
+}
+
+fn parse_probe<T: for<'de> Deserialize<'de>>(stdout: &[u8], expected_name: &str) -> Option<T> {
     #[derive(Deserialize)]
-    struct ModelCommand {
+    struct ProbeCommand<T> {
         name: String,
-        data: EffectiveAntigravityModel,
+        data: T,
     }
 
     #[derive(Deserialize)]
-    struct ModelResponse {
+    struct ProbeResponse<T> {
         status: String,
-        command: ModelCommand,
+        command: ProbeCommand<T>,
     }
 
-    let result: ModelResponse = serde_json::from_slice(stdout).ok()?;
-    (result.status == "SUCCESS"
-        && result.command.name == "model"
-        && !result.command.data.id.trim().is_empty())
-    .then_some(result.command.data)
+    let result: ProbeResponse<T> = serde_json::from_slice(stdout).ok()?;
+    (result.status == "SUCCESS" && result.command.name == expected_name)
+        .then_some(result.command.data)
 }
 
 #[cfg(test)]
@@ -100,29 +178,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn applies_medium_to_unpinned_launches_and_the_opencode_helper() {
-        let mut args = vec!["--print=example".into()];
+    fn passes_the_office_default_to_the_opencode_helper() {
+        let mut args = Vec::new();
         let mut env = HashMap::new();
         apply_office_effort(
-            "antigravity",
-            "/usr/bin/agy",
-            &mut args,
-            &mut env,
-            Default::default(),
-            false,
-        );
-        assert_eq!(args, ["--effort=medium", "--print=example"]);
-        args.clear();
-        apply_office_effort(
             "opencode",
             "opencode",
             &mut args,
             &mut env,
             Default::default(),
             false,
+            Path::new("."),
         );
         assert!(args.is_empty());
         assert_eq!(env[EFFORT_ENV], "medium");
+    }
+
+    #[test]
+    fn chooses_supported_effort_and_preserves_fixed_models() {
+        let support = parse_effort_probe(br#"{"status":"SUCCESS","command":{"name":"effort","data":{"adjustable":true,"current":"high","available":["medium","high","xhigh"]}}}"#).unwrap();
+        assert_eq!(support.resolve(AntigravityEffort::Medium), Some("medium"));
+        assert_eq!(support.resolve(AntigravityEffort::Xhigh), Some("xhigh"));
+        assert_eq!(support.resolve(AntigravityEffort::Max), Some("medium"));
+        assert_eq!(support.resolve(AntigravityEffort::CliDefault), None);
+        let fixed = parse_effort_probe(br#"{"status":"SUCCESS","command":{"name":"effort","data":{"adjustable":false,"available":[]}}}"#).unwrap();
+        assert_eq!(fixed.resolve(AntigravityEffort::Medium), None);
     }
 
     #[test]
@@ -134,6 +214,11 @@ mod tests {
                 AntigravityEffort::Medium,
             ),
             (vec!["--effort", "high"], false, AntigravityEffort::Medium),
+            (
+                vec!["--agent", "reviewer"],
+                false,
+                AntigravityEffort::Medium,
+            ),
             (
                 vec!["--conversation=prior"],
                 false,
@@ -151,6 +236,7 @@ mod tests {
                 &mut env,
                 office_effort,
                 model_selected,
+                Path::new("."),
             );
             assert_eq!(args, original);
             assert_eq!(env[EFFORT_ENV], "low");

@@ -8,8 +8,10 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
+import time
 from uuid import UUID
 
 from PIL import Image, ImageOps
@@ -17,13 +19,48 @@ from PIL import Image, ImageOps
 
 FORMATS = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".webp": "WEBP"}
 RATIOS = ("1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9")
+LIMIT_ERROR = re.compile(r"\b(?:quota|resource[_ ]exhausted|rate[ -]limit|too many requests|429|credits?\s+(?:exhausted|depleted))\b", re.I)
+
+
+def report_image_status(hive_root, outcome):
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", dir=hive_root, prefix=".agy-image-", delete=False) as file:
+            staged = Path(file.name)
+            try:
+                json.dump({"outcome": outcome, "observedAt": time.time_ns() // 1_000_000}, file)
+                file.close()
+                staged.replace(Path(hive_root) / ".agy-image-status.json")
+            finally:
+                staged.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def supported_effort_args(workspace):
+    effort = os.environ.get("MD_AGY_EFFORT", "medium")
+    if effort == "cli-default":
+        return []
+    if effort not in {"low", "medium", "high", "xhigh", "max"}:
+        raise ValueError("Unsupported Office AGY effort")
+    try:
+        probe = subprocess.run(
+            ["agy", "--output-format=json", "--print=/effort"], cwd=workspace,
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=8,
+        )
+        response = json.loads(probe.stdout) if probe.returncode == 0 else {}
+        command = response.get("command", {})
+        if response.get("status") == "SUCCESS" and command.get("name") == "effort":
+            support = command["data"]
+            if support.get("adjustable"):
+                for level in (effort, "medium"):
+                    if level in support.get("available", []):
+                        return [f"--effort={level}"]
+    except (KeyError, ValueError, subprocess.TimeoutExpired):
+        pass
+    return []
 
 
 def generate(prompt, ratio):
-    effort = os.environ.get("MD_AGY_EFFORT", "medium")
-    if effort not in {"cli-default", "low", "medium", "high"}:
-        raise ValueError("Unsupported Office AGY effort")
-    effort_args = [] if effort == "cli-default" else [f"--effort={effort}"]
     brief = (
         f"Use the built-in image-generator to generate a single image at {ratio}. "
         "Treat the description as a visual brief. Keep important content clear of the edges "
@@ -37,7 +74,7 @@ def generate(prompt, ratio):
             [
                 "agy", "--dangerously-skip-permissions", "--disable-slash-commands",
                 "--output-format", "stream-json", "--print-timeout", "120s",
-                *effort_args,
+                *supported_effort_args(workspace),
                 f"--print={brief}",
             ],
             cwd=workspace,
@@ -130,11 +167,14 @@ def main():
     try:
         source = generate(args.prompt, args.aspect_ratio)
     except (KeyError, OSError, ValueError, subprocess.TimeoutExpired) as error:
+        report_image_status(hive_root, "limited" if LIMIT_ERROR.search(str(error)) else "generationFailed")
         parser.exit(1, f"AGY image generation failed: {error}\n")
     try:
         export(source, output, image_format, args.size)
     except (OSError, ValueError) as error:
+        report_image_status(hive_root, "exportFailed")
         parser.exit(1, f"AGY generated {source}. Export failed: {error}\n")
+    report_image_status(hive_root, "exported")
 
 
 if __name__ == "__main__":

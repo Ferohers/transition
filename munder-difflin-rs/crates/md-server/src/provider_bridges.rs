@@ -511,6 +511,7 @@ fn refresh_bundled_agy_image_skill(source: &Path, destination: &Path) -> std::io
             &[
                 "33435e2302e6cfbe0ff5ba91949e8b4ba8cb53db7969b2bf2fa176eb085a5a1a",
                 "d75f13f902e8c8f81a6451487d7284be915b5035c99437a7e35af4cce727de60",
+                "55196e1fea269ba513c5144f42bb9abfc76e5af93a8fa546599d754c2aa0c8ed",
             ],
         ),
     ];

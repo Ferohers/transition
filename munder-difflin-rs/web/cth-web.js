@@ -938,8 +938,28 @@ scrubWakeSpamQueues();
         ? req(`/api/v1/usage/resolve-session?sessionId=${encodeURIComponent(sessionId)}`).then((r) => r?.cwd ?? null).catch(() => null)
         : Promise.resolve(null)
     ),
-    copyToClipboard: async (text) => {
+    copyToClipboard: async (text, preferSynchronous = false) => {
       const value = String(text ?? '');
+      const copySelection = () => {
+        const active = document.activeElement;
+        const ta = document.createElement('textarea');
+        ta.value = value;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        try {
+          ta.focus({ preventScroll: true });
+          ta.select();
+          return document.execCommand('copy');
+        } finally {
+          ta.remove();
+          active?.focus?.({ preventScroll: true });
+        }
+      };
+      if (preferSynchronous) {
+        try { if (copySelection()) return { ok: true }; } catch {}
+      }
       try {
         if (navigator.clipboard?.writeText) {
           await navigator.clipboard.writeText(value);
@@ -947,14 +967,7 @@ scrubWakeSpamQueues();
         }
       } catch {}
       try {
-        const ta = document.createElement('textarea');
-        ta.value = value;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        const copied = document.execCommand('copy');
-        ta.remove();
+        const copied = !preferSynchronous && copySelection();
         return copied ? { ok: true } : { ok: false, error: 'copy failed' };
       } catch (e) {
         return { ok: false, error: String(e) };
@@ -1019,6 +1032,7 @@ scrubWakeSpamQueues();
     antigravitySignInSubmit: (id, code) => req('/api/v1/sign-in/antigravity/' + encodeURIComponent(id), { method: 'POST', body: JSON.stringify({ code }) }),
     antigravitySignInCancel: (id) => req('/api/v1/sign-in/antigravity/' + encodeURIComponent(id), { method: 'DELETE' }),
     antigravityEffectiveModel: () => req('/api/v1/antigravity/effective-model'),
+    antigravityImageStatus: () => req('/api/v1/antigravity/image-status'),
     hiveAnswerQuestion: async (taskId, ref, change) => {
       const resolution = typeof change?.a === 'string'
         ? { action: 'answer', text: change.a, chosen: change.chosen || [] }

@@ -72,6 +72,7 @@ import {
   cliMissingAction,
   isTerminalReport,
   createPtyResizeCoalescer,
+  createHistoryWheelAccumulator,
   createTerminalMouseLinkGate,
   createTerminalRecoveryState,
   isDarkBackground,
@@ -734,6 +735,14 @@ test('standing-context wraps non-hook agents and skips hook-aware or custom agen
   assert.equal(withStandingGoal({ provider: 'opencode', goal: 'Keep' }, 'Hello'), 'Hello');
   assert.equal(withResponseStyle({ provider: 'opencode' }, 'Hello', 'Be brief'), 'Hello');
   assert.equal(withStandingContext({ provider: 'custom', goal: 'X' }, 'Raw', 'Style'), 'Raw');
+});
+
+test('terminal history wheel keeps trackpad fractions and reverses promptly', () => {
+  const wheel = createHistoryWheelAccumulator();
+  assert.deepEqual([
+    wheel(-12, 0, 16, 20), wheel(-8, 0, 16, 20), wheel(16, 0, 16, 20),
+    wheel(-3, 1, 16, 20), wheel(1, 2, 16, 20),
+  ], [0, -1, 1, -3, 20]);
 });
 
 test('terminal-policy resize coalescer, OSC52/color helpers, and CLI missing actions work', () => {

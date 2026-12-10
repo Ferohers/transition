@@ -65,6 +65,8 @@ pub enum AntigravityEffort {
     #[default]
     Medium,
     High,
+    Xhigh,
+    Max,
 }
 
 fn default_theme() -> String {

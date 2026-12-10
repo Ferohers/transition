@@ -835,6 +835,7 @@ pub fn prepare_agent_spawn(
         .and_then(|meta| meta.get("model"))
         .and_then(Value::as_str)
         .is_some_and(|model| !model.trim().is_empty());
+    let cwd_expanded = expand_tilde(&opts.cwd);
     md_providers::antigravity_effort::apply_office_effort(
         provider,
         &opts.command,
@@ -842,8 +843,8 @@ pub fn prepare_agent_spawn(
         &mut opts.env,
         antigravity_effort,
         model_selected,
+        &cwd_expanded,
     );
-    let cwd_expanded = expand_tilde(&opts.cwd);
     let cwd_str_resolved = cwd_expanded.to_string_lossy().into_owned();
     let mcp_servers = if is_god {
         Vec::new()

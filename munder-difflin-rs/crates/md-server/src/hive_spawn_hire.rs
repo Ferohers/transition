@@ -65,6 +65,30 @@ fn spawn_request_id(req: &Value, fname: &str) -> String {
     }
 }
 
+// Remap only a reference to this project's root or a file beneath it.
+fn brief_in_workspace(brief: &str, project: &str, workspace: &str) -> String {
+    let mut result = String::new();
+    let mut copied = 0;
+    for (start, path) in brief.match_indices(project) {
+        let end = start + path.len();
+        let before = brief[..start].chars().next_back();
+        let after = &brief[end..];
+        let starts_path = before.is_none_or(|c| c.is_whitespace() || "`'\"([<=:".contains(c));
+        let ends_root = after.starts_with('/')
+            || after.chars().next().is_none_or(|c| c.is_whitespace() || "`'\")]>,;:!?".contains(c))
+            || after.strip_prefix('.').is_some_and(|rest| {
+                rest.chars().next().is_none_or(|c| c.is_whitespace())
+            });
+        if starts_path && ends_root {
+            result.push_str(&brief[copied..start]);
+            result.push_str(workspace);
+            copied = end;
+        }
+    }
+    result.push_str(&brief[copied..]);
+    result
+}
+
 /// Only a named, interrupted temp may be retired by a replacement request.
 fn retire_replaced_worker(state: &AppState, task: &Value, owner: &str) -> Result<(), String> {
     let id = task["id"].as_str().ok_or("Missing task ID")?;
@@ -975,7 +999,14 @@ pub fn process_spawn_requests(state: &AppState) {
                 c.extra.get("autoMode").and_then(|v| v.as_bool()).unwrap_or(true)
             };
             let hr_str = hive_root.to_string_lossy().into_owned();
-            let cwd_disp = cwd_path.to_string_lossy().into_owned();
+            let write_root = state.hooks.agent_project(&worker_id)
+                .unwrap_or_else(|| cwd_path.clone());
+            let cwd_disp = write_root.to_string_lossy();
+            let worker_objective = if created_worktree.is_some() {
+                brief_in_workspace(objective, &base_cwd.to_string_lossy(), &cwd_disp)
+            } else {
+                objective.to_owned()
+            };
             let clone_line = clone_meta
                 .as_ref()
                 .map(|(cid, sname, _, _, src_cwd)| {
@@ -1017,7 +1048,7 @@ pub fn process_spawn_requests(state: &AppState) {
                 brand_kit_writes.as_deref().unwrap_or_default(),
             );
             let job_prompt = format!(
-                "{job_context}[TEMP JOB from {requester}] {objective}\nYour workspace: `{cwd_disp}`\nYour AGENT_ID is `{worker_id}`. Read `{hr_str}/COMMANDS.md` if needed.{brand_kit_guidance}{browser_guidance}{skill_guidance}\nWhen finished, write ONE JSON file to `{hr_str}/agents/{worker_id}/outbox/done-{worker_id}.json` containing:\n{{\"to\":\"{requester}\",\"act\":\"done\",\"subject\":\"Result\",\"body\":\"<concise summary of your findings/files written>\"}}"
+                "[WRITE LOCATION] Write all project deliverables under `{cwd_disp}`. Resolve every project-relative path in the brief against this directory. Use this location for project outputs even if the brief mentions another checkout.\n{job_context}[TEMP JOB from {requester}] {worker_objective}\nYour AGENT_ID is `{worker_id}`. Read `{hr_str}/COMMANDS.md` if needed.{brand_kit_guidance}{browser_guidance}{skill_guidance}\nWhen finished, write ONE JSON file to `{hr_str}/agents/{worker_id}/outbox/done-{worker_id}.json` containing:\n{{\"to\":\"{requester}\",\"act\":\"done\",\"subject\":\"Result\",\"body\":\"<concise summary of your findings/files written>\"}}"
             );
             let trace_id = format!("tr-{worker_id}-{}", now_ms());
 

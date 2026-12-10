@@ -762,7 +762,7 @@ fn backup_restore_inner(
         crate::hive_bootstrap::sync_fleet_json(state);
     }
 
-    let epoch = state.reset_epoch.fetch_add(1, Ordering::SeqCst) + 1;
+    let epoch = state.advance_reset_epoch();
     drop(guard);
     if let Ok(val) = serde_json::to_value(&restored_cfg) {
         state.emit("config:changed", val);

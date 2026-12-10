@@ -664,8 +664,9 @@ scrubWakeSpamQueues();
           body: JSON.stringify({ ...snap, lookChanges, agentChanges }),
         });
         if (res.status === 409) {
-          clearLocalStorageAndReload();
-          return { ok: false, error: 'stale-session' };
+          const conflict = await res.json().catch(() => null);
+          if (conflict?.error === 'stale-session') clearLocalStorageAndReload();
+          return { ok: false, error: conflict?.error || 'request failed' };
         }
         if (!res.ok) return { ok: false, error: 'request failed' };
         const result = await res.json();

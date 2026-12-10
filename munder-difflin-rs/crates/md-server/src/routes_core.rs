@@ -136,7 +136,9 @@ async fn reset_all(State(state): State<AppState>) -> Json<serde_json::Value> {
         for entry in entries.flatten() {
             let name = entry.file_name();
             let name_str = name.to_string_lossy();
-            if name_str == "broker-master.key" || name_str.starts_with("harness.db") {
+            if matches!(name_str.as_ref(), "broker-master.key" | crate::state::RESET_EPOCH_FILE)
+                || name_str.starts_with("harness.db")
+            {
                 continue;
             }
             let path = entry.path();
@@ -171,10 +173,7 @@ async fn reset_all(State(state): State<AppState>) -> Json<serde_json::Value> {
     if let Ok(val) = serde_json::to_value(&fresh_cfg) {
         state.emit("config:changed", val);
     }
-    let epoch = state
-        .reset_epoch
-        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-        + 1;
+    let epoch = state.advance_reset_epoch();
     state.emit("app:reset", serde_json::json!({ "epoch": epoch }));
 
     Json(serde_json::json!({ "ok": true, "epoch": epoch }))
@@ -302,10 +301,7 @@ async fn floor_switch(
         state.fleet_sync.notify_dirty(&state, false);
     }
 
-    let epoch = state
-        .reset_epoch
-        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-        + 1;
+    let epoch = state.advance_reset_epoch();
     if let Ok(val) = serde_json::to_value(&next_cfg) {
         state.emit("config:changed", val);
     }
@@ -1003,4 +999,24 @@ pub(crate) fn core_router() -> Router<AppState> {
         .route("/api/v1/roster", get(roster_get).put(roster_put))
         .route("/api/v1/roster/agents/{id}", patch(roster_agent_patch))
         .route("/api/v1/history", get(history_list).post(history_add))
+}
+
+#[cfg(test)]
+mod reset_epoch_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn reset_epoch_survives_server_restart_and_another_reset() {
+        let scratch = crate::routes_backup::ScratchDir::new(
+            &std::env::temp_dir(), "md-reset-epoch",
+        ).unwrap();
+        let state = AppState::test_in(&scratch.0);
+        assert_eq!(reset_all(State(state.clone())).await.0["epoch"], 1);
+        drop(state);
+
+        let restarted = AppState::test_in(&scratch.0);
+        assert_eq!(restarted.reset_epoch.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(reset_all(State(restarted)).await.0["epoch"], 2);
+        assert_eq!(crate::state::load_reset_epoch(&scratch.0), 2);
+    }
 }

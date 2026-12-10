@@ -21,7 +21,7 @@ use md_pty::{
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use parking_lot::Mutex;
 use std::sync::Arc;
 use tokio::sync::broadcast;
@@ -158,7 +158,28 @@ impl Drop for LaunchReservation<'_> {
     }
 }
 
+pub(crate) const RESET_EPOCH_FILE: &str = "reset-epoch";
+
+pub(crate) fn load_reset_epoch(data_dir: &Path) -> u64 {
+    std::fs::read_to_string(data_dir.join(RESET_EPOCH_FILE))
+        .ok()
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or_default()
+}
+
 impl AppState {
+    /// Called while holding the workspace maintenance write lock.
+    pub(crate) fn advance_reset_epoch(&self) -> u64 {
+        let epoch = self.reset_epoch.fetch_add(1, Ordering::SeqCst) + 1;
+        if let Err(error) = md_core::repo_fs::atomic_write_string(
+            &self.data_dir.join(RESET_EPOCH_FILE),
+            &epoch.to_string(),
+        ) {
+            tracing::warn!(%error, "Could not persist the Office reset epoch");
+        }
+        epoch
+    }
+
     pub(crate) fn reserve_launch(&self, agent: &str) -> Option<LaunchReservation<'_>> {
         self.reserve_agent_transition(agent, false)
     }
@@ -351,7 +372,7 @@ impl AppState {
             integrations_activity: Arc::new(Mutex::new(Vec::new())),
             hire_runner_ready: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             hire_inflight: Arc::new(Mutex::new(None)),
-            reset_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            reset_epoch: Arc::new(AtomicU64::new(load_reset_epoch(dir))),
             supervisor: Arc::new(Mutex::new(md_hive::supervisor::AgentSupervisor::new())),
             quota_paused_sessions: Arc::new(Mutex::new(std::collections::HashSet::new())),
             wake_failures: Arc::new(Mutex::new(HashMap::new())),

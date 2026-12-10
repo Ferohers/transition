@@ -149,6 +149,83 @@ async fn headless_hire_executes_without_browser_and_registers_agent() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn isolated_radikal_brief_names_the_same_write_root_as_the_hook() {
+    use axum::{body::{Body, to_bytes}, http::Request};
+    use std::os::unix::fs::PermissionsExt;
+    use tower::ServiceExt;
+
+    let (tmp, home, mut state) = hive_test_state("radikal-write-root");
+    state.config.lock().update(serde_json::json!({
+        "godProvider": "opencode", "orchestratorMaySpawn": true,
+    })).unwrap();
+    let root = state.hive.lock().ensure_hive().unwrap();
+    let project = home.join("hive/projects/radikal");
+    std::fs::create_dir_all(&project).unwrap();
+    let fixture = tmp.join("radikal-worker.sh");
+    std::fs::write(&fixture, "#!/bin/sh\nexec sleep 30\n").unwrap();
+    std::fs::set_permissions(&fixture, std::fs::Permissions::from_mode(0o700)).unwrap();
+    state.temp_launch_commands.push(fixture.to_string_lossy().into_owned());
+    let artifacts = ["research/brief.md", "research/famous-writers.md", "research/sources.md"];
+    let request = serde_json::json!({
+        "name": "Radikal researcher",
+        "objective": format!(
+            "Research the Turkish newspaper Radikal, keeping research small and focused. Working dir: {}. Deliver three files under research/: (1) research/brief.md - a compact sourced brief (max ~600 words + a table) covering: who owned Radikal (Dogan Holding / Aydin Dogan; any later ownership changes before closure), foundation and closure dates, its editorial identity; (2) research/famous-writers.md - its famous journalists/writers (e.g. Hrant Dink, Hasan Cemal, Ertugrul Mavioglu, and a few others) and where each is now, with clear status notes; (3) research/sources.md - dated citations with URLs. Use websearch/webfetch. Do NOT waste turns on image work - that is a separate design stage. When done, complete the task card with --artifact for each file and a Handoff Box of verified facts.",
+            project.display(),
+        ),
+        "cwd": project,
+        "command": fixture,
+        "provider": "opencode",
+        "isolate": true,
+        "expectedArtifacts": artifacts,
+    });
+    let requests = root.join("spawn-requests");
+    std::fs::create_dir_all(&requests).unwrap();
+    std::fs::write(requests.join("radikal-rsrch-1.json"), request.to_string()).unwrap();
+    process_spawn_requests(&state);
+
+    let worker = "worker-radikal-rsrch-1";
+    let worktree = home.join("worktrees").join(worker).canonicalize().unwrap();
+    assert_eq!(state.hooks.agent_project(worker).as_deref(), Some(worktree.as_path()));
+    let mut hive = state.hive.lock();
+    let inbox = hive.inbox(worker);
+    let cards = hive.tasks();
+    drop(hive);
+    let body = inbox.iter().find(|m| m["subject"] == "Temp objective").unwrap()["body"].as_str().unwrap();
+    assert!(body.starts_with(&format!("[WRITE LOCATION] Write all project deliverables under `{}`", worktree.display())));
+    assert!(body.contains(&format!("Working dir: {}.", worktree.display())));
+    assert!(!body.contains(project.to_str().unwrap()));
+    assert_eq!(cards["tasks"][0]["cwd"], worktree.to_string_lossy().as_ref());
+    assert_eq!(cards["tasks"][0]["expectedArtifacts"], serde_json::json!(artifacts));
+
+    let app = crate::routes_hive_hooks::hive_hook_control_router().with_state(state.clone());
+    for (target, denied) in [(worktree.join(artifacts[0]), false), (project.join(artifacts[0]), true)] {
+        let response = app.clone().oneshot(Request::post(format!("/hook/{worker}?format=opencode"))
+            .header("authorization", "Bearer tok")
+            .header("content-type", "application/json")
+            .body(Body::from(serde_json::json!({
+                "hook_event_name": "PreToolUse",
+                "tool_name": "write",
+                "tool_input": {"path": target},
+            }).to_string())).unwrap()).await.unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 8192).await.unwrap()).unwrap();
+        assert_eq!(body["hookSpecificOutput"]["permissionDecision"] == "deny", denied, "{body}");
+    }
+
+    std::fs::create_dir(worktree.join("research")).unwrap();
+    for artifact in artifacts {
+        std::fs::write(worktree.join(artifact), "Radikal fixture").unwrap();
+    }
+    assert!(crate::routes_hive_orchestration::verify_worktree_artifacts(
+        Some(&home), &worktree, &project, &artifacts.map(str::to_owned),
+    ).is_empty());
+    assert!(!project.join(artifacts[0]).exists());
+    state.pty.kill_all();
+    std::fs::remove_dir_all(tmp).ok();
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn opencode_graphic_designer_temp_loads_its_template_and_inherited_model() {
     use std::os::unix::fs::PermissionsExt;
 

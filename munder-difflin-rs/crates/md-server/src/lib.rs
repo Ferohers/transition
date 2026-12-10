@@ -603,6 +603,7 @@ pub async fn run_server() -> anyhow::Result<()> {
     let mut config = ConfigStore::new(&data_dir);
     let home = config.read().harness_home.map(PathBuf::from);
     let db = PersistStore::open(data_dir.join("harness.db"))?;
+    let reset_epoch = state::load_reset_epoch(&data_dir);
     let pty = PtyManager::new();
     let submitter = PtySubmitter::new(pty.clone());
     let control = Arc::new(Mutex::new(ControlRegistry::new()));
@@ -670,7 +671,7 @@ pub async fn run_server() -> anyhow::Result<()> {
         integrations_activity: Arc::new(Mutex::new(Vec::new())),
         hire_runner_ready: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         hire_inflight: Arc::new(Mutex::new(None)),
-        reset_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        reset_epoch: Arc::new(std::sync::atomic::AtomicU64::new(reset_epoch)),
         maintenance: Arc::new(tokio::sync::RwLock::new(())),
         delivery: delivery_actor::DeliveryCoordinator::new(),
         launching_agents: Default::default(),

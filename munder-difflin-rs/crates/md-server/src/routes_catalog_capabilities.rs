@@ -390,6 +390,7 @@ fn list_bundled_skills() -> Vec<Value> {
                 "name": name,
                 "description": skill_description(&skill_md),
                 "owner": "Munder Difflin",
+                "bundledPath": path,
                 "category": "bundled",
                 "defaultOn": source == "skills",
                 "sharedForWorkers": source == "role-skills",

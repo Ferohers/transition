@@ -97,6 +97,19 @@ pub(crate) struct ProfileQuery {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ProfileChange {
     provider: String,
+    #[serde(flatten)]
+    edit: ProfileEdits,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ProfileEdits {
+    Batch { changes: Vec<DependencyEdit> },
+    Single(DependencyEdit),
+}
+
+#[derive(Deserialize)]
+struct DependencyEdit {
     section: String,
     dependency: String,
     enabled: Option<bool>,
@@ -199,11 +212,14 @@ pub(crate) async fn update_profile(
 ) -> Json<Value> {
     crate::error::run_blocking_json(move || {
         let provider = normalize_profile_provider(&change.provider);
-        let dependency = change.dependency.as_str();
-        let safe_dependency = is_safe_id(dependency.strip_prefix("skill:").unwrap_or(dependency));
-        if !md_providers::is_supported_office_provider(&provider)
-            || !matches!(change.section.as_str(), "skills" | "mcpServers")
-            || !safe_dependency
+        let edits = match change.edit {
+            ProfileEdits::Single(edit) => vec![edit],
+            ProfileEdits::Batch { changes } => changes,
+        };
+        if !md_providers::is_supported_office_provider(&provider) || edits.iter().any(|edit| {
+            !matches!(edit.section.as_str(), "skills" | "mcpServers") ||
+            !is_safe_id(edit.dependency.strip_prefix("skill:").unwrap_or(&edit.dependency))
+        })
         {
             return Json(json!({ "ok": false, "error": "Invalid role dependency." }));
         }
@@ -219,11 +235,13 @@ pub(crate) async fn update_profile(
                 .cloned()
                 .filter(Value::is_object)
                 .unwrap_or_default();
-            let flags = &mut all[&id][&provider][&change.section];
-            if let Some(enabled) = change.enabled {
-                flags[dependency] = json!(enabled);
-            } else if let Some(map) = flags.as_object_mut() {
-                map.remove(dependency);
+            for edit in edits {
+                let flags = &mut all[&id][&provider][&edit.section];
+                if let Some(enabled) = edit.enabled {
+                    flags[&edit.dependency] = json!(enabled);
+                } else if let Some(map) = flags.as_object_mut() {
+                    map.remove(&edit.dependency);
+                }
             }
             if let Err(err) = config.update(json!({ (SETTINGS): all })) {
                 return Json(json!({ "ok": false, "error": err.to_string() }));
@@ -241,6 +259,36 @@ mod tests {
     use super::*;
     use axum::{Router, body::Body, http::Request, routing::get};
     use tower::ServiceExt;
+
+    #[test]
+    fn role_updates_preserve_agent_additions_for_both_engines() {
+        let scratch = crate::routes_backup::ScratchDir::new(&std::env::temp_dir(), "role-extras").unwrap();
+        let state = AppState::test_in(&scratch.0);
+        for provider in ["opencode", "antigravity"] {
+            let home = scratch.0.join(provider);
+            std::fs::create_dir_all(&home).unwrap();
+            state.config.lock().update(json!({"harnessHome": home})).unwrap();
+            let roster = md_hive::roster::RosterSnapshot {
+                agents: [provider, "another-designer"].iter().map(|id| json!({"id":id, "name":id, "provider":provider})).collect(),
+                version: 1, saved_at: None, selected_id: None, archived: vec![], restorable: vec![], queues: Default::default()
+            };
+            assert!(state.roster.lock().write(Some(&home), &roster).ok);
+            let file = crate::routes_catalog::read_template_file(&state, "graphic-designer").unwrap();
+            let mut role = resolve_agent_file_for_provider(&file, provider);
+            role["roleDefaultsOff"] = json!({"skills":["md-audit"],"mcpServers":["context7"]});
+            let extras = json!({"skills":{"catalog":["md-audit"]},"mcpServers":{"catalog":["context7"]}});
+            let choices = ["skill:catalog:md-audit".into(), "mcp:catalog:context7".into()];
+            let added = crate::routes_agent_file::apply_agent_edits(&state, provider, &extras, &choices, &choices);
+            assert_eq!(added["applied"].as_array().unwrap().len(), 2);
+            for agent in [provider, "another-designer"] {
+                let applied = crate::routes_agent_file::apply_role_to_agent_sync(&state, agent, &role, Some(provider), Some("graphic-designer"));
+                assert_eq!(applied["ok"], true);
+                let cfg = state.config.lock().read();
+                assert_eq!(cfg.extra["agentSkills"][agent].as_array().unwrap().contains(&json!("md-audit")), agent == provider);
+                assert_eq!(cfg.extra["agentMcp"][agent]["context7"] == true, agent == provider);
+            }
+        }
+    }
 
     #[tokio::test]
     async fn role_edits_are_engine_scoped_and_used_by_provisioning() {

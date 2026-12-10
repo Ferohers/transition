@@ -20,12 +20,38 @@ async function api(page, method, path, data) {
 }
 
 async function checkOfficeScreens(page) {
-  for (const screen of ['tasks', 'inbox', 'automations', 'memory', 'capabilities', 'integrations', 'advance', 'home']) {
+  for (const screen of ['tasks', 'inbox', 'automations', 'memory', 'capabilities', 'diagnostics', 'integrations', 'advance', 'home']) {
     const row = page.locator(`nav [data-screen="${screen}"]`);
     await row.click();
     assert.equal(await row.getAttribute('aria-current'), 'page', `${screen} opened`);
     assert.equal(await page.locator('[data-error-boundary="app"]').count(), 0, `${screen} rendered`);
+    if (screen === 'capabilities') await checkCapabilityLayout(page);
+    if (screen === 'advance') assert.equal(await page.getByText('Roles & Skills', { exact: true }).count(), 0);
   }
+}
+
+async function checkCapabilityLayout(page) {
+  await page.getByRole('tab', { name: /Installed/ }).click();
+  const installed = page.locator('[data-installed-tab]');
+  await installed.locator('[data-installed-skill]').first().waitFor();
+  const count = await installed.locator('[data-installed-skill]').count();
+  await installed.locator('[data-manage-skills]').click();
+  const manager = page.getByRole('dialog').last();
+  await manager.getByRole('button', { name: 'Check for updates' }).waitFor();
+  assert.equal(await manager.getByRole('button', { name: 'Open folder', exact: true }).count(), count);
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: /Agent templates/ }).click();
+  const viewport = page.viewportSize();
+  for (const width of [1660, 800]) {
+    await page.setViewportSize({ width, height: viewport.height });
+    const grid = page.locator('[data-agent-templates-tab]');
+    await grid.locator('[data-template-search]').waitFor();
+    assert.ok(await grid.evaluate(el => {
+      const content = el.querySelector('[data-template-search]').clientWidth;
+      return el.scrollWidth <= el.clientWidth + 1 && el.clientWidth - content < 45;
+    }), `Templates fill the pane at ${width}px`);
+  }
+  await page.setViewportSize(viewport);
 }
 
 async function checkDictationSettingsLayout(page) {
@@ -58,7 +84,7 @@ async function checkGraphicDesignerTemplate(page) {
   await picker.getByRole('button', { name: /template/i }).click();
   await page.locator('[data-template="graphic-designer"]').getByRole('button').click();
   const card = page.locator('[data-agent-file-card="add"]');
-  await card.getByRole('button', { name: 'Manage in Advance' }).waitFor();
+  await card.getByRole('button', { name: 'Manage in Capabilities' }).waitFor();
   assert.match(await card.innerText(), /starts with the role’s defaults/);
   assert.equal(await card.getByRole('checkbox').count(), 0);
   await page.locator('[data-agent-sheet-actions]').getByRole('button', { name: 'Cancel', exact: true }).click();

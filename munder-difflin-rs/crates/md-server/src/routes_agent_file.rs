@@ -36,6 +36,8 @@ struct AgentFileApplyReq {
     #[serde(default)]
     accept: Vec<String>,
     #[serde(default)]
+    agent_edits: Vec<String>,
+    #[serde(default)]
     #[allow(dead_code)]
     fresh: bool,
 }
@@ -134,11 +136,12 @@ async fn agent_file_apply(
         if !is_safe_id(&req.agent_id) {
             return Json(json!({ "ok": false, "error": "invalid agentId" }));
         }
-        Json(apply_agent_file_sync(
+        Json(apply_agent_edits(
             &state,
             &req.agent_id,
             &req.file,
             &req.accept,
+            &req.agent_edits,
         ))
     })
     .await
@@ -149,6 +152,18 @@ pub(crate) fn apply_agent_file_sync(
     agent_id: &str,
     file: &Value,
     accept: &[String],
+) -> Value {
+    apply_agent_edits(state, agent_id, file, accept, &[])
+}
+
+// Save explicit picker choices with their effective settings. Template reapplication
+// reads these choices under the same config lock as the assignment it updates.
+pub(crate) fn apply_agent_edits(
+    state: &AppState,
+    agent_id: &str,
+    file: &Value,
+    accept: &[String],
+    agent_edits: &[String],
 ) -> Value {
     let accepted: HashSet<String> = accept.iter().cloned().collect();
     let mut applied = Vec::new();
@@ -240,6 +255,7 @@ pub(crate) fn apply_agent_file_sync(
     if !mcp_ids.is_empty() {
         let mut cfg_store = state.config.lock();
         let cur = cfg_store.read();
+        let mut overrides = cur.extra.get("agentCapabilityOverrides").cloned().unwrap_or_default();
         let mut all_mcp = cur
             .extra
             .get("agentMcp")
@@ -253,26 +269,33 @@ pub(crate) fn apply_agent_file_sync(
             .unwrap_or_default();
         let builtins = crate::provider_bridges::builtin_mcp_entries();
         for id in &mcp_ids {
-            if let Some(name) = id.strip_prefix("mcp:off:")
-                && builtins.iter().any(|(key, _, _)| key == name)
+            let choice = id.strip_prefix("mcp:catalog:").map(|name| (name, true))
+                .or_else(|| id.strip_prefix("mcp:off:").map(|name| (name, false)));
+            let explicit = agent_edits.contains(id);
+            if let Some((name, enabled)) = choice
+                && !explicit && overrides[agent_id]["mcpServers"][name].as_bool().is_some_and(|own| own != enabled)
             {
-                mine.insert(name.to_string(), Value::Bool(false));
-                applied.push(id.clone());
+                skipped.push(json!({"id":id, "reason":"Kept the agent’s individual assignment."}));
                 continue;
             }
-            match id.strip_prefix("mcp:catalog:") {
-                Some(name) if builtins.iter().any(|(key, _, _)| key == name) => {
-                    mine.insert(name.to_string(), Value::Bool(true));
-                    applied.push(id.clone());
+            if let Some((name, enabled)) = choice
+                && builtins.iter().any(|(key, _, _)| key == name)
+            {
+                mine.insert(name.to_string(), json!(enabled));
+                if explicit {
+                    overrides[agent_id]["mcpServers"][name] = json!(enabled);
                 }
-                _ => skipped.push(json!({
+                applied.push(id.clone());
+                next_start = true;
+            } else {
+                skipped.push(json!({
                     "id": id,
                     "reason": "Configure this server directly in the provider before use."
-                })),
+                }));
             }
         }
         all_mcp.insert(agent_id.to_string(), Value::Object(mine));
-        if let Err(error) = cfg_store.update(json!({ "agentMcp": all_mcp })) {
+        if let Err(error) = cfg_store.update(json!({ "agentCapabilityOverrides": overrides, "agentMcp": all_mcp })) {
             return json!({ "ok": false, "error": error.to_string() });
         }
     }
@@ -286,6 +309,7 @@ pub(crate) fn apply_agent_file_sync(
     if !skill_ids.is_empty() {
         let mut cfg_store = state.config.lock();
         let cur = cfg_store.read();
+        let mut overrides = cur.extra.get("agentCapabilityOverrides").cloned().unwrap_or_default();
         let mut all_skills = cur
             .extra
             .get("agentSkills")
@@ -317,6 +341,15 @@ pub(crate) fn apply_agent_file_sync(
             })
             .unwrap_or_default();
         for id in &skill_ids {
+            let choice = id.strip_prefix("skill:catalog:").map(|name| (name, true))
+                .or_else(|| id.strip_prefix("skill:off:").map(|name| (name, false)));
+            let explicit = agent_edits.contains(id);
+            if let Some((name, enabled)) = choice
+                && !explicit && overrides[agent_id]["skills"][name].as_bool().is_some_and(|own| own != enabled)
+            {
+                skipped.push(json!({"id":id, "reason":"Kept the agent’s individual assignment."}));
+                continue;
+            }
             if let Some(name) = id.strip_prefix("skill:off:") {
                 let name = name.strip_prefix("skill:").unwrap_or(name);
                 if is_safe_id(name) {
@@ -324,7 +357,11 @@ pub(crate) fn apply_agent_file_sync(
                     if !off_mine.iter().any(|x| x == name) {
                         off_mine.push(name.to_string());
                     }
+                    if explicit {
+                        overrides[agent_id]["skills"][name] = json!(false);
+                    }
                     applied.push(id.clone());
+                    next_start = true;
                 }
                 continue;
             }
@@ -354,11 +391,15 @@ pub(crate) fn apply_agent_file_sync(
                 mine.push(name.clone());
             }
             off_mine.retain(|x| x != &name);
+            if explicit {
+                overrides[agent_id]["skills"][&name] = json!(true);
+            }
             applied.push(id.clone());
+            next_start = true;
         }
         all_skills.insert(agent_id.to_string(), json!(mine));
         all_off.insert(agent_id.to_string(), json!(off_mine));
-        if let Err(error) = cfg_store.update(json!({ "agentSkills": all_skills, "agentSkillsOff": all_off })) {
+        if let Err(error) = cfg_store.update(json!({ "agentCapabilityOverrides": overrides, "agentSkills": all_skills, "agentSkillsOff": all_off })) {
             return json!({ "ok": false, "error": error.to_string() });
         }
     }

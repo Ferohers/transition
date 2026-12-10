@@ -193,8 +193,8 @@ pub(crate) fn plan_agent_file_changes(
     for (section, kind) in [("skills", "skill"), ("mcpServers", "mcp")] {
         for name in file["roleDefaultsOff"][section].as_array().into_iter().flatten().filter_map(Value::as_str) {
             changes.push(make_change(
-                format!("{kind}:off:{name}"), section, name, None,
-                Some("Disabled by role profile".to_string()), None, "review", true, false,
+                format!("{kind}:off:{name}"), section, format!("Remove {name}"), None,
+                Some("Disable for this agent".to_string()), None, "review", true, true,
             ));
         }
     }
@@ -322,7 +322,7 @@ pub(crate) fn plan_agent_file_changes(
                     Some(format!("Catalog MCP server: {name}")),
                     "review",
                     true,
-                    false,
+                    true,
                 ));
             }
         }
@@ -380,7 +380,7 @@ pub(crate) fn plan_agent_file_changes(
                     Some(format!("Catalog skill: {name}")),
                     "review",
                     true,
-                    false,
+                    true,
                 ));
             }
         }
@@ -532,7 +532,7 @@ pub(crate) fn forget_template_temp_rows(state: &AppState, agent_id: &str) {
     let mut cfg_store = state.config.lock();
     let cur = cfg_store.read();
     let mut patch = Map::new();
-    for key in ["agentMcp", "agentCustomMcp", "agentSkills", "agentSkillsOff", "tokenLimits"] {
+    for key in ["agentCapabilityOverrides", "agentMcp", "agentCustomMcp", "agentSkills", "agentSkillsOff", "tokenLimits"] {
         if let Some(mut map) = cur.extra.get(key).and_then(|v| v.as_object()).cloned()
             && map.remove(agent_id).is_some()
         {

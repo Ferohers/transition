@@ -16,6 +16,7 @@ export const PRO_SCREENS = [
   'automations',
   'memory',
   'capabilities',
+  'diagnostics',
   'integrations',
   'advance',
   'agents',

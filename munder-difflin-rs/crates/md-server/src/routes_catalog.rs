@@ -508,6 +508,7 @@ async fn agent_settings_set(
     let mut store = state.config.lock();
     let cfg = store.read();
     let aid = req.agent_id.as_deref().unwrap_or("");
+    let mut overrides = cfg.extra.get("agentCapabilityOverrides").cloned().unwrap_or_default();
     let patch = match req.kind.as_str() {
         "mcp" => {
             let mut map = cfg
@@ -524,12 +525,18 @@ async fn agent_settings_set(
             if let Some(k) = req.key.as_deref() {
                 if req.value.is_null() {
                     row.remove(k);
+                    if let Some(choices) = overrides[aid]["mcpServers"].as_object_mut() {
+                        choices.remove(k);
+                    }
                 } else {
+                    if let Some(enabled) = req.value.as_bool().or_else(|| req.value["enabled"].as_bool()) {
+                        overrides[aid]["mcpServers"][k] = json!(enabled);
+                    }
                     row.insert(k.to_string(), req.value);
                 }
             }
             map.insert(aid.to_string(), Value::Object(row));
-            json!({ "agentMcp": map })
+            json!({ "agentMcp": map, "agentCapabilityOverrides": overrides })
         }
         "skillOff" => {
             let safe_id = md_core::repo_fs::is_safe_id;
@@ -552,6 +559,8 @@ async fn agent_settings_set(
                 map.insert(aid.to_string(), Value::Array(skills));
                 patch.insert(key.to_string(), Value::Object(map));
             }
+            overrides[aid]["skills"][folder] = json!(!off);
+            patch.insert("agentCapabilityOverrides".into(), overrides);
             Value::Object(patch)
         }
         "codexMemory" => {

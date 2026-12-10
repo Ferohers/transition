@@ -21,7 +21,7 @@ fn inherit_clone_config_rows(state: &AppState, src_id: &str, dst_id: &str) -> bo
     let mut cfg_store = state.config.lock();
     let cur = cfg_store.read();
     let mut patch = Map::new();
-    for key in ["agentMcp", "agentCustomMcp", "agentSkills", "agentSkillsOff"] {
+    for key in ["agentCapabilityOverrides", "agentMcp", "agentCustomMcp", "agentSkills", "agentSkillsOff"] {
         let Some(mut map) = cur.extra.get(key).and_then(Value::as_object).cloned() else {
             continue;
         };

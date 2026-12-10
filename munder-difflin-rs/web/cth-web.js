@@ -1115,7 +1115,10 @@ scrubWakeSpamQueues();
       }
     },
     agentFileExport: (payload) => req('/api/v1/agent-file/export', { method: 'POST', body: JSON.stringify(payload || {}) }).then((r) => r || { ok: false, error: 'export failed' }),
-    agentFileApply: (payload) => req('/api/v1/agent-file/apply', { method: 'POST', body: JSON.stringify(payload || {}) }).then((r) => r || { ok: false, error: 'apply failed' }),
+    agentFileApply: (payload) => req('/api/v1/agent-file/apply', { method: 'POST', body: JSON.stringify(payload || {}) }).then((r) => {
+      if (r?.ok) startupSnapshots.invalidate('config');
+      return r || { ok: false, error: 'apply failed' };
+    }),
     agentFileSkillChoices: (agentId) => req(`/api/v1/agent-file/skill-choices/${encodeURIComponent(agentId)}`).then((r) => (Array.isArray(r) ? r : [])),
     agentTemplateSave: (payload) => req('/api/v1/templates/pro/save', { method: 'POST', body: JSON.stringify(payload || {}) }).then((r) => r || { ok: false, error: 'save failed' }),
     agentTemplateRemove: (id) => req(`/api/v1/templates/pro/${encodeURIComponent(id)}`, { method: 'DELETE' }).then((r) => r || { ok: false, error: 'remove failed' }),

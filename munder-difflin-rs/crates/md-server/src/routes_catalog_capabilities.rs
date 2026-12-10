@@ -5,10 +5,12 @@ use crate::state::AppState;
 use axum::{
     Json, Router,
     extract::State,
+    http::HeaderMap,
+    response::Response,
     routing::{get, post},
 };
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
+use parking_lot::Mutex;
 use serde_json::{Value, json};
 use std::{
     path::{Path as FsPath, PathBuf},
@@ -18,6 +20,14 @@ use tokio::{
     io::{AsyncBufReadExt, BufReader},
     process::Command,
 };
+
+#[path = "skill_revision.rs"]
+mod skill_revision;
+#[path = "capability_catalog_response.rs"]
+mod capability_catalog_response;
+
+pub(crate) use skill_revision::skill_revision;
+use skill_revision::{InventoryRevisions, InventoryScan};
 
 fn push_mcp_server_entry(
     engine: &str,
@@ -131,15 +141,28 @@ fn collect_json_mcp_servers(
     }
 }
 
-pub(crate) fn read_capabilities_catalog() -> Value {
-    resources_root()
-        .and_then(|root| std::fs::read_to_string(root.join("capabilities/catalog.json")).ok())
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_else(|| json!({ "version": 1, "entries": [], "purposes": [] }))
+fn capabilities_catalog_path() -> Option<PathBuf> {
+    resources_root().map(|root| root.join("capabilities/catalog.json"))
 }
 
-async fn capabilities_catalog() -> Json<Value> {
-    crate::error::run_blocking_json(|| Json(read_capabilities_catalog())).await
+fn empty_capabilities_catalog() -> Value {
+    json!({ "version": 1, "entries": [], "purposes": [] })
+}
+
+pub(crate) fn read_capabilities_catalog() -> Value {
+    capabilities_catalog_path()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_else(empty_capabilities_catalog)
+}
+
+async fn capabilities_catalog(headers: HeaderMap) -> Result<Response, crate::error::ApiError> {
+    static CACHE: std::sync::LazyLock<capability_catalog_response::CatalogResponseCache> =
+        std::sync::LazyLock::new(capability_catalog_response::CatalogResponseCache::default);
+
+    tokio::task::spawn_blocking(move || CACHE.respond(capabilities_catalog_path().as_deref(), &headers))
+        .await
+        .map_err(|err| crate::error::ApiError::internal("catalog_read_failed", err.to_string()))
 }
 
 async fn capabilities_installed(State(state): State<AppState>) -> Json<Value> {
@@ -364,11 +387,13 @@ pub(crate) fn skill_description(skill_md: &FsPath) -> String {
     first.trim_matches(['"', '\'']).to_string()
 }
 
-fn list_bundled_skills() -> Vec<Value> {
-    let Some(root) = resources_root() else {
-        return Vec::new();
-    };
-    let skill_sources = crate::skills_upstream::SkillSources::read(&root).ok();
+fn list_bundled_skills(root: &FsPath) -> Vec<Value> {
+    static REVISIONS: Mutex<InventoryRevisions> = Mutex::new(InventoryRevisions::new());
+    REVISIONS.lock().scan(|inventory| bundled_skills_in(root, inventory))
+}
+
+fn bundled_skills_in(root: &FsPath, inventory: &mut InventoryScan<'_>) -> Vec<Value> {
+    let skill_sources = crate::skills_upstream::SkillSources::read(root).ok();
     let mut out = Vec::new();
     for source in ["skills", "role-skills"] {
         let dir = root.join(source);
@@ -385,7 +410,7 @@ fn list_bundled_skills() -> Vec<Value> {
             if !skill_md.is_file() {
                 continue;
             }
-            let revision = skill_revision(&path, None).ok();
+            let revision = inventory.revision(&path);
             let mut skill = json!({
                 "name": name,
                 "description": skill_description(&skill_md),
@@ -411,70 +436,6 @@ fn list_bundled_skills() -> Vec<Value> {
     out
 }
 
-// Hash paths and bytes in a stable order. The same bounded walk validates
-// source trees, identifies installed content, and stages a complete copy.
-pub(crate) fn skill_revision(src: &FsPath, destination: Option<&FsPath>) -> std::io::Result<String> {
-    fn visit(
-        path: &FsPath,
-        relative: &FsPath,
-        destination: Option<&FsPath>,
-        hash: &mut Sha256,
-        entries: &mut usize,
-        bytes: &mut u64,
-    ) -> std::io::Result<()> {
-        use std::io::{Error, ErrorKind};
-        let metadata = std::fs::symlink_metadata(path)?;
-        *entries += 1;
-        if *entries > 500 || relative.components().count() > 32 {
-            return Err(Error::new(ErrorKind::InvalidData, "Skill exceeds tree limits."));
-        }
-        let name = relative.to_str().ok_or_else(|| {
-            Error::new(ErrorKind::InvalidData, "Skill contains a non-UTF-8 path.")
-        })?;
-        hash.update((name.len() as u64).to_le_bytes());
-        hash.update(name.as_bytes());
-        if metadata.is_dir() {
-            hash.update(b"d");
-            if let Some(dst) = destination {
-                std::fs::create_dir(dst)?;
-            }
-            let mut children = std::fs::read_dir(path)?.collect::<Result<Vec<_>, _>>()?;
-            children.sort_by_key(|entry| entry.file_name());
-            for entry in children {
-                let name = entry.file_name();
-                if name == ".DS_Store" {
-                    continue;
-                }
-                let target = destination.map(|dst| dst.join(&name));
-                visit(&entry.path(), &relative.join(name), target.as_deref(), hash, entries, bytes)?;
-            }
-        } else if metadata.is_file() {
-            use std::io::Read;
-            let remaining = (10 * 1024 * 1024u64).saturating_sub(*bytes);
-            let mut data = Vec::new();
-            std::fs::File::open(path)?.take(remaining + 1).read_to_end(&mut data)?;
-            if data.len() as u64 > remaining {
-                return Err(Error::new(ErrorKind::InvalidData, "Skill exceeds size limit."));
-            }
-            *bytes += data.len() as u64;
-            hash.update(b"f");
-            hash.update((data.len() as u64).to_le_bytes());
-            hash.update(&data);
-            if let Some(dst) = destination {
-                std::fs::write(dst, data)?;
-                std::fs::set_permissions(dst, metadata.permissions())?;
-            }
-        } else {
-            return Err(Error::new(ErrorKind::InvalidData, "Skill contains a symlink or unsupported file."));
-        }
-        Ok(())
-    }
-
-    let mut hash = Sha256::new();
-    visit(src, FsPath::new(""), destination, &mut hash, &mut 0, &mut 0)?;
-    Ok(format!("{:x}", hash.finalize()))
-}
-
 pub(crate) fn bundled_skill_source(resources: &FsPath, id: &str) -> Option<PathBuf> {
     if !md_core::repo_fs::is_safe_id(id) {
         return None;
@@ -485,7 +446,11 @@ pub(crate) fn bundled_skill_source(resources: &FsPath, id: &str) -> Option<PathB
 }
 
 async fn skills_catalog() -> Json<Value> {
-    crate::error::run_blocking_json(|| Json(json!({ "skills": list_bundled_skills() }))).await
+    crate::error::run_blocking_json(|| {
+        let skills = resources_root().as_deref().map(list_bundled_skills).unwrap_or_default();
+        Json(json!({ "skills": skills }))
+    })
+    .await
 }
 
 fn install_bundled_skill(
@@ -591,40 +556,52 @@ pub(crate) fn refresh_shared_skill_mirror(source: &FsPath, target: &FsPath) {
     let _ = std::fs::remove_dir_all(&staging);
 }
 
+fn list_local_skills(home: &FsPath) -> Vec<Value> {
+    static REVISIONS: Mutex<InventoryRevisions> = Mutex::new(InventoryRevisions::new());
+    REVISIONS.lock().scan(|inventory| local_skills_in(home, inventory))
+}
+
+fn local_skills_in(home: &FsPath, inventory: &mut InventoryScan<'_>) -> Vec<Value> {
+    let managed = home.join(".agents/skills");
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(managed) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let skill_md = path.join("SKILL.md");
+        if !name.starts_with('.') && path.is_dir() && skill_md.is_file() && md_core::repo_fs::is_safe_id(&name) {
+            let version = inventory.revision(&path);
+            let publisher = version.as_deref()
+                .and_then(|version| crate::skills_upstream::installed_publisher(home, &name, version));
+            let source = publisher.as_ref().and_then(|record| record.external_source());
+            out.push(json!({
+                "id": format!("shared:{name}"),
+                "version": version,
+                "publisher": publisher,
+                "source": source,
+                "name": name,
+                "description": skill_description(&skill_md),
+                "provider": "shared",
+                "scope": "user",
+                "path": path.to_string_lossy(),
+            }));
+        }
+    }
+    out
+}
+
 async fn skills_local() -> Json<Value> {
     crate::error::run_blocking_json(|| {
-        let mut out = Vec::new();
-        if let Some(home) = dirs::home_dir() {
-            let managed = home.join(".agents").join("skills");
-            if let Ok(entries) = std::fs::read_dir(&managed) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    let name = entry.file_name().to_string_lossy().into_owned();
-                    let skill_md = path.join("SKILL.md");
-                    if !name.starts_with('.') && path.is_dir() && skill_md.is_file() && md_core::repo_fs::is_safe_id(&name) {
-                        let version = skill_revision(&path, None).ok();
-                        let publisher = version.as_deref()
-                            .and_then(|version| crate::skills_upstream::installed_publisher(&home, &name, version));
-                        let source = publisher.as_ref().and_then(|record| record.external_source());
-                        out.push(json!({
-                            "id": format!("shared:{name}"),
-                            "version": version,
-                            "publisher": publisher,
-                            "source": source,
-                            "name": name,
-                            "description": skill_description(&skill_md),
-                            "provider": "shared",
-                            "scope": "user",
-                            "path": path.to_string_lossy(),
-                        }));
-                    }
-                }
-            }
-        }
-        Json(Value::Array(out))
+        Json(Value::Array(dirs::home_dir().as_deref().map(list_local_skills).unwrap_or_default()))
     })
     .await
 }
+
+#[cfg(test)]
+#[path = "skill_inventory_benchmark.rs"]
+mod skill_inventory_benchmark;
 
 async fn skills_install(
     State(state): State<AppState>,

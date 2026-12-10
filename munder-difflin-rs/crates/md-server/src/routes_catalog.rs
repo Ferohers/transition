@@ -367,29 +367,35 @@ async fn templates_pro_read(
 
 async fn missions_list(State(state): State<AppState>) -> Json<Value> {
     let cfg = state.config.lock().read();
-    let list = cfg
-        .extra
-        .get("missions")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
-    Json(Value::Array(list))
+    Json(Value::Array(crate::mission_schedule::configured_missions(&cfg).to_vec()))
 }
 
 async fn missions_save(
     State(state): State<AppState>,
     Json(missions): Json<Vec<Value>>,
 ) -> Json<Value> {
-    match state
-        .config
-        .lock()
-        .update(json!({ "missions": missions }))
-    {
+    match crate::mission_schedule::save_missions(&state, missions) {
         Ok(_) => {
             state.emit("missions:updated", json!({ "ok": true }));
             Json(json!({ "ok": true }))
         }
         Err(e) => Json(json!({ "ok": false, "error": e.to_string() })),
+    }
+}
+
+async fn missions_edit(
+    State(state): State<AppState>,
+    Json(edits): Json<std::collections::BTreeMap<String, Option<Value>>>,
+) -> Json<Value> {
+    if edits.iter().any(|(id, mission)| id.is_empty() || mission.as_ref().is_some_and(|m| m["id"].as_str() != Some(id.as_str()))) {
+        return Json(json!({ "ok": false, "error": "Invalid mission edit." }));
+    }
+    match crate::mission_schedule::edit_missions(&state, edits) {
+        Ok(missions) => {
+            state.emit("missions:updated", json!({ "ok": true }));
+            Json(json!({ "ok": true, "missions": missions }))
+        }
+        Err(error) => Json(json!({ "ok": false, "error": error.to_string() })),
     }
 }
 
@@ -734,7 +740,7 @@ pub fn catalog_router() -> Router<AppState> {
         .route("/api/v1/agents/export", post(agent_export))
         .route("/api/v1/agents/import", post(agent_import))
         .route("/api/v1/agents/settings", post(agent_settings_set))
-        .route("/api/v1/missions", get(missions_list).post(missions_save))
+        .route("/api/v1/missions", get(missions_list).post(missions_save).patch(missions_edit))
         .route(
             "/api/v1/context-trigger",
             get(context_trigger_get).post(context_trigger_set),

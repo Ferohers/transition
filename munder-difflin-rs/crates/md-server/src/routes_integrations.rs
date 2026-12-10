@@ -15,7 +15,7 @@ use md_integrations::{
         BrokerForwardRequest, IntegrationBroker, IntegrationRecord, is_valid_custom_secret_name,
     },
     voice::{active_voice_provider, mint_gemini_live_token, mint_realtime_token},
-    webhooks::{WebhookEndpointInput, WebhookInboundPayload},
+    webhooks::{WebhookEndpointInput, WebhookInboundError},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -190,6 +190,21 @@ async fn broker_integrations_save(
     State(state): State<AppState>,
     Json(req): Json<SaveIntegrationReq>,
 ) -> Json<Value> {
+    let secret = req.secret.filter(|value| !value.is_empty());
+    if req.record.is_github_token()
+        && let Some(token) = secret.as_deref()
+    {
+        let result = IntegrationBroker::test_connection(&req.record, Some(token)).await;
+        if result["ok"] != true {
+            let status = result["status"].as_u64();
+            let error = match status {
+                Some(401) => "GitHub rejected the token (HTTP 401). Enter a new token.".to_string(),
+                Some(status) => format!("GitHub could not verify the token (HTTP {status})."),
+                None => "GitHub could not verify the token. Check the token and connection, then retry.".to_string(),
+            };
+            return Json(json!({ "ok": false, "status": status, "error": error }));
+        }
+    }
     let id = req.record.id.clone();
     let secret_ref = req
         .record
@@ -199,7 +214,7 @@ async fn broker_integrations_save(
     if let Err(error) = state.broker.lock().upsert_record(req.record) {
         return Json(json!({ "ok": false, "error": error }));
     }
-    if let Some(secret) = req.secret.filter(|s| !s.is_empty())
+    if let Some(secret) = secret
         && let Err(error) = state
             .secrets
             .lock()
@@ -654,7 +669,7 @@ async fn webhooks_inbound(
     State(state): State<AppState>,
     Path(id): Path<String>,
     headers: HeaderMap,
-    Json(payload): Json<WebhookInboundPayload>,
+    Json(payload): Json<Value>,
 ) -> (StatusCode, Json<Value>) {
     let secret = headers
         .get("x-md-webhook-secret")
@@ -696,7 +711,9 @@ async fn webhooks_inbound(
                 })),
             )
         }
-        Err(_) => (StatusCode::UNAUTHORIZED, Json(json!({ "ok": false, "error": "unauthorized" }))),
+        Err(WebhookInboundError::Unauthorized) => (StatusCode::UNAUTHORIZED, Json(json!({ "ok": false, "error": "unauthorized" }))),
+        Err(WebhookInboundError::InvalidPayload) => (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "ok": false, "error": "Payload does not match the webhook schema or message format." }))),
+        Err(WebhookInboundError::InvalidSchema) => (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "ok": false, "error": "Webhook payload schema is invalid." }))),
     }
 }
 

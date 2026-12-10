@@ -6,9 +6,11 @@
 use crate::secrets::constant_time_eq;
 use md_core::repo_fs::is_safe_id;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::{fs, io::Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use uuid::Uuid;
 
 pub const TRIGGER_HISTORY_LIMIT: usize = 200;
@@ -23,7 +25,7 @@ pub enum TriggerMode {
     CommunicationOnly,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebhookEndpoint {
     pub id: String,
@@ -31,6 +33,8 @@ pub struct WebhookEndpoint {
     #[serde(skip_serializing)]
     pub secret: String,
     pub mode: TriggerMode,
+    #[serde(skip)]
+    schema_validator: Result<Option<Arc<jsonschema::Validator>>, String>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -59,6 +63,27 @@ pub struct WebhookInboundPayload {
     pub message: String,
     pub title: Option<String>,
     pub from: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum WebhookInboundError {
+    Unauthorized,
+    InvalidPayload,
+    InvalidSchema,
+}
+
+fn compile_schema(extra: &Map<String, Value>) -> Result<Option<Arc<jsonschema::Validator>>, String> {
+    let schema = match extra.get("schema") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::String(text)) if text.trim().is_empty() => return Ok(None),
+        Some(Value::String(text)) => {
+            serde_json::from_str(text).map_err(|_| "Payload schema is not valid JSON.")?
+        }
+        Some(schema) => schema.clone(),
+    };
+    jsonschema::validator_for(&schema)
+        .map(|validator| Some(Arc::new(validator)))
+        .map_err(|_| "Payload schema is invalid or uses an unavailable reference.".into())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -113,6 +138,7 @@ impl WebhookRegistry {
                                 name: s.name,
                                 secret: s.secret,
                                 mode: s.mode,
+                                schema_validator: compile_schema(&s.extra),
                                 extra: s.extra,
                             },
                         )
@@ -157,6 +183,7 @@ impl WebhookRegistry {
             name,
             secret,
             mode: input.mode,
+            schema_validator: Ok(compile_schema(&input.extra)?),
             extra: input.extra,
         };
         self.endpoints.insert(input.id, ep.clone());
@@ -193,6 +220,7 @@ impl WebhookRegistry {
                     name,
                     secret,
                     mode: input.mode,
+                    schema_validator: Ok(compile_schema(&input.extra)?),
                     extra: input.extra,
                 },
             );
@@ -249,8 +277,8 @@ impl WebhookRegistry {
         &mut self,
         endpoint_id: &str,
         presented_secret: &str,
-        payload: WebhookInboundPayload,
-    ) -> Result<TriggerHistoryEntry, &'static str> {
+        payload: Value,
+    ) -> Result<TriggerHistoryEntry, WebhookInboundError> {
         let ep = self.endpoints.get(endpoint_id);
         let enabled = ep
             .and_then(|e| e.extra.get("enabled"))
@@ -259,8 +287,15 @@ impl WebhookRegistry {
         let expected = ep.map(|e| e.secret.as_bytes()).unwrap_or(self.decoy_secret.as_bytes());
         let ok = constant_time_eq(presented_secret.as_bytes(), expected) && enabled;
         let Some(ep) = ep.filter(|_| ok) else {
-            return Err("unauthorized");
+            return Err(WebhookInboundError::Unauthorized);
         };
+        let validator = ep.schema_validator.as_ref()
+            .map_err(|_| WebhookInboundError::InvalidSchema)?;
+        if validator.as_ref().is_some_and(|schema| !schema.is_valid(&payload)) {
+            return Err(WebhookInboundError::InvalidPayload);
+        }
+        let payload: WebhookInboundPayload = serde_json::from_value(payload)
+            .map_err(|_| WebhookInboundError::InvalidPayload)?;
         let token = Uuid::new_v4().simple().to_string();
         let decision = match ep.mode {
             TriggerMode::AutoDispatch => "approved",
@@ -353,6 +388,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn webhook_validates_custom_fields_before_recording_history() {
+        let mut registry = WebhookRegistry::open(None);
+        let endpoint = |schema: Value| serde_json::from_value(serde_json::json!({
+            "id":"audit", "secret":"fixture", "schema":schema,
+        })).unwrap();
+        let schema = serde_json::json!({"type":"object", "required":["message","count"],
+            "properties":{"message":{"type":"string"},"count":{"type":"integer"}}});
+        registry.upsert_endpoint(endpoint(Value::String(schema.to_string()))).unwrap();
+        for invalid in [Value::String("{".into()), serde_json::json!({"type":"no-such-type"})] {
+            assert!(registry.replace_endpoints(vec![endpoint(invalid)]).is_err());
+        }
+        let missing = serde_json::json!({"message":"test"});
+        assert_eq!(registry.accept_inbound("audit", "wrong", missing.clone()).unwrap_err(), WebhookInboundError::Unauthorized);
+        assert_eq!(registry.accept_inbound("audit", "fixture", missing).unwrap_err(), WebhookInboundError::InvalidPayload);
+        let wrong_type = serde_json::json!({"message":"test","count":"2"});
+        assert_eq!(registry.accept_inbound("audit", "fixture", wrong_type).unwrap_err(), WebhookInboundError::InvalidPayload);
+        assert!(registry.list_history().is_empty());
+        let valid = serde_json::json!({"message":"test","count":2});
+        assert_eq!(registry.accept_inbound("audit", "fixture", valid).unwrap().decision, "pending");
+        assert_eq!(registry.list_history().len(), 1);
+    }
+
+    #[test]
     fn webhook_gate_from_the_ui_saves_atomically_and_reopens() {
         let dir = std::env::temp_dir().join(format!("md-webhook-save-{}", Uuid::new_v4()));
         let mut registry = WebhookRegistry::open(Some(&dir));
@@ -387,11 +445,7 @@ mod tests {
             reg.accept_inbound(
                 "ci-hook",
                 "wrong",
-                WebhookInboundPayload {
-                    message: "deploy".into(),
-                    title: None,
-                    from: None,
-                },
+                serde_json::json!({"message":"deploy"}),
             )
             .is_err()
         );
@@ -400,11 +454,7 @@ mod tests {
             .accept_inbound(
                 "ci-hook",
                 "super-secret",
-                WebhookInboundPayload {
-                    message: "deploy staging".into(),
-                    title: Some("Deploy".into()),
-                    from: Some("ci".into()),
-                },
+                serde_json::json!({"message":"deploy staging","title":"Deploy","from":"ci"}),
             )
             .unwrap();
         assert_eq!(entry.decision, "pending");

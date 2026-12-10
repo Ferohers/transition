@@ -3,6 +3,8 @@
  * provider capabilities, and two-way agent recovery.
  */
 
+import { createOfficeSnapshot } from './office-snapshot.js';
+
 async function jsonFetch(url, options = {}) {
   const res = await fetch(url, {
     headers: { 'content-type': 'application/json', ...(options.headers || {}) },
@@ -53,11 +55,36 @@ export function getConfig() {
   return jsonFetch('/api/v1/config', { cache: 'no-store' });
 }
 
+const SKILL_INVENTORY_MAX_AGE = 30_000;
+const skillCatalog = createOfficeSnapshot(
+  () => jsonFetch('/api/v1/skills/catalog', { cache: 'no-store' }),
+  { maxAge: SKILL_INVENTORY_MAX_AGE },
+);
+const localSkills = createOfficeSnapshot(
+  () => jsonFetch('/api/v1/skills/local', { cache: 'no-store' }),
+  { maxAge: SKILL_INVENTORY_MAX_AGE },
+);
+
+export function getSkillCatalog(force = false) {
+  return skillCatalog.get(force ? 0 : undefined);
+}
+
+export function getLocalSkills(force = false) {
+  return localSkills.get(force ? 0 : undefined);
+}
+
+export function invalidateSkillInventory() {
+  skillCatalog.invalidate();
+  localSkills.invalidate();
+}
+
+export function skillInventoryAfterWrite(result) {
+  if (result?.ok === true) localSkills.invalidate();
+  return result;
+}
+
 export async function getSkills() {
-  const [catalog, installed] = await Promise.all([
-    jsonFetch('/api/v1/skills/catalog', { cache: 'no-store' }),
-    jsonFetch('/api/v1/skills/local', { cache: 'no-store' }),
-  ]);
+  const [catalog, installed] = await Promise.all([getSkillCatalog(), getLocalSkills()]);
   const byName = new Map(installed.map((skill) => [skill.name, skill]));
   return catalog.skills.map((skill) => {
     const local = byName.get(skill.name);
@@ -86,26 +113,28 @@ export function getSkillProposals() {
   return jsonFetch('/api/v1/skills/proposals', { cache: 'no-store' });
 }
 
-export function decideSkillProposal(id, decision, commit, scope) {
+export async function decideSkillProposal(id, decision, commit, scope) {
   const path = decision === 'approve' ? 'approve' : 'dismiss';
-  return jsonFetch(`/api/v1/skills/proposals/${encodeURIComponent(id)}/${path}`, {
+  const proposal = await jsonFetch(`/api/v1/skills/proposals/${encodeURIComponent(id)}/${path}`, {
     method: 'POST',
     body: JSON.stringify({ commit, scope }),
   });
+  if (decision === 'approve' && proposal?.installScope === 'office') localSkills.invalidate();
+  return proposal;
 }
 
 export function applySkillUpstream(name, commit, object, expectedVersion) {
   return jsonFetch('/api/v1/skills/apply-upstream', {
     method: 'POST',
     body: JSON.stringify({ name, commit, object, expectedVersion }),
-  });
+  }).then(skillInventoryAfterWrite);
 }
 
 export function rollbackSkillUpstream(name, expectedVersion) {
   return jsonFetch('/api/v1/skills/rollback-upstream', {
     method: 'POST',
     body: JSON.stringify({ name, expectedVersion }),
-  });
+  }).then(skillInventoryAfterWrite);
 }
 
 export function getMcpBuiltins() {

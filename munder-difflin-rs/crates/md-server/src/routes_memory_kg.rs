@@ -1,7 +1,7 @@
 //! HTTP routes for Semantic Memory and Knowledge Graph management,
 //! extracted from `routes_usage_memory_kg.rs`.
 
-use crate::error::run_blocking_json;
+use crate::error::{ApiError, run_blocking_json};
 use crate::state::AppState;
 use axum::{
     Json, Router,
@@ -9,19 +9,30 @@ use axum::{
     routing::{get, post},
 };
 use base64::Engine;
-use md_core::config::{default_data_dir, expand_tilde};
+use md_core::{
+    config::{default_data_dir, expand_tilde},
+    repo_fs::is_safe_id,
+};
 use md_hive::{
     kg::{self, KgIngestInput},
     memory,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MemoryWriteReq {
     content: String,
+}
+
+const MAX_MEMORY_BATCH: usize = 128;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MemoryBatchReq {
+    agent_ids: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -121,6 +132,32 @@ async fn memory_build_index(State(state): State<AppState>) -> Json<Value> {
     .await
 }
 
+async fn memory_get_batch(
+    State(state): State<AppState>,
+    Json(req): Json<MemoryBatchReq>,
+) -> Result<Json<Value>, ApiError> {
+    if req.agent_ids.len() > MAX_MEMORY_BATCH || req.agent_ids.iter().any(|id| !is_safe_id(id)) {
+        return Err(ApiError::bad_request(
+            "invalid_memory_batch",
+            "Provide up to 128 valid agent IDs.",
+        ));
+    }
+
+    Ok(run_blocking_json(move || {
+        let Some(home) = state.harness_home() else {
+            return Json(json!({ "ok": false, "error": "harnessHome is not set" }));
+        };
+        let mut memories = BTreeMap::new();
+        for id in &req.agent_ids {
+            memories
+                .entry(id.as_str())
+                .or_insert_with(|| memory::read_agent_memory(&home, id).unwrap_or_default());
+        }
+        Json(json!({ "ok": true, "memories": memories }))
+    })
+    .await)
+}
+
 async fn memory_get_agent(
     State(state): State<AppState>,
     Path(agent_id): Path<String>,
@@ -146,9 +183,15 @@ async fn memory_put_agent(
         let Some(home) = state.harness_home() else {
             return Json(json!({ "ok": false, "error": "harnessHome is not set" }));
         };
-        let _documents = state.memory.documents.lock();
-        match memory::write_agent_memory(&home, &agent_id, &req.content) {
-            Ok(path) => Json(json!({ "ok": true, "path": path })),
+        let saved = {
+            let _documents = state.memory.documents.lock();
+            memory::write_agent_memory(&home, &agent_id, &req.content)
+        };
+        match saved {
+            Ok(path) => {
+                state.emit("hive:memoryChanged", json!({ "agentId": agent_id }));
+                Json(json!({ "ok": true, "path": path }))
+            }
             Err(error) => Json(json!({ "ok": false, "error": error })),
         }
     })
@@ -284,6 +327,7 @@ fn kg_upload_inner(state: &AppState, req: KgUploadReq) -> Json<Value> {
 
 pub(crate) fn memory_kg_router() -> Router<AppState> {
     Router::new()
+        .route("/api/v1/memory", post(memory_get_batch))
         .route("/api/v1/memory/status", get(memory_status))
         .route("/api/v1/memory/search", get(memory_search))
         .route("/api/v1/memory/index", post(memory_build_index))

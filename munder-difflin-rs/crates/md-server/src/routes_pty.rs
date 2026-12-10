@@ -15,7 +15,7 @@ use md_pty::{
     manager::{PtyEvent, PtyListEntry, PtyManager, SpawnOptions, SpawnResult},
     submitter::{PtySubmitRequest, TerminalProbeReply},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
 #[derive(Debug, Deserialize)]
@@ -328,8 +328,27 @@ async fn pty_kill(
     }
 }
 
-async fn pty_list(State(state): State<AppState>) -> Json<Vec<PtyListEntry>> {
-    Json(state.pty.list())
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PtyListRow {
+    #[serde(flatten)]
+    terminal: PtyListEntry,
+    activity: crate::terminal_activity::TerminalActivity,
+    activity_at: u64,
+}
+
+async fn pty_list(State(state): State<AppState>) -> Json<Vec<PtyListRow>> {
+    Json(
+        state.pty.list().into_iter().map(|terminal| {
+            let activity_at = md_core::time::now_ms();
+            let lines = state.pty.screen_lines(&terminal.id).unwrap_or_default();
+            PtyListRow {
+                terminal,
+                activity: crate::terminal_activity::terminal_activity(&lines),
+                activity_at,
+            }
+        }).collect(),
+    )
 }
 
 async fn pty_tail(
@@ -573,7 +592,9 @@ async fn handle_ws_events(mut socket: WebSocket, state: AppState) {
 struct PtyCursor {
     stream_id: Option<String>,
     offset: Option<u64>,
-    #[serde(skip)]
+    #[serde(default)]
+    include_exit: bool,
+    #[serde(default)]
     exit_sent: bool,
     #[serde(skip)]
     generation: u64,
@@ -609,12 +630,19 @@ async fn sync_pty_socket(
     id: &str,
     cursor: &mut PtyCursor,
 ) -> Result<(), axum::Error> {
-    let Some(snapshot) = pty.stream_snapshot(id, cursor.stream_id.is_some()) else {
+    let Some(snapshot) = pty.stream_snapshot(id, cursor.include_exit || cursor.stream_id.is_some())
+    else {
         return Ok(());
     };
     let same_stream = cursor.stream_id.as_deref() == Some(&snapshot.stream_id);
-    if snapshot.exit.is_some() && (!same_stream || cursor.exit_sent) {
-        return Ok(());
+    if snapshot.exit.is_some() {
+        if same_stream && cursor.exit_sent {
+            cursor.generation = snapshot.generation;
+            return Ok(());
+        }
+        if !same_stream && !cursor.include_exit {
+            return Ok(());
+        }
     }
     let tail = match &snapshot.exit {
         Some(PtyEvent::Exit { tail, .. }) => tail,
@@ -624,7 +652,7 @@ async fn sync_pty_socket(
         .offset
         .filter(|_| same_stream)
         .and_then(|previous| pty_replay_offset(tail, snapshot.offset, previous));
-    let reset = cursor.stream_id.is_some() && start.is_none();
+    let reset = cursor.stream_id.is_some() && !cursor.exit_sent && start.is_none();
     let replay = &tail[start.unwrap_or(0)..];
     let msg = serde_json::json!({
         "kind": "data", "id": id, "data": replay, "reset": reset,

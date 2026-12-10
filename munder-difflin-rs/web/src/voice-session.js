@@ -68,12 +68,10 @@ export function createVoiceController({
   timers = globalThis,
   getApi,
   createGeminiSession = (options) => new GeminiLiveSession(options),
-  createOpenAiSession,
+  prepareVoiceRuntime,
   getOrchestratorName,
   buildVoicePersona,
   getVoiceGreetings,
-  realtimeReadTools,
-  realtimeActionTools,
   realtimeSessionSummary,
   neutralizeHostile,
   recordRealtimeUsage,
@@ -222,11 +220,12 @@ export function createVoiceController({
     });
     try {
       setMicGate(true);
-      const [mint, warmBase, queued, voiceCfg] = await Promise.all([
+      const [mint, warmBase, queued, voiceCfg, voiceRuntime] = await Promise.all([
         getApi().realtimeMintToken(),
         realtimeSessionSummary().catch(() => ""),
         getApi().realtimeDrainCompletions().catch(() => []),
-        getApi().getConfig().catch(() => ({}))
+        getApi().getConfig().catch(() => ({})),
+        prepareVoiceRuntime()
       ]);
       if (activeVoiceRun !== run) return;
       if (!mint?.ok || !mint.sessionConfig) throw new Error(mint?.error || "Could not start voice.");
@@ -238,7 +237,7 @@ export function createVoiceController({
       }
       const orchName = getOrchestratorName();
       const persona = buildVoicePersona(orchName);
-      const officeTools = [...realtimeReadTools(), ...realtimeActionTools()];
+      const { officeTools, createOpenAiSession } = voiceRuntime;
       const { model, provider, voice, wsUrl } = mint.sessionConfig;
       const isGemini = provider === "gemini";
       run.provider = isGemini ? "gemini" : "openai";

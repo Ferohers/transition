@@ -34,6 +34,7 @@ mod routes_memory_kg;
 mod routes_opencode_settings;
 mod routes_projects;
 mod routes_pty;
+mod terminal_activity;
 mod routes_share;
 mod routes_sign_in;
 mod routes_silenced;
@@ -109,8 +110,28 @@ fn spawn_pty_event_forwarder(state: &AppState) {
         // ptyId -> stream id for the one-shot free-message signal. Re-armed when
         // the newest screen no longer shows the notice (new prompt / reset passed).
         let mut credit_notified = HashMap::<String, String>::new();
+        let mut activity = HashMap::new();
+        let mut changed_terminals = std::collections::HashSet::<String>::new();
+        let mut sample_timer = tokio::time::interval(std::time::Duration::from_millis(250));
+        sample_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
-            match rx.recv().await {
+            let event = tokio::select! {
+                event = rx.recv() => event,
+                _ = sample_timer.tick(), if !changed_terminals.is_empty() => {
+                    for id in changed_terminals.drain() {
+                        let Some(lines) = pty.screen_lines(&id) else { continue };
+                        let next = crate::terminal_activity::terminal_activity(&lines);
+                        if activity.get(&id) != Some(&next) {
+                            st.emit("pty:activity", serde_json::json!({
+                                "ptyId": id, "activity": next, "at": md_core::time::now_ms(),
+                            }));
+                            activity.insert(id, next);
+                        }
+                    }
+                    continue;
+                }
+            };
+            match event {
                 Ok(PtyEvent::Data {
                     id,
                     data,
@@ -120,6 +141,7 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                     // The hook-review branch below moves `stream_id`; keep a clone
                     // for the independent free-message dedupe key.
                     let credit_stream = stream_id.clone();
+                    changed_terminals.insert(id.clone());
                     // Terminal chunks stream exclusively via dedicated `/ws/pty/{id}` sockets;
                     // forwarding high-frequency TUI redraws into `events_tx` overflows `/ws/events`
                     // and drops critical `hive:hookEvent` (`Stop`) updates.
@@ -184,6 +206,8 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                     generation,
                     ..
                 }) => {
+                    activity.remove(&id);
+                    changed_terminals.remove(&id);
                     hook_review_notified.remove(&id);
                     credit_notified.remove(&id);
                     let intentional = pty.take_intentional_kill(&id, generation);
@@ -252,7 +276,6 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                     let payload = serde_json::json!({
                         "exitCode": exit_code,
                         "signal": signal,
-                        "tail": tail,
                         "startedAt": started_at,
                     });
                     let _ = events_tx.send(ServerEvent {

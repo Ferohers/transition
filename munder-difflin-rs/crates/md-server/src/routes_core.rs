@@ -21,7 +21,7 @@ use md_hive::{
     roster::{RosterSnapshot, RosterStore},
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Deserialize)]
 struct FloorBoxQuery {
@@ -498,6 +498,26 @@ struct RosterWriteRequest {
     snapshot: RosterSnapshot,
     look_changes: Option<HashMap<String, Vec<String>>>,
     agent_changes: Option<HashMap<String, Vec<String>>>,
+    removed_agent_ids: Option<HashSet<String>>,
+}
+
+fn retain_omitted_agents(
+    snapshot: &mut RosterSnapshot,
+    existing: &RosterSnapshot,
+    removals: Option<&HashSet<String>>,
+) {
+    let included: HashSet<_> = snapshot.agents.iter()
+        .chain(&snapshot.archived).chain(&snapshot.restorable)
+        .filter_map(|agent| agent["id"].as_str().map(str::to_owned)).collect();
+    for (destination, source) in [
+        (&mut snapshot.agents, &existing.agents),
+        (&mut snapshot.archived, &existing.archived),
+        (&mut snapshot.restorable, &existing.restorable),
+    ] {
+        destination.extend(source.iter().filter(|agent| agent["id"].as_str().is_none_or(|id|
+            !included.contains(id) && !removals.is_some_and(|ids| ids.contains(id))
+        )).cloned());
+    }
 }
 
 fn preserve_unchanged_fields(
@@ -634,7 +654,7 @@ pub(crate) fn reconcile_finished_temps(state: &AppState) {
 async fn roster_put(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
-    Json(RosterWriteRequest { snapshot: mut snap, look_changes, agent_changes }): Json<RosterWriteRequest>,
+    Json(RosterWriteRequest { snapshot: mut snap, look_changes, agent_changes, removed_agent_ids }): Json<RosterWriteRequest>,
 ) -> axum::response::Response {
     let Ok(_maintenance) = state.maintenance.try_read() else {
         return (StatusCode::CONFLICT, Json(serde_json::json!({
@@ -666,9 +686,21 @@ async fn roster_put(
         let mut hive = state.hive.lock();
         hive.set_home(home.clone());
         let reg_val = hive.registry();
-        archive_finished_temps(&mut snap, &reg_val);
         let reg_agents = reg_val.get("agents").and_then(serde_json::Value::as_object);
         let existing = store.read(home.as_deref());
+        if snap.entry_count() == 0 && removed_agent_ids.as_ref().is_none_or(HashSet::is_empty)
+            && existing.as_ref().is_some_and(|roster| roster.entry_count() > 0)
+        {
+            return Json(store.write(home.as_deref(), &snap)).into_response();
+        }
+        if (removed_agent_ids.is_some() || agent_changes.is_some() || look_changes.is_some())
+            && let Some(existing) = &existing
+        {
+            // A browser can boot or reload with a partial snapshot. Omission
+            // from that snapshot is not an instruction to delete an agent.
+            retain_omitted_agents(&mut snap, existing, removed_agent_ids.as_ref());
+        }
+        archive_finished_temps(&mut snap, &reg_val);
         let previous_agents: HashMap<String, serde_json::Value> = existing
             .as_ref()
             .map(|ex| {
@@ -754,7 +786,16 @@ async fn roster_put(
                 }
             }
         }
-        let res = store.write(home.as_deref(), &snap);
+        let explicit_empty = snap.entry_count() == 0 && removed_agent_ids.as_ref().is_some_and(|ids| {
+            existing.as_ref().is_some_and(|existing| existing.entry_count() > 0
+                && existing.agents.iter().chain(&existing.archived).chain(&existing.restorable)
+                    .all(|agent| agent["id"].as_str().is_some_and(|id| ids.contains(id))))
+        });
+        let res = if explicit_empty {
+            store.write_after_explicit_removal(home.as_deref(), &snap)
+        } else {
+            store.write(home.as_deref(), &snap)
+        };
         if res.ok {
             let _ = hive.sync_roster(&snap.agents, &snap.archived);
         }

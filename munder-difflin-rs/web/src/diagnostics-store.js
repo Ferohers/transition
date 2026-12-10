@@ -8,6 +8,7 @@ import {
   getRoster,
   getConfig,
   getSkills,
+  invalidateSkillInventory,
   getSkillProposals,
   checkSkillUpdates as fetchSkillUpdates,
   getMcpBuiltins,
@@ -48,6 +49,7 @@ export function createDiagnosticsStore({ onRoleApplied } = {}) {
   const listeners = new Set();
   let pollTimer = null;
   let unsubscribeWs = null;
+  let unsubscribeResync = null;
   let inFlightPoll = false;
 
   function applyFlowSnapshot(flow) {
@@ -72,7 +74,7 @@ export function createDiagnosticsStore({ onRoleApplied } = {}) {
     try {
       const [flow, skillProposals] = await Promise.all([
         getFlowHealth(),
-        getSkillProposals().catch(() => null),
+        state.open ? getSkillProposals().catch(() => null) : null,
       ]);
       const proposalsChanged = Array.isArray(skillProposals)
         && JSON.stringify(skillProposals) !== JSON.stringify(state.skillProposals);
@@ -97,7 +99,8 @@ export function createDiagnosticsStore({ onRoleApplied } = {}) {
     }
   }
 
-  async function refresh({ includeCatalog = false } = {}) {
+  async function refresh({ includeCatalog = false, refreshInventory = false } = {}) {
+    if (refreshInventory) invalidateSkillInventory();
     state.loading = true;
     emit();
     try {
@@ -282,6 +285,7 @@ export function createDiagnosticsStore({ onRoleApplied } = {}) {
         emit();
       }
     });
+    unsubscribeResync = window.cth?.onOfficeResync?.(() => void pollFlowQuiet());
     pollTimer = setInterval(() => {
       if (state.open) void pollFlowQuiet();
     }, 15000);
@@ -290,6 +294,7 @@ export function createDiagnosticsStore({ onRoleApplied } = {}) {
   function stop() {
     if (pollTimer) clearInterval(pollTimer);
     if (typeof unsubscribeWs === 'function') unsubscribeWs();
+    unsubscribeResync?.();
   }
 
   function setOpen(next) {

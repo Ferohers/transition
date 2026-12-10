@@ -1,7 +1,8 @@
 //! Idempotent mission scheduler.
 //!
 //! Every scheduled run is an *occurrence* with a stable ID derived only from persisted
-//! state (`mission-<id>-<dueAt>`). The ID is the queue dedupe key and the primary key of
+//! state (`mission-<id>-<dueAt>`). Weekly schedules also use the time they were enabled.
+//! The ID is the queue dedupe key and the primary key of
 //! the `scheduled_occurrences` ledger, committed in the same SQLite transaction as the
 //! queue row. `lastFiredAt` is bookkeeping applied afterwards, so:
 //! - a crash or failed config write before it just re-presents the same occurrence,
@@ -11,16 +12,142 @@
 //!   mission is still queued, the new one is recorded as `coalesced` and not queued.
 
 use crate::{
-    hive_poller_maintenance::execute_context_trigger,
-    routes_hive::now_ms,
-    state::AppState,
+    hive_poller_maintenance::execute_context_trigger, routes_hive::now_ms, state::AppState,
 };
+use chrono::{DateTime, Datelike, Days, Local, TimeZone, Utc};
+use md_core::{CoreError, config::HarnessConfig};
 use md_db::{EnqueueRequest, QueueItemKind};
 use md_hive::manager::project_folder_name;
+use serde::Deserialize;
 use serde_json::{Value, json};
-use std::path::Path;
+use std::{collections::{BTreeMap, HashMap}, path::Path};
 
 const LEDGER_RETENTION_MS: u64 = 30 * 24 * 3_600_000;
+const WEEKLY_START: &str = "weeklyNotBeforeMs";
+
+fn enabled(mission: &Value) -> bool {
+    mission["enabled"] == true
+}
+
+fn weekly(mission: &Value) -> Option<&Value> {
+    mission.get("weekly").filter(|schedule| !schedule.is_null())
+}
+
+#[derive(Deserialize)]
+struct WeeklySchedule {
+    days: Vec<u8>,
+    minute: u16,
+    zone: Option<String>,
+}
+
+impl WeeklySchedule {
+    fn next_slot(&self, after: u64) -> Option<u64> {
+        let after = DateTime::<Utc>::from_timestamp_millis(after.try_into().ok()?)?;
+        match self.zone.as_deref() {
+            Some(zone) => self.next_in_zone(after, &zone.parse::<chrono_tz::Tz>().ok()?),
+            None => self.next_in_zone(after, &Local),
+        }
+    }
+
+    fn next_in_zone(&self, after: DateTime<Utc>, zone: &impl TimeZone) -> Option<u64> {
+        if self.minute >= 1440 || !self.days.iter().any(|day| *day <= 6) {
+            return None;
+        }
+        let local_day = after.with_timezone(zone).date_naive();
+        // On clock changes, skip nonexistent minutes and use the first instance
+        // of a repeated minute. Scan a second week in case the next slot is skipped.
+        (0..=14).find_map(|offset| {
+            let day = local_day.checked_add_days(Days::new(offset))?;
+            if !self
+                .days
+                .contains(&(day.weekday().num_days_from_sunday() as u8))
+            {
+                return None;
+            }
+            let wall =
+                day.and_hms_opt(u32::from(self.minute / 60), u32::from(self.minute % 60), 0)?;
+            let slot = zone.from_local_datetime(&wall).earliest()?.to_utc();
+            if slot <= after {
+                return None;
+            }
+            slot.timestamp_millis().try_into().ok()
+        })
+    }
+}
+
+pub(crate) fn configured_missions(config: &HarnessConfig) -> &[Value] {
+    config
+        .extra
+        .get("missions")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+pub(crate) fn save_missions(state: &AppState, mut missions: Vec<Value>) -> Result<(), CoreError> {
+    let mut store = state.config.lock();
+    let config = store.read();
+    prepare_missions(&mut missions, configured_missions(&config), now_ms());
+    store.update(json!({ "missions": missions }))?;
+    Ok(())
+}
+
+pub(crate) fn edit_missions(
+    state: &AppState,
+    mut edits: BTreeMap<String, Option<Value>>,
+) -> Result<Vec<Value>, CoreError> {
+    let mut store = state.config.lock();
+    let config = store.read();
+    let current = configured_missions(&config);
+    let mut missions = current.to_vec();
+    missions.retain_mut(|mission| match mission["id"].as_str().and_then(|id| edits.remove(id)) {
+        Some(Some(next)) => { *mission = next; true }
+        Some(None) => false,
+        None => true,
+    });
+    missions.extend(edits.into_values().flatten());
+    prepare_missions(&mut missions, current, now_ms());
+    store.update(json!({ "missions": missions }))?;
+    Ok(missions)
+}
+
+fn prepare_missions(missions: &mut [Value], current: &[Value], now: u64) {
+    let previous: HashMap<_, _> = current
+        .iter()
+        .filter_map(|mission| Some((mission["id"].as_str()?, mission)))
+        .collect();
+    for mission in missions {
+        let previous = mission["id"]
+            .as_str()
+            .and_then(|id| previous.get(id))
+            .copied();
+        let start = weekly(mission)
+            .filter(|_| enabled(mission))
+            .map(|schedule| {
+                previous
+                    .filter(|old| enabled(old) && weekly(old) == Some(schedule))
+                    .and_then(|old| old[WEEKLY_START].as_u64())
+                    .unwrap_or(now)
+            });
+        let uses_weekly = weekly(mission).is_some();
+        let Some(fields) = mission.as_object_mut() else {
+            continue;
+        };
+        if let Some(start) = start {
+            fields.insert(WEEKLY_START.into(), json!(start));
+        } else {
+            fields.remove(WEEKLY_START);
+        }
+        if uses_weekly {
+            // The scheduler owns execution history, even when a stale tab saves the list.
+            if let Some(last) = previous.and_then(|old| old.get("lastFiredAt")) {
+                fields.insert("lastFiredAt".into(), last.clone());
+            } else {
+                fields.remove("lastFiredAt");
+            }
+        }
+    }
+}
 
 pub(crate) fn interval_ms(m: &Value) -> u64 {
     m.get("intervalMs")
@@ -224,25 +351,51 @@ fn record_fired(state: &AppState, fired: &[(String, u64)]) {
 }
 
 pub(crate) fn run(state: &AppState) {
-    let now = now_ms();
-    let missions: Vec<Value> = {
-        let mut store = state.config.lock();
-        store
-            .read()
-            .extra
-            .get("missions")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
-    };
+    run_at(state, now_ms());
+}
+
+fn load_missions(state: &AppState, now: u64) -> Vec<Value> {
+    let mut store = state.config.lock();
+    let config = store.read();
+    let current = configured_missions(&config);
+    if !current.iter().any(|mission| {
+        enabled(mission) && weekly(mission).is_some() && mission[WEEKLY_START].as_u64().is_none()
+    }) {
+        return current.to_vec();
+    }
+    // Legacy weekly entries start from this upgrade's first tick. No missed
+    // calendar slots are dispatched from before the weekly scheduler existed.
+    let mut missions = current.to_vec();
+    prepare_missions(&mut missions, current, now);
+    if store.update(json!({ "missions": missions })).is_err() {
+        return current.to_vec();
+    }
+    missions
+}
+
+fn mission_due(mission: &Value, now: u64) -> Option<u64> {
+    let last = mission["lastFiredAt"].as_u64().unwrap_or(0);
+    match weekly(mission) {
+        Some(schedule) => {
+            let start = mission[WEEKLY_START].as_u64()?;
+            let schedule = WeeklySchedule::deserialize(schedule).ok()?;
+            schedule
+                .next_slot(start.max(last))
+                .filter(|slot| *slot <= now)
+        }
+        None => due_at(last, interval_ms(mission), now),
+    }
+}
+
+fn run_at(state: &AppState, now: u64) {
+    let missions = load_missions(state, now);
     let mut fired = Vec::new();
     for m in &missions {
-        if !m.get("enabled").and_then(Value::as_bool).unwrap_or(false) {
+        if !enabled(m) {
             continue;
         }
         let id = m.get("id").and_then(Value::as_str).unwrap_or("mission");
-        let last = m.get("lastFiredAt").and_then(Value::as_u64).unwrap_or(0);
-        let Some(due) = due_at(last, interval_ms(m), now) else {
+        let Some(due) = mission_due(m, now) else {
             continue;
         };
         // One broken mission or agent never blocks the others.
@@ -262,6 +415,106 @@ pub(crate) fn run(state: &AppState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn timestamp(text: &str) -> u64 {
+        DateTime::parse_from_rfc3339(text)
+            .unwrap()
+            .timestamp_millis()
+            .try_into()
+            .unwrap()
+    }
+
+    #[test]
+    fn weekly_slots_use_the_saved_zone_and_handle_clock_changes() {
+        let mut weekly = WeeklySchedule {
+            days: vec![0],
+            minute: 150,
+            zone: Some("America/New_York".into()),
+        };
+        assert_eq!(
+            weekly.next_slot(timestamp("2026-03-08T00:00:00Z")),
+            Some(timestamp("2026-03-15T06:30:00Z"))
+        );
+        weekly.minute = 90;
+        let first = timestamp("2026-11-01T05:30:00Z");
+        assert_eq!(weekly.next_slot(first - 1), Some(first));
+        assert_eq!(
+            weekly.next_slot(first),
+            Some(timestamp("2026-11-08T06:30:00Z"))
+        );
+    }
+
+    #[test]
+    fn weekly_save_keeps_the_anchor_until_cadence_or_enabled_state_changes() {
+        let mut config = vec![json!({
+            "id":"weekly", "enabled":true,
+            "weekly":{"days":[4],"minute":510,"zone":"America/Chicago"},
+        })];
+        prepare_missions(&mut config, &[], 100);
+        config[0]["lastFiredAt"] = json!(200);
+        let mut edited = config.clone();
+        edited[0]["lastFiredAt"] = json!(150);
+        edited[0]["label"] = json!("Renamed");
+        prepare_missions(&mut edited, &config, 300);
+        assert_eq!(edited[0][WEEKLY_START], 100);
+        assert_eq!(edited[0]["lastFiredAt"], 200);
+        edited[0]["weekly"]["minute"] = json!(511);
+        prepare_missions(&mut edited, &config, 300);
+        assert_eq!(edited[0][WEEKLY_START], 300);
+        edited[0]["enabled"] = json!(false);
+        prepare_missions(&mut edited, &config, 400);
+        assert!(edited[0].get(WEEKLY_START).is_none());
+        let mut reenabled = edited.clone();
+        reenabled[0]["enabled"] = json!(true);
+        prepare_missions(&mut reenabled, &edited, 500);
+        assert_eq!(reenabled[0][WEEKLY_START], 500);
+    }
+
+    #[tokio::test]
+    async fn legacy_weekly_mission_waits_for_its_slot_and_dispatches_once() {
+        let (tmp, _home, state) = crate::routes_hive::tests::hive_test_state("sched-weekly");
+        state.hive.lock().ensure_hive().unwrap();
+        let due = timestamp("2026-12-10T14:30:00Z");
+        let legacy = json!([{"id":"weekly", "label":"Weekly", "body":"go", "enabled":true,
+            "to":"god", "intervalMs":86400000,
+            "weekly":{"days":[4],"minute":510,"zone":"America/Chicago"}}]);
+        set_missions(&state, legacy);
+        run_at(&state, due - 60_000);
+        run_at(&state, due - 1);
+        assert!(
+            state
+                .db
+                .lock()
+                .list_outbound(Some("god"), true)
+                .unwrap()
+                .is_empty()
+        );
+        let saved_before_fire = state.config.lock().read().extra["missions"].clone();
+        run_at(&state, due);
+        assert_eq!(last_fired(&state), due);
+        let items = state.db.lock().list_outbound(Some("god"), true).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(
+            items[0].dedupe_key.as_deref(),
+            Some(occurrence_id("weekly", due).as_str())
+        );
+        // If the config write disappeared during a crash, retry the same occurrence.
+        set_missions(&state, saved_before_fire);
+        run_at(&state, due + 60_000);
+        assert_eq!(last_fired(&state), due);
+        assert_eq!(
+            state
+                .hive
+                .lock()
+                .inbox("god")
+                .iter()
+                .filter(|m| m["subject"] == "Weekly")
+                .count(),
+            1
+        );
+        state.pty.kill_all();
+        std::fs::remove_dir_all(&tmp).ok();
+    }
 
     #[test]
     fn due_time_comes_only_from_persisted_state() {

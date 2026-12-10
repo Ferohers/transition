@@ -3492,23 +3492,30 @@ try {
 } catch {
 }
 const rosterMirror = { agents: [], archived: [], restorable: [], queues: {}, selectedId: null };
+const pendingRosterRemovals = new Map();
 let rosterFlush = null;
 function flushRosterNow() {
-  if (NO_ROSTER_WRITES) return;
-  if (rosterFlush) {
-    clearTimeout(rosterFlush);
-    rosterFlush = null;
-  }
+  if (NO_ROSTER_WRITES || rosterFlush === null) return;
+  clearTimeout(rosterFlush);
+  rosterFlush = null;
+  const removals = new Map(pendingRosterRemovals);
   try {
-    void window.cth?.rosterWrite?.({
+    const write = window.cth?.rosterWrite?.({
       version: 1,
       savedAt: (/* @__PURE__ */ new Date()).toISOString(),
       agents: rosterMirror.agents,
       archived: rosterMirror.archived,
       restorable: rosterMirror.restorable,
       queues: rosterMirror.queues,
-      selectedId: rosterMirror.selectedId
+      selectedId: rosterMirror.selectedId,
+      removedAgentIds: [...removals.keys()]
     });
+    void Promise.resolve(write).then((result) => {
+      if (!result?.ok) return;
+      for (const [id, removal] of removals) {
+        if (pendingRosterRemovals.get(id) === removal) pendingRosterRemovals.delete(id);
+      }
+    }).catch(() => {});
   } catch {
   }
 }
@@ -3933,6 +3940,7 @@ const useStore = create((set2, get) => ({
     const messageQueues = opts?.keepQueue ? s.messageQueues : without;
     const selectedId = s.selectedId === id ? agents[0]?.id ?? null : s.selectedId;
     const fullscreenAgentId = refocusAfterRemoval(s.fullscreenAgentId, agents, selectedId);
+    if (!NO_ROSTER_WRITES && !opts?.keepQueue && agents.length !== s.agents.length) pendingRosterRemovals.set(id, {});
     persistAgents(agents, selectedId);
     if (_queueGone && !opts?.keepQueue) persistQueues(messageQueues);
     return { agents, feeds, selectedId, messageQueues, fullscreenAgentId };
@@ -3966,6 +3974,7 @@ const useStore = create((set2, get) => ({
     if (!s.archivedAgents.some((a) => a.id === id)) return s;
     if (OFFICE_WINDOW.office !== null) forgetArchived(OFFICE_WINDOW.office, id);
     const archivedAgents = s.archivedAgents.filter((a) => a.id !== id);
+    if (!NO_ROSTER_WRITES) pendingRosterRemovals.set(id, {});
     persistArchived(archivedAgents);
     return { archivedAgents };
   }),
@@ -3987,6 +3996,7 @@ const useStore = create((set2, get) => ({
   removeRestorableAgent: (id) => set2((s) => {
     if (!s.restorableAgents.some((a) => a.id === id)) return s;
     const restorableAgents = s.restorableAgents.filter((a) => a.id !== id);
+    if (!NO_ROSTER_WRITES) pendingRosterRemovals.set(id, {});
     persistRestorable(restorableAgents);
     return { restorableAgents };
   }),
@@ -6894,7 +6904,7 @@ function Btn({ children, onClick, kind = "default", size = "md", title, disabled
 }
 const CARD_GRID_COLUMNS = "repeat(auto-fill, minmax(min(230px, 100%), 1fr))";
 function Bar({ title, chip, sub, children }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px 10px", minHeight: 52, padding: "8px 18px", borderBottom: "1px solid var(--cth-ink-300)", flexShrink: 0, background: "var(--cth-cream-50)" }, children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-office-toolbar": true, style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px 10px", minHeight: 52, padding: "8px 18px", borderBottom: "1px solid var(--cth-ink-300)", flexShrink: 0, background: "var(--cth-cream-50)" }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { style: { margin: 0, fontSize: 16, fontWeight: 600, color: "var(--cth-ink-900)", whiteSpace: "nowrap" }, children: title }),
     chip,
     sub && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)", whiteSpace: "nowrap", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }, children: sub }),

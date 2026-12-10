@@ -27,6 +27,67 @@ use axum::body::Body;
 use axum::http::Request;
 use tower::ServiceExt;
 
+#[tokio::test]
+async fn github_save_keeps_rejected_tokens_out_of_the_broker() {
+    let dir = std::env::temp_dir().join(format!("md-github-save-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let state = test_state(&dir);
+    let app = md_server::build_router(state.clone());
+    let record = serde_json::json!({
+        "id": "github",
+        "kind": "github",
+        "baseUrl": "https://api.github.com",
+        "authType": "github",
+    });
+
+    for existing in [false, true] {
+        if existing {
+            state
+                .broker
+                .lock()
+                .upsert_record(serde_json::from_value(record.clone()).unwrap())
+                .unwrap();
+            state
+                .secrets
+                .lock()
+                .set_secret("int:github", "integration", "previous-token")
+                .unwrap();
+        }
+        // An invalid HTTP header value fails before the request can reach GitHub.
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post("/api/v1/integrations/save")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "record": record,
+                            "secret": "invalid\ntoken",
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let result: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(response.into_body(), 8192).await.unwrap(),
+        )
+        .unwrap();
+        assert_eq!(result["ok"], false);
+        assert_eq!(state.broker.lock().get_record("github").is_some(), existing);
+        assert_eq!(
+            state
+                .secrets
+                .lock()
+                .reveal_for_broker("int:github")
+                .as_deref(),
+            existing.then_some("previous-token"),
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn test_state(dir: &std::path::Path) -> AppState {
     let pty = PtyManager::new();
     let submitter = PtySubmitter::with_timings(
@@ -219,6 +280,77 @@ async fn stale_browser_roster_preserves_new_looks_but_accepts_a_deliberate_edit(
     assert_eq!(snapshot.agents[0]["character"], "custom:abcd");
     assert_eq!(snapshot.agents[0]["appearanceByTheme"]["classic"]["bodyId"], "body");
     assert_eq!(snapshot.agents[0]["accent"], "lilac");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[tokio::test]
+async fn mission_edits_keep_schedules_the_browser_has_not_loaded() {
+    let dir = std::env::temp_dir().join(format!("md-mission-edits-{}", uuid::Uuid::new_v4()));
+    let state = test_state(&dir);
+    state.config.lock().update(serde_json::json!({"missions":[{"id":"existing","enabled":false}]})).unwrap();
+    let app = build_router(state);
+    let edit = |payload: serde_json::Value| {
+        let app = app.clone();
+        async move {
+            let request = Request::patch("/api/v1/missions").header("content-type", "application/json")
+                .body(Body::from(payload.to_string())).unwrap();
+            let response = app.oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            serde_json::from_slice::<serde_json::Value>(&axum::body::to_bytes(response.into_body(), 4096).await.unwrap()).unwrap()
+        }
+    };
+    let added = edit(serde_json::json!({"weekly":{"id":"weekly","enabled":true,
+        "weekly":{"days":[4],"minute":510,"zone":"America/Chicago"}}})).await;
+    assert_eq!(added["ok"], true);
+    assert_eq!(added["missions"][0]["id"], "existing");
+    assert_eq!(added["missions"][1]["id"], "weekly");
+    assert!(added["missions"][1]["weeklyNotBeforeMs"].is_u64());
+    let removed = edit(serde_json::json!({"weekly":null})).await;
+    assert_eq!(removed["missions"], serde_json::json!([{"id":"existing","enabled":false}]));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[tokio::test]
+async fn browser_roster_writes_only_remove_explicitly_named_agents() {
+    let dir = std::env::temp_dir().join(format!("md-roster-unload-{}", uuid::Uuid::new_v4()));
+    let state = test_state(&dir);
+    state.config.lock().update(serde_json::json!({ "harnessHome": dir.join("office") })).unwrap();
+    let app = build_router(state.clone());
+    let put = |payload: serde_json::Value| {
+        let app = app.clone();
+        async move {
+            let response = app.oneshot(Request::put("/api/v1/roster")
+                .header("content-type", "application/json")
+                .body(Body::from(payload.to_string())).unwrap()).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            serde_json::from_slice::<serde_json::Value>(&axum::body::to_bytes(response.into_body(), 4096).await.unwrap()).unwrap()
+        }
+    };
+    let initial = serde_json::json!({ "agents": [{"id":"first"},{"id":"second"}],
+        "archived": [{"id":"archived"}], "restorable": [{"id":"restorable"}], "selectedId":"second" });
+    assert_eq!(put(initial).await["ok"], true);
+    let read = || state.roster.lock().read(state.harness_home().as_deref()).unwrap();
+    let empty = serde_json::json!({ "agents": [], "archived": [], "restorable": [], "agentChanges": {} });
+    let before = read();
+    assert_eq!(put(empty.clone()).await["ok"], false);
+    assert_eq!(read(), before);
+
+    let mut partial = serde_json::json!({ "agents":[{"id":"first"}], "archived":[], "restorable":[], "agentChanges":{} });
+    assert_eq!(put(partial.clone()).await["ok"], true);
+    assert_eq!(read().entry_count(), 4);
+    partial["removedAgentIds"] = serde_json::json!(["second"]);
+    assert_eq!(put(partial).await["ok"], true);
+    let retained = read();
+    assert_eq!(retained.agents.len(), 1);
+    assert_eq!(retained.archived[0]["id"], "archived");
+    assert_eq!(retained.restorable[0]["id"], "restorable");
+
+    // Explicit removal of the last entries also works before the first write after restart.
+    *state.roster.lock() = Default::default();
+    let mut deliberate = empty;
+    deliberate["removedAgentIds"] = serde_json::json!(["first", "archived", "restorable"]);
+    assert_eq!(put(deliberate).await["ok"], true);
+    assert_eq!(read().entry_count(), 0);
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -854,6 +986,45 @@ async fn usage_memory_and_kg_routes_work() {
         .await
         .unwrap();
     assert_eq!(mem_put.status(), StatusCode::OK);
+
+    let mem_batch = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/memory")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"agentIds":["michael","missing","michael"]}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mem_batch.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(mem_batch.into_body(), 4096).await.unwrap();
+    let batch: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        batch,
+        serde_json::json!({
+            "ok": true,
+            "memories": { "michael": "Always verify with cargo test.", "missing": "" }
+        })
+    );
+
+    for agent_ids in [vec!["../outside"], vec!["michael"; 129]] {
+        let invalid = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/memory")
+                    .header("content-type", "application/json")
+                    .body(Body::from(serde_json::json!({ "agentIds": agent_ids }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    }
 
     let mem_search = app
         .clone()

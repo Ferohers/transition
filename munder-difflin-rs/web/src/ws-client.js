@@ -120,12 +120,14 @@ export function createWsClient({
 
   function connectPtySocket(id, subscription) {
     if (closed || typeof WebSocketImpl !== 'function') return null;
-    const cursor = subscription.streamId
-      ? `?${new URLSearchParams({
-          streamId: subscription.streamId,
-          offset: String(subscription.offset),
-        })}`
-      : '';
+    const query = new URLSearchParams();
+    if (subscription.includeExit) query.set('includeExit', 'true');
+    if (subscription.streamId) {
+      query.set('streamId', subscription.streamId);
+      query.set('offset', String(subscription.offset));
+      if (subscription.exitSent) query.set('exitSent', 'true');
+    }
+    const cursor = query.size ? `?${query}` : '';
     const ws = new WebSocketImpl(`${wsOrigin()}/ws/pty/${encodeURIComponent(id)}${cursor}`);
     subscription.socket = ws;
     let openedAt = null;
@@ -146,13 +148,25 @@ export function createWsClient({
         if (msg.streamId && Number.isSafeInteger(msg.offset)) {
           subscription.streamId = msg.streamId;
           subscription.offset = msg.offset;
+          subscription.exitSent = false;
+          for (const cursor of subscription.cursors) {
+            cursor.streamId = msg.streamId;
+            cursor.offset = msg.offset;
+            cursor.exitSent = false;
+          }
         }
         if (msg.reset || msg.data) {
           emitLocal(`pty:data:${id}`, (msg.reset ? '\x1bc' : '') + (msg.data || ''));
         }
       } else if (kind === 'exit') {
-        subscription.streamId = null;
-        subscription.offset = 0;
+        subscription.streamId = subscription.includeExit ? msg.streamId ?? null : null;
+        subscription.offset = subscription.streamId ? msg.offset : 0;
+        subscription.exitSent = !!subscription.streamId;
+        for (const cursor of subscription.cursors) {
+          cursor.streamId = subscription.streamId;
+          cursor.offset = subscription.offset;
+          cursor.exitSent = subscription.exitSent;
+        }
         emitLocal(`pty:exit:${id}`, msg);
       }
     };
@@ -173,7 +187,7 @@ export function createWsClient({
     return ws;
   }
 
-  function onPtyEvent(kind, id, fn) {
+  function onPtyEvent(kind, id, fn, cursor) {
     if (!id || typeof fn !== 'function') return () => {};
     const remove = addListener(`pty:${kind}:${id}`, fn);
     let subscription = ptySockets.get(id);
@@ -183,17 +197,22 @@ export function createWsClient({
         socket: null,
         timer: null,
         backoff: 500,
-        streamId: null,
-        offset: 0,
+        streamId: cursor?.streamId ?? null,
+        offset: cursor?.offset ?? 0,
+        exitSent: cursor?.exitSent ?? false,
+        includeExit: !!cursor,
+        cursors: new Set(),
       };
       ptySockets.set(id, subscription);
       connectPtySocket(id, subscription);
     }
+    if (cursor) subscription.cursors.add(cursor);
     subscription.listeners += 1;
     let active = true;
     return () => {
       if (!active) return;
       active = false;
+      if (cursor) subscription.cursors.delete(cursor);
       remove();
       if (--subscription.listeners === 0) {
         ptySockets.delete(id);

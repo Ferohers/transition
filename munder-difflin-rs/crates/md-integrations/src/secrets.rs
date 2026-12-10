@@ -307,6 +307,14 @@ pub struct IntegrationRecord {
     pub updated_at: i64,
 }
 
+impl IntegrationRecord {
+    pub fn is_github_token(&self) -> bool {
+        self.kind == "github"
+            && self.auth_type == "github"
+            && self.base_url.trim_end_matches('/') == "https://api.github.com"
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct BrokerForwardRequest {
     pub method: String,
@@ -521,7 +529,11 @@ impl IntegrationBroker {
     }
 
     pub async fn test_connection(record: &IntegrationRecord, secret: Option<&str>) -> serde_json::Value {
-        let probe = record.probe_path.as_deref().unwrap_or("");
+        let probe = if record.is_github_token() {
+            "user"
+        } else {
+            record.probe_path.as_deref().unwrap_or("")
+        };
         let url = match resolve_upstream_url(&record.base_url, probe, None) {
             Ok(u) => u,
             Err(e) => return serde_json::json!({ "ok": false, "error": e }),

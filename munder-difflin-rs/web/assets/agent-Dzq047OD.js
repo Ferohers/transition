@@ -1,4 +1,4 @@
-import { C as Capability, y as requireBoundSession, U as UserError, D as tool, q as object, B as string, d as applyPatchTool, I as withSandboxSpan, n as isRecord, i as encodeUint8ArrayToBase64, a as ApplyPatchOperation, p as number, e as boolean, t as prompt, A as Agent, S as SANDBOX_AGENT_BRAND, f as cloneManifest, M as Manifest, o as normalizeUser } from "./index--nBMM_aP.js";
+import { Capability, requireBoundSession, UserError, tool, object, string, applyPatchTool, withSandboxSpan, isRecord, encodeUint8ArrayToBase64, ApplyPatchOperation, number, boolean, prompt, Agent, SANDBOX_AGENT_BRAND, cloneManifest, Manifest, normalizeUser } from "./realtime-sdk.js";
 import "./index-ChdtDDPz.js";
 import "./ui-CyUfM8WT.js";
 import "./global-DYy7uepk.js";

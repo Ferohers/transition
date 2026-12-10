@@ -6,6 +6,7 @@ import { createOfficeSnapshot } from './src/office-snapshot.js';
 import { createNotificationController } from './src/notifications.js';
 import { arrayBufferToBase64, triggerDownload, pickLocalFiles, uploadRawBytes as uploadRawBytesWithReq } from './src/file-dialog.js';
 import { openFolderPicker } from './src/folder-picker.js';
+import { getLocalSkills, getSkillCatalog, skillInventoryAfterWrite } from './src/api-client.js';
 
 const missingCliByPty = new Map();
 const sharePasswordsById = new Map();
@@ -53,6 +54,8 @@ scrubWakeSpamQueues();
       ]);
       wsClient.emitLocal('hive:tasksChanged', null);
       wsClient.emitLocal('workers:historyUpdated', null);
+      refreshVisibleProjects();
+      wsClient.emitLocal('office:resync', null);
     }, 200);
   };
 
@@ -220,6 +223,22 @@ scrubWakeSpamQueues();
     inflightGets.delete(url);
   }
 
+  let catalogSnapshot = null;
+  async function capabilitiesCatalog() {
+    const previous = catalogSnapshot;
+    // Reuse the parsed catalog even in browsers that skip HTTP cache validation.
+    const response = await fetch('/api/v1/catalog/capabilities', {
+      cache: previous ? 'no-store' : 'default',
+      headers: previous ? { 'If-None-Match': previous.etag } : undefined,
+    }).catch(() => null);
+    if (response?.status === 304) return previous?.payload ?? null;
+    if (!response?.ok) return null;
+    const payload = await response.json();
+    const etag = response.headers.get('etag');
+    catalogSnapshot = etag ? { etag, payload } : null;
+    return payload;
+  }
+
   const ptySnapshot = createOfficeSnapshot(async () => {
     const value = await req('/api/v1/pty/list');
     if (!Array.isArray(value)) throw new Error('PTY list unavailable');
@@ -309,7 +328,7 @@ scrubWakeSpamQueues();
   }
 
   // Agents can create folders through their CLIs without an app API event.
-  setInterval(refreshVisibleProjects, 5000);
+  setInterval(refreshVisibleProjects, 30000);
   window.addEventListener('focus', refreshVisibleProjects);
   document.addEventListener('visibilitychange', refreshVisibleProjects);
 
@@ -729,7 +748,7 @@ scrubWakeSpamQueues();
     updateQueueItem: (id, text) => req(`/api/v1/queues/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ text }) }).then((r) => r || { ok: false }),
     cancelQueueItem: (id) => req(`/api/v1/queues/${encodeURIComponent(id)}`, { method: 'DELETE' }).then((r) => r || { ok: false }),
     onQueueChanged: (fn) => addListener('queue:changed', fn),
-    onPtyData: (id, fn) => onPtyEvent('data', id, fn),
+    onPtyData: (id, fn, cursor) => onPtyEvent('data', id, fn, cursor),
     onPtyExit: (id, fn) => onPtyEvent('exit', id, fn),
     onPtyCliMissing: (id, fn) => addListener(`pty:cliMissing:${id}`, fn),
     codexAllowedFolders: () => Promise.resolve([]),
@@ -795,7 +814,7 @@ scrubWakeSpamQueues();
       const res = await req(`/api/v1/history/page${qs ? `?${qs}` : ''}`).catch(() => null);
       return res && res.ok ? res : { ok: true, fileId: 'empty', start: 0, end: 0, atStart: true, live: true, items: [], hasMore: false };
     },
-    textSearch: (q) => req(`/api/v1/hive/search?q=${encodeURIComponent(q)}`).then((r) => {
+    textSearch: (q, { signal } = {}) => req(`/api/v1/hive/search?q=${encodeURIComponent(q)}`, { signal }).then((r) => {
       if (r && typeof r.ok === 'boolean') return r;
       if (!Array.isArray(r)) return { ok: false, results: [], error: 'search failed' };
       return {
@@ -1011,18 +1030,47 @@ scrubWakeSpamQueues();
     setTokenLimit: (agentId, limit) => req('/api/v1/config/token-limit', { method: 'POST', body: JSON.stringify({ agentId, limit }) }),
     memoryStatus: () => req('/api/v1/memory/status'),
     hiveMemory: (agentId) => req(`/api/v1/memory/${encodeURIComponent(agentId)}`).then((r) => r?.content ?? ''),
+    hiveMemoryBatch: async (agentIds, signal) => {
+      const batchSize = 128;
+      const requests = [];
+      for (let start = 0; start < agentIds.length; start += batchSize) {
+        requests.push(req('/api/v1/memory', {
+          method: 'POST',
+          body: JSON.stringify({ agentIds: agentIds.slice(start, start + batchSize) }),
+          signal,
+        }));
+      }
+      const results = await Promise.all(requests);
+      if (results.some(result => !result?.ok || !result.memories)) return null;
+      return Object.assign(Object.create(null), ...results.map(result => result.memories));
+    },
+    onHiveMemoryChanged: (fn) => addListener('hive:memoryChanged', fn),
     memoryAutomation: () => req('/api/v1/memory/automation'),
     memoryReflectNow: () => req('/api/v1/memory/reflect', { method: 'POST', body: '{}' }),
     memoryMineNow: () => req('/api/v1/memory/mine', { method: 'POST', body: '{}' }),
     memoryWakeUp: (wing) => req('/api/v1/memory/wake-up' + (wing ? '?' + new URLSearchParams({ wing }) : '')),
-    searchMemory: async (q, scope) => {
+    searchMemoryKeywords: async (q, wing, { signal } = {}) => {
+      if (wing?.startsWith('cloud:')) return [];
+      const query = new URLSearchParams({ q, limit: '100' });
+      if (wing) query.set('wing', wing);
+      const hits = await req('/api/v1/memory/search?' + query, { signal });
+      return Array.isArray(hits) ? hits.map(hit => ({
+        source: `${hit.agentId}/memory.md`,
+        line: hit.line,
+        excerpt: hit.snippet,
+      })) : [];
+    },
+    searchMemory: async (q, scope, { signal, fallbackToKeywords = true } = {}) => {
       const query = new URLSearchParams({ q });
       if (typeof scope === 'number') query.set('limit', scope);
       if (typeof scope === 'string' && scope.startsWith('cloud:')) return { ok: false, output: '', error: 'Memory search is unavailable for this office.' };
       if (typeof scope === 'string') query.set('wing', scope);
-      const semantic = await req('/api/v1/memory/meaning?' + query).catch(() => null);
+      const semantic = await req('/api/v1/memory/meaning?' + query, { signal }).catch(() => null);
       if (semantic?.ok && semantic.output.trim()) return semantic;
-      const hits = await req('/api/v1/memory/search?' + query);
+      if (signal?.aborted || !fallbackToKeywords) {
+        return semantic ?? { ok: false, output: '', error: 'Memory search failed.' };
+      }
+      const hits = await req('/api/v1/memory/search?' + query, { signal });
       if (!Array.isArray(hits)) return { ok: false, output: '', error: 'Memory search failed.' };
       const output = hits.map((hit) => `[${hit.agentId || 'memory'}:${hit.line ?? 0}] ${hit.snippet || ''}`).join('\n');
       return { ok: true, output, hits };
@@ -1360,8 +1408,14 @@ scrubWakeSpamQueues();
       if (result?.ok) workerSnapshot.invalidate();
       return result || { ok: false };
     },
-    listMissions: () => req('/api/v1/missions').then((r) => (Array.isArray(r) ? r : [])),
+    listMissions: () => req('/api/v1/missions', { cache: 'no-store' }).then((r) => Array.isArray(r) ? r : null),
+    onMissionsUpdated: (fn) => {
+      const offUpdate = addListener('missions:updated', fn);
+      const offResync = addListener('office:resync', fn);
+      return () => { offUpdate(); offResync(); };
+    },
     saveMissions: (missions) => req('/api/v1/missions', { method: 'POST', body: JSON.stringify(Array.isArray(missions) ? missions : []) }).then((r) => r || { ok: false }),
+    editMissions: (edits) => req('/api/v1/missions', { method: 'PATCH', body: JSON.stringify(edits) }).then((r) => r || { ok: false }),
     listWebhooks: () => req('/api/v1/webhooks/endpoints').then((r) => (Array.isArray(r) ? r.map(webhookForUi) : [])),
     saveWebhooks: (list) => req('/api/v1/webhooks/save', { method: 'POST', body: JSON.stringify(Array.isArray(list) ? list : []) }).then((r) => (Array.isArray(r) ? r.map(webhookForUi) : null)),
     deleteWebhook: (id) => req(`/api/v1/webhooks/endpoints/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(() => req('/api/v1/webhooks/endpoints')).then((r) => Array.isArray(r) ? r.map(webhookForUi) : null),
@@ -1432,10 +1486,10 @@ scrubWakeSpamQueues();
       return { ok: true, path: 'theme.zip' };
     },
     codeThemeList: () => req('/api/v1/themes/code').then((r) => (Array.isArray(r) ? r : [])),
-    capabilitiesCatalog: () => req('/api/v1/catalog/capabilities').then((r) => r || { version: 1, entries: [], purposes: [] }),
-    capabilitiesCatalogLook: () => req('/api/v1/catalog/capabilities').then((r) => r || { version: 1, entries: [], purposes: [] }),
+    capabilitiesCatalog,
+    capabilitiesCatalogLook: capabilitiesCatalog,
     capabilitiesInstalled: (body) => req('/api/v1/catalog/capabilities/installed', { method: 'POST', body: JSON.stringify(body || {}) }).then((r) => r || { plugins: [], servers: [], tools: [] }),
-    capabilitiesInstall: (entryId, _officeId) => req('/api/v1/capabilities/install', { method: 'POST', body: JSON.stringify({ entryId }) }).then((r) => (
+    capabilitiesInstall: (entryId, _officeId) => req('/api/v1/capabilities/install', { method: 'POST', body: JSON.stringify({ entryId }) }).then(skillInventoryAfterWrite).then((r) => (
       { ...(r || { ok: false, lines: [] }), output: r?.output ?? r?.lines ?? [] }
     )),
     onCapabilitiesInstallLine: (fn) => addListener('capabilities:installLine', fn),
@@ -1452,7 +1506,7 @@ scrubWakeSpamQueues();
     browserInstall: () => req('/api/v1/browser/install', { method: 'POST' }),
     browserOpen: () => req('/api/v1/browser/open', { method: 'POST' }),
     setAgentConnection: () => Promise.resolve({ ok: true }),
-    skillsCatalog: () => req('/api/v1/skills/catalog').then((r) => {
+    skillsCatalog: (force = false) => getSkillCatalog(force).catch(() => null).then((r) => {
       if (r && Array.isArray(r.skills)) return r;
       const list = Array.isArray(r) ? r : [];
       const skills = list.map((s) => (typeof s === 'string'
@@ -1460,14 +1514,14 @@ scrubWakeSpamQueues();
         : s));
       return { skills, fetchedAt: Date.now(), stale: false };
     }),
-    skillsLocal: () => req('/api/v1/skills/local').then((r) => {
+    skillsLocal: (_agentCwd, force = false) => getLocalSkills(force).catch(() => null).then((r) => {
       const list = Array.isArray(r) ? r : [];
       return list.map((s) => (typeof s === 'string'
         ? { name: s, description: '', provider: 'shared', scope: 'bundled', path: `skills/${s}` }
         : s));
     }),
-    skillsInstall: (url, name, expectedVersion) => req('/api/v1/skills/install', { method: 'POST', body: JSON.stringify({ url, name, expectedVersion }) }).then((r) => r || { ok: false }),
-    skillsUninstall: (path) => req('/api/v1/skills/uninstall', { method: 'POST', body: JSON.stringify({ path }) }).then((r) => r || { ok: false }),
+    skillsInstall: (url, name, expectedVersion) => req('/api/v1/skills/install', { method: 'POST', body: JSON.stringify({ url, name, expectedVersion }) }).then(skillInventoryAfterWrite).then((r) => r || { ok: false }),
+    skillsUninstall: (path) => req('/api/v1/skills/uninstall', { method: 'POST', body: JSON.stringify({ path }) }).then(skillInventoryAfterWrite).then((r) => r || { ok: false }),
     skillsReveal: (path) => {
       void baseApi.copyToClipboard(String(path ?? ''));
       return Promise.resolve({ ok: true, copied: true, path });

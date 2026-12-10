@@ -1,5 +1,5 @@
 //! Atomic roster mirror (`roster.json`) with `roster-backups/` pruning and
-//! empty-first-write protection, mirroring `RosterStore` from Munder Difflin 0.5.10.
+//! protection against replacing a populated roster with an empty snapshot.
 
 use chrono::Utc;
 use md_core::CoreError;
@@ -164,6 +164,15 @@ impl RosterStore {
     }
 
     pub fn write(&mut self, home: Option<&Path>, snap: &RosterSnapshot) -> RosterWriteResult {
+        self.write_snapshot(home, snap, false)
+    }
+
+    /// Used when the caller has checked an explicit removal for every existing entry.
+    pub fn write_after_explicit_removal(&mut self, home: Option<&Path>, snap: &RosterSnapshot) -> RosterWriteResult {
+        self.write_snapshot(home, snap, true)
+    }
+
+    fn write_snapshot(&mut self, home: Option<&Path>, snap: &RosterSnapshot, explicit_removal: bool) -> RosterWriteResult {
         let Some(home) = home else {
             return RosterWriteResult {
                 ok: false,
@@ -182,14 +191,14 @@ impl RosterStore {
         }
 
         let existing = self.read(Some(home));
-        if !self.wrote
+        if !explicit_removal
             && existing.as_ref().is_some_and(|e| e.entry_count() > 0)
             && snap.entry_count() == 0
         {
             self.backup(home, &path, "declined");
             return RosterWriteResult {
                 ok: false,
-                skipped: Some("empty-first-write".to_string()),
+                skipped: Some(if self.wrote { "empty-snapshot" } else { "empty-first-write" }.to_string()),
                 error: None,
             };
         }

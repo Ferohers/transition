@@ -6,6 +6,8 @@ use crate::state::{AppState, WorkerRecord};
 pub(crate) use crate::worker_worktree::gc_preserved_worktrees;
 use crate::worker_worktree::{WorktreeFinalizeOutcome, finalize_worker_worktree};
 use md_core::time::now_ms;
+use md_hive::manager::{PendingTempReport, TempReportProject};
+use std::path::Path;
 use md_pty::submitter::strip_ansi;
 use serde_json::Value;
 
@@ -231,6 +233,88 @@ pub(crate) fn send_worker_inform(state: &AppState, to: &str, subject: &str, body
     }
 }
 
+fn report_worker(worker_id: &str, agent: &Value) -> Option<WorkerRecord> {
+    let launch = &agent["tempLaunch"];
+    let value = |key| launch[key].as_str().map(str::to_owned);
+    Some(WorkerRecord {
+        worker_id: worker_id.to_owned(),
+        req_id: value("requestId")?,
+        pty_id: format!("pty-{worker_id}"),
+        name: agent["name"].as_str().unwrap_or(worker_id).to_owned(),
+        job: value("objective").unwrap_or_default(),
+        cwd: agent["cwd"].as_str()?.to_owned(),
+        base_branch: value("baseBranch")?,
+        provider: agent["provider"].as_str()?.to_owned(),
+        model: agent["model"].as_str().map(str::to_owned),
+        command: String::new(),
+        started_at: agent["startedAt"].as_u64().unwrap_or_default(),
+        token_cap: launch["tokenCap"].as_u64(),
+        has_slack: launch["hasSlack"] == true,
+        releasing: false,
+        worktree: value("worktree"),
+        effort: value("effort"),
+        requested_by: value("requestedBy").unwrap_or_else(|| "god".into()),
+        clone_of: value("cloneOf"),
+        template_applied: launch["templateApplied"] == true,
+        peak_tokens: 0,
+    })
+}
+
+fn report_owns_task(report: &PendingTempReport, task: &Value) -> bool {
+    task["id"] == report.task_id && task["status"] == "doing"
+        && task["assignee"] == report.worker_id && task["tempOwner"] == report.worker_id
+        && task["tempReportReceipt"] != report.message_id
+        && !md_hive::dag::task_is_stopped(task)
+}
+
+fn worktree_project(cwd: &Path, checkout: &Path) -> Option<TempReportProject> {
+    let workspace = cwd.canonicalize().ok()?;
+    let relative = workspace.strip_prefix(checkout).ok()?;
+    let repo = md_git::main_repo_sync(checkout)?.canonicalize().ok()?;
+    let workspace = repo.join(relative);
+    Some(TempReportProject { repo, workspace })
+}
+
+pub(crate) fn finish_temp_report(
+    state: &AppState,
+    report: &mut PendingTempReport,
+) -> Result<bool, md_core::CoreError> {
+    let Some(_reservation) = state.reserve_project_assignment(&report.worker_id) else {
+        return Ok(false);
+    };
+    let mut hive = state.hive.lock();
+    let ledger = hive.task_ledger_for_update()?;
+    let Some(tasks) = ledger["tasks"].as_array() else {
+        return Ok(false);
+    };
+    if !tasks.iter().any(|task| report_owns_task(report, task)) {
+        return Ok(true);
+    }
+    let registry = hive.registry();
+    let agent = &registry["agents"][&report.worker_id];
+    let launch = &agent["tempLaunch"];
+    if launch["taskId"] != report.task_id || launch["completionMode"] != "outbox" {
+        return Err(md_core::CoreError::InvalidPath("could not verify the temp launch for this report".into()));
+    }
+    drop(hive);
+
+    let live = state.workers.lock().iter()
+        .find(|worker| worker.worker_id == report.worker_id).cloned();
+    let worker = live.or_else(|| report_worker(&report.worker_id, agent))
+        .ok_or_else(|| md_core::CoreError::InvalidPath("the temp launch is missing recovery data".into()))?;
+    // Keep the destination even if a crash follows worktree removal but
+    // precedes the task write. A replay must verify in the integrated checkout.
+    if report.project.is_none()
+        && let Some(root) = worker.worktree.as_deref().and_then(|path| Path::new(path).canonicalize().ok())
+        && let Some(project) = worktree_project(Path::new(&worker.cwd), &root)
+    {
+        report.project = Some(project);
+        state.hive.lock().save_temp_report(report)?;
+    }
+    state.workers.lock().retain(|worker| worker.worker_id != report.worker_id);
+    finish_worker_record_with_failure(state, worker, "done", true, Some(&report.body), None, Some(report))
+}
+
 pub(crate) fn finish_worker_record(
     state: &AppState,
     w: WorkerRecord,
@@ -238,7 +322,7 @@ pub(crate) fn finish_worker_record(
     kill_pty: bool,
     done_body: Option<&str>,
 ) {
-    finish_worker_record_with_failure(state, w, result, kill_pty, done_body, None);
+    let _ = finish_worker_record_with_failure(state, w, result, kill_pty, done_body, None, None);
 }
 
 fn finish_worker_record_with_failure(
@@ -248,9 +332,11 @@ fn finish_worker_record_with_failure(
     kill_pty: bool,
     done_body: Option<&str>,
     failure_reason: Option<&str>,
-) {
+    report: Option<&PendingTempReport>,
+) -> Result<bool, md_core::CoreError> {
     let stopped_task = state.hive.lock().tasks()["tasks"].as_array().into_iter().flatten()
-        .find(|task| task["assignee"] == w.worker_id && md_hive::dag::task_is_stopped(task))
+        .find(|task| task["assignee"] == w.worker_id && md_hive::dag::task_is_stopped(task)
+            && report.is_none_or(|receipt| task["id"] == receipt.task_id))
         .and_then(|task| task["id"].as_str().map(str::to_owned));
     let result = if stopped_task.is_some() { "stopped" } else { result };
     let tokens = w
@@ -277,16 +363,12 @@ fn finish_worker_record_with_failure(
         w.requested_by.clone()
     };
     let mut clone_where: Option<String> = None;
+    let mut worktree_notice = None;
     let worker_workspace = std::path::PathBuf::from(&w.cwd);
     let checkout = w.worktree.as_deref().map(std::path::Path::new)
         .and_then(|root| root.canonicalize().ok());
-    let project = checkout.as_deref().and_then(|root| {
-        let workspace = worker_workspace.canonicalize().ok()?;
-        let relative = workspace.strip_prefix(root).ok()?;
-        let repo = md_git::main_repo_sync(root)?.canonicalize().ok()?;
-        let workspace = repo.join(relative);
-        Some((repo, workspace))
-    });
+    let project = report.and_then(|report| report.project.clone())
+        .or_else(|| checkout.as_deref().and_then(|root| worktree_project(&worker_workspace, root)));
     if let Some(ref wt_path) = w.worktree.clone() {
         let p = std::path::Path::new(wt_path);
         if p.is_dir() {
@@ -297,7 +379,7 @@ fn finish_worker_record_with_failure(
                     let removed = owned && std::fs::remove_dir(p).is_ok();
                     w.worktree = Some(if removed { "removed" } else { "preserved" }.to_string());
                     if !removed {
-                        send_worker_inform(state, &recipient, "Worker folder retained", &format!("Inspect files in {wt_path}."));
+                        worktree_notice = Some(("Worker folder retained".to_owned(), format!("Inspect files in {wt_path}.")));
                     }
                 }
                 WorktreeFinalizeOutcome::Removed {
@@ -351,12 +433,7 @@ fn finish_worker_record_with_failure(
                             w.worker_id, w.base_branch
                         )
                     };
-                    send_worker_inform(
-                        state,
-                        &recipient,
-                        &format!("[worker worktree preserved] {}", w.worker_id),
-                        &body,
-                    );
+                    worktree_notice = Some((format!("[worker worktree preserved] {}", w.worker_id), body));
                     clone_where = Some(format!(
                         "Its folder was kept, on branch `{branch}`: {wt_path}"
                     ));
@@ -366,41 +443,11 @@ fn finish_worker_record_with_failure(
             w.worktree = Some("removed".to_string());
         }
     }
-    if result == "done"
-        && let Some(ref clone_src) = w.clone_of
-        && clone_src != &recipient
-    {
-        let summary = done_body
-            .map(str::trim)
-            .filter(|b| !b.is_empty())
-            .unwrap_or("(none given)");
-        let where_line = clone_where
-            .as_deref()
-            .unwrap_or("Its worktree was removed.");
-        send_worker_inform(
-            state,
-            clone_src,
-            &format!("A temp cloned from you is done: {}", w.worker_id),
-            &format!(
-                "The temp {} was cloned from you for a job {recipient} gave it, and it reported done.\n\nIts summary: {summary}\n\n{where_line}",
-                w.worker_id
-            ),
-        );
-    }
     let now = now_ms();
-    {
-        let mut history = state.workers_history.lock();
-        history.push(worker_history_row(&w, result, now, tokens, final_resp));
-        if history.len() > 200 {
-            let drain_n = history.len() - 200;
-            history.drain(..drain_n);
-        }
-        persist_workers_history(state, &history);
-    }
     state.sync_hive_home();
     let task_home = state.harness_home();
     let integration = match (w.worktree.as_deref(), project.as_ref(), checkout.as_deref()) {
-        (Some("preserved"), Some((repo, workspace)), Some(root))
+        (Some("preserved"), Some(TempReportProject { repo, workspace }), Some(root))
             if md_git::status_dirty_sync(root) == Ok(false) =>
         {
             md_git::head_commit_sync(root).map(|commit| {
@@ -411,7 +458,7 @@ fn finish_worker_record_with_failure(
                 })
             })
         }
-        (Some("removed"), Some((repo, workspace)), _) => {
+        (Some("removed"), Some(TempReportProject { repo, workspace }), _) => {
             Some(serde_json::json!({ "repo": repo, "workspace": workspace }))
         }
         _ => None,
@@ -459,13 +506,12 @@ fn finish_worker_record_with_failure(
         );
         // Settle any open `doing` task cards assigned to this temp so they don't stay
         // stuck in `doing`.
-        let current_tasks = hive
-            .tasks()
-            .get("tasks")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        for t in &current_tasks {
+        let ledger = if report.is_some() { hive.task_ledger_for_update()? } else { hive.tasks() };
+        let current_tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
+        for t in current_tasks {
+            if report.is_some_and(|receipt| !report_owns_task(receipt, t)) {
+                continue;
+            }
             if t.get("assignee").and_then(Value::as_str) != Some(w.worker_id.as_str()) {
                 continue;
             }
@@ -478,12 +524,12 @@ fn finish_worker_record_with_failure(
             let mut patch = serde_json::Map::new();
             let expected = md_hive::dag::extract_string_list(t, &["expectedArtifacts", "artifacts"]);
             let missing = match (w.worktree.as_deref(), project.as_ref()) {
-                (Some("preserved"), Some((_, workspace))) => {
+                (Some("preserved"), Some(TempReportProject { workspace, .. })) => {
                     crate::routes_hive_orchestration::verify_worktree_artifacts(
                         task_home.as_deref(), &worker_workspace, workspace, &expected,
                     )
                 }
-                (Some("removed"), Some((_, workspace))) => {
+                (Some("removed"), Some(TempReportProject { workspace, .. })) => {
                     crate::routes_hive_orchestration::verify_worktree_artifacts(
                         task_home.as_deref(), workspace, &worker_workspace, &expected,
                     )
@@ -523,7 +569,14 @@ fn finish_worker_record_with_failure(
                     } else { format!("Temp worker {} ended ({result})", w.worker_id) }),
                 );
             }
-            let _ = hive.patch_task(tid, &patch);
+            if let Some(receipt) = report {
+                patch.insert("tempReportReceipt".into(), Value::String(receipt.message_id.clone()));
+                if !hive.patch_task_if_current(tid, Some(t), &patch)? {
+                    return Ok(false);
+                }
+            } else {
+                let _ = hive.patch_task(tid, &patch);
+            }
         }
         hive.append_log(&serde_json::json!({
             "kind": "archive",
@@ -532,6 +585,39 @@ fn finish_worker_record_with_failure(
         }));
         extra_unread
     };
+    if let Some((subject, body)) = worktree_notice {
+        send_worker_inform(state, &recipient, &subject, &body);
+    }
+    if result == "done"
+        && let Some(ref clone_src) = w.clone_of
+        && clone_src != &recipient
+    {
+        let summary = done_body
+            .map(str::trim)
+            .filter(|b| !b.is_empty())
+            .unwrap_or("(none given)");
+        let where_line = clone_where
+            .as_deref()
+            .unwrap_or("Its worktree was removed.");
+        send_worker_inform(
+            state,
+            clone_src,
+            &format!("A temp cloned from you is done: {}", w.worker_id),
+            &format!(
+                "The temp {} was cloned from you for a job {recipient} gave it, and it reported done.\n\nIts summary: {summary}\n\n{where_line}",
+                w.worker_id
+            ),
+        );
+    }
+    {
+        let mut history = state.workers_history.lock();
+        history.push(worker_history_row(&w, result, now, tokens, final_resp));
+        if history.len() > 200 {
+            let drain_n = history.len() - 200;
+            history.drain(..drain_n);
+        }
+        persist_workers_history(state, &history);
+    }
     crate::routes_core::reconcile_finished_temps(state);
     crate::routes_hive::emit_tasks_changed(state);
     state.delivery.release_provider_slot(&w.worker_id);
@@ -603,6 +689,7 @@ fn finish_worker_record_with_failure(
         "projects:changed",
         crate::routes_fs_git::build_projects_payload(state),
     );
+    Ok(true)
 }
 
 pub(crate) fn finish_stopped_worker(state: &AppState, agent: &str) {
@@ -616,27 +703,26 @@ pub(crate) fn finish_stopped_worker(state: &AppState, agent: &str) {
 }
 
 pub fn prune_exited_workers(state: &AppState) {
-    let exited_records = {
-        let mut workers = state.workers.lock();
-        let ptys = state.pty.list();
-        let mut exited = Vec::new();
-        let mut i = 0;
-        while i < workers.len() {
-            let pty_alive = ptys.iter().any(|p| p.id == workers[i].pty_id);
-            // The structured runner waits for its own child process and files
-            // its result. A turn-end hook can arrive before that process exits.
-            if pty_alive || workers[i].command.starts_with("structured:") {
-                i += 1;
-            } else {
-                exited.push(workers.remove(i));
-            }
+    let ptys = state.pty.list();
+    let exited: Vec<_> = state.workers.lock().iter()
+        .filter(|worker| !worker.command.starts_with("structured:")
+            && !ptys.iter().any(|pty| pty.id == worker.pty_id))
+        .map(|worker| worker.worker_id.clone())
+        .collect();
+    let mut changed = false;
+    for worker_id in exited {
+        let Some(_reservation) = state.reserve_launch(&worker_id) else { continue; };
+        let record = {
+            let mut workers = state.workers.lock();
+            workers.iter().position(|worker| worker.worker_id == worker_id)
+                .map(|index| workers.remove(index))
+        };
+        if let Some(record) = record {
+            finish_worker_record(state, record, "exited", false, None);
+            changed = true;
         }
-        exited
-    };
-    if !exited_records.is_empty() {
-        for w in exited_records {
-            finish_worker_record(state, w, "exited", false, None);
-        }
+    }
+    if changed {
         crate::hive_bootstrap::sync_fleet_json(state);
     }
 }
@@ -777,7 +863,7 @@ pub(crate) fn finish_structured_turn(
             );
         }
         let completion_owner = requires_result.then(|| w.worker_id.clone());
-        finish_worker_record_with_failure(state, w, result, false, body, provider_failure);
+        let _ = finish_worker_record_with_failure(state, w, result, false, body, provider_failure, None);
         if let Some(owner) = completion_owner {
             let ledger = state.hive.lock().tasks();
             if let Some(card) = ledger["tasks"].as_array().into_iter().flatten()

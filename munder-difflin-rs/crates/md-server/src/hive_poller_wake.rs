@@ -3,7 +3,7 @@
 use crate::hive_poller::{AppScreenProbe, AppSubmitHooks, probe_terminal_safe};
 use crate::routes_hive::{deliver_or_enqueue_message, note_agent_prompt_submitted, now_ms};
 use crate::state::AppState;
-use crate::worker_lifecycle::finish_worker_record;
+use crate::worker_lifecycle::{finish_temp_report, finish_worker_record};
 use md_db::{QueueItemKind, QueueItemState};
 use md_hive::switch_clear::{
     SwitchClearRule, WakeFacts, WakeStep, handoff_request_text, oldest_waking_work,
@@ -823,8 +823,8 @@ pub(crate) fn reconcile_human_qa_states(state: &AppState) {
 
 pub fn process_outboxes_tick(state: &AppState) {
     state.sync_hive_home();
-    let routed = state.hive.lock().drain_outboxes();
-    for msg in routed {
+    let drained = state.hive.lock().drain_outboxes_with_temp_reports();
+    for msg in drained.messages {
         state.emit("hive:message", msg.clone());
         escalate_human_ask_from_message(state, &msg);
         let from = msg.get("from").and_then(|v| v.as_str()).unwrap_or("agent");
@@ -842,7 +842,9 @@ pub fn process_outboxes_tick(state: &AppState) {
                 }
             }
         }
-        if from.starts_with("worker-") && act == "done" {
+        if from.starts_with("worker-") && act == "done"
+            && !drained.temp_reports.iter().any(|report| Some(report.message_id.as_str()) == msg_id)
+        {
             let done_worker = {
                 let mut workers = state.workers.lock();
                 workers
@@ -854,6 +856,19 @@ pub fn process_outboxes_tick(state: &AppState) {
                 finish_worker_record(state, w, "done", true, Some(body));
                 crate::hive_bootstrap::sync_fleet_json(state);
             }
+        }
+    }
+    for mut report in drained.temp_reports {
+        let settled = finish_temp_report(state, &mut report).and_then(|settled| {
+            if settled {
+                state.hive.lock().acknowledge_temp_report(&report)?;
+            }
+            Ok(settled)
+        });
+        match settled {
+            Ok(true) => crate::hive_bootstrap::sync_fleet_json(state),
+            Ok(false) => {}
+            Err(error) => tracing::warn!(task_id = %report.task_id, %error, "Temp report settlement will retry"),
         }
     }
 }

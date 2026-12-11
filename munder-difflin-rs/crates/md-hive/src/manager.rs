@@ -1,6 +1,7 @@
 //! Hive filesystem manager (`registry.json`, `tasks.json`, `board.md`,
 //! `log.jsonl`, `agents/<id>/inbox`) mirroring `src/main/hive.ts`.
 
+pub use crate::manager_messaging::{OutboxDrain, PendingTempReport, TempReportProject};
 use md_core::CoreError;
 use md_core::damaged::{DamagedFiles, IntegrityIssue, JsonShape, ReadOutcome};
 use md_core::repo_fs::{atomic_write_json, is_safe_id};
@@ -816,6 +817,12 @@ impl HiveManager {
             }
         }
         let _ = md_core::repo_fs::atomic_write_string(&root.join("board.md"), &out);
+    }
+
+    /// Reads cards for a durable action. An unreadable ledger cannot establish that work is absent.
+    pub fn task_ledger_for_update(&mut self) -> Result<Value, CoreError> {
+        let root = self.root().ok_or_else(|| CoreError::InvalidPath("no harnessHome configured".into()))?;
+        self.read_tasks_for_write(&root.join("tasks.json"))
     }
 
     fn read_tasks_for_write(&mut self, path: &Path) -> Result<Value, CoreError> {

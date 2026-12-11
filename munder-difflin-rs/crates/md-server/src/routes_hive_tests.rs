@@ -690,6 +690,129 @@ async fn context_pressure_and_asked_compact_defer_mid_turn_until_stop() {
     std::fs::remove_dir_all(&tmp).ok();
 }
 
+#[tokio::test]
+async fn temp_report_survives_archive_before_card_settlement() {
+    use axum::{body::Body, http::Request};
+    use md_hive::manager::HiveManager;
+    use serde_json::json;
+    use tower::ServiceExt;
+
+    let (tmp, home, state) = hive_test_state("temp-report-restart");
+    let project = home.join("hive/projects/delivery");
+    let worker = "worker-recovery";
+    let checkout = home.join("worktrees").join(worker);
+    std::fs::create_dir_all(&project).unwrap();
+    assert!(md_git::init_repo_sync(&project, Some("Fixture baseline")));
+    let base = md_git::branch_sync(&project).unwrap();
+    md_git::add_worktree_sync(&project, &checkout, "temp/worker-recovery", Some(&base)).unwrap();
+    std::fs::write(checkout.join("report.md"), b"Verified deliverable").unwrap();
+    let outbox = home.join("hive/agents").join(worker).join("outbox");
+    {
+        let mut hive = state.hive.lock();
+        hive.register_worker(worker, json!({"isTemp":true, "provider":"opencode", "cwd":checkout,
+            "tempLaunch":{"requestId":"recovery", "baseBranch":base, "worktree":checkout,
+                "taskId":"delivery", "requestedBy":"god", "completionMode":"outbox"}})
+            .as_object().unwrap().clone()).unwrap();
+        hive.register_worker("reviewer", json!({"cwd":project}).as_object().unwrap().clone()).unwrap();
+        hive.add_task(json!({"id":"delivery", "status":"doing", "assignee":worker, "tempOwner":worker,
+            "cwd":checkout, "expectedArtifacts":["report.md"]})).unwrap();
+    }
+    let token = state.broker.lock().grant_capability("god", vec![], false);
+    let app = crate::build_router(state.clone());
+    let dispatch = Request::post("/api/v1/hive/dispatch")
+        .header("content-type", "application/json").header("authorization", format!("Bearer {token}"))
+        .body(Body::from(json!({"taskId":"qa", "to":"reviewer", "title":"Review delivery",
+            "cwd":project, "dependsOn":["delivery"], "requiresApproved":["delivery"]}).to_string())).unwrap();
+    assert_eq!(app.clone().oneshot(dispatch).await.unwrap().status(), StatusCode::OK);
+    let approve = || Request::post("/api/v1/hive/approve")
+        .header("content-type", "application/json").header("authorization", format!("Bearer {token}"))
+        .body(Body::from(r#"{"taskId":"delivery"}"#)).unwrap();
+    std::fs::write(outbox.join("done.json"), r#"{"to":"god","act":"done","body":"Verified deliverable"}"#).unwrap();
+
+    // End the first runtime after mail has reached both durable mailboxes.
+    let first = state.hive.lock().drain_outboxes_with_temp_reports();
+    assert_eq!(first.messages.len(), 1);
+    assert!(outbox.join(".sent/done.json").exists());
+    *state.hive.lock() = HiveManager::new(Some(home));
+    let mut recovered = state.hive.lock().drain_outboxes_with_temp_reports();
+    assert!(recovered.messages.is_empty());
+    let receipt = recovered.temp_reports.pop().unwrap();
+    assert_eq!(receipt.message_id, first.messages[0]["id"]);
+    assert_eq!(receipt.task_id, "delivery");
+    assert!(state.workers.lock().is_empty());
+
+    crate::hive_poller::process_outboxes_tick(&state);
+    let settled = state.hive.lock().tasks()["tasks"][0].clone();
+    assert_eq!(settled["status"], "done", "{settled}");
+    assert_eq!(settled["tempReportReceipt"], receipt.message_id);
+    assert_eq!(settled["completedBy"], worker);
+    assert_eq!(settled["summary"], "Verified deliverable");
+    assert_eq!(settled["integrationPending"], true);
+    assert!(state.hive.lock().inbox("reviewer").is_empty());
+    assert_eq!(app.clone().oneshot(approve()).await.unwrap().status(), StatusCode::CONFLICT);
+
+    // Replay a journal that survived the card write. It must only be acknowledged.
+    let job = outbox.join(".pending").join(&receipt.message_id);
+    std::fs::create_dir_all(&job).unwrap();
+    state.hive.lock().save_temp_report(&receipt).unwrap();
+    crate::hive_poller::process_outboxes_tick(&state);
+    assert!(!job.exists());
+    assert_eq!(state.hive.lock().tasks()["tasks"][0], settled);
+    assert_eq!(state.workers_history.lock().len(), 1);
+    assert_eq!(state.hive.lock().inbox("god").iter().filter(|msg| msg["id"] == receipt.message_id).count(), 1);
+
+    let merge = std::process::Command::new("git").current_dir(&project)
+        .args(["merge", "--ff-only", "temp/worker-recovery"]).output().unwrap();
+    assert!(merge.status.success(), "{}", String::from_utf8_lossy(&merge.stderr));
+    crate::worker_lifecycle::gc_preserved_worktrees(&state);
+    crate::routes_hive_orchestration::reconcile_handoffs(&state, None).unwrap();
+    assert!(state.hive.lock().inbox("reviewer").is_empty());
+    for _ in 0..2 {
+        assert_eq!(app.clone().oneshot(approve()).await.unwrap().status(), StatusCode::OK);
+    }
+    assert_eq!(state.hive.lock().inbox("reviewer").len(), 1);
+    std::fs::remove_dir_all(tmp).ok();
+}
+
+#[tokio::test]
+async fn temp_report_recovery_uses_integrated_workspace_after_worktree_removal() {
+    use serde_json::json;
+
+    let (tmp, home, state) = hive_test_state("temp-report-removed-worktree");
+    let project = home.join("hive/projects/merged");
+    let worker = "worker-merged";
+    let checkout = home.join("worktrees").join(worker);
+    std::fs::create_dir_all(&project).unwrap();
+    assert!(md_git::init_repo_sync(&project, Some("Fixture baseline")));
+    std::fs::write(project.join("report.md"), b"Already integrated").unwrap();
+    md_git::commit_all_sync(&project, "Integrated deliverable").unwrap();
+    let base = md_git::branch_sync(&project).unwrap();
+    md_git::add_worktree_sync(&project, &checkout, "temp/worker-merged", Some(&base)).unwrap();
+    {
+        let mut hive = state.hive.lock();
+        hive.register_worker(worker, json!({"isTemp":true, "provider":"opencode", "cwd":checkout,
+            "tempLaunch":{"requestId":"merged", "baseBranch":base, "worktree":checkout,
+                "taskId":"merged", "completionMode":"outbox"}}).as_object().unwrap().clone()).unwrap();
+        hive.add_task(json!({"id":"merged", "status":"doing", "assignee":worker, "tempOwner":worker,
+            "cwd":checkout, "expectedArtifacts":["report.md"]})).unwrap();
+    }
+    let outbox = home.join("hive/agents").join(worker).join("outbox");
+    std::fs::write(outbox.join("done.json"), r#"{"to":"god","act":"done","body":"Already integrated"}"#).unwrap();
+    let mut drain = state.hive.lock().drain_outboxes_with_temp_reports();
+    let mut receipt = drain.temp_reports.pop().unwrap();
+    let project = project.canonicalize().unwrap();
+    receipt.project = Some(md_hive::manager::TempReportProject { repo: project.clone(), workspace: project.clone() });
+    state.hive.lock().save_temp_report(&receipt).unwrap();
+    md_git::try_remove_worktree_strict_sync(&project, &checkout).unwrap();
+
+    crate::hive_poller::process_outboxes_tick(&state);
+    let task = state.hive.lock().tasks()["tasks"][0].clone();
+    assert_eq!(task["status"], "done");
+    assert_ne!(task["integrationPending"], true);
+    assert_eq!(task["integration"]["workspace"], json!(project));
+    std::fs::remove_dir_all(tmp).ok();
+}
+
 #[test]
 fn outbox_ask_human_populates_human_qa_and_marks_waiting_human() {
     let (tmp, home_dir, state) = hive_test_state("ask-human");

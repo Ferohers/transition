@@ -3,11 +3,36 @@
 use crate::manager::{HiveManager, HiveSearchHit, ensure_registry_agents_map};
 use md_core::CoreError;
 use md_core::repo_fs::{atomic_write_json, is_safe_id, read_json_dir};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+
+#[derive(Debug, Default)]
+pub struct OutboxDrain {
+    pub messages: Vec<Value>,
+    pub temp_reports: Vec<PendingTempReport>,
+}
+
+/// A managed task's completion receipt lives in the outbox delivery journal
+/// until the worker lifecycle has settled the corresponding card.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct PendingTempReport {
+    pub message_id: String,
+    pub worker_id: String,
+    pub task_id: String,
+    pub body: String,
+    #[serde(default)]
+    pub project: Option<TempReportProject>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct TempReportProject {
+    pub repo: PathBuf,
+    pub workspace: PathBuf,
+}
 
 impl HiveManager {
     pub fn append_log(&self, entry: &Value) {
@@ -195,17 +220,23 @@ impl HiveManager {
     /// Drain all `agents/<id>/outbox/*.json` files into recipient inboxes and
     /// return the delivered message objects (plus `targets` array for broadcast).
     pub fn drain_outboxes(&mut self) -> Vec<Value> {
+        self.drain_outboxes_with_temp_reports().messages
+    }
+
+    pub fn drain_outboxes_with_temp_reports(&mut self) -> OutboxDrain {
+        let mut drained = OutboxDrain::default();
         let Some(root) = self.root() else {
-            return Vec::new();
+            return drained;
         };
         let agents_dir = root.join("agents");
         let Ok(agent_dirs) = fs::read_dir(&agents_dir) else {
-            return Vec::new();
+            return drained;
         };
 
+        let registry = self.registry();
         let mut active_ids: Vec<String> = Vec::new();
         let mut runner_completions = std::collections::HashSet::new();
-        if let Some(map) = self.registry().get("agents").and_then(|v| v.as_object()) {
+        if let Some(map) = registry["agents"].as_object() {
             for (aid, info) in map {
                 if info["tempLaunch"]["completionMode"] == "runner" {
                     runner_completions.insert(aid.clone());
@@ -217,12 +248,15 @@ impl HiveManager {
             }
         }
 
-        let mut delivered = Vec::new();
         for dir_entry in agent_dirs.flatten() {
             let from_id = dir_entry.file_name().to_string_lossy().into_owned();
             if !is_safe_id(&from_id) {
                 continue;
             }
+            let launch = &registry["agents"][&from_id]["tempLaunch"];
+            let task_id = (launch["completionMode"] == "outbox" && from_id.starts_with("worker-"))
+                .then(|| launch["taskId"].as_str())
+                .flatten();
             let outbox = dir_entry.path().join("outbox");
             let Ok(files) = fs::read_dir(&outbox) else {
                 continue;
@@ -341,8 +375,10 @@ impl HiveManager {
                     quarantine_stray_pending(&job, &sent_dir);
                     continue;
                 }
-                match finish_outbox_delivery(&job, &sent_dir, &agents_dir) {
-                    Ok(Some(val)) => {
+                match finish_outbox_delivery(&job, &sent_dir, &agents_dir, &from_id, task_id) {
+                    Ok((message, report)) => {
+                        drained.temp_reports.extend(report);
+                        let Some(val) = message else { continue; };
                         self.append_log(&serde_json::json!({
                             "kind": "message",
                             "id": val["id"],
@@ -353,14 +389,31 @@ impl HiveManager {
                             "subject": val.get("subject").and_then(Value::as_str).unwrap_or(""),
                             "ts": val["ts"],
                         }));
-                        delivered.push(val);
+                        drained.messages.push(val);
                     }
-                    Ok(None) => {}
                     Err(err) => eprintln!("Hive delivery pending at {}: {err}", job.display()),
                 }
             }
         }
-        delivered
+        drained
+    }
+
+    fn temp_report_job(&self, report: &PendingTempReport) -> Result<PathBuf, CoreError> {
+        let root = self.root().filter(|_| is_safe_id(&report.worker_id) && is_safe_id(&report.message_id))
+            .ok_or_else(|| CoreError::InvalidPath("invalid temp report receipt".into()))?;
+        Ok(root.join("agents").join(&report.worker_id).join("outbox/.pending").join(&report.message_id))
+    }
+
+    pub fn save_temp_report(&self, report: &PendingTempReport) -> Result<(), CoreError> {
+        let job = self.temp_report_job(report)?;
+        atomic_write_json(&job.join("temp-report.json"), &serde_json::to_value(report)?)
+    }
+
+    pub fn acknowledge_temp_report(&self, report: &PendingTempReport) -> Result<(), CoreError> {
+        match fs::remove_dir_all(self.temp_report_job(report)?) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+            _ => Ok(()),
+        }
     }
 
     pub fn register_worker(&mut self, id: &str, entry: Map<String, Value>) -> Result<(), CoreError> {
@@ -576,20 +629,38 @@ fn finish_outbox_delivery(
     job: &Path,
     sent_dir: &Path,
     agents_dir: &Path,
-) -> Result<Option<Value>, CoreError> {
+    worker_id: &str,
+    task_id: Option<&str>,
+) -> Result<(Option<Value>, Option<PendingTempReport>), CoreError> {
+    let report_path = job.join("temp-report.json");
+    let report = match fs::read(&report_path) {
+        Ok(raw) => {
+            let report: PendingTempReport = serde_json::from_slice(&raw)?;
+            if report.worker_id != worker_id || job.file_name().and_then(|name| name.to_str()) != Some(&report.message_id) {
+                return Err(CoreError::InvalidPath("temp report does not match its delivery journal".into()));
+            }
+            Some(report)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.into()),
+    };
     let source_dir = job.join("source");
     let source = match fs::read_dir(&source_dir) {
         Ok(mut entries) => match entries.next().transpose()? {
             Some(entry) => entry,
             None => {
-                // Covers interruptions before claiming and after archiving.
-                fs::remove_dir_all(job)?;
-                return Ok(None);
+                // The archived mail is complete. Its task receipt still needs settlement.
+                if report.is_none() {
+                    fs::remove_dir_all(job)?;
+                }
+                return Ok((None, report));
             }
         },
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            fs::remove_dir_all(job)?;
-            return Ok(None);
+            if report.is_none() {
+                fs::remove_dir_all(job)?;
+            }
+            return Ok((None, report));
         }
         Err(err) => return Err(err.into()),
     };
@@ -627,10 +698,26 @@ fn finish_outbox_delivery(
     if archive.exists() {
         archive = sent_dir.join(filename);
     }
+    let report = match (report, task_id) {
+        (None, Some(task_id)) if val["act"] == "done" => {
+            let report = PendingTempReport {
+                message_id: id.to_owned(),
+                worker_id: worker_id.to_owned(),
+                task_id: task_id.to_owned(),
+                body: val["body"].as_str().unwrap_or("").to_owned(),
+                project: None,
+            };
+            atomic_write_json(&report_path, &serde_json::to_value(&report)?)?;
+            Some(report)
+        }
+        (report, _) => report,
+    };
     // The sender's conversation reads this archive, so both sides need the
     // same message ID, sender, and timestamp assigned during delivery.
     atomic_write_json(&source.path(), &val)?;
     fs::rename(source.path(), archive)?;
-    let _ = fs::remove_dir_all(job);
-    Ok(Some(val))
+    if report.is_none() {
+        let _ = fs::remove_dir_all(job);
+    }
+    Ok((Some(val), report))
 }

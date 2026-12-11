@@ -216,6 +216,30 @@ fn is_safe_mcp_or_skill_name(raw: &str) -> bool {
     raw != "." && !raw.is_empty() && !raw.contains('/') && !raw.contains('\\') && !raw.contains("..")
 }
 
+/// Use a packaged executable only when it matches the catalog's exact
+/// package spec. Development and older images retain the pinned launcher.
+fn packaged_mcp_command<'a>(
+    directory: Option<&Path>,
+    launcher: &str,
+    args: &'a [&'a str],
+) -> Option<(PathBuf, &'a [&'a str])> {
+    let directory = directory.filter(|path| path.is_absolute())?;
+    let (package, rest) = match (launcher, args) {
+        ("uvx", [package, rest @ ..]) | ("npx", ["-y", package, rest @ ..]) => (*package, rest),
+        _ => return None,
+    };
+    let (_, version) = package.rsplit_once('@')?;
+    if !version.starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let path = Path::new(package);
+    if !path.components().all(|component| matches!(component, std::path::Component::Normal(_))) {
+        return None;
+    }
+    let candidate = directory.join(path);
+    md_pty::manager::resolve_command(candidate.to_str()?).map(|binary| (binary, rest))
+}
+
 pub(crate) fn resolve_agent_mcp_servers(
     extra: &Map<String, Value>,
     agent_id: &str,
@@ -232,6 +256,7 @@ pub(crate) fn resolve_agent_mcp_servers(
     let mut out = Vec::new();
     let mut seen = HashSet::new();
 
+    let bundled_directory = std::env::var_os("MD_BUNDLED_MCP_DIR").map(PathBuf::from);
     for &(id, cmd, args_tpl, env_keys, default_on) in BUILTIN_MCP_CATALOG {
         let enabled = mcp_enabled_flag(per_agent.and_then(|m| m.get(id)))
             .or_else(|| mcp_enabled_flag(floor.and_then(|m| m.get(id))))
@@ -239,6 +264,10 @@ pub(crate) fn resolve_agent_mcp_servers(
         if !enabled {
             continue;
         }
+        let (command, args_tpl) = match packaged_mcp_command(bundled_directory.as_deref(), cmd, args_tpl) {
+            Some((path, args)) => (path.to_string_lossy().into_owned(), args),
+            None => (cmd.to_owned(), args_tpl),
+        };
         let args = args_tpl
             .iter()
             .map(|a| {
@@ -263,7 +292,7 @@ pub(crate) fn resolve_agent_mcp_servers(
         seen.insert(id.to_string());
         out.push(ResolvedMcpServer {
             id: id.to_string(),
-            command: cmd.to_string(),
+            command,
             args,
             url: None,
             env,
@@ -937,6 +966,29 @@ pub fn sanitize_stale_electron_hooks() {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn packaged_mcp_command_requires_the_exact_executable_version() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = std::env::temp_dir().join(format!("md-packaged-mcp-{}", uuid::Uuid::new_v4().simple()));
+        let package = "@example/mcp@1.2.3";
+        let alias = directory.join(package);
+        std::fs::create_dir_all(alias.parent().unwrap()).unwrap();
+        std::fs::write(&alias, "#!/bin/sh\nexit 0\n").unwrap();
+        let args = ["-y", package, "--stdio"];
+        assert!(super::packaged_mcp_command(Some(&directory), "npx", &args).is_none());
+        std::fs::set_permissions(&alias, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            super::packaged_mcp_command(Some(&directory), "npx", &args),
+            Some((alias, &args[2..])),
+        );
+        assert!(super::packaged_mcp_command(Some(&directory), "npx", &["-y", "@example/mcp@1.2.4"]).is_none());
+        assert!(super::packaged_mcp_command(None, "npx", &args).is_none());
+        assert!(super::packaged_mcp_command(Some(&directory), "docker", &args).is_none());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
     use super::{
         install_claude_hooks_settings, install_opencode_config_content, resolve_agent_mcp_servers,
         prepared_skill_files, resolve_agent_skill_prefs, scoped_skill_home,

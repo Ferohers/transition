@@ -51,6 +51,22 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/uv/python \
     UV_NO_CACHE=1
 RUN uv tool install mempalace==3.3.5 --python 3.10
 
+# Versioned aliases match the exact package spec used by the Office catalog.
+ENV MD_BUNDLED_MCP_DIR=/opt/munder-difflin/mcp-bin
+RUN --mount=type=cache,target=/root/.npm set -eu; \
+    time_pkg=mcp-server-time@2026.10.10; \
+    fetch_pkg=mcp-server-fetch@2026.10.10; \
+    thinking_pkg=@modelcontextprotocol/server-sequential-thinking@1.0.0; \
+    context_pkg=@upstash/context7-mcp@4.4.1; \
+    node_dir=/opt/munder-difflin/mcp-node; \
+    uv tool install "$time_pkg" --python 3.12 --with "$fetch_pkg" --with-executables-from mcp-server-fetch; \
+    npm install --prefix "$node_dir" --no-audit --no-fund "$thinking_pkg" "$context_pkg"; \
+    install -d "$MD_BUNDLED_MCP_DIR/@modelcontextprotocol" "$MD_BUNDLED_MCP_DIR/@upstash"; \
+    ln -s /usr/local/bin/mcp-server-time "$MD_BUNDLED_MCP_DIR/$time_pkg"; \
+    ln -s /usr/local/bin/mcp-server-fetch "$MD_BUNDLED_MCP_DIR/$fetch_pkg"; \
+    ln -s "$node_dir/node_modules/.bin/mcp-server-sequential-thinking" "$MD_BUNDLED_MCP_DIR/$thinking_pkg"; \
+    ln -s "$node_dir/node_modules/.bin/context7-mcp" "$MD_BUNDLED_MCP_DIR/$context_pkg"
+
 # Keep this in sync with the pinned release in routes_browser.rs.
 RUN set -eu; \
     temp="$(mktemp -d)"; \

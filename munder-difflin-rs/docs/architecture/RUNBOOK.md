@@ -93,6 +93,8 @@ For a terminal temp, `tempLaunch.requestFiledAt` is the spawn request file's wri
 
 Run `cargo build -p md-server` and `node web/tests/delivery.bench.mjs` to check the native transport against the installed OpenCode using a local model fixture. The benchmark uses an isolated Office and checks one model-visible assignment per retried ticket. For model-speed or output-quality comparisons, repeat the same brief with the same provider route, model, effort, tools, and output checks. Compare warm and cold traces separately.
 
+When an OpenCode temp's prompt is admitted quickly and pickup takes about two seconds, check the temp's MCP connection status. OpenCode briefly waits for tools that are still starting before the first model request. The Linux Office image packages the default Time, Fetch, Sequential Thinking, and Context7 tools so the agent can launch their pinned executables directly. Other builds use the catalog's pinned package-manager commands.
+
 For an Agy temp, open its Flow trace and look for the `structured-turn-finished` event in the Hive log. It records workspace preparation, CLI startup, first visible text, provider duration, turns, and usage separately. If the task is blocked on headless approval, the task card gives the reason. Agy 1.5.15 can report `SUCCESS` and exit zero while also returning denied tool actions. Office checks the denial record and the expected artifacts before releasing dependent work. An `agy-effort-fallback` log entry records when a launch used a different effort or the CLI default.
 
 ### Agy resident ACP pilot

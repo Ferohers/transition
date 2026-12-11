@@ -52,6 +52,8 @@ In a local OpenCode 2.5.1 run on December 12, 2026, a loopback model returned th
 
 The first model request was about 58 KB in standalone and 75 KB for the Office resident and temps, measured as serialized JSON including tool definitions. System messages accounted for about 44 KB standalone and 59 KB in the Office. This run measures transport and prompt assembly with a controlled response. Production delay and model inference time still need a trace of a representative task.
 
+The first-prompt delay came from OpenCode waiting for MCP tools still connecting. With MCP launches disabled in an isolated comparison, three temps reached provider pickup 7–8 milliseconds after admission. With the same pinned Time, Fetch, Sequential Thinking, and Context7 packages preinstalled, pickup took 9–11 milliseconds and first text took 1.39–1.52 seconds. The image now packages those four default tools. The Office selects a packaged executable only for the exact version in its catalog.
+
 ### B1. Make installed skills easy to find and load
 
 **Observed failure.** The ordinary terminal temp path receives the role and job brief, but the skill-finder guidance appended to the startup prompt is only passed through the structured launch path. The shared inventory also cannot tell a worker whether a particular skill is available in its own session. [Startup guidance](crates/md-server/src/hive_bootstrap.rs) · [Temp launch paths](crates/md-server/src/hive_spawn_hire.rs) · [Skill provisioning](crates/md-server/src/provider_bridges.rs)

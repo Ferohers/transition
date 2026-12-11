@@ -1,4 +1,4 @@
-import { CompactNavigation, officeShortcuts, useCompactOffice, useOfficeKeyboardHeight } from "../src/compact-office.js";
+import { CompactNavigation, PortraitOrientationGate, RotateOrientationNotice, officeShortcuts, useCompactOffice, useOfficeKeyboardHeight, usePhonePortraitBlocked, usePortraitOrientation } from "../src/compact-office.js";
 import { latestCompletedTask, readVoiceFloor, readVoiceTasks } from "../src/voice-facts.js";
 import { createVoiceController, REALTIME_VOICE } from "../src/voice-session.js";
 import { createVoiceControls } from "../src/voice-controls.js";
@@ -75192,6 +75192,17 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat, 
   const homeRef = reactExports.useRef(null);
   const stageRef = reactExports.useRef(null);
   const compact = useCompactOffice();
+  const portrait = usePortraitOrientation();
+  const [rotateDismissed, setRotateDismissed] = reactExports.useState(false);
+  reactExports.useEffect(() => {
+    if (!portrait) {
+      setRotateDismissed(false);
+      return void 0;
+    }
+    if (!compact || rotateDismissed) return void 0;
+    const timer2 = setTimeout(() => setRotateDismissed(true), 15e3);
+    return () => clearTimeout(timer2);
+  }, [compact, portrait, rotateDismissed]);
   const [enlarged, setEnlarged] = reactExports.useState(false);
   const zoomed = compact && enlarged && boxKind === "floor" && !listOnly;
   const floorScroll = reactExports.useRef(null);
@@ -75205,14 +75216,6 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat, 
   const wallUsage = boxKind === "floor" && !!spots && (floorTheme === "office" || officeThemeBaseOf(floorTheme) === "office");
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "cth-home", "data-home": true, "data-home-box": boxKind, ref: homeRef, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("style", { children: HOME_CSS }),
-    compact && jsxRuntimeExports.jsxs("header", { className: "compact-floor-header", children: [
-      jsxRuntimeExports.jsx("h1", { children: t2(OFFICE_WINDOW.inOffice ? "pro.nav.home" : "pro.office.main") }),
-      floorEmpty === "empty" && jsxRuntimeExports.jsx(Btn, { onClick: () => openAgentSheet({ mode: "add" }), children: t2("pro.home.floor.addAgent") }),
-      boxKind === "floor" && spots && !listOnly && jsxRuntimeExports.jsx(Btn, {
-        onClick: () => setEnlarged(value => !value), children: t2(zoomed ? "pro.memory.fit" : "pro.memory.zoomIn"),
-        dataAttrs: { "data-floor-zoom": zoomed ? "detail" : "fit" }
-      })
-    ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "stage", "data-home-stage": true, ref: stageRef, children: [
       codeRuns && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "floorbox", children: /* @__PURE__ */ jsxRuntimeExports.jsx(CodeThemeSlot, { themeId: codeTheme, again: codeTry > 0, onEnded: onCodeEnded, onReady: onCodeReady }, codeKey) }),
       active && codeTheme && codeEnd?.themeId === codeTheme && codeEnd.reason === "notAllowed" && /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -75237,7 +75240,7 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat, 
         ] }),
         wallUsage && jsxRuntimeExports.jsx(HomeUsageBoard, { onWall: true })
       ] }),
-      !compact && floorEmpty === "empty" && !listOnly && spots && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overlaymsg", "data-home-empty": true, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "box", children: [
+      floorEmpty === "empty" && !listOnly && spots && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overlaymsg", "data-home-empty": true, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "box", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("b", { children: t2("pro.home.floor.emptyTitle") }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: t2("pro.home.floor.emptyBody") }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn pri", onClick: () => openAgentSheet({ mode: "add" }), children: [
@@ -75267,7 +75270,20 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat, 
           ] })
         ] }, a.id)) })
       ] }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(HomeThemeUi, { config: config2, agents, hideGear: listOnly, fallback, fallbackNamed })
+      /* @__PURE__ */ jsxRuntimeExports.jsx(HomeThemeUi, { config: config2, agents, hideGear: listOnly, fallback, fallbackNamed }),
+      compact && boxKind === "floor" && spots && !listOnly && jsxRuntimeExports.jsxs(Btn, {
+        size: "sm",
+        onClick: () => setEnlarged(value => !value),
+        title: t2(zoomed ? "pro.memory.fit" : "pro.memory.zoomIn"),
+        dataAttrs: { "data-floor-zoom": zoomed ? "detail" : "fit", "aria-pressed": zoomed },
+        children: [
+          jsxRuntimeExports.jsx(zoomed ? CollapseGlyph : ExpandGlyph, {}),
+          jsxRuntimeExports.jsx("span", { children: t2(zoomed ? "pro.memory.fit" : "pro.memory.zoomIn") })
+        ]
+      }),
+      compact && portrait && !rotateDismissed && !zoomed && boxKind === "floor" && jsxRuntimeExports.jsx(RotateOrientationNotice, {
+        onDismiss: () => setRotateDismissed(true)
+      })
     ] }),
     !wallUsage && jsxRuntimeExports.jsx(HomeUsageBoard, { onWall: false }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "chat-dock", "data-home-chat": chat.hidden ? "hidden" : "open", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { id: chatId, className: "chat-body", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "chat-clip", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HomeInput, {
@@ -78099,6 +78115,7 @@ function ProShell({
   const { t: t2 } = useTranslation();
   const [screen, setScreen] = reactExports.useState(PRO_HOME);
   const compact = useCompactOffice();
+  const phonePortraitBlocked = usePhonePortraitBlocked();
   useOfficeKeyboardHeight(compact);
   const [menuOpen, setMenuOpen] = reactExports.useState(false);
   const menuId = reactExports.useId();
@@ -78122,8 +78139,8 @@ function ProShell({
     });
   }, [homeChat.hidden, noteHomeChatReply]);
   reactExports.useEffect(() => {
-    if (screen !== PRO_HOME) noteSplashFact("screen");
-  }, [screen]);
+    if (screen !== PRO_HOME || phonePortraitBlocked) noteSplashFact("screen");
+  }, [screen, phonePortraitBlocked]);
   const [settingsSection, setSettingsSection] = reactExports.useState(void 0);
   const agents = useStore((s) => s.agents);
   const selectAgent = useStore((s) => s.select);
@@ -78365,6 +78382,7 @@ function ProShell({
         openAskCount: openQuestions.count
       }
     );
+  if (phonePortraitBlocked) return jsxRuntimeExports.jsx(PortraitOrientationGate, { logoSrc: brandLogo });
   return jsxRuntimeExports.jsxs("div", { "data-compact-office": compact || void 0, "data-pro-home-shell": screen === PRO_HOME || void 0, style: { flex: 1, minHeight: 0, display: "flex", gap: 0, position: "relative", background: "var(--cth-cream-50)" }, children: [
     recovering && jsxRuntimeExports.jsx(ProBooting, { remaining, skippable, onSkip: skip }),
     !compact && screen !== "workbench" && sidebar,

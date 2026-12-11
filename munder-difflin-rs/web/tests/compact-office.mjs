@@ -15,10 +15,18 @@ export async function checkCompactOffice(page) {
       await toggle.waitFor();
       await home.click();
       await page.locator('[data-home-floor="drawn"] canvas').waitFor();
+      assert.equal(await page.locator('.compact-floor-header').count(), 0, 'No title header steals vertical floor space');
+      const stageBox = await page.locator('[data-home-stage]').boundingBox();
       const fitted = await floor.boundingBox();
       assert.ok(fitted.x >= -1 && fitted.x + fitted.width <= width + 1);
       assert.ok(fitted.y >= 0 && fitted.y + fitted.height < height);
       if (width <= 390) assert.ok(fitted.width >= width - 2, 'Portrait phone gives the fitted office the full width');
+      if (width > height) {
+        assert.equal(await page.locator('[data-rotate-hint]').count(), 0, 'Landscape hides the rotate-horizontal prompt');
+        assert.ok(stageBox.width >= width - 90, 'Landscape keeps the stage full-width without a side chat column');
+      } else {
+        await page.locator('[data-rotate-hint]').waitFor();
+      }
       for (const button of await page.locator('.office-shortcuts button').all()) {
         const box = await button.boundingBox();
         assert.ok(box.width >= 44 && box.height >= 44);

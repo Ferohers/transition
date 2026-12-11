@@ -4,6 +4,8 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 const bundle = readFileSync(new URL('../assets/index--nBMM_aP.js', import.meta.url), 'utf8');
+const responsiveCss = readFileSync(new URL('../assets/office-responsive.css', import.meta.url), 'utf8');
+const compactOfficeJs = readFileSync(new URL('../src/compact-office.js', import.meta.url), 'utf8');
 const start = bundle.indexOf('\nfunction HomeUsageBoard(');
 assert.ok(start >= 0, 'Home uses a dedicated read-only usage display');
 const component = bundle.slice(start, bundle.indexOf('\n}', start) + 2);
@@ -65,4 +67,30 @@ test('Advance navigation shows a dot only when health needs attention', () => {
   assert.equal(render(undefined), undefined);
   assert.equal(render('yellow').style.background, 'var(--cth-status-waiting)');
   assert.equal(render('red').style.background, 'var(--cth-status-blocked)');
+});
+
+test('Compact Home removes dedicated floor header, floats zoom, and shows portrait rotate hint', () => {
+  const homeStart = bundle.indexOf('\nfunction HomeScreen(');
+  assert.ok(homeStart >= 0, 'HomeScreen exists');
+  const homeEnd = bundle.indexOf('\nfunction useHomeBox(', homeStart);
+  const homeBody = bundle.slice(homeStart, homeEnd);
+  assert.doesNotMatch(homeBody, /compact-floor-header/);
+  assert.match(homeBody, /data-floor-zoom/);
+  assert.match(homeBody, /RotateOrientationNotice/);
+  assert.match(homeBody, /setTimeout\(\(\)\s*=>\s*setRotateDismissed\(true\),\s*15e3\)/);
+  assert.match(compactOfficeJs, /usePortraitOrientation/);
+  assert.match(compactOfficeJs, /orientation: portrait/);
+  assert.match(compactOfficeJs, /data-rotate-hint/);
+  assert.match(compactOfficeJs, /usePhonePortraitBlocked/);
+  assert.match(compactOfficeJs, /\(any-pointer: coarse\) and \(max-width: 680px\) and \(orientation: portrait\)/);
+  assert.match(compactOfficeJs, /data-phone-portrait-gate/);
+  assert.match(bundle, /if \(phonePortraitBlocked\) return .*PortraitOrientationGate/);
+});
+
+test('Compact responsive styles match warm-paper rail, proportional chat, and full-width landscape floor', () => {
+  assert.match(responsiveCss, /\.office-shortcuts\s*\{[^}]*border-inline-end:\s*1px solid var\(--cth-ink-300\)/s);
+  assert.doesNotMatch(responsiveCss, /\.compact-floor-header/);
+  assert.doesNotMatch(responsiveCss, /minmax\(250px,\s*40%\)/);
+  assert.doesNotMatch(responsiveCss, /\.topill[^}]*min-height:\s*44px/);
+  assert.match(responsiveCss, /\[data-compact-office\]\s+\.cth-home\s+\.chat-dock\s*\{[^}]*--chat-write-height:/s);
 });

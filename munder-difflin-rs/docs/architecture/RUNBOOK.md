@@ -105,6 +105,8 @@ The operator can include `"projectFiles": ["docs/brief.md"]` in `POST /api/v1/hi
 
 On a Unix host, `"projectFileAccess": "native-read"` stages read-only copies in a private scratch workspace. The Office `PreToolUse` hook allows only `read_file` on the exact approved copy paths. Office requires an ACP completion with a matching hook receipt. A tool outside the policy cancels the turn. Office deletes the copies after the ticket and clears interrupted staging directories before recovering the queue after restart. Use the regular resident path for artifact writes, additional tools, dependencies, connected tools, and approvals.
 
+If Agy times out after Stop and Office confirms the local process exited, the task remains stopped and the pending indicator clears. Office retains the uncertain delivery receipt for review and prevents automatic replay.
+
 Run `cargo test -p md-providers live_scratch_tool_guard -- --ignored` with a signed-in Agy CLI to check the deny policy on the installed version. It compares a permitted synthetic read with denied reads and an edit across fresh sessions in one warm process, including a failing hook command.
 
 Agy can return its quota notice as visible ACP text. Office blocks that ticket and pauses the resident, with the provider notice on the card. Recover the resident through Advance after choosing a model with capacity or after quota resets.

@@ -7,7 +7,7 @@ use crate::{error::ApiError, routes_backup::ScratchDir, state::AppState};
 use md_core::{repo_fs::is_safe_id, time::now_ms};
 use md_db::{AcpPromptTiming, OutboundQueueItem, ProviderClaim};
 use md_providers::antigravity_acp::{
-    AcpClient, AcpNativeReadScope, AcpProgress, AcpTurn, install_scratch_tool_guard,
+    AcpClient, AcpError, AcpNativeReadScope, AcpProgress, AcpTurn, install_scratch_tool_guard,
     is_supported_provider,
 };
 use serde_json::{Map, Value, json};
@@ -526,20 +526,14 @@ async fn run_turn(
         )
         .await;
     let reported_at = now_ms();
-    let mut parked_process = if turn.as_ref().is_ok_and(|turn| {
-        turn.can_complete() && (native_reads.is_none() || turn.native_read_completed)
-    }) && !cancelled_or_reset(&cancelled)
-        && process.client.close_session().await.unwrap_or(false)
-    {
-        Some(process)
-    } else {
-        if !process.client.shutdown().await {
-            return Err(UNCERTAIN.into());
-        }
-        None
-    };
-    let turn = turn.map_err(|error| format!("{UNCERTAIN} {error}"))?;
-    *safely_stopped = true;
+    let (turn, mut parked_process) = settle_transport(
+        process,
+        turn,
+        !cancelled_or_reset(&cancelled),
+        native_reads.is_some(),
+        safely_stopped,
+    )
+    .await?;
     if !turn.has_provider_reply {
         state
             .db
@@ -589,10 +583,81 @@ async fn run_turn(
     Ok(())
 }
 
+async fn settle_transport(
+    mut process: WarmProcess,
+    turn: Result<AcpTurn, AcpError>,
+    allow_park: bool,
+    needs_native_read: bool,
+    safely_stopped: &mut bool,
+) -> Result<(AcpTurn, Option<WarmProcess>), String> {
+    let parked = if allow_park
+        && turn.as_ref().is_ok_and(|turn| {
+            turn.can_complete() && (!needs_native_read || turn.native_read_completed)
+        })
+        && process.client.close_session().await.unwrap_or(false)
+    {
+        Some(process)
+    } else {
+        if !process.client.shutdown().await {
+            return Err(UNCERTAIN.into());
+        }
+        None
+    };
+    // The local turn ended. A missing provider receipt still makes delivery uncertain.
+    *safely_stopped = true;
+    turn.map(|turn| (turn, parked))
+        .map_err(|error| format!("{UNCERTAIN} {error}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use md_db::{EnqueueRequest, QueueItemKind, QueueItemState};
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn reaped_process_confirms_stop_even_without_a_provider_receipt() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let workspace = ScratchDir::new(&std::env::temp_dir(), "agy-acp-stop-test").unwrap();
+        let executable = workspace.0.join("agy");
+        std::fs::write(
+            &executable,
+            r#"#!/bin/sh
+read -r initialize
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+read -r pending
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let client = AcpClient::launch(
+            &executable,
+            &workspace.0,
+            &workspace.0.join("agy.log"),
+            &HashMap::new(),
+        )
+        .await
+        .unwrap();
+        let process = WarmProcess {
+            client,
+            _process_workspace: workspace,
+            executable,
+            executable_modified: None,
+            parked_at: Instant::now(),
+        };
+        let mut safely_stopped = false;
+        let outcome = settle_transport(
+            process,
+            Err(AcpError::Timeout),
+            false,
+            true,
+            &mut safely_stopped,
+        )
+        .await;
+        assert!(safely_stopped);
+        assert!(matches!(outcome, Err(reason) if reason.starts_with(UNCERTAIN)));
+    }
 
     #[test]
     fn quota_reply_blocks_the_card_and_keeps_the_resident_paused_after_stop() {

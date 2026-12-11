@@ -127,6 +127,10 @@ try {
   await api('/api/v1/hive/task-control', 'POST', { taskId: cancel.taskId, action: 'stop' });
   const held = await until(() => task(cancel.taskId), card => card?.stoppedAt != null && !card?.stopPending);
   assert.equal(held.status, 'blocked');
+  const stoppedRetry = await api('/api/v1/hive/direct-dispatch', 'POST', cancel);
+  assert.equal(stoppedRetry.task.assignmentReceipt, pending.task.assignmentReceipt);
+  assert.equal(stoppedRetry.task.stoppedAt, held.stoppedAt);
+  assert.equal((await queueFor(pending.task.assignmentReceipt)).length, 1);
   assert.ok(!(await api('/api/v1/pty/list')).some(pty => pty.id === `pty-${agent}`));
   console.log(JSON.stringify({ task: cancel.taskId, stopped: true, terminalOpened: false }));
   const afterStop = await finishTicket({ ...ticket, taskId: 'card-acp-after-stop',

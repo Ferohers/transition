@@ -12,6 +12,7 @@ parking_lot.workspace = true
 chrono.workspace = true
 dirs.workspace = true
 uuid.workspace = true
+shell-words = "1"
 md-core = { path = "../md-core" }
 md-providers = { path = "../md-providers" }
 

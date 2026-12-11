@@ -164,8 +164,9 @@ fn dependency_wait_reason<'a>(
     if status != "done" {
         Some(status)
     } else if task["integrationPending"] == true
-        || ["id", "assignee"].iter().any(|key| task[*key].as_str()
-            .is_some_and(|id| preserved_unmerged_keys.contains(id)))
+        || (!(task["integrationPending"] == false && task["integration"]["commit"].is_string())
+            && ["id", "assignee"].iter().any(|key| task[*key].as_str()
+                .is_some_and(|id| preserved_unmerged_keys.contains(id))))
     {
         Some("unmerged worktree")
     } else {

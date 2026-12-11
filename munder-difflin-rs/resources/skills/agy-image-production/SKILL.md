@@ -21,6 +21,8 @@ Set `PROJECT_DIR` to the exact absolute Hive project path from the assignment. A
 
 A JPEG source stays opaque when converted to PNG or WebP. If the brief requires transparency, use an appropriate background removal or design tool and verify the exported alpha channel.
 
+When AGY leaves multiple image candidates, the script uses the unique path reported in that conversation. An ambiguous result calls for inspecting the existing artifacts.
+
 The script reopens the encoded export and reports the verified format, dimensions, and path. Check it visually against the brief and brand assets. Report the exact export in Hive. For a managed temp, use the outbox path in the launch instructions with the worker ID's original capitalization.
 
 ## Attempts and quota

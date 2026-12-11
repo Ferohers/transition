@@ -12,6 +12,7 @@ import re
 import subprocess
 import tempfile
 import time
+from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
 from PIL import Image, ImageOps
@@ -96,8 +97,8 @@ def generate(prompt, ratio):
         reason = result.get("error") or run.stderr.strip()[-500:]
         raise ValueError(reason or f"AGY did not return a successful result (exit {run.returncode})")
 
-    response = (result.get("error") or result.get("response") or "").strip()[-500:]
-    detail = f". AGY reported: {response}" if response else ""
+    response = (result.get("response") or "").strip()
+    detail = f". AGY reported: {response[-500:]}" if response else ""
     try:
         conversation = str(UUID(result["conversation_id"]))
         brain = (Path.home() / ".gemini/antigravity-cli/brain").resolve(strict=True)
@@ -106,13 +107,33 @@ def generate(prompt, ratio):
         raise ValueError(f"AGY returned no image conversation{detail}") from error
     if directory.parent != brain:
         raise ValueError("AGY conversation directory resolved outside its artifact store")
-    artifacts = [
+    return select_artifact(directory, response, detail)
+
+
+def select_artifact(directory, response, detail=""):
+    artifacts = {
         path for path in directory.iterdir()
         if path.suffix.lower() in FORMATS and not path.is_symlink() and path.is_file()
-    ]
-    if len(artifacts) != 1:
-        raise ValueError(f"Expected one image in the AGY conversation, found {len(artifacts)}{detail}")
-    return artifacts[0]
+    }
+    reported = set()
+    for match in re.finditer(r"\]\((file://[^\)\r\n]+)\)|`([^`\r\n]+)`", response):
+        value = match.group(1) or match.group(2)
+        if value.startswith("file:"):
+            url = urlsplit(value)
+            if url.netloc or url.query or url.fragment:
+                continue
+            value = unquote(url.path)
+        path = Path(value)
+        if path in artifacts:
+            reported.add(path)
+    if len(reported) == 1:
+        return next(iter(reported))
+    if not reported and len(artifacts) == 1:
+        return next(iter(artifacts))
+    raise ValueError(
+        f"AGY artifact selection is ambiguous or empty ({len(artifacts)} images in conversation, "
+        f"{len(reported)} distinct valid reported paths){detail}"
+    )
 
 
 def export(source, output, image_format, size):

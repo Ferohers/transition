@@ -1441,7 +1441,7 @@ function BrowserPanel({ config: config2, agents }) {
     !inOffice && error && /* @__PURE__ */ jsxRuntimeExports.jsx(Problem$2, { dataAttrs: { "data-browser-failed": "1" }, children: error }),
     !inOffice && status && state2 !== "unsupported" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }, children: [
       status.driverInstalled === false && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", disabled: state2 === "installing", onClick: () => act2("install"), dataAttrs: { "data-browser-install": "1" }, children: state2 === "installing" ? t2("pro.browser.state.installing") : t2("pro.browser.install") }),
-      status.driverInstalled && (status.firefoxAvailable ?? status.chromiumAvailable) && /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { kind: "primary", disabled: state2 === "opening", onClick: () => act2("open"), dataAttrs: { "data-browser-open": "1" }, children: [
+      status.driverInstalled && status.firefoxAvailable && /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { kind: "primary", disabled: state2 === "opening", onClick: () => act2("open"), dataAttrs: { "data-browser-open": "1" }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "external", size: 13 }),
         t2("pro.browser.open")
       ] })

@@ -24,7 +24,7 @@ use tokio::{process::Command, sync::Mutex};
 
 const VERSION: &str = "0.45.0";
 const MAX_DOWNLOAD: &str = "30000000";
-const HELP: &str = "Managed browser commands: open <https://url>, wait <selector>, snapshot, click <ref>, fill <ref> <text>, press <key>, get title|url, get text <selector>, back, reload, screenshot <path>, close";
+const HELP: &str = "Office managed Firefox commands: open <https://url>, wait <selector>, snapshot, click <ref>, fill <ref> <text>, press <key>, get title|url, get text <selector>, back, reload, screenshot <path>, close";
 const START_PAGE: &str = "/browser/start";
 const START_HTML: &str = r#"<!doctype html>
 <html lang="en">
@@ -47,7 +47,7 @@ const START_HTML: &str = r#"<!doctype html>
 </html>"#;
 const USER_SESSION: &str = "operator";
 pub(crate) const CLI_ENV: &str = "MD_BROWSER_CLI";
-pub(crate) const AGENT_GUIDANCE: &str = "\n- Browser automation: run `\"$MD_BROWSER_CLI\" browse help` for the managed browser commands. Open a URL, snapshot the page for element refs, and use those refs to click or fill. Run from your project folder to keep the session scoped to that project. Keep screenshots in your project.";
+pub(crate) const AGENT_GUIDANCE: &str = "\n- Use Office-managed Firefox for web research and screenshots. Run `\"$MD_BROWSER_CLI\" browse help` for the managed browser commands. Open a URL, snapshot the page for element refs, and use those refs to click or fill. Run from your project folder to keep the session scoped to that project. Save screenshots in your project with the format on the card. Managed capture uses a 1920 × 1080 viewport. If a page remains obscured, save the available evidence and note the limitation. Use Playwright for assigned browser tests. Keep its package in scratch and use the supplied PLAYWRIGHT_BROWSERS_PATH for browser downloads.";
 const AGENT_ENV: &str = "MD_BROWSER_AGENT";
 const FLOOR_ENV: &str = "MD_BROWSER_FLOOR";
 const DATA_ENV: &str = "MD_BROWSER_DATA";
@@ -342,7 +342,7 @@ fn status_of(data_dir: &Path) -> Value {
         "notInstalled"
     };
     // Keep the old availability field for clients loaded before the upgrade.
-    json!({"state":state,"message":message,"driverInstalled":have_driver,"firefoxAvailable":have_firefox,"chromiumAvailable":have_firefox})
+    json!({"state":state,"engine":"firefox","message":message,"driverInstalled":have_driver,"firefoxAvailable":have_firefox,"chromiumAvailable":have_firefox})
 }
 
 async fn status(State(state): State<AppState>) -> Json<Value> {
@@ -445,7 +445,7 @@ async fn open(
     };
     match run(&state.data_dir, &session, &args, headed).await {
         Ok(_) => Json(
-            json!({"state":"ready","firefoxAvailable":true,"chromiumAvailable":true,"driverInstalled":true}),
+            json!({"state":"ready","engine":"firefox","firefoxAvailable":true,"chromiumAvailable":true,"driverInstalled":true}),
         ),
         Err(error) => failure(error),
     }
@@ -507,6 +507,9 @@ pub fn add_agent_environment(
     ] {
         opts.env.insert(key.to_string(), value.into_owned());
     }
+    opts.env.entry("PLAYWRIGHT_BROWSERS_PATH".into()).or_insert_with(|| {
+        runtime_dir(&state.data_dir).join("playwright").join(agent).to_string_lossy().into_owned()
+    });
     enabled(&state.config.lock().read(), agent)
 }
 
@@ -647,6 +650,33 @@ mod tests {
             session,
             agent_session(data, "writer", Path::new("/second-floor"), project)
         );
+    }
+
+    #[test]
+    fn playwright_downloads_default_outside_the_assigned_project() {
+        let (dir, home, state) = crate::routes_hive::tests::hive_test_state("browser-download-scope");
+        let project = home.join("hive/projects/example");
+        let mut opts: md_pty::manager::SpawnOptions = serde_json::from_value(json!({
+            "id": "pty-reviewer", "cwd": project, "command": "opencode",
+        })).unwrap();
+        assert!(add_agent_environment(&state, &home, "reviewer", &mut opts));
+        let path = Path::new(&opts.env["PLAYWRIGHT_BROWSERS_PATH"]);
+        assert_eq!(path, runtime_dir(&state.data_dir).join("playwright/reviewer"));
+        assert!(!path.starts_with(project));
+        opts.env.insert("PLAYWRIGHT_BROWSERS_PATH".into(), "operator-cache".into());
+        assert!(add_agent_environment(&state, &home, "reviewer", &mut opts));
+        assert_eq!(opts.env["PLAYWRIGHT_BROWSERS_PATH"], "operator-cache");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn managed_help_and_status_identify_firefox() {
+        assert!(HELP.contains("Office managed Firefox"));
+        if release_asset().is_some() {
+            let status = status_of(Path::new("/nonexistent-office-state"));
+            assert_eq!(status["engine"], "firefox");
+            assert!(status["firefoxAvailable"].is_boolean());
+        }
     }
 
     #[test]

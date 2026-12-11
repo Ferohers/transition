@@ -897,13 +897,67 @@ pub fn delete_branch_if_merged_sync(
     Ok(false)
 }
 
-/// Stages and commits any dirty changes in `cwd` (used on isolated temp worker teardown).
+const WORKER_RUNTIME_PATHS: &[&str] = &["**/.pw/**", "**/.playwright-cli/**", "**/node_modules/**"];
+
+fn worker_runtime_paths(exclude: bool) -> Vec<String> {
+    let magic = if exclude { ":(glob,exclude)" } else { ":(glob)" };
+    WORKER_RUNTIME_PATHS.iter().map(|path| format!("{magic}{path}")).collect()
+}
+
+/// Checks the staged index and commits on the worker branch for generated runtime files.
+pub fn check_worker_integration_sync(cwd: &Path, base: &str) -> Result<(), String> {
+    if !is_safe_rev(base) {
+        return Err("invalid worker base branch".into());
+    }
+    let paths = worker_runtime_paths(false);
+    let range = format!("{base}..HEAD");
+    let staged = ["diff", "--name-only", "--no-renames", "--diff-filter=ACMRTUXB", "-z", "--cached", "--"];
+    // A cache added and removed in separate commits would still enter project history.
+    let history = ["log", "--full-history", "--format=", "--name-only", "--no-renames", "--diff-filter=ACMRTUXB", "-z", &range, "--"];
+    for check in [staged.as_slice(), history.as_slice()] {
+        let mut args = check.to_vec();
+        args.extend(paths.iter().map(String::as_str));
+        let output = run_git_sync_in(cwd, &args)?;
+        if let Some(path) = output.split('\0').map(str::trim).find(|path| !path.is_empty()) {
+            return Err(format!("Keep browser and dependency caches out of the integration. Review {path:?} in the worker history or index."));
+        }
+    }
+    Ok(())
+}
+
+pub fn worker_deliverables_dirty_sync(cwd: &Path) -> Result<bool, String> {
+    let paths = worker_runtime_paths(true);
+    let mut args = vec!["status", "--porcelain", "--", "."];
+    args.extend(paths.iter().map(String::as_str));
+    run_git_sync_in(cwd, &args).map(|status| !status.trim().is_empty())
+}
+
+/// Saves worktree changes except generated browser and dependency caches.
+pub fn commit_worker_changes_sync(cwd: &Path, base: &str, message: &str) -> Result<bool, String> {
+    check_worker_integration_sync(cwd, base)?;
+    if !worker_deliverables_dirty_sync(cwd)? {
+        return Ok(false);
+    }
+    let paths = worker_runtime_paths(true);
+    let mut args = vec!["add", "-A", "--", "."];
+    args.extend(paths.iter().map(String::as_str));
+    run_git_sync_in(cwd, &args)?;
+    check_worker_integration_sync(cwd, base)?;
+    commit_index_sync(cwd, message)?;
+    Ok(true)
+}
+
+/// Stages and commits any dirty changes in `cwd`.
 pub fn commit_all_sync(cwd: &Path, message: &str) -> Result<bool, String> {
-    let status = run_git_sync_in(cwd, &["status", "--porcelain"])?;
-    if status.trim().is_empty() {
+    if !status_dirty_sync(cwd)? {
         return Ok(false);
     }
     run_git_sync_in(cwd, &["add", "-A"])?;
+    commit_index_sync(cwd, message)?;
+    Ok(true)
+}
+
+fn commit_index_sync(cwd: &Path, message: &str) -> Result<(), String> {
     run_git_sync_in(
         cwd,
         &[
@@ -920,7 +974,7 @@ pub fn commit_all_sync(cwd: &Path, message: &str) -> Result<bool, String> {
             message,
         ],
     )?;
-    Ok(true)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -983,4 +1037,34 @@ mod tests {
 
         std::fs::remove_dir_all(&root).ok();
     }
+
+    #[test]
+    fn worker_integration_excludes_runtime_files_and_rejects_staged_or_committed_caches() {
+        let root = std::env::temp_dir().join(format!("md-git-worker-{}", std::process::id()));
+        let repo = root.join("project");
+        let worktree = root.join("worker");
+        std::fs::create_dir_all(&repo).unwrap();
+        assert!(init_repo_sync(&repo, Some("Project")));
+        let base = branch_sync(&repo).unwrap();
+        add_worktree_sync(&repo, &worktree, "temp/worker", Some(&base)).unwrap();
+        for path in [".pw/browsers/browser", "assets/node_modules/pkg.js", ".playwright-cli/run"] {
+            let file = worktree.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "scratch").unwrap();
+        }
+        std::fs::write(worktree.join("evidence.md"), "verified artifact").unwrap();
+        assert!(commit_worker_changes_sync(&worktree, &base, "Worker artifact").unwrap());
+        assert_eq!(run_git_sync_in(&worktree, &["ls-tree", "-r", "--name-only", "HEAD"]).unwrap().trim(), "evidence.md");
+        assert!(!worker_deliverables_dirty_sync(&worktree).unwrap());
+        assert!(worktree.join(".pw/browsers/browser").is_file());
+        run_git_sync_in(&worktree, &["add", "--", ".pw"]).unwrap();
+        assert!(commit_worker_changes_sync(&worktree, &base, "Refuse cache").is_err());
+        commit_index_sync(&worktree, "Manually staged cache").unwrap();
+        assert!(check_worker_integration_sync(&worktree, &base).is_err());
+        run_git_sync_in(&worktree, &["rm", "--cached", "-r", "--", ".pw"]).unwrap();
+        commit_index_sync(&worktree, "Removed cache from the tip").unwrap();
+        assert!(check_worker_integration_sync(&worktree, &base).is_err());
+        std::fs::remove_dir_all(root).ok();
+    }
+
 }

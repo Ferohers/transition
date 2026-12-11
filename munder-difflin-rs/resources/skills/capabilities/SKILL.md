@@ -219,8 +219,9 @@ on one):
   `wait <selector>`, `snapshot`, `click <ref>`, `fill <ref> <text>`,
   `press <key>`, `get title|url`, `get text <selector>`, `back`, `reload`,
   `screenshot <path>`, `close`). Run it from your project folder (`cwd`) and
-  save 1920 × 1080 screenshots as `.jpg` inside your project folder. Login state
-  is saved per agent and project.
+  save screenshots inside your project folder. Managed capture uses a
+  1920 × 1080 viewport. Use the artifact format on the card. Login state is saved
+  per agent and project.
 - **Keys and secrets (0.5.6).** A key or secret saved in Integrations, Keys
   and secrets works at once, with no restart. Your CAPABILITIES line gives the exact
   command: `list` names what is saved, `run NAME -- <command>` runs the command

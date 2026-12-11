@@ -448,7 +448,8 @@ fn finish_worker_record_with_failure(
     let task_home = state.harness_home();
     let integration = match (w.worktree.as_deref(), project.as_ref(), checkout.as_deref()) {
         (Some("preserved"), Some(TempReportProject { repo, workspace }), Some(root))
-            if md_git::status_dirty_sync(root) == Ok(false) =>
+            if md_git::worker_deliverables_dirty_sync(root) == Ok(false)
+                && md_git::check_worker_integration_sync(root, &w.base_branch).is_ok() =>
         {
             md_git::head_commit_sync(root).map(|commit| {
                 serde_json::json!({

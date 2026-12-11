@@ -314,18 +314,11 @@ impl ControlRegistry {
         }
         let command = input.and_then(|args| args.get("command").or_else(|| args.get("CommandLine")))
             .and_then(serde_json::Value::as_str).unwrap_or("");
-        for segment in command.split([';', '|', '&', '\n']) {
-            let mut words = segment.split_whitespace();
-            let Some(program) = words.next() else { continue; };
-            if std::path::Path::new(program).file_name().is_some_and(|name| name == "rm")
-                && words.take_while(|word| *word != "--").any(|word| word == "--recursive" ||
-                    (word.starts_with('-') && !word.starts_with("--") && word.contains(['r','R'])))
-            {
-                return ToolDecision {
-                    deny: true,
-                    reason: Some("Recursive deletion is blocked. For project cleanup, use Project Management as described in COMMANDS.md. For individual files, inspect and remove only the intended file.".into()),
-                };
-            }
+        if has_bulk_delete(command) {
+            return ToolDecision {
+                deny: true,
+                reason: Some("Bulk deletion is blocked. Use Project Management for managed project cleanup as described in COMMANDS.md. Remove only individually identified files.".into()),
+            };
         }
         decision
     }
@@ -419,6 +412,75 @@ impl ControlRegistry {
     }
 }
 
+fn has_bulk_delete(command: &str) -> bool {
+    let mut start = 0;
+    let mut quote = None;
+    let mut escaped = false;
+    for (index, ch) in command.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if ch == '\\' && quote != Some('\'') {
+            escaped = true;
+        } else if let Some(delimiter) = quote {
+            if ch == delimiter {
+                quote = None;
+            }
+        } else if matches!(ch, '\'' | '"') {
+            quote = Some(ch);
+        } else if matches!(ch, ';' | '|' | '&' | '\n') {
+            if bulk_delete_segment(&command[start..index]) {
+                return true;
+            }
+            start = index + ch.len_utf8();
+        }
+    }
+    bulk_delete_segment(&command[start..])
+}
+
+fn bulk_delete_segment(segment: &str) -> bool {
+    let Ok(words) = shell_words::split(segment) else {
+        return false;
+    };
+    let Some((program, args)) = words.split_first() else {
+        return false;
+    };
+    let basename = |word: &str| -> String {
+        std::path::Path::new(word)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    match basename(program).as_str() {
+        "rm" => args.iter().take_while(|arg| arg.as_str() != "--").any(|arg| {
+            arg == "--recursive"
+                || (arg.starts_with('-') && !arg.starts_with("--") && arg.contains(['r', 'R']))
+        }),
+        "find" => {
+            let mut args = args.iter();
+            while let Some(arg) = args.next() {
+                match arg.as_str() {
+                    "-delete" => return true,
+                    "-exec" | "-execdir" | "-ok" | "-okdir" => {
+                        if args.next().is_some_and(|value| {
+                            matches!(basename(value).as_str(), "rm" | "unlink" | "rmdir")
+                        }) {
+                            return true;
+                        }
+                        args.by_ref().take_while(|arg| !matches!(arg.as_str(), ";" | "+")).count();
+                    }
+                    "-name" | "-iname" | "-path" | "-ipath" | "-regex" | "-iregex" => {
+                        args.next();
+                    }
+                    _ => {}
+                }
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -431,6 +493,11 @@ mod tests {
                 Some(&serde_json::json!({(key):command}))).deny;
             assert!(decide("cd build && /bin/rm -rf output"));
             assert!(decide("rm --recursive output"));
+            assert!(decide("cd project && find .pw/browsers -type f -exec rm -f {} +"));
+            assert!(decide(r"find scratch -execdir /bin/rmdir {} \;"));
+            assert!(decide("find scratch -type f -delete"));
+            assert!(!decide(r#"grep -n -i "chromium\|playwright\|rm -rf\|cleanup" hive/COMMANDS.md | head -20"#));
+            assert!(!decide("find scratch -name '-delete' -print"));
             assert!(!decide("rm -- obsolete.txt"));
             assert!(!decide("cargo build"));
         }

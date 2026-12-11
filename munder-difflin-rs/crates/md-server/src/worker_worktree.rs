@@ -40,7 +40,15 @@ pub(crate) fn finalize_worker_worktree(
             refused: false,
         };
     }
-    let dirty_res = md_git::status_dirty_sync(wt_path);
+    if let Err(reason) = md_git::check_worker_integration_sync(wt_path, base_branch) {
+        return WorktreeFinalizeOutcome::Preserved {
+            branch,
+            detail: "Integration requires a review.".into(),
+            reason,
+            refused: true,
+        };
+    }
+    let dirty_res = md_git::worker_deliverables_dirty_sync(wt_path);
     let dirty = dirty_res.as_ref().copied().unwrap_or(true);
     let ahead = md_git::commits_ahead_sync(wt_path, base_branch);
     let ahead_str = ahead
@@ -59,7 +67,7 @@ pub(crate) fn finalize_worker_worktree(
             };
         }
         if let Err(err) =
-            md_git::commit_all_sync(wt_path, &format!("Temp {worker_id} ({result})"))
+            md_git::commit_worker_changes_sync(wt_path, base_branch, &format!("Temp {worker_id} ({result})"))
         {
             return WorktreeFinalizeOutcome::Preserved {
                 branch,

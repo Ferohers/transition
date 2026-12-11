@@ -114,29 +114,59 @@ pub(crate) fn verify_worktree_artifacts(
     }).cloned().collect()
 }
 
-pub(crate) fn invalid_task_artifacts(home: Option<&FsPath>, task: &Value) -> Vec<String> {
+fn task_artifact_paths(home: Option<&FsPath>, task: &Value) -> Vec<(String, PathBuf)> {
     let declared = md_hive::dag::extract_string_list(task, &["expectedArtifacts", "artifacts"]);
     let cwd = task["cwd"].as_str();
     let integrated_repo = task["integration"]["repo"].as_str().filter(|repo| {
         task["integrationPending"] != true && FsPath::new(repo).is_absolute()
     });
-    let Some(integrated_repo) = integrated_repo else {
-        return verify_artifacts(home, cwd, &declared);
-    };
-    let workspace = task["integration"]["workspace"].as_str()
-        .filter(|path| FsPath::new(path).starts_with(integrated_repo))
-        .unwrap_or(integrated_repo);
-    // Worktree-local paths retain the same relative location in the integrated checkout.
-    declared.into_iter().filter(|raw| {
-        let path = FsPath::new(raw);
-        let resolved = if path.is_absolute() {
-            cwd.and_then(|temp| path.strip_prefix(temp).ok())
-                .map_or_else(|| path.to_path_buf(), |relative| FsPath::new(workspace).join(relative))
-        } else {
-            resolve_artifact_path(home, Some(workspace), raw)
+    let workspace = integrated_repo.map(|repo| {
+        task["integration"]["workspace"].as_str()
+            .filter(|path| FsPath::new(path).starts_with(repo))
+            .unwrap_or(repo)
+    });
+    let mut seen = std::collections::HashSet::new();
+    declared.into_iter().filter_map(|raw| {
+        let resolved = match workspace {
+            Some(workspace) => {
+                let path = FsPath::new(&raw);
+                if path.is_absolute() {
+                    cwd.and_then(|temp| path.strip_prefix(temp).ok())
+                        .map_or_else(|| path.to_path_buf(), |relative| FsPath::new(workspace).join(relative))
+                } else {
+                    resolve_artifact_path(home, Some(workspace), &raw)
+                }
+            }
+            None => resolve_artifact_path(home, cwd, &raw),
         };
-        !std::fs::metadata(resolved).is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0)
+        seen.insert(resolved.clone()).then_some((raw, resolved))
     }).collect()
+}
+
+fn artifact_is_present(path: &FsPath) -> bool {
+    std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0)
+}
+
+pub(crate) fn invalid_task_artifacts(home: Option<&FsPath>, task: &Value) -> Vec<String> {
+    task_artifact_paths(home, task).into_iter()
+        .filter_map(|(raw, path)| (!artifact_is_present(&path)).then_some(raw))
+        .collect()
+}
+
+fn missing_dependency_artifact(
+    home: Option<&FsPath>,
+    dependencies: &[String],
+    tasks: &[Value],
+    follow_up_parent: Option<&str>,
+) -> Option<String> {
+    tasks.iter().filter_map(|task| {
+        let id = task["id"].as_str()?;
+        if Some(id) == follow_up_parent || !dependencies.iter().any(|dependency| dependency == id) {
+            return None;
+        }
+        let missing = invalid_task_artifacts(home, task);
+        (!missing.is_empty()).then(|| format!("Waiting for verified files from {id}: {}", missing.join(", ")))
+    }).next()
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -562,6 +592,7 @@ fn dispatch_task(state: &AppState, req: DispatchReq, mode: DispatchMode<'_>) -> 
     }
     check_dispatch_capabilities(state, &candidate, &to)?;
     let mut deferred_reason: Option<String> = None;
+    let home = state.harness_home();
     let preflight = (!req.force || md_hive::dag::has_approval_gate(&candidate))
         .then(|| (preserved_unmerged_keys(state), dispatch_mcp_ids(state, &to, &[])));
     if let Some((unmerged, avail_mcp)) = &preflight {
@@ -573,7 +604,12 @@ fn dispatch_task(state: &AppState, req: DispatchReq, mode: DispatchMode<'_>) -> 
             avail_mcp,
             None,
         ) {
-            md_hive::dag::DispatchPreflight::Ready => {}
+            md_hive::dag::DispatchPreflight::Ready => {
+                deferred_reason = missing_dependency_artifact(home.as_deref(), &deps, &all_tasks, follow_up);
+                if deferred_reason.is_some() {
+                    candidate["status"] = json!("todo");
+                }
+            }
             md_hive::dag::DispatchPreflight::Deferred { reason } => {
                 if let Some(obj) = candidate.as_object_mut() {
                     obj.insert("status".to_string(), Value::String("todo".to_string()));
@@ -627,7 +663,7 @@ fn dispatch_task(state: &AppState, req: DispatchReq, mode: DispatchMode<'_>) -> 
         if agy_acp && tasks.iter().any(|task| task["assignee"] == to && task["status"] == "doing") {
             return Err(ApiError::conflict("acp_resident_busy", "Finish the resident's current ticket before starting an ACP pilot turn."));
         }
-        if md_hive::dag::has_approval_gate(&candidate) && deferred_reason.is_none()
+        if !deps.is_empty() && deferred_reason.is_none()
             && let Some((unmerged, avail_mcp)) = &preflight
         {
             let ready = md_hive::dag::evaluate_dispatch_preflight(
@@ -636,6 +672,9 @@ fn dispatch_task(state: &AppState, req: DispatchReq, mode: DispatchMode<'_>) -> 
             if let md_hive::dag::DispatchPreflight::Deferred { reason }
                 | md_hive::dag::DispatchPreflight::Blocked { reason } = ready
             {
+                return Err(ApiError::conflict("prerequisites_changed", reason));
+            }
+            if let Some(reason) = missing_dependency_artifact(home.as_deref(), &deps, tasks, follow_up) {
                 return Err(ApiError::conflict("prerequisites_changed", reason));
             }
         }
@@ -1175,9 +1214,31 @@ fn deliver_handoff(state: &AppState, card: &Value) -> Result<(), ApiError> {
     if let Some(parent) = card["followsUp"].as_str() {
         body.push_str(&format!("\nThis follow-up has its own task ID. Keep the completion and QA record on {parent}. Report changes and verification on {id}."));
     }
-    if !deps.is_empty() { body.push_str(&format!("\nRead completed reports on cards: {}", deps.join(", "))); }
+    let home = state.harness_home();
+    if !deps.is_empty() {
+        let ledger = state.hive.lock().tasks();
+        body.push_str(&format!("\nRead completed reports on cards: {}", deps.join(", ")));
+        if let Some(tasks) = ledger["tasks"].as_array() {
+            for dependency in tasks.iter().filter(|dependency| {
+                dependency["status"] == "done"
+                    && dependency["id"].as_str().is_some_and(|id| deps.iter().any(|dep| dep == id))
+            }) {
+                let paths: Vec<_> = task_artifact_paths(home.as_deref(), dependency).into_iter()
+                    .filter_map(|(_, path)| artifact_is_present(&path).then_some(path))
+                    .take(8)
+                    .collect();
+                for path in paths {
+                    body.push_str(&format!("\n- {} input: {}", dependency["id"].as_str().unwrap_or_default(), path.display()));
+                }
+                if let Some(summary) = dependency["summary"].as_str().filter(|text| !text.trim().is_empty()) {
+                    let note: String = summary.chars().take(350).collect();
+                    body.push_str(&format!("\n- {} report: {note}", dependency["id"].as_str().unwrap_or_default()));
+                }
+            }
+        }
+    }
     if !artifacts.is_empty() { body.push_str(&format!("\nExpected artifacts: {}", artifacts.join(", "))); }
-    if let Some(home) = state.harness_home() {
+    if let Some(home) = home {
         let files = md_hive::dag::extract_string_list(card, &["brandKitWrites"]);
         body.push_str(&brand_kit_write_guidance(&home.join("hive"), &files));
     }
@@ -1207,6 +1268,7 @@ pub(crate) fn reconcile_handoffs(state: &AppState, completed: Option<&str>) -> R
     let Some(tasks) = ledger["tasks"].as_array() else { return Ok(Vec::new()); };
     let mut dispatched = Vec::new();
     let mut integration_changed = false;
+    let home = state.harness_home();
     for task in tasks {
         if task["status"] == "done" && let (Some(receipt), Some(id), Some(author)) =
             (task["pendingReport"].as_str(), task["id"].as_str(), task["completedBy"].as_str()) {
@@ -1224,7 +1286,6 @@ pub(crate) fn reconcile_handoffs(state: &AppState, completed: Option<&str>) -> R
             ) && md_git::contains_commit_sync(FsPath::new(repo), base, commit) {
                 let mut integrated = task.clone();
                 integrated["integrationPending"] = false.into();
-                let home = state.harness_home();
                 if invalid_task_artifacts(home.as_deref(), &integrated).is_empty() {
                     integration_changed |= state.hive.lock().patch_task_if_current(id, Some(task),
                         &Map::from_iter([("integrationPending".into(), false.into())]))?;
@@ -1264,6 +1325,7 @@ pub(crate) fn reconcile_handoffs(state: &AppState, completed: Option<&str>) -> R
             }
             if md_hive::dag::evaluate_dispatch_preflight(task, Some(task), rows, &unmerged, &mcps, None)
                 != md_hive::dag::DispatchPreflight::Ready { continue; }
+            if missing_dependency_artifact(home.as_deref(), &deps, rows, task["followsUp"].as_str()).is_some() { continue; }
             if !hive.patch_task_if_current(id, Some(task), claimed.as_object().ok_or_else(|| ApiError::bad_request("invalid_card", "Invalid task card"))?)? {
                 continue;
             }
@@ -2023,6 +2085,33 @@ mod tests {
         assert_eq!(state.hive.lock().inbox("reviewer").len(), 1);
         assert!(root.join("spawn-requests/.done/claims.json").is_file());
         state.pty.kill_all();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn waiting_handoff_includes_verified_dependency_files_and_correction_once() {
+        let (dir, home, state) = crate::routes_hive::tests::hive_test_state("waiting-handoff-artifacts");
+        let project = home.join("hive/projects/research");
+        std::fs::create_dir_all(&project).unwrap();
+        state.hive.lock().add_task(json!({
+            "id": "research", "status": "done", "cwd": project, "expectedArtifacts": ["report.md"],
+            "summary": "Correction: the source gives November 2026.",
+        })).unwrap();
+        let req: DispatchReq = serde_json::from_value(json!({
+            "taskId":"design", "to":"designer", "title":"Use the verified research", "dependsOn":["research"],
+        })).unwrap();
+        assert_eq!(dispatch_sync(&state, "god", req).unwrap().0["deferred"], true);
+        assert!(reconcile_handoffs(&state, None).unwrap().is_empty());
+        assert!(state.hive.lock().inbox("designer").is_empty());
+        let report = project.join("report.md");
+        std::fs::write(&report, b"Verified input").unwrap();
+        assert_eq!(reconcile_handoffs(&state, None).unwrap(), ["design"]);
+        assert!(reconcile_handoffs(&state, None).unwrap().is_empty());
+        let inbox = state.hive.lock().inbox("designer");
+        assert_eq!(inbox.len(), 1);
+        let body = inbox[0]["body"].as_str().unwrap();
+        assert!(body.contains(report.to_str().unwrap()));
+        assert!(body.contains("Correction: the source gives November 2026."));
         std::fs::remove_dir_all(dir).ok();
     }
 

@@ -50817,7 +50817,7 @@ function TasksScreen({ places, ledgers }) {
   const sub = archivedView ? archive ? t2("pro.tasks.archivedSub", { count: archive.length }) : void 0 : tasks ? t2("pro.tasks.sub", { doing, blocked }) : void 0;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column" }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs(Bar$1, { title: t2("pro.nav.tasks"), sub, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 4, overflowX: "auto", minWidth: 0, scrollbarWidth: "none" }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-tasks-filters": true, style: { display: "flex", gap: 4, overflowX: "auto", minWidth: 0, scrollbarWidth: "none" }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(FilterChip, { on: filter === "all", onClick: () => setFilter("all"), children: t2("pro.tasks.filter.all") }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(FilterChip, { on: filter === "asks", onClick: () => setFilter("asks"), children: t2("pro.tasks.filter.asks") }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(FilterChip, { on: filter === "unassigned", onClick: () => setFilter("unassigned"), children: t2("pro.tasks.filter.unassigned") }),
@@ -50836,8 +50836,8 @@ function TasksScreen({ places, ledgers }) {
           options: DATE_WINDOWS.map((w2) => ({ value: w2, label: t2(`pro.tasks.window.${w2}`) }))
         }
       ) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(SearchBox, { value: query, onChange: setQuery, placeholder: t2("pro.tasks.search") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-tasks-search": true, style: { display: "contents" }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(SearchBox, { value: query, onChange: setQuery, placeholder: t2("pro.tasks.search") }) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-tasks-view": true, style: { flexShrink: 0 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
         Seg$1,
         {
           value: view2,
@@ -50845,8 +50845,8 @@ function TasksScreen({ places, ledgers }) {
           ariaLabel: t2("pro.tasks.view.label"),
           options: VIEWS.map((v2) => ({ value: v2, label: t2(`pro.tasks.view.${v2}`) }))
         }
-      ),
-      agents.some((a) => a.isGod) && /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { kind: "primary", onClick: newTask, children: [
+      ) }),
+      agents.some((a) => a.isGod) && /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { kind: "primary", onClick: newTask, dataAttrs: { "data-tasks-new": true }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "plus", size: 14 }),
         t2("pro.tasks.new")
       ] })
@@ -52325,7 +52325,7 @@ const EMPTY_SENT = [];
 const ACT_TONE$2 = { request: "accent", ask: "warn", query: "warn", done: "ok", agree: "ok", inform: "outline", propose: "outline", refuse: "bad" };
 const SENT_TONE = { queued: "warn", sent: "ok", delivered: "ok", failed: "bad", dropped: "muted" };
 const TASK_TONE = { todo: "outline", doing: "accent", blocked: "warn", done: "ok" };
-const BUBBLE$2 = "min(74ch, 86%)";
+const BUBBLE$2 = "var(--cth-bubble-max, min(74ch, 86%))";
 function AgentInbox({ agent }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx(AgentThread, { agent });
 }
@@ -59253,7 +59253,7 @@ function chatSendBlock(text2, files) {
   if (!files.length && n === 0) return "empty";
   return null;
 }
-const BUBBLE$1 = "min(74ch, 86%)";
+const BUBBLE$1 = "var(--cth-bubble-max, min(74ch, 86%))";
 const INPUT_MIN_H$1 = 62;
 const INPUT_MAX_H$1 = 168;
 const drafts = /* @__PURE__ */ new Map();
@@ -59756,7 +59756,7 @@ const ACT_TONE = {
   propose: "outline",
   note: "outline"
 };
-const BUBBLE = "min(74ch, 86%)";
+const BUBBLE = "var(--cth-bubble-max, min(74ch, 86%))";
 const FOLDS_KEY = "cth.proInboxFolds";
 const ADDS_SEEN_KEY = `cth.proInboxAddsSeen:${OFFICE_WINDOW.office ?? "laptop"}`;
 function readAddsSeen() {
@@ -75233,7 +75233,11 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat, 
       ),
       codeTheme && codeEnd?.themeId === codeTheme && codeEnd.reason !== "notAllowed" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "notice", "data-home-code-ended": codeEnd.reason, children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: t2(`pro.codeTheme.ended.${codeEnd.reason}`) }) }),
       !noDraw && !codeRuns && jsxRuntimeExports.jsxs("div", { className: "floor-viewport", ref: floorScroll,
-        "data-zoomed": zoomed || void 0, children: [
+        "data-zoomed": zoomed || void 0,
+        onDoubleClick: (e) => {
+          if (compact && boxKind === "floor" && spots && !listOnly && !e.target.closest(".fa")) setEnlarged((value) => !value);
+        },
+        children: [
         jsxRuntimeExports.jsxs("div", { className: "floorbox", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: "100%", height: "100%", visibility: spots ? "visible" : "hidden" }, "data-home-floor": spots ? "drawn" : "loading", children: jsxRuntimeExports.jsx(ScreenLoadBoundary, { onFailure: onCannotDraw, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: null, children: /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeFloor$1, { onPage: true, onCannotDraw, onFallback, onSpots }) }) }) }),
           spots && /* @__PURE__ */ jsxRuntimeExports.jsx(HomeFloorTags, { agents, read: spots, toId, flyRef })
@@ -78425,7 +78429,18 @@ function ProShell({
             }
           },
           children: showMenu && jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-            jsxRuntimeExports.jsx("h2", { children: t2("pro.chrome.windowMenu") }),
+            jsxRuntimeExports.jsxs("div", { className: "office-menu-header", children: [
+              jsxRuntimeExports.jsx("h2", { children: t2("pro.chrome.windowMenu") }),
+              jsxRuntimeExports.jsx(IconBtn, {
+                name: "close",
+                title: t2("common.close"),
+                onClick: () => {
+                  setMenuOpen(false);
+                  menuRef.current?.focus();
+                },
+                dataAttrs: { "data-office-menu-close": true }
+              })
+            ] }),
             sidebar
           ] })
         }),

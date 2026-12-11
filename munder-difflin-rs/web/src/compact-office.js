@@ -135,12 +135,17 @@ export function useOfficeKeyboardHeight(compactLayout) {
   React.useLayoutEffect(() => {
     const viewport = window.visualViewport;
     if (!compactLayout || !viewport) return;
-    const style = document.documentElement.style;
+    const root = document.documentElement;
+    const style = root.style;
     const resize = () => {
-      if (viewport.scale === 1 && viewport.height < document.documentElement.clientHeight - 1) {
+      const delta = root.clientHeight - viewport.height;
+      if (viewport.scale === 1 && delta > 1) {
         style.setProperty('--office-keyboard-height', viewport.height + 'px');
+        if (delta > 80) root.dataset.keyboardOpen = 'true';
+        else delete root.dataset.keyboardOpen;
       } else {
         style.removeProperty('--office-keyboard-height');
+        delete root.dataset.keyboardOpen;
       }
     };
     resize();
@@ -148,6 +153,7 @@ export function useOfficeKeyboardHeight(compactLayout) {
     return () => {
       viewport.removeEventListener('resize', resize);
       style.removeProperty('--office-keyboard-height');
+      delete root.dataset.keyboardOpen;
     };
   }, [compactLayout]);
 }

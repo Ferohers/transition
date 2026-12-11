@@ -45,6 +45,12 @@ export async function checkCompactOffice(page) {
       await toggle.click();
       assert.equal(await home.getAttribute('aria-current'), null);
       await page.locator('.office-menu:focus').waitFor();
+      await page.locator('[data-office-menu-close]').click();
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+      assert.ok(await toggle.evaluate(el => document.activeElement === el));
+
+      await toggle.click();
+      await page.locator('.office-menu:focus').waitFor();
       await page.keyboard.press('Escape');
       assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
       assert.ok(await toggle.evaluate(el => document.activeElement === el));

@@ -93,4 +93,12 @@ test('Compact responsive styles match warm-paper rail, proportional chat, and fu
   assert.doesNotMatch(responsiveCss, /minmax\(250px,\s*40%\)/);
   assert.doesNotMatch(responsiveCss, /\.topill[^}]*min-height:\s*44px/);
   assert.match(responsiveCss, /\[data-compact-office\]\s+\.cth-home\s+\.chat-dock\s*\{[^}]*--chat-write-height:/s);
+  assert.match(responsiveCss, /--cth-bubble-max:\s*min\(65ch,\s*100%\)/);
+  assert.match(responsiveCss, /\[data-task-board\][^}]*scroll-snap-type:\s*x proximity/s);
+  assert.match(responsiveCss, /data-keyboard-open="true"/);
+  assert.match(responsiveCss, /overscroll-behavior:\s*none/);
+  assert.match(compactOfficeJs, /dataset\.keyboardOpen/);
+  assert.match(bundle, /data-office-menu-close/);
+  assert.match(bundle, /data-tasks-new/);
+  assert.match(responsiveCss, /\[data-tasks-new\]\s*\{\s*order:\s*0;\s*\}/);
 });

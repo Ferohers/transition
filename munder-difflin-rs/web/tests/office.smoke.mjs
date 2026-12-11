@@ -1142,7 +1142,7 @@ async function checkNotifications(page) {
     }, event);
   };
   await signal({ admittedId: 'smoke-server-queue-id' });
-  await page.locator('[data-home-receipt="sent"]').waitFor();
+  await page.locator('[data-home-receipt="admitted"]').getByText('Queued in OpenCode', { exact: true }).waitFor();
   await signal({ deliveredId: 'smoke-server-queue-id' });
   const received = page.locator('[data-home-receipt="has"]');
   await received.getByText('Received by Smoke Orchestrator').waitFor({ timeout: 5000 });

@@ -36,14 +36,34 @@ impl PersistStore {
         Ok(())
     }
 
-    /// A message ID is the stable receipt within its recipient's inbox.
-    pub fn claim_manual_inbox(&self, agent: &str, message: &str) -> Result<bool, DbError> {
-        Ok(self.conn.execute(
+    /// Claims the inbox receipt and returns the IDs of any redundant queued wakes.
+    /// None means the message already belongs to the provider or was acknowledged.
+    pub fn claim_manual_inbox(&self, agent: &str, message: &str) -> Result<Option<Vec<String>>, DbError> {
+        let transaction = self.conn.unchecked_transaction()?;
+        let claimed = transaction.execute(
             "INSERT INTO inbox_delivery(agent_id, message_id, state) VALUES (?1, ?2, 'manual')
              ON CONFLICT(agent_id, message_id) DO UPDATE SET state = 'manual'
              WHERE state = 'manual'",
             params![agent, message],
-        )? > 0)
+        )?;
+        if claimed == 0 {
+            return Ok(None);
+        }
+        let cancelled = {
+            let key = format!("inbox:{agent}:{message}");
+            let mut stmt = transaction.prepare(
+                "DELETE FROM outbound_queue
+                 WHERE agent_id = ?1 AND dedupe_key = ?2
+                   AND kind = 'inbox_wake' AND precondition = 'inbox-nonempty'
+                   AND state = 'queued'
+                   AND NOT EXISTS (SELECT 1 FROM inbox_delivery WHERE queue_id = outbound_queue.id)
+                 RETURNING id",
+            )?;
+            stmt.query_map(params![agent, key], |row| row.get(0))?
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        transaction.commit()?;
+        Ok(Some(cancelled))
     }
 
     pub fn inbox_claimed_manually(&self, agent: &str, message: &str) -> Result<bool, DbError> {
@@ -222,7 +242,7 @@ mod tests {
             .execute_batch("DROP TABLE inbox_delivery; PRAGMA user_version = 4;")
             .unwrap();
         PersistStore::migrate_inbox_delivery(&db.conn).unwrap();
-        assert!(!db.claim_manual_inbox("designer", "proof-1").unwrap());
+        assert!(db.claim_manual_inbox("designer", "proof-1").unwrap().is_none());
         assert!(!db.cancel_outbound(&row.id).unwrap());
         assert_eq!(
             db.consume_provider_inbox("designer", &row.id, "ses_original")

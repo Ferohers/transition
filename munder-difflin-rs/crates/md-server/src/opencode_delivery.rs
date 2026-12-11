@@ -503,6 +503,82 @@ mod tests {
     use axum::{Json, Router, http::{HeaderMap, StatusCode}, routing::{get, post}};
     use serde_json::{Value, json};
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn resident_interrupt_waits_for_provider_idle_and_never_replays_the_rpc() {
+        use crate::resident_reassignment::{Action, request, snapshot, tick};
+        use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+
+        let (scratch, home, state) = crate::routes_hive::tests::hive_test_state("resident-interrupt");
+        let old = home.join("hive/projects/agents/editor");
+        let target = home.join("hive/projects/radikal");
+        for folder in [&old, &target] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let roster: md_hive::roster::RosterSnapshot = serde_json::from_value(json!({
+            "agents": [{"id":"editor", "cwd":old, "provider":"opencode"}],
+            "archived": [], "restorable": [],
+        })).unwrap();
+        assert!(state.roster.lock().write(Some(&home), &roster).ok);
+        state.hive.lock().sync_roster(&roster.agents, &[]).unwrap();
+        let pty_id = "pty-editor";
+        assert!(state.pty.spawn(SpawnOptions {
+            id: pty_id.into(), cwd: old.to_string_lossy().into_owned(), command: "/bin/cat".into(),
+            args: vec![], env: Default::default(), cols: None, rows: None,
+            shell_script: None, provider: None, resume: None, hive: None,
+        }).ok);
+        let db_path = scratch.join("provider.db");
+        let db = rusqlite::Connection::open(&db_path).unwrap();
+        db.execute_batch(
+            "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, time_busy INTEGER, time_idle INTEGER, idle_outcome TEXT);
+             INSERT INTO session_v2 VALUES ('ses_editor', 20, 10, 'succeeded');",
+        ).unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let expected = calls.clone();
+        let provider = Router::new().route("/api/session/ses_editor/interrupt", post(move |uri: axum::http::Uri| {
+            let expected = expected.clone();
+            async move {
+                assert_eq!(uri.query(), Some("resume=false"));
+                expected.fetch_add(1, Ordering::Relaxed);
+                Json(json!({"interrupted":true}))
+            }
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let mock = tokio::spawn(async move { axum::serve(listener, provider).await.unwrap(); });
+        let generation = state.pty.active_generation(pty_id).unwrap();
+        state.delivery.native.services.lock().insert(pty_id.into(), Service {
+            process: Command::new("/bin/sleep").arg("30").spawn().unwrap(),
+            generation,
+            inbox: SessionInbox::new(&endpoint, "fixture".into(), "ses_editor".into(), None).unwrap(),
+            db_path: Some(db_path),
+            attached_at: 0,
+            context_limits: HashMap::new(),
+            configured_model: None,
+        });
+
+        request(&state, "editor", Action::Schedule, target.to_str(), None).unwrap();
+        request(&state, "editor", Action::Interrupt, None, None).unwrap();
+        tick(&state).await;
+        assert_eq!(snapshot(&state).unwrap()[0]["phase"], "interruptRequested");
+        request(&state, "editor", Action::Interrupt, None, None).unwrap();
+        tick(&state).await;
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        assert_eq!(snapshot(&state).unwrap()[0]["phase"], "interruptRequested");
+        assert_eq!(state.pty.active_generation(pty_id), Some(generation));
+        assert_eq!(state.hive.lock().registry()["agents"]["editor"]["cwd"], json!(old));
+
+        db.execute("UPDATE session_v2 SET time_idle=21, idle_outcome='interrupted'", []).unwrap();
+        tick(&state).await;
+        assert_eq!(snapshot(&state).unwrap()[0]["phase"], "waiting");
+        assert!(snapshot(&state).unwrap()[0]["detail"].as_str().unwrap().contains("Provider confirmed"));
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        state.pty.kill_all();
+        state.delivery.native.remove(pty_id);
+        mock.abort();
+        std::fs::remove_dir_all(scratch).ok();
+    }
+
     #[tokio::test]
     async fn wrapup_does_not_resume_an_interrupted_opencode_temp() {
         use crate::hive_poller_maintenance::{TEMP_WRAPUP_SOURCE, run_temp_wrapup_nudge_tick};

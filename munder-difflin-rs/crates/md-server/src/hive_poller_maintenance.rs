@@ -233,6 +233,9 @@ pub fn run_compact_and_clear_requests(state: &AppState) {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| fname.trim_end_matches(".json"));
+            if crate::resident_reassignment::holds_delivery(state, agent_id) {
+                continue;
+            }
             let agent_info = agents_map.and_then(|m| m.get(agent_id));
             let known = agent_info.is_some_and(|a| {
                 !a.get("archived").and_then(|x| x.as_bool()).unwrap_or(false)
@@ -322,6 +325,9 @@ pub fn run_compact_and_clear_requests(state: &AppState) {
 
     let waiting = state.asked_compact.lock().waiting();
     for agent_id in waiting {
+        if crate::resident_reassignment::holds_delivery(state, &agent_id) {
+            continue;
+        }
         let agent_entry = agents_map.and_then(|m| m.get(&agent_id));
         if !can_background_compact_now(state, &agent_id, agent_entry, compact_force, now) {
             continue;

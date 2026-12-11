@@ -204,7 +204,17 @@ async fn post_assign_project(
     if !is_routable_agent(&req.agent_id) {
         return Err(ApiError::bad_request("invalid_assignee", "Choose a resident agent ID."));
     }
+    let guard = if req.action.is_some() {
+        Some(tokio::time::timeout(
+            std::time::Duration::from_secs(3), state.maintenance.clone().write_owned(),
+        ).await.map_err(|_| ApiError::conflict(
+            "office_busy", "Office is applying another change. Retry the reassignment request.",
+        ))?)
+    } else {
+        None
+    };
     tokio::task::spawn_blocking(move || {
+        let _guard = guard;
         if let Some(action) = req.action {
             crate::resident_reassignment::request(&state, &req.agent_id, action, req.cwd.as_deref(), req.handoff).map(Json)
         } else {
@@ -838,6 +848,7 @@ async fn post_inbox_drain(
             acknowledged.push(receipt);
         }
         let mut messages = Vec::new();
+        let mut cancelled_wakes = Vec::new();
         if req.receipts.is_empty() {
             let ledger = hive.tasks();
             let tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
@@ -850,7 +861,8 @@ async fn post_inbox_drain(
                     continue;
                 }
                 if req.claim || req.ack {
-                    if db.claim_manual_inbox(&target, id).map_err(db_error)? {
+                    if let Some(cancelled) = db.claim_manual_inbox(&target, id).map_err(db_error)? {
+                        cancelled_wakes.extend(cancelled);
                         message["receipt"] = json!(id);
                         messages.push(message);
                     }
@@ -861,6 +873,11 @@ async fn post_inbox_drain(
                     }));
                 }
             }
+        }
+        drop(db);
+        drop(hive);
+        for id in cancelled_wakes {
+            state.emit("queue:changed", json!({"agentId": target, "cancelledId": id}));
         }
         Ok(Json(json!({
             "ok": true,
@@ -1007,6 +1024,9 @@ pub(crate) fn reconcile_handoffs(state: &AppState, completed: Option<&str>) -> R
         let needs_check = completed.map_or(task["awaitingDependencies"] == true, |id| deps.iter().any(|dep| dep == id));
         if task["status"] != "todo" || deps.is_empty() || !needs_check { continue; }
         let (Some(id), Some(to)) = (task["id"].as_str(), task["assignee"].as_str().filter(|a| is_routable_agent(a))) else { continue; };
+        if crate::resident_reassignment::holds_delivery(state, to) {
+            continue;
+        }
         let mcps = dispatch_mcp_ids(state, to, &[]);
         let unmerged = preserved_unmerged_keys(state);
         let mut claimed = task.clone();

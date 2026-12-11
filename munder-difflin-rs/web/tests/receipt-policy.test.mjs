@@ -3,7 +3,8 @@ import test from "node:test";
 import { deliveryReceiptState, receiptDismissDelay } from "../src/receipt-policy.js";
 
 test("only confirmed delivery starts the local dismissal timer", () => {
-  assert.equal(deliveryReceiptState("queued", "admitted", false), "sent");
+  assert.equal(deliveryReceiptState("queued", "admitted", false), "admitted");
+  assert.equal(receiptDismissDelay("admitted"), null);
   assert.equal(receiptDismissDelay("sent"), null);
   assert.equal(deliveryReceiptState("queued", "delivered", false), "has");
   assert.equal(receiptDismissDelay("has"), 5000);

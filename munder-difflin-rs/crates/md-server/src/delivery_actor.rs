@@ -382,9 +382,6 @@ fn provider_concurrency_full(state: &AppState, agent_id: &str, kind: QueueItemKi
 }
 
 fn blocks_item_delivery(state: &AppState, agent_id: &str, kind: QueueItemKind) -> bool {
-    if crate::resident_reassignment::holds_delivery(state, agent_id) {
-        return true;
-    }
     let ctl = state.control.lock().snapshot(agent_id);
     if ctl.halted {
         return true;
@@ -517,6 +514,12 @@ async fn run_agent_actor(
             continue;
         };
 
+        if crate::resident_reassignment::holds_delivery(&state, &agent_id) {
+            drop(_maintenance);
+            sleep_or_wake(&wake, Duration::from_millis(1_500)).await;
+            continue;
+        }
+
         if agent_is_archived_or_ended(&state, &agent_id) {
             fail_all_active_items(&state, &agent_id, "archived-recipient");
             continue;
@@ -553,8 +556,10 @@ async fn run_agent_actor(
                 let pending = crate::hive_poller_wake::pending_inbox_wake(&state, &agent_id, &inbox);
                 pending.is_empty() || pending.len() != inbox.len()
             } else if let Some(id) = candidate.dedupe_key.as_deref().and_then(|key| key.strip_prefix(&prefix)) {
+                let db = state.db.lock();
                 !inbox.iter().any(|msg| msg["id"].as_str() == Some(id))
-                    || state.db.lock().inbox_has_delivery(&agent_id, id, Some(&candidate.id)).unwrap_or(false)
+                    || db.inbox_claimed_manually(&agent_id, id).unwrap_or(false)
+                    || db.inbox_has_delivery(&agent_id, id, Some(&candidate.id)).unwrap_or(false)
             } else {
                 inbox.is_empty()
             };
@@ -1103,8 +1108,14 @@ mod tests {
 
         let manual = enqueue("manual-first");
         assert!(drain("{}").await["messages"][0].get("body").is_none());
+        let mut events = state.events_tx.subscribe();
         let claim = drain(r#"{"claim":true}"#).await;
         assert_eq!(claim["messages"][0]["body"], "Make the export");
+        assert!(state.db.lock().list_outbound(Some("designer"), false).unwrap().is_empty(),
+            "the manual claim must clear the redundant wake immediately");
+        let event = events.try_recv().unwrap();
+        assert_eq!(event.channel, "queue:changed");
+        assert_eq!(event.payload["cancelledId"], manual.id);
         assert_eq!(drain(r#"{"claim":true}"#).await, claim);
         assert!(claim_delivery(&state, "designer", 1000, &manual.id).is_none());
         let ack = r#"{"receipts":["manual-first"]}"#;

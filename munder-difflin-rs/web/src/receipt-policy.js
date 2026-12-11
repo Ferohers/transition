@@ -6,6 +6,7 @@ export function deliveryReceiptState(initial, settled, stuck) {
   if (initial === "cloud") return initial;
   if (settled === "delivered") return "has";
   if (settled === "failed" || settled === "dropped" || stuck) return "failed";
-  if (settled === "sent" || settled === "admitted") return "sent";
+  if (settled === "admitted") return "admitted";
+  if (settled === "sent") return "sent";
   return initial;
 }

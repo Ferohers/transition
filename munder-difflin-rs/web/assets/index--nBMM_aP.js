@@ -72497,7 +72497,7 @@ function HomeAlreadyPaid() {
   ] }) });
 }
 const ATTACH_TITLE = { any: "pro.agents.attachAny", files: "pro.agents.attach", folders: "pro.agents.attachFolder" };
-const RECEIPT_TONE = { queued: "accent", sent: "outline", failed: "bad", has: "outline", working: "think", done: "ok", replied: "ok", steered: "outline", cloud: "outline" };
+const RECEIPT_TONE = { queued: "accent", sent: "outline", admitted: "outline", failed: "bad", has: "outline", working: "think", done: "ok", replied: "ok", steered: "outline", cloud: "outline" };
 const withFiles = (text2, files) => files.length ? (text2.trim() ? `${text2}
 
 Attached files:
@@ -72897,7 +72897,7 @@ function ReceiptLine({ receipt: r6, agents, name: name2, asleep, onChange, onRep
   const settle = useStore((s) => s.settleHumanSend);
   const agentId = agent?.id;
   reactExports.useEffect(() => {
-    if (!agentId || !queueId?.startsWith("oq-") || (state !== "queued" && state !== "sent")) return;
+    if (!agentId || !queueId?.startsWith("oq-") || (state !== "queued" && state !== "sent" && state !== "admitted")) return;
     let stopped = false;
     let timer;
     const check = async () => {
@@ -72971,7 +72971,9 @@ function ReceiptLine({ receipt: r6, agents, name: name2, asleep, onChange, onRep
           color: "color-mix(in srgb, var(--cth-status-success) 45%, var(--cth-ink-900))",
           border: "1px solid color-mix(in srgb, var(--cth-status-success) 38%, transparent)"
         } : void 0,
-        children: t2(`pro.home.rcpt.${state}`, { name: who })
+        children: state === "admitted"
+          ? t2("pro.room.sendStatus.admitted", { defaultValue: "Queued in OpenCode" })
+          : t2(`pro.home.rcpt.${state}`, { name: who })
       }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "txt", dir: "auto", children: previewLine(r6.text) }),
       state === "queued" && (asleep || asking2 || behind || draft) && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "why", dir: "auto", children: t2(asleep ? "pro.home.rcpt.asleep" : asking2 ? "pro.home.rcpt.question" : behind ? "pro.home.rcpt.behind" : "pro.home.rcpt.draft", { name: who }) }),

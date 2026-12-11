@@ -127,11 +127,13 @@ pub fn build_flow_health_snapshot_for(
     }
 
     let ptys = state.pty.list();
+    let is_active = |id: &str| reg["agents"][id]["archived"] != true;
     let (sup_agents, traces, policy_actions, god_degraded, stalled_mcp) = {
         let sup = state.supervisor.lock();
         let mcp_stalls: Vec<(String, String, u64)> = sup
             .active_mcp_stalls(now, DEFAULT_MCP_WARN_MS)
             .into_iter()
+            .filter(|(st, _)| is_active(&st.agent_id))
             .filter_map(|(st, elapsed)| {
                 st.active_tool
                     .as_ref()
@@ -139,7 +141,7 @@ pub fn build_flow_health_snapshot_for(
             })
             .collect();
         (
-            sup.agent_states(),
+            sup.agent_states().into_iter().filter(|agent| is_active(&agent.agent_id)).collect::<Vec<_>>(),
             sup.traces(),
             sup.policy_actions(),
             sup.god_degraded_reason().map(ToString::to_string),
@@ -1338,6 +1340,28 @@ mod tests {
         let tasks = state.hive.lock().tasks();
         assert_eq!(tasks["tasks"][0]["status"], "todo");
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn archived_agents_are_absent_from_live_diagnostics() {
+        let tmp = temp_home("archive-hidden");
+        let state = diag_test_state(&tmp);
+        state.hive.lock().sync_roster(
+            &[json!({"id":"designer","name":"Designer"})],
+            &[json!({"id":"fixture","name":"Test resident"})],
+        ).unwrap();
+        let now = now_ms();
+        {
+            let mut supervisor = state.supervisor.lock();
+            supervisor.note_spawn("designer", Some("opencode"), now);
+            supervisor.note_spawn("fixture", Some("opencode"), now);
+        }
+
+        let report = build_flow_health_snapshot(&state);
+        let agents: Vec<_> = report.agents.iter().map(|agent| agent.agent_id.as_str()).collect();
+        assert_eq!(agents, ["designer"]);
+        assert!(state.supervisor.lock().agent_state("fixture").is_some());
+        std::fs::remove_dir_all(tmp).ok();
     }
 
     #[test]

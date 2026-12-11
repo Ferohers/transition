@@ -77,6 +77,11 @@ impl ModelRef {
 }
 
 #[derive(Deserialize)]
+struct InterruptReceipt {
+    interrupted: bool,
+}
+
+#[derive(Deserialize)]
 struct Admission {
     #[serde(rename = "sessionID")]
     session_id: String,
@@ -213,12 +218,16 @@ impl SessionInbox {
     }
 
     /// Interrupts the current execution without asking the provider to resume queued work.
-    pub async fn interrupt(&self) -> Result<(), InboxError> {
-        self.request(Method::POST, &format!("api/session/{}/interrupt", self.session_id))?
+    pub async fn interrupt(&self) -> Result<bool, InboxError> {
+        let receipt: InterruptReceipt = self
+            .request(Method::POST, &format!("api/session/{}/interrupt", self.session_id))?
             .query(&[("resume", false)])
-            .send().await?
-            .error_for_status()?;
-        Ok(())
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        Ok(receipt.interrupted)
     }
 
     /// Admits a message to the inbox under a stable Duman queue identity.

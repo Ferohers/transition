@@ -59,7 +59,8 @@ RUN --mount=type=cache,target=/root/.npm set -eu; \
     thinking_pkg=@modelcontextprotocol/server-sequential-thinking@1.0.0; \
     context_pkg=@upstash/context7-mcp@4.4.1; \
     node_dir=/opt/munder-difflin/mcp-node; \
-    uv tool install "$time_pkg" --python 3.12 --with "$fetch_pkg" --with-executables-from mcp-server-fetch; \
+    uv tool install "mcp-server-time==${time_pkg##*@}" --python 3.12 \
+      --with "mcp-server-fetch==${fetch_pkg##*@}" --with-executables-from mcp-server-fetch; \
     npm install --prefix "$node_dir" --no-audit --no-fund "$thinking_pkg" "$context_pkg"; \
     install -d "$MD_BUNDLED_MCP_DIR/@modelcontextprotocol" "$MD_BUNDLED_MCP_DIR/@upstash"; \
     ln -s /usr/local/bin/mcp-server-time "$MD_BUNDLED_MCP_DIR/$time_pkg"; \

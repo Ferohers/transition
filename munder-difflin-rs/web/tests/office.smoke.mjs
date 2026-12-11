@@ -1355,7 +1355,7 @@ async function checkTerminalStreams(page) {
     try {
       await Promise.all(Object.entries(streams).map(async ([id, count]) => {
         const result = await api(page, 'POST', 'pty/spawn', {
-          id, cwd: workspace, provider: 'opencode', command: process.execPath, args: ['-e', program, String(count)],
+          id, cwd: workspace, provider: 'opencode', command: 'node', args: ['-e', program, String(count)],
         });
         assert.equal(result.ok, true, result.error);
       }));

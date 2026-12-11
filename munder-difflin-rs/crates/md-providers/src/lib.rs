@@ -4,6 +4,7 @@
 pub mod adapter;
 #[cfg(unix)]
 pub mod antigravity_account;
+pub mod antigravity_acp;
 pub mod antigravity_effort;
 pub mod antigravity_skills;
 pub mod isolation;

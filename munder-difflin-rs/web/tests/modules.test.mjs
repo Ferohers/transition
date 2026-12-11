@@ -665,6 +665,15 @@ test('advance-flow layout, hit-testing, hop stage mapping, and PRO_SCREENS integ
   assert.equal(hitTestAdvanceNode(layout, first.x, first.y), first.id);
   assert.equal(hitTestAdvanceNode(layout, -500, -500), null);
 
+  const compactLayout = buildAdvanceGraphLayout(
+    nodes.map((n) => ({ ...n, reason: 'Office mounted at /Users/example/HarnessAgents' })),
+    480,
+    320,
+    { zoom: 1, panX: 0, panY: 0 },
+  );
+  assert.ok(compactLayout.every((p) => Number.isFinite(p.colWidth) && p.colWidth >= 90));
+  assert.ok(compactLayout.every((p) => p.y + p.r + 32 < 292), 'bottom labels clear footer bar');
+
   const filtered = filterAdvanceItems(
     [{ id: 'opencode', name: 'OpenCode' }, { id: 'codex', name: 'Codex' }],
     'open',

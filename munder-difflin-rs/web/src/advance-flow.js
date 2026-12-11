@@ -111,15 +111,22 @@ export function buildAdvanceGraphLayout(nodes, width, height, view = { zoom: 1, 
   const panY = Number.isFinite(view?.panY) ? view.panY : 0;
   const cols = 4;
   const rows = 2;
-  const spanX = Math.min(Math.max(width - 210, 320), 660) * zoom;
-  const spanY = Math.min(Math.max(height - 190, 170), 260) * zoom;
-  const cx = width / 2 + panX;
-  const cy = height / 2 - 12 * zoom + panY;
+  const padL = width < 520 ? 52 : width < 720 ? 72 : 96;
+  const padR = width < 520 ? 72 : width < 720 ? 84 : 96;
+  const spanX = Math.min(Math.max(width - padL - padR, 260), 660) * zoom;
+  const topPad = height < 360 ? 24 : 38;
+  const bottomPad = height < 360 ? 68 : 60;
+  const usableH = Math.max(96, height - topPad - bottomPad);
+  const spanY = Math.min(usableH * (height < 360 ? 0.6 : 0.68), 250) * zoom;
+  const baseCx = width < 640 ? padL + Math.max(width - padL - padR, 260) / 2 : width / 2;
+  const cx = baseCx + panX;
+  const cy = topPad + usableH * 0.4 + panY;
   const x0 = cx - spanX / 2;
   const y0 = cy - spanY / 2;
   const stepX = cols > 1 ? spanX / (cols - 1) : 0;
   const stepY = rows > 1 ? spanY / (rows - 1) : 0;
-  const radius = Math.max(24, Math.min(34, 29 * Math.sqrt(zoom)));
+  const baseR = width < 560 || height < 380 ? 24 : 29;
+  const radius = Math.max(20, Math.min(34, baseR * Math.sqrt(zoom)));
 
   const positioned = [];
   ADVANCE_PIPELINE_GRID.forEach((slot, idx) => {
@@ -136,6 +143,7 @@ export function buildAdvanceGraphLayout(nodes, width, height, view = { zoom: 1, 
       x: px,
       y: py,
       r: radius,
+      colWidth: stepX,
     });
   });
 
@@ -274,6 +282,20 @@ function paintNodeIcon(ctx, id, x, y, ink) {
   ctx.restore();
 }
 
+function fitCanvasText(ctx, text, maxWidth) {
+  const s = String(text || '');
+  if (!s || maxWidth <= 0 || typeof ctx.measureText !== 'function') return s;
+  if (ctx.measureText(s).width <= maxWidth) return s;
+  let lo = 0;
+  let hi = s.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (ctx.measureText(`${s.slice(0, mid)}…`).width <= maxWidth) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo > 0 ? `${s.slice(0, lo).trimEnd()}…` : '…';
+}
+
 export function drawAdvanceGraph(ctx, width, height, positioned, { selectedNodeId, hoverNodeId, traceNodeIds, query }) {
   const tk = resolveCssTokens();
   const byId = new Map(positioned.map((p) => [p.id, p]));
@@ -344,18 +366,18 @@ export function drawAdvanceGraph(ctx, width, height, positioned, { selectedNodeI
     ctx.arc(dx, dy, 4.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Clean label + reason sub-caption below node
+    // Clean label + reason sub-caption bounded to column slot width
+    const maxLabelWidth = Math.max(76, (item.colWidth || Math.max(width - 140, 260) / 3) - 10);
     ctx.fillStyle = tk.ink900;
     ctx.font = `600 12px ${tk.font}`;
     ctx.textAlign = 'center';
-    ctx.fillText(item.short, x, y + r + 16);
+    ctx.fillText(fitCanvasText(ctx, item.short, maxLabelWidth), x, y + r + 16);
 
     const summary = String(node.reason || node.level || '').trim();
     if (summary) {
       ctx.fillStyle = node.level === 'green' ? tk.ink500 : tk.ink700;
-      ctx.font = `11px ${tk.font}`;
-      const clipped = summary.length > 24 ? `${summary.slice(0, 23)}…` : summary;
-      ctx.fillText(clipped, x, y + r + 31);
+      ctx.font = `11.5px ${tk.font}`;
+      ctx.fillText(fitCanvasText(ctx, summary, maxLabelWidth), x, y + r + 32);
     }
   }
   ctx.globalAlpha = 1;

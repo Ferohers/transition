@@ -273,6 +273,12 @@ async fn hive_add_task(
     Json(task): Json<Value>,
 ) -> Result<Json<Value>, crate::error::ApiError> {
     state.sync_hive_home();
+    if ["projectFiles", "projectFileAccess"].iter().any(|field| task.get(*field).is_some()) {
+        return Err(crate::error::ApiError::bad_request("acp_grant_required", "Approve project files through direct dispatch."));
+    }
+    if crate::task_stop::TASK_STOP_FIELDS.iter().any(|field| task.get(*field).is_some()) {
+        return Err(crate::error::ApiError::bad_request("invalid_task_control", "Use task controls to stop or resume a task."));
+    }
     let all_tasks = state
         .hive
         .lock()
@@ -294,6 +300,10 @@ async fn hive_add_task(
     let force = task.get("force").and_then(Value::as_bool).unwrap_or(false);
     if task["status"] == "done" {
         ensure_task_artifacts(&state, &task)?;
+    }
+    if task["status"] == "doing" {
+        let assignee = task["assignee"].as_str().unwrap_or("");
+        crate::routes_hive_orchestration::check_dispatch_capabilities(&state, &task, assignee)?;
     }
     if (!force || md_hive::dag::has_approval_gate(&task)) && task["status"] == "doing" {
         let unmerged = preserved_unmerged_keys(&state);
@@ -537,6 +547,9 @@ pub(crate) fn notify_human_qa_resolved(
     let can_wake = {
         let ledger = state.hive.lock().tasks();
         let tasks = ledger.get("tasks").and_then(Value::as_array);
+        if tasks.is_some_and(|tasks| tasks.iter().any(|task| task["id"] == id && md_hive::dag::task_is_stopped(task))) {
+            return false;
+        }
         let mut eligible = Vec::new();
         let mut sup = state.supervisor.lock();
         let ts = now_ms();
@@ -602,6 +615,9 @@ fn hive_patch_task_sync(
     patch: &mut Map<String, Value>,
 ) -> Result<Json<Value>, crate::error::ApiError> {
     state.sync_hive_home();
+    if ["projectFiles", "projectFileAccess"].iter().any(|field| patch.contains_key(*field)) {
+        return Err(crate::error::ApiError::bad_request("acp_grant_required", "Approve project files through direct dispatch."));
+    }
     let force = patch
         .remove("force")
         .and_then(|v| v.as_bool())
@@ -620,6 +636,15 @@ fn hive_patch_task_sync(
         .find(|t| t.get("id").and_then(Value::as_str) == Some(id.as_str()))
         .cloned();
 
+    if crate::task_stop::TASK_STOP_FIELDS.iter().any(|field| patch.contains_key(*field)) {
+        return Err(crate::error::ApiError::bad_request("invalid_task_control", "Use task controls to stop or resume a task."));
+    }
+    let stopped = existing.as_ref().is_some_and(md_hive::dag::task_is_stopped);
+    if stopped && ["status", "assignee", "pendingHandoff", "awaitingDependencies"].iter().any(|key| {
+        patch.get(*key).is_some_and(|value| existing.as_ref().is_some_and(|task| &task[*key] != value))
+    }) {
+        return Err(crate::error::ApiError::conflict("task_stopped", "Resume the task before changing its status or assignment."));
+    }
     let reopening = existing.as_ref().is_some_and(|task| task["status"] == "done")
         && patch.get("status").is_some_and(|status| status != "done");
     if reopening {
@@ -653,7 +678,7 @@ fn hive_patch_task_sync(
         .is_some_and(|t| md_hive::dag::open_human_qa_count(t) > 0);
     let now_open_qa = md_hive::dag::open_human_qa_count(&merged_candidate);
 
-    if had_open_qa && now_open_qa == 0 && !patch.contains_key("status")
+    if !stopped && had_open_qa && now_open_qa == 0 && !patch.contains_key("status")
         && existing.as_ref().is_some_and(|task| task["status"] == "blocked")
     {
         let status = if md_hive::dag::resolved_question_card(&merged_candidate) { "done" } else { "todo" };
@@ -661,6 +686,10 @@ fn hive_patch_task_sync(
         merged_candidate["status"] = serde_json::json!(status);
     }
 
+    if merged_candidate["status"] == "doing" {
+        let assignee = merged_candidate["assignee"].as_str().unwrap_or("");
+        crate::routes_hive_orchestration::check_dispatch_capabilities(&state, &merged_candidate, assignee)?;
+    }
     if (!force || md_hive::dag::has_approval_gate(&merged_candidate))
         && merged_candidate.get("status").and_then(Value::as_str) == Some("doing")
     {
@@ -782,11 +811,15 @@ async fn hive_delete_task(
 ) -> Result<Json<Value>, StatusCode> {
     tokio::task::spawn_blocking(move || {
         state.sync_hive_home();
-        let ok = state
-            .hive
-            .lock()
-            .delete_task(&id)
-            .map_err(|_| StatusCode::CONFLICT)?;
+        let ok = {
+            let mut hive = state.hive.lock();
+            if hive.tasks()["tasks"].as_array().into_iter().flatten()
+                .any(|task| task["id"] == id && task["stopPending"] == true)
+            {
+                return Err(StatusCode::CONFLICT);
+            }
+            hive.delete_task(&id).map_err(|_| StatusCode::CONFLICT)?
+        };
         if ok {
             emit_tasks_changed(&state);
         }

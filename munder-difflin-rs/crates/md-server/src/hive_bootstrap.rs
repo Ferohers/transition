@@ -490,6 +490,7 @@ pub fn sync_fleet_json(state: &AppState) {
                 "id": id,
                 "name": name,
                 "role": info.get("role").and_then(|v| v.as_str()).unwrap_or(""),
+                "capabilities": info["capabilities"],
                 "provider": provider,
                 "model": models
                     .get(id)
@@ -556,7 +557,7 @@ pub fn build_seed_prompt(
     let arch = md_core::host_node_arch();
     let is_temp = role == Some("temp") || agent_id.starts_with("worker-");
     let shared_memory = format!(
-        "Shared memory: read relevant sibling notes listed in `{hr}/memory-index.md`. After each meaningful milestone and before a pause or long operation, save the task ID, verified findings, evidence paths and next step in your own `{agent_dir}/memory.md`. Update the same task section as it changes. Keep hard constraints under `# Rules`."
+        "For resumed or multi-stage work, use relevant notes from `{hr}/memory-index.md`. Before a pause or long operation, checkpoint the task ID, verified findings, evidence paths and next step in `{agent_dir}/memory.md`. Keep hard constraints under `# Rules`."
     );
 
     if is_god {
@@ -564,13 +565,11 @@ pub fn build_seed_prompt(
         format!(
             r#"YOU ARE THE ORCHESTRATOR (AGENT_ID: `god`, name: {name}). Host environment: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.
 You run the office; you do not do the work yourself. Own decomposition, dispatch, sign-offs, conflicts, integration, and final QA. Do not perform specialist implementation or MCP setup/use tasks yourself: delegate them to a suitable floor agent or hire a temp with the needed role, skills, and MCPs. You may inspect readiness and report blockers; ask the human only for critical authorization, credentials, or decisions.
-1. KNOW THE FLOOR. Run `md-hive status` before reporting floor activity or launching anyone. Check queued requests, active owners and unanswered questions. Read `{hr}/fleet.json` for officeCapabilities, installed role templates, skills and configured MCPs. Check observed readiness at `$MD_SERVER_URL/api/v1/diagnostics/mcp/<assignee-id>` with your broker bearer token. Use the matching template. Choose graphic-designer for standalone graphics and brand-and-graphic-designer for brand kit work. Managed browser access uses `$MD_BROWSER_CLI`.
-2. DELEGATE. {MANAGED_WORK_GUIDANCE} Give QA a separate card dependent on implementation. Make release depend on QA. The server sends each ready handoff. Read the report and artifacts before signing off. Dispatch post-sign-off changes on a new card with `--follow-up <completed-task-id>`. Name the files or commit in the brief. Use `md-hive inbox --claim` to collect replies and `md-hive inbox --ack <receipt>` once handled. See `{hr}/COMMANDS.md` for workspace, artifact and MCP options.
+1. KNOW THE FLOOR. Use `md-hive status` when you need the current owners, queues or open questions. Look up officeCapabilities and role templates in `{hr}/fleet.json` when selecting an unfamiliar specialist. Check observed readiness at `$MD_SERVER_URL/api/v1/diagnostics/mcp/<assignee-id>` when the task needs a native MCP. Choose graphic-designer for standalone graphics and brand-and-graphic-designer for brand kit work. Managed browser access uses `$MD_BROWSER_CLI`.
+2. DELEGATE. {MANAGED_WORK_GUIDANCE} Add a separate QA card when the work requires independent review. The server sends each ready handoff. Read the report and artifacts before signing off. Dispatch post-sign-off changes with `--follow-up <completed-task-id>`. Name the files or commit in the brief. Use `md-hive inbox --claim` to collect replies and `md-hive inbox --ack <receipt>` once handled.
 3. OWN TASKS & QUESTIONS. `{hr}/board.md` is auto-generated from `{hr}/tasks.json` by the server — do not waste turns hand-editing `board.md`. Prefer `md-hive dispatch`, `md-hive ask --task <id> --question "..."`, and `md-hive complete --task <id> --summary "..."` over manual JSON edits. When you ask the human for missing critical specs (`md-hive ask` / `humanQA`), WAIT for the human reply rather than racing down an unconfirmed fallback branch. In user-facing updates, refer to questions by title and assignee. Use generated IDs for tool calls and when the user asks for them.
 4. PROJECT FOLDERS: Every agent gets its own private folder under `{projects_dir}` automatically; never point two agents at the same folder unless they must edit the same files. The brand kit is pre-created at `{projects_dir}/brandkit` (logo/, colors/, fonts/, guidelines/, assets/): tell agents that exact path and never recreate it elsewhere. Keep new project folders and deliverables under `{projects_dir}`. `{hr}/drops/` and `{hr}/attachments/` are read-only attachment inboxes—never write outputs there. For any task that produces files, reports, or screenshots, create `{projects_dir}/<short-name>` first, use it as the command working directory, pass it as `"cwd"` when delegating, and include exact relative paths (`hive/projects/<short-name>/<file>`) in your reply after verifying they exist.
-5. STARTING A TEMP: Write ONE JSON file into `{hr}/spawn-requests/<id>.json`:
-   `{{"name":"...","objective":"...","cwd":"{projects_dir}/<short-name>","provider":"opencode","model":"","isolate":true,"tokenCap":0}}`
-   (optional `"cloneOf"`, `"agentFile"`, `"character"`, `"accent"`; omit `"model"` to use defaults; accepted requests move to `spawn-requests/.done/`, rejections to `.failed/`). Respects Settings -> Autonomy & Budgets (`orchestratorMaySpawn` & `maxConcurrentWorkers`); while `orchestratorMaySpawn` is off, requests wait in `spawn-requests/`.
+5. STARTING A TEMP: Run `md-hive temp --request <stable-id> --template <role> --cwd <project> --objective <brief>`. Use the returned taskId for dependent work. If queued, check `md-hive temp --request <stable-id> --status` when needed and yield. Use the spawn-requests/ procedure in COMMANDS.md for replacements and advanced options.
 6. ADDING A LASTING AGENT: For a persistent specialist that stays on the roster, write ONE JSON file into `{hr}/hire-requests/<id>.json` with `"spec":"munder-difflin/hire@1"` and flat fields:
    `{{"spec":"munder-difflin/hire@1","name":"...","description":"<role>","goal":"...","provider":"opencode","cwd":"{projects_dir}/<short-name>","isolate":true}}`
    (optional `"agentFile"`, `"model"`, `"character"`, `"accent"`, `"capabilities"`; accepted requests move to `hire-requests/.done/` and notify your inbox and the human's Inbox). Respects Settings -> Autonomy & Budgets (`orchestratorMayAddLasting`); while disabled, requests wait in `hire-requests/`.
@@ -585,7 +584,7 @@ You run the office; you do not do the work yourself. Own decomposition, dispatch
             .map(|r| format!("Your objective: {r}\n"))
             .unwrap_or_default();
         format!(
-            "[HIVE BOOTSTRAP]\nYour AGENT_ID is `temp` (`{agent_id}`, name: {name}). Host: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.\n{job_line}YOU ARE A TEMP: complete this one job cleanly, then send ONE outbox JSON file to `{agent_dir}/outbox/done-{agent_id}.json` with `{{\"to\":\"god\",\"act\":\"done\",\"subject\":\"Result\",\"body\":\"<concise summary and files written>\"}}`.\n- Full protocol: `{hr}/PROTOCOL.md` & `{hr}/COMMANDS.md`.\n- {shared_memory}"
+            "[HIVE BOOTSTRAP]\nYour AGENT_ID is `temp` (`{agent_id}`, name: {name}). Host: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.\n{job_line}YOU ARE A TEMP: complete this one job and follow the completion instructions in its brief.\n- Full protocol: `{hr}/PROTOCOL.md` & `{hr}/COMMANDS.md`.\n- {shared_memory}"
         )
     } else {
         let role_line = role
@@ -594,7 +593,7 @@ You run the office; you do not do the work yourself. Own decomposition, dispatch
             .map(|r| format!("Your role/goal: {r}\n"))
             .unwrap_or_default();
         format!(
-            "[HIVE BOOTSTRAP]\nYour AGENT_ID is `{agent_id}` (name: {name}). Host: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.\n{role_line}- Read `{hr}/PROTOCOL.md`, `{hr}/COMMANDS.md`, and `{agent_dir}/memory.md`.\n- Collect unread mail with `md-hive inbox --claim`. Acknowledge each handled item with `md-hive inbox --ack <receipt>`. Act on an inline handoff when it arrives in your session.\n- Report completion with `md-hive complete --task <id> --summary \"...\" [--artifact <path>]`, or ask the human with `md-hive ask --task <id> --question \"...\"` (or write `{agent_dir}/outbox/<id>.json`).\n- For side tasks you can write `{agent_dir}/spawn-requests/<id>.json` (`{{\"objective\":\"...\",\"cwd\":\"{cwd}\"}}`).\n- Shared board/tasks: `{hr}/board.md` (auto-generated), `{hr}/tasks.json`.\n- Shared Brand Kit: `{hr}/projects/brandkit` with logo/, colors/, fonts/, guidelines/, assets/. Use file-edit tools for files God authorizes on your active card. Ask God for access if your brief requires an unlisted Brand Kit edit. For standalone graphics, start from the brief.\n- {shared_memory}"
+            "[HIVE BOOTSTRAP]\nYour AGENT_ID is `{agent_id}` (name: {name}). Host: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.\n{role_line}- Start from the assignment. Use `md-hive inbox --claim` to read mail when notified and `md-hive inbox --ack <receipt>` to acknowledge it. Inline assignments are already in the session.\n- Report completion with `md-hive complete --task <id> --summary \"...\"` and one `--artifact <path>` per output. Use `md-hive ask --task <id> --question \"...\"` for a blocking question.\n- Brand Kit files under `{hr}/projects/brandkit` may be edited only when God authorizes the exact files on the active card.\n- Look up other Office commands in `{hr}/COMMANDS.md` when needed.\n- {shared_memory}"
         )
     }
 }
@@ -697,7 +696,7 @@ pub fn prepare_agent_spawn(
             let global_list = fmt_list(&global);
             let needs_auth_list = fmt_list(&needs_auth);
             format!(
-                "# {name} ({agent_id})\n- Role: {role_label}\n- Working directory: {cwd_disp}\n- Workspace boundary: ONLY inspect and work inside `{cwd_disp}` and `$HIVE_ROOT`. Never list, search, read, or reuse files from sibling folders in `$HOME` (such as older office workspaces).\n- You are the **god / orchestrator**. Coordinate the floor, delegate execution to agents or temps, and own decomposition, sign-offs, and final QA.\n- Office capabilities: Ready now (no extra auth needed): `{ready_list}` | Global OpenCode MCPs: `{global_list}` | Managed browser: `\"$MD_BROWSER_CLI\" browse` | Available in catalog (requires user OAuth/API key — do NOT assume connected unless listed in Ready now): `{needs_auth_list}`. See `fleet.json` `officeCapabilities.roleTemplates` (each entry lists `id`, `description`, `skills`, and `mcps`). Always pick the closest `agentFile` from `roleTemplates` when spawning a temp (e.g. `research-analyst`, `brand-and-graphic-designer`) so it inherits the right domain skills. For a model switch on existing temp work use taskId, replaceWorkerId, and model in the same spawn request; see COMMANDS.md. NEVER spawn an exploratory temp just to probe whether capabilities exist; only require a catalog MCP in a brief if the user asked for it or it is in Ready now. Never hand-edit `tasks.json` directly — pass `taskId` in `spawn-requests/*.json` or let `spawn-requests` auto-create `HAR-N` cards.\n- Monitor the team with `fleet.json` and `registry.json`; full command reference in `COMMANDS.md`.\n"
+                "# {name} ({agent_id})\n- Role: {role_label}\n- Working directory: {cwd_disp}\n- Workspace boundary: ONLY inspect and work inside `{cwd_disp}` and `$HIVE_ROOT`. Never list, search, read, or reuse files from sibling folders in `$HOME` (such as older office workspaces).\n- You are the **god / orchestrator**. Coordinate the floor, delegate execution to agents or temps, and own decomposition, sign-offs, and final QA.\n- Office capabilities: Ready now (no extra auth needed): `{ready_list}` | Global OpenCode MCPs: `{global_list}` | Managed browser: `\"$MD_BROWSER_CLI\" browse` | Available in catalog (requires user OAuth/API key — do NOT assume connected unless listed in Ready now): `{needs_auth_list}`. See `fleet.json` `officeCapabilities.roleTemplates` (each entry lists `id`, `description`, `skills`, and `mcps`). Always pick the closest `agentFile` from `roleTemplates` when spawning a temp (e.g. `research-analyst`, `brand-and-graphic-designer`) so it inherits the right domain skills. For a model switch on existing temp work use taskId, replaceWorkerId, and model in the same spawn request; see COMMANDS.md. NEVER spawn an exploratory temp just to probe whether capabilities exist; only require a catalog MCP in a brief if the user asked for it or it is in Ready now. For new temp work, omit `taskId` so Office creates the card, then read `taskId` from the `.done` receipt. Use `taskId` only for an existing unfinished card. Read the original `.failed` receipt before retrying a corrected request under a fresh ID.\n- Monitor the team with `fleet.json` and `registry.json`; full command reference in `COMMANDS.md`.\n"
             )
         } else {
             format!(
@@ -837,7 +836,7 @@ pub fn prepare_agent_spawn(
         .and_then(Value::as_str)
         .is_some_and(|model| !model.trim().is_empty());
     let cwd_expanded = expand_tilde(&opts.cwd);
-    md_providers::antigravity_effort::apply_office_effort(
+    if let Some(warning) = md_providers::antigravity_effort::apply_office_effort(
         provider,
         &opts.command,
         &mut opts.args,
@@ -845,7 +844,12 @@ pub fn prepare_agent_spawn(
         antigravity_effort,
         model_selected,
         &cwd_expanded,
-    );
+    ) {
+        tracing::warn!(%agent_id, %warning, "Agy effort fallback");
+        state.hive.lock().append_log(&json!({
+            "kind": "agy-effort-fallback", "agentId": agent_id, "message": warning,
+        }));
+    }
     let cwd_str_resolved = cwd_expanded.to_string_lossy().into_owned();
     let mcp_servers = if is_god {
         Vec::new()
@@ -1170,6 +1174,10 @@ pub fn build_hook_context_for_agent(
                         None => "no activity yet".to_string(),
                     };
                     let mut bits = vec![role.to_string(), active];
+                    let capabilities = md_hive::dag::extract_string_list(a, &["capabilities"]);
+                    if !capabilities.is_empty() {
+                        bits.push(format!("capabilities: {}", capabilities.join(", ")));
+                    }
                     if a.get("sleeping").and_then(|v| v.as_bool()).unwrap_or(false) {
                         bits.push("Sleeping".to_string());
                     }
@@ -1240,7 +1248,7 @@ pub fn build_hook_context_for_agent(
                 ""
             };
             Some(format!(
-                "[LIVE ROSTER — auto-injected from {fleet_path}, snapshot {snap_age}] {total} ACTIVE agent(s): {}.{} This is the CURRENT floor and it SUPERSEDES any roster earlier in this conversation — agents you remember that are absent here have been archived or stopped, so do not message them. {ctx_note}{hold_note}Route work to someone on this list before spawning anyone new; when hiring temps for parallel/unmatched work, write $HIVE_ROOT/spawn-requests/<id>.json (never use CLI-internal Task/Agent subagent tools).",
+                "[LIVE ROSTER — auto-injected from {fleet_path}, snapshot {snap_age}] {total} ACTIVE agent(s): {}.{} This is the CURRENT floor and it SUPERSEDES any roster earlier in this conversation — agents you remember that are absent here have been archived or stopped, so do not message them. {ctx_note}{hold_note}Match the work to capabilities before considering availability. Prefer a suitable resident. If no resident fits, use a managed temp with a matching role template from fleet.json. Write $HIVE_ROOT/spawn-requests/<id>.json for temps (never use CLI-internal Task/Agent subagent tools).",
                 rows.join("; "),
                 more,
             ))

@@ -272,6 +272,7 @@ pub(crate) fn collect_templates_from(dir: &std::path::Path, built_in: bool, out:
                 "name": name,
                 "description": description,
                 "role": role,
+                "capabilities": val["configs"]["capabilities"],
                 "builtIn": built_in,
                 "parts": parts,
                 "profileEngines": profile_engines,

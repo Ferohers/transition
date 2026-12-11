@@ -301,8 +301,11 @@ fn handle_hook_sync(
             }));
         }
     }
-    let (goal, style, identity, roster_ctx) =
-        crate::hive_bootstrap::build_hook_context_for_agent(&state, &eff_agent_id);
+    let (goal, style, identity, roster_ctx) = if matches!(event_name, "SessionStart" | "UserPromptSubmit") {
+        crate::hive_bootstrap::build_hook_context_for_agent(&state, &eff_agent_id)
+    } else {
+        (None, None, None, None)
+    };
 
     let (mut reply, mut side) = state.hooks.handle_hook(
         &agent_id,
@@ -807,7 +810,7 @@ mod tests {
                 (&decision["permissionDecision"], &decision["permissionDecisionReason"])
             };
             assert_eq!(decision, "deny", "{provider}");
-            assert!(reason.as_str().unwrap().contains("spawn-requests"));
+            assert!(reason.as_str().unwrap().contains("md-hive temp"));
             let shell = call("god", "shell");
             assert_ne!(shell["decision"], "deny");
             assert_ne!(shell["hookSpecificOutput"]["permissionDecision"], "deny");

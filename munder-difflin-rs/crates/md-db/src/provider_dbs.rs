@@ -224,6 +224,56 @@ pub fn has_opencode_queue_message(path: &Path, session: &str, message: &str) -> 
     ).unwrap_or(false))
 }
 
+/// Times from OpenCode V2's projected inbox message and its first unambiguous model step.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenCodeSubmissionTiming {
+    pub consumed_at: u64,
+    pub model_started_at: Option<u64>,
+    pub first_token_at: Option<u64>,
+    pub first_text_at: Option<u64>,
+    pub first_step_streamed_at: Option<u64>,
+    pub first_step_input_tokens: Option<u64>,
+    pub first_step_cache_read_tokens: Option<u64>,
+}
+
+pub fn opencode_submission_timing(
+    path: &Path,
+    session: &str,
+    message: &str,
+) -> Option<OpenCodeSubmissionTiming> {
+    let conn = open_readonly(path).ok()?;
+    conn.query_row(
+        "WITH input AS (
+             SELECT seq, time_created FROM session_message
+              WHERE session_id = ?1 AND id = ?2 AND type IN ('user', 'synthetic')
+         ), next_boundary AS (
+             SELECT seq, type, id, time_created, data FROM session_message
+              WHERE session_id = ?1 AND seq > (SELECT seq FROM input)
+                AND type IN ('assistant', 'user', 'synthetic', 'idle')
+              ORDER BY seq LIMIT 1
+         )
+         SELECT input.time_created, step.time_created,
+                json_extract(step.data, '$.time.firstToken'),
+                (SELECT min(time_created) FROM session_part
+                  WHERE session_id = ?1 AND message_id = step.id AND type = 'text'),
+                json_extract(step.data, '$.time.streamed'),
+                json_extract(step.data, '$.tokens.input'),
+                json_extract(step.data, '$.tokens.cache.read')
+           FROM input LEFT JOIN next_boundary step ON step.type = 'assistant'",
+        params![session, message],
+        |row| Ok(OpenCodeSubmissionTiming {
+            consumed_at: row.get(0)?,
+            model_started_at: row.get(1)?,
+            first_token_at: row.get(2)?,
+            first_text_at: row.get(3)?,
+            first_step_streamed_at: row.get(4)?,
+            first_step_input_tokens: row.get(5)?,
+            first_step_cache_read_tokens: row.get(6)?,
+        }),
+    ).ok()
+}
+
 fn read_v2_session_items(conn: &Connection, session_id: String) -> Option<(String, Vec<Value>)> {
     let mut msg_stmt = conn
         .prepare("SELECT id, type, time_created, data FROM session_message WHERE session_id = ?1 ORDER BY seq ASC, time_created ASC, id ASC")
@@ -502,6 +552,37 @@ pub fn read_opencode_usage_rows(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn submission_timing_separates_consumption_from_model_start_and_token() {
+        let path = std::env::temp_dir().join(format!("md-submission-timing-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            r#"CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, data TEXT);
+               CREATE TABLE session_part (session_id TEXT, message_id TEXT, type TEXT, time_created INTEGER);
+               INSERT INTO session_message VALUES
+                ('prior','qa','assistant',1,40,'{}'),
+                ('first','qa','user',2,100,'{}'),
+                ('next','qa','synthetic',3,120,'{}'),
+                ('model','qa','assistant',4,130,'{"time":{"firstToken":135,"streamed":170},"tokens":{"input":8,"cache":{"read":20}}}'),
+                ('model','other','assistant',4,120,'{}');
+               INSERT INTO session_part VALUES
+                ('other','model','text',125), ('qa','model','reasoning',135), ('qa','model','text',151);"#,
+        ).unwrap();
+        let first = opencode_submission_timing(&path, "qa", "first").unwrap();
+        assert_eq!(first.consumed_at, 100);
+        assert_eq!(first.model_started_at, None);
+        let next = opencode_submission_timing(&path, "qa", "next").unwrap();
+        assert_eq!(next.consumed_at, 120);
+        assert_eq!(next.model_started_at, Some(130));
+        assert_eq!(next.first_token_at, Some(135));
+        assert_eq!(next.first_text_at, Some(151));
+        assert_eq!(next.first_step_input_tokens, Some(8));
+        assert!(opencode_submission_timing(&path, "qa", "still-pending").is_none());
+        drop(conn);
+        std::fs::remove_file(path).unwrap();
+    }
+
     #[test]
     fn open_turn_is_scoped_to_the_attachment_and_only_assistant_parts_count_as_progress() {
         let temp = std::env::temp_dir().join(format!("md-turn-{}.db", std::process::id()));

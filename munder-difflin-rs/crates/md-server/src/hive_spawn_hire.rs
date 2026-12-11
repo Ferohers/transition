@@ -18,6 +18,118 @@ use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ManagedTempRequest {
+    request_id: String,
+    agent_file: String,
+    objective: String,
+    cwd: String,
+    #[serde(default)]
+    depends_on: Vec<String>,
+    #[serde(default)]
+    requires_approved: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    require_approved_dependencies: Option<bool>,
+    #[serde(default)]
+    expected_artifacts: Vec<String>,
+    #[serde(default)]
+    requires_mcp: Vec<String>,
+    #[serde(default)]
+    requires_capabilities: Vec<String>,
+}
+
+fn managed_temp_path(state: &AppState, id: &str) -> Result<PathBuf, crate::error::ApiError> {
+    use crate::error::ApiError;
+    if !md_core::repo_fs::is_safe_id(id) || id.len() > 64 {
+        return Err(ApiError::bad_request("invalid_request_id", "Use a short request ID made of letters, numbers, dashes, or underscores."));
+    }
+    state.harness_home()
+        .map(|home| home.join("hive/spawn-requests").join(format!("cli-{id}.json")))
+        .ok_or_else(|| ApiError::conflict("office_not_configured", "Set up the Office before hiring a temp."))
+}
+
+fn temp_receipt(path: &std::path::Path, receipt_dir: &str) -> Option<Value> {
+    let receipt = path.parent()?.join(receipt_dir).join(path.file_name()?);
+    serde_json::from_slice(&std::fs::read(receipt).ok()?).ok()
+}
+
+fn managed_temp_status(path: &std::path::Path, id: &str) -> Value {
+    use serde_json::json;
+    let pending = path.is_file();
+    if let Some(receipt) = temp_receipt(path, ".done") {
+        if !receipt["taskId"].is_string() {
+            return json!({"ok":true,"requestId":id,"state":"accepted",
+                "message":"The launch receipt has no task ID. Use md-hive status to locate the task before dispatching dependent work."});
+        }
+        return json!({"ok":true,"requestId":id,"state":"started","taskId":receipt["taskId"],"workerId":receipt["workerId"]});
+    }
+    if let Some(receipt) = temp_receipt(path, ".failed") {
+        return json!({"ok":false,"requestId":id,"state":"rejected","error":receipt["error"]});
+    }
+    if pending {
+        return json!({"ok":true,"requestId":id,"state":"queued"});
+    }
+    json!({"ok":false,"requestId":id,"state":"unknown","error":"Temp request not found."})
+}
+
+pub(crate) fn enqueue_managed_temp(state: &AppState, req: ManagedTempRequest) -> Result<(String, PathBuf), crate::error::ApiError> {
+    use crate::error::ApiError;
+    let _maintenance = state.maintenance.try_read()
+        .map_err(|_| ApiError::conflict("office_busy", "Office is applying a workspace change. Retry this request shortly."))?;
+    let id = req.request_id.clone();
+    let path = managed_temp_path(state, &id)?;
+    if req.objective.trim().is_empty() || req.cwd.trim().is_empty() {
+        return Err(ApiError::bad_request("incomplete_temp_request", "Provide the temp objective and shared project directory."));
+    }
+    let payload = serde_json::to_value(&req)
+        .map_err(|error| ApiError::internal("temp_request", error.to_string()))?;
+    let cfg = state.config.lock().read();
+    if !cfg.orchestrator_may_spawn || cfg.extra.get("allowTemps").and_then(Value::as_bool) == Some(false) {
+        return Err(ApiError::conflict("temp_dispatch_disabled", "Temp dispatch is disabled in Office settings."));
+    }
+    if !md_core::repo_fs::is_safe_id(&req.agent_file)
+        || crate::routes_catalog::read_template_file(state, &req.agent_file).is_none()
+    {
+        return Err(ApiError::bad_request("unknown_temp_template", "Choose an installed role template from the fleet catalog."));
+    }
+    state.sync_hive_home();
+    let hive = state.hive.lock();
+    hive.ensure_hive()?;
+    let status = managed_temp_status(&path, &id);
+    if status["state"] == "unknown" {
+        md_core::repo_fs::atomic_write_json(&path, &payload)?;
+    } else {
+        let previous = match status["state"].as_str() {
+            Some("started" | "accepted") => temp_receipt(&path, ".done"),
+            Some("rejected") => temp_receipt(&path, ".failed")
+                .and_then(|receipt| serde_json::from_str(receipt["raw"].as_str()?).ok()),
+            _ => std::fs::read(&path).ok().and_then(|raw| serde_json::from_slice(&raw).ok()),
+        };
+        if let Some(previous) = previous
+            && payload.as_object().is_some_and(|fields| fields.iter().any(|(key, value)| previous[key] != *value))
+        {
+            return Err(ApiError::conflict("temp_request_id_in_use", "Use a new request ID when changing a temp brief."));
+        }
+    }
+    Ok((id, path))
+}
+
+pub(crate) async fn wait_managed_temp(path: PathBuf, id: &str) -> Value {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(4);
+    loop {
+        let status = managed_temp_status(&path, id);
+        if status["state"] != "queued" || tokio::time::Instant::now() >= deadline {
+            return status;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
+
+pub(crate) fn lookup_managed_temp(state: &AppState, id: &str) -> Result<Value, crate::error::ApiError> {
+    Ok(managed_temp_status(&managed_temp_path(state, id)?, id))
+}
+
 fn inherit_clone_config_rows(state: &AppState, src_id: &str, dst_id: &str) -> bool {
     let mut cfg_store = state.config.lock();
     let cur = cfg_store.read();
@@ -100,10 +212,10 @@ fn retire_replaced_worker(state: &AppState, task: &Value, owner: &str) -> Result
     Ok(())
 }
 
-fn temp_id_filed(dirs: &[(PathBuf, String)], req_id: &str) -> bool {
+fn temp_id_filed(dirs: &[(PathBuf, String)], req_id: &str, receipt_dir: &str) -> bool {
     let file = format!("{req_id}.json");
     dirs.iter()
-        .any(|(d, _)| d.join(".done").join(&file).is_file() || d.join(".failed").join(&file).is_file())
+        .any(|(d, _)| d.join(receipt_dir).join(&file).is_file())
 }
 
 fn try_send_inbound_fallback(state: &AppState, req: &Value, reason: &str) -> bool {
@@ -314,13 +426,19 @@ pub fn process_spawn_requests(state: &AppState) {
                 break;
             }
             let fail_file = |reason: &str| {
-                let failed_dir = dir.join(".failed");
-                let _ = std::fs::create_dir_all(&failed_dir);
-                let _ = std::fs::write(
-                    failed_dir.join(&fname),
-                    serde_json::json!({ "error": reason, "raw": raw }).to_string(),
-                );
-                let _ = std::fs::remove_file(&path);
+                let receipt = dir.join(".failed").join(&fname);
+                if !receipt.is_file()
+                    && let Err(error) = md_core::repo_fs::atomic_write_json(
+                        &receipt,
+                        &serde_json::json!({ "error": reason, "raw": raw }),
+                    )
+                {
+                    tracing::warn!(request = %fname, %error, "could not file the temp launch rejection");
+                    return;
+                }
+                if let Err(error) = std::fs::remove_file(&path) {
+                    tracing::warn!(request = %fname, %error, "could not remove the rejected temp request");
+                }
             };
             let Some(req) = parsed_req else {
                 fail_file("invalid JSON in spawn request");
@@ -345,10 +463,14 @@ pub fn process_spawn_requests(state: &AppState) {
                     .iter()
                     .any(|w| w.worker_id == worker_id);
             let archived = state.hive.lock().registry()["agents"][&worker_id]["archived"] == true;
-            if already_running || archived || temp_id_filed(&dirs, &base_slug) {
-                let reason = format!(
-                    "id already used. Inspect {worker_id}, its task and the .done/.failed receipt before taking further action."
-                );
+            let accepted = dir.join(".done").join(&fname).is_file() || temp_id_filed(&dirs, &base_slug, ".done");
+            let rejected = dir.join(".failed").join(&fname).is_file() || temp_id_filed(&dirs, &base_slug, ".failed");
+            if already_running || archived || accepted || rejected {
+                let reason = if already_running || archived || accepted {
+                    format!("Request ID already used. Inspect the existing .done receipt and the task for {worker_id} before taking further action.")
+                } else {
+                    "Request ID already used by a rejected launch. Read the original .failed receipt. Correct the request and submit it under a new filename. Omit the explicit id or use a new id.".to_owned()
+                };
                 if !try_send_inbound_fallback(state, &req, &reason) {
                     let target = if requester.is_empty() { "god" } else { requester.as_str() };
                     send_worker_inform(
@@ -491,8 +613,12 @@ pub fn process_spawn_requests(state: &AppState) {
                     && matches!(task["assignee"].as_str(), Some(id) if id == worker_id || id == short_id)
             }).cloned();
             let linked_task_id = linked_task.as_ref().and_then(|task| task["id"].as_str());
-            if requested_task_id.is_some() && linked_task.as_ref().is_none_or(|t| !md_hive::dag::task_accepts_human_qa(t)) {
-                fail_file("Linked task is missing or closed. Read the current task board.");
+            if let Some(id) = requested_task_id.as_deref() && linked_task.is_none() {
+                fail_file(&format!("Task `{id}` does not exist. For a new task, omit taskId. Office creates its card and returns the assigned taskId in the .done receipt. To attach a temp to existing work, use a taskId from the board."));
+                continue;
+            }
+            if let Some(task) = &linked_task && !md_hive::dag::task_accepts_human_qa(task) {
+                fail_file("The linked task is closed. Use an unfinished card for existing work or omit taskId to create a new task.");
                 continue;
             }
             if let Some(owner) = replacing
@@ -669,15 +795,37 @@ pub fn process_spawn_requests(state: &AppState) {
             let accepted_template_parts = resolved_template.as_ref().map(|file| {
                 crate::routes_agent_file::collect_template_accept_ids(state, file)
             }).unwrap_or_default();
-
-            let unmerged_keys = preserved_unmerged_keys(state);
             let clone_src_id = clone_meta.as_ref().map(|(cid, _, _, _, _)| cid.as_str());
+            let capabilities = if let Some(id) = clone_src_id {
+                state.hive.lock().registry()["agents"][id]["capabilities"].clone()
+            } else {
+                resolved_template.as_ref().map(|file| file["configs"]["capabilities"].clone()).unwrap_or_default()
+            };
             let avail_mcps = dispatch_mcp_ids_with_clone(
                 state,
                 &worker_id,
                 clone_src_id,
                 &accepted_template_parts,
             );
+            let missing = md_hive::dag::missing_dispatch_capabilities(&req, linked_task.as_ref(), &capabilities);
+            if !missing.is_empty() {
+                let declared = capabilities.as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>();
+                let tool_ids: Vec<_> = missing.iter().filter(|name| {
+                    avail_mcps.iter().any(|id| id.eq_ignore_ascii_case(name))
+                }).map(String::as_str).collect();
+                let mut reason = format!(
+                    "The temp lacks required capabilities: {}. Declared capabilities: {}. Use those role labels in requiresCapabilities and describe methods or deliverables in objective. If a required role capability is missing, choose a template that declares it.",
+                    missing.join(", "),
+                    if declared.is_empty() { "none".into() } else { declared.join(", ") },
+                );
+                if !tool_ids.is_empty() {
+                    reason.push_str(&format!(" Use requiresMcp for configured MCP IDs such as {}.", tool_ids.join(", ")));
+                }
+                fail_file(&reason);
+                continue;
+            }
+
+            let unmerged_keys = preserved_unmerged_keys(state);
             match md_hive::dag::evaluate_dispatch_preflight(
                 &req,
                 linked_task.as_ref(),
@@ -948,11 +1096,30 @@ pub fn process_spawn_requests(state: &AppState) {
                 false
             };
 
+            let structured_supported = md_providers::capabilities_for(
+                &provider,
+                state.provider_registry.version(&provider),
+            ).supports_structured_run;
+            let structured_requested = req.get("structured").and_then(Value::as_bool)
+                .unwrap_or_else(|| req["mode"] == "structured" ||
+                    (md_providers::runner::structured_result_required(&provider) && !has_explicit_cmd));
+            let structured = (structured_supported && structured_requested)
+                .then(|| {
+                    let auto_mode = state.config.lock().read().extra
+                        .get("autoMode").and_then(Value::as_bool).unwrap_or(true);
+                    md_providers::build_structured_command(&provider, model_opt, auto_mode, in_git_repo)
+                })
+                .flatten();
+            let structured_mode = structured.is_some();
+            let (command, args) = match &structured {
+                Some(spec) => (spec.binary.clone(), spec.args.clone()),
+                None => (cmd_bin, cmd_args),
+            };
             let mut spawn_opts = SpawnOptions {
                 id: pty_id.clone(),
                 cwd: cwd_path.to_string_lossy().into_owned(),
-                command: cmd_bin,
-                args: cmd_args,
+                command,
+                args,
                 cols: Some(100),
                 rows: Some(30),
                 env: HashMap::new(),
@@ -961,6 +1128,7 @@ pub fn process_spawn_requests(state: &AppState) {
                 resume: Some(false),
                 hive: model_opt.map(|model| serde_json::json!({ "model": model })),
             };
+            let prepare_started = std::time::Instant::now();
             let prepared = crate::hive_bootstrap::prepare_agent_spawn(
                 state,
                 &mut spawn_opts,
@@ -970,30 +1138,19 @@ pub fn process_spawn_requests(state: &AppState) {
                 false,
                 Some("temp"),
             );
+            let preparation_ms = prepare_started.elapsed().as_millis() as u64;
+            let requested_effort = req["effort"].as_str();
+            let effective_effort = if md_providers::runner::structured_result_required(&provider) {
+                md_providers::antigravity_effort::launch_effort(&spawn_opts.args)
+            } else {
+                requested_effort
+            }.map(str::to_owned);
             let browser_guidance = if spawn_opts.env.contains_key(crate::routes_browser::CLI_ENV)
                 && crate::routes_browser::enabled(&state.config.lock().read(), &worker_id)
             {
                 crate::routes_browser::AGENT_GUIDANCE
             } else {
                 ""
-            };
-            let structured_mode = match req.get("structured").and_then(|v| v.as_bool()) {
-                Some(explicit) => explicit,
-                None => {
-                    req.get("mode").and_then(|v| v.as_str()) == Some("structured")
-                        || (provider == "antigravity"
-                            && !has_explicit_cmd
-                            && md_providers::capabilities_for(
-                                &provider,
-                                state.provider_registry.version(&provider),
-                            )
-                            .supports_structured_run)
-                }
-            };
-            let auto_mode_cfg = {
-                let mut cs = state.config.lock();
-                let c = cs.read();
-                c.extra.get("autoMode").and_then(|v| v.as_bool()).unwrap_or(true)
             };
             let hr_str = hive_root.to_string_lossy().into_owned();
             let write_root = state.hooks.agent_project(&worker_id)
@@ -1029,9 +1186,6 @@ pub fn process_spawn_requests(state: &AppState) {
                     format!("[CLONE OF {sname} (`{cid}`)] Read source memory at `{mem}`.{ro}\n")
                 })
                 .unwrap_or_default();
-            let memory_ctx_line = format!(
-                "[CONTEXT] Before starting, read `{hr_str}/memory-index.md` and relevant sibling notes. At each meaningful milestone, save the task ID, verified findings, evidence paths and next step in your own `{hr_str}/agents/{worker_id}/memory.md`. Save before pausing or starting a long follow-up. Include deliverable paths in your done report.\n"
-            );
             let mut role_context = String::new();
             if let Some(config) = resolved_template.as_ref().and_then(|file| file.get("configs")) {
                 for (key, label) in [("role", "Role"), ("goal", "Goal")] {
@@ -1040,7 +1194,7 @@ pub fn process_spawn_requests(state: &AppState) {
                     }
                 }
             }
-            let job_context = format!("{clone_line}{role_context}{memory_ctx_line}");
+            let job_context = format!("{clone_line}{role_context}");
             let skill_guidance = crate::hive_bootstrap::agent_skill_guidance(
                 &hive_root.join("agents").join(&worker_id), &cwd_path, &worker_id, &provider,
                 &state.config.lock().read().extra,
@@ -1050,8 +1204,14 @@ pub fn process_spawn_requests(state: &AppState) {
                 brand_kit_writes.as_deref().unwrap_or_default(),
             );
             let write_guidance = workspace_write_guidance(&cwd_disp);
+            let runner_reports_completion = structured_mode && md_providers::runner::structured_result_required(&provider);
+            let completion = if runner_reports_completion {
+                "When finished, return a concise result and the paths of the files you wrote in your final response. Office records completion when the provider finishes the turn.".to_owned()
+            } else {
+                format!("When finished, write ONE JSON file to `{hr_str}/agents/{worker_id}/outbox/done-{worker_id}.json` containing:\n{{\"to\":\"{requester}\",\"act\":\"done\",\"subject\":\"Result\",\"body\":\"<concise summary of your findings/files written>\"}}")
+            };
             let job_prompt = format!(
-                "{write_guidance}\n{job_context}[TEMP JOB from {requester}] {worker_objective}\nYour AGENT_ID is `{worker_id}`. Read `{hr_str}/COMMANDS.md` if needed.{brand_kit_guidance}{browser_guidance}{skill_guidance}\nWhen finished, write ONE JSON file to `{hr_str}/agents/{worker_id}/outbox/done-{worker_id}.json` containing:\n{{\"to\":\"{requester}\",\"act\":\"done\",\"subject\":\"Result\",\"body\":\"<concise summary of your findings/files written>\"}}"
+                "{write_guidance}\n{job_context}[TEMP JOB from {requester}] {worker_objective}\nYour AGENT_ID is `{worker_id}`. Read `{hr_str}/COMMANDS.md` if needed.{brand_kit_guidance}{browser_guidance}{skill_guidance}\n{completion}"
             );
             let trace_id = format!("tr-{worker_id}-{}", now_ms());
 
@@ -1094,7 +1254,7 @@ pub fn process_spawn_requests(state: &AppState) {
                     && !(requester == "god" && replacing.is_some()) {
                     patch.insert("brandKitWrites".into(), Value::Null);
                 }
-                for field in ["dependsOn", "requiresApproved", "requiresMcp", "expectedArtifacts"] {
+                for field in ["dependsOn", "requiresApproved", "requiresMcp", "requiresCapabilities", "expectedArtifacts"] {
                     let requested = md_hive::dag::extract_string_list(&req, &[field]);
                     if requested.is_empty() && field != "expectedArtifacts" {
                         continue;
@@ -1161,28 +1321,21 @@ pub fn process_spawn_requests(state: &AppState) {
                 }
                 claim = Some((task_id, claimed, original_card));
                 drop(hive);
-                if structured_mode
-                    && md_providers::capabilities_for(
-                        &provider,
-                        state.provider_registry.version(&provider),
-                    )
-                    .supports_structured_run {
+                if let Some(spec) = structured {
                     let full_prompt = match seed_prompt {
                         Some(s) if !s.is_empty() => format!("{s}\n\n{job_prompt}"),
                         _ => job_prompt.clone(),
                     };
+                    let stdin_prompt = spec.attach_prompt(&mut spawn_opts.args, full_prompt);
                     crate::worker_runner::spawn_structured_turn(
                         state.clone(),
                         crate::worker_runner::StructuredTurnSpec {
                             worker_id: worker_id.clone(),
                             trace_id: trace_id.clone(),
-                            name: name.clone(),
                             provider: provider.clone(),
-                            model: model_opt.map(ToString::to_string),
-                            cwd: cwd_path.to_string_lossy().into_owned(),
-                            prompt: full_prompt,
-                            auto_mode: auto_mode_cfg,
-                            in_git_repo,
+                            launch: spawn_opts,
+                            stdin_prompt,
+                            preparation_ms,
                         },
                         registration,
                     )
@@ -1256,8 +1409,10 @@ pub fn process_spawn_requests(state: &AppState) {
                 "requestId": slug, "objective": objective, "baseBranch": base_branch,
                 "worktree": worktree_val, "tokenCap": req.get("tokenCap").and_then(Value::as_u64),
                 "requestedBy": requester, "cloneOf": clone_of,
-                "hasSlack": req.get("slack").is_some(), "effort": req.get("effort").and_then(Value::as_str),
+                "hasSlack": req.get("slack").is_some(), "effort": effective_effort,
+                "requestedEffort": requested_effort,
                 "templateApplied": template_applied, "structured": structured_mode,
+                "completionMode": if runner_reports_completion { "runner" } else { "outbox" },
                 "taskId": linked_task_id, "replacesWorkerId": replacing,
             }));
 
@@ -1318,10 +1473,7 @@ pub fn process_spawn_requests(state: &AppState) {
                 has_slack: req.get("slack").is_some(),
                 releasing: false,
                 worktree: worktree_val,
-                effort: req
-                    .get("effort")
-                    .and_then(|v| v.as_str())
-                    .map(ToString::to_string),
+                effort: effective_effort.clone(),
                 requested_by: requester.clone(),
                 clone_of: clone_of.map(ToString::to_string),
                 template_applied,
@@ -1334,6 +1486,9 @@ pub fn process_spawn_requests(state: &AppState) {
             receipt["taskId"] = serde_json::json!(task_id);
             receipt["workerId"] = serde_json::json!(worker_id);
             receipt["resolvedModel"] = serde_json::json!(effective_model);
+            if let Some(effort) = effective_effort {
+                receipt["appliedEffort"] = serde_json::json!(effort);
+            }
             if let Err(error) = md_core::repo_fs::atomic_write_json(&done_path, &receipt) {
                 tracing::warn!(%worker_id, %error, "could not publish the managed spawn receipt");
                 let _ = std::fs::rename(&path, &done_path);
@@ -1398,6 +1553,76 @@ pub fn process_spawn_requests(state: &AppState) {
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn rejected_temp_attempts_preserve_recovery_details_and_retry_without_a_card() {
+        let (dir, home, mut state) =
+            crate::routes_hive::tests::hive_test_state("temp-launch-recovery");
+        state.config.lock().update(json!({
+            "godProvider": "opencode", "orchestratorMaySpawn": true,
+        })).unwrap();
+        state.temp_launch_commands.push("/bin/cat".into());
+        let project = home.join("hive/projects/research");
+        let requests = home.join("hive/spawn-requests");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(&requests).unwrap();
+        let valid = json!({
+            "provider": "opencode", "objective": "Find sources and write research.md",
+            "agentFile": "research-analyst", "cwd": project, "command": "/bin/cat",
+            "isolate": false, "requiresCapabilities": ["research"], "requiresMcp": ["fetch"],
+        });
+        let submit = |name: &str, request: &Value| {
+            let path = requests.join(format!("{name}.json"));
+            std::fs::write(&path, request.to_string()).unwrap();
+            process_spawn_requests(&state);
+            assert!(!path.exists(), "request should have a receipt");
+        };
+        let mut missing_card = valid.clone();
+        missing_card["taskId"] = json!("uncreated-research");
+        submit("missing-card", &missing_card);
+        let receipt = requests.join(".failed/missing-card.json");
+        let original = std::fs::read_to_string(&receipt).unwrap();
+        assert!(original.contains("omit taskId"));
+        assert!(original.contains("uncreated-research"));
+
+        submit("missing-card", &valid);
+        assert_eq!(std::fs::read_to_string(&receipt).unwrap(), original);
+        assert!(state.workers.lock().is_empty());
+        assert!(state.hive.lock().tasks()["tasks"].as_array().unwrap().is_empty());
+
+        let mut wrong_fields = valid.clone();
+        wrong_fields["requiresCapabilities"] = json!(["research", "fetch", "web archiving"]);
+        submit("wrong-fields", &wrong_fields);
+        let rejected: Value = serde_json::from_str(
+            &std::fs::read_to_string(requests.join(".failed/wrong-fields.json")).unwrap(),
+        ).unwrap();
+        let error = rejected["error"].as_str().unwrap();
+        assert!(error.contains("Declared capabilities: research"));
+        assert!(error.contains("deliverables in objective"));
+        assert!(error.contains("requiresMcp for configured MCP IDs such as fetch"));
+
+        submit("corrected", &valid);
+        let accepted: Value = serde_json::from_str(
+            &std::fs::read_to_string(requests.join(".done/corrected.json")).unwrap(),
+        ).unwrap();
+        let id = accepted["taskId"].as_str().unwrap();
+        assert_eq!(accepted["workerId"], "worker-corrected");
+        let ledger = state.hive.lock().tasks();
+        let cards = ledger["tasks"].as_array().unwrap();
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0]["id"], id);
+        assert_eq!(cards[0]["assignee"], "worker-corrected");
+        assert_eq!(cards[0]["requiresCapabilities"], json!(["research"]));
+        assert_eq!(cards[0]["requiresMcp"], json!(["fetch"]));
+        state.pty.kill_all();
+        std::fs::remove_dir_all(dir).ok();
     }
 }
 

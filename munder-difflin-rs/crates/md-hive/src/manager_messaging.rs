@@ -204,8 +204,12 @@ impl HiveManager {
         };
 
         let mut active_ids: Vec<String> = Vec::new();
+        let mut runner_completions = std::collections::HashSet::new();
         if let Some(map) = self.registry().get("agents").and_then(|v| v.as_object()) {
             for (aid, info) in map {
+                if info["tempLaunch"]["completionMode"] == "runner" {
+                    runner_completions.insert(aid.clone());
+                }
                 let archived = info.get("archived").and_then(|v| v.as_bool()).unwrap_or(false);
                 if !archived && is_safe_id(aid) {
                     active_ids.push(aid.clone());
@@ -255,6 +259,15 @@ impl HiveManager {
                     );
                     continue;
                 };
+                if runner_completions.contains(&from_id)
+                    && obj.get("act").and_then(Value::as_str) == Some("done")
+                {
+                    // Retain the agent's report for audit. The runner publishes the verified result.
+                    if fs::create_dir_all(&sent_dir).is_ok() {
+                        let _ = fs::rename(&path, sent_dir.join(fname));
+                    }
+                    continue;
+                }
                 let to = obj
                     .get("to")
                     .and_then(Value::as_str)

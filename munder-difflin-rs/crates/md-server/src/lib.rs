@@ -3,6 +3,7 @@ mod opencode_delivery;
 pub mod error;
 pub mod fleet_sync;
 pub mod hive_bootstrap;
+mod agy_acp_delivery;
 mod hive_commands_md;
 mod hive_hire;
 pub mod hive_poller;
@@ -29,6 +30,7 @@ pub mod routes_hive;
 pub mod routes_hive_delivery;
 mod routes_hive_hooks;
 mod routes_hive_orchestration;
+mod task_stop;
 mod routes_integrations;
 mod routes_memory_kg;
 mod routes_opencode_settings;
@@ -601,6 +603,7 @@ pub async fn run_server() -> anyhow::Result<()> {
         .transpose()
         .context("open MD_MOUNTED_HOME")?;
     routes_backup::recover_pending_restore(&data_dir)?;
+    agy_acp_delivery::recover_ticket_workspaces(&data_dir);
     let mut config = ConfigStore::new(&data_dir);
     let home = config.read().harness_home.map(PathBuf::from);
     let db = PersistStore::open(data_dir.join("harness.db"))?;
@@ -694,12 +697,15 @@ pub async fn run_server() -> anyhow::Result<()> {
     let boot_roster = state
         .harness_home()
         .and_then(|home_dir| state.roster.lock().read(Some(&home_dir)));
-    if let Some(snap) = boot_roster {
+    if let Some(ref snap) = boot_roster {
         state.sync_hive_home();
         let _ = state
             .hive
             .lock()
             .sync_roster(&snap.agents, &snap.archived);
+    }
+    crate::task_stop::recover_pending_stops(&state);
+    if boot_roster.is_some() {
         crate::hive_bootstrap::sync_fleet_json(&state);
     }
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);

@@ -26,7 +26,7 @@ pub(crate) fn same_or_inside_path(candidate: &Path, root: &Path) -> bool {
 
 /// Returns `true` when `path` is app-internal storage, a harness floor home
 /// (e.g. `~/HarnessAgents2`), or a non-project internal directory inside one.
-fn is_app_or_floor_dir(
+pub(crate) fn is_app_or_floor_dir(
     path: &Path,
     cfg: &md_core::config::HarnessConfig,
     data_dir: &Path,

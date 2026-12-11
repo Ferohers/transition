@@ -72,16 +72,57 @@ pub fn credit_exhausted_in_normalized_text(norm: &str) -> Option<String> {
         return Some(reset);
     }
     let exhausted = norm.contains("free messages")
-        && (norm.contains("used today") || norm.contains("used all") || norm.contains("out of free"));
+        && (norm.contains("used today")
+            || norm.contains("used all")
+            || norm.contains("out of free"));
     if !exhausted || reset.is_empty() {
         return None;
     }
     Some(reset)
 }
 
+/// Agy ACP can return an individual-quota warning as its entire visible reply.
+pub(crate) fn agy_acp_quota_notice(text: &str) -> Option<&str> {
+    let text = text.trim();
+    let warning = text
+        .strip_prefix('⚠')?
+        .trim_start_matches('\u{fe0f}')
+        .trim_start();
+    let suffix = warning
+        .strip_prefix(
+            "Individual quota reached. Please upgrade your subscription to increase your limits.",
+        )?
+        .trim();
+    if !suffix.is_empty() {
+        let duration = suffix.strip_prefix("Resets in ")?.strip_suffix('.')?;
+        if !duration.starts_with(|ch: char| ch.is_ascii_digit())
+            || !duration
+                .chars()
+                .all(|ch| ch.is_ascii_digit() || matches!(ch, 'd' | 'h' | 'm' | 's'))
+        {
+            return None;
+        }
+    }
+    Some(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recognizes_the_standalone_agy_quota_notice() {
+        let quota = "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 63h4m44s.";
+        assert_eq!(agy_acp_quota_notice(quota), Some(quota));
+        assert_eq!(
+            agy_acp_quota_notice(&format!("Discussion about this warning: {quota}")),
+            None
+        );
+        assert_eq!(
+            agy_acp_quota_notice(&format!("{quota}\nHere is the requested report.")),
+            None
+        );
+    }
 
     #[test]
     fn parses_primary_session_quota_and_ignores_title_agent() {
@@ -99,6 +140,9 @@ mod tests {
 
         let drain_err = r#"timestamp=2026-12-04T08:26:08.409Z level=ERROR run=be91b7e9 message="Failed to drain Session" cause="AI.Error: Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go" role=server sessionID=ses_657a4ef794424e348ce8039c56b94aef"#;
         let drain_parsed = parse_opencode_quota_error_line(drain_err).unwrap();
-        assert_eq!(drain_parsed.session_id, "ses_657a4ef794424e348ce8039c56b94aef");
+        assert_eq!(
+            drain_parsed.session_id,
+            "ses_657a4ef794424e348ce8039c56b94aef"
+        );
     }
 }

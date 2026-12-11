@@ -120,6 +120,10 @@ pub fn dependency_ids(task: &Value) -> Vec<String> {
     extract_string_list(task, &["dependsOn", "blockedBy", "requiresApproved"])
 }
 
+pub fn task_is_stopped(task: &Value) -> bool {
+    task["stoppedAt"].is_u64()
+}
+
 pub fn has_approval_gate(task: &Value) -> bool {
     task["requireApprovedDependencies"] == true
         || !extract_string_list(task, &["requiresApproved"]).is_empty()
@@ -180,6 +184,25 @@ pub fn approval_is_current(task: &Value, all_tasks: &[Value], unmerged: &HashSet
         })
 }
 
+/// Matches explicit requirements against the assignee's declared capabilities.
+pub fn missing_dispatch_capabilities(
+    request: &Value,
+    linked_task: Option<&Value>,
+    available: &Value,
+) -> Vec<String> {
+    let mut required = extract_string_list(request, &["requiresCapabilities"]);
+    if let Some(task) = linked_task {
+        required.extend(extract_string_list(task, &["requiresCapabilities"]));
+    }
+    let available = available.as_array().into_iter().flatten().filter_map(Value::as_str);
+    let mut seen = HashSet::new();
+    required.retain(|name| {
+        seen.insert(name.to_ascii_lowercase())
+            && !available.clone().any(|value| value.trim().eq_ignore_ascii_case(name))
+    });
+    required
+}
+
 /// Evaluates whether a task or spawn request is safe to dispatch right now.
 pub fn evaluate_dispatch_preflight(
     request_or_task: &Value,
@@ -189,6 +212,11 @@ pub fn evaluate_dispatch_preflight(
     available_mcps: &HashSet<String>,
     non_git_folder_busy_by: Option<&str>,
 ) -> DispatchPreflight {
+    if task_is_stopped(request_or_task) || linked_task.is_some_and(task_is_stopped) {
+        return DispatchPreflight::Blocked {
+            reason: "Task was stopped. Resume it before dispatching.".into(),
+        };
+    }
     let mut deps = dependency_ids(request_or_task);
     let requires_approval = request_or_task["requireApprovedDependencies"] == true
         || linked_task.is_some_and(|task| task["requireApprovedDependencies"] == true);

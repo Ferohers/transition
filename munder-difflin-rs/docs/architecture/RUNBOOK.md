@@ -84,3 +84,27 @@ Office configuration grants integrations and custom environment secrets per agen
 Use the integration record ID and the custom secret name shown in Office. Relaunch the affected agents to apply changes. Unlisted agents receive no broker integrations or custom secret variables. Broker calls use the integration credentials inside Office. Custom environment secrets are available in plaintext to the assigned process.
 
 God can dispatch work using `md-hive dispatch`. When supplying an explicit directory, use a folder inside the assignee's current project. For project cleanup, God can list available actions and submit the project key and action with its broker token. The same checks apply to requests from the UI. The built-in provider write tools check the assigned directory. Shell processes, native MCP servers, and other programs still have the permissions of the Office OS account.
+
+### A task stays in progress before the agent replies
+
+Open the task's Delivery section or query `/api/v1/diagnostics/delivery-timings?agentId=<agent-id>&limit=12`. Compare `createdAt`, `submittedAt`, `admittedAt`, and `provider.consumedAt` to locate the queue wait. The first model step reports its start, first token, first visible text when present, and input and cache-read tokens. The task's artifact completion remains a separate ledger timestamp. Older queue entries and providers without a readable OpenCode V2 projection may lack model timing.
+
+Run `cargo build -p md-server` and `node web/tests/delivery.bench.mjs` to check the native transport against the installed OpenCode using a local model fixture. The benchmark uses an isolated Office and checks one model-visible assignment per retried ticket. For model-speed or output-quality comparisons, repeat the same brief with the same provider route, model, effort, tools, and output checks. Compare warm and cold traces separately.
+
+For an Agy temp, open its Flow trace and look for the `structured-turn-finished` event in the Hive log. It records workspace preparation, CLI startup, first visible text, provider duration, turns, and usage separately. If the task is blocked on headless approval, the task card gives the reason. Agy 1.5.15 can report `SUCCESS` and exit zero while also returning denied tool actions. Office checks the denial record and the expected artifacts before releasing dependent work. An `agy-effort-fallback` log entry records when a launch used a different effort or the CLI default.
+
+### Agy resident ACP pilot
+
+Run `cargo build -p md-server` and `node web/tests/agy-acp.smoke.mjs` to check text replies, approved native reads, Stop, and restart recovery through the Office queue. The smoke starts its own Office, uses the installed Agy's cached sign-in, and sends synthetic prompts and files only.
+
+The pilot confirms the resident's configured model and effort with Agy before submitting. An advertised model variant takes precedence over the Office effort setting. If Agy cannot confirm the requested configuration, Office blocks the ticket before submission. The delivery diagnostics and task sheet show the time to the first visible reply. The diagnostics also record when ACP became ready, the first evidence of prompt pickup, and whether the process was reused.
+
+To try the pilot in an isolated Office, set `MD_AGY_ACP_PILOT_AGENT` to one idle Agy resident's ID and send a direct ticket with `"transport": "agy-acp"`. Close its regular terminal before dispatch. Each ticket opens a fresh ACP session in its own scratch workspace. Office can keep the Agy process warm for up to 30 seconds after a successful reply and an acknowledged session close. Cancellation and rejected tool requests discard the process. The Hive log records cold and warm startup under `agy-acp-turn`. If a connection or restart leaves an earlier prompt unconfirmed, Office holds the original receipt and blocks the card for review.
+
+The operator can include `"projectFiles": ["docs/brief.md"]` in `POST /api/v1/hive/direct-dispatch`. Select up to four regular UTF-8 files, totaling up to 32 KiB, with paths relative to the resident's assigned project. Office records the approved file hashes with the assignment receipt and checks the files again at pickup. The default `"projectFileAccess": "embedded"` sends the approved contents as prompt resources. When an approved file changes, create a new direct ticket to approve the current version.
+
+On a Unix host, `"projectFileAccess": "native-read"` stages read-only copies in a private scratch workspace. The Office `PreToolUse` hook allows only `read_file` on the exact approved copy paths. Office requires an ACP completion with a matching hook receipt. A tool outside the policy cancels the turn. Office deletes the copies after the ticket and clears interrupted staging directories before recovering the queue after restart. Use the regular resident path for artifact writes, additional tools, dependencies, connected tools, and approvals.
+
+Run `cargo test -p md-providers live_scratch_tool_guard -- --ignored` with a signed-in Agy CLI to check the deny policy on the installed version. It compares a permitted synthetic read with denied reads and an edit across fresh sessions in one warm process, including a failing hook command.
+
+Agy can return its quota notice as visible ACP text. Office blocks that ticket and pauses the resident, with the provider notice on the card. Recover the resident through Advance after choosing a model with capacity or after quota resets.

@@ -32,6 +32,14 @@ pub(crate) fn finalize_worker_worktree(
     let detached = branch == "(detached)";
     let own_branch = !detached && branch != base_branch;
     let expected_branch = format!("temp/{worker_id}");
+    if result == "stopped" {
+        return WorktreeFinalizeOutcome::Preserved {
+            branch,
+            detail: "The assignment was stopped.".into(),
+            reason: "Partial work is available for review.".into(),
+            refused: false,
+        };
+    }
     let dirty_res = md_git::status_dirty_sync(wt_path);
     let dirty = dirty_res.as_ref().copied().unwrap_or(true);
     let ahead = md_git::commits_ahead_sync(wt_path, base_branch);

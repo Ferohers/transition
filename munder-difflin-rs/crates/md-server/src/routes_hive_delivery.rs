@@ -333,7 +333,19 @@ pub fn reconcile_floor_boot_with(
     if let Some(ref snap) = roster_snap {
         let _ = state.hive.lock().sync_roster(&snap.agents, &snap.archived);
     }
-    let reg = state.hive.lock().registry();
+    let (reg, ledger) = {
+        let mut hive = state.hive.lock();
+        (hive.registry(), hive.tasks())
+    };
+    let tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let active_assignees: std::collections::HashSet<&str> = tasks.iter()
+        .filter(|task| task["status"] == "doing")
+        .filter_map(|task| task["assignee"].as_str())
+        .collect();
+    let stopped_assignees: std::collections::HashSet<&str> = tasks.iter()
+        .filter_map(crate::task_stop::stopped_assignee)
+        .filter(|agent| !active_assignees.contains(agent))
+        .collect();
     let max_temps = cfg.extra.get("maxConcurrentWorkers").and_then(Value::as_u64).unwrap_or(4);
 
     let mut candidates: std::collections::BTreeMap<String, Map<String, Value>> =
@@ -401,7 +413,7 @@ pub fn reconcile_floor_boot_with(
             .get("autoStart")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        if archived || on_hold || manual_wake {
+        if archived || on_hold || manual_wake || stopped_assignees.contains(id.as_str()) {
             continue;
         }
         if is_temp {
@@ -467,6 +479,10 @@ pub(crate) fn wake_reserved_agent_pty(
     cmd_override: Option<(String, Vec<String>)>,
     _launch: &crate::state::LaunchReservation<'_>,
 ) -> bool {
+    if crate::agy_acp_delivery::holds_terminal(state, agent_id) {
+        state.delivery.notify(state, agent_id);
+        return false;
+    }
     let pty_id = format!("pty-{agent_id}");
     let cwd = info
         .get("cwd")
@@ -1281,6 +1297,64 @@ mod tests {
         assert_eq!(reconcile_floor_boot_with(&state, command()), ["designer"]);
         assert!(state.pty.info("pty-designer").is_some());
         state.pty.kill_all();
+    }
+
+    #[tokio::test]
+    async fn floor_boot_recovers_pending_stops_without_waking_the_stopped_session() {
+        let scratch = crate::routes_backup::ScratchDir::new(&std::env::temp_dir(), "md-boot-task-stop").unwrap();
+        let root = &scratch.0;
+        let state = AppState::test_in(root);
+        state.config.lock().update(serde_json::json!({
+            "harnessHome": root, "onboardingComplete": true,
+        })).unwrap();
+        let snap = md_hive::roster::RosterSnapshot {
+            version: 1,
+            saved_at: None,
+            agents: ["researcher", "designer", "editor", "legacy"].into_iter().map(|id| {
+                serde_json::json!({"id": id, "provider": "opencode", "cwd": root, "autoStart": true})
+            }).collect(),
+            archived: vec![],
+            restorable: vec![],
+            queues: Default::default(),
+            selected_id: None,
+        };
+        assert!(state.roster.lock().write(Some(root), &snap).ok);
+        state.sync_hive_home();
+        {
+            let mut hive = state.hive.lock();
+            hive.sync_roster(&snap.agents, &snap.archived).unwrap();
+            for card in [
+                serde_json::json!({"id":"research","status":"blocked","assignee":"researcher",
+                    "assignmentReceipt":"assignment-research","stoppedAt":1,"stopPending":true}),
+                serde_json::json!({"id":"design","status":"blocked","assignee":"designer",
+                    "assignmentReceipt":"assignment-old","stoppedAt":2,"stopAssignee":null}),
+                serde_json::json!({"id":"old-edit","status":"blocked","assignee":"editor",
+                    "stoppedAt":3,"stopAssignee":"editor"}),
+                serde_json::json!({"id":"new-edit","status":"doing","assignee":"editor"}),
+                serde_json::json!({"id":"legacy-stop","status":"blocked","assignee":"legacy",
+                    "assignmentReceipt":"assignment-legacy","stoppedAt":4,"stopPending":false}),
+            ] {
+                assert!(hive.add_task(card).unwrap());
+            }
+        }
+
+        let restarted = AppState::test_in(root);
+        crate::task_stop::recover_pending_stops(&restarted);
+        crate::task_stop::recover_pending_stops(&restarted);
+        let command = Some(("/bin/sleep".into(), vec!["5".into()]));
+        assert_eq!(reconcile_floor_boot_with(&restarted, command.clone()), ["designer", "editor"]);
+        assert!(restarted.pty.info("pty-researcher").is_none());
+        assert!(restarted.pty.info("pty-legacy").is_none());
+        let ledger = restarted.hive.lock().tasks();
+        let task = &ledger["tasks"][0];
+        assert_eq!(task["status"], "blocked");
+        assert_eq!(task["stopPending"], false);
+        assert_eq!(task["stopAssignee"], "researcher");
+        assert_eq!(task["stoppedAt"], 1);
+        assert!(task["lastError"].as_str().unwrap().contains("restarted before it confirmed"));
+        restarted.pty.kill_all();
+        assert_eq!(reconcile_floor_boot_with(&restarted, command), ["designer", "editor"]);
+        restarted.pty.kill_all();
     }
 
     #[tokio::test]

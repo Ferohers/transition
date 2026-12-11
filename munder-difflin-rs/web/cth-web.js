@@ -787,7 +787,10 @@ scrubWakeSpamQueues();
       ? req('/api/v1/hive/tasks/archive', { cache: 'no-store' })
       : req('/api/v1/hive/tasks/archive').then((r) => (r && Array.isArray(r.tasks) ? r : { tasks: Array.isArray(r) ? r : [] })),
     hiveAddTask: (task) => writeTask('/api/v1/hive/tasks', 'POST', task),
+    hiveDirectDispatch: (ticket) => writeTask('/api/v1/hive/direct-dispatch', 'POST', ticket),
+    hiveDeliveryTimings: (agentId) => req(`/api/v1/diagnostics/delivery-timings?agentId=${encodeURIComponent(agentId)}&limit=12`),
     hivePatchTask: (id, patch) => writeTask(`/api/v1/hive/tasks/${encodeURIComponent(id)}`, 'PATCH', patch),
+    hiveControlTask: (taskId, action) => writeTask('/api/v1/hive/task-control', 'POST', { taskId, action }),
     hiveDeleteTask: (id) => writeTask(`/api/v1/hive/tasks/${encodeURIComponent(id)}`, 'DELETE'),
     hiveBoard: () => req('/api/v1/hive/board').then((r) => (typeof r === 'string' ? r : (r?.board ?? ''))),
     hiveLog: (limit) => req(`/api/v1/hive/log${limit ? `?n=${limit}` : ''}`).then((r) => (Array.isArray(r) ? r : [])),

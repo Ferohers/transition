@@ -15,6 +15,105 @@ pub struct StructuredRunSpec {
     pub prompt_on_stdin: bool,
 }
 
+impl StructuredRunSpec {
+    /// Add the brief after the Office has prepared launch flags and capability paths.
+    pub fn attach_prompt(&self, args: &mut Vec<String>, prompt: String) -> Option<String> {
+        if self.prompt_on_stdin {
+            return Some(prompt);
+        }
+        if ProviderKind::parse(&self.provider) == Some(ProviderKind::Antigravity) {
+            args.push(format!("--print={prompt}"));
+        } else {
+            args.push(prompt);
+        }
+        None
+    }
+}
+
+pub fn structured_result_required(provider: &str) -> bool {
+    ProviderKind::parse(provider) == Some(ProviderKind::Antigravity)
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AgyRunStatus {
+    Success,
+    Error,
+    Canceled,
+    Interrupted,
+    Invalid,
+    Waiting,
+    Running,
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
+impl AgyRunStatus {
+    pub fn failure_description(self) -> Option<&'static str> {
+        match self {
+            Self::Success => None,
+            Self::Error => Some("Agy reported an error"),
+            Self::Canceled => Some("Agy canceled the turn"),
+            Self::Interrupted => Some("Agy interrupted the turn"),
+            Self::Invalid => Some("Agy reported an invalid turn"),
+            Self::Waiting => Some("Agy is waiting for input or approval"),
+            Self::Running => Some("Agy exited before finishing the turn"),
+            Self::Unknown => Some("Agy did not report a recognized result status"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgyRunUsage {
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub thinking_tokens: Option<u64>,
+    pub cache_read_tokens: Option<u64>,
+    pub total_tokens: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgyRunResult {
+    pub status: AgyRunStatus,
+    pub conversation_id: Option<String>,
+    pub duration_seconds: Option<f64>,
+    pub num_turns: Option<u64>,
+    pub usage: AgyRunUsage,
+    #[serde(skip_serializing)]
+    pub response: Option<String>,
+    #[serde(skip_serializing)]
+    pub error: Option<String>,
+    #[serde(skip_serializing)]
+    pub denied_actions: Value,
+}
+
+impl AgyRunResult {
+    pub fn failure_reason(&self) -> Option<String> {
+        if let Some(status) = self.status.failure_description() {
+            let error = self.error.as_deref().and_then(|error| error.lines().next())
+                .map(str::trim).filter(|error| !error.is_empty());
+            return Some(match error {
+                Some(error) => format!("{status}. {}", error.chars().take(280).collect::<String>()),
+                None => format!("{status}."),
+            });
+        }
+        self.has_denied_actions().then(|| {
+            "Agy could not obtain tool approval in headless mode. Review the task's permissions before retrying.".to_owned()
+        })
+    }
+
+    pub fn has_denied_actions(&self) -> bool {
+        match &self.denied_actions {
+            Value::Array(actions) => !actions.is_empty(),
+            Value::Object(actions) => !actions.is_empty(),
+            _ => false,
+        }
+    }
+}
+
 /// Normalized event decoded from stdout NDJSON (`opencode run --format json`,
 /// `codex exec --json`, `agy -p --output-format stream-json`, `claude -p --output-format stream-json`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -45,6 +144,9 @@ pub enum StructuredStreamEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         tokens: Option<u64>,
     },
+    AgyResult {
+        result: AgyRunResult,
+    },
     QuotaError {
         message: String,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -63,7 +165,6 @@ pub enum StructuredStreamEvent {
 pub fn build_structured_command(
     provider: &str,
     model: Option<&str>,
-    prompt: &str,
     auto_mode: bool,
     in_git_repo: bool,
 ) -> Option<StructuredRunSpec> {
@@ -85,7 +186,6 @@ pub fn build_structured_command(
             if auto_mode {
                 args.push("--auto".to_string());
             }
-            args.push(prompt.to_string());
             Some(StructuredRunSpec {
                 provider: "opencode".to_string(),
                 binary: "opencode".to_string(),
@@ -132,7 +232,6 @@ pub fn build_structured_command(
                 args.push("--settings".to_string());
                 args.push(r#"{"toolPermission":"always-proceed"}"#.to_string());
             }
-            args.push(format!("--print={prompt}"));
             Some(StructuredRunSpec {
                 provider: "antigravity".to_string(),
                 binary: "agy".to_string(),
@@ -154,7 +253,6 @@ pub fn build_structured_command(
             if auto_mode {
                 args.push("--dangerously-skip-permissions".to_string());
             }
-            args.push(prompt.to_string());
             Some(StructuredRunSpec {
                 provider: "claude".to_string(),
                 binary: "claude".to_string(),
@@ -385,33 +483,24 @@ fn parse_agy_json_event(v: &Value) -> StructuredStreamEvent {
                     .and_then(|s| s.get("call_id").or_else(|| s.get("id")))
                     .and_then(Value::as_str)
                     .map(ToString::to_string);
-                if state == Some("DONE") {
+                let is_error = state == Some("ERROR") || su.is_some_and(|step|
+                    ["/error", "/tool_info/error"].into_iter().any(|path|
+                        step.pointer(path).is_some_and(|error|
+                            !error.is_null() && error.as_str() != Some(""))));
+                if state == Some("DONE") || is_error {
                     return StructuredStreamEvent::ToolResult {
                         tool,
                         call_id,
-                        is_error: false,
+                        is_error,
                     };
                 }
                 return StructuredStreamEvent::ToolCall { tool, call_id };
             }
             StructuredStreamEvent::Unknown
         }
-        "result" => {
-            let res = v.get("result");
-            let sid = res
-                .and_then(|r| r.get("conversation_id"))
-                .and_then(Value::as_str)
-                .map(ToString::to_string);
-            let tokens = res
-                .and_then(|r| r.get("usage"))
-                .and_then(|u| u.get("total_tokens"))
-                .and_then(Value::as_u64);
-            StructuredStreamEvent::TurnComplete {
-                session_id: sid,
-                cost_usd: None,
-                tokens,
-            }
-        }
+        "result" => v.get("result")
+            .and_then(|result| AgyRunResult::deserialize(result).ok())
+            .map_or(StructuredStreamEvent::Unknown, |result| StructuredStreamEvent::AgyResult { result }),
         _ => StructuredStreamEvent::Unknown,
     }
 }
@@ -480,25 +569,30 @@ mod tests {
 
     #[test]
     fn builds_verified_non_interactive_commands_per_provider() {
-        let oc = build_structured_command("opencode", Some("openai/gpt-5"), "hi", true, true).unwrap();
+        let oc = build_structured_command("opencode", Some("openai/gpt-5"), true, true).unwrap();
+        let mut oc_args = oc.args.clone();
+        assert_eq!(oc.attach_prompt(&mut oc_args, "hi".into()), None);
         assert_eq!(oc.binary, "opencode");
         assert_eq!(
-            oc.args,
+            oc_args,
             vec!["run", "--standalone", "--format", "json", "-m", "openai/gpt-5", "--auto", "hi"]
         );
         assert!(!oc.prompt_on_stdin);
 
-        let codex = build_structured_command("codex", None, "fix bug", false, false).unwrap();
+        let codex = build_structured_command("codex", None, false, false).unwrap();
         assert_eq!(codex.binary, "codex");
         assert!(codex.args.contains(&"--skip-git-repo-check".to_string()));
         assert!(codex.args.contains(&"--dangerously-bypass-hook-trust".to_string()));
         assert!(codex.prompt_on_stdin);
 
-        let agy = build_structured_command("antigravity", Some("gemini-3-pro"), "hi", false, true).unwrap();
+        let agy = build_structured_command("antigravity", Some("gemini-3-pro"), false, true).unwrap();
+        let mut agy_args = agy.args.clone();
+        agy_args.push("--log-file=/tmp/agy-fixture.log".into());
+        assert_eq!(agy.attach_prompt(&mut agy_args, "hi".into()), None);
         assert_eq!(agy.binary, "agy");
         assert_eq!(
-            agy.args,
-            vec!["--output-format", "stream-json", "--model", "gemini-3-pro", "--print=hi"]
+            agy_args,
+            vec!["--output-format", "stream-json", "--model", "gemini-3-pro", "--log-file=/tmp/agy-fixture.log", "--print=hi"]
         );
     }
 
@@ -578,11 +672,27 @@ mod tests {
         );
         assert_eq!(
             agy_res,
-            StructuredStreamEvent::TurnComplete {
-                session_id: Some("7ee87fae-7060-425f-af4c-ee8c0444142b".to_string()),
-                cost_usd: None,
-                tokens: Some(25138),
+            StructuredStreamEvent::AgyResult {
+                result: AgyRunResult {
+                    conversation_id: Some("7ee87fae-7060-425f-af4c-ee8c0444142b".to_string()),
+                    status: AgyRunStatus::Success,
+                    response: Some("OK\n".into()),
+                    usage: AgyRunUsage { total_tokens: Some(25138), ..Default::default() },
+                    ..Default::default()
+                },
             }
         );
+    }
+
+    #[test]
+    fn agy_retains_tool_denial_even_when_the_terminal_status_says_success() {
+        let event = parse_structured_event_line("agy", r#"{"event":"step_update","step_update":{"state":"ERROR","step_type":"tool","tool_name":"read_file","tool_info":{"name":"read_file","error":{"type":"TOOL_ERROR","message":"permission check failed"}}}}"#);
+        assert!(matches!(event, StructuredStreamEvent::ToolResult { is_error: true, .. }));
+        let event = parse_structured_event_line("agy", r#"{"event":"result","result":{"status":"SUCCESS","response":"Approval needed","denied_actions":[{"name":"read_file"}],"num_turns":2,"usage":{"input_tokens":42}}}"#);
+        let StructuredStreamEvent::AgyResult { result } = event else { panic!("expected result") };
+        assert_eq!(result.num_turns, Some(2));
+        assert_eq!(result.usage.input_tokens, Some(42));
+        assert!(result.failure_reason().unwrap().contains("could not obtain tool approval"));
+        assert!(serde_json::to_value(result).unwrap().get("denied_actions").is_none());
     }
 }

@@ -44,6 +44,7 @@ pub struct DeliveryCoordinator {
     /// that close the TOCTOU window between PTY submission and the async `UserPromptSubmit` hook.
     provider_leases: Arc<Mutex<HashMap<String, (String, u64)>>>,
     pub(crate) structured_stops: Arc<Mutex<HashMap<String, tokio::sync::oneshot::Sender<()>>>>,
+    pub(crate) acp_turns: Arc<Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>>>,
     pub(crate) native: crate::opencode_delivery::NativeDelivery,
 }
 
@@ -221,9 +222,12 @@ impl DeliveryCoordinator {
 
     /// Drops all actor channels so idle actors exit cleanly on reset or floor switch.
     pub fn clear_all(&self) {
-        self.actors.lock().clear();
+        for (_, actor) in self.actors.lock().drain() {
+            actor.wake();
+        }
         self.provider_leases.lock().clear();
         self.structured_stops.lock().clear();
+        self.acp_turns.lock().clear();
         self.native.clear();
     }
 }
@@ -350,6 +354,7 @@ fn active_model_turns(state: &AppState, now: u64) -> std::collections::HashSet<S
     // A native turn from this attachment owns capacity until the provider closes it.
     // A busy marker from a previous attachment is an interrupted turn, not a lease.
     active.extend(state.delivery.native.open_turn_agents());
+    active.extend(state.delivery.acp_turns.lock().keys().cloned());
     active
 }
 
@@ -472,7 +477,14 @@ async fn run_agent_actor(
     wake: Arc<ActorWakeHandle>,
     state: AppState,
 ) {
+    let mut warm_acp: Option<crate::agy_acp_delivery::WarmProcess> = None;
     loop {
+        if !state.delivery.actors.lock().get(&agent_id).is_some_and(|actor| Arc::ptr_eq(actor, &wake)) {
+            return;
+        }
+        if warm_acp.as_ref().is_some_and(|process| process.expired()) {
+            warm_acp = None;
+        }
         wake.woken.store(false, Ordering::Release);
         let now = now_ms() as i64;
         let next_ready = state
@@ -494,6 +506,9 @@ async fn run_agent_actor(
                     .is_none();
                 if still_empty {
                     let mut actors = state.delivery.actors.lock();
+                    if !actors.get(&agent_id).is_some_and(|actor| Arc::ptr_eq(actor, &wake)) {
+                        return;
+                    }
                     if !wake.woken.load(Ordering::Acquire) {
                         actors.remove(&agent_id);
                         return;
@@ -584,6 +599,28 @@ async fn run_agent_actor(
             continue;
         }
 
+        if let Some(job) = crate::agy_acp_delivery::assignment(&state, &candidate) {
+            let Some(reservation) = state.reserve_launch(&agent_id) else {
+                drop(_maintenance);
+                sleep_or_wake(&wake, Duration::from_millis(1_500)).await;
+                continue;
+            };
+            if state.delivery.try_acquire_provider_slot(&state, &agent_id, candidate.kind) {
+                if let Some(item) = claim_delivery(&state, &agent_id, now, &candidate.id) {
+                    state.emit("queue:changed", serde_json::json!({"agentId":agent_id,"item":item}));
+                    drop(_maintenance);
+                    crate::agy_acp_delivery::deliver(&state, &item, job, &mut warm_acp).await;
+                }
+                state.delivery.release_provider_slot(&agent_id);
+                continue;
+            }
+            drop(reservation);
+            drop(_maintenance);
+            sleep_or_wake(&wake, Duration::from_millis(1_500)).await;
+            continue;
+        }
+
+        warm_acp = None;
         let pty_id = format!("pty-{agent_id}");
         let Some(generation) = state.pty.active_generation(&pty_id) else {
             sleep_or_wake(&wake, Duration::from_millis(2_500)).await;
@@ -809,13 +846,6 @@ async fn submit_native(
     if item.kind == QueueItemKind::Seed {
         text.push_str("\n\nUse the hive_send tool to send an office request or report a result. Include the task ID in work when there is one.");
     }
-    if item.agent_id == "god" && !matches!(item.kind, QueueItemKind::Seed | QueueItemKind::Control) {
-        // The OpenCode inbox hook reports admission but cannot add Office context to the queued prompt.
-        let (_, _, _, roster) = crate::hive_bootstrap::build_hook_context_for_agent(state, "god");
-        let roster = roster.as_deref().unwrap_or_default();
-        let guidance = crate::hive_commands_md::MANAGED_WORK_GUIDANCE;
-        text.insert_str(0, &format!("<office-context>\n{guidance}\n{roster}\n</office-context>\n\n"));
-    }
     let synthetic = item.kind == QueueItemKind::InboxWake
         && item.source != crate::routes_hive_delivery::TEMP_JOB_SOURCE;
     let send = if let Some(message) = inline_message_id(item) {
@@ -830,7 +860,15 @@ async fn submit_native(
         true
     };
     if send {
+        if let Err(error) = state.db.lock().record_submission_attempt(
+            &item.id, inbox.session_id(), now_ms(), text.len(),
+        ) {
+            tracing::warn!(queue = %item.id, %error, "could not record provider submission timing");
+        }
         inbox.submit(&item.id, &item.source, &text, synthetic).await?;
+        if let Err(error) = state.db.lock().record_submission_admitted(&item.id, now_ms()) {
+            tracing::warn!(queue = %item.id, %error, "could not record provider admission time");
+        }
         if inline_message_id(item).is_some() {
             state.db.lock().admit_provider_inbox(&item.id)?;
         }
@@ -1066,6 +1104,49 @@ mod tests {
         state.delivery.clear_all();
         state.pty.kill_all();
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[tokio::test]
+    async fn native_god_turn_keeps_the_payload_and_records_transport_timing() {
+        use axum::{Json, Router, routing::post};
+        use serde_json::{Value, json};
+
+        let (dir, _, state) = crate::routes_hive::tests::hive_test_state("native-prompt-timing");
+        let app = Router::new()
+            .route("/api/session", post(|| async { Json(json!({"data":{"id":"ses_timing"}})) }))
+            .route("/api/session/ses_timing/prompt", post(|Json(body): Json<Value>| async move {
+                assert_eq!(body["text"], "quick check");
+                assert_eq!(body["delivery"], "queue");
+                Json(json!({"data":{"id":body["id"],"sessionID":"ses_timing"}}))
+            }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let inbox = md_providers::opencode_session::SessionInbox::new(
+            &endpoint, "test-password".into(), "ses_timing".into(), None,
+        ).unwrap();
+        let item = state.db.lock().enqueue_outbound(EnqueueRequest {
+            agent_id: "god".into(),
+            kind: QueueItemKind::Human,
+            priority: None,
+            text: "quick check".into(),
+            source: "human".into(),
+            provider_hint: Some("opencode".into()),
+            precondition: None,
+            dedupe_key: None,
+            meta_json: None,
+            now_ms: now_ms() as i64,
+        }).unwrap();
+        let result = submit_native(&state, inbox, &item, item.text.clone()).await.unwrap();
+        assert_eq!(result.proof, NATIVE_ADMISSION_PROOF);
+        let timing = state.db.lock().recent_outbound_timings(Some("god"), 1).unwrap().pop().unwrap();
+        assert_eq!(timing.queue_id, item.id);
+        assert_eq!(timing.input_bytes, "quick check".len() as u64);
+        assert_eq!(timing.submitted_bytes, Some(timing.input_bytes));
+        assert_eq!(timing.session_id.as_deref(), Some("ses_timing"));
+        assert!(timing.admitted_at.unwrap() >= timing.submitted_at.unwrap());
+        server.abort();
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[tokio::test]

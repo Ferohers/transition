@@ -1,3 +1,4 @@
+import { CompactNavigation, officeShortcuts, useCompactOffice, useOfficeKeyboardHeight } from "../src/compact-office.js";
 import { latestCompletedTask, readVoiceFloor, readVoiceTasks } from "../src/voice-facts.js";
 import { createVoiceController, REALTIME_VOICE } from "../src/voice-session.js";
 import { createVoiceControls } from "../src/voice-controls.js";
@@ -1131,6 +1132,7 @@ function OnboardFrame({ step: step2, title, lead, children, footer, wide, langua
         role: onClose ? "dialog" : void 0,
         "aria-modal": onClose ? true : void 0,
         "aria-label": onClose ? title : void 0,
+        "data-onboard-frame": true,
         "data-onboard-overlay": onClose ? "" : void 0,
         onMouseDown: onClose ? (e) => {
           if (e.target === e.currentTarget) onClose();
@@ -39016,11 +39018,10 @@ function dragRailWidth(startWidth, startX, x, rtl) {
   return clampRailWidth(startWidth + (rtl ? startX - x : x - startX));
 }
 const LS_KEY$1 = "cth.railCollapsed";
-const PHONE_HOME_MEDIA = "(max-width: 600px), (max-width: 1000px) and (max-height: 540px)";
 function load() {
   try {
     const saved = window.localStorage.getItem(LS_KEY$1);
-    return saved === null ? window.matchMedia(PHONE_HOME_MEDIA).matches : saved === "1";
+    return saved === "1";
   } catch {
     return false;
   }
@@ -48841,10 +48842,12 @@ function ProSidebar({
   savedProjectOrder,
   integrationsNeedLook = 0,
   openAskCount = 0,
-  agentsAndNotesOnly = false
+  agentsAndNotesOnly = false,
+  compactMenu = false
 }) {
   const { t: t2 } = useTranslation();
-  const collapsed2 = useRailCollapsed();
+  const savedCollapsed = useRailCollapsed();
+  const collapsed2 = !compactMenu && savedCollapsed;
   const rtl = useRtl();
   const railWidth = useRailWidth();
   const [resizing, setResizing] = reactExports.useState(false);
@@ -49171,8 +49174,8 @@ function ProSidebar({
         transition: resizing ? "none" : "width 120ms ease"
       },
       children: [
-        !collapsed2 && /* @__PURE__ */ jsxRuntimeExports.jsx(RailEdge, { width: railWidth, onResizing: setResizing }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(
+        !compactMenu && !collapsed2 && /* @__PURE__ */ jsxRuntimeExports.jsx(RailEdge, { width: railWidth, onResizing: setResizing }),
+        !compactMenu && jsxRuntimeExports.jsx(
           "button",
           {
             type: "button",
@@ -49251,7 +49254,7 @@ function ProSidebar({
           }
         ) }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-sidebar-scroll": true, style: { flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", display: "flex", flexDirection: "column" }, className: "cth-scroll-hidden", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { style: { padding: collapsed2 ? "4px 10px" : "4px 8px", display: "flex", flexDirection: "column", gap: 1 }, children: rows.work.map((s) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+          /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { style: { padding: collapsed2 ? "4px 10px" : "4px 8px", display: "flex", flexDirection: "column", gap: 1 }, children: rows.work.filter(s => !compactMenu || !officeShortcuts.includes(s)).map((s) => /* @__PURE__ */ jsxRuntimeExports.jsx(
             NavRow,
             {
               id: s,
@@ -56851,17 +56854,19 @@ function AgentScreen({ agent, config: config2 }) {
     nav2.go("agents");
   };
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", fontFamily: "var(--cth-font-ui)", color: "var(--cth-ink-900)" }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 10, height: 52, padding: "0 18px", borderBottom: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-50)", flexShrink: 0 }, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-room-heading": true, style: { display: "flex", alignItems: "center", gap: 10, height: 52, padding: "0 18px", borderBottom: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-50)", flexShrink: 0 }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: agent.character, size: 40, agent }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { style: { margin: 0, fontSize: 16, fontWeight: 600, whiteSpace: "nowrap" }, children: agent.name }),
       agent.waking ? /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "think", children: t2("pro.agentSleep.waking") }) : /* @__PURE__ */ jsxRuntimeExports.jsx(StatusChip$1, { status: agent.status, raw: agent.action, exit: agent.exit }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }, children: sub }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }, "data-room-subtitle": true, children: sub }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1 } }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(AskMeBell, { agent, open: askMe.open, onToggle: askMe.toggle }),
-      !agent.isGod && /* @__PURE__ */ jsxRuntimeExports.jsx(Controls, { agent }),
-      !agent.isGod && !moving && !agent.exit && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "danger", size: "sm", onClick: () => setStopAsk(true), disabled: !agent.ptyId || !!agent.sleeping || !!agent.waking, children: t2("pro.room.stop") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", title: `${t2("pro.room.ide")} ${CHORD_HINT.ide}`, onClick: () => setIdeOpen(true, agent.id), dataAttrs: { "data-agent-ide": "" }, children: t2("pro.room.ide") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(IconBtn, { name: "panel", active: isOpen, onClick: toggleConfigOpen, title: `${isOpen ? t2("pro.agent.hideDetails") : t2("pro.agent.showDetails")} (${CHORD_HINT.agentConfig})`, dataAttrs: { "data-agent-details-toggle": "" } })
+      jsxRuntimeExports.jsxs("div", { className: "room-actions", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(AskMeBell, { agent, open: askMe.open, onToggle: askMe.toggle }),
+        !agent.isGod && /* @__PURE__ */ jsxRuntimeExports.jsx(Controls, { agent }),
+        !agent.isGod && !moving && !agent.exit && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "danger", size: "sm", onClick: () => setStopAsk(true), disabled: !agent.ptyId || !!agent.sleeping || !!agent.waking, children: t2("pro.room.stop") }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", title: `${t2("pro.room.ide")} ${CHORD_HINT.ide}`, onClick: () => setIdeOpen(true, agent.id), dataAttrs: { "data-agent-ide": "" }, children: t2("pro.room.ide") }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(IconBtn, { name: "panel", active: isOpen, onClick: toggleConfigOpen, title: `${isOpen ? t2("pro.agent.hideDetails") : t2("pro.agent.showDetails")} (${CHORD_HINT.agentConfig})`, dataAttrs: { "data-agent-details-toggle": "" } })
+      ] })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minHeight: 0, display: "flex" }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }, children: [
@@ -61103,18 +61108,20 @@ function GodScreen({ agent, config: config2 }) {
   const messages = useFloor();
   const sub = technical ? `${agent.model ?? config2?.godModel ?? t2("pro.god.config.cliDefault")} · ${resolveProvider(agent.provider, config2)}` : firstSentence$1(shownRole(agent.description)) || t2("pro.god.runs");
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", background: "var(--cth-cream-50)" }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("header", { style: { display: "flex", alignItems: "center", gap: 10, height: 52, padding: "0 18px", borderBottom: "1px solid var(--cth-ink-300)", flexShrink: 0, background: "var(--cth-cream-50)" }, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("header", { "data-room-heading": true, style: { display: "flex", alignItems: "center", gap: 10, height: 52, padding: "0 18px", borderBottom: "1px solid var(--cth-ink-300)", flexShrink: 0, background: "var(--cth-cream-50)" }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: agent.character, size: 40, agent }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { style: { margin: 0, fontSize: 16, fontWeight: 600, color: "var(--cth-ink-900)", whiteSpace: "nowrap" }, children: agent.name }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "accent", children: t2("pro.god.orchestrator") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(StatusChip$1, { status: agent.status, raw: agent.action, exit: agent.exit }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, title: sub, children: sub }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, "data-room-subtitle": true, title: sub, children: sub }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1 } }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(VoiceButton, { godName: agent.name }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(CostHud, { compact: true }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryButton, { agent }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(AskMeBell, { agent, open: askMe.open, onToggle: askMe.toggle }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", title: `${t2("pro.god.ideTitle")} ${CHORD_HINT.ide}`, onClick: () => useStore.getState().setIdeOpen(true, agent.id), dataAttrs: { "data-god-ide": "" }, children: t2("pro.god.ide") })
+      jsxRuntimeExports.jsxs("div", { className: "room-actions", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(VoiceButton, { godName: agent.name }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(CostHud, { compact: true }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryButton, { agent }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(AskMeBell, { agent, open: askMe.open, onToggle: askMe.toggle }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", title: `${t2("pro.god.ideTitle")} ${CHORD_HINT.ide}`, onClick: () => useStore.getState().setIdeOpen(true, agent.id), dataAttrs: { "data-god-ide": "" }, children: t2("pro.god.ide") })
+      ] })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       Tabs,
@@ -71492,7 +71499,10 @@ function GraphStage({ graph, layout, keep, hitAgents, sel, onSelect, agents }) {
     st2.current.panDrag = null;
   };
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: wrapRef, "data-memory-stage": true, style: { position: "relative", minWidth: 0, overflow: "hidden", background: "radial-gradient(ellipse at 50% 40%, var(--cth-cream-100), var(--cth-cream-50) 70%)" }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("canvas", { ref: canvasRef, role: "img", "aria-label": t2("pro.memory.graphAria"), onMouseDown: onDown, onMouseMove: onMove, onMouseUp: onUp, onMouseLeave: onLeave, style: { display: "block", cursor: "grab" } }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("canvas", { ref: canvasRef, role: "img", "aria-label": t2("pro.memory.graphAria"), onPointerDown: e => { if (e.isPrimary) onDown(e); },
+      onPointerMove: e => { if (e.isPrimary) onMove(e); },
+      onPointerUp: e => { if (e.isPrimary) onUp(); },
+      onPointerCancel: onLeave, onPointerLeave: onLeave, style: { display: "block", cursor: "grab" } }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "absolute", right: 12, top: 12, display: "flex", flexDirection: "column", gap: 6 }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => zoomBy(1.25), title: t2("pro.memory.zoomIn"), style: { width: 26, padding: 0 }, children: "+" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => zoomBy(0.8), title: t2("pro.memory.zoomOut"), style: { width: 26, padding: 0 }, children: "-" }),
@@ -71763,7 +71773,10 @@ function AdvanceGraphStage({ nodes, selectedNodeId, selectedTrace, query, genera
   };
   const installed = reactExports.useMemo(() => installedProviderLabels(providers), [providers]);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: wrapRef, "data-advance-stage": true, style: { position: "relative", minWidth: 0, minHeight: 0, overflow: "hidden", background: "radial-gradient(ellipse at 50% 40%, var(--cth-cream-100), var(--cth-cream-50) 70%)" }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("canvas", { ref: canvasRef, role: "img", "aria-label": "Advance pipeline diagnostics graph", onMouseDown: onDown, onMouseMove: onMove, onMouseUp: onUp, onMouseLeave: onLeave, style: { position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", cursor: "grab" } }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("canvas", { ref: canvasRef, role: "img", "aria-label": "Advance pipeline diagnostics graph", onPointerDown: e => { if (e.isPrimary) onDown(e); },
+      onPointerMove: e => { if (e.isPrimary) onMove(e); },
+      onPointerUp: e => { if (e.isPrimary) onUp(); },
+      onPointerCancel: onLeave, onPointerLeave: onLeave, style: { position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", cursor: "grab" } }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "absolute", right: 12, top: 12, display: "flex", flexDirection: "column", gap: 6 }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => zoomBy(1.25), title: "Zoom in", style: { width: 26, padding: 0 }, children: "+" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => zoomBy(0.8), title: "Zoom out", style: { width: 26, padding: 0 }, children: "-" }),
@@ -72424,6 +72437,7 @@ function HomeFloorTags({ agents, read: read2, toId, flyRef }) {
         el2.style.width = `${s.w}px`;
         el2.style.height = `${s.h}px`;
         el2.style.setProperty("--fh", `${s.h}px`);
+        el2.style.setProperty("--tag-center", `${s.x + s.w / 2}px`);
         el2.classList.toggle("under", s.clouded || s.y < 22);
       }
       frame = requestAnimationFrame(place);
@@ -72476,7 +72490,7 @@ function HomeFloorTags({ agents, read: read2, toId, flyRef }) {
           /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "hit", tabIndex: -1, "aria-label": a.name, title: t2("pro.home.floor.tagHint"), onClick: pick2 }),
           (on || over2) && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "tag", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "p", dir: "auto", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", tabIndex: -1, title: t2("pro.home.floor.tagHint"), onClick: pick2, children: on ? a.name : `${a.name} · ${t2(`pro.status.${a.status}`)}` }),
-            over2 && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", tabIndex: -1, className: "op", onClick: () => nav2.go(`agent:${a.id}`), "data-home-tag-open": true, children: t2("pro.home.floor.open") })
+            (over2 || on && matchMedia("(pointer: coarse)").matches) && jsxRuntimeExports.jsx("button", { type: "button", tabIndex: -1, className: "op", onClick: () => nav2.go(`agent:${a.id}`), "data-home-tag-open": true, children: t2("pro.home.floor.open") })
           ] }) })
         ]
       },
@@ -73957,36 +73971,7 @@ ${SIM_BTN_CSS}
 .cth-home .ctl .deliv{display:none}
 .cth-home .ctl .sendb{margin-inline-start:auto}
 }
-@media ${PHONE_HOME_MEDIA}{
-  [data-pro-home-shell]{
-    padding-top:env(safe-area-inset-top);padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)
-  }
-  [data-pro-home-shell] > [data-pro-rail="open"]{
-    position:absolute!important;z-index:70;inset-block:env(safe-area-inset-top) env(safe-area-inset-bottom);
-    inset-inline-start:env(safe-area-inset-left)
-  }
-  [data-pro-rail="open"] + [data-pro-home-main]{margin-inline-start:${PRO_SIDEBAR_WIDTH_COLLAPSED}px}
-  [data-pro-home-main]{--pro-phone-controls:68px}
-  [data-pro-home-main] [data-pro-topbar]{
-    position:absolute;inset-block:4px calc(4px + env(safe-area-inset-bottom));inset-inline-end:0;
-    inline-size:var(--pro-phone-controls);min-height:0;
-    flex-flow:column nowrap;align-items:center;justify-content:safe center;gap:5px;padding:0 4px
-  }
-  [data-pro-topbar] .cth-simbtn,[data-pro-topbar] .cth-lim-chip{min-width:44px;min-height:44px}
-  [data-pro-topbar] [data-pro-mode-switch]{flex-direction:column;height:auto!important;max-width:100%}
-  [data-pro-topbar] [data-pro-mode-switch] button{min-height:44px;padding-inline:4px!important;width:100%;overflow:hidden;text-overflow:ellipsis}
-  [data-pro-topbar] .cth-lim-panel{
-    position:fixed;top:max(8px,env(safe-area-inset-top));left:max(8px,env(safe-area-inset-left));
-    right:max(8px,env(safe-area-inset-right));margin-inline:auto;
-    width:min(var(--pw,404px),100%);max-width:calc(100vw - 16px);
-    max-height:calc(100dvh - max(8px,env(safe-area-inset-top)) - max(8px,env(safe-area-inset-bottom)))
-  }
-  [data-pro-home-main] .cth-home .stage{padding-block:3px 12px}
-  [data-pro-home-main] .cth-home .dd{
-    top:8px;inset-inline-end:8px;
-    max-width:calc(100% - 16px);max-height:calc(100% - 16px)
-  }
-}
+
 `;
 const HOME_FEED_VERSION = 1;
 const HOME_FEED_ACTIVITY_MS = 6e4;
@@ -75206,9 +75191,28 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat, 
   const boxKind = codeRuns ? codeTheme === MINIMAL_THEME ? "minimal" : "code" : "floor";
   const homeRef = reactExports.useRef(null);
   const stageRef = reactExports.useRef(null);
-  useHomeBox(homeRef, stageRef, boxKind, floorTheme);
+  const compact = useCompactOffice();
+  const [enlarged, setEnlarged] = reactExports.useState(false);
+  const zoomed = compact && enlarged && boxKind === "floor" && !listOnly;
+  const floorScroll = reactExports.useRef(null);
+  useHomeBox(homeRef, stageRef, boxKind, floorTheme, zoomed);
+  reactExports.useLayoutEffect(() => {
+    const el = floorScroll.current;
+    if (!el) return;
+    el.scrollLeft = zoomed ? (el.scrollWidth - el.clientWidth) / 2 : 0;
+    el.scrollTop = zoomed ? (el.scrollHeight - el.clientHeight) / 2 : 0;
+  }, [zoomed]);
+  const wallUsage = boxKind === "floor" && !!spots && (floorTheme === "office" || officeThemeBaseOf(floorTheme) === "office");
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "cth-home", "data-home": true, "data-home-box": boxKind, ref: homeRef, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("style", { children: HOME_CSS }),
+    compact && jsxRuntimeExports.jsxs("header", { className: "compact-floor-header", children: [
+      jsxRuntimeExports.jsx("h1", { children: t2(OFFICE_WINDOW.inOffice ? "pro.nav.home" : "pro.office.main") }),
+      floorEmpty === "empty" && jsxRuntimeExports.jsx(Btn, { onClick: () => openAgentSheet({ mode: "add" }), children: t2("pro.home.floor.addAgent") }),
+      boxKind === "floor" && spots && !listOnly && jsxRuntimeExports.jsx(Btn, {
+        onClick: () => setEnlarged(value => !value), children: t2(zoomed ? "pro.memory.fit" : "pro.memory.zoomIn"),
+        dataAttrs: { "data-floor-zoom": zoomed ? "detail" : "fit" }
+      })
+    ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "stage", "data-home-stage": true, ref: stageRef, children: [
       codeRuns && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "floorbox", children: /* @__PURE__ */ jsxRuntimeExports.jsx(CodeThemeSlot, { themeId: codeTheme, again: codeTry > 0, onEnded: onCodeEnded, onReady: onCodeReady }, codeKey) }),
       active && codeTheme && codeEnd?.themeId === codeTheme && codeEnd.reason === "notAllowed" && /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -75225,11 +75229,15 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat, 
         }
       ),
       codeTheme && codeEnd?.themeId === codeTheme && codeEnd.reason !== "notAllowed" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "notice", "data-home-code-ended": codeEnd.reason, children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: t2(`pro.codeTheme.ended.${codeEnd.reason}`) }) }),
-      !noDraw && !codeRuns && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "floorbox", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: "100%", height: "100%", visibility: spots ? "visible" : "hidden" }, "data-home-floor": spots ? "drawn" : "loading", children: jsxRuntimeExports.jsx(ScreenLoadBoundary, { onFailure: onCannotDraw, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: null, children: /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeFloor$1, { onPage: true, onCannotDraw, onFallback, onSpots }) }) }) }),
-        spots && /* @__PURE__ */ jsxRuntimeExports.jsx(HomeFloorTags, { agents, read: spots, toId, flyRef })
+      !noDraw && !codeRuns && jsxRuntimeExports.jsxs("div", { className: "floor-viewport", ref: floorScroll,
+        "data-zoomed": zoomed || void 0, children: [
+        jsxRuntimeExports.jsxs("div", { className: "floorbox", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: "100%", height: "100%", visibility: spots ? "visible" : "hidden" }, "data-home-floor": spots ? "drawn" : "loading", children: jsxRuntimeExports.jsx(ScreenLoadBoundary, { onFailure: onCannotDraw, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: null, children: /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeFloor$1, { onPage: true, onCannotDraw, onFallback, onSpots }) }) }) }),
+          spots && /* @__PURE__ */ jsxRuntimeExports.jsx(HomeFloorTags, { agents, read: spots, toId, flyRef })
+        ] }),
+        wallUsage && jsxRuntimeExports.jsx(HomeUsageBoard, { onWall: true })
       ] }),
-      floorEmpty === "empty" && !listOnly && spots && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overlaymsg", "data-home-empty": true, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "box", children: [
+      !compact && floorEmpty === "empty" && !listOnly && spots && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overlaymsg", "data-home-empty": true, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "box", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("b", { children: t2("pro.home.floor.emptyTitle") }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: t2("pro.home.floor.emptyBody") }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", className: "btn pri", onClick: () => openAgentSheet({ mode: "add" }), children: [
@@ -75261,7 +75269,7 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat, 
       ] }) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(HomeThemeUi, { config: config2, agents, hideGear: listOnly, fallback, fallbackNamed })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(HomeUsageBoard, { onWall: boxKind === "floor" && !!spots && (floorTheme === "office" || officeThemeBaseOf(floorTheme) === "office") }),
+    !wallUsage && jsxRuntimeExports.jsx(HomeUsageBoard, { onWall: false }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "chat-dock", "data-home-chat": chat.hidden ? "hidden" : "open", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { id: chatId, className: "chat-body", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "chat-clip", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HomeInput, {
       agents,
       onTo: setToId,
@@ -75292,13 +75300,14 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat, 
               d: chat.hidden ? "M6 20h12M12 15V4m-4 4 4-4 4 4" : "M6 4h12M12 9v11m-4-4 4 4 4-4"
             })
           }),
+          compact && chat.hidden && jsxRuntimeExports.jsx("span", { children: t2("pro.home.input.showChat") }),
           chat.unread && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-home-chat-unread": true, "aria-hidden": true })
         ]
       })
     }) }) }) })
   ] });
 }
-function useHomeBox(homeRef, stageRef, kind, theme2) {
+function useHomeBox(homeRef, stageRef, kind, theme2, zoomed) {
   reactExports.useLayoutEffect(() => {
     const home = homeRef.current, stage2 = stageRef.current;
     if (!home || !stage2) return void 0;
@@ -75314,6 +75323,13 @@ function useHomeBox(homeRef, stageRef, kind, theme2) {
         stageH: stage2.clientHeight - top - bottom,
         receipt: false, kind, inner
       });
+      // Zoom the existing canvas and its coordinate system together. Keep the composer fitted.
+      if (zoomed) {
+        b.w *= 1.8;
+        b.h *= 1.8;
+        b.x = Math.max(0, (stage2.clientWidth - left - right - b.w) / 2);
+        b.y = Math.max(0, (stage2.clientHeight - top - bottom - b.h) / 2);
+      }
       const st2 = home.style;
       st2.setProperty("--fb-x", px(b.x + left));
       st2.setProperty("--fb-y", px(b.y + top));
@@ -75340,7 +75356,7 @@ function useHomeBox(homeRef, stageRef, kind, theme2) {
       main?.style.removeProperty("--pro-floor-inset");
       main?.style.removeProperty("--pro-toolbar-offset");
     };
-  }, [homeRef, stageRef, kind, theme2]);
+  }, [homeRef, stageRef, kind, theme2, zoomed]);
 }
 const WORKBENCH_ENGINES = {
   claude: { efforts: ["low", "medium", "high", "xhigh", "max"], effort: "max" },
@@ -78082,8 +78098,21 @@ function ProShell({
 }) {
   const { t: t2 } = useTranslation();
   const [screen, setScreen] = reactExports.useState(PRO_HOME);
+  const compact = useCompactOffice();
+  useOfficeKeyboardHeight(compact);
+  const [menuOpen, setMenuOpen] = reactExports.useState(false);
+  const menuId = reactExports.useId();
+  const menuRef = reactExports.useRef(null);
+  const menuPanel = reactExports.useRef(null);
+  const showMenu = compact && menuOpen && screen !== "workbench";
+  reactExports.useLayoutEffect(() => {
+    if (showMenu) menuPanel.current?.focus();
+  }, [showMenu]);
+  reactExports.useEffect(() => {
+    if (!compact) setMenuOpen(false);
+  }, [compact]);
   const chatId = reactExports.useId();
-  const [homeChat, setHomeChat] = reactExports.useState({ hidden: false, unread: false });
+  const [homeChat, setHomeChat] = reactExports.useState(() => ({ hidden: compact && window.innerHeight < 540, unread: false }));
   const toggleHomeChat = reactExports.useCallback(() => setHomeChat((chat) => ({ hidden: !chat.hidden, unread: false })), []);
   const noteHomeChatReply = reactExports.useCallback(() => setHomeChat((chat) => chat.hidden && !chat.unread ? { hidden: true, unread: true } : chat), []);
   reactExports.useEffect(() => {
@@ -78118,6 +78147,7 @@ function ProShell({
   const [preparation, setPreparation] = reactExports.useState(null);
   const preparationRef = reactExports.useRef(null);
   const commit = reactExports.useCallback((next, section) => {
+    setMenuOpen(false);
     preparationRef.current = null;
     setPreparation(null);
     if (next !== "settings" || next !== screenRef.current || section !== void 0) setSettingsSection(section);
@@ -78243,7 +78273,8 @@ function ProShell({
       const chord = proChordFor(e);
       if (chord === "sidebar") {
         e.preventDefault();
-        toggleRailCollapsed();
+        if (compact) setMenuOpen(open => !open);
+        else toggleRailCollapsed();
       } else if (chord === "settings") {
         e.preventDefault();
         go("settings");
@@ -78251,7 +78282,7 @@ function ProShell({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go]);
+  }, [go, compact]);
   const agentsScreen = /* @__PURE__ */ jsxRuntimeExports.jsx(AgentsScreen, { config: config2, onOpen: (id) => go(`agent:${id}`) });
   function screenBody(page, section, onReady) {
     if (!isProScreen(page)) {
@@ -78309,14 +78340,20 @@ function ProShell({
         return OFFICE_WINDOW.inOffice ? /* @__PURE__ */ jsxRuntimeExports.jsx(HomeScreen, { config: config2, chat: homeChat, chatId, onChatReply: noteHomeChatReply, onToggleChat: toggleHomeChat }) : /* @__PURE__ */ jsxRuntimeExports.jsx(WorkbenchScreen, { onHome: goHome });
     }
   }
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-pro-home-shell": screen === PRO_HOME || void 0, style: { flex: 1, minHeight: 0, display: "flex", gap: 0, position: "relative", background: "var(--cth-cream-50)" }, children: [
-    recovering && /* @__PURE__ */ jsxRuntimeExports.jsx(ProBooting, { remaining, skippable, onSkip: skip }),
-    screen !== "workbench" && /* @__PURE__ */ jsxRuntimeExports.jsx(
+  function selectFromNavigation(next) {
+    if (showMenu) {
+      setMenuOpen(false);
+      menuRef.current?.focus();
+    }
+    go(next);
+  }
+  const sidebar = /* @__PURE__ */ jsxRuntimeExports.jsx(
       ProSidebar,
       {
         config: config2,
         current: screen,
-        onSelect: go,
+        onSelect: selectFromNavigation,
+        compactMenu: compact,
         companyRows,
         onToggleTheme,
         appVersion,
@@ -78327,9 +78364,16 @@ function ProShell({
         integrationsNeedLook,
         openAskCount: openQuestions.count
       }
-    ),
+    );
+  return jsxRuntimeExports.jsxs("div", { "data-compact-office": compact || void 0, "data-pro-home-shell": screen === PRO_HOME || void 0, style: { flex: 1, minHeight: 0, display: "flex", gap: 0, position: "relative", background: "var(--cth-cream-50)" }, children: [
+    recovering && jsxRuntimeExports.jsx(ProBooting, { remaining, skippable, onSkip: skip }),
+    !compact && screen !== "workbench" && sidebar,
+    compact && screen !== "workbench" && jsxRuntimeExports.jsx(CompactNavigation, {
+      screen, menuId, menuRef, menuOpen: showMenu, openAskCount: openQuestions.count,
+      onSelect: selectFromNavigation, onMenu: () => setMenuOpen(open => !open)
+    }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-pro-main": true, "data-pro-home-main": screen === PRO_HOME || void 0, style: { "--pro-home-gutter": "clamp(12px, 2vw, 18px)", "--pro-home-edge": "max(var(--pro-home-gutter), var(--pro-floor-inset, 0px))", flex: 1, minWidth: 0, minHeight: 0, position: "relative", background: "var(--cth-cream-50)", display: "flex", flexDirection: "column" }, children: [
-      screen === PRO_HOME && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-home-top-inset": true, children:
+      screen === PRO_HOME && !showMenu && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-home-top-inset": true, children:
         /* @__PURE__ */ jsxRuntimeExports.jsx(AppChromeSlot, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProConnectionChip, {}) })
       }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { flex: 1, minWidth: 0, minHeight: 0, position: "relative" }, children: /* @__PURE__ */ jsxRuntimeExports.jsxs(PaneNavProvider, { value: nav2, children: [
@@ -78341,9 +78385,9 @@ function ProShell({
           return jsxRuntimeExports.jsx("div", {
             "data-office-pane": page,
             "data-office-preparing": !active || void 0,
-            "aria-hidden": !active || void 0,
-            inert: !active || preparation && !preparation.failed ? "" : void 0,
-            style: { position: "absolute", inset: 0, opacity: active ? 1 : 0 },
+            "aria-hidden": showMenu || !active || void 0,
+            inert: showMenu || !active || preparation && !preparation.failed ? "" : void 0,
+            style: { position: "absolute", inset: 0, visibility: showMenu ? "hidden" : void 0, opacity: active ? 1 : 0 },
             children: jsxRuntimeExports.jsx(ScreenActiveContext.Provider, {
               value: active,
               children: jsxRuntimeExports.jsx(ScreenLoadBoundary, {
@@ -78352,6 +78396,20 @@ function ProShell({
               })
             })
           }, page);
+        }),
+        compact && jsxRuntimeExports.jsxs("section", {
+          id: menuId, ref: menuPanel, hidden: !showMenu, tabIndex: -1, className: "office-menu",
+          "aria-label": t2("pro.chrome.windowMenu"),
+          onKeyDown: e => {
+            if (e.key === "Escape" && !e.defaultPrevented && !e.target.closest('[role="menu"], [role="dialog"]')) {
+              setMenuOpen(false);
+              menuRef.current?.focus();
+            }
+          },
+          children: showMenu && jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+            jsxRuntimeExports.jsx("h2", { children: t2("pro.chrome.windowMenu") }),
+            sidebar
+          ] })
         }),
         preparation && jsxRuntimeExports.jsxs("div", {
           role: preparation.failed ? "alert" : "status",
@@ -81951,7 +82009,7 @@ function App() {
     display: "flex",
     flexDirection: "column",
     width: "100vw",
-    height: window.cth?.isWeb ? "100dvh" : "100vh",
+    height: window.cth?.isWeb ? "var(--office-keyboard-height, 100dvh)" : "100vh",
     overflow: "hidden"
   }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(BootClock, {}),

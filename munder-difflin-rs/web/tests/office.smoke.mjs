@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, webkit } from 'playwright';
+import { checkCompactOffice } from './compact-office.mjs';
 
 const base = new URL(process.env.OFFICE_SMOKE_URL || 'http://127.0.0.1:3110');
 const workspace = process.env.OFFICE_SMOKE_WORKSPACE;
@@ -277,6 +278,7 @@ async function checkNarrowControls(page) {
       await page.setViewportSize({ width, height: viewport.height });
       await page.locator('nav [data-screen="home"]').click();
       await checkReachable(activePane('home').locator('[data-home-chat-toggle]'));
+      await page.locator('[data-office-menu-toggle]').click();
       await page.locator('nav [data-screen="capabilities"]').click();
       const tabs = activePane('capabilities').locator('[data-capabilities-tabs] [role="tab"]');
       await tabs.last().waitFor();
@@ -288,6 +290,7 @@ async function checkNarrowControls(page) {
       }
       await page.locator('nav [data-screen="inbox"]').click();
       await checkReachable(activePane('inbox').locator('[data-inbox-thread]').getByRole('button', { name: /^send$/i }).last());
+      await page.locator('[data-office-menu-toggle]').click();
       await page.locator('nav [data-screen="automations"]').click();
       await checkReachable(activePane('automations').locator('[data-office-split="automations"]').getByRole('switch').first());
       const trigger = page.getByRole('button', { name: 'New automation', exact: true });
@@ -304,6 +307,7 @@ async function checkNarrowControls(page) {
       await page.keyboard.press('Enter');
       await page.locator('[data-autos-save]').getByRole('button', { name: 'Discard' }).click();
       for (const screen of ['memory', 'advance']) {
+        await page.locator('[data-office-menu-toggle]').click();
         await page.locator(`nav [data-screen="${screen}"]`).click();
         const stage = activePane(screen).locator(`[data-${screen}-stage]`);
         const zoom = stage.locator('button[title="Zoom in"]');
@@ -1600,6 +1604,7 @@ try {
         await checkWorkbenchPreview(page);
         await checkDictationSettingsLayout(page);
         await checkRestoreDestination(page);
+        await checkCompactOffice(page);
         if (taskId) {
           await checkNarrowControls(page);
           await checkAutomationScheduleRefresh(page);

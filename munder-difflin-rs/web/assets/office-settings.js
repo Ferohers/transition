@@ -3962,6 +3962,10 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
     }
   };
   const modalTitle = changeHome ? t2("settings.changeHomeTitle") : confirming ? t2("settings.resetTitle") : t2("settings.title");
+  const sections = navSectionsFor(chrome2).filter(section => section !== "Cloud Office" || cloudOfficePage);
+  const chooseSection = section => {
+    if (section !== activeSection) guardedLeave(() => setActiveSection(section));
+  };
   const body2 = /* @__PURE__ */ jsxRuntimeExports.jsx(SettingsFrameProvider, { draft, chrome: chrome2, children: changeHome ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: 20, display: "flex", flexDirection: "column", gap: 16, overflowY: "auto" }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: t2("settings.changeHome.newHome") }),
@@ -4019,17 +4023,19 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "danger", onClick: reset, disabled: busy, children: busy ? t2("settings.resetting") : t2("settings.eraseEverything") })
     ] })
   ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flex: 1, overflow: "hidden", minHeight: 0 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("nav", { "aria-label": t2("settings.title"), style: { ...navColumn, overflowY: "auto" }, children: navSectionsFor(chrome2).filter((s) => s !== "Cloud Office" || cloudOfficePage).map((section) => {
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-settings-flat-edge": true, style: { display: "flex", flex: 1, overflow: "hidden", minHeight: 0 }, children: [
+      jsxRuntimeExports.jsx("div", { className: "settings-section-picker", children: jsxRuntimeExports.jsx(SelectBox, {
+        ariaLabel: t2("settings.title"), value: activeSection, onChange: chooseSection,
+        options: sections.map(value => ({ value, label: t2(NAV_SECTION_KEYS[value], value) }))
+      }) }),
+      jsxRuntimeExports.jsx("nav", { "aria-label": t2("settings.title"), style: { ...navColumn, overflowY: "auto" }, children: sections.map((section) => {
         const active = activeSection === section;
         return /* @__PURE__ */ jsxRuntimeExports.jsx(
           "button",
           {
             type: "button",
             "aria-current": active ? "page" : void 0,
-            onClick: () => {
-              if (section !== activeSection) guardedLeave(() => setActiveSection(section));
-            },
+            onClick: () => chooseSection(section),
             style: navRow(active),
             children: t2(NAV_SECTION_KEYS[section], section)
           },

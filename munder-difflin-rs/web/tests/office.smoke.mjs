@@ -1186,35 +1186,41 @@ async function configureFixture(page) {
 
 // Run the actor-only endpoints with the broker identity issued at launch.
 // The credential stays inside the test process, including in container runs.
-async function agentApi(page, path, payload) {
-  const id = `pty-office-smoke-agent`;
+async function startSmokeAgent(page, id) {
   const program = `
-    const [path, payload] = process.argv.slice(1);
-    fetch(process.env.MD_SERVER_URL + '/api/v1/' + path, {
-      method: 'POST', body: payload,
-      headers: {'content-type':'application/json', authorization:'Bearer ' + process.env.MD_BROKER_TOKEN}
-    }).then(async response => {
+    const terminal = require('node:readline').createInterface({ input: process.stdin });
+    terminal.on('line', async line => {
+      const match = /^SMOKE-REQUEST-(\\d+):([a-zA-Z0-9+/=]+)$/.exec(line);
+      if (!match) return;
+      const [path, payload] = JSON.parse(Buffer.from(match[2], 'base64').toString());
+      const response = await fetch(process.env.MD_SERVER_URL + '/api/v1/' + path, {
+        method: 'POST', body: JSON.stringify(payload),
+        headers: {'content-type':'application/json', authorization:'Bearer ' + process.env.MD_BROKER_TOKEN}
+      });
       const result = await response.json();
-      process.stdout.write('RESULT=' + Buffer.from(JSON.stringify(result)).toString('base64') + String.fromCharCode(10));
+      console.log('SMOKE-RESULT-' + match[1] + ':' + Buffer.from(JSON.stringify(result)).toString('base64'));
     });
-    setInterval(() => {}, 1000);
   `;
   const spawn = await api(page, 'POST', 'pty/spawn', {
     id, cwd: workspace, provider: 'opencode', command: 'node',
-    args: ['-e', program, path, JSON.stringify(payload)],
+    args: ['-e', program],
   });
   assert.equal(spawn.ok, true, spawn.error);
-  try {
+  let sequence = 0;
+  return async (path, payload) => {
+    const request = Buffer.from(JSON.stringify([path, payload])).toString('base64');
+    const number = ++sequence;
+    const written = await api(page, 'POST', 'pty/write', { id, data: `SMOKE-REQUEST-${number}:${request}\r` });
+    assert.equal(written.ok, true, written.error);
+    const result = new RegExp(`SMOKE-RESULT-${number}:([a-zA-Z0-9+/=]+)[\\r\\n]`);
     for (let i = 0; i < 100; i++) {
       const { tail } = await api(page, 'GET', `pty/${id}/tail`);
-      const match = /RESULT=([a-zA-Z0-9+/=]+)[\r\n]/.exec(tail);
+      const match = result.exec(tail);
       if (match) return JSON.parse(Buffer.from(match[1], 'base64').toString());
       await new Promise(resolve => setTimeout(resolve, 100));
     }
     throw new Error(`Timed out waiting for ${path}`);
-  } finally {
-    await api(page, 'POST', 'pty/kill', { id });
-  }
+  };
 }
 
 async function checkCleanRosterUnload(page) {
@@ -1287,9 +1293,12 @@ async function checkTaskWorkflow(page) {
   const answer = 'Yes, the Inbox answer was delivered.';
   const summary = 'Release smoke workflow completed.';
   const prerequisite = `${taskId}-gate`;
+  const agent = 'office-smoke-agent';
+  const id = `pty-${agent}`;
+  const agentApi = await startSmokeAgent(page, id);
   try {
-    const dispatched = await agentApi(page, 'hive/dispatch', {
-      taskId, title: 'Office release smoke check', to: 'office-smoke-agent', dependsOn: [prerequisite],
+    const dispatched = await agentApi('hive/dispatch', {
+      taskId, title: 'Office release smoke check', to: agent, dependsOn: [prerequisite],
       body: '**Markdown in a task popup**\n\n- Nested detail',
     });
     assert.equal(dispatched.ok, true);
@@ -1304,7 +1313,7 @@ async function checkTaskWorkflow(page) {
     await page.keyboard.press('Escape');
     await taskDetails.waitFor({ state: 'hidden' });
 
-    assert.equal((await agentApi(page, 'hive/ask', { taskId, question })).ok, true);
+    assert.equal((await agentApi('hive/ask', { taskId, question })).ok, true);
 
     const inbox = page.locator('nav [data-screen="inbox"]');
     const count = page.getByRole('button', { name: /Inbox.*1 waiting/ });
@@ -1321,10 +1330,11 @@ async function checkTaskWorkflow(page) {
     await count.waitFor({ state: 'hidden' });
 
     await api(page, 'POST', 'hive/tasks', { id: prerequisite, status: 'done', title: 'Fixture prerequisite' });
-    await agentApi(page, 'hive/dispatch', {
-      taskId, title: 'Office release smoke check', to: 'office-smoke-agent', dependsOn: [prerequisite],
+    const resumed = await agentApi('hive/dispatch', {
+      taskId, title: 'Office release smoke check', to: agent, dependsOn: [prerequisite],
     });
-    const completed = await agentApi(page, 'hive/complete', { taskId, summary });
+    assert.equal(resumed.ok, true, resumed.error);
+    const completed = await agentApi('hive/complete', { taskId, summary });
     assert.equal(completed.ok, true);
     const task = (await api(page, 'GET', 'hive/tasks')).tasks.find(card => card.id === taskId);
     assert.equal(task?.humanQA[0]?.a, answer);
@@ -1332,6 +1342,7 @@ async function checkTaskWorkflow(page) {
     assert.equal(task?.summary, summary);
     console.log('Office dispatch, Ask me, and task completion passed');
   } finally {
+    await api(page, 'POST', 'pty/kill', { id });
     await api(page, 'DELETE', tasksPath);
     await api(page, 'DELETE', `hive/tasks/${prerequisite}`);
   }

@@ -123,8 +123,15 @@ try {
       return rows.find(row => row.taskId === taskId);
     }, row => row?.provider?.firstTextAt != null);
     assert.equal(timing.inputBytes, timing.submittedBytes);
+    const { submittedAt, providerInboxCreatedAt, admittedAt } = timing;
+    const stages = [submittedAt, providerInboxCreatedAt, admittedAt].every(Number.isFinite)
+      && submittedAt <= providerInboxCreatedAt && providerInboxCreatedAt <= admittedAt
+      ? { submitToProviderInboxMs: providerInboxCreatedAt - submittedAt,
+          providerInboxToReceiptMs: admittedAt - providerInboxCreatedAt }
+      : {};
     officeSamples.push({
-      taskId, tag, readyToAdmissionMs: timing.admittedAt - timing.createdAt,
+      taskId, tag, readyToAdmissionMs: admittedAt - timing.createdAt,
+      ...stages,
       readyToPickupMs: timing.provider.consumedAt - timing.createdAt,
       firstTextMs: timing.provider.firstTextAt - started, promptBytes: timing.submittedBytes,
     });

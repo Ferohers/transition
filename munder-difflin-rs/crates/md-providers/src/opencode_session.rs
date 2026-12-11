@@ -86,6 +86,8 @@ struct Admission {
     #[serde(rename = "sessionID")]
     session_id: String,
     id: String,
+    #[serde(default)]
+    time: serde_json::Value,
 }
 
 #[derive(Serialize)]
@@ -230,14 +232,15 @@ impl SessionInbox {
         Ok(receipt.interrupted)
     }
 
-    /// Admits a message to the inbox under a stable Duman queue identity.
+    /// Admits a message under a stable Duman queue identity and returns the
+    /// provider's recorded inbox timestamp when the verified receipt includes it.
     pub async fn submit(
         &self,
         queue_id: &str,
         source: &str,
         text: &str,
         synthetic: bool,
-    ) -> Result<(), InboxError> {
+    ) -> Result<Option<u64>, InboxError> {
         let method = if synthetic { "synthetic" } else { "prompt" };
         let id = queue_message_id(queue_id);
         let response = self
@@ -275,6 +278,6 @@ impl SessionInbox {
         if queued.data.session_id != self.session_id || queued.data.id != id {
             return Err(InboxError::AdmissionUncertain("unexpected receipt".into()));
         }
-        Ok(())
+        Ok(queued.data.time["created"].as_u64())
     }
 }

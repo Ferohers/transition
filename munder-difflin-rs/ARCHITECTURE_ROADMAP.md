@@ -56,6 +56,8 @@ The first-prompt delay came from OpenCode waiting for MCP tools still connecting
 
 On the same Linux host and staging image, a three-temp run per configuration measured median first text at 17.44 seconds with package-manager launchers and 5.97 seconds with packaged executables. This sequential comparison used a controlled loopback model. The packaged image also connected all four tools with networking disabled and preserved task timings after restart. Median submit-to-admission time was still 2.82 seconds with the packaged executables. A representative production trace is still needed to explain the reported 15–20 minute delays.
 
+A direct check against OpenCode 2.5.1 on the same Linux host reproduced the cold-start delay with a controlled model. Two fresh sessions took 0.95 and 2.10 seconds to record the first queued prompt, then returned the receipt in 5 and 22 milliseconds. Warm queued prompts returned receipts in 15–16 milliseconds in those sessions. Cold synthetic submissions returned receipts in 14–15 milliseconds and still took about one second to reach the model. The Office keeps the existing queued prompt and records the provider inbox timestamp alongside the Office receipt time.
+
 ### B1. Make installed skills easy to find and load
 
 **Observed failure.** The ordinary terminal temp path receives the role and job brief, but the skill-finder guidance appended to the startup prompt is only passed through the structured launch path. The shared inventory also cannot tell a worker whether a particular skill is available in its own session. [Startup guidance](crates/md-server/src/hive_bootstrap.rs) · [Temp launch paths](crates/md-server/src/hive_spawn_hire.rs) · [Skill provisioning](crates/md-server/src/provider_bridges.rs)

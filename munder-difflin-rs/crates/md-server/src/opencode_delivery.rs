@@ -727,7 +727,12 @@ mod tests {
                         } else {
                             body["id"].clone()
                         };
-                        Json(json!({ "data": { "sessionID": "ses_fixture", "id": id } }))
+                        let time = if body["text"] == "old receipt" {
+                            json!({ "created": "unknown" })
+                        } else {
+                            json!({ "created": 1_797_025_000_000_u64 })
+                        };
+                        Json(json!({ "data": { "sessionID": "ses_fixture", "id": id, "time": time } }))
                     }
                 }),
             );
@@ -754,11 +759,13 @@ mod tests {
         assert!(matches!(unavailable.saved_session_exists().await, Err(InboxError::Request(error))
             if error.status() == Some(StatusCode::SERVICE_UNAVAILABLE)));
         for _ in 0..2 {
-            inbox
+            let inbox_created_at = inbox
                 .submit("oq-example", "hive-wake", "Review the task", true)
                 .await
                 .unwrap();
+            assert_eq!(inbox_created_at, Some(1_797_025_000_000));
         }
+        assert_eq!(inbox.submit("oq-old", "hive-wake", "old receipt", true).await.unwrap(), None);
         assert!(matches!(
             inbox
                 .submit("oq-other", "hive-wake", "wrong receipt", true)
@@ -767,7 +774,7 @@ mod tests {
         ));
 
         let submissions = submissions.lock();
-        assert_eq!(submissions.len(), 3);
+        assert_eq!(submissions.len(), 4);
         assert_eq!(submissions[0], submissions[1]);
         assert_ne!(submissions[0]["id"], submissions[2]["id"]);
         assert_eq!(submissions[0]["metadata"]["officeQueueId"], "oq-example");

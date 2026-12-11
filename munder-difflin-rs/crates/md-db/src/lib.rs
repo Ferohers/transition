@@ -221,6 +221,8 @@ pub struct OutboundTiming {
     pub submitted_at: Option<u64>,
     pub submitted_bytes: Option<u64>,
     pub admitted_at: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider_inbox_created_at: Option<u64>,
     #[serde(skip)]
     pub session_id: Option<String>,
     #[serde(skip)]
@@ -861,12 +863,15 @@ impl PersistStore {
         Ok(())
     }
 
-    pub fn record_submission_admitted(&self, id: &str, admitted_at: u64) -> Result<(), DbError> {
+    pub fn record_submission_admitted(
+        &self, id: &str, admitted_at: u64, provider_inbox_created_at: Option<u64>,
+    ) -> Result<(), DbError> {
         self.conn.execute(
             "UPDATE outbound_queue
-                SET meta_json = json_set(coalesce(meta_json, '{}'), '$.admittedAt', ?2)
+                SET meta_json = json_set(coalesce(meta_json, '{}'),
+                    '$.admittedAt', ?2, '$.providerInboxCreatedAt', ?3)
               WHERE id = ?1",
-            params![id, admitted_at],
+            params![id, admitted_at, provider_inbox_created_at],
         )?;
         Ok(())
     }
@@ -892,7 +897,8 @@ impl PersistStore {
                     json_extract(meta_json, '$.submittedBytes'),
                     json_extract(meta_json, '$.admittedAt'),
                     json_extract(meta_json, '$.submissionSession'), dedupe_key,
-                    json_extract(meta_json, '$.acpTiming')
+                    json_extract(meta_json, '$.acpTiming'),
+                    json_extract(meta_json, '$.providerInboxCreatedAt')
                FROM outbound_queue
               WHERE ?1 IS NULL OR agent_id = ?1
               ORDER BY created_at DESC, id DESC LIMIT ?2",
@@ -909,6 +915,7 @@ impl PersistStore {
                 submitted_at: row.get(7)?,
                 submitted_bytes: row.get(8)?,
                 admitted_at: row.get(9)?,
+                provider_inbox_created_at: row.get(13)?,
                 session_id: row.get(10)?,
                 dedupe_key: row.get(11)?,
                 acp_timing: row.get::<_, Option<String>>(12)?

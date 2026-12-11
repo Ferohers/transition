@@ -865,8 +865,8 @@ async fn submit_native(
         ) {
             tracing::warn!(queue = %item.id, %error, "could not record provider submission timing");
         }
-        inbox.submit(&item.id, &item.source, &text, synthetic).await?;
-        if let Err(error) = state.db.lock().record_submission_admitted(&item.id, now_ms()) {
+        let inbox_created_at = inbox.submit(&item.id, &item.source, &text, synthetic).await?;
+        if let Err(error) = state.db.lock().record_submission_admitted(&item.id, now_ms(), inbox_created_at) {
             tracing::warn!(queue = %item.id, %error, "could not record provider admission time");
         }
         if inline_message_id(item).is_some() {
@@ -1117,7 +1117,7 @@ mod tests {
             .route("/api/session/ses_timing/prompt", post(|Json(body): Json<Value>| async move {
                 assert_eq!(body["text"], "quick check");
                 assert_eq!(body["delivery"], "queue");
-                Json(json!({"data":{"id":body["id"],"sessionID":"ses_timing"}}))
+                Json(json!({"data":{"id":body["id"],"sessionID":"ses_timing","time":{"created":now_ms()}}}))
             }));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = format!("http://{}/", listener.local_addr().unwrap());
@@ -1144,7 +1144,8 @@ mod tests {
         assert_eq!(timing.input_bytes, "quick check".len() as u64);
         assert_eq!(timing.submitted_bytes, Some(timing.input_bytes));
         assert_eq!(timing.session_id.as_deref(), Some("ses_timing"));
-        assert!(timing.admitted_at.unwrap() >= timing.submitted_at.unwrap());
+        assert!(timing.provider_inbox_created_at.unwrap() >= timing.submitted_at.unwrap());
+        assert!(timing.admitted_at.unwrap() >= timing.provider_inbox_created_at.unwrap());
         server.abort();
         std::fs::remove_dir_all(dir).ok();
     }

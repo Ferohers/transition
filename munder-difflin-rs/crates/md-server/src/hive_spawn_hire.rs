@@ -39,6 +39,14 @@ pub(crate) struct ManagedTempRequest {
     requires_capabilities: Vec<String>,
 }
 
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TempLaunchTiming {
+    pub request_filed_at: Option<u64>,
+    pub spawn_started_at: u64,
+    pub registered_at: u64,
+}
+
 fn managed_temp_path(state: &AppState, id: &str) -> Result<PathBuf, crate::error::ApiError> {
     use crate::error::ApiError;
     if !md_core::repo_fs::is_safe_id(id) || id.len() > 64 {
@@ -484,6 +492,11 @@ pub fn process_spawn_requests(state: &AppState) {
                 continue;
             }
             let Some(_launch) = state.reserve_launch(&worker_id) else { continue; };
+            let spawn_started_at = now_ms();
+            let request_filed_at = path.metadata().and_then(|metadata| metadata.modified()).ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .and_then(|age| u64::try_from(age.as_millis()).ok())
+                .filter(|timestamp| *timestamp <= spawn_started_at);
             let slug = base_slug;
 
             let has_registered_repos = !config.registered_repos.is_empty();
@@ -1404,7 +1417,9 @@ pub fn process_spawn_requests(state: &AppState) {
             entry.insert("sleeping".to_string(), Value::Bool(false));
             entry.insert("stopped".to_string(), Value::Bool(false));
             entry.insert("status".to_string(), Value::String("working".to_string()));
-            entry.insert("startedAt".to_string(), Value::Number(now_ms().into()));
+            let registered_at = now_ms();
+            let objective_message_id = format!("msg-{}", uuid::Uuid::new_v4().simple());
+            entry.insert("startedAt".to_string(), Value::Number(registered_at.into()));
             entry.insert("tempLaunch".to_string(), serde_json::json!({
                 "requestId": slug, "objective": objective, "baseBranch": base_branch,
                 "worktree": worktree_val, "tokenCap": req.get("tokenCap").and_then(Value::as_u64),
@@ -1414,6 +1429,8 @@ pub fn process_spawn_requests(state: &AppState) {
                 "templateApplied": template_applied, "structured": structured_mode,
                 "completionMode": if runner_reports_completion { "runner" } else { "outbox" },
                 "taskId": linked_task_id, "replacesWorkerId": replacing,
+                "objectiveMessageId": objective_message_id,
+                "timing": TempLaunchTiming { request_filed_at, spawn_started_at, registered_at },
             }));
 
             let task_id = claim.map(|(id, _, _)| id);
@@ -1426,6 +1443,7 @@ pub fn process_spawn_requests(state: &AppState) {
                 let _ = hive.register_worker(&worker_id, entry);
                 if let Ok(saved_msg) = hive.send_message(
                     serde_json::json!({
+                        "id": objective_message_id,
                         "to": worker_id,
                         "act": "request",
                         "subject": "Temp objective",

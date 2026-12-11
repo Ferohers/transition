@@ -1135,6 +1135,8 @@ struct DeliveryTiming {
     queue: md_db::OutboundTiming,
     task_id: Option<String>,
     task_completed_at: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temp_launch: Option<crate::hive_spawn_hire::TempLaunchTiming>,
     provider: Option<DeliveryProviderTiming>,
 }
 
@@ -1154,12 +1156,19 @@ async fn get_delivery_timings(
         let limit = query.limit.unwrap_or(25).clamp(1, 100);
         let submissions = state.db.lock().recent_outbound_timings(query.agent_id.as_deref(), limit)
             .map_err(|error| ApiError::internal("delivery_timings", error.to_string()))?;
-        let ledger = state.hive.lock().tasks();
-        let tasks: HashMap<_, _> = ledger["tasks"].as_array().into_iter().flatten().filter_map(|row| {
-            let receipt = row["assignmentReceipt"].as_str()?;
-            let agent = row["assignee"].as_str()?;
-            Some((format!("inbox:{agent}:{receipt}"), (row["id"].as_str()?.to_owned(), row["completedAt"].as_u64())))
-        }).collect();
+        let (ledger, registry) = {
+            let mut hive = state.hive.lock();
+            (hive.tasks(), hive.registry())
+        };
+        let mut assigned = HashMap::new();
+        let mut cards = HashMap::new();
+        for row in ledger["tasks"].as_array().into_iter().flatten() {
+            let Some(id) = row["id"].as_str() else { continue; };
+            cards.insert(id, row);
+            if let (Some(receipt), Some(agent)) = (row["assignmentReceipt"].as_str(), row["assignee"].as_str()) {
+                assigned.insert(format!("inbox:{agent}:{receipt}"), row);
+            }
+        }
         let timings = submissions.into_iter().map(|mut queue| {
             let provider = queue.acp_timing.take().map(DeliveryProviderTiming::Acp).or_else(|| {
                 let sid = queue.session_id.as_deref()?;
@@ -1168,11 +1177,22 @@ async fn get_delivery_timings(
                 md_db::provider_dbs::opencode_submission_timing(&path, sid, &message)
                     .map(DeliveryProviderTiming::OpenCode)
             });
-            let task = queue.dedupe_key.as_ref().and_then(|key| tasks.get(key));
+            let task = queue.dedupe_key.as_ref().and_then(|key| assigned.get(key)).copied();
+            let launch = &registry["agents"][&queue.agent_id]["tempLaunch"];
+            let temp_task_id = queue.dedupe_key.as_deref()
+                .and_then(|key| key.strip_prefix("inbox:"))
+                .and_then(|key| key.split_once(':'))
+                .filter(|(agent, message)| *agent == queue.agent_id && launch["objectiveMessageId"] == *message)
+                .and_then(|_| launch["taskId"].as_str());
+            let temp_launch = temp_task_id.and_then(|_| serde_json::from_value(launch["timing"].clone()).ok());
+            let temp_completed = temp_task_id.and_then(|id| cards.get(id))
+                .filter(|row| row["completedBy"] == queue.agent_id)
+                .and_then(|row| row["completedAt"].as_u64());
             DeliveryTiming {
                 queue,
-                task_id: task.map(|(id, _)| id.clone()),
-                task_completed_at: task.and_then(|(_, completed)| *completed),
+                task_id: temp_task_id.or_else(|| task.and_then(|row| row["id"].as_str())).map(str::to_owned),
+                task_completed_at: temp_completed.or_else(|| task.and_then(|row| row["completedAt"].as_u64())),
+                temp_launch,
                 provider,
             }
         }).collect();

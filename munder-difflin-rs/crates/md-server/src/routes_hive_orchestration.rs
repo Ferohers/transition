@@ -1875,6 +1875,9 @@ mod tests {
 
     #[tokio::test]
     async fn managed_temp_result_releases_dependent_work_from_its_receipt_task_id() {
+        use axum::{body::{Body, to_bytes}, http::Request};
+        use tower::ServiceExt;
+
         let (dir, home, mut state) = crate::routes_hive::tests::hive_test_state("managed-workflow");
         state.config.lock().update(json!({
             "godProvider":"opencode", "godModel":"office-gateway/fast", "orchestratorMaySpawn":true,
@@ -1895,6 +1898,30 @@ mod tests {
         let task_id = receipt["taskId"].as_str().expect("managed spawn receipt must identify the task");
         assert_eq!(receipt["workerId"], "worker-evidence");
         assert_eq!(receipt["resolvedModel"], "office-gateway/fast");
+        let registry = state.hive.lock().registry();
+        let launch = &registry["agents"]["worker-evidence"]["tempLaunch"];
+        let objective = state.hive.lock().inbox("worker-evidence").into_iter()
+            .find(|message| message["subject"] == "Temp objective").unwrap();
+        assert_eq!(launch["objectiveMessageId"], objective["id"]);
+        let now = now_ms();
+        for message_id in [objective["id"].as_str().unwrap(), "unrelated-message"] {
+            let db = state.db.lock();
+            let queued = db.enqueue_outbound(md_db::EnqueueRequest {
+                agent_id: "worker-evidence".into(),
+                kind: md_db::QueueItemKind::InboxWake,
+                priority: None,
+                text: "Fixture for delivery timing".into(),
+                source: "temp-job".into(),
+                provider_hint: None,
+                precondition: None,
+                dedupe_key: Some(format!("inbox:worker-evidence:{message_id}")),
+                meta_json: None,
+                now_ms: now as i64,
+            }).unwrap();
+            let claimed = db.claim_next_outbound("worker-evidence", now as i64).unwrap().unwrap();
+            assert_eq!(claimed.id, queued.id);
+            assert!(db.mark_outbound_delivered(&claimed.id, "submitted", "test", now as i64).unwrap());
+        }
 
         let dependent = dispatch_sync(&state, "god", serde_json::from_value(json!({
             "taskId":"downstream", "to":"editor", "title":"Use the evidence brief",
@@ -1913,6 +1940,24 @@ mod tests {
         assert_eq!(evidence["expectedArtifacts"], json!(["evidence.md"]));
         assert_eq!(evidence["status"], "done");
         assert_eq!(state.hive.lock().inbox("editor").len(), 1);
+
+        *state.hive.lock() = md_hive::manager::HiveManager::new(Some(home.clone()));
+        let app = crate::build_router(state.clone());
+        let response = app.oneshot(Request::get("/api/v1/diagnostics/delivery-timings?agentId=worker-evidence")
+            .body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 8192).await.unwrap()).unwrap();
+        let rows = body.as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        let timing = rows.iter().find(|row| row["taskId"] == task_id).unwrap();
+        assert_eq!(timing["taskCompletedAt"], evidence["completedAt"]);
+        assert_eq!(timing["tempLaunch"], launch["timing"]);
+        let stage = &timing["tempLaunch"];
+        assert!(stage["requestFiledAt"].as_u64().unwrap() <= stage["spawnStartedAt"].as_u64().unwrap());
+        assert!(stage["spawnStartedAt"].as_u64().unwrap() <= stage["registeredAt"].as_u64().unwrap());
+        assert!(stage["registeredAt"].as_u64().unwrap() <= timing["createdAt"].as_u64().unwrap());
+        assert_eq!(rows.iter().filter(|row| row["taskId"].is_null()).count(), 1);
+        assert!(!rows.iter().any(|row| row.get("text").is_some() || row.get("dedupeKey").is_some()));
         std::fs::remove_dir_all(dir).ok();
     }
 

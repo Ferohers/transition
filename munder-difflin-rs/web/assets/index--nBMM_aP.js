@@ -51618,12 +51618,13 @@ function TaskDeliveryTiming({ task }) {
     };
   }, [id, assignee, status]);
   if (!["doing", "done"].includes(status) || sample?.taskId !== id || sample.agentId !== assignee) return null;
+  const startedAt = sample.tempLaunch?.requestFiledAt ?? sample.tempLaunch?.spawnStartedAt ?? sample.createdAt;
   let label;
   if (sample.provider?.firstTokenAt != null) {
-    const seconds = (Math.max(0, sample.provider.firstTokenAt - sample.createdAt) / 1000).toFixed(1);
+    const seconds = (Math.max(0, sample.provider.firstTokenAt - startedAt) / 1000).toFixed(1);
     label = t2("pro.sheet.firstTokenAfter", { defaultValue: "First model token after {{seconds}} s", seconds });
   } else if (sample.provider?.firstTextAt != null) {
-    const seconds = (Math.max(0, sample.provider.firstTextAt - sample.createdAt) / 1000).toFixed(1);
+    const seconds = (Math.max(0, sample.provider.firstTextAt - startedAt) / 1000).toFixed(1);
     label = t2("pro.sheet.firstVisibleReplyAfter", { defaultValue: "First visible reply after {{seconds}} s", seconds });
   } else if (status === "done") {
     return null;
@@ -51640,11 +51641,16 @@ function TaskDeliveryTiming({ task }) {
   }
   if (!label) return null;
   const { model, effort } = sample.provider ?? {};
+  const setup = sample.tempLaunch && t2("pro.sheet.tempSetupTook", {
+    defaultValue: "Office temp setup took {{seconds}} s",
+    seconds: (Math.max(0, sample.tempLaunch.registeredAt - sample.tempLaunch.spawnStartedAt) / 1000).toFixed(1)
+  });
   const selection = model && effort ? t2("pro.sheet.deliveryModelEffort", {
     defaultValue: "{{model}} · Effort {{effort}}", model, effort
   }) : model;
   return /* @__PURE__ */ jsxRuntimeExports.jsx(Section$4, { title: t2("pro.sheet.delivery", "Delivery"), children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$5, { children: label }, "timing"),
+    setup && /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$5, { children: setup }, "setup"),
     selection && /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$5, { children: selection }, "model")
   ] });
 }

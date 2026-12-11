@@ -46,6 +46,10 @@ Ship session recovery first. Then make installed skills easier for local models 
 - Reconcile cards whose owners cannot resume. Use an existing verified completion record to close the matching card. Otherwise surface a recovery blocker with the owner and reason, and keep the work available for a deliberate retry or reassignment.
 - **Acceptance.** Restart a floor with two active turns on the same provider, a queued third prompt, a partially completed task, and a pending QA handoff. Check that the third prompt waits for a slot, accepted messages are consumed once, interrupted work stays with the owner, and QA waits for verified completion. Repeat with a fast second provider, an unavailable worker, and a second restart before the first recovery completes.
 
+### Release handoff rehearsal
+
+On December 12, 2026, the exact 680-byte brief from the earlier Sözcü run reached God once on Linux image `e4d84113`. In the controlled replay, a restart during the temp assignment preserved the owner, worktree, partial artifact, and waiting QA card. A forced stop after report archival proved that the next startup recorded completion against the same card and receipt. The review opened once after artifact integration and explicit approval. Repeated hire and approval requests preserved the original receipts. The replay used an isolated model fixture and synthetic evidence files. The live research and Agy design work remain open.
+
 ### Delivery timing baseline
 
 In a local OpenCode 2.5.1 run on December 12, 2026, a loopback model returned the same short fixture response. One cold standalone command completed in 1.65 seconds. One running Office resident produced text in 2.45 seconds. Three new managed temps produced first text 3.42–3.58 seconds after the Office filed the request. OpenCode admission to temp pickup took 1.86–1.92 seconds. Pickup to first text took 59–92 milliseconds.

@@ -18,6 +18,17 @@ export function shouldAutoOpenHive(cfg) {
   );
 }
 
+// Observe the server-owned launch when another caller already reserved the PTY.
+export async function waitForAgentTerminal({ listPtys, ptyId, isCancelled, pause = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+  for (let attempt = 0; attempt < 21 && !isCancelled(); attempt++) {
+    const rows = await listPtys({ maxAgeMs: 0 }).catch(() => []);
+    if (isCancelled()) return false;
+    if (rows.some(row => row.id === ptyId)) return true;
+    if (attempt < 20) await pause(500);
+  }
+  return false;
+}
+
 export function isSleepingAgent(agent) {
   return agent?.sleeping === true || agent?.status === 'sleeping';
 }

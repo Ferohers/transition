@@ -1,7 +1,7 @@
 //! Hive filesystem manager (`registry.json`, `tasks.json`, `board.md`,
 //! `log.jsonl`, `agents/<id>/inbox`) mirroring `src/main/hive.ts`.
 
-pub use crate::manager_messaging::{OutboxDrain, PendingTempReport, TempReportProject};
+pub use crate::manager_messaging::{OutboxDrain, PendingTempReport, TempReportProject, instruction_task};
 use md_core::CoreError;
 use md_core::damaged::{DamagedFiles, IntegrityIssue, JsonShape, ReadOutcome};
 use md_core::repo_fs::{atomic_write_json, is_safe_id};

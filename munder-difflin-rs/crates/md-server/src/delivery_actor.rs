@@ -437,24 +437,43 @@ fn inline_message_id(item: &OutboundQueueItem) -> Option<&str> {
 
 // Claim exactly the row whose delivery gates were checked.
 fn claim_delivery(state: &AppState, agent_id: &str, now: i64, expected: &str) -> Option<OutboundQueueItem> {
+    use crate::routes_hive_orchestration::{InstructionState, instruction_state};
     let mut hive = state.hive.lock();
     let db = state.db.lock();
     if db.peek_next_outbound(agent_id, now).ok().flatten()?.id != expected {
         return None;
     }
     let item = db.claim_next_outbound(agent_id, now).ok().flatten()?;
+    if item.kind == QueueItemKind::Seed
+        && matches!(item.source.as_str(), "wake-seed" | "pty-spawn-seed")
+        && agent_id != "god"
+        && !agent_id.starts_with("worker-")
+    {
+        let registry = hive.registry();
+        let agent = &registry["agents"][agent_id];
+        if agent["isGod"] != true && agent["isTemp"] != true && agent["role"] != "temp" {
+            // A queued seed from an older build must not wake a resident after upgrade.
+            let _ = db.fail_outbound(&item.id, Some("resident-startup-is-passive"), now);
+            drop(db);
+            drop(hive);
+            state.emit("queue:changed", serde_json::json!({"agentId":agent_id,"cancelledId":item.id}));
+            return None;
+        }
+    }
     if let Some(id) = inline_message_id(&item) {
         let message = hive.inbox(agent_id).into_iter().find(|message| message["id"] == id);
         if let Some(message) = &message
-            && id.starts_with("assignment-")
+            && md_hive::manager::instruction_task(message).is_some()
         {
             let ledger = hive.tasks();
             let tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
-            if crate::routes_hive_orchestration::stale_assignment(message, tasks, agent_id) {
-                if !db.provider_owns_outbound(&item.id).unwrap_or(true) {
+            let gate = instruction_state(&mut hive, message, tasks, agent_id);
+            if gate != InstructionState::Current {
+                if gate == InstructionState::Obsolete && !db.provider_owns_outbound(&item.id).unwrap_or(true) {
                     hive.file_inbox_messages(agent_id, &[id.to_owned()]);
                 }
-                let _ = db.fail_outbound(&item.id, Some("assignment-no-longer-current"), now);
+                let reason = if gate == InstructionState::Held { "instruction-held" } else { "assignment-no-longer-current" };
+                let _ = db.fail_outbound(&item.id, Some(reason), now);
                 drop(db);
                 drop(hive);
                 state.emit("queue:changed", serde_json::json!({"agentId":agent_id,"cancelledId":item.id}));
@@ -627,7 +646,11 @@ async fn run_agent_actor(
             continue;
         };
 
-        if inline_message_id(&candidate).is_some_and(|id| id.starts_with("assignment-"))
+        let task_reference = inline_message_id(&candidate).and_then(|id| {
+            let hive = state.hive.lock();
+            crate::routes_hive_orchestration::instruction_notice(&hive.inbox_message(&agent_id, id)?)
+        });
+        if task_reference.is_some()
             && crate::opencode_delivery::assignment_turn_pending(&state, &agent_id, generation)
         {
             sleep_or_wake(&wake, Duration::from_millis(1_500)).await;
@@ -675,7 +698,9 @@ async fn run_agent_actor(
             _ => None,
         };
         let fallback_notice = inline.is_some() && inbox.is_none();
-        let submit_text = if fallback_notice || notice && !current_notice {
+        let submit_text = if let Some(reference) = task_reference {
+            reference
+        } else if fallback_notice || notice && !current_notice {
             INBOX_NOTICE.to_owned()
         } else {
             prepare_submission_payload(&state, &claimed)
@@ -967,7 +992,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn actor_delivers_seed_before_inbox_and_cancels_stale_inbox_wake() {
+    async fn office_workflow_god_startup_still_delivers_and_ignores_stale_inbox_wake() {
         let root = std::env::temp_dir().join(format!("md-actor-{}", uuid::Uuid::new_v4()));
         let ws = root.join("workspace");
         std::fs::create_dir_all(&ws).unwrap();
@@ -986,14 +1011,14 @@ mod tests {
             .enqueue_and_notify(
                 &state,
                 EnqueueRequest {
-                    agent_id: "designer".into(),
+                    agent_id: "god".into(),
                     kind: QueueItemKind::InboxWake,
                     priority: None,
                     text: "stale wake".into(),
                     source: "nudge".into(),
                     provider_hint: Some("claude".into()),
                     precondition: Some("inbox-nonempty".into()),
-                    dedupe_key: Some("inbox:designer".into()),
+                    dedupe_key: Some("inbox:god".into()),
                     meta_json: None,
                     now_ms: now_ms() as i64,
                 },
@@ -1001,7 +1026,7 @@ mod tests {
             .unwrap();
 
         state.pty.spawn(SpawnOptions {
-            id: "pty-designer".into(),
+            id: "pty-god".into(),
             cwd: ws.to_string_lossy().into_owned(),
             command: "/bin/sh".into(),
             args: vec!["-c".into(), "echo ready; sleep 5".into()],
@@ -1014,14 +1039,14 @@ mod tests {
             hive: None,
         });
         let mut cancel_rx = state.events_tx.subscribe();
-        state.delivery.notify(&state, "designer");
+        state.delivery.notify(&state, "god");
 
         tokio::time::timeout(Duration::from_secs(2), async {
             loop {
                 if state
                     .db
                     .lock()
-                    .list_outbound(Some("designer"), false)
+                    .list_outbound(Some("god"), false)
                     .unwrap()
                     .is_empty()
                 {
@@ -1036,7 +1061,7 @@ mod tests {
             state
                 .db
                 .lock()
-                .list_sent_receipts("designer", 10)
+                .list_sent_receipts("god", 10)
                 .unwrap()
                 .is_empty(),
             "stale cancelled wake must not record a delivery receipt"
@@ -1047,9 +1072,9 @@ mod tests {
         let st_hook = state.clone();
         let hook_task = tokio::spawn(async move {
             while let Ok(ev) = rx.recv().await {
-                if ev.channel == "pty:began" && ev.payload == "pty-designer" {
+                if ev.channel == "pty:began" && ev.payload == "pty-god" {
                     st_hook.hooks.handle_hook(
-                        "designer",
+                        "god",
                         &serde_json::json!({
                             "hook_event_name": "UserPromptSubmit",
                             "prompt": "[HIVE BOOTSTRAP] hello"
@@ -1069,7 +1094,7 @@ mod tests {
             .enqueue_and_notify(
                 &state,
                 EnqueueRequest {
-                    agent_id: "designer".into(),
+                    agent_id: "god".into(),
                     kind: QueueItemKind::Seed,
                     priority: Some(1),
                     text: "[HIVE BOOTSTRAP] hello".into(),
@@ -1085,7 +1110,7 @@ mod tests {
 
         tokio::time::timeout(Duration::from_secs(3), async {
             loop {
-                let receipts = state.db.lock().list_sent_receipts("designer", 10).unwrap();
+                let receipts = state.db.lock().list_sent_receipts("god", 10).unwrap();
                 if !receipts.is_empty() {
                     assert_eq!(receipts[0].kind, QueueItemKind::Seed);
                     assert_eq!(receipts[0].outcome, "submitted");
@@ -1098,7 +1123,7 @@ mod tests {
         .expect("DeliveryActor should deliver Seed item and write sent_receipt");
         hook_task.abort();
         let _ = hook_task.await;
-        let active = state.db.lock().list_outbound(Some("designer"), false).unwrap();
+        let active = state.db.lock().list_outbound(Some("god"), false).unwrap();
         assert!(!active.iter().any(|i| i.id == seed_item.id));
 
         state.delivery.clear_all();
@@ -1422,5 +1447,27 @@ mod tests {
             .try_acquire_provider_slot(&state, "a4", QueueItemKind::InboxWake));
 
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn office_workflow_recovery_discards_a_queued_legacy_resident_seed() {
+        let (dir, _home, state) = crate::routes_hive::tests::hive_test_state("resident-old-seed");
+        let now = now_ms() as i64;
+        let item = state.db.lock().enqueue_outbound(EnqueueRequest {
+            agent_id: "designer".into(),
+            kind: QueueItemKind::Seed,
+            priority: Some(1),
+            text: "Start from the assignment".into(),
+            source: "wake-seed".into(),
+            provider_hint: Some("opencode".into()),
+            precondition: None,
+            dedupe_key: None,
+            meta_json: None,
+            now_ms: now,
+        }).unwrap();
+        assert!(claim_delivery(&state, "designer", now, &item.id).is_none());
+        let rows = state.db.lock().list_outbound(Some("designer"), true).unwrap();
+        assert_eq!(rows[0].last_error.as_deref(), Some("resident-startup-is-passive"));
+        std::fs::remove_dir_all(dir).ok();
     }
 }

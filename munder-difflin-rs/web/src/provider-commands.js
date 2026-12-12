@@ -294,7 +294,7 @@ export function createProviderCommandHelpers({
   }
 
   function refusedBecauseAlive(error) {
-    return /\balready exists\b/i.test(error ?? '');
+    return /\b(?:already exists|is running or starting)\b/i.test(error ?? '');
   }
 
   return {

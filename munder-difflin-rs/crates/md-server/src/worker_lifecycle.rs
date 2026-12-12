@@ -260,11 +260,56 @@ fn report_worker(worker_id: &str, agent: &Value) -> Option<WorkerRecord> {
     })
 }
 
-fn report_owns_task(report: &PendingTempReport, task: &Value) -> bool {
-    task["id"] == report.task_id && task["status"] == "doing"
+fn temp_report_matches_owner(report: &PendingTempReport, task: &Value) -> bool {
+    task["id"] == report.task_id
         && task["assignee"] == report.worker_id && task["tempOwner"] == report.worker_id
-        && task["tempReportReceipt"] != report.message_id
+        && task["tempReportReceipt"].as_str().is_none()
         && !md_hive::dag::task_is_stopped(task)
+}
+
+fn report_owns_task(report: &PendingTempReport, task: &Value) -> bool {
+    temp_report_matches_owner(report, task)
+        && (task["status"] == "doing" || (task["status"] == "blocked" && task["pendingTempReport"] == report.message_id))
+        && task["pendingTempReport"].as_str().is_none_or(|id| id == report.message_id)
+}
+
+const STALE_TEMP_RESULT: &str =
+    "The temp result is from an earlier instruction. Review the current instruction before continuing.";
+
+fn temp_revision_matches(
+    hive: &md_hive::manager::HiveManager,
+    worker: &str,
+    task: &Value,
+    submitted: Option<&str>,
+) -> bool {
+    hive.latest_task_directive(worker, task).as_ref()
+        .and_then(|directive| directive["id"].as_str()) == submitted
+}
+
+pub(crate) struct StructuredAssignment {
+    pub task_id: String,
+    pub instruction_epoch: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+enum WorkerCompletion<'a> {
+    Outbox(&'a PendingTempReport),
+    Structured(&'a StructuredAssignment),
+}
+
+impl WorkerCompletion<'_> {
+    fn matches_task(self, worker: &str, task: &Value) -> bool {
+        match self {
+            Self::Outbox(report) => report_owns_task(report, task),
+            Self::Structured(assignment) => {
+                task["id"] == assignment.task_id
+                    && task["assignee"] == worker
+                    && task["instructionEpoch"].as_str() == assignment.instruction_epoch.as_deref()
+                    && task["status"] == "doing"
+                    && !md_hive::dag::task_is_stopped(task)
+            }
+        }
+    }
 }
 
 fn worktree_project(cwd: &Path, checkout: &Path) -> Option<TempReportProject> {
@@ -287,8 +332,41 @@ pub(crate) fn finish_temp_report(
     let Some(tasks) = ledger["tasks"].as_array() else {
         return Ok(false);
     };
-    if !tasks.iter().any(|task| report_owns_task(report, task)) {
+    let Some(card) = tasks.iter().find(|task| temp_report_matches_owner(report, task)
+        && (task["status"] == "doing" || task["status"] == "blocked"
+            && task["pendingTempReport"].is_string())) else {
         return Ok(true);
+    };
+    if !temp_revision_matches(&hive, &report.worker_id, card, report.instruction_receipt.as_deref()) {
+        let cleared = if card["pendingTempReport"] == report.message_id {
+            let mut patch = serde_json::Map::from_iter([("pendingTempReport".into(), Value::Null)]);
+            if md_hive::dag::open_human_qa_count(card) == 0 {
+                patch.insert("status".into(), "doing".into());
+                patch.insert("lastError".into(), Value::Null);
+            }
+            hive.patch_task_if_current(&report.task_id, Some(card), &patch)?
+        } else {
+            false
+        };
+        drop(hive);
+        if cleared {
+            crate::routes_hive::emit_tasks_changed(state);
+        }
+        crate::routes_hive::send_hive_message(state, serde_json::json!({
+            "id": format!("stale-{}", report.message_id),
+            "to": report.worker_id,
+            "act": "inform",
+            "subject": "Temp report rejected",
+            "body": format!("{STALE_TEMP_RESULT} If the task is active, resolve its current instruction and submit a new report with instructionReceipt."),
+        }), "office")?;
+        return Ok(true);
+    }
+    if !report_owns_task(report, card) {
+        // Let the pending report be reconciled before settling another report.
+        return Ok(false);
+    }
+    if md_hive::dag::open_human_qa_count(card) > 0 {
+        return Ok(false);
     }
     let registry = hive.registry();
     let agent = &registry["agents"][&report.worker_id];
@@ -311,8 +389,35 @@ pub(crate) fn finish_temp_report(
         report.project = Some(project);
         state.hive.lock().save_temp_report(report)?;
     }
+
+    let home = state.harness_home();
+    let workspace = Path::new(&worker.cwd);
+    let expected = md_hive::dag::extract_string_list(card, &["expectedArtifacts", "artifacts"]);
+    let missing = match report.project.as_ref() {
+        Some(project) if workspace.is_dir() => crate::routes_hive_orchestration::verify_worktree_artifacts(
+            home.as_deref(), workspace, &project.workspace, &expected,
+        ),
+        Some(project) => crate::routes_hive_orchestration::verify_worktree_artifacts(
+            home.as_deref(), &project.workspace, workspace, &expected,
+        ),
+        None => crate::routes_hive_orchestration::verify_artifacts(home.as_deref(), Some(&worker.cwd), &expected),
+    };
+    if !missing.is_empty() {
+        let reason = format!("Completion report waiting for nonempty files: {}", missing.join(", "));
+        if card["lastError"] != reason || card["pendingTempReport"] != report.message_id {
+            let changed = state.hive.lock().patch_task_if_current(&report.task_id, Some(card),
+                &serde_json::Map::from_iter([
+                    ("status".into(), "blocked".into()),
+                    ("lastError".into(), reason.into()),
+                    ("pendingTempReport".into(), report.message_id.clone().into()),
+                ]))?;
+            if changed { crate::routes_hive::emit_tasks_changed(state); }
+        }
+        return Ok(false);
+    }
     state.workers.lock().retain(|worker| worker.worker_id != report.worker_id);
-    finish_worker_record_with_failure(state, worker, "done", true, Some(&report.body), None, Some(report))
+    finish_worker_record_with_failure(state, worker, "done", true, Some(&report.body), None,
+        Some(WorkerCompletion::Outbox(report)))
 }
 
 pub(crate) fn finish_worker_record(
@@ -332,13 +437,17 @@ fn finish_worker_record_with_failure(
     kill_pty: bool,
     done_body: Option<&str>,
     failure_reason: Option<&str>,
-    report: Option<&PendingTempReport>,
+    completion: Option<WorkerCompletion<'_>>,
 ) -> Result<bool, md_core::CoreError> {
+    let report = match completion {
+        Some(WorkerCompletion::Outbox(report)) => Some(report),
+        _ => None,
+    };
     let stopped_task = state.hive.lock().tasks()["tasks"].as_array().into_iter().flatten()
         .find(|task| task["assignee"] == w.worker_id && md_hive::dag::task_is_stopped(task)
             && report.is_none_or(|receipt| task["id"] == receipt.task_id))
         .and_then(|task| task["id"].as_str().map(str::to_owned));
-    let result = if stopped_task.is_some() { "stopped" } else { result };
+    let mut result = if stopped_task.is_some() { "stopped" } else { result };
     let tokens = w
         .peak_tokens
         .max(worker_tokens_used(state, &w.worker_id, &w.cwd));
@@ -429,8 +538,8 @@ fn finish_worker_record_with_failure(
                         )
                     } else {
                         format!(
-                            "Ephemeral worker {} ended with unintegrated work, so its worktree was preserved (you are the sole integrator).\nWorktree: {wt_path}\nBranch: {branch}\nState: {detail}\nReason: {reason}\nIt will be auto-reclaimed once its work lands in {}.",
-                            w.worker_id, w.base_branch
+                            "Office retained {}'s worktree for review.\nWorktree: {wt_path}\nBranch: {branch}\nGit state: {detail}\nReason: {reason}\nCheck the task status for artifact verification and downstream delivery.",
+                            w.worker_id
                         )
                     };
                     worktree_notice = Some((format!("[worker worktree preserved] {}", w.worker_id), body));
@@ -467,6 +576,21 @@ fn finish_worker_record_with_failure(
     let unread_notice_lines: Vec<String> = {
         let mut hive = state.hive.lock();
         let mut extra_unread = Vec::new();
+        let ledger = if completion.is_some() { hive.task_ledger_for_update()? } else { hive.tasks() };
+        let current_tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let matches_task = |task: &Value| completion.map_or_else(
+            || task["assignee"] == w.worker_id && task["status"] == "doing",
+            |completion| completion.matches_task(&w.worker_id, task),
+        );
+        let stale_revision = result == "done" && current_tasks.iter().any(|task| {
+            matches_task(task) && !temp_revision_matches(&hive, &w.worker_id, task,
+                report.and_then(|report| report.instruction_receipt.as_deref()))
+        });
+        if stale_revision {
+            result = "blocked";
+        } else if result == "done" && completion.is_some() && !current_tasks.iter().any(matches_task) {
+            result = "superseded";
+        }
         if result == "done" {
             let inbox_items = hive.inbox(&w.worker_id);
             let ids: Vec<String> = inbox_items
@@ -507,16 +631,8 @@ fn finish_worker_record_with_failure(
         );
         // Settle any open `doing` task cards assigned to this temp so they don't stay
         // stuck in `doing`.
-        let ledger = if report.is_some() { hive.task_ledger_for_update()? } else { hive.tasks() };
-        let current_tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
         for t in current_tasks {
-            if report.is_some_and(|receipt| !report_owns_task(receipt, t)) {
-                continue;
-            }
-            if t.get("assignee").and_then(Value::as_str) != Some(w.worker_id.as_str()) {
-                continue;
-            }
-            if t.get("status").and_then(Value::as_str) != Some("doing") {
+            if !matches_task(t) {
                 continue;
             }
             let Some(tid) = t.get("id").and_then(Value::as_str) else {
@@ -561,7 +677,9 @@ fn finish_worker_record_with_failure(
                 patch.insert("status".to_string(), Value::String("blocked".to_string()));
                 patch.insert(
                     "lastError".to_string(),
-                    Value::String(if let Some(reason) = failure_reason {
+                    Value::String(if stale_revision {
+                        STALE_TEMP_RESULT.into()
+                    } else if let Some(reason) = failure_reason {
                         reason.to_owned()
                     } else if !missing.is_empty() {
                         format!("Expected nonempty deliverable files: {}", missing.join(", "))
@@ -571,7 +689,12 @@ fn finish_worker_record_with_failure(
                 );
             }
             if let Some(receipt) = report {
-                patch.insert("tempReportReceipt".into(), Value::String(receipt.message_id.clone()));
+                patch.insert("pendingTempReport".into(), Value::Null);
+                if !stale_revision {
+                    patch.insert("tempReportReceipt".into(), Value::String(receipt.message_id.clone()));
+                }
+            }
+            if completion.is_some() {
                 if !hive.patch_task_if_current(tid, Some(t), &patch)? {
                     return Ok(false);
                 }
@@ -730,6 +853,7 @@ pub fn prune_exited_workers(state: &AppState) {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) struct StructuredTurnEnd<'a> {
+    pub assignment: &'a StructuredAssignment,
     pub code: i32,
     pub quota_hit: Option<&'a str>,
     pub final_text: &'a str,
@@ -751,7 +875,7 @@ pub(crate) fn finish_structured_turn(
     provider: &str,
     end: StructuredTurnEnd<'_>,
 ) {
-    let StructuredTurnEnd { code, quota_hit, final_text, total_tokens, total_cost, session_id,
+    let StructuredTurnEnd { assignment, code, quota_hit, final_text, total_tokens, total_cost, session_id,
         provider_failure, provider_result, preparation_ms, started_at, ready_at, first_text_at } = end;
     let ts = now_ms();
     let crashed = code != 0 && quota_hit.is_none() && provider_failure.is_none();
@@ -864,11 +988,14 @@ pub(crate) fn finish_structured_turn(
             );
         }
         let completion_owner = requires_result.then(|| w.worker_id.clone());
-        let _ = finish_worker_record_with_failure(state, w, result, false, body, provider_failure, None);
+        let _ = finish_worker_record_with_failure(state, w, result, false, body, provider_failure,
+            Some(WorkerCompletion::Structured(assignment)));
         if let Some(owner) = completion_owner {
             let ledger = state.hive.lock().tasks();
             if let Some(card) = ledger["tasks"].as_array().into_iter().flatten()
-                .find(|card| card["tempOwner"] == owner && !md_hive::dag::task_is_stopped(card))
+                .find(|card| card["id"] == assignment.task_id && card["tempOwner"] == owner
+                    && card["instructionEpoch"].as_str() == assignment.instruction_epoch.as_deref()
+                    && !md_hive::dag::task_is_stopped(card))
             {
                 let id = card["id"].as_str().unwrap_or(&owner);
                 if card["status"] == "done" {
@@ -1373,12 +1500,16 @@ mod tests {
         crate::hive_bootstrap::sync_fleet_json(&state);
         let fleet: Value = serde_json::from_slice(&std::fs::read(home_dir.join("hive/fleet.json")).unwrap()).unwrap();
         assert!(fleet["agents"].as_array().unwrap().iter().any(|a| a["id"] == "worker-s1" && a["stopped"] == false));
+        state.hive.lock().add_task(serde_json::json!({
+            "id": "structured-job", "assignee": "worker-s1", "tempOwner": "worker-s1", "status": "doing",
+        })).unwrap();
         finish_structured_turn(
             &state,
             "worker-s1",
             "tr-s1",
             "opencode",
             StructuredTurnEnd {
+                assignment: &StructuredAssignment { task_id: "structured-job".into(), instruction_epoch: None },
                 code: 0,
                 quota_hit: None,
                 final_text: "Structured summary done.",

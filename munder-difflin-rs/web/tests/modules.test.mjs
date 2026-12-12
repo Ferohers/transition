@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createStartupSnapshots } from '../src/startup-snapshot.js';
-import { floorActivityLabel, sidebarProjectLabel } from '../src/office-agent-policy.js';
+import { floorActivityLabel, sidebarProjectLabel, waitForAgentTerminal } from '../src/office-agent-policy.js';
 
 test('floor activity follows status changes while the activity text catches up', () => {
   const label = (status, action) => floorActivityLabel(status, action, (text) => text, (value) => `status:${value}`);
@@ -254,8 +254,35 @@ test('provider-commands does not silently fall back to claude models', () => {
     'opencode -m opencode/beam-free --auto',
   );
   assert.equal(helpers.modelInCommand('codex --model gpt-5', 'codex'), 'gpt-5');
+  assert.equal(helpers.refusedBecauseAlive('Agent god is running or starting'), true);
+  assert.equal(helpers.refusedBecauseAlive('Office is applying a workspace change'), false);
   assert.equal(helpers.commandWithModel('opencode -m old', 'new-model', 'opencode'), 'opencode -m new-model');
   assert.equal(sizeClearReady({ provider: 'codex', asked: false, idle: true, queued: 0 }), true);
+});
+
+test('God attaches to the existing launch after a concurrent spawn', async () => {
+  let reads = 0;
+  let pauses = 0;
+  const ready = await waitForAgentTerminal({
+    ptyId: 'pty-god',
+    listPtys: async ({ maxAgeMs }) => {
+      assert.equal(maxAgeMs, 0);
+      if (++reads === 1) throw new Error('listing temporarily unavailable');
+      return reads === 3 ? [{ id: 'pty-god' }] : [{ id: 'pty-designer' }];
+    },
+    isCancelled: () => false,
+    pause: async () => { pauses++; },
+  });
+  assert.equal(ready, true);
+  assert.equal(reads, 3);
+  assert.equal(pauses, 2);
+
+  const cancelled = await waitForAgentTerminal({
+    ptyId: 'pty-god',
+    isCancelled: () => true,
+    listPtys: () => assert.fail('a cancelled setup may not attach'),
+  });
+  assert.equal(cancelled, false);
 });
 
 test('the shared provider catalog keeps every qualified model ID in server order', () => {

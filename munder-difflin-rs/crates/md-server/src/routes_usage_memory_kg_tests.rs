@@ -263,7 +263,7 @@ fn collect_agent_usage_and_context_rows_returns_single_pass_usage_and_context() 
             "assistant",
             1i64,
             2_020_000i64,
-            r#"{"time":{"created":2020000,"completed":2020500},"model":{"id":"hy4-flash-free","providerID":"opencode"},"finish":"stop","cost":0.12,"tokens":{"input":800,"output":150,"reasoning":0,"cache":{"read":12000,"write":0}}}"#
+            r#"{"time":{"created":2020000,"completed":2020500},"model":{"id":"hy4-flash-free","providerID":"opencode"},"finish":"stop","cost":0.12,"tokens":{"input":800,"output":150,"reasoning":0,"cache":{"read":12000,"write":50}}}"#
         ],
     )
     .unwrap();
@@ -300,7 +300,13 @@ fn collect_agent_usage_and_context_rows_returns_single_pass_usage_and_context() 
     assert_eq!(rows[0].1.input_tokens, 800);
     assert_eq!(rows[0].1.output_tokens, 150);
     assert_eq!(rows[0].1.cache_read_tokens, 12_000);
-    assert_eq!(rows[0].2, Some(12_950));
+    assert_eq!(rows[0].2, Some(13_000));
+    let sample = usage_sample(&rows[0].0, &rows[0].1);
+    assert_eq!(sample["cacheCreation"], 50);
+    assert_eq!(sample["cacheWrite"], 50);
+    let badge_total: u64 = ["input", "output", "cacheRead", "cacheCreation"]
+        .into_iter().map(|key| sample[key].as_u64().unwrap()).sum();
+    assert_eq!(badge_total, 13_000);
 
     // Mutate DB with a second message; fingerprint change must invalidate cache immediately.
     let conn2 = rusqlite::Connection::open(&db_path).unwrap();

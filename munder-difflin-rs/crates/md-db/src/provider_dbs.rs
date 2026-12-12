@@ -30,16 +30,33 @@ fn sqlite_has_table(conn: &Connection, table: &str) -> bool {
     .unwrap_or(false)
 }
 
-/// Reads provider turn boundaries and assistant output, excluding queued inbox items.
-pub fn opencode_turn_activity(path: &Path, session: &str) -> Option<(u64, u64, u64)> {
-    let conn = open_readonly(path).ok()?;
+fn opencode_turn_boundaries(conn: &Connection, session: &str) -> Option<(u64, u64)> {
     let (busy, idle) = conn.query_row(
         "SELECT coalesce(time_busy, 0), coalesce(time_idle, 0) FROM session_v2 WHERE id = ?1",
         [session],
         |row| Ok((row.get::<_, u64>(0)?, row.get::<_, u64>(1)?)),
     ).ok()?;
+    if busy > idle {
+        return Some((busy, idle));
+    }
+    // OpenCode V2 can persist assistant steps after an idle summary without updating time_busy.
+    // Use the step's creation time so a late update to an old step cannot reopen a closed turn.
+    let step_started = conn.query_row(
+        "SELECT time_created FROM session_message
+          WHERE session_id = ?1 AND type = 'assistant' ORDER BY seq DESC LIMIT 1",
+        [session],
+        |row| row.get::<_, u64>(0),
+    ).unwrap_or(0);
+    Some((if step_started > idle { step_started } else { busy }, idle))
+}
+
+/// Reads provider turn boundaries and assistant output, excluding queued inbox items.
+pub fn opencode_turn_activity(path: &Path, session: &str) -> Option<(u64, u64, u64)> {
+    let conn = open_readonly(path).ok()?;
+    let snapshot = conn.unchecked_transaction().ok()?;
+    let (busy, idle) = opencode_turn_boundaries(&snapshot, session)?;
     let progress = if busy > idle {
-        conn.query_row(
+        snapshot.query_row(
             "SELECT coalesce(max(p.time_updated), 0)
                FROM session_part p JOIN session_message m ON m.id = p.message_id
               WHERE p.session_id = ?1 AND m.type = 'assistant' AND p.time_created >= ?2
@@ -73,13 +90,9 @@ pub fn opencode_session_has_open_turn(path: &Path, session: &str) -> bool {
 
 pub fn opencode_session_has_open_turn_since(path: &Path, session: &str, attached: u64) -> bool {
     open_readonly(path).ok().and_then(|conn| {
-        conn.query_row(
-            "SELECT coalesce(time_busy, 0) > coalesce(time_idle, 0) AND time_busy >= ?2
-               FROM session_v2 WHERE id = ?1",
-            params![session, attached],
-            |row| row.get::<_, bool>(0),
-        ).ok()
-    }).unwrap_or(false)
+        let snapshot = conn.unchecked_transaction().ok()?;
+        opencode_turn_boundaries(&snapshot, session)
+    }).is_some_and(|(busy, idle)| busy > idle && busy >= attached)
 }
 
 /// Validates a staged SQLite file using read-only `PRAGMA quick_check`.
@@ -589,11 +602,13 @@ mod tests {
         let _ = std::fs::remove_file(&temp);
         let conn = Connection::open(&temp).unwrap();
         conn.execute_batch(
-            "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, time_busy INTEGER, time_idle INTEGER);
-             CREATE TABLE session_message (id TEXT PRIMARY KEY, type TEXT);
+            "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, time_busy INTEGER, time_idle INTEGER, idle_outcome TEXT);
+             CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER);
              CREATE TABLE session_part (session_id TEXT, message_id TEXT, type TEXT, time_created INTEGER, time_updated INTEGER);
-             INSERT INTO session_v2 VALUES ('qa', 100, 50);
-             INSERT INTO session_message VALUES ('old', 'assistant'), ('new', 'assistant'), ('queued', 'user');
+             INSERT INTO session_v2 VALUES ('qa', 100, 50, 'succeeded');
+             INSERT INTO session_message VALUES
+                ('old', 'qa', 'assistant', 1, 40), ('new', 'qa', 'assistant', 2, 124),
+                ('queued', 'qa', 'user', 3, 160), ('sibling', 'other', 'assistant', 1, 180);
              INSERT INTO session_part VALUES ('qa', 'old', 'text', 40, 60),
                 ('qa', 'new', 'tool', 125, 150), ('qa', 'queued', 'text', 160, 170);"
         ).unwrap();
@@ -601,6 +616,15 @@ mod tests {
         assert!(!opencode_idle_after_interrupt(&temp, "qa"));
         assert!(!opencode_session_has_open_turn_since(&temp, "qa", 110));
         assert_eq!(opencode_turn_activity(&temp, "qa"), Some((100, 50, 150)));
+
+        // A stale failure summary pre-dates an assistant step doing real work.
+        conn.execute("UPDATE session_v2 SET time_idle = 110, idle_outcome = 'failed' WHERE id = 'qa'", []).unwrap();
+        assert!(opencode_session_has_open_turn_since(&temp, "qa", 110));
+        assert!(!opencode_session_has_open_turn_since(&temp, "qa", 130));
+        assert_eq!(opencode_turn_activity(&temp, "qa"), Some((124, 110, 150)));
+
+        // A new idle wins even if a completed step is updated after it.
+        conn.execute("UPDATE session_part SET time_updated = 190 WHERE message_id = 'new'", []).unwrap();
         conn.execute("UPDATE session_v2 SET time_idle = 175 WHERE id = 'qa'", []).unwrap();
         assert!(!opencode_session_has_open_turn_since(&temp, "qa", 90));
         assert_eq!(opencode_turn_activity(&temp, "qa"), Some((100, 175, 0)));

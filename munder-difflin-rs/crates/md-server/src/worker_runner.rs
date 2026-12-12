@@ -14,6 +14,7 @@ use crate::state::AppState;
 
 pub(crate) struct StructuredTurnSpec {
     pub worker_id: String,
+    pub assignment: crate::worker_lifecycle::StructuredAssignment,
     pub trace_id: String,
     pub provider: String,
     pub launch: SpawnOptions,
@@ -31,6 +32,7 @@ pub(crate) fn spawn_structured_turn(
 ) -> Result<(), String> {
     let StructuredTurnSpec {
         worker_id,
+        assignment,
         trace_id,
         provider,
         launch,
@@ -249,6 +251,7 @@ pub(crate) fn spawn_structured_turn(
             &trace_id,
             &provider,
             crate::worker_lifecycle::StructuredTurnEnd {
+                assignment: &assignment,
                 code,
                 quota_hit: quota_hit.as_deref(),
                 final_text: &final_text,
@@ -274,9 +277,13 @@ mod tests {
     use crate::state::WorkerRecord;
 
     #[tokio::test]
-    async fn agy_result_owns_completion_even_with_an_early_outbox_report() {
+    async fn office_workflow_structured_result_requires_current_launch_instruction() {
         let (dir, home, state) = crate::routes_hive::tests::hive_test_state("agy-terminal-result");
-        for (worker, denied) in [("worker-denied", true), ("worker-success", false)] {
+        for (worker, denied, revised) in [
+            ("worker-denied", true, false),
+            ("worker-success", false, false),
+            ("worker-revised", false, true),
+        ] {
             let ts = now_ms();
             {
                 let mut hive = state.hive.lock();
@@ -287,7 +294,11 @@ mod tests {
                 ])).unwrap();
                 hive.add_task(json!({
                     "id": worker, "status": "doing", "assignee": worker, "tempOwner": worker,
-                    "expectedArtifacts": ["verified.txt"],
+                    "expectedArtifacts": ["verified.txt"], "instructionEpoch": worker,
+                })).unwrap();
+                hive.add_task(json!({
+                    "id": format!("qa-{worker}"), "status": "todo", "assignee": "reviewer",
+                    "dependsOn": [worker], "awaitingDependencies": true,
                 })).unwrap();
             }
             let cwd = home.join("hive/projects").join(worker);
@@ -308,7 +319,8 @@ mod tests {
             })).unwrap();
             crate::hive_poller_wake::process_outboxes_tick(&state);
             assert!(outbox.join(".sent/done.json").is_file());
-            assert_eq!(state.hive.lock().tasks()["tasks"].as_array().unwrap().last().unwrap()["status"], "doing");
+            assert!(state.hive.lock().tasks()["tasks"].as_array().unwrap().iter()
+                .any(|task| task["id"] == worker && task["status"] == "doing"));
             assert!(!state.hive.lock().inbox("god").iter().any(|message| message["subject"] == "Early report"));
 
             let result = json!({"event":"result","result":{
@@ -322,6 +334,9 @@ mod tests {
             let (register, registered) = tokio::sync::oneshot::channel();
             spawn_structured_turn(state.clone(), StructuredTurnSpec {
                 worker_id: worker.into(), trace_id: worker.into(), provider: "antigravity".into(),
+                assignment: crate::worker_lifecycle::StructuredAssignment {
+                    task_id: worker.into(), instruction_epoch: Some(worker.into()),
+                },
                 launch: SpawnOptions {
                     id: format!("pty-{worker}"), cwd: cwd.display().to_string(), command: "/bin/sh".into(),
                     args: vec!["-c".into(), script], cols: None, rows: None, env: Default::default(),
@@ -329,6 +344,12 @@ mod tests {
                 },
                 stdin_prompt: None, preparation_ms: 5,
             }, registered).unwrap();
+            if revised {
+                state.hive.lock().send_message(json!({
+                    "to":worker, "act":"request", "work":worker,
+                    "subject":"Corrected brief", "body":"Check the revised file.",
+                }), "god").unwrap();
+            }
             register.send(()).unwrap();
             let card = tokio::time::timeout(std::time::Duration::from_secs(4), async {
                 loop {
@@ -340,7 +361,18 @@ mod tests {
                     tokio::time::sleep(std::time::Duration::from_millis(10)).await;
                 }
             }).await.unwrap();
-            if denied {
+            if revised {
+                assert_eq!(card["status"], "blocked");
+                assert!(card["lastError"].as_str().unwrap().contains("earlier instruction"));
+                assert!(card["completedAt"].is_null());
+                assert!(card["summary"].is_null());
+                assert!(cwd.join("verified.txt").is_file());
+                let ledger = state.hive.lock().tasks();
+                let qa_id = format!("qa-{worker}");
+                let qa = ledger["tasks"].as_array().unwrap().iter().find(|task| task["id"] == qa_id).unwrap();
+                assert_eq!(qa["status"], "todo");
+                assert!(qa["assignmentReceipt"].is_null());
+            } else if denied {
                 assert_eq!(card["status"], "blocked");
                 assert!(card["lastError"].as_str().unwrap().contains("could not obtain tool approval"));
             } else {

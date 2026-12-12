@@ -215,10 +215,10 @@ async fn check_radikal_workspace(nested: bool) {
     let worktree = home.join("worktrees").join(worker).canonicalize().unwrap();
     let workspace = if nested { worktree.join(subfolder) } else { worktree.clone() };
     assert_eq!(state.hooks.agent_project(worker).as_deref(), Some(workspace.as_path()));
-    let mut hive = state.hive.lock();
-    let inbox = hive.inbox(worker);
-    let cards = hive.tasks();
-    drop(hive);
+    let (inbox, cards) = {
+        let mut hive = state.hive.lock();
+        (hive.inbox(worker), hive.tasks())
+    };
     let body = inbox.iter().find(|m| m["subject"] == "Temp objective").unwrap()["body"].as_str().unwrap();
     assert!(body.starts_with(&format!("[WRITE LOCATION] Write all project deliverables under `{}`", workspace.display())));
     assert!(body.contains(&format!("Working dir: {}.", workspace.display())));
@@ -521,6 +521,7 @@ fn dag_preflight_blocks_missing_mcp_and_defers_unfinished_deps() {
         ("custom-command", serde_json::json!({"command":"unapproved-executable"})),
         ("external-dir", serde_json::json!({"cwd":tmp})),
         ("custom-worktree", serde_json::json!({"worktree":tmp})),
+        ("artifact-directory", serde_json::json!({"expectedArtifacts":["assets/archive/"]})),
     ] {
         let mut request = payload;
         request["objective"] = Value::String("Check launch policy".into());
@@ -532,6 +533,8 @@ fn dag_preflight_blocks_missing_mcp_and_defers_unfinished_deps() {
         assert!(sr_dir.join(".failed").join(format!("{id}.json")).is_file());
     }
     assert!(sr_dir.join(".failed/req-mcp.json").is_file());
+    let rejection = std::fs::read_to_string(sr_dir.join(".failed/artifact-directory.json")).unwrap();
+    assert!(rejection.contains("List the exact output files inside it."));
     assert!(sr_dir.join("req-dep.json").is_file());
     assert!(sr_dir.join("req-template.json").is_file());
     assert!(sr_dir.join("req-clone.json").is_file());
@@ -691,6 +694,64 @@ async fn context_pressure_and_asked_compact_defer_mid_turn_until_stop() {
 }
 
 #[tokio::test]
+async fn office_workflow_temp_report_requires_current_instruction_after_restart() {
+    use md_hive::manager::HiveManager;
+    use serde_json::json;
+
+    let (tmp, home, state) = hive_test_state("temp-report-revision");
+    let worker = "worker-revision";
+    let workspace = home.join("hive/projects/revision");
+    let outbox = home.join("hive/agents").join(worker).join("outbox");
+    std::fs::create_dir_all(&workspace).unwrap();
+    {
+        let mut hive = state.hive.lock();
+        hive.register_worker(worker, json!({"isTemp":true, "provider":"opencode", "cwd":workspace,
+            "tempLaunch":{"requestId":"revision", "baseBranch":"main", "taskId":"producer",
+                "completionMode":"outbox"}}).as_object().unwrap().clone()).unwrap();
+        hive.register_worker("reviewer", json!({"cwd":workspace}).as_object().unwrap().clone()).unwrap();
+        hive.add_task(json!({"id":"producer", "status":"doing", "assignee":worker,
+            "tempOwner":worker, "instructionEpoch":worker, "cwd":workspace,
+            "expectedArtifacts":["report.md"]})).unwrap();
+        hive.add_task(json!({"id":"review", "status":"todo", "assignee":"reviewer",
+            "cwd":workspace, "dependsOn":["producer"], "awaitingDependencies":true})).unwrap();
+    }
+    std::fs::write(outbox.join("old.json"), r#"{"to":"god","act":"done","body":"Old report"}"#).unwrap();
+    crate::hive_poller::process_outboxes_tick(&state);
+    let card = |index: usize| state.hive.lock().tasks()["tasks"][index].clone();
+    assert!(card(0)["pendingTempReport"].is_string());
+    assert_eq!(card(0)["status"], "blocked");
+
+    let correction = state.hive.lock().send_message(json!({
+        "to":worker, "act":"request", "work":"producer", "body":"Use the revised evidence.",
+    }), "god").unwrap();
+    *state.hive.lock() = HiveManager::new(Some(home));
+    std::fs::write(workspace.join("report.md"), "Old evidence").unwrap();
+    crate::hive_poller::process_outboxes_tick(&state);
+    assert_eq!(card(0)["status"], "doing");
+    assert!(card(0)["pendingTempReport"].is_null());
+    assert!(card(0)["tempReportReceipt"].is_null());
+    assert!(state.workers_history.lock().is_empty());
+    assert!(crate::routes_hive_orchestration::reconcile_handoffs(&state, None).unwrap().is_empty());
+    assert!(card(1)["assignmentReceipt"].is_null());
+
+    std::fs::write(workspace.join("report.md"), "Revised evidence").unwrap();
+    std::fs::write(outbox.join("revised.json"), json!({
+        "to":"god", "act":"done", "body":"Revised report", "instructionReceipt":correction["id"],
+    }).to_string()).unwrap();
+    crate::hive_poller::process_outboxes_tick(&state);
+    assert_eq!(card(0)["status"], "done");
+    assert_eq!(card(0)["summary"], "Revised report");
+    let report: Value = serde_json::from_slice(&std::fs::read(outbox.join(".sent/revised.json")).unwrap()).unwrap();
+    assert_eq!(card(0)["tempReportReceipt"], report["id"]);
+    crate::hive_poller::process_outboxes_tick(&state);
+    assert_eq!(crate::routes_hive_orchestration::reconcile_handoffs(&state, None).unwrap(), ["review"]);
+    assert!(crate::routes_hive_orchestration::reconcile_handoffs(&state, None).unwrap().is_empty());
+    assert_eq!(state.workers_history.lock().len(), 1);
+    state.delivery.clear_all();
+    std::fs::remove_dir_all(tmp).ok();
+}
+
+#[tokio::test]
 async fn temp_report_survives_archive_before_card_settlement() {
     use axum::{body::Body, http::Request};
     use md_hive::manager::HiveManager;
@@ -706,6 +767,8 @@ async fn temp_report_survives_archive_before_card_settlement() {
     let base = md_git::branch_sync(&project).unwrap();
     md_git::add_worktree_sync(&project, &checkout, "temp/worker-recovery", Some(&base)).unwrap();
     std::fs::write(checkout.join("report.md"), b"Verified deliverable").unwrap();
+    std::fs::create_dir_all(checkout.join("scratch")).unwrap();
+    std::fs::write(checkout.join("scratch/intermediate"), b"Private working file").unwrap();
     let outbox = home.join("hive/agents").join(worker).join("outbox");
     {
         let mut hive = state.hive.lock();
@@ -715,7 +778,7 @@ async fn temp_report_survives_archive_before_card_settlement() {
             .as_object().unwrap().clone()).unwrap();
         hive.register_worker("reviewer", json!({"cwd":project}).as_object().unwrap().clone()).unwrap();
         hive.add_task(json!({"id":"delivery", "status":"doing", "assignee":worker, "tempOwner":worker,
-            "cwd":checkout, "expectedArtifacts":["report.md"]})).unwrap();
+            "cwd":checkout, "expectedArtifacts":["report.md", "scratch"]})).unwrap();
     }
     let token = state.broker.lock().grant_capability("god", vec![], false);
     let app = crate::build_router(state.clone());
@@ -742,6 +805,21 @@ async fn temp_report_survives_archive_before_card_settlement() {
     assert!(state.workers.lock().is_empty());
 
     crate::hive_poller::process_outboxes_tick(&state);
+    let blocked = state.hive.lock().tasks()["tasks"][0].clone();
+    assert_eq!(blocked["status"], "blocked");
+    assert_eq!(blocked["pendingTempReport"], receipt.message_id);
+    assert!(checkout.exists());
+    assert!(state.workers_history.lock().is_empty());
+    let repair = Request::post("/api/v1/hive/complete")
+        .header("content-type", "application/json").header("authorization", format!("Bearer {token}"))
+        .body(Body::from(r#"{"taskId":"delivery","artifacts":["report.md"]}"#)).unwrap();
+    let response = app.clone().oneshot(repair).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+    let repaired: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(repaired["reportReceipt"], receipt.message_id);
+    assert_eq!(repaired["completionPending"], true);
+    crate::hive_poller::process_outboxes_tick(&state);
     let settled = state.hive.lock().tasks()["tasks"][0].clone();
     assert_eq!(settled["status"], "done", "{settled}");
     assert_eq!(settled["tempReportReceipt"], receipt.message_id);
@@ -761,11 +839,22 @@ async fn temp_report_survives_archive_before_card_settlement() {
     assert_eq!(state.workers_history.lock().len(), 1);
     assert_eq!(state.hive.lock().inbox("god").iter().filter(|msg| msg["id"] == receipt.message_id).count(), 1);
 
-    let merge = std::process::Command::new("git").current_dir(&project)
-        .args(["merge", "--ff-only", "temp/worker-recovery"]).output().unwrap();
-    assert!(merge.status.success(), "{}", String::from_utf8_lossy(&merge.stderr));
+    std::fs::write(project.join("report.md"), b"Different version").unwrap();
+    std::fs::write(project.join("additional.svg"), b"New work on main").unwrap();
+    md_git::commit_all_sync(&project, "Independent project commit").unwrap();
+    crate::routes_hive_orchestration::reconcile_handoffs(&state, None).unwrap();
+    assert_eq!(state.hive.lock().tasks()["tasks"][0]["integrationPending"], true);
+    std::fs::write(project.join("report.md"), b"Verified deliverable").unwrap();
+    crate::routes_hive_orchestration::reconcile_handoffs(&state, None).unwrap();
+    assert_eq!(state.hive.lock().tasks()["tasks"][0]["integrationPending"], true);
+    md_git::commit_all_sync(&project, "Integrate the report by content").unwrap();
     crate::worker_lifecycle::gc_preserved_worktrees(&state);
     crate::routes_hive_orchestration::reconcile_handoffs(&state, None).unwrap();
+    let integrated = state.hive.lock().tasks()["tasks"][0].clone();
+    assert_eq!(integrated["integrationPending"], false);
+    assert_eq!(integrated["integration"]["verifiedBaseCommit"], md_git::head_commit_sync(&project).unwrap());
+    assert!(checkout.join("scratch/intermediate").is_file());
+    assert!(project.join("additional.svg").is_file());
     assert!(state.hive.lock().inbox("reviewer").is_empty());
     for _ in 0..2 {
         assert_eq!(app.clone().oneshot(approve()).await.unwrap().status(), StatusCode::OK);

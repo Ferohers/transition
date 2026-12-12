@@ -26,5 +26,7 @@ jobs:
         with:
           workspaces: munder-difflin-rs
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Verify Office workflow contract
+        uses: ./.github/actions/office-workflow-check
       - run: cargo test --workspace --locked
       - run: cargo build -p md-server --locked

@@ -626,6 +626,16 @@ pub fn process_spawn_requests(state: &AppState) {
                     && matches!(task["assignee"].as_str(), Some(id) if id == worker_id || id == short_id)
             }).cloned();
             let linked_task_id = linked_task.as_ref().and_then(|task| task["id"].as_str());
+            let mut declared = md_hive::dag::extract_string_list(&req, &["expectedArtifacts"]);
+            if let Some(task) = &linked_task {
+                declared.extend(md_hive::dag::extract_string_list(task, &["expectedArtifacts", "artifacts"]));
+            }
+            if let Err(error) = crate::routes_hive_orchestration::validate_artifact_declarations(
+                Some(&home), base_cwd.to_str(), &declared,
+            ) {
+                fail_file(&error.message);
+                continue;
+            }
             if let Some(id) = requested_task_id.as_deref() && linked_task.is_none() {
                 fail_file(&format!("Task `{id}` does not exist. For a new task, omit taskId. Office creates its card and returns the assigned taskId in the .done receipt. To attach a temp to existing work, use a taskId from the board."));
                 continue;
@@ -1221,7 +1231,7 @@ pub fn process_spawn_requests(state: &AppState) {
             let completion = if runner_reports_completion {
                 "When finished, return a concise result and the paths of the files you wrote in your final response. Office records completion when the provider finishes the turn.".to_owned()
             } else {
-                format!("When finished, write ONE JSON file to `{hr_str}/agents/{worker_id}/outbox/done-{worker_id}.json` containing:\n{{\"to\":\"{requester}\",\"act\":\"done\",\"subject\":\"Result\",\"body\":\"<concise summary of your findings/files written>\"}}")
+                format!("When finished, write ONE JSON file to `{hr_str}/agents/{worker_id}/outbox/done-{worker_id}.json` containing:\n{{\"to\":\"{requester}\",\"act\":\"done\",\"subject\":\"Result\",\"body\":\"<concise summary of your findings/files written>\"}}\nIf you followed a correction, include its current \"instructionReceipt\" in the report.")
             };
             let job_prompt = format!(
                 "{write_guidance}\n{job_context}[TEMP JOB from {requester}] {worker_objective}\nYour AGENT_ID is `{worker_id}`. Read `{hr_str}/COMMANDS.md` if needed.{brand_kit_guidance}{browser_guidance}{skill_guidance}\n{completion}"
@@ -1257,6 +1267,9 @@ pub fn process_spawn_requests(state: &AppState) {
                     ("cwd".into(), serde_json::json!(write_root)),
                     ("status".into(), Value::String("doing".into())),
                     ("lastError".into(), Value::Null),
+                    ("pendingTempReport".into(), Value::Null),
+                    ("tempReportReceipt".into(), Value::Null),
+                    ("instructionEpoch".into(), Value::String(worker_id.clone())),
                 ]);
                 if req["requireApprovedDependencies"] == true {
                     patch.insert("requireApprovedDependencies".into(), Value::Bool(true));
@@ -1332,9 +1345,13 @@ pub fn process_spawn_requests(state: &AppState) {
                 if !saved {
                     return Err("Task changed before launch. Read the current board.".into());
                 }
+                let assignment = structured.as_ref().map(|_| crate::worker_lifecycle::StructuredAssignment {
+                    task_id: task_id.clone(),
+                    instruction_epoch: claimed["instructionEpoch"].as_str().map(str::to_owned),
+                });
                 claim = Some((task_id, claimed, original_card));
                 drop(hive);
-                if let Some(spec) = structured {
+                if let (Some(spec), Some(assignment)) = (structured, assignment) {
                     let full_prompt = match seed_prompt {
                         Some(s) if !s.is_empty() => format!("{s}\n\n{job_prompt}"),
                         _ => job_prompt.clone(),
@@ -1344,6 +1361,7 @@ pub fn process_spawn_requests(state: &AppState) {
                         state.clone(),
                         crate::worker_runner::StructuredTurnSpec {
                             worker_id: worker_id.clone(),
+                            assignment,
                             trace_id: trace_id.clone(),
                             provider: provider.clone(),
                             launch: spawn_opts,
@@ -1448,8 +1466,9 @@ pub fn process_spawn_requests(state: &AppState) {
                         "act": "request",
                         "subject": "Temp objective",
                         "body": job_prompt,
+                        "work": task_id,
                     }),
-                    &requester,
+                    "office",
                 ) {
                     temp_msg_id = saved_msg
                         .get("id")

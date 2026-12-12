@@ -6199,7 +6199,7 @@ async fn server_outbound_queue_http_crud_and_ws_parity_work() {
 }
 
 #[tokio::test]
-async fn headless_standalone_boot_outbox_wake_large_prompt_cadence_and_recovery_e2e() {
+async fn office_workflow_headless_wake_delivers_work_without_resident_bootstrap() {
     let root = std::env::temp_dir().join(format!("md-headless-e2e-{}", uuid::Uuid::new_v4()));
     let ws_god = root.join("ws-god");
     let ws_designer = root.join("ws-designer");
@@ -6279,7 +6279,7 @@ async fn headless_standalone_boot_outbox_wake_large_prompt_cadence_and_recovery_
         ],
     );
 
-    // 1. Headless boot spawns `god` and delivers [HIVE BOOTSTRAP] via DeliveryActor with 0 WS clients.
+    // 1. Headless boot starts God via DeliveryActor with no WebSocket clients.
     let booted = md_server::routes_hive_delivery::reconcile_floor_boot_with(
         &state,
         Some(fake_cli.clone()),
@@ -6303,8 +6303,7 @@ async fn headless_standalone_boot_outbox_wake_large_prompt_cadence_and_recovery_
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
 
-    // 2. Outbox message (>12KB body) wakes sleeping `designer` headlessly and delivers
-    // [HIVE BOOTSTRAP] (priority 0) BEFORE the inbox wake / >12KB task.
+    // 2. Outbox mail wakes the sleeping designer headlessly.
     let big_body = format!("DESIGN_SPEC_START {} DESIGN_SPEC_END", "A".repeat(12_500));
     let god_outbox = root.join("hive/agents/god/outbox/001-delegate.json");
     std::fs::create_dir_all(god_outbox.parent().unwrap()).unwrap();
@@ -6366,8 +6365,7 @@ async fn headless_standalone_boot_outbox_wake_large_prompt_cadence_and_recovery_
     .await
     .expect("reviewer must receive its queued prompt without a browser");
 
-    // Enqueue a >12KB prompt right alongside the priority-0 boot seed; strict priority
-    // ordering must deliver [HIVE BOOTSTRAP] first and the full 12KB+ payload intact second.
+    // A queued human prompt still reaches the reopened designer intact.
     let large_payload = format!("BIG_PROMPT_HEAD {} BIG_PROMPT_TAIL", "B".repeat(12_500));
     let _ = state.delivery.enqueue_and_notify(
         &state,
@@ -6389,24 +6387,23 @@ async fn headless_standalone_boot_outbox_wake_large_prompt_cadence_and_recovery_
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(8);
     let des_tx = loop {
         if let Ok(tx) = std::fs::read_to_string(&des_tx_path)
-            && tx.contains("HIVE BOOTSTRAP")
             && tx.contains("BIG_PROMPT_TAIL")
         {
             break tx;
         }
         assert!(
             tokio::time::Instant::now() < deadline,
-            "designer missing boot seed or full >12KB prompt (len={:?}): tail={:?}",
+            "designer missing full >12KB prompt (len={:?}): tail={:?}",
             std::fs::read_to_string(&des_tx_path).map(|s| s.len()),
             std::fs::read_to_string(&des_tx_path)
                 .map(|s| s.chars().rev().take(120).collect::<String>())
         );
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     };
-    let boot_idx = des_tx.find("HIVE BOOTSTRAP").unwrap();
+    assert!(!des_tx.contains("HIVE BOOTSTRAP"));
+    assert!(!std::fs::read_to_string(&reviewer_transcript).unwrap().contains("HIVE BOOTSTRAP"));
     let big_head_idx = des_tx.find("BIG_PROMPT_HEAD").unwrap();
     let big_tail_idx = des_tx.find("BIG_PROMPT_TAIL").unwrap();
-    assert!(boot_idx < big_head_idx, "[HIVE BOOTSTRAP] must arrive before queued work");
     assert!(big_head_idx < big_tail_idx);
     assert!(
         des_tx.contains(&"B".repeat(12_500)),

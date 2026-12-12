@@ -1220,7 +1220,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn wake_agent_pty_with_emits_front_seed_synchronously_and_spawns_pty() {
+    async fn office_workflow_resident_reopens_without_submitting_a_bootstrap() {
         let root = std::env::temp_dir().join(format!("md-wake-unit-{}", uuid::Uuid::new_v4()));
         let ws = root.join("workspace");
         std::fs::create_dir_all(&ws).unwrap();
@@ -1230,8 +1230,6 @@ mod tests {
             .lock()
             .update(serde_json::json!({ "harnessHome": root }))
             .unwrap();
-        let mut rx = state.events_tx.subscribe();
-
         let mut info = Map::new();
         info.insert("name".into(), serde_json::json!("Designer"));
         info.insert("cwd".into(), serde_json::json!(ws.to_string_lossy().into_owned()));
@@ -1247,23 +1245,9 @@ mod tests {
         assert!(woke, "wake_agent_pty_with should succeed for opencode");
         assert!(state.pty.info("pty-designer").is_some());
 
-        let mut found_front_seed = false;
-        while let Ok(ev) = rx.try_recv() {
-            if ev.channel == "hive:enqueue"
-                && ev.payload["targetId"] == "designer"
-                && ev.payload["front"] == true
-                && ev.payload["text"]
-                    .as_str()
-                    .is_some_and(|t| t.contains("[HIVE BOOTSTRAP]"))
-            {
-                found_front_seed = true;
-                break;
-            }
-        }
-        assert!(
-            found_front_seed,
-            "wake_agent_pty must synchronously emit front-prioritized [HIVE BOOTSTRAP] enqueue"
-        );
+        assert!(root.join("hive/agents/designer/identity.md").is_file());
+        let queue = state.db.lock().list_outbound(Some("designer"), true).unwrap();
+        assert!(queue.is_empty(), "Opening a resident must leave the model idle: {queue:?}");
 
         state.pty.kill_all();
         std::fs::remove_dir_all(&root).ok();

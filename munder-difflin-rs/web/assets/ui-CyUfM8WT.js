@@ -6990,11 +6990,11 @@ function useEscapeToClose(onClose, within, capture = false) {
     return () => window.removeEventListener("keydown", onKey, capture);
   }, [onClose, within, capture]);
 }
-function Sheet({ onClose, width = 760, zIndex = 280, children }) {
+function Sheet({ onClose, width = 760, zIndex = 280, label, children }) {
   const ref = reactExports.useRef(null);
   useBoxCover(true);
   useEscapeToClose(onClose, ref, true);
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { onClick: onClose, style: { position: "fixed", inset: 0, zIndex, background: "rgba(23, 21, 14, 0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ref, role: "dialog", "aria-modal": true, onClick: (e) => e.stopPropagation(), style: {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { onClick: onClose, style: { position: "fixed", inset: 0, zIndex, background: "rgba(23, 21, 14, 0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ref, role: "dialog", "aria-modal": true, "aria-label": label, onClick: (e) => e.stopPropagation(), style: {
     width,
     maxWidth: "94vw",
     maxHeight: "88vh",

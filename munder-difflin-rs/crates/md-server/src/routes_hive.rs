@@ -298,6 +298,10 @@ async fn hive_add_task(
         ));
     }
     let force = task.get("force").and_then(Value::as_bool).unwrap_or(false);
+    crate::routes_hive_orchestration::validate_artifact_declarations(
+        state.harness_home().as_deref(), task["cwd"].as_str(),
+        &md_hive::dag::extract_string_list(&task, &["expectedArtifacts", "artifacts"]),
+    )?;
     if task["status"] == "done" {
         ensure_task_artifacts(&state, &task)?;
     }
@@ -305,7 +309,7 @@ async fn hive_add_task(
         let assignee = task["assignee"].as_str().unwrap_or("");
         crate::routes_hive_orchestration::check_dispatch_capabilities(&state, &task, assignee)?;
     }
-    if (!force || md_hive::dag::has_approval_gate(&task)) && task["status"] == "doing" {
+    if (!force || !deps.is_empty() || md_hive::dag::has_approval_gate(&task)) && task["status"] == "doing" {
         let unmerged = preserved_unmerged_keys(&state);
         let assignee = task.get("assignee").and_then(Value::as_str).unwrap_or("");
         let avail_mcp = dispatch_mcp_ids(&state, assignee, &[]);
@@ -647,6 +651,13 @@ fn hive_patch_task_sync(
     }
     let reopening = existing.as_ref().is_some_and(|task| task["status"] == "done")
         && patch.get("status").is_some_and(|status| status != "done");
+    if reopening || existing.as_ref().is_some_and(|task| {
+        patch.get("assignee").is_some_and(|assignee| *assignee != task["assignee"])
+    }) {
+        patch.insert("instructionEpoch".into(), serde_json::json!(uuid::Uuid::new_v4().simple().to_string()));
+        patch.insert("assignmentReceipt".into(), Value::Null);
+        patch.insert("pendingHandoff".into(), Value::Null);
+    }
     if reopening {
         patch.insert("approvedAt".into(), Value::Null);
         patch.insert("approvalAfter".into(), Value::Null);
@@ -672,6 +683,12 @@ fn hive_patch_task_sync(
             format!("Circular dependency detected involving task `{id}`."),
         ));
     }
+    if ["expectedArtifacts", "artifacts", "cwd"].iter().any(|key| patch.contains_key(*key)) {
+        crate::routes_hive_orchestration::validate_artifact_declarations(
+            state.harness_home().as_deref(), merged_candidate["cwd"].as_str(),
+            &md_hive::dag::extract_string_list(&merged_candidate, &["expectedArtifacts", "artifacts"]),
+        )?;
+    }
 
     let had_open_qa = existing
         .as_ref()
@@ -690,7 +707,7 @@ fn hive_patch_task_sync(
         let assignee = merged_candidate["assignee"].as_str().unwrap_or("");
         crate::routes_hive_orchestration::check_dispatch_capabilities(&state, &merged_candidate, assignee)?;
     }
-    if (!force || md_hive::dag::has_approval_gate(&merged_candidate))
+    if (!force || !deps.is_empty() || md_hive::dag::has_approval_gate(&merged_candidate))
         && merged_candidate.get("status").and_then(Value::as_str) == Some("doing")
     {
         let unmerged = preserved_unmerged_keys(&state);
@@ -883,9 +900,8 @@ pub(crate) fn publish_saved_message(state: &AppState, saved: &Value, from: &str)
     if to_str != "human"
         && let Some(targets) = saved.get("targets").and_then(|v| v.as_array())
     {
-        let text = format!("[HIVE {act} from {from}] {subject}\n{body}")
-            .trim()
-            .to_string();
+        let text = crate::routes_hive_orchestration::instruction_notice(saved)
+            .unwrap_or_else(|| format!("[HIVE {act} from {from}] {subject}\n{body}").trim().to_owned());
         for t in targets {
             if let Some(tid) = t.as_str()
                 && tid != "human"

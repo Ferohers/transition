@@ -138,6 +138,7 @@ import {
   VM_ENGINES,
   isVmEngine,
   shouldAutoOpenHive,
+  waitForAgentTerminal,
   rowIsDown,
   sidebarProjectLabel,
   startedRowPatch,
@@ -13556,7 +13557,7 @@ function useHive(config2) {
     useStore.getState().setGodStatus("booting");
     const t2 = setTimeout(async () => {
       if (cancelled) return;
-      const listing = await window.cth.listPtys().then(
+      const listing = await window.cth.listPtys({ maxAgeMs: 0 }).then(
         (l) => ({ answered: true, ids: l.map((p) => p.id) }),
         () => ({ answered: false, ids: [] })
       );
@@ -13647,11 +13648,22 @@ function useHive(config2) {
       if (!res.ok) {
         godSpawning.current = false;
         if (refusedBecauseAlive(res.error)) {
-          if (!useStore.getState().agents.some((a) => a.id === GOD_ID$1)) useStore.getState().addAgent(god, { keepSelection: useStore.getState().selectedId !== null });
-          useStore.getState().setGodStatus("ready");
-          return;
+          const ready = await waitForAgentTerminal({
+            listPtys: window.cth.listPtys,
+            ptyId: GOD_PTY,
+            isCancelled: () => cancelled,
+          });
+          if (cancelled) return;
+          if (ready) {
+            const store = useStore.getState();
+            const listed = store.agents.find((a) => a.id === GOD_ID$1);
+            if (listed) store.updateAgent(GOD_ID$1, { isGod: true, ptyId: GOD_PTY, ...startedRowPatch(listed, god) });
+            else store.addAgent(god, { keepSelection: store.selectedId !== null });
+            useStore.getState().setGodStatus("ready");
+            return;
+          }
         }
-        useStore.getState().setGodStatus("failed");
+        if (!cancelled) useStore.getState().setGodStatus("failed");
         return;
       }
       const selectedBefore = useStore.getState().selectedId;
@@ -14337,7 +14349,7 @@ ${msg.context}` : text2;
         // the row reads "CLI default" for a worker running a named model.
         model: rec.model,
         provider: rec.provider,
-        isGod: false,
+        isGod: rec.id === GOD_ID$1,
         recentTextTs: Date.now()
       };
       useStore.getState().addAgent(agent, { keepSelection: true });
@@ -18398,6 +18410,7 @@ function useFleetTelemetry(officeId = null) {
       });
     };
     backfill();
+    const timer2 = window.setInterval(backfill, 3e4);
     const onEvent2 = (e) => {
       if (e.kind === "usage") foldUsage(e.sample);
       else if (e.kind === "tool_result") setLastTool((prev) => ({ ...prev, [e.span.agentId]: e.span.tool }));
@@ -18406,7 +18419,6 @@ function useFleetTelemetry(officeId = null) {
       setBreakers((prev) => ({ ...prev, [s.agentId]: s }));
     };
     if (officeId) {
-      const timer2 = window.setInterval(backfill, 3e4);
       const off = window.cth.onCloudPush?.((channel, payload) => {
         if (channel !== "cloud:event") return;
         const push = officePush(officeId, payload);
@@ -18424,6 +18436,7 @@ function useFleetTelemetry(officeId = null) {
     const offBreaker = window.cth.onBreakerState?.(onBreaker);
     return () => {
       alive = false;
+      window.clearInterval(timer2);
       offEvent?.();
       offBreaker?.();
     };
@@ -20225,6 +20238,8 @@ function parseTasks(raw2) {
     dependsOn: Array.isArray(t2.dependsOn) ? t2.dependsOn.filter((d) => typeof d === "string") : [],
     ...Array.isArray(t2.requiresCapabilities) ? { requiresCapabilities: t2.requiresCapabilities.filter((name) => typeof name === "string") } : {},
     ...Number.isFinite(t2.stoppedAt) ? { stoppedAt: t2.stoppedAt, stopPending: t2.stopPending === true } : {},
+    ...t2.integrationPending === true ? { integrationPending: true } : {},
+    ...t2.awaitingDependencies === true ? { awaitingDependencies: true } : {},
     ...typeof t2.lastError === "string" ? { lastError: t2.lastError } : {},
     priority: typeof t2.priority === "number" ? t2.priority : 3,
     // The god spells a few cards snake_case (created_at, updated_at); read
@@ -51836,7 +51851,7 @@ Context: ${task.description?.trim() || "(no description)"}
             ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$5, { children: t2("pro.sheet.dismissedAsk") })
           ] }, i8);
         }) }),
-        deps.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(Section$4, { title: t2("pro.sheet.waitsOn"), children: deps.map((d) => /* @__PURE__ */ jsxRuntimeExports.jsx(DepRow, { task: d, trailing: /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: STATUS_TONE[d.status], children: t2(`pro.tasks.status.${d.status}`) }) }, d.id)) }),
+        deps.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(Section$4, { title: t2("pro.sheet.waitsOn"), children: deps.map((d) => /* @__PURE__ */ jsxRuntimeExports.jsx(DepRow, { task: d, trailing: /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: d.integrationPending ? "warn" : STATUS_TONE[d.status], children: d.integrationPending ? t2("pro.sheet.integrationPending", "Integration pending") : t2(`pro.tasks.status.${d.status}`) }) }, d.id)) }),
         dependents.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(Section$4, { title: t2("pro.sheet.unblocks"), children: dependents.map((d) => {
           const a = office2 ? void 0 : agentById(d.assignee);
           return /* @__PURE__ */ jsxRuntimeExports.jsx(DepRow, { task: d, trailing: a ? /* @__PURE__ */ jsxRuntimeExports.jsx(Portrait, { agent: a, size: 20 }) : null }, d.id);
@@ -51856,7 +51871,9 @@ Context: ${task.description?.trim() || "(no description)"}
         ] }),
         !office2 && /* @__PURE__ */ jsxRuntimeExports.jsx(TaskDeliveryTiming, { task }),
         Array.isArray(task.requiresCapabilities) && task.requiresCapabilities.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(Section$4, { title: t2("pro.sheet.requiredCapabilities", "Required capabilities"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$5, { children: task.requiresCapabilities.join(", ") }) }),
-        stopped && /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$5, { children: task.lastError ?? t2("pro.sheet.taskHeld", "Review partial work before resuming.") }),
+        (stopped || task.status === "blocked" && task.lastError) && /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$5, { children: task.lastError ?? t2("pro.sheet.taskHeld", "Review partial work before resuming.") }),
+        task.integrationPending && /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$5, { children: t2("pro.sheet.integrationPending", "Integration pending") }),
+        task.awaitingDependencies && /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$5, { children: t2("pro.sheet.assignmentWaiting", "Assignment waiting for prerequisites") }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(Section$4, { title: t2("pro.sheet.priority"), children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 13 }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(Priority, { level: task.priority }),
           t2("pro.tasks.priority", { level: Math.max(1, Math.min(5, task.priority)) })

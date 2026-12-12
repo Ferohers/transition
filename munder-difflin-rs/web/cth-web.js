@@ -250,7 +250,7 @@ scrubWakeSpamQueues();
   }
 
   const ptySnapshot = createOfficeSnapshot(async () => {
-    const value = await req('/api/v1/pty/list');
+    const value = await req('/api/v1/pty/list', { cache: 'no-store' });
     if (!Array.isArray(value)) throw new Error('PTY list unavailable');
     return value;
   }, { maxAge: 12000 });
@@ -1276,10 +1276,14 @@ scrubWakeSpamQueues();
     resetAll: async () => {
       try {
         resettingLocally = true;
-        const r = await req('/api/v1/reset', { method: 'POST' });
-        if (typeof r?.epoch === 'number') resetEpoch = r.epoch;
+        const r = await req('/api/v1/reset', { method: 'POST' }, true);
+        if (!r?.ok) {
+          resettingLocally = false;
+          return { ok: false, error: r?.error };
+        }
+        if (typeof r.epoch === 'number') resetEpoch = r.epoch;
         clearLocalStorageAndReload();
-        return r ?? { ok: true };
+        return r;
       } catch (e) {
         resettingLocally = false;
         return { ok: false, error: String(e) };

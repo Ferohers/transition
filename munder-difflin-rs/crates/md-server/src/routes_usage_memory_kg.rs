@@ -710,20 +710,26 @@ pub(crate) fn collect_agent_usage_and_context_rows_with_opencode_db(
     rows
 }
 
+fn usage_sample(id: &str, usage: &md_hive::usage::AgentUsage) -> Value {
+    json!({
+        "agentId": id,
+        "input": usage.input_tokens,
+        "output": usage.output_tokens,
+        // The dashboard reads cacheCreation. Keep cacheWrite for existing API clients.
+        "cacheCreation": usage.cache_write_tokens,
+        "cacheWrite": usage.cache_write_tokens,
+        "cacheRead": usage.cache_read_tokens,
+        "usd": usage.estimated_cost_usd,
+        "model": usage.model,
+        "ts": usage.as_of,
+    })
+}
+
 fn collect_usage_samples(state: &AppState) -> (Vec<Value>, HashMap<String, Value>) {
     let mut usage_rows = Vec::new();
     let mut usage_map = HashMap::new();
     for (id, u) in collect_agent_usage_rows(state) {
-        let row = json!({
-            "agentId": id,
-            "input": u.input_tokens,
-            "output": u.output_tokens,
-            "cacheWrite": u.cache_write_tokens,
-            "cacheRead": u.cache_read_tokens,
-            "usd": u.estimated_cost_usd,
-            "model": u.model,
-            "ts": u.as_of,
-        });
+        let row = usage_sample(&id, &u);
         usage_rows.push(row.clone());
         usage_map.insert(id, row);
     }

@@ -107,3 +107,12 @@ test('Compact responsive styles match warm-paper rail, proportional chat, and fu
   assert.match(bundle, /data-stage-legend/);
   assert.match(bundle, /data-stage-status/);
 });
+
+
+test('Reset confirmation uses the Settings sheet and keeps the General pane mounted', () => {
+  const settings = readFileSync(new URL('../assets/office-settings.js', import.meta.url), 'utf8');
+  assert.match(settings, /confirming && jsxRuntimeExports\.jsx\(Sheet, \{ onClose: cancelReset, width: 520, zIndex: 320, label: resetTitle/);
+  assert.match(settings, /children: \[body2, resetSheet\]/);
+  assert.match(settings, /resetError && jsxRuntimeExports\.jsx\("div", \{ role: "alert"/);
+  assert.doesNotMatch(settings, /: confirming \? .*settings\.resetConfirm/);
+});

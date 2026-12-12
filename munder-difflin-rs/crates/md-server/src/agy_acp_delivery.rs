@@ -146,6 +146,7 @@ pub(crate) struct PilotAssignment {
     workspace: Value,
     project_files: Value,
     access: ProjectFileAccess,
+    instruction_receipt: Option<String>,
 }
 
 pub(crate) fn assignment(state: &AppState, item: &OutboundQueueItem) -> Option<PilotAssignment> {
@@ -154,7 +155,8 @@ pub(crate) fn assignment(state: &AppState, item: &OutboundQueueItem) -> Option<P
         .as_deref()?
         .strip_prefix(&format!("inbox:{}:assignment-", item.agent_id))?;
     let receipt = format!("assignment-{receipt}");
-    let ledger = state.hive.lock().tasks();
+    let mut hive = state.hive.lock();
+    let ledger = hive.tasks();
     let card = ledger["tasks"].as_array()?.iter().find(|card| {
         is_pilot_card(card)
             && card["assignee"] == item.agent_id
@@ -162,6 +164,9 @@ pub(crate) fn assignment(state: &AppState, item: &OutboundQueueItem) -> Option<P
     })?;
     let title = card["title"].as_str().unwrap_or("");
     let brief = card["description"].as_str().unwrap_or("");
+    let directive = hive.latest_task_directive(&item.agent_id, card);
+    let instruction_receipt = directive.as_ref().and_then(|message| message["id"].as_str()).map(str::to_owned);
+    let body = directive.as_ref().and_then(|message| message["body"].as_str());
     let project_files = card["projectFiles"].clone();
     let access = project_file_access(card);
     let instruction = if access == ProjectFileAccess::NativeRead {
@@ -177,10 +182,14 @@ pub(crate) fn assignment(state: &AppState, item: &OutboundQueueItem) -> Option<P
     Some(PilotAssignment {
         id: card["id"].as_str()?.to_owned(),
         receipt,
-        text: format!("{instruction}\n\n{title}\n{brief}"),
+        text: match body {
+            Some(body) => format!("{instruction}\n\n{title}\n{brief}\n\nCurrent Office directive (overrides the brief):\n{body}"),
+            None => format!("{instruction}\n\n{title}\n{brief}"),
+        },
         workspace: card["cwd"].clone(),
         project_files,
         access,
+        instruction_receipt,
     })
 }
 
@@ -252,6 +261,7 @@ fn apply_provider_reply(
             &job.id,
             &job.receipt,
             turn.text,
+            job.instruction_receipt.clone(),
         ) {
             Ok(_) => return true,
             Err(error) => error.message,
@@ -473,6 +483,8 @@ async fn run_turn(
                         && card["cwd"] == job.workspace
                         && card["projectFiles"] == job.project_files
                         && project_file_access(card) == job.access
+                        && hive.latest_task_directive(&item.agent_id, card)
+                            .as_ref().and_then(|message| message["id"].as_str()) == job.instruction_receipt.as_deref()
                 })
         {
             return Err("The assignment changed before Agy accepted a prompt.".into());

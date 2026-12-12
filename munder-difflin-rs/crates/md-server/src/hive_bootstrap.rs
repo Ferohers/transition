@@ -549,7 +549,7 @@ pub fn build_seed_prompt(
     is_god: bool,
     role: Option<&str>,
     cwd: &str,
-) -> String {
+) -> Option<String> {
     let hr = hive_root.to_string_lossy();
     let agent_dir = format!("{hr}/agents/{agent_id}");
     let projects_dir = format!("{hr}/projects");
@@ -562,7 +562,7 @@ pub fn build_seed_prompt(
 
     if is_god {
         use crate::hive_commands_md::MANAGED_WORK_GUIDANCE;
-        format!(
+        Some(format!(
             r#"YOU ARE THE ORCHESTRATOR (AGENT_ID: `god`, name: {name}). Host environment: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.
 You run the office; you do not do the work yourself. Own decomposition, dispatch, sign-offs, conflicts, integration, and final QA. Do not perform specialist implementation or MCP setup/use tasks yourself: delegate them to a suitable floor agent or hire a temp with the needed role, skills, and MCPs. You may inspect readiness and report blockers; ask the human only for critical authorization, credentials, or decisions.
 1. KNOW THE FLOOR. Use `md-hive status` when you need the current owners, queues or open questions. Look up officeCapabilities and role templates in `{hr}/fleet.json` when selecting an unfamiliar specialist. Check observed readiness at `$MD_SERVER_URL/api/v1/diagnostics/mcp/<assignee-id>` when the task needs a native MCP. Choose graphic-designer for standalone graphics and brand-and-graphic-designer for brand kit work. Managed browser access uses `$MD_BROWSER_CLI`.
@@ -576,25 +576,18 @@ You run the office; you do not do the work yourself. Own decomposition, dispatch
 7. MESSAGING & ESCALATION: Send messages by writing ONE `.json` file to `{agent_dir}/outbox/<msg-id>.json` (`{{"to":"<agentId|broadcast|human>","act":"request|inform|done|ask|propose|note","subject":"...","body":"..."}}`). After dispatching to workers, yield your turn instead of running shell `sleep` polling loops—the server wakes you automatically when outbox replies arrive. For a different project or model, request a scoped temp or ask the operator to update the assignee in Office. Read `{hr}/PROTOCOL.md` and `{hr}/COMMANDS.md` for full schemas.
 8. SKILL PROPOSALS. Use Skill discovery in `{hr}/COMMANDS.md` to triage missing-skill proposals in your Inbox. Forward suitable methods to the operator for approval. Keep ownership and any changes to scope on the task board.
 9. {shared_memory}"#
-        )
+        ))
     } else if is_temp {
         let job_line = role
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(|r| format!("Your objective: {r}\n"))
             .unwrap_or_default();
-        format!(
+        Some(format!(
             "[HIVE BOOTSTRAP]\nYour AGENT_ID is `temp` (`{agent_id}`, name: {name}). Host: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.\n{job_line}YOU ARE A TEMP: complete this one job and follow the completion instructions in its brief.\n- Full protocol: `{hr}/PROTOCOL.md` & `{hr}/COMMANDS.md`.\n- {shared_memory}"
-        )
+        ))
     } else {
-        let role_line = role
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|r| format!("Your role/goal: {r}\n"))
-            .unwrap_or_default();
-        format!(
-            "[HIVE BOOTSTRAP]\nYour AGENT_ID is `{agent_id}` (name: {name}). Host: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.\n{role_line}- Start from the assignment. Use `md-hive inbox --claim` to read mail when notified and `md-hive inbox --ack <receipt>` to acknowledge it. Inline assignments are already in the session.\n- Report completion with `md-hive complete --task <id> --summary \"...\"` and one `--artifact <path>` per output. Use `md-hive ask --task <id> --question \"...\"` for a blocking question.\n- Brand Kit files under `{hr}/projects/brandkit` may be edited only when God authorizes the exact files on the active card.\n- Look up other Office commands in `{hr}/COMMANDS.md` when needed.\n- {shared_memory}"
-        )
+        None
     }
 }
 
@@ -683,7 +676,7 @@ pub fn prepare_agent_spawn(
         } else {
             role.filter(|s| !s.trim().is_empty()).unwrap_or("agent")
         };
-        let identity_body = if is_god {
+        let mut identity_body = if is_god {
             let (ready, needs_auth, global) = classify_office_mcps();
             let fmt_list = |xs: &[String]| {
                 if xs.is_empty() {
@@ -703,6 +696,10 @@ pub fn prepare_agent_spawn(
                 "# {name} ({agent_id})\n- Role: {role_label}\n- Working directory: {cwd_disp}\n- Write project deliverables under `{cwd_disp}`. Read Office context under `$HIVE_ROOT`. Save checkpoints in `$AGENT_DIR/memory.md` and use your own `outbox/` and `spawn-requests/` for Office messages and requests. Edit shared Brand Kit files only when your active task explicitly grants those files. Never list, search, read, or reuse files from sibling folders in `$HOME`.\n"
             )
         };
+        if !is_god && role != Some("temp") && !agent_id.starts_with("worker-") {
+            identity_body.push_str(crate::hive_commands_md::RESIDENT_WORK_GUIDANCE);
+            identity_body.push('\n');
+        }
         let id_path = agent_dir_path.join("identity.md");
         if fs::read_to_string(&id_path).ok().as_deref() != Some(identity_body.as_str()) {
             let _ = atomic_write_string(&id_path, &identity_body);
@@ -1042,13 +1039,10 @@ pub fn prepare_agent_spawn(
         crate::routes_browser::add_agent_environment(state, &home, agent_id, opts);
     sync_fleet_json(state);
     let mut seed = build_seed_prompt(&hive_root, agent_id, name, is_god, role, &cwd_disp);
-    if browser_enabled {
+    if browser_enabled && let Some(seed) = &mut seed {
         seed.push_str(crate::routes_browser::AGENT_GUIDANCE);
     }
-    if !is_god && role != Some("temp") && !agent_id.starts_with("worker-") {
-        seed.push_str(&agent_skill_guidance(&agent_dir_path, &cwd_expanded, agent_id, provider, &cfg_extra));
-    }
-    Ok(Some(seed))
+    Ok(seed)
 }
 
 pub(crate) fn agent_skill_guidance(
@@ -1125,13 +1119,14 @@ pub fn build_hook_context_for_agent(
         .and_then(|a| a.get("name"))
         .and_then(|v| v.as_str())
         .unwrap_or(agent_id);
-    let identity = if hive_root.is_empty() {
-        Some(format!("AGENT_ID={agent_id}, AGENT_NAME={name}"))
-    } else {
-        Some(format!(
-            "AGENT_ID={agent_id}, AGENT_NAME={name}, HIVE_ROOT={hive_root}"
-        ))
-    };
+    let mut identity = format!("AGENT_ID={agent_id}, AGENT_NAME={name}");
+    if !hive_root.is_empty() {
+        identity.push_str(&format!(", HIVE_ROOT={hive_root}"));
+        if !is_god && !agent_id.starts_with("worker-") {
+            identity.push('\n');
+            identity.push_str(crate::hive_commands_md::RESIDENT_WORK_GUIDANCE);
+        }
+    }
     let roster_ctx = if is_god {
         let contexts = state.hooks.context_by_id.lock().clone();
         let fleet_file = state
@@ -1256,7 +1251,7 @@ pub fn build_hook_context_for_agent(
     } else {
         None
     };
-    (standing_goal, response_style, identity, roster_ctx)
+    (standing_goal, response_style, Some(identity), roster_ctx)
 }
 
 pub fn ensure_extra_path_entries(existing: Option<String>) -> String {
@@ -1370,7 +1365,7 @@ mod tests {
             true,
             Some("orchestrator (god)"),
             scratch.0.to_str().unwrap(),
-        );
+        ).unwrap();
         assert!(seed.contains("MD_BROWSER_CLI"));
         assert!(seed.contains("spawn-requests/"));
         assert!(seed.contains("/api/v1/diagnostics/mcp/<assignee-id>"));

@@ -41,6 +41,12 @@ jobs:
           echo '::error::Choose staging_only on its own.'
           exit 1
       - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: munder-difflin-rs
+      - name: Verify Office workflow contract
+        uses: ./.github/actions/office-workflow-check
       - name: Check Office web code
         uses: ./.github/actions/office-web-check
       - name: Build linux/amd64 image
@@ -113,6 +119,7 @@ jobs:
           revision=$(gh run view "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" \
             --json conclusion,headSha,jobs,workflowName | jq -er '
               select(.workflowName == "Duman Office image" and .conclusion == "success")
+              | select(any(.jobs[].steps[]; .name == "Verify Office workflow contract" and .conclusion == "success"))
               | select(any(.jobs[].steps[]; .name == "Publish image to GitHub Container Registry" and .conclusion == "success"))
               | .headSha | select(test("^[0-9a-f]{40}$"))')
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/duman-office"

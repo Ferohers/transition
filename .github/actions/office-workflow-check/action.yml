@@ -1,0 +1,22 @@
+name: Office workflow contract
+description: Verify startup and instruction authority before merge or image publication
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: munder-difflin-rs
+      run: |
+        tests=$(cargo test --locked -p md-server --lib --test server_integration office_workflow_ -- --list)
+        for check in \
+          office_workflow_project_move_reopens_without_a_prompt_and_preserves_controls \
+          office_workflow_held_notes_stay_held_history_and_live_corrections_supersede_the_assignment \
+          office_workflow_temp_report_requires_current_instruction_after_restart \
+          office_workflow_structured_result_requires_current_launch_instruction \
+          office_workflow_headless_wake_delivers_work_without_resident_bootstrap
+        do
+          if ! grep -q -F "${check}: test" <<< "$tests"; then
+            echo "::error::Required Office workflow regression test missing: $check"
+            exit 1
+          fi
+        done
+        cargo test --locked -p md-server --lib --test server_integration office_workflow_

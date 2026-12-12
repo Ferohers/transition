@@ -779,6 +779,48 @@ pub fn contains_commit_sync(repo: &Path, base: &str, commit: &str) -> bool {
         && run_git_sync_in(repo, &["merge-base", "--is-ancestor", commit, base]).is_ok()
 }
 
+/// Proves that a separate base commit contains the worker's delivered content.
+/// Project scratch is private to the worker unless a card names a file in it.
+pub fn equivalent_worker_delivery_sync(
+    repo: &Path, base: &str, worker: &str, required: &[&str],
+) -> Option<String> {
+    if !is_safe_rev(base) || required.is_empty()
+        || !matches!(worker.len(), 40 | 64) || !worker.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    let tip = run_git_sync_in(repo, &["rev-parse", "--verify", &format!("{base}^{{commit}}")]).ok()?;
+    let tip = tip.trim();
+    let common = run_git_sync_in(repo, &["merge-base", tip, worker]).ok()?;
+    let changed = run_git_sync_in(repo, &[
+        "diff", "--name-only", "--no-renames", "-z", common.trim(), worker,
+        "--", ".", ":(top,glob,exclude)scratch/**",
+    ]).ok()?;
+
+    let mut args = vec!["--literal-pathspecs", "ls-tree", "-r", "--name-only", "-z", worker, "--"];
+    args.extend_from_slice(required);
+    let committed = run_git_sync_in(repo, &args).ok()?;
+    if required.iter().any(|path| !committed.split('\0').any(|entry| entry == *path)) {
+        return None;
+    }
+
+    let mut paths: Vec<_> = changed.split_terminator('\0').collect();
+    paths.extend_from_slice(required);
+    paths.sort_unstable();
+    paths.dedup();
+    for source in [Some(worker), None] {
+        let mut args = vec!["--literal-pathspecs", "diff", "--quiet", "--no-ext-diff", "--no-textconv", tip];
+        args.extend(source);
+        args.push("--");
+        args.extend(&paths);
+        run_git_sync_in(repo, &args).ok()?;
+    }
+    // Git diff ignores untracked files. Check for files resurrected at deleted paths.
+    let mut args = vec!["--literal-pathspecs", "ls-files", "--others", "-z", "--"];
+    args.extend(&paths);
+    run_git_sync_in(repo, &args).ok()?.is_empty().then(|| tip.to_owned())
+}
+
 pub fn changed_files_in_commit_sync(repo: &Path, commit: &str) -> Vec<String> {
     if !matches!(commit.len(), 40 | 64) || !commit.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Vec::new();

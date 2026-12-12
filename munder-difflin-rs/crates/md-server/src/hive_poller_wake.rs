@@ -84,13 +84,17 @@ fn switch_facts_for(state: &AppState, provider: &str, mail: &[Value]) -> WakeFac
 
 pub(crate) fn pending_inbox_wake(state: &AppState, agent_id: &str, inbox: &[Value]) -> Vec<Value> {
     let pending = state.wake_filing.lock().pending(agent_id, inbox);
-    let ledger = pending.iter().any(|message| message["from"] == "office")
-        .then(|| state.hive.lock().tasks());
+    let mut hive = state.hive.lock();
+    let ledger = pending.iter().any(|message| md_hive::manager::instruction_task(message).is_some())
+        .then(|| hive.tasks());
     let tasks = ledger.as_ref().and_then(|ledger| ledger["tasks"].as_array())
         .map(Vec::as_slice).unwrap_or_default();
     let db = state.db.lock();
     pending.into_iter().filter(|message| {
-        if crate::routes_hive_orchestration::stale_assignment(message, tasks, agent_id) {
+        if md_hive::manager::instruction_task(message).is_some()
+            && crate::routes_hive_orchestration::instruction_state(&mut hive, message, tasks, agent_id)
+                != crate::routes_hive_orchestration::InstructionState::Current
+        {
             return false;
         }
         message["id"].as_str().is_none_or(|id| {
@@ -832,19 +836,22 @@ pub fn process_outboxes_tick(state: &AppState) {
         let subject = msg.get("subject").and_then(|v| v.as_str()).unwrap_or("");
         let body = msg.get("body").and_then(|v| v.as_str()).unwrap_or("");
         let msg_id = msg.get("id").and_then(|v| v.as_str());
+        let managed_report = drained.temp_reports.iter().any(|report| Some(report.message_id.as_str()) == msg_id);
         if let Some(targets) = msg.get("targets").and_then(|v| v.as_array()) {
             for t in targets {
                 if let Some(tid) = t.as_str() {
-                    let text = format!("[HIVE {act} from {from}] {subject}\n{body}")
-                        .trim()
-                        .to_string();
+                    let header = if managed_report {
+                        "completion report received; check task status before handoff"
+                    } else {
+                        act
+                    };
+                    let text = crate::routes_hive_orchestration::instruction_notice(&msg)
+                        .unwrap_or_else(|| format!("[HIVE {header} from {from}] {subject}\n{body}").trim().to_owned());
                     deliver_or_enqueue_message(state, tid, text, None, msg_id);
                 }
             }
         }
-        if from.starts_with("worker-") && act == "done"
-            && !drained.temp_reports.iter().any(|report| Some(report.message_id.as_str()) == msg_id)
-        {
+        if from.starts_with("worker-") && act == "done" && !managed_report {
             let done_worker = {
                 let mut workers = state.workers.lock();
                 workers

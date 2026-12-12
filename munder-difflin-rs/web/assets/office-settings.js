@@ -3499,7 +3499,6 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
     panel,
     optionCard,
     statusDot,
-    warnTile,
     dangerHead,
     errorText
   } = settingsChrome(chrome2);
@@ -3508,6 +3507,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
   const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? "the orchestrator";
   const [confirming, setConfirming] = reactExports.useState(false);
   const [busy, setBusy] = reactExports.useState(false);
+  const [resetError, setResetError] = reactExports.useState("");
   const [activeSection, setActiveSection] = reactExports.useState(initialSection && navSectionsFor(chrome2).includes(initialSection) ? initialSection : "General");
   const cloudEnable = useCloudEnable();
   const cloudOfficePage = cloudEnable.state?.kind === "ready";
@@ -3924,10 +3924,18 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
       setHasGroqKeyStore(!!apiKey.trim());
     });
   }, [groqKey, freeflowModel]);
+  const cancelReset = () => {
+    if (busy) return;
+    setConfirming(false);
+    setResetError("");
+  };
   const reset = async () => {
     setBusy(true);
-    clearLocalState();
-    await window.cth.resetAll();
+    setResetError("");
+    const result = await window.cth.resetAll().catch(() => null);
+    if (result?.ok) return;
+    setResetError(result?.error || t2("settings.resetFailed", "Could not reset the Office. Try again."));
+    setBusy(false);
   };
   const pickNewHome = async () => {
     setChangeErr("");
@@ -3961,7 +3969,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
       setChangeBusy(false);
     }
   };
-  const modalTitle = changeHome ? t2("settings.changeHomeTitle") : confirming ? t2("settings.resetTitle") : t2("settings.title");
+  const modalTitle = changeHome ? t2("settings.changeHomeTitle") : t2("settings.title");
   const sections = navSectionsFor(chrome2).filter(section => section !== "Cloud Office" || cloudOfficePage);
   const chooseSection = section => {
     if (section !== activeSection) guardedLeave(() => setActiveSection(section));
@@ -4012,15 +4020,6 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
         setChangeErr("");
       }, disabled: changeBusy, children: t2("common.cancel") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", onClick: applyChangeHome, disabled: changeBusy, children: changeBusy ? t2("settings.apply") : changeMode === "move" ? t2("settings.moveAndRestart") : t2("settings.switchAndRestart") })
-    ] })
-  ] }) : confirming ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: 20, display: "flex", flexDirection: "column", gap: 16 }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 12, alignItems: "flex-start" }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: warnTile, children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "bell" }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { flex: 1, fontSize: 15, lineHeight: "22px", color: "var(--cth-ink-700)" }, children: t2("settings.resetConfirm.body", { godName }) })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", justifyContent: "flex-end", gap: 8 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { onClick: () => setConfirming(false), disabled: busy, children: t2("common.cancel") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "danger", onClick: reset, disabled: busy, children: busy ? t2("settings.resetting") : t2("settings.eraseEverything") })
     ] })
   ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-settings-flat-edge": true, style: { display: "flex", flex: 1, overflow: "hidden", minHeight: 0 }, children: [
@@ -4602,10 +4601,24 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
       activeSection !== "Integrations" && activeSection !== "OpenCode" && activeSection !== "Project Management" && activeSection !== "Backup Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", onClick: () => void saveAll(), disabled: saveBusy || !dirty || settingsPaused, children: saveBusy ? t2("settings.saving") : t2("settings.save") })
     ] })
   ] }) });
+  const resetTitle = t2("settings.general.resetStartOver");
+  const resetSheet = confirming && jsxRuntimeExports.jsx(Sheet, { onClose: cancelReset, width: 520, zIndex: 320, label: resetTitle, children: jsxRuntimeExports.jsxs("div", {
+    "data-settings-reset": true,
+    style: { padding: "20px 24px", display: "flex", flexDirection: "column", gap: 16, overflowY: "auto", fontFamily: "var(--cth-font-ui)", color: "var(--cth-ink-900)" },
+    children: [
+      jsxRuntimeExports.jsx("h2", { style: { margin: 0, fontSize: 18, lineHeight: "24px", fontWeight: 600 }, children: resetTitle }),
+      jsxRuntimeExports.jsx("p", { style: { margin: 0, fontSize: 13, lineHeight: "20px", color: "var(--cth-ink-700)" }, children: t2("settings.resetConfirm.body", { godName }) }),
+      resetError && jsxRuntimeExports.jsx("div", { role: "alert", style: errorText, children: resetError }),
+      jsxRuntimeExports.jsxs("div", { style: { ...footer, padding: "12px 0 0", background: "transparent", flexWrap: "wrap" }, children: [
+        jsxRuntimeExports.jsx(Btn, { onClick: cancelReset, disabled: busy, children: t2("common.cancel") }),
+        jsxRuntimeExports.jsx(Btn, { kind: "danger", onClick: reset, disabled: busy, children: busy ? t2("settings.resetting") : t2("settings.eraseEverything") })
+      ] })
+    ]
+  }) });
   if (chrome2 === "inline") {
-    return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", overflow: "hidden" }, children: body2 });
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", overflow: "hidden" }, children: [body2, resetSheet] });
   }
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(
+  const settingsModal = /* @__PURE__ */ jsxRuntimeExports.jsx(
     "div",
     {
       onClick: busy ? void 0 : () => guardedLeave(onClose),
@@ -4635,6 +4648,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
       )
     }
   );
+  return jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [settingsModal, resetSheet] });
 }
 const SKIP_KEY = "cth.skipHivePickerOnce";
 const folderName = hiveFolderName;

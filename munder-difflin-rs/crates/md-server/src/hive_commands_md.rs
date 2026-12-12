@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub(crate) const MANAGED_WORK_GUIDANCE: &str = "Delegate through Office. Use md-hive dispatch for a resident and md-hive temp for a new temp. Supply the brief, required capabilities and MCPs, and one --artifact per expected output. Use an existing specialist when qualified. For a workspace move use md-hive assign-project --when-idle and attach the next task. Create downstream design and QA cards as soon as their prerequisites are known. Use --depends-on for integrated work and --requires-approved for signed-off inputs. Keep work gated on the assignment receipt. Put verified corrections in the prerequisite report. Approve after checking the integrated outputs. Grant exact Brand Kit paths when needed. When asked to stop work, use md-hive stop --task <id> and verify the result. Use COMMANDS.md for advanced options. Provider subagents do not own Office tasks.";
+pub(crate) const RESIDENT_WORK_GUIDANCE: &str = "Opening a workspace gives no task authority. For Office tasks, work only from the current assignment or revision returned by md-hive inbox --instruction <receipt>. Follow a currentReceipt if supplied. If work is held, superseded, or unassigned, yield. Use COMMANDS.md for Office tools, questions, and completion.";
 
 pub fn write_commands_md(hive_root: &Path) {
     let root_str = hive_root.to_string_lossy();
@@ -18,13 +19,13 @@ pub fn write_commands_md(hive_root: &Path) {
 Host environment: `{platform}` (`{arch}`).
 Hive root (`$HIVE_ROOT`): `{root_str}`.
 
-1. **Inbox**: use `md-hive inbox --claim` to claim unread messages and `md-hive inbox --ack <receipt>` once handled. Act on inline handoffs delivered to your session.
+1. **Inbox**: use `md-hive inbox --claim` to claim unread messages and `md-hive inbox --ack <receipt>` once handled. {RESIDENT_WORK_GUIDANCE} Managed temps receive a separate job brief through their launch.
 2. **Outbox**: to message another agent, the orchestrator (`god`), everyone (`broadcast`), or the human (`human`), write ONE `.json` file with a unique filename into `$HIVE_ROOT/agents/$AGENT_ID/outbox/<msg-id>.json`. Never write directly into another agent's folder.
    - Schema: `{{"to":"god|<agentId>|broadcast|human","act":"request|inform|done|ask|propose|note","subject":"...","body":"...","work":"<optional task key>"}}`
    - Valid `act` values: `request`, `inform`, `done`, `ask`, `propose`, `note`.
-   - When asked to pause/wait or ask the user, use `"to": "human"` or set `humanQA` on a blocked card in `tasks.json`.
-3. **Tasks (`$HIVE_ROOT/tasks.json`)**: track every unit of work cleanly. Set `"assignee"` to the owning agent id immediately on dispatch and update `"status"` (`todo`, `doing`, `done`, `blocked`). To request user input/action on a blocked card, push `{{"q":"...","askedAt":"<iso>","from":"$AGENT_ID","options":[{{"label":"...","detail":"..."}}]}}` to its `"humanQA"` array (`"options"` must be a flat array of objects with `"label"`, never a keyed object).
-4. **Board (`$HIVE_ROOT/board.md`)**: shared plans and status. `god` is the primary scribe of `board.md`.
+   - Use `md-hive ask --task <id> --question "..."` for a blocking task decision.
+3. **Tasks (`$HIVE_ROOT/tasks.json`)**: Office records task state. Use `md-hive dispatch`, `md-hive ask`, and `md-hive complete` to change it.
+4. **Board (`$HIVE_ROOT/board.md`)**: Office generates the shared board from the task record.
 5. **Memory**: after each meaningful milestone, and before a long operation, handoff, or pause, checkpoint in `$HIVE_ROOT/agents/$AGENT_ID/memory.md`. Include the task ID, verified findings or decisions, evidence paths, and the next unfinished step. Update the same task section as you learn. Save to disk before moving on. Keep durable invariants under `# Rules`. Read siblings' notes when needed.
 6. **Skills**: Role defaults are suggestions. Use relevant skills already available in your runtime as the task develops. A skill supplies a method while the assignment and tool permissions define what you may do. If the Office lacks a skill needed for your assigned task, use Skill discovery in COMMANDS.md to search and propose it. God checks task scope and forwards suitable proposals to the operator. Send changes outside your assignment to God as follow-up work for dispatch.
 "#
@@ -57,6 +58,9 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
   - God can repeat `--brand-kit-write <kit-relative-file>` on a designer's dispatch. The named files are writable through file-edit tools while the card is active.
   - `md-hive ask --task <id> --question "..." [--option "Label:detail"]` — blocks the task with a validated `humanQA` entry and notifies the operator / Muse AI immediately.
   - `md-hive complete --task <id> --summary "..." [--artifact <path>]` — verifies artifacts exist on disk, marks the task `done`, auto-dispatches any ready downstream DAG tasks, and notifies `god`.
+  - For managed temps that report through the outbox, include `instructionReceipt` if a correction applies. Resolve the current receipt before reporting again if Office rejects an older result. Read `md-hive status` for verification or integration blockers. God can correct a pending report's artifact list using `md-hive complete --task <id>` with one `--artifact` per required file. Office retries the saved report and issues the dependent assignment when its prerequisites clear.
+  - Use ordinary mail for context. Start dependent work after Office issues the card's formal assignment.
+  - Before assignment, put decisions in the dispatch brief or verified prerequisite report. Earlier mail cannot replace the issued assignment. After assignment, include `work` with the task ID when God sends a correction. Resolve the instruction before acting. To complete after a correction, pass the current directive's ID with `--instruction-receipt`.
   - `md-hive inbox` shows sender and subject. `md-hive inbox --claim` returns available messages and stable receipts. Repeat the claim to recover an interrupted response. Acknowledge each handled message with `md-hive inbox --ack <receipt>`.
 - **Fallback outbox**: send mail by writing ONE `.json` file to `$HIVE_ROOT/agents/$AGENT_ID/outbox/<msg-id>.json` (never write into another agent's `inbox/`):
 ```json

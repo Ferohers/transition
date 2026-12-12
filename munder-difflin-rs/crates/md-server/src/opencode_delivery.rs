@@ -580,8 +580,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn wrapup_does_not_resume_an_interrupted_opencode_temp() {
+    async fn temp_status_and_wrapup_respect_opencode_turn_boundaries() {
         use crate::hive_poller_maintenance::{TEMP_WRAPUP_SOURCE, run_temp_wrapup_nudge_tick};
+        use axum::{body::{Body, to_bytes}, http::Request};
+        use tower::ServiceExt;
 
         let scratch = crate::routes_backup::ScratchDir::new(
             &std::env::temp_dir(), "md-interrupted-wrapup",
@@ -599,11 +601,25 @@ mod tests {
         db.execute_batch(
             "CREATE TABLE session_v2 (
                 id TEXT PRIMARY KEY, time_busy INTEGER, time_idle INTEGER, idle_outcome TEXT
+             );
+             CREATE TABLE session_message (
+                id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER
+             );
+             CREATE TABLE session_part (
+                message_id TEXT, session_id TEXT, type TEXT, time_created INTEGER, time_updated INTEGER
              );",
         ).unwrap();
         db.execute(
-            "INSERT INTO session_v2 VALUES ('ses_wrapup', ?1, ?2, 'interrupted')",
-            rusqlite::params![started_at, now - 1_000],
+            "INSERT INTO session_v2 VALUES ('ses_wrapup', ?1, ?2, 'failed')",
+            rusqlite::params![started_at, now - 4_000],
+        ).unwrap();
+        db.execute(
+            "INSERT INTO session_message VALUES ('step', 'ses_wrapup', 'assistant', 1, ?1)",
+            [now - 3_000],
+        ).unwrap();
+        db.execute(
+            "INSERT INTO session_part VALUES ('step', 'ses_wrapup', 'tool', ?1, ?2)",
+            rusqlite::params![now - 2_900, now - 2_500],
         ).unwrap();
         let cwd = root.to_string_lossy().into_owned();
         assert!(state.pty.spawn(SpawnOptions {
@@ -639,8 +655,26 @@ mod tests {
             clone_of: None, template_applied: false, peak_tokens: 0,
         });
         state.control.lock().pause(agent, true);
-        run_temp_wrapup_nudge_tick(&state);
         let active_rows = || state.db.lock().list_outbound(Some(agent), false).unwrap();
+        let live_worker = || async {
+            let response = crate::routes_hive::hive_router().with_state(state.clone()).oneshot(
+                Request::builder().uri("/api/v1/workers").body(Body::empty()).unwrap(),
+            ).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
+            serde_json::from_slice::<Value>(&body).unwrap()["live"][0].clone()
+        };
+        let working = live_worker().await;
+        assert_eq!(working["status"], "working");
+        assert_eq!(working["lastProgressAt"], now - 2_500);
+        run_temp_wrapup_nudge_tick(&state);
+        assert!(active_rows().is_empty(), "an active temp must not get an idle nudge");
+
+        db.execute(
+            "UPDATE session_v2 SET time_idle = ?1, idle_outcome = 'interrupted'", [now - 1_000],
+        ).unwrap();
+        assert_eq!(live_worker().await["status"], "idle");
+        run_temp_wrapup_nudge_tick(&state);
         assert!(active_rows().is_empty(), "an interrupted temp must not get a new nudge");
 
         state.delivery.enqueue_and_notify(&state, md_db::EnqueueRequest {

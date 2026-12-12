@@ -25,6 +25,8 @@ pub struct PendingTempReport {
     pub task_id: String,
     pub body: String,
     #[serde(default)]
+    pub instruction_receipt: Option<String>,
+    #[serde(default)]
     pub project: Option<TempReportProject>,
 }
 
@@ -34,7 +36,79 @@ pub struct TempReportProject {
     pub workspace: PathBuf,
 }
 
+/// Office assignments and God directives are resolved against the current card.
+pub fn instruction_task(message: &Value) -> Option<&str> {
+    let work = message["work"].as_str().filter(|id| is_safe_id(id))?;
+    match (message["from"].as_str()?, message["act"].as_str()?) {
+        ("office", "request") | ("god", "request" | "inform") => Some(work),
+        _ => None,
+    }
+}
+
+const INSTRUCTION_FIELDS: [&str; 3] = [
+    "instructionRevision",
+    "instructionEpoch",
+    "instructionAssignmentReceipt",
+];
+
 impl HiveManager {
+    pub fn inbox_message(&self, agent: &str, id: &str) -> Option<Value> {
+        if !is_safe_id(agent) || !is_safe_id(id) { return None; }
+        let root = self.root()?.join("agents").join(agent).join("inbox");
+        let file = format!("{id}.json");
+        [&root, &root.join(".done")].iter()
+            .find_map(|dir| serde_json::from_slice(&fs::read(dir.join(&file)).ok()?).ok())
+    }
+
+    pub fn latest_task_directive(&self, agent: &str, task: &Value) -> Option<Value> {
+        let root = self.root()?.join("agents").join(agent).join("inbox");
+        let work = task["id"].as_str()?;
+        let receipt = &task["assignmentReceipt"];
+        // Older messages lack an explicit assignment binding. Preserve only
+        // revisions provably written after the assignment was published.
+        let legacy_issued_at = receipt.as_str()
+            .and_then(|id| self.inbox_message(agent, id))
+            .and_then(|message| message["ts"].as_u64());
+        [&root, &root.join(".done")].into_iter().flat_map(|dir| read_json_dir(dir))
+            .filter(|message| message["from"] == "god" && instruction_task(message) == Some(work)
+                && message["to"] == agent && message["instructionEpoch"] == task["instructionEpoch"])
+            .filter(|message| match message.get("instructionAssignmentReceipt") {
+                Some(bound_receipt) => bound_receipt == receipt,
+                None if receipt.is_null() => true,
+                None => legacy_issued_at.is_some_and(|issued| {
+                    message["instructionRevision"].as_u64()
+                        .map(|revision| revision / 1_000)
+                        .or_else(|| message["ts"].as_u64())
+                        .is_some_and(|written| written > issued)
+                }),
+            })
+            .max_by_key(|message| (message["instructionRevision"].as_u64()
+                .unwrap_or_else(|| message["ts"].as_u64().unwrap_or_default().saturating_mul(1_000)),
+                message["id"].as_str().unwrap_or_default().to_owned()))
+    }
+
+    fn stamp_task_directive(&mut self, root: &Path, message: &mut Value) -> Result<(), CoreError> {
+        if message["from"] != "god" || message["to"] == "human" || message["to"] == "broadcast" {
+            return Ok(());
+        }
+        let Some(work) = instruction_task(message) else { return Ok(()); };
+        let ledger = self.task_ledger_for_update()?;
+        let card = ledger["tasks"].as_array().into_iter().flatten()
+            .find(|card| card["id"] == work).unwrap_or(&Value::Null);
+        let clock = root.join(".instruction-revision.json");
+        let last = match fs::read(&clock) {
+            Ok(bytes) => serde_json::from_slice::<u64>(&bytes)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0,
+            Err(error) => return Err(error.into()),
+        };
+        let revision = last.saturating_add(1).max(md_core::time::now_ms().saturating_mul(1_000));
+        atomic_write_json(&clock, &Value::from(revision))?;
+        message["instructionRevision"] = revision.into();
+        message["instructionEpoch"] = card["instructionEpoch"].clone();
+        message["instructionAssignmentReceipt"] = card["assignmentReceipt"].clone();
+        Ok(())
+    }
+
     pub fn append_log(&self, entry: &Value) {
         self.append_log_with_cap(entry, 10 * 1024 * 1024);
     }
@@ -139,6 +213,9 @@ impl HiveManager {
         let Some(obj) = msg.as_object_mut() else {
             return Err(CoreError::InvalidPath("message must be a JSON object".to_string()));
         };
+        for field in INSTRUCTION_FIELDS {
+            obj.remove(field);
+        }
         let to = obj
             .get("to")
             .and_then(|v| v.as_str())
@@ -192,6 +269,11 @@ impl HiveManager {
                     {
                         obj.insert("ts".to_string(), ts.clone());
                     }
+                    for field in INSTRUCTION_FIELDS {
+                        if let Some(value) = saved.get(field) {
+                            obj.insert(field.into(), value.clone());
+                        }
+                    }
                     if saved.as_object() == Some(obj) {
                         return Ok((saved, false));
                     }
@@ -203,7 +285,8 @@ impl HiveManager {
                 Err(err) => return Err(err.into()),
             }
         }
-        atomic_write_json(&path, &Value::Object(obj.clone()))?;
+        self.stamp_task_directive(&root, &mut msg)?;
+        atomic_write_json(&path, &msg)?;
 
         self.append_log(&serde_json::json!({
             "kind": "message",
@@ -214,7 +297,7 @@ impl HiveManager {
             "subject": subject,
             "ts": ts,
         }));
-        Ok((Value::Object(obj.clone()), true))
+        Ok((msg, true))
     }
 
     /// Drain all `agents/<id>/outbox/*.json` files into recipient inboxes and
@@ -268,7 +351,7 @@ impl HiveManager {
                 .map(|e| e.path())
                 .filter(|p| p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("json"))
                 .collect();
-            json_files.sort();
+            json_files.sort_by_cached_key(|path| (path.metadata().and_then(|meta| meta.modified()).ok(), path.clone()));
 
             for path in json_files {
                 let Ok(raw) = fs::read_to_string(&path) else {
@@ -293,6 +376,9 @@ impl HiveManager {
                     );
                     continue;
                 };
+                for field in INSTRUCTION_FIELDS {
+                    obj.remove(field);
+                }
                 if runner_completions.contains(&from_id)
                     && obj.get("act").and_then(Value::as_str) == Some("done")
                 {
@@ -355,6 +441,7 @@ impl HiveManager {
                 // plan without a claimed source has never been eligible for delivery.
                 let job = pending_dir.join(&id);
                 let claim = (|| -> Result<(), CoreError> {
+                    self.stamp_task_directive(&root, &mut val)?;
                     fs::create_dir_all(job.join("source"))?;
                     atomic_write_json(&job.join("delivery.json"), &val)?;
                     fs::rename(&path, job.join("source").join(fname))?;
@@ -705,6 +792,7 @@ fn finish_outbox_delivery(
                 worker_id: worker_id.to_owned(),
                 task_id: task_id.to_owned(),
                 body: val["body"].as_str().unwrap_or("").to_owned(),
+                instruction_receipt: val["instructionReceipt"].as_str().map(str::to_owned),
                 project: None,
             };
             atomic_write_json(&report_path, &serde_json::to_value(&report)?)?;

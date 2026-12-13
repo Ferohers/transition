@@ -40,3 +40,16 @@ test('Reset suppresses WS state churn before reload and onboarding completion av
   assert.match(cthWeb, /onEventMessage:\s*\(channel,\s*payload\)\s*=>\s*\{\s*if\s*\(resettingLocally\)\s*return\s*false;/);
   assert.match(appBundle, /if\s*\(!onboardingDoneRef\.current\s*&&\s*c\?\.onboardingComplete\)\s*setHiveOpened\(true\);/);
 });
+
+test('Sleeping tab wake probes/reconnects WS and reconciles sleeping agents to avoid empty terminals', () => {
+  const wsClient = readFileSync(join(webDir, 'src', 'ws-client.js'), 'utf8');
+  const cthWeb = readFileSync(join(webDir, 'cth-web.js'), 'utf8');
+  const appBundle = readFileSync(join(webDir, 'assets', 'index--nBMM_aP.js'), 'utf8');
+
+  assert.match(wsClient, /function wake\(\)/);
+  assert.match(wsClient, /JSON\.stringify\(\{\s*type:\s*'ping'\s*\}\)/);
+  assert.match(cthWeb, /const handleTabWake = \(\) =>/);
+  assert.match(cthWeb, /wsClient\.wake\(\)/);
+  assert.match(appBundle, /window\.cth\.onHiveAgentSlept\?\./);
+  assert.match(appBundle, /entry\.streamCursor = \{\}/);
+});

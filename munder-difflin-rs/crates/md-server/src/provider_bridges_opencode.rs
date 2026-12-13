@@ -790,7 +790,8 @@ export default {
     }
 
     if !orchestrator {
-        let mcp_map = merge_opencode_mcp_servers(std::collections::BTreeMap::new(), mcp_servers);
+        let global_servers = crate::hive_bootstrap::read_global_opencode_mcp_servers();
+        let mcp_map = merge_opencode_mcp_servers(global_servers, mcp_servers);
         if !mcp_map.is_empty() {
             cfg.insert(
                 "mcp".to_string(),

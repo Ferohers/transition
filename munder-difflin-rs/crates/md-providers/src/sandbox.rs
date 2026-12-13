@@ -212,7 +212,11 @@ pub fn policy_for_agent(
         protected_paths.push(dir.join(".opencode/opencode.json"));
     }
     if let Some(home) = harness_home {
-        let hive = home.join("hive");
+        let hive = if home.file_name().and_then(|n| n.to_str()) == Some("hive") {
+            home.to_path_buf()
+        } else {
+            home.join("hive")
+        };
         protected_paths.push(hive.join("tasks.json"));
         protected_paths.push(hive.join("registry.json"));
         protected_paths.push(hive.join("fleet.json"));

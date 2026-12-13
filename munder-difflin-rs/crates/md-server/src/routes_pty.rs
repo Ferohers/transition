@@ -544,12 +544,17 @@ fn websocket_heartbeat() -> tokio::time::Interval {
 async fn handle_ws_events(mut socket: WebSocket, state: AppState) {
     let mut rx = state.events_tx.subscribe();
     let mut heartbeat = websocket_heartbeat();
+    let mut awaiting_pong = false;
     loop {
         tokio::select! {
             _ = heartbeat.tick() => {
+                if awaiting_pong {
+                    break;
+                }
                 if socket.send(Message::Ping(Vec::new().into())).await.is_err() {
                     break;
                 }
+                awaiting_pong = true;
             }
             evt = rx.recv() => {
                 match evt {
@@ -576,7 +581,25 @@ async fn handle_ws_events(mut socket: WebSocket, state: AppState) {
             }
             incoming = socket.recv() => {
                 match incoming {
+                    Some(Ok(Message::Pong(_))) => {
+                        awaiting_pong = false;
+                    }
+                    Some(Ok(Message::Text(txt))) => {
+                        awaiting_pong = false;
+                        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&txt)
+                            && v.get("type").and_then(|t| t.as_str()) == Some("ping")
+                        {
+                            let pong = serde_json::json!({
+                                "channel": "ws:pong",
+                                "payload": { "ts": md_core::time::now_ms() },
+                            });
+                            if socket.send(Message::Text(pong.to_string().into())).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
                     Some(Ok(Message::Ping(bytes))) => {
+                        awaiting_pong = false;
                         if socket.send(Message::Pong(bytes)).await.is_err() {
                             break;
                         }
@@ -745,12 +768,17 @@ async fn handle_ws_pty(mut socket: WebSocket, state: AppState, id: String, mut c
         return;
     }
     let mut heartbeat = websocket_heartbeat();
+    let mut awaiting_pong = false;
     loop {
         tokio::select! {
             _ = heartbeat.tick() => {
+                if awaiting_pong {
+                    break;
+                }
                 if socket.send(Message::Ping(Vec::new().into())).await.is_err() {
                     break;
                 }
+                awaiting_pong = true;
             }
             evt = rx.recv() => {
                 match evt {
@@ -800,7 +828,11 @@ async fn handle_ws_pty(mut socket: WebSocket, state: AppState, id: String, mut c
             }
             incoming = socket.recv() => {
                 match incoming {
+                    Some(Ok(Message::Pong(_))) => {
+                        awaiting_pong = false;
+                    }
                     Some(Ok(Message::Text(txt))) => {
+                        awaiting_pong = false;
                         let Ok(_maintenance) = state.maintenance.try_read() else { continue };
                         match serde_json::from_str::<PtyWsInput>(&txt) {
                             Ok(PtyWsInput::Input { data }) => { let _ = state.pty.write(&id, &data).await; }
@@ -809,6 +841,7 @@ async fn handle_ws_pty(mut socket: WebSocket, state: AppState, id: String, mut c
                         }
                     }
                     Some(Ok(Message::Ping(bytes))) => {
+                        awaiting_pong = false;
                         if socket.send(Message::Pong(bytes)).await.is_err() {
                             break;
                         }

@@ -334,7 +334,7 @@ impl AppState {
         let control = Arc::new(Mutex::new(ControlRegistry::new()));
         let breaker = Arc::new(Mutex::new(CircuitBreaker::new()));
         let hooks = HookEngine::new(control.clone(), breaker.clone(), "test-hook-token".into());
-        let (events_tx, _) = broadcast::channel(32);
+        let (events_tx, _) = broadcast::channel(512);
         Self {
             opencode_ui_flag: Some("--mini"),
             provider_registry: Arc::new(md_providers::ProviderRegistry::default()),

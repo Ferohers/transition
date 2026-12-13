@@ -40,6 +40,7 @@ export function createWsClient({
   const eventsRetry = { backoff: 1000 };
   let eventsSocket = null;
   let eventsTimer = null;
+  let wakePongTimer = null;
   let eventsConnectedOnce = false;
   let closed = false;
 
@@ -74,10 +75,15 @@ export function createWsClient({
 
   function connectEventsWs() {
     if (closed || typeof WebSocketImpl !== 'function') return null;
+    clearTimeoutImpl(eventsTimer);
+    eventsTimer = null;
+    clearTimeoutImpl(wakePongTimer);
+    wakePongTimer = null;
     const ws = new WebSocketImpl(`${wsOrigin()}/ws/events`);
     eventsSocket = ws;
     let openedAt = null;
     ws.onopen = () => {
+      if (eventsSocket !== ws) return;
       openedAt = performanceImpl ? performanceImpl.now() : Date.now();
       if (eventsConnectedOnce && typeof onEventsResync === 'function') {
         try {
@@ -87,9 +93,15 @@ export function createWsClient({
       eventsConnectedOnce = true;
     };
     ws.onmessage = (ev) => {
+      if (eventsSocket !== ws) return;
+      if (wakePongTimer) {
+        clearTimeoutImpl(wakePongTimer);
+        wakePongTimer = null;
+      }
       try {
         const msg = JSON.parse(ev.data);
         if (!msg || !msg.channel) return;
+        if (msg.channel === 'ws:pong') return;
         if (msg.channel === 'events:resync' && typeof onEventsResync === 'function') {
           try {
             onEventsResync({ reason: 'lagged', skipped: msg.payload?.skipped ?? 0 });
@@ -106,7 +118,9 @@ export function createWsClient({
       } catch {}
     };
     ws.onclose = () => {
-      if (closed) return;
+      if (closed || eventsSocket !== ws) return;
+      clearTimeoutImpl(wakePongTimer);
+      wakePongTimer = null;
       const wait = reconnectDelay(
         eventsRetry,
         openedAt,
@@ -116,6 +130,39 @@ export function createWsClient({
       eventsTimer = setTimeoutImpl(connectEventsWs, wait);
     };
     return ws;
+  }
+
+  function wake() {
+    if (closed || typeof WebSocketImpl !== 'function') return;
+    eventsRetry.backoff = 1000;
+    const ws = eventsSocket;
+    if (!ws || ws.readyState === 2 || ws.readyState === 3) {
+      connectEventsWs();
+    } else if (ws.readyState === 1) {
+      if (!wakePongTimer) {
+        try {
+          ws.send(JSON.stringify({ type: 'ping' }));
+          wakePongTimer = setTimeoutImpl(() => {
+            wakePongTimer = null;
+            if (closed || eventsSocket !== ws) return;
+            try { ws.close(); } catch {}
+            connectEventsWs();
+          }, 3000);
+        } catch {
+          try { ws.close(); } catch {}
+          connectEventsWs();
+        }
+      }
+    }
+    for (const [id, sub] of ptySockets.entries()) {
+      sub.backoff = 500;
+      const sock = sub.socket;
+      if (!sock || sock.readyState === 2 || sock.readyState === 3) {
+        clearTimeoutImpl(sub.timer);
+        sub.timer = null;
+        connectPtySocket(id, sub);
+      }
+    }
   }
 
   function connectPtySocket(id, subscription) {
@@ -225,6 +272,8 @@ export function createWsClient({
   function close() {
     closed = true;
     clearTimeoutImpl(eventsTimer);
+    clearTimeoutImpl(wakePongTimer);
+    wakePongTimer = null;
     eventsSocket?.close?.();
     for (const sub of ptySockets.values()) {
       clearTimeoutImpl(sub.timer);
@@ -244,6 +293,7 @@ export function createWsClient({
     connectEventsWs,
     connectPtySocket,
     onPtyEvent,
+    wake,
     close,
   };
 }

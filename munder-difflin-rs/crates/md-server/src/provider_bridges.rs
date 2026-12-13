@@ -492,12 +492,12 @@ fn sync_skills_from_roots(
     }
 }
 
-fn provider_user_skill_roots(user_home: &Path, provider: &str) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    let mut auto = md_providers::expand_provider_skill_dirs(user_home, provider);
-    // Prefer the provider root and explicitly installed shared copies before bundled defaults.
-    auto.reverse();
+fn provider_user_skill_roots(user_home: &Path, _provider: &str) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    // Keep personal host skills (~/.agents/skills, ~/.config/opencode/skills) requested-only
+    // so agents never inherit dozens of unrelated personal skills at boot, while still
+    // syncing any host skill that a role, config, or task explicitly requests.
     let requested = md_providers::all_user_skill_dirs(user_home);
-    (auto, requested)
+    (Vec::new(), requested)
 }
 
 fn refresh_bundled_agy_image_skill(source: &Path, destination: &Path) -> std::io::Result<()> {

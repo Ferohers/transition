@@ -566,20 +566,38 @@ pub(crate) fn notify_human_qa_resolved(
     };
     // Prefer the agent who asked the question (fallback to assignee if routable).
     // Never wake "human" when a card is assigned to "human".
+    let task_title = {
+        let ledger = state.hive.lock().tasks();
+        ledger
+            .get("tasks")
+            .and_then(Value::as_array)
+            .and_then(|tasks| tasks.iter().find(|t| t["id"].as_str() == Some(id)))
+            .and_then(|t| t["title"].as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+    };
+    let human_label = task_title
+        .or_else(|| {
+            answered_entry
+                .and_then(|e| e.get("q"))
+                .and_then(Value::as_str)
+                .and_then(|q| q.lines().next())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+        })
+        .unwrap_or_else(|| id.to_string());
     let mut resumed = false;
     if let Some(target) = asker.or(assignee) {
         let answer_detail = answered_entry
             .and_then(format_answered_qa_summary)
-            .unwrap_or_else(|| {
-                format!(
-                    "Your humanQA question on task `{id}` was resolved."
-                )
-            });
+            .unwrap_or_else(|| format!("Your question \"{human_label}\" was answered."));
         let _ = state.hive.lock().send_message(
             serde_json::json!({
                 "to": target,
                 "act": "inform",
-                "subject": format!("[humanQA answered] {id}"),
+                "subject": format!("Answer: {human_label}"),
                 "body": answer_detail,
             }),
             "human",
@@ -588,7 +606,7 @@ pub(crate) fn notify_human_qa_resolved(
             deliver_or_enqueue_inner(
                 state,
                 &target,
-                format!("[HIVE humanQA answered on {id}] Read tasks.json and resume work."),
+                format!("Reply received on \"{human_label}\" ({id}). Check your inbox and continue."),
                 None,
                 true,
             );

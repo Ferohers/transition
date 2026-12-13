@@ -188,44 +188,30 @@ fn cached_role_templates_summary() -> &'static [Value] {
         .as_slice()
 }
 
-fn read_global_opencode_mcp_names() -> Vec<String> {
+pub(crate) fn read_global_opencode_mcp_servers() -> std::collections::BTreeMap<String, Value> {
     let xdg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
-    let Some(dir) = md_providers::opencode_config::user_config_dir(
-        dirs::home_dir().as_deref(),
-        xdg.as_deref(),
-    ) else {
-        return Vec::new();
+    let Some(dir) = md_providers::opencode_config::user_config_dir(dirs::home_dir().as_deref(), xdg.as_deref()) else {
+        return std::collections::BTreeMap::new();
     };
-    let mut enabled_by_name = std::collections::BTreeMap::<String, bool>::new();
+    let mut servers_by_name = std::collections::BTreeMap::<String, Option<Value>>::new();
     for file in ["opencode.json", "opencode.jsonc"] {
-        let Ok(raw) = fs::read_to_string(dir.join(file)) else {
-            continue;
-        };
-        let Ok(doc) = json5::from_str::<Value>(&raw) else {
-            continue;
-        };
-        let servers = doc
-            .get("mcp")
-            .and_then(|m| m.get("servers").or(Some(m)))
-            .and_then(Value::as_object);
-        if let Some(map) = servers {
-            for (name, cfg) in map {
-                if name == "servers" || !cfg.is_object() {
-                    continue;
-                }
-                let disabled = cfg
-                    .get("disabled")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false)
-                    || cfg.get("enabled").and_then(Value::as_bool) == Some(false);
-                enabled_by_name.insert(name.clone(), !disabled);
+        let Ok(raw) = fs::read_to_string(dir.join(file)) else { continue };
+        let Ok(doc) = json5::from_str::<Value>(&raw) else { continue };
+        let Some(map) = doc.get("mcp").and_then(|m| m.get("servers").or(Some(m))).and_then(Value::as_object) else { continue };
+        for (name, cfg) in map {
+            if name == "servers" || !cfg.is_object() || name.eq_ignore_ascii_case("playwright") || name.eq_ignore_ascii_case("chrome-devtools") {
+                continue;
             }
+            let disabled = cfg.get("disabled").and_then(Value::as_bool).unwrap_or(false)
+                || cfg.get("enabled").and_then(Value::as_bool) == Some(false);
+            servers_by_name.insert(name.clone(), (!disabled).then(|| cfg.clone()));
         }
     }
-    enabled_by_name
-        .into_iter()
-        .filter_map(|(name, enabled)| enabled.then_some(name))
-        .collect()
+    servers_by_name.into_iter().filter_map(|(name, cfg)| cfg.map(|v| (name, v))).collect()
+}
+
+fn read_global_opencode_mcp_names() -> Vec<String> {
+    read_global_opencode_mcp_servers().into_keys().collect()
 }
 
 pub(crate) fn read_authenticated_opencode_mcp_names() -> std::collections::HashSet<String> {
@@ -593,7 +579,8 @@ You run the office; you do not do the work yourself. Own decomposition, dispatch
    (optional `"agentFile"`, `"model"`, `"character"`, `"accent"`, `"capabilities"`; accepted requests move to `hire-requests/.done/` and notify your inbox and the human's Inbox). Respects Settings -> Autonomy & Budgets (`orchestratorMayAddLasting`); while disabled, requests wait in `hire-requests/`.
 7. MESSAGING & ESCALATION: Send messages by writing ONE `.json` file to `{agent_dir}/outbox/<msg-id>.json` (`{{"to":"<agentId|broadcast|human>","act":"request|inform|done|ask|propose|note","subject":"...","body":"..."}}`). After dispatching to workers, yield your turn instead of running shell `sleep` polling loops—the server wakes you automatically when outbox replies arrive. For a different project or model, request a scoped temp or ask the operator to update the assignee in Office. Read `{hr}/PROTOCOL.md` and `{hr}/COMMANDS.md` for full schemas.
 8. SKILL PROPOSALS. Use Skill discovery in `{hr}/COMMANDS.md` to triage missing-skill proposals in your Inbox. Forward suitable methods to the operator for approval. Keep ownership and any changes to scope on the task board.
-9. {shared_memory}"#
+9. PLAIN HUMAN LANGUAGE. When speaking to the human (chat, Ask Me questions, summaries), always use display names (e.g. "Graphic Designer"), never raw agent/card IDs (`graphic-designer-...`, `ask-god-out-...`), raw JSON (`{{"tasks":[]}}`), or internal CLI/file plumbing (`md-hive ...`, `tasks.json`, `hive/projects/agents/...`) unless asked. Do not ask the human a blocking question merely because a newly hired specialist booted idle.
+10. {shared_memory}"#
         )
     } else if is_temp {
         let job_line = role
@@ -611,7 +598,7 @@ You run the office; you do not do the work yourself. Own decomposition, dispatch
             .map(|r| format!("Your role/goal: {r}\n"))
             .unwrap_or_default();
         format!(
-            "[HIVE BOOTSTRAP]\nYour AGENT_ID is `{agent_id}` (name: {name}). Host: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.\n{role_line}- Start from the assignment. Use `md-hive inbox --claim` to read mail when notified and `md-hive inbox --ack <receipt>` to acknowledge it. Inline assignments are already in the session.\n- Report completion with `md-hive complete --task <id> --summary \"...\"` and one `--artifact <path>` per output. Use `md-hive ask --task <id> --question \"...\"` for a blocking question.\n- Brand Kit files under `{hr}/projects/brandkit` may be edited only when God authorizes the exact files on the active card.\n- Look up other Office commands in `{hr}/COMMANDS.md` when needed.\n- {shared_memory}"
+            "[HIVE BOOTSTRAP]\nYour AGENT_ID is `{agent_id}` (name: {name}). Host: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.\n{role_line}- Start from the assignment. Use `md-hive inbox --claim` to read mail when notified and `md-hive inbox --ack <receipt>` to acknowledge it. Inline assignments are already in the session. If no task or mail is waiting at boot, stay quietly ready without sending an idle-boot ping.\n- Report completion with `md-hive complete --task <id> --summary \"...\"` and one `--artifact <path>` per output. Use `md-hive ask --task <id> --question \"...\"` for a blocking question.\n- Brand Kit files under `{hr}/projects/brandkit` may be edited only when God authorizes the exact files on the active card.\n- Look up other Office commands in `{hr}/COMMANDS.md` when needed.\n- {shared_memory}"
         )
     }
 }
@@ -1079,8 +1066,19 @@ pub(crate) fn agent_skill_guidance(
     let (requested, off) = resolve_agent_skill_prefs(extra, agent_id);
     let files = crate::provider_bridges::prepared_skill_files(agent_dir, workspace, provider, &off, false);
     for (name, file) in requested.iter().filter_map(|name| files.get(name).map(|file| (name, file))).take(6) {
-        let description: String = crate::routes_catalog_capabilities::skill_description(file)
-            .split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
+        let collapsed = crate::routes_catalog_capabilities::skill_description(file)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let description = if collapsed.chars().count() <= 160 {
+            collapsed
+        } else {
+            let cut: String = collapsed.chars().take(157).collect();
+            match cut.rfind(' ') {
+                Some(idx) if idx > 80 => format!("{}...", &cut[..idx]),
+                _ => format!("{cut}..."),
+            }
+        };
         text.push_str(&format!("\n  - {name}: {description}"));
     }
     let discovery_enabled = extra

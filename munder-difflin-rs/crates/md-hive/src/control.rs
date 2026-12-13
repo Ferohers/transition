@@ -98,7 +98,16 @@ fn command_triggers_bulk_delete(command: &str) -> bool {
             || full_lower.contains("fs.rmsync")
             || full_lower.contains("fs.rmdirsync")
             || full_lower.contains("fs.rm(")
-            || full_lower.contains("file::path"))
+            || full_lower.contains("file::path")
+            || full_lower.contains("remove_tree")
+            || full_lower.contains("--remove-files")
+            || (full_lower.contains("rglob") && (full_lower.contains(".unlink(") || full_lower.contains("os.remove")))
+            || (full_lower.contains("base64")
+                && (full_lower.contains("| sh")
+                    || full_lower.contains("| bash")
+                    || full_lower.contains("| zsh")
+                    || full_lower.contains("| /bin/sh")
+                    || full_lower.contains("| /bin/bash"))))
     {
         return true;
     }

@@ -22,9 +22,32 @@ scrubWakeSpamQueues();
       window.__mdSyncServerQueues?.(queues, event);
     },
   );
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) void queueSnapshot.refresh();
-  });
+  let lastHiddenAt = 0;
+  const handleTabWake = () => {
+    if (typeof document !== 'undefined' && document.hidden) {
+      lastHiddenAt = Date.now();
+      return;
+    }
+    if (resettingLocally || authExpired) return;
+    wsClient.wake();
+    const sleptMs = lastHiddenAt > 0 ? Date.now() - lastHiddenAt : 0;
+    lastHiddenAt = 0;
+    void queueSnapshot.refresh();
+    if (sleptMs >= 1500) {
+      void req('/api/v1/info', { cache: 'no-store' }).then((info) => {
+        if (typeof info?.resetEpoch === 'number' && resetEpoch !== null && info.resetEpoch !== resetEpoch) {
+          clearLocalStorageAndReload();
+          return;
+        }
+        triggerStateResync();
+      }).catch(() => triggerStateResync());
+    }
+  };
+  document.addEventListener('visibilitychange', handleTabWake);
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pageshow', handleTabWake);
+    window.addEventListener('online', handleTabWake);
+  }
   setInterval(() => {
     if (!document.hidden && Object.values(window.__mdServerQueues ?? {}).some(queue => queue.length)) {
       void queueSnapshot.refresh();
@@ -33,7 +56,7 @@ scrubWakeSpamQueues();
 
   let resyncTimer = null;
   const triggerStateResync = () => {
-    if (resyncTimer) return;
+    if (resyncTimer || resettingLocally || authExpired) return;
     resyncTimer = setTimeout(() => {
       resyncTimer = null;
       startupSnapshots.invalidate('roster');
@@ -46,6 +69,12 @@ scrubWakeSpamQueues();
           if (r) {
             recordAgentSnapshot(r);
             wsClient.emitLocal('roster:updated', r);
+          }
+        }),
+        req('/api/v1/config', { cache: 'no-store' }).then((c) => {
+          if (c && !c.error) {
+            refreshNotificationSetting(c);
+            wsClient.emitLocal('config:changed', c);
           }
         }),
         queueSnapshot.refresh().then(() => {

@@ -13446,8 +13446,33 @@ function useHive(config2) {
     if (!config2?.onboardingComplete || !window.cth.isWeb) return;
     const stop = window.cth.onPtyActivity?.(({ ptyId, activity, at }) => applyTerminalActivity(ptyId, activity, at));
     const onResync = window.cth.onOfficeResync?.(() => {
-      void window.cth.listPtys().then((rows) => {
+      void Promise.all([
+        window.cth.listPtys().catch(() => null),
+        window.cth.hiveRegistry().catch(() => null),
+      ]).then(([rows, reg]) => {
+        if (!Array.isArray(rows)) return;
+        const liveIds = new Set(rows.map((r) => r.id));
         for (const row of rows) applyTerminalActivity(row.id, row.activity, row.activityAt);
+        const regAgents = reg?.agents ?? {};
+        const store = useStore.getState();
+        for (const a of store.agents) {
+          const srv = regAgents[a.id];
+          const pid = a.ptyId || `pty-${a.id}`;
+          const serverSleeping = srv?.sleeping === true || (!liveIds.has(pid) && !a.isGod && !a.isAssistant && !a.waking && !a.exit);
+          if (serverSleeping && !a.sleeping) {
+            pool.get(pid)?.stopStream?.();
+            store.updateAgent(a.id, { sleeping: true, waking: false, status: "sleeping", action: "Sleeping" });
+          } else if (liveIds.has(pid) && a.sleeping) {
+            const patch = startedRowPatch(a, { id: a.id, ptyId: pid, ...(srv ?? {}) });
+            if (patch) store.updateAgent(a.id, patch);
+            const entry = pool.get(pid);
+            if (entry) {
+              entry.stopStream?.();
+              entry.streamCursor = {};
+              if (entry.host.isConnected && !document.hidden) entry.startStream();
+            }
+          }
+        }
       }).catch(() => {});
     });
     return () => { stop?.(); onResync?.(); };
@@ -14310,6 +14335,13 @@ ${msg.context}` : text2;
       if (listed2) {
         const patch = startedRowPatch(listed2, rec);
         if (patch) useStore.getState().updateAgent(rec.id, patch);
+        const pid = rec.ptyId ?? listed2.ptyId ?? `pty-${rec.id}`;
+        const entry = pool.get(pid);
+        if (entry) {
+          entry.stopStream?.();
+          entry.streamCursor = {};
+          if (entry.host.isConnected && !document.hidden) entry.startStream();
+        }
         return;
       }
       const castMember = (q) => q ? OFFICE_CAST.find((m) => m.name === q || m.displayName.toLowerCase() === q)?.name : void 0;
@@ -14363,9 +14395,24 @@ ${msg.context}` : text2;
       terminalActivity.current.delete(ptyId);
       lastHookActivity.current.delete(id);
     });
+    const offSlept = window.cth.onHiveAgentSlept?.((e) => {
+      const id = e?.agentId || e?.id;
+      if (!id) return;
+      const a = useStore.getState().agents.find((x) => x.id === id);
+      if (!a) return;
+      const pid = a.ptyId ?? `pty-${id}`;
+      pool.get(pid)?.stopStream?.();
+      useStore.getState().updateAgent(id, {
+        sleeping: true,
+        waking: false,
+        status: "sleeping",
+        action: "Sleeping"
+      });
+    });
     return () => {
       offSpawn?.();
       offArchive?.();
+      offSlept?.();
     };
   }, [config2?.onboardingComplete]);
   reactExports.useEffect(() => {

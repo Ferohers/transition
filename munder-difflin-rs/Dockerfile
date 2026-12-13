@@ -8,7 +8,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --locked --release -p md-server \
     && install -D target/release/md-server /out/md-server
 
-FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
 
 FROM node:22-bookworm-slim AS node_tools
 RUN npm install -g --no-audit --no-fund @opencode/cli-linux-x64-baseline@2.5.1 \
@@ -77,7 +77,9 @@ RUN set -eu; \
 RUN useradd --uid 10001 --create-home --shell /bin/bash office \
     && install -d -o office -g office -m 0700 \
        /home/office/workspace /home/office/.local /home/office/.local/share \
-       /home/office/.local/share/munder-difflin-rs
+       /home/office/.local/share/munder-difflin-rs \
+       /home/office/.local/share/munder-difflin-rs/browser-runtime \
+       /home/office/.local/share/munder-difflin-rs/browser-runtime/custom-firefox
 
 COPY --from=build /out/md-server /usr/local/bin/md-server
 COPY --chmod=a+rX web /opt/munder-difflin/web

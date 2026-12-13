@@ -570,7 +570,7 @@ function SkillAgentsPicker({ skill, agents, config: given }) {
     }
   };
   reactExports.useEffect(readLaunch, []);
-  if ((skill.provider ?? defaultProvider()) !== "claude" || !isSkillName(folder)) return null;
+  if (!["opencode", "shared", "antigravity"].includes(skill.provider ?? defaultProvider()) || !isSkillName(folder)) return null;
   const offFor = (id) => pending2[id] ?? skillOffFor(saved, id, folder);
   const set2 = async (agent, mayUse) => {
     setPending((p) => ({ ...p, [agent.id]: !mayUse }));
@@ -750,12 +750,6 @@ function catalogIndex(entries) {
   for (const e of entries) {
     idx.byId.set(e.id, e);
     if (e.install.door === "mcp-local" && e.install.ref && !idx.byServerRef.has(e.install.ref)) idx.byServerRef.set(e.install.ref, e);
-    for (const s of e.install.steps ?? []) {
-      const [program, a, b, ...rest] = s.argv;
-      if (program !== "claude" || a !== "plugin" || b !== "install") continue;
-      const id = rest.filter((w2, i8) => !w2.startsWith("-") && !["--scope", "-s"].includes(rest[i8 - 1] ?? ""))[0];
-      if (id && !idx.byPluginId.has(lower(id))) idx.byPluginId.set(lower(id), e);
-    }
     push(idx.bySource, sameSource(e.source), e);
     push(idx.byName, lower(e.name), e);
   }
@@ -767,7 +761,7 @@ const only = (list2, kinds) => {
 };
 function catalogEntryForRow(row2, idx) {
   const f = row2.from;
-  if (f.type === "skill") return f.skill.provider === "claude" ? catalogEntryForSkill(f.skill, idx.entries) : void 0;
+  if (f.type === "skill") return ["opencode", "shared", "antigravity"].includes(f.skill.provider ?? "") ? catalogEntryForSkill(f.skill, idx.entries) : void 0;
   if (f.type === "tool") return idx.byId.get(f.tool.entryId);
   if (f.type === "ran") return idx.byId.get(f.entry.id);
   if (f.type === "plugin") {
@@ -1623,10 +1617,7 @@ function InstalledItemDetail({ row: row2, agents, config: config2, onClose, onUn
     kind,
     engine,
     ...plugin?.source ? { source: plugin.source } : {},
-    ...row2.where ? { where: row2.where } : {},
-    // Claude Code installs a plugin by its id; the agent is told the command
-    // it was most likely installed with, and still checks before it removes.
-    ...plugin?.id && plugin.engine === "claude" ? { install: { door: "command", steps: [{ argv: ["claude", "plugin", "install", plugin.id] }] } } : {}
+    ...row2.where ? { where: row2.where } : {}
   });
   const lead = row2.kind === "plugin" ? "pro.catalog.installedTab.leadPlugin" : row2.kind === "mcp" ? "pro.catalog.installedTab.leadServer" : "pro.catalog.installedTab.leadTool";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(Sheet, { onClose, width: 620, children: [

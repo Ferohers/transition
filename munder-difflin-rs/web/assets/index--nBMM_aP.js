@@ -71711,7 +71711,15 @@ function metricsRowsForNode(node, providers) {
   const m = node?.metrics;
   if (m && typeof m === "object") {
     for (const [k2, v2] of Object.entries(m)) {
-      if (v2 === null || v2 === void 0 || typeof v2 === "object") continue;
+      if (v2 === null || v2 === void 0) continue;
+      if (Array.isArray(v2)) {
+        const items = v2.filter((x) => typeof x === "string" || typeof x === "number");
+        if (items.length === v2.length) {
+          rows2.push({ k: k2, v: items.length ? items.join(", ") : "none", mono: true });
+        }
+        continue;
+      }
+      if (typeof v2 === "object") continue;
       rows2.push({ k: k2, v: String(v2), mono: typeof v2 === "number" || String(v2).includes("/") });
     }
   }

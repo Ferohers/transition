@@ -87,6 +87,19 @@ fn annotate_live_mcps(overview: &mut Value, floor: &Value) {
             live.sort_unstable();
             live.dedup();
             row["liveAgents"] = json!(live);
+        } else {
+            let needs_auth = agents.values().any(|agent| {
+                agent["provider"] == "opencode"
+                    && agent["observations"].as_object().is_some_and(|obs| {
+                        obs.iter().any(|(k, v)| {
+                            k.eq_ignore_ascii_case(name)
+                                && v.get("status").and_then(Value::as_str) == Some("needs_auth")
+                        })
+                    })
+            });
+            if needs_auth {
+                row["connected"] = json!(false);
+            }
         }
     }
 }
@@ -106,6 +119,22 @@ mod live_mcp_tests {
         assert_eq!(overview["mcps"][0]["liveAgents"], serde_json::json!(["Design Chick"]));
         assert_eq!(overview["mcps"][0]["connected"], false);
         assert!(overview["mcps"][1]["liveAgents"].is_null());
+    }
+
+    #[test]
+    fn live_needs_auth_overrides_stale_saved_oauth_token() {
+        let mut overview = serde_json::json!({"mcps":[
+            {"name":"canva","type":"remote","connected":true}
+        ]});
+        let floor = serde_json::json!({"agents":{"designer":{
+            "name":"Design Chick",
+            "provider":"opencode",
+            "connected":[],
+            "observations":{"canva":{"status":"needs_auth"}}
+        }}});
+        super::annotate_live_mcps(&mut overview, &floor);
+        assert_eq!(overview["mcps"][0]["connected"], false);
+        assert!(overview["mcps"][0]["liveAgents"].is_null());
     }
 }
 

@@ -169,7 +169,11 @@ pub fn build_flow_health_snapshot_for(
             .map(|r| r.id.clone())
             .collect()
     };
-    let configured_mcp = collect_configured_mcp_ids(&cfg.extra);
+    let mut configured_mcp = collect_configured_mcp_ids(&cfg.extra);
+    for id in crate::hive_bootstrap::read_global_opencode_mcp_servers().into_keys() {
+        if !configured_mcp.iter().any(|x| x.eq_ignore_ascii_case(&id)) { configured_mcp.push(id); }
+    }
+    configured_mcp.sort();
 
     let log_health = md_providers::collect_log_health(
         home.as_deref(),
@@ -334,6 +338,7 @@ pub fn build_flow_health_snapshot_for(
             "nativeOpenCodeSessions": native_running,
             "nativeOpenCodeUnavailable": native_unavailable,
             "lastOpenCodeAdmissionAtMs": last_native_admission,
+            "agentSandbox": cfg.extra.get("agentSandbox").and_then(Value::as_bool).unwrap_or(true) && md_providers::sandbox::sandbox_runtime_available(),
             "crashed": crashed_agents,
         })),
     };

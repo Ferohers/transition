@@ -128,7 +128,25 @@ fn driver(data_dir: &Path) -> Option<PathBuf> {
     })
 }
 
-fn firefox() -> Option<PathBuf> {
+fn custom_firefox_dir(data_dir: &Path) -> PathBuf {
+    runtime_dir(data_dir).join("custom-firefox")
+}
+
+fn custom_firefox(data_dir: &Path) -> Option<PathBuf> {
+    let dir = custom_firefox_dir(data_dir);
+    let candidates = [
+        dir.join("firefox"),
+        dir.join("firefox").join("firefox"),
+        #[cfg(target_os = "macos")]
+        dir.join("Firefox.app/Contents/MacOS/firefox"),
+    ];
+    candidates.into_iter().find_map(executable)
+}
+
+fn firefox(data_dir: &Path) -> Option<PathBuf> {
+    if let Some(found) = custom_firefox(data_dir) {
+        return Some(found);
+    }
     configured("MD_FIREFOX").unwrap_or_else(|| {
         #[cfg(target_os = "macos")]
         if let Some(found) = executable(PathBuf::from(
@@ -270,7 +288,7 @@ async fn checked_output(mut command: Command, timeout: Duration) -> Result<Strin
 
 async fn run(data_dir: &Path, session: &Path, args: &[String], headed: bool) -> Result<String> {
     let driver = driver(data_dir).context("Install agent-browser from Capabilities first.")?;
-    let firefox = firefox().context("Install Firefox 150 or newer, or configure MD_FIREFOX.")?;
+    let firefox = firefox(data_dir).context("Install Firefox 150 or newer, or configure MD_FIREFOX.")?;
     private_dir(session)?;
     let socket_dir = sockets(data_dir);
     private_dir(&socket_dir)?;
@@ -328,10 +346,20 @@ fn status_of(data_dir: &Path) -> Value {
         return json!({"state":"unsupported","message":"The managed browser is unavailable on this platform."});
     }
     let have_driver = driver(data_dir).is_some();
-    let have_firefox = firefox().is_some();
+    let custom_dir = custom_firefox_dir(data_dir);
+    let custom_found = custom_firefox(data_dir);
+    let resolved_firefox = custom_found.clone().or_else(|| firefox(data_dir));
+    let have_firefox = resolved_firefox.is_some();
+    let firefox_source = if custom_found.is_some() {
+        Some("custom")
+    } else if have_firefox {
+        Some("bundled")
+    } else {
+        None
+    };
     let message = match (have_driver, have_firefox) {
         (_, false) => {
-            Some("Install Firefox 150 or newer on this machine, or set MD_FIREFOX on the server.")
+            Some("Install Firefox 150 or newer on this machine, drop a custom build into browser-runtime/custom-firefox, or set MD_FIREFOX on the server.")
         }
         (false, true) => Some("Install the native agent-browser CLI to get started."),
         _ => None,
@@ -341,7 +369,16 @@ fn status_of(data_dir: &Path) -> Value {
     } else {
         "notInstalled"
     };
-    json!({"state":state,"engine":"firefox","message":message,"driverInstalled":have_driver,"firefoxAvailable":have_firefox})
+    json!({
+        "state": state,
+        "engine": "firefox",
+        "message": message,
+        "driverInstalled": have_driver,
+        "firefoxAvailable": have_firefox,
+        "firefoxSource": firefox_source,
+        "firefoxPath": resolved_firefox.map(|p| p.to_string_lossy().into_owned()),
+        "customFirefoxDir": custom_dir.to_string_lossy(),
+    })
 }
 
 async fn status(State(state): State<AppState>) -> Json<Value> {
@@ -816,5 +853,23 @@ mod tests {
         }
         assert!(validate_args(&["open".into(), "https://example.com".into()]).is_ok());
         assert!(validate_args(&["open".into(), "about:blank".into()]).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn custom_firefox_override_takes_precedence() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = env::temp_dir().join(format!("md-custom-firefox-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let nested = custom_firefox_dir(&dir).join("firefox");
+        fs::create_dir_all(&nested).unwrap();
+        let nested_bin = nested.join("firefox");
+        fs::write(&nested_bin, "#!/bin/sh\nexit 0\n").unwrap();
+        fs::set_permissions(&nested_bin, fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert_eq!(custom_firefox(&dir), Some(nested_bin.clone()));
+        assert_eq!(firefox(&dir), Some(nested_bin));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

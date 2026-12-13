@@ -666,27 +666,10 @@ async fn capabilities_install(
         let args = &argv[1..];
         emit_line(format!("$ {} ({label})", argv.join(" ")), &mut lines);
         let Some(resolved) = md_pty::manager::resolve_command(bin) else {
-            if bin == "claude"
-                && let Some((builtin_id, remote_url, _)) = crate::provider_bridges::builtin_mcp_entries()
-                    .into_iter()
-                    .find(|(id, _, _)| id == &req.entry_id)
+            if let Some((builtin_id, _, _)) = crate::provider_bridges::builtin_mcp_entries()
+                .into_iter()
+                .find(|(id, _, _)| id == &req.entry_id)
             {
-                if let Some(url) = remote_url
-                    && let Some(codex_bin) = md_pty::manager::resolve_command("codex")
-                {
-                    let codex_args = vec![
-                        "mcp".to_string(),
-                        "add".to_string(),
-                        builtin_id.clone(),
-                        "--url".to_string(),
-                        url,
-                    ];
-                    emit_line(format!("$ codex {}", codex_args.join(" ")), &mut lines);
-                    let _ = stream_install_step(&codex_bin, &codex_args, &path_env, |line| {
-                        emit_line(line, &mut lines);
-                    })
-                    .await;
-                }
                 let mut store = state.config.lock();
                 let mut defaults = store
                     .read()
@@ -698,7 +681,7 @@ async fn capabilities_install(
                 defaults.insert(builtin_id.clone(), json!({ "enabled": true }));
                 let _ = store.update(json!({ "mcpDefaults": defaults }));
                 emit_line(
-                    format!("Enabled built-in office MCP '{builtin_id}' without Claude CLI."),
+                    format!("Enabled built-in office MCP '{builtin_id}'."),
                     &mut lines,
                 );
                 continue;

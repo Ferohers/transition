@@ -159,14 +159,20 @@ async fn delete_backup(Path(name): Path<String>) -> Json<Value> {
     .await
 }
 
+fn notify_opencode_mcp_changed(state: &AppState) {
+    state.fleet_sync.notify_dirty(state, true);
+    if let Ok(val) = serde_json::to_value(state.config.lock().read()) {
+        state.emit("config:changed", val);
+    }
+}
+
 async fn upsert_mcp(State(state): State<AppState>, Json(req): Json<UpsertMcpReq>) -> Json<Value> {
     let res = run_opencode_dir("Could not save MCP server.", move |dir| {
         opencode_settings::upsert_mcp_in_dir(dir, req)
     })
     .await;
     if res.0.get("ok").and_then(Value::as_bool) == Some(true) {
-        state.fleet_sync.notify_dirty(&state, true);
-        state.emit("config:changed", json!({ "source": "opencode-mcp" }));
+        notify_opencode_mcp_changed(&state);
     }
     res
 }
@@ -179,8 +185,7 @@ async fn delete_mcp(State(state): State<AppState>, Path(name): Path<String>) -> 
     })
     .await;
     if res.0.get("ok").and_then(Value::as_bool) == Some(true) {
-        state.fleet_sync.notify_dirty(&state, true);
-        state.emit("config:changed", json!({ "source": "opencode-mcp" }));
+        notify_opencode_mcp_changed(&state);
     }
     res
 }

@@ -82020,6 +82020,7 @@ function App() {
   onboardingDoneRef.current = !!config2?.onboardingComplete;
   useHoldOptionToTalk();
   reactExports.useEffect(() => window.cth.onConfigChanged((c) => {
+    if (!c || typeof c !== "object" || (!("harnessHome" in c) && !("onboardingComplete" in c))) return;
     void refreshCanDictate();
     if (!onboardingDoneRef.current && c?.onboardingComplete) setHiveOpened(true);
     setConfig(c);

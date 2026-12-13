@@ -647,9 +647,11 @@ async fn agent_settings_set(
                 let agent_id = aid.to_string();
                 tokio::spawn(async move { crate::routes_browser::close_agent(&data_dir, &agent_id).await; });
             }
-            let val = serde_json::to_value(&next).unwrap_or(Value::Null);
-            state.emit("config:changed", val.clone());
-            Json(val)
+            if let Ok(val) = serde_json::to_value(&next) {
+                state.emit("config:changed", val.clone());
+                return Json(val);
+            }
+            Json(json!({ "ok": true }))
         }
         Err(e) => Json(json!({ "ok": false, "error": e.to_string() })),
     }

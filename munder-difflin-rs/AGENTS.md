@@ -1,51 +1,126 @@
 # AGENTS.md — Canonical Engineering Contract for Munder Difflin (`munder-difflin-rs`)
 
-**STOP AND READ BEFORE EDITING ANY FILE.**
+**STOP AND READ THIS ENTIRE FILE BEFORE EDITING ANY CODE.**
 
-This repository currently supports only two office engines: OpenCode V2 (`opencode`) and Agy (`antigravity`/`agy`). Legacy Codex and Claude adapters remain in source for historical compatibility but must not appear in current runtime choices or deployments. Past ad-hoc patches across independent files caused recurring regressions ("fix 1 thing, break 2 others"). Every human and AI agent modifying this repo MUST follow the shared canonical rules below.
+This repository runs **Duman Office / Munder Difflin** with **exactly two supported AI engines**: **OpenCode V2 (`opencode`)** and **Antigravity (`antigravity` / `agy`)**. All legacy providers (`claude`, `codex`, `gemini`, `qwen`, `grok`, `kimi`, `pi`) and their legacy hooks/tests have been **permanently removed** — never reintroduce them.
 
----
-
-## Docker Images — GitHub Actions Only
-
-- **Build, tag, promote, and publish Office Docker images only through the `Duman Office image` GitHub Actions workflow.** Never use `docker build`, `docker compose build`, `docker buildx`, or registry tag/push commands on a workstation or VPS for this project.
-- Check GitHub Actions first. If the newest successful release is already published, skip the build and pull the existing image. If an image needs building or promotion, use GitHub Actions.
-- On the VPS, pull and run the newest successful published Office image when asked to deploy. `docker compose pull` alone only downloads it. Verify the running container's image and health after deployment. Keep the previous working image on the VPS for rollback.
+Past ad-hoc "patch around the symptom" changes accumulated thousands of lines of conflicting state, static poisoning, and regressions. Every human and AI agent modifying this repo MUST follow the system model, boundaries, and verification gates below.
 
 ---
 
-## Mandatory Pre-Edit Reading
-1. **[ARCHITECTURE_ROADMAP.md](./ARCHITECTURE_ROADMAP.md)** — Overall system architecture, orchestrator safeguards, Rust quality rules, and current phase status.
-2. **[docs/architecture/SYSTEM_MAP.md](./docs/architecture/SYSTEM_MAP.md)** — Exact crate/module ownership and "Do Not Duplicate" boundaries.
-3. **[docs/architecture/INVARIANTS.md](./docs/architecture/INVARIANTS.md)** — Hard invariants that must never be violated.
-4. **[docs/architecture/RUNBOOK.md](./docs/architecture/RUNBOOK.md)** — Symptom → root component → diagnostic & fix guide.
-5. **[docs/providers/PROVIDER_FACTS.md](./docs/providers/PROVIDER_FACTS.md)** — Verified CLI flags, env vars, hook schemas, MCP schemas, and storage paths (**zero guessing** about CLIs).
-6. **[docs/architecture/DESIGN_LANGUAGE.md](./docs/architecture/DESIGN_LANGUAGE.md)** — Canonical warm-paper UI palette, native controls (`PaneFrame`, `Switch`, `Btn`, `Chip`), single-line toast rule, and floor overlay proportions.
+## 1. System Architecture at a Glance (How Office, `god`, and Workers Actually Coordinate)
+
+- **Rust (`md-server` + `md-hive`) is the single authority** for queues, wake eligibility, task DAG gating (`dependsOn`, `requiresMcp`, `humanQA`), turn-boundary compaction, circuit breakers, tool approvals, and workspace isolation. Never duplicate orchestration timers, queue retries, or provider logic in frontend JS or static prompt files.
+- **Crate boundaries** (see [docs/architecture/SYSTEM_MAP.md](./docs/architecture/SYSTEM_MAP.md)):
+  - `md-core` — shared primitives (`AppConfig`, `now_ms`, `is_safe_id`, `atomic_write_*`, `ProviderKind`, `AgentFsmState`, `TaskStatus`). No HTTP, no PTY, no CLI flags.
+  - `md-db` — SQLite persistence (`harness.db`, provider DB readers with 2s `busy_timeout`).
+  - `md-git` — Git inspection and strict worktree lifecycle.
+  - `md-hive` — pure multi-agent domain logic (registry, inbox/outbox, task DAG, supervisor FSM, hooks, circuit breaker, shell/tool `ControlRegistry`, KG ingestion with `safe_resolve`).
+  - `md-providers` — **single home** for OpenCode V2 + Antigravity CLI flags, isolation, log hygiene, quota parsing, structured runners, AGY effort probe cache (`antigravity_effort.rs`), and OS-level kernel sandbox (`sandbox.rs`).
+  - `md-pty` — cross-platform PTY lifecycle, output tailing, prompt submission, and ESC/C0 sanitization on programmatic PTY inputs (`screen.rs`).
+  - `md-integrations` — write-only secrets, REST broker, webhooks, file share, Realtime voice. (**Broker REST integrations != Provider MCP servers.**)
+  - `md-server` — thin Axum HTTP/WS shell, hook/bridge wiring, spawn/hire validation, pollers, diagnostics, and worker lifecycle.
+  - `web/` — browser UI over `cth-web.js` + modular ES modules (`web/src/*.js`) + Node tests (`web/tests/*.test.mjs`).
+
+### Mandatory Pre-Edit Reading
+1. **[docs/architecture/SYSTEM_MAP.md](./docs/architecture/SYSTEM_MAP.md)** — Crate/module ownership and "Do Not Duplicate" boundaries.
+2. **[docs/architecture/INVARIANTS.md](./docs/architecture/INVARIANTS.md)** — Hard invariants that must never be violated.
+3. **[docs/architecture/RUNBOOK.md](./docs/architecture/RUNBOOK.md)** — Symptom → root component → diagnostic & fix guide.
+4. **[docs/providers/PROVIDER_FACTS.md](./docs/providers/PROVIDER_FACTS.md)** — Verified CLI flags, env vars, hook schemas, MCP schemas, and storage paths (**zero guessing**).
+5. **[docs/architecture/DESIGN_LANGUAGE.md](./docs/architecture/DESIGN_LANGUAGE.md)** — Warm-paper UI palette, native controls, single-line toast rule.
+6. **[ARCHITECTURE_ROADMAP.md](./ARCHITECTURE_ROADMAP.md)** — Overall architectural history and roadmap.
 
 ---
 
-## Non-Negotiable Coding Rules
-1. **No Provider Logic Outside the Adapter Layer:** Never add new `if provider == ...` or hardcoded CLI flag / hook / MCP / DB branches in random `routes_*.rs`, `hive_bootstrap.rs`, or frontend JS files. Consolidate provider differences in the canonical provider layer (`md-core::domain` + Phase 1 `ProviderAdapter`).
-2. **Never Guess OpenCode V2 Flags or Config Schema:** Agents repeatedly regress onto OpenCode V1 flags/schemas. Before touching OpenCode spawn args, MCP handling, or `opencode.json` writers, verify against `opencode --help` / `docs/providers/PROVIDER_FACTS.md` (`v2.4.3` verified):
-   - Interactive `opencode` and `opencode serve` do **NOT** accept `-m` / `--model` (only `opencode run` does). Pass `"model"` **and** `"small_model"` via config / `OPENCODE_CONFIG_CONTENT` so OpenCode does not silently fall back to its built-in free tier.
-   - MCP servers use **`mcp.servers.<name>`** (not flat `mcp.<name>`). Without `--global`, `opencode mcp add` writes to agent/project `.opencode/opencode.json` — never overwrite `.opencode/opencode.json` without preserving its existing `"mcp"` block.
-   - `opencode mcp` has `list | add | auth | logout` (no `remove` subcommand; deletion edits `mcp.servers.<name>` in `opencode.json`).
-3. **Never Silently Fall Back to `"claude"`:** Always resolve provider from active config/agent metadata or fail explicitly with a typed error.
-4. **Reuse Shared Primitives in `md-core`:**
-   - Time: `md_core::time::now_ms()`
-   - Atomic FS & Safe IDs: `md_core::repo_fs::{is_safe_id, atomic_write_string, atomic_write_json, read_json_dir}`
-   - Domain enums: `md_core::domain::{ProviderKind, AgentFsmState, TaskStatus, FlowHealthLevel, FlowNodeHealth, FlowTrace}`
-   - Do **not** define local copies of `now_ms()`, `is_safe_id()`, or `atomic_write_*()`.
-5. **Preserve Single Queue & Orchestrator Authority:** Rust owns queues, turn-boundary compaction/clear control, `humanQA` blocking, and task DAG gates. Never re-implement wake/compaction timers inside frontend JS.
-6. **Typed Structs & Error Handling:** Prefer `serde::{Serialize, Deserialize}` structs over giant untyped `serde_json::json!()` blobs and avoid adding `.unwrap()` / `.expect()` in production paths.
-7. **Every Bug Fix Requires:** Naming the **Root Component**, the **Broken Invariant**, checking **Blast Radius** via `SYSTEM_MAP.md`, and adding a **Regression Test**.
+## 2. Supported Providers & Verified Engine Contracts
+
+Only **`opencode`** (OpenCode V2) and **`antigravity`** (alias `agy`) are supported.
+
+1. **No Provider Logic Outside `md-providers` / Canonical Bridges:** Never scatter `if provider == ...` branches or hardcoded CLI flags across `routes_*.rs`, `hive_bootstrap.rs`, or frontend JS.
+2. **Zero Legacy Fallbacks:** Never fall back to `"claude"`, `"codex"`, or other removed engines (`.unwrap_or("claude")` is strictly forbidden). Resolve from active config/agent metadata or return a typed error.
+3. **Never Guess OpenCode V2 Flags or Schema** (verified against `opencode v2.4.3` in `PROVIDER_FACTS.md`):
+   - Interactive `opencode` and `opencode serve` do **NOT** accept `-m` / `--model` (only `opencode run` does). Pass `"model"` **and** `"small_model"` via config / `OPENCODE_CONFIG_CONTENT` so OpenCode never silently drops to its free tier.
+   - MCP servers live at **`mcp.servers.<name>`** (not flat `mcp.<name>`). Preserve existing `"mcp"` entries when updating `.opencode/opencode.json`.
+   - `opencode mcp` supports `list | add | auth | logout` (no `remove` subcommand; deletion edits `mcp.servers.<name>`).
+4. **Fail-Loud OpenCode Lifecycle (`StopFailure` vs `Stop`):**
+   - `session.execution.failed`, `session.execution.aborted`, `session.error`, and assistant `info.error` MUST map to **`StopFailure`** (never `Stop`), suppress any trailing `session.idle`, block active `doing` tasks with the exact error text, notify `god`/`human`, and release the provider slot.
+   - Normal `Stop` MUST preserve `WaitingHuman` status.
+5. **Antigravity (`agy`) Workflow & Effort Caching:**
+   - Effort probe results are cached across worktrees (`antigravity_effort.rs`, `PROBE_TTL = 600s`, `.agy-effort-cache.json`). Do not bypass this cache or spawn per-worktree probe storms.
+   - Antigravity profiles already have native image generation (Nano Banana); do **NOT** attach `agy-image-production` to `antigravity` agent templates. `resources/skills/agy-image-production/scripts/generate-image.py` is for non-AGY workers calling AGY once with a single consolidated prompt, and permits `--output` inside both `hive/projects/` and `worktrees/`.
 
 ---
 
-## Baseline Build & Test Commands
-Run from `/Users/altan/Documents/transition/munder-difflin-rs`:
+## 3. Single Source of Truth & Anti-Static-Poisoning Rules
+
+Past incidents came from stale static files overriding live runtime config (e.g. browser engine hardcoded to Chromium after operator switched to Firefox, or 51 role-skills + unrelated global MCPs injected into every worker).
+
+1. **Requested-Only Skills & MCPs:**
+   - **Never** unconditionally mount all `resources/role-skills/` or merge unrelated global host MCP configs into workers.
+   - `mcpDefaults` is `{}` and `BUILTIN_MCP_CATALOG` defaults are `false`. Workers receive ONLY their private skills + explicitly requested scoped skills and explicitly requested MCPs.
+   - All bundled skills and templates must reference live runtime paths — never `$AGENT_DIR/.claude/skills/` or deleted providers/MCPs (`playwright`, `chrome-devtools`).
+2. **Never Spoof Runtime Capabilities:**
+   - Never fabricate capability flags (e.g. `chromiumAvailable: true` when another browser is configured). Report real runtime state.
+   - `fleet.json` is the live runtime snapshot and exposes each template's `capabilities` inside `roleTemplates`.
+   - Keep `COMMANDS.md` and `PROTOCOL.md` generated from the same canonical source (`hive_commands_md.rs`) so `god` and workers never disagree on paths, statuses, or commands.
+3. **Strict Spawn & Hire Validation (`hive_spawn_hire.rs`):**
+   - Reject misspelled JSON keys (`requiresMcps`, `expectedArtifact`, `dependOn`, etc.) and directory entries (`assets/logo/`, `.`, `..`) in `expectedArtifacts` at dispatch time rather than failing silently 10 minutes later.
+
+---
+
+## 4. Security, Sandboxing & Prompt-Injection Boundaries (Never Weaken)
+
+Every guard below protects against real failure/escape modes verified in tests:
+
+1. **OS-Level Kernel Sandbox (`md-providers/src/sandbox.rs`, wired in `worker_runner.rs`):**
+   - macOS uses `sandbox-exec` (Seatbelt); Linux uses `bwrap` (`bubblewrap`, installed in `Dockerfile`).
+   - Configured via `agentSandbox` and `protectedPaths`. Protected paths (`brandkit/`, hive state files, hook/config files, operator `protectedPaths`) are denied LAST in the policy so kernel enforcement blocks `rm -rf`, `find -exec rm`, and `python3 shutil.rmtree` even inside writable workspaces.
+2. **Shell & Tool Control Guard (`md-hive/src/control.rs`, `routes_tool_approvals.rs`):**
+   - `ControlRegistry::invocation_decision` blocks indirect recursive deletion (`find -exec rm`, `find -delete`, `xargs rm`, `python3 shutil.rmtree`, `node fs.rmSync`, `git clean -fdx`, `rsync --delete`, wrappers/quoting) while allowing read-only searches (`grep`/`rg`).
+   - Controllable tool groups are `"shell"`, `"file-edits"`, and `"mcp"`.
+3. **Control-File Tamper Guard & External-Dir Scoping (`routes_hive_hooks.rs`, `hive_bootstrap.rs`):**
+   - `is_protected_control_file` blocks writes to `.agents/hooks.json`, `.opencode/opencode.json[c]`, `.git/hooks/*`, and `hive-plugin/*` even inside an agent's own workspace.
+   - OpenCode `allowed_external_dirs` for non-`god` workers is strictly scoped to `[agent_dir, cwd, brandkit_dir]`.
+4. **SSRF, Path Confinement, Untrusted Framing & Terminal Injection:**
+   - `routes_browser.rs` blocks SSRF and wraps external page content in `<untrusted_web_content>`.
+   - `routes_integrations.rs` wraps inbound webhooks in `<untrusted_webhook_content>`.
+   - `blockers.rs` (`validate_webhook_url`) blocks cloud-metadata / link-local SSRF (`169.254.0.0/16`, `metadata.google.internal`, `fe80::`, `0.0.0.0`) while allowing `127.0.0.1` for local receivers.
+   - `md-hive/src/kg.rs` confines `kg::ingest` `src_path` with `safe_resolve`.
+   - `md-pty/src/screen.rs` strips ESC/C0 controls on programmatic PTY inputs; `routes_pty.rs` strips OSC/CSI terminal queries from WebSocket replay.
+
+---
+
+## 5. Non-Negotiable Engineering Discipline (Preventing 6k-LOC Patch Spirals)
+
+1. **Root Cause Over Workarounds:** Before writing code, identify the **Root Component**, the **Broken Invariant**, and the **Blast Radius** via `SYSTEM_MAP.md`. Prefer deleting conflicting/stale code over adding fallback layers.
+2. **Reuse Shared Primitives in `md-core`:** Use `md_core::time::now_ms()`, `md_core::repo_fs::{is_safe_id, atomic_write_string, atomic_write_json, read_json_dir}`, and `md_core::domain::*`. Never duplicate them locally.
+3. **Typed Structs, Zero `.unwrap()` Sprawl, Small Files:** Prefer typed `serde` structs and `Result` propagation over untyped `json!()` blobs and `.unwrap()`/`.expect()` in production paths. Keep Rust source files under ~1,000 lines (split focused submodules / `*_tests.rs`).
+4. **Regression Test Every Fix:** No bug fix is complete without a targeted test that fails before the fix and passes after.
+
+---
+
+## 6. Deployment Rules (Docker/VPS vs. Local macOS LaunchAgent)
+
+### Docker Images — GitHub Actions Only
+- **Build, tag, promote, and publish Office Docker images ONLY through the `Duman Office image` GitHub Actions workflow.** Never run `docker build`, `docker compose build`, `docker buildx`, or registry tag/push locally or on a VPS.
+- Check GitHub Actions first. On a VPS, pull and run the newest published image, verify health, and keep the previous working image for rollback.
+
+### Local macOS Office (`io.munder-difflin.local-office`, `http://127.0.0.1:3110`)
+- The local macOS LaunchAgent (`/Users/altan/Library/LaunchAgents/io.munder-difflin.local-office.plist`) executes a staged release directory under `/Users/altan/Library/Application Support/Munder Difflin Local Server/releases/<release-id>/` containing `md-server`, `web/`, `resources/`, and a rollback copy `previous-agent.plist`.
+- **Editing source in this repo does NOT update the running local server** until you:
+  1. Build `cargo build --release -p md-server`.
+  2. Stage `md-server`, `web/`, and `resources/` into a new release directory (preserving `previous-agent.plist`).
+  3. Update the plist target path, reload `io.munder-difflin.local-office` via `launchctl`, and verify `curl -sf http://127.0.0.1:3110/health`.
+
+---
+
+## 7. Mandatory Verification Gate
+
+Run from `/Users/altan/Documents/transition/munder-difflin-rs` after your final edit and report exact observed results:
 ```bash
-cargo test --workspace
+cargo test --workspace -- --test-threads=4
+cargo clippy --workspace --all-targets -- -D warnings
 cargo build -p md-server
+node --test web/tests/*.test.mjs
 ```
-Never report checks as passing unless you ran them after your final edit and observed zero failures.
+Never report checks as passing unless you ran them after your final edit with zero failures and zero warnings.

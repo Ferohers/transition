@@ -411,6 +411,7 @@ fn mcp_crud_preserves_legacy_entries() {
             kind: "remote".into(),
             url: "https://mcp.canva.com/mcp".into(),
             command: Vec::new(),
+            no_auth: false,
         },
     )
     .unwrap();
@@ -515,4 +516,33 @@ fn overview_and_delete_cover_agent_scoped_opencode_mcps() {
     assert_eq!(names2, vec!["parallel-mcp"]);
 
     let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn no_auth_remote_mcp_persists_oauth_false_and_marks_connected() {
+    let dir = std::env::temp_dir().join(format!("md-oc-noauth-mcp-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dir).unwrap();
+
+    let req: UpsertMcpReq = serde_json::from_value(json!({
+        "name": "parallel-search",
+        "kind": "remote",
+        "url": "https://mcp.parallel.ai/mcp",
+        "noAuth": true
+    }))
+    .unwrap();
+    let res = upsert_mcp_in_dir(&dir, req).unwrap();
+    assert_eq!(res["ok"], true);
+
+    let ov = build_overview(&dir, true, None, Vec::new());
+    let row = ov["mcps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["name"] == "parallel-search")
+        .expect("parallel-search row");
+    assert_eq!(row["noAuth"], true);
+    assert_eq!(row["connected"], true);
+    assert_eq!(row["target"], "https://mcp.parallel.ai/mcp");
+
+    let _ = fs::remove_dir_all(&dir);
 }

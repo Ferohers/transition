@@ -533,6 +533,7 @@ export function capabilityControls(
           ...(file.configs?.connections || []),
           ...(file.mcpServers?.catalog || []),
           ...(assigned.mcpServers || []),
+          ...(evidence?.configured || []),
           ...Object.keys(evidence?.observations || {}),
         ];
         for (const connection of roleConnections({

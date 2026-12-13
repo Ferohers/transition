@@ -159,20 +159,30 @@ async fn delete_backup(Path(name): Path<String>) -> Json<Value> {
     .await
 }
 
-async fn upsert_mcp(Json(req): Json<UpsertMcpReq>) -> Json<Value> {
-    run_opencode_dir("Could not save MCP server.", move |dir| {
+async fn upsert_mcp(State(state): State<AppState>, Json(req): Json<UpsertMcpReq>) -> Json<Value> {
+    let res = run_opencode_dir("Could not save MCP server.", move |dir| {
         opencode_settings::upsert_mcp_in_dir(dir, req)
     })
-    .await
+    .await;
+    if res.0.get("ok").and_then(Value::as_bool) == Some(true) {
+        state.fleet_sync.notify_dirty(&state, true);
+        state.emit("config:changed", json!({ "source": "opencode-mcp" }));
+    }
+    res
 }
 
 async fn delete_mcp(State(state): State<AppState>, Path(name): Path<String>) -> Json<Value> {
     let harness_home = state.harness_home();
-    run_opencode_dir("Could not remove MCP server.", move |dir| {
+    let res = run_opencode_dir("Could not remove MCP server.", move |dir| {
         let agent_dirs = opencode_settings::collect_agent_opencode_dirs(harness_home.as_deref());
         opencode_settings::remove_mcp_from_scopes(dir, &agent_dirs, &name)
     })
-    .await
+    .await;
+    if res.0.get("ok").and_then(Value::as_bool) == Some(true) {
+        state.fleet_sync.notify_dirty(&state, true);
+        state.emit("config:changed", json!({ "source": "opencode-mcp" }));
+    }
+    res
 }
 
 fn auth_result(result: Result<impl Serialize, String>) -> Json<Value> {

@@ -500,13 +500,18 @@ fn provider_user_skill_roots(user_home: &Path, _provider: &str) -> (Vec<PathBuf>
     (Vec::new(), requested)
 }
 
-fn refresh_bundled_agy_image_skill(source: &Path, destination: &Path) -> std::io::Result<()> {
-    const PREVIOUS: &[(&str, &[&str])] = &[
+fn refresh_bundled_graphic_skills(bundled_root: &Path, destination: &Path) -> std::io::Result<()> {
+    const PREVIOUS: &[(&str, &str, &[&str])] = &[
         (
+            "agy-image-production",
             "SKILL.md",
-            &["8232ae318cdb5ad538d39bf90a5ff9bec625c26917bfbfec2a9615d9af13795b"],
+            &[
+                "8232ae318cdb5ad538d39bf90a5ff9bec625c26917bfbfec2a9615d9af13795b",
+                "29a029617a71a55f7ae7b869bc03d2f279479f138bb0ab668b7ea04b56cefcbb",
+            ],
         ),
         (
+            "agy-image-production",
             "scripts/generate-image.py",
             &[
                 "33435e2302e6cfbe0ff5ba91949e8b4ba8cb53db7969b2bf2fa176eb085a5a1a",
@@ -514,14 +519,21 @@ fn refresh_bundled_agy_image_skill(source: &Path, destination: &Path) -> std::io
                 "55196e1fea269ba513c5144f42bb9abfc76e5af93a8fa546599d754c2aa0c8ed",
             ],
         ),
+        (
+            "graphic-design-production",
+            "SKILL.md",
+            &["9085aa7b5fd9a5a643da5de4dd50c2ceaab51a15a1c33a90ecb4a2deab014a14"],
+        ),
     ];
-    // Upgrade previously bundled files while preserving edited copies.
-    for (relative_path, previous_hashes) in PREVIOUS {
-        let installed_path = destination.join("agy-image-production").join(relative_path);
-        if let Ok(installed) = fs::read(&installed_path)
+    // Upgrade previously bundled files while preserving user-edited copies.
+    for (skill_id, relative_path, previous_hashes) in PREVIOUS {
+        let source_path = bundled_root.join(skill_id).join(relative_path);
+        let installed_path = destination.join(skill_id).join(relative_path);
+        if source_path.is_file()
+            && let Ok(installed) = fs::read(&installed_path)
             && previous_hashes.contains(&format!("{:x}", Sha256::digest(&installed)).as_str())
         {
-            atomic_write_string(&installed_path, &fs::read_to_string(source.join(relative_path))?)?;
+            atomic_write_string(&installed_path, &fs::read_to_string(&source_path)?)?;
         }
     }
     Ok(())
@@ -565,12 +577,8 @@ pub(crate) fn sync_agent_skills(
     if let Some(subpath) = caps.agent_skill_subpath.as_deref() {
         let dst = agent_dir.join(subpath);
         sync_skills_from_roots(&dst, &auto_roots, &requested_roots, requested, off);
-        if let Some(source) = bundled_skills
-            .as_ref()
-            .map(|path| path.join("agy-image-production"))
-            .filter(|path| path.is_dir())
-        {
-            refresh_bundled_agy_image_skill(&source, &dst)?;
+        if let Some(ref bundled_root) = bundled_skills {
+            refresh_bundled_graphic_skills(bundled_root, &dst)?;
         }
         if caps.id == "antigravity" {
             let _ = orchestrator;

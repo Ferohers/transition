@@ -742,7 +742,7 @@ async fn capabilities_install(
 }
 
 async fn mcp_builtins_list() -> Json<Value> {
-    let entries: Vec<Value> = crate::provider_bridges::builtin_mcp_entries()
+    let mut entries: Vec<Value> = crate::provider_bridges::builtin_mcp_entries()
         .into_iter()
         .map(|(id, url, default_on)| {
             let version = crate::provider_bridges::builtin_mcp_version(&id);
@@ -755,6 +755,25 @@ async fn mcp_builtins_list() -> Json<Value> {
             })
         })
         .collect();
+    for (id, cfg) in crate::hive_bootstrap::read_global_opencode_mcp_servers() {
+        if entries
+            .iter()
+            .any(|e| e.get("id").and_then(Value::as_str).is_some_and(|x| x.eq_ignore_ascii_case(&id)))
+        {
+            continue;
+        }
+        let url = cfg.get("url").and_then(Value::as_str).map(ToString::to_string);
+        let no_auth = cfg.get("oauth").and_then(Value::as_bool) == Some(false);
+        entries.push(json!({
+            "id": id,
+            "url": url,
+            "defaultOn": true,
+            "version": Value::Null,
+            "transport": if url.is_some() { "http" } else { "stdio" },
+            "source": "opencode",
+            "noAuth": no_auth,
+        }));
+    }
     Json(json!({ "entries": entries }))
 }
 

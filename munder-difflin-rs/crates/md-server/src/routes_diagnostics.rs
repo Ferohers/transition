@@ -957,6 +957,21 @@ fn collect_opencode_observations_map(
     (observations, None)
 }
 
+fn agent_configured_mcp_ids(state: &AppState, agent_id: &str, provider: Option<&str>) -> Vec<String> {
+    let mut configured: Vec<String> = crate::routes_hive::dispatch_mcp_ids(state, agent_id, &[])
+        .into_iter()
+        .collect();
+    if provider == Some("opencode") {
+        for name in crate::hive_bootstrap::read_global_opencode_mcp_servers().into_keys() {
+            if !configured.iter().any(|x| x.eq_ignore_ascii_case(&name)) {
+                configured.push(name);
+            }
+        }
+    }
+    configured.sort();
+    configured
+}
+
 /// Builds a read-only floor-wide inventory of configured and live-observed MCP servers per non-god agent.
 pub(crate) fn collect_floor_mcp_summary(state: &AppState) -> Value {
     let extra = state.config.lock().read().extra;
@@ -984,10 +999,8 @@ pub(crate) fn collect_floor_mcp_summary(state: &AppState) -> Value {
             if reg_agents[id].get("archived").and_then(Value::as_bool) == Some(true) {
                 continue;
             }
-            let mut configured: Vec<String> = crate::routes_hive::dispatch_mcp_ids(state, id, &[])
-                .into_iter()
-                .collect();
-            configured.sort();
+            let provider = reg_agents[id].get("provider").and_then(Value::as_str);
+            let configured = agent_configured_mcp_ids(state, id, provider);
             let (observations, reason) = collect_opencode_observations_map(state, id);
             let mut connected: Vec<String> = observations
                 .iter()
@@ -1074,9 +1087,8 @@ async fn get_mcp_evidence(
                 "floorAgents": floor["agents"],
             }));
         }
-        let mut configured: Vec<_> = crate::routes_hive::dispatch_mcp_ids(&state, &agent_id, &[])
-            .into_iter().collect();
-        configured.sort();
+        let provider = state.resolve_agent_provider(None, &agent_id);
+        let configured = agent_configured_mcp_ids(&state, &agent_id, provider.as_deref());
         let (observations, reason) = collect_opencode_observations_map(&state, &agent_id);
         Json(json!({ "configured": configured, "observations": observations, "reason": reason }))
     })

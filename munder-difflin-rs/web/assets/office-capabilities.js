@@ -2610,10 +2610,13 @@ function whoUses(row2, agents, config2) {
   if (f.type !== "server") return null;
   if (f.server.agentId) return [f.server.agentId];
   const own2 = f.server.appId ? mcpCatalogEntry(f.server.appId) : void 0;
+  if (f.server.engine === "opencode" && f.server.scope === "user") {
+    return agents.filter((a) => !a.archived && !a.isGod && providerOf(a) === "opencode").map((a) => a.id);
+  }
   if (!own2) return null;
   const floor = config2?.mcpDefaults;
   const perAgent = config2?.agentMcp;
-  return agents.filter((a) => !a.archived && providerOf(a) === "claude" && mcpEnabledFor(own2, floor, perAgent, a.id)).map((a) => a.id);
+  return agents.filter((a) => !a.archived && !a.isGod && mcpEnabledFor(own2, floor, perAgent, a.id)).map((a) => a.id);
 }
 function SkillCard({ row: row2, who, path, onOpen }) {
   const { t: t2 } = useTranslation();

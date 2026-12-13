@@ -195,7 +195,8 @@ fn collect_mcps_from_config(
                 .and_then(Value::as_bool)
                 .unwrap_or(false)
                 || obj.get("enabled").and_then(Value::as_bool) == Some(false);
-            let connected = if kind == "remote" {
+            let no_auth = obj.get("oauth").and_then(Value::as_bool) == Some(false);
+            let connected = if kind == "remote" && !no_auth {
                 authenticated_mcps
                     .iter()
                     .any(|a| a.eq_ignore_ascii_case(name))
@@ -207,6 +208,7 @@ fn collect_mcps_from_config(
                 "type": kind,
                 "target": target,
                 "disabled": disabled,
+                "noAuth": no_auth,
                 "connected": connected,
                 "scope": scope,
             }));
@@ -641,6 +643,8 @@ pub struct UpsertMcpReq {
     url: String,
     #[serde(default)]
     command: Vec<String>,
+    #[serde(default)]
+    no_auth: bool,
 }
 
 fn default_mcp_kind() -> String {
@@ -669,6 +673,9 @@ pub fn upsert_mcp_in_dir(dir: &FsPath, req: UpsertMcpReq) -> Result<Value, Strin
             }
             entry.insert("type".to_string(), Value::String("remote".to_string()));
             entry.insert("url".to_string(), Value::String(raw_url.to_string()));
+            if req.no_auth {
+                entry.insert("oauth".to_string(), Value::Bool(false));
+            }
         }
         "local" => {
             let cmd: Vec<Value> = req

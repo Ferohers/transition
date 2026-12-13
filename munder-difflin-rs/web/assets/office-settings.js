@@ -2852,6 +2852,7 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
   const [mcpUrl, setMcpUrl] = reactExports.useState("");
   const [mcpCmd, setMcpCmd] = reactExports.useState("");
   const [mcpNoAuth, setMcpNoAuth] = reactExports.useState(false);
+  const [mcpErr, setMcpErr] = reactExports.useState("");
   const [mcpRemoveConfirm, setMcpRemoveConfirm] = reactExports.useState(null);
   const [mcpAuth, setMcpAuth] = reactExports.useState(null);
   const [mcpCallbackDraft, setMcpCallbackDraft] = reactExports.useState("");
@@ -3098,6 +3099,7 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
     if (!mcpName.trim()) return;
     setBusy("add-mcp");
     setErr("");
+    setMcpErr("");
     try {
       const command = mcpKind === "local" ? mcpCmd.trim().split(/\s+/).filter(Boolean) : [];
       const r = await fetch("/api/v1/opencode/mcps", {
@@ -3112,7 +3114,7 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
         })
       });
       const d = await r.json();
-      if (!d?.ok) setErr(d?.error || "Could not save MCP server.");
+      if (!d?.ok) setMcpErr(d?.error || "Could not save MCP server.");
       else {
         proToast(`Saved MCP ${d.name}. Restart running OpenCode agents to load it.`, { tone: "ok" });
         setAddingMcp(false);
@@ -3120,10 +3122,11 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
         setMcpUrl("");
         setMcpCmd("");
         setMcpNoAuth(false);
+        setMcpErr("");
         await load();
       }
     } catch {
-      setErr("Could not save MCP server.");
+      setMcpErr("Could not save MCP server.");
     } finally {
       setBusy("");
     }
@@ -3353,7 +3356,7 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
           /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => { setMcpName("canva"); setMcpKind("remote"); setMcpUrl("https://mcp.canva.com/mcp"); }, style: flatBtn("default", false), children: "Canva" })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "grid", gridTemplateColumns: "1fr auto", gap: 8 }, children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", name: "mcpName", placeholder: "MCP name (e.g. canva)", value: mcpName, onChange: (e) => setMcpName(e.target.value), style: flatInput }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", name: "mcpName", placeholder: "MCP name (e.g. canva or parallel-search — no spaces)", value: mcpName, onChange: (e) => { setMcpName(e.target.value); if (mcpErr) setMcpErr(""); }, style: flatInput }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { name: "mcpKind", value: mcpKind, onChange: (e) => setMcpKind(e.target.value), style: flatInput, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "remote", children: "Remote (URL)" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "local", children: "Local (command)" })
@@ -3369,6 +3372,7 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
             ] })
           ] })
           : /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", name: "mcpCmd", placeholder: "Command (e.g. npx -y @modelcontextprotocol/server-filesystem /path)", value: mcpCmd, onChange: (e) => setMcpCmd(e.target.value), style: { ...flatInput, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
+        mcpErr && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: errorText, children: mcpErr }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", justifyContent: "flex-end", gap: 6 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "submit", disabled: !!busy || !mcpName.trim(), style: flatBtn("primary", !!busy || !mcpName.trim()), children: busy === "add-mcp" ? "Saving…" : "Save MCP" }) })
       ] }),
       mcps.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...row$1, fontSize: 12, color: "var(--cth-ink-500)" }, children: "No MCP servers configured in opencode.json." }) : mcps.map((m) => {

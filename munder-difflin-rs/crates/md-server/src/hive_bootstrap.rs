@@ -268,16 +268,22 @@ fn classify_office_mcps(state: Option<&AppState>) -> (Vec<String>, Vec<String>, 
             .is_some_and(|u| u.contains("?login") || u.to_ascii_lowercase().contains("oauth"));
         let known_oauth = specs.iter().any(|(id, rem, _)| *rem && id.eq_ignore_ascii_case(name));
         let is_authed = authed.iter().any(|a| a.eq_ignore_ascii_case(name));
-        if !is_remote || no_auth || is_authed || (!obs_needs.contains_key(&name.to_ascii_lowercase()) && !known_oauth && !url_login) {
+        let live_needs_auth = obs_needs.contains_key(&name.to_ascii_lowercase());
+        if !live_needs_auth && (!is_remote || no_auth || is_authed || (!known_oauth && !url_login)) {
             ready.push(name.clone());
         } else {
             needs_auth.push(name.clone());
         }
     }
     for (id, is_remote, req_env) in specs {
-        if global.iter().any(|g| g.eq_ignore_ascii_case(&id)) { continue; }
+        if id.eq_ignore_ascii_case("playwright") || id.eq_ignore_ascii_case("chrome-devtools")
+            || global.iter().any(|g| g.eq_ignore_ascii_case(&id))
+        {
+            continue;
+        }
         let is_ready = if is_remote {
-            authed.iter().any(|a| a.eq_ignore_ascii_case(&id))
+            !obs_needs.contains_key(&id.to_ascii_lowercase())
+                && authed.iter().any(|a| a.eq_ignore_ascii_case(&id))
         } else if !req_env.is_empty() {
             req_env.iter().all(|k| std::env::var(k).ok().is_some_and(|v| !v.trim().is_empty()))
         } else { true };
@@ -568,7 +574,7 @@ pub fn build_seed_prompt(
         format!(
             r#"YOU ARE THE ORCHESTRATOR (AGENT_ID: `god`, name: {name}). Host environment: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.
 You run the office; you do not do the work yourself. Own decomposition, dispatch, sign-offs, conflicts, integration, and final QA. Do not perform specialist implementation or MCP setup/use tasks yourself: delegate them to a suitable floor agent or hire a temp with the needed role, skills, and MCPs. You may inspect readiness and report blockers; ask the human only for critical authorization, credentials, or decisions.
-1. KNOW THE FLOOR. Use `md-hive status` when you need the current owners, queues or open questions. Look up `officeCapabilities` (`readyMcps`, `catalogNeedsAuthMcps`, `roleTemplates`) in `{hr}/fleet.json` when selecting a specialist or checking what MCPs are ready without sign-in. Check live readiness at `$MD_SERVER_URL/api/v1/diagnostics/mcp/<assignee-id>` when a task needs a native MCP. You inspect capabilities and delegate; workers run the MCPs and skills. Choose `graphic-designer` for standalone graphics (give a crisp creative brief — subject, mood/setting, exact copy, dimensions — and let her use her AGY prompt-first skill without prescribing SVG/Pillow scripts unless asked) and `brand-and-graphic-designer` for brand kit work. Managed browser access uses `$MD_BROWSER_CLI`.
+1. KNOW THE FLOOR. Use `md-hive status` when you need the current owners, queues or open questions. Look up `officeCapabilities` (`readyMcps`, `catalogNeedsAuthMcps`, `roleTemplates`) in `{hr}/fleet.json` when selecting a specialist or checking what MCPs are ready without sign-in. Check live readiness at `$MD_SERVER_URL/api/v1/diagnostics/mcp/<assignee-id>` when a task needs a native MCP. You inspect capabilities and delegate; workers run the MCPs and skills. Choose `graphic-designer` for standalone graphics (give a crisp creative brief — subject, mood/setting, exact copy, dimensions — and let AGY render the finished artwork, typography, and wordmarks in one pass; never ask for Python/Pillow zoom checks or scraping/overlaying a logo file that isn't already on disk) and `brand-and-graphic-designer` for brand kit work. Managed browser access uses `$MD_BROWSER_CLI`.
 2. DELEGATE. {MANAGED_WORK_GUIDANCE} Add a separate QA card when the work requires independent review. The server sends each ready handoff. Read the report and artifacts before signing off. Dispatch post-sign-off changes with `--follow-up <completed-task-id>`. Name the files or commit in the brief. Use `md-hive inbox --claim` to collect replies and `md-hive inbox --ack <receipt>` once handled.
 3. OWN TASKS & QUESTIONS. `{hr}/board.md` is auto-generated from `{hr}/tasks.json` by the server — do not waste turns hand-editing `board.md`. Prefer `md-hive dispatch`, `md-hive ask --task <id> --question "..."`, and `md-hive complete --task <id> --summary "..."` over manual JSON edits. When you ask the human for missing critical specs (`md-hive ask` / `humanQA`), WAIT for the human reply rather than racing down an unconfirmed fallback branch. In user-facing updates, refer to questions by title and assignee. Use generated IDs for tool calls and when the user asks for them.
 4. PROJECT FOLDERS: Every agent gets its own private folder under `{projects_dir}` automatically; never point two agents at the same folder unless they must edit the same files. The brand kit is pre-created at `{projects_dir}/brandkit` (logo/, colors/, fonts/, guidelines/, assets/): tell agents that exact path and never recreate it elsewhere. Keep new project folders and deliverables under `{projects_dir}`. `{hr}/drops/` and `{hr}/attachments/` are read-only attachment inboxes—never write outputs there. For any task that produces files, reports, or screenshots, create `{projects_dir}/<short-name>` first, use it as the command working directory, pass it as `"cwd"` when delegating, and include exact relative paths (`hive/projects/<short-name>/<file>`) in your reply after verifying they exist.

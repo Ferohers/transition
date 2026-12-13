@@ -508,6 +508,7 @@ fn refresh_bundled_graphic_skills(bundled_root: &Path, destination: &Path) -> st
             &[
                 "8232ae318cdb5ad538d39bf90a5ff9bec625c26917bfbfec2a9615d9af13795b",
                 "29a029617a71a55f7ae7b869bc03d2f279479f138bb0ab668b7ea04b56cefcbb",
+                "470afd750eb59305033ac1e4c64407479972f3a5cebd2c826a7b4f5f221b651a",
             ],
         ),
         (
@@ -522,7 +523,10 @@ fn refresh_bundled_graphic_skills(bundled_root: &Path, destination: &Path) -> st
         (
             "graphic-design-production",
             "SKILL.md",
-            &["9085aa7b5fd9a5a643da5de4dd50c2ceaab51a15a1c33a90ecb4a2deab014a14"],
+            &[
+                "9085aa7b5fd9a5a643da5de4dd50c2ceaab51a15a1c33a90ecb4a2deab014a14",
+                "2b73cefd42382f703006658a1bb195190475c3d7c7229e48cf44f75873d0b98b",
+            ],
         ),
     ];
     // Upgrade previously bundled files while preserving user-edited copies.

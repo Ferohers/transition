@@ -61,10 +61,6 @@
       "why": "Anthropic legal plugin: contract review, NDA triage, compliance."
     },
     {
-      "id": "claude-for-legal",
-      "why": "Anthropic legal plugins: commercial, privacy, employment and more."
-    },
-    {
       "id": "vanta-plugin",
       "why": "Failing compliance tests and their fixes."
     }

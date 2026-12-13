@@ -106,24 +106,6 @@ pub fn plan_opencode_isolation(
     }
 }
 
-/// Plans Codex isolation (`CODEX_HOME`, `CODEX_SQLITE_HOME`, and `--dangerously-bypass-hook-trust` when unattended).
-pub fn plan_codex_isolation(codex_home: &Path, bypass_hook_trust: bool) -> IsolationPlan {
-    let codex_str = codex_home.to_string_lossy().into_owned();
-    let mut extra_args = Vec::new();
-    if bypass_hook_trust {
-        extra_args.push("--dangerously-bypass-hook-trust".to_string());
-    }
-    IsolationPlan {
-        env_vars: vec![
-            ("CODEX_HOME".to_string(), codex_str.clone()),
-            ("CODEX_SQLITE_HOME".to_string(), codex_str),
-        ],
-        extra_args,
-        dirs_to_create: vec![codex_home.to_path_buf()],
-        seed_copies: Vec::new(),
-    }
-}
-
 /// Plans Antigravity (`agy`) per-office log file isolation via `--log-file`.
 pub fn plan_antigravity_isolation(harness_home: &Path, agent_id: &str) -> IsolationPlan {
     let log_dir = harness_home.join(".runtime/antigravity/log");
@@ -272,13 +254,6 @@ mod tests {
             opencode_log_path_for(Some(&home), Some(&user)),
             PathBuf::from("/tmp/office-a/.runtime/opencode/data/opencode/log/opencode.log")
         );
-    }
-
-    #[test]
-    fn codex_isolation_precreates_home_and_adds_hook_trust_bypass() {
-        let plan = plan_codex_isolation(Path::new("/tmp/codex-w1"), true);
-        assert!(plan.dirs_to_create.contains(&PathBuf::from("/tmp/codex-w1")));
-        assert!(plan.extra_args.contains(&"--dangerously-bypass-hook-trust".to_string()));
     }
 }
 

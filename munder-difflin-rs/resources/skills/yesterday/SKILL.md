@@ -14,7 +14,7 @@ allowed-tools:
 Get the concrete date range for **yesterday** by running the bundled resolver:
 
 ```bash
-node "$AGENT_DIR/.claude/skills/temporal/when.mjs" yesterday
+node "$AGENT_DIR/.opencode/skills/temporal/when.mjs" yesterday
 ```
 
 It prints a human-readable line plus a JSON record:

@@ -983,9 +983,6 @@ mod tests {
             switch_clear: std::sync::Arc::new(parking_lot::Mutex::new(
                 md_hive::switch_clear::SwitchClear::new(),
             )),
-            codex_size: std::sync::Arc::new(parking_lot::Mutex::new(
-                md_hive::switch_clear::CodexSizeClear::new(),
-            )),
             asked_compact: std::sync::Arc::new(parking_lot::Mutex::new(
                 md_hive::switch_clear::AskedCompact::new(),
             )),

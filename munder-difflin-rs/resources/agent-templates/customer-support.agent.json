@@ -31,7 +31,6 @@
   },
   "mcpServers": {
     "catalog": [
-      "playwright",
       "fetch"
     ],
     "custom": []
@@ -78,7 +77,6 @@
     "opencode": {
       "mcpServers": {
         "catalog": [
-          "playwright",
           "fetch",
           "sequential-thinking"
         ],
@@ -86,7 +84,6 @@
       },
       "skills": {
         "catalog": [
-          "playwright",
           "onboarding",
           "churn-prevention",
           "md-fetch-summarize"
@@ -123,7 +120,6 @@
     "antigravity": {
       "mcpServers": {
         "catalog": [
-          "playwright",
           "fetch",
           "sequential-thinking"
         ],
@@ -131,7 +127,6 @@
       },
       "skills": {
         "catalog": [
-          "playwright",
           "onboarding",
           "churn-prevention",
           "md-fetch-summarize"

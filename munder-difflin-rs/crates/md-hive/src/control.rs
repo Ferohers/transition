@@ -70,9 +70,153 @@ pub(crate) fn is_mcp_tool(tool: &str) -> bool {
     )
 }
 
+fn strip_shell_quotes(token: &str) -> String {
+    token
+        .chars()
+        .filter(|c| !matches!(c, '"' | '\'' | '\\'))
+        .collect()
+}
+
+fn is_read_only_search_cmd(prog: &str) -> bool {
+    matches!(prog, "grep" | "egrep" | "fgrep" | "rg" | "ag" | "ack" | "echo" | "printf")
+}
+
+fn command_triggers_bulk_delete(command: &str) -> bool {
+    let full_lower = command.to_ascii_lowercase();
+    let first_prog = command
+        .split_whitespace()
+        .next()
+        .map(strip_shell_quotes)
+        .unwrap_or_default();
+    let first_base = std::path::Path::new(&first_prog)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(&first_prog)
+        .to_ascii_lowercase();
+    if !is_read_only_search_cmd(&first_base)
+        && (full_lower.contains("shutil.rmtree")
+            || full_lower.contains("fs.rmsync")
+            || full_lower.contains("fs.rmdirsync")
+            || full_lower.contains("fs.rm(")
+            || full_lower.contains("file::path"))
+    {
+        return true;
+    }
+
+    for segment in command.split([';', '|', '&', '\n']) {
+        let raw_tokens: Vec<&str> = segment.split_whitespace().collect();
+        if raw_tokens.is_empty() {
+            continue;
+        }
+        // Skip leading env assignments (FOO=1) and command wrappers (env, command, sudo, nice, nohup, time, exec).
+        let mut idx = 0;
+        while idx < raw_tokens.len() {
+            let tok = strip_shell_quotes(raw_tokens[idx]);
+            let base = std::path::Path::new(&tok)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&tok);
+            let is_env_assign = tok.contains('=') && !tok.starts_with('-');
+            if is_env_assign
+                || matches!(base, "env" | "command" | "sudo" | "nice" | "nohup" | "time" | "exec")
+            {
+                idx += 1;
+                continue;
+            }
+            break;
+        }
+        if idx >= raw_tokens.len() {
+            continue;
+        }
+        let prog_clean = strip_shell_quotes(raw_tokens[idx]);
+        let prog = std::path::Path::new(&prog_clean)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(&prog_clean)
+            .to_ascii_lowercase();
+
+        // Allow read-only search commands mentioning deletion strings as search patterns.
+        if is_read_only_search_cmd(&prog) {
+            continue;
+        }
+
+        let rest: Vec<String> = raw_tokens[idx + 1..]
+            .iter()
+            .map(|t| strip_shell_quotes(t))
+            .collect();
+        let joined_lower = segment.to_ascii_lowercase();
+
+        // 1. Direct recursive rm (including quoted/escaped/wrapped forms)
+        if prog == "rm"
+            && rest.iter().take_while(|w| w.as_str() != "--").any(|word| {
+                word == "--recursive"
+                    || (word.starts_with('-') && !word.starts_with("--") && word.contains(['r', 'R']))
+            })
+        {
+            return true;
+        }
+
+        // 2. find -delete or find ... -exec rm / -execdir rm
+        if prog == "find"
+            && (rest.iter().any(|w| w == "-delete")
+                || rest.windows(2).any(|pair| {
+                    matches!(pair[0].as_str(), "-exec" | "-execdir")
+                        && std::path::Path::new(&pair[1])
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .is_some_and(|b| matches!(b, "rm" | "rmdir" | "unlink"))
+                }))
+        {
+            return true;
+        }
+
+        // 3. xargs rm / rmdir / unlink
+        if prog == "xargs"
+            && rest.iter().any(|w| {
+                !w.starts_with('-')
+                    && std::path::Path::new(w)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|b| matches!(b, "rm" | "rmdir" | "unlink"))
+            })
+        {
+            return true;
+        }
+
+        // 4. git clean with force/directory flags
+        if prog == "git"
+            && rest.first().map(String::as_str) == Some("clean")
+            && rest[1..].iter().any(|w| {
+                w == "--force" || (w.starts_with('-') && !w.starts_with("--") && w.contains(['f', 'd']))
+            })
+        {
+            return true;
+        }
+
+        // 5. rsync --delete*
+        if prog == "rsync" && rest.iter().any(|w| w.starts_with("--delete")) {
+            return true;
+        }
+
+        // 6. Scripting-language bulk tree deletion (python shutil.rmtree, node fs.rmSync/rm, perl rmtree)
+        if matches!(prog.as_str(), "python" | "python3" | "node" | "perl" | "ruby" | "sh" | "bash" | "zsh")
+            && (joined_lower.contains("rmtree")
+                || joined_lower.contains("rmsync")
+                || joined_lower.contains("fs.rm(")
+                || joined_lower.contains("fs.rmdirsync")
+                || joined_lower.contains("rm -rf")
+                || joined_lower.contains("rm -fr")
+                || joined_lower.contains("rm --recursive"))
+        {
+            return true;
+        }
+    }
+    false
+}
+
 fn tool_group(tool: &str) -> Option<&'static str> {
     match tool {
-        "bash" | "shell" | "run_command" => Some("shell"),
+        "bash" | "shell" | "run_command" | "execute_command" | "run_shell_command" => Some("shell"),
         "edit" | "write" | "write_file" | "edit_file" | "multiedit" | "patch" | "apply_patch" => Some("file-edits"),
         _ => None,
     }
@@ -305,27 +449,28 @@ impl ControlRegistry {
         self.map.get(id).is_some_and(|c| c.auto_delivery_paused)
     }
 
-    /// Catch common accidental recursive deletions at the tool boundary.
-    /// This is an accident guard, not an OS sandbox for arbitrary programs.
+    /// Catch accidental or circumvented bulk/recursive deletions at the tool boundary
+    /// (`rm -rf`, `find -delete`, `find -exec rm`, `xargs rm`, `git clean -fdx`,
+    /// `rsync --delete`, `shutil.rmtree`, `fs.rmSync`, wrappers/quoting), while
+    /// allowing read-only searches (`grep`, `rg`) and targeted single-file `rm`.
     pub fn invocation_decision(&self, id: &str, tool: &str, input: Option<&serde_json::Value>) -> ToolDecision {
         let decision = self.tool_decision(id, tool);
         if decision.deny || tool_group(&tool.to_ascii_lowercase()) != Some("shell") {
             return decision;
         }
-        let command = input.and_then(|args| args.get("command").or_else(|| args.get("CommandLine")))
-            .and_then(serde_json::Value::as_str).unwrap_or("");
-        for segment in command.split([';', '|', '&', '\n']) {
-            let mut words = segment.split_whitespace();
-            let Some(program) = words.next() else { continue; };
-            if std::path::Path::new(program).file_name().is_some_and(|name| name == "rm")
-                && words.take_while(|word| *word != "--").any(|word| word == "--recursive" ||
-                    (word.starts_with('-') && !word.starts_with("--") && word.contains(['r','R'])))
-            {
-                return ToolDecision {
-                    deny: true,
-                    reason: Some("Recursive deletion is blocked. For project cleanup, use Project Management as described in COMMANDS.md. For individual files, inspect and remove only the intended file.".into()),
-                };
-            }
+        let command = input
+            .and_then(|args| {
+                args.get("command")
+                    .or_else(|| args.get("CommandLine"))
+                    .or_else(|| args.get("cmd"))
+            })
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        if command_triggers_bulk_delete(command) {
+            return ToolDecision {
+                deny: true,
+                reason: Some("Bulk or recursive deletion is blocked. For project cleanup, use Project Management as described in COMMANDS.md. For individual files, inspect and remove only the intended file.".into()),
+            };
         }
         decision
     }
@@ -424,15 +569,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn both_office_shell_tools_guard_recursive_removal_and_allow_targeted_work() {
+    fn both_office_shell_tools_guard_recursive_and_bulk_removal_while_allowing_searches() {
         let registry = ControlRegistry::new();
-        for (tool, key) in [("shell","command"),("run_command","CommandLine")] {
+        for (tool, key) in [
+            ("shell", "command"),
+            ("run_command", "CommandLine"),
+            ("bash", "cmd"),
+            ("execute_command", "command"),
+        ] {
             let decide = |command| registry.invocation_decision("writer", tool,
                 Some(&serde_json::json!({(key):command}))).deny;
-            assert!(decide("cd build && /bin/rm -rf output"));
-            assert!(decide("rm --recursive output"));
-            assert!(!decide("rm -- obsolete.txt"));
-            assert!(!decide("cargo build"));
+            assert!(decide("cd build && /bin/rm -rf output"), "{tool}");
+            assert!(decide("rm --recursive output"), "{tool}");
+            assert!(decide("env FOO=1 rm -rf output"), "{tool}");
+            assert!(decide(r#"command "rm" -rf output"#), "{tool}");
+            assert!(decide("find .pw/browsers -type f -exec rm -f {} +"), "{tool}");
+            assert!(decide("find .pw/browsers -delete"), "{tool}");
+            assert!(decide("find . -name '*.tmp' | xargs rm -f"), "{tool}");
+            assert!(decide("git clean -fdx"), "{tool}");
+            assert!(decide("rsync -a --delete empty/ target/"), "{tool}");
+            assert!(decide("python3 -c 'import shutil; shutil.rmtree(\"dir\")'"), "{tool}");
+            assert!(decide("node -e 'require(\"fs\").rmSync(\"dir\", {recursive:true})'"), "{tool}");
+            // Safe operations & read-only searches mentioning rm -rf stay allowed:
+            assert!(!decide("rm -- obsolete.txt"), "{tool}");
+            assert!(!decide("cargo build"), "{tool}");
+            assert!(!decide("grep -rn \"rm -rf\" crates/"), "{tool}");
+            assert!(!decide("rg 'find .* -delete' docs/"), "{tool}");
         }
     }
 

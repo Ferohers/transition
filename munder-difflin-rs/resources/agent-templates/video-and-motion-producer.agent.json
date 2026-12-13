@@ -27,9 +27,7 @@
     ]
   },
   "mcpServers": {
-    "catalog": [
-      "playwright"
-    ],
+    "catalog": [],
     "custom": []
   },
   "skills": {
@@ -77,7 +75,6 @@
     "opencode": {
       "mcpServers": {
         "catalog": [
-          "playwright",
           "canva",
           "fetch"
         ],
@@ -88,8 +85,7 @@
           "video",
           "image",
           "ad-creative",
-          "hallmark",
-          "playwright"
+          "hallmark"
         ],
         "custom": []
       },
@@ -131,7 +127,6 @@
     "antigravity": {
       "mcpServers": {
         "catalog": [
-          "playwright",
           "canva",
           "fetch"
         ],
@@ -142,8 +137,7 @@
           "video",
           "image",
           "ad-creative",
-          "hallmark",
-          "playwright"
+          "hallmark"
         ],
         "custom": []
       },

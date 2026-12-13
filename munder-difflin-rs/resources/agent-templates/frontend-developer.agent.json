@@ -29,9 +29,7 @@
   },
   "mcpServers": {
     "catalog": [
-      "context7",
-      "chrome-devtools",
-      "playwright"
+      "context7"
     ],
     "custom": []
   },
@@ -80,8 +78,6 @@
       "mcpServers": {
         "catalog": [
           "context7",
-          "chrome-devtools",
-          "playwright",
           "figma",
           "cloudflare"
         ],
@@ -92,7 +88,6 @@
           "hallmark",
           "uncodixfy",
           "make-interfaces-feel-better",
-          "playwright",
           "code-theme",
           "md-audit"
         ],
@@ -125,8 +120,6 @@
       "mcpServers": {
         "catalog": [
           "context7",
-          "chrome-devtools",
-          "playwright",
           "figma",
           "cloudflare"
         ],
@@ -137,7 +130,6 @@
           "hallmark",
           "uncodixfy",
           "make-interfaces-feel-better",
-          "playwright",
           "code-theme",
           "md-audit"
         ],

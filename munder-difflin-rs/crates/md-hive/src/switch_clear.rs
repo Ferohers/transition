@@ -1,5 +1,4 @@
-//! Switch-of-work auto-clear & Codex rollout size auto-clear
-//! (`src/shared/switchClear.ts`, `src/shared/codexSizeClear.ts`).
+//! Switch-of-work auto-clear (`src/shared/switchClear.ts`).
 
 use std::collections::{HashMap, HashSet};
 
@@ -17,15 +16,11 @@ pub const DEFAULT_COOLDOWN_MS: u64 = 10 * 60_000;
 pub const HANDOFF_TIMEOUT_MS: u64 = 3 * 60_000;
 pub const BACKGROUND_SUBAGENT_TTL_MS: u64 = 30 * 60_000;
 
-pub const CODEX_ROLLOUT_CLEAR_BYTES: u64 = 100 * 1024 * 1024;
-pub const CODEX_SIZE_CHECK_MS: u64 = 60_000;
-
 const HANDOFF_OPEN: &str = "This session is being cleared before starting other work.";
-const SIZE_HANDOFF_OPEN: &str = "This Codex session log has grown past 100 MB, so it will be restarted now.";
 const ASKED_HANDOFF_OPEN: &str = "The orchestrator asked to clear this session before continuing.";
 
 const HANDOFF_TAIL: &str = "Write the key state you would want a fresh session to keep (decisions taken, files edited or read, commands that passed, open questions) in one short markdown note, under 2 KB, to {{HANDOFF}}. Then say \"ready\". Do not start the new work yet.";
-const SIZE_HANDOFF_TAIL: &str = "Write the key state you would want a fresh session to keep (work in progress, decisions taken, files edited or read, commands that passed, open questions) in one short markdown note, under 2 KB, to {{HANDOFF}}. Then say \"ready\". Keep your current work untouched so you can resume it right after.";
+const ASKED_HANDOFF_TAIL: &str = "Write the key state you would want a fresh session to keep (work in progress, decisions taken, files edited or read, commands that passed, open questions) in one short markdown note, under 2 KB, to {{HANDOFF}}. Then say \"ready\". Keep your current work untouched so you can resume it right after.";
 
 const SWITCH_CLEARED_LINE: &str = "New session after clearing the previous one; your handoff note is at {{HANDOFF}} — read it if you need context.";
 const PREVIOUS_HANDOFF_LINE: &str = "You wrote an earlier handoff note at {{HANDOFF}}; it may still hold background from before the clear before that.";
@@ -237,10 +232,7 @@ pub fn typed_kind(text: &str, clear_cmd: Option<&str>) -> TypedKind {
     {
         return TypedKind::Clear;
     }
-    if t.starts_with(HANDOFF_OPEN)
-        || t.starts_with(SIZE_HANDOFF_OPEN)
-        || t.starts_with(ASKED_HANDOFF_OPEN)
-    {
+    if t.starts_with(HANDOFF_OPEN) || t.starts_with(ASKED_HANDOFF_OPEN) {
         return TypedKind::Handoff;
     }
     if t.starts_with("You have ") || t.contains("hive inbox message") {
@@ -264,19 +256,11 @@ pub fn handoff_request_text(work: Option<&str>, handoff_path: &str) -> String {
     )
 }
 
-pub fn size_handoff_request_text(work: Option<&str>, handoff_path: &str) -> String {
-    format!(
-        "{SIZE_HANDOFF_OPEN}{} {}",
-        work_line(work),
-        SIZE_HANDOFF_TAIL.replace("{{HANDOFF}}", handoff_path)
-    )
-}
-
 pub fn asked_handoff_request_text(work: Option<&str>, handoff_path: &str) -> String {
     format!(
         "{ASKED_HANDOFF_OPEN}{} {}",
         work_line(work),
-        SIZE_HANDOFF_TAIL.replace("{{HANDOFF}}", handoff_path)
+        ASKED_HANDOFF_TAIL.replace("{{HANDOFF}}", handoff_path)
     )
 }
 
@@ -691,126 +675,6 @@ impl SwitchClear {
     }
 }
 
-#[derive(Debug, Clone)]
-struct CodexSizeAgent {
-    checked_at: u64,
-    path: String,
-    bytes: u64,
-    due: bool,
-    handoff_out: bool,
-}
-
-#[derive(Default)]
-pub struct CodexSizeClear {
-    by_agent: HashMap<String, CodexSizeAgent>,
-    done_paths: HashSet<String>,
-}
-
-impl CodexSizeClear {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn check<F>(
-        &mut self,
-        agent_id: &str,
-        transcript_path: Option<&str>,
-        is_codex: bool,
-        stat_bytes: F,
-        now_ms: u64,
-    ) -> bool
-    where
-        F: FnOnce(&str) -> Option<u64>,
-    {
-        if !is_codex {
-            return false;
-        }
-        let Some(path) = transcript_path.filter(|p| !p.is_empty()) else {
-            return false;
-        };
-        if self.done_paths.contains(path) {
-            return false;
-        }
-        if let Some(prev) = self.by_agent.get(agent_id)
-            && prev.path == path
-            && now_ms.saturating_sub(prev.checked_at) < CODEX_SIZE_CHECK_MS
-        {
-            return prev.due;
-        }
-        let Some(bytes) = stat_bytes(path) else {
-            return false;
-        };
-        let due = bytes >= CODEX_ROLLOUT_CLEAR_BYTES;
-        self.by_agent.insert(
-            agent_id.to_string(),
-            CodexSizeAgent {
-                checked_at: now_ms,
-                path: path.to_string(),
-                bytes,
-                due,
-                handoff_out: self
-                    .by_agent
-                    .get(agent_id)
-                    .filter(|a| a.path == path)
-                    .is_some_and(|a| a.handoff_out),
-            },
-        );
-        due
-    }
-
-    pub fn handoff_due(
-        &self,
-        agent_id: &str,
-        phase: SwitchPhase,
-        open_background: bool,
-        can_clear: bool,
-    ) -> bool {
-        if !can_clear || open_background || phase != SwitchPhase::Idle {
-            return false;
-        }
-        self.by_agent
-            .get(agent_id)
-            .is_some_and(|a| a.due && !a.handoff_out && !self.done_paths.contains(&a.path))
-    }
-
-    pub fn note_typed(
-        &mut self,
-        agent_id: Option<&str>,
-        kind: TypedKind,
-        outcome: &str,
-        press_only: bool,
-    ) -> Option<u64> {
-        if press_only || !matches!(outcome, "submitted" | "unconfirmed") {
-            return None;
-        }
-        let agent_id = agent_id?;
-        let entry = self.by_agent.get_mut(agent_id)?;
-        match kind {
-            TypedKind::Handoff => {
-                if entry.due {
-                    entry.handoff_out = true;
-                }
-                None
-            }
-            TypedKind::Clear => {
-                if entry.due {
-                    entry.due = false;
-                    entry.handoff_out = false;
-                    self.done_paths.insert(entry.path.clone());
-                    Some(entry.bytes)
-                } else {
-                    None
-                }
-            }
-            _ => None,
-        }
-    }
-
-    pub fn forget(&mut self, agent_id: &str) {
-        self.by_agent.remove(agent_id);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -882,53 +746,15 @@ mod tests {
     }
 
     #[test]
-    fn codex_size_clear_triggers_once_per_oversized_rollout() {
-        let mut cs = CodexSizeClear::new();
-        assert!(!cs.check(
-            "codex-1",
-            Some("/tmp/rollout-1.jsonl"),
-            true,
-            |_| Some(CODEX_ROLLOUT_CLEAR_BYTES - 1),
-            10_000,
-        ));
-        assert!(cs.check(
-            "codex-1",
-            Some("/tmp/rollout-1.jsonl"),
-            true,
-            |_| Some(CODEX_ROLLOUT_CLEAR_BYTES + 10),
-            80_000,
-        ));
-        assert!(cs.handoff_due("codex-1", SwitchPhase::Idle, false, true));
-        cs.note_typed(Some("codex-1"), TypedKind::Handoff, "submitted", false);
-        assert!(!cs.handoff_due("codex-1", SwitchPhase::Idle, false, true));
-        let rotated = cs.note_typed(Some("codex-1"), TypedKind::Clear, "submitted", false);
-        assert_eq!(rotated, Some(CODEX_ROLLOUT_CLEAR_BYTES + 10));
-        assert!(!cs.check(
-            "codex-1",
-            Some("/tmp/rollout-1.jsonl"),
-            true,
-            |_| Some(CODEX_ROLLOUT_CLEAR_BYTES + 100),
-            200_000,
-        ));
-    }
-
-    #[test]
     fn context_commands_and_asked_compact_work() {
         assert_eq!(
             compaction_command_for_provider("opencode", "preserve paths").as_deref(),
             Some("/compact")
         );
-        assert_eq!(
-            compaction_command_for_provider("claude", "preserve paths").as_deref(),
-            Some("/compact preserve paths")
-        );
-        assert_eq!(
-            compaction_command_for_provider("gemini", "preserve paths").as_deref(),
-            Some("/compress")
-        );
         assert_eq!(compaction_command_for_provider("antigravity", "x"), None);
+        assert_eq!(compaction_command_for_provider("claude", "x"), None);
+        assert_eq!(compaction_command_for_provider("codex", "x"), None);
         assert!(is_compaction_command("/compact keep details"));
-        assert!(is_compaction_command("/compress"));
         assert!(!is_compaction_command("please /compact later"));
 
         let mut ac = AskedCompact::new();

@@ -60,10 +60,6 @@
       "why": "Package risk scores."
     },
     {
-      "id": "claude-security",
-      "why": "Anthropic security agents that scan and challenge each finding."
-    },
-    {
       "id": "gitleaks",
       "why": "Finds secrets in the repository and its history."
     },

@@ -3,9 +3,6 @@
 pub const PROMPT_TAIL_CHARS: usize = 48;
 pub const ASK_ROWS: usize = 12;
 
-const CLAUDE_SUBMIT_KEY: &str = "\x1b[13u";
-const CLAUDE_PASTE_MAX_CHARS: usize = 700;
-const CLAUDE_PASTE_MAX_LINES: usize = 3;
 const PASTE_START: &str = "\x1b[200~";
 const PASTE_END: &str = "\x1b[201~";
 
@@ -60,32 +57,12 @@ pub struct SubmitEncoding {
     pub slash: bool,
 }
 
-fn strip_paste_markers(text: &str) -> String {
-    text.replace(PASTE_START, "").replace(PASTE_END, "")
-}
-
-fn split_pastes(text: &str, max_chars: usize, max_lines: usize) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut cur_chars = 0usize;
-    let mut newlines = 0usize;
-    for ch in text.chars() {
-        let nl = usize::from(ch == '\n');
-        if !cur.is_empty()
-            && (cur_chars + 1 > max_chars || newlines + nl > max_lines.saturating_sub(1))
-        {
-            out.push(std::mem::take(&mut cur));
-            cur_chars = 0;
-            newlines = 0;
-        }
-        cur.push(ch);
-        cur_chars += 1;
-        newlines += nl;
-    }
-    if !cur.is_empty() {
-        out.push(cur);
-    }
-    out
+fn sanitize_pty_input(text: &str) -> String {
+    let no_ansi = strip_ansi(&text.replace(PASTE_START, "").replace(PASTE_END, ""));
+    no_ansi
+        .chars()
+        .filter(|&ch| matches!(ch, '\n' | '\r' | '\t') || (!ch.is_control() && ch != '\x1b'))
+        .collect()
 }
 
 pub fn is_slash_command(text: &str) -> bool {
@@ -110,56 +87,21 @@ pub fn is_slash_command(text: &str) -> bool {
 }
 
 pub fn submit_encoding_for(provider: &str, text: &str) -> SubmitEncoding {
-    let slash = is_slash_command(text);
-    let clean = strip_paste_markers(text);
-    if provider == "claude" {
-        if slash {
-            if clean.chars().count() <= CLAUDE_PASTE_MAX_CHARS {
-                return SubmitEncoding {
-                    payload: format!("{PASTE_START}{clean}{PASTE_END}"),
-                    key: CLAUDE_SUBMIT_KEY,
-                    bracketed: true,
-                    pastes: 1,
-                    slash: true,
-                };
-            }
-            return SubmitEncoding {
-                payload: clean,
-                key: CLAUDE_SUBMIT_KEY,
-                bracketed: false,
-                pastes: 0,
-                slash: true,
-            };
-        }
-        let normalized = clean.replace("\r\n", "\n").replace('\r', "\n");
-        let pieces = split_pastes(&normalized, CLAUDE_PASTE_MAX_CHARS, CLAUDE_PASTE_MAX_LINES);
-        let pastes = pieces.len();
-        let payload: String = pieces
-            .into_iter()
-            .map(|p| format!("{PASTE_START}{p}{PASTE_END}"))
-            .collect();
+    let clean = sanitize_pty_input(text);
+    let slash = is_slash_command(&clean);
+    if provider == "antigravity" && clean.trim() == "/clear" {
         return SubmitEncoding {
-            payload,
-            key: CLAUDE_SUBMIT_KEY,
-            bracketed: pastes > 0,
-            pastes,
-            slash: false,
-        };
-    }
-    if provider == "antigravity" && text.trim() == "/clear" {
-        return SubmitEncoding {
-            payload: format!("{} ", text.trim_end()),
+            payload: format!("{} ", clean.trim_end()),
             key: "\r",
             bracketed: false,
             pastes: 0,
             slash: true,
         };
     }
-    let codex_line = provider == "codex" && !text.is_empty();
     let opencode_slash = provider == "opencode" && slash;
-    if !codex_line && !opencode_slash && !text.contains('\n') && !text.contains('\r') {
+    if !opencode_slash && !clean.contains('\n') && !clean.contains('\r') {
         return SubmitEncoding {
-            payload: text.to_string(),
+            payload: clean,
             key: "\r",
             bracketed: false,
             pastes: 0,
@@ -374,20 +316,6 @@ pub fn opencode_screen_ready_in_tail(raw: &str) -> bool {
     norm.contains("ask anything") || norm.contains("ctrl+p cmd")
 }
 
-pub fn codex_screen_still_loading(lines: &[String]) -> bool {
-    let has_prompt = lines.iter().any(|l| {
-        let t = l.trim();
-        t.starts_with('›') || t.starts_with('❯')
-    });
-    if has_prompt {
-        return false;
-    }
-    lines.iter().any(|l| {
-        let lower = l.to_ascii_lowercase();
-        lower.contains("openai codex") && lower.contains("loading")
-    })
-}
-
 pub use md_core::terminal::strip_ansi;
 
 // Fold typographic quotes/apostrophes to ASCII, lowercase, and collapse
@@ -418,22 +346,6 @@ pub fn credit_exhausted_in_tail(raw: &str) -> Option<String> {
     md_providers::credit_exhausted_in_normalized_text(&norm)
 }
 
-pub fn codex_hook_review_on_screen(text: &str) -> bool {
-    let lower = text.to_ascii_lowercase();
-    (lower.contains("hooks need review")
-        && (lower.contains("trust all and continue")
-            || lower.contains("continue without trusting")))
-        || ((lower.contains("hook needs review before it can run")
-            || lower.contains("hooks need review before they can run"))
-            && (lower.contains("new hook") || lower.contains("review required")))
-}
-
-pub fn codex_hook_review_in_tail(raw: &str) -> bool {
-    let start = raw.ceil_char_boundary(raw.len().saturating_sub(4096));
-    let newest = raw[start..].rsplit("\x1b[2J").next().unwrap_or_default();
-    codex_hook_review_on_screen(&strip_ansi(newest))
-}
-
 pub(crate) fn workspace_trust_on_screen(lines: &[String]) -> bool {
     // The trust text can stay in the viewport above Agy's live composer.
     let active = lines
@@ -454,7 +366,7 @@ pub(crate) fn antigravity_composer_ready(lines: &[String]) -> bool {
 }
 
 pub fn prompt_on_screen(lines: &[String]) -> bool {
-    if workspace_trust_on_screen(lines) || codex_hook_review_on_screen(&lines.join("\n")) {
+    if workspace_trust_on_screen(lines) {
         return true;
     }
     let last_rule = lines.iter().rposition(|l| is_box_rule(l));
@@ -537,29 +449,6 @@ mod tests {
     }
 
     #[test]
-    fn codex_hook_review_dialogs_are_approval_prompts() {
-        let startup = "Hooks need review
-7 hooks are new or changed.
-2. Trust all and continue
-3. Continue without trusting";
-        let details = "PreToolUse hooks
-1 hook needs review before it can run.
-Trust  New hook - review required";
-        for screen in [startup, details] {
-            assert!(prompt_on_screen(
-                &screen.lines().map(str::to_string).collect::<Vec<_>>()
-            ));
-            assert!(codex_hook_review_in_tail(&format!("\x1b[2J{screen}")));
-            assert!(!codex_hook_review_in_tail(&format!(
-                "{screen}\x1b[2J› Ready"
-            )));
-        }
-        assert!(!codex_hook_review_on_screen(
-            "Hooks need review in the project documentation."
-        ));
-    }
-
-    #[test]
     fn screen_parsers_detect_box_text_and_approval_prompts() {
         let lines = vec![
             "╭──────────────────────────────────╮".to_string(),
@@ -583,16 +472,6 @@ Trust  New hook - review required";
         assert!(command_proof_events("/compact").contains(&"SessionStart"));
         assert!(command_proof_events("/compact").contains(&"PreCompact"));
 
-        let claude = submit_encoding_for("claude", "a\nb\nc\nd");
-        assert_eq!(claude.key, "\x1b[13u");
-        assert!(claude.bracketed);
-        assert_eq!(claude.pastes, 2);
-
-        let codex = submit_encoding_for("codex", "hello");
-        assert_eq!(codex.key, "\r");
-        assert!(codex.bracketed);
-        assert_eq!(codex.pastes, 1);
-
         let agy = submit_encoding_for("antigravity", "/clear");
         assert_eq!(agy.payload, "/clear ");
         assert!(agy.slash);
@@ -604,6 +483,12 @@ Trust  New hook - review required";
         assert!(oc_slash.bracketed);
         assert!(oc_slash.slash);
         assert_eq!(oc_slash.key, "\r");
+
+        // Escape sequences and C0 control bytes are stripped from both single-line and multiline inputs.
+        let injected_single = submit_encoding_for("opencode", "\x1b]11;rgb:1a1a/1919/1616\x1b\\hello\x03world");
+        assert_eq!(injected_single.payload, "helloworld");
+        let injected_multi = submit_encoding_for("antigravity", "line1\x1b[201~\x04\nline2");
+        assert_eq!(injected_multi.payload, "\x1b[200~line1\nline2\x1b[201~");
     }
 
     #[test]

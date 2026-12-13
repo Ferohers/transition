@@ -51,29 +51,6 @@ fn push_mcp_server_entry(
     }));
 }
 
-fn collect_codex_mcp_servers(
-    path: &FsPath,
-    seen_keys: &mut std::collections::HashSet<String>,
-    servers: &mut Vec<Value>,
-) {
-    let Ok(raw) = std::fs::read_to_string(path) else {
-        return;
-    };
-    let Ok(doc) = raw.parse::<toml_edit::DocumentMut>() else {
-        return;
-    };
-    let Some(tbl) = doc.get("mcp_servers").and_then(|v| v.as_table_like()) else {
-        return;
-    };
-    for (name, item) in tbl.iter() {
-        let Some(sub) = item.as_table_like() else {
-            continue;
-        };
-        let transport = if sub.contains_key("url") { "http" } else { "stdio" };
-        push_mcp_server_entry("codex", name, transport, path, seen_keys, servers);
-    }
-}
-
 fn json_mcp_transport(cfg: &Value) -> &'static str {
     if cfg.get("url").is_some()
         || cfg.get("httpUrl").is_some()
@@ -169,22 +146,15 @@ async fn capabilities_installed(State(state): State<AppState>) -> Json<Value> {
     crate::error::run_blocking_json(move || capabilities_installed_inner(&state)).await
 }
 
-fn capabilities_installed_inner(state: &AppState) -> Json<Value> {
+fn capabilities_installed_inner(_state: &AppState) -> Json<Value> {
     let home = std::env::var("HOME").ok().map(PathBuf::from);
-    let mut plugins = Vec::new();
+    let plugins: Vec<Value> = Vec::new();
     let mut servers = Vec::new();
-    let include_claude = state.provider_registry.version("claude").is_some();
     let mut seen_server_keys = std::collections::HashSet::new();
-    let codex_home_override = std::env::var_os("CODEX_HOME")
-        .filter(|d| !d.is_empty())
-        .map(PathBuf::from);
     let xdg_config_home = std::env::var_os("XDG_CONFIG_HOME")
         .filter(|d| !d.is_empty())
         .map(PathBuf::from);
 
-    if let Some(ref ch) = codex_home_override {
-        collect_codex_mcp_servers(&ch.join("config.toml"), &mut seen_server_keys, &mut servers);
-    }
     if let Some(ref xdg) = xdg_config_home {
         collect_json_mcp_servers(
             "opencode",
@@ -196,86 +166,8 @@ fn capabilities_installed_inner(state: &AppState) -> Json<Value> {
     }
 
     if let Some(ref home_dir) = home {
-        let claude_dir = home_dir.join(".claude");
-        if include_claude {
-            let enabled_map: std::collections::HashMap<String, bool> =
-                std::fs::read_to_string(claude_dir.join("settings.json"))
-                    .ok()
-                    .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-                    .and_then(|v| v.get("enabledPlugins").and_then(|e| e.as_object()).cloned())
-                    .map(|obj| {
-                        obj.into_iter()
-                            .filter_map(|(k, v)| v.as_bool().map(|b| (k, b)))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-
-            if let Ok(raw) =
-                std::fs::read_to_string(claude_dir.join("plugins").join("installed_plugins.json"))
-                && let Ok(val) = serde_json::from_str::<Value>(&raw)
-                && let Some(plug_obj) = val.get("plugins").and_then(|p| p.as_object())
-            {
-                for (plugin_id, installs) in plug_obj {
-                    let Some(arr) = installs.as_array() else {
-                        continue;
-                    };
-                    for inst in arr {
-                        let scope = inst
-                            .get("scope")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("user");
-                        let where_path = inst
-                            .get("installPath")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("");
-                        let (name, marketplace) = match plugin_id.split_once('@') {
-                            Some((n, m)) => (n, Some(m)),
-                            None => (plugin_id.as_str(), None),
-                        };
-                        let enabled = enabled_map.get(plugin_id).copied();
-                        let installed_at = inst
-                            .get("installedAt")
-                            .and_then(|v| v.as_str())
-                            .and_then(|s| s.get(..10));
-                        let mut entry = json!({
-                            "key": format!("claude:{plugin_id}:{scope}"),
-                            "id": plugin_id,
-                            "name": name,
-                            "engine": "claude",
-                            "scope": scope,
-                            "where": where_path,
-                            "skills": [],
-                            "servers": [],
-                        });
-                        if let Some(m) = marketplace {
-                            entry["marketplace"] = json!(m);
-                        }
-                        if let Some(b) = enabled {
-                            entry["enabled"] = json!(b);
-                        }
-                        if let Some(v) = inst.get("version").and_then(|v| v.as_str()) {
-                            entry["version"] = json!(v);
-                        }
-                        if let Some(d) = installed_at {
-                            entry["installedAt"] = json!(d);
-                        }
-                        plugins.push(entry);
-                    }
-                }
-            }
-        }
-
-        // Scan MCP servers from ~/.claude/settings.json, ~/.gemini/settings.json,
-        // ~/.gemini/config/mcp_config.json (plus legacy ~/.gemini/antigravity/mcp_config.json),
-        // $CODEX_HOME/config.toml (or ~/.codex/config.toml), and opencode.json
-        collect_codex_mcp_servers(
-            &home_dir.join(".codex").join("config.toml"),
-            &mut seen_server_keys,
-            &mut servers,
-        );
+        // Scan MCP servers from Antigravity and OpenCode configs only.
         for (engine, settings_path, key) in [
-            ("claude", claude_dir.join("settings.json"), "mcpServers"),
-            ("gemini", home_dir.join(".gemini").join("settings.json"), "mcpServers"),
             (
                 "antigravity",
                 home_dir.join(".gemini").join("config").join("mcp_config.json"),
@@ -309,13 +201,8 @@ fn capabilities_installed_inner(state: &AppState) -> Json<Value> {
 
     let mut tools = Vec::new();
     for (name, bin) in [
-        ("claude", "claude"),
-        ("codex", "codex"),
-        ("gemini", "gemini"),
         ("opencode", "opencode"),
         ("antigravity", "agy"),
-        ("qwen", "qwen"),
-        ("cursor", "agent"),
         ("git", "git"),
         ("gh", "gh"),
         ("node", "node"),
@@ -989,37 +876,6 @@ mod model_catalog_tests {
             installed
         );
         std::fs::remove_dir_all(tmp).unwrap();
-    }
-
-    #[test]
-    fn collect_codex_mcp_servers_reads_toml_http_and_stdio() {
-        let tmp = std::env::temp_dir().join(format!("md-codex-toml-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&tmp).unwrap();
-        let cfg_path = tmp.join("config.toml");
-        std::fs::write(
-            &cfg_path,
-            r#"
-[mcp_servers.canva]
-url = "https://mcp.canva.com/mcp"
-
-[mcp_servers.rust-anything]
-command = "/home/office/.cargo/bin/rust-anything"
-args = ["mcp"]
-"#,
-        )
-        .unwrap();
-
-        let mut seen = std::collections::HashSet::new();
-        let mut servers = Vec::new();
-        collect_codex_mcp_servers(&cfg_path, &mut seen, &mut servers);
-        assert_eq!(servers.len(), 2);
-        let canva = servers.iter().find(|s| s["name"] == "canva").unwrap();
-        assert_eq!(canva["engine"], "codex");
-        assert_eq!(canva["transport"], "http");
-        let rust = servers.iter().find(|s| s["name"] == "rust-anything").unwrap();
-        assert_eq!(rust["transport"], "stdio");
-
-        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

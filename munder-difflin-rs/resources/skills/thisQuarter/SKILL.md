@@ -14,7 +14,7 @@ allowed-tools:
 Get the concrete date range for **this quarter so far (quarter start → today)** by running the bundled resolver:
 
 ```bash
-node "$AGENT_DIR/.claude/skills/temporal/when.mjs" thisQuarter
+node "$AGENT_DIR/.opencode/skills/temporal/when.mjs" thisQuarter
 ```
 
 It prints a human-readable line plus a JSON record:

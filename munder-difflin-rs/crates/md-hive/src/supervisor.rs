@@ -267,6 +267,7 @@ impl AgentSupervisor {
                         AgentFsmState::QuotaPaused
                             | AgentFsmState::BreakerHalted
                             | AgentFsmState::Crashed
+                            | AgentFsmState::WaitingHuman
                     ) {
                         st.fsm = if stop_blocked {
                             AgentFsmState::Working
@@ -277,6 +278,29 @@ impl AgentSupervisor {
                     if !stop_blocked {
                         trace_stage = Some(("Turn Complete", FlowHopStatus::Ok, None));
                     }
+                }
+                "StopFailure" => {
+                    st.active_tool = None;
+                    let detail = tool
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or("Provider turn failed")
+                        .to_string();
+                    if !matches!(
+                        st.fsm,
+                        AgentFsmState::QuotaPaused
+                            | AgentFsmState::BreakerHalted
+                            | AgentFsmState::Crashed
+                            | AgentFsmState::WaitingHuman
+                    ) {
+                        st.fsm = AgentFsmState::Ready;
+                    }
+                    trace_stage = Some(("Turn Failed", FlowHopStatus::Failed, Some(detail.clone())));
+                    self.push_policy(
+                        agent_id,
+                        "provider_turn_failed",
+                        format!("Provider turn failed: {}", detail.chars().take(160).collect::<String>()),
+                        now_ms,
+                    );
                 }
                 _ => {}
             }

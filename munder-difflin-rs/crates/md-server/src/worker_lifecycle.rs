@@ -574,7 +574,6 @@ fn finish_worker_record_with_failure(
     state.hooks.forget_agent(&w.worker_id);
     state.wake_filing.lock().forget(&w.worker_id);
     state.switch_clear.lock().forget(&w.worker_id);
-    state.codex_size.lock().forget(&w.worker_id);
     state.asked_compact.lock().forget(&w.worker_id);
     state.ended_agents.lock().remove(&w.worker_id);
     state.pty.forget_pty(&w.pty_id);
@@ -1112,9 +1111,6 @@ mod tests {
             )),
             switch_clear: std::sync::Arc::new(parking_lot::Mutex::new(
                 md_hive::switch_clear::SwitchClear::new(),
-            )),
-            codex_size: std::sync::Arc::new(parking_lot::Mutex::new(
-                md_hive::switch_clear::CodexSizeClear::new(),
             )),
             asked_compact: std::sync::Arc::new(parking_lot::Mutex::new(
                 md_hive::switch_clear::AskedCompact::new(),

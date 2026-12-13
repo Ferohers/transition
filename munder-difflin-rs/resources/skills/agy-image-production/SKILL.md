@@ -9,15 +9,15 @@ From OpenCode, use its shell tool to run the bundled script in the current sessi
 
 Use the `scripts/generate-image.py` file relative to this skill's installed directory. In a managed OpenCode agent it is normally at `$AGENT_DIR/.opencode/skills/agy-image-production/scripts/generate-image.py`. Run one command per requested image. Pass the visual brief as one quoted argument. Keep layout instructions, approved visual details, and crop requirements in that brief.
 
-Specify the medium, palette, composition, and space needed for layout. When a design needs exact copy or brand typography, leave space in the generated artwork and add the approved text during layout. For a related set, reuse the same visual direction across briefs.
+Specify the medium, palette, composition, typography, exact copy (including exact non-ASCII characters such as Turkish İ/ı/Ş/ş/Ğ/ğ/Ö/ö/Ü/ü/Ç/ç), and crop space directly in ONE visual brief so AGY renders the finished design in a single call. Do NOT waste turns building a custom HTML/browser text compositor unless the user explicitly asks for programmatic layout. Only overlay an official vector/PNG logo file with Pillow afterward if the brief requires placing a supplied logo verbatim. For a related set, reuse the same visual direction across briefs.
 
 ```sh
 uv run --python 3.10 --script "$AGENT_DIR/.opencode/skills/agy-image-production/scripts/generate-image.py" \
   --prompt "$VISUAL_BRIEF" --aspect-ratio 3:4 --size 1080 1350 \
-  --output "$PROJECT_DIR/output.jpg"
+  --output "$PWD/output.jpg"
 ```
 
-Set `PROJECT_DIR` to the exact absolute Hive project path from the assignment. An isolated temp's current directory can be a separate worktree. Use the declared artifact path when supplied. Pass the requested export dimensions as `--size WIDTH HEIGHT` in pixels and use `.jpg`, `.png`, or `.webp` for the requested format. The supported generation ratios are `1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `9:16`, and `16:9`. Use the requested ratio when supported, otherwise choose the closest source ratio and leave crop room on the affected edges. For a 4:5 export such as 1080 × 1350, generate at `3:4` and leave room at the top and bottom for the centered crop. Omit `--size` only when the brief allows native dimensions. If the requested ratio and pixel dimensions conflict, confirm which to deliver before generating.
+Pass an absolute `--output` path inside your assigned workspace (`$PWD`, whether that is `hive/projects/<project>` or your isolated temp worktree). Use the declared artifact path when supplied. Pass the requested export dimensions as `--size WIDTH HEIGHT` in pixels and use `.jpg`, `.png`, or `.webp` for the requested format. The supported generation ratios are `1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `9:16`, and `16:9`. Use the requested ratio when supported, otherwise choose the closest source ratio and leave crop room on the affected edges. For a 4:5 export such as 1080 × 1350, generate at `3:4` and leave room at the top and bottom for the centered crop. Omit `--size` only when the brief allows native dimensions. If the requested ratio and pixel dimensions conflict, confirm which to deliver before generating.
 
 A JPEG source stays opaque when converted to PNG or WebP. If the brief requires transparency, use an appropriate background removal or design tool and verify the exported alpha channel.
 

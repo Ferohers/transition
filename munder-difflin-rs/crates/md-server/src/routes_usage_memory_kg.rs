@@ -719,6 +719,7 @@ fn collect_usage_samples(state: &AppState) -> (Vec<Value>, HashMap<String, Value
             "input": u.input_tokens,
             "output": u.output_tokens,
             "cacheWrite": u.cache_write_tokens,
+            "cacheCreation": u.cache_write_tokens,
             "cacheRead": u.cache_read_tokens,
             "usd": u.estimated_cost_usd,
             "model": u.model,

@@ -429,32 +429,9 @@ impl PtySubmitter {
         };
         let pty_started_at = init_info.started_at;
 
-        if req.source != "human" && codex_hook_review_in_tail(&self.pty.tail(&req.pty_id)) {
-            let still_waiting = match probe {
-                Some(probe) => probe
-                    .probe(&req.pty_id)
-                    .await
-                    .and_then(|reply| reply.lines)
-                    .is_none_or(|lines| codex_hook_review_on_screen(&lines.join("\n"))),
-                None => true,
-            };
-            if still_waiting {
-                return Ok(make_res(
-                    "held",
-                    "none",
-                    0,
-                    Some("hook-review"),
-                    true,
-                    false,
-                    false,
-                ));
-            }
-        }
-
         // Wait for PTY boot settle, active compaction, or open approval prompt.
         let effective_boot_wait_ms = if self.timings.boot_wait_ms >= 1_000 {
             match req.provider.as_str() {
-                "codex" => self.timings.boot_wait_ms.max(12_000),
                 "opencode" => self.timings.boot_wait_ms.max(15_000),
                 _ => self.timings.boot_wait_ms,
             }
@@ -463,7 +440,6 @@ impl PtySubmitter {
         };
         let effective_boot_min_ms = if self.timings.boot_min_ms >= 1_000 {
             match req.provider.as_str() {
-                "codex" => self.timings.boot_min_ms.max(4_500),
                 "opencode" => self.timings.boot_min_ms.max(2_500),
                 _ => self.timings.boot_min_ms,
             }
@@ -506,16 +482,6 @@ impl PtySubmitter {
                     ));
                 }
                 booted &= antigravity_composer_ready(&lines);
-            }
-            if booted
-                && req.provider == "codex"
-                && !req.press_only
-                && let Some(p) = probe
-                && let Some(reply) = p.probe(&req.pty_id).await
-                && let Some(ref lines) = reply.lines
-                && codex_screen_still_loading(lines)
-            {
-                booted = false;
             }
             if booted
                 && req.provider == "opencode"
@@ -678,8 +644,6 @@ impl PtySubmitter {
                     0,
                     Some(if workspace_trust_on_screen(lines) {
                         "workspace-trust"
-                    } else if codex_hook_review_on_screen(&lines.join("\n")) {
-                        "hook-review"
                     } else {
                         "prompt-on-screen"
                     }),

@@ -10,14 +10,7 @@ use std::fmt;
 #[serde(rename_all = "lowercase")]
 pub enum ProviderKind {
     OpenCode,
-    Codex,
     Antigravity,
-    Claude,
-    Gemini,
-    Qwen,
-    Grok,
-    Kimi,
-    Pi,
 }
 
 impl ProviderKind {
@@ -25,14 +18,7 @@ impl ProviderKind {
     pub fn parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "opencode" => Some(Self::OpenCode),
-            "codex" => Some(Self::Codex),
             "antigravity" | "agy" => Some(Self::Antigravity),
-            "claude" => Some(Self::Claude),
-            "gemini" => Some(Self::Gemini),
-            "qwen" => Some(Self::Qwen),
-            "grok" => Some(Self::Grok),
-            "kimi" => Some(Self::Kimi),
-            "pi" => Some(Self::Pi),
             _ => None,
         }
     }
@@ -40,14 +26,7 @@ impl ProviderKind {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::OpenCode => "opencode",
-            Self::Codex => "codex",
             Self::Antigravity => "antigravity",
-            Self::Claude => "claude",
-            Self::Gemini => "gemini",
-            Self::Qwen => "qwen",
-            Self::Grok => "grok",
-            Self::Kimi => "kimi",
-            Self::Pi => "pi",
         }
     }
 }
@@ -180,12 +159,11 @@ mod tests {
     #[test]
     fn provider_kind_parse_is_explicit_with_no_silent_fallback() {
         assert_eq!(ProviderKind::parse("opencode"), Some(ProviderKind::OpenCode));
-        assert_eq!(ProviderKind::parse("codex"), Some(ProviderKind::Codex));
         assert_eq!(ProviderKind::parse("agy"), Some(ProviderKind::Antigravity));
         assert_eq!(ProviderKind::parse("antigravity"), Some(ProviderKind::Antigravity));
-        assert_eq!(ProviderKind::parse("claude"), Some(ProviderKind::Claude));
-        assert_eq!(ProviderKind::parse(""), None);
-        assert_eq!(ProviderKind::parse("unknown-engine"), None);
+        for unsupported in ["codex", "claude", "gemini", "qwen", "grok", "kimi", "pi", "", "unknown-engine"] {
+            assert_eq!(ProviderKind::parse(unsupported), None, "{unsupported}");
+        }
     }
 
     #[test]

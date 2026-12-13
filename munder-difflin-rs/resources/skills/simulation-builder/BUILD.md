@@ -12,7 +12,7 @@ Two folders, never inside a project:
 SIM="$AGENT_DIR/simulations/deep-lab"        # the simulation: only files it uses
 WORK="$AGENT_DIR/simulations/deep-lab-work"  # generations, references, drafts, notes
 mkdir -p "$SIM/art/avatars" "$SIM/art/headshots" "$WORK/gen" "$WORK/cast"
-sheet() { "${HIVE_NODE:-node}" "$AGENT_DIR/.claude/skills/simulation-builder/tools/sheet.cjs" "$@"; }
+sheet() { "${HIVE_NODE:-node}" "$AGENT_DIR/.opencode/skills/simulation-builder/tools/sheet.cjs" "$@"; }
 ```
 
 Every shell starts fresh, so set these three again in each one. `sheet` cuts, cleans, packs, previews and checks; it never draws (its head lists its commands). No image model, and the person won't connect one? Read the last part of `ART.md` first: the art is borrowed from the presets, the rest of this run is the same.

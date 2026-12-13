@@ -15,7 +15,7 @@ use md_db::PersistStore;
 use md_hive::{
     manager::HiveManager,
     roster::{RosterSnapshot, RosterStore},
-    switch_clear::{AskedCompact, CodexSizeClear, SwitchClear},
+    switch_clear::{AskedCompact, SwitchClear},
     wake_filing::WakeFiling,
 };
 use serde::{Deserialize, Serialize};
@@ -729,7 +729,6 @@ fn backup_restore_inner(
     state.hooks.clear_all();
     *state.wake_filing.lock() = WakeFiling::new();
     *state.switch_clear.lock() = SwitchClear::new();
-    *state.codex_size.lock() = CodexSizeClear::new();
     *state.asked_compact.lock() = AskedCompact::new();
     state.hire_runner_ready.store(false, Ordering::Relaxed);
     {

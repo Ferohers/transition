@@ -28,8 +28,6 @@
   },
   "mcpServers": {
     "catalog": [
-      "playwright",
-      "chrome-devtools",
       "fetch"
     ],
     "custom": []
@@ -71,8 +69,6 @@
         "catalog": [
           "figma",
           "canva",
-          "playwright",
-          "chrome-devtools",
           "fetch"
         ],
         "custom": []
@@ -110,8 +106,6 @@
         "catalog": [
           "figma",
           "canva",
-          "playwright",
-          "chrome-devtools",
           "fetch"
         ],
         "custom": []

@@ -6,7 +6,7 @@ use md_hive::{
     hooks::HookEngine,
     manager::HiveManager,
     roster::RosterStore,
-    switch_clear::{AskedCompact, CodexSizeClear, SwitchClear},
+    switch_clear::{AskedCompact, SwitchClear},
     wake_filing::WakeFiling,
 };
 use md_integrations::{
@@ -115,7 +115,6 @@ pub struct AppState {
     pub breaker: Arc<Mutex<CircuitBreaker>>,
     pub wake_filing: Arc<Mutex<WakeFiling>>,
     pub switch_clear: Arc<Mutex<SwitchClear>>,
-    pub codex_size: Arc<Mutex<CodexSizeClear>>,
     pub asked_compact: Arc<Mutex<AskedCompact>>,
     pub supervisor: Arc<Mutex<md_hive::supervisor::AgentSupervisor>>,
     pub quota_paused_sessions: Arc<Mutex<HashSet<(String, String)>>>,
@@ -350,7 +349,6 @@ impl AppState {
             breaker,
             wake_filing: Arc::new(Mutex::new(WakeFiling::new())),
             switch_clear: Arc::new(Mutex::new(SwitchClear::new())),
-            codex_size: Arc::new(Mutex::new(CodexSizeClear::new())),
             asked_compact: Arc::new(Mutex::new(AskedCompact::new())),
             hooks,
             pty,

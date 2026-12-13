@@ -60,7 +60,6 @@ pub(crate) fn hive_test_state(tag: &str) -> (std::path::PathBuf, std::path::Path
         breaker,
         wake_filing: std::sync::Arc::new(parking_lot::Mutex::new(md_hive::wake_filing::WakeFiling::new())),
         switch_clear: std::sync::Arc::new(parking_lot::Mutex::new(md_hive::switch_clear::SwitchClear::new())),
-        codex_size: std::sync::Arc::new(parking_lot::Mutex::new(md_hive::switch_clear::CodexSizeClear::new())),
         asked_compact: std::sync::Arc::new(parking_lot::Mutex::new(md_hive::switch_clear::AskedCompact::new())),
         hooks,
         pty,
@@ -215,10 +214,10 @@ async fn check_radikal_workspace(nested: bool) {
     let worktree = home.join("worktrees").join(worker).canonicalize().unwrap();
     let workspace = if nested { worktree.join(subfolder) } else { worktree.clone() };
     assert_eq!(state.hooks.agent_project(worker).as_deref(), Some(workspace.as_path()));
-    let mut hive = state.hive.lock();
-    let inbox = hive.inbox(worker);
-    let cards = hive.tasks();
-    drop(hive);
+    let (inbox, cards) = {
+        let mut hive = state.hive.lock();
+        (hive.inbox(worker), hive.tasks())
+    };
     let body = inbox.iter().find(|m| m["subject"] == "Temp objective").unwrap()["body"].as_str().unwrap();
     assert!(body.starts_with(&format!("[WRITE LOCATION] Write all project deliverables under `{}`", workspace.display())));
     assert!(body.contains(&format!("Working dir: {}.", workspace.display())));

@@ -63,10 +63,6 @@
       "why": "Anthropic finance plugin: statements and variance analysis."
     },
     {
-      "id": "claude-for-financial-services",
-      "why": "Anthropic finance plugins for analysis and model building."
-    },
-    {
       "id": "carta-plugins",
       "why": "Cap table, grants and SAFEs."
     }

@@ -13,14 +13,14 @@ use std::{
 };
 
 const EFFORT_ENV: &str = "MD_AGY_EFFORT";
-const PROBE_TTL: Duration = Duration::from_secs(60);
+const PROBE_TTL: Duration = Duration::from_secs(600);
 
 #[derive(Hash, PartialEq, Eq)]
 struct ProbeScope {
     command: PathBuf,
     command_modified: Option<SystemTime>,
-    cwd: PathBuf,
     settings: Option<[u8; 32]>,
+    workspace_settings: Option<[u8; 32]>,
 }
 
 type ProbeCache = HashMap<ProbeScope, (Instant, AntigravityEffortSupport)>;
@@ -128,11 +128,14 @@ fn cached_effort_support(
     let settings = dirs::home_dir().and_then(|home| std::fs::read(
         home.join(".gemini/antigravity-cli/settings.json"),
     ).ok()).map(|bytes| Sha256::digest(bytes).into());
+    let workspace_settings = std::fs::read(cwd.join(".agents/settings.json"))
+        .ok()
+        .map(|bytes| Sha256::digest(bytes).into());
     let scope = ProbeScope {
         command_modified: resolved.metadata().and_then(|file| file.modified()).ok(),
         command: resolved,
-        cwd: cwd.canonicalize().unwrap_or_else(|_| cwd.to_owned()),
         settings,
+        workspace_settings,
     };
     {
         let mut cache = EFFORT_CACHE.lock();

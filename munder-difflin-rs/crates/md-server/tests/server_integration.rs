@@ -7,7 +7,7 @@ use md_hive::{
     hooks::HookEngine,
     manager::HiveManager,
     roster::{RosterSnapshot, RosterStore},
-    switch_clear::{AskedCompact, CodexSizeClear, SwitchClear},
+    switch_clear::{AskedCompact, SwitchClear},
     wake_filing::WakeFiling,
 };
 use md_pty::{
@@ -130,7 +130,6 @@ fn test_state(dir: &std::path::Path) -> AppState {
     let breaker = Arc::new(Mutex::new(CircuitBreaker::new()));
     let wake_filing = Arc::new(Mutex::new(WakeFiling::new()));
     let switch_clear = Arc::new(Mutex::new(SwitchClear::new()));
-    let codex_size = Arc::new(Mutex::new(CodexSizeClear::new()));
     let asked_compact = Arc::new(Mutex::new(AskedCompact::new()));
     let hooks = HookEngine::new(control.clone(), breaker.clone(), "test-hook-token".into());
     let (events_tx, _) = broadcast::channel(32);
@@ -148,7 +147,6 @@ fn test_state(dir: &std::path::Path) -> AppState {
         breaker,
         wake_filing,
         switch_clear,
-        codex_size,
         asked_compact,
         hooks,
         pty,
@@ -2878,25 +2876,6 @@ async fn autonomy_delivery_breaker_tools_and_info_work() {
     )
     .unwrap();
     assert_eq!(gate_go_val, "go");
-
-    // 11. codex-size-clear-text returns null for non-codex or under-threshold codex agents
-    let size_res = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .uri("/api/v1/hive/codex-size-clear-text/god")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    let size_val: serde_json::Value = serde_json::from_slice(
-        &axum::body::to_bytes(size_res.into_body(), usize::MAX)
-            .await
-            .unwrap(),
-    )
-    .unwrap();
-    assert!(size_val.is_null());
 
     std::fs::remove_dir_all(&dir).ok();
 }

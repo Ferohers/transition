@@ -265,7 +265,16 @@ pub fn ingest(kg_root: &Path, input: KgIngestInput) -> Result<KgMeta, String> {
     let mut extractor = "inline@1";
 
     if let Some(ref src) = input.src_path {
-        let p = Path::new(src);
+        let allowed_root = kg_root
+            .parent()
+            .and_then(Path::parent)
+            .unwrap_or(kg_root);
+        let resolved = md_core::repo_fs::safe_resolve(
+            &allowed_root.to_string_lossy(),
+            src,
+        )
+        .ok_or_else(|| "source path is outside the allowed workspace".to_string())?;
+        let p = resolved.as_path();
         let meta = fs::metadata(p).map_err(|e| format!("source unreadable: {e}"))?;
         if !meta.is_file() {
             return Err("source path is not a regular file".to_string());
@@ -288,7 +297,13 @@ pub fn ingest(kg_root: &Path, input: KgIngestInput) -> Result<KgMeta, String> {
     fs::create_dir_all(&doc_dir).map_err(|e| e.to_string())?;
 
     if let Some(ref src) = input.src_path {
-        let _ = fs::copy(src, doc_dir.join(format!("original.{orig_ext}")));
+        let allowed_root = kg_root
+            .parent()
+            .and_then(Path::parent)
+            .unwrap_or(kg_root);
+        if let Some(resolved) = md_core::repo_fs::safe_resolve(&allowed_root.to_string_lossy(), src) {
+            let _ = fs::copy(resolved, doc_dir.join(format!("original.{orig_ext}")));
+        }
     }
 
     let source = input.source.clone().unwrap_or_else(|| {

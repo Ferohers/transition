@@ -76,7 +76,6 @@ pub(crate) fn clear_floor_runtime(state: &AppState) {
     state.preserved_worktrees.lock().clear();
     *state.wake_filing.lock() = md_hive::wake_filing::WakeFiling::new();
     *state.switch_clear.lock() = md_hive::switch_clear::SwitchClear::new();
-    *state.codex_size.lock() = md_hive::switch_clear::CodexSizeClear::new();
     *state.asked_compact.lock() = md_hive::switch_clear::AskedCompact::new();
     *state.hire_inflight.lock() = None;
     state

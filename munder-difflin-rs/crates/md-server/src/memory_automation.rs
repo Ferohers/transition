@@ -27,7 +27,7 @@ use std::{
 const MEMORY_BUDGET: usize = 128 * 1024;
 const READ_LIMIT: u64 = 2 * 1024 * 1024;
 const STAGE_DIR: &str = ".md-office-memory";
-const STAGED_FILE_TYPES: &[&str] = &["memory.md", "codex-memory.md"];
+const STAGED_FILE_TYPES: &[&str] = &["memory.md"];
 
 #[derive(Clone, Default)]
 pub struct Automation {
@@ -40,7 +40,6 @@ pub struct Automation {
 #[serde(rename_all = "camelCase")]
 struct RunReport {
     archived: usize,
-    codex_updated: usize,
     indexed: usize,
     errors: Vec<String>,
     completed_at: i64,
@@ -59,13 +58,6 @@ fn semantic_enabled(cfg: &HarnessConfig) -> bool {
         .or_else(|| cfg.extra.get("memoryEnabled"))
         .and_then(Value::as_bool)
         .unwrap_or(true)
-}
-
-fn codex_enabled(cfg: &HarnessConfig, id: &str) -> bool {
-    cfg.extra
-        .get("agentCodexMemoryOn")
-        .and_then(Value::as_array)
-        .is_some_and(|ids| ids.iter().any(|v| v.as_str() == Some(id)))
 }
 
 fn reflect_enabled(cfg: &HarnessConfig) -> bool {
@@ -312,80 +304,10 @@ fn scrub(state: &AppState, text: &str) -> String {
     }
 }
 
-fn codex_memory(state: &AppState, dir: &Path, enabled: bool) -> anyhow::Result<bool> {
-    let target = dir.join("codex-memory.md");
-    let mut content = String::new();
-    if enabled {
-        let root = dir.join("codex-home");
-        if let Ok(root_meta) = fs::symlink_metadata(&root)
-            && root_meta.is_dir()
-        {
-            let db_name = "memories_1.sqlite";
-            let source = root.join(db_name);
-            if source.is_file() {
-                let stage =
-                    crate::routes_backup::ScratchDir::new(&std::env::temp_dir(), "codex-memory")?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    fs::set_permissions(&stage.0, fs::Permissions::from_mode(0o700))?;
-                }
-                let wal = format!("{db_name}-wal");
-                let stamp = || {
-                    [&source, &root.join(&wal)].map(|path| {
-                        fs::symlink_metadata(path)
-                            .ok()
-                            .and_then(|meta| Some((meta.len(), meta.modified().ok()?)))
-                    })
-                };
-                let before = stamp();
-                for (name, max) in [
-                    (db_name.to_owned(), 128 * 1024 * 1024),
-                    (wal.clone(), 64 * 1024 * 1024),
-                ] {
-                    let path = root.join(&name);
-                    if !path.exists() && name != db_name {
-                        continue;
-                    }
-                    let file = open_nofollow_read(&path).map_err(anyhow::Error::msg)?;
-                    let copied = std::io::copy(
-                        &mut file.take(max + 1),
-                        &mut fs::File::create(stage.0.join(name))?,
-                    )?;
-                    if copied > max {
-                        anyhow::bail!("Codex memory database exceeds snapshot size");
-                    }
-                }
-                if stamp() != before {
-                    anyhow::bail!("Codex memory changed during snapshot");
-                }
-                for text in md_db::provider_dbs::read_codex_stage1_memories(&stage.0.join(db_name))? {
-                    content.push_str("\n\n---\n\n");
-                    content.push_str(&scrub(state, &text));
-                }
-            }
-        }
-    }
-    if content.is_empty() {
-        return match fs::remove_file(target) {
-            Ok(()) => Ok(true),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-            Err(e) => Err(e.into()),
-        };
-    }
-    content.insert_str(0, "# Codex memory");
-    if read_text(&target).ok().flatten().as_deref() == Some(&content) {
-        return Ok(false);
-    }
-    write_private(&target, &content)?;
-    Ok(true)
-}
-
 fn stage_sources(
     state: &AppState,
     dir: &Path,
     stage: &Path,
-    codex_on: bool,
 ) -> anyhow::Result<(String, BTreeSet<String>, bool)> {
     fs::create_dir_all(stage)?;
     #[cfg(unix)]
@@ -403,9 +325,6 @@ fn stage_sources(
             continue;
         };
         if !STAGED_FILE_TYPES.contains(&name.as_str()) && !archive_name(&name) {
-            continue;
-        }
-        if name == "codex-memory.md" && !codex_on {
             continue;
         }
         let Some(text) = read_text(&entry.path())? else {
@@ -438,19 +357,6 @@ fn stage_sources(
         names,
         changed,
     ))
-}
-
-fn remove_disabled_codex_sources(stage: &Path, pending: &Path) -> std::io::Result<()> {
-    let mut retain = BTreeSet::new();
-    for entry in fs::read_dir(stage)? {
-        let Some(name) = entry?.file_name().into_string().ok() else {
-            continue;
-        };
-        if !name.starts_with("codex-memory-") {
-            retain.insert(name);
-        }
-    }
-    remove_old_sources(stage, &retain, pending)
 }
 
 fn remove_old_sources(
@@ -549,35 +455,8 @@ async fn run(job: Job, state: &AppState, home: &Path, cfg: HarnessConfig) -> Run
         if matches!(job, Job::Reflect) {
             continue;
         }
-        let codex_on = codex_enabled(&cfg, &id);
-        let snapshot_state = state.clone();
-        let snapshot_dir = dir.clone();
-        match tokio::task::spawn_blocking(move || {
-            codex_memory(&snapshot_state, &snapshot_dir, codex_on)
-        })
-        .await
-        {
-            Ok(Ok(true)) => report.codex_updated += 1,
-            Ok(Ok(false)) => (),
-            _ => report
-                .errors
-                .push(format!("Could not snapshot Codex memory for {id}.")),
-        }
         let stage = stage_root.join(&id);
-        if binary.is_none() {
-            continue;
-        }
-        if !mine {
-            if !codex_on
-                && stage.is_dir()
-                && safe_resolve(&palace.to_string_lossy(), &stage.to_string_lossy()).as_ref()
-                    == Some(&stage)
-                && let Err(_) = remove_disabled_codex_sources(&stage, &pending)
-            {
-                report
-                    .errors
-                    .push(format!("Could not remove Codex sources for {id}."));
-            }
+        if binary.is_none() || !mine {
             continue;
         }
         let Some(stage) = safe_resolve(&palace.to_string_lossy(), &stage.to_string_lossy())
@@ -594,7 +473,7 @@ async fn run(job: Job, state: &AppState, home: &Path, cfg: HarnessConfig) -> Run
                 .push(format!("Memory staging is unavailable for {id}."));
             continue;
         };
-        let (fingerprint, sources, changed) = match stage_sources(state, &dir, &stage, codex_on) {
+        let (fingerprint, sources, changed) = match stage_sources(state, &dir, &stage) {
             Ok(sources) => sources,
             Err(_) => {
                 report
@@ -784,7 +663,7 @@ struct Recall {
 fn exact_live_notes(
     state: &AppState,
     home: &Path,
-    cfg: &HarnessConfig,
+    _cfg: &HarnessConfig,
     query: &str,
     wing: Option<&str>,
     limit: usize,
@@ -808,9 +687,6 @@ fn exact_live_notes(
             continue;
         }
         for &name in STAGED_FILE_TYPES {
-            if name == "codex-memory.md" && !codex_enabled(cfg, &id) {
-                continue;
-            }
             let Ok(Some(notes)) = read_text(&entry.path().join(name)) else {
                 continue;
             };

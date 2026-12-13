@@ -1,11 +1,12 @@
 //! Read-only SQLite helpers for validating backups and inspecting external
-//! provider state databases (`opencode.db`, Codex `stage1_outputs`) inside `md-db`.
+//! provider state databases (`opencode.db`) inside `md-db`.
 
 use crate::DbError;
 use rusqlite::{Connection, OpenFlags, params};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::time::Duration;
 
 #[derive(Debug, Clone)]
 pub struct OpenCodeUsageRows {
@@ -18,7 +19,9 @@ pub struct OpenCodeUsageRows {
 
 fn open_readonly(path: &Path) -> Result<Connection, DbError> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    Ok(Connection::open_with_flags(path, flags)?)
+    let conn = Connection::open_with_flags(path, flags)?;
+    let _ = conn.busy_timeout(Duration::from_millis(2000));
+    Ok(conn)
 }
 
 fn sqlite_has_table(conn: &Connection, table: &str) -> bool {
@@ -92,23 +95,6 @@ pub fn validate_sqlite_readonly(path: &Path) -> Result<(), String> {
         return Err(format!("backed-up SQLite database failed validation: {check}"));
     }
     Ok(())
-}
-
-/// Reads up to 12 non-empty `stage1_outputs` memory excerpts from a staged Codex SQLite snapshot.
-pub fn read_codex_stage1_memories(db_path: &Path) -> Result<Vec<String>, DbError> {
-    let conn = Connection::open(db_path)?;
-    conn.pragma_update(None, "query_only", true)?;
-    if !sqlite_has_table(&conn, "stage1_outputs") {
-        return Ok(Vec::new());
-    }
-    let mut stmt = conn.prepare(
-        "SELECT substr(raw_memory, 1, 8192) FROM stage1_outputs WHERE trim(raw_memory) <> '' ORDER BY source_updated_at DESC, thread_id DESC LIMIT 12",
-    )?;
-    let mut out = Vec::new();
-    for text in stmt.query_map([], |row| row.get::<_, String>(0))? {
-        out.push(text?);
-    }
-    Ok(out)
 }
 
 /// Resolves the recorded working directory for an OpenCode session ID.
@@ -633,17 +619,6 @@ mod tests {
         assert_eq!(rows.session_id, "ses-1");
         assert!(rows.use_v2);
         assert_eq!(rows.message_json_rows.len(), 1);
-
-        let cx_db = tmp.join("codex.sqlite");
-        let conn = Connection::open(&cx_db).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE stage1_outputs (thread_id TEXT, source_updated_at INTEGER, raw_memory TEXT);
-             INSERT INTO stage1_outputs VALUES ('t1', 100, 'brand palette note');",
-        )
-        .unwrap();
-        drop(conn);
-        let mems = read_codex_stage1_memories(&cx_db).unwrap();
-        assert_eq!(mems, vec!["brand palette note".to_string()]);
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

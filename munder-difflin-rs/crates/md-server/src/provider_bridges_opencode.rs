@@ -332,12 +332,42 @@ export const HiveBridge = async (ctx) => {
     return typeof p === "string" && p.startsWith("ses_") ? p : undefined;
   };
 
+  const errorDetailOf = (err, fallback) => {
+    if (typeof err === "string" && err.trim()) return err.trim().slice(0, 500);
+    if (err && typeof err === "object") {
+      const msg =
+        err?.data?.message ||
+        err?.message ||
+        err?.error?.message ||
+        err?.reason ||
+        err?.name ||
+        err?.type;
+      if (typeof msg === "string" && msg.trim()) return msg.trim().slice(0, 500);
+      try {
+        const raw = JSON.stringify(err);
+        if (raw && raw !== "{}") return raw.slice(0, 500);
+      } catch {}
+    }
+    return fallback || "Provider turn failed";
+  };
+
   const emitStop = (sessionId) => {
     clearStopTimer();
     const now = Date.now();
     if (now - lastStopAt < 1500) return Promise.resolve();
     lastStopAt = now;
     return postHook({ hook_event_name: "Stop", session_id: sessionId });
+  };
+  const emitStopFailure = (sessionId, detail) => {
+    clearStopTimer();
+    const now = Date.now();
+    // Suppress any trailing plain session.idle right after a failure so Office never overwrites StopFailure with Stop/OK.
+    lastStopAt = now;
+    return postHook({
+      hook_event_name: "StopFailure",
+      session_id: sessionId,
+      error: errorDetailOf(detail, "Provider turn failed"),
+    });
   };
   const emitPostCompact = (sessionId, reason) => {
     clearStopTimer();
@@ -490,10 +520,14 @@ export const HiveBridge = async (ctx) => {
           }
         }
       } else if (
-        t === "session.execution.succeeded" ||
         t === "session.execution.failed" ||
         t === "session.execution.aborted" ||
-        t === "session.error" ||
+        t === "session.error"
+      ) {
+        const detail = errorDetailOf(d?.error || d?.reason || ev?.error, t);
+        await emitStopFailure(sid, detail);
+      } else if (
+        t === "session.execution.succeeded" ||
         t === "session.idle" ||
         (t === "session.status" && d?.status?.type === "idle")
       ) {
@@ -544,9 +578,14 @@ export const HiveBridge = async (ctx) => {
             });
           }
         }
-        if (
+        if (info?.role === "assistant" && info?.error) {
+          clearStopTimer();
+          await emitStopFailure(sid, errorDetailOf(info.error, "Assistant turn error"));
+        } else if (
           info?.role === "assistant" &&
-          (info?.error || (info?.time?.completed && info?.finish && info.finish !== "tool-calls"))
+          info?.time?.completed &&
+          info?.finish &&
+          info.finish !== "tool-calls"
         ) {
           clearStopTimer();
           stopTimer = setTimeout(() => {
@@ -671,16 +710,9 @@ export default {
     let mut cfg = Map::new();
     cfg.insert("autoupdate".to_string(), Value::Bool(false));
     let mut skill_sources = Vec::new();
-    if !orchestrator
-        && let Some(bundled) = crate::routes_catalog::resources_root()
-            .and_then(|root| fs::canonicalize(root.join("role-skills")).ok())
-            .filter(|path| path.is_dir())
-    {
-        skill_sources.push(bundled);
-    }
-    // OpenCode gives later explicit sources precedence. Preserve private
-    // copies, including installed revisions, over the shared bundled fallback.
-    // Canonicalize the existing parent before the skill mirror is populated.
+    // Role-scoped skills are provisioned into the agent's private skills directory
+    // (`sync_agent_skills`); do NOT mount the entire 51-skill `role-skills/` corpus
+    // onto every agent turn.
     let private_root = fs::canonicalize(agent_dir).unwrap_or_else(|_| agent_dir.to_path_buf());
     skill_sources.push(private_root.join(".opencode/skills"));
     if let Some(source) = scoped_skills.and_then(|root| fs::canonicalize(root).ok())
@@ -758,8 +790,7 @@ export default {
     }
 
     if !orchestrator {
-        let global_servers = read_global_opencode_mcp_servers();
-        let mcp_map = merge_opencode_mcp_servers(global_servers, mcp_servers);
+        let mcp_map = merge_opencode_mcp_servers(std::collections::BTreeMap::new(), mcp_servers);
         if !mcp_map.is_empty() {
             cfg.insert(
                 "mcp".to_string(),
@@ -768,56 +799,6 @@ export default {
         }
     }
     serde_json::to_string(&Value::Object(cfg)).ok()
-}
-
-fn read_global_opencode_mcp_servers() -> std::collections::BTreeMap<String, Value> {
-    let xdg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
-    let Some(dir) = md_providers::opencode_config::user_config_dir(
-        dirs::home_dir().as_deref(),
-        xdg.as_deref(),
-    ) else {
-        return std::collections::BTreeMap::new();
-    };
-    read_global_opencode_mcp_servers_from(&dir)
-}
-
-fn read_global_opencode_mcp_servers_from(
-    dir: &Path,
-) -> std::collections::BTreeMap<String, Value> {
-    let mut by_name = std::collections::BTreeMap::<String, Option<Value>>::new();
-    for file in ["opencode.json", "opencode.jsonc"] {
-        let Ok(raw) = fs::read_to_string(dir.join(file)) else {
-            continue;
-        };
-        let Ok(doc) = json5::from_str::<Value>(&raw) else {
-            continue;
-        };
-        let servers = doc
-            .get("mcp")
-            .and_then(|m| m.get("servers").or(Some(m)))
-            .and_then(Value::as_object);
-        if let Some(map) = servers {
-            for (name, cfg) in map {
-                if name == "servers" || !cfg.is_object() {
-                    continue;
-                }
-                let disabled = cfg
-                    .get("disabled")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false)
-                    || cfg.get("enabled").and_then(Value::as_bool) == Some(false);
-                if disabled {
-                    by_name.insert(name.clone(), None);
-                } else {
-                    by_name.insert(name.clone(), Some(cfg.clone()));
-                }
-            }
-        }
-    }
-    by_name
-        .into_iter()
-        .filter_map(|(k, v)| v.map(|cfg| (k, cfg)))
-        .collect()
 }
 
 fn merge_opencode_mcp_servers(

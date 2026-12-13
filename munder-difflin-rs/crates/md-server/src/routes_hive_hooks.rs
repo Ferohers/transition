@@ -398,8 +398,82 @@ fn handle_hook_sync(
     let tool_denied = event_name == "PreToolUse"
         && (reply["hookSpecificOutput"]["permissionDecision"] == "deny" || reply["continue"] == false);
     if !tool_denied {
-        let tool_opt = payload.get("tool_name").and_then(Value::as_str);
-        state.supervisor.lock().note_hook(&eff_agent_id, event_name, tool_opt, stop_blocked, now);
+        let detail_opt = if event_name == "StopFailure" {
+            payload
+                .get("error")
+                .or_else(|| payload.get("reason"))
+                .or_else(|| payload.get("message"))
+                .and_then(Value::as_str)
+        } else {
+            payload.get("tool_name").and_then(Value::as_str)
+        };
+        state.supervisor.lock().note_hook(&eff_agent_id, event_name, detail_opt, stop_blocked, now);
+    }
+
+    if event_name == "StopFailure" {
+        let err_detail = payload
+            .get("error")
+            .or_else(|| payload.get("reason"))
+            .or_else(|| payload.get("message"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Provider turn failed")
+            .chars()
+            .take(500)
+            .collect::<String>();
+        let blocked_tasks: Vec<(String, String)> = {
+            let mut hive = state.hive.lock();
+            let ledger = hive.tasks();
+            let active: Vec<(String, String)> = ledger["tasks"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|t| {
+                    t["assignee"].as_str() == Some(eff_agent_id.as_str())
+                        && t["status"].as_str() == Some("doing")
+                })
+                .filter_map(|t| {
+                    let id = t["id"].as_str()?.to_string();
+                    let title = t["title"].as_str().unwrap_or(&id).to_string();
+                    Some((id, title))
+                })
+                .collect();
+            let mut patch = serde_json::Map::new();
+            patch.insert("status".into(), Value::String("blocked".into()));
+            patch.insert(
+                "blockedReason".into(),
+                Value::String(format!("Provider turn failed: {err_detail}")),
+            );
+            patch.insert("lastProviderError".into(), Value::String(err_detail.clone()));
+            patch.insert("lastProviderErrorAt".into(), Value::from(now));
+            for (task_id, _) in &active {
+                let _ = hive.patch_task(task_id, &patch);
+            }
+            active
+        };
+        if !blocked_tasks.is_empty() {
+            let task_list = blocked_tasks
+                .iter()
+                .map(|(id, title)| format!("{id} ({title})"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let recipient = if eff_agent_id == "god" { "human" } else { "god" };
+            let _ = crate::routes_hive::send_hive_message(
+                &state,
+                serde_json::json!({
+                    "to": recipient,
+                    "act": "inform",
+                    "subject": format!("Turn failed on {task_list}"),
+                    "body": format!(
+                        "Agent `{eff_agent_id}` hit a provider failure and could not finish {task_list}.\n\nError: {err_detail}\n\nThe task card has been moved to `blocked` (partial files preserved). Inspect the failure, retry, or switch models."
+                    ),
+                    "work": blocked_tasks.first().map(|(id, _)| id.as_str()),
+                }),
+                &eff_agent_id,
+            );
+            state.emit("hive:tasks", serde_json::json!({ "tasks": state.hive.lock().tasks()["tasks"] }));
+        }
     }
 
     let live_hook_clears_sleep = matches!(
@@ -411,13 +485,14 @@ fn handle_hook_sync(
             | "PreCompact"
             | "PostCompact"
             | "Stop"
+            | "StopFailure"
             | "PostInvocation"
     );
     let next_reg_status = match event_name {
         "PreToolUse" | "PostToolUse" | "UserPromptSubmit" | "PreCompact" | "PostCompact" => {
             Some("working")
         }
-        "Stop" | "PostInvocation" if !stop_blocked => Some("idle"),
+        "Stop" | "StopFailure" | "PostInvocation" if !stop_blocked => Some("idle"),
         _ => None,
     };
     if live_hook_clears_sleep || next_reg_status.is_some() {
@@ -484,28 +559,34 @@ fn handle_hook_sync(
     }
     if matches!(
         event_name,
-        "SessionStart" | "Stop" | "PreCompact" | "PostCompact" | "UserPromptSubmit"
+        "SessionStart" | "Stop" | "StopFailure" | "PreCompact" | "PostCompact" | "UserPromptSubmit"
     ) {
         state.sync_hive_home();
-        state.hive.lock().append_log(&serde_json::json!({
+        let mut entry = serde_json::json!({
             "kind": "hook-seen",
             "event": event_name,
             "agentId": eff_agent_id,
-        }));
+        });
+        if event_name == "StopFailure"
+            && let Some(err) = payload.get("error").and_then(Value::as_str)
+        {
+            entry["error"] = Value::String(err.chars().take(500).collect());
+        }
+        state.hive.lock().append_log(&entry);
     }
     if matches!(
         event_name,
-        "SessionStart" | "Stop" | "Status" | "PostToolUse" | "PreToolUse" | "UserPromptSubmit"
+        "SessionStart" | "Stop" | "StopFailure" | "Status" | "PostToolUse" | "PreToolUse" | "UserPromptSubmit"
     ) {
         state.fleet_sync.notify_dirty(&state, true);
     }
-    if matches!(event_name, "Stop" | "SubagentStop") {
+    if matches!(event_name, "Stop" | "StopFailure" | "SubagentStop") {
         state.delivery.release_provider_slot(&eff_agent_id);
         state.delivery.notify_all();
     }
     if matches!(
         event_name,
-        "SessionStart" | "ToolControlsReady" | "Stop" | "SubagentStop" | "PostCompact" | "PostToolUse" | "PostToolUseFailure"
+        "SessionStart" | "ToolControlsReady" | "Stop" | "StopFailure" | "SubagentStop" | "PostCompact" | "PostToolUse" | "PostToolUseFailure"
     ) {
         state.delivery.notify(&state, &eff_agent_id);
     }
@@ -863,5 +944,121 @@ mod tests {
             "ignored foreign session hook must not mark god Working"
         );
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn stop_failure_blocks_doing_task_and_notifies_god() {
+        use axum::{Router, body::Body, http::Request};
+        use tower::ServiceExt;
+
+        let (tmp, _home, state) = crate::routes_hive::tests::hive_test_state("hook-stop-failure");
+        {
+            let mut hive = state.hive.lock();
+            hive.add_task(serde_json::json!({
+                "id": "HAR-9",
+                "title": "Design post",
+                "status": "doing",
+                "assignee": "designer",
+            }))
+            .unwrap();
+        }
+        let app: Router = hive_hook_control_router().with_state(state.clone());
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let resp = app
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/hook/designer?format=opencode")
+                        .header("authorization", format!("Bearer {}", state.hooks.http_token))
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            serde_json::json!({
+                                "hook_event_name": "StopFailure",
+                                "agent_id": "designer",
+                                "session_id": "ses-des-timeout",
+                                "error": "Timed out waiting for response data"
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+        });
+
+        let tasks = state.hive.lock().tasks();
+        let card = tasks["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == "HAR-9")
+            .unwrap();
+        assert_eq!(card["status"], "blocked");
+        assert!(
+            card["blockedReason"]
+                .as_str()
+                .unwrap_or("")
+                .contains("Timed out waiting for response data")
+        );
+        let god_inbox = state.hive.lock().inbox("god");
+        assert!(
+            god_inbox
+                .iter()
+                .any(|m| m["body"].as_str().unwrap_or("").contains("Timed out waiting for response data")),
+            "God must be alerted when a worker hits StopFailure"
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn resources_have_zero_static_claude_or_playwright_poisoning() {
+        let res_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources");
+        assert!(
+            !res_root.join("role-skills/playwright").exists(),
+            "legacy playwright role-skill must stay removed"
+        );
+        for entry in std::fs::read_dir(res_root.join("agent-templates")).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            if let Some(profiles) = doc.get("profiles").and_then(Value::as_object) {
+                for key in profiles.keys() {
+                    assert!(
+                        key == "opencode" || key == "antigravity",
+                        "unsupported profile '{key}' in {}",
+                        path.display()
+                    );
+                }
+                if let Some(agy) = profiles.get("antigravity") {
+                    let agy_skills = agy["skills"]["catalog"].as_array().cloned().unwrap_or_default();
+                    assert!(
+                        !agy_skills.iter().any(|s| s.as_str() == Some("agy-image-production")),
+                        "antigravity profile must not invoke nested agy-image-production in {}",
+                        path.display()
+                    );
+                }
+            }
+            let raw = doc.to_string();
+            assert!(
+                !raw.contains("\"chrome-devtools\""),
+                "chrome-devtools MCP leaked in {}",
+                path.display()
+            );
+        }
+        for entry in std::fs::read_dir(res_root.join("skills")).unwrap() {
+            let skill_md = entry.unwrap().path().join("SKILL.md");
+            if skill_md.is_file() {
+                let text = std::fs::read_to_string(&skill_md).unwrap();
+                assert!(
+                    !text.contains("$AGENT_DIR/.claude/skills/"),
+                    "stale .claude/skills path in {}",
+                    skill_md.display()
+                );
+            }
+        }
     }
 }

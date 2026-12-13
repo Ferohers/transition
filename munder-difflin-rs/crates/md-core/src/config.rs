@@ -133,14 +133,7 @@ fn sanitize_config(cfg: &mut HarnessConfig) {
         .or_insert(Value::Bool(true));
     cfg.extra
         .entry("mcpDefaults".to_string())
-        .or_insert_with(|| {
-            serde_json::json!({
-                "sequential-thinking": { "enabled": true },
-                "time": { "enabled": true },
-                "fetch": { "enabled": true },
-                "context7": { "enabled": true }
-            })
-        });
+        .or_insert_with(|| serde_json::json!({}));
     cfg.extra
         .entry("responseStyle".to_string())
         .or_insert_with(|| {

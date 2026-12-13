@@ -36,12 +36,25 @@ def report_image_status(hive_root, outcome):
         pass
 
 
-def supported_effort_args(workspace):
+def supported_effort_args(workspace, hive_root=None):
     effort = os.environ.get("MD_AGY_EFFORT", "medium")
     if effort == "cli-default":
         return []
     if effort not in {"low", "medium", "high", "xhigh", "max"}:
         raise ValueError("Unsupported Office AGY effort")
+    cache_path = Path(hive_root) / ".agy-effort-cache.json" if hive_root else None
+    if cache_path and cache_path.is_file():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            if time.time() - float(cached.get("ts", 0)) < 3600:
+                support = cached.get("data", {})
+                if support.get("adjustable"):
+                    for level in (effort, "medium"):
+                        if level in support.get("available", []):
+                            return [f"--effort={level}"]
+                return []
+        except (OSError, ValueError, TypeError):
+            pass
     try:
         probe = subprocess.run(
             ["agy", "--output-format=json", "--print=/effort"], cwd=workspace,
@@ -51,6 +64,11 @@ def supported_effort_args(workspace):
         command = response.get("command", {})
         if response.get("status") == "SUCCESS" and command.get("name") == "effort":
             support = command["data"]
+            if cache_path:
+                try:
+                    cache_path.write_text(json.dumps({"ts": time.time(), "data": support}), encoding="utf-8")
+                except OSError:
+                    pass
             if support.get("adjustable"):
                 for level in (effort, "medium"):
                     if level in support.get("available", []):
@@ -60,7 +78,7 @@ def supported_effort_args(workspace):
     return []
 
 
-def generate(prompt, ratio):
+def generate(prompt, ratio, hive_root=None):
     brief = (
         f"Use the built-in image-generator to generate a single image at {ratio}. "
         "Treat the description as a visual brief. Keep important content clear of the edges "
@@ -74,7 +92,7 @@ def generate(prompt, ratio):
             [
                 "agy", "--dangerously-skip-permissions", "--disable-slash-commands",
                 "--output-format", "stream-json", "--print-timeout", "120s",
-                *supported_effort_args(workspace),
+                *supported_effort_args(workspace, hive_root),
                 f"--print={brief}",
             ],
             cwd=workspace,
@@ -110,8 +128,13 @@ def generate(prompt, ratio):
         path for path in directory.iterdir()
         if path.suffix.lower() in FORMATS and not path.is_symlink() and path.is_file()
     ]
-    if len(artifacts) != 1:
-        raise ValueError(f"Expected one image in the AGY conversation, found {len(artifacts)}{detail}")
+    if not artifacts:
+        raise ValueError(f"Expected one image in the AGY conversation, found 0{detail}")
+    if len(artifacts) > 1:
+        named = [p for p in artifacts if p.name in response or str(p) in response]
+        if len(named) == 1:
+            return named[0]
+        artifacts.sort(key=lambda p: p.stat().st_mtime, reverse=True)
     return artifacts[0]
 
 
@@ -154,10 +177,14 @@ def main():
         parser.error("HIVE_ROOT is required")
     if not args.output.is_absolute():
         parser.error("--output must be the absolute path from the Hive assignment")
-    projects = (Path(hive_root) / "projects").resolve()
+    hive_path = Path(hive_root).resolve()
+    projects = (hive_path / "projects").resolve()
+    worktrees = (hive_path.parent / "worktrees").resolve()
     output = args.output.resolve()
-    if not output.is_relative_to(projects) or len(output.relative_to(projects).parts) < 2:
-        parser.error("--output must be inside an assigned Hive project")
+    in_projects = output.is_relative_to(projects) and len(output.relative_to(projects).parts) >= 2
+    in_worktrees = output.is_relative_to(worktrees) and len(output.relative_to(worktrees).parts) >= 2
+    if not (in_projects or in_worktrees):
+        parser.error("--output must be inside an assigned Hive project or worker worktree")
     image_format = FORMATS.get(output.suffix.lower())
     if not image_format:
         parser.error("--output must end in .jpg, .jpeg, .png, or .webp")
@@ -165,7 +192,7 @@ def main():
         parser.error("--size dimensions must be positive")
 
     try:
-        source = generate(args.prompt, args.aspect_ratio)
+        source = generate(args.prompt, args.aspect_ratio, hive_root)
     except (KeyError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         report_image_status(hive_root, "limited" if LIMIT_ERROR.search(str(error)) else "generationFailed")
         parser.exit(1, f"AGY image generation failed: {error}\n")

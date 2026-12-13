@@ -1,4 +1,4 @@
-use crate::hive_poller::{handoff_path_for, inbox_wake_for};
+use crate::hive_poller::inbox_wake_for;
 use crate::hive_spawn_hire::{file_hire_result, inform_god_hire};
 use crate::state::AppState;
 use crate::worker_lifecycle::provider_default_command;
@@ -12,8 +12,7 @@ use axum::{
 use md_core::time::now_ms;
 use md_db::{EnqueueRequest, QueueItemKind};
 use md_hive::switch_clear::{
-    ClearGate, is_compaction_command, oldest_waking_work, size_handoff_request_text,
-    switch_clear_command, typed_kind,
+    ClearGate, is_compaction_command, oldest_waking_work, switch_clear_command, typed_kind,
 };
 use md_pty::manager::SpawnOptions;
 use md_pty::submitter::strip_ansi;
@@ -291,19 +290,6 @@ pub fn note_agent_prompt_submitted(
         wake_work,
         now,
     );
-    if let Some(rotated_bytes) =
-        state
-            .codex_size
-            .lock()
-            .note_typed(Some(agent_id), kind, outcome, press_only)
-    {
-        state.sync_hive_home();
-        state.hive.lock().append_log(&serde_json::json!({
-            "kind": "codex-session-rotated",
-            "agentId": agent_id,
-            "bytes": rotated_bytes,
-        }));
-    }
 }
 
 pub(crate) fn wake_agent_pty(state: &AppState, agent_id: &str, info: &Map<String, Value>) -> bool {
@@ -812,36 +798,6 @@ async fn hive_switch_clear_gate(
     Json(Value::String(s.to_string()))
 }
 
-async fn hive_codex_size_clear_text(
-    Path(id): Path<String>,
-    State(state): State<AppState>,
-) -> Json<Value> {
-    state.sync_hive_home();
-    let provider = state
-        .resolve_agent_provider(None, &id)
-        .unwrap_or_else(|| "unknown".to_string());
-    if provider != "codex" {
-        return Json(Value::Null);
-    }
-    let now = now_ms();
-    let sc = state.switch_clear.lock();
-    let phase = sc.phase(&id);
-    let open_bg = sc.background.open(&id, now);
-    let on_work = sc.on_work(&id).map(ToString::to_string);
-    drop(sc);
-    let due = state.codex_size.lock().handoff_due(
-        &id,
-        phase,
-        open_bg,
-        switch_clear_command(&provider).is_some(),
-    );
-    if !due {
-        return Json(Value::Null);
-    }
-    let text = size_handoff_request_text(on_work.as_deref(), &handoff_path_for(&state, &id));
-    Json(Value::String(text))
-}
-
 async fn hive_wake_unconfirmed(Path(id): Path<String>, State(state): State<AppState>) -> Json<Value> {
     state.sync_hive_home();
     let inbox = state.hive.lock().inbox(&id);
@@ -1198,7 +1154,6 @@ pub(crate) fn hive_delivery_router() -> Router<AppState> {
         .route("/api/v1/hive/wake-text/{id}", get(hive_wake_text))
         .route("/api/v1/hive/wake-unconfirmed/{id}", get(hive_wake_unconfirmed))
         .route("/api/v1/hive/switch-clear-gate/{id}", get(hive_switch_clear_gate))
-        .route("/api/v1/hive/codex-size-clear-text/{id}", get(hive_codex_size_clear_text))
         .route("/api/v1/hive/ended-agents", get(hive_ended_agents))
         .route("/api/v1/pty/screen-lines", post(pty_screen_lines))
         .route("/api/v1/hive/hire-runner-ready", post(hire_runner_ready))

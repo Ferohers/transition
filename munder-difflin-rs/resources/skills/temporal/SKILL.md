@@ -22,18 +22,18 @@ dates manually. It only reads the clock and prints — no files written, no netw
 
 ```bash
 # all windows at once (a quick temporal-context dump)
-node "$AGENT_DIR/.claude/skills/temporal/when.mjs"
+node "$AGENT_DIR/.opencode/skills/temporal/when.mjs"
 
 # one or several specific windows
-node "$AGENT_DIR/.claude/skills/temporal/when.mjs" last30Days thisQuarter
+node "$AGENT_DIR/.opencode/skills/temporal/when.mjs" last30Days thisQuarter
 
 # JSON only (machine-readable), or list the supported keywords
-node "$AGENT_DIR/.claude/skills/temporal/when.mjs" --json last7Days
-node "$AGENT_DIR/.claude/skills/temporal/when.mjs" --list
+node "$AGENT_DIR/.opencode/skills/temporal/when.mjs" --json last7Days
+node "$AGENT_DIR/.opencode/skills/temporal/when.mjs" --list
 ```
 
 If `$AGENT_DIR` is somehow unset, the script also lives under
-`~/.claude/skills/temporal/when.mjs`.
+`~/.agents/skills/temporal/when.mjs`.
 
 ### Windows
 

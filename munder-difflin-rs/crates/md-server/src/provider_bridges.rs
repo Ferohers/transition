@@ -101,16 +101,16 @@ const BUILTIN_MCP_CATALOG: &[BuiltinMcpEntry<'_>] = &[
             "@modelcontextprotocol/server-sequential-thinking@1.0.0",
         ],
         &[],
-        true,
+        false,
     ),
-    ("time", "uvx", &["mcp-server-time@2026.10.10"], &[], true),
-    ("fetch", "uvx", &["mcp-server-fetch@2026.10.10"], &[], true),
+    ("time", "uvx", &["mcp-server-time@2026.10.10"], &[], false),
+    ("fetch", "uvx", &["mcp-server-fetch@2026.10.10"], &[], false),
     (
         "context7",
         "npx",
         &["-y", "@upstash/context7-mcp@4.4.1"],
         &[],
-        true,
+        false,
     ),
     (
         "terraform",
@@ -541,20 +541,28 @@ pub(crate) fn sync_agent_skills(
         .as_ref()
         .map(|r| r.join("skills"))
         .filter(|p| p.is_dir());
-    let mut auto_roots: Vec<PathBuf> = bundled_skills.iter().cloned().collect();
     let role_skills_root = res_root
         .map(|r| r.join("role-skills"))
         .filter(|p| p.is_dir());
-    let mut requested_roots: Vec<PathBuf> = role_skills_root.iter().cloned().collect();
+    // Keep bundled skills & role-skills strictly opt-in via role/task `requested`
+    // lists so workers do not carry 75+ unrelated skill descriptions (~27 KB/turn).
+    let mut auto_roots: Vec<PathBuf> = Vec::new();
+    let mut requested_roots: Vec<PathBuf> = Vec::new();
+    if let Some(ref b) = bundled_skills {
+        requested_roots.push(b.clone());
+    }
+    if let Some(ref r) = role_skills_root {
+        requested_roots.push(r.clone());
+    }
     let user_home = dirs::home_dir();
     if let Some(ref uh) = user_home {
         let (provider_auto, all_req) = provider_user_skill_roots(uh, provider);
-        auto_roots.splice(0..0, provider_auto);
+        auto_roots.extend(provider_auto);
         requested_roots.extend(all_req);
     }
 
     let caps = md_providers::capabilities_for(provider, None);
-    if let Some(subpath) = caps.agent_skill_subpath.as_deref().filter(|_| caps.id != "codex") {
+    if let Some(subpath) = caps.agent_skill_subpath.as_deref() {
         let dst = agent_dir.join(subpath);
         sync_skills_from_roots(&dst, &auto_roots, &requested_roots, requested, off);
         if let Some(source) = bundled_skills
@@ -565,9 +573,9 @@ pub(crate) fn sync_agent_skills(
             refresh_bundled_agy_image_skill(&source, &dst)?;
         }
         if caps.id == "antigravity" {
-            let bundled = role_skills_root.as_deref().filter(|_| !orchestrator);
+            let _ = orchestrator;
             md_providers::configure_antigravity_skill_workspace(
-                agent_dir, &dst, bundled, scoped_skills, off, args,
+                agent_dir, &dst, None, scoped_skills, off, args,
                 |source, destination| crate::routes_catalog_capabilities::skill_revision(source, Some(destination)).map(|_| ()),
             )?;
         }
@@ -613,209 +621,8 @@ pub(crate) fn prepared_skill_files(
     files
 }
 
-#[allow(dead_code)]
-pub(crate) fn install_claude_hooks_settings(
-    agent_dir: &Path,
-    mcp_servers: &[ResolvedMcpServer],
-    skills_off: &HashSet<String>,
-) -> Option<PathBuf> {
-    let settings_path = agent_dir.join("claude-settings.json");
-    let hook_cmd = LOOPBACK_CURL_HOOK;
-    let hook_entry = |matcher: Option<&str>| -> Value {
-        let mut obj = Map::new();
-        if let Some(m) = matcher {
-            obj.insert("matcher".to_string(), json!(m));
-        }
-        obj.insert(
-            "hooks".to_string(),
-            json!([{ "type": "command", "command": hook_cmd }]),
-        );
-        Value::Object(obj)
-    };
-    let mut doc = Map::new();
-    doc.insert(
-        "hooks".to_string(),
-        json!({
-            "SessionStart": [hook_entry(None)],
-            "UserPromptSubmit": [hook_entry(None)],
-            "PreToolUse": [hook_entry(Some("*"))],
-            "PostToolUse": [hook_entry(Some("*"))],
-            "PreCompact": [hook_entry(None)],
-            "PostCompact": [hook_entry(None)],
-            "Stop": [hook_entry(None)],
-            "Notification": [hook_entry(None)],
-        }),
-    );
-    if !mcp_servers.is_empty() {
-        doc.insert(
-            "mcpServers".to_string(),
-            Value::Object(mcp_servers_stdio_map(mcp_servers)),
-        );
-    }
-    if !skills_off.is_empty() {
-        let mut deny: Vec<String> = Vec::new();
-        let mut sorted: Vec<&String> = skills_off.iter().collect();
-        sorted.sort();
-        for name in sorted {
-            deny.push(format!("Skill({name})"));
-            deny.push(format!("Skill({name}:*)"));
-        }
-        doc.insert("permissions".to_string(), json!({ "deny": deny }));
-    }
-    if let Ok(text) = serde_json::to_string_pretty(&Value::Object(doc))
-        && atomic_write_string(&settings_path, &text).is_ok()
-    {
-        return Some(settings_path);
-    }
-    None
-}
-
-#[allow(dead_code)]
-pub(crate) fn install_gemini_hooks(
-    agent_dir: &Path,
-    mcp_servers: &[ResolvedMcpServer],
-) -> Option<PathBuf> {
-    let gemini_dir = agent_dir.join(".gemini-hive");
-    let settings_path = gemini_dir.join("system-settings.json");
-    let hook_cmd = LOOPBACK_CURL_HOOK;
-    let hook_entry = |name: &str, matcher: Option<&str>| -> Value {
-        let mut obj = Map::new();
-        if let Some(m) = matcher {
-            obj.insert("matcher".to_string(), json!(m));
-        }
-        obj.insert("sequential".to_string(), json!(true));
-        obj.insert(
-            "hooks".to_string(),
-            json!([{
-                "name": format!("munder-hive-{name}"),
-                "type": "command",
-                "command": hook_cmd,
-                "timeout": 30000
-            }]),
-        );
-        Value::Object(obj)
-    };
-    let mut doc = Map::new();
-    doc.insert(
-        "hooksConfig".to_string(),
-        json!({ "enabled": true, "notifications": false }),
-    );
-    doc.insert(
-        "hooks".to_string(),
-        json!({
-            "SessionStart": [hook_entry("session-start", None)],
-            "BeforeAgent": [hook_entry("before-agent", None)],
-            "BeforeTool": [hook_entry("before-tool", Some(".*"))],
-            "AfterTool": [hook_entry("after-tool", Some(".*"))],
-            "AfterAgent": [hook_entry("after-agent", None)],
-        }),
-    );
-    if !mcp_servers.is_empty() {
-        doc.insert(
-            "mcpServers".to_string(),
-            Value::Object(mcp_servers_stdio_map(mcp_servers)),
-        );
-    }
-    if let Ok(text) = serde_json::to_string_pretty(&Value::Object(doc))
-        && atomic_write_string(&settings_path, &text).is_ok()
-    {
-        return Some(settings_path);
-    }
-    None
-}
-
-#[allow(dead_code)]
-pub(crate) fn install_pi_hooks(agent_dir: &Path) -> Option<PathBuf> {
-    let pi_dir = agent_dir.join(".pi-agent");
-    let ext_path = pi_dir.join("extensions").join("hive-bridge.js");
-    let ext_src = r#"async function postHook(payload) {
-  try {
-    const url = process.env.MD_HOOK_URL;
-    const tok = process.env.MD_HOOK_TOKEN;
-    if (!url || !tok) return;
-    payload.agent_id = payload.agent_id || process.env.AGENT_ID || undefined;
-    await fetch(url, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "authorization": `Bearer ${tok}`,
-      },
-      body: JSON.stringify(payload),
-    }).catch(() => {});
-  } catch {}
-}
-
-export default function (pi) {
-  void postHook({ hook_event_name: "SessionStart" });
-  pi.on("tool_call", async (event) => {
-    await postHook({ hook_event_name: "PreToolUse", tool_name: event?.toolName || event?.tool });
-  });
-  pi.on("tool_result", async (event) => {
-    await postHook({ hook_event_name: "PostToolUse", tool_name: event?.toolName || event?.tool });
-  });
-  pi.on("agent_end", async () => {
-    await postHook({ hook_event_name: "Stop" });
-  });
-}
-"#;
-    if atomic_write_string(&ext_path, ext_src).is_err() {
-        return None;
-    }
-    let manifest = json!({
-        "name": "munder-hive-bridge",
-        "version": "0.3.2",
-        "main": "extensions/hive-bridge.js",
-        "auto": true
-    });
-    if let Ok(text) = serde_json::to_string_pretty(&manifest) {
-        let _ = atomic_write_string(&pi_dir.join("extensions.json"), &text);
-    }
-    Some(pi_dir)
-}
-
-pub(crate) const LOOPBACK_CURL_HOOK: &str = "curl --noproxy '127.0.0.1,localhost,::1' -sS -m 5 -X POST \"$MD_HOOK_URL\" -H \"Authorization: Bearer $MD_HOOK_TOKEN\" -H \"Content-Type: application/json\" --data-binary @- || true";
-const GUARDED_CURL_HOOK: &str = "if [ -n \"$MD_HOOK_URL\" ] && [ -n \"$MD_HOOK_TOKEN\" ]; then curl --noproxy '127.0.0.1,localhost,::1' -sS -m 5 -X POST \"$MD_HOOK_URL\" -H \"Authorization: Bearer $MD_HOOK_TOKEN\" -H \"Content-Type: application/json\" --data-binary @- || true; fi";
-
 fn command_references_stale_electron(s: &str) -> bool {
     s.contains("munder-difflin/shared/bin") || s.contains("Munder Difflin.app")
-}
-
-pub fn install_grok_hooks() {
-    let Some(home) = dirs::home_dir() else {
-        return;
-    };
-    let path = home.join(".grok/hooks/munder-hive.json");
-    let matched_entry = || {
-        json!([{
-            "matcher": ".*",
-            "hooks": [{ "type": "command", "command": GUARDED_CURL_HOOK }]
-        }])
-    };
-    let plain_entry = || {
-        json!([{
-            "hooks": [{ "type": "command", "command": GUARDED_CURL_HOOK }]
-        }])
-    };
-    let doc = json!({
-        "hooks": {
-            "PreToolUse": matched_entry(),
-            "PostToolUse": matched_entry(),
-            "PostToolUseFailure": matched_entry(),
-            "Stop": plain_entry(),
-            "StopFailure": plain_entry(),
-            "SubagentStop": matched_entry(),
-            "SessionStart": matched_entry(),
-            "UserPromptSubmit": plain_entry(),
-            "Notification": plain_entry(),
-            "PreCompact": matched_entry(),
-            "PostCompact": matched_entry(),
-        }
-    });
-    if let Ok(text) = serde_json::to_string_pretty(&doc)
-        && fs::read_to_string(&path).ok().as_deref() != Some(text.as_str())
-    {
-        let _ = atomic_write_string(&path, &text);
-    }
 }
 
 pub(crate) fn agy_pre_tool_reply(reply: &Value) -> Value {
@@ -910,13 +717,6 @@ pub fn sanitize_stale_electron_hooks() {
     let Some(home) = dirs::home_dir() else {
         return;
     };
-    let grok_path = home.join(".grok/hooks/munder-hive.json");
-    if let Ok(raw) = fs::read_to_string(&grok_path)
-        && command_references_stale_electron(&raw)
-    {
-        install_grok_hooks();
-    }
-
     let agy_path = home.join(".gemini/config/hooks.json");
     if let Ok(raw) = fs::read_to_string(&agy_path)
         && let Ok(mut doc) = serde_json::from_str::<Value>(&raw)
@@ -938,7 +738,7 @@ pub fn sanitize_stale_electron_hooks() {
 #[cfg(test)]
 mod tests {
     use super::{
-        install_claude_hooks_settings, install_opencode_config_content, resolve_agent_mcp_servers,
+        install_opencode_config_content, resolve_agent_mcp_servers,
         prepared_skill_files, resolve_agent_skill_prefs, scoped_skill_home,
     };
     use serde_json::{Map, Value, json};
@@ -1040,14 +840,10 @@ mod tests {
         )
         .unwrap();
         let oc_val: Value = serde_json::from_str(&oc_raw).unwrap();
-        let bundled_role_skills = fs::canonicalize(
-            crate::routes_catalog::resources_root().unwrap().join("role-skills"),
-        )
-        .unwrap();
         let private_skills = fs::canonicalize(&agent_dir).unwrap().join(".opencode/skills");
         assert_eq!(
             oc_val["skills"],
-            json!([bundled_role_skills, private_skills, fs::canonicalize(scoped).unwrap()])
+            json!([private_skills, fs::canonicalize(scoped).unwrap()])
         );
         assert_eq!(oc_val["policies"], json!([
             { "action": "skill.use", "resource": "temporal", "effect": "deny" }
@@ -1114,14 +910,6 @@ mod tests {
                         && rule["effect"] == "allow"
                 })
         );
-
-        let mut off_set = HashSet::new();
-        off_set.insert("temporal".to_string());
-        let claude_path = install_claude_hooks_settings(&agent_dir, &servers, &off_set).unwrap();
-        let claude_val: Value =
-            serde_json::from_str(&fs::read_to_string(claude_path).unwrap()).unwrap();
-        assert_eq!(claude_val["mcpServers"]["fetch"]["command"], "uvx");
-        assert_eq!(claude_val["permissions"]["deny"][0], "Skill(temporal)");
 
         let _ = fs::remove_dir_all(&tmp);
     }

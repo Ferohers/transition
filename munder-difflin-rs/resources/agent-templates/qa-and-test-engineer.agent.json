@@ -31,8 +31,6 @@
   },
   "mcpServers": {
     "catalog": [
-      "playwright",
-      "chrome-devtools",
       "github"
     ],
     "custom": []
@@ -64,10 +62,6 @@
     {
       "id": "sentry",
       "why": "Errors seen during a run."
-    },
-    {
-      "id": "playwright-cli",
-      "why": "Playwright from the command line for agents."
     }
   ],
   "cardNote": "Point it at a staging site. On a live site a browser agent can place real orders.",
@@ -75,8 +69,6 @@
     "opencode": {
       "mcpServers": {
         "catalog": [
-          "playwright",
-          "chrome-devtools",
           "github",
           "git"
         ],
@@ -84,7 +76,6 @@
       },
       "skills": {
         "catalog": [
-          "playwright",
           "md-audit"
         ],
         "custom": []
@@ -115,8 +106,6 @@
     "antigravity": {
       "mcpServers": {
         "catalog": [
-          "playwright",
-          "chrome-devtools",
           "github",
           "git"
         ],
@@ -124,7 +113,6 @@
       },
       "skills": {
         "catalog": [
-          "playwright",
           "md-audit"
         ],
         "custom": []

@@ -233,7 +233,6 @@ pub(crate) fn pty_spawn_sync(state: &AppState, mut opts: SpawnOptions) -> SpawnR
         state.ended_agents.lock().remove(&agent_id);
         state.clear_quota_pause_for(&agent_id);
         state.switch_clear.lock().note_spawn(&agent_id, now);
-        state.codex_size.lock().forget(&agent_id);
         state
             .supervisor
             .lock()
@@ -627,6 +626,59 @@ pub fn pty_replay_offset(tail: &str, offset: u64, previous: u64) -> Option<usize
     (start >= synthetic_prefix.min(tail.len()) && tail.is_char_boundary(start)).then_some(start)
 }
 
+/// Strips terminal color / cursor / device query sequences from replayed PTY output
+/// so reconnecting browsers never bounce unsolicited OSC replies (like `1a/1919/1616`)
+/// back into the agent's prompt composer.
+fn strip_terminal_queries(input: &str) -> Cow<'_, str> {
+    if !input.contains('\x1b') {
+        return Cow::Borrowed(input);
+    }
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    let mut modified = false;
+    while i < bytes.len() {
+        if bytes[i] == 0x1b {
+            // OSC 10/11/12 color queries: ESC ] 10;? BEL  or  ESC ] 11;? ESC \
+            if let Some(rest) = input.get(i..)
+                && (rest.starts_with("\x1b]10;?")
+                    || rest.starts_with("\x1b]11;?")
+                    || rest.starts_with("\x1b]12;?"))
+            {
+                let end = rest
+                    .find('\x07')
+                    .map(|p| p + 1)
+                    .or_else(|| rest.find("\x1b\\").map(|p| p + 2));
+                if let Some(len) = end {
+                    i += len;
+                    modified = true;
+                    continue;
+                }
+            }
+            // CSI cursor position / device attributes queries: ESC[6n, ESC[c, ESC[0c, ESC[>c
+            if let Some(rest) = input.get(i..)
+                && let Some(pat) = ["\x1b[6n", "\x1b[0c", "\x1b[>c", "\x1b[>0c", "\x1b[c"]
+                    .into_iter()
+                    .find(|p| rest.starts_with(p))
+            {
+                i += pat.len();
+                modified = true;
+                continue;
+            }
+        }
+        let Some(ch) = input.get(i..).and_then(|s| s.chars().next()) else {
+            break;
+        };
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    if modified {
+        Cow::Owned(out)
+    } else {
+        Cow::Borrowed(input)
+    }
+}
+
 async fn sync_pty_socket(
     socket: &mut WebSocket,
     pty: &PtyManager,
@@ -658,12 +710,13 @@ async fn sync_pty_socket(
     let reset = cursor.stream_id.is_some() && !cursor.exit_sent && start.is_none();
     let viewport = snapshot.viewport.as_ref().filter(|_| start.is_none());
     let replay = viewport.map_or(&tail[start.unwrap_or(0)..], |frame| frame.data.as_str());
+    let sanitized_replay = strip_terminal_queries(replay);
     // A new viewport may start after the TUI enabled mouse tracking. Keep
     // synthetic mode bytes out of cursor-based replay and its byte offsets.
     let data = if start.is_none() && !snapshot.mouse_replay_prefix.is_empty() {
-        Cow::Owned(snapshot.mouse_replay_prefix + replay)
+        Cow::Owned(snapshot.mouse_replay_prefix + sanitized_replay.as_ref())
     } else {
-        Cow::Borrowed(replay)
+        sanitized_replay
     };
     let msg = serde_json::json!({
         "kind": "data", "id": id, "data": data, "reset": reset,

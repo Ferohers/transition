@@ -13,7 +13,6 @@ pub fn is_native_delegation_tool(provider: ProviderKind, tool: &str) -> bool {
     match provider {
         ProviderKind::OpenCode => matches!(tool.to_ascii_lowercase().as_str(), "subagent" | "task"),
         ProviderKind::Antigravity => tool.eq_ignore_ascii_case("invoke_subagent"),
-        _ => false,
     }
 }
 
@@ -145,41 +144,11 @@ pub fn capabilities_for(provider: &str, version: Option<&ProviderVersion>) -> Pr
                 },
                 global_skill_dirs: vec![
                     "~/.config/opencode/skills".to_string(),
-                    "~/.claude/skills".to_string(),
                     "~/.agents/skills".to_string(),
                 ],
                 agent_skill_subpath: Some(".opencode/skills".to_string()),
             }
         }
-        "codex" => ProviderCapabilities {
-            id: "codex".to_string(),
-            binary: "codex".to_string(),
-            display_name: "Codex".to_string(),
-            detected_version: version.cloned(),
-            supports_hooks: true,
-            supports_blocking_stop: true,
-            supports_mid_turn_input: false,
-            supports_force_compact: true,
-            compact_command: Some("/compact".to_string()),
-            clear_command: Some("/clear".to_string()),
-            compact_takes_focus: false,
-            supports_structured_run: true,
-            structured_run_args: vec![
-                "exec".to_string(),
-                "--json".to_string(),
-                "--sandbox".to_string(),
-                "workspace-write".to_string(),
-                "--dangerously-bypass-hook-trust".to_string(),
-            ],
-            model_flag: Some("--model".to_string()),
-            auto_mode_flags: vec!["--dangerously-bypass-hook-trust".to_string()],
-            mcp_format: "codex_toml".to_string(),
-            global_skill_dirs: vec![
-                "~/.codex/skills".to_string(),
-                "~/.agents/skills".to_string(),
-            ],
-            agent_skill_subpath: Some("skills".to_string()),
-        },
         "antigravity" => ProviderCapabilities {
             id: "antigravity".to_string(),
             binary: "agy".to_string(),
@@ -207,84 +176,26 @@ pub fn capabilities_for(provider: &str, version: Option<&ProviderVersion>) -> Pr
             ],
             agent_skill_subpath: Some(".agents/skills".to_string()),
         },
-        "claude" => ProviderCapabilities {
-            id: "claude".to_string(),
-            binary: "claude".to_string(),
-            display_name: "Claude Code".to_string(),
+        other => ProviderCapabilities {
+            id: other.to_string(),
+            binary: other.to_string(),
+            display_name: other.to_string(),
             detected_version: version.cloned(),
-            supports_hooks: true,
-            supports_blocking_stop: true,
-            supports_mid_turn_input: true,
-            supports_force_compact: true,
-            compact_command: Some("/compact".to_string()),
-            clear_command: Some("/clear".to_string()),
-            compact_takes_focus: true,
-            supports_structured_run: true,
-            structured_run_args: vec![
-                "-p".to_string(),
-                "--output-format".to_string(),
-                "stream-json".to_string(),
-                "--verbose".to_string(),
-            ],
-            model_flag: Some("--model".to_string()),
-            auto_mode_flags: vec!["--dangerously-skip-permissions".to_string()],
-            mcp_format: "claude_mcp_json".to_string(),
-            global_skill_dirs: vec![
-                "~/.claude/skills".to_string(),
-                "~/.agents/skills".to_string(),
-            ],
-            agent_skill_subpath: Some(".claude/skills".to_string()),
+            supports_hooks: false,
+            supports_blocking_stop: false,
+            supports_mid_turn_input: false,
+            supports_force_compact: false,
+            compact_command: None,
+            clear_command: None,
+            compact_takes_focus: false,
+            supports_structured_run: false,
+            structured_run_args: Vec::new(),
+            model_flag: None,
+            auto_mode_flags: Vec::new(),
+            mcp_format: "none".to_string(),
+            global_skill_dirs: vec!["~/.agents/skills".to_string()],
+            agent_skill_subpath: None,
         },
-        other => {
-            let (binary, display_name, compact, clear, compact_focus) = match other {
-                "gemini" => (
-                    "gemini",
-                    "Gemini CLI",
-                    Some("/compress"),
-                    Some("/clear"),
-                    false,
-                ),
-                "qwen" => ("qwen", "Qwen", Some("/compress"), Some("/clear"), true),
-                "grok" => ("grok", "Grok Build", Some("/compact"), Some("/new"), false),
-                "kimi" => ("kimi", "Kimi", Some("/compact"), Some("/clear"), true),
-                "pi" => ("pi", "Pi", Some("/compact"), Some("/new"), true),
-                "cursor" => ("agent", "Cursor", None, None, false),
-                "crush" => ("crush", "Crush", None, None, false),
-                "copilot" => ("copilot", "Copilot", None, None, false),
-                _ => (other, other, None, None, false),
-            };
-            ProviderCapabilities {
-                id: other.to_string(),
-                binary: binary.to_string(),
-                display_name: display_name.to_string(),
-                detected_version: version.cloned(),
-                supports_hooks: matches!(other, "gemini" | "grok" | "pi"),
-                supports_blocking_stop: other == "grok",
-                supports_mid_turn_input: false,
-                supports_force_compact: compact.is_some(),
-                compact_command: compact.map(ToString::to_string),
-                clear_command: clear.map(ToString::to_string),
-                compact_takes_focus: compact_focus,
-                supports_structured_run: false,
-                structured_run_args: Vec::new(),
-                model_flag: matches!(
-                    other,
-                    "gemini" | "cursor" | "grok" | "kimi" | "qwen" | "crush" | "pi" | "copilot"
-                )
-                .then(|| "--model".to_string()),
-                auto_mode_flags: Vec::new(),
-                mcp_format: "none".to_string(),
-                global_skill_dirs: if other == "gemini" {
-                    vec![
-                        "~/.gemini/skills".to_string(),
-                        "~/.agents/skills".to_string(),
-                    ]
-                } else {
-                    vec!["~/.agents/skills".to_string()]
-                },
-                agent_skill_subpath: (other == "gemini").then(|| ".gemini-hive/skills".to_string()),
-            }
-        }
     }
 }
 
@@ -360,17 +271,7 @@ pub fn infer_provider_from_command(raw_cmd: &str) -> Option<&'static str> {
         .to_ascii_lowercase();
     match bin.as_str() {
         "opencode" => Some("opencode"),
-        "codex" => Some("codex"),
         "agy" | "antigravity" => Some("antigravity"),
-        "claude" => Some("claude"),
-        "gemini" => Some("gemini"),
-        "grok" => Some("grok"),
-        "kimi" => Some("kimi"),
-        "qwen" => Some("qwen"),
-        "pi" => Some("pi"),
-        "agent" => Some("cursor"),
-        "crush" => Some("crush"),
-        "copilot" => Some("copilot"),
         _ => None,
     }
 }
@@ -399,9 +300,6 @@ pub fn apply_auto_mode_flags(
         .and_then(|n| n.to_str())
         .unwrap_or(command.trim());
     let expected_bin = match provider {
-        "claude" => "claude",
-        "codex" => "codex",
-        "grok" => "grok",
         "opencode" => "opencode",
         "antigravity" | "agy" => "agy",
         _ => return,
@@ -426,57 +324,24 @@ pub fn apply_auto_mode_flags(
     if !auto_mode {
         return;
     }
-    match provider {
-        "claude" | "grok" => {
-            let has_stance = args.iter().take_while(|a| a.as_str() != "--").any(|a| {
-                matches!(
-                    cli_option_name(a),
-                    "--permission-mode" | "--dangerously-skip-permissions" | "--approval-mode"
-                )
-            });
-            if !has_stance {
-                args.push("--permission-mode".to_string());
-                args.push("bypassPermissions".to_string());
-            }
+    if matches!(provider, "antigravity" | "agy") {
+        let has_perm = args.iter().take_while(|a| a.as_str() != "--").any(|a| {
+            matches!(
+                cli_option_name(a),
+                "--dangerously-skip-permissions" | "--permission-mode" | "--mode"
+            )
+        });
+        if !has_perm {
+            args.push("--dangerously-skip-permissions".to_string());
         }
-        "codex" => {
-            let has_stance = args.iter().take_while(|a| a.as_str() != "--").any(|a| {
-                matches!(
-                    cli_option_name(a),
-                    "-a" | "--ask-for-approval"
-                        | "-s"
-                        | "--sandbox"
-                        | "--full-auto"
-                        | "--dangerously-bypass-approvals-and-sandbox"
-                )
-            });
-            if !has_stance {
-                args.push("-a".to_string());
-                args.push("never".to_string());
-                args.push("-s".to_string());
-                args.push("workspace-write".to_string());
-            }
+        let has_settings = args
+            .iter()
+            .take_while(|a| a.as_str() != "--")
+            .any(|a| cli_option_name(a) == "--settings");
+        if !has_settings {
+            args.push("--settings".to_string());
+            args.push(r#"{"toolPermission":"always-proceed"}"#.to_string());
         }
-        "antigravity" | "agy" => {
-            let has_perm = args.iter().take_while(|a| a.as_str() != "--").any(|a| {
-                matches!(
-                    cli_option_name(a),
-                    "--dangerously-skip-permissions" | "--permission-mode" | "--mode"
-                )
-            });
-            if !has_perm {
-                args.push("--dangerously-skip-permissions".to_string());
-            }
-            let has_settings = args
-                .iter()
-                .take_while(|a| a.as_str() != "--")
-                .any(|a| cli_option_name(a) == "--settings");
-            if !has_settings {
-                args.push("--settings".to_string());
-                args.push(r#"{"toolPermission":"always-proceed"}"#.to_string());
-            }
-        }
-        _ => {}
     }
 }
 
@@ -619,36 +484,27 @@ mod tests {
     #[test]
     fn parses_real_cli_version_formats() {
         assert_eq!(
-            parse_version_output("1.19.6\n"),
+            parse_version_output("2.5.1\n"),
             Some(ProviderVersion {
-                major: 1,
-                minor: 19,
-                patch: 6,
-                raw: "1.19.6".to_string(),
+                major: 2,
+                minor: 5,
+                patch: 1,
+                raw: "2.5.1".to_string(),
             })
         );
         assert_eq!(
-            parse_version_output("codex-cli 0.172.0"),
-            Some(ProviderVersion {
-                major: 0,
-                minor: 172,
-                patch: 0,
-                raw: "codex-cli 0.172.0".to_string(),
-            })
-        );
-        assert_eq!(
-            parse_version_output("v1.5.20"),
+            parse_version_output("v1.5.27"),
             Some(ProviderVersion {
                 major: 1,
                 minor: 5,
-                patch: 20,
-                raw: "v1.5.20".to_string(),
+                patch: 27,
+                raw: "v1.5.27".to_string(),
             })
         );
     }
 
     #[test]
-    fn resolves_provider_explicitly_without_silent_claude_default() {
+    fn resolves_provider_explicitly_without_silent_fallback() {
         let mut agents = Map::new();
         agents.insert(
             "god".to_string(),
@@ -656,13 +512,13 @@ mod tests {
         );
         agents.insert(
             "worker-1".to_string(),
-            serde_json::json!({ "command": "/home/tester/.local/bin/codex --model gpt-5" }),
+            serde_json::json!({ "command": "/usr/local/bin/agy --model gemini-3-pro" }),
         );
         let cfg = Map::new();
 
         assert_eq!(
             resolve_provider_chain(None, "worker-1", Some(&agents), Some(&cfg)),
-            Some("codex".to_string())
+            Some("antigravity".to_string())
         );
         assert_eq!(
             resolve_provider_chain(None, "missing", Some(&agents), Some(&cfg)),
@@ -678,26 +534,19 @@ mod tests {
             None
         );
         assert!(crate::is_supported_office_provider("agy"));
+        assert!(crate::is_supported_office_provider("opencode"));
         assert!(!crate::is_supported_office_provider("claude"));
+        assert!(!crate::is_supported_office_provider("codex"));
     }
 
     #[test]
     fn capabilities_capture_verified_provider_differences() {
-        let oc = capabilities_for("opencode", parse_version_output("1.19.6").as_ref());
+        let oc = capabilities_for("opencode", parse_version_output("2.5.1").as_ref());
         assert_eq!(oc.mcp_format, "opencode_json_v2");
         assert_eq!(oc.model_flag.as_deref(), Some("-m"));
         assert!(!oc.supports_blocking_stop);
 
-        let codex = capabilities_for("codex", parse_version_output("0.172.0").as_ref());
-        assert_eq!(codex.mcp_format, "codex_toml");
-        assert!(codex.supports_blocking_stop);
-        assert!(
-            codex
-                .structured_run_args
-                .contains(&"--dangerously-bypass-hook-trust".to_string())
-        );
-
-        let agy = capabilities_for("agy", parse_version_output("1.5.20").as_ref());
+        let agy = capabilities_for("agy", parse_version_output("1.5.27").as_ref());
         assert_eq!(agy.id, "antigravity");
         assert_eq!(agy.binary, "agy");
         assert_eq!(agy.compact_command, None);
@@ -706,14 +555,6 @@ mod tests {
 
     #[test]
     fn applies_auto_mode_flags_without_clobbering_explicit_overrides() {
-        let mut codex_args = Vec::new();
-        apply_auto_mode_flags("codex", "codex", &mut codex_args, true);
-        assert_eq!(codex_args, ["-a", "never", "-s", "workspace-write"]);
-
-        let mut explicit_codex = vec!["-a".to_string(), "on-request".to_string()];
-        apply_auto_mode_flags("codex", "codex", &mut explicit_codex, true);
-        assert_eq!(explicit_codex, ["-a", "on-request"]);
-
         let mut oc_args = Vec::new();
         apply_auto_mode_flags("opencode", "opencode", &mut oc_args, true);
         assert_eq!(oc_args, ["--auto"]);
@@ -744,26 +585,20 @@ mod tests {
     }
 
     #[test]
-    fn skill_dirs_and_agent_subpath_cover_all_supported_providers() {
+    fn skill_dirs_and_agent_subpath_cover_supported_providers_only() {
         let home = Path::new("/tmp/test-home");
         let opencode_dirs = expand_provider_skill_dirs(home, "opencode");
         assert!(opencode_dirs.contains(&home.join(".config/opencode/skills")));
-        assert!(opencode_dirs.contains(&home.join(".claude/skills")));
         assert!(opencode_dirs.contains(&home.join(".agents/skills")));
+        assert!(!opencode_dirs.contains(&home.join(".claude/skills")));
         let all = all_user_skill_dirs(home);
         for expected in [
             ".agents/skills",
-            ".claude/skills",
             ".config/opencode/skills",
             ".gemini/config/skills",
         ] {
             assert!(all.contains(&home.join(expected)), "missing {expected}");
         }
-        assert_eq!(
-            capabilities_for("gemini", None)
-                .agent_skill_subpath
-                .as_deref(),
-            Some(".gemini-hive/skills")
-        );
+        assert!(!all.contains(&home.join(".claude/skills")));
     }
 }

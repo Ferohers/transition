@@ -78,7 +78,7 @@ use md_hive::{
     hooks::HookEngine,
     manager::HiveManager,
     roster::RosterStore,
-    switch_clear::{AskedCompact, CodexSizeClear, SwitchClear},
+    switch_clear::{AskedCompact, SwitchClear},
     wake_filing::WakeFiling,
 };
 use md_pty::{
@@ -102,14 +102,12 @@ fn spawn_pty_event_forwarder(state: &AppState) {
     let workers = state.workers.clone();
     let wake_filing = state.wake_filing.clone();
     let switch_clear = state.switch_clear.clone();
-    let codex_size = state.codex_size.clone();
     let asked_compact = state.asked_compact.clone();
     let ended_agents = state.ended_agents.clone();
     let pty = state.pty.clone();
     let submitter = state.submitter.clone();
     let events_tx = state.events_tx.clone();
     tokio::spawn(async move {
-        let mut hook_review_notified = HashMap::<String, String>::new();
         // ptyId -> stream id for the one-shot free-message signal. Re-armed when
         // the newest screen no longer shows the notice (new prompt / reset passed).
         let mut credit_notified = HashMap::<String, String>::new();
@@ -148,23 +146,6 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                     // Terminal chunks stream exclusively via dedicated `/ws/pty/{id}` sockets;
                     // forwarding high-frequency TUI redraws into `events_tx` overflows `/ws/events`
                     // and drops critical `hive:hookEvent` (`Stop`) updates.
-                    if hook_review_notified.get(&id) != Some(&stream_id)
-                        && data.contains("review")
-                        && md_pty::submitter::codex_hook_review_in_tail(&pty.tail(&id))
-                    {
-                        hook_review_notified.insert(id.clone(), stream_id);
-                        if hook_review_notified.len() > 256 {
-                            hook_review_notified.retain(|id, _| pty.info(id).is_some());
-                        }
-                        let agent_id = id.strip_prefix("pty-").unwrap_or(&id);
-                        st.emit(
-                            "hive:hookReviewRequired",
-                            serde_json::json!({
-                                "agentId": agent_id, "ptyId": id,
-                            }),
-                        );
-                    }
-
                     // Derived, one-shot free-message signal. Raw PtyEvent::Data is
                     // deliberately never forwarded to /ws/events (see above).
                     let lower_chunk = data.to_ascii_lowercase();
@@ -211,7 +192,6 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                 }) => {
                     activity.remove(&id);
                     changed_terminals.remove(&id);
-                    hook_review_notified.remove(&id);
                     credit_notified.remove(&id);
                     let intentional = pty.take_intentional_kill(&id, generation);
                     if intentional && id.strip_prefix("pty-").is_some_and(|agent_id| {
@@ -240,7 +220,6 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                         routes_browser::close_agent(&browser_data, &browser_agent).await;
                     });
                     switch_clear.lock().forget(&agent_id);
-                    codex_size.lock().forget(&agent_id);
                     asked_compact.lock().forget(&agent_id);
                     submitter.forget_pty(&id);
                     if is_worker {
@@ -614,7 +593,6 @@ pub async fn run_server() -> anyhow::Result<()> {
     let breaker = Arc::new(Mutex::new(CircuitBreaker::new()));
     let wake_filing = Arc::new(Mutex::new(WakeFiling::new()));
     let switch_clear = Arc::new(Mutex::new(SwitchClear::new()));
-    let codex_size = Arc::new(Mutex::new(CodexSizeClear::new()));
     let asked_compact = Arc::new(Mutex::new(AskedCompact::new()));
     let hook_token = uuid::Uuid::new_v4().to_string();
     let hooks = HookEngine::new(control.clone(), breaker.clone(), hook_token);
@@ -650,7 +628,6 @@ pub async fn run_server() -> anyhow::Result<()> {
         breaker,
         wake_filing,
         switch_clear,
-        codex_size,
         asked_compact,
         supervisor: Arc::new(Mutex::new(md_hive::supervisor::AgentSupervisor::new())),
         quota_paused_sessions: Arc::new(Mutex::new(std::collections::HashSet::new())),

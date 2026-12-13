@@ -1,7 +1,7 @@
 ---
 name: capabilities
 description: |
-  Your capability catalog. Read it once at boot. Lists the date skills, the
+  Reference catalog of optional office tools and integrations. Consult only when needed. Lists the date skills, the
   external integrations (reached via the loopback broker), the usage limits and
   the engines and models available to you as an agent or a temp, the
   simulation builder, and exactly how to call each. Read only. Consult it
@@ -27,7 +27,7 @@ The harness injects these env vars (use them; don't hard-code paths):
 - `AGENT_ID`, `AGENT_NAME` — your identity in the hive.
 - `AGENT_DIR` — your private workspace (`identity.md`, `memory.md`, `inbox/`,
   `outbox/`, and `.claude/skills/`). Your bundled skills live under
-  `$AGENT_DIR/.claude/skills/`.
+  `$AGENT_DIR/.opencode/skills/`.
 - `HIVE_ROOT` — the shared hive (`PROTOCOL.md`, the kanban, other agents).
 
 At boot you also have `identity.md` (who you are) and `HIVE_ROOT/PROTOCOL.md`
@@ -58,10 +58,10 @@ For **any** window — including `last90Days`, `last12Months`, or arbitrary
 resolver directly:
 
 ```bash
-node "$AGENT_DIR/.claude/skills/temporal/when.mjs" last30Days   # one window
-node "$AGENT_DIR/.claude/skills/temporal/when.mjs"             # all windows
-node "$AGENT_DIR/.claude/skills/temporal/when.mjs" --json 90d  # JSON only
-node "$AGENT_DIR/.claude/skills/temporal/when.mjs" --list      # keywords
+node "$AGENT_DIR/.opencode/skills/temporal/when.mjs" last30Days   # one window
+node "$AGENT_DIR/.opencode/skills/temporal/when.mjs"             # all windows
+node "$AGENT_DIR/.opencode/skills/temporal/when.mjs" --json 90d  # JSON only
+node "$AGENT_DIR/.opencode/skills/temporal/when.mjs" --list      # keywords
 ```
 
 Convention: `this*` windows are **period-start → today** (to-date); `last*`
@@ -233,7 +233,7 @@ on one):
   `member:<id>`; write to them at that address like any agent. See PROTOCOL.md.
 - **Agent files.** `HIVE_ROOT/agent-templates.json` lists the saved templates
   and the command that exports an agent to a file.
-- **What changed in this version:** `$AGENT_DIR/.claude/skills/whats-new/SKILL.md`.
+- **What changed in this version:** `$AGENT_DIR/.opencode/skills/whats-new/SKILL.md`.
 
 As additional brokered integrations land (calendar, mail, docs, web fetch, …),
 they follow the same shape: a brokered, credential-free call discoverable at run

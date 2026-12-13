@@ -176,12 +176,6 @@ pub fn collect_log_health(
             0,
         ));
         files.push(stat_report(
-            "global.codex.logs.sqlite",
-            &u.join(".codex/logs_2.sqlite"),
-            false,
-            0,
-        ));
-        files.push(stat_report(
             "global.agy.summaries.db",
             &u.join(".gemini/antigravity-cli/conversation_summaries.db"),
             false,

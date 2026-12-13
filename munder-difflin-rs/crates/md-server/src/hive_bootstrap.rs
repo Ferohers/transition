@@ -1324,17 +1324,22 @@ mod tests {
         md_providers::apply_auto_mode_flags("opencode", "opencode", &mut oc, false);
         assert_eq!(oc, ["-m", "opencode/big-pickle"]);
 
-        let mut claude_args = Vec::new();
-        md_providers::apply_auto_mode_flags("claude", "claude", &mut claude_args, true);
-        assert_eq!(claude_args, ["--permission-mode", "bypassPermissions"]);
+        let mut agy = Vec::new();
+        md_providers::apply_auto_mode_flags("antigravity", "agy", &mut agy, true);
+        assert_eq!(
+            agy,
+            [
+                "--dangerously-skip-permissions",
+                "--settings",
+                r#"{"toolPermission":"always-proceed"}"#,
+            ]
+        );
 
-        let mut codex_args = Vec::new();
-        md_providers::apply_auto_mode_flags("codex", "codex", &mut codex_args, true);
-        assert_eq!(codex_args, ["-a", "never", "-s", "workspace-write"]);
-
-        let mut shell_args = Vec::new();
-        md_providers::apply_auto_mode_flags("claude", "/bin/sh", &mut shell_args, true);
-        assert!(shell_args.is_empty());
+        for (provider, bin) in [("claude", "claude"), ("codex", "codex"), ("opencode", "/bin/sh")] {
+            let mut args = Vec::new();
+            md_providers::apply_auto_mode_flags(provider, bin, &mut args, true);
+            assert!(args.is_empty(), "unexpected flags for {provider}/{bin}");
+        }
     }
 
     #[test]

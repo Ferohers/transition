@@ -117,7 +117,7 @@ export async function refreshProviderCapabilities(force = false) {
 export function supportsMidTurnInput(provider) {
   const caps = getProviderCapabilities(provider);
   if (caps) return caps.supportsMidTurnInput === true;
-  return provider === 'claude';
+  return false;
 }
 
 /**
@@ -127,7 +127,7 @@ export function supportsMidTurnInput(provider) {
 export function supportsForceCompact(provider) {
   const caps = getProviderCapabilities(provider);
   if (caps) return caps.supportsForceCompact === true;
-  return provider === 'claude';
+  return provider === 'opencode';
 }
 
 if (typeof window !== 'undefined') {

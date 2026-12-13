@@ -249,7 +249,7 @@ const OWN_ROWS = [
     maker: "Vercel Labs (agent-browser)",
     tier: "vendor",
     source: "https://github.com/vercel-labs/agent-browser",
-    what: "Open a separate Chrome window or let agents read pages, click, fill forms, and take screenshots in project-scoped browser sessions.",
+    what: "Open a separate Firefox window or let agents read pages, click, fill forms, and take screenshots in project-scoped browser sessions.",
     wave: 2,
     worksWith: ["any"],
     licence: "Apache-2.0",
@@ -344,7 +344,7 @@ function matches(q, ...fields) {
   if (!needle) return true;
   return fields.some((f) => f?.toLowerCase().includes(needle));
 }
-const PROVIDER_LABEL$2 = { claude: "Claude Code", opencode: "OpenCode", codex: "Codex" };
+const PROVIDER_LABEL$2 = { opencode: "OpenCode", antigravity: "Agy" };
 function SkillsSheet({ local, onClose, onChanged, onRefresh, checkOnOpen }) {
   const { t: t2 } = useTranslation();
   const technical = useTechnical();
@@ -943,7 +943,7 @@ const SHEET_WIDTH = 900;
 const KIND_TONE$1 = { skill: "accent", mcp: "info", tool: "muted", plugin: "outline", other: "ok" };
 const TIER_TONE = { "safe-readonly": "ok", write: "warn", secret: "bad" };
 const ENGINE_NAME$1 = CATALOG_ENGINE_NAME;
-const PROVIDER_LABEL$1 = { claude: "Claude Code", opencode: "OpenCode", codex: "Codex" };
+const PROVIDER_LABEL$1 = { opencode: "OpenCode", antigravity: "Agy" };
 function KindChip({ kind }) {
   const { t: t2 } = useTranslation();
   return /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: KIND_TONE$1[filterOfKind(kind)], children: t2(`pro.catalog.kind.${kind}`) });
@@ -1372,17 +1372,17 @@ function WhoGetsIt({ server, config: config2, agents }) {
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { height: 1, background: "var(--cth-ink-300)" } }),
     agents.map((a) => {
-      const claude = providerOf(a) === "claude";
+      const supported = providerOf(a) === "opencode" || providerOf(a) === "antigravity";
       const own2 = hasOwnMcpRow(config2.agentMcp, a.id, server.id);
       const on = mcpEnabledFor(server, config2.mcpDefaults, config2.agentMcp, a.id);
       return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-agent-switch": a.id, style: { display: "flex", alignItems: "center", gap: 10, minHeight: 32 }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(Portrait, { agent: a, size: 26 }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, fontWeight: 500, color: "var(--cth-ink-900)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: a.name }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11.5, color: "var(--cth-ink-500)" }, children: !claude ? t2("pro.caps.notForEngine", { engine: PROVIDER_LABEL$1[providerOf(a)] ?? providerOf(a) }) : own2 ? t2("pro.caps.ownRow") : t2("pro.caps.followsWorkspace") })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11.5, color: "var(--cth-ink-500)" }, children: !supported ? t2("pro.caps.notForEngine", { engine: PROVIDER_LABEL$1[providerOf(a)] ?? providerOf(a) }) : own2 ? t2("pro.caps.ownRow") : t2("pro.caps.followsWorkspace") })
         ] }),
-        claude && own2 && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", disabled: busy === a.id, onClick: () => setAgent(a.id, null), children: t2("pro.caps.useWorkspace") }),
-        claude && /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, { on, onChange: (v2) => setAgent(a.id, v2), label: `${a.name}: ${on ? t2("common.on") : t2("common.off")}` })
+        supported && own2 && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", disabled: busy === a.id, onClick: () => setAgent(a.id, null), children: t2("pro.caps.useWorkspace") }),
+        supported && /* @__PURE__ */ jsxRuntimeExports.jsx(Switch, { on, onChange: (v2) => setAgent(a.id, v2), label: `${a.name}: ${on ? t2("common.on") : t2("common.off")}` })
       ] }, a.id);
     })
   ] });
@@ -1493,7 +1493,7 @@ function Note$4({ children }) {
 function Problem$2({ children, dataAttrs }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", ...dataAttrs, style: { display: "flex", flexDirection: "column", gap: 3, padding: "8px 10px", borderRadius: 8, border: "1px solid var(--cth-status-blocked)", background: "var(--cth-status-blocked-tint)", fontSize: 12, lineHeight: 1.45, color: "var(--cth-ink-900)", overflowWrap: "anywhere" }, children });
 }
-const PROVIDER_LABEL = { claude: "Claude Code", opencode: "OpenCode", codex: "Codex" };
+const PROVIDER_LABEL = { opencode: "OpenCode", antigravity: "Agy" };
 function InstalledSkillDetail({ skill, agents, skillsOff, kind = "skill", onClose, onUninstalled }) {
   const { t: t2 } = useTranslation();
   const ids = new Set(agentsForSkill(skill, agents, skillsOff));

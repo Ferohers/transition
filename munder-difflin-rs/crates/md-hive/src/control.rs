@@ -218,6 +218,7 @@ fn tool_group(tool: &str) -> Option<&'static str> {
     match tool {
         "bash" | "shell" | "run_command" | "execute_command" | "run_shell_command" => Some("shell"),
         "edit" | "write" | "write_file" | "edit_file" | "multiedit" | "patch" | "apply_patch" => Some("file-edits"),
+        _ if is_mcp_tool(tool) => Some("mcp"),
         _ => None,
     }
 }

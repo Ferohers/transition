@@ -19,7 +19,7 @@ FROM debian:bookworm-slim
 LABEL org.opencontainers.image.title="Duman Office"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-       bash ca-certificates curl fontconfig fonts-noto-cjk git libasound2 \
+       bash bubblewrap ca-certificates curl fontconfig fonts-noto-cjk git libasound2 \
        libdbus-glib-1-2 libgtk-3-0 libstdc++6 libx11-xcb1 libxt6 \
        openssh-client tzdata unzip xz-utils zip \
     && rm -rf /var/lib/apt/lists/*

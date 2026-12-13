@@ -37,8 +37,45 @@ pub(crate) fn spawn_structured_turn(
         stdin_prompt,
         preparation_ms,
     } = turn;
-    let mut cmd = Command::new(&launch.command);
-    cmd.kill_on_drop(true).args(&launch.args)
+    let sandbox_enabled = state
+        .config
+        .lock()
+        .read()
+        .extra
+        .get("agentSandbox")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    let extra_protected: Vec<std::path::PathBuf> = state
+        .config
+        .lock()
+        .read()
+        .extra
+        .get("protectedPaths")
+        .and_then(serde_json::Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(serde_json::Value::as_str)
+                .map(std::path::PathBuf::from)
+                .collect()
+        })
+        .unwrap_or_default();
+    let (program, args) = if sandbox_enabled {
+        let agent_dir = launch.env.get("AGENT_DIR").map(std::path::PathBuf::from);
+        let policy = md_providers::sandbox::policy_for_agent(
+            std::path::Path::new(&launch.cwd),
+            agent_dir.as_deref(),
+            state.harness_home().as_deref(),
+            &extra_protected,
+        );
+        match md_providers::sandbox::wrap_command(&launch.command, &launch.args, &policy) {
+            Some(wrapped) => (wrapped.program, wrapped.args),
+            None => (launch.command.clone(), launch.args.clone()),
+        }
+    } else {
+        (launch.command.clone(), launch.args.clone())
+    };
+    let mut cmd = Command::new(&program);
+    cmd.kill_on_drop(true).args(&args)
         .current_dir(&launch.cwd)
         .env_clear()
         .envs(md_providers::isolation::agent_parent_environment())

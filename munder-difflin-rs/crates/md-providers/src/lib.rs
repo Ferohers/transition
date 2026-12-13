@@ -16,6 +16,7 @@ pub mod opencode_settings;
 pub mod opencode_session;
 pub mod quota;
 pub mod runner;
+pub mod sandbox;
 
 pub use adapter::{
     CliCommandSpec, ProviderCapabilities, ProviderRegistry, ProviderVersion, all_user_skill_dirs,

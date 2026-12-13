@@ -96,7 +96,7 @@ struct ToolMode {
 
 async fn tool_mode(State(state): State<AppState>, Json(input): Json<ToolMode>) -> Json<Value> {
     if !is_safe_id(&input.agent_id)
-        || !matches!(input.tool.as_str(), "shell" | "file-edits")
+        || !matches!(input.tool.as_str(), "shell" | "file-edits" | "mcp")
         || !matches!(input.mode.as_str(), "allow" | "ask" | "block")
     {
         return Json(json!({ "ok": false, "error": "Invalid agent or tool setting." }));

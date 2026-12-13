@@ -453,6 +453,31 @@ pub fn process_spawn_requests(state: &AppState) {
                 fail_file("missing required 'objective'");
                 continue;
             }
+            if let Some(obj) = req.as_object() {
+                const TYPO_HINTS: &[(&str, &str)] = &[
+                    ("requiresMcps", "requiresMcp"),
+                    ("requiredMcps", "requiresMcp"),
+                    ("expectedArtifact", "expectedArtifacts"),
+                    ("dependOn", "dependsOn"),
+                    ("requireCapabilities", "requiresCapabilities"),
+                    ("requiresCapability", "requiresCapabilities"),
+                ];
+                if let Some((bad, good)) = TYPO_HINTS.iter().find(|(bad, _)| obj.contains_key(*bad)) {
+                    fail_file(&format!("Unknown field '{bad}' — use '{good}'."));
+                    continue;
+                }
+                if let Some(arts) = obj.get("expectedArtifacts").and_then(Value::as_array)
+                    && let Some(bad_dir) = arts.iter().filter_map(Value::as_str).find(|p| {
+                        let t = p.trim();
+                        t.ends_with('/') || t.ends_with('\\') || t == "." || t == ".."
+                    })
+                {
+                    fail_file(&format!(
+                        "expectedArtifacts must list individual file paths, not directory '{bad_dir}'."
+                    ));
+                    continue;
+                }
+            }
             let base_slug = spawn_request_id(&req, &fname);
             let worker_id = format!("worker-{base_slug}");
             let pty_id = format!("pty-{worker_id}");

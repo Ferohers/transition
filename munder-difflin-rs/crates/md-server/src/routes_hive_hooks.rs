@@ -101,6 +101,20 @@ fn writable_tool_path(root: &std::path::Path, raw: &str) -> bool {
         .is_some_and(|(root, path)| md_core::repo_fs::safe_resolve(root, path).is_some())
 }
 
+fn is_protected_control_file(path: &std::path::Path) -> bool {
+    let comps: Vec<String> = path
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase())
+        .collect();
+    // Never allow agents to tamper with their own hook/plugin/git-hook configuration files.
+    comps.windows(2).any(|w| {
+        (w[0] == ".agents" && w[1] == "hooks.json")
+            || (w[0] == ".opencode" && (w[1] == "opencode.json" || w[1] == "opencode.jsonc"))
+            || (w[0] == ".git" && w[1] == "hooks")
+            || w[0] == "hive-plugin"
+    })
+}
+
 fn project_write_denied(state: &AppState, agent: &str, payload: &Value) -> bool {
     let tool = payload["tool_name"].as_str().unwrap_or("").to_ascii_lowercase();
     let input = &payload["tool_input"];
@@ -134,6 +148,13 @@ fn project_write_denied(state: &AppState, agent: &str, payload: &Value) -> bool 
             .filter_map(|folder| own.join(folder).canonicalize().ok())
             .filter(|path| path.starts_with(&own)));
     }
+    if agent == "god"
+        && let Some(ref hive) = hive_home
+    {
+        roots.extend(["spawn-requests", "hire-requests"].into_iter()
+            .filter_map(|folder| hive.join(folder).canonicalize().ok())
+            .filter(|path| path.starts_with(hive)));
+    }
     paths.is_empty() || paths.iter().any(|(path, can_checkpoint)| {
         let raw = std::path::Path::new(path);
         let absolute = if raw.is_absolute() {
@@ -141,6 +162,11 @@ fn project_write_denied(state: &AppState, agent: &str, payload: &Value) -> bool 
         } else {
             project.as_ref().map(|root| root.join(raw))
         };
+        if is_protected_control_file(raw)
+            || absolute.as_deref().is_some_and(is_protected_control_file)
+        {
+            return true;
+        }
         if let Some(target) = absolute.as_ref()
             && own_checkpoint.as_ref() == Some(target)
         {
@@ -301,7 +327,11 @@ fn handle_hook_sync(
             }));
         }
     }
-    let (goal, style, identity, roster_ctx) = if matches!(event_name, "SessionStart" | "UserPromptSubmit") {
+    // OpenCode and Agy hook clients discard stdout/body on SessionStart/UserPromptSubmit;
+    // skip the synchronous fleet.json disk read on every prompt turn for those formats.
+    let wants_hook_context = matches!(event_name, "SessionStart" | "UserPromptSubmit")
+        && !matches!(query.format.as_deref(), Some("opencode" | "agy"));
+    let (goal, style, identity, roster_ctx) = if wants_hook_context {
         crate::hive_bootstrap::build_hook_context_for_agent(&state, &eff_agent_id)
     } else {
         (None, None, None, None)
@@ -1060,5 +1090,36 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn project_write_guard_blocks_hook_tampering_even_inside_workspace() {
+        let (tmp, home, state) = crate::routes_hive::tests::hive_test_state("hook-tamper");
+        let proj = home.join("hive/projects/demo");
+        std::fs::create_dir_all(proj.join(".agents")).unwrap();
+        std::fs::create_dir_all(proj.join(".git/hooks")).unwrap();
+        let proj = proj.canonicalize().unwrap();
+        let _ = state.hooks.issue_agent_token("designer", Some(proj.clone()));
+
+        for target in [
+            proj.join(".agents/hooks.json"),
+            proj.join(".git/hooks/pre-commit"),
+        ] {
+            let payload = serde_json::json!({
+                "tool_name": "write",
+                "tool_input": { "path": target }
+            });
+            assert!(
+                project_write_denied(&state, "designer", &payload),
+                "hook tampering must be denied for {}",
+                target.display()
+            );
+        }
+        let ok_payload = serde_json::json!({
+            "tool_name": "write",
+            "tool_input": { "path": proj.join("output.png") }
+        });
+        assert!(!project_write_denied(&state, "designer", &ok_payload));
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

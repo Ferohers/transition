@@ -151,11 +151,29 @@ fn cached_role_templates_summary() -> &'static [Value] {
                     .unwrap_or_default();
                 skills.sort();
                 skills.dedup();
+                let mut capabilities: Vec<String> = doc
+                    .get("configs")
+                    .and_then(|c| c.get("capabilities"))
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(ToString::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                capabilities.sort();
+                capabilities.dedup();
                 let mut row = Map::new();
                 row.insert("id".to_string(), Value::String(id.to_string()));
                 row.insert("name".to_string(), Value::String(name.to_string()));
                 if !description.is_empty() {
                     row.insert("description".to_string(), Value::String(description.to_string()));
+                }
+                if !capabilities.is_empty() {
+                    row.insert("capabilities".to_string(), json!(capabilities));
                 }
                 if !mcps.is_empty() {
                     row.insert("mcps".to_string(), json!(mcps));
@@ -946,15 +964,18 @@ pub fn prepare_agent_spawn(
                 }
 
                 let mut allowed_external_dirs = vec![
-                    home.clone(),
-                    hive_root.clone(),
                     agent_dir.clone(),
                     cwd_expanded.clone(),
+                    md_hive::workspace::brandkit_dir(&hive_root),
                 ];
-                for repo in &registered_repos {
-                    let exp = expand_tilde(repo);
-                    if !exp.as_os_str().is_empty() && !allowed_external_dirs.contains(&exp) {
-                        allowed_external_dirs.push(exp);
+                if agent_id == "god" {
+                    allowed_external_dirs.push(home.clone());
+                    allowed_external_dirs.push(hive_root.clone());
+                    for repo in &registered_repos {
+                        let exp = expand_tilde(repo);
+                        if !exp.as_os_str().is_empty() && !allowed_external_dirs.contains(&exp) {
+                            allowed_external_dirs.push(exp);
+                        }
                     }
                 }
                 let effective_oc_model = opts
@@ -1445,6 +1466,16 @@ mod tests {
         let skill = crate::routes_catalog::resources_root().unwrap()
             .join("skills/graphic-design-production/SKILL.md");
         assert!(skill.is_file());
+        let research = roles
+            .iter()
+            .find(|r| r["id"] == "research-analyst")
+            .expect("fleet.json must list research-analyst role template");
+        assert!(
+            research["capabilities"]
+                .as_array()
+                .is_some_and(|c| c.iter().any(|v| v.as_str() == Some("research"))),
+            "fleet.json roleTemplates must expose capabilities so God matches Office preflight"
+        );
         std::fs::remove_dir_all(&tmp).ok();
     }
 }

@@ -350,8 +350,20 @@ fn validate_webhook_url(raw: &str) -> Result<String, &'static str> {
         return Ok(String::new());
     }
     let parsed = Url::parse(trimmed).map_err(|_| "Enter a valid http:// or https:// URL.")?;
-    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host().is_none() {
         return Err("Only http:// or https:// webhook URLs are supported.");
+    }
+    if let Some(host) = parsed.host() {
+        let forbidden = match host {
+            url::Host::Domain(d) => d.eq_ignore_ascii_case("metadata.google.internal"),
+            url::Host::Ipv4(ip) => ip.is_link_local() || ip.is_unspecified() || ip.is_broadcast(),
+            url::Host::Ipv6(ip) => {
+                ip.is_unspecified() || (ip.segments()[0] & 0xffc0) == 0xfe80
+            }
+        };
+        if forbidden {
+            return Err("Webhook URL cannot target cloud metadata or link-local addresses.");
+        }
     }
     Ok(trimmed.to_string())
 }
@@ -835,6 +847,8 @@ mod tests {
     fn webhook_url_rejects_non_http_schemes() {
         assert!(validate_webhook_url("https://muse.example/hook").is_ok());
         assert!(validate_webhook_url("http://127.0.0.1:9999/hook").is_ok());
+        assert!(validate_webhook_url("http://169.254.169.254/latest/meta-data/").is_err());
+        assert!(validate_webhook_url("http://metadata.google.internal/").is_err());
         assert!(validate_webhook_url("file:///etc/passwd").is_err());
         assert!(validate_webhook_url("javascript:alert(1)").is_err());
     }

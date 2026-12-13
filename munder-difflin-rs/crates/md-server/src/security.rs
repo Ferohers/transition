@@ -206,7 +206,7 @@ fn agent_api(method: &Method, path: &str, caller: &str) -> bool {
     match *method {
         Method::GET => matches!(path,
             "/api/v1/hive/status" | "/api/v1/models" | "/api/v1/catalog/models"
-            | "/api/v1/usage/limits" | "/api/v1/mcp/servers"
+            | "/api/v1/usage/limits" | "/api/v1/mcp/servers" | "/api/v1/catalog/mcp-builtins"
             | "/api/v1/skills/catalog" | "/api/v1/skills/local" | "/api/v1/skills/discover"
             | "/api/v1/skills/available"
         ) || caller == "god" && (matches!(path,
@@ -216,7 +216,7 @@ fn agent_api(method: &Method, path: &str, caller: &str) -> bool {
             .is_some_and(md_core::repo_fs::is_safe_id)),
         Method::POST => matches!(path,
             "/api/v1/hive/ask" | "/api/v1/hive/complete" | "/api/v1/hive/inbox/drain"
-            | "/api/v1/hive/dispatch" | "/api/v1/skills/proposals"
+            | "/api/v1/hive/dispatch" | "/api/v1/skills/proposals" | "/api/v1/browser/agent"
         ) || caller == "god" && (matches!(path, "/api/v1/projects/manage/remove" | "/api/v1/hive/assign-project" | "/api/v1/hive/approve" | "/api/v1/hive/task-control" | "/api/v1/hive/temp")
             || path.strip_prefix("/api/v1/skills/proposals/").is_some_and(|suffix| {
                 suffix.split_once('/').is_some_and(|(id, action)| !id.is_empty() && action == "triage")

@@ -3362,8 +3362,9 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
         mcpKind === "remote"
           ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", name: "mcpUrl", placeholder: "Server URL (e.g. https://mcp.canva.com/mcp)", value: mcpUrl, onChange: (e) => setMcpUrl(e.target.value), style: { ...flatInput, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--cth-ink-700)", cursor: "pointer" }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", name: "mcpNoAuth", checked: mcpNoAuth, onChange: (e) => setMcpNoAuth(e.target.checked) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--cth-ink-700)", cursor: "pointer", userSelect: "none" }, children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", name: "mcpNoAuth", checked: mcpNoAuth, onChange: (e) => setMcpNoAuth(e.target.checked), style: { position: "absolute", opacity: 0, width: 1, height: 1, pointerEvents: "none" } }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: { width: 14, height: 14, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0, borderRadius: 0, background: mcpNoAuth ? "var(--cth-accent)" : "var(--cth-paper-100)", color: "var(--cth-accent-ink)", boxShadow: `inset 0 0 0 1px ${mcpNoAuth ? "var(--cth-accent)" : "var(--cth-ink-300)"}`, fontFamily: "var(--cth-font-mono)", fontSize: 10, fontWeight: 700, lineHeight: 1 }, children: mcpNoAuth ? "✓" : "" }),
               "No sign-in required (no OAuth)"
             ] })
           ] })
@@ -3380,7 +3381,7 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: rowTitle, children: String(m.name).toUpperCase() }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(false), children: m.type }),
               liveAgents.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", {
-                style: badge(true), title: liveAgents.join(", "), children: "Connected in Office"
+                style: badge(true), title: liveAgents.join(", "), children: "Connected"
               }) : m.noAuth ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(true), children: "No sign-in" }) : isConnected && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: badge(true), children: m.type === "remote" ? "Signed in" : "Enabled" })
             ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }, children: [

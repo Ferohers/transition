@@ -13,7 +13,8 @@ Read the brief for audience, goal, exact copy, dimensions/format, and any alread
 
 When using AGY, switch immediately to `agy-image-production` and **do not use other design skills**:
 - Write **one** complete, well-directed visual prompt (setting/scene, mood/lighting, strong focal point, clean composition, readable copy, wordmark placement) and run AGY once directly to the final output path.
-- **Never** write Pillow/Python zoom-crop scripts (`_check*`, `_z_*`), letter-by-letter inspection loops, SVG kits, HTML compositors, or web-scraping scripts to download logos.
+- **Never** write Pillow/Python crop, zoom, or compositing scripts (`_check*`, `_z_*`), letter-by-letter inspection loops, SVG kits, HTML compositors, or web-scraping scripts to download logos.
+- If a required input image, logo, or crop does not fit the requirement, ask the human via Inbox (`md-hive ask`) to provide the cropped/ready asset or confirm the ratio instead of attempting AI cropping in Python.
 - View the finished image at most once as a whole and deliver it right away.
 
 ### 2. Non-AGY Manual Design (ONLY when AGY is NOT used)

@@ -9,7 +9,8 @@ When using AGY, **AGY does 100% of the visual design, layout, typography, and wo
 
 - **Tell AGY once, properly:** Put the entire visual direction — scene/setting, lighting and mood, color palette, focal composition, crisp readable copy, and any wordmark placement — into ONE `--prompt` argument.
 - **Write directly to the final output path:** Generate straight to the requested `--output` file (e.g. `graphics/post.png`) — do not create intermediate `-raw` files just to post-process them.
-- **NEVER write Pillow / Python / ImageMagick crop-zoom or compositing scripts:** Do NOT slice zoomed-in `_check*` / `_z_*` letter crops, do NOT run letter-by-letter inspection loops, and do NOT scrape the web or Wayback Machine for logo files.
+- **NEVER write Pillow / Python / ImageMagick crop, zoom, or compositing scripts:** Do NOT slice zoomed-in `_check*` / `_z_*` letter crops, do NOT manually crop or composite images, do NOT run letter-by-letter inspection loops, and do NOT scrape the web or Wayback Machine for logo files.
+- **Ask the human when an input or crop doesn't fit:** If a required input file/logo is missing or does not fit the requested layout/aspect ratio without manual cropping, do **not** try to crop or hack it in Python — send a short question to the human's Inbox (`md-hive ask`) asking them to provide the cropped/ready asset or confirm accepting AGY's closest native ratio (`1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `9:16`, `16:9`).
 - **One-look delivery:** After `generate-image.py` finishes and reports the saved format/dimensions, view the finished image **at most once** as a whole, then deliver the path immediately in Hive.
 
 ## Run AGY
@@ -28,4 +29,4 @@ Pass an absolute `--output` path inside your assigned workspace (`$PWD` or the d
 
 - Budget **one** AGY generation per requested asset. Only retry once if a temporary connection or service error stopped generation before an image was produced (two attempts max).
 - On a quota, rate-limit, or credit error, stop AGY for the assignment and switch to Canva (or manual design if Canva is unavailable).
-- Only if the user/brief already placed an exact logo file on disk inside the project or Brand Kit AND explicitly required overlaying that exact file may you composite that local file once — never hunt the web for one.
+- If a brief requires placing a specific logo or cropped photo that is not already ready on disk, ask the human via Inbox (`md-hive ask`) to supply it (or confirm letting AGY render the design/wordmark cleanly without it) instead of scraping or cropping in Python.

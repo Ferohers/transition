@@ -121,8 +121,23 @@ impl NativeDelivery {
     }
 }
 
-pub(crate) fn spawn_terminal(state: &AppState, opts: SpawnOptions) -> SpawnResult {
+pub(crate) fn spawn_terminal(state: &AppState, mut opts: SpawnOptions) -> SpawnResult {
     if !pilot_enabled(state, &opts) {
+        if opts.hive.is_some()
+            && let Some(resolved) = resolve_command(&opts.command)
+        {
+            let cwd = md_core::config::expand_tilde(&opts.cwd);
+            let agent_dir = opts.env.get("AGENT_DIR").map(PathBuf::from);
+            let (program, args) = crate::worker_runner::sandbox_wrap_for_state(
+                state,
+                &cwd,
+                agent_dir.as_deref(),
+                &resolved.to_string_lossy(),
+                &opts.args,
+            );
+            opts.command = program;
+            opts.args = args;
+        }
         return state.pty.spawn(opts);
     }
     let result = match start_attached_terminal(state, opts.clone()) {
@@ -273,9 +288,23 @@ fn start_attached_terminal(
     let requested_id = previous.clone().unwrap_or_else(new_session_id);
 
     let password = uuid::Uuid::new_v4().simple().to_string();
+    let serve_args = vec![
+        "serve".to_string(),
+        "--hostname".to_string(),
+        "127.0.0.1".to_string(),
+        "--port".to_string(),
+        "0".to_string(),
+    ];
+    let (serve_program, serve_wrapped_args) = crate::worker_runner::sandbox_wrap_for_state(
+        state,
+        &cwd,
+        Some(&agent_dir),
+        &binary.to_string_lossy(),
+        &serve_args,
+    );
     let mut starting = StartingService(Some(
-        Command::new(&binary)
-            .args(["serve", "--hostname", "127.0.0.1", "--port", "0"])
+        Command::new(&serve_program)
+            .args(&serve_wrapped_args)
             .current_dir(&cwd)
             .env_clear()
             .envs(md_providers::isolation::agent_parent_environment())

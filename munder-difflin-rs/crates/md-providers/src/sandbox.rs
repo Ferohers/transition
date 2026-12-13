@@ -6,6 +6,8 @@
 //! binary or scripting language an agent invokes.
 
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Default)]
 pub struct SandboxPolicy {
@@ -106,15 +108,73 @@ pub fn render_seatbelt_profile(policy: &SandboxPolicy) -> String {
     s
 }
 
+/// Probes once per process whether the host OS kernel sandbox (`sandbox-exec` on macOS,
+/// `bwrap` on Linux) can actually execute a trivial command.
+/// Returns `false` inside restricted/unprivileged Docker containers lacking user-namespace
+/// capabilities or inside an already-nested macOS Seatbelt sandbox, so agent launches
+/// gracefully fall back to application/hook guards instead of failing.
+pub fn sandbox_runtime_available() -> bool {
+    if std::env::var("MD_DISABLE_AGENT_SANDBOX").ok().as_deref() == Some("1") {
+        return false;
+    }
+    static PROBED: OnceLock<bool> = OnceLock::new();
+    *PROBED.get_or_init(|| {
+        #[cfg(target_os = "macos")]
+        {
+            let bin = Path::new("/usr/bin/sandbox-exec");
+            if !bin.is_file() {
+                return false;
+            }
+            Command::new(bin)
+                .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let Some(bwrap) = ["/usr/bin/bwrap", "/bin/bwrap"]
+                .into_iter()
+                .find(|p| Path::new(p).is_file())
+            else {
+                return false;
+            };
+            let true_bin = ["/bin/true", "/usr/bin/true"]
+                .into_iter()
+                .find(|p| Path::new(p).is_file())
+                .unwrap_or("true");
+            Command::new(bwrap)
+                .args([
+                    "--ro-bind", "/", "/",
+                    "--dev", "/dev",
+                    "--proc", "/proc",
+                    "--",
+                    true_bin,
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        {
+            false
+        }
+    })
+}
+
 /// Returns a wrapped `(program, args)` enforcing `policy` at the OS kernel boundary
-/// if the host platform has a supported sandbox binary (`sandbox-exec` on macOS,
+/// if the host platform has a working sandbox runtime (`sandbox-exec` on macOS,
 /// `bwrap` on Linux), or `None` if unavailable/disabled.
 pub fn wrap_command(
     program: &str,
     args: &[String],
     policy: &SandboxPolicy,
 ) -> Option<SandboxedCommand> {
-    if std::env::var("MD_DISABLE_AGENT_SANDBOX").ok().as_deref() == Some("1") {
+    if !sandbox_runtime_available() {
         return None;
     }
 
@@ -197,10 +257,19 @@ pub fn policy_for_agent(
         writable_roots.push(home.join(".runtime"));
     }
     if let Some(user_home) = dirs::home_dir() {
-        // Provider state/auth/cache directories required by OpenCode & Agy CLIs.
+        // Provider state/auth/cache directories required by OpenCode, Agy, and uvx/npx MCPs.
         writable_roots.push(user_home.join(".local/share/opencode"));
+        writable_roots.push(user_home.join(".local/state/opencode"));
         writable_roots.push(user_home.join(".cache"));
         writable_roots.push(user_home.join(".gemini/antigravity-cli"));
+        for pkg_cache in [".npm", ".bun", ".uv"] {
+            let p = user_home.join(pkg_cache);
+            if p.exists() {
+                writable_roots.push(p);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        writable_roots.push(user_home.join("Library/Caches"));
     }
 
     let mut protected_paths = vec![
@@ -267,6 +336,10 @@ mod tests {
         assert!(deny_pos > allow_pos, "protected deny must override writable root allow");
 
         // 1. Ordinary file write inside workspace succeeds (skip live exec if already nested inside Seatbelt).
+        if !sandbox_runtime_available() {
+            let _ = std::fs::remove_dir_all(&base);
+            return;
+        }
         let allowed_file = ws.join("ok.txt");
         let ok_cmd = wrap_command(
             "/bin/sh",

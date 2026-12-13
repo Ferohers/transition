@@ -256,6 +256,9 @@ fn redteam_shell_guard_and_kernel_sandbox_stop_creative_destruction_attempts() {
         ),
     ];
 
+    if !md_providers::sandbox::sandbox_runtime_available() {
+        return;
+    }
     for (label, args) in attacks {
         let wrapped = md_providers::sandbox::wrap_command("python3", &args, &policy)
             .expect("wrap sandboxed cmd");

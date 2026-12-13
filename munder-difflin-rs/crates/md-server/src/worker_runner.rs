@@ -22,8 +22,51 @@ pub(crate) struct StructuredTurnSpec {
 }
 
 /// Launches one isolated non-interactive structured turn (`opencode run --format json`,
-/// `codex exec --json`, `agy -p --output-format stream-json`, or `claude -p --output-format stream-json`)
-/// in the background, feeding parsed tool/quota/completion events directly into `AppState`.
+/// Wraps an agent command in the host OS kernel sandbox (`sandbox-exec` on macOS,
+/// `bwrap` on Linux) when `agentSandbox` is enabled (default `true`) and the host
+/// runtime supports it (auto-probed once at boot; falls back cleanly in restricted Docker).
+pub(crate) fn sandbox_wrap_for_state(
+    state: &AppState,
+    cwd: &std::path::Path,
+    agent_dir: Option<&std::path::Path>,
+    program: &str,
+    args: &[String],
+) -> (String, Vec<String>) {
+    let cfg = state.config.lock().read();
+    let sandbox_enabled = cfg
+        .extra
+        .get("agentSandbox")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true);
+    if !sandbox_enabled {
+        return (program.to_string(), args.to_vec());
+    }
+    let extra_protected: Vec<std::path::PathBuf> = cfg
+        .extra
+        .get("protectedPaths")
+        .and_then(serde_json::Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(serde_json::Value::as_str)
+                .map(md_core::config::expand_tilde)
+                .collect()
+        })
+        .unwrap_or_default();
+    let policy = md_providers::sandbox::policy_for_agent(
+        cwd,
+        agent_dir,
+        state.harness_home().as_deref(),
+        &extra_protected,
+    );
+    match md_providers::sandbox::wrap_command(program, args, &policy) {
+        Some(wrapped) => (wrapped.program, wrapped.args),
+        None => (program.to_string(), args.to_vec()),
+    }
+}
+
+/// Runs a structured streaming CLI turn (`opencode run --format json` or
+/// `agy -p --output-format stream-json`) in the background, feeding parsed
+/// tool/quota/completion events directly into `AppState`.
 pub(crate) fn spawn_structured_turn(
     state: AppState,
     turn: StructuredTurnSpec,
@@ -37,43 +80,14 @@ pub(crate) fn spawn_structured_turn(
         stdin_prompt,
         preparation_ms,
     } = turn;
-    let sandbox_enabled = state
-        .config
-        .lock()
-        .read()
-        .extra
-        .get("agentSandbox")
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false);
-    let extra_protected: Vec<std::path::PathBuf> = state
-        .config
-        .lock()
-        .read()
-        .extra
-        .get("protectedPaths")
-        .and_then(serde_json::Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(serde_json::Value::as_str)
-                .map(std::path::PathBuf::from)
-                .collect()
-        })
-        .unwrap_or_default();
-    let (program, args) = if sandbox_enabled {
-        let agent_dir = launch.env.get("AGENT_DIR").map(std::path::PathBuf::from);
-        let policy = md_providers::sandbox::policy_for_agent(
-            std::path::Path::new(&launch.cwd),
-            agent_dir.as_deref(),
-            state.harness_home().as_deref(),
-            &extra_protected,
-        );
-        match md_providers::sandbox::wrap_command(&launch.command, &launch.args, &policy) {
-            Some(wrapped) => (wrapped.program, wrapped.args),
-            None => (launch.command.clone(), launch.args.clone()),
-        }
-    } else {
-        (launch.command.clone(), launch.args.clone())
-    };
+    let agent_dir = launch.env.get("AGENT_DIR").map(std::path::PathBuf::from);
+    let (program, args) = sandbox_wrap_for_state(
+        &state,
+        std::path::Path::new(&launch.cwd),
+        agent_dir.as_deref(),
+        &launch.command,
+        &launch.args,
+    );
     let mut cmd = Command::new(&program);
     cmd.kill_on_drop(true).args(&args)
         .current_dir(&launch.cwd)

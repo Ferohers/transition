@@ -30472,14 +30472,14 @@ function doingOf(tasks, id) {
   return tasksOf(tasks, id).filter((t2) => t2.status === "doing");
 }
 const MCP_CATALOG = [
-  // ─── Safe, read-only, no-secret — shipped ON ──────────────────────────────
+  // ─── Safe, read-only, no-secret — requested per role or toggle ────────────
   {
     id: "sequential-thinking",
     label: "Sequential Thinking",
     description: "A scratchpad for reasoning one step at a time. It touches nothing outside itself.",
     spec: { command: "npx", args: ["-y", "@modelcontextprotocol/server-sequential-thinking@1.0.0"] },
     tier: "safe-readonly",
-    defaultEnabled: true
+    defaultEnabled: false
   },
   {
     id: "time",
@@ -30488,7 +30488,7 @@ const MCP_CATALOG = [
     // The reference time server is Python, so it starts through uv.
     spec: { command: "uvx", args: ["mcp-server-time@2026.10.10"] },
     tier: "safe-readonly",
-    defaultEnabled: true
+    defaultEnabled: false
   },
   {
     id: "fetch",
@@ -30497,7 +30497,7 @@ const MCP_CATALOG = [
     // The reference fetch server is Python, so it starts through uv.
     spec: { command: "uvx", args: ["mcp-server-fetch@2026.10.10"] },
     tier: "safe-readonly",
-    defaultEnabled: true
+    defaultEnabled: false
   },
   {
     id: "context7",
@@ -30505,7 +30505,7 @@ const MCP_CATALOG = [
     description: "Looks up current documentation for libraries and frameworks. Works with no key, at lower limits.",
     spec: { command: "npx", args: ["-y", "@upstash/context7-mcp@4.4.1"] },
     tier: "safe-readonly",
-    defaultEnabled: true
+    defaultEnabled: false
   },
   // ─── Read only and no secret, yet consent-gated — added in 0.5.6 ──────────
   // It reads a public registry and nothing else, but starting it pulls and

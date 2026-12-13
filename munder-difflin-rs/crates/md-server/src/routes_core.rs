@@ -155,11 +155,11 @@ async fn reset_all(State(state): State<AppState>) -> Json<serde_json::Value> {
     }
 
     // Reset in-memory config, SQLite tables, hive/hooks runtime state, and registries.
-    let fresh_cfg = {
+    {
         let mut store = state.config.lock();
         *store = md_core::config::ConfigStore::new(&data_dir);
-        store.read()
-    };
+        let _ = store.read();
+    }
     let _ = state.db.lock().clear_all();
     state.secrets.lock().clear_all();
     state.broker.lock().clear_all();
@@ -169,9 +169,8 @@ async fn reset_all(State(state): State<AppState>) -> Json<serde_json::Value> {
     *state.roster.lock() = RosterStore::new();
     *state.hive.lock() = md_hive::manager::HiveManager::new(None);
     state.sync_hive_home();
-    if let Ok(val) = serde_json::to_value(&fresh_cfg) {
-        state.emit("config:changed", val);
-    }
+    // Emit only `app:reset` (not `config:changed` beforehand) so browsers reload cleanly
+    // once instead of flashing into onboarding on `config:changed` and then reloading again.
     let epoch = state.advance_reset_epoch();
     state.emit("app:reset", serde_json::json!({ "epoch": epoch }));
 
@@ -244,7 +243,7 @@ async fn floor_switch(
     state.pty.kill_all();
     clear_floor_runtime(&state);
 
-    let next_cfg = {
+    let _next_cfg = {
         let mut store = state.config.lock();
         let cur = store.read();
         let mut recents: Vec<String> = Vec::new();
@@ -302,9 +301,6 @@ async fn floor_switch(
     state.fleet_sync.notify_dirty(&state, false);
 
     let epoch = state.advance_reset_epoch();
-    if let Ok(val) = serde_json::to_value(&next_cfg) {
-        state.emit("config:changed", val);
-    }
     state.emit("app:reset", serde_json::json!({ "epoch": epoch, "harnessHome": next_home }));
     let boot_state = state.clone();
     tokio::task::spawn_blocking(move || {

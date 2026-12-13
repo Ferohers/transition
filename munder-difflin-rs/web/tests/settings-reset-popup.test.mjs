@@ -32,3 +32,11 @@ test('Browser capability UI does not reference spoofed chromiumAvailable or Chro
   assert.equal(capsJs.includes('chromiumAvailable'), false);
   assert.equal(i18nJs.includes('Chrome for Testing'), false);
 });
+
+test('Reset suppresses WS state churn before reload and onboarding completion avoids HivePicker flash', () => {
+  const cthWeb = readFileSync(join(webDir, 'cth-web.js'), 'utf8');
+  const appBundle = readFileSync(join(webDir, 'assets', 'index--nBMM_aP.js'), 'utf8');
+
+  assert.match(cthWeb, /onEventMessage:\s*\(channel,\s*payload\)\s*=>\s*\{\s*if\s*\(resettingLocally\)\s*return\s*false;/);
+  assert.match(appBundle, /if\s*\(!onboardingDoneRef\.current\s*&&\s*c\?\.onboardingComplete\)\s*setHiveOpened\(true\);/);
+});

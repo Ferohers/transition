@@ -81969,9 +81969,12 @@ function App() {
       cancelled = true;
     };
   }, []);
+  const onboardingDoneRef = reactExports.useRef(false);
+  onboardingDoneRef.current = !!config2?.onboardingComplete;
   useHoldOptionToTalk();
   reactExports.useEffect(() => window.cth.onConfigChanged((c) => {
     void refreshCanDictate();
+    if (!onboardingDoneRef.current && c?.onboardingComplete) setHiveOpened(true);
     setConfig(c);
     const god = useStore.getState().agents.find((a) => a.isGod);
     if (god && (c.godProvider || c.godModel !== void 0 || c.godCommand !== void 0)) {

@@ -62,6 +62,7 @@ scrubWakeSpamQueues();
   const wsClient = createWsClient({
     onEventsResync: () => triggerStateResync(),
     onEventMessage: (channel, payload) => {
+      if (resettingLocally) return false;
       if (channel === 'config:changed') {
         startupSnapshots.invalidate('config');
         refreshNotificationSetting(payload);
@@ -607,7 +608,7 @@ scrubWakeSpamQueues();
       }
       for (const k of keys) window.localStorage.removeItem(k);
     } catch {}
-    setTimeout(() => window.location.reload(), 200);
+    setTimeout(() => window.location.reload(), 0);
   }
 
   const baseApi = {

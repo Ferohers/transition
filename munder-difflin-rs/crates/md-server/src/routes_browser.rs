@@ -542,8 +542,9 @@ async fn execute_agent_browse(
     agent: &str,
     cwd: &Path,
     mut args: Vec<String>,
+    smoke_loopback_port: Option<u16>,
 ) -> Result<String> {
-    validate_args(&args)?;
+    validate_args_with_smoke_port(&args, smoke_loopback_port)?;
     let project = md_hive::manager::hive_project_top_of(&floor.join("hive"), cwd)
         .unwrap_or_else(|| cwd.to_path_buf());
     let session = agent_session(data_dir, agent, floor, &project);
@@ -599,7 +600,7 @@ async fn agent_browse(
         .filter(|p| p.starts_with(&canon_floor))
         .or_else(|| state.hooks.agent_project(&caller))
         .unwrap_or_else(|| canon_floor.clone());
-    match execute_agent_browse(&state.data_dir, &canon_floor, &caller, &cwd, req.args).await {
+    match execute_agent_browse(&state.data_dir, &canon_floor, &caller, &cwd, req.args, None).await {
         Ok(output) => Json(json!({ "ok": true, "output": output })),
         Err(error) => Json(json!({ "ok": false, "error": error.to_string() })),
     }
@@ -674,6 +675,22 @@ fn is_forbidden_browser_host(raw_url: &str) -> bool {
 }
 
 fn validate_args(args: &[String]) -> Result<()> {
+    validate_args_with_smoke_port(args, None)
+}
+
+fn is_allowed_smoke_loopback(raw_url: &str, smoke_port: Option<u16>) -> bool {
+    let Some(port) = smoke_port.filter(|&p| p != 0 && p != 3110) else {
+        return false;
+    };
+    let Ok(parsed) = url::Url::parse(raw_url) else {
+        return false;
+    };
+    parsed.scheme() == "http"
+        && matches!(parsed.host(), Some(url::Host::Ipv4(ip)) if ip == std::net::Ipv4Addr::LOCALHOST)
+        && parsed.port() == Some(port)
+}
+
+fn validate_args_with_smoke_port(args: &[String], smoke_port: Option<u16>) -> Result<()> {
     ensure!(
         args.iter()
             .all(|arg| !arg.starts_with('-') && arg.len() <= 8192),
@@ -688,7 +705,7 @@ fn validate_args(args: &[String]) -> Result<()> {
         ["open", "about:blank"] => Ok(()),
         ["open", url] if url.starts_with("https://") || url.starts_with("http://") => {
             ensure!(
-                !is_forbidden_browser_host(url),
+                !is_forbidden_browser_host(url) || is_allowed_smoke_loopback(url, smoke_port),
                 "Managed browser blocks loopback, private-network, and metadata URLs."
             );
             Ok(())
@@ -706,7 +723,6 @@ pub async fn agent_command(args: Vec<String>) -> Result<()> {
         println!("{HELP}");
         return Ok(());
     }
-    validate_args(&args)?;
     let cwd = env::current_dir()?;
     // Route through the running md-server HTTP endpoint when available so Firefox
     // launches outside the agent's OS kernel sandbox (preserving Firefox's own native
@@ -715,6 +731,7 @@ pub async fn agent_command(args: Vec<String>) -> Result<()> {
         && !server_url.trim().is_empty()
         && !token.trim().is_empty()
     {
+        validate_args(&args)?;
         let client = reqwest::Client::builder()
             .no_proxy()
             .timeout(Duration::from_secs(70))
@@ -760,7 +777,16 @@ pub async fn agent_command(args: Vec<String>) -> Result<()> {
         enabled(&config, &agent),
         "Managed browser access is off for this agent."
     );
-    let framed = execute_agent_browse(&data_dir, &floor, &agent, &cwd, args).await?;
+    let smoke_port = (agent == "browser-smoke")
+        .then(|| {
+            let env_port = env::var("MD_BROWSER_SMOKE_LOOPBACK_PORT").ok()?.trim().parse::<u16>().ok()?;
+            let file_port = fs::read_to_string(data_dir.join("fixture-port")).ok()?.trim().parse::<u16>().ok()?;
+            let office_port = env::var("MD_PORT").ok().and_then(|v| v.trim().parse::<u16>().ok()).unwrap_or(3110);
+            (env_port == file_port && env_port != office_port && env_port != 3110).then_some(env_port)
+        })
+        .flatten();
+    validate_args_with_smoke_port(&args, smoke_port)?;
+    let framed = execute_agent_browse(&data_dir, &floor, &agent, &cwd, args, smoke_port).await?;
     io::stdout().write_all(framed.as_bytes())?;
     Ok(())
 }

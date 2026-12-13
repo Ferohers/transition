@@ -90,7 +90,9 @@ until [ -s "$MD_BROWSER_DATA/fixture-port" ]; do
   test "$attempt" -lt 10
   sleep 1
 done
-base="http://127.0.0.1:$(cat "$MD_BROWSER_DATA/fixture-port")"
+MD_BROWSER_SMOKE_LOOPBACK_PORT="$(cat "$MD_BROWSER_DATA/fixture-port")"
+export MD_BROWSER_SMOKE_LOOPBACK_PORT
+base="http://127.0.0.1:$MD_BROWSER_SMOKE_LOOPBACK_PORT"
 step=open
 opened=1
 browse open "$base/"

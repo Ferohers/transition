@@ -71,12 +71,6 @@ scrubWakeSpamQueues();
             wsClient.emitLocal('roster:updated', r);
           }
         }),
-        req('/api/v1/config', { cache: 'no-store' }).then((c) => {
-          if (c && !c.error) {
-            refreshNotificationSetting(c);
-            wsClient.emitLocal('config:changed', c);
-          }
-        }),
         queueSnapshot.refresh().then(() => {
           wsClient.emitLocal('queue:changed', { resync: true, queues: window.__mdServerQueues });
         }),

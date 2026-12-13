@@ -4194,22 +4194,7 @@ function Body({ config: config2, draft, framed, office: office2, inbound, onRead
         place: !pending2 && code === "saved" ? placeOf(true, providerShownInCloud(draft, b, providersInCloud)) : void 0
       });
     }
-    for (const k2 of view2 === "mac" ? OFFICE_ONLY_KEYS : []) {
-      const pending2 = draft.hasTask(officeKeyTaskId(k2.envVar));
-      const inCloud = officeKeyShownInCloud(draft, k2.envVar, providersInCloud);
-      out.push({
-        key: officeKeyItem(k2.envVar),
-        group: "keys",
-        run: "providers",
-        name: k2.label,
-        logo: "key",
-        line: t2(`integrations.hub.key.${inCloud ? "saved" : "unset"}`),
-        tone: pending2 ? "warn" : KEY_TONE[inCloud ? "saved" : "unset"],
-        chip: pending2 ? t2("integrations.screen.chip.key.pending") : "",
-        attn: false,
-        place: !pending2 && inCloud ? "cloud" : void 0
-      });
-    }
+    // Single-office server mode: no separate Cloud-Office-only keys.
     const providerEnv = new Set(PROVIDER_KEY_BACKENDS.map((b) => b.envVar));
     for (const n of view2 === "officeLocal" ? [] : keptSecrets) {
       if (!inOffice && providerEnv.has(n)) continue;
@@ -5294,17 +5279,6 @@ function GitHubPane(p) {
       control,
       activityKey: kept2 ? connItem(kept2.id) : null,
       setup: /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        kept2 && p.accounts.view === "mac" && /* @__PURE__ */ jsxRuntimeExports.jsxs(WherePart, { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(PlaceRow, { place: "here", line: t2("integrations.where.ghHere") }),
-          p.accounts.hasOffice ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-            PlaceRow,
-            {
-              place: "cloud",
-              line: cloudPlaceLine(t2, p.accounts.cloud, t2(hasToken ? "integrations.hub.use.gh.cloudLine" : "integrations.hub.use.gh.cloudNoToken")),
-              control: /* @__PURE__ */ jsxRuntimeExports.jsx(GithubCloudSwitch, { officeId: p.accounts.accCloud.officeId, hasToken, draft: p.accounts.draft, cloud: p.accounts.githubInCloud })
-            }
-          ) : /* @__PURE__ */ jsxRuntimeExports.jsx(MissingOfficePlace, { cloud: p.accounts.cloud })
-        ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(PaneSection, { part: "in", children: /* @__PURE__ */ jsxRuntimeExports.jsx(GitHubEvents, { p, connected: !!kept2 }) }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs(PaneSection, { part: "use", children: [
           notRemoved && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { ...BODY_LINE, color: "var(--cth-status-blocked)" }, "data-github-not-removed": true, children: t2("pro.conn.removeFailed") }),
@@ -5475,34 +5449,8 @@ function OfficeHookPane(p) {
     }
   );
 }
-function HookWhere({ hook: w2, value, hookMove, accounts }) {
-  const { t: t2 } = useTranslation();
-  const setUp2 = useCloudSetUp();
-  const away = accounts.hasOffice && accounts.cloud.reach === "away" ? t2("integrations.where.away") : void 0;
-  const notSetUp = !accounts.hasOffice && accounts.cloud.place === "notSetUp" ? { press: setUp2.press, busy: setUp2.busy } : void 0;
-  const moving = hookMove.moving(w2.id);
-  const locked = !moving && hookMove.busy;
-  const line2 = moving ? t2(value === "cloud" ? "integrations.officeHooks.move.toCloud" : "integrations.officeHooks.move.toHere") : locked ? t2("integrations.officeHooks.move.busy") : "";
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs(WherePart, { boxed: false, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(
-      LandsIn,
-      {
-        value,
-        onChange: (next) => {
-          if (next !== value) void hookMove.to(w2, next);
-        },
-        hasOffice: accounts.hasOffice,
-        cloudAllowed: cloudLandsInAllowed(sourceOf(w2)),
-        onRent: null,
-        locked,
-        away,
-        notSetUp,
-        teamInactive: !accounts.hasOffice && accounts.cloud.place === "teamInactive"
-      }
-    ),
-    line2 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { ...QUIET_LINE, marginTop: 8 }, "data-hook-move": moving ? value : "busy", children: line2 }),
-    setUp2.sheet
-  ] });
+function HookWhere() {
+  return null;
 }
 const HOOK_MOVE_TASK = "hookMove:";
 const hookMoveTaskId = (id) => `${HOOK_MOVE_TASK}${id}`;
@@ -5582,10 +5530,6 @@ function ConnPane(p) {
       control: record2 ? control : void 0,
       activityKey: record2 ? connItem(record2.id) : null,
       setup: /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        record2 && p.accounts.view === "mac" && /* @__PURE__ */ jsxRuntimeExports.jsxs(WherePart, { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(PlaceRow, { place: "here", line: t2(c.draft.enabled ? "integrations.where.connHere" : "integrations.where.hereOff") }),
-          p.accounts.hasOffice ? /* @__PURE__ */ jsxRuntimeExports.jsx(NotYetPlace, { place: "cloud", line: t2("integrations.where.connNotYet") }) : /* @__PURE__ */ jsxRuntimeExports.jsx(MissingOfficePlace, { cloud: p.accounts.cloud })
-        ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(PaneSection, { part: "in", children: /* @__PURE__ */ jsxRuntimeExports.jsx(EventsPart, { p }) }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs(PaneSection, { part: "use", children: [
           record2 && tests2[record2.id]?.ok === false && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: KEYS_NOTE, children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: t2("integrations.hub.use.keyFailed", { app: p.row.name }) }) }),
@@ -5598,66 +5542,24 @@ function ConnPane(p) {
     }
   );
 }
-function OfficeKeyPane(p) {
-  const { t: t2 } = useTranslation();
-  const a = p.accounts;
-  const k2 = OFFICE_ONLY_KEYS.find((x) => x.envVar === p.name);
-  if (!k2) return null;
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(
-    PaneFrame,
-    {
-      ...p,
-      meta: k2.envVar,
-      activityKey: null,
-      setup: /* @__PURE__ */ jsxRuntimeExports.jsxs(WherePart, { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(NotYetPlace, { place: "here", line: t2("integrations.where.officeKey.here") }),
-        !a.hasOffice ? /* @__PURE__ */ jsxRuntimeExports.jsx(MissingOfficePlace, { cloud: a.cloud }) : officeKeysReady() ? /* @__PURE__ */ jsxRuntimeExports.jsx(PlaceRow, { place: "cloud", line: cloudPlaceLine(t2, a.cloud, t2("integrations.where.officeKey.cloudLine")), children: /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeOnlyKey, { name: k2.envVar, label: k2.label, officeId: a.accCloud.officeId, draft: a.draft, cloud: a.providersInCloud }) }) : /* @__PURE__ */ jsxRuntimeExports.jsx(NotYetPlace, { place: "cloud", line: t2("integrations.where.keyNotYet") })
-      ] })
-    }
-  );
+function OfficeKeyPane() {
+  return null;
 }
 function KeyPane(p) {
-  const { t: t2 } = useTranslation();
-  const a = p.accounts;
-  const mac2 = a.view === "mac";
   const b = PROVIDER_KEY_BACKENDS.find((x) => x.envVar === p.name);
   if (b) {
-    const where2 = mac2 && p.hasKey[b.id] === true && /* @__PURE__ */ jsxRuntimeExports.jsxs(WherePart, { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(PlaceRow, { place: "here", line: t2("integrations.where.keyHere") }),
-      !a.hasOffice ? /* @__PURE__ */ jsxRuntimeExports.jsx(MissingOfficePlace, { cloud: a.cloud }) : providerKeysInCloudReady() ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-        PlaceRow,
-        {
-          place: "cloud",
-          line: cloudPlaceLine(t2, a.cloud, t2("integrations.where.keyCloud")),
-          control: /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderKeyCloudSwitch, { backend: b.id, envVar: b.envVar, label: b.label, officeId: a.accCloud.officeId, hasKey: true, draft: a.draft, cloud: a.providersInCloud })
-        }
-      ) : /* @__PURE__ */ jsxRuntimeExports.jsx(NotYetPlace, { place: "cloud", line: t2("integrations.where.keyNotYet") })
-    ] });
     return /* @__PURE__ */ jsxRuntimeExports.jsx(
       PaneFrame,
       {
         ...p,
         meta: b.envVar,
-        setup: /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          where2,
-          /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderKeySetup, { backend: b.id, hasKey: p.hasKey[b.id] === true, onSettled: (has) => p.onKeySettled(b.id, has) })
-        ] }),
+        setup: /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderKeySetup, { backend: b.id, hasKey: p.hasKey[b.id] === true, onSettled: (has) => p.onKeySettled(b.id, has) }),
         activityKey: secretItem(b.envVar)
       }
     );
   }
   if (!p.secrets.includes(p.name)) return null;
-  const where = mac2 && /* @__PURE__ */ jsxRuntimeExports.jsxs(WherePart, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(PlaceRow, { place: "here", line: t2("integrations.where.secretHere") }),
-    a.hasOffice ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-      PlaceRow,
-      {
-        place: "cloud",
-        line: cloudPlaceLine(t2, a.cloud, secretCloudLine(p.name, a.keysInCloud, t2)),
-        control: /* @__PURE__ */ jsxRuntimeExports.jsx(SecretCloudSwitch, { name: p.name, officeId: a.accCloud.officeId, draft: a.draft, cloud: a.keysInCloud })
-      }
-    ) : /* @__PURE__ */ jsxRuntimeExports.jsx(MissingOfficePlace, { cloud: a.cloud })
-  ] });
+  const where = null;
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
     PaneFrame,
     {

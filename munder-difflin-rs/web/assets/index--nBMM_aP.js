@@ -66032,12 +66032,8 @@ const PLACE_ICON = { both: "both", here: "computer", cloud: "cloud" };
 function placeWord(t2, place) {
   return t2(`integrations.where.chip.${place}`);
 }
-function PlaceChip({ place }) {
-  const { t: t2 } = useTranslation();
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-place-chip": place, style: { display: "inline-flex", flexShrink: 0 }, children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Chip$2, { tone: PLACE_TONE[place], children: [
-    place !== "off" && /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: PLACE_ICON[place], size: 11 }),
-    placeWord(t2, place)
-  ] }) });
+function PlaceChip() {
+  return null;
 }
 function WherePart({ children, title, boxed = true }) {
   const { t: t2 } = useTranslation();
@@ -82033,6 +82029,7 @@ function App() {
   useHoldOptionToTalk();
   reactExports.useEffect(() => window.cth.onConfigChanged((c) => {
     if (!c || typeof c !== "object" || (!("harnessHome" in c) && !("onboardingComplete" in c))) return;
+    if (onboardingDoneRef.current && c.onboardingComplete === false) return;
     void refreshCanDictate();
     if (!onboardingDoneRef.current && c?.onboardingComplete) setHiveOpened(true);
     setConfig(c);

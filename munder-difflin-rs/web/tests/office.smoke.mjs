@@ -636,7 +636,7 @@ async function checkCapabilityLayout(page) {
   await installed.locator('[data-manage-skills]').click();
   const manager = page.getByRole('dialog').last();
   await manager.getByRole('button', { name: 'Check for updates' }).waitFor();
-  assert.equal(await manager.getByRole('button', { name: 'Open folder', exact: true }).count(), count);
+  assert.equal(await manager.getByRole('button', { name: 'Open in IDE', exact: true }).count(), count);
   await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: /Agent templates/ }).click();
   const tabs = page.getByRole('tab', { name: /^(Marketplace|Installed|Agent templates|Diagnostics)/ });

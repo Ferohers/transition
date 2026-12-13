@@ -711,6 +711,20 @@ impl WorkspaceFiles {
             roots.push(floor);
         }
         roots.extend(config.registered_repos.iter().filter_map(|path| workspace_root(path)));
+        if let Some(home) = dirs::home_dir() {
+            for dir in md_providers::all_user_skill_dirs(&home) {
+                if let Ok(canon) = dir.canonicalize() && canon.is_dir() && state.mounted_floor_path(&canon).is_ok() {
+                    roots.push(canon);
+                }
+            }
+        }
+        if let Some(res) = crate::routes_catalog::resources_root() {
+            for sub in ["skills", "role-skills"] {
+                if let Ok(canon) = res.join(sub).canonicalize() && canon.is_dir() {
+                    roots.push(canon);
+                }
+            }
+        }
         Self { roots, private }
     }
 

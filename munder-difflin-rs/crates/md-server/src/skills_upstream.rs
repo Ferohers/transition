@@ -23,7 +23,7 @@ const MAX_SKILL_BYTES: usize = 10 * 1024 * 1024;
 
 mod external;
 pub(crate) use external::{
-    ExternalPin, already_installed, download_external, pin_external, valid_repository,
+    ExternalPin, already_installed, custom_install_skill, download_external, pin_external, valid_repository,
 };
 
 #[derive(Deserialize)]

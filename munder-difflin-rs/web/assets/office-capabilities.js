@@ -344,16 +344,68 @@ function matches(q, ...fields) {
   if (!needle) return true;
   return fields.some((f) => f?.toLowerCase().includes(needle));
 }
-const PROVIDER_LABEL$2 = { opencode: "OpenCode", antigravity: "Agy" };
+const PROVIDER_LABEL$2 = { opencode: "OpenCode", antigravity: "Agy", shared: "Shared" };
+function openSkillInIde(skillPath, onCloseSheet) {
+  const dir = String(skillPath || "").replace(/\/+$/, "");
+  if (!dir) return;
+  useStore.setState((x) => ({
+    ideOpen: true,
+    ideAgentId: null,
+    ideProjectRoot: dir,
+    ideInitialFile: `${dir}/SKILL.md`,
+    ideInitialLocation: { line: 1, column: 1 },
+    ideOpenNonce: x.ideOpenNonce + 1
+  }));
+  if (typeof onCloseSheet === "function") onCloseSheet();
+}
 function SkillsSheet({ local, onClose, onChanged, onRefresh, checkOnOpen }) {
   const { t: t2 } = useTranslation();
   const technical = useTechnical();
   const [q, setQ] = reactExports.useState("");
   const [busy, setBusy] = reactExports.useState(null);
   const [removeAsk, setRemoveAsk] = reactExports.useState(null);
+  const [customSource, setCustomSource] = reactExports.useState("");
+  const [customBusy, setCustomBusy] = reactExports.useState(false);
+  const [customErr, setCustomErr] = reactExports.useState("");
+  const [customChoices, setCustomChoices] = reactExports.useState(null);
+  const [customDone, setCustomDone] = reactExports.useState(null);
   const [proposals,setProposals] = reactExports.useState([]);
   const [proposalDecision,setProposalDecision] = reactExports.useState(null);
   const agents = useStore(s => s.agents);
+  const installCustom = async (sourceText, pickedSkill) => {
+    const src = String(sourceText ?? customSource).trim();
+    if (!src) return;
+    setCustomBusy(true);
+    setCustomErr("");
+    setCustomDone(null);
+    try {
+      const res = await fetch("/api/v1/skills/custom-install", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ source: src, ...(pickedSkill ? { skill: pickedSkill } : {}) })
+      });
+      const d = await res.json();
+      if (d?.chooseSkill && Array.isArray(d.skills)) {
+        setCustomChoices({ repository: d.repository, skills: d.skills });
+        setCustomErr("");
+        return;
+      }
+      if (!d?.ok) {
+        setCustomErr(d?.error || "Could not install custom skill.");
+        return;
+      }
+      setCustomSource("");
+      setCustomChoices(null);
+      setCustomDone(d);
+      proToast(d.alreadyInstalled ? `${d.name} is already installed at the latest revision.` : `Installed ${d.name}. Restart running agents to load it.`, { tone: "ok" });
+      onChanged();
+      if (typeof onRefresh === "function") onRefresh();
+    } catch (e) {
+      setCustomErr(e instanceof Error ? e.message : "Could not install custom skill.");
+    } finally {
+      setCustomBusy(false);
+    }
+  };
   reactExports.useEffect(() => {
     let active = true;
     getSkillProposals().then(items => { if (active && Array.isArray(items)) setProposals(items); }).catch(e => setError(e.message));
@@ -428,6 +480,25 @@ function SkillsSheet({ local, onClose, onChanged, onRefresh, checkOnOpen }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: onRefresh, children: t2("pro.skills.refresh") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(CloseX, { onClick: onClose, title: t2("common.close") })
     ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: "12px 18px", borderBottom: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", display: "flex", flexDirection: "column", gap: 8 }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, fontWeight: 600, color: "var(--cth-ink-900)" }, children: "Install from skills.sh or GitHub" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("a", { href: "https://skills.sh", target: "_blank", rel: "noreferrer", style: { fontSize: 11.5, color: "var(--cth-accent-text)", textDecoration: "underline" }, children: "Browse skills.sh ↗" })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: (e) => { e.preventDefault(); void installCustom(); }, style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", name: "customSkillUrl", value: customSource, onChange: (e) => { setCustomSource(e.target.value); if (customErr) setCustomErr(""); }, placeholder: "https://skills.sh/owner/repo/skill  or  npx skills add owner/repo --skill name", style: { flex: "1 1 280px", minWidth: 0, height: 30, padding: "0 10px", borderRadius: 6, border: "1px solid var(--cth-ink-300)", background: "var(--cth-paper-100)", color: "var(--cth-ink-900)", fontFamily: "var(--cth-font-mono)", fontSize: 11.5 } }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { type: "submit", size: "sm", kind: "primary", disabled: customBusy || !customSource.trim(), children: customBusy ? "Installing…" : "Install skill" })
+      ] }),
+      customErr && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "alert", style: { fontSize: 11.5, color: "var(--cth-status-blocked)" }, children: customErr }),
+      customChoices && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6, padding: "8px 10px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-paper-100)" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11.5, fontWeight: 600, color: "var(--cth-ink-900)" }, children: `Skills found in ${customChoices.repository} — click one to install:` }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: customChoices.skills.map((item) => /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", disabled: customBusy, onClick: () => void installCustom(customChoices.repository, item.name), children: item.name }, item.path)) })
+      ] }),
+      customDone && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", padding: "6px 10px", borderRadius: 8, border: "1px solid var(--cth-ink-300)", background: "var(--cth-paper-100)", fontSize: 12 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { color: "var(--cth-ink-900)" }, children: `Installed ${customDone.name} from ${customDone.repository}.` }),
+        customDone.path && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => openSkillInIde(customDone.path, onClose), children: "Open in IDE" })
+      ] })
+    ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { overflow: "auto", padding: 18, display: "flex", flexDirection: "column", gap: 8, minHeight: 0 }, children: local === null ? /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$2, { children: t2("pro.skills.scanning") }) : shownLocal.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$2, { children: local.length === 0 ? t2("pro.skills.none") : t2("pro.skills.noMatch") }) : shownLocal.map((s) => /* @__PURE__ */ jsxRuntimeExports.jsx(
       SkillRow,
       {
@@ -440,9 +511,7 @@ function SkillsSheet({ local, onClose, onChanged, onRefresh, checkOnOpen }) {
         ] }),
         actions: /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           ...updateActions(s),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", onClick: () => {
-            void window.cth.skillsReveal(s.path);
-          }, children: t2("pro.skills.openFolder") }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", onClick: () => openSkillInIde(s.path, onClose), children: t2("pro.skills.openFolder") }),
           s.scope === "bundled" ? /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$2, { children: t2("pro.skills.shipsWithApp") }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", disabled: busy === s.path, onClick: () => setRemoveAsk(s), children: t2("pro.skills.remove") })
         ] })
       },
@@ -1159,7 +1228,7 @@ function CapabilityDetail({ entry, purposes, config: config2, agents, skills, pr
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }, children: [
             offerInstall && !where && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", disabled: running || waits, onClick: install, dataAttrs: { "data-install": entry.id }, children: running ? t2("pro.market.installing") : t2("pro.market.install") }),
             here && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { onClick: () => {
-              void window.cth.skillsReveal(here.path);
+              openSkillInIde(here.path, onClose);
             }, children: t2("pro.market.openFolder") }),
             here && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "ok", children: t2("pro.market.installed") }),
             localOn && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "ok", children: t2("pro.market.on") }),
@@ -1525,7 +1594,7 @@ function InstalledSkillDetail({ skill, agents, skillsOff, kind = "skill", onClos
         a.name
       ] }, a.id)) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { marginTop: 6, fontSize: 12 }, children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Btn, { size: "sm", onClick: () => {
-        void window.cth.skillsReveal(skill.path);
+        openSkillInIde(skill.path, onClose);
       }, dataAttrs: { "data-reveal-skill": skill.path }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "folder", size: 13 }),
         t2("pro.market.openFolder")

@@ -209,3 +209,350 @@ pub(super) fn append_sources(sources: &mut SkillSources, home: &Path) {
         }
     }
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ParsedCustomSource {
+    pub repository: String,
+    pub skill: Option<String>,
+}
+
+pub(crate) fn parse_custom_skill_source(
+    raw: &str,
+    explicit_skill: Option<&str>,
+) -> Result<ParsedCustomSource, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Paste a skills.sh or GitHub URL (e.g. https://skills.sh/owner/repo/skill).".into());
+    }
+    let explicit = explicit_skill
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+
+    // Support pasted `npx skills add <owner/repo|url> [--skill <name>]` commands.
+    let mut target = trimmed.to_string();
+    let mut cli_skill: Option<String> = None;
+    let tokens: Vec<&str> = trimmed.split_whitespace().collect();
+    if tokens.len() >= 2 && (tokens[0] == "npx" || tokens[0] == "skills" || tokens[0] == "pnpx" || tokens[0] == "bunx") {
+        let mut idx = 0;
+        while idx < tokens.len() {
+            let tok = tokens[idx];
+            if matches!(tok, "--skill" | "-s") && idx + 1 < tokens.len() {
+                cli_skill = Some(tokens[idx + 1].trim_matches(['"', '\'']).to_string());
+                idx += 2;
+                continue;
+            }
+            if let Some(val) = tok.strip_prefix("--skill=") {
+                cli_skill = Some(val.trim_matches(['"', '\'']).to_string());
+            } else if !tok.starts_with('-')
+                && !matches!(tok, "npx" | "pnpx" | "bunx" | "skills" | "add" | "use" | "install" | "-y")
+            {
+                target = tok.trim_matches(['"', '\'']).to_string();
+            }
+            idx += 1;
+        }
+    }
+
+    let cleaned = target
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(&target)
+        .trim()
+        .trim_end_matches('/');
+
+    let (repo_part, path_skill) = if let Some(rest) = cleaned
+        .strip_prefix("https://skills.sh/")
+        .or_else(|| cleaned.strip_prefix("https://www.skills.sh/"))
+        .or_else(|| cleaned.strip_prefix("http://skills.sh/"))
+        .or_else(|| cleaned.strip_prefix("http://www.skills.sh/"))
+        .or_else(|| cleaned.strip_prefix("skills.sh/"))
+        .or_else(|| cleaned.strip_prefix("www.skills.sh/"))
+    {
+        let parts: Vec<&str> = rest.split('/').filter(|s| !s.is_empty()).collect();
+        if parts.len() < 2 {
+            return Err("skills.sh link must include owner/repo (e.g. https://skills.sh/owner/repo/skill).".into());
+        }
+        let repo = format!("{}/{}", parts[0], parts[1].trim_end_matches(".git"));
+        let skill = parts.get(2).map(|s| (*s).to_string());
+        (repo, skill)
+    } else if let Some(rest) = cleaned
+        .strip_prefix("https://github.com/")
+        .or_else(|| cleaned.strip_prefix("https://www.github.com/"))
+        .or_else(|| cleaned.strip_prefix("http://github.com/"))
+        .or_else(|| cleaned.strip_prefix("github.com/"))
+    {
+        let parts: Vec<&str> = rest.split('/').filter(|s| !s.is_empty()).collect();
+        if parts.len() < 2 {
+            return Err("GitHub link must include owner/repo.".into());
+        }
+        let repo = format!("{}/{}", parts[0], parts[1].trim_end_matches(".git"));
+        let skill = if parts.len() >= 5 && matches!(parts[2], "tree" | "blob") {
+            let tail = &parts[4..];
+            let candidate = if tail.last().is_some_and(|s| s.eq_ignore_ascii_case("SKILL.md")) {
+                tail.get(tail.len().saturating_sub(2)).copied()
+            } else {
+                tail.last().copied()
+            };
+            candidate.filter(|s| !matches!(*s, "skills" | ".agents" | ".claude")).map(ToString::to_string)
+        } else {
+            None
+        };
+        (repo, skill)
+    } else if let Some((repo_side, at_skill)) = cleaned.split_once('@') {
+        (repo_side.trim_end_matches(".git").to_string(), Some(at_skill.to_string()))
+    } else {
+        let parts: Vec<&str> = cleaned.split('/').filter(|s| !s.is_empty()).collect();
+        if parts.len() < 2 {
+            return Err("Use https://skills.sh/owner/repo/skill, a GitHub repo URL, or owner/repo/skill.".into());
+        }
+        let repo = format!("{}/{}", parts[0], parts[1].trim_end_matches(".git"));
+        let skill = parts.get(2).map(|s| (*s).to_string());
+        (repo, skill)
+    };
+
+    if !valid_repository(&repo_part) {
+        return Err(format!("Unsupported repository format: {repo_part}"));
+    }
+    let skill = explicit.or(cli_skill).or(path_skill);
+    if let Some(ref s) = skill
+        && !md_core::repo_fs::is_safe_id(s)
+    {
+        return Err(format!("Invalid skill name: {s}"));
+    }
+    Ok(ParsedCustomSource {
+        repository: repo_part,
+        skill,
+    })
+}
+
+fn discover_skills_in_snapshot(snapshot: &Snapshot, repository: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for (path, entry) in &snapshot.objects {
+        if entry.mode == "040000"
+            && valid_path(path)
+            && snapshot.objects.contains_key(&format!("{path}/SKILL.md"))
+            && let Some(name) = path.rsplit('/').next()
+            && md_core::repo_fs::is_safe_id(name)
+        {
+            found.push((name.to_string(), path.clone()));
+        }
+    }
+    if found.is_empty() && snapshot.objects.contains_key("SKILL.md") {
+        let fallback = repository.rsplit('/').next().unwrap_or("custom-skill");
+        if md_core::repo_fs::is_safe_id(fallback) {
+            found.push((fallback.to_string(), "SKILL.md".to_string()));
+        }
+    }
+    found.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    found.dedup_by(|a, b| a.0 == b.0);
+    found
+}
+
+pub(crate) async fn custom_install_skill(
+    state: &AppState,
+    raw_source: &str,
+    explicit_skill: Option<&str>,
+) -> Value {
+    let parsed = match parse_custom_skill_source(raw_source, explicit_skill) {
+        Ok(p) => p,
+        Err(error) => return json!({ "ok": false, "error": error }),
+    };
+    let Some(home) = dirs::home_dir() else {
+        return json!({ "ok": false, "error": "User home directory is unavailable." });
+    };
+    let (branch, commit, entries) = match md_git::github_publisher_tree(&parsed.repository, None).await {
+        Ok(tree) => tree,
+        Err(error) => return json!({ "ok": false, "error": error }),
+    };
+    if !valid_hash(&commit, 40) || !valid_path(&branch) {
+        return json!({ "ok": false, "error": "The publisher returned an unsupported branch or commit." });
+    }
+    let objects: BTreeMap<String, GitEntry> = entries
+        .into_iter()
+        .map(|entry| {
+            (
+                entry.path.clone(),
+                GitEntry {
+                    path: entry.path,
+                    mode: entry.mode,
+                    sha: entry.object,
+                    size: None,
+                },
+            )
+        })
+        .collect();
+    let snapshot = Snapshot { commit, objects };
+    let discovered = discover_skills_in_snapshot(&snapshot, &parsed.repository);
+    if discovered.is_empty() {
+        return json!({
+            "ok": false,
+            "error": format!("No SKILL.md folder was found in {}.", parsed.repository)
+        });
+    }
+
+    let (skill_name_resolved, skill_path) = match parsed.skill.as_deref() {
+        Some(requested) => {
+            if let Some(hit) = discovered
+                .iter()
+                .find(|(n, _)| n.eq_ignore_ascii_case(requested))
+            {
+                hit.clone()
+            } else if discovered.len() == 1 && discovered[0].1 == "SKILL.md" {
+                (requested.to_string(), "SKILL.md".to_string())
+            } else {
+                let names: Vec<Value> = discovered
+                    .iter()
+                    .map(|(n, p)| json!({ "name": n, "path": p }))
+                    .collect();
+                return json!({
+                    "ok": false,
+                    "chooseSkill": true,
+                    "repository": parsed.repository,
+                    "skills": names,
+                    "error": format!("Skill '{requested}' was not found in {}. Pick one of the available skills below.", parsed.repository),
+                });
+            }
+        }
+        None if discovered.len() == 1 => discovered[0].clone(),
+        None => {
+            let names: Vec<Value> = discovered
+                .iter()
+                .map(|(n, p)| json!({ "name": n, "path": p }))
+                .collect();
+            return json!({
+                "ok": false,
+                "chooseSkill": true,
+                "repository": parsed.repository,
+                "skills": names,
+                "error": format!("{} contains {} skills. Pick which skill to install.", parsed.repository, names.len()),
+            });
+        }
+    };
+
+    let files = match skill_files(&snapshot, &skill_path) {
+        Ok(f) => f,
+        Err(error) => return json!({ "ok": false, "error": error.to_string() }),
+    };
+    let scripts: Vec<String> = files
+        .iter()
+        .filter(|(name, entry)| name.starts_with("scripts/") || entry.mode == "100755")
+        .map(|(name, _)| name.clone())
+        .collect();
+    let Some(object) = snapshot.objects.get(&skill_path).map(|e| e.sha.clone()) else {
+        return json!({ "ok": false, "error": "Publisher skill path could not be verified." });
+    };
+    let kind = if skill_path == "SKILL.md" { "blob" } else { "tree" };
+    let pinned = ExternalPin {
+        branch,
+        review_url: format!("{GITHUB}/{}/{kind}/{}/{skill_path}", parsed.repository, snapshot.commit),
+        path: skill_path,
+        object,
+        commit: snapshot.commit,
+        scripts,
+    };
+
+    let target = home.join(".agents/skills").join(&skill_name_resolved);
+    let installed_version = match already_installed(&home, &parsed.repository, &skill_name_resolved, &pinned) {
+        Ok(Some(existing)) => {
+            return json!({
+                "ok": true,
+                "alreadyInstalled": true,
+                "name": skill_name_resolved,
+                "path": target.to_string_lossy(),
+                "repository": parsed.repository,
+                "commit": pinned.commit,
+                "reviewUrl": pinned.review_url,
+                "version": existing,
+                "restartAgents": false,
+            });
+        }
+        Ok(None) => None,
+        Err(_) => installed_skill_revision(&target).ok().flatten(),
+    };
+
+    let mut download = match download_external(&parsed.repository, &skill_name_resolved, &pinned).await {
+        Ok(dl) => dl,
+        Err(error) => return json!({ "ok": false, "error": error }),
+    };
+    download.request.expected_version = installed_version;
+
+    let version = match download.install(&home) {
+        Ok(ver) => ver,
+        Err(error) => return json!({ "ok": false, "error": error }),
+    };
+
+    let mut store = state.config.lock();
+    let cfg = store.read();
+    let mut installed = cfg
+        .extra
+        .get("installedSkills")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let source_url = format!("https://skills.sh/{}/{}", parsed.repository, skill_name_resolved);
+    installed.retain(|x| x.get("name").and_then(|v| v.as_str()) != Some(skill_name_resolved.as_str()));
+    installed.push(json!({
+        "name": skill_name_resolved,
+        "url": source_url,
+        "path": target.to_string_lossy(),
+        "scope": "user",
+    }));
+    let _ = store.update(json!({ "installedSkills": installed }));
+
+    json!({
+        "ok": true,
+        "name": skill_name_resolved,
+        "path": target.to_string_lossy(),
+        "repository": parsed.repository,
+        "commit": pinned.commit,
+        "reviewUrl": pinned.review_url,
+        "scripts": pinned.scripts,
+        "version": version,
+        "restartAgents": true,
+    })
+}
+
+#[cfg(test)]
+mod custom_install_tests {
+    use super::*;
+
+    #[test]
+    fn parses_skills_sh_github_and_cli_sources() {
+        assert_eq!(
+            parse_custom_skill_source("https://skills.sh/vercel-labs/agent-skills/web-design-guidelines", None).unwrap(),
+            ParsedCustomSource {
+                repository: "vercel-labs/agent-skills".into(),
+                skill: Some("web-design-guidelines".into()),
+            }
+        );
+        assert_eq!(
+            parse_custom_skill_source("https://www.skills.sh/vercel-labs/agent-skills/", None).unwrap(),
+            ParsedCustomSource {
+                repository: "vercel-labs/agent-skills".into(),
+                skill: None,
+            }
+        );
+        assert_eq!(
+            parse_custom_skill_source("npx skills add vercel-labs/agent-skills --skill web-design-guidelines", None).unwrap(),
+            ParsedCustomSource {
+                repository: "vercel-labs/agent-skills".into(),
+                skill: Some("web-design-guidelines".into()),
+            }
+        );
+        assert_eq!(
+            parse_custom_skill_source("https://github.com/anthropics/skills/tree/main/skills/frontend-design", None).unwrap(),
+            ParsedCustomSource {
+                repository: "anthropics/skills".into(),
+                skill: Some("frontend-design".into()),
+            }
+        );
+        assert_eq!(
+            parse_custom_skill_source("owner/repo/my-skill", None).unwrap(),
+            ParsedCustomSource {
+                repository: "owner/repo".into(),
+                skill: Some("my-skill".into()),
+            }
+        );
+        assert!(parse_custom_skill_source("https://skills.sh/../bad", None).is_err());
+    }
+}

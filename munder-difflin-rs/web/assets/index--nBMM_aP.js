@@ -25183,7 +25183,11 @@ function SkillsTab({ agentCwd }) {
         wordBreak: "break-all"
       }, children: s.path }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }, children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { onClick: () => void window.cth.skillsReveal(s.path), style: actionBtn("quiet"), children: t2("skillsTab.openFolder") }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { onClick: () => {
+          const dir = String(s.path || "").replace(/\/+$/, "");
+          if (!dir) return;
+          useStore.setState((x) => ({ ideOpen: true, ideAgentId: null, ideProjectRoot: dir, ideInitialFile: `${dir}/SKILL.md`, ideInitialLocation: { line: 1, column: 1 }, ideOpenNonce: x.ideOpenNonce + 1 }));
+        }, style: actionBtn("quiet"), children: t2("skillsTab.openFolder") }),
         s.scope === "bundled" ? (
           // Bundled skills ship inside the app and are re-copied into
           // every agent on spawn, so "removing" one would silently come

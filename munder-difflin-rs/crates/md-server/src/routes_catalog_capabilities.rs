@@ -760,6 +760,21 @@ async fn mcp_builtins_list() -> Json<Value> {
     Json(json!({ "entries": entries }))
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CustomSkillInstallReq {
+    source: String,
+    #[serde(default)]
+    skill: Option<String>,
+}
+
+async fn skills_custom_install(
+    State(state): State<AppState>,
+    Json(req): Json<CustomSkillInstallReq>,
+) -> Json<Value> {
+    Json(crate::skills_upstream::custom_install_skill(&state, &req.source, req.skill.as_deref()).await)
+}
+
 pub(crate) fn catalog_capabilities_router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/catalog/capabilities", get(capabilities_catalog))
@@ -775,6 +790,7 @@ pub(crate) fn catalog_capabilities_router() -> Router<AppState> {
         )
         .route("/api/v1/capabilities/install", post(capabilities_install))
         .route("/api/v1/skills/install", post(skills_install))
+        .route("/api/v1/skills/custom-install", post(skills_custom_install))
         .route("/api/v1/skills/uninstall", post(skills_uninstall))
 }
 

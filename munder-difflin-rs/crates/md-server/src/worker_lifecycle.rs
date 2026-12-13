@@ -233,11 +233,26 @@ pub(crate) fn send_worker_inform(state: &AppState, to: &str, subject: &str, body
 
 pub(crate) fn finish_worker_record(
     state: &AppState,
-    mut w: WorkerRecord,
+    w: WorkerRecord,
     result: &str,
     kill_pty: bool,
     done_body: Option<&str>,
 ) {
+    finish_worker_record_with_failure(state, w, result, kill_pty, done_body, None);
+}
+
+fn finish_worker_record_with_failure(
+    state: &AppState,
+    mut w: WorkerRecord,
+    result: &str,
+    kill_pty: bool,
+    done_body: Option<&str>,
+    failure_reason: Option<&str>,
+) {
+    let stopped_task = state.hive.lock().tasks()["tasks"].as_array().into_iter().flatten()
+        .find(|task| task["assignee"] == w.worker_id && md_hive::dag::task_is_stopped(task))
+        .and_then(|task| task["id"].as_str().map(str::to_owned));
+    let result = if stopped_task.is_some() { "stopped" } else { result };
     let tokens = w
         .peak_tokens
         .max(worker_tokens_used(state, &w.worker_id, &w.cwd));
@@ -499,7 +514,9 @@ pub(crate) fn finish_worker_record(
                 patch.insert("status".to_string(), Value::String("blocked".to_string()));
                 patch.insert(
                     "lastError".to_string(),
-                    Value::String(if !missing.is_empty() {
+                    Value::String(if let Some(reason) = failure_reason {
+                        reason.to_owned()
+                    } else if !missing.is_empty() {
                         format!("Expected nonempty deliverable files: {}", missing.join(", "))
                     } else if md_hive::dag::open_human_qa_count(t) > 0 {
                         "Waiting for an answer to the open question.".into()
@@ -564,7 +581,7 @@ pub(crate) fn finish_worker_record(
     state.submitter.forget_pty(&w.pty_id);
     let _ = state.db.lock().cancel_agent_outbound(&w.worker_id);
     state.delivery.notify(state, &w.worker_id);
-    if !w.command.starts_with("structured:") {
+    if result == "stopped" || !w.command.starts_with("structured:") {
         state.supervisor.lock().note_exit(
             &w.worker_id,
             result == "exited" || result == "crashed",
@@ -572,6 +589,11 @@ pub(crate) fn finish_worker_record(
             now_ms(),
         );
         crate::routes_diagnostics::emit_flow_health(state);
+    }
+    if let Some(id) = stopped_task
+        && let Err(error) = crate::task_stop::confirm_task_stop(state, &id, &w.worker_id)
+    {
+        tracing::warn!(task_id = %id, error = %error.message, "Could not record worker's confirmed stop");
     }
     state.emit(
         "hive:agentArchived",
@@ -581,6 +603,16 @@ pub(crate) fn finish_worker_record(
         "projects:changed",
         crate::routes_fs_git::build_projects_payload(state),
     );
+}
+
+pub(crate) fn finish_stopped_worker(state: &AppState, agent: &str) {
+    let worker = {
+        let mut workers = state.workers.lock();
+        workers.iter().position(|worker| worker.worker_id == agent).map(|index| workers.remove(index))
+    };
+    if let Some(worker) = worker {
+        finish_worker_record(state, worker, "stopped", false, None);
+    }
 }
 
 pub fn prune_exited_workers(state: &AppState) {
@@ -610,20 +642,35 @@ pub fn prune_exited_workers(state: &AppState) {
 }
 
 #[allow(clippy::too_many_arguments)]
+pub(crate) struct StructuredTurnEnd<'a> {
+    pub code: i32,
+    pub quota_hit: Option<&'a str>,
+    pub final_text: &'a str,
+    pub total_tokens: Option<u64>,
+    pub total_cost: Option<f64>,
+    pub session_id: Option<&'a str>,
+    pub provider_failure: Option<&'a str>,
+    pub provider_result: Option<&'a md_providers::runner::AgyRunResult>,
+    pub preparation_ms: u64,
+    pub started_at: u64,
+    pub ready_at: Option<u64>,
+    pub first_text_at: Option<u64>,
+}
+
 pub(crate) fn finish_structured_turn(
     state: &AppState,
     worker_id: &str,
     trace_id: &str,
     provider: &str,
-    code: i32,
-    quota_hit: Option<&str>,
-    final_text: &str,
-    total_tokens: Option<u64>,
-    total_cost: Option<f64>,
-    last_session_id: Option<&str>,
+    end: StructuredTurnEnd<'_>,
 ) {
+    let StructuredTurnEnd { code, quota_hit, final_text, total_tokens, total_cost, session_id,
+        provider_failure, provider_result, preparation_ms, started_at, ready_at, first_text_at } = end;
     let ts = now_ms();
-    let crashed = code != 0 && quota_hit.is_none();
+    let crashed = code != 0 && quota_hit.is_none() && provider_failure.is_none();
+    let requires_result = md_providers::runner::structured_result_required(provider);
+    let exit_reason = provider_failure.map(str::to_owned)
+        .unwrap_or_else(|| format!("structured runner exited with code {code}"));
     state.sync_hive_home();
     {
         let hive = state.hive.lock();
@@ -631,11 +678,20 @@ pub(crate) fn finish_structured_turn(
             "kind": "structured-turn-finished",
             "agentId": worker_id,
             "provider": provider,
-            "sessionId": last_session_id,
+            "sessionId": session_id,
             "exitCode": code,
             "tokens": total_tokens,
             "costUsd": total_cost,
             "outputChars": final_text.len(),
+            "preparationMs": preparation_ms,
+            "startupMs": ready_at.map(|at| at.saturating_sub(started_at)),
+            "firstTextMs": first_text_at.map(|at| at.saturating_sub(started_at)),
+            "wallMs": ts.saturating_sub(started_at),
+            "providerStatus": provider_result.map(|result| result.status),
+            "providerDurationSeconds": provider_result.and_then(|result| result.duration_seconds),
+            "providerTurns": provider_result.and_then(|result| result.num_turns),
+            "providerUsage": provider_result.map(|result| &result.usage),
+            "providerDeniedActions": provider_result.map(|result| result.has_denied_actions()),
         }));
     }
 
@@ -645,7 +701,7 @@ pub(crate) fn finish_structured_turn(
             sup.note_exit(
                 worker_id,
                 crashed,
-                &format!("structured runner exited with code {code}"),
+                &exit_reason,
                 ts,
             );
         }
@@ -665,12 +721,24 @@ pub(crate) fn finish_structured_turn(
                 Some(q.to_string()),
                 ts,
             );
+        } else if let Some(reason) = provider_failure {
+            sup.advance_trace(
+                trace_id, "Provider Result", md_core::domain::FlowHopStatus::Blocked,
+                Some(reason.to_owned()), ts,
+            );
         } else {
+            let mut detail = format!("completed ({} chars output)", final_text.len());
+            if let Some(ready) = ready_at {
+                detail.push_str(&format!(", startup {} ms", ready.saturating_sub(started_at)));
+            }
+            if let Some(text) = first_text_at {
+                detail.push_str(&format!(", first text {} ms", text.saturating_sub(started_at)));
+            }
             sup.advance_trace(
                 trace_id,
                 "Structured Exit",
                 md_core::domain::FlowHopStatus::Ok,
-                Some(format!("completed ({} chars output)", final_text.len())),
+                Some(detail),
                 ts,
             );
         }
@@ -684,7 +752,9 @@ pub(crate) fn finish_structured_turn(
             .map(|idx| workers.remove(idx))
     };
     if let Some(w) = worker_rec {
-        let result = if crashed || quota_hit.is_some() {
+        let result = if provider_failure.is_some() {
+            "blocked"
+        } else if crashed || quota_hit.is_some() {
             "exited"
         } else {
             "done"
@@ -706,7 +776,22 @@ pub(crate) fn finish_structured_turn(
                 ),
             );
         }
-        finish_worker_record(state, w, result, false, body);
+        let completion_owner = requires_result.then(|| w.worker_id.clone());
+        finish_worker_record_with_failure(state, w, result, false, body, provider_failure);
+        if let Some(owner) = completion_owner {
+            let ledger = state.hive.lock().tasks();
+            if let Some(card) = ledger["tasks"].as_array().into_iter().flatten()
+                .find(|card| card["tempOwner"] == owner && !md_hive::dag::task_is_stopped(card))
+            {
+                let id = card["id"].as_str().unwrap_or(&owner);
+                if card["status"] == "done" {
+                    send_worker_inform(state, &recipient, &format!("Temp completed {id}"),
+                        card["summary"].as_str().unwrap_or("The task and its deliverables are recorded on the card."));
+                } else if let Some(reason) = card["lastError"].as_str() {
+                    send_worker_inform(state, &recipient, &format!("Temp blocked on {id}"), reason);
+                }
+            }
+        }
         crate::hive_bootstrap::sync_fleet_json(state);
     } else if quota_hit.is_none() {
         handle_agent_pty_exit(
@@ -1206,12 +1291,20 @@ mod tests {
             "worker-s1",
             "tr-s1",
             "opencode",
-            0,
-            None,
-            "Structured summary done.",
-            Some(420),
-            Some(0.01),
-            Some("sess-s1"),
+            StructuredTurnEnd {
+                code: 0,
+                quota_hit: None,
+                final_text: "Structured summary done.",
+                total_tokens: Some(420),
+                total_cost: Some(0.01),
+                session_id: Some("sess-s1"),
+                provider_failure: None,
+                provider_result: None,
+                preparation_ms: 0,
+                started_at: now,
+                ready_at: None,
+                first_text_at: None,
+            },
         );
 
         assert!(state.workers.lock().is_empty());

@@ -298,8 +298,9 @@ async fn floor_switch(
             .hive
             .lock()
             .sync_roster(&snap.agents, &snap.archived);
-        state.fleet_sync.notify_dirty(&state, false);
     }
+    crate::task_stop::recover_pending_stops(&state);
+    state.fleet_sync.notify_dirty(&state, false);
 
     let epoch = state.advance_reset_epoch();
     if let Ok(val) = serde_json::to_value(&next_cfg) {

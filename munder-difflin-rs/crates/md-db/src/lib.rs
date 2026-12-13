@@ -195,6 +195,40 @@ pub struct SentReceipt {
 /// Queue state, delivery proof, and delivery outcome, in that order.
 pub type OutboundDeliveryStatus = (String, Option<String>, Option<String>);
 
+/// ACP evidence from the session that owns the queue item.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcpPromptTiming {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub warm_process_reused: bool,
+    pub ready_at: u64,
+    pub consumed_at: Option<u64>,
+    pub first_text_at: Option<u64>,
+}
+
+/// Timing metadata only. Prompt and tool contents are omitted from diagnostics.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutboundTiming {
+    pub queue_id: String,
+    pub agent_id: String,
+    pub kind: QueueItemKind,
+    pub state: QueueItemState,
+    pub attempts: i64,
+    pub created_at: u64,
+    pub input_bytes: u64,
+    pub submitted_at: Option<u64>,
+    pub submitted_bytes: Option<u64>,
+    pub admitted_at: Option<u64>,
+    #[serde(skip)]
+    pub session_id: Option<String>,
+    #[serde(skip)]
+    pub dedupe_key: Option<String>,
+    #[serde(skip)]
+    pub acp_timing: Option<AcpPromptTiming>,
+}
+
 pub struct PersistStore {
     conn: Connection,
 }
@@ -810,6 +844,79 @@ impl PersistStore {
         ).optional()?)
     }
 
+    pub fn record_submission_attempt(
+        &self,
+        id: &str,
+        session_id: &str,
+        submitted_at: u64,
+        submitted_bytes: usize,
+    ) -> Result<(), DbError> {
+        self.conn.execute(
+            "UPDATE outbound_queue
+                SET meta_json = json_set(coalesce(meta_json, '{}'),
+                    '$.submissionSession', ?2, '$.submittedAt', ?3, '$.submittedBytes', ?4)
+              WHERE id = ?1",
+            params![id, session_id, submitted_at, submitted_bytes],
+        )?;
+        Ok(())
+    }
+
+    pub fn record_submission_admitted(&self, id: &str, admitted_at: u64) -> Result<(), DbError> {
+        self.conn.execute(
+            "UPDATE outbound_queue
+                SET meta_json = json_set(coalesce(meta_json, '{}'), '$.admittedAt', ?2)
+              WHERE id = ?1",
+            params![id, admitted_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn record_acp_timing(&self, id: &str, timing: &AcpPromptTiming) -> Result<(), DbError> {
+        self.conn.execute(
+            "UPDATE outbound_queue
+                SET meta_json = json_set(coalesce(meta_json, '{}'), '$.acpTiming', json(?2))
+              WHERE id = ?1 AND state = 'delivering'",
+            params![id, serde_json::to_string(timing)?],
+        )?;
+        Ok(())
+    }
+
+    pub fn recent_outbound_timings(
+        &self,
+        agent: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<OutboundTiming>, DbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, agent_id, kind, state, attempts, created_at, length(CAST(text AS BLOB)),
+                    json_extract(meta_json, '$.submittedAt'),
+                    json_extract(meta_json, '$.submittedBytes'),
+                    json_extract(meta_json, '$.admittedAt'),
+                    json_extract(meta_json, '$.submissionSession'), dedupe_key,
+                    json_extract(meta_json, '$.acpTiming')
+               FROM outbound_queue
+              WHERE ?1 IS NULL OR agent_id = ?1
+              ORDER BY created_at DESC, id DESC LIMIT ?2",
+        )?;
+        Ok(stmt.query_map(params![agent, limit], |row| {
+            Ok(OutboundTiming {
+                queue_id: row.get(0)?,
+                agent_id: row.get(1)?,
+                kind: QueueItemKind::parse(&row.get::<_, String>(2)?),
+                state: QueueItemState::parse(&row.get::<_, String>(3)?),
+                attempts: row.get(4)?,
+                created_at: row.get(5)?,
+                input_bytes: row.get(6)?,
+                submitted_at: row.get(7)?,
+                submitted_bytes: row.get(8)?,
+                admitted_at: row.get(9)?,
+                session_id: row.get(10)?,
+                dedupe_key: row.get(11)?,
+                acp_timing: row.get::<_, Option<String>>(12)?
+                    .and_then(|json| serde_json::from_str(&json).ok()),
+            })
+        })?.collect::<Result<_, _>>()?)
+    }
+
     /// Counts active queue states and reads the latest receipt for a transport.
     pub fn outbound_health(&self, proof: &str) -> Result<(i64, i64, i64, Option<i64>), DbError> {
         Ok(self.conn.query_row(
@@ -987,6 +1094,16 @@ impl PersistStore {
             [id],
         )?;
         Ok(changed > 0)
+    }
+
+    /// Hold an attempted delivery whose provider does not support exact replay.
+    pub fn hold_outbound_uncertain(&self, id: &str, reason: &str, now_ms: i64) -> Result<bool, DbError> {
+        Ok(self.conn.execute(
+            "UPDATE outbound_queue
+             SET state = 'uncertain', last_error = ?2, updated_at = ?3
+             WHERE id = ?1 AND state = 'delivering'",
+            params![id, reason, now_ms],
+        )? > 0)
     }
 
     pub fn fail_outbound(

@@ -20223,6 +20223,9 @@ function parseTasks(raw2) {
     status: ["todo", "doing", "blocked", "done"].includes(t2.status) ? t2.status : "todo",
     ...taskClosedToQuestions(t2) ? { qaClosed: true } : {},
     dependsOn: Array.isArray(t2.dependsOn) ? t2.dependsOn.filter((d) => typeof d === "string") : [],
+    ...Array.isArray(t2.requiresCapabilities) ? { requiresCapabilities: t2.requiresCapabilities.filter((name) => typeof name === "string") } : {},
+    ...Number.isFinite(t2.stoppedAt) ? { stoppedAt: t2.stoppedAt, stopPending: t2.stopPending === true } : {},
+    ...typeof t2.lastError === "string" ? { lastError: t2.lastError } : {},
     priority: typeof t2.priority === "number" ? t2.priority : 3,
     // The god spells a few cards snake_case (created_at, updated_at); read
     // both so the screen and the main-process sweep date a card the same way.
@@ -51590,6 +51593,61 @@ function OfficeTaskSheet({ task, onClose }) {
 }
 const noRefresh = async () => {
 };
+function TaskDeliveryTiming({ task }) {
+  const { t: t2 } = useTranslation();
+  const { id, assignee, status } = task;
+  const [sample, setSample] = reactExports.useState(null);
+  reactExports.useEffect(() => {
+    if (!assignee || !["doing", "done"].includes(status) || !window.cth.hiveDeliveryTimings) return;
+    let active = true;
+    const refresh = async () => {
+      if (document.hidden) return;
+      const rows = await window.cth.hiveDeliveryTimings(assignee).catch(() => null);
+      if (!active || !Array.isArray(rows)) return;
+      const timing = rows.find((row) => row.taskId === id) ?? null;
+      setSample(timing);
+      if (timing?.provider?.firstTokenAt != null || timing?.provider?.firstTextAt != null || timing?.state === "delivered" && timing.submittedAt == null) {
+        window.clearInterval(timer);
+      }
+    };
+    const timer = status === "doing" ? window.setInterval(refresh, 5000) : void 0;
+    void refresh();
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [id, assignee, status]);
+  if (!["doing", "done"].includes(status) || sample?.taskId !== id || sample.agentId !== assignee) return null;
+  let label;
+  if (sample.provider?.firstTokenAt != null) {
+    const seconds = (Math.max(0, sample.provider.firstTokenAt - sample.createdAt) / 1000).toFixed(1);
+    label = t2("pro.sheet.firstTokenAfter", { defaultValue: "First model token after {{seconds}} s", seconds });
+  } else if (sample.provider?.firstTextAt != null) {
+    const seconds = (Math.max(0, sample.provider.firstTextAt - sample.createdAt) / 1000).toFixed(1);
+    label = t2("pro.sheet.firstVisibleReplyAfter", { defaultValue: "First visible reply after {{seconds}} s", seconds });
+  } else if (status === "done") {
+    return null;
+  } else if (sample.provider?.modelStartedAt != null) {
+    label = t2("pro.sheet.waitingFirstToken", "Model started. Waiting for its first token.");
+  } else if (sample.provider?.consumedAt != null) {
+    label = t2("pro.sheet.providerConsumed", "The provider picked up the assignment.");
+  } else if (sample.admittedAt != null) {
+    label = t2("pro.sheet.providerQueued", "Accepted by the provider. Waiting for pickup.");
+  } else if (sample.provider?.readyAt != null) {
+    label = t2("pro.sheet.waitingProviderPickup", "Waiting for the provider to pick up the assignment.");
+  } else if (sample.state === "queued" || sample.state === "delivering") {
+    label = t2("pro.sheet.officeQueued", "Waiting for Office delivery.");
+  }
+  if (!label) return null;
+  const { model, effort } = sample.provider ?? {};
+  const selection = model && effort ? t2("pro.sheet.deliveryModelEffort", {
+    defaultValue: "{{model}} · Effort {{effort}}", model, effort
+  }) : model;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(Section$4, { title: t2("pro.sheet.delivery", "Delivery"), children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$5, { children: label }, "timing"),
+    selection && /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$5, { children: selection }, "model")
+  ] });
+}
 function TaskSheet({ task, all, onClose, refresh, office: office2 = false }) {
   const { t: t2, i18n } = useTranslation();
   const nav2 = usePaneNav();
@@ -51626,6 +51684,20 @@ function TaskSheet({ task, all, onClose, refresh, office: office2 = false }) {
   const dependents = unblocks(task, all);
   const history2 = taskHistory(task);
   const draft = reply.note;
+  const stopped = Number.isFinite(task.stoppedAt);
+  const canStop = ["todo", "doing", "blocked"].includes(task.status);
+  const controlTask = async (action) => {
+    setBusy(action);
+    setError(null);
+    try {
+      const result = await window.cth.hiveControlTask(task.id, action);
+      if (!result.ok) setError(result.error ?? t2("pro.sheet.failed"));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      await refresh().finally(() => setBusy(null));
+    }
+  };
   const move = async (status) => {
     setBusy("move");
     try {
@@ -51701,7 +51773,7 @@ Context: ${task.description?.trim() || "(no description)"}
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(Sheet, { onClose, width: 820, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 10, padding: "14px 18px", borderBottom: "1px solid var(--cth-ink-300)" }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: task.id, style: { fontFamily: "var(--cth-font-mono)", fontSize: 12, color: "var(--cth-ink-500)", maxWidth: "40%", flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: taskDisplayId(task.id, t2("pro.inbox.askme")) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: STATUS_TONE[task.status], children: t2(`pro.tasks.status.${task.status}`) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: STATUS_TONE[task.status], children: task.stopPending ? t2("pro.sheet.stopPending", "Stopping") : stopped ? t2("pro.sheet.stopped", "Stopped") : t2(`pro.tasks.status.${task.status}`) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { style: { margin: 0, flex: 1, minWidth: 0, fontSize: 15, fontWeight: 600, color: "var(--cth-ink-900)", lineHeight: "20px", wordBreak: "break-word" }, children: task.title }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(CloseX, { onClick: onClose, title: t2("pro.sheet.close") })
     ] }),
@@ -51774,14 +51846,17 @@ Context: ${task.description?.trim() || "(no description)"}
             /* @__PURE__ */ jsxRuntimeExports.jsx(Portrait, { agent: assignee, size: 28 }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 13, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: assignee.name })
           ] }) : task.assignee ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: nameFor(task.assignee), style: { fontSize: 13, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: nameFor(task.assignee) }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { children: t2("pro.tasks.unassigned") }) }),
-          god && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", onClick: assign, style: { alignSelf: "flex-start" }, children: t2("pro.sheet.assignVia", { name: god.name }) })
+          god && !stopped && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", onClick: assign, style: { alignSelf: "flex-start" }, children: t2("pro.sheet.assignVia", { name: god.name }) })
         ] }),
+        !office2 && /* @__PURE__ */ jsxRuntimeExports.jsx(TaskDeliveryTiming, { task }),
+        Array.isArray(task.requiresCapabilities) && task.requiresCapabilities.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(Section$4, { title: t2("pro.sheet.requiredCapabilities", "Required capabilities"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$5, { children: task.requiresCapabilities.join(", ") }) }),
+        stopped && /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$5, { children: task.lastError ?? t2("pro.sheet.taskHeld", "Review partial work before resuming.") }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(Section$4, { title: t2("pro.sheet.priority"), children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 13 }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(Priority, { level: task.priority }),
           t2("pro.tasks.priority", { level: Math.max(1, Math.min(5, task.priority)) })
         ] }) }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(Section$4, { title: t2("pro.sheet.created"), children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontFamily: "var(--cth-font-mono)", fontSize: 12.5 }, children: new Date(task.createdAt).toLocaleString(i18n.language) }) }),
-        !office2 && /* @__PURE__ */ jsxRuntimeExports.jsx(Section$4, { title: t2("pro.sheet.moveTo"), children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 4 }, children: STATUSES$1.filter((s) => s !== task.status).map((s) => /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => void move(s), disabled: busy !== null, style: { justifyContent: "flex-start" }, children: t2(`pro.tasks.status.${s}`) }, s)) }) })
+        !office2 && !stopped && /* @__PURE__ */ jsxRuntimeExports.jsx(Section$4, { title: t2("pro.sheet.moveTo"), children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 4 }, children: STATUSES$1.filter((s) => s !== task.status).map((s) => /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => void move(s), disabled: busy !== null, style: { justifyContent: "flex-start" }, children: t2(`pro.tasks.status.${s}`) }, s)) }) })
       ] })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, padding: "12px 18px", borderTop: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)" }, children: [
@@ -51789,7 +51864,8 @@ Context: ${task.description?.trim() || "(no description)"}
       (assignee ?? god) && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", onClick: openAgent, children: t2("pro.sheet.open", { name: (assignee ?? god).name }) }),
       error && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-status-blocked)", marginLeft: 8 }, children: error }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1 } }),
-      !office2 && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "danger", onClick: () => void remove2(), disabled: busy !== null, children: armed ? t2("pro.sheet.deleteConfirm") : t2("pro.sheet.delete") }),
+      !office2 && canStop && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", onClick: () => void controlTask(stopped && !task.stopPending ? "resume" : "stop"), disabled: busy !== null, children: task.stopPending ? t2("pro.sheet.retryStop", "Retry stop") : stopped ? t2("pro.sheet.resumeTask", "Resume task") : t2("pro.sheet.stopTask", "Stop task") }),
+      !office2 && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "danger", onClick: () => void remove2(), disabled: busy !== null || task.stopPending, children: armed ? t2("pro.sheet.deleteConfirm") : t2("pro.sheet.delete") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "primary", onClick: onClose, children: t2("common.close", "Close") })
     ] })
   ] });
@@ -56584,33 +56660,25 @@ function Value({ children, accent, hot, mono: mono2 }) {
 }
 function NewTicketSheet({ agent, onClose, onMade }) {
   const { t: t2 } = useTranslation();
-  const enqueueMessage = useStore((s) => s.enqueueMessage);
   const [title, setTitle] = reactExports.useState("");
   const [detail, setDetail] = reactExports.useState("");
   const [busy, setBusy] = reactExports.useState(false);
+  const [taskId] = reactExports.useState(() => `card-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`);
   const create = async () => {
     const clean2 = title.trim();
     if (!clean2 || busy) return;
     setBusy(true);
-    const id = `card-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    const task = {
-      id,
+    const res = await window.cth.hiveDirectDispatch({
+      taskId,
       title: clean2,
-      description: detail.trim() || void 0,
-      assignee: agent.id,
-      status: "todo",
-      dependsOn: [],
-      priority: 1,
-      createdAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    const res = await window.cth.hiveAddTask(task).catch(() => ({ ok: false }));
+      body: detail.trim(),
+      to: agent.id
+    }).catch(() => ({ ok: false }));
     setBusy(false);
     if (!res.ok) {
       proToast(t2("pro.agents.ticketFailed"), { tone: "bad" });
       return;
     }
-    const brief = [t2("pro.agents.ticketBrief", { id, title: clean2 }), detail.trim(), t2("pro.agents.ticketBriefEnd")].filter(Boolean).join("\n\n");
-    enqueueMessage(agent.id, brief, { fromHuman: true });
     void window.cth.trackMessageSent?.("composer");
     proToast(t2("pro.agents.ticketMade", { name: agent.name }));
     onMade();
@@ -71508,16 +71576,18 @@ function GraphStage({ graph, layout, keep, hitAgents, sel, onSelect, agents }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => zoomBy(0.8), title: t2("pro.memory.zoomOut"), style: { width: 26, padding: 0 }, children: "-" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: fitView, title: t2("pro.memory.fitHint"), children: t2("pro.memory.fit") })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "absolute", left: 12, bottom: 10, display: "flex", flexWrap: "wrap", gap: 12, fontSize: 11, color: "var(--cth-ink-500)", pointerEvents: "none" }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Legend, { swatch: "var(--cth-sky)", children: t2("pro.memory.legendAgent") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Legend, { swatch: "var(--cth-mint)", children: t2("pro.memory.legendTicket") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Legend, { swatch: "var(--cth-lemon)", children: t2("pro.memory.legendTopic") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Legend, { swatch: "var(--cth-ink-500)", children: t2("pro.memory.you") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: t2("pro.memory.legendHint") })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "absolute", right: 12, bottom: 10, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2, fontSize: 11, color: "var(--cth-ink-500)", pointerEvents: "none" }, children: [
-      graph.topicTotal > graph.topicShown && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: t2("memoryGraph.topicsShown", { shown: graph.topicShown, total: graph.topicTotal }) }),
-      (graph.taskTotal ?? 0) > (graph.taskShown ?? 0) && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: t2("pro.memory.ticketsShown", { shown: graph.taskShown ?? 0, total: graph.taskTotal ?? 0 }) })
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "absolute", left: 12, right: 12, bottom: 8, display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end", gap: "4px 12px", fontSize: 12, color: "var(--cth-ink-500)", pointerEvents: "none" }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-stage-legend": true, style: { display: "flex", flexWrap: "wrap", gap: "4px 12px" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Legend, { swatch: "var(--cth-sky)", children: t2("pro.memory.legendAgent") }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Legend, { swatch: "var(--cth-mint)", children: t2("pro.memory.legendTicket") }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Legend, { swatch: "var(--cth-lemon)", children: t2("pro.memory.legendTopic") }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Legend, { swatch: "var(--cth-ink-500)", children: t2("pro.memory.you") }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-stage-hint": true, children: t2("pro.memory.legendHint") })
+      ] }),
+      (graph.topicTotal > graph.topicShown || (graph.taskTotal ?? 0) > (graph.taskShown ?? 0)) && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-stage-status": true, style: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 8px", marginInlineStart: "auto" }, children: [
+        graph.topicTotal > graph.topicShown && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: t2("memoryGraph.topicsShown", { shown: graph.topicShown, total: graph.topicTotal }) }),
+        (graph.taskTotal ?? 0) > (graph.taskShown ?? 0) && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: t2("pro.memory.ticketsShown", { shown: graph.taskShown ?? 0, total: graph.taskTotal ?? 0 }) })
+      ] })
     ] }),
     graph.nodes.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "var(--cth-ink-500)", fontSize: 13, pointerEvents: "none" }, children: t2("pro.memory.empty") })
   ] });
@@ -71782,15 +71852,17 @@ function AdvanceGraphStage({ nodes, selectedNodeId, selectedTrace, query, genera
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => zoomBy(0.8), title: "Zoom out", style: { width: 26, padding: 0 }, children: "-" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: fitView, title: "Reset graph view", children: "Fit" })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "absolute", left: 12, bottom: 10, display: "flex", flexWrap: "wrap", gap: 12, fontSize: 11, color: "var(--cth-ink-500)", pointerEvents: "none" }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Legend, { swatch: "var(--cth-status-success)", children: "Healthy" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Legend, { swatch: "var(--cth-status-waiting)", children: "Degraded" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Legend, { swatch: "var(--cth-status-blocked)", children: "Blocked" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Click node to inspect · Drag to arrange · Scroll to zoom" })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "absolute", right: 12, bottom: 10, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2, fontSize: 11, color: "var(--cth-ink-500)", pointerEvents: "none" }, children: [
-      installed.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: installed.join(" · ") }),
-      generatedAtMs > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: `Updated ${formatAgeMs(generatedAtMs)}` })
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "absolute", left: 12, right: 12, bottom: 8, display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end", gap: "4px 12px", fontSize: 12, color: "var(--cth-ink-500)", pointerEvents: "none" }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-stage-legend": true, style: { display: "flex", flexWrap: "wrap", gap: "4px 12px" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Legend, { swatch: "var(--cth-status-success)", children: "Healthy" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Legend, { swatch: "var(--cth-status-waiting)", children: "Degraded" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Legend, { swatch: "var(--cth-status-blocked)", children: "Blocked" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-stage-hint": true, children: "Click node to inspect · Drag to arrange · Scroll to zoom" })
+      ] }),
+      (installed.length > 0 || generatedAtMs > 0) && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-stage-status": true, style: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 8px", marginInlineStart: "auto" }, children: [
+        installed.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: installed.join(" · ") }),
+        generatedAtMs > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: `Updated ${formatAgeMs(generatedAtMs)}` })
+      ] })
     ] }),
     nodes.length === 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "var(--cth-ink-500)", fontSize: 13, pointerEvents: "none" }, children: "Waiting for flow telemetry…" })
   ] });

@@ -2,17 +2,32 @@
 
 use md_core::{config::AntigravityEffort, domain::ProviderKind};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::LazyLock,
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 const EFFORT_ENV: &str = "MD_AGY_EFFORT";
+const PROBE_TTL: Duration = Duration::from_secs(60);
 
-fn cli_effort(effort: AntigravityEffort) -> Option<&'static str> {
+#[derive(Hash, PartialEq, Eq)]
+struct ProbeScope {
+    command: PathBuf,
+    command_modified: Option<SystemTime>,
+    cwd: PathBuf,
+    settings: Option<[u8; 32]>,
+}
+
+type ProbeCache = HashMap<ProbeScope, (Instant, AntigravityEffortSupport)>;
+static EFFORT_CACHE: LazyLock<parking_lot::Mutex<ProbeCache>> =
+    LazyLock::new(|| parking_lot::Mutex::new(HashMap::new()));
+
+pub(crate) fn cli_effort(effort: AntigravityEffort) -> Option<&'static str> {
     match effort {
         AntigravityEffort::CliDefault => None,
         AntigravityEffort::Low => Some("low"),
@@ -23,6 +38,19 @@ fn cli_effort(effort: AntigravityEffort) -> Option<&'static str> {
     }
 }
 
+pub fn launch_effort(args: &[String]) -> Option<&str> {
+    let mut args = args.iter().map(String::as_str).take_while(|arg| *arg != "--");
+    while let Some(arg) = args.next() {
+        if arg == "--effort" {
+            return args.next();
+        }
+        if let Some(value) = arg.strip_prefix("--effort=") {
+            return Some(value);
+        }
+    }
+    None
+}
+
 pub fn apply_office_effort(
     provider: &str,
     command: &str,
@@ -31,7 +59,7 @@ pub fn apply_office_effort(
     effort: AntigravityEffort,
     model_selected: bool,
     cwd: &Path,
-) {
+) -> Option<String> {
     let effort_arg = cli_effort(effort);
     // OpenCode's bundled image helper is a separate AGY process.
     env.entry(EFFORT_ENV.into())
@@ -63,17 +91,66 @@ pub fn apply_office_effort(
                 )
             })
     {
-        return;
+        return None;
     }
-    if effort_arg.is_some()
-        && let Some(support) = probe_effort(command, cwd, env)
-        && let Some(effort) = support.resolve(effort)
-    {
-        args.insert(0, format!("--effort={effort}"));
-    }
+    let requested = effort_arg?;
+    let Some(support) = cached_effort_support(command, cwd, env) else {
+        return Some(format!("Agy could not verify {requested} effort. This launch will use the CLI default."));
+    };
+    let Some(applied) = support.resolve(effort) else {
+        return support.adjustable.then(|| format!(
+            "Agy cannot apply {requested} effort to the default model. Available levels: {}. This launch will use the CLI default.",
+            support.available.join(", "),
+        ));
+    };
+    args.insert(0, format!("--effort={applied}"));
+    (applied != requested).then(|| format!(
+        "Agy does not offer {requested} effort for the default model. This launch will use {applied}.",
+    ))
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+fn cached_effort_support(
+    command: &str,
+    cwd: &Path,
+    env: &HashMap<String, String>,
+) -> Option<AntigravityEffortSupport> {
+    let binary = Path::new(command);
+    let resolved = if binary.is_absolute() {
+        binary.canonicalize().ok()
+    } else {
+        let path = env.get("PATH").map(std::ffi::OsString::from).or_else(|| std::env::var_os("PATH"));
+        path.and_then(|path| std::env::split_paths(&path)
+            .map(|dir| dir.join(binary))
+            .find(|path| path.is_file()))
+            .and_then(|path| path.canonicalize().ok())
+    };
+    let Some(resolved) = resolved else { return probe_effort(command, cwd, env); };
+    let settings = dirs::home_dir().and_then(|home| std::fs::read(
+        home.join(".gemini/antigravity-cli/settings.json"),
+    ).ok()).map(|bytes| Sha256::digest(bytes).into());
+    let scope = ProbeScope {
+        command_modified: resolved.metadata().and_then(|file| file.modified()).ok(),
+        command: resolved,
+        cwd: cwd.canonicalize().unwrap_or_else(|_| cwd.to_owned()),
+        settings,
+    };
+    {
+        let mut cache = EFFORT_CACHE.lock();
+        cache.retain(|_, (created, _)| created.elapsed() < PROBE_TTL);
+        if let Some((_, support)) = cache.get(&scope) {
+            return Some(support.clone());
+        }
+    }
+    let support = probe_effort(command, cwd, env)?;
+    let mut cache = EFFORT_CACHE.lock();
+    if cache.len() >= 32 {
+        cache.clear();
+    }
+    cache.insert(scope, (Instant::now(), support.clone()));
+    Some(support)
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct AntigravityEffortSupport {
     pub adjustable: bool,
     pub current: Option<String>,
@@ -122,7 +199,7 @@ fn probe_effort(
                 return parse_effort_probe(&child.wait_with_output().ok()?.stdout);
             }
             Ok(Some(_)) => return None,
-            Ok(None) if start.elapsed() < Duration::from_secs(3) => {
+            Ok(None) if start.elapsed() < Duration::from_secs(8) => {
                 thread::sleep(Duration::from_millis(20));
             }
             _ => {
@@ -203,6 +280,30 @@ mod tests {
         assert_eq!(support.resolve(AntigravityEffort::CliDefault), None);
         let fixed = parse_effort_probe(br#"{"status":"SUCCESS","command":{"name":"effort","data":{"adjustable":false,"available":[]}}}"#).unwrap();
         assert_eq!(fixed.resolve(AntigravityEffort::Medium), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn repeated_launches_share_a_successful_capability_probe() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("agy-effort-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let exe = root.join("agy");
+        let counter = root.join("calls");
+        std::fs::write(&exe, r#"#!/bin/sh
+printf x >> "$MD_FIXTURE_CALLS"
+printf '%s\n' '{"status":"SUCCESS","command":{"name":"effort","data":{"adjustable":true,"current":"high","available":["medium","high"]}}}'
+"#).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut env = HashMap::from([("MD_FIXTURE_CALLS".into(), counter.display().to_string())]);
+        for _ in 0..2 {
+            let mut args = Vec::new();
+            assert_eq!(apply_office_effort("antigravity", exe.to_str().unwrap(), &mut args,
+                &mut env, AntigravityEffort::Medium, false, &root), None);
+            assert_eq!(args, ["--effort=medium"]);
+        }
+        assert_eq!(std::fs::read_to_string(counter).unwrap(), "x");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

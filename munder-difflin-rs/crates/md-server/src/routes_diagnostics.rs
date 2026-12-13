@@ -2,7 +2,7 @@
 
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     routing::{get, post},
 };
 use md_core::domain::{
@@ -108,12 +108,23 @@ pub fn build_flow_health_snapshot_for(
         .unwrap_or_default();
     let mut doing_count = 0usize;
     let mut blocked_count = 0usize;
+    let mut stopped_count = 0usize;
+    let mut stopping_count = 0usize;
     let mut open_human_qa = 0usize;
     for t in &tasks {
         let status = t.get("status").and_then(Value::as_str);
         match status {
             Some("doing") => doing_count += 1,
-            Some("blocked") => blocked_count += 1,
+            Some("blocked") => {
+                blocked_count += 1;
+                if md_hive::dag::task_is_stopped(t) {
+                    if t["stopPending"] == true {
+                        stopping_count += 1;
+                    } else {
+                        stopped_count += 1;
+                    }
+                }
+            }
             _ => {}
         }
         if !matches!(status, Some("done" | "cancelled" | "canceled" | "archived"))
@@ -236,22 +247,25 @@ pub fn build_flow_health_snapshot_for(
     let outbound_unavailable = outbound.is_err();
     let (queued, delivering, stuck, last_native_admission) = outbound.unwrap_or_default();
     let queue_node = {
-        let (level, reason) = if outbound_unavailable {
+        let waiting = blocked_count - stopped_count - stopping_count;
+        let (level, mut reason) = if outbound_unavailable {
             (FlowHealthLevel::Red, "Could not read the outbound queue".to_string())
         } else if stuck > 0 {
             (
                 FlowHealthLevel::Yellow,
-                format!("{stuck} stuck delivery request(s) · {blocked_count} blocked task(s)"),
+                format!("{stuck} stuck delivery request(s) · {waiting} blocked task(s)"),
             )
         } else if open_human_qa > 0 {
             (
                 FlowHealthLevel::Yellow,
-                format!("Waiting on {open_human_qa} humanQA question(s) · {blocked_count} blocked"),
+                format!("Waiting on {open_human_qa} humanQA question(s) · {waiting} blocked"),
             )
-        } else if blocked_count > 0 {
+        } else if stopping_count > 0 {
+            (FlowHealthLevel::Yellow, format!("{stopping_count} pending task stop(s)"))
+        } else if waiting > 0 {
             (
                 FlowHealthLevel::Yellow,
-                format!("{blocked_count} blocked task(s) · {doing_count} doing · {unread_total} unread mail"),
+                format!("{waiting} blocked task(s) · {doing_count} doing · {unread_total} unread mail"),
             )
         } else {
             (
@@ -259,6 +273,9 @@ pub fn build_flow_health_snapshot_for(
                 format!("{queued} queued · {delivering} delivering · {doing_count} active task(s)"),
             )
         };
+        if stopped_count > 0 {
+            reason.push_str(&format!(" · {stopped_count} stopped"));
+        }
         FlowNodeHealth {
             id: "queue_dag".to_string(),
             label: "Queue & Task DAG".to_string(),
@@ -268,6 +285,8 @@ pub fn build_flow_health_snapshot_for(
             metrics: Some(json!({
                 "doing": doing_count,
                 "blocked": blocked_count,
+                "stopped": stopped_count,
+                "stopping": stopping_count,
                 "openHumanQA": open_human_qa,
                 "unreadMail": unread_total,
                 "queued": queued,
@@ -1102,11 +1121,71 @@ async fn get_health_metrics(State(state): State<AppState>) -> Json<Value> {
     .await
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeliveryTimingQuery {
+    agent_id: Option<String>,
+    limit: Option<u32>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeliveryTiming {
+    #[serde(flatten)]
+    queue: md_db::OutboundTiming,
+    task_id: Option<String>,
+    task_completed_at: Option<u64>,
+    provider: Option<DeliveryProviderTiming>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum DeliveryProviderTiming {
+    OpenCode(md_db::provider_dbs::OpenCodeSubmissionTiming),
+    Acp(md_db::AcpPromptTiming),
+}
+
+async fn get_delivery_timings(
+    State(state): State<AppState>,
+    Query(query): Query<DeliveryTimingQuery>,
+) -> Result<Json<Vec<DeliveryTiming>>, crate::error::ApiError> {
+    use crate::error::ApiError;
+    tokio::task::spawn_blocking(move || {
+        let limit = query.limit.unwrap_or(25).clamp(1, 100);
+        let submissions = state.db.lock().recent_outbound_timings(query.agent_id.as_deref(), limit)
+            .map_err(|error| ApiError::internal("delivery_timings", error.to_string()))?;
+        let ledger = state.hive.lock().tasks();
+        let tasks: HashMap<_, _> = ledger["tasks"].as_array().into_iter().flatten().filter_map(|row| {
+            let receipt = row["assignmentReceipt"].as_str()?;
+            let agent = row["assignee"].as_str()?;
+            Some((format!("inbox:{agent}:{receipt}"), (row["id"].as_str()?.to_owned(), row["completedAt"].as_u64())))
+        }).collect();
+        let timings = submissions.into_iter().map(|mut queue| {
+            let provider = queue.acp_timing.take().map(DeliveryProviderTiming::Acp).or_else(|| {
+                let sid = queue.session_id.as_deref()?;
+                let path = crate::opencode_delivery::inbox_db(&state, &queue.agent_id, sid)?;
+                let message = md_providers::opencode_session::queue_message_id(&queue.queue_id);
+                md_db::provider_dbs::opencode_submission_timing(&path, sid, &message)
+                    .map(DeliveryProviderTiming::OpenCode)
+            });
+            let task = queue.dedupe_key.as_ref().and_then(|key| tasks.get(key));
+            DeliveryTiming {
+                queue,
+                task_id: task.map(|(id, _)| id.clone()),
+                task_completed_at: task.and_then(|(_, completed)| *completed),
+                provider,
+            }
+        }).collect();
+        Ok(Json(timings))
+    }).await.map_err(|error| ApiError::internal("join_error", error.to_string()))?
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/diagnostics/flow", get(get_flow_diagnostics))
         .route("/api/v1/diagnostics/workspaces", get(get_workspace_diagnostics))
         .route("/api/v1/diagnostics/health-metrics", get(get_health_metrics))
+        .route("/api/v1/diagnostics/delivery-timings", get(get_delivery_timings))
         .route("/api/v1/diagnostics/mcp", get(get_floor_mcp_summary))
         .route("/api/v1/mcp/servers", get(get_floor_mcp_summary))
         .route("/api/v1/diagnostics/mcp/{id}", get(get_mcp_evidence))
@@ -1362,6 +1441,32 @@ mod tests {
         assert_eq!(agents, ["designer"]);
         assert!(state.supervisor.lock().agent_state("fixture").is_some());
         std::fs::remove_dir_all(tmp).ok();
+    }
+
+    #[test]
+    fn advance_separates_confirmed_task_holds_from_pending_stops() {
+        let tmp = temp_home("task-stop-health");
+        let state = diag_test_state(&tmp);
+        state.hive.lock().add_task(json!({
+            "id": "research", "status": "blocked", "stoppedAt": 1, "stopPending": true,
+        })).unwrap();
+        let queue = || build_flow_health_snapshot(&state).nodes.into_iter()
+            .find(|node| node.id == "queue_dag").unwrap();
+        let pending = queue();
+        assert_eq!(pending.level, FlowHealthLevel::Yellow);
+        assert_eq!(pending.metrics.unwrap()["stopping"], 1);
+
+        state.hive.lock().patch_task("research", &serde_json::Map::from_iter([
+            ("stopPending".into(), false.into()),
+        ])).unwrap();
+        let held = queue();
+        assert_eq!(held.level, FlowHealthLevel::Green);
+        assert!(held.reason.contains("1 stopped"));
+        let metrics = held.metrics.unwrap();
+        assert_eq!(metrics["blocked"], 1);
+        assert_eq!(metrics["stopped"], 1);
+        assert_eq!(metrics["stopping"], 0);
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

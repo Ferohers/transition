@@ -87,6 +87,27 @@
   [data-office-pane="tasks"] [data-tasks-view] {
     order: 5;
   }
+
+  [data-hero-cast] {
+    display: none !important;
+  }
+
+  [data-templates-hero] {
+    min-height: 0 !important;
+    padding: 18px 20px !important;
+  }
+
+  [data-templates-hero] > div:last-child {
+    max-width: 58ch !important;
+  }
+
+  [data-templates-hero] p {
+    font-size: 13.5px !important;
+  }
+
+  :is([data-memory-stage], [data-advance-stage]) [data-stage-hint] {
+    display: none;
+  }
 }
 
 @container office (max-width: 680px) {
@@ -612,8 +633,7 @@
     flex-direction: column;
   }
 
-  [data-settings-flat-edge] > nav,
-  [data-hero-cast] {
+  [data-settings-flat-edge] > nav {
     display: none !important;
   }
 
@@ -765,8 +785,20 @@ body:has([data-compact-office]) {
 }
 
 [data-compact-office] :is([data-memory-stage], [data-advance-stage]) button {
-  min-height: 44px;
-  min-width: 44px;
+  position: relative;
+  min-height: 30px;
+  min-width: 30px;
+  height: 30px;
+  padding-inline: 8px;
+  font-size: 12px;
+}
+
+@media (any-pointer: coarse) {
+  [data-compact-office] :is([data-memory-stage], [data-advance-stage]) button::after {
+    content: "";
+    position: absolute;
+    inset: -7px;
+  }
 }
 
 /* Pixi sets touch-action inline. In the enlarged floor the browser owns panning. */

@@ -622,7 +622,9 @@ impl HiveManager {
             .iter()
             .filter(|e| crate::dag::qa_entry_is_open(e))
             .count();
-        if now_open_qa == 0 && card["status"] == "blocked" {
+        if now_open_qa == 0 && card["status"] == "blocked"
+            && !crate::dag::task_is_stopped(&list[card_index])
+        {
             let status = if crate::dag::resolved_question_card(&list[card_index]) { "done" } else { "todo" };
             list[card_index]["status"] = Value::String(status.into());
         }

@@ -101,4 +101,9 @@ test('Compact responsive styles match warm-paper rail, proportional chat, and fu
   assert.match(bundle, /data-office-menu-close/);
   assert.match(bundle, /data-tasks-new/);
   assert.match(responsiveCss, /\[data-tasks-new\]\s*\{\s*order:\s*0;\s*\}/);
+  assert.match(responsiveCss, /@container office \(max-width:\s*820px\)[^]*?\[data-hero-cast\]\s*\{\s*display:\s*none !important;/s);
+  assert.match(responsiveCss, /:is\(\[data-memory-stage\],\s*\[data-advance-stage\]\)\s+button\s*\{[^}]*height:\s*30px/s);
+  assert.match(responsiveCss, /:is\(\[data-memory-stage\],\s*\[data-advance-stage\]\)\s+button::after/s);
+  assert.match(bundle, /data-stage-legend/);
+  assert.match(bundle, /data-stage-status/);
 });

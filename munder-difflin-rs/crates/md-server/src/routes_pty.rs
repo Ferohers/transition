@@ -316,17 +316,19 @@ async fn pty_kill(
     let Ok(_maintenance) = state.maintenance.try_read() else {
         return Json(serde_json::json!({ "ok": false, "error": "Office is applying a workspace change. Retry closing the terminal shortly." }));
     };
-    state.delivery.native.remove(&req.id);
-    match state.pty.kill(&req.id) {
-        Ok(()) => {
-            state.pty.forget_pty(&req.id);
-            state.submitter.forget_pty(&req.id);
-            let agent_id = req.id.strip_prefix("pty-").unwrap_or(&req.id);
-            state.clear_quota_pause_for(agent_id);
-            Json(serde_json::json!({ "ok": true }))
-        }
+    match close_terminal(&state, &req.id) {
+        Ok(()) => Json(serde_json::json!({ "ok": true })),
         Err(e) => Json(serde_json::json!({ "ok": false, "error": e.to_string() })),
     }
+}
+
+pub(crate) fn close_terminal(state: &AppState, id: &str) -> Result<(), md_pty::manager::PtyError> {
+    state.delivery.native.remove(id);
+    state.pty.kill(id)?;
+    state.pty.forget_pty(id);
+    state.submitter.forget_pty(id);
+    state.clear_quota_pause_for(id.strip_prefix("pty-").unwrap_or(id));
+    Ok(())
 }
 
 #[derive(Serialize)]

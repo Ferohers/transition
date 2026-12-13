@@ -18444,9 +18444,9 @@ const pro$a = {
   },
   browser: {
     heading: "The browser",
-    lead: "Every agent on this computer can use one shared browser window, the Munder Difflin Browser, and you can use it too. It has its own profile: your own Chrome, its passwords and its sign ins are never used.",
+    lead: "Every agent on this computer can use one shared browser window, the Duman Office Browser (Firefox), and you can use it too. It has its own profile: your personal browser, its passwords and its sign ins are never used.",
     guard: "Agents stop and ask before a download, a payment or a sign in page.",
-    firstUse: "It installs on first use, about 215 MB: agent-browser from Vercel Labs and Chrome for Testing from Google. Each download is checked before it is used.",
+    firstUse: "It installs on first use: agent-browser and managed Firefox. Each download is checked before it is used.",
     notInOffice: "The browser is not in {{office}} yet. Agents on this computer have it.",
     install: "Install now",
     open: "Open the browser",

@@ -3961,68 +3961,172 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
       setChangeBusy(false);
     }
   };
-  const modalTitle = changeHome ? t2("settings.changeHomeTitle") : confirming ? t2("settings.resetTitle") : t2("settings.title");
+  const modalTitle = t2("settings.title");
   const sections = navSectionsFor(chrome2).filter(section => section !== "Cloud Office" || cloudOfficePage);
   const chooseSection = section => {
     if (section !== activeSection) guardedLeave(() => setActiveSection(section));
   };
-  const body2 = /* @__PURE__ */ jsxRuntimeExports.jsx(SettingsFrameProvider, { draft, chrome: chrome2, children: changeHome ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: 20, display: "flex", flexDirection: "column", gap: 16, overflowY: "auto" }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: t2("settings.changeHome.newHome") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("code", { style: {
-        fontFamily: "var(--cth-font-mono, monospace)",
-        fontSize: 12,
-        color: "var(--cth-ink-900)",
-        wordBreak: "break-all"
-      }, children: changeHome })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 8 }, children: [
-      ["move", t2("settings.changeHome.moveTitle"), t2("settings.changeHome.moveDesc")],
-      ["fresh", t2("settings.changeHome.freshTitle"), t2("settings.changeHome.freshDesc")]
-    ].map(([value, title, desc2]) => {
-      const selected = changeMode === value;
-      return /* @__PURE__ */ jsxRuntimeExports.jsxs(
-        "button",
-        {
-          type: "button",
-          onClick: () => setChangeMode(value),
-          disabled: changeBusy,
-          style: { ...optionCard(selected), cursor: changeBusy ? "default" : "pointer" },
-          children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: {
-              fontSize: 13,
-              lineHeight: "20px",
-              color: "var(--cth-ink-900)",
-              fontWeight: selected ? 700 : 400
-            }, children: [
-              selected ? "◉ " : "○ ",
-              title
-            ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "16px", color: "var(--cth-ink-500)" }, children: desc2 })
-          ]
-        },
-        value
-      );
-    }) }),
-    changeMode === "fresh" && /* @__PURE__ */ jsxRuntimeExports.jsx(ProjectThemeRows, { pick: freshTheme, onPick: setFreshTheme }),
-    changeErr && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: errorText, children: changeErr }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", justifyContent: "flex-end", gap: 8 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { onClick: () => {
+  reactExports.useEffect(() => {
+    if (!confirming && !changeHome) return;
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      if (confirming && !busy) {
+        e.preventDefault();
+        e.stopPropagation();
+        setConfirming(false);
+      } else if (changeHome && !changeBusy) {
+        e.preventDefault();
+        e.stopPropagation();
         setChangeHome(null);
         setChangeErr("");
-      }, disabled: changeBusy, children: t2("common.cancel") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", onClick: applyChangeHome, disabled: changeBusy, children: changeBusy ? t2("settings.apply") : changeMode === "move" ? t2("settings.moveAndRestart") : t2("settings.switchAndRestart") })
-    ] })
-  ] }) : confirming ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: 20, display: "flex", flexDirection: "column", gap: 16 }, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 12, alignItems: "flex-start" }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: warnTile, children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "bell" }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { flex: 1, fontSize: 15, lineHeight: "22px", color: "var(--cth-ink-700)" }, children: t2("settings.resetConfirm.body", { godName }) })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", justifyContent: "flex-end", gap: 8 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { onClick: () => setConfirming(false), disabled: busy, children: t2("common.cancel") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "danger", onClick: reset, disabled: busy, children: busy ? t2("settings.resetting") : t2("settings.eraseEverything") })
-    ] })
-  ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [confirming, busy, changeHome, changeBusy]);
+  const flatPopupOverlay = {
+    position: "fixed",
+    inset: 0,
+    zIndex: 320,
+    background: "rgba(23, 21, 14, 0.45)",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 24
+  };
+  const flatPopupCard = (width) => ({
+    width,
+    maxWidth: "92vw",
+    maxHeight: "86vh",
+    display: "flex",
+    flexDirection: "column",
+    background: "var(--cth-cream-50)",
+    border: "1px solid var(--cth-ink-300)",
+    borderRadius: 0,
+    boxShadow: "0 20px 60px rgba(0, 0, 0, 0.25)",
+    overflow: "hidden",
+    fontFamily: "var(--cth-font-ui)",
+    color: "var(--cth-ink-900)"
+  });
+  const flatPopupHeader = {
+    display: "flex",
+    alignItems: "center",
+    gap: 10,
+    padding: "14px 16px 14px 20px",
+    borderBottom: "1px solid var(--cth-ink-100)",
+    background: "var(--cth-paper-100)"
+  };
+  const flatPopupFooter = {
+    display: "flex",
+    justifyContent: "flex-end",
+    alignItems: "center",
+    gap: 8,
+    padding: "12px 20px",
+    borderTop: "1px solid var(--cth-ink-100)",
+    background: "var(--cth-cream-100)"
+  };
+  const flatBtnStyle = { borderRadius: 0 };
+  const resetPopup = confirming && /* @__PURE__ */ jsxRuntimeExports.jsx("div", {
+    onClick: busy ? void 0 : () => setConfirming(false),
+    style: flatPopupOverlay,
+    children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", {
+      role: "alertdialog",
+      "aria-modal": true,
+      "aria-labelledby": "settings-reset-dialog-title",
+      "data-settings-reset-dialog": "1",
+      "data-settings-flat-controls": "1",
+      onClick: (e) => e.stopPropagation(),
+      style: flatPopupCard(460),
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: flatPopupHeader, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "settings-reset-dialog-title", style: { margin: 0, fontSize: 15, fontWeight: 600, flex: 1, color: "var(--cth-ink-900)" }, children: t2("settings.resetTitle") }),
+          !busy && /* @__PURE__ */ jsxRuntimeExports.jsx(CloseX, { onClick: () => setConfirming(false), title: t2("common.cancel") })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: 20, display: "flex", gap: 12, alignItems: "flex-start" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: warnTile, children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: "bell" }) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { flex: 1, fontSize: 13.5, lineHeight: "20px", color: "var(--cth-ink-700)" }, children: t2("settings.resetConfirm.body", { godName }) })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: flatPopupFooter, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { onClick: () => setConfirming(false), disabled: busy, style: flatBtnStyle, children: t2("common.cancel") }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "danger", onClick: reset, disabled: busy, style: flatBtnStyle, children: busy ? t2("settings.resetting") : t2("settings.eraseEverything") })
+        ] })
+      ]
+    })
+  });
+  const changeHomePopup = changeHome && /* @__PURE__ */ jsxRuntimeExports.jsx("div", {
+    onClick: changeBusy ? void 0 : () => {
+      setChangeHome(null);
+      setChangeErr("");
+    },
+    style: flatPopupOverlay,
+    children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", {
+      role: "dialog",
+      "aria-modal": true,
+      "aria-labelledby": "settings-change-home-dialog-title",
+      "data-settings-change-home-dialog": "1",
+      "data-settings-flat-controls": "1",
+      onClick: (e) => e.stopPropagation(),
+      style: flatPopupCard(520),
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: flatPopupHeader, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "settings-change-home-dialog-title", style: { margin: 0, fontSize: 15, fontWeight: 600, flex: 1, color: "var(--cth-ink-900)" }, children: t2("settings.changeHomeTitle") }),
+          !changeBusy && /* @__PURE__ */ jsxRuntimeExports.jsx(CloseX, { onClick: () => {
+            setChangeHome(null);
+            setChangeErr("");
+          }, title: t2("common.cancel") })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: 20, display: "flex", flexDirection: "column", gap: 16, overflowY: "auto" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: t2("settings.changeHome.newHome") }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("code", { style: {
+              fontFamily: "var(--cth-font-mono, monospace)",
+              fontSize: 12,
+              color: "var(--cth-ink-900)",
+              wordBreak: "break-all"
+            }, children: changeHome })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexDirection: "column", gap: 8 }, children: [
+            ["move", t2("settings.changeHome.moveTitle"), t2("settings.changeHome.moveDesc")],
+            ["fresh", t2("settings.changeHome.freshTitle"), t2("settings.changeHome.freshDesc")]
+          ].map(([value, title, desc2]) => {
+            const selected = changeMode === value;
+            return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              "button",
+              {
+                type: "button",
+                onClick: () => setChangeMode(value),
+                disabled: changeBusy,
+                style: { ...optionCard(selected), cursor: changeBusy ? "default" : "pointer" },
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: {
+                    fontSize: 13,
+                    lineHeight: "20px",
+                    color: "var(--cth-ink-900)",
+                    fontWeight: selected ? 700 : 400
+                  }, children: [
+                    selected ? "◉ " : "○ ",
+                    title
+                  ] }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, lineHeight: "16px", color: "var(--cth-ink-500)" }, children: desc2 })
+                ]
+              },
+              value
+            );
+          }) }),
+          changeMode === "fresh" && /* @__PURE__ */ jsxRuntimeExports.jsx(ProjectThemeRows, { pick: freshTheme, onPick: setFreshTheme }),
+          changeErr && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: errorText, children: changeErr })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: flatPopupFooter, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { onClick: () => {
+            setChangeHome(null);
+            setChangeErr("");
+          }, disabled: changeBusy, style: flatBtnStyle, children: t2("common.cancel") }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", onClick: applyChangeHome, disabled: changeBusy, style: flatBtnStyle, children: changeBusy ? t2("settings.apply") : changeMode === "move" ? t2("settings.moveAndRestart") : t2("settings.switchAndRestart") })
+        ] })
+      ]
+    })
+  });
+  const body2 = /* @__PURE__ */ jsxRuntimeExports.jsx(SettingsFrameProvider, { draft, chrome: chrome2, children: /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-settings-flat-edge": true, style: { display: "flex", flex: 1, overflow: "hidden", minHeight: 0 }, children: [
       jsxRuntimeExports.jsx("div", { className: "settings-section-picker", children: jsxRuntimeExports.jsx(SelectBox, {
         ariaLabel: t2("settings.title"), value: activeSection, onChange: chooseSection,
@@ -4595,12 +4699,14 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
         ] })
       ] })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: footer, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-settings-flat-controls": "1", style: footer, children: [
       saveNote && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: saveBad ? "var(--cth-coral)" : "var(--cth-mint)" }, "data-save-note": saveBad ? "bad" : "ok", children: saveNote }),
       settingsPaused ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-700)" }, "data-save-blocked": true, children: t2("integrity.saveBlocked") }) : dirty && !saveNote && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: t2("settings.unsavedChanges") }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { onClick: requestClose, children: t2("settings.close") }),
-      activeSection !== "Integrations" && activeSection !== "OpenCode" && activeSection !== "Project Management" && activeSection !== "Backup Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", onClick: () => void saveAll(), disabled: saveBusy || !dirty || settingsPaused, children: saveBusy ? t2("settings.saving") : t2("settings.save") })
-    ] })
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { onClick: requestClose, style: flatBtnStyle, children: t2("settings.close") }),
+      activeSection !== "Integrations" && activeSection !== "OpenCode" && activeSection !== "Project Management" && activeSection !== "Backup Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", onClick: () => void saveAll(), disabled: saveBusy || !dirty || settingsPaused, style: flatBtnStyle, children: saveBusy ? t2("settings.saving") : t2("settings.save") })
+    ] }),
+    resetPopup,
+    changeHomePopup
   ] }) });
   if (chrome2 === "inline") {
     return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", overflow: "hidden" }, children: body2 });

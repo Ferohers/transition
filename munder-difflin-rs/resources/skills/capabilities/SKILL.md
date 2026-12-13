@@ -26,8 +26,8 @@ The harness injects these env vars (use them; don't hard-code paths):
 
 - `AGENT_ID`, `AGENT_NAME` — your identity in the hive.
 - `AGENT_DIR` — your private workspace (`identity.md`, `memory.md`, `inbox/`,
-  `outbox/`, and `.claude/skills/`). Your bundled skills live under
-  `$AGENT_DIR/.opencode/skills/`.
+  `outbox/`, and `.opencode/skills/` or `.agents/skills/`). Your bundled skills
+  live under `$AGENT_DIR/.opencode/skills/` (OpenCode) or `.agents/skills/` (Agy).
 - `HIVE_ROOT` — the shared hive (`PROTOCOL.md`, the kanban, other agents).
 
 At boot you also have `identity.md` (who you are) and `HIVE_ROOT/PROTOCOL.md`

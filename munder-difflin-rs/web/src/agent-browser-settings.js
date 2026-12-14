@@ -96,6 +96,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
     const [busy, setBusy] = useState('');
     const [error, setError] = useState('');
     const [urlInput, setUrlInput] = useState('');
+    const [domainFilter, setDomainFilter] = useState('');
     const [confirmAll, setConfirmAll] = useState(false);
 
     const refresh = useCallback(async (quiet = false) => {
@@ -133,6 +134,9 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
       agentSessionBytes: 0,
     };
     const domains = Array.isArray(data?.domains) ? data.domains : [];
+    const filteredDomains = domainFilter.trim()
+      ? domains.filter((d) => d.domain.toLowerCase().includes(domainFilter.trim().toLowerCase()))
+      : domains;
 
     async function saveConfigPatch(patch, toastMsg) {
       setBusy('saving');
@@ -333,39 +337,48 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
 
       // Panel 3: Signed-in sites (per-domain sign out)
       h('div', { style: panel, 'data-browser-domains': true },
-        h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 } },
+        h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' } },
           h('span', { style: heading }, `Saved sites & logins (${domains.length})`),
           h('span', { style: { fontSize: 11.5, color: 'var(--cth-ink-500)' } }, 'Only domain names are shown — cookie tokens stay private on disk.'),
         ),
+        domains.length > 6 && h('input', {
+          type: 'text',
+          value: domainFilter,
+          onChange: (e) => setDomainFilter(e.target.value),
+          placeholder: 'Filter sites (e.g. linkedin.com)…',
+          style: { ...inputBase, fontSize: 12, height: 30 },
+        }),
         domains.length === 0
           ? h('span', { style: { fontSize: 12, color: 'var(--cth-ink-500)' } },
               'No saved site logins yet. Click "Open browser to sign in", log into a site, then click "Save & close".',
             )
-          : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
-              domains.map((row) => h('div', {
-                key: row.domain,
-                style: {
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                  padding: '6px 10px',
-                  background: 'var(--cth-cream-50)',
-                  border: '1px solid var(--cth-ink-100)',
+          : filteredDomains.length === 0
+            ? h('span', { style: { fontSize: 12, color: 'var(--cth-ink-500)' } }, 'No matching sites.')
+            : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 240, overflowY: 'auto', scrollbarGutter: 'stable' } },
+                filteredDomains.map((row) => h('div', {
+                  key: row.domain,
+                  style: {
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    padding: '6px 10px',
+                    background: 'var(--cth-cream-50)',
+                    border: '1px solid var(--cth-ink-100)',
+                  },
                 },
-              },
-                h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flexWrap: 'wrap' } },
-                  h('span', { style: { fontSize: 12.5, fontWeight: 500, fontFamily: 'var(--cth-font-mono)', color: 'var(--cth-ink-900)' } }, row.domain),
-                  row.cookies > 0 && h(Chip, { tone: 'muted' }, `${row.cookies} cookie${row.cookies === 1 ? '' : 's'}`),
-                  row.origins > 0 && h(Chip, { tone: 'outline' }, `${row.origins} storage`),
-                ),
-                h(Btn, {
-                  size: 'sm',
-                  disabled: !!busy,
-                  onClick: () => void handleClear('domain', row.domain),
-                }, busy === `clear:domain:${row.domain}` ? 'Clearing…' : 'Sign out'),
-              )),
-            ),
+                  h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flexWrap: 'wrap' } },
+                    h('span', { style: { fontSize: 12.5, fontWeight: 500, fontFamily: 'var(--cth-font-mono)', color: 'var(--cth-ink-900)' } }, row.domain),
+                    row.cookies > 0 && h(Chip, { tone: 'muted' }, `${row.cookies} cookie${row.cookies === 1 ? '' : 's'}`),
+                    row.origins > 0 && h(Chip, { tone: 'outline' }, `${row.origins} storage`),
+                  ),
+                  h(Btn, {
+                    size: 'sm',
+                    disabled: !!busy,
+                    onClick: () => void handleClear('domain', row.domain),
+                  }, busy === `clear:domain:${row.domain}` ? 'Clearing…' : 'Sign out'),
+                )),
+              ),
       ),
 
       // Panel 4: Clear browsing data

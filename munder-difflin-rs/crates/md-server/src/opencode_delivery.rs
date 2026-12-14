@@ -666,6 +666,7 @@ mod tests {
             command: "/bin/sleep".into(), started_at, token_cap: None, has_slack: false,
             releasing: false, worktree: None, effort: None, requested_by: "god".into(),
             clone_of: None, template_applied: false, peak_tokens: 0,
+            shortcut_id: None, max_tool_calls: None, tool_calls_used: 0,
         });
         state.control.lock().pause(agent, true);
         run_temp_wrapup_nudge_tick(&state);

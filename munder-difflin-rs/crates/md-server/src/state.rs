@@ -98,6 +98,9 @@ pub struct WorkerRecord {
     pub clone_of: Option<String>,
     pub template_applied: bool,
     pub peak_tokens: u64,
+    pub shortcut_id: Option<String>,
+    pub max_tool_calls: Option<u32>,
+    pub tool_calls_used: u32,
 }
 
 #[derive(Clone)]

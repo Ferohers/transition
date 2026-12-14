@@ -1465,11 +1465,16 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
             if has_flag(rest, "--status") {
                 send_json(reqwest::Method::GET, format!("{base}/api/v1/hive/temp/{id}"), None).send().await?
             } else {
-                let template = flag_one(rest, "--template").context("Use --template <role-template-id>.")?;
+                let shortcut = flag_one(rest, "--shortcut");
                 let objective = flag_one(rest, "--objective").context("Use --objective <brief>.")?;
-                let cwd = flag_one(rest, "--cwd").context("Use --cwd <shared-office-project>.")?;
+                let template = match (flag_one(rest, "--template"), shortcut.as_deref()) {
+                    (Some(t), _) => t, (None, Some(_)) => String::new(), (None, None) => anyhow::bail!("Use --template <role-template-id> (or --shortcut <id>)."),
+                };
+                let cwd = match (flag_one(rest, "--cwd"), shortcut.as_deref()) {
+                    (Some(c), _) => c, (None, Some(_)) => String::new(), (None, None) => anyhow::bail!("Use --cwd <shared-office-project> (or --shortcut <id>)."),
+                };
                 let mut payload = json!({
-                    "requestId": id, "agentFile": template, "cwd": cwd, "objective": objective,
+                    "requestId": id, "agentFile": template, "cwd": cwd, "objective": objective, "shortcut": shortcut,
                     "dependsOn": flag_values(rest, "--depends-on"),
                     "requiresApproved": flag_values(rest, "--requires-approved"),
                     "requiresMcp": flag_values(rest, "--requires-mcp"),
@@ -1536,7 +1541,7 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
         _ => {
             println!(
                 "Usage: md-hive <status|assign-project|dispatch|temp|stop|resume|approve|ask|complete|inbox> [options]\n\
-                 - temp     --request <id> --template <role> --cwd <project> --objective <brief> [--artifact <path>] [--depends-on <id>] [--requires-approved <id>]\n\
+                 - temp     --request <id> (--template <role> --cwd <project> | --shortcut <id> [--cwd <project>]) --objective <brief> [--artifact <path>] [--depends-on <id>] [--requires-approved <id>]\n\
                  - temp     --request <id> --status\n\
                  - assign-project --agent <resident-id> --cwd <existing-office-project> [--when-idle [--task <id> --title <text> --body <text>]]\n\
                  - dispatch --to <agent> --title <text> [--task <id>] [--cwd <dir>] [--depends-on <id>] [--requires-capability <name>] [--requires-mcp <id>] [--artifact <path>] [--body <text>]\n\

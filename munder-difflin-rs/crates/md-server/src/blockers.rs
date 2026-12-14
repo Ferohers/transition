@@ -1008,6 +1008,9 @@ mod tests {
             clone_of: None,
             template_applied: false,
             peak_tokens: 0,
+            shortcut_id: None,
+            max_tool_calls: None,
+            tool_calls_used: 0,
         });
         let (blockers_live, _) = collect(&state);
         assert!(

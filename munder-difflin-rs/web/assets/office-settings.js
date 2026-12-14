@@ -49,6 +49,9 @@ import {
   createBrandKitSection
 } from "../src/brand-kit.js";
 import {
+  createTempManagementSection
+} from "../src/temp-management.js";
+import {
   o as officeNameKey
 } from "./global-DYy7uepk.js";
 import {
@@ -2282,7 +2285,7 @@ function clearLocalState() {
   }
 }
 const DEV_BUILD = false;
-const NAV_SECTIONS = settingsNavFor(["General", "Theme", "Prerequisites", "OpenCode", "Antigravity", "Agents & Models", ...[], "Autonomy & Budgets", "Integrations", "Voice", "Dictation & Meetings", "Memory & Knowledge", "File sharing", "Brand Kit", "Project Management", "Backup Management", "Developer"], DEV_BUILD);
+const NAV_SECTIONS = settingsNavFor(["General", "Theme", "Prerequisites", "OpenCode", "Antigravity", "Agents & Models", ...[], "Autonomy & Budgets", "Temp Management", "Integrations", "Voice", "Dictation & Meetings", "Memory & Knowledge", "File sharing", "Brand Kit", "Project Management", "Backup Management", "Developer"], DEV_BUILD);
 const navSectionsFor = (chrome2) => NAV_SECTIONS.filter((s) =>
   (s !== "Integrations" || chrome2 === "modal") && (!["File sharing", "Antigravity"].includes(s) || window.cth?.isWeb)
 );
@@ -2296,6 +2299,7 @@ const NAV_SECTION_KEYS = {
   "Cloud Office": "settings.nav.cloudOffice",
   "Billing": "settings.nav.billing",
   "Autonomy & Budgets": "settings.nav.autonomyBudgets",
+  "Temp Management": "settings.nav.tempManagement",
   "Integrations": "integrations.screen.title",
   "Voice": "settings.nav.voice",
   "Dictation & Meetings": "settings.nav.dictation",
@@ -2307,6 +2311,7 @@ const NAV_SECTION_KEYS = {
   "Developer": "settings.nav.developer"
 };
 const BrandKitSection = createBrandKitSection(reactExports, Btn, ProIcon);
+const TempManagementSection = createTempManagementSection(reactExports, { Btn, Switch, Chip: Chip$2 });
 function ProjectManagementSection({ chrome: chrome2, onOpen }) {
   const { t: t2 } = useTranslation();
   const { sectionHeadTight, panel, card: card2, errorText } = settingsChrome(chrome2);
@@ -4466,6 +4471,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
             ] })
           ] })
         ] }),
+        activeSection === "Temp Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(TempManagementSection, { config: config2, heading: sectionHeadFlush, panel }),
         activeSection === "Dictation & Meetings" && /* @__PURE__ */ jsxRuntimeExports.jsx(ClassicDictationSettings, { config: config2 }),
         activeSection === "Memory & Knowledge" && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           window.cth?.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeMemoryAutomation, {}),

@@ -351,6 +351,7 @@ mod tests {
                 command: "structured:agy".into(), started_at: ts, token_cap: None, has_slack: false,
                 releasing: false, worktree: None, effort: None, requested_by: "god".into(),
                 clone_of: None, template_applied: false, peak_tokens: 0,
+                shortcut_id: None, max_tool_calls: None, tool_calls_used: 0,
             });
             let outbox = home.join("hive/agents").join(worker).join("outbox");
             std::fs::create_dir_all(&outbox).unwrap();

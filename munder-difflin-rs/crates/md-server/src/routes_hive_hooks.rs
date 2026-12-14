@@ -306,11 +306,11 @@ fn handle_hook_sync(
                 .as_deref().and_then(md_core::domain::ProviderKind::parse)
             && md_providers::adapter::is_native_delegation_tool(provider, tool)
         {
-            Some(crate::hive_commands_md::MANAGED_WORK_GUIDANCE)
+            Some(crate::hive_commands_md::MANAGED_WORK_GUIDANCE.to_string())
         } else if project_write_denied(&state, &eff_agent_id, &payload) {
-            Some("Write inside your assigned project, use the documented Hive queues, or ask God to authorize the specific Brand Kit file on your card.")
+            Some("Write inside your assigned project, use the documented Hive queues, or ask God to authorize the specific Brand Kit file on your card.".to_string())
         } else {
-            None
+            crate::temp_shortcuts::enforce_tool_call_cap(&state, &eff_agent_id, &payload)
         };
         if let Some(reason) = denial_reason {
             let denial = serde_json::json!({

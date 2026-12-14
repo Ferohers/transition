@@ -416,6 +416,9 @@ fn finish_worker_record_with_failure(
         }
         _ => None,
     };
+    if let Some(ref home) = task_home {
+        crate::temp_shortcuts::cleanup_shortcut_scratch(&home.join("hive"), &w.worker_id, &w.cwd);
+    }
     let unread_notice_lines: Vec<String> = {
         let mut hive = state.hive.lock();
         let mut extra_unread = Vec::new();
@@ -1259,6 +1262,9 @@ mod tests {
             clone_of: None,
             template_applied: false,
             peak_tokens: 0,
+            shortcut_id: None,
+            max_tool_calls: None,
+            tool_calls_used: 0,
         });
         {
             let mut sup = state.supervisor.lock();
@@ -1457,6 +1463,9 @@ mod tests {
             clone_of: None,
             template_applied: false,
             peak_tokens: 156_945,
+            shortcut_id: None,
+            max_tool_calls: None,
+            tool_calls_used: 0,
         };
         finish_worker_record(&state, rec, "done", false, Some("Completed"));
         let hist = state.workers_history.lock();

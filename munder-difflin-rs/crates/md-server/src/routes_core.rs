@@ -383,6 +383,9 @@ pub(crate) fn with_merged_context_trigger(mut cfg: HarnessConfig) -> HarnessConf
     let merged =
         crate::routes_catalog::merged_context_trigger(cfg.extra.get("contextTrigger"));
     cfg.extra.insert("contextTrigger".to_string(), merged);
+    if let Ok(val) = serde_json::to_value(crate::temp_shortcuts::resolve_shortcuts_from_config(&cfg)) {
+        cfg.extra.insert(crate::temp_shortcuts::CONFIG_KEY.to_string(), val);
+    }
     cfg
 }
 
@@ -411,6 +414,9 @@ async fn config_update(
     let god_model_or_provider_changed = patch
         .as_object()
         .is_some_and(|obj| obj.contains_key("godModel") || obj.contains_key("godProvider"));
+    let shortcuts_changed = patch
+        .as_object()
+        .is_some_and(|obj| obj.contains_key(crate::temp_shortcuts::CONFIG_KEY));
     let next = {
         let mut store = state.config.lock();
         store.update(patch)
@@ -436,7 +442,7 @@ async fn config_update(
                 }
                 crate::hive_bootstrap::sync_fleet_json(&state);
             }
-            state.fleet_sync.notify_dirty(&state, god_model_or_provider_changed);
+            state.fleet_sync.notify_dirty(&state, god_model_or_provider_changed || shortcuts_changed);
             let cfg = with_merged_context_trigger(cfg);
             if let Ok(val) = serde_json::to_value(&cfg) {
                 state.emit("config:changed", val);

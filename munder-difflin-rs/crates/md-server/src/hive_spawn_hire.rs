@@ -22,9 +22,13 @@ use std::path::PathBuf;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ManagedTempRequest {
     request_id: String,
+    #[serde(default)]
     agent_file: String,
     objective: String,
+    #[serde(default)]
     cwd: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shortcut: Option<String>,
     #[serde(default)]
     depends_on: Vec<String>,
     #[serde(default)]
@@ -73,23 +77,25 @@ fn managed_temp_status(path: &std::path::Path, id: &str) -> Value {
     json!({"ok":false,"requestId":id,"state":"unknown","error":"Temp request not found."})
 }
 
-pub(crate) fn enqueue_managed_temp(state: &AppState, req: ManagedTempRequest) -> Result<(String, PathBuf), crate::error::ApiError> {
+pub(crate) fn enqueue_managed_temp(state: &AppState, mut req: ManagedTempRequest) -> Result<(String, PathBuf), crate::error::ApiError> {
     use crate::error::ApiError;
     let _maintenance = state.maintenance.try_read()
         .map_err(|_| ApiError::conflict("office_busy", "Office is applying a workspace change. Retry this request shortly."))?;
     let id = req.request_id.clone();
     let path = managed_temp_path(state, &id)?;
-    if req.objective.trim().is_empty() || req.cwd.trim().is_empty() {
-        return Err(ApiError::bad_request("incomplete_temp_request", "Provide the temp objective and shared project directory."));
-    }
-    let payload = serde_json::to_value(&req)
-        .map_err(|error| ApiError::internal("temp_request", error.to_string()))?;
     let cfg = state.config.lock().read();
     if !cfg.orchestrator_may_spawn || cfg.extra.get("allowTemps").and_then(Value::as_bool) == Some(false) {
         return Err(ApiError::conflict("temp_dispatch_disabled", "Temp dispatch is disabled in Office settings."));
     }
-    if !md_core::repo_fs::is_safe_id(&req.agent_file)
-        || crate::routes_catalog::read_template_file(state, &req.agent_file).is_none()
+    let shortcut = crate::temp_shortcuts::apply_managed_temp_shortcut(state, &cfg, req.shortcut.as_deref(), &mut req.agent_file, &req.cwd)?;
+    if req.objective.trim().is_empty() || (shortcut.is_none() && req.cwd.trim().is_empty()) {
+        return Err(ApiError::bad_request("incomplete_temp_request", "Provide the temp objective and shared project directory."));
+    }
+    let payload = serde_json::to_value(&req)
+        .map_err(|error| ApiError::internal("temp_request", error.to_string()))?;
+    if !req.agent_file.trim().is_empty() && (!md_core::repo_fs::is_safe_id(&req.agent_file)
+        || crate::routes_catalog::read_template_file(state, &req.agent_file).is_none())
+        || (shortcut.is_none() && req.agent_file.trim().is_empty())
     {
         return Err(ApiError::bad_request("unknown_temp_template", "Choose an installed role template from the fleet catalog."));
     }
@@ -478,6 +484,9 @@ pub fn process_spawn_requests(state: &AppState) {
                     continue;
                 }
             }
+            let active_shortcut = match crate::temp_shortcuts::resolve_spawn_shortcut(state, &config, &req) {
+                Ok(s) => s, Err(err) => { fail_file(&err); continue; }
+            };
             let base_slug = spawn_request_id(&req, &fname);
             let worker_id = format!("worker-{base_slug}");
             let pty_id = format!("pty-{worker_id}");
@@ -553,25 +562,20 @@ pub fn process_spawn_requests(state: &AppState) {
                 clone_folder = Some(wt_dir);
             }
 
-            let cwd_raw = req
-                .get("cwd")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .unwrap_or("");
-            let base_cwd = if let Some(ref cf) = clone_folder {
-                cf.clone()
-            } else if let Some(ref ccwd) = clone_cwd {
-                ccwd.clone()
-            } else if !cwd_raw.is_empty() {
-                expand_tilde(cwd_raw)
-            } else if !has_registered_repos {
-                projects_root.join(project_folder_name(&worker_id))
-            } else {
-                fail_file("missing required 'cwd'");
-                continue;
-            };
+            let cwd_raw = req.get("cwd").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
+            let shortcut_scratch = if active_shortcut.as_ref().is_some_and(|s| s.output_mode == crate::temp_shortcuts::ShortcutOutputMode::Summary) && cwd_raw.is_empty() && clone_meta.is_none() {
+                match crate::temp_shortcuts::prepare_shortcut_scratch(&hive_root, &worker_id) {
+                    Ok(dir) => Some(dir), Err(err) => { fail_file(&err); continue; }
+                }
+            } else { None };
+            let base_cwd = if let Some(ref sd) = shortcut_scratch { sd.clone() }
+                else if let Some(ref cf) = clone_folder { cf.clone() }
+                else if let Some(ref ccwd) = clone_cwd { ccwd.clone() }
+                else if !cwd_raw.is_empty() { expand_tilde(cwd_raw) }
+                else if !has_registered_repos { projects_root.join(project_folder_name(&worker_id)) }
+                else { fail_file("missing required 'cwd'"); continue; };
             let managed_project = in_hive_projects(&hive_root, &base_cwd);
-            if !managed_project && clone_meta.is_none() {
+            if !managed_project && clone_meta.is_none() && shortcut_scratch.is_none() {
                 let registered = base_cwd.canonicalize().ok().is_some_and(|cwd| {
                     config.registered_repos.iter().any(|repo| expand_tilde(repo).canonicalize()
                         .is_ok_and(|root| cwd.starts_with(root)))
@@ -601,8 +605,8 @@ pub fn process_spawn_requests(state: &AppState) {
                 continue;
             }
 
-            let isolate = clone_folder.is_none()
-                && (clone_cwd.is_some() || req.get("isolate").and_then(|v| v.as_bool()) != Some(false));
+            let isolate = clone_folder.is_none() && shortcut_scratch.is_none()
+                && (clone_cwd.is_some() || if active_shortcut.is_some() { req.get("isolate").and_then(|v| v.as_bool()) == Some(true) } else { req.get("isolate").and_then(|v| v.as_bool()) != Some(false) });
             if req.get("worktree").and_then(Value::as_str).is_some_and(|p| !p.trim().is_empty()) {
                 fail_file("Use cwd for an existing workspace, or isolate:true for an office-managed worktree.");
                 continue;
@@ -711,14 +715,10 @@ pub fn process_spawn_requests(state: &AppState) {
                 None
             };
             let template_file = if clone_meta.is_none() {
-                req.get("agentFile")
-                    .and_then(|v| v.as_str())
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
+                req.get("agentFile").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty())
+                    .or_else(|| active_shortcut.as_ref().and_then(|s| s.agent_file.as_deref()))
                     .and_then(|tid| crate::routes_catalog::read_template_file(state, tid))
-            } else {
-                None
-            };
+            } else { None };
             let mut req = req.clone();
             if req.get("requireApprovedDependencies").is_none()
                 && req["agentFile"] == "legal-and-compliance" && template_file.is_some()
@@ -807,6 +807,7 @@ pub fn process_spawn_requests(state: &AppState) {
 
             let provider = explicit_req_prov
                 .map(ToString::to_string)
+                .or_else(|| active_shortcut.as_ref().and_then(|s| s.provider.clone()))
                 .or_else(|| clone_meta.as_ref().and_then(|(_, _, p, _, _)| p.clone()))
                 .or(tpl_provider)
                 .unwrap_or_else(|| default_provider.clone());
@@ -1235,9 +1236,11 @@ pub fn process_spawn_requests(state: &AppState) {
             } else {
                 format!("When finished, write ONE JSON file to `{hr_str}/agents/{worker_id}/outbox/done-{worker_id}.json` containing:\n{{\"to\":\"{requester}\",\"act\":\"done\",\"subject\":\"Result\",\"body\":\"<concise summary of your findings/files written>\"}}")
             };
-            let job_prompt = format!(
-                "{write_guidance}\n{job_context}[TEMP JOB from {requester}] {worker_objective}\nYour AGENT_ID is `{worker_id}`. Read `{hr_str}/COMMANDS.md` if needed.{brand_kit_guidance}{browser_guidance}{skill_guidance}\n{completion}"
-            );
+            let job_prompt = if let Some(ref sc) = active_shortcut {
+                crate::temp_shortcuts::build_shortcut_job_prompt(&write_guidance, &requester, &worker_objective, &worker_id, sc, &completion)
+            } else {
+                format!("{write_guidance}\n{job_context}[TEMP JOB from {requester}] {worker_objective}\nYour AGENT_ID is `{worker_id}`. Read `{hr_str}/COMMANDS.md` if needed.{brand_kit_guidance}{browser_guidance}{skill_guidance}\n{completion}")
+            };
             let trace_id = format!("tr-{worker_id}-{}", now_ms());
 
             let (registered, registration) = tokio::sync::oneshot::channel();
@@ -1347,7 +1350,8 @@ pub fn process_spawn_requests(state: &AppState) {
                 claim = Some((task_id, claimed, original_card));
                 drop(hive);
                 if let Some(spec) = structured {
-                    let full_prompt = match seed_prompt {
+                    let eff_seed = active_shortcut.as_ref().map(|sc| crate::temp_shortcuts::build_shortcut_seed_prompt(&worker_id, &name, &cwd_disp, sc)).or(seed_prompt);
+                    let full_prompt = match eff_seed {
                         Some(s) if !s.is_empty() => format!("{s}\n\n{job_prompt}"),
                         _ => job_prompt.clone(),
                     };
@@ -1430,9 +1434,13 @@ pub fn process_spawn_requests(state: &AppState) {
             entry.insert("stopped".to_string(), Value::Bool(false));
             entry.insert("status".to_string(), Value::String("working".to_string()));
             entry.insert("startedAt".to_string(), Value::Number(now_ms().into()));
+            let effective_token_cap = req.get("tokenCap").and_then(Value::as_u64).or_else(|| active_shortcut.as_ref().and_then(|s| s.token_cap));
+            let shortcut_id = active_shortcut.as_ref().map(|s| s.id.clone());
+            let max_tool_calls = active_shortcut.as_ref().and_then(|s| s.max_tool_calls);
             entry.insert("tempLaunch".to_string(), serde_json::json!({
                 "requestId": slug, "objective": objective, "baseBranch": base_branch,
-                "worktree": worktree_val, "tokenCap": req.get("tokenCap").and_then(Value::as_u64),
+                "worktree": worktree_val, "tokenCap": effective_token_cap,
+                "shortcut": shortcut_id, "maxToolCalls": max_tool_calls,
                 "requestedBy": requester, "cloneOf": clone_of,
                 "hasSlack": req.get("slack").is_some(), "effort": effective_effort,
                 "requestedEffort": requested_effort,
@@ -1494,7 +1502,7 @@ pub fn process_spawn_requests(state: &AppState) {
                 model: effective_model.clone(),
                 command: worker_cmd_record,
                 started_at,
-                token_cap: req.get("tokenCap").and_then(|v| v.as_u64()),
+                token_cap: effective_token_cap,
                 has_slack: req.get("slack").is_some(),
                 releasing: false,
                 worktree: worktree_val,
@@ -1503,6 +1511,9 @@ pub fn process_spawn_requests(state: &AppState) {
                 clone_of: clone_of.map(ToString::to_string),
                 template_applied,
                 peak_tokens: 0,
+                shortcut_id,
+                max_tool_calls,
+                tool_calls_used: 0,
             });
 
             // Publish the receipt after the board and runtime contain the same worker/task link.

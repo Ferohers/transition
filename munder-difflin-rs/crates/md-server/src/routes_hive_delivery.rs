@@ -622,6 +622,9 @@ pub(crate) fn wake_reserved_agent_pty(
                 clone_of: preserved.and_then(|p| p.clone_of).or_else(|| launch_string("cloneOf")),
                 template_applied: launch.is_some_and(|launch| launch["templateApplied"] == true),
                 peak_tokens: 0,
+                shortcut_id: launch_string("shortcut"),
+                max_tool_calls: launch.and_then(|launch| launch["maxToolCalls"].as_u64()).map(|n| n as u32),
+                tool_calls_used: 0,
             });
         }
     }

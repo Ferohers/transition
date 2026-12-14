@@ -308,7 +308,7 @@ fn browser_command(driver: &Path, data_dir: &Path, session: &Path, expire_days: 
         .env("HOME", session)
         .env("TZ", "Europe/Istanbul")
         .env("AGENT_BROWSER_RESTORE", session_name(session))
-        .env("AGENT_BROWSER_RESTORE_SAVE", "always")
+        .env("AGENT_BROWSER_RESTORE_SAVE", "auto")
         .env("AGENT_BROWSER_AUTOSAVE_INTERVAL_MS", "5000")
         .env("AGENT_BROWSER_STATE_EXPIRE_DAYS", effective_days.to_string())
         .env("AGENT_BROWSER_SOCKET_DIR", sockets(data_dir))

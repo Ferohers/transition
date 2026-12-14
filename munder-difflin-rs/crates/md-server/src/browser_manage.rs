@@ -445,33 +445,45 @@ fn normalize_cookie_obj(obj: &serde_json::Map<String, Value>, fallback_domain: O
         .filter(|s| !s.is_empty())
         .or(fallback_domain)?;
     let dom_clean = normalize_domain(raw_domain)?;
-    let domain = if raw_domain.starts_with('.') {
+    let is_host_prefix = name.starts_with("__Host-");
+    let domain = if raw_domain.starts_with('.') && !is_host_prefix {
         format!(".{dom_clean}")
     } else {
         dom_clean
     };
-    let path = obj
-        .get("path")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| s.starts_with('/'))
-        .unwrap_or("/");
+    let path = if is_host_prefix {
+        "/"
+    } else {
+        obj.get("path")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| s.starts_with('/'))
+            .unwrap_or("/")
+    };
     let expires = obj
         .get("expires")
         .or_else(|| obj.get("expirationDate"))
         .and_then(Value::as_f64)
         .unwrap_or(-1.0);
     let http_only = obj.get("httpOnly").and_then(Value::as_bool).unwrap_or(false);
-    let secure = obj.get("secure").and_then(Value::as_bool).unwrap_or(true);
-    let same_site = normalize_same_site(obj.get("sameSite").and_then(Value::as_str));
+    let secure = is_host_prefix
+        || name.starts_with("__Secure-")
+        || obj.get("secure").and_then(Value::as_bool).unwrap_or(true);
+    let mut same_site = normalize_same_site(obj.get("sameSite").and_then(Value::as_str));
+    // Firefox WebDriver BiDi rejects SameSite=None without Secure=true and aborts the entire restore.
+    if same_site == "None" && !secure {
+        same_site = "Lax";
+    }
     Some(json!({
         "name": name,
         "value": value,
         "domain": domain,
         "path": path,
         "expires": expires,
+        "size": name.len() + value.len(),
         "httpOnly": http_only,
         "secure": secure,
+        "session": expires < 0.0,
         "sameSite": same_site,
     }))
 }
@@ -531,9 +543,9 @@ pub fn parse_cookie_import(
     }
 
     // Raw Cookie header format: "Cookie: a=1; b=2" or "a=1; b=2"
-    let domain = fallback_dom
-        .map(|d| format!(".{d}"))
-        .ok_or_else(|| "Enter a target domain (e.g. linkedin.com) when importing a raw Cookie header string.".to_string())?;
+    let base_dom = fallback_dom.ok_or_else(|| {
+        "Enter a target domain (e.g. linkedin.com) when importing a raw Cookie header string.".to_string()
+    })?;
     let header_body = trimmed
         .strip_prefix("Cookie:")
         .or_else(|| trimmed.strip_prefix("cookie:"))
@@ -547,14 +559,17 @@ pub fn parse_cookie_import(
         let name = k.trim();
         let value = v.trim();
         if !name.is_empty() {
+            let domain = if name.starts_with("__Host-") { base_dom.clone() } else { format!(".{base_dom}") };
             cookies.push(json!({
                 "name": name,
                 "value": value,
                 "domain": domain,
                 "path": "/",
                 "expires": expires,
+                "size": name.len() + value.len(),
                 "httpOnly": false,
                 "secure": true,
+                "session": false,
                 "sameSite": "Lax",
             }));
         }
@@ -657,21 +672,10 @@ async fn manage_status(State(state): State<AppState>) -> Json<Value> {
     Json(collect_browser_manage_snapshot(&state.data_dir, &cfg))
 }
 
-async fn manage_open(
-    State(state): State<AppState>,
-    Extension(operation): Extension<crate::routes_browser::BrowserOperation>,
-    Json(req): Json<OpenManageReq>,
-) -> Json<Value> {
+async fn manage_open(State(state): State<AppState>, Extension(operation): Extension<crate::routes_browser::BrowserOperation>, Json(req): Json<OpenManageReq>) -> Json<Value> {
     let _guard = operation.lock().await;
-    let target_url = req
-        .url
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    if let Some(u) = target_url
-        && !u.starts_with("https://")
-        && !u.starts_with("http://")
-    {
+    let target_url = req.url.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    if let Some(u) = target_url && !u.starts_with("https://") && !u.starts_with("http://") {
         return Json(json!({ "ok": false, "error": "Enter a full https:// or http:// URL." }));
     }
     let force_headless = req.mode.as_deref() == Some("live");
@@ -686,17 +690,11 @@ async fn manage_open(
     }
 }
 
-async fn manage_navigate(
-    State(state): State<AppState>,
-    Extension(operation): Extension<crate::routes_browser::BrowserOperation>,
-    Json(req): Json<NavigateManageReq>,
-) -> Json<Value> {
+async fn manage_navigate(State(state): State<AppState>, Extension(operation): Extension<crate::routes_browser::BrowserOperation>, Json(req): Json<NavigateManageReq>) -> Json<Value> {
     let _guard = operation.lock().await;
     let url = req.url.as_deref().map(str::trim).filter(|s| !s.is_empty());
     if req.action == "open" {
-        let Some(u) = url else {
-            return Json(json!({ "ok": false, "error": "Enter a URL to navigate to." }));
-        };
+        let Some(u) = url else { return Json(json!({ "ok": false, "error": "Enter a URL to navigate to." })); };
         if !u.starts_with("https://") && !u.starts_with("http://") {
             return Json(json!({ "ok": false, "error": "Enter a full https:// or http:// URL." }));
         }
@@ -707,11 +705,7 @@ async fn manage_navigate(
     }
 }
 
-async fn manage_import(
-    State(state): State<AppState>,
-    Extension(operation): Extension<crate::routes_browser::BrowserOperation>,
-    Json(req): Json<ImportManageReq>,
-) -> Json<Value> {
+async fn manage_import(State(state): State<AppState>, Extension(operation): Extension<crate::routes_browser::BrowserOperation>, Json(req): Json<ImportManageReq>) -> Json<Value> {
     let _guard = operation.lock().await;
     close_operator_session(&state.data_dir).await;
     match import_cookies_into_operator(&state.data_dir, &req.payload, req.default_domain.as_deref()) {
@@ -960,10 +954,15 @@ mod tests {
     #[test]
     fn cookie_import_supports_extension_json_state_json_and_raw_header() {
         let dir = std::env::temp_dir().join(format!("md-browser-imp-{}", uuid::Uuid::new_v4()));
-        // 1. Cookie-Editor array JSON
-        let ext_json = r#"[{"name":"li_at","value":"tok1","domain":".linkedin.com","path":"/","expirationDate":1900000000,"httpOnly":true,"secure":true,"sameSite":"no_restriction"}]"#;
+        // 1. Cookie-Editor array JSON (including Firefox BiDi SameSite=None+secure=false & __Host- invariants)
+        let ext_json = r#"[{"name":"li_at","value":"tok1","domain":".linkedin.com","path":"/","expirationDate":1900000000,"httpOnly":true,"secure":true,"sameSite":"no_restriction"},{"name":"SID","value":"g1","domain":".google.com","path":"/","secure":false,"sameSite":"no_restriction"},{"name":"__Host-GAPS","value":"g2","domain":".accounts.google.com","path":"/login","secure":false}]"#;
         let (c1, o1) = import_cookies_into_operator(&dir, ext_json, None).unwrap();
-        assert_eq!((c1, o1), (1, 0));
+        assert_eq!((c1, o1), (3, 0));
+        let saved: Value = serde_json::from_str(&fs::read_to_string(operator_session_dir(&dir).join(".agent-browser/sessions/operator-operator.json")).unwrap()).unwrap();
+        let sid = saved["cookies"].as_array().unwrap().iter().find(|c| c["name"] == "SID").unwrap();
+        assert_eq!(sid["sameSite"], "Lax", "SameSite=None without Secure must downgrade to Lax for Firefox BiDi");
+        let gaps = saved["cookies"].as_array().unwrap().iter().find(|c| c["name"] == "__Host-GAPS").unwrap();
+        assert_eq!((gaps["domain"].as_str(), gaps["path"].as_str(), gaps["secure"].as_bool()), (Some("accounts.google.com"), Some("/"), Some(true)));
 
         // 2. Raw Cookie header with fallback domain
         let (c2, o2) = import_cookies_into_operator(&dir, "Cookie: auth_token=abc; ct0=xyz", Some("x.com")).unwrap();
@@ -975,7 +974,7 @@ mod tests {
         assert_eq!((c3, o3), (1, 1));
 
         let snap = collect_browser_manage_snapshot(&dir, &HarnessConfig::default());
-        assert_eq!(snap["stats"]["cookies"], 3); // li_at deduplicated + auth_token + ct0
+        assert_eq!(snap["stats"]["cookies"], 5); // li_at deduplicated + SID + __Host-GAPS + auth_token + ct0
         assert_eq!(snap["stats"]["origins"], 1);
         assert!(!snap.to_string().contains("tok2"));
         fs::remove_dir_all(&dir).ok();

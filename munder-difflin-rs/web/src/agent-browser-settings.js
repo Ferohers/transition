@@ -335,11 +335,11 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
         ),
       ),
 
-      // Panel 3: Signed-in sites (per-domain sign out)
+      // Panel 3: Sites with cookies & storage in the persistent Office session
       h('div', { style: panel, 'data-browser-domains': true },
         h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' } },
-          h('span', { style: heading }, `Saved sites & logins (${domains.length})`),
-          h('span', { style: { fontSize: 11.5, color: 'var(--cth-ink-500)' } }, 'Only domain names are shown — cookie tokens stay private on disk.'),
+          h('span', { style: heading }, `Sites with cookies & storage (${domains.length})`),
+          h('span', { style: { fontSize: 11.5, color: 'var(--cth-ink-500)' } }, 'From your persistent Office browser session · cookie values stay private on disk.'),
         ),
         domains.length > 6 && h('input', {
           type: 'text',
@@ -376,7 +376,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
                     size: 'sm',
                     disabled: !!busy,
                     onClick: () => void handleClear('domain', row.domain),
-                  }, busy === `clear:domain:${row.domain}` ? 'Clearing…' : 'Sign out'),
+                  }, busy === `clear:domain:${row.domain}` ? 'Clearing…' : 'Clear site'),
                 )),
               ),
       ),

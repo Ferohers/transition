@@ -216,13 +216,13 @@ pub fn collect_browser_manage_snapshot(data_dir: &Path, cfg: &HarnessConfig) -> 
     let mut total_origins = 0usize;
     let mut state_bytes = 0u64;
 
-    for session in &all_sessions {
-        for file in session_state_files(session) {
-            let (c, o, b) = inspect_state_file(&file, &mut domains);
-            total_cookies += c;
-            total_origins += o;
-            state_bytes = state_bytes.saturating_add(b);
-        }
+    // Report sites/cookies from the persistent Office session so old ephemeral temp
+    // browsing trackers don't clutter the user's saved-sites list.
+    for file in session_state_files(&op_dir) {
+        let (c, o, b) = inspect_state_file(&file, &mut domains);
+        total_cookies += c;
+        total_origins += o;
+        state_bytes = state_bytes.saturating_add(b);
     }
 
     let (download_bytes, download_files) = downloads_stats(&all_sessions);

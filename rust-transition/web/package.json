@@ -1,6 +1,7 @@
 {
   "name": "duman-office-web",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "scripts": {
     "check": "node --check cth-web.js && node --check assets/index--nBMM_aP.js && node --check assets/index-ChdtDDPz.js && npm run typecheck && npm test",

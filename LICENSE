@@ -1,0 +1,54 @@
+PROPRIETARY SOFTWARE LICENSE — ALL RIGHTS RESERVED
+
+Copyright (c) 2026 Altan Duman. All Rights Reserved.
+
+1. Ownership and Reservation of Rights
+This repository, including all source code, binaries, build configurations,
+architecture documents, prompts, scripts, graphics, and accompanying files
+(collectively, the "Software"), is the confidential and proprietary property
+of Altan Duman ("Copyright Holder"). All rights not expressly granted in
+writing by the Copyright Holder are strictly reserved.
+
+2. Prohibited Uses
+Without prior express written authorization from the Copyright Holder, you
+may NOT:
+  (a) copy, reproduce, duplicate, mirror, or redistribute the Software in whole
+      or in part;
+  (b) modify, adapt, translate, reverse-engineer, or create derivative works
+      based upon the Software;
+  (c) use, deploy, host, sublicense, sell, lease, or make the Software
+      available to any third party, whether commercially or non-commercially.
+
+3. Strict Prohibition on AI Training, Scraping, and Text & Data Mining (TDM)
+The Copyright Holder expressly reserves all rights regarding automated
+collection, text and data mining (TDM), and artificial intelligence use,
+including without limitation an explicit opt-out under Article 4(3) of
+Directive (EU) 2019/790 (the EU Digital Single Market Directive) and any
+comparable law in any jurisdiction.
+
+Without prior express written permission from the Copyright Holder, NO person,
+organization, automated agent, crawler, or scraper may:
+  (a) scrape, crawl, harvest, index, or archive any portion of this repository
+      or its contents;
+  (b) ingest, copy, store, or process any portion of the Software into any
+      dataset, corpus, vector index, or training pipeline;
+  (c) use any portion of the Software to train, pre-train, fine-tune, align,
+      distill, evaluate, or benchmark any machine learning model, large
+      language model (LLM), code-generation model, or generative AI system.
+
+4. No License Implied by Visibility
+Viewing, cloning, or accessing this repository (whether hosted privately or
+publicly) does not grant any license, permission, or waiver of any rights
+under copyright, patent, trademark, or trade secret law.
+
+5. Third-Party Components
+Third-party libraries and dependencies referenced via package manifests
+(such as Cargo.toml or package.json) remain subject to their respective
+licenses.
+
+6. No Warranty
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT.
+
+For licensing inquiries, contact the Copyright Holder directly.

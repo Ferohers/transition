@@ -30,7 +30,6 @@ pub struct SandboxedCommand {
     pub profile_path: Option<PathBuf>,
 }
 
-#[cfg(target_os = "macos")]
 fn canonical_variants(path: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if !path.as_os_str().is_empty() {
@@ -44,7 +43,6 @@ fn canonical_variants(path: &Path) -> Vec<PathBuf> {
     out
 }
 
-#[cfg(target_os = "macos")]
 fn escape_seatbelt_string(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars() {
@@ -64,7 +62,6 @@ fn escape_seatbelt_string(s: &str) -> String {
 /// 2. Allow `file-write*` inside system temp/dev and declared `writable_roots`.
 /// 3. Deny `file-write*` on `protected_paths` LAST so protected folders win even inside a writable workspace.
 /// 4. Deny `file-read*` on `denied_read_paths`.
-#[cfg(target_os = "macos")]
 pub fn render_seatbelt_profile(policy: &SandboxPolicy) -> String {
     let mut s = String::from(
         "(version 1)\n\

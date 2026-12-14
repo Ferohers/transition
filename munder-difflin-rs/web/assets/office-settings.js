@@ -52,6 +52,9 @@ import {
   createTempManagementSection
 } from "../src/temp-management.js";
 import {
+  createAgentBrowserSection
+} from "../src/agent-browser-settings.js";
+import {
   o as officeNameKey
 } from "./global-DYy7uepk.js";
 import {
@@ -2285,7 +2288,7 @@ function clearLocalState() {
   }
 }
 const DEV_BUILD = false;
-const NAV_SECTIONS = settingsNavFor(["General", "Theme", "Prerequisites", "OpenCode", "Antigravity", "Agents & Models", ...[], "Autonomy & Budgets", "Temp Management", "Integrations", "Voice", "Dictation & Meetings", "Memory & Knowledge", "File sharing", "Brand Kit", "Project Management", "Backup Management", "Developer"], DEV_BUILD);
+const NAV_SECTIONS = settingsNavFor(["General", "Theme", "Prerequisites", "OpenCode", "Antigravity", "Agents & Models", ...[], "Autonomy & Budgets", "Temp Management", "Agent Browser", "Integrations", "Voice", "Dictation & Meetings", "Memory & Knowledge", "File sharing", "Brand Kit", "Project Management", "Backup Management", "Developer"], DEV_BUILD);
 const navSectionsFor = (chrome2) => NAV_SECTIONS.filter((s) =>
   (s !== "Integrations" || chrome2 === "modal") && (!["File sharing", "Antigravity"].includes(s) || window.cth?.isWeb)
 );
@@ -2300,6 +2303,7 @@ const NAV_SECTION_KEYS = {
   "Billing": "settings.nav.billing",
   "Autonomy & Budgets": "settings.nav.autonomyBudgets",
   "Temp Management": "settings.nav.tempManagement",
+  "Agent Browser": "settings.nav.agentBrowser",
   "Integrations": "integrations.screen.title",
   "Voice": "settings.nav.voice",
   "Dictation & Meetings": "settings.nav.dictation",
@@ -2312,6 +2316,7 @@ const NAV_SECTION_KEYS = {
 };
 const BrandKitSection = createBrandKitSection(reactExports, Btn, ProIcon);
 const TempManagementSection = createTempManagementSection(reactExports, { Btn, Switch, Chip: Chip$2, proToast });
+const AgentBrowserSection = createAgentBrowserSection(reactExports, { Btn, Switch, Chip: Chip$2, proToast });
 function ProjectManagementSection({ chrome: chrome2, onOpen }) {
   const { t: t2 } = useTranslation();
   const { sectionHeadTight, panel, card: card2, errorText } = settingsChrome(chrome2);
@@ -4472,6 +4477,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
           ] })
         ] }),
         activeSection === "Temp Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(TempManagementSection, { config: config2, heading: sectionHeadFlush, panel }),
+        activeSection === "Agent Browser" && /* @__PURE__ */ jsxRuntimeExports.jsx(AgentBrowserSection, { config: config2, heading: sectionHeadFlush, panel }),
         activeSection === "Dictation & Meetings" && /* @__PURE__ */ jsxRuntimeExports.jsx(ClassicDictationSettings, { config: config2 }),
         activeSection === "Memory & Knowledge" && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           window.cth?.isWeb && /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeMemoryAutomation, {}),
@@ -4714,7 +4720,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
       saveNote && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: saveBad ? "var(--cth-coral)" : "var(--cth-mint)" }, "data-save-note": saveBad ? "bad" : "ok", children: saveNote }),
       settingsPaused ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-700)" }, "data-save-blocked": true, children: t2("integrity.saveBlocked") }) : dirty && !saveNote && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: t2("settings.unsavedChanges") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { onClick: requestClose, style: flatBtnStyle, children: t2("settings.close") }),
-      activeSection !== "Integrations" && activeSection !== "OpenCode" && activeSection !== "Project Management" && activeSection !== "Backup Management" && activeSection !== "Temp Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", onClick: () => void saveAll(), disabled: saveBusy || !dirty || settingsPaused, style: flatBtnStyle, children: saveBusy ? t2("settings.saving") : t2("settings.save") })
+      activeSection !== "Integrations" && activeSection !== "OpenCode" && activeSection !== "Project Management" && activeSection !== "Backup Management" && activeSection !== "Temp Management" && activeSection !== "Agent Browser" && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", onClick: () => void saveAll(), disabled: saveBusy || !dirty || settingsPaused, style: flatBtnStyle, children: saveBusy ? t2("settings.saving") : t2("settings.save") })
     ] }),
     resetPopup,
     changeHomePopup

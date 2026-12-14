@@ -47,6 +47,7 @@ mod routes_tool_approvals;
 mod routes_usage_memory_kg;
 mod routes_workbench;
 mod blockers;
+pub mod browser_manage;
 mod mission_schedule;
 mod routes_agent_workspaces;
 mod resident_reassignment;

@@ -52,7 +52,8 @@ const AGENT_ENV: &str = "MD_BROWSER_AGENT";
 const FLOOR_ENV: &str = "MD_BROWSER_FLOOR";
 const DATA_ENV: &str = "MD_BROWSER_DATA";
 
-type Operation = Arc<Mutex<()>>;
+pub(crate) type BrowserOperation = Arc<Mutex<()>>;
+type Operation = BrowserOperation;
 
 struct ReleaseAsset {
     file: &'static str,
@@ -92,6 +93,46 @@ fn release_asset() -> Option<ReleaseAsset> {
         _ => return None,
     };
     Some(ReleaseAsset { file, sha256 })
+}
+
+pub(crate) fn runtime_root_dir(data_dir: &Path) -> PathBuf {
+    runtime_dir(data_dir)
+}
+
+pub(crate) fn sessions_root_dir(data_dir: &Path) -> PathBuf {
+    runtime_dir(data_dir).join("sessions")
+}
+
+pub(crate) fn operator_session_dir(data_dir: &Path) -> PathBuf {
+    operator_session(data_dir)
+}
+
+pub(crate) fn browser_status_snapshot(data_dir: &Path) -> Value {
+    status_of(data_dir)
+}
+
+pub(crate) fn session_is_running(data_dir: &Path, session: &Path) -> bool {
+    session_socket(data_dir, session).exists()
+}
+
+pub(crate) async fn close_operator_session(data_dir: &Path) {
+    close_session(data_dir, &operator_session(data_dir)).await;
+}
+
+pub(crate) async fn open_operator_url(state: &AppState, url: Option<&str>) -> Result<()> {
+    let session = operator_session(&state.data_dir);
+    let headed = cfg!(target_os = "macos") || env::var_os("DISPLAY").is_some() || env::var_os("WAYLAND_DISPLAY").is_some();
+    let target = url
+        .map(ToString::to_string)
+        .unwrap_or_else(|| format!("http://127.0.0.1:{}{START_PAGE}", state.port));
+    let args = if session_socket(&state.data_dir, &session).exists() {
+        vec!["tab".to_string(), "new".to_string(), target]
+    } else {
+        vec!["open".to_string(), target]
+    };
+    let expire_days = crate::browser_manage::state_expire_days(&state.config.lock().read());
+    run_with_expiry(&state.data_dir, &session, &args, headed, expire_days).await?;
+    Ok(())
 }
 
 fn runtime_dir(data_dir: &Path) -> PathBuf {
@@ -221,7 +262,7 @@ fn session_name(session: &Path) -> &str {
         .unwrap_or(USER_SESSION)
 }
 
-fn browser_command(driver: &Path, data_dir: &Path, session: &Path) -> Command {
+fn browser_command(driver: &Path, data_dir: &Path, session: &Path, expire_days: u32) -> Command {
     let mut command = Command::new(driver);
     command.env_clear().envs(
         [
@@ -242,12 +283,16 @@ fn browser_command(driver: &Path, data_dir: &Path, session: &Path) -> Command {
         .into_iter()
         .filter_map(|key| env::var_os(key).map(|value| (key, value))),
     );
+    let effective_days = if expire_days == 0 { 36500 } else { expire_days };
     command
         // agent-browser writes restore state relative to HOME. Use the private
         // Office session directory for both storage and its stable restore key.
         .env("HOME", session)
         .env("TZ", "Europe/Istanbul")
         .env("AGENT_BROWSER_RESTORE", session_name(session))
+        .env("AGENT_BROWSER_RESTORE_SAVE", "always")
+        .env("AGENT_BROWSER_AUTOSAVE_INTERVAL_MS", "5000")
+        .env("AGENT_BROWSER_STATE_EXPIRE_DAYS", effective_days.to_string())
         .env("AGENT_BROWSER_SOCKET_DIR", sockets(data_dir))
         .env("AGENT_BROWSER_IDLE_TIMEOUT_MS", "600000")
         .env("AGENT_BROWSER_DOWNLOAD_PATH", session.join("downloads"))
@@ -287,6 +332,10 @@ async fn checked_output(mut command: Command, timeout: Duration) -> Result<Strin
 }
 
 async fn run(data_dir: &Path, session: &Path, args: &[String], headed: bool) -> Result<String> {
+    run_with_expiry(data_dir, session, args, headed, 365).await
+}
+
+async fn run_with_expiry(data_dir: &Path, session: &Path, args: &[String], headed: bool, expire_days: u32) -> Result<String> {
     let driver = driver(data_dir).context("Install agent-browser from Capabilities first.")?;
     let firefox = firefox(data_dir).context("Install Firefox 150 or newer, or configure MD_FIREFOX.")?;
     private_dir(session)?;
@@ -311,7 +360,7 @@ async fn run(data_dir: &Path, session: &Path, args: &[String], headed: bool) -> 
         fs::rename(staged_config, &config)?;
     }
     let command = || {
-        let mut command = browser_command(&driver, data_dir, session);
+        let mut command = browser_command(&driver, data_dir, session, expire_days);
         command.arg("--executable-path").arg(&firefox);
         if headed {
             command.arg("--headed");
@@ -507,6 +556,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/browser/install", post(install))
         .route("/api/v1/browser/open", post(open))
         .route("/api/v1/browser/agent", post(agent_browse))
+        .merge(crate::browser_manage::manage_router())
         .layer(Extension(Operation::default()))
 }
 
@@ -536,18 +586,28 @@ fn frame_agent_browser_output(args: &[String], result: String) -> String {
     }
 }
 
+struct BrowseSessionPolicy {
+    persistent_shared: bool,
+    expire_days: u32,
+    smoke_loopback_port: Option<u16>,
+}
+
 async fn execute_agent_browse(
     data_dir: &Path,
     floor: &Path,
     agent: &str,
     cwd: &Path,
     mut args: Vec<String>,
-    smoke_loopback_port: Option<u16>,
+    policy: BrowseSessionPolicy,
 ) -> Result<String> {
-    validate_args_with_smoke_port(&args, smoke_loopback_port)?;
+    validate_args_with_smoke_port(&args, policy.smoke_loopback_port)?;
     let project = md_hive::manager::hive_project_top_of(&floor.join("hive"), cwd)
         .unwrap_or_else(|| cwd.to_path_buf());
-    let session = agent_session(data_dir, agent, floor, &project);
+    let session = if policy.persistent_shared && policy.smoke_loopback_port.is_none() {
+        operator_session(data_dir)
+    } else {
+        agent_session(data_dir, agent, floor, &project)
+    };
     if args[0] == "screenshot" {
         let screenshot = cwd.join(&args[1]);
         let relative = screenshot
@@ -561,12 +621,13 @@ async fn execute_agent_browse(
         }
         args[1] = resolved.to_string_lossy().into_owned();
     }
-    let result = run(data_dir, &session, &args, false).await?;
+    let result = run_with_expiry(data_dir, &session, &args, false, policy.expire_days).await?;
     Ok(frame_agent_browser_output(&args, result))
 }
 
 async fn agent_browse(
     State(state): State<AppState>,
+    Extension(operation): Extension<Operation>,
     headers: HeaderMap,
     Json(req): Json<AgentBrowseReq>,
 ) -> Json<Value> {
@@ -600,7 +661,15 @@ async fn agent_browse(
         .filter(|p| p.starts_with(&canon_floor))
         .or_else(|| state.hooks.agent_project(&caller))
         .unwrap_or_else(|| canon_floor.clone());
-    match execute_agent_browse(&state.data_dir, &canon_floor, &caller, &cwd, req.args, None).await {
+    let persistent = crate::browser_manage::is_persistent_shared(&config);
+    let expire_days = crate::browser_manage::state_expire_days(&config);
+    let _shared_guard = if persistent { Some(operation.lock().await) } else { None };
+    let policy = BrowseSessionPolicy {
+        persistent_shared: persistent,
+        expire_days,
+        smoke_loopback_port: None,
+    };
+    match execute_agent_browse(&state.data_dir, &canon_floor, &caller, &cwd, req.args, policy).await {
         Ok(output) => Json(json!({ "ok": true, "output": output })),
         Err(error) => Json(json!({ "ok": false, "error": error.to_string() })),
     }
@@ -786,7 +855,12 @@ pub async fn agent_command(args: Vec<String>) -> Result<()> {
         })
         .flatten();
     validate_args_with_smoke_port(&args, smoke_port)?;
-    let framed = execute_agent_browse(&data_dir, &floor, &agent, &cwd, args, smoke_port).await?;
+    let policy = BrowseSessionPolicy {
+        persistent_shared: crate::browser_manage::is_persistent_shared(&config),
+        expire_days: crate::browser_manage::state_expire_days(&config),
+        smoke_loopback_port: smoke_port,
+    };
+    let framed = execute_agent_browse(&data_dir, &floor, &agent, &cwd, args, policy).await?;
     io::stdout().write_all(framed.as_bytes())?;
     Ok(())
 }
@@ -800,7 +874,7 @@ async fn close_session(data_dir: &Path, session: &Path) {
         return;
     }
     if let Some(driver) = driver(data_dir) {
-        let mut command = browser_command(&driver, data_dir, session);
+        let mut command = browser_command(&driver, data_dir, session, 365);
         command.arg("close");
         let _ = checked_output(command, Duration::from_secs(5)).await;
     }

@@ -1547,6 +1547,10 @@ scrubWakeSpamQueues();
     browserStatus: () => req('/api/v1/browser/status', { cache: 'no-store' }),
     browserInstall: () => req('/api/v1/browser/install', { method: 'POST' }),
     browserOpen: () => req('/api/v1/browser/open', { method: 'POST' }),
+    browserManageStatus: () => req('/api/v1/browser/manage', { cache: 'no-store' }),
+    browserManageOpen: (url) => req('/api/v1/browser/manage/open', { method: 'POST', body: JSON.stringify({ url: url || null }) }),
+    browserManageClose: () => req('/api/v1/browser/manage/close', { method: 'POST' }),
+    browserManageClear: (scope, domain) => req('/api/v1/browser/manage/clear', { method: 'POST', body: JSON.stringify({ scope, domain: domain || null }) }),
     setAgentConnection: () => Promise.resolve({ ok: true }),
     skillsCatalog: (force = false) => getSkillCatalog(force).catch(() => null).then((r) => {
       if (r && Array.isArray(r.skills)) return r;

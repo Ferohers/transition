@@ -328,6 +328,7 @@ fn build_office_capabilities_summary(state: &AppState) -> Value {
         "builtinMcps": builtin_mcp_names(),
         "globalMcps": global,
         "managedBrowser": true,
+        "managedBrowserPersistent": crate::browser_manage::is_persistent_shared(&config),
         "roleTemplates": roles,
         "tempShortcuts": crate::temp_shortcuts::fleet_shortcuts_summary(&config),
     })

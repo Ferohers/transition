@@ -416,7 +416,7 @@ async fn config_update(
         .is_some_and(|obj| obj.contains_key("godModel") || obj.contains_key("godProvider"));
     let shortcuts_changed = patch
         .as_object()
-        .is_some_and(|obj| obj.contains_key(crate::temp_shortcuts::CONFIG_KEY));
+        .is_some_and(|obj| obj.contains_key(crate::temp_shortcuts::CONFIG_KEY) || obj.contains_key(crate::browser_manage::PERSISTENT_CONFIG_KEY));
     let next = {
         let mut store = state.config.lock();
         store.update(patch)

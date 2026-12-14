@@ -8,7 +8,7 @@ on:
         type: string
         required: false
       cleanup_only:
-        description: Prune to three image versions without building or promoting
+        description: Prune to two image versions without building or promoting
         type: boolean
         default: false
 
@@ -116,11 +116,11 @@ jobs:
       - name: Enforce GHCR image retention
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          KEEP: ${{ inputs.cleanup_only && '3' || '5' }}
+          KEEP: '2'
           BUILD_RUN: ${{ inputs.promote_run }}
         run: |
           set -euo pipefail
-          if [[ "$KEEP" == 3 && -n "$BUILD_RUN" ]]; then
+          if [[ "${{ inputs.cleanup_only }}" == "true" && -n "$BUILD_RUN" ]]; then
             echo '::error::Choose either cleanup_only or promote_run.'
             exit 1
           fi

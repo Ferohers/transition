@@ -30,6 +30,7 @@ pub struct SandboxedCommand {
     pub profile_path: Option<PathBuf>,
 }
 
+#[cfg(target_os = "macos")]
 fn canonical_variants(path: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if !path.as_os_str().is_empty() {
@@ -309,6 +310,16 @@ pub fn policy_for_agent(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn policy_for_agent_protects_hive_control_files() {
+        let ws = PathBuf::from("/tmp/ws");
+        let home = PathBuf::from("/tmp/office");
+        let policy = policy_for_agent(&ws, None, Some(&home), &[]);
+        assert!(policy.writable_roots.contains(&ws));
+        assert!(policy.protected_paths.contains(&home.join("hive/tasks.json")));
+        assert!(policy.protected_paths.contains(&ws.join(".agents/hooks.json")));
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

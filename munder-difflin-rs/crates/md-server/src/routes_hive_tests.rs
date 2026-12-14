@@ -685,6 +685,17 @@ async fn context_pressure_and_asked_compact_defer_mid_turn_until_stop() {
         );
     }
 
+    // Cadence ticks must NOT compact already-compacted or freshly booted idle sessions ("Nothing to compact yet").
+    let _ = state.db.lock().clear_all();
+    last_cadence.insert("compact", 1u64);
+    crate::hive_poller::run_context_trigger_tick(&state, &mut last_cadence, &mut last_pressure);
+    assert!(state.db.lock().list_outbound(Some("god"), false).unwrap().is_empty(), "cadence must honor unavailable backoff");
+    state.hooks.context_by_id.lock().clear();
+    *state.hooks.proof.lock() = md_hive::hook_proof::HookProofRecord::new();
+    last_cadence.insert("compact", 1u64);
+    crate::hive_poller::run_context_trigger_tick(&state, &mut last_cadence, &mut last_pressure);
+    assert!(state.db.lock().list_outbound(Some("god"), false).unwrap().is_empty(), "cadence must skip idle sessions with zero turns");
+
     state.pty.kill_all();
     std::fs::remove_dir_all(&tmp).ok();
 }

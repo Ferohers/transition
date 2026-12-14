@@ -484,18 +484,32 @@ pub(crate) fn execute_context_trigger(
             .unwrap_or_else(|| "unknown".to_string());
         let provider = provider_str.as_str();
 
-        if let Some(snap) = contexts.get(aid)
+        let snap = contexts.get(aid);
+        if let Some(snap) = snap
             && snap.limit > 0
         {
             let bar_pct = if snap.limit >= 600_000 { pct_large } else { pct_std };
-            if bar_pct > 0 && snap.tokens.saturating_mul(100) < snap.limit.saturating_mul(bar_pct)
+            if snap.tokens == 0
+                || (bar_pct > 0 && snap.tokens.saturating_mul(100) < snap.limit.saturating_mul(bar_pct))
             {
                 continue;
             }
         }
 
         if action == "compact" {
-            if !can_background_compact_now(state, aid, agent_entry, force, now) {
+            let (last_turn_at, last_compact_at, unavailable_at) = {
+                let proof = state.hooks.proof.lock();
+                let turn = proof.last_event_at(aid, "Stop")
+                    .max(proof.last_event_at(aid, "UserPromptSubmit"))
+                    .max(proof.last_event_at(aid, "PostToolUse"));
+                (turn, proof.last_compact_at(aid), proof.compact_unavailable_at(aid))
+            };
+            let activity_ts = snap.map(|s| s.ts).unwrap_or(0).max(last_turn_at);
+            if activity_ts == 0
+                || last_compact_at >= activity_ts
+                || (unavailable_at > 0 && now.saturating_sub(unavailable_at) < COMPACT_UNAVAILABLE_BACKOFF_MS)
+                || !can_background_compact_now(state, aid, agent_entry, force, now)
+            {
                 continue;
             }
             let Some(cmd) = compaction_command_for_provider(provider, focus_msg) else {

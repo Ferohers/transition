@@ -525,7 +525,12 @@ export const HiveBridge = async (ctx) => {
         t === "session.error"
       ) {
         const detail = errorDetailOf(d?.error || d?.reason || ev?.error, t);
-        await emitStopFailure(sid, detail);
+        if (/nothing to compact|compaction\.unavailable/i.test(detail)) {
+          clearStopTimer();
+          await emitPostCompact(sid, "compaction.unavailable");
+        } else {
+          await emitStopFailure(sid, detail);
+        }
       } else if (
         t === "session.execution.succeeded" ||
         t === "session.idle" ||
@@ -537,10 +542,11 @@ export const HiveBridge = async (ctx) => {
         lastStopAt = 0;
       } else if (t === "message.updated") {
         const info = d?.info;
-        if (info?.error?.type === "compaction.unavailable") {
+        const errMsg = String(info?.error?.message || info?.error?.type || "");
+        if (info?.error?.type === "compaction.unavailable" || /nothing to compact/i.test(errMsg)) {
           clearStopTimer();
           await emitPostCompact(sid, "compaction.unavailable");
-        } else if (info?.mode === "compaction" || info?.agent === "compaction") {
+        } else if (info?.type === "compaction" || info?.mode === "compaction" || info?.agent === "compaction") {
           clearStopTimer();
           if (info?.time?.completed || info?.status === "completed") {
             await emitPostCompact(sid);

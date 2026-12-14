@@ -786,8 +786,9 @@ pub(crate) fn finish_structured_turn(
             {
                 let id = card["id"].as_str().unwrap_or(&owner);
                 if card["status"] == "done" {
-                    send_worker_inform(state, &recipient, &format!("Temp completed {id}"),
-                        card["summary"].as_str().unwrap_or("The task and its deliverables are recorded on the card."));
+                    let raw = card["summary"].as_str().unwrap_or("The task and its deliverables are recorded on the card.").to_string();
+                    let body = if recipient == "god" { crate::temp_shortcuts::decorate_shortcut_completion(state, &owner, "done", raw) } else { raw };
+                    send_worker_inform(state, &recipient, &format!("Temp completed {id}"), &body);
                 } else if let Some(reason) = card["lastError"].as_str() {
                     send_worker_inform(state, &recipient, &format!("Temp blocked on {id}"), reason);
                 }

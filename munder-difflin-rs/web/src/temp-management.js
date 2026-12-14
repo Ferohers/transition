@@ -12,6 +12,7 @@ export const DEFAULT_TEMP_SHORTCUTS = [
     deliverableContract: 'Send once via $MD_BROKER_URL/i/<id> and return the exact posted text plus HTTP status/response body in your done summary. Do not create evidence folders, extra probe loops, or receipt files.',
     maxToolCalls: 12,
     tokenCap: 60000,
+    acceptResultAsFinal: true,
   },
   {
     id: 'agy-image',
@@ -26,6 +27,7 @@ export const DEFAULT_TEMP_SHORTCUTS = [
     deliverableContract: 'Render the finished artwork (including typography/wordmark) in one AGY pass to the requested output file path and return that path. Never run Python/Pillow crop or zoom scripts.',
     maxToolCalls: 8,
     tokenCap: 60000,
+    acceptResultAsFinal: true,
   },
   {
     id: 'quick-research',
@@ -40,6 +42,7 @@ export const DEFAULT_TEMP_SHORTCUTS = [
     deliverableContract: 'Run at most 1–3 focused searches if needed, then return the concise answer, options, or sourced facts directly in your done summary.',
     maxToolCalls: 10,
     tokenCap: 50000,
+    acceptResultAsFinal: true,
   },
 ];
 
@@ -86,6 +89,7 @@ export function normalizeTempShortcuts(raw) {
       deliverableContract: String(item.deliverableContract || '').trim().slice(0, 500),
       maxToolCalls: parsePositiveInt(item.maxToolCalls, 200),
       tokenCap: parsePositiveInt(item.tokenCap, 2000000),
+      acceptResultAsFinal: item.acceptResultAsFinal !== false,
     });
   }
   return out;
@@ -101,6 +105,7 @@ export function toServerShortcutPayload(list) {
       whenToUse: s.whenToUse,
       outputMode: s.outputMode === 'file' ? 'file' : 'summary',
       deliverableContract: s.deliverableContract || 'Complete the requested action directly and return a concise done summary.',
+      acceptResultAsFinal: s.acceptResultAsFinal !== false,
     };
     if (s.provider) row.provider = s.provider;
     if (s.agentFile) row.agentFile = s.agentFile;
@@ -140,6 +145,7 @@ export function validateShortcutDraft(draft, existingIds) {
       deliverableContract: deliverableContract.slice(0, 500),
       maxToolCalls: parsePositiveInt(draft.maxToolCalls, 200),
       tokenCap: parsePositiveInt(draft.tokenCap, 2000000),
+      acceptResultAsFinal: draft.acceptResultAsFinal !== false,
     },
   };
 }
@@ -199,6 +205,7 @@ const EMPTY_DRAFT = {
   deliverableContract: '',
   maxToolCalls: '12',
   tokenCap: '60000',
+  acceptResultAsFinal: true,
 };
 
 export function createTempManagementSection(React, { Btn, Switch, Chip, proToast }) {
@@ -270,6 +277,7 @@ export function createTempManagementSection(React, { Btn, Switch, Chip, proToast
               deliverableContract: String(editState.deliverableContract || '').trim().slice(0, 500),
               maxToolCalls: parsePositiveInt(editState.maxToolCalls, 200),
               tokenCap: parsePositiveInt(editState.tokenCap, 2000000),
+              acceptResultAsFinal: editState.acceptResultAsFinal !== false,
             }
           : s,
       );
@@ -409,6 +417,17 @@ export function createTempManagementSection(React, { Btn, Switch, Chip, proToast
             onChange: (e) => onChange({ ...state, deliverableContract: e.target.value }),
             placeholder: 'Send once and return exact posted text + HTTP status in done summary.',
             style: areaBase,
+          }),
+        ),
+        h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingTop: 4 } },
+          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
+            h('span', { style: { fontSize: 12.5, fontWeight: 500, color: 'var(--cth-ink-900)' } }, 'Accept returned result as final'),
+            h('span', { style: { fontSize: 11.5, color: 'var(--cth-ink-500)' } }, 'When on, Orchestrator delivers the returned link/result directly instead of running unasked browser or screenshot checks.'),
+          ),
+          h(Switch, {
+            on: state.acceptResultAsFinal !== false,
+            onChange: (v) => onChange({ ...state, acceptResultAsFinal: v }),
+            label: 'Accept returned result as final',
           }),
         ),
       );

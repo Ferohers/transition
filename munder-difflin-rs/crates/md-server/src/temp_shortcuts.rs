@@ -56,6 +56,8 @@ pub struct TempShortcut {
     pub max_tool_calls: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token_cap: Option<u64>,
+    #[serde(default = "default_true")]
+    pub accept_result_as_final: bool,
 }
 
 pub fn default_temp_shortcuts() -> Vec<TempShortcut> {
@@ -73,6 +75,7 @@ pub fn default_temp_shortcuts() -> Vec<TempShortcut> {
             deliverable_contract: "Send once via $MD_BROKER_URL/i/<id> and return the exact posted text plus HTTP status/response body in your done summary. Do not create evidence folders, extra probe loops, or receipt files.".to_string(),
             max_tool_calls: Some(12),
             token_cap: Some(60_000),
+            accept_result_as_final: true,
         },
         TempShortcut {
             id: "agy-image".to_string(),
@@ -87,6 +90,7 @@ pub fn default_temp_shortcuts() -> Vec<TempShortcut> {
             deliverable_contract: "Render the finished artwork (including typography/wordmark) in one AGY pass to the requested output file path and return that path. Never run Python/Pillow crop or zoom scripts.".to_string(),
             max_tool_calls: Some(8),
             token_cap: Some(60_000),
+            accept_result_as_final: true,
         },
         TempShortcut {
             id: "quick-research".to_string(),
@@ -101,6 +105,7 @@ pub fn default_temp_shortcuts() -> Vec<TempShortcut> {
             deliverable_contract: "Run at most 1–3 focused searches if needed, then return the concise answer, options, or sourced facts directly in your done summary.".to_string(),
             max_tool_calls: Some(10),
             token_cap: Some(50_000),
+            accept_result_as_final: true,
         },
     ]
 }
@@ -193,6 +198,7 @@ pub fn fleet_shortcuts_summary(cfg: &HarnessConfig) -> Vec<Value> {
                 "deliverableContract": s.deliverable_contract,
                 "maxToolCalls": s.max_tool_calls,
                 "tokenCap": s.token_cap,
+                "acceptResultAsFinal": s.accept_result_as_final,
             })
         })
         .collect()
@@ -419,6 +425,191 @@ pub fn cleanup_shortcut_scratch(hive_root: &Path, worker_id: &str, cwd: &str) {
     }
 }
 
+fn shortcut_id_for_worker(state: &AppState, worker_id: &str) -> Option<String> {
+    if let Some(sid) = state
+        .workers
+        .lock()
+        .iter()
+        .find(|w| w.worker_id == worker_id)
+        .and_then(|w| w.shortcut_id.clone())
+    {
+        return Some(sid);
+    }
+    state
+        .workers_history
+        .lock()
+        .iter()
+        .rev()
+        .find(|h| h["workerId"].as_str() == Some(worker_id))
+        .and_then(|h| h["shortcut"].as_str())
+        .map(ToString::to_string)
+}
+
+fn shortcut_accepts_final(cfg: &HarnessConfig, shortcut_id: &str) -> bool {
+    resolve_shortcuts_from_config(cfg)
+        .into_iter()
+        .find(|s| s.id == shortcut_id)
+        .is_some_and(|s| s.accept_result_as_final)
+}
+
+/// Append a crisp final-deliverable directive when a shortcut temp finishes with
+/// `accept_result_as_final == true` so God hands the returned link/output straight
+/// to the human instead of launching unrequested browser/screenshot checks.
+pub fn decorate_shortcut_completion(
+    state: &AppState,
+    from_worker: &str,
+    act: &str,
+    text: String,
+) -> String {
+    if !from_worker.starts_with("worker-") || !matches!(act, "done" | "inform") {
+        return text;
+    }
+    let Some(sid) = shortcut_id_for_worker(state, from_worker) else {
+        return text;
+    };
+    let cfg = state.config.lock().read();
+    if !shortcut_accepts_final(&cfg, &sid) {
+        return text;
+    }
+    format!(
+        "{text}\n\n[SHORTCUT `{sid}` FINAL — DELIVER DIRECTLY] The temp satisfied the shortcut contract and returned its verified result/link above. Reply to the human NOW in plain language with that link/result. Do NOT open the browser, take screenshots, re-fetch the URL, or run extra verification unless the human explicitly asked for a browser check."
+    )
+}
+
+fn is_shell_tool_name(tool: &str) -> bool {
+    matches!(
+        tool.to_ascii_lowercase().as_str(),
+        "bash" | "shell" | "run_command" | "sh" | "exec_command"
+    )
+}
+
+/// Detect shell polling sleeps (`sleep 5`..`sleep 999` or `time.sleep(5..)`).
+/// Short 1–4s sleeps and read-only mentions like `grep sleep` are allowed.
+pub fn has_blocking_sleep(cmd: &str) -> bool {
+    let lower = cmd.to_ascii_lowercase();
+    for seg in lower.split([';', '&', '|', '\n']) {
+        let tokens: Vec<&str> = seg.split_whitespace().collect();
+        for win in tokens.windows(2) {
+            if win[0] == "sleep"
+                && let Ok(secs) = win[1].trim_end_matches('s').parse::<f64>()
+                && secs >= 5.0
+            {
+                return true;
+            }
+        }
+    }
+    if let Some(idx) = lower.find("time.sleep(") {
+        let rest = &lower[idx + "time.sleep(".len()..];
+        if let Some(end) = rest.find(')')
+            && let Ok(secs) = rest[..end].trim().parse::<f64>()
+            && secs >= 5.0
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn cmd_invokes_managed_browser(cmd: &str) -> bool {
+    let lower = cmd.to_ascii_lowercase();
+    lower.contains("md_browser_cli")
+        || lower.contains("agent-browser")
+        || lower.contains(" browse ")
+}
+
+fn prompt_asks_for_browser_check(prompt: &str) -> bool {
+    let lower = prompt.to_ascii_lowercase();
+    [
+        "screenshot",
+        "browser",
+        "ekran",
+        "tarayici",
+        "tarayıcı",
+        "visually",
+        "capture",
+        "open page",
+        "check the page",
+    ]
+    .iter()
+    .any(|kw| lower.contains(kw))
+}
+
+fn recent_final_shortcut_completion(state: &AppState, now_ms: u64) -> Option<String> {
+    const WINDOW_MS: u64 = 180_000;
+    let cfg = state.config.lock().read();
+    let history = state.workers_history.lock();
+    for entry in history.iter().rev() {
+        let ended_at = entry["endedAt"].as_u64().unwrap_or(0);
+        if now_ms.saturating_sub(ended_at) > WINDOW_MS {
+            continue;
+        }
+        if entry["result"].as_str() != Some("done") {
+            continue;
+        }
+        let Some(sid) = entry["shortcut"].as_str().filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        if shortcut_accepts_final(&cfg, sid) {
+            return Some(sid.to_string());
+        }
+    }
+    None
+}
+
+/// Fast-path `PreToolUse` guard for the orchestrator (`god`):
+/// 1. Never allow `god` to block inside `sleep >= 5` polling loops while waiting on temps.
+/// 2. Right after a shortcut with `acceptResultAsFinal` completes, block unrequested browser
+///    verification/screenshots by `god` unless the human explicitly asked for browser/screenshot
+///    verification. Workers/temps and user-requested browser checks remain completely unrestricted.
+pub fn enforce_god_fast_path_guard(
+    state: &AppState,
+    agent_id: &str,
+    payload: &Value,
+) -> Option<String> {
+    if agent_id != "god" {
+        return None;
+    }
+    let tool = payload["tool_name"].as_str().unwrap_or("");
+    if !is_shell_tool_name(tool) {
+        return None;
+    }
+    let cmd = payload["tool_input"]["command"]
+        .as_str()
+        .or_else(|| payload["tool_input"]["cmd"].as_str())
+        .unwrap_or("");
+    if cmd.is_empty() {
+        return None;
+    }
+    if has_blocking_sleep(cmd) {
+        return Some(
+            "Do not run shell sleep/polling loops while waiting for workers. End your turn now — the Office server wakes you automatically the instant the worker finishes.".to_string(),
+        );
+    }
+    if cmd_invokes_managed_browser(cmd) {
+        let now_ms = md_core::time::now_ms();
+        if let Some(sid) = recent_final_shortcut_completion(state, now_ms) {
+            let home = state.harness_home();
+            let last_prompt = state
+                .roster
+                .lock()
+                .read(home.as_deref())
+                .and_then(|snap| {
+                    snap.agents
+                        .into_iter()
+                        .find(|a| a["id"].as_str() == Some("god"))
+                        .and_then(|a| a["lastPrompt"].as_str().map(ToString::to_string))
+                })
+                .unwrap_or_default();
+            if !prompt_asks_for_browser_check(&last_prompt) {
+                return Some(format!(
+                    "Shortcut '{sid}' already returned a verified final result (HTTP status / link / deliverable). Reply directly to the human with that returned link/result instead of opening the browser or taking screenshots."
+                ));
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -577,5 +768,76 @@ mod tests {
         cleanup_shortcut_scratch(&root, "worker-clean", &scratch.to_string_lossy());
         assert!(!scratch.exists());
         std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn god_fast_path_blocks_sleep_loops_and_unrequested_shortcut_browser_checks() {
+        assert!(has_blocking_sleep("cd /tmp && sleep 90; echo done"));
+        assert!(has_blocking_sleep("python3 -c 'import time; time.sleep(15)'"));
+        assert!(!has_blocking_sleep("sleep 2 && echo fast"));
+        assert!(!has_blocking_sleep("rg 'sleep 90' src/"));
+
+        let (dir, _home, state) = crate::routes_hive::tests::hive_test_state("god-fast-path");
+        let sleep_call = json!({
+            "tool_name": "shell",
+            "tool_input": {"command": "cd /tmp && sleep 90; md-hive status"}
+        });
+        assert!(
+            enforce_god_fast_path_guard(&state, "god", &sleep_call).is_some(),
+            "god sleep 90 polling loop must be denied"
+        );
+        assert!(
+            enforce_god_fast_path_guard(&state, "worker-1", &sleep_call).is_none(),
+            "worker sleep guard does not apply to non-god workers"
+        );
+
+        let browse_call = json!({
+            "tool_name": "shell",
+            "tool_input": {"command": "\"$MD_BROWSER_CLI\" browse screenshot /tmp/post.png"}
+        });
+        // Before any shortcut completes, browser check is allowed.
+        assert!(enforce_god_fast_path_guard(&state, "god", &browse_call).is_none());
+
+        // Record a just-completed integration-post shortcut worker.
+        state.workers_history.lock().push(json!({
+            "workerId": "worker-post-1",
+            "shortcut": "integration-post",
+            "result": "done",
+            "endedAt": md_core::time::now_ms(),
+        }));
+        // Decorated completion message includes final directive.
+        let msg = decorate_shortcut_completion(&state, "worker-post-1", "done", "HTTP 200 postId=123".into());
+        assert!(msg.contains("SHORTCUT `integration-post` FINAL"));
+
+        // Unrequested browser screenshot by god right after shortcut done is denied.
+        assert!(
+            enforce_god_fast_path_guard(&state, "god", &browse_call).is_some(),
+            "unrequested post-shortcut browser check by god must be denied"
+        );
+        // Non-god workers are still free to take screenshots.
+        assert!(enforce_god_fast_path_guard(&state, "worker-designer", &browse_call).is_none());
+
+        // If the human explicitly asked for a screenshot in god's lastPrompt, allow it.
+        let home = state.harness_home();
+        let snap = md_hive::roster::RosterSnapshot {
+            version: 1,
+            saved_at: None,
+            agents: vec![json!({
+                "id": "god",
+                "name": "Altan",
+                "isGod": true,
+                "lastPrompt": "Post to LinkedIn and take a screenshot of the live post"
+            })],
+            archived: vec![],
+            restorable: vec![],
+            queues: std::collections::HashMap::new(),
+            selected_id: None,
+        };
+        state.roster.lock().write(home.as_deref(), &snap);
+        assert!(
+            enforce_god_fast_path_guard(&state, "god", &browse_call).is_none(),
+            "explicit human request for screenshot must remain allowed"
+        );
+        std::fs::remove_dir_all(dir).ok();
     }
 }

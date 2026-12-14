@@ -73,4 +73,10 @@ test('validateShortcutDraft rejects duplicates and builds clean server payload',
   assert.equal(payload[0].requiresIntegration, 'linkedin');
   assert.equal(payload[0].maxToolCalls, 10);
   assert.equal(payload[0].tokenCap, 50000);
+  assert.equal(payload[0].acceptResultAsFinal, true);
+
+  const manualCheck = normalizeTempShortcuts([
+    { id: 'check-me', label: 'Check me', whenToUse: 'x', deliverableContract: 'y', acceptResultAsFinal: false },
+  ]);
+  assert.equal(manualCheck[0].acceptResultAsFinal, false);
 });

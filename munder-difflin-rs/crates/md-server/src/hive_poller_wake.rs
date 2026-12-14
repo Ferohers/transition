@@ -754,9 +754,14 @@ pub fn process_outboxes_tick(state: &AppState) {
         if let Some(targets) = msg.get("targets").and_then(|v| v.as_array()) {
             for t in targets {
                 if let Some(tid) = t.as_str() {
-                    let text = format!("[HIVE {act} from {from}] {subject}\n{body}")
+                    let raw_text = format!("[HIVE {act} from {from}] {subject}\n{body}")
                         .trim()
                         .to_string();
+                    let text = if tid == "god" {
+                        crate::temp_shortcuts::decorate_shortcut_completion(state, from, act, raw_text)
+                    } else {
+                        raw_text
+                    };
                     deliver_or_enqueue_message(state, tid, text, None, msg_id);
                 }
             }

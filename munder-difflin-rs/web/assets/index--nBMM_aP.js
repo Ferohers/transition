@@ -22671,6 +22671,7 @@ const classic = {
     minWidth: 0,
     overflowY: "auto",
     overflowX: "hidden",
+    scrollbarGutter: "stable",
     padding: "20px 24px",
     display: "flex",
     flexDirection: "column",
@@ -22824,7 +22825,8 @@ const pro = {
     borderRight: "1px solid var(--cth-ink-300)",
     padding: 10,
     background: "var(--cth-cream-50)",
-    overflowY: "auto"
+    overflowY: "auto",
+    scrollbarGutter: "stable"
   },
   navRow: (active) => ({
     display: "block",
@@ -22848,6 +22850,7 @@ const pro = {
     minWidth: 0,
     overflowY: "auto",
     overflowX: "hidden",
+    scrollbarGutter: "stable",
     padding: "20px 24px",
     display: "flex",
     flexDirection: "column",

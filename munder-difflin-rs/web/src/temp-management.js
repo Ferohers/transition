@@ -198,7 +198,7 @@ const EMPTY_DRAFT = {
   tokenCap: '60000',
 };
 
-export function createTempManagementSection(React, { Btn, Switch, Chip }) {
+export function createTempManagementSection(React, { Btn, Switch, Chip, proToast }) {
   const { createElement: h, useEffect, useState } = React;
 
   return function TempManagementSection({ config, heading, panel }) {
@@ -209,23 +209,22 @@ export function createTempManagementSection(React, { Btn, Switch, Chip }) {
     const [draft, setDraft] = useState(EMPTY_DRAFT);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
-    const [notice, setNotice] = useState('');
 
     useEffect(() => {
-      setItems(normalizeTempShortcuts(config?.tempShortcuts));
+      const next = normalizeTempShortcuts(config?.tempShortcuts);
+      setItems((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
     }, [config?.tempShortcuts]);
 
     async function persist(nextList, successMsg) {
       setBusy(true);
       setError('');
-      setNotice('');
       try {
         const res = await window.cth.updateConfig({
           tempShortcuts: toServerShortcutPayload(nextList),
         });
         const saved = normalizeTempShortcuts(res?.tempShortcuts ?? nextList);
         setItems(saved);
-        setNotice(successMsg);
+        if (successMsg && proToast) proToast(successMsg, { dedupeKey: 'temp-shortcuts' });
       } catch (err) {
         setError(err?.message || 'Could not save temp shortcut settings.');
       } finally {
@@ -415,13 +414,13 @@ export function createTempManagementSection(React, { Btn, Switch, Chip }) {
     return h('div', { 'data-temp-management': true, style: { display: 'flex', flexDirection: 'column', gap: 14 } },
       h('div', { style: panel },
         h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' } },
-          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: '1 1 260px' } },
             h('span', { style: heading }, 'Temp Management'),
             h('span', { style: { fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-500)' } },
               'Direct protocol shortcuts let temps execute routine actions immediately — skipping milestone checkpoints, brand-kit scans, extra receipts, and worktree cleanup. Normal multi-stage temps stay unchanged.',
             ),
           ),
-          h('div', { style: { display: 'flex', gap: 8 } },
+          h('div', { style: { display: 'flex', gap: 8, flexShrink: 0 } },
             h(Btn, { size: 'sm', disabled: busy, onClick: resetDefaults }, 'Reset built-ins'),
             h(Btn, {
               kind: 'primary',
@@ -443,7 +442,6 @@ export function createTempManagementSection(React, { Btn, Switch, Chip }) {
           },
         }, 'Safety stays ON: OS kernel sandbox, protected folders, indirect-delete guards, and broker token limits still apply to every shortcut temp.'),
         error && h('div', { style: { fontSize: 12, color: 'var(--cth-status-blocked, #a83228)' } }, error),
-        notice && h('div', { style: { fontSize: 12, color: 'var(--cth-status-success, #2d6a4f)' } }, notice),
       ),
 
       adding && h('div', { style: cardStyle, 'data-temp-shortcut-add': true },

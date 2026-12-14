@@ -2311,7 +2311,7 @@ const NAV_SECTION_KEYS = {
   "Developer": "settings.nav.developer"
 };
 const BrandKitSection = createBrandKitSection(reactExports, Btn, ProIcon);
-const TempManagementSection = createTempManagementSection(reactExports, { Btn, Switch, Chip: Chip$2 });
+const TempManagementSection = createTempManagementSection(reactExports, { Btn, Switch, Chip: Chip$2, proToast });
 function ProjectManagementSection({ chrome: chrome2, onOpen }) {
   const { t: t2 } = useTranslation();
   const { sectionHeadTight, panel, card: card2, errorText } = settingsChrome(chrome2);
@@ -4714,7 +4714,7 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
       saveNote && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: saveBad ? "var(--cth-coral)" : "var(--cth-mint)" }, "data-save-note": saveBad ? "bad" : "ok", children: saveNote }),
       settingsPaused ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-700)" }, "data-save-blocked": true, children: t2("integrity.saveBlocked") }) : dirty && !saveNote && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: t2("settings.unsavedChanges") }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { onClick: requestClose, style: flatBtnStyle, children: t2("settings.close") }),
-      activeSection !== "Integrations" && activeSection !== "OpenCode" && activeSection !== "Project Management" && activeSection !== "Backup Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", onClick: () => void saveAll(), disabled: saveBusy || !dirty || settingsPaused, style: flatBtnStyle, children: saveBusy ? t2("settings.saving") : t2("settings.save") })
+      activeSection !== "Integrations" && activeSection !== "OpenCode" && activeSection !== "Project Management" && activeSection !== "Backup Management" && activeSection !== "Temp Management" && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: "primary", onClick: () => void saveAll(), disabled: saveBusy || !dirty || settingsPaused, style: flatBtnStyle, children: saveBusy ? t2("settings.saving") : t2("settings.save") })
     ] }),
     resetPopup,
     changeHomePopup

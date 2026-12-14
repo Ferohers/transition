@@ -59,6 +59,39 @@ export function normalizeBrowserUrl(raw) {
   return `https://${trimmed}`;
 }
 
+export function computeStreamModifiers(e) {
+  return (e?.altKey ? 1 : 0) | (e?.ctrlKey ? 2 : 0) | (e?.metaKey ? 4 : 0) | (e?.shiftKey ? 8 : 0);
+}
+
+export function scaleStreamPoint(clientX, clientY, rect, meta) {
+  if (!rect || rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
+  const dw = Number(meta?.deviceWidth) > 0 ? Number(meta.deviceWidth) : 1920;
+  const dh = Number(meta?.deviceHeight) > 0 ? Number(meta.deviceHeight) : 1080;
+  const rx = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  const ry = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+  return { x: Math.round(rx * dw), y: Math.round(ry * dh) };
+}
+
+export function encodeStreamKeyEvent(e, kind = 'down') {
+  const modifiers = computeStreamModifiers(e);
+  const key = typeof e?.key === 'string' ? e.key : '';
+  const code = typeof e?.code === 'string' ? e.code : '';
+  const vk = Number.isFinite(e?.keyCode) && e.keyCode > 0 ? e.keyCode : 0;
+  if (kind === 'up') {
+    return { type: 'input_keyboard', eventType: 'keyUp', key, code, windowsVirtualKeyCode: vk, modifiers };
+  }
+  const printable = key.length === 1 && !e?.ctrlKey && !e?.metaKey && !e?.altKey;
+  if (printable) {
+    return { type: 'input_keyboard', eventType: 'keyDown', key, code, text: key, windowsVirtualKeyCode: vk, modifiers };
+  }
+  if (key === 'Enter') {
+    return { type: 'input_keyboard', eventType: 'keyDown', key, code, text: '\r', windowsVirtualKeyCode: vk || 13, modifiers };
+  }
+  return { type: 'input_keyboard', eventType: 'rawKeyDown', key, code, windowsVirtualKeyCode: vk, modifiers };
+}
+
+const MOUSE_BUTTON_MAP = ['left', 'middle', 'right'];
+
 const fieldLabel = {
   display: 'block',
   fontSize: 11,
@@ -92,7 +125,7 @@ const rowDivider = {
 };
 
 export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }) {
-  const { createElement: h, useCallback, useEffect, useState } = React;
+  const { createElement: h, useCallback, useEffect, useRef, useState } = React;
 
   return function AgentBrowserSection({ config, heading, panel }) {
     const [data, setData] = useState(null);
@@ -102,6 +135,27 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
     const [urlInput, setUrlInput] = useState('');
     const [domainFilter, setDomainFilter] = useState('');
     const [confirmAll, setConfirmAll] = useState(false);
+
+    // Live interactive browser stream state (works on headless Linux Docker + macOS)
+    const [liveOpen, setLiveOpen] = useState(false);
+    const [liveState, setLiveState] = useState('disconnected'); // 'connecting' | 'live' | 'disconnected'
+    const [liveError, setLiveError] = useState('');
+    const [frameSrc, setFrameSrc] = useState('');
+    const [liveUrl, setLiveUrl] = useState('');
+    const [liveUrlFocused, setLiveUrlFocused] = useState(false);
+    const [viewportFocused, setViewportFocused] = useState(false);
+    const wsRef = useRef(null);
+    const imgRef = useRef(null);
+    const viewportRef = useRef(null);
+    const frameMetaRef = useRef({ deviceWidth: 1920, deviceHeight: 1080 });
+    const lastMoveAtRef = useRef(0);
+    const liveUrlFocusedRef = useRef(false);
+    liveUrlFocusedRef.current = liveUrlFocused;
+
+    // Optional cookie / session import state
+    const [importOpen, setImportOpen] = useState(false);
+    const [importPayload, setImportPayload] = useState('');
+    const [importDomain, setImportDomain] = useState('');
 
     const refresh = useCallback(async (quiet = false) => {
       if (!quiet) setLoading(true);
@@ -124,8 +178,109 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
       void refresh(false);
     }, [refresh]);
 
+    const sendStreamMsg = useCallback((payload) => {
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(payload));
+      }
+    }, []);
+
+    // Connect/disconnect the proxied Firefox WebSocket stream whenever liveOpen toggles
+    useEffect(() => {
+      if (!liveOpen) {
+        if (wsRef.current) {
+          try { wsRef.current.close(); } catch {}
+          wsRef.current = null;
+        }
+        setLiveState('disconnected');
+        setFrameSrc('');
+        return undefined;
+      }
+
+      let disposed = false;
+      setLiveState('connecting');
+      setLiveError('');
+      const ws = new WebSocket(window.cth.browserStreamWsUrl());
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (!disposed) setLiveState('live');
+      };
+
+      ws.onmessage = (event) => {
+        if (disposed || typeof event.data !== 'string') return;
+        let msg;
+        try {
+          msg = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        if (msg.type === 'frame' && typeof msg.data === 'string') {
+          if (msg.metadata) frameMetaRef.current = msg.metadata;
+          setFrameSrc(`data:image/jpeg;base64,${msg.data}`);
+          setLiveState('live');
+          if (typeof msg.seq === 'number' && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'ack', seq: msg.seq }));
+          }
+        } else if (msg.type === 'tabs' && Array.isArray(msg.tabs)) {
+          const active = msg.tabs.find((t) => t && t.active) || msg.tabs[0];
+          if (active?.url && !liveUrlFocusedRef.current) {
+            setLiveUrl(active.url);
+          }
+        } else if (msg.type === 'status' && msg.viewportWidth && msg.viewportHeight) {
+          frameMetaRef.current = {
+            deviceWidth: msg.viewportWidth,
+            deviceHeight: msg.viewportHeight,
+          };
+        } else if (msg.type === 'error') {
+          setLiveError(msg.error || 'Browser stream error.');
+          setLiveState('disconnected');
+        }
+      };
+
+      ws.onerror = () => {
+        if (!disposed) setLiveError('Live browser stream connection failed.');
+      };
+
+      ws.onclose = () => {
+        if (!disposed) setLiveState('disconnected');
+      };
+
+      return () => {
+        disposed = true;
+        wsRef.current = null;
+        try { ws.close(); } catch {}
+      };
+    }, [liveOpen]);
+
+    // Attach a non-passive wheel listener to the live viewport so scrolling Firefox does not scroll Settings
+    useEffect(() => {
+      const node = viewportRef.current;
+      if (!liveOpen || !node) return undefined;
+      const onWheel = (e) => {
+        const img = imgRef.current;
+        if (!img) return;
+        e.preventDefault();
+        const pt = scaleStreamPoint(e.clientX, e.clientY, img.getBoundingClientRect(), frameMetaRef.current);
+        sendStreamMsg({
+          type: 'input_mouse',
+          eventType: 'mouseWheel',
+          x: pt.x,
+          y: pt.y,
+          button: 'none',
+          clickCount: 0,
+          deltaX: Math.round(e.deltaX),
+          deltaY: Math.round(e.deltaY),
+          modifiers: computeStreamModifiers(e),
+        });
+      };
+      node.addEventListener('wheel', onWheel, { passive: false });
+      return () => node.removeEventListener('wheel', onWheel);
+    }, [liveOpen, sendStreamMsg]);
+
     const persistentOn = data ? data.persistentSession !== false : config?.browserPersistentSession !== false;
     const expireDays = data?.stateExpireDays ?? config?.browserStateExpireDays ?? 365;
+    const hasDesktopDisplay = data ? data.hasDesktopDisplay !== false : true;
     const status = data?.status ?? {};
     const stats = data?.stats ?? {
       cookies: 0,
@@ -174,21 +329,30 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
       }
     }
 
-    async function handleOpen() {
+    async function handleOpen(mode) {
       const normalized = normalizeBrowserUrl(urlInput);
       if (normalized === null) {
         setError('Enter a valid https:// or http:// website address.');
         return;
       }
-      setBusy('open');
+      const useLive = mode === 'live' || !hasDesktopDisplay;
+      setBusy(useLive ? 'open-live' : 'open');
       setError('');
+      setLiveError('');
       try {
-        const res = await window.cth.browserManageOpen(normalized || undefined);
+        if (useLive) setLiveOpen(false);
+        const res = await window.cth.browserManageOpen(normalized || undefined, useLive ? 'live' : undefined);
         if (!res?.ok) {
           setError(res?.error || 'Could not open the managed browser.');
         } else {
           setData(res);
-          if (proToast) proToast('Browser opened — sign in, then click Save & close.', { dedupeKey: 'agent-browser' });
+          if (useLive) {
+            if (normalized) setLiveUrl(normalized);
+            setLiveOpen(true);
+            if (proToast) proToast('Live browser connected — sign in, then click Save & close.', { dedupeKey: 'agent-browser' });
+          } else if (proToast) {
+            proToast('Browser opened — sign in, then click Save & close.', { dedupeKey: 'agent-browser' });
+          }
         }
       } catch (err) {
         setError(err?.message || 'Could not open the managed browser.');
@@ -197,7 +361,33 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
       }
     }
 
+    async function handleNavigate(action, rawUrl) {
+      let targetUrl;
+      if (action === 'open') {
+        targetUrl = normalizeBrowserUrl(rawUrl);
+        if (!targetUrl) {
+          setLiveError('Enter a valid https:// or http:// website address.');
+          return;
+        }
+      }
+      setBusy(`nav:${action}`);
+      setLiveError('');
+      try {
+        const res = await window.cth.browserManageNavigate(action, targetUrl);
+        if (!res?.ok) {
+          setLiveError(res?.error || 'Navigation failed.');
+        } else if (targetUrl) {
+          setLiveUrl(targetUrl);
+        }
+      } catch (err) {
+        setLiveError(err?.message || 'Navigation failed.');
+      } finally {
+        setBusy('');
+      }
+    }
+
     async function handleClose() {
+      setLiveOpen(false);
       setBusy('close');
       setError('');
       try {
@@ -215,7 +405,34 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
       }
     }
 
+    async function handleImportCookies() {
+      if (!importPayload.trim()) {
+        setError('Paste Cookie-Editor JSON, Playwright state JSON, or a Cookie: header first.');
+        return;
+      }
+      setLiveOpen(false);
+      setBusy('import');
+      setError('');
+      try {
+        const res = await window.cth.browserManageImport(importPayload, importDomain.trim() || undefined);
+        if (res?.ok) {
+          setData(res);
+          setImportPayload('');
+          setImportDomain('');
+          setImportOpen(false);
+          if (res.message && proToast) proToast(res.message, { dedupeKey: 'agent-browser' });
+        } else {
+          setError(res?.error || 'Could not import cookies.');
+        }
+      } catch (err) {
+        setError(err?.message || 'Could not import cookies.');
+      } finally {
+        setBusy('');
+      }
+    }
+
     async function handleClear(scope, domain) {
+      setLiveOpen(false);
       setBusy(`clear:${scope}:${domain || ''}`);
       setError('');
       setConfirmAll(false);
@@ -234,6 +451,71 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
       }
     }
 
+    function dispatchMouse(e, eventType) {
+      const img = imgRef.current;
+      if (!img) return;
+      if (eventType === 'mouseMoved') {
+        const now = Date.now();
+        if (now - lastMoveAtRef.current < 50) return;
+        lastMoveAtRef.current = now;
+      } else if (eventType === 'mousePressed') {
+        viewportRef.current?.focus();
+      }
+      const pt = scaleStreamPoint(e.clientX, e.clientY, img.getBoundingClientRect(), frameMetaRef.current);
+      const button = eventType === 'mouseMoved' ? 'none' : (MOUSE_BUTTON_MAP[e.button] || 'left');
+      sendStreamMsg({
+        type: 'input_mouse',
+        eventType,
+        x: pt.x,
+        y: pt.y,
+        button,
+        buttons: e.buttons ?? 0,
+        clickCount: eventType === 'mousePressed' ? 1 : 0,
+        modifiers: computeStreamModifiers(e),
+      });
+    }
+
+    function handleViewportKeyDown(e) {
+      // Let native Cmd/Ctrl+V paste flow through onPaste so users can paste passwords/2FA codes cleanly
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v') return;
+      if (['Backspace', 'Tab', 'Enter', ' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', 'Escape'].includes(e.key)) {
+        e.preventDefault();
+      }
+      sendStreamMsg(encodeStreamKeyEvent(e, 'down'));
+    }
+
+    function handleViewportKeyUp(e) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v') return;
+      sendStreamMsg(encodeStreamKeyEvent(e, 'up'));
+    }
+
+    function handleViewportPaste(e) {
+      const text = e.clipboardData?.getData('text');
+      if (!text) return;
+      e.preventDefault();
+      const chars = Array.from(text).slice(0, 512);
+      for (const ch of chars) {
+        const isNl = ch === '\n' || ch === '\r';
+        sendStreamMsg({
+          type: 'input_keyboard',
+          eventType: 'keyDown',
+          key: isNl ? 'Enter' : ch,
+          code: '',
+          text: isNl ? '\r' : ch,
+          windowsVirtualKeyCode: isNl ? 13 : ch.charCodeAt(0),
+          modifiers: 0,
+        });
+        sendStreamMsg({
+          type: 'input_keyboard',
+          eventType: 'keyUp',
+          key: isNl ? 'Enter' : ch,
+          code: '',
+          windowsVirtualKeyCode: isNl ? 13 : ch.charCodeAt(0),
+          modifiers: 0,
+        });
+      }
+    }
+
     const ready = status.state === 'installed';
     const firefoxLabel = status.firefoxSource === 'custom'
       ? 'Firefox · Custom'
@@ -242,7 +524,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
         : 'Firefox · Missing';
 
     return h('div', { 'data-agent-browser-settings': true, style: { display: 'flex', flexDirection: 'column', gap: 16 } },
-      // Panel 1: Browser runtime & sign-in launcher
+      // Panel 1: Browser runtime & sign-in launcher (+ embedded live remote browser view)
       h('div', { style: panel },
         h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' } },
           h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: '1 1 240px' } },
@@ -254,7 +536,8 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
           h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', flexShrink: 0 } },
             h(Chip, { tone: status.firefoxAvailable ? 'ok' : 'warn' }, firefoxLabel),
             h(Chip, { tone: status.driverInstalled ? 'ok' : 'warn' }, status.driverInstalled ? 'Driver ready' : 'Driver missing'),
-            data?.operatorRunning && h(Chip, { tone: 'accent' }, 'Window open'),
+            !hasDesktopDisplay && h(Chip, { tone: 'muted' }, 'Headless · Live stream'),
+            data?.operatorRunning && h(Chip, { tone: 'accent' }, liveOpen ? 'Live session' : 'Window open'),
           ),
         ),
         status.message && h('div', { style: { fontSize: 12, color: 'var(--cth-status-warn, #8a5a00)' } }, status.message),
@@ -266,7 +549,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
               type: 'text',
               value: urlInput,
               onChange: (e) => setUrlInput(e.target.value),
-              onKeyDown: (e) => { if (e.key === 'Enter' && ready && !busy) void handleOpen(); },
+              onKeyDown: (e) => { if (e.key === 'Enter' && ready && !busy) void handleOpen(hasDesktopDisplay ? 'native' : 'live'); },
               placeholder: 'https://www.linkedin.com',
               style: { ...inputBase, fontFamily: 'var(--cth-font-mono)', fontSize: 12 },
             }),
@@ -278,13 +561,20 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
             disabled: !!busy,
             onClick: () => void handleInstall(),
           }, busy === 'install' ? 'Installing…' : 'Install driver'),
-          h(Btn, {
+          hasDesktopDisplay && h(Btn, {
             kind: status.driverInstalled ? 'primary' : 'default',
             size: 'sm',
             style: inlineBtnStyle,
             disabled: !ready || !!busy,
-            onClick: () => void handleOpen(),
+            onClick: () => void handleOpen('native'),
           }, busy === 'open' ? 'Opening…' : 'Open browser to sign in'),
+          h(Btn, {
+            kind: !hasDesktopDisplay && status.driverInstalled ? 'primary' : 'default',
+            size: 'sm',
+            style: inlineBtnStyle,
+            disabled: !ready || !!busy,
+            onClick: () => void handleOpen('live'),
+          }, busy === 'open-live' ? 'Connecting…' : hasDesktopDisplay ? 'Live view' : 'Open live browser'),
           h(Btn, {
             size: 'sm',
             style: inlineBtnStyle,
@@ -297,6 +587,141 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
             disabled: !!busy,
             onClick: () => void refresh(false),
           }, loading ? 'Checking…' : 'Refresh'),
+        ),
+        liveOpen && h('div', {
+          'data-browser-live-view': true,
+          style: {
+            marginTop: 8,
+            border: '1px solid var(--cth-ink-300)',
+            background: 'var(--cth-paper-100)',
+            display: 'flex',
+            flexDirection: 'column',
+          },
+        },
+          h('div', {
+            style: {
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '6px 8px',
+              background: 'var(--cth-cream-50)',
+              borderBottom: '1px solid var(--cth-ink-200)',
+              flexWrap: 'wrap',
+            },
+          },
+            h(Btn, {
+              size: 'sm',
+              style: { ...inlineBtnStyle, padding: '0 8px' },
+              disabled: !!busy,
+              title: 'Back',
+              onClick: () => void handleNavigate('back'),
+            }, '←'),
+            h(Btn, {
+              size: 'sm',
+              style: { ...inlineBtnStyle, padding: '0 8px' },
+              disabled: !!busy,
+              title: 'Forward',
+              onClick: () => void handleNavigate('forward'),
+            }, '→'),
+            h(Btn, {
+              size: 'sm',
+              style: { ...inlineBtnStyle, padding: '0 8px' },
+              disabled: !!busy,
+              title: 'Reload',
+              onClick: () => void handleNavigate('reload'),
+            }, '↻'),
+            h('input', {
+              type: 'text',
+              'aria-label': 'Live browser address bar',
+              value: liveUrl,
+              onFocus: () => setLiveUrlFocused(true),
+              onBlur: () => setLiveUrlFocused(false),
+              onChange: (e) => setLiveUrl(e.target.value),
+              onKeyDown: (e) => {
+                if (e.key === 'Enter' && !busy) {
+                  e.currentTarget.blur();
+                  void handleNavigate('open', liveUrl);
+                }
+              },
+              placeholder: 'https://www.linkedin.com',
+              style: { ...inputBase, flex: '1 1 200px', minWidth: 140, fontFamily: 'var(--cth-font-mono)', fontSize: 12 },
+            }),
+            h(Chip, {
+              tone: liveState === 'live' ? 'ok' : liveState === 'connecting' ? 'muted' : 'warn',
+            }, liveState === 'live' ? 'Live' : liveState === 'connecting' ? 'Connecting…' : 'Disconnected'),
+            h(Btn, {
+              kind: 'primary',
+              size: 'sm',
+              style: inlineBtnStyle,
+              disabled: !!busy,
+              onClick: () => void handleClose(),
+            }, busy === 'close' ? 'Saving…' : 'Save & close'),
+          ),
+          liveError && h('div', {
+            style: {
+              padding: '6px 10px',
+              fontSize: 12,
+              color: 'var(--cth-status-blocked, #a83228)',
+              borderBottom: '1px solid var(--cth-ink-100)',
+              background: 'var(--cth-cream-50)',
+            },
+          }, liveError),
+          h('div', {
+            ref: viewportRef,
+            tabIndex: 0,
+            role: 'application',
+            'aria-label': 'Live remote Firefox viewport',
+            onFocus: () => setViewportFocused(true),
+            onBlur: () => setViewportFocused(false),
+            onKeyDown: handleViewportKeyDown,
+            onKeyUp: handleViewportKeyUp,
+            onPaste: handleViewportPaste,
+            onContextMenu: (e) => e.preventDefault(),
+            style: {
+              position: 'relative',
+              width: '100%',
+              minHeight: 360,
+              background: 'var(--cth-cream-50)',
+              outline: 'none',
+              boxShadow: viewportFocused ? 'inset 0 0 0 2px var(--cth-accent-500, #d4a11e)' : 'none',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              overflow: 'hidden',
+            },
+          },
+            frameSrc
+              ? h('img', {
+                  ref: imgRef,
+                  src: frameSrc,
+                  alt: 'Live remote browser frame',
+                  draggable: false,
+                  onMouseDown: (e) => dispatchMouse(e, 'mousePressed'),
+                  onMouseUp: (e) => dispatchMouse(e, 'mouseReleased'),
+                  onMouseMove: (e) => dispatchMouse(e, 'mouseMoved'),
+                  style: {
+                    display: 'block',
+                    width: '100%',
+                    height: 'auto',
+                    userSelect: 'none',
+                    cursor: 'default',
+                  },
+                })
+              : h('span', { style: { fontSize: 12.5, color: 'var(--cth-ink-500)', padding: 24 } },
+                  liveState === 'connecting'
+                    ? 'Connecting to headless Firefox stream…'
+                    : 'Stream disconnected. Click Open live browser to reconnect.',
+                ),
+          ),
+          h('div', {
+            style: {
+              padding: '6px 10px',
+              fontSize: 11.5,
+              color: 'var(--cth-ink-500)',
+              background: 'var(--cth-cream-50)',
+              borderTop: '1px solid var(--cth-ink-100)',
+            },
+          }, 'Click inside the viewport to type or paste (Cmd/Ctrl+V). Logins auto-save every 5s — click Save & close when done.'),
         ),
         status.customFirefoxDir && h('span', { style: { fontSize: 11.5, color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-mono)', wordBreak: 'break-all' } },
           `Custom Firefox override folder: ${status.customFirefoxDir}`,
@@ -343,11 +768,84 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
         ),
       ),
 
-      // Panel 3: Sites with cookies & storage in the persistent Office session
+      // Panel 3: Sites with cookies & storage (+ optional cookie/session import)
       h('div', { style: panel, 'data-browser-domains': true },
         h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' } },
-          h('span', { style: heading }, `Sites with cookies & storage (${domains.length})`),
-          h('span', { style: { fontSize: 11.5, color: 'var(--cth-ink-500)' } }, 'From your persistent Office browser session · cookie values stay private on disk.'),
+          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
+            h('span', { style: heading }, `Sites with cookies & storage (${domains.length})`),
+            h('span', { style: { fontSize: 11.5, color: 'var(--cth-ink-500)' } }, 'From your persistent Office browser session · cookie values stay private on disk.'),
+          ),
+          h(Btn, {
+            size: 'sm',
+            style: inlineBtnStyle,
+            disabled: !!busy,
+            onClick: () => setImportOpen((prev) => !prev),
+          }, importOpen ? 'Hide import' : 'Import cookies'),
+        ),
+        importOpen && h('div', {
+          'data-browser-cookie-import': true,
+          style: {
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+            padding: 12,
+            background: 'var(--cth-cream-50)',
+            border: '1px solid var(--cth-ink-200)',
+          },
+        },
+          h('span', { style: { fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-600)' } },
+            'Optional fallback for sites that block remote login. Paste Cookie-Editor JSON, Playwright state JSON, or a raw Cookie: header string. Existing logins on other sites are kept.',
+          ),
+          h('label', { style: { display: 'block' } },
+            h('span', { style: fieldLabel }, 'Cookies JSON or Cookie header'),
+            h('textarea', {
+              rows: 5,
+              value: importPayload,
+              onChange: (e) => setImportPayload(e.target.value),
+              spellCheck: false,
+              placeholder: '[{"name":"li_at","value":"...","domain":".linkedin.com"}]  or  Cookie: name=value; ...',
+              style: {
+                width: '100%',
+                boxSizing: 'border-box',
+                padding: '8px 10px',
+                borderRadius: 0,
+                border: 'none',
+                boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+                background: 'var(--cth-paper-100)',
+                color: 'var(--cth-ink-900)',
+                fontFamily: 'var(--cth-font-mono)',
+                fontSize: 11.5,
+                lineHeight: '16px',
+                resize: 'vertical',
+                outline: 'none',
+              },
+            }),
+          ),
+          h('div', { style: { display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' } },
+            h('label', { style: { flex: '1 1 200px', minWidth: 160 } },
+              h('span', { style: fieldLabel }, 'Target domain (only for raw Cookie: header)'),
+              h('input', {
+                type: 'text',
+                value: importDomain,
+                onChange: (e) => setImportDomain(e.target.value),
+                placeholder: 'linkedin.com',
+                style: { ...inputBase, fontFamily: 'var(--cth-font-mono)', fontSize: 12 },
+              }),
+            ),
+            h(Btn, {
+              kind: 'primary',
+              size: 'sm',
+              style: inlineBtnStyle,
+              disabled: !!busy || !importPayload.trim(),
+              onClick: () => void handleImportCookies(),
+            }, busy === 'import' ? 'Importing…' : 'Import into session'),
+            h(Btn, {
+              size: 'sm',
+              style: inlineBtnStyle,
+              disabled: !!busy,
+              onClick: () => { setImportOpen(false); setImportPayload(''); setImportDomain(''); },
+            }, 'Cancel'),
+          ),
         ),
         domains.length > 6 && h('input', {
           type: 'text',
@@ -358,7 +856,9 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
         }),
         domains.length === 0
           ? h('span', { style: { fontSize: 12, color: 'var(--cth-ink-500)' } },
-              'No saved site logins yet. Click "Open browser to sign in", log into a site, then click "Save & close".',
+              hasDesktopDisplay
+                ? 'No saved site logins yet. Click "Open browser to sign in" (or "Live view"), log into a site, then click "Save & close".'
+                : 'No saved site logins yet. Click "Open live browser" (or "Import cookies"), sign into a site, then click "Save & close".',
             )
           : filteredDomains.length === 0
             ? h('span', { style: { fontSize: 12, color: 'var(--cth-ink-500)' } }, 'No matching sites.')

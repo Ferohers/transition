@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import {
   CLEAR_ROWS,
   EXPIRE_OPTIONS,
+  computeStreamModifiers,
+  encodeStreamKeyEvent,
   formatBytes,
   normalizeBrowserUrl,
+  scaleStreamPoint,
 } from '../src/agent-browser-settings.js';
 
 test('formatBytes formats byte sizes cleanly', () => {
@@ -29,4 +32,37 @@ test('clear scopes and expiry options cover cookies, storage, history, downloads
   );
   assert.ok(EXPIRE_OPTIONS.some((o) => o.value === 365));
   assert.ok(EXPIRE_OPTIONS.some((o) => o.value === 0));
+});
+
+test('scaleStreamPoint scales CSS image coordinates into remote device pixels and clamps bounds', () => {
+  const rect = { left: 100, top: 50, width: 640, height: 360 };
+  const meta = { deviceWidth: 1920, deviceHeight: 1080 };
+  assert.deepEqual(scaleStreamPoint(100, 50, rect, meta), { x: 0, y: 0 });
+  assert.deepEqual(scaleStreamPoint(420, 230, rect, meta), { x: 960, y: 540 });
+  assert.deepEqual(scaleStreamPoint(900, 900, rect, meta), { x: 1920, y: 1080 });
+  assert.deepEqual(scaleStreamPoint(10, 10, rect, meta), { x: 0, y: 0 });
+  assert.deepEqual(scaleStreamPoint(10, 10, { left: 0, top: 0, width: 0, height: 0 }, meta), { x: 0, y: 0 });
+});
+
+test('encodeStreamKeyEvent encodes printable keys, Enter, navigation keys, and modifiers', () => {
+  assert.equal(computeStreamModifiers({ altKey: true, shiftKey: true }), 9);
+  assert.equal(computeStreamModifiers({ ctrlKey: true, metaKey: true }), 6);
+
+  const printable = encodeStreamKeyEvent({ key: 'a', code: 'KeyA', keyCode: 65 }, 'down');
+  assert.equal(printable.type, 'input_keyboard');
+  assert.equal(printable.eventType, 'keyDown');
+  assert.equal(printable.text, 'a');
+  assert.equal(printable.modifiers, 0);
+
+  const enter = encodeStreamKeyEvent({ key: 'Enter', code: 'Enter', keyCode: 13 }, 'down');
+  assert.equal(enter.eventType, 'keyDown');
+  assert.equal(enter.text, '\r');
+
+  const arrow = encodeStreamKeyEvent({ key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, shiftKey: true }, 'down');
+  assert.equal(arrow.eventType, 'rawKeyDown');
+  assert.equal(arrow.text, undefined);
+  assert.equal(arrow.modifiers, 8);
+
+  const up = encodeStreamKeyEvent({ key: 'a', code: 'KeyA', keyCode: 65 }, 'up');
+  assert.equal(up.eventType, 'keyUp');
 });

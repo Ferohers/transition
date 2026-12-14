@@ -27,7 +27,8 @@ sha1 = "0.10"
 url = "2"
 regex.workspace = true
 reqwest.workspace = true
-futures-util = { version = "0.3", default-features = false, features = ["std"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+tokio-tungstenite = "0.29"
 png = "0.18"
 md-core = { path = "../md-core" }
 md-db = { path = "../md-db" }

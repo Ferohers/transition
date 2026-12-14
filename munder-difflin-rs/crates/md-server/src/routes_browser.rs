@@ -119,20 +119,37 @@ pub(crate) async fn close_operator_session(data_dir: &Path) {
     close_session(data_dir, &operator_session(data_dir)).await;
 }
 
-pub(crate) async fn open_operator_url(state: &AppState, url: Option<&str>) -> Result<()> {
+pub(crate) async fn open_operator_url(state: &AppState, url: Option<&str>, force_headless: bool) -> Result<()> {
     let session = operator_session(&state.data_dir);
-    let headed = cfg!(target_os = "macos") || env::var_os("DISPLAY").is_some() || env::var_os("WAYLAND_DISPLAY").is_some();
-    let target = url
-        .map(ToString::to_string)
-        .unwrap_or_else(|| format!("http://127.0.0.1:{}{START_PAGE}", state.port));
-    let args = if session_socket(&state.data_dir, &session).exists() {
-        vec!["tab".to_string(), "new".to_string(), target]
-    } else {
-        vec!["open".to_string(), target]
-    };
+    let headed = !force_headless && (cfg!(target_os = "macos") || env::var_os("DISPLAY").is_some() || env::var_os("WAYLAND_DISPLAY").is_some());
+    let target = url.map(ToString::to_string).unwrap_or_else(|| format!("http://127.0.0.1:{}{START_PAGE}", state.port));
     let expire_days = crate::browser_manage::state_expire_days(&state.config.lock().read());
-    run_with_expiry(&state.data_dir, &session, &args, headed, expire_days).await?;
+    run_with_expiry(&state.data_dir, &session, &["open".to_string(), target], headed, expire_days).await?;
     Ok(())
+}
+
+pub(crate) async fn navigate_operator(state: &AppState, action: &str, url: Option<&str>) -> Result<()> {
+    let session = operator_session(&state.data_dir);
+    let expire_days = crate::browser_manage::state_expire_days(&state.config.lock().read());
+    let args = match action {
+        "open" => vec!["open".to_string(), url.context("Missing URL")?.to_string()],
+        "back" | "forward" | "reload" => vec![action.to_string()],
+        _ => bail!("Unsupported navigation action."),
+    };
+    run_with_expiry(&state.data_dir, &session, &args, false, expire_days).await?;
+    Ok(())
+}
+
+pub(crate) async fn operator_stream_port(state: &AppState) -> Result<u16> {
+    let session = operator_session(&state.data_dir);
+    let driver = driver(&state.data_dir).context("Install agent-browser first.")?;
+    let expire_days = crate::browser_manage::state_expire_days(&state.config.lock().read());
+    let mut cmd = browser_command(&driver, &state.data_dir, &session, expire_days);
+    cmd.args(["stream", "status", "--json"]);
+    let parsed: Value = serde_json::from_str(&checked_output(cmd, Duration::from_secs(10)).await?)
+        .context("Invalid stream status JSON.")?;
+    parsed["data"]["port"].as_u64().and_then(|p| u16::try_from(p).ok()).filter(|&p| p > 0)
+        .context("No active browser stream port. Open the browser first.")
 }
 
 fn runtime_dir(data_dir: &Path) -> PathBuf {

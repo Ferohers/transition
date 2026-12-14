@@ -1548,9 +1548,15 @@ scrubWakeSpamQueues();
     browserInstall: () => req('/api/v1/browser/install', { method: 'POST' }),
     browserOpen: () => req('/api/v1/browser/open', { method: 'POST' }),
     browserManageStatus: () => req('/api/v1/browser/manage', { cache: 'no-store' }),
-    browserManageOpen: (url) => req('/api/v1/browser/manage/open', { method: 'POST', body: JSON.stringify({ url: url || null }) }),
+    browserManageOpen: (url, mode) => req('/api/v1/browser/manage/open', { method: 'POST', body: JSON.stringify({ url: url || null, mode: mode || null }) }),
+    browserManageNavigate: (action, url) => req('/api/v1/browser/manage/navigate', { method: 'POST', body: JSON.stringify({ action, url: url || null }) }),
+    browserManageImport: (payload, defaultDomain) => req('/api/v1/browser/manage/import', { method: 'POST', body: JSON.stringify({ payload, defaultDomain: defaultDomain || null }) }),
     browserManageClose: () => req('/api/v1/browser/manage/close', { method: 'POST' }),
     browserManageClear: (scope, domain) => req('/api/v1/browser/manage/clear', { method: 'POST', body: JSON.stringify({ scope, domain: domain || null }) }),
+    browserStreamWsUrl: () => {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      return `${proto}//${window.location.host}/ws/browser/stream`;
+    },
     setAgentConnection: () => Promise.resolve({ ok: true }),
     skillsCatalog: (force = false) => getSkillCatalog(force).catch(() => null).then((r) => {
       if (r && Array.isArray(r.skills)) return r;

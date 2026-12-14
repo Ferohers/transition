@@ -3,21 +3,28 @@
 //! Extracted from `routes_browser.rs` to keep both modules small and focused.
 
 use crate::routes_browser::{
-    browser_status_snapshot, close_all, close_operator_session, open_operator_url,
-    operator_session_dir, runtime_root_dir, session_is_running, sessions_root_dir,
+    browser_status_snapshot, close_all, close_operator_session, navigate_operator,
+    open_operator_url, operator_session_dir, operator_stream_port, runtime_root_dir,
+    session_is_running, sessions_root_dir,
 };
 use crate::state::AppState;
 use axum::{
     Extension, Json, Router,
-    extract::State,
+    extract::{
+        State,
+        ws::{Message as AxumWsMsg, WebSocket, WebSocketUpgrade},
+    },
+    response::IntoResponse,
     routing::{get, post},
 };
+use futures_util::{SinkExt, StreamExt};
 use md_core::config::HarnessConfig;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use tokio_tungstenite::tungstenite::Message as TungMsg;
 
 pub const PERSISTENT_CONFIG_KEY: &str = "browserPersistentSession";
 pub const EXPIRE_DAYS_CONFIG_KEY: &str = "browserStateExpireDays";
@@ -251,11 +258,16 @@ pub fn collect_browser_manage_snapshot(data_dir: &Path, cfg: &HarnessConfig) -> 
         }
     }
 
+    let has_desktop_display = cfg!(target_os = "macos")
+        || std::env::var_os("DISPLAY").is_some()
+        || std::env::var_os("WAYLAND_DISPLAY").is_some();
+
     json!({
         "ok": true,
         "status": status,
         "persistentSession": is_persistent_shared(cfg),
         "stateExpireDays": state_expire_days(cfg),
+        "hasDesktopDisplay": has_desktop_display,
         "operatorRunning": op_running,
         "activeSessions": active_sessions,
         "runtimeDir": runtime_root_dir(data_dir).to_string_lossy(),
@@ -402,11 +414,226 @@ pub fn perform_browser_clear(data_dir: &Path, scope: &str, domain: Option<&str>)
     }
 }
 
+const MAX_IMPORT_BYTES: usize = 2 * 1024 * 1024;
+
+fn normalize_same_site(raw: Option<&str>) -> &'static str {
+    match raw.unwrap_or("").trim().to_ascii_lowercase().as_str() {
+        "strict" => "Strict",
+        "none" | "no_restriction" => "None",
+        _ => "Lax",
+    }
+}
+
+fn normalize_cookie_obj(obj: &serde_json::Map<String, Value>, fallback_domain: Option<&str>) -> Option<Value> {
+    let name = obj.get("name").and_then(Value::as_str)?.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let value = obj.get("value").and_then(Value::as_str).unwrap_or("");
+    let raw_domain = obj
+        .get("domain")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or(fallback_domain)?;
+    let dom_clean = normalize_domain(raw_domain)?;
+    let domain = if raw_domain.starts_with('.') {
+        format!(".{dom_clean}")
+    } else {
+        dom_clean
+    };
+    let path = obj
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| s.starts_with('/'))
+        .unwrap_or("/");
+    let expires = obj
+        .get("expires")
+        .or_else(|| obj.get("expirationDate"))
+        .and_then(Value::as_f64)
+        .unwrap_or(-1.0);
+    let http_only = obj.get("httpOnly").and_then(Value::as_bool).unwrap_or(false);
+    let secure = obj.get("secure").and_then(Value::as_bool).unwrap_or(true);
+    let same_site = normalize_same_site(obj.get("sameSite").and_then(Value::as_str));
+    Some(json!({
+        "name": name,
+        "value": value,
+        "domain": domain,
+        "path": path,
+        "expires": expires,
+        "httpOnly": http_only,
+        "secure": secure,
+        "sameSite": same_site,
+    }))
+}
+
+pub fn parse_cookie_import(
+    raw: &str,
+    default_domain: Option<&str>,
+) -> Result<(Vec<Value>, Vec<Value>), String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Paste exported cookies JSON or a Cookie header string first.".to_string());
+    }
+    if trimmed.len() > MAX_IMPORT_BYTES {
+        return Err("Cookie import payload exceeds the 2 MB limit.".to_string());
+    }
+    let fallback_dom = default_domain.and_then(normalize_domain);
+
+    if trimmed.starts_with('{') || trimmed.starts_with('[') {
+        let parsed: Value = serde_json::from_str(trimmed)
+            .map_err(|e| format!("Invalid JSON format: {e}"))?;
+        let mut cookies = Vec::new();
+        let mut origins = Vec::new();
+        match parsed {
+            Value::Array(arr) => {
+                for item in &arr {
+                    if let Some(obj) = item.as_object()
+                        && let Some(c) = normalize_cookie_obj(obj, fallback_dom.as_deref())
+                    {
+                        cookies.push(c);
+                    }
+                }
+            }
+            Value::Object(map) => {
+                if let Some(arr) = map.get("cookies").and_then(Value::as_array) {
+                    for item in arr {
+                        if let Some(obj) = item.as_object()
+                            && let Some(c) = normalize_cookie_obj(obj, fallback_dom.as_deref())
+                        {
+                            cookies.push(c);
+                        }
+                    }
+                }
+                if let Some(arr) = map.get("origins").and_then(Value::as_array) {
+                    for item in arr {
+                        if item.get("origin").and_then(Value::as_str).is_some() {
+                            origins.push(item.clone());
+                        }
+                    }
+                }
+            }
+            _ => return Err("Expected a JSON object ({ cookies, origins }) or cookie array.".to_string()),
+        }
+        if cookies.is_empty() && origins.is_empty() {
+            return Err("No valid cookies or site origins were found in the JSON.".to_string());
+        }
+        return Ok((cookies, origins));
+    }
+
+    // Raw Cookie header format: "Cookie: a=1; b=2" or "a=1; b=2"
+    let domain = fallback_dom
+        .map(|d| format!(".{d}"))
+        .ok_or_else(|| "Enter a target domain (e.g. linkedin.com) when importing a raw Cookie header string.".to_string())?;
+    let header_body = trimmed
+        .strip_prefix("Cookie:")
+        .or_else(|| trimmed.strip_prefix("cookie:"))
+        .unwrap_or(trimmed);
+    let expires = (md_core::time::now_ms() / 1000 + 365 * 86400) as f64;
+    let mut cookies = Vec::new();
+    for pair in header_body.split(';') {
+        let Some((k, v)) = pair.split_once('=') else {
+            continue;
+        };
+        let name = k.trim();
+        let value = v.trim();
+        if !name.is_empty() {
+            cookies.push(json!({
+                "name": name,
+                "value": value,
+                "domain": domain,
+                "path": "/",
+                "expires": expires,
+                "httpOnly": false,
+                "secure": true,
+                "sameSite": "Lax",
+            }));
+        }
+    }
+    if cookies.is_empty() {
+        return Err("No key=value cookie pairs found. Paste JSON or `name=value; name2=value2`.".to_string());
+    }
+    Ok((cookies, Vec::new()))
+}
+
+pub fn import_cookies_into_operator(
+    data_dir: &Path,
+    raw: &str,
+    default_domain: Option<&str>,
+) -> Result<(usize, usize), String> {
+    let (new_cookies, new_origins) = parse_cookie_import(raw, default_domain)?;
+    let op_dir = operator_session_dir(data_dir);
+    let sess_dir = op_dir.join(".agent-browser").join("sessions");
+    fs::create_dir_all(&sess_dir).map_err(|e| format!("Could not prepare browser session folder: {e}"))?;
+    let state_file = sess_dir.join("operator-operator.json");
+    let mut doc = fs::read_to_string(&state_file)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .filter(|v| v.is_object())
+        .unwrap_or_else(|| json!({ "cookies": [], "origins": [] }));
+
+    let obj = doc.as_object_mut().ok_or_else(|| "Invalid session file".to_string())?;
+    let cookies_arr = obj
+        .entry("cookies")
+        .or_insert_with(|| json!([]))
+        .as_array_mut()
+        .ok_or_else(|| "Invalid cookies array".to_string())?;
+    for c in &new_cookies {
+        let key = (
+            c["name"].as_str().unwrap_or(""),
+            c["domain"].as_str().unwrap_or(""),
+            c["path"].as_str().unwrap_or("/"),
+        );
+        cookies_arr.retain(|existing| {
+            (
+                existing["name"].as_str().unwrap_or(""),
+                existing["domain"].as_str().unwrap_or(""),
+                existing["path"].as_str().unwrap_or("/"),
+            ) != key
+        });
+        cookies_arr.push(c.clone());
+    }
+
+    let origins_arr = obj
+        .entry("origins")
+        .or_insert_with(|| json!([]))
+        .as_array_mut()
+        .ok_or_else(|| "Invalid origins array".to_string())?;
+    for o in &new_origins {
+        let key = o["origin"].as_str().unwrap_or("");
+        origins_arr.retain(|existing| existing["origin"].as_str().unwrap_or("") != key);
+        origins_arr.push(o.clone());
+    }
+
+    md_core::repo_fs::atomic_write_json(&state_file, &doc)
+        .map_err(|e| format!("Could not save imported browser state: {e}"))?;
+    Ok((new_cookies.len(), new_origins.len()))
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct OpenManageReq {
     #[serde(default)]
     url: Option<String>,
+    #[serde(default)]
+    mode: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NavigateManageReq {
+    action: String,
+    #[serde(default)]
+    url: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportManageReq {
+    payload: String,
+    #[serde(default)]
+    default_domain: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -439,14 +666,124 @@ async fn manage_open(
     {
         return Json(json!({ "ok": false, "error": "Enter a full https:// or http:// URL." }));
     }
-    match open_operator_url(&state, target_url).await {
+    let force_headless = req.mode.as_deref() == Some("live");
+    match open_operator_url(&state, target_url, force_headless).await {
         Ok(()) => {
             let cfg = state.config.lock().read();
             let mut snap = collect_browser_manage_snapshot(&state.data_dir, &cfg);
-            snap["message"] = json!("Browser opened. Sign in, then click Save & close browser.");
+            snap["message"] = json!("Browser opened. Sign in, then click Save & close.");
             Json(snap)
         }
         Err(err) => Json(json!({ "ok": false, "error": err.to_string() })),
+    }
+}
+
+async fn manage_navigate(
+    State(state): State<AppState>,
+    Extension(operation): Extension<crate::routes_browser::BrowserOperation>,
+    Json(req): Json<NavigateManageReq>,
+) -> Json<Value> {
+    let _guard = operation.lock().await;
+    let url = req.url.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    if req.action == "open" {
+        let Some(u) = url else {
+            return Json(json!({ "ok": false, "error": "Enter a URL to navigate to." }));
+        };
+        if !u.starts_with("https://") && !u.starts_with("http://") {
+            return Json(json!({ "ok": false, "error": "Enter a full https:// or http:// URL." }));
+        }
+    }
+    match navigate_operator(&state, req.action.trim(), url).await {
+        Ok(()) => Json(json!({ "ok": true })),
+        Err(err) => Json(json!({ "ok": false, "error": err.to_string() })),
+    }
+}
+
+async fn manage_import(
+    State(state): State<AppState>,
+    Extension(operation): Extension<crate::routes_browser::BrowserOperation>,
+    Json(req): Json<ImportManageReq>,
+) -> Json<Value> {
+    let _guard = operation.lock().await;
+    close_operator_session(&state.data_dir).await;
+    match import_cookies_into_operator(&state.data_dir, &req.payload, req.default_domain.as_deref()) {
+        Ok((cookies_n, origins_n)) => {
+            let cfg = state.config.lock().read();
+            let mut snap = collect_browser_manage_snapshot(&state.data_dir, &cfg);
+            snap["message"] = json!(format!(
+                "Imported {cookies_n} cookie(s){} into the persistent browser session.",
+                if origins_n > 0 { format!(" and {origins_n} site origin(s)") } else { String::new() }
+            ));
+            Json(snap)
+        }
+        Err(err) => Json(json!({ "ok": false, "error": err })),
+    }
+}
+
+async fn ws_browser_stream(
+    ws: WebSocketUpgrade,
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| proxy_browser_stream(socket, state))
+}
+
+async fn proxy_browser_stream(mut client_ws: WebSocket, state: AppState) {
+    let port = match operator_stream_port(&state).await {
+        Ok(p) => p,
+        Err(err) => {
+            let _ = client_ws
+                .send(AxumWsMsg::Text(
+                    json!({ "type": "error", "error": err.to_string() }).to_string().into(),
+                ))
+                .await;
+            return;
+        }
+    };
+    let upstream_url = format!("ws://127.0.0.1:{port}/?pacing=ack&maxFps=10");
+    let Ok((upstream_ws, _)) = tokio_tungstenite::connect_async(&upstream_url).await else {
+        let _ = client_ws
+            .send(AxumWsMsg::Text(
+                json!({ "type": "error", "error": "Could not connect to local browser stream." })
+                    .to_string()
+                    .into(),
+            ))
+            .await;
+        return;
+    };
+    let (mut up_sink, mut up_stream) = upstream_ws.split();
+    loop {
+        tokio::select! {
+            incoming = client_ws.recv() => {
+                match incoming {
+                    Some(Ok(AxumWsMsg::Text(txt))) => {
+                        if up_sink.send(TungMsg::Text(txt.to_string().into())).await.is_err() { break; }
+                    }
+                    Some(Ok(AxumWsMsg::Binary(bin))) => {
+                        if up_sink.send(TungMsg::Binary(bin.to_vec().into())).await.is_err() { break; }
+                    }
+                    Some(Ok(AxumWsMsg::Ping(p))) => {
+                        if up_sink.send(TungMsg::Ping(p.to_vec().into())).await.is_err() { break; }
+                    }
+                    Some(Ok(AxumWsMsg::Close(_))) | None | Some(Err(_)) => break,
+                    _ => {}
+                }
+            }
+            outgoing = up_stream.next() => {
+                match outgoing {
+                    Some(Ok(TungMsg::Text(txt))) => {
+                        if client_ws.send(AxumWsMsg::Text(txt.to_string().into())).await.is_err() { break; }
+                    }
+                    Some(Ok(TungMsg::Binary(bin))) => {
+                        if client_ws.send(AxumWsMsg::Binary(bin.to_vec().into())).await.is_err() { break; }
+                    }
+                    Some(Ok(TungMsg::Ping(p))) => {
+                        if client_ws.send(AxumWsMsg::Ping(p.to_vec().into())).await.is_err() { break; }
+                    }
+                    Some(Ok(TungMsg::Close(_))) | None | Some(Err(_)) => break,
+                    _ => {}
+                }
+            }
+        }
     }
 }
 
@@ -485,8 +822,11 @@ pub fn manage_router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/browser/manage", get(manage_status))
         .route("/api/v1/browser/manage/open", post(manage_open))
+        .route("/api/v1/browser/manage/navigate", post(manage_navigate))
+        .route("/api/v1/browser/manage/import", post(manage_import))
         .route("/api/v1/browser/manage/close", post(manage_close))
         .route("/api/v1/browser/manage/clear", post(manage_clear))
+        .route("/ws/browser/stream", get(ws_browser_stream))
 }
 
 #[cfg(test)]
@@ -572,6 +912,30 @@ mod tests {
         assert_eq!(after_all["stats"]["agentSessionFolders"], 0);
         assert!(runtime_root_dir(&dir).join("custom-firefox/firefox").is_file());
 
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn cookie_import_supports_extension_json_state_json_and_raw_header() {
+        let dir = std::env::temp_dir().join(format!("md-browser-imp-{}", uuid::Uuid::new_v4()));
+        // 1. Cookie-Editor array JSON
+        let ext_json = r#"[{"name":"li_at","value":"tok1","domain":".linkedin.com","path":"/","expirationDate":1900000000,"httpOnly":true,"secure":true,"sameSite":"no_restriction"}]"#;
+        let (c1, o1) = import_cookies_into_operator(&dir, ext_json, None).unwrap();
+        assert_eq!((c1, o1), (1, 0));
+
+        // 2. Raw Cookie header with fallback domain
+        let (c2, o2) = import_cookies_into_operator(&dir, "Cookie: auth_token=abc; ct0=xyz", Some("x.com")).unwrap();
+        assert_eq!((c2, o2), (2, 0));
+
+        // 3. Playwright/agent-browser state JSON merges without wiping existing domains
+        let state_json = r#"{"cookies":[{"name":"li_at","value":"tok2","domain":".linkedin.com","path":"/"}],"origins":[{"origin":"https://www.linkedin.com","localStorage":[]}]}"#;
+        let (c3, o3) = import_cookies_into_operator(&dir, state_json, None).unwrap();
+        assert_eq!((c3, o3), (1, 1));
+
+        let snap = collect_browser_manage_snapshot(&dir, &HarnessConfig::default());
+        assert_eq!(snap["stats"]["cookies"], 3); // li_at deduplicated + auth_token + ct0
+        assert_eq!(snap["stats"]["origins"], 1);
+        assert!(!snap.to_string().contains("tok2"));
         fs::remove_dir_all(&dir).ok();
     }
 }

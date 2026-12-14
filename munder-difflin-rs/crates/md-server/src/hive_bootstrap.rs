@@ -780,13 +780,21 @@ pub fn prepare_agent_spawn(
 
     let broker_url = format!("http://127.0.0.1:{port}/broker");
     let access = state.config.lock().read().extra.get("agentApiAccess")
-        .and_then(|agents| agents.get(agent_id)).cloned().unwrap_or_default();
-    let ids = md_hive::dag::extract_string_list(&access, &["integrations"]);
+        .and_then(|agents| agents.get(agent_id)).cloned();
     let broker_tok = {
         let mut broker = state.broker.lock();
-        let allowed = ids.into_iter()
-            .filter(|id| broker.get_record(id).is_some_and(|record| record.enabled))
-            .collect();
+        let allowed: Vec<String> = if let Some(ref entry) = access
+            && entry.get("integrations").is_some()
+        {
+            md_hive::dag::extract_string_list(entry, &["integrations"])
+                .into_iter()
+                .filter(|id| broker.get_record(id).is_some_and(|record| record.enabled))
+                .collect()
+        } else if agent_id == "god" {
+            Vec::new()
+        } else {
+            broker.list_records().into_iter().filter(|r| r.enabled).map(|r| r.id.clone()).collect()
+        };
         broker.grant_capability(agent_id, allowed, false)
     };
     opts.env
@@ -807,7 +815,10 @@ pub fn prepare_agent_spawn(
         }
     }
     let custom_env = state.secrets.lock().custom_secret_env(&opts.env);
-    let secret_names = md_hive::dag::extract_string_list(&access, &["customEnv"]);
+    let secret_names = access
+        .as_ref()
+        .map(|entry| md_hive::dag::extract_string_list(entry, &["customEnv"]))
+        .unwrap_or_default();
     for (key, value) in custom_env {
         if secret_names.contains(&key) {
             opts.env.entry(key).or_insert(value);

@@ -1178,7 +1178,7 @@ function useConnectionDraft({ record: record2, template, templates, records, onS
     createdAt: r6.createdAt,
     secret: ""
   });
-  const [start2] = reactExports.useState(() => record2 ? fromRecord(record2) : template ? fromTemplate(template) : null);
+  const [start2, setStart2] = reactExports.useState(() => record2 ? fromRecord(record2) : template ? fromTemplate(template) : null);
   const [draft, setDraft] = reactExports.useState(start2);
   const idOf = (d) => d.isNew ? slugify(d.id || d.label) : d.id;
   const validate = (d) => {
@@ -1247,7 +1247,9 @@ function useConnectionDraft({ record: record2, template, templates, records, onS
       throw new Error(res.error || t2(ck("pro.conn.saveFailed")));
     }
     if (d.secret.trim()) recordConnTest(id, null);
-    setDraft((x) => x ? { ...x, secret: "", hasSecret: x.hasSecret || !!d.secret.trim(), isNew: false } : x);
+    const settled = { ...d, id, secret: "", hasSecret: d.hasSecret || !!d.secret.trim(), isNew: false };
+    setStart2(settled);
+    setDraft(settled);
     onSaved(id);
   };
   const sameAsStart = (d) => !d.isNew && !d.secret && JSON.stringify({ ...d, secret: "" }) === JSON.stringify({ ...start2, secret: "" });

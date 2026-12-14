@@ -72,15 +72,19 @@ const fieldLabel = {
 const inputBase = {
   width: '100%',
   boxSizing: 'border-box',
-  height: 34,
-  padding: '6px 10px',
+  height: 30,
+  padding: '0 10px',
   borderRadius: 0,
-  border: '1px solid var(--cth-ink-300)',
-  background: 'var(--cth-cream-50)',
+  border: 'none',
+  boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+  background: 'var(--cth-paper-100)',
   color: 'var(--cth-ink-900)',
-  fontSize: 13,
+  fontSize: 12.5,
   fontFamily: 'var(--cth-font-ui)',
+  outline: 'none',
 };
+
+const inlineBtnStyle = { height: 30 };
 
 const rowDivider = {
   height: 1,
@@ -270,22 +274,26 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
           !status.driverInstalled && h(Btn, {
             kind: 'primary',
             size: 'sm',
+            style: inlineBtnStyle,
             disabled: !!busy,
             onClick: () => void handleInstall(),
           }, busy === 'install' ? 'Installing…' : 'Install driver'),
           h(Btn, {
             kind: status.driverInstalled ? 'primary' : 'default',
             size: 'sm',
+            style: inlineBtnStyle,
             disabled: !ready || !!busy,
             onClick: () => void handleOpen(),
           }, busy === 'open' ? 'Opening…' : 'Open browser to sign in'),
           h(Btn, {
             size: 'sm',
+            style: inlineBtnStyle,
             disabled: !ready || !!busy,
             onClick: () => void handleClose(),
           }, busy === 'close' ? 'Saving…' : 'Save & close'),
           h(Btn, {
             size: 'sm',
+            style: inlineBtnStyle,
             disabled: !!busy,
             onClick: () => void refresh(false),
           }, loading ? 'Checking…' : 'Refresh'),

@@ -167,20 +167,23 @@ const cardStyle = {
 const inputBase = {
   width: '100%',
   boxSizing: 'border-box',
-  height: 34,
-  padding: '6px 10px',
-  borderRadius: 8,
-  border: '1px solid var(--cth-ink-300)',
-  background: 'var(--cth-cream-50)',
+  height: 30,
+  padding: '0 10px',
+  borderRadius: 0,
+  border: 'none',
+  boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+  background: 'var(--cth-paper-100)',
   color: 'var(--cth-ink-900)',
-  fontSize: 13,
+  fontSize: 12.5,
   fontFamily: 'var(--cth-font-ui)',
+  outline: 'none',
 };
 
 const areaBase = {
   ...inputBase,
   height: 'auto',
   minHeight: 58,
+  padding: '6px 10px',
   resize: 'vertical',
   lineHeight: '18px',
 };

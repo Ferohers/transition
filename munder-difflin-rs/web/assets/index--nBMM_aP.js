@@ -56904,7 +56904,7 @@ function useConfigOpen() {
   }, () => open$2);
 }
 const CONFIG_PANEL_WIDTH = 340;
-function AgentScreen({ agent, config: config2 }) {
+function AgentScreen({ agent, config: config2, shortcut }) {
   const moving = useAgentMoving(agent.id);
   const { t: t2 } = useTranslation();
   const technical = useTechnical();
@@ -56977,6 +56977,7 @@ function AgentScreen({ agent, config: config2 }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx(SpritePortrait, { character: agent.character, size: 40, agent }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { style: { margin: 0, fontSize: 16, fontWeight: 600, whiteSpace: "nowrap" }, children: agent.name }),
       agent.waking ? /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "think", children: t2("pro.agentSleep.waking") }) : /* @__PURE__ */ jsxRuntimeExports.jsx(StatusChip$1, { status: agent.status, raw: agent.action, exit: agent.exit }),
+      shortcut && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "accent", children: `Shortcut · ${shortcut}` }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 12, color: "var(--cth-ink-500)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }, "data-room-subtitle": true, children: sub }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1 } }),
       jsxRuntimeExports.jsxs("div", { className: "room-actions", children: [
@@ -61751,7 +61752,8 @@ function TempAgentScreen({ workerId, agent, config, fallback, onClose }) {
   const { data } = useLocalWorkers();
   const history = useWorkerHistory();
   const finished = history.findLast((row) => row.workerId === workerId);
-  const live = data?.live.some((worker) => worker.workerId === workerId);
+  const liveWorker = data?.live.find((worker) => worker.workerId === workerId);
+  const live = !!liveWorker;
   if (finished && data && !live) {
     return /* @__PURE__ */ jsxRuntimeExports.jsx("div", {
       "data-temp-result": workerId,
@@ -61759,7 +61761,7 @@ function TempAgentScreen({ workerId, agent, config, fallback, onClose }) {
       children: /* @__PURE__ */ jsxRuntimeExports.jsx(HistoryDetails, { row: finished, onClose })
     });
   }
-  return agent ? /* @__PURE__ */ jsxRuntimeExports.jsx(AgentScreen, { agent, config }) : fallback;
+  return agent ? /* @__PURE__ */ jsxRuntimeExports.jsx(AgentScreen, { agent, config, shortcut: liveWorker?.shortcut ?? agent.shortcut ?? null }) : fallback;
 }
 function TempsScreen({ section, onOpen }) {
   const { t: t2, i18n } = useTranslation();
@@ -61843,7 +61845,10 @@ function TempsScreen({ section, onOpen }) {
                     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { display: "inline-grid", flex: "none", color: "var(--cth-ink-500)" }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProIcon, { name: sel?.id === r6.id ? "chevronDown" : "chevronRight", size: 12 }) }),
                     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }, children: r6.name })
                   ] }),
-                  /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { display: "block", paddingInlineStart: 16 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(ModelEffort, { model: r6.model, effort: r6.effort }) })
+                  /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", paddingInlineStart: 16 }, children: [
+                    /* @__PURE__ */ jsxRuntimeExports.jsx(ModelEffort, { model: r6.model, effort: r6.effort }),
+                    r6.shortcut && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "accent", children: `Shortcut · ${r6.shortcut}` })
+                  ] })
                 ] }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx("td", { style: { ...cell$1, color: "var(--cth-ink-700)" }, children: plainJobLine(r6.job) || /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { color: "var(--cth-ink-500)" }, children: "—" }) }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx("td", { style: { ...cell$1, fontFamily: "var(--cth-font-mono)", fontSize: 11.5 }, children: fmtSpan(r6.endedAt - r6.spawnedAt) }),
@@ -61936,6 +61941,7 @@ function LiveRow({ w: w2, stopping, onStop, onOpen }) {
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 }, children: [
         onOpen ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: onOpen, title: "Open temp profile (Inbox, Tasks, Terminal, History)", style: { fontWeight: 600, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", border: 0, background: "none", padding: 0, color: "var(--cth-ink-900)", cursor: "pointer", textDecoration: "underline", textDecorationColor: "var(--cth-ink-300)", textUnderlineOffset: 3, textAlign: "left" }, children: w2.name }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontWeight: 600, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: w2.name }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: recovery ? "warn" : releasing || idle || waiting ? "muted" : "ok", children: statusLabel }),
+        w2.shortcut && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "accent", children: `Shortcut · ${w2.shortcut}` }),
         w2.hasSlack && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "outline", children: "Slack" })
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 10px", fontFamily: "var(--cth-font-mono)", fontSize: 11, color: "var(--cth-ink-700)" }, children: [
@@ -61951,7 +61957,8 @@ function LiveRow({ w: w2, stopping, onStop, onOpen }) {
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { color: "var(--cth-ink-300)" }, children: "·" }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
           fmtTokens(w2.tokensUsed),
-          w2.tokenCap ? ` / ${fmtTokens(w2.tokenCap)}` : ` · ${t2("pro.temps.uncapped")}`
+          w2.tokenCap ? ` / ${fmtTokens(w2.tokenCap)}` : ` · ${t2("pro.temps.uncapped")}`,
+          w2.maxToolCalls ? ` · ${w2.toolCallsUsed ?? 0}/${w2.maxToolCalls} tools` : ""
         ] })
       ] }),
       pct !== null && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { maxWidth: 260 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(Meter, { pct }) }),
@@ -61975,6 +61982,7 @@ function HistoryDetails({ row: row2, onClose }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("aside", { ref, style: { borderTop: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-100)", overflowY: "auto", display: "flex", flexDirection: "column", gap: 12, padding: 16, minWidth: 0 }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8 }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontWeight: 600, fontSize: 14, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: row2.name }),
+      row2.shortcut && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "accent", children: `Shortcut · ${row2.shortcut}` }),
       row2.hasSlack && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "outline", children: "Slack" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: resultTone(row2.result), children: t2(`pro.temps.result.${row2.result}`) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(CloseX, { onClick: onClose, title: t2("common.close") })
@@ -61983,6 +61991,7 @@ function HistoryDetails({ row: row2, onClose }) {
     /* @__PURE__ */ jsxRuntimeExports.jsx(Kv, { rows: [
       { k: t2("pro.temps.col.worker"), v: row2.workerId, mono: true },
       { k: t2("pro.temps.col.request"), v: row2.reqId, mono: true },
+      ...row2.shortcut ? [{ k: "Shortcut", v: row2.maxToolCalls ? `${row2.shortcut} (${row2.toolCallsUsed ?? 0}/${row2.maxToolCalls} tools)` : row2.shortcut, mono: true }] : [],
       { k: t2("pro.temps.col.base"), v: row2.baseBranch, mono: true },
       { k: t2("pro.temps.col.started"), v: when(row2.spawnedAt) },
       { k: t2("pro.temps.col.ended"), v: when(row2.endedAt) },

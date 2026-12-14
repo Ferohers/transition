@@ -201,8 +201,7 @@ fn worker_history_row(
         "result": result,
         "worktree": worktree_status,
         "hasSlack": w.has_slack,
-        "model": w.model,
-        "effort": w.effort,
+        "model": w.model, "effort": w.effort, "shortcut": w.shortcut_id, "maxToolCalls": w.max_tool_calls, "toolCallsUsed": w.tool_calls_used,
     })
 }
 

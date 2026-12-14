@@ -1193,8 +1193,7 @@ async fn workers_list(State(state): State<AppState>) -> Json<Value> {
                 "tokenCap": w.token_cap,
                 "hasSlack": w.has_slack,
                 "releasing": w.releasing,
-                "worktree": w.worktree,
-                "effort": w.effort,
+                "worktree": w.worktree, "effort": w.effort, "shortcut": w.shortcut_id, "maxToolCalls": w.max_tool_calls, "toolCallsUsed": w.tool_calls_used,
             })
         })
         .collect();

@@ -1565,7 +1565,7 @@ pub fn process_spawn_requests(state: &AppState) {
                     "model": effective_model,
                     "character": req.get("character").cloned().unwrap_or(Value::Null),
                     "accent": req.get("accent").cloned().unwrap_or(Value::Null),
-                    "role": "temp",
+                    "role": "temp", "shortcut": active_shortcut.as_ref().map(|s| s.id.as_str()),
                 }),
             );
             if structured_mode {

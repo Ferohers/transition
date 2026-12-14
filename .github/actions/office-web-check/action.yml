@@ -5,9 +5,9 @@ runs:
   steps:
     - uses: actions/setup-node@v6
       with:
-        node-version-file: munder-difflin-rs/web/.node-version
+        node-version-file: rust-transition/web/.node-version
         cache: npm
-        cache-dependency-path: munder-difflin-rs/web/package-lock.json
+        cache-dependency-path: rust-transition/web/package-lock.json
     - shell: bash
-      working-directory: munder-difflin-rs/web
+      working-directory: rust-transition/web
       run: npm ci && npm run check

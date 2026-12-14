@@ -1,4 +1,4 @@
-# AGENTS.md — Canonical Engineering Contract for Munder Difflin (`munder-difflin-rs`)
+# AGENTS.md — Canonical Engineering Contract for Munder Difflin (`rust-transition`)
 
 **STOP AND READ THIS ENTIRE FILE BEFORE EDITING ANY CODE.**
 
@@ -116,7 +116,7 @@ Every guard below protects against real failure/escape modes verified in tests:
 
 ## 7. Mandatory Verification Gate
 
-Run from `/Users/altan/Documents/transition/munder-difflin-rs` after your final edit and report exact observed results:
+Run from `/Users/altan/Documents/transition/rust-transition` after your final edit and report exact observed results:
 ```bash
 cargo test --workspace -- --test-threads=4
 cargo clippy --workspace --all-targets -- -D warnings

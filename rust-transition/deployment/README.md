@@ -43,7 +43,7 @@ ssh -NT -o BatchMode=yes -o ExitOnForwardFailure=yes \
   -L 127.0.0.1:13110:127.0.0.1:3110 tr.iz.ci
 ```
 
-After each deployment, run the read-only browser check from `munder-difflin-rs/web`
+After each deployment, run the read-only browser check from `rust-transition/web`
 with the tunnel open.
 
 ```sh

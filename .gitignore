@@ -1,7 +1,7 @@
 .DS_Store
 /Munder Difflin.app
 /munder-difflin-main/
-/munder-difflin-rs/target/
+/rust-transition/target/
 *.db
 *.db-wal
 *.db-shm
@@ -10,6 +10,6 @@
 .env.*
 !.env.example
 
-/munder-difflin-rs/web/node_modules/
+/rust-transition/web/node_modules/
 /copy.md
 /tmp

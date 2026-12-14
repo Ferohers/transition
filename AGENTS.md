@@ -1,6 +1,6 @@
 # AGENTS.md — Repository Root Engineering Contract
 
-**STOP AND READ [munder-difflin-rs/AGENTS.md](./munder-difflin-rs/AGENTS.md) BEFORE EDITING ANY FILE.**
+**STOP AND READ [rust-transition/AGENTS.md](./rust-transition/AGENTS.md) BEFORE EDITING ANY FILE.**
 
 Quick non-negotiable summary for agents starting at the repo root:
 1. **Only two engines are supported:** **OpenCode V2 (`opencode`)** and **Antigravity (`antigravity`/`agy`)**. All legacy providers (`claude`, `codex`, `gemini`, `qwen`, `grok`, `kimi`, `pi`) are permanently removed — never reintroduce them or fall back to `"claude"`.
@@ -10,7 +10,7 @@ Quick non-negotiable summary for agents starting at the repo root:
 5. **Deployment:**
    - Docker images: **GitHub Actions (`Duman Office image`) ONLY** — never `docker build` locally.
    - Local macOS Office (`127.0.0.1:3110`): runs a staged binary under `/Users/altan/Library/Application Support/Munder Difflin Local Server/releases/`; source edits require building `--release`, staging, reloading `io.munder-difflin.local-office`, and verifying `GET /health`.
-6. **Verify after final edit** from `munder-difflin-rs/`:
+6. **Verify after final edit** from `rust-transition/`:
    - `cargo test --workspace -- --test-threads=4`
    - `cargo clippy --workspace --all-targets -- -D warnings`
    - `cargo build -p md-server`

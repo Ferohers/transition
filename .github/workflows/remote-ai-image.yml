@@ -39,22 +39,22 @@ jobs:
           docker build --platform linux/amd64 \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --tag "$MD_IMAGE" munder-difflin-rs
+            --tag "$MD_IMAGE" rust-transition
       - name: Test image and prerequisites
         env:
           MD_SMOKE_RECREATE: '1'
           MD_OFFICE_HOME: ${{ runner.temp }}/office-home
         run: |
           sudo install -d -m 0700 -o 10001 -g 10001 "$MD_OFFICE_HOME" "$MD_OFFICE_HOME/workspace"
-          sh munder-difflin-rs/deployment/smoke.sh
-          docker compose -f munder-difflin-rs/deployment/compose.yaml exec -T app node --input-type=module \
-            < munder-difflin-rs/deployment/provider-smoke.mjs
-          docker compose -f munder-difflin-rs/deployment/compose.yaml exec -T app sh -eu \
-            < munder-difflin-rs/deployment/browser-smoke.sh
+          sh rust-transition/deployment/smoke.sh
+          docker compose -f rust-transition/deployment/compose.yaml exec -T app node --input-type=module \
+            < rust-transition/deployment/provider-smoke.mjs
+          docker compose -f rust-transition/deployment/compose.yaml exec -T app sh -eu \
+            < rust-transition/deployment/browser-smoke.sh
           sudo install -m 0644 "$MD_OFFICE_HOME/workspace/hive/projects/browser-smoke-test/browser-proof.jpg" \
             "$RUNNER_TEMP/browser-proof.jpg"
       - name: Smoke-test the Office UI
-        working-directory: munder-difflin-rs/web
+        working-directory: rust-transition/web
         run: |
           npx playwright install --with-deps --only-shell chromium
           OFFICE_SMOKE_URL="http://127.0.0.1:$MD_HOST_PORT" \
@@ -69,7 +69,7 @@ jobs:
         if: failure()
         env:
           MD_OFFICE_HOME: ${{ runner.temp }}/office-home
-        run: docker compose -f munder-difflin-rs/deployment/compose.yaml logs app
+        run: docker compose -f rust-transition/deployment/compose.yaml logs app
       - name: Publish image to GitHub Container Registry
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}

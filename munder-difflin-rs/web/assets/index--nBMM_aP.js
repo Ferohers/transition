@@ -13874,14 +13874,17 @@ function useHive(config2) {
         ? `${waiting.length} items waiting for your reply`
         : String(first.title || "Question waiting for you");
       const isSignIn = waiting.every((b) => b.resolve?.type === "sign-in");
+      const isTask = !isSignIn && waiting.every((b) => b.resolve?.type === "task" || b.kind === "task-recovery");
       proToast(summary, {
         tone: "warn",
-        badge: isSignIn ? "Sign in" : "Ask me",
+        badge: isSignIn ? "Sign in" : isTask ? "Tasks" : "Ask me",
         dedupeKey: "login-blockers",
         ms: 8e3,
         action: isSignIn
           ? { label: "Capabilities", run: () => proNavigate("capabilities") }
-          : { label: "Ask me", run: openAskMe }
+          : isTask
+            ? { label: "Tasks", run: () => proNavigate("tasks") }
+            : { label: "Ask me", run: openAskMe }
       });
     };
     const onLoginBlockers = (ev) => showLoginBlockers(ev.detail);

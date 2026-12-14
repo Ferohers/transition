@@ -11,3 +11,5 @@
 !.env.example
 
 /munder-difflin-rs/web/node_modules/
+/copy.md
+/tmp

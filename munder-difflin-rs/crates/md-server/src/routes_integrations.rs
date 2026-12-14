@@ -921,11 +921,11 @@ pub fn integrations_router() -> Router<AppState> {
         .route("/broker/integrations", get(broker_list_integrations))
         .route(
             "/broker/i/{id}",
-            any(broker_call_root).layer(axum::extract::DefaultBodyLimit::max(15 * 1024 * 1024)),
+            any(broker_call_root).layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024)),
         )
         .route(
             "/broker/i/{id}/{*path}",
-            any(broker_call_path).layer(axum::extract::DefaultBodyLimit::max(15 * 1024 * 1024)),
+            any(broker_call_path).layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024)),
         )
         .route("/broker/secrets", get(broker_secrets_list).post(broker_secrets_list))
         .route("/broker/secrets/read", post(broker_secrets_read))

@@ -4265,7 +4265,7 @@ function Body({ config: config2, draft, framed, office: office2, inbound, onRead
     attn: false
   };
   const blankApi = (x) => x.idSuggestion === "my-api";
-  const notAdded = offered.filter((x) => !addedTemplates.has(x.idSuggestion));
+  const notAdded = offered.filter((x) => blankApi(x) || !addedTemplates.has(x.idSuggestion));
   for (const x of [...notAdded.filter((y2) => !blankApi(y2)), ...notAdded.filter(blankApi)]) {
     const kind = serviceKind(x.idSuggestion);
     otherRows.push({

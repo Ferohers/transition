@@ -4,6 +4,7 @@ import {
   CLEAR_ROWS,
   EXPIRE_OPTIONS,
   computeStreamModifiers,
+  createAckPacer,
   encodeStreamKeyEvent,
   formatBytes,
   normalizeBrowserUrl,
@@ -65,4 +66,25 @@ test('encodeStreamKeyEvent encodes printable keys, Enter, navigation keys, and m
 
   const up = encodeStreamKeyEvent({ key: 'a', code: 'KeyA', keyCode: 65 }, 'up');
   assert.equal(up.eventType, 'keyUp');
+});
+
+test('createAckPacer pauses acks when tab is hidden and flushes on return', () => {
+  let hidden = false;
+  const acked = [];
+  const pacer = createAckPacer((seq) => acked.push(seq), () => hidden);
+
+  pacer.onFrame(1);
+  assert.deepEqual(acked, [1]);
+  assert.equal(pacer.hasPending(), false);
+
+  hidden = true;
+  pacer.onFrame(2);
+  pacer.onFrame(3);
+  assert.deepEqual(acked, [1], 'hidden tab must hold ack to freeze server capture');
+  assert.equal(pacer.hasPending(), true);
+
+  hidden = false;
+  pacer.onVisibilityChange();
+  assert.deepEqual(acked, [1, 3], 'returning to tab flushes latest seq immediately');
+  assert.equal(pacer.hasPending(), false);
 });

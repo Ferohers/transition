@@ -124,7 +124,8 @@ pub(crate) async fn open_operator_url(state: &AppState, url: Option<&str>, force
     let headed = !force_headless && (cfg!(target_os = "macos") || env::var_os("DISPLAY").is_some() || env::var_os("WAYLAND_DISPLAY").is_some());
     let target = url.map(ToString::to_string).unwrap_or_else(|| format!("http://127.0.0.1:{}{START_PAGE}", state.port));
     let expire_days = crate::browser_manage::state_expire_days(&state.config.lock().read());
-    run_with_expiry(&state.data_dir, &session, &["open".to_string(), target], headed, expire_days).await?;
+    let vp = if force_headless { ("1280", "720") } else { ("1920", "1080") };
+    run_with_viewport(&state.data_dir, &session, &["open".to_string(), target], headed, expire_days, vp).await?;
     Ok(())
 }
 
@@ -136,7 +137,7 @@ pub(crate) async fn navigate_operator(state: &AppState, action: &str, url: Optio
         "back" | "forward" | "reload" => vec![action.to_string()],
         _ => bail!("Unsupported navigation action."),
     };
-    run_with_expiry(&state.data_dir, &session, &args, false, expire_days).await?;
+    run_with_viewport(&state.data_dir, &session, &args, false, expire_days, ("1280", "720")).await?;
     Ok(())
 }
 
@@ -311,7 +312,7 @@ fn browser_command(driver: &Path, data_dir: &Path, session: &Path, expire_days: 
         .env("AGENT_BROWSER_AUTOSAVE_INTERVAL_MS", "5000")
         .env("AGENT_BROWSER_STATE_EXPIRE_DAYS", effective_days.to_string())
         .env("AGENT_BROWSER_SOCKET_DIR", sockets(data_dir))
-        .env("AGENT_BROWSER_IDLE_TIMEOUT_MS", "600000")
+        .env("AGENT_BROWSER_IDLE_TIMEOUT_MS", "180000")
         .env("AGENT_BROWSER_DOWNLOAD_PATH", session.join("downloads"))
         .args(["--engine", "firefox", "--color-scheme", "light"])
         .arg("--session")
@@ -353,6 +354,10 @@ async fn run(data_dir: &Path, session: &Path, args: &[String], headed: bool) -> 
 }
 
 async fn run_with_expiry(data_dir: &Path, session: &Path, args: &[String], headed: bool, expire_days: u32) -> Result<String> {
+    run_with_viewport(data_dir, session, args, headed, expire_days, ("1920", "1080")).await
+}
+
+async fn run_with_viewport(data_dir: &Path, session: &Path, args: &[String], headed: bool, expire_days: u32, viewport_wh: (&str, &str)) -> Result<String> {
     let driver = driver(data_dir).context("Install agent-browser from Capabilities first.")?;
     let firefox = firefox(data_dir).context("Install Firefox 150 or newer, or configure MD_FIREFOX.")?;
     private_dir(session)?;
@@ -387,7 +392,7 @@ async fn run_with_expiry(data_dir: &Path, session: &Path, args: &[String], heade
     let action = args.first().map(String::as_str);
     if matches!(action, Some("open" | "tab" | "screenshot")) {
         let mut viewport = command();
-        viewport.args(["set", "viewport", "1920", "1080", "1"]);
+        viewport.args(["set", "viewport", viewport_wh.0, viewport_wh.1, "1"]);
         checked_output(viewport, Duration::from_secs(45)).await?;
     }
     let mut command = command();

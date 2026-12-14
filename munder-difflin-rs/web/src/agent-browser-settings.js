@@ -90,6 +90,31 @@ export function encodeStreamKeyEvent(e, kind = 'down') {
   return { type: 'input_keyboard', eventType: 'rawKeyDown', key, code, windowsVirtualKeyCode: vk, modifiers };
 }
 
+export function createAckPacer(sendAck, isHidden) {
+  let pendingSeq = null;
+  return {
+    onFrame(seq) {
+      if (typeof seq !== 'number') return;
+      if (isHidden()) {
+        pendingSeq = seq;
+      } else {
+        pendingSeq = null;
+        sendAck(seq);
+      }
+    },
+    onVisibilityChange() {
+      if (!isHidden() && pendingSeq !== null) {
+        const seq = pendingSeq;
+        pendingSeq = null;
+        sendAck(seq);
+      }
+    },
+    hasPending() {
+      return pendingSeq !== null;
+    },
+  };
+}
+
 const MOUSE_BUTTON_MAP = ['left', 'middle', 'right'];
 
 const fieldLabel = {
@@ -140,14 +165,16 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
     const [liveOpen, setLiveOpen] = useState(false);
     const [liveState, setLiveState] = useState('disconnected'); // 'connecting' | 'live' | 'disconnected'
     const [liveError, setLiveError] = useState('');
-    const [frameSrc, setFrameSrc] = useState('');
+    const [hasFrame, setHasFrame] = useState(false);
     const [liveUrl, setLiveUrl] = useState('');
     const [liveUrlFocused, setLiveUrlFocused] = useState(false);
     const [viewportFocused, setViewportFocused] = useState(false);
     const wsRef = useRef(null);
     const imgRef = useRef(null);
     const viewportRef = useRef(null);
-    const frameMetaRef = useRef({ deviceWidth: 1920, deviceHeight: 1080 });
+    const frameMetaRef = useRef({ deviceWidth: 1280, deviceHeight: 720 });
+    const hasFrameRef = useRef(false);
+    const liveStateRef = useRef('disconnected');
     const lastMoveAtRef = useRef(0);
     const liveUrlFocusedRef = useRef(false);
     liveUrlFocusedRef.current = liveUrlFocused;
@@ -192,19 +219,44 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
           try { wsRef.current.close(); } catch {}
           wsRef.current = null;
         }
+        if (imgRef.current) imgRef.current.removeAttribute('src');
+        hasFrameRef.current = false;
+        liveStateRef.current = 'disconnected';
         setLiveState('disconnected');
-        setFrameSrc('');
+        setHasFrame(false);
         return undefined;
       }
 
       let disposed = false;
+      hasFrameRef.current = false;
+      liveStateRef.current = 'connecting';
       setLiveState('connecting');
+      setHasFrame(false);
       setLiveError('');
       const ws = new WebSocket(window.cth.browserStreamWsUrl());
       wsRef.current = ws;
 
+      const pacer = createAckPacer(
+        (seq) => {
+          if (!disposed && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'ack', seq }));
+          }
+        },
+        () => typeof document !== 'undefined' && document.hidden === true,
+      );
+
+      const handleVisibility = () => {
+        if (!disposed) pacer.onVisibilityChange();
+      };
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', handleVisibility);
+      }
+
       ws.onopen = () => {
-        if (!disposed) setLiveState('live');
+        if (!disposed && liveStateRef.current !== 'live') {
+          liveStateRef.current = 'live';
+          setLiveState('live');
+        }
       };
 
       ws.onmessage = (event) => {
@@ -217,11 +269,18 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
         }
         if (msg.type === 'frame' && typeof msg.data === 'string') {
           if (msg.metadata) frameMetaRef.current = msg.metadata;
-          setFrameSrc(`data:image/jpeg;base64,${msg.data}`);
-          setLiveState('live');
-          if (typeof msg.seq === 'number' && ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: 'ack', seq: msg.seq }));
+          if (imgRef.current) {
+            imgRef.current.src = `data:image/jpeg;base64,${msg.data}`;
           }
+          if (!hasFrameRef.current) {
+            hasFrameRef.current = true;
+            setHasFrame(true);
+          }
+          if (liveStateRef.current !== 'live') {
+            liveStateRef.current = 'live';
+            setLiveState('live');
+          }
+          pacer.onFrame(msg.seq);
         } else if (msg.type === 'tabs' && Array.isArray(msg.tabs)) {
           const active = msg.tabs.find((t) => t && t.active) || msg.tabs[0];
           if (active?.url && !liveUrlFocusedRef.current) {
@@ -234,6 +293,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
           };
         } else if (msg.type === 'error') {
           setLiveError(msg.error || 'Browser stream error.');
+          liveStateRef.current = 'disconnected';
           setLiveState('disconnected');
         }
       };
@@ -243,12 +303,19 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
       };
 
       ws.onclose = () => {
-        if (!disposed) setLiveState('disconnected');
+        if (!disposed) {
+          liveStateRef.current = 'disconnected';
+          setLiveState('disconnected');
+        }
       };
 
       return () => {
         disposed = true;
         wsRef.current = null;
+        if (typeof document !== 'undefined') {
+          document.removeEventListener('visibilitychange', handleVisibility);
+        }
+        if (imgRef.current) imgRef.current.removeAttribute('src');
         try { ws.close(); } catch {}
       };
     }, [liveOpen]);
@@ -574,7 +641,13 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
             style: inlineBtnStyle,
             disabled: !ready || !!busy,
             onClick: () => void handleOpen('live'),
-          }, busy === 'open-live' ? 'Connecting…' : hasDesktopDisplay ? 'Live view' : 'Open live browser'),
+          }, busy === 'open-live'
+            ? 'Connecting…'
+            : hasDesktopDisplay
+              ? 'Live view'
+              : data?.operatorRunning && !liveOpen
+                ? 'Reconnect live browser'
+                : 'Open live browser'),
           h(Btn, {
             size: 'sm',
             style: inlineBtnStyle,
@@ -690,28 +763,26 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
               overflow: 'hidden',
             },
           },
-            frameSrc
-              ? h('img', {
-                  ref: imgRef,
-                  src: frameSrc,
-                  alt: 'Live remote browser frame',
-                  draggable: false,
-                  onMouseDown: (e) => dispatchMouse(e, 'mousePressed'),
-                  onMouseUp: (e) => dispatchMouse(e, 'mouseReleased'),
-                  onMouseMove: (e) => dispatchMouse(e, 'mouseMoved'),
-                  style: {
-                    display: 'block',
-                    width: '100%',
-                    height: 'auto',
-                    userSelect: 'none',
-                    cursor: 'default',
-                  },
-                })
-              : h('span', { style: { fontSize: 12.5, color: 'var(--cth-ink-500)', padding: 24 } },
-                  liveState === 'connecting'
-                    ? 'Connecting to headless Firefox stream…'
-                    : 'Stream disconnected. Click Open live browser to reconnect.',
-                ),
+            h('img', {
+              ref: imgRef,
+              alt: 'Live remote browser frame',
+              draggable: false,
+              onMouseDown: (e) => dispatchMouse(e, 'mousePressed'),
+              onMouseUp: (e) => dispatchMouse(e, 'mouseReleased'),
+              onMouseMove: (e) => dispatchMouse(e, 'mouseMoved'),
+              style: {
+                display: hasFrame ? 'block' : 'none',
+                width: '100%',
+                height: 'auto',
+                userSelect: 'none',
+                cursor: 'default',
+              },
+            }),
+            !hasFrame && h('span', { style: { fontSize: 12.5, color: 'var(--cth-ink-500)', padding: 24 } },
+              liveState === 'connecting'
+                ? 'Connecting to headless Firefox stream…'
+                : 'Stream disconnected. Click Open live browser to reconnect.',
+            ),
           ),
           h('div', {
             style: {

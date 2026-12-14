@@ -7,19 +7,17 @@ Claude Code are not installed in the office image.
 
 ## Stage 1 · Build and deploy privately
 
-Run **Duman Office image** manually from GitHub Actions. After the smoke test,
-the workflow publishes `ghcr.io/ferohers/duman-office:sha-<commit>` and advances
-`ghcr.io/ferohers/duman-office:latest`. Builds from the default branch also
-advance the compatibility tag `amd64`. The workflow's optional `promote_run`
-input can publish a previously successful build as `latest` without rebuilding.
-Ordinary pushes do not build images. Use the previous SHA tag for rollback. New GitHub
-Container Registry packages are private by default. Build images in GitHub
-Actions and pull the published image on the deployment host. A host without
+Run **Duman Office image** manually from Azure Pipelines (`.azure/duman-office-image.yml`). After the smoke test,
+the pipeline publishes `altanduman.azurecr.io/duman-office:sha-<commit>` and advances
+`altanduman.azurecr.io/duman-office:latest`. Builds from `main` also
+advance the compatibility tag `amd64`, and retention pruning keeps only the newest 2 manifests in ACR.
+Ordinary pushes do not build images. Use the previous SHA tag for rollback. Azure Container Registry
+is private by default — log in on the deployment host with `docker login altanduman.azurecr.io`, then build images in Azure Pipelines and pull the published image on the deployment host. A host without
 registry credentials can load an image exported from another machine with
 `docker load`.
 
 Put `compose.yaml`, `.env.example`, and `smoke.sh` in `~/remote-ai` on the Docker host.
-Create `.env` with mode 600 and set `MD_IMAGE=ghcr.io/ferohers/duman-office:latest`.
+Create `.env` with mode 600 and set `MD_IMAGE=altanduman.azurecr.io/duman-office:latest`.
 Run `docker compose pull app && docker compose up -d --wait app && sh smoke.sh --read-only`
 to download, start, and verify the current release. Keep the same mount and Compose project
 name to retain existing office data.
@@ -191,10 +189,10 @@ The first semantic run may download the selected local embedding model.
 
 Engine updates are deliberate image updates. Change the pinned package/release
 versions in the root `Dockerfile`, build and smoke-test a new image, then
-publish it through the manual **Remote AI image** workflow. On the office host,
+publish it through the manual **Duman Office image** Azure Pipeline (`.azure/duman-office-image.yml`). On the office host,
 run `docker compose pull app` followed by `docker compose up -d --wait app` from
 the deployment directory. Record the previous commit tag before switching so
-`sh update-image.sh ghcr.io/OWNER/REPO:sha-<full-commit>` can restore that image.
+`sh update-image.sh altanduman.azurecr.io/duman-office:sha-<full-commit>` can restore that image.
 The app home is a bind mount,
 so replacing the image does not overwrite installed skills, MCP credentials,
 agent records, or projects stored there. OpenCode MCP configuration and selected

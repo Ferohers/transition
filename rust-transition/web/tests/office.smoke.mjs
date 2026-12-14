@@ -1590,7 +1590,10 @@ try {
       'An idle Home keeps feature modules off the startup path');
       // Rendering behind the boot overlay is not sufficient. Check that a user
       // can reach the control without starting a real provider session.
-      await button.click({ trial: true, timeout: orchestrator ? 5000 : 30000 });
+      // Software WebGL on slower 2-vCPU CI runners can take >5s to settle before
+      // DRAW_WAIT_MS (8s) / SPLASH_CEILING_MS (10s) clears #cth-splash while
+      // the orchestrator launch remains held below.
+      await button.click({ trial: true, timeout: orchestrator ? 15000 : 30000 });
       assert.equal(await page.evaluate(() => window.__briefRecoveryExposed), false,
         'Startup keeps brief reconnects behind the splash');
       assert.equal(await page.locator('[data-error-boundary="app"]').count(), 0);

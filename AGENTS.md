@@ -8,7 +8,7 @@ Quick non-negotiable summary for agents starting at the repo root:
 3. **Zero static poisoning:** Keep skills and MCPs requested-only (`mcpDefaults: {}`), never spoof browser/runtime capabilities, and keep `fleet.json`, `COMMANDS.md`, and `PROTOCOL.md` driven from their single canonical sources.
 4. **Never weaken security boundaries:** Preserve the OS-level kernel sandbox (`md-providers/src/sandbox.rs`), indirect-delete shell guard (`md-hive/src/control.rs`), control-file tamper guard (`routes_hive_hooks.rs`), SSRF blocks, KG `safe_resolve`, `<untrusted_*_content>` framing, and PTY ESC/OSC sanitization.
 5. **Deployment:**
-   - Docker images: **GitHub Actions (`Duman Office image`) ONLY** — never `docker build` locally.
+   - Docker images: **Cloud CI ONLY (`Duman Office image` / Azure Pipelines)** — NEVER run, suggest, or offer `docker build`, `docker compose build`, or `docker buildx` locally or on any VPS/server (`tr.iz.ci`). Servers ONLY pull pre-built images.
    - Local macOS Office (`127.0.0.1:3110`): runs a staged binary under `/Users/altan/Library/Application Support/Munder Difflin Local Server/releases/`; source edits require building `--release`, staging, reloading `io.munder-difflin.local-office`, and verifying `GET /health`.
 6. **Verify after final edit** from `rust-transition/`:
    - `cargo test --workspace -- --test-threads=4`

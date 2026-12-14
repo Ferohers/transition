@@ -101,9 +101,10 @@ Every guard below protects against real failure/escape modes verified in tests:
 
 ## 6. Deployment Rules (Docker/VPS vs. Local macOS LaunchAgent)
 
-### Docker Images — GitHub Actions Only
-- **Build, tag, promote, and publish Office Docker images ONLY through the `Duman Office image` GitHub Actions workflow.** Never run `docker build`, `docker compose build`, `docker buildx`, or registry tag/push locally or on a VPS.
-- Check GitHub Actions first. On a VPS, pull and run the newest published image, verify health, and keep the previous working image for rollback.
+### Docker Images — Cloud CI Only (NEVER Local or VPS Builds)
+- **Build, tag, promote, and publish Office Docker images ONLY through Cloud CI (GitHub Actions `Duman Office image` or Azure Pipelines).**
+- **NEVER run, suggest, or offer `docker build`, `docker compose build`, `docker buildx`, or local/VPS image creation** — not on macOS and not on any remote VPS (`tr.iz.ci`).
+- On any VPS, ONLY pull and run the newest CI-published image, verify health, and keep the previous working image for rollback.
 
 ### Local macOS Office (`io.munder-difflin.local-office`, `http://127.0.0.1:3110`)
 - The local macOS LaunchAgent (`/Users/altan/Library/LaunchAgents/io.munder-difflin.local-office.plist`) executes a staged release directory under `/Users/altan/Library/Application Support/Munder Difflin Local Server/releases/<release-id>/` containing `md-server`, `web/`, `resources/`, and a rollback copy `previous-agent.plist`.

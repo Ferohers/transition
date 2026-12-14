@@ -1153,6 +1153,7 @@ function useConnectionDraft({ record: record2, template, templates, records, onS
     authUser: tpl2.authUser ?? "",
     templateId: tpl2.idSuggestion,
     probePath: tpl2.probePath ?? "",
+    notes: tpl2.notes ?? "",
     enabled: true,
     hasSecret: false,
     createdAt: Date.now(),
@@ -1171,6 +1172,7 @@ function useConnectionDraft({ record: record2, template, templates, records, onS
     authUser: r6.authUser ?? "",
     templateId: r6.templateId,
     probePath: r6.probePath ?? "",
+    notes: r6.notes ?? "",
     enabled: r6.enabled,
     hasSecret: r6.hasSecret,
     createdAt: r6.createdAt,
@@ -1216,6 +1218,7 @@ function useConnectionDraft({ record: record2, template, templates, records, onS
       secretRef: authTypeNeedsSecret(at2) ? `int:${id}` : void 0,
       templateId: d.templateId,
       probePath: d.probePath.trim() || void 0,
+      notes: (d.notes ?? "").trim() || void 0,
       enabled: d.enabled,
       createdAt: d.isNew ? now2 : d.createdAt,
       updatedAt: now2
@@ -1409,6 +1412,7 @@ function ConnectionSetup({ c, health = null }) {
         /* @__PURE__ */ jsxRuntimeExports.jsx("input", { id: `cth-conn-token-${draft.id}`, name: "connectionToken", "aria-label": tokenWord, type: "password", autoComplete: "off", spellCheck: false, value: draft.secret, onChange: (e) => patch({ secret: e.target.value }), style: { ...inputStyle$3, display: "block", maxWidth: 420, margin: "3px 0 6px" } }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { display: "block", lineHeight: 1.45 }, children: tokenHint })
       ] }),
+      draft.kind === "custom-rest" && /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: "Agent instructions", hint: "Returned to agents in GET $MD_BROKER_URL/integrations so they know the exact endpoint path, method, and fields without guessing.", children: /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", { id: `cth-conn-notes-${draft.id}`, name: "connectionNotes", "aria-label": "Agent instructions", rows: 3, value: draft.notes ?? "", placeholder: "e.g. POST directly to $MD_BROKER_URL/i/linkedin with multipart/form-data fields \"content\" (text) and optional \"file\" (image) to publish to HRContext.", onChange: (e) => patch({ notes: e.target.value }), style: { ...inputStyle$3, maxWidth: 520, width: "100%", height: "auto", padding: "8px 10px", fontFamily: "var(--cth-font-ui)", fontSize: 12.5, lineHeight: 1.45, resize: "vertical" } }) }),
       actions,
       verdict,
       /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { "data-connection-more": true, children: [
@@ -4086,10 +4090,7 @@ function Body({ config: config2, draft, framed, office: office2, inbound, onRead
   const rows = [];
   {
     const out = rows;
-    const slackLine = sCode === "moved" ? movedTo ? t2("integrations.screen.line.slackMoved", { office: movedTo }) : t2("integrations.screen.line.slackMovedElsewhere") : sCode === "off" ? kindWord("in") : sCode === "needs" ? slack.stateText : sCode === "down" ? live2?.lastError || live2?.configError || slack.stateText : sCode === "starting" ? t2("integrations.screen.line.starting") : broughtIn(slackAnswerer);
-    if (slackListed) out.push({ key: SLACK_ITEM, group: "chat", kind: "in", part: "preset", name: t2("integrations.hub.name.slackApp"), logo: "slack", line: slackLine, tone: SLACK_TONE[sCode], chip: t2(`integrations.screen.chip.slack.${sCode}`), attn: slackNeedsLook(sCode), place: sCode === "off" ? void 0 : live2?.answersIn ? "cloud" : "here" });
     out.push({ key: MUSE_ASKME_ITEM, group: "webhooks", kind: "use", part: "preset", name: "Muse AI (Ask me)", logo: "muse", line: "Read-only GET feed · Muse reads your Ask me box", tone: config2?.askMeFeed?.enabled ? "ok" : "off", chip: config2?.askMeFeed?.enabled ? "on" : "off", attn: false });
-    if (slackElsewhere) out.push({ key: SLACK_ITEM, group: "chat", kind: "in", part: "preset", name: t2("integrations.screen.greyed.slack.name"), logo: "slack", line: t2("integrations.slack.answersIn.rowLine"), tone: "off", chip: "", attn: false });
     for (const w2 of view2 === "mac" ? inbound?.hooks ?? [] : []) {
       const s = sourceOf(w2);
       const moving = hookMove.moving(w2.id);

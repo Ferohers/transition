@@ -61124,15 +61124,12 @@ function ConfigTab({ agent, config: config2 }) {
       /* @__PURE__ */ jsxRuntimeExports.jsxs(GodCard, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(CardH, { children: t2("pro.god.config.reach") }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(Kv, { rows: [
-          // 0.4.11: the line names the way Slack reaches the office (polling,
-          // socket or webhook), the same word the Settings radio wears.
-          { k: t2("pro.god.config.slack"), v: config2?.slackEnabled ? config2.slackChannelId ? t2("pro.god.config.slackOn", { channel: config2.slackChannelId, way: t2(`settings.connections.slackWay.${resolveSlackMode(config2)}.label`) }) : t2("pro.god.config.slackOnAny", { way: t2(`settings.connections.slackWay.${resolveSlackMode(config2)}.label`) }) : t2("pro.god.config.slackOff") },
           { k: "Muse AI", v: config2?.askMeFeed?.token || config2?.askMeFeed?.hasToken || config2?.askMeFeed?.enabled ? "Configured" : t2("pro.god.config.slackOff") },
           { k: t2("pro.god.config.webhooks"), v: t2("pro.god.config.webhooksCount", { count: webhooks.length, on: webhooksOn }) }
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: () => nav2.go("automations"), children: t2("pro.god.config.automations") }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", onClick: () => openIntegrations(SLACK_ITEM), children: t2("pro.god.config.connections") })
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", onClick: () => openIntegrations(), children: t2("pro.god.config.connections") })
         ] })
       ] }),
       jsxRuntimeExports.jsx(TempModelCard, { config: config2, provider: cfgProvider }),

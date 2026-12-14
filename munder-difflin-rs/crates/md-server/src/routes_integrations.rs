@@ -387,6 +387,7 @@ async fn broker_list_integrations(
                 "authType": r.auth_type,
                 "enabled": r.enabled,
                 "probePath": r.probe_path,
+                "notes": r.notes,
             })
         })
         .collect();

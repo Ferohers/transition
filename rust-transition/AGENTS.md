@@ -99,7 +99,7 @@ Every guard below protects against real failure/escape modes verified in tests:
 
 ---
 
-## 6. Git Remotes & Deployment Rules (Dual Push, Azure-Only Builds, Local macOS LaunchAgent)
+## 6. Git Remotes & Deployment Rules (Dual Push, GitHub Actions Image Builds, Local macOS LaunchAgent)
 
 ### Git Remotes — Always Push to Both GitHub (`origin`) & Azure Repos (`azure`) Together
 - Every push MUST update **both** `origin` (GitHub) and `azure` (Azure Repos) together so their `main` trees always match:
@@ -111,11 +111,10 @@ Every guard below protects against real failure/escape modes verified in tests:
      ```
      (Always keep braces `${NEW_AZURE_SHA}` in zsh.)
 
-### CI & Docker Images — Azure Pipelines Only (NEVER GitHub Builds, Local, or VPS Builds)
-- **All CI checks and Docker image builds/tags/pushes run EXCLUSIVELY on Azure Pipelines** (`azure-pipelines.yml` and `.azure/duman-office-image.yml` → `altanduman.azurecr.io`).
-- **NEVER trigger or re-enable auto-push GitHub Actions builds** (`.github/workflows/ci.yml` and `.github/workflows/remote-ai-image.yml` remain manual-only / unused for builds).
+### CI & Docker Images — GitHub Actions Only (NEVER Local or VPS Builds)
+- **Build, tag, promote, and publish Office Docker images ONLY on GitHub Actions** (**Duman Office image** / `.github/workflows/remote-ai-image.yml` → `ghcr.io/ferohers/duman-office`, retaining 2 versions via `KEEP=2`).
 - **NEVER run, suggest, or offer `docker build`, `docker compose build`, `docker buildx`, or local/VPS image creation** — not on macOS and not on any remote VPS (`tr.iz.ci`).
-- On any VPS, ONLY pull and run the newest Azure-published image from `altanduman.azurecr.io`, verify health, and keep the previous working image for rollback.
+- On any VPS, ONLY pull and run the newest GitHub-published image (`ghcr.io/ferohers/duman-office:latest`), verify health, and keep the previous working `:sha-*` image for rollback.
 
 ### Local macOS Office (`io.munder-difflin.local-office`, `http://127.0.0.1:3110`)
 - The local macOS LaunchAgent (`/Users/altan/Library/LaunchAgents/io.munder-difflin.local-office.plist`) executes a staged release directory under `/Users/altan/Library/Application Support/Munder Difflin Local Server/releases/<release-id>/` containing `md-server`, `web/`, `resources/`, and a rollback copy `previous-agent.plist`.

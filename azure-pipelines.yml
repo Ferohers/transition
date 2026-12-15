@@ -1,25 +1,7 @@
-# Azure Pipelines — CI (Free-tier optimized: 1,800 private min/month)
-# Triggers only when code under rust-transition/ changes (ignores markdown docs to save minutes).
+# Azure Pipelines — CI (manual backup; primary CI and image builds run on GitHub Actions)
 
-trigger:
-  branches:
-    include:
-      - main
-  paths:
-    include:
-      - rust-transition/**
-    exclude:
-      - '**/*.md'
-
-pr:
-  branches:
-    include:
-      - main
-  paths:
-    include:
-      - rust-transition/**
-    exclude:
-      - '**/*.md'
+trigger: none
+pr: none
 
 pool:
   vmImage: 'ubuntu-24.04'

@@ -22,6 +22,7 @@ pub struct HiveSearchHit {
 pub struct HiveManager {
     home: Option<PathBuf>,
     damage: DamagedFiles,
+    pub(crate) mail_cache: std::sync::Arc<crate::manager_messaging::MailCache>,
 }
 
 impl HiveManager {
@@ -29,11 +30,16 @@ impl HiveManager {
         Self {
             home,
             damage: DamagedFiles::new(),
+            mail_cache: Default::default(),
         }
     }
 
     pub fn set_home(&mut self, home: Option<PathBuf>) {
         self.home = home;
+    }
+
+    pub fn mail_reader(&self) -> Self {
+        Self { home: self.home.clone(), mail_cache: self.mail_cache.clone(), ..Self::default() }
     }
 
     pub fn root(&self) -> Option<PathBuf> {
@@ -1037,6 +1043,21 @@ pub fn project_folder_name(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn archive_is_newest_first_and_updates_after_filing() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut hive = HiveManager::new(Some(root.clone()));
+        for (id, ts) in [("a", 1), ("b", 3), ("c", 2)] {
+            hive.send_message(serde_json::json!({"to":"god","id":id,"ts":ts}), "human").unwrap();
+            hive.file_inbox_messages("god", &[id.to_string()]);
+            assert!(!hive.messages(None, 1).is_empty());
+        }
+        assert_eq!(hive.messages(None, 1)[0]["id"], "b");
+        assert_eq!(hive.messages_matching(None, Some("a"), 1)[0]["ts"], 1);
+        assert!(hive.messages_matching(None, Some("missing"), 1).is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn rapid_mail_and_explicit_id_retries_keep_each_message() {

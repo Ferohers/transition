@@ -1026,6 +1026,7 @@ mod tests {
             temp_launch_commands: Vec::new(),
             fleet_sync: crate::fleet_sync::FleetSyncCoordinator::new(),
             maintenance: std::sync::Arc::new(tokio::sync::RwLock::new(())),
+            recovery_lock: Default::default(),
             events_tx,
         };
 

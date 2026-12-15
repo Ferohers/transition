@@ -438,7 +438,9 @@ impl ProviderRegistry {
             let Some(exe) = resolve_bin(bin) else {
                 continue;
             };
-            if let Ok(out) = Command::new(exe).arg("--version").output() {
+            if let Ok(out) = md_core::bounded_process::output(
+                Command::new(exe).arg("--version"), std::time::Duration::from_secs(3), 64 * 1024,
+            ) && out.status.success() {
                 let combined = format!(
                     "{}\n{}",
                     String::from_utf8_lossy(&out.stdout),

@@ -7,6 +7,7 @@ mod agy_acp_delivery;
 mod hive_commands_md;
 mod hive_hire;
 pub mod hive_poller;
+mod floor_store;
 mod hive_poller_maintenance;
 mod hive_poller_wake;
 pub mod hive_spawn_hire;
@@ -100,6 +101,7 @@ use tower_http::services::{ServeDir, ServeFile};
 
 fn spawn_pty_event_forwarder(state: &AppState) {
     let mut rx = state.pty.subscribe();
+    let mut exits = state.pty.subscribe_exits();
     let st = state.clone();
     let workers = state.workers.clone();
     let wake_filing = state.wake_filing.clone();
@@ -119,7 +121,11 @@ fn spawn_pty_event_forwarder(state: &AppState) {
         sample_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             let event = tokio::select! {
-                event = rx.recv() => event,
+                Some(exit) = exits.recv() => Ok(exit),
+                event = rx.recv() => match event {
+                    Ok(PtyEvent::Exit { .. }) => continue,
+                    other => other,
+                },
                 _ = sample_timer.tick(), if !changed_terminals.is_empty() => {
                     for id in changed_terminals.drain() {
                         let Some(lines) = pty.screen_lines(&id) else { continue };
@@ -192,6 +198,8 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                     generation,
                     ..
                 }) => {
+                    let _guard = st.maintenance.read().await;
+                    if pty.generation_retired(generation) { continue; }
                     activity.remove(&id);
                     changed_terminals.remove(&id);
                     credit_notified.remove(&id);
@@ -386,6 +394,15 @@ async fn workspace_maintenance_guard(
     next: axum::middleware::Next,
 ) -> Response {
     let path = request.uri().path();
+    if path != "/health" && state.recovery_lock.lock().is_some() {
+        return (axum::http::StatusCode::SERVICE_UNAVAILABLE, axum::Json(serde_json::json!({
+            "ok": false, "error": "Workspace recovery required. Restart Office before continuing."
+        }))).into_response();
+    }
+    if path == "/api/v1/config" && request.method() == axum::http::Method::PATCH {
+        let _guard = state.maintenance.write().await;
+        return next.run(request).await;
+    }
     if matches!(
         path,
         "/api/v1/backups/create"
@@ -587,7 +604,8 @@ pub async fn run_server() -> anyhow::Result<()> {
     agy_acp_delivery::recover_ticket_workspaces(&data_dir);
     let mut config = ConfigStore::new(&data_dir);
     let home = config.read().harness_home.map(PathBuf::from);
-    let db = PersistStore::open(data_dir.join("harness.db"))?;
+    let floor_dir = floor_store::directory(&data_dir, home.as_deref())?;
+    let db = PersistStore::open(floor_dir.join("harness.db"))?;
     let reset_epoch = state::load_reset_epoch(&data_dir);
     let pty = PtyManager::new();
     let submitter = PtySubmitter::new(pty.clone());
@@ -604,7 +622,7 @@ pub async fn run_server() -> anyhow::Result<()> {
     let secrets = md_integrations::secrets::SecretStore::open(&data_dir)
         .map_err(|e| anyhow::anyhow!(e))?;
     let webhooks = md_integrations::webhooks::WebhookRegistry::open(Some(&data_dir));
-    let workers_history_path = data_dir.join("workers-history.json");
+    let workers_history_path = floor_dir.join("workers-history.json");
     let workers_history: Vec<serde_json::Value> = std::fs::read_to_string(&workers_history_path)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
@@ -656,6 +674,7 @@ pub async fn run_server() -> anyhow::Result<()> {
         hire_inflight: Arc::new(Mutex::new(None)),
         reset_epoch: Arc::new(std::sync::atomic::AtomicU64::new(reset_epoch)),
         maintenance: Arc::new(tokio::sync::RwLock::new(())),
+        recovery_lock: Default::default(),
         delivery: delivery_actor::DeliveryCoordinator::new(),
         launching_agents: Default::default(),
         temp_launch_commands: Vec::new(),
@@ -690,10 +709,7 @@ pub async fn run_server() -> anyhow::Result<()> {
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
     hive_poller::spawn_hive_poller_until(state.clone(), shutdown_rx.clone());
     state.delivery.recover_and_notify_all(&state);
-    let boot_state = state.clone();
-    tokio::task::spawn_blocking(move || {
-        crate::routes_hive_delivery::reconcile_floor_boot(&boot_state);
-    });
+    routes_core::schedule_floor_boot(&state, reset_epoch);
     routes_share::spawn_share_cleanup_until(state.clone(), shutdown_rx.clone());
     memory_automation::spawn_poller_until(state.clone(), shutdown_rx.clone());
     routes_simulation::spawn_poller_until(state.clone(), shutdown_rx);

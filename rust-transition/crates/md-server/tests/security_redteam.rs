@@ -112,6 +112,7 @@ fn build_isolated_app() -> (ScratchDir, axum::Router, AppState) {
         quota_paused_sessions: Arc::new(Mutex::new(std::collections::HashSet::new())),
         wake_failures: Arc::new(Mutex::new(HashMap::new())),
         maintenance: Arc::new(tokio::sync::RwLock::new(())),
+        recovery_lock: Default::default(),
         delivery: md_server::delivery_actor::DeliveryCoordinator::new(),
         launching_agents: Default::default(),
         temp_launch_commands: vec![],

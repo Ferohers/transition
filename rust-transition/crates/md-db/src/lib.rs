@@ -1,6 +1,7 @@
 //! SQLite persistence store mirroring `PersistStore` (`harness.db`) from Munder Difflin 0.5.10.
 
 mod inbox_delivery;
+mod recovery;
 pub use inbox_delivery::ProviderClaim;
 pub mod provider_dbs;
 
@@ -372,6 +373,11 @@ impl PersistStore {
             Self::migrate_inbox_delivery(&conn)?;
         }
 
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_oq_active ON outbound_queue(priority, created_at)
+               WHERE state IN ('queued', 'delivering', 'uncertain', 'stuck');
+             CREATE INDEX IF NOT EXISTS idx_oq_recent ON outbound_queue(created_at DESC);",
+        )?;
         let store = Self { conn };
         store.scrub_external_services()?;
         store.trim_history()?;
@@ -508,16 +514,10 @@ impl PersistStore {
         Ok(())
     }
 
-    pub fn clear_all(&self) -> Result<(), DbError> {
-        self.conn.execute("DELETE FROM kv", [])?;
-        self.conn.execute("DELETE FROM command_history", [])?;
-        self.conn.execute("DELETE FROM outbound_queue", [])?;
-        self.conn.execute("DELETE FROM inbox_delivery", [])?;
-        self.conn.execute("DELETE FROM sent_receipts", [])?;
-        self.conn.execute("DELETE FROM agent_ephemeral_state", [])?;
-        self.conn.execute("DELETE FROM scheduled_occurrences", [])?;
-        self.conn.execute("DELETE FROM orders", [])?;
-        Ok(())
+    pub fn outbound_agent(&self, id: &str) -> Result<Option<String>, DbError> {
+        Ok(self.conn.query_row(
+            "SELECT agent_id FROM outbound_queue WHERE id = ?1", [id], |row| row.get(0),
+        ).optional()?)
     }
 
     /// Looks up a scheduled occurrence ledger row as `(outcome, accepted_at)`.
@@ -917,6 +917,18 @@ impl PersistStore {
         })?.collect::<Result<_, _>>()?)
     }
 
+    pub fn queue_metrics(&self) -> Result<([i64; 4], Option<i64>), DbError> {
+        Ok(self.conn.query_row(
+            "SELECT count(CASE WHEN state = 'queued' THEN 1 END),
+                    count(CASE WHEN state = 'delivering' THEN 1 END),
+                    count(CASE WHEN state = 'uncertain' THEN 1 END),
+                    count(CASE WHEN state = 'stuck' THEN 1 END),
+                    min(CASE WHEN state = 'queued' THEN created_at END)
+             FROM outbound_queue WHERE state IN ('queued', 'delivering', 'uncertain', 'stuck')",
+            [], |row| Ok(([row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?], row.get(4)?)),
+        )?)
+    }
+
     /// Counts active queue states and reads the latest receipt for a transport.
     pub fn outbound_health(&self, proof: &str) -> Result<(i64, i64, i64, Option<i64>), DbError> {
         Ok(self.conn.query_row(
@@ -924,7 +936,7 @@ impl PersistStore {
                     count(CASE WHEN state = 'delivering' THEN 1 END),
                     count(CASE WHEN state = 'stuck' THEN 1 END),
                     (SELECT max(created_at) FROM sent_receipts WHERE proof = ?1)
-             FROM outbound_queue WHERE state IN ('queued', 'delivering', 'stuck')",
+             FROM outbound_queue WHERE state IN ('queued', 'delivering', 'uncertain', 'stuck')",
             [proof],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )?)
@@ -1288,11 +1300,6 @@ impl PersistStore {
         )?;
         Ok(())
     }
-
-    pub fn checkpoint_truncate(&self) -> Result<(), DbError> {
-        self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
-        Ok(())
-    }
 }
 
 fn map_outbound_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OutboundQueueItem> {
@@ -1570,3 +1577,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod recovery_tests;

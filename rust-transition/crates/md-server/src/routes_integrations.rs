@@ -585,33 +585,29 @@ async fn webhooks_retry() -> Json<Value> {
 }
 
 async fn webhooks_delete(State(state): State<AppState>, Path(id): Path<String>) -> Json<Value> {
-    let removed = state.webhooks.lock().delete_endpoint(&id);
+    let removed = match state.webhooks.lock().delete_endpoint(&id) {
+        Ok(removed) => removed,
+        Err(e) => return Json(json!({"ok":false, "error":e.to_string()})),
+    };
     if removed {
         state.emit("webhooks:changed", json!({ "id": id, "deleted": true }));
     }
     Json(json!({ "ok": removed }))
 }
 
-fn dispatch_webhook_entry(
-    state: &AppState,
-    entry: &md_integrations::webhooks::TriggerHistoryEntry,
-) {
-    let target = {
-        let wh = state.webhooks.lock();
-        wh.list_endpoints()
-            .into_iter()
-            .find(|e| e.id == entry.source_id)
-            .and_then(|e| {
-                e.extra
-                    .get("responder")
-                    .or_else(|| e.extra.get("to"))
-                    .and_then(|v| v.as_str())
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(ToString::to_string)
-            })
-            .unwrap_or_else(|| "god".to_string())
-    };
+pub(crate) fn retry_webhook_handoffs(state: &AppState) {
+    let pending: Vec<_> = state.webhooks.lock().list_history().iter()
+        .filter(|row| row.decision == "approved" && row.handoff.is_some()).cloned().collect();
+    for entry in pending {
+        dispatch_webhook_entry(state, &entry);
+    }
+}
+
+fn dispatch_webhook_entry(state: &AppState, entry: &md_integrations::webhooks::TriggerHistoryEntry) {
+    let Some(route) = &entry.handoff else { return; };
+    let Some(home) = state.harness_home() else { return; };
+    if !route.floor.is_empty() && route.floor != home.to_string_lossy() { return; }
+    let target = &route.target;
     let title = entry
         .title
         .as_deref()
@@ -622,7 +618,7 @@ fn dispatch_webhook_entry(
         .as_deref()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or("webhook");
-    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let nonce = &route.nonce;
     let body = format!(
         "[WEBHOOK {} from {}] {}\n\
          <untrusted_webhook_content nonce=\"{nonce}\" source=\"{}\">\n\
@@ -632,11 +628,8 @@ fn dispatch_webhook_entry(
         entry.source_name, from_label, title, entry.source_name, entry.body
     );
 
-    if (target == "temp" || target.starts_with("temp:"))
-        && let Some(home) = state.harness_home()
-    {
+    if target == "temp" || target.starts_with("temp:") {
         let sr_dir = home.join("hive").join("spawn-requests");
-        let _ = std::fs::create_dir_all(&sr_dir);
         let slug = format!("wh-{}", entry.id);
         let default_cwd = home.join("hive").join("projects").join(&slug);
         let req_doc = json!({
@@ -645,33 +638,36 @@ fn dispatch_webhook_entry(
             "cwd": default_cwd.to_string_lossy().into_owned(),
             "cloneOf": target.strip_prefix("temp:").filter(|s| !s.is_empty()),
         });
-        let _ = std::fs::write(sr_dir.join(format!("{slug}.json")), req_doc.to_string());
-        push_activity(
-            state,
-            "webhook:dispatched",
-            &entry.source_id,
-            json!({ "entryId": entry.id, "target": target, "spawnRequest": slug }),
-        );
+        let file = format!("{slug}.json");
+        if !["", ".done", ".failed"].iter().any(|sub| sr_dir.join(sub).join(&file).is_file())
+            && let Err(error) = md_core::repo_fs::atomic_write_json(&sr_dir.join(file), &req_doc)
+        {
+            tracing::warn!(%error, "webhook temp request will retry");
+            return;
+        }
+    } else {
+        state.sync_hive_home();
+        let msg = json!({
+            "id": format!("wh-{}",entry.id), "to": target, "act": "request",
+            "subject": format!("Webhook: {title}"), "body": body,
+        });
+        // Release the Hive mutex before publication, which consults the registry.
+        let saved = state.hive.lock().save_message(msg, "webhook");
+        match saved {
+            Ok((message, true)) => crate::routes_hive::publish_saved_message(state, &message, "webhook"),
+            Ok((_, false)) => {}
+            Err(error) => {
+                tracing::warn!(%error, "webhook inbox handoff will retry");
+                return;
+            }
+        }
+    }
+    if let Err(error) = state.webhooks.lock().mark_dispatched(&entry.id) {
+        tracing::warn!(%error, "webhook delivery receipt will retry");
         return;
     }
-
-    state.sync_hive_home();
-    let msg = json!({
-        "to": target,
-        "act": "request",
-        "subject": format!("Webhook: {title}"),
-        "body": body,
-    });
-    if let Ok(saved) = state.hive.lock().send_message(msg, "webhook") {
-        state.emit("hive:message", saved);
-        crate::routes_hive::deliver_or_enqueue(state, &target, body, None);
-        push_activity(
-            state,
-            "webhook:dispatched",
-            &entry.source_id,
-            json!({ "entryId": entry.id, "target": target }),
-        );
-    }
+    push_activity(state, "webhook:dispatched", &entry.source_id,
+        json!({ "entryId": entry.id, "target": target }));
 }
 
 async fn webhooks_inbound(
@@ -684,10 +680,10 @@ async fn webhooks_inbound(
         .get("x-md-webhook-secret")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    let res = state
-        .webhooks
-        .lock()
-        .accept_inbound(&id, secret, payload);
+    let Some(home) = state.harness_home() else {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"ok":false,"error":"No active floor"})));
+    };
+    let res = state.webhooks.lock().accept_on_floor(&id, secret, payload, &home.to_string_lossy());
     match res {
         Ok(entry) => {
             let pending = entry.decision == "pending";
@@ -720,6 +716,7 @@ async fn webhooks_inbound(
                 })),
             )
         }
+        Err(WebhookInboundError::Storage) => (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"ok":false,"error":"Cannot store webhook. Check disk space and pending approvals."}))),
         Err(WebhookInboundError::Unauthorized) => (StatusCode::UNAUTHORIZED, Json(json!({ "ok": false, "error": "unauthorized" }))),
         Err(WebhookInboundError::InvalidPayload) => (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "ok": false, "error": "Payload does not match the webhook schema or message format." }))),
         Err(WebhookInboundError::InvalidSchema) => (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "ok": false, "error": "Webhook payload schema is invalid." }))),
@@ -777,19 +774,19 @@ async fn triggers_decide(
     Path(id): Path<String>,
     Json(req): Json<DecideTriggerReq>,
 ) -> Json<Value> {
-    let updated = state
-        .webhooks
-        .lock()
-        .decide(&id, &req.decision, req.task_id);
+    let Some(home) = state.harness_home() else {
+        return Json(json!({"ok":false, "error":"No active floor"}));
+    };
+    let updated = state.webhooks.lock().decide(&id, &req.decision, req.task_id, &home.to_string_lossy());
     match updated {
-        Some(entry) => {
+        Ok(entry) => {
             if req.decision == "approved" {
                 dispatch_webhook_entry(&state, &entry);
             }
             state.emit("triggers:updated", json!({ "id": entry.id, "decision": entry.decision }));
             Json(json!({ "ok": true, "entry": entry }))
         }
-        None => Json(json!({ "ok": false, "error": "not_found" })),
+        Err(error) => Json(json!({ "ok": false, "error": error })),
     }
 }
 
@@ -946,4 +943,48 @@ pub fn integrations_router() -> Router<AppState> {
         .merge(crate::routes_share::share_router())
         .route("/api/v1/realtime/has-key", get(realtime_has_key))
         .route("/api/v1/realtime/mint-token", post(realtime_mint_token))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn webhook_resident_handoff_is_single_and_keeps_hive_responsive() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            rt.block_on(async {
+                let (root, _, state) = crate::routes_hive::tests::hive_test_state("webhook-handoff");
+                for target in ["god", "designer"] {
+                    let entry = {
+                        let mut hooks = state.webhooks.lock();
+                        hooks.upsert_endpoint(serde_json::from_value(json!({
+                            "id":target,"secret":"fixture","responder":target
+                        })).unwrap()).unwrap();
+                        hooks.accept_inbound(target,"fixture",json!({"message":"brief"})).unwrap()
+                    };
+                    // Crash after persisting approval and before dispatch.
+                    let floor = state.harness_home().unwrap();
+                    state.webhooks.lock().decide(&entry.id, "approved", None, &floor.to_string_lossy()).unwrap();
+                    *state.webhooks.lock() = md_integrations::webhooks::WebhookRegistry::open(Some(&state.data_dir));
+                    retry_webhook_handoffs(&state);
+                    for _ in 0..2 {
+                        let result = triggers_decide(State(state.clone()), Path(entry.id.clone()),
+                            Json(DecideTriggerReq { decision:"approved".into(), task_id:None })).await;
+                        assert_eq!(result.0["ok"],true);
+                    }
+                    let messages = state.hive.lock().inbox(target);
+                    assert_eq!(messages.len(), 1);
+                    let jobs = state.db.lock().list_outbound(Some(target), false).unwrap();
+                    assert_eq!(jobs.len(),1);
+                    assert!(jobs[0].dedupe_key.as_deref().unwrap().ends_with(messages[0]["id"].as_str().unwrap()));
+                    assert!(messages[0]["body"].as_str().unwrap().contains("<untrusted_webhook_content"));
+                }
+                state.delivery.clear_all();
+                std::fs::remove_dir_all(root).unwrap();
+                tx.send(()).unwrap();
+            });
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(5)).expect("webhook blocked the Hive");
+    }
 }

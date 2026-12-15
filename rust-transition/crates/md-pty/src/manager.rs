@@ -257,6 +257,7 @@ struct PtySession {
 #[derive(Default)]
 struct Inner {
     next_gen: u64,
+    retired_through: u64,
     sessions: HashMap<String, PtySession>,
     exited: HashMap<String, PtyStreamSnapshot>,
     wanted: HashMap<String, (u16, u16)>,
@@ -267,6 +268,7 @@ struct Inner {
 pub struct PtyManager {
     inner: Arc<Mutex<Inner>>,
     events_tx: broadcast::Sender<PtyEvent>,
+    exits: Arc<Mutex<Option<tokio::sync::mpsc::UnboundedSender<PtyEvent>>>>,
 }
 
 impl PtyManager {
@@ -275,7 +277,15 @@ impl PtyManager {
         Self {
             inner: Arc::new(Mutex::new(Inner::default())),
             events_tx,
+            exits: Default::default(),
         }
+    }
+
+    /// Single lifecycle consumer. Terminal data remains on the lossy broadcast.
+    pub fn subscribe_exits(&self) -> tokio::sync::mpsc::UnboundedReceiver<PtyEvent> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        *self.exits.lock() = Some(tx);
+        rx
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<PtyEvent> {
@@ -551,6 +561,7 @@ impl PtyManager {
         let id_waiter = opts.id;
         let inner_waiter = Arc::clone(&self.inner);
         let tx_waiter = self.events_tx.clone();
+        let exits = self.exits.clone();
         std::thread::spawn(move || {
             let status = child.wait();
             let (exit_code, signal) = match status {
@@ -602,6 +613,9 @@ impl PtyManager {
                         .map(|(id, _)| id.clone())
                 {
                     guard.exited.remove(&oldest);
+                }
+                if let Some(tx) = exits.lock().as_ref() {
+                    let _ = tx.send(event.clone());
                 }
                 let _ = tx_waiter.send(event);
             }
@@ -739,6 +753,7 @@ impl PtyManager {
     pub fn kill_all(&self) {
         let sessions: Vec<_> = {
             let mut guard = self.inner.lock();
+            guard.retired_through = guard.next_gen;
             guard.wanted.clear();
             guard.exited.clear();
             let drained: Vec<_> = guard.sessions.drain().collect();
@@ -791,6 +806,10 @@ impl PtyManager {
             started_at: s.started_at,
             command: s.command.clone(),
         })
+    }
+
+    pub fn generation_retired(&self, generation: u64) -> bool {
+        generation <= self.inner.lock().retired_through
     }
 
     pub fn active_generation(&self, id: &str) -> Option<u64> {
@@ -917,50 +936,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn spawn_write_resize_and_exit_work() {
-        let mgr = PtyManager::new();
-        let mut rx = mgr.subscribe();
-        let res = mgr.spawn(SpawnOptions {
-            id: "test-sh".to_string(),
-            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
-            command: "/bin/sh".to_string(),
-            args: vec!["-c".to_string(), "echo hello_pty && sleep 0.05".to_string()],
-            cols: Some(80),
-            rows: Some(24),
-            env: HashMap::new(),
-            shell_script: None,
-            provider: None,
-            resume: None,
-            hive: None,
-        });
-        assert!(res.ok, "spawn failed: {:?}", res.error);
-
-        let mut saw_hello = false;
-        let mut saw_exit = false;
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
-        while tokio::time::Instant::now() < deadline && !(saw_hello && saw_exit) {
-            if let Ok(Ok(ev)) =
-                tokio::time::timeout(std::time::Duration::from_millis(500), rx.recv()).await
-            {
-                match ev {
-                    PtyEvent::Data { id, data, .. } if id == "test-sh" => {
-                        if data.contains("hello_pty") {
-                            saw_hello = true;
-                        }
-                    }
-                    PtyEvent::Exit { id, exit_code, .. } if id == "test-sh" => {
-                        assert_eq!(exit_code, 0);
-                        saw_exit = true;
-                    }
-                    _ => {}
-                }
-            }
-        }
-        assert!(saw_hello, "did not observe PTY output");
-        assert!(saw_exit, "did not observe PTY exit");
-    }
-
-    #[tokio::test]
     async fn screen_lines_tracks_rendered_vt_grid_from_live_pty() {
         let mgr = PtyManager::new();
         let res = mgr.spawn(SpawnOptions {
@@ -1057,3 +1032,7 @@ mod tests {
         assert!(!mgr.take_intentional_kill("test-natural", ngen));
     }
 }
+
+#[cfg(test)]
+#[path = "lifecycle_tests.rs"]
+mod lifecycle_tests;

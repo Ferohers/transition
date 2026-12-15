@@ -157,7 +157,7 @@ pub(super) async fn office_access(
         return next.run(req).await;
     }
 
-    if matches!(path, "/health" | "/browser/start" | "/api/v1/ask-me/feed" | "/api/v1/ask-me/feed/answer")
+    if matches!(path, "/health" | "/ready" | "/browser/start" | "/api/v1/ask-me/feed" | "/api/v1/ask-me/feed/answer")
         || path.starts_with("/webhooks/") || path.starts_with("/share/")
     {
         return next.run(req).await;

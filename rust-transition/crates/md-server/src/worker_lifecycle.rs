@@ -157,12 +157,12 @@ fn extract_final_response(state: &AppState, pty_id: &str) -> Value {
 }
 
 fn persist_workers_history(state: &AppState, history: &[Value]) {
-    let path = state.data_dir.join("workers-history.json");
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    if let Ok(text) = serde_json::to_string_pretty(history) {
-        let _ = std::fs::write(path, text);
+    let result = crate::floor_store::directory(&state.data_dir, state.harness_home().as_deref())
+        .and_then(|dir| md_core::repo_fs::atomic_write_string(
+            &dir.join("workers-history.json"), &serde_json::to_string_pretty(history)?,
+        ));
+    if let Err(err) = result {
+        tracing::error!(%err, "could not persist worker history");
     }
 }
 
@@ -777,7 +777,7 @@ pub(crate) fn finish_structured_turn(
                 ),
             );
         }
-        let completion_owner = requires_result.then(|| w.worker_id.clone());
+        let completion_owner = (requires_result || provider_failure.is_some()).then(|| w.worker_id.clone());
         finish_worker_record_with_failure(state, w, result, false, body, provider_failure);
         if let Some(owner) = completion_owner {
             let ledger = state.hive.lock().tasks();
@@ -1162,6 +1162,7 @@ mod tests {
             temp_launch_commands: Vec::new(),
             fleet_sync: crate::fleet_sync::FleetSyncCoordinator::new(),
             maintenance: std::sync::Arc::new(tokio::sync::RwLock::new(())),
+            recovery_lock: Default::default(),
             events_tx,
         };
 

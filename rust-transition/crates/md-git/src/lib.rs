@@ -644,18 +644,21 @@ pub fn directory_size_bytes(path: &Path) -> u64 {
     total
 }
 
-fn run_git_sync_in(dir: &Path, args: &[&str]) -> Result<String, String> {
+fn git_output_sync(dir: &Path, args: &[&str]) -> Result<std::process::Output, String> {
     if !dir.is_dir() {
         return Err(format!("cwd does not exist: {}", dir.display()));
     }
-    let out = std::process::Command::new("git")
+    md_core::bounded_process::output(std::process::Command::new("git")
         .arg("-c")
         .arg("protocol.file.allow=never")
         .args(args)
         .current_dir(dir)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .output()
-        .map_err(|e| e.to_string())?;
+        .env("GIT_TERMINAL_PROMPT", "0"), GIT_TIMEOUT, 16 * 1024 * 1024)
+        .map_err(|e| e.to_string())
+}
+
+fn run_git_sync_in(dir: &Path, args: &[&str]) -> Result<String, String> {
+    let out = git_output_sync(dir, args)?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
@@ -806,24 +809,11 @@ pub fn diff_quiet_sync(cwd: &Path, base_branch: &str) -> Option<bool> {
     if !is_safe_rev(base_branch) {
         return None;
     }
-    run_git_sync_in(cwd, &["diff", "--quiet", base_branch, "HEAD"])
-        .ok()
-        .map(|_| true)
-        .or_else(|| {
-            let out = std::process::Command::new("git")
-                .arg("-c")
-                .arg("protocol.file.allow=never")
-                .args(["diff", "--quiet", base_branch, "HEAD"])
-                .current_dir(cwd)
-                .env("GIT_TERMINAL_PROMPT", "0")
-                .output()
-                .ok()?;
-            match out.status.code() {
-                Some(0) => Some(true),
-                Some(1) => Some(false),
-                _ => None,
-            }
-        })
+    match git_output_sync(cwd, &["diff", "--quiet", base_branch, "HEAD"]).ok()?.status.code() {
+        Some(0) => Some(true),
+        Some(1) => Some(false),
+        _ => None,
+    }
 }
 
 /// Lists non-empty nested git repositories or gitlinks inside `wt_path`.

@@ -27923,7 +27923,7 @@ function realtimeReadTools(tool) {
           return `${head2}: ${clip$1(body2, full ? 700 : 220)}${m.requires_reply ? " (a reply was requested)" : ""}`;
         };
         if (messageId) {
-          const found = await window.cth.hiveMessages({ id: messageId });
+          const found = (await window.cth.hiveMessages({ id: messageId })).filter(m => m.id === messageId);
           if (!found.length) return `I couldn't find a message with id ${messageId}.`;
           return `That message — ${speakOne(found[0], true)}.`;
         }

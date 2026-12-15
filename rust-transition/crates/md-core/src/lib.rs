@@ -1,3 +1,4 @@
+pub mod bounded_process;
 pub mod config;
 pub mod damaged;
 pub mod domain;

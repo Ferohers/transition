@@ -31,6 +31,7 @@ struct LogQuery {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MessagesQuery {
+    id: Option<String>,
     agent_id: Option<String>,
     limit: Option<usize>,
 }
@@ -937,10 +938,8 @@ async fn hive_messages(
 ) -> Json<Vec<Value>> {
     tokio::task::spawn_blocking(move || {
         state.sync_hive_home();
-        let messages = state
-            .hive
-            .lock()
-            .messages(q.agent_id.as_deref(), q.limit.unwrap_or(100));
+        let reader = state.hive.lock().mail_reader();
+        let messages = reader.messages_matching(q.agent_id.as_deref(), q.id.as_deref(), q.limit.unwrap_or(100));
         Json(messages_for_browser(messages))
     })
     .await
@@ -1118,8 +1117,9 @@ async fn hive_human_mail_since(
         })
         .collect::<Result<HashMap<_, _>, _>>()?;
     state.sync_hive_home();
-    let res = state.hive.lock().human_mail_since(&since);
-    Ok(Json(res))
+    let reader = state.hive.lock().mail_reader();
+    tokio::task::spawn_blocking(move || Json(reader.human_mail_since(&since))).await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
 pub(crate) use md_core::time::now_ms;

@@ -155,7 +155,11 @@ pub(crate) fn gc_preserved_worktrees(state: &AppState) {
             state.preserved_worktrees.lock().remove(&key);
             continue;
         }
-        if entry.refused {
+        // Only the card reconciler can verify the commit and required artifacts.
+        // Retain the checkout until it has completed that transition.
+        if entry.refused || state.hive.lock().tasks()["tasks"].as_array().is_none_or(|cards| {
+            cards.iter().any(|card| card["integrationPending"] == true && card["assignee"] == entry.worker_id)
+        }) {
             continue;
         }
         let dirty = md_git::status_dirty_sync(wt).unwrap_or(true);
@@ -179,18 +183,6 @@ pub(crate) fn gc_preserved_worktrees(state: &AppState) {
         }
         let _ = md_git::delete_branch_if_merged_sync(&main_repo, &entry.branch, &entry.base_branch);
         state.preserved_worktrees.lock().remove(&key);
-        {
-            let mut hive = state.hive.lock();
-            let ledger = hive.tasks();
-            for card in ledger["tasks"].as_array().into_iter().flatten() {
-                if card["integrationPending"] == true && card["assignee"] == entry.worker_id
-                    && let Some(id) = card["id"].as_str()
-                {
-                    let _ = hive.patch_task(id, &serde_json::Map::from_iter([("integrationPending".into(), false.into())]));
-                }
-            }
-        }
-        crate::routes_hive::emit_tasks_changed(state);
         let recip = if entry.requested_by.is_empty() {
             "god"
         } else {

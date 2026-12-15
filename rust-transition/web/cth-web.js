@@ -16,7 +16,7 @@ let usageLimitsRequest = null;
 scrubWakeSpamQueues();
 
   const queueSnapshot = createQueueSnapshot(
-    () => req('/api/v1/queues', { cache: 'no-store' }).then(result => result?.ok ? result.queues : null),
+    () => req('/api/v1/queues?groupedOnly=true', { cache: 'no-store' }).then(result => result?.ok ? result.queues : null),
     (queues, event) => {
       window.__mdServerQueues = queues;
       window.__mdSyncServerQueues?.(queues, event);
@@ -824,6 +824,7 @@ scrubWakeSpamQueues();
       const params = new URLSearchParams();
       if (typeof arg === 'string') params.set('agentId', arg);
       else if (arg && typeof arg === 'object') {
+        if (arg.id) params.set('id', arg.id);
         if (arg.agentId) params.set('agentId', arg.agentId);
         if (arg.limit) params.set('limit', String(arg.limit));
       }
@@ -1318,12 +1319,10 @@ scrubWakeSpamQueues();
       if (file.size > maxRawBytes) {
         return { ok: false, error: 'Archive exceeds 190 MB browser upload limit. Choose its backup folder instead.' };
       }
-      const buf = new Uint8Array(await file.arrayBuffer());
-      const dataBase64 = arrayBufferToBase64(buf);
-      const res = await fetch('/api/v1/backups/import', {
+      const res = await fetch('/api/v1/backups/upload/' + encodeURIComponent(file.name), {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name: file.name, dataBase64 }),
+        headers: { 'content-type': 'application/gzip' },
+        body: file,
       });
       if (!res.ok) {
         if (res.status === 413) {

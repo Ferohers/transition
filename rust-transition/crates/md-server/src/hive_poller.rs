@@ -397,6 +397,7 @@ fn run_hive_poller_tick(state: &AppState, ps: &mut PollerState) {
     process_hire_requests(state);
     prune_exited_workers(state);
     if ps.ticks.is_multiple_of(4) {
+        crate::routes_integrations::retry_webhook_handoffs(state);
         reconcile_human_qa_states(state);
         if let Err(error) = crate::routes_hive_orchestration::reconcile_handoffs(state, None) {
             tracing::warn!(reason = %error.message, "Hive handoff will retry");
@@ -441,6 +442,17 @@ fn run_hive_poller_tick(state: &AppState, ps: &mut PollerState) {
     }
 }
 
+static LAST_SUCCESS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static POLLER_FAILURES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(crate) fn poller_ready() -> bool {
+    let last = LAST_SUCCESS.load(std::sync::atomic::Ordering::Acquire);
+    last != 0 && now_ms().saturating_sub(last) < 15_000
+}
+
+static RECENT_TICKS: parking_lot::Mutex<std::collections::VecDeque<u64>> =
+    parking_lot::Mutex::new(std::collections::VecDeque::new());
+
 static POLLER_TOTAL_TICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static POLLER_LAST_TICK_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static POLLER_MAX_TICK_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -448,6 +460,12 @@ static POLLER_SLOW_TICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::Atom
 
 fn record_poller_tick_ms(elapsed_ms: u64) {
     use std::sync::atomic::Ordering;
+    {
+        let mut window = RECENT_TICKS.lock();
+        if window.len() == 128 { window.pop_front(); }
+        window.push_back(elapsed_ms);
+    }
+    LAST_SUCCESS.store(now_ms(), Ordering::Release);
     POLLER_TOTAL_TICKS.fetch_add(1, Ordering::Relaxed);
     POLLER_LAST_TICK_MS.store(elapsed_ms, Ordering::Relaxed);
     POLLER_MAX_TICK_MS.fetch_max(elapsed_ms, Ordering::Relaxed);
@@ -458,7 +476,14 @@ fn record_poller_tick_ms(elapsed_ms: u64) {
 
 pub(crate) fn poller_metrics_snapshot() -> Value {
     use std::sync::atomic::Ordering;
+    let mut samples = RECENT_TICKS.lock().iter().copied().collect::<Vec<_>>();
+    samples.sort_unstable();
+    let percentile = |p: usize| samples.get((samples.len() * p).div_ceil(100).saturating_sub(1)).copied();
     serde_json::json!({
+        "p50TickMs": percentile(50),
+        "p95TickMs": percentile(95),
+        "lastSuccessAt": LAST_SUCCESS.load(Ordering::Acquire),
+        "failedTicks": POLLER_FAILURES.load(Ordering::Relaxed),
         "totalTicks": POLLER_TOTAL_TICKS.load(Ordering::Relaxed),
         "lastTickMs": POLLER_LAST_TICK_MS.load(Ordering::Relaxed),
         "maxTickMs": POLLER_MAX_TICK_MS.load(Ordering::Relaxed),
@@ -569,6 +594,7 @@ pub(crate) fn spawn_hive_poller_until(
         let mut interval = tokio::time::interval(std::time::Duration::from_millis(750));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut ps = PollerState::new();
+        let mut epoch = state.reset_epoch.load(std::sync::atomic::Ordering::Acquire);
         loop {
             tokio::select! {
                 _ = interval.tick() => {}
@@ -585,13 +611,23 @@ pub(crate) fn spawn_hive_poller_until(
                 continue;
             };
             let st = state.clone();
+            let current = state.reset_epoch.load(std::sync::atomic::Ordering::Acquire);
+            if current != epoch {
+                ps = PollerState::new();
+                epoch = current;
+            }
             ps = tokio::task::spawn_blocking(move || {
                 let _guard = maintenance_guard;
                 run_hive_poller_tick(&st, &mut ps);
                 ps
             })
             .await
-            .unwrap_or_else(|_| PollerState::new());
+            .unwrap_or_else(|error| {
+                POLLER_FAILURES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                LAST_SUCCESS.store(0, std::sync::atomic::Ordering::Release);
+                tracing::error!(%error, "Hive poller failed, restarting tick state");
+                PollerState::new()
+            });
             if ps.ticks.is_multiple_of(4) {
                 crate::resident_reassignment::tick(&state).await;
             }

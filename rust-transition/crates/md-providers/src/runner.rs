@@ -147,6 +147,7 @@ pub enum StructuredStreamEvent {
     AgyResult {
         result: AgyRunResult,
     },
+    Failure { message: String },
     QuotaError {
         message: String,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -296,6 +297,12 @@ fn parse_opencode_json_event(ev_type: &str, v: &Value) -> StructuredStreamEvent 
                 .map(ToString::to_string);
             StructuredStreamEvent::ToolCall { tool, call_id }
         }
+        "step_finish" if matches!(v["part"]["reason"].as_str(), Some("tool-calls" | "tool_calls")) => {
+            StructuredStreamEvent::Unknown
+        }
+        "step_finish" if matches!(v["part"]["reason"].as_str(), Some("length" | "error" | "content-filter")) => {
+            StructuredStreamEvent::Failure { message: format!("OpenCode stopped: {}", v["part"]["reason"]) }
+        }
         "step_finish" => {
             let sid = v
                 .get("sessionID")
@@ -321,6 +328,7 @@ fn parse_opencode_json_event(ev_type: &str, v: &Value) -> StructuredStreamEvent 
                 .get("error")
                 .and_then(|e| e.get("data").and_then(|d| d.get("message")).or_else(|| e.get("message")))
                 .and_then(Value::as_str)
+                .or_else(|| v["error"].as_str())
                 .unwrap_or("opencode error");
             if msg.to_ascii_lowercase().contains("limit") || msg.to_ascii_lowercase().contains("quota") {
                 StructuredStreamEvent::QuotaError {
@@ -328,7 +336,7 @@ fn parse_opencode_json_event(ev_type: &str, v: &Value) -> StructuredStreamEvent 
                     reset_at: None,
                 }
             } else {
-                StructuredStreamEvent::Unknown
+                StructuredStreamEvent::Failure { message: msg.chars().take(2048).collect() }
             }
         }
         _ => StructuredStreamEvent::Unknown,

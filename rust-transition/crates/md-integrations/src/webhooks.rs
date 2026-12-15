@@ -70,6 +70,7 @@ pub enum WebhookInboundError {
     Unauthorized,
     InvalidPayload,
     InvalidSchema,
+    Storage,
 }
 
 fn compile_schema(extra: &Map<String, Value>) -> Result<Option<Arc<jsonschema::Validator>>, String> {
@@ -101,6 +102,15 @@ pub struct TriggerHistoryEntry {
     pub task_id: Option<String>,
     pub token: String,
     pub at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<WebhookHandoff>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WebhookHandoff {
+    pub target: String,
+    pub nonce: String,
+    pub floor: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -186,8 +196,10 @@ impl WebhookRegistry {
             schema_validator: Ok(compile_schema(&input.extra)?),
             extra: input.extra,
         };
-        self.endpoints.insert(input.id, ep.clone());
-        self.persist_endpoints();
+        let mut next = self.endpoints.clone();
+        next.insert(input.id, ep.clone());
+        self.persist_endpoint_set(&next).map_err(|e| e.to_string())?;
+        self.endpoints = next;
         Ok(ep)
     }
 
@@ -236,23 +248,17 @@ impl WebhookRegistry {
         out
     }
 
-    pub fn delete_endpoint(&mut self, id: &str) -> bool {
-        let removed = self.endpoints.remove(id).is_some();
-        if removed {
-            self.persist_endpoints();
-        }
-        removed
+    pub fn delete_endpoint(&mut self, id: &str) -> Result<bool, md_core::CoreError> {
+        let mut next = self.endpoints.clone();
+        if next.remove(id).is_none() { return Ok(false); }
+        self.persist_endpoint_set(&next)?;
+        self.endpoints = next;
+        Ok(true)
     }
 
     pub fn clear_all(&mut self) {
         self.endpoints.clear();
         self.history.clear();
-        self.persist_endpoints();
-        let _ = self.persist_history(&self.history);
-    }
-
-    fn persist_endpoints(&self) {
-        let _ = self.persist_endpoint_set(&self.endpoints);
     }
 
     fn persist_endpoint_set(&self, endpoints: &HashMap<String, WebhookEndpoint>) -> Result<(), md_core::CoreError> {
@@ -279,6 +285,11 @@ impl WebhookRegistry {
         presented_secret: &str,
         payload: Value,
     ) -> Result<TriggerHistoryEntry, WebhookInboundError> {
+        self.accept_on_floor(endpoint_id, presented_secret, payload, "")
+    }
+
+    pub fn accept_on_floor(&mut self, endpoint_id: &str, presented_secret: &str, payload: Value,
+        floor: &str) -> Result<TriggerHistoryEntry, WebhookInboundError> {
         let ep = self.endpoints.get(endpoint_id);
         let enabled = ep
             .and_then(|e| e.extra.get("enabled"))
@@ -314,10 +325,23 @@ impl WebhookRegistry {
             task_id: None,
             token,
             at: chrono::Utc::now().timestamp_millis(),
+            handoff: Some(WebhookHandoff {
+                target: ep.extra.get("responder").or_else(|| ep.extra.get("to"))
+                    .and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+                    .unwrap_or("god").to_owned(),
+                nonce: Uuid::new_v4().simple().to_string(),
+                floor: floor.to_owned(),
+            }),
         };
-        self.history.insert(0, entry.clone());
-        self.history.truncate(TRIGGER_HISTORY_LIMIT);
-        let _ = self.persist_history(&self.history);
+        let mut next = self.history.clone();
+        if next.len() >= TRIGGER_HISTORY_LIMIT {
+            let index = next.iter().rposition(|row| row.handoff.is_none())
+                .ok_or(WebhookInboundError::Storage)?;
+            next.remove(index);
+        }
+        next.insert(0, entry.clone());
+        self.persist_history(&next).map_err(|_| WebhookInboundError::Storage)?;
+        self.history = next;
         Ok(entry)
     }
 
@@ -333,7 +357,7 @@ impl WebhookRegistry {
 
     pub fn clear_history(&mut self, source: &str) -> Result<(), md_core::CoreError> {
         let retained = self.history.iter()
-            .filter(|entry| entry.source != source)
+            .filter(|entry| entry.source != source || (entry.decision == "approved" && entry.handoff.is_some()))
             .cloned()
             .collect::<Vec<_>>();
         self.persist_history(&retained)?;
@@ -341,15 +365,45 @@ impl WebhookRegistry {
         Ok(())
     }
 
-    pub fn decide(&mut self, entry_id: &str, decision: &str, task_id: Option<String>) -> Option<TriggerHistoryEntry> {
-        let entry = self.history.iter_mut().find(|e| e.id == entry_id)?;
-        entry.decision = decision.to_string();
-        if task_id.is_some() {
-            entry.task_id = task_id;
+    pub fn decide(&mut self, entry_id: &str, decision: &str, task_id: Option<String>, floor: &str) -> Result<TriggerHistoryEntry, String> {
+        if !matches!(decision, "approved" | "rejected") { return Err("Invalid decision".into()); }
+        let mut next = self.history.clone();
+        let entry = next.iter_mut().find(|e| e.id == entry_id).ok_or("not_found")?;
+        if let Some(handoff) = &mut entry.handoff {
+            if !handoff.floor.is_empty() && handoff.floor != floor {
+                return Err("Switch to the original floor to decide this trigger".into());
+            }
+            handoff.floor = floor.to_owned();
         }
-        let cloned = entry.clone();
-        let _ = self.persist_history(&self.history);
-        Some(cloned)
+        if entry.decision == decision { return Ok(entry.clone()); }
+        if entry.decision != "pending" { return Err("This trigger has already been decided".into()); }
+        entry.decision = decision.to_string();
+        if decision == "rejected" {
+            entry.handoff = None;
+        } else if entry.handoff.is_none() {
+            // Only pre-upgrade pending entries lack routing metadata. Never replay old approvals.
+            let endpoint = self.endpoints.get(&entry.source_id).ok_or("Endpoint no longer exists")?;
+            entry.handoff = Some(WebhookHandoff {
+                target: endpoint.extra.get("responder").or_else(|| endpoint.extra.get("to"))
+                    .and_then(Value::as_str).unwrap_or("god").to_owned(),
+                nonce: Uuid::new_v4().simple().to_string(),
+                floor: floor.to_owned(),
+            });
+        }
+        entry.task_id = task_id;
+        let result = entry.clone();
+        self.persist_history(&next).map_err(|e| e.to_string())?;
+        self.history = next;
+        Ok(result)
+    }
+
+    pub fn mark_dispatched(&mut self, id: &str) -> Result<(), md_core::CoreError> {
+        let mut next = self.history.clone();
+        let Some(row) = next.iter_mut().find(|e| e.id == id) else { return Ok(()); };
+        if row.handoff.take().is_none() { return Ok(()); }
+        self.persist_history(&next)?;
+        self.history = next;
+        Ok(())
     }
 
     fn persist_history(&self, history: &[TriggerHistoryEntry]) -> Result<(), md_core::CoreError> {
@@ -430,6 +484,22 @@ mod tests {
     }
 
     #[test]
+    fn webhook_failed_save_cannot_change_memory_or_acknowledge_delivery() {
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        fs::create_dir_all(dir.join("webhook-endpoints.json")).unwrap();
+        let mut reg = WebhookRegistry::open(Some(&dir));
+        let endpoint = || serde_json::from_value(serde_json::json!({"id":"test","secret":"fixture"})).unwrap();
+        assert!(reg.upsert_endpoint(endpoint()).is_err());
+        assert!(reg.list_endpoints().is_empty());
+        fs::remove_dir(dir.join("webhook-endpoints.json")).unwrap();
+        reg.upsert_endpoint(endpoint()).unwrap();
+        fs::create_dir(dir.join("trigger-history.json")).unwrap();
+        assert_eq!(reg.accept_inbound("test","fixture",serde_json::json!({"message":"a"})).unwrap_err(), WebhookInboundError::Storage);
+        assert!(reg.list_history().is_empty());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn webhook_constant_time_auth_and_approval_ledger_work() {
         let mut reg = WebhookRegistry::open(None);
         reg.upsert_endpoint(WebhookEndpointInput {
@@ -459,7 +529,8 @@ mod tests {
             .unwrap();
         assert_eq!(entry.decision, "pending");
         assert!(reg.lookup_by_token("ci-hook", &entry.token).is_some());
-        let approved = reg.decide(&entry.id, "approved", Some("MD-20".into())).unwrap();
+        let approved = reg.decide(&entry.id, "approved", Some("MD-20".into()), "floor-a").unwrap();
         assert_eq!(approved.task_id.as_deref(), Some("MD-20"));
+        assert!(reg.decide(&entry.id, "approved", None, "floor-b").is_err());
     }
 }

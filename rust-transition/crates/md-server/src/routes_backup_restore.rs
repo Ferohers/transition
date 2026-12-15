@@ -15,15 +15,12 @@ use md_db::PersistStore;
 use md_hive::{
     manager::HiveManager,
     roster::{RosterSnapshot, RosterStore},
-    switch_clear::{AskedCompact, SwitchClear},
-    wake_filing::WakeFiling,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::Ordering;
 
 const DATA_CLEAN_PATHS: &[&str] = &[
     "config.json",
@@ -100,6 +97,8 @@ impl RestoreSwap {
 
 #[derive(Deserialize, Serialize)]
 struct RestoreJournal {
+    #[serde(default)]
+    reset: Option<(PathBuf, String)>,
     data_stage: PathBuf,
     home_stage: Option<PathBuf>,
     swaps: Vec<RestoreSwap>,
@@ -138,22 +137,95 @@ impl RestoreJournal {
     }
 }
 
+/// Reset only owned paths. Stage removals beside their originals so a failed
+/// database transaction can put settings, roster and inboxes back together.
+pub(crate) fn reset_storage(state: &AppState) -> anyhow::Result<()> {
+    anyhow::ensure!(state.launching_agents.lock().is_empty(), "agent launch in progress");
+    let home = state.harness_home();
+    let floor = crate::floor_store::directory(&state.data_dir, home.as_deref())?;
+    let mut data_stage = ScratchDir::new(&state.data_dir, "reset")?;
+    let mut home_stage = home.as_ref().filter(|p| p.is_dir())
+        .map(|p| ScratchDir::new(p, "reset")).transpose()?;
+    let mut swaps = Vec::new();
+    let mut stage = |live: PathBuf, dir: &Path| -> anyhow::Result<()> {
+        if optional_metadata(&live)?.is_some() {
+            swaps.push(RestoreSwap {
+                live, saved: dir.join(swaps.len().to_string()), incoming: None, had_previous: true,
+            });
+        }
+        Ok(())
+    };
+    for name in DATA_CLEAN_PATHS.iter().copied().chain(["integration-secrets.json"]) {
+        if !name.starts_with("harness.db") {
+            let dir = if name == "workers-history.json" { &floor } else { &state.data_dir };
+            stage(dir.join(name), &data_stage.0)?;
+        }
+    }
+    if let (Some(home), Some(tmp)) = (&home, &home_stage) {
+        for name in ["roster.json", "palace.lock", "roster-backups", "palace", "worktrees"] {
+            stage(home.join(name), &tmp.0)?;
+        }
+        let hive = home.join("hive");
+        if let Some(meta) = optional_metadata(&hive)? {
+            anyhow::ensure!(meta.is_dir() && !hive.is_symlink(), "invalid hive directory");
+            for entry in fs::read_dir(hive)? {
+                let entry = entry?;
+                if entry.file_name() != "projects" {
+                    stage(entry.path(), &tmp.0)?;
+                }
+            }
+        }
+    }
+    let marker = uuid::Uuid::new_v4().to_string();
+    let db = state.db.lock();
+    // Take SQLite write ownership before moving a single live file.
+    let tx = db.stage_reset(Some(&marker))?;
+    let journal = RestoreJournal {
+        reset: Some((floor.join("harness.db"), marker)),
+        data_stage: data_stage.0.clone(),
+        home_stage: home_stage.as_ref().map(|tmp| tmp.0.clone()),
+        swaps,
+    };
+    journal.write(&state.data_dir)?;
+    state.pty.kill_all();
+    data_stage.1 = true;
+    if let Some(tmp) = &mut home_stage { tmp.1 = true; }
+    let result = (|| -> anyhow::Result<()> {
+        for swap in &journal.swaps { swap.install()?; }
+        tx.commit()?;
+        Ok(())
+    })();
+    if result.is_err() { journal.rollback()?; }
+    fs::remove_file(RestoreJournal::path(&state.data_dir))?;
+    data_stage.1 = false;
+    if let Some(tmp) = &mut home_stage { tmp.1 = false; }
+    result
+}
+
+pub(crate) fn recovery_pending(data: &Path) -> bool {
+    RestoreJournal::path(data).try_exists().unwrap_or(true)
+}
+
 pub(crate) fn recover_pending_restore(data_dir: &Path) -> anyhow::Result<()> {
     let path = RestoreJournal::path(data_dir);
     let Some(raw) = optional_json(&path)? else {
         return Ok(());
     };
     let journal: RestoreJournal = serde_json::from_value(raw)?;
-    journal
-        .rollback()
-        .with_context(|| format!("restore recovery journal kept at {}", path.display()))?;
+    let reset_committed = match &journal.reset {
+        Some((db, marker)) => PersistStore::reset_committed(db, marker)?,
+        None => false,
+    };
+    if !reset_committed {
+        journal.rollback().with_context(|| format!("restore recovery journal kept at {}", path.display()))?;
+    }
     fs::remove_file(path)?;
     for stage in std::iter::once(&journal.data_stage).chain(journal.home_stage.as_ref()) {
         if let Err(err) = fs::remove_dir_all(stage) {
             tracing::warn!(path = %stage.display(), %err, "could not clean recovered restore staging");
         }
     }
-    tracing::info!("rolled back an interrupted restore");
+    tracing::info!(reset_committed, "recovered interrupted workspace maintenance");
     Ok(())
 }
 
@@ -234,6 +306,7 @@ fn validate_restore_target(state: &AppState, target: &Path) -> Result<(), String
     }
     let data_dir = real_path(&state.data_dir);
     if data_dir.starts_with(&canonical)
+        || canonical.starts_with(data_dir.join("floor-state"))
         || DATA_CLEAN_PATHS
             .iter()
             .any(|name| canonical.starts_with(data_dir.join(name)))
@@ -652,7 +725,10 @@ fn backup_restore_inner(
     // Also validate the schema and migrations used by the running app.
     drop(PersistStore::open(&staged_db).context("could not load backed-up SQLite database")?);
 
-    let temporary_db = PersistStore::open_in_memory()?;
+    let previous = crate::floor_store::directory(&state.data_dir, state.harness_home().as_deref())?;
+    let destination = crate::floor_store::directory(&state.data_dir, restored_cfg.harness_home.as_deref().map(Path::new))?;
+    anyhow::ensure!(state.launching_agents.lock().is_empty(), "agent launch in progress");
+    let temporary_db = PersistStore::offline()?;
     stop_all_runtime(state);
     let mut live_db = state.db.lock();
     *live_db = temporary_db;
@@ -660,7 +736,11 @@ fn backup_restore_inner(
         let mut swaps = Vec::new();
         for name in DATA_CLEAN_PATHS {
             swaps.push(RestoreSwap::new(
-                state.data_dir.join(name),
+                if name.starts_with("harness.db") || *name == "workers-history.json" {
+                    destination.join(name)
+                } else {
+                    state.data_dir.join(name)
+                },
                 old_data.join(name),
                 next_data.join(name),
             )?);
@@ -673,6 +753,7 @@ fn backup_restore_inner(
             )?);
         }
         let journal = RestoreJournal {
+            reset: None,
             data_stage: data_swap.0.clone(),
             home_stage: home_swap.as_ref().map(|scratch| scratch.0.clone()),
             swaps,
@@ -687,7 +768,7 @@ fn backup_restore_inner(
                 swap.install()
                     .with_context(|| format!("could not install {}", swap.live.display()))?;
             }
-            let restored = PersistStore::open(state.data_dir.join("harness.db"))
+            let restored = PersistStore::open(destination.join("harness.db"))
                 .context("could not reopen restored SQLite database")?;
             fs::remove_file(RestoreJournal::path(&state.data_dir))?;
             Ok(restored)
@@ -710,41 +791,32 @@ fn backup_restore_inner(
     match install {
         Ok(reopened) => *live_db = reopened,
         Err(err) => {
-            if !RestoreJournal::path(&state.data_dir).exists() {
-                *live_db =
-                    PersistStore::open(state.data_dir.join("harness.db")).with_context(|| {
-                        format!("restore failed: {err:#}. Could not reopen previous database")
-                    })?;
+            if recovery_pending(&state.data_dir) {
+                *state.recovery_lock.lock() = Some(guard);
+            } else {
+                match PersistStore::open(previous.join("harness.db")) {
+                    Ok(db) => {
+                        *live_db = db;
+                        drop(live_db);
+                        state.delivery.recover_and_notify_all(state);
+                    }
+                    Err(reopen) => {
+                        *state.recovery_lock.lock() = Some(guard);
+                        return Err(reopen).context(format!("restore failed: {err:#}. Could not reopen previous database"));
+                    }
+                }
             }
             return Err(err);
         }
     }
     drop(live_db);
 
-    state.workers_history.lock().clear();
-    state.ended_agents.lock().clear();
-    state.integrations_activity.lock().clear();
-    state.control.lock().clear_all();
-    state.breaker.lock().clear_all();
-    state.hooks.clear_all();
-    *state.wake_filing.lock() = WakeFiling::new();
-    *state.switch_clear.lock() = SwitchClear::new();
-    *state.asked_compact.lock() = AskedCompact::new();
-    state.hire_runner_ready.store(false, Ordering::Relaxed);
-    {
-        let mut ide = state.ide.lock();
-        ide.unsaved_count = 0;
-        ide.open_files.clear();
-    }
+    crate::routes_core::clear_floor_runtime(state);
     *state.config.lock() = ConfigStore::new(&state.data_dir);
     *state.webhooks.lock() =
         md_integrations::webhooks::WebhookRegistry::open(Some(&state.data_dir));
     *state.broker.lock() = md_integrations::secrets::IntegrationBroker::open(&state.data_dir);
-    let workers_hist: Vec<Value> = fs::read_to_string(state.data_dir.join("workers-history.json"))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
-    *state.workers_history.lock() = workers_hist;
+    *state.workers_history.lock() = crate::floor_store::history(&destination);
 
     state.sync_config_runtime(&restored_cfg);
     *state.roster.lock() = RosterStore::new();
@@ -761,8 +833,11 @@ fn backup_restore_inner(
         crate::hive_bootstrap::sync_fleet_json(state);
     }
 
+    crate::task_stop::recover_pending_stops(state);
+    state.delivery.recover_and_notify_all(state);
     let epoch = state.advance_reset_epoch();
     drop(guard);
+    crate::routes_core::schedule_floor_boot(state, epoch);
     state.emit(
         "app:reset",
         serde_json::json!({ "epoch": epoch, "restored": true }),
@@ -787,6 +862,35 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn reset_journal_agrees_with_sqlite_after_interruption() {
+        for commit in [false, true] {
+            let temp = super::ScratchDir::new(&std::env::temp_dir(), "reset-interrupted").unwrap();
+            let data = &temp.0;
+            let stage = data.join("stage");
+            fs::create_dir(&stage).unwrap();
+            let live = data.join("config.json");
+            fs::write(&live, "before").unwrap();
+            let path = data.join("harness.db");
+            let db = md_db::PersistStore::open(&path).unwrap();
+            db.set_kv("proof", &serde_json::json!("before")).unwrap();
+            let tx = db.stage_reset(Some("attempt")).unwrap();
+            let journal = RestoreJournal {
+                reset: Some((path, "attempt".into())),
+                data_stage: stage.clone(),
+                home_stage: None,
+                swaps: vec![RestoreSwap::new(live.clone(), stage.join("previous"), stage.join("none")).unwrap()],
+            };
+            journal.write(data).unwrap();
+            journal.swaps[0].install().unwrap();
+            if commit { tx.commit().unwrap(); } else { drop(tx); }
+            recover_pending_restore(data).unwrap();
+            assert_eq!(live.exists(), !commit);
+            assert_eq!(db.get_kv("proof").unwrap().is_some(), !commit);
+            assert!(!stage.exists());
+        }
+    }
+
+    #[test]
     fn recovers_an_interrupted_restore_on_startup() {
         let root =
             std::env::temp_dir().join(format!("md-restore-recovery-{}", uuid::Uuid::new_v4()));
@@ -804,6 +908,7 @@ mod tests {
         fs::write(home_stage.join("next/item.txt"), "new workspace").unwrap();
 
         let journal = RestoreJournal {
+            reset: None,
             data_stage: stage.clone(),
             home_stage: Some(home_stage.clone()),
             swaps: vec![

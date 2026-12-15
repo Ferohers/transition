@@ -142,6 +142,21 @@ impl WebRelease {
                 "published web release metadata failed verification",
             ));
         }
+        // Preserve recently opened tabs and at least two rollback revisions.
+        // Only verified, content-addressed snapshots are eligible for expiry.
+        let mut prior: Vec<_> = releases.keys().filter(|id| *id != &current)
+            .filter_map(|id| {
+                let modified = fs::metadata(store.join(id).join(MANIFEST)).ok()?.modified().ok()?;
+                Some((modified, id.clone()))
+            }).collect();
+        prior.sort_unstable_by(|a, b| b.cmp(a));
+        for (time, id) in prior.into_iter().skip(2) {
+            if time.elapsed().is_ok_and(|age| age.as_secs() > 7 * 86400)
+                && fs::remove_dir_all(store.join(&id)).is_ok()
+            {
+                releases.remove(&id);
+            }
+        }
         Ok(Self {
             store,
             current,
@@ -199,6 +214,25 @@ mod tests {
     use super::*;
     use axum::{Router, body::to_bytes, http::Request, routing::get};
     use tower::ServiceExt;
+
+    #[test]
+    fn expires_only_old_snapshots_beyond_two_rollback_versions() {
+        let base = crate::routes_backup::ScratchDir::new(&std::env::temp_dir(), "web-expiry").unwrap();
+        let web = base.0.join("web");
+        fs::create_dir_all(web.join("assets")).unwrap();
+        fs::create_dir_all(web.join("src")).unwrap();
+        let mut ids = vec![];
+        for n in 0..4 {
+            fs::write(web.join("cth-web.js"), n.to_string()).unwrap();
+            let release = WebRelease::prepare(&web, &base.0).unwrap();
+            let dir = release.store.join(release.current);
+            fs::File::options().write(true).open(dir.join(MANIFEST)).unwrap()
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(100 + n)).unwrap();
+            ids.push(dir);
+        }
+        assert!(!ids[0].exists());
+        assert!(ids[1..].iter().all(|dir| dir.is_dir()));
+    }
 
     #[tokio::test]
     async fn retained_releases_only_serve_bytes_matching_their_content_address() {

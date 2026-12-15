@@ -558,10 +558,25 @@ pub fn atomic_write_string(path: &Path, content: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = PathBuf::from(format!("{}.tmp", path.display()));
-    fs::write(&tmp, content)?;
-    fs::rename(&tmp, path)?;
-    Ok(())
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SERIAL: AtomicU64 = AtomicU64::new(0);
+    loop {
+        let seq = SERIAL.fetch_add(1, Ordering::Relaxed);
+        let tmp = path.with_file_name(format!(".md-{}-{seq}.tmp", std::process::id()));
+        let mut file = match fs::File::create_new(&tmp) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            other => other?,
+        };
+        let result = file.write_all(content.as_bytes()).and_then(|_| {
+            drop(file);
+            fs::rename(&tmp, path)
+        });
+        if result.is_err() {
+            let _ = fs::remove_file(tmp);
+        }
+        return result;
+    }
 }
 
 /// Atomically writes pretty-formatted JSON to `path` via a sibling `.tmp` file + rename.
@@ -609,6 +624,23 @@ fn mime_for_path(path: &Path) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn atomic_writers_never_share_a_temporary_file() {
+        let dir = std::env::temp_dir().join(format!("atomic-writers-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("fleet.json");
+        fs::write(dir.join("fleet.json.tmp"), "unrelated").unwrap();
+        std::thread::scope(|scope| {
+            for i in 0..8 {
+                let path = &path;
+                scope.spawn(move || atomic_write_json(path, &serde_json::json!({"i": i})).unwrap());
+            }
+        });
+        assert!(serde_json::from_slice::<serde_json::Value>(&fs::read(path).unwrap()).is_ok());
+        assert_eq!(fs::read_to_string(dir.join("fleet.json.tmp")).unwrap(), "unrelated");
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn root_confinement_and_crud_work() {

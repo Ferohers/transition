@@ -173,6 +173,7 @@ fn test_state(dir: &std::path::Path) -> AppState {
             quota_paused_sessions: Arc::new(Mutex::new(std::collections::HashSet::new())),
             wake_failures: Arc::new(Mutex::new(HashMap::new())),
         maintenance: Arc::new(tokio::sync::RwLock::new(())),
+        recovery_lock: Default::default(),
         delivery: md_server::delivery_actor::DeliveryCoordinator::new(),
         launching_agents: Default::default(),
         temp_launch_commands: ["/bin/sh -c true", "/bin/sh -c 'sleep 30'", "/bin/sleep 30"].map(String::from).to_vec(),
@@ -3894,6 +3895,7 @@ async fn backup_create_inspect_dirty_restore_and_epoch_guard_work() {
     assert!(!nested_floor.exists());
 
     // Switching to a second sibling floor creates the folder, records recentHives, and bumps resetEpoch.
+    state.db.lock().set_kv("floor-proof", &serde_json::json!("first")).unwrap();
     let floor2 = dir.join("floor-two");
     let switch_res = app
         .clone()
@@ -3917,6 +3919,8 @@ async fn backup_create_inspect_dirty_restore_and_epoch_guard_work() {
     .unwrap();
     assert_eq!(switch_json["ok"], true);
     assert!(floor2.is_dir());
+    assert_eq!(state.db.lock().get_kv("floor-proof").unwrap(), None);
+    state.db.lock().set_kv("floor-proof", &serde_json::json!("second")).unwrap();
     let cfg_after_switch = state.config.lock().read();
     assert_eq!(
         cfg_after_switch.harness_home.as_deref(),
@@ -3948,6 +3952,7 @@ async fn backup_create_inspect_dirty_restore_and_epoch_guard_work() {
     )
     .unwrap();
     assert_eq!(recover_json["ok"], true);
+    assert_eq!(state.db.lock().get_kv("floor-proof").unwrap().unwrap(), "first");
     assert_eq!(
         state.config.lock().read().harness_home.as_deref(),
         Some(home_dir.to_string_lossy().as_ref())
@@ -4047,6 +4052,18 @@ async fn fresh_install_backup_import_inspect_and_restore_boots_cleanly() {
     std::fs::write(fresh_target.join("leftover.txt"), "stale").unwrap();
     let fresh_state = test_state(&fresh_data);
     let fresh_app = build_router(fresh_state.clone());
+
+    let upload = fresh_app.clone().oneshot(Request::builder()
+        .method("POST").uri("/api/v1/backups/upload/roundtrip.tar.gz")
+        .header("content-type", "application/gzip")
+        .body(Body::from(archive_bytes.clone())).unwrap()).await.unwrap();
+    let uploaded: serde_json::Value = serde_json::from_slice(
+        &axum::body::to_bytes(upload.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(uploaded["ok"], true, "{uploaded}");
+    let download = fresh_app.clone().oneshot(Request::builder()
+        .uri(format!("/api/v1/backups/{}/download", uploaded["backup"]["name"].as_str().unwrap()))
+        .body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(axum::body::to_bytes(download.into_body(), usize::MAX).await.unwrap(), archive_bytes);
 
     let import_res = fresh_app
         .clone()

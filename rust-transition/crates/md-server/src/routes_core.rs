@@ -60,6 +60,13 @@ async fn health() -> Json<serde_json::Value> {
     }))
 }
 
+async fn ready(State(state): State<AppState>) -> (StatusCode, Json<serde_json::Value>) {
+    let ok = state.maintenance.try_read().is_ok()
+        && crate::hive_poller::poller_ready()
+        && state.db.try_lock().is_some_and(|db| db.ready());
+    (if ok { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE }, Json(serde_json::json!({"ok":ok})))
+}
+
 pub(crate) fn clear_floor_runtime(state: &AppState) {
     state.delivery.clear_all();
     state.workers.lock().clear();
@@ -88,70 +95,17 @@ pub(crate) fn clear_floor_runtime(state: &AppState) {
     }
 }
 
-fn clear_office_workspace_state(home: &std::path::Path) {
-    // Wipe old roster, memory palace, temp worktrees, and hive tasks/memory/prompts/agents
-    // so a reset workspace starts completely clean, while preserving user project folders
-    // under `hive/projects` as well as OpenCode config, browser-runtime, model-catalog, and backups.
-    for file in ["roster.json", "palace.lock"] {
-        let _ = std::fs::remove_file(home.join(file));
-    }
-    for dir in ["roster-backups", "palace", "worktrees"] {
-        let _ = std::fs::remove_dir_all(home.join(dir));
-    }
-    let hive_dir = home.join("hive");
-    if let Ok(entries) = std::fs::read_dir(&hive_dir) {
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            if name.to_string_lossy() == "projects" {
-                continue;
-            }
-            let path = entry.path();
-            if path.is_dir() {
-                let _ = std::fs::remove_dir_all(&path);
-            } else {
-                let _ = std::fs::remove_file(&path);
-            }
-        }
-    }
-}
-
 async fn reset_all(State(state): State<AppState>) -> Json<serde_json::Value> {
-    let _maintenance = state.maintenance.write().await;
+    let maintenance = state.maintenance.clone().write_owned().await;
     let data_dir = state.data_dir.clone();
-    let prev_home = state.harness_home();
-
-    // Kill every live PTY (including `pty-god`) first so post-reset onboarding
-    // does not see stale PTYs and skip spawning the new god agent.
-    state.pty.kill_all();
-
-    // Wipe old tasks, memory, inbox/outbox prompts, palace, and roster inside the active workspace.
-    if let Some(ref home) = prev_home {
-        clear_office_workspace_state(home);
+    if !state.launching_agents.lock().is_empty() {
+        return crate::routes_backup::backup_error("agent launch in progress");
     }
-
-    // Wipe config/state files in the data dir before re-creating `ConfigStore`
-    // while preserving the encryption master key and SQLite database files.
-    if let Ok(entries) = std::fs::read_dir(&data_dir) {
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let name_str = name.to_string_lossy();
-            if matches!(name_str.as_ref(), "broker-master.key" | crate::state::RESET_EPOCH_FILE)
-                || name_str.starts_with("harness.db")
-            {
-                continue;
-            }
-            let path = entry.path();
-            if path.is_file() {
-                let _ = std::fs::remove_file(&path);
-            } else if path.is_dir()
-                && matches!(
-                    name_str.as_ref(),
-                    "knowledge" | "agent-templates" | "office-themes" | "code-themes"
-                )
-            {
-                let _ = std::fs::remove_dir_all(&path);
-            }
+    if let Err(err) = crate::routes_backup_restore::reset_storage(&state) {
+        if crate::routes_backup_restore::recovery_pending(&data_dir) {
+            *state.recovery_lock.lock() = Some(maintenance);
         }
+        return crate::routes_backup::backup_error(err);
     }
 
     // Reset in-memory config, SQLite tables, hive/hooks runtime state, and registries.
@@ -160,7 +114,6 @@ async fn reset_all(State(state): State<AppState>) -> Json<serde_json::Value> {
         *store = md_core::config::ConfigStore::new(&data_dir);
         let _ = store.read();
     }
-    let _ = state.db.lock().clear_all();
     state.secrets.lock().clear_all();
     state.broker.lock().clear_all();
     state.webhooks.lock().clear_all();
@@ -239,11 +192,19 @@ async fn floor_switch(
     }
     let next_home = expanded.to_string_lossy().into_owned();
 
-    // Stop active PTYs and reset per-floor runtime state cleanly before switching floors.
-    state.pty.kill_all();
-    clear_floor_runtime(&state);
-
-    let _next_cfg = {
+    if !state.launching_agents.lock().is_empty() {
+        return Json(serde_json::json!({"ok":false, "refusal":"launch-in-progress"}));
+    }
+    let prepare = || -> anyhow::Result<_> {
+        crate::floor_store::directory(&state.data_dir, prev_path.as_deref())?;
+        let dir = crate::floor_store::directory(&state.data_dir, Some(&expanded))?;
+        Ok((md_db::PersistStore::open(dir.join("harness.db"))?, crate::floor_store::history(&dir)))
+    };
+    let (db, history) = match prepare() {
+        Ok(next) => next,
+        Err(err) => return Json(serde_json::json!({"ok":false,"refusal":"storage","detail":err.to_string()})),
+    };
+    let next_cfg = {
         let mut store = state.config.lock();
         let cur = store.read();
         let mut recents: Vec<String> = Vec::new();
@@ -285,6 +246,11 @@ async fn floor_switch(
         }
     };
 
+    state.pty.kill_all();
+    clear_floor_runtime(&state);
+    *state.db.lock() = db;
+    *state.workers_history.lock() = history;
+    state.sync_config_runtime(&next_cfg);
     *state.roster.lock() = RosterStore::new();
     *state.hive.lock() = HiveManager::new(None);
     state.sync_hive_home();
@@ -297,17 +263,25 @@ async fn floor_switch(
             .lock()
             .sync_roster(&snap.agents, &snap.archived);
     }
+    state.delivery.recover_and_notify_all(&state);
     crate::task_stop::recover_pending_stops(&state);
     state.fleet_sync.notify_dirty(&state, false);
 
     let epoch = state.advance_reset_epoch();
     state.emit("app:reset", serde_json::json!({ "epoch": epoch, "harnessHome": next_home }));
-    let boot_state = state.clone();
-    tokio::task::spawn_blocking(move || {
-        crate::routes_hive_delivery::reconcile_floor_boot(&boot_state);
-    });
+    schedule_floor_boot(&state, epoch);
 
     Json(serde_json::json!({ "ok": true, "epoch": epoch, "harnessHome": next_home }))
+}
+
+pub(crate) fn schedule_floor_boot(state: &AppState, epoch: u64) {
+    let state = state.clone();
+    tokio::task::spawn_blocking(move || {
+        let _guard = state.maintenance.blocking_read();
+        if state.reset_epoch.load(std::sync::atomic::Ordering::Acquire) == epoch {
+            crate::routes_hive_delivery::reconcile_floor_boot(&state);
+        }
+    });
 }
 
 async fn app_info(State(state): State<AppState>) -> Json<serde_json::Value> {
@@ -340,22 +314,22 @@ async fn startup_snapshot(State(state): State<AppState>) -> impl IntoResponse {
         let config = with_merged_context_trigger(state.config.lock().read());
         let home = config.harness_home.as_deref().map(std::path::Path::new);
         let roster = state.roster.lock().read(home);
-        let items = state.db.lock().list_outbound(None, false).unwrap_or_default();
+        let items = state.db.lock().list_outbound(None, false).map_err(|err| err.to_string())?;
         let mut queues: std::collections::BTreeMap<String, Vec<md_db::OutboundQueueItem>> =
             std::collections::BTreeMap::new();
         for item in items {
             queues.entry(item.agent_id.clone()).or_default().push(item);
         }
         let flow_health = crate::routes_diagnostics::build_flow_health_snapshot(&state);
-        StartupSnapshot {
+        Ok::<_, String>(StartupSnapshot {
             info: app_info_value(&state),
             config,
             roster,
             queues,
             flow_health,
-        }
+        })
     })
-    .await;
+    .await.map_err(|err| err.to_string()).and_then(|result| result);
     match snap {
         Ok(body) => (
             [(axum::http::header::CACHE_CONTROL, "no-store")],
@@ -411,6 +385,23 @@ async fn config_update(
             })?;
         patch["harnessHome"] = serde_json::json!(path);
     }
+    let mut entering = None;
+    if let Some(value) = patch.get("harnessHome") {
+        let current = state.harness_home();
+        let requested = value.as_str().map(md_core::config::expand_tilde);
+        if current.is_some() && current != requested {
+            return Err((StatusCode::CONFLICT, Json(serde_json::json!({
+                "ok":false,"error":"Use floor/switch to change the active workspace"
+            }))));
+        }
+        if current.is_none() && let Some(home) = requested {
+            let dir = crate::floor_store::directory(&state.data_dir, Some(&home))
+                .map_err(|e| (StatusCode::CONFLICT, Json(serde_json::json!({"error": e.to_string()}))))?;
+            let db = md_db::PersistStore::open(dir.join("harness.db"))
+                .map_err(|e| (StatusCode::CONFLICT, Json(serde_json::json!({"error": e.to_string()}))))?;
+            entering = Some((db, crate::floor_store::history(&dir)));
+        }
+    }
     let god_model_or_provider_changed = patch
         .as_object()
         .is_some_and(|obj| obj.contains_key("godModel") || obj.contains_key("godProvider"));
@@ -423,7 +414,16 @@ async fn config_update(
     };
     match next {
         Ok(cfg) => {
+            let changed = entering.is_some();
+            if let Some((db, history)) = entering {
+                state.delivery.clear_all();
+                *state.db.lock() = db;
+                *state.workers_history.lock() = history;
+            }
             state.sync_hive_home();
+            if changed {
+                state.delivery.recover_and_notify_all(&state);
+            }
             state.sync_config_runtime(&cfg);
             if god_model_or_provider_changed {
                 state.clear_quota_pause_for("god");
@@ -990,6 +990,7 @@ async fn history_list(
 pub(crate) fn core_router() -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
+        .route("/ready", get(ready))
         .route("/api/v1/info", get(app_info))
         .route("/api/v1/startup", get(startup_snapshot))
         .route("/api/v1/floor/box", get(floor_box))
@@ -1013,7 +1014,10 @@ mod reset_epoch_tests {
             &std::env::temp_dir(), "md-reset-epoch",
         ).unwrap();
         let state = AppState::test_in(&scratch.0);
+        let lock = scratch.0.join(".office.lock");
+        std::fs::write(&lock, b"owned").unwrap();
         assert_eq!(reset_all(State(state.clone())).await.0["epoch"], 1);
+        assert_eq!(std::fs::read(&lock).unwrap(), b"owned");
         drop(state);
 
         let restarted = AppState::test_in(&scratch.0);

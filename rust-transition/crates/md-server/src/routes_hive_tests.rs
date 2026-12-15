@@ -91,6 +91,7 @@ pub(crate) fn hive_test_state(tag: &str) -> (std::path::PathBuf, std::path::Path
         temp_launch_commands: Vec::new(),
         fleet_sync: crate::fleet_sync::FleetSyncCoordinator::new(),
         maintenance: std::sync::Arc::new(tokio::sync::RwLock::new(())),
+        recovery_lock: Default::default(),
         events_tx,
     };
     (tmp, home_dir, state)

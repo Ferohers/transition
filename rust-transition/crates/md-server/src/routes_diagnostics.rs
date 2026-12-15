@@ -1103,25 +1103,11 @@ async fn get_mcp_evidence(
 async fn get_health_metrics(State(state): State<AppState>) -> Json<Value> {
     crate::error::run_blocking_json(move || {
         let now = md_core::time::now_ms() as i64;
-        let items = state.db.lock().list_outbound(None, false).unwrap_or_default();
-        let mut queued = 0usize;
-        let mut delivering = 0usize;
-        let mut uncertain = 0usize;
-        let mut stuck = 0usize;
-        let mut oldest_queued_age_ms: Option<i64> = None;
-        for item in &items {
-            match item.state {
-                md_db::QueueItemState::Queued => {
-                    queued += 1;
-                    let age = (now - item.created_at).max(0);
-                    oldest_queued_age_ms = Some(oldest_queued_age_ms.map_or(age, |cur| cur.max(age)));
-                }
-                md_db::QueueItemState::Delivering => delivering += 1,
-                md_db::QueueItemState::Uncertain => uncertain += 1,
-                md_db::QueueItemState::Stuck => stuck += 1,
-                md_db::QueueItemState::Delivered | md_db::QueueItemState::Failed => {}
-            }
-        }
+        let ([queued, delivering, uncertain, stuck], oldest) = match state.db.lock().queue_metrics() {
+            Ok(metrics) => metrics,
+            Err(error) => return Json(json!({"ok":false, "error":error.to_string()})),
+        };
+        let oldest_queued_age_ms = oldest.map(|created| (now - created).max(0));
         Json(json!({
             "ok": true,
             "poller": crate::hive_poller::poller_metrics_snapshot(),
@@ -1372,6 +1358,7 @@ mod tests {
             temp_launch_commands: Vec::new(),
             fleet_sync: crate::fleet_sync::FleetSyncCoordinator::new(),
             maintenance: Arc::new(tokio::sync::RwLock::new(())),
+            recovery_lock: Default::default(),
             events_tx,
         }
     }

@@ -13,7 +13,11 @@ jobs:
       - uses: ./.github/actions/office-web-check
 
   rust:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
     defaults:
       run:
         working-directory: rust-transition
@@ -26,5 +30,22 @@ jobs:
         with:
           workspaces: rust-transition
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked -- --test-threads=4
       - run: cargo build -p md-server --locked
+      - if: runner.os == 'Linux'
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: rust-transition/web/.node-version
+      - name: Run isolated Office browser smoke
+        if: runner.os == 'Linux'
+        run: |
+          (cd web && npm ci && npx playwright install --with-deps chromium)
+          scratch="$(mktemp -d)"
+          mkdir "$scratch/workspace"
+          export OFFICE_SMOKE_WORKSPACE="$scratch/workspace"
+          export OFFICE_SMOKE_URL=http://127.0.0.1:13110
+          HOME="$scratch" MD_PORT=13110 MD_DATA_DIR="$scratch/data" target/debug/md-server &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl --retry 15 --retry-delay 1 --retry-connrefused -fsS "$OFFICE_SMOKE_URL/ready"
+          node web/tests/office.smoke.mjs

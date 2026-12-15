@@ -141,6 +141,9 @@ pub struct AppState {
     pub hire_inflight: Arc<Mutex<Option<HireInflight>>>,
     pub reset_epoch: Arc<AtomicU64>,
     pub maintenance: Arc<tokio::sync::RwLock<()>>,
+    /// Retain exclusive maintenance only when storage rollback itself failed.
+    /// The startup journal must be recovered before any dispatch is safe.
+    pub recovery_lock: Arc<Mutex<Option<tokio::sync::OwnedRwLockWriteGuard<()>>>>,
     pub delivery: crate::delivery_actor::DeliveryCoordinator,
     pub launching_agents: Arc<Mutex<HashSet<String>>>,
     pub temp_launch_commands: Vec<String>,
@@ -378,6 +381,7 @@ impl AppState {
             quota_paused_sessions: Arc::new(Mutex::new(std::collections::HashSet::new())),
             wake_failures: Arc::new(Mutex::new(HashMap::new())),
             maintenance: Arc::new(tokio::sync::RwLock::new(())),
+            recovery_lock: Default::default(),
             delivery: crate::delivery_actor::DeliveryCoordinator::new(),
             launching_agents: Default::default(),
             temp_launch_commands: Vec::new(),

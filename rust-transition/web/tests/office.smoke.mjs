@@ -1042,7 +1042,7 @@ async function tempCompletionFixture(page) {
     console.log('Office temp profile showed its saved result after the archive event');
     const item = { id: 'smoke-pending-hive', kind: 'inbox_wake', text: '[HIVE] Review the completed task' };
     let queues = { god: [item] };
-    await page.route('**/api/v1/queues', route => route.fulfill({ json: { ok: true, queues } }));
+    await page.route('**/api/v1/queues?groupedOnly=true', route => route.fulfill({ json: { ok: true, queues } }));
     await page.locator('nav [data-agent-name]').filter({ hasText: 'Smoke Orchestrator' }).click();
     await page.locator('[data-god-tab="messages"]').click();
     events.send(JSON.stringify({ channel: 'queue:changed', payload: { agentId: 'god', item } }));

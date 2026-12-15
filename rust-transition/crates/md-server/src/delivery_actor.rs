@@ -529,6 +529,10 @@ async fn run_agent_actor(
             continue;
         };
 
+        // A switch can retire this actor between the initial check and the read guard.
+        if !state.delivery.actors.lock().get(&agent_id).is_some_and(|actor| Arc::ptr_eq(actor, &wake)) {
+            return;
+        }
         if crate::resident_reassignment::holds_delivery(&state, &agent_id) {
             drop(_maintenance);
             sleep_or_wake(&wake, Duration::from_millis(1_500)).await;
@@ -555,6 +559,7 @@ async fn run_agent_actor(
                     serde_json::json!({ "agentId": agent_id, "cancelledId": candidate.id }),
                 );
             } else {
+                drop(_maintenance);
                 sleep_or_wake(&wake, Duration::from_millis(1_500)).await;
             }
             continue;
@@ -595,6 +600,7 @@ async fn run_agent_actor(
         }
 
         if blocks_item_delivery(&state, &agent_id, candidate.kind) {
+            drop(_maintenance);
             sleep_or_wake(&wake, Duration::from_millis(1_500)).await;
             continue;
         }
@@ -623,6 +629,7 @@ async fn run_agent_actor(
         warm_acp = None;
         let pty_id = format!("pty-{agent_id}");
         let Some(generation) = state.pty.active_generation(&pty_id) else {
+            drop(_maintenance);
             sleep_or_wake(&wake, Duration::from_millis(2_500)).await;
             continue;
         };
@@ -630,6 +637,7 @@ async fn run_agent_actor(
         if inline_message_id(&candidate).is_some_and(|id| id.starts_with("assignment-"))
             && crate::opencode_delivery::assignment_turn_pending(&state, &agent_id, generation)
         {
+            drop(_maintenance);
             sleep_or_wake(&wake, Duration::from_millis(1_500)).await;
             continue;
         }
@@ -638,6 +646,7 @@ async fn run_agent_actor(
             .delivery
             .try_acquire_provider_slot(&state, &agent_id, candidate.kind)
         {
+            drop(_maintenance);
             sleep_or_wake(&wake, Duration::from_millis(1_500)).await;
             continue;
         }

@@ -253,10 +253,8 @@ impl ConfigStore {
         if let Some(parent) = self.config_path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let tmp = self.config_path.with_extension("json.tmp");
         let serialized = serde_json::to_string_pretty(&next)?;
-        fs::write(&tmp, serialized)?;
-        fs::rename(&tmp, &self.config_path)?;
+        crate::repo_fs::atomic_write_string(&self.config_path, &serialized)?;
         self.damaged.mark_wrote(&self.config_path);
         self.last_good = Some(next.clone());
         Ok(next)

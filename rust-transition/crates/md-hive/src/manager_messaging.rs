@@ -9,6 +9,48 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
+
+#[derive(Debug)]
+struct Archive {
+    modified: SystemTime,
+    loaded: Instant,
+    messages: Vec<Arc<Value>>,
+    bytes: usize,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct MailCache(Mutex<HashMap<PathBuf, Archive>>);
+
+impl MailCache {
+    fn read(&self, dir: &Path, archived: bool) -> Vec<Arc<Value>> {
+        let read = || read_json_dir(dir).into_iter().map(Arc::new).collect::<Vec<_>>();
+        // Active inboxes are always fresh. Filing and delivery rename immutable
+        // files into archives. Expire even unchanged directories for manual edits.
+        if !archived { return read(); }
+        let stamp = || fs::metadata(dir).and_then(|m| m.modified());
+        let Ok(modified) = stamp() else { return read() };
+        if let Ok(cache) = self.0.lock()
+            && let Some(entry) = cache.get(dir)
+            && entry.modified == modified && entry.loaded.elapsed() < Duration::from_secs(5)
+        {
+            return entry.messages.clone();
+        }
+        let messages = read();
+        let bytes = messages.iter().map(|m| m.to_string().len() + 256).sum::<usize>();
+        const LIMIT: usize = 8 * 1024 * 1024;
+        if bytes <= LIMIT && stamp().ok() == Some(modified) && let Ok(mut cache) = self.0.lock() {
+            cache.remove(dir);
+            if cache.len() >= 256 || cache.values().map(|a| a.bytes).sum::<usize>() + bytes > LIMIT {
+                cache.clear();
+            }
+            cache.insert(dir.to_owned(), Archive { modified, loaded: Instant::now(), messages: messages.clone(), bytes });
+        }
+        messages
+    }
+}
+
 impl HiveManager {
     pub fn append_log(&self, entry: &Value) {
         self.append_log_with_cap(entry, 10 * 1024 * 1024);
@@ -100,6 +142,9 @@ impl HiveManager {
             {
                 moved += 1;
             }
+        }
+        if moved > 0 && let Ok(mut cache) = self.mail_cache.0.lock() {
+            cache.remove(&done_dir);
         }
         moved
     }
@@ -384,12 +429,18 @@ impl HiveManager {
     }
 
     pub fn messages(&self, agent_id: Option<&str>, limit: usize) -> Vec<Value> {
-        let mut messages = self.collect_messages(agent_id);
-        messages.truncate(limit.clamp(1, 200));
-        messages
+        self.messages_matching(agent_id, None, limit)
     }
 
-    fn collect_messages(&self, agent_id: Option<&str>) -> Vec<Value> {
+    pub fn messages_matching(&self, agent_id: Option<&str>, id: Option<&str>, limit: usize) -> Vec<Value> {
+        let mut messages = self.collect_messages(agent_id);
+        if let Some(id) = id { messages.retain(|m| m["id"] == id); }
+        messages.sort_by(|a, b| b["ts"].as_i64().cmp(&a["ts"].as_i64())
+            .then_with(|| b["id"].as_str().cmp(&a["id"].as_str())));
+        messages.into_iter().take(limit.clamp(1, 200)).map(Arc::unwrap_or_clone).collect()
+    }
+
+    fn collect_messages(&self, agent_id: Option<&str>) -> Vec<Arc<Value>> {
         let Some(root) = self.root() else {
             return Vec::new();
         };
@@ -407,7 +458,7 @@ impl HiveManager {
                 continue;
             }
             for sub in ["inbox", "inbox/.done", "outbox", "outbox/.sent"] {
-                for msg in read_json_dir(&entry.path().join(sub)) {
+                for msg in self.mail_cache.read(&entry.path().join(sub), sub.contains("/.")) {
                     let id = msg
                         .get("id")
                         .and_then(|v| v.as_str())

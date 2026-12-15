@@ -386,10 +386,10 @@ pub(crate) fn backup_error(error: impl std::fmt::Display) -> Json<Value> {
 }
 
 pub(crate) fn verify_tar_safe(archive: &Path) -> Result<(), String> {
-    let verbose = Command::new(tar_bin())
-        .arg("-tvzf")
-        .arg(archive)
-        .output()
+    let verbose = md_core::bounded_process::output(
+        Command::new(tar_bin()).arg("-tvzf").arg(archive),
+        std::time::Duration::from_secs(90), 64 * 1024 * 1024,
+    )
         .map_err(|e| format!("tar inspect failed: {e}"))?;
     if !verbose.status.success() {
         let err = String::from_utf8_lossy(&verbose.stderr);
@@ -405,10 +405,10 @@ pub(crate) fn verify_tar_safe(archive: &Path) -> Result<(), String> {
         }
     }
 
-    let list = Command::new(tar_bin())
-        .arg("-tzf")
-        .arg(archive)
-        .output()
+    let list = md_core::bounded_process::output(
+        Command::new(tar_bin()).arg("-tzf").arg(archive),
+        std::time::Duration::from_secs(90), 64 * 1024 * 1024,
+    )
         .map_err(|e| format!("tar list failed: {e}"))?;
     if !list.status.success() {
         let err = String::from_utf8_lossy(&list.stderr);
@@ -436,11 +436,10 @@ pub(crate) fn verify_tar_safe(archive: &Path) -> Result<(), String> {
 
 pub(crate) fn read_manifest_from_archive(archive: &Path) -> Option<BackupManifest> {
     for member in ["manifest.json", "./manifest.json"] {
-        let out = Command::new(tar_bin())
-            .arg("-xOzf")
-            .arg(archive)
-            .arg(member)
-            .output()
+        let out = md_core::bounded_process::output(
+            Command::new(tar_bin()).arg("-xOzf").arg(archive).arg(member),
+            std::time::Duration::from_secs(90), 4 * 1024 * 1024,
+        )
             .ok()?;
         if out.status.success()
             && let Ok(m) = serde_json::from_slice::<BackupManifest>(&out.stdout)
@@ -653,14 +652,19 @@ fn backup_create_inner(
         0
     };
 
-    state.db.lock().checkpoint_truncate()?;
+    let floor = crate::floor_store::directory(&state.data_dir, state.harness_home().as_deref())?;
     let stage = ScratchDir::new(&std::env::temp_dir(), "backup")?;
     let stage_data = stage.0.join("data");
     let stage_home = stage.0.join("home");
     fs::create_dir(&stage_data)?;
     let mut items = Vec::new();
     for f in DATA_FILES_TO_COPY {
-        let src = state.data_dir.join(f);
+        if *f == "harness.db" {
+            state.db.lock().snapshot_to(&stage_data.join(f))?;
+            items.push(format!("data/{f}"));
+            continue;
+        }
+        let src = if *f == "workers-history.json" { floor.join(f) } else { state.data_dir.join(f) };
         if let Some(meta) = optional_metadata(&src)? {
             anyhow::ensure!(
                 meta.is_file(),
@@ -799,7 +803,8 @@ async fn backup_download(
         return Err(StatusCode::BAD_REQUEST);
     }
     let path = backups_dir(&state).join(&name);
-    let bytes = fs::read(&path).map_err(|_| StatusCode::NOT_FOUND)?;
+    let file = tokio::fs::File::open(&path).await.map_err(|_| StatusCode::NOT_FOUND)?;
+    let len = file.metadata().await.map_err(|_| StatusCode::NOT_FOUND)?.len();
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/gzip")
@@ -807,7 +812,8 @@ async fn backup_download(
             header::CONTENT_DISPOSITION,
             format!("attachment; filename=\"{name}\""),
         )
-        .body(Body::from(bytes))
+        .header(header::CONTENT_LENGTH, len)
+        .body(Body::from_stream(tokio_util::io::ReaderStream::new(file)))
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
@@ -826,6 +832,34 @@ async fn backup_delete(
         Ok(()) => Json(serde_json::json!({ "ok": true })),
         Err(err) => Json(serde_json::json!({ "ok": false, "error": err.to_string() })),
     }
+}
+
+const UPLOAD_LIMIT: u64 = 190 * 1024 * 1024;
+
+async fn upload_archive(
+    State(state): State<AppState>, AxumPath(name): AxumPath<String>, body: Body,
+) -> Result<Json<Value>, StatusCode> {
+    use futures_util::StreamExt;
+    use tokio::io::AsyncWriteExt;
+    let bdir = backups_dir(&state);
+    let stage = ScratchDir::new(&bdir, "upload").map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let tmp = stage.0.join("incoming");
+    let mut file = tokio::fs::File::create_new(&tmp).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut stream = body.into_data_stream();
+    let mut len = 0;
+    while let Some(chunk) = tokio::time::timeout(std::time::Duration::from_secs(30), stream.next())
+        .await.map_err(|_| StatusCode::REQUEST_TIMEOUT)? {
+        let chunk = chunk.map_err(|_| StatusCode::BAD_REQUEST)?;
+        len += chunk.len() as u64;
+        if len > UPLOAD_LIMIT { return Err(StatusCode::PAYLOAD_TOO_LARGE); }
+        file.write_all(&chunk).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    }
+    file.flush().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    drop(file);
+    Ok(run_blocking_json(move || {
+        let _stage = stage;
+        publish_import(&bdir, &tmp, Some(&name), len)
+    }).await)
 }
 
 async fn backup_import(
@@ -851,24 +885,31 @@ fn backup_import_inner(state: &AppState, req: ImportBackupReq) -> Json<Value> {
     if let Err(err) = fs::create_dir_all(&bdir) {
         return Json(serde_json::json!({ "ok": false, "error": err.to_string() }));
     }
-    let mut name = sanitize_backup_filename(req.name.as_deref());
+    if bytes.len() as u64 > UPLOAD_LIMIT { return backup_error("archive exceeds upload limit"); }
+    let stage = match ScratchDir::new(&bdir, "import") {
+        Ok(stage) => stage,
+        Err(err) => return backup_error(err),
+    };
+    let tmp = stage.0.join("incoming");
+    if let Err(err) = fs::write(&tmp, &bytes) { return backup_error(err); }
+    publish_import(&bdir, &tmp, req.name.as_deref(), bytes.len() as u64)
+}
+
+fn publish_import(bdir: &Path, tmp: &Path, original: Option<&str>, size_bytes: u64) -> Json<Value> {
+    if let Err(err) = verify_tar_safe(tmp) { return backup_error(err); }
+    let mut name = sanitize_backup_filename(original);
     if bdir.join(&name).exists() {
         let stem = name.trim_end_matches(".tar.gz");
         let short = &uuid::Uuid::new_v4().to_string()[..6];
         name = format!("{stem}-{short}.tar.gz");
     }
-    let tmp = bdir.join(format!(".tmp-import-{}", uuid::Uuid::new_v4()));
-    if let Err(err) = fs::write(&tmp, &bytes) {
-        return Json(serde_json::json!({ "ok": false, "error": err.to_string() }));
-    }
-    if let Err(err) = verify_tar_safe(&tmp) {
-        let _ = fs::remove_file(&tmp);
-        return Json(serde_json::json!({ "ok": false, "error": err }));
-    }
     let dest = bdir.join(&name);
-    if let Err(err) = fs::rename(&tmp, &dest) {
-        let _ = fs::remove_file(&tmp);
-        return Json(serde_json::json!({ "ok": false, "error": err.to_string() }));
+    if let Err(err) = fs::hard_link(tmp, &dest) {
+        // Some removable backup volumes do not support hard links.
+        if err.kind() != std::io::ErrorKind::Unsupported || dest.exists() {
+            return backup_error(err);
+        }
+        if let Err(err) = fs::rename(tmp, &dest) { return backup_error(err); }
     }
     let manifest = read_manifest_from_archive(&dest);
     let created_at_ms = manifest
@@ -879,7 +920,7 @@ fn backup_import_inner(state: &AppState, req: ImportBackupReq) -> Json<Value> {
         "ok": true,
         "backup": BackupSummary {
             name,
-            size_bytes: bytes.len() as u64,
+            size_bytes,
             created_at_ms,
             manifest,
         }
@@ -894,8 +935,9 @@ pub fn backup_router() -> Router<AppState> {
         .route("/api/v1/backups/create", post(backup_create))
         .route(
             "/api/v1/backups/import",
-            post(backup_import).layer(DefaultBodyLimit::max(1024 * 1024 * 1024)),
+            post(backup_import).layer(DefaultBodyLimit::max(256 * 1024 * 1024)),
         )
+        .route("/api/v1/backups/upload/{name}", post(upload_archive))
         .route(
             "/api/v1/backups/{name}",
             axum::routing::delete(backup_delete),
@@ -904,63 +946,5 @@ pub fn backup_router() -> Router<AppState> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{BackupTree, copy_dir_filtered};
-    use std::fs;
-
-    #[test]
-    fn copy_dir_filtered_skips_codex_runtime_bloat_but_keeps_project_files() {
-        let root = std::env::temp_dir().join(format!("md-backup-filter-{}", uuid::Uuid::new_v4()));
-        let hive = root.join("hive");
-        let codex_home = hive.join("agents/designer-1/codex-home");
-        fs::create_dir_all(codex_home.join("packages/app-server-daemon")).unwrap();
-        fs::create_dir_all(codex_home.join("plugins/cache")).unwrap();
-        fs::create_dir_all(codex_home.join("cache")).unwrap();
-        fs::create_dir_all(codex_home.join("skills/s1")).unwrap();
-        fs::create_dir_all(hive.join("projects/site/packages")).unwrap();
-        fs::create_dir_all(hive.join("projects/site/agents/node_modules")).unwrap();
-        fs::create_dir_all(hive.join("agents/designer-1/.opencode/npm-cache")).unwrap();
-
-        fs::write(codex_home.join("packages/app-server-daemon/bin"), b"big").unwrap();
-        fs::write(codex_home.join("plugins/cache/item"), b"big").unwrap();
-        fs::write(codex_home.join("cache/tmp"), b"big").unwrap();
-        fs::write(codex_home.join("logs_2.sqlite-wal"), b"log").unwrap();
-        fs::write(codex_home.join("auth.json"), b"test credential").unwrap();
-        fs::write(
-            hive.join("projects/site/agents/node_modules/fixture"),
-            b"project data",
-        )
-        .unwrap();
-        fs::write(codex_home.join("config.toml"), b"model = \"gpt\"").unwrap();
-        fs::write(codex_home.join("skills/s1/SKILL.md"), b"skill").unwrap();
-        fs::write(hive.join("projects/site/packages/kept.txt"), b"ok").unwrap();
-
-        let dst = root.join("dst");
-        copy_dir_filtered(&hive, &dst, &[], true, BackupTree::Hive).unwrap();
-
-        assert!(!dst.join("agents/designer-1/codex-home/packages").exists());
-        assert!(!dst.join("agents/designer-1/codex-home/plugins").exists());
-        assert!(!dst.join("agents/designer-1/codex-home/cache").exists());
-        assert!(
-            !dst.join("agents/designer-1/codex-home/logs_2.sqlite-wal")
-                .exists()
-        );
-        assert!(!dst.join("agents/designer-1/codex-home/auth.json").exists());
-        assert!(!dst.join("agents/designer-1/.opencode/npm-cache").exists());
-        assert!(
-            dst.join("projects/site/agents/node_modules/fixture")
-                .is_file()
-        );
-        assert!(
-            dst.join("agents/designer-1/codex-home/config.toml")
-                .is_file()
-        );
-        assert!(
-            dst.join("agents/designer-1/codex-home/skills/s1/SKILL.md")
-                .is_file()
-        );
-        assert!(dst.join("projects/site/packages/kept.txt").is_file());
-
-        let _ = fs::remove_dir_all(&root);
-    }
-}
+#[path = "routes_backup_tests.rs"]
+mod tests;

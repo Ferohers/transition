@@ -600,18 +600,21 @@ impl IntegrationBroker {
         if !req.body.is_empty() {
             builder = builder.body(req.body);
         }
-        let resp = builder.send().await.map_err(|e| (502, e.to_string()))?;
+        let mut resp = builder.send().await.map_err(|e| (502, e.to_string()))?;
         let status = resp.status().as_u16();
         let content_type = resp
             .headers()
             .get(reqwest::header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .map(ToString::to_string);
-        let body = resp
-            .bytes()
-            .await
-            .map_err(|e| (502, e.to_string()))?
-            .to_vec();
+        const LIMIT: usize = 16 * 1024 * 1024;
+        let mut body = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(|e| (502, e.to_string()))? {
+            if chunk.len() > LIMIT - body.len() {
+                return Err((502, "Upstream response exceeds 16 MiB".to_owned()));
+            }
+            body.extend_from_slice(&chunk);
+        }
         Ok(BrokerForwardResponse {
             status,
             content_type,

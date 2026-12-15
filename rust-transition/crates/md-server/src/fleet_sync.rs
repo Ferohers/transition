@@ -24,6 +24,7 @@ struct Inner {
 #[derive(Clone, Debug)]
 pub struct FleetSyncCoordinator {
     inner: Arc<Inner>,
+    pub(crate) writer: Arc<parking_lot::Mutex<()>>,
 }
 
 impl Default for FleetSyncCoordinator {
@@ -39,6 +40,7 @@ impl FleetSyncCoordinator {
 
     pub fn with_debounce_ms(debounce_ms: u64) -> Self {
         Self {
+            writer: Default::default(),
             inner: Arc::new(Inner {
                 notify: Notify::new(),
                 dirty: AtomicBool::new(false),

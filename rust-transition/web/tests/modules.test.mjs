@@ -379,6 +379,30 @@ test('ws-client normalizes channels, tracks backoff, and multiplexes PTY streams
   client.close();
 });
 
+test('late PTY data and close after wake cannot rewind or reconnect the replacement', () => {
+  const sockets = [], timers = [], output = [];
+  const client = createWsClient({
+    WebSocketImpl: class {
+      constructor(url) { if (url.includes('/pty/')) sockets.push(this); }
+      close() {}
+    },
+    locationObj: { protocol: 'http:', host: 'localhost' },
+    setTimeoutImpl: fn => timers.push(fn),
+    clearTimeoutImpl() {},
+  });
+  client.onPtyEvent('data', 'pty-god', chunk => output.push(chunk));
+  const old = sockets[0];
+  old.readyState = 2;
+  client.wake();
+  sockets[1].onmessage({ data: 'current' });
+  old.onmessage({ data: 'stale' });
+  old.onclose();
+  timers.slice().forEach(fn => fn());
+  assert.deepEqual(output, ['current']);
+  assert.equal(sockets.length, 2);
+  client.close();
+});
+
 test('terminal-policy handles link gate, recovery, automation blocking, rail strip, and key sequence', () => {
   const gate = createTerminalMouseLinkGate(() => {});
   gate.observe({ metaKey: true });

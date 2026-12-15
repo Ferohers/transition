@@ -572,7 +572,15 @@ pub(crate) fn wake_reserved_agent_pty(
         .lock()
         .note_spawn(agent_id, Some(&provider), spawned_now);
     if is_temp {
-        let preserved = state.preserved_worktrees.lock().remove(agent_id);
+        let preserved = {
+            let mut trees = state.preserved_worktrees.lock();
+            let path = info.get("tempLaunch").and_then(|v| v.get("worktree")).and_then(Value::as_str).unwrap_or(&cwd);
+            if trees.get(path).is_some_and(|entry| entry.worker_id == agent_id) {
+                trees.remove(path)
+            } else {
+                None
+            }
+        };
         let mut workers = state.workers.lock();
         if let Some(existing) = workers.iter_mut().find(|w| w.worker_id == agent_id) {
             existing.pty_id = pty_id.clone();
@@ -923,6 +931,7 @@ async fn hire_request_done(
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct QueuesQuery {
+    grouped_only: Option<bool>,
     agent_id: Option<String>,
     include_terminal: Option<bool>,
 }
@@ -947,11 +956,10 @@ async fn list_queues(
     State(state): State<AppState>,
     Query(q): Query<QueuesQuery>,
 ) -> Json<Value> {
-    let items = state
-        .db
-        .lock()
-        .list_outbound(q.agent_id.as_deref(), q.include_terminal.unwrap_or(false))
-        .unwrap_or_default();
+    let items = match state.db.lock().list_outbound(q.agent_id.as_deref(), q.include_terminal.unwrap_or(false)) {
+        Ok(items) => items,
+        Err(error) => return Json(serde_json::json!({"ok":false, "error":error.to_string()})),
+    };
     let mut by_agent: Map<String, Value> = Map::new();
     for item in &items {
         let entry = by_agent
@@ -963,11 +971,12 @@ async fn list_queues(
             arr.push(val);
         }
     }
-    Json(serde_json::json!({
-        "ok": true,
-        "items": items,
-        "queues": Value::Object(by_agent),
-    }))
+    let mut result = serde_json::json!({"ok": true});
+    result["queues"] = Value::Object(by_agent);
+    if !q.grouped_only.unwrap_or(false) {
+        result["items"] = serde_json::json!(items);
+    }
+    Json(result)
 }
 
 async fn agent_queue(Path(id): Path<String>, State(state): State<AppState>) -> Json<Value> {
@@ -1081,14 +1090,7 @@ async fn enqueue_agent_message(
 }
 
 fn find_queue_agent_id(state: &AppState, queue_id: &str) -> Option<String> {
-    state
-        .db
-        .lock()
-        .list_outbound(None, true)
-        .ok()?
-        .into_iter()
-        .find(|i| i.id == queue_id)
-        .map(|i| i.agent_id)
+    state.db.lock().outbound_agent(queue_id).ok().flatten()
 }
 
 async fn queue_send_now(Path(id): Path<String>, State(state): State<AppState>) -> Json<Value> {

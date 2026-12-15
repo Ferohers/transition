@@ -335,6 +335,7 @@ fn build_office_capabilities_summary(state: &AppState) -> Value {
 }
 
 pub fn sync_fleet_json(state: &AppState) {
+    let _writer = state.fleet_sync.writer.lock();
     let Some(home) = state.harness_home() else {
         return;
     };
@@ -347,17 +348,16 @@ pub fn sync_fleet_json(state: &AppState) {
 
     let floor_mcp = crate::routes_diagnostics::collect_floor_mcp_summary(state);
     let floor_mcp_agents = floor_mcp.get("agents").and_then(|v| v.as_object());
-    let (reg, inbox_backlogs, ledger) = {
+    let (reg, reader, ledger) = {
         let mut hive = state.hive.lock();
-        let reg = hive.registry();
-        let mut backlogs = std::collections::HashMap::new();
-        if let Some(agents) = reg.get("agents").and_then(|v| v.as_object()) {
-            for id in agents.keys() {
-                backlogs.insert(id.clone(), hive.inbox(id).len());
-            }
-        }
-        (reg, backlogs, hive.tasks())
+        (hive.registry(), hive.mail_reader(), hive.tasks())
     };
+    let mut inbox_backlogs = std::collections::HashMap::new();
+    if let Some(agents) = reg.get("agents").and_then(|v| v.as_object()) {
+        for id in agents.keys() {
+            inbox_backlogs.insert(id.clone(), reader.inbox(id).len());
+        }
+    }
     let contexts = state.hooks.context_by_id.lock().clone();
     let models = state.hooks.model_by_id.lock().clone();
     let last_active_map = state.hooks.last_active_ts_by_id.lock().clone();

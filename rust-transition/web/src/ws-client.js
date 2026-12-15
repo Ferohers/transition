@@ -177,12 +177,14 @@ export function createWsClient({
     const cursor = query.size ? `?${query}` : '';
     const ws = new WebSocketImpl(`${wsOrigin()}/ws/pty/${encodeURIComponent(id)}${cursor}`);
     subscription.socket = ws;
+    const current = () => !closed && ptySockets.get(id) === subscription && subscription.socket === ws;
     let openedAt = null;
     ws.onopen = () => {
+      if (!current()) return;
       openedAt = performanceImpl ? performanceImpl.now() : Date.now();
     };
     ws.onmessage = (ev) => {
-      if (ptySockets.get(id) !== subscription) return;
+      if (!current()) return;
       let msg;
       try {
         msg = JSON.parse(ev.data);
@@ -218,7 +220,7 @@ export function createWsClient({
       }
     };
     ws.onclose = () => {
-      if (closed || ptySockets.get(id) !== subscription) return;
+      if (!current()) return;
       const wait = reconnectDelay(
         subscription,
         openedAt,
@@ -226,7 +228,7 @@ export function createWsClient({
         () => (performanceImpl ? performanceImpl.now() : Date.now()),
       );
       subscription.timer = setTimeoutImpl(() => {
-        if (!closed && ptySockets.get(id) === subscription) {
+        if (current()) {
           connectPtySocket(id, subscription);
         }
       }, wait);

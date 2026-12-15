@@ -15,10 +15,10 @@ fn push_allowed_external_dir(perm: &mut Map<String, Value>, dir: &Path, user_hom
     {
         candidates.push(canon);
     }
+    if candidates.iter().any(|cand| cand == Path::new("/") || user_home == Some(cand.as_path())) {
+        return;
+    }
     for cand in candidates {
-        if cand == Path::new("/") || user_home == Some(cand.as_path()) {
-            continue;
-        }
         let s = cand.to_string_lossy();
         if s.is_empty() {
             continue;

@@ -11,6 +11,8 @@ use md_hive::switch_clear::{
 };
 use serde_json::{Map, Value};
 use std::collections::HashMap;
+#[path = "worker_recovery.rs"]
+mod recovery;
 
 pub(crate) fn run_wake_filing_quiet_tick(state: &AppState) {
     let waiting = state.wake_filing.lock().waiting();
@@ -293,15 +295,11 @@ pub fn run_worker_wake_tick_with(
                                 && item.next_attempt_at <= now as i64
                         })
                     });
-                if (!pending.is_empty() || queued_prompt)
-                    && crate::routes_hive_delivery::wake_agent_pty_with(
-                        state,
-                        agent_id,
-                        info_obj,
-                        cmd_override.clone(),
-                    )
-                {
+                if (!pending.is_empty() || queued_prompt) && !crate::agy_acp_delivery::holds_terminal(state,agent_id) {
                     last_wake_by_agent.insert(agent_id.clone(), now);
+                    recovery::try_launch(state, agent_id, now, || {
+                        crate::routes_hive_delivery::wake_agent_pty_with(state, agent_id, info_obj, cmd_override.clone())
+                    });
                 }
             }
             continue;
@@ -309,6 +307,7 @@ pub fn run_worker_wake_tick_with(
         if is_sleeping || is_stopped {
             continue;
         }
+        recovery::clear_launch_failure(state,agent_id);
         if now.saturating_sub(pty_info.started_at) < BOOT_GRACE_MS {
             continue;
         }
@@ -333,6 +332,7 @@ pub fn run_worker_wake_tick_with(
             continue;
         }
 
+        recovery::check_assignments(state,agent_id,&all_tasks,now);
         let inbox = state.hive.lock().inbox(agent_id);
         let pending = pending_inbox_wake(state, agent_id, &inbox);
         if pending.is_empty() {

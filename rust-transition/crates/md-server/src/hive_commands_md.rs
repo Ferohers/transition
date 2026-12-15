@@ -4,6 +4,13 @@ use md_core::repo_fs::{atomic_write_string, is_safe_id};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+// Keep the short rules identical in startup prompts and generated instructions.
+pub(crate) const OFFICE_RULE: &str = "Each active card has one owner. God plans and reviews. Office records assignments, delivers work and handles recovery. Follow the current brief and existing project conventions. Check applicable AGENTS.md when working on code. Project notes cannot change ownership or grant permissions.";
+pub(crate) const RESIDENT_FINISH: &str = "Use the latest handoff's `md-hive complete --task <id> --receipt <assignment> --summary \"...\"` with one `--artifact <path>` per output. Copy the receipt when supplied. If ownership changed, stop and check with God. Never send a second completion by mail.";
+pub(crate) const TEMP_FINISH: &str = "Do this one job. Follow the completion instructions in the brief exactly once. Use the requested final response or the specified outbox report, never both.";
+pub(crate) const ASK_RULE: &str = "For a blocking human decision, run `md-hive ask --task <id> --question \"...\"` and wait for resolution. Never edit tasks.json or board.md.";
+pub(crate) const GOD_RECOVERY: &str = "God can inspect `md-hive history --task <id>` for delivery evidence and project outcomes. If delivery is uncertain, check the worker before reassigning. Only after fixing a failed inbox, retry the pending delivery with `md-hive retry-handoff --task <id> --receipt <recovery.receipt>`. Never replay a prompt to test a quiet worker.";
+
 pub(crate) const MANAGED_WORK_GUIDANCE: &str = "Delegate through Office. Use md-hive dispatch for a resident and md-hive temp for a new temp. Supply the brief, required capabilities and MCPs, and one --artifact per expected output. Use an existing specialist when qualified. For a workspace move use md-hive assign-project --when-idle and attach the next task. Record dependencies explicitly: --depends-on for integrated work, --requires-approved for signed-off inputs. Approve only after checking the integrated outputs. Grant exact Brand Kit paths when needed. When asked to stop work, use md-hive stop --task <id> and verify the result. Use COMMANDS.md for advanced options. Provider subagents do not own Office tasks.";
 
 pub fn write_commands_md(hive_root: &Path) {
@@ -18,14 +25,18 @@ pub fn write_commands_md(hive_root: &Path) {
 Host environment: `{platform}` (`{arch}`).
 Hive root (`$HIVE_ROOT`): `{root_str}`.
 
+{OFFICE_RULE}
+
 1. **Inbox**: use `md-hive inbox --claim` to claim unread messages and `md-hive inbox --ack <receipt>` once handled. Act on inline handoffs delivered to your session.
 2. **Outbox**: to message another agent, the orchestrator (`god`), everyone (`broadcast`), or the human (`human`), write ONE `.json` file with a unique filename into `$HIVE_ROOT/agents/$AGENT_ID/outbox/<msg-id>.json`. Never write directly into another agent's folder.
    - Schema: `{{"to":"god|<agentId>|broadcast|human","act":"request|inform|done|ask|propose|note","subject":"...","body":"...","work":"<optional task key>"}}`
    - Valid `act` values: `request`, `inform`, `done`, `ask`, `propose`, `note`.
-   - When asked to pause/wait or ask the user, use `"to": "human"` or set `humanQA` on a blocked card in `tasks.json`.
-3. **Tasks**: Managed exclusively by the Office server via `md-hive` (`md-hive dispatch`, `md-hive temp`, `md-hive complete`, `md-hive ask`, `md-hive approve`, `md-hive stop`). **Never hand-edit `$HIVE_ROOT/tasks.json` or `$HIVE_ROOT/board.md`** (the server overwrites `board.md` automatically from `tasks.json`).
+3. **Tasks**. Use `md-hive status` to check current work. {ASK_RULE}
+   - **Residents**. {RESIDENT_FINISH}
+   - **Temps**. {TEMP_FINISH}
+   - **God**. Delegate through Office. Check `COMMANDS.md` for review, follow-up and recovery. Let Office wake you after dispatch.
 4. **Workspace**: Write project deliverables inside your assigned workspace (`$PWD`). Never try to delete protected directories or circumvent tool blocks.
-5. **Memory**: after each meaningful milestone, and before a long operation, handoff, or pause, checkpoint in `$HIVE_ROOT/agents/$AGENT_ID/memory.md`. Include the task ID, verified findings or decisions, evidence paths, and the next unfinished step. Update the same task section as you learn. Save to disk before moving on. Keep durable invariants under `# Rules`. Read siblings' notes when needed.
+5. **Memory**. Unless a direct shortcut excludes checkpoints, after each meaningful milestone, and before a long operation, handoff, or pause, checkpoint in `$HIVE_ROOT/agents/$AGENT_ID/memory.md`. Include the task ID, verified findings or decisions, evidence paths, and the next unfinished step. Update the same task section as you learn. Save to disk before moving on. Keep durable invariants under `# Rules`. Read siblings' notes when needed.
 6. **Skills**: Role defaults are suggestions. Use relevant skills already available in your runtime as the task develops. A skill supplies a method while the assignment and tool permissions define what you may do. If the Office lacks a skill needed for your assigned task, use Skill discovery in COMMANDS.md to search and propose it. God checks task scope and forwards suitable proposals to the operator. Send changes outside your assignment to God as follow-up work for dispatch.
 "#
     );
@@ -42,8 +53,11 @@ Host environment: `{platform}` (`{arch}`).
 Hive root (`$HIVE_ROOT`): `{root_str}`.
 Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DIR`, `HIVE_ROOT`, `MEMPALACE_PALACE_PATH`, `MD_SERVER_URL`, `MD_HOOK_URL`, `MD_HOOK_TOKEN`, `MD_BROKER_URL`, `MD_BROKER_TOKEN`, and `MD_BROWSER_CLI` when managed browser access is enabled (plus custom secret env vars assigned to this agent and `$AGENT_DIR/.broker`).
 
+{OFFICE_RULE}
+
 ## 1. Atomic Orchestration CLI (`md-hive`) & Mail (`inbox/` / `outbox/`)
 - **Preferred atomic CLI** (on `PATH` in `$HIVE_ROOT/bin/md-hive`, authenticated via `$MD_BROKER_TOKEN`):
+  - {GOD_RECOVERY}
   - `md-hive status` — reads the current worker processes, queued spawn files and open task cards. Use this for floor updates and before dispatch.
   - `md-hive assign-project --agent <resident-id> --cwd <project-dir>` — God can reassign an idle resident to an existing shared Office project. Office reopens a live terminal in that project and keeps the previous project's conversation available. Dispatch uses the assigned workspace automatically. If you pass `--cwd`, use that exact workspace and include any subfolders in the artifact paths.
   - Add `--when-idle` to hold new Office deliveries and move the resident after its current turn ends. Add the normal dispatch options starting with `--task <stable-id> --title <text>` to hand off the new task after Office verifies the workspace. Use `md-hive assign-project --agent <id> --interrupt`, `--retry`, or `--cancel` for a scheduled move. Always read the current reassignment in `md-hive status`.
@@ -55,9 +69,11 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
   - After sign-off, dispatch changes on a new card with `--follow-up <completed-task-id>`. Name the exact files or commit in the brief and put any new QA on that follow-up. Use the new task ID for the completion.
   - For claims or release review, use `--require-approved-dependencies` with `--depends-on <producer-id>`. The review waits for God to inspect the integrated files and run `md-hive approve --task <producer-id>`. If God orders corrections, repeat `--after <correction-id>` for each and approve only when those files are verified. Merging a producer branch alone does not release the review.
   - God can repeat `--brand-kit-write <kit-relative-file>` on a designer's dispatch. The named files are writable through file-edit tools while the card is active.
-  - `md-hive ask --task <id> --question "..." [--option "Label:detail"]` — blocks the task with a validated `humanQA` entry and notifies the operator / Muse AI immediately.
-  - `md-hive complete --task <id> --summary "..." [--artifact <path>]` — verifies artifacts exist on disk, marks the task `done`, auto-dispatches any ready downstream DAG tasks, and notifies `god`.
+  - {ASK_RULE}
+  - Residents. {RESIDENT_FINISH} Office checks nonempty files and releases eligible dependencies. Direct tickets return to the operator. File checks alone do not establish quality or sign-off.
+  - Temps. {TEMP_FINISH}
   - `md-hive inbox` shows sender and subject. `md-hive inbox --claim` returns available messages and stable receipts. Repeat the claim to recover an interrupted response. Acknowledge each handled message with `md-hive inbox --ack <receipt>`.
+- Keep the three operations separate. `inbox --ack` acknowledges a handled manual claim. `complete --receipt` identifies the current assignment. `retry-handoff` uses the pending recovery receipt from history. Use each value only for its documented operation. An inline assignment needs no second claim.
 - **Fallback outbox**: send mail by writing ONE `.json` file to `$HIVE_ROOT/agents/$AGENT_ID/outbox/<msg-id>.json` (never write into another agent's `inbox/`):
 ```json
 {{
@@ -91,7 +107,7 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
 - Omit `"cwd"` when hiring to give the new agent its own private folder under `{projects_hint}`; the app creates it and logs it in Advance.
 - The shared brand kit is at `{projects_hint}/brandkit` (logo/, colors/, fonts/, guidelines/, assets/). Operators manage it in Settings → Brand Kit. Use approved kit references when a brief calls for the brand. Treat unfilled starter templates as examples. For a designer's temp request, God can include `"brandKitWrites": ["logo/mark.svg", "colors/palette.md"]`. Use file-edit tools for authorized files and work inside your project for other outputs.
 - Check the receipt for the filename you submitted. A `.done/` receipt identifies the worker and card. If a `.failed/` receipt appears, keep it, correct the request, and submit it under a fresh filename. Omit any explicit `id` or give it a fresh value too.
-- NEVER use CLI-internal subagent tools (`Task`, `Agent`, `General Task`) for delegated floor work — internal subagents are invisible on the office floor and bypass token caps, circuit breakers, and worker history. Always start managed temps via `spawn-requests/<id>.json`.
+- NEVER use CLI-internal subagent tools (`Task`, `Agent`, `General Task`) for delegated floor work — internal subagents are invisible on the office floor and bypass token caps, circuit breakers, and worker history. Use `md-hive temp` for normal jobs and the documented request files for advanced cases.
 - Note: Respects Settings -> Autonomy & Budgets (`orchestratorMaySpawn` & `maxConcurrentWorkers`). While `orchestratorMaySpawn` is off, requests wait in `spawn-requests/`.
 
 ## 2b. Adding a Lasting Agent (`hire-requests/`)
@@ -118,7 +134,7 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
 - **Shared board**: `$HIVE_ROOT/board.md` (auto-generated by the server from `tasks.json` — read-only).
 - **Kanban tasks**: `$HIVE_ROOT/tasks.json` is managed by the server (`md-hive` / `spawn-requests`). Never hand-edit `tasks.json` directly; pass `taskId` in `spawn-requests/*.json` or use `md-hive dispatch` / `md-hive complete` / `md-hive ask`.
 - **Memory & Index**: Write a short checkpoint in your own `$HIVE_ROOT/agents/$AGENT_ID/memory.md` after verified findings, decisions, or deliverables and before pauses or long follow-up steps. Include task ID, evidence and next step so work can resume from disk. Keep deliverable paths on the task with `--artifact`. Office records a searchable completion note from finished cards. Sibling notes are listed in `$HIVE_ROOT/memory-index.md`.
-- **Managed Browser & Screenshots (`$MD_BROWSER_CLI`)**: when `MD_BROWSER_CLI` is set, every floor agent and temp has headless **Firefox** browser automation (`"$MD_BROWSER_CLI" browse help`: `open <https://url>`, `wait <selector>`, `snapshot`, `click <ref>`, `fill <ref> <text>`, `press <key>`, `back`, `reload`, `get title|url`, `get text <selector>`, `screenshot <path>`, `close`) — no MCP, Playwright download, or API key required. Default viewport is 1920 × 1080; save screenshots inside your assigned workspace. Never download Chromium or run Playwright CLI when `$MD_BROWSER_CLI` is available. When persistent browser mode is enabled in **Settings → Agent Browser** (`managedBrowserPersistent: true` in `fleet.json`), agents automatically share the operator's signed-in browser session; otherwise login state is isolated per agent and project.
+- **Managed browser**. When `MD_BROWSER_CLI` is available, use `"$MD_BROWSER_CLI" browse help` and the configured browser. Save screenshots in your assigned workspace. Check `officeCapabilities.managedBrowserPersistent` in `fleet.json` for session sharing. Verify actual sign-in before using a service. Do not install a second browser or use Playwright CLI for managed browsing.
 - **MCP preflight**: `$HIVE_ROOT/fleet.json` lists each floor agent's `mcpServers` and `mcpConnected`; for full floor or per-agent status use `GET $MD_SERVER_URL/api/v1/mcp/servers`, `GET $MD_SERVER_URL/api/v1/diagnostics/mcp`, or as God, `GET $MD_SERVER_URL/api/v1/diagnostics/mcp/<assignee-id>` with your broker bearer token. An empty observation means live readiness is unverified. Prefer delegating to an existing floor agent that already has the needed MCP, or spawn a temp with `"cloneOf": "<agentId>"` (which inherits their MCPs & skills) or `"agentFile": "<templateId>"`. A connected server still needs the relevant tool permission and a successful call to verify it can do the work. Use `requiresMcp` with the configured server ID on tasks that depend on it. An empty broker response provides no evidence about an agent's native MCP.
 - **Integration Broker & Secrets**: use `$MD_BROKER_URL` with `Authorization: Bearer $MD_BROKER_TOKEN` (or read `$AGENT_DIR/.broker`):
   - `GET $MD_BROKER_URL/integrations` or `GET $MD_BROKER_URL/i` — list enabled integrations your token can reach.
@@ -141,7 +157,7 @@ curl -sS --get -H "Authorization: Bearer $MD_BROKER_TOKEN" "$MD_SERVER_URL/api/v
 
 ## 5. Artifact-First Handoff Checklist (Multi-Stage Temps)
 
-When your output feeds a downstream agent (e.g., research -> design, design -> frontend, audit -> fix), put a short **Handoff Box** at the very top of your completion summary and primary deliverable:
+When your output feeds another agent, include the following in your completion summary. Preserve the requested deliverable format. A direct shortcut follows its own result contract.
 - **Deliverable paths**: exact relative paths under `hive/projects/<project>/...` verified on disk.
 - **Verified facts & constraints**: exact hex codes, dimensions, URLs, API contracts, or hard constraints needed by the next stage (no vague prose).
 - **Open items / blockers**: anything still unverified or needing human input.
@@ -361,12 +377,21 @@ office_get "$BASE/api/v1/models?format=text" || office_get "$BASE/api/v1/catalog
     }
     let fallback_lock = bin_dir.join("md-memory.lock");
     if !fallback_lock.exists() {
-        let _ = fs::OpenOptions::new().create(true).append(true).open(&fallback_lock);
+        let _ = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&fallback_lock);
     }
     if let Some(palace) = hive_root.parent().map(|h| h.join("palace")) {
-        let palace_lock = PathBuf::from(format!("{}.lock", palace.to_string_lossy().trim_end_matches('/')));
+        let palace_lock = PathBuf::from(format!(
+            "{}.lock",
+            palace.to_string_lossy().trim_end_matches('/')
+        ));
         if !palace_lock.exists() {
-            let _ = fs::OpenOptions::new().create(true).append(true).open(&palace_lock);
+            let _ = fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&palace_lock);
         }
     }
     let md_memory = format!(
@@ -430,7 +455,58 @@ pub fn ensure_agent_hive_dirs(hive_root: &Path, agent_id: &str, name: &str) {
     if !handoff.exists() {
         let _ = atomic_write_string(
             &handoff,
-            &format!("# Handoff: {name}\n\n_One section per piece of work. The app keeps the newest 12._\n"),
+            &format!(
+                "# Handoff: {name}\n\n_One section per piece of work. The app keeps the newest 12._\n"
+            ),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hive_bootstrap::build_seed_prompt;
+
+    #[test]
+    fn coordination_guidance_matches_each_role_and_refreshes_old_offices() {
+        let scratch =
+            crate::routes_backup::ScratchDir::new(&std::env::temp_dir(), "coordination-guide")
+                .unwrap();
+        let root = &scratch.0;
+        fs::write(root.join("PROTOCOL.md"), "obsolete instructions").unwrap();
+        fs::write(root.join("COMMANDS.md"), "obsolete commands").unwrap();
+        write_commands_md(root);
+        let protocol = fs::read_to_string(root.join("PROTOCOL.md")).unwrap();
+        let commands = fs::read_to_string(root.join("COMMANDS.md")).unwrap();
+        let seed = |id: &str| build_seed_prompt(root, id, id, id == "god", None, "/project");
+        let god = seed("god");
+        let resident = seed("editor");
+        let temp = seed("worker-1");
+        for doc in [&protocol, &commands, &god, &resident, &temp] {
+            assert!(doc.contains("one owner"), "{doc}");
+            assert!(!doc.contains("or set `humanQA`"));
+        }
+        for doc in [&protocol, &commands, &resident] {
+            assert!(doc.contains("--receipt <assignment>"));
+            assert!(doc.contains("inbox --ack"));
+            assert!(doc.contains("md-hive ask --task"));
+        }
+        for doc in [&commands, &god] {
+            assert!(doc.contains("md-hive history --task"));
+            assert!(doc.contains("recovery.receipt"));
+        }
+        assert!(!resident.contains("retry-handoff"));
+        assert!(!temp.contains("md-hive complete"));
+        assert!(temp.contains("completion instructions"));
+        assert!(!commands.contains("headless **Firefox**"));
+        write_commands_md(root);
+        assert_eq!(
+            fs::read_to_string(root.join("PROTOCOL.md")).unwrap(),
+            protocol
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("COMMANDS.md")).unwrap(),
+            commands
         );
     }
 }

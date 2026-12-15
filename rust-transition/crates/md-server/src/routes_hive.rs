@@ -274,20 +274,14 @@ async fn hive_add_task(
     Json(task): Json<Value>,
 ) -> Result<Json<Value>, crate::error::ApiError> {
     state.sync_hive_home();
+    if let Some(fields) = task.as_object() { crate::routes_hive_orchestration::check_managed_fields(fields,None)?; }
     if ["projectFiles", "projectFileAccess"].iter().any(|field| task.get(*field).is_some()) {
         return Err(crate::error::ApiError::bad_request("acp_grant_required", "Approve project files through direct dispatch."));
     }
     if crate::task_stop::TASK_STOP_FIELDS.iter().any(|field| task.get(*field).is_some()) {
         return Err(crate::error::ApiError::bad_request("invalid_task_control", "Use task controls to stop or resume a task."));
     }
-    let all_tasks = state
-        .hive
-        .lock()
-        .tasks()
-        .get("tasks")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+    let all_tasks = state.hive.lock().tasks()["tasks"].as_array().cloned().unwrap_or_default();
 
     let deps = md_hive::dag::dependency_ids(&task);
     if let Some(tid) = task.get("id").and_then(Value::as_str)
@@ -642,19 +636,13 @@ fn hive_patch_task_sync(
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
 
-    let all_tasks = state
-        .hive
-        .lock()
-        .tasks()
-        .get("tasks")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+    let all_tasks = state.hive.lock().tasks()["tasks"].as_array().cloned().unwrap_or_default();
     let existing = all_tasks
         .iter()
         .find(|t| t.get("id").and_then(Value::as_str) == Some(id.as_str()))
         .cloned();
 
+    crate::routes_hive_orchestration::check_managed_fields(patch,existing.as_ref())?;
     if crate::task_stop::TASK_STOP_FIELDS.iter().any(|field| patch.contains_key(*field)) {
         return Err(crate::error::ApiError::bad_request("invalid_task_control", "Use task controls to stop or resume a task."));
     }
@@ -666,7 +654,9 @@ fn hive_patch_task_sync(
     }
     let reopening = existing.as_ref().is_some_and(|task| task["status"] == "done")
         && patch.get("status").is_some_and(|status| status != "done");
-    if reopening {
+    if reopening || ["expectedArtifacts","artifacts","cwd"].iter().any(|key|
+        patch.get(*key).is_some_and(|v|existing.as_ref().is_some_and(|card| &card[*key]!=v))) {
+        patch.insert("artifactVerification".into(), Value::Null);
         patch.insert("approvedAt".into(), Value::Null);
         patch.insert("approvalAfter".into(), Value::Null);
     }

@@ -1,18 +1,24 @@
-# AGENTS.md — Repository Root Engineering Contract
+# Duman Office engineering entry point
 
-**STOP AND READ [rust-transition/AGENTS.md](./rust-transition/AGENTS.md) BEFORE EDITING ANY FILE.**
+**Read the [full engineering contract](rust-transition/AGENTS.md) before editing any file**, including files at the repository root. The Rust workspace is in [rust-transition/](rust-transition/).
 
-Quick non-negotiable summary for agents starting at the repo root:
-1. **Only two engines are supported:** **OpenCode V2 (`opencode`)** and **Antigravity (`antigravity`/`agy`)**. All legacy providers (`claude`, `codex`, `gemini`, `qwen`, `grok`, `kimi`, `pi`) are permanently removed — never reintroduce them or fall back to `"claude"`.
-2. **Rust (`md-server` + `md-hive`) is the sole orchestrator authority.** Do not duplicate queues, wake/compaction timers, or provider logic in frontend JS or static prompt files.
-3. **Zero static poisoning:** Keep skills and MCPs requested-only (`mcpDefaults: {}`), never spoof browser/runtime capabilities, and keep `fleet.json`, `COMMANDS.md`, and `PROTOCOL.md` driven from their single canonical sources.
-4. **Never weaken security boundaries:** Preserve the OS-level kernel sandbox (`md-providers/src/sandbox.rs`), indirect-delete shell guard (`md-hive/src/control.rs`), control-file tamper guard (`routes_hive_hooks.rs`), SSRF blocks, KG `safe_resolve`, `<untrusted_*_content>` framing, and PTY ESC/OSC sanitization.
-5. **Git Remotes & Deployment:**
-   - **Always push to BOTH GitHub (`origin`) and Azure Repos (`azure`) together** so both remotes stay in sync (`git push origin main` + push matching tree commit onto `azure/main`).
-   - **Docker image builds run on GitHub Actions ONLY** (`.github/workflows/remote-ai-image.yml` / **Duman Office image** → `ghcr.io/ferohers/duman-office:latest`): NEVER run, suggest, or offer `docker build`, `docker compose build`, or `docker buildx` locally or on any VPS/server (`tr.iz.ci`). Servers ONLY pull pre-built images.
-   - Local macOS Office (`127.0.0.1:3110`): runs a staged binary under `/Users/altan/Library/Application Support/Munder Difflin Local Server/releases/`; source edits require building `--release`, staging, reloading `io.munder-difflin.local-office`, and verifying `GET /health`.
-6. **Verify after final edit** from `rust-transition/`:
-   - `cargo test --workspace -- --test-threads=4`
-   - `cargo clippy --workspace --all-targets -- -D warnings`
-   - `cargo build -p md-server`
-   - `node --test web/tests/*.test.mjs`
+## Preserve the handoff
+
+Office runs the work. `god` plans, delegates and reviews it. Each active card has one owner. A resident or temporary worker executes only its assignment. A retry must preserve the identity of the original request. A new assignment must prevent the old one from completing it.
+
+Before changing behavior, trace one real path from the request through the Rust owner, persisted state and delivery to the response the user sees. Locate its existing test. Extend that path and reproduce the failure before fixing it. Check what happens on a repeated request, a restart and an unrelated worker's card.
+
+| If you need to change… | Start here |
+|---|---|
+| Coordination, ownership or recovery | [How a card moves through Office](rust-transition/AGENTS.md#how-a-card-moves-through-office) and [system map](rust-transition/docs/architecture/SYSTEM_MAP.md) |
+| What live agents learn | [Instruction sources](rust-transition/AGENTS.md#where-instructions-belong). Office generates its own protocol and commands. Project instructions alone do not reach every agent. |
+| A stalled or disputed handoff | [Recovery guide](rust-transition/docs/architecture/RUNBOOK.md#trace-a-handoff-before-retrying-it) |
+| A release or push | [Verification and delivery](rust-transition/AGENTS.md#verification-and-delivery) |
+
+## Boundaries for every change
+
+- Only OpenCode V2 (`opencode`) and Antigravity (`antigravity` or `agy`) are supported. Never restore a removed engine or silent fallback.
+- Rust owns scheduling, delivery, recovery and policy. Keep provider details in `md-providers` and the existing bridges. Keep the UI and prompts free of competing queues and timers.
+- Keep skills and MCPs scoped to explicit configuration. Preserve `mcpDefaults: {}`, live capability reporting, the kernel sandbox, tool and control-file guards, SSRF protection, KG path confinement, untrusted-content framing and PTY sanitization.
+- Run all four verification commands in the full contract after the final edit. Local macOS Office uses a staged release and LaunchAgent. A source change alone does not update the running Office.
+- Push matching trees to **both** GitHub and Azure Repos whenever publishing. GitHub Actions alone builds Office images. Never run or recommend local or VPS image builds. Servers pull published images only.

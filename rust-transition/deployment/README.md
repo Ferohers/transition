@@ -265,3 +265,13 @@ stops calls in that tool group. **Allow** leaves the engine's own permission
 rules in effect. Tool settings reset when the office server restarts. Shell
 commands can also write files, so configure both groups when both routes need
 review.
+
+## Isolated coordination drill
+
+Run `sh deployment/coordination-soak.sh <full-git-sha>` from the Rust workspace on the Docker host after **Duman Office image** publishes that revision. Only the launcher and `scripts/coordination_soak.py` are needed on the host. Preserve their relative paths and make the Python file readable by container UID 10001.
+
+The launcher verifies the published SHA label, exercises three cycles including a forced restart, then starts a detached 24-hour container. It uses no published ports, external network, provider accounts, Compose environment or production volume. A read-only script mount and private temporary storage keep the test separate. The image includes Python through the MemPalace environment.
+
+Each cycle sends duplicate approval requests for three synthetic recipients. Every batch checks all its inbox and queue records across a process restart. The drill logs memory and restart timing and exits on a failed check. It measures the server delivery path. Run the separate Rust suites for worker execution, quota and dependency behavior.
+
+Use `docker logs --tail 10 office-soak-<first-12-sha>` to inspect progress. Confirm exit code zero and a final `finished` record before reporting success. Closing SSH leaves the container running. A host restart interrupts the trial. Preserve the logs before removing the test container.

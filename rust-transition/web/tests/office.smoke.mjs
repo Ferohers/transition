@@ -1076,6 +1076,8 @@ async function tempCompletionFixture(page) {
       await card.click();
       const dialog = page.getByRole('dialog').filter({ hasText: title });
       await dialog.waitFor();
+      await dialog.locator('[data-task-history] summary').click();
+      await dialog.locator('[data-task-event]').first().waitFor({ timeout: 5000 });
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'hidden' });
       await badge.click();

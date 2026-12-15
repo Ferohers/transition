@@ -1,137 +1,111 @@
-# AGENTS.md — Canonical Engineering Contract for Munder Difflin (`rust-transition`)
+# Duman Office engineering contract
 
-**STOP AND READ THIS ENTIRE FILE BEFORE EDITING ANY CODE.**
+**Read this file and the references below before editing.** It applies to everyone changing the repository, including agents working inside this workspace. The first priority is agreement between Office, `god` and the assigned worker across retries, restarts and changes of owner.
 
-This repository runs **Duman Office / Munder Difflin** with **exactly two supported AI engines**: **OpenCode V2 (`opencode`)** and **Antigravity (`antigravity` / `agy`)**. All legacy providers (`claude`, `codex`, `gemini`, `qwen`, `grok`, `kimi`, `pi`) and their legacy hooks/tests have been **permanently removed** — never reintroduce them.
+## Before editing
 
-Past ad-hoc "patch around the symptom" changes accumulated thousands of lines of conflicting state, static poisoning, and regressions. Every human and AI agent modifying this repo MUST follow the system model, boundaries, and verification gates below.
+1. Read the [system map](docs/architecture/SYSTEM_MAP.md), [invariants](docs/architecture/INVARIANTS.md), [runbook](docs/architecture/RUNBOOK.md), [provider facts](docs/providers/PROVIDER_FACTS.md), [design language](docs/architecture/DESIGN_LANGUAGE.md) and [roadmap](ARCHITECTURE_ROADMAP.md). Older engine comparisons and proposed migrations are historical. The supported engines are **OpenCode V2** (`opencode`) and **Antigravity** (`antigravity` or `agy`).
+2. Inspect `git status` and the relevant diff. Preserve existing work. Identify the component that owns the decision, the rule that failed, and everyone affected. Trace a current request and find the nearest regression test. If a guide conflicts with a live path, check the implementation and tests, preserve the invariants and correct the stale guidance.
+3. Reproduce a bug in a focused test first. Change the owner of the behavior in place. Before adding a queue, state file, timer, provider branch or fallback, identify why the existing mechanism cannot express the requirement. Record a deliberate architecture change and its trade-offs in the roadmap. Never work around a safety control.
 
----
+## How a card moves through Office
 
-## 1. System Architecture at a Glance (How Office, `god`, and Workers Actually Coordinate)
+| Participant | Responsibility | Limit |
+|---|---|---|
+| Human operator | Specifies the outcome, grants access, answers blockers and can stop work or send a direct ticket. | A missing decision remains open until resolved. |
+| `god` | Checks the floor, selects a qualified specialist, sets scope and dependencies, reviews integrated output and signs off. | Delegate specialist execution through Office. A quiet worker may still be working. |
+| Office | Validates requests, persists cards and mail, controls admission, wakes, holds, retries, worktrees and recovery. | Only Rust changes orchestration state. A delivery receipt alone never proves completion or quality. |
+| Resident | Handles the current assignment in the assigned project and reports evidence through its completion command. | One owner per active card. Refer conflicting or additional work to `god`. |
+| Temp | Executes one scoped brief in the workspace supplied by Office. | Follow the brief's completion path exactly once. Structured results and outbox reports are separate paths. |
+| Browser | Presents server state, sends explicit actions and refreshes after reconnects. | No independent dispatch, retry, wake or compaction policy. Office must work with zero tabs open. |
 
-- **Rust (`md-server` + `md-hive`) is the single authority** for queues, wake eligibility, task DAG gating (`dependsOn`, `requiresMcp`, `humanQA`), turn-boundary compaction, circuit breakers, tool approvals, and workspace isolation. Never duplicate orchestration timers, queue retries, or provider logic in frontend JS or static prompt files.
-- **Crate boundaries** (see [docs/architecture/SYSTEM_MAP.md](./docs/architecture/SYSTEM_MAP.md)):
-  - `md-core` — shared primitives (`AppConfig`, `now_ms`, `is_safe_id`, `atomic_write_*`, `ProviderKind`, `AgentFsmState`, `TaskStatus`). No HTTP, no PTY, no CLI flags.
-  - `md-db` — SQLite persistence (`harness.db`, provider DB readers with 2s `busy_timeout`).
-  - `md-git` — Git inspection and strict worktree lifecycle.
-  - `md-hive` — pure multi-agent domain logic (registry, inbox/outbox, task DAG, supervisor FSM, hooks, circuit breaker, shell/tool `ControlRegistry`, KG ingestion with `safe_resolve`).
-  - `md-providers` — **single home** for OpenCode V2 + Antigravity CLI flags, isolation, log hygiene, quota parsing, structured runners, AGY effort probe cache (`antigravity_effort.rs`), and OS-level kernel sandbox (`sandbox.rs`).
-  - `md-pty` — cross-platform PTY lifecycle, output tailing, prompt submission, and ESC/C0 sanitization on programmatic PTY inputs (`screen.rs`).
-  - `md-integrations` — write-only secrets, REST broker, webhooks, file share, Realtime voice. (**Broker REST integrations != Provider MCP servers.**)
-  - `md-server` — thin Axum HTTP/WS shell, hook/bridge wiring, spawn/hire validation, pollers, diagnostics, and worker lifecycle.
-  - `web/` — browser UI over `cth-web.js` + modular ES modules (`web/src/*.js`) + Node tests (`web/tests/*.test.mjs`).
+### Assignment and delivery
 
-### Mandatory Pre-Edit Reading
-1. **[docs/architecture/SYSTEM_MAP.md](./docs/architecture/SYSTEM_MAP.md)** — Crate/module ownership and "Do Not Duplicate" boundaries.
-2. **[docs/architecture/INVARIANTS.md](./docs/architecture/INVARIANTS.md)** — Hard invariants that must never be violated.
-3. **[docs/architecture/RUNBOOK.md](./docs/architecture/RUNBOOK.md)** — Symptom → root component → diagnostic & fix guide.
-4. **[docs/providers/PROVIDER_FACTS.md](./docs/providers/PROVIDER_FACTS.md)** — Verified CLI flags, env vars, hook schemas, MCP schemas, and storage paths (**zero guessing**).
-5. **[docs/architecture/DESIGN_LANGUAGE.md](./docs/architecture/DESIGN_LANGUAGE.md)** — Warm-paper UI palette, native controls, single-line toast rule.
-6. **[ARCHITECTURE_ROADMAP.md](./ARCHITECTURE_ROADMAP.md)** — Overall architectural history and roadmap.
+1. **Plan.** Use current roster, project, capabilities and tool grants. Reuse an eligible resident. For a workspace move use the existing reassignment path, which holds delivery while the project changes. For scoped temporary work use a stable request ID. Provider subagents cannot own Office work.
+2. **Dispatch.** A stable task ID identifies the card. The assignment receipt identifies this particular turn. Repeat an identical request with the same ID. A change of owner or scope goes through dispatch and preflight. Compare the card with the snapshot used for the decision before committing. A stale completion must fail even when a card returns to its former owner.
+3. **Deliver.** Persist the pending handoff before publishing mail. Reconciliation reuses the saved receipt. Manual claims and provider submission share durable ownership per recipient and message. Acknowledge only handled manual claims. An inline assignment already reached the agent. A queue entry, provider admission, consumption and task completion are different facts.
+4. **Execute or wait.** Respect the assigned directory, current receipt, stop and pause controls, human questions, approvals, quota, breaker state and capability checks. A question belongs on the card through `md-hive ask`. Wait for its resolution. A resume releases the hold and preserves partial work for review.
+5. **Complete.** For resident work, copy the completion command from the latest handoff, including its receipt when supplied. Declare every output file. Office checks nonempty files. A waiver by `god` is recorded separately. A direct operator ticket does not need a second report to `god`. The Agy ACP pilot accepts only its validated provider result. Keep temp reporting and worktree settlement in the worker lifecycle.
+6. **Release dependent work.** Check actual prerequisites again before dispatch. Preserve unmerged work and wait for integration and required files. Approval gates also require current sign-off. Use a new linked follow-up for a change after sign-off. Keep the original result and its review intact.
 
----
+**Example.** A designer delivers a file and a reviewer needs approved artwork. Give each a separate card. The reviewer waits for the designer's integrated file and explicit approval. If the file disappears, restore it and let Office check the dependency again. If a revision is requested after sign-off, create a follow-up and review that revision. Replaying the original assignment could overwrite approved work.
 
-## 2. Supported Providers & Verified Engine Contracts
+### Failure and recovery
 
-Only **`opencode`** (OpenCode V2) and **`antigravity`** (alias `agy`) are supported.
+- Inspect the card, assignment, delivery evidence and blockers before retrying. [Trace a handoff](docs/architecture/RUNBOOK.md#trace-a-handoff-before-retrying-it) describes the operator and `god` paths. Leave uncertain submissions for review. Do not copy prompts into another terminal or submit another job to test whether a worker is alive.
+- Retrying a failed inbox write, waking an existing queue, restarting a process and reassigning a task have different effects. Use the existing operation for the failure. Keep attempts bounded, preserve the receipt and escalate to `god` or the human. One broken recipient must leave unrelated cards free to progress.
+- Persist history through `HiveManager`. Its ledger update commits the card and the history link together. Keep receipt evidence separate from content. No prompts, human answers, secrets or file contents in timeline metadata. Project outcomes are scoped evidence on request. They never grant permissions or choose an owner.
 
-1. **No Provider Logic Outside `md-providers` / Canonical Bridges:** Never scatter `if provider == ...` branches or hardcoded CLI flags across `routes_*.rs`, `hive_bootstrap.rs`, or frontend JS.
-2. **Zero Legacy Fallbacks:** Never fall back to `"claude"`, `"codex"`, or other removed engines (`.unwrap_or("claude")` is strictly forbidden). Resolve from active config/agent metadata or return a typed error.
-3. **Never Guess OpenCode V2 Flags or Schema** (verified against `opencode v2.4.3` in `PROVIDER_FACTS.md`):
-   - Interactive `opencode` and `opencode serve` do **NOT** accept `-m` / `--model` (only `opencode run` does). Pass `"model"` **and** `"small_model"` via config / `OPENCODE_CONFIG_CONTENT` so OpenCode never silently drops to its free tier.
-   - MCP servers live at **`mcp.servers.<name>`** (not flat `mcp.<name>`). Preserve existing `"mcp"` entries when updating `.opencode/opencode.json`.
-   - `opencode mcp` supports `list | add | auth | logout` (no `remove` subcommand; deletion edits `mcp.servers.<name>`).
-4. **Fail-Loud OpenCode Lifecycle (`StopFailure` vs `Stop`):**
-   - `session.execution.failed`, `session.execution.aborted`, `session.error`, and assistant `info.error` MUST map to **`StopFailure`** (never `Stop`), suppress any trailing `session.idle`, block active `doing` tasks with the exact error text, notify `god`/`human`, and release the provider slot.
-   - Normal `Stop` MUST preserve `WaitingHuman` status.
-5. **Antigravity (`agy`) Workflow & Effort Caching:**
-   - Effort probe results are cached across worktrees (`antigravity_effort.rs`, `PROBE_TTL = 600s`, `.agy-effort-cache.json`). Do not bypass this cache or spawn per-worktree probe storms.
-   - Antigravity profiles already have native image generation (Nano Banana); do **NOT** attach `agy-image-production` to `antigravity` agent templates. `resources/skills/agy-image-production/scripts/generate-image.py` is for non-AGY workers calling AGY once with a single consolidated prompt, and permits `--output` inside both `hive/projects/` and `worktrees/`.
+## Where instructions belong
 
----
+| Change | Edit here |
+|---|---|
+| How to change this repository | This file. Keep the [root entry point](../AGENTS.md) short. |
+| A rule shared by live roles or the Office CLI reference | [hive_commands_md.rs](crates/md-server/src/hive_commands_md.rs) generates `$HIVE_ROOT/PROTOCOL.md` and `COMMANDS.md`. Reuse its shared guidance in role prompts. Runtime workspaces can be outside this repository. |
+| Agent identity, startup prompts or live capabilities | [hive_bootstrap.rs](crates/md-server/src/hive_bootstrap.rs) and the existing provider bridges. Keep startup text short. Read `fleet.json` for the active floor. |
+| What a specific worker receives | [handoffs.rs](crates/md-server/src/handoffs.rs) for residents, [hive_spawn_hire.rs](crates/md-server/src/hive_spawn_hire.rs) for temps, [temp_shortcuts.rs](crates/md-server/src/temp_shortcuts.rs) for direct shortcuts. Respect the supplied result format. |
+| Enforcing a rule | The Rust decision point and its tests. Instructions explain the rule. They cannot enforce ownership, grant access or replace validation. |
 
-## 3. Single Source of Truth & Anti-Static-Poisoning Rules
+Never patch generated Office files or copy this engineering contract into every project. Keep project conventions in the assigned project, durable findings in the authorized memory path and task state in Office. Do not introduce a second protocol in a role template or skill.
 
-Past incidents came from stale static files overriding live runtime config (e.g. browser engine hardcoded to Chromium after operator switched to Firefox, or 51 role-skills + unrelated global MCPs injected into every worker).
+## Implementation ownership
 
-1. **Requested-Only Skills & MCPs:**
-   - **Never** unconditionally mount all `resources/role-skills/` or merge unrelated global host MCP configs into workers.
-   - `mcpDefaults` is `{}` and `BUILTIN_MCP_CATALOG` defaults are `false`. Workers receive ONLY their private skills + explicitly requested scoped skills and explicitly requested MCPs.
-   - All bundled skills and templates must reference live runtime paths — never `$AGENT_DIR/.claude/skills/` or deleted providers/MCPs (`playwright`, `chrome-devtools`).
-2. **Never Spoof Runtime Capabilities:**
-   - Never fabricate capability flags (e.g. `chromiumAvailable: true` when another browser is configured). Report real runtime state.
-   - `fleet.json` is the live runtime snapshot and exposes each template's `capabilities` inside `roleTemplates`.
-   - Keep `COMMANDS.md` and `PROTOCOL.md` generated from the same canonical source (`hive_commands_md.rs`) so `god` and workers never disagree on paths, statuses, or commands.
-3. **Strict Spawn & Hire Validation (`hive_spawn_hire.rs`):**
-   - Reject misspelled JSON keys (`requiresMcps`, `expectedArtifact`, `dependOn`, etc.) and directory entries (`assets/logo/`, `.`, `..`) in `expectedArtifacts` at dispatch time rather than failing silently 10 minutes later.
+Paths below are relative to `crates/<crate>/src/` unless shown otherwise. Use the [system map](docs/architecture/SYSTEM_MAP.md) for the full inventory.
 
----
+| Concern | Existing owner and entry points |
+|---|---|
+| Shared types, safe paths and time | `md-core` provides `domain`, `time::now_ms` and `repo_fs::{is_safe_id, atomic_write_string, atomic_write_json, read_json_dir}`. Reuse these primitives. |
+| Card mutations, DAGs, mail and history | `md-hive` owns `manager.rs`, `manager_messaging.rs`, `dag.rs` and `task_history.rs`. `md-server` handles `routes_hive_orchestration.rs`, `handoffs.rs`, `task_stop.rs`, `resident_reassignment.rs` and `task_activity.rs`. |
+| Queue ownership, receipts and recovery | `md-db` owns `harness.db`, `inbox_delivery.rs`, `receipt_status.rs` and provider DB readers. `md-server` uses `delivery_actor.rs`, `hive_poller*.rs` and `worker_recovery.rs`. Preserve per-office isolation and bounded logs. |
+| Worker execution and integration | `md-server` owns `worker_runner.rs`, `worker_lifecycle.rs` and `worker_worktree.rs`. `md-git` owns Git operations. Keep resident state private even when sharing a project. Serialize conflicting non-Git work. |
+| Providers, terminals and external services | `md-providers` owns provider contracts. `md-pty` owns terminal lifecycle and safe submission. `md-integrations` owns brokered REST access, secrets, webhooks, sharing and voice. |
+| Browser | Extend `web/cth-web.js` and named modules under `web/src/`. Follow `task-activity.js` for on-demand views. Keep changes in the shipped bundle small. Guard stale responses, dispose listeners and keep remote cards separate from local requests. |
 
-## 4. Security, Sandboxing & Prompt-Injection Boundaries (Never Weaken)
+Use typed `serde` data and `Result` propagation in production. Avoid new `unwrap()` or `expect()` paths. Keep Rust modules around 1,000 lines or less, split focused tests and respect the existing size limits in [architecture_fitness.rs](crates/md-server/tests/architecture_fitness.rs).
 
-Every guard below protects against real failure/escape modes verified in tests:
+## Provider and capability rules
 
-1. **OS-Level Kernel Sandbox (`md-providers/src/sandbox.rs`, wired in `worker_runner.rs`):**
-   - macOS uses `sandbox-exec` (Seatbelt); Linux uses `bwrap` (`bubblewrap`, installed in `Dockerfile`).
-   - Configured via `agentSandbox` and `protectedPaths`. Protected paths (`brandkit/`, hive state files, hook/config files, operator `protectedPaths`) are denied LAST in the policy so kernel enforcement blocks `rm -rf`, `find -exec rm`, and `python3 shutil.rmtree` even inside writable workspaces.
-2. **Shell & Tool Control Guard (`md-hive/src/control.rs`, `routes_tool_approvals.rs`):**
-   - `ControlRegistry::invocation_decision` blocks indirect recursive deletion (`find -exec rm`, `find -delete`, `xargs rm`, `python3 shutil.rmtree`, `node fs.rmSync`, `git clean -fdx`, `rsync --delete`, wrappers/quoting) while allowing read-only searches (`grep`/`rg`).
-   - Controllable tool groups are `"shell"`, `"file-edits"`, and `"mcp"`.
-3. **Control-File Tamper Guard & External-Dir Scoping (`routes_hive_hooks.rs`, `hive_bootstrap.rs`):**
-   - `is_protected_control_file` blocks writes to `.agents/hooks.json`, `.opencode/opencode.json[c]`, `.git/hooks/*`, and `hive-plugin/*` even inside an agent's own workspace.
-   - OpenCode `allowed_external_dirs` for non-`god` workers is strictly scoped to `[agent_dir, cwd, brandkit_dir]`.
-4. **SSRF, Path Confinement, Untrusted Framing & Terminal Injection:**
-   - `routes_browser.rs` blocks SSRF and wraps external page content in `<untrusted_web_content>`.
-   - `routes_integrations.rs` wraps inbound webhooks in `<untrusted_webhook_content>`.
-   - `blockers.rs` (`validate_webhook_url`) blocks cloud-metadata / link-local SSRF (`169.254.0.0/16`, `metadata.google.internal`, `fe80::`, `0.0.0.0`) while allowing `127.0.0.1` for local receivers.
-   - `md-hive/src/kg.rs` confines `kg::ingest` `src_path` with `safe_resolve`.
-   - `md-pty/src/screen.rs` strips ESC/C0 controls on programmatic PTY inputs; `routes_pty.rs` strips OSC/CSI terminal queries from WebSocket replay.
+- Resolve the active engine from configuration or agent metadata. Return a clear error for unsupported values. Never revive `claude`, `codex`, `gemini`, `qwen`, `grok`, `kimi` or `pi` as engines, fallback values, hooks or provider tests. Keep flags, schemas and provider differences in `md-providers` and the canonical bridges.
+- For OpenCode V2, pin `model` and `small_model` through configuration or `OPENCODE_CONFIG_CONTENT`. Only `opencode run` takes the model flag here. Interactive and server launches use configuration. Preserve existing MCP entries and edit `mcp.servers.<name>` for removal. The supported `opencode mcp` commands are `list`, `add`, `auth` and `logout`.
+- Map `session.execution.failed`, `session.execution.aborted`, `session.error` and assistant `info.error` to `StopFailure`. Suppress trailing idle, block affected active cards with the exact error, notify `god` or the human and release the provider slot. Normal `Stop` preserves `WaitingHuman`.
+- Preserve the shared Agy effort cache in `antigravity_effort.rs` and its 600-second TTL. Agy has native image generation. Keep `agy-image-production` off Agy templates. Its non-Agy helper makes one consolidated request and supports output under `hive/projects/` and `worktrees/`.
+- Keep `mcpDefaults: {}` and built-in MCP defaults disabled. Scope skills and MCPs to private and explicitly selected profiles or requests. Never mount every role skill, inherit unrelated global configuration or hardcode browser availability. Use live paths. Keep removed browser MCPs and old skill roots out of templates.
+- Distinguish brokered REST services, configured native MCPs and successful tool use. Reject unknown spawn keys and invalid artifact declarations, including directories. Check actual readiness before claiming success.
 
----
+## Safety boundaries
 
-## 5. Non-Negotiable Engineering Discipline (Preventing 6k-LOC Patch Spirals)
+1. Preserve `md-providers/src/sandbox.rs` and `worker_runner.rs` wiring for `agentSandbox` and `protectedPaths`. Keep protected denials last in macOS Seatbelt and Linux `bwrap` policy. Protect Brand Kit, Hive state, hooks, configuration and operator paths even within writable projects.
+2. Preserve `md-hive/src/control.rs` and `routes_tool_approvals.rs` checks for shell, file edits and MCPs. Block indirect recursive deletion through wrappers, quoting, find, xargs, scripts, Git cleanup and sync tools while allowing read-only searches.
+3. Preserve `is_protected_control_file` in `routes_hive_hooks.rs` for `.agents/hooks.json`, `.opencode/opencode.json[c]`, Git hooks and `hive-plugin/`. Keep non-`god` OpenCode external directories scoped to the agent directory, assigned workspace and Brand Kit. Grant exact Brand Kit files only on active cards.
+4. Keep broker and operator permissions distinct in `security.rs`. Keep browser and webhook SSRF protections in `routes_browser.rs` and `blockers.rs`, including metadata and link-local blocks and the local webhook receiver exception. Preserve `<untrusted_web_content>` and `<untrusted_webhook_content>` framing, KG `safe_resolve`, PTY ESC/C0 filtering and OSC/CSI filtering on replay.
 
-1. **Root Cause Over Workarounds:** Before writing code, identify the **Root Component**, the **Broken Invariant**, and the **Blast Radius** via `SYSTEM_MAP.md`. Prefer deleting conflicting/stale code over adding fallback layers.
-2. **Reuse Shared Primitives in `md-core`:** Use `md_core::time::now_ms()`, `md_core::repo_fs::{is_safe_id, atomic_write_string, atomic_write_json, read_json_dir}`, and `md_core::domain::*`. Never duplicate them locally.
-3. **Typed Structs, Zero `.unwrap()` Sprawl, Small Files:** Prefer typed `serde` structs and `Result` propagation over untyped `json!()` blobs and `.unwrap()`/`.expect()` in production paths. Keep Rust source files under ~1,000 lines (split focused submodules / `*_tests.rs`).
-4. **Regression Test Every Fix:** No bug fix is complete without a targeted test that fails before the fix and passes after.
+## Verification and delivery
 
----
+Run these four commands from `rust-transition/` after the final edit. Report exact results, warnings, failures and ignored checks. Only claim a clean pass after the commands finish with zero failures and zero warnings.
 
-## 6. Git Remotes & Deployment Rules (Dual Push, GitHub Actions Image Builds, Local macOS LaunchAgent)
-
-### Git Remotes — Always Push to Both GitHub (`origin`) & Azure Repos (`azure`) Together
-- Every push MUST update **both** `origin` (GitHub) and `azure` (Azure Repos) together so their `main` trees always match:
-  1. Push normal history to GitHub: `git push origin main`.
-  2. Push the matching tree onto Azure Repos' clean lineage (`azure/main`):
-     ```bash
-     NEW_AZURE_SHA=$(git commit-tree HEAD^{tree} -p "$(git rev-parse azure/main)" -m "<commit message>")
-     git push azure "${NEW_AZURE_SHA}:refs/heads/main"
-     ```
-     (Always keep braces `${NEW_AZURE_SHA}` in zsh.)
-
-### CI & Docker Images — GitHub Actions Only (NEVER Local or VPS Builds)
-- **Build, tag, promote, and publish Office Docker images ONLY on GitHub Actions** (**Duman Office image** / `.github/workflows/remote-ai-image.yml` → `ghcr.io/ferohers/duman-office`, retaining 2 versions via `KEEP=2`).
-- **NEVER run, suggest, or offer `docker build`, `docker compose build`, `docker buildx`, or local/VPS image creation** — not on macOS and not on any remote VPS (`tr.iz.ci`).
-- On any VPS, ONLY pull and run the newest GitHub-published image (`ghcr.io/ferohers/duman-office:latest`), verify health, and keep the previous working `:sha-*` image for rollback.
-
-### Local macOS Office (`io.munder-difflin.local-office`, `http://127.0.0.1:3110`)
-- The local macOS LaunchAgent (`/Users/altan/Library/LaunchAgents/io.munder-difflin.local-office.plist`) executes a staged release directory under `/Users/altan/Library/Application Support/Munder Difflin Local Server/releases/<release-id>/` containing `md-server`, `web/`, `resources/`, and a rollback copy `previous-agent.plist`.
-- **Editing source in this repo does NOT update the running local server** until you:
-  1. Build `cargo build --release -p md-server`.
-  2. Stage `md-server`, `web/`, and `resources/` into a new release directory (preserving `previous-agent.plist`).
-  3. Update the plist target path, reload `io.munder-difflin.local-office` via `launchctl`, and verify `curl -sf http://127.0.0.1:3110/health`.
-
----
-
-## 7. Mandatory Verification Gate
-
-Run from `/Users/altan/Documents/transition/rust-transition` after your final edit and report exact observed results:
-```bash
+```sh
 cargo test --workspace -- --test-threads=4
 cargo clippy --workspace --all-targets -- -D warnings
 cargo build -p md-server
 node --test web/tests/*.test.mjs
 ```
-Never report checks as passing unless you ran them after your final edit with zero failures and zero warnings.
+
+For coordination changes, start with `cargo test -p md-server --lib routes_hive_orchestration`. Exercise duplicates, stale owners, delays, human holds, independent progress and restart recovery. After building, `python3 scripts/coordination_soak.py --cycles 1` runs isolated fixtures. A short drill does not establish long-term reliability. Test generated instructions with `cargo test -p md-server --lib coordination_guidance_matches`. Use the [runbook](docs/architecture/RUNBOOK.md) for additional provider and browser checks.
+
+### Publishing
+
+When pushing, update **both** GitHub `origin/main` and Azure Repos `azure/main`. Check both remote heads, preserve Azure's separate lineage, and verify identical tree hashes after publishing. From the reviewed `main` commit use the following sequence. Replace the placeholder with the commit message and preserve braces in zsh.
+
+```sh
+git push origin main
+NEW_AZURE_SHA=$(git commit-tree HEAD^{tree} -p "$(git rev-parse azure/main)" -m "<commit message>")
+git push azure "${NEW_AZURE_SHA}:refs/heads/main"
+```
+
+Build, tag, promote and publish Office images **only** through [Duman Office image](../.github/workflows/remote-ai-image.yml) in GitHub Actions. Never run, suggest or offer local or VPS image builds, including compose and buildx. Servers including `tr.iz.ci` only pull `ghcr.io/ferohers/duman-office:latest`. Check health and keep the previous working `:sha-*` for rollback.
+
+### Local macOS Office
+
+The LaunchAgent `~/Library/LaunchAgents/io.munder-difflin.local-office.plist` runs a staged release. For runtime source changes, build `cargo build --release -p md-server`, stage `md-server`, `web/` and `resources/` together under `~/Library/Application Support/Munder Difflin Local Server/releases/<release-id>/` and preserve `previous-agent.plist`. Record current owners, holds, active terminals and queued work before reloading. A reload interrupts live terminals.
+
+Update the plist, reload `io.munder-difflin.local-office` with `launchctl` and verify `/health` and `/ready` at `http://127.0.0.1:3110`. Confirm that the poller advances, the expected agents return and task ownership, unanswered questions and holds survive. Restore the previous release if startup fails.

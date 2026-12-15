@@ -1,6 +1,8 @@
 //! SQLite persistence store mirroring `PersistStore` (`harness.db`) from Munder Difflin 0.5.10.
 
 mod inbox_delivery;
+mod receipt_status;
+pub use receipt_status::ReceiptStatus;
 mod recovery;
 pub use inbox_delivery::ProviderClaim;
 pub mod provider_dbs;

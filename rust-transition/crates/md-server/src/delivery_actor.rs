@@ -82,6 +82,11 @@ impl DeliveryCoordinator {
             return;
         };
         let _ = state.db.lock().recover_stuck_for_agent(agent_id, now_ms() as i64);
+        self.wake_queue(handle,state,agent_id);
+    }
+
+    /// Resume polling existing rows without changing held or uncertain deliveries.
+    pub(crate) fn wake_queue(&self, handle: tokio::runtime::Handle, state: &AppState, agent_id:&str) {
         let mut guard = self.actors.lock();
         if let Some(wake) = guard.get(agent_id) {
             wake.wake();

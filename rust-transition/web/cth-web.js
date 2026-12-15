@@ -812,6 +812,8 @@ scrubWakeSpamQueues();
       : req('/api/v1/hive/tasks/archive').then((r) => (r && Array.isArray(r.tasks) ? r : { tasks: Array.isArray(r) ? r : [] })),
     hiveAddTask: (task) => writeTask('/api/v1/hive/tasks', 'POST', task),
     hiveDirectDispatch: (ticket) => writeTask('/api/v1/hive/direct-dispatch', 'POST', ticket),
+    hiveTaskTimeline: (id) => req('/api/v1/hive/tasks/' + encodeURIComponent(id) + '/timeline'),
+    hiveRetryHandoff: (id, receipt) => writeTask('/api/v1/hive/tasks/' + encodeURIComponent(id) + '/retry', 'POST', { receipt }),
     hiveDeliveryTimings: (agentId) => req(`/api/v1/diagnostics/delivery-timings?agentId=${encodeURIComponent(agentId)}&limit=12`),
     hivePatchTask: (id, patch) => writeTask(`/api/v1/hive/tasks/${encodeURIComponent(id)}`, 'PATCH', patch),
     hiveControlTask: (taskId, action) => writeTask('/api/v1/hive/task-control', 'POST', { taskId, action }),

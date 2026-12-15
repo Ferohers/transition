@@ -1,3 +1,4 @@
+import { createTaskActivity } from "../src/task-activity.js";
 import { CompactNavigation, PortraitOrientationGate, RotateOrientationNotice, officeShortcuts, useCompactOffice, useOfficeKeyboardHeight, usePhonePortraitBlocked, usePortraitOrientation } from "../src/compact-office.js";
 import { latestCompletedTask, readVoiceFloor, readVoiceTasks } from "../src/voice-facts.js";
 import { createVoiceController, REALTIME_VOICE } from "../src/voice-session.js";
@@ -51650,61 +51651,7 @@ function OfficeTaskSheet({ task, onClose }) {
 }
 const noRefresh = async () => {
 };
-function TaskDeliveryTiming({ task }) {
-  const { t: t2 } = useTranslation();
-  const { id, assignee, status } = task;
-  const [sample, setSample] = reactExports.useState(null);
-  reactExports.useEffect(() => {
-    if (!assignee || !["doing", "done"].includes(status) || !window.cth.hiveDeliveryTimings) return;
-    let active = true;
-    const refresh = async () => {
-      if (document.hidden) return;
-      const rows = await window.cth.hiveDeliveryTimings(assignee).catch(() => null);
-      if (!active || !Array.isArray(rows)) return;
-      const timing = rows.find((row) => row.taskId === id) ?? null;
-      setSample(timing);
-      if (timing?.provider?.firstTokenAt != null || timing?.provider?.firstTextAt != null || timing?.state === "delivered" && timing.submittedAt == null) {
-        window.clearInterval(timer);
-      }
-    };
-    const timer = status === "doing" ? window.setInterval(refresh, 5000) : void 0;
-    void refresh();
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, [id, assignee, status]);
-  if (!["doing", "done"].includes(status) || sample?.taskId !== id || sample.agentId !== assignee) return null;
-  let label;
-  if (sample.provider?.firstTokenAt != null) {
-    const seconds = (Math.max(0, sample.provider.firstTokenAt - sample.createdAt) / 1000).toFixed(1);
-    label = t2("pro.sheet.firstTokenAfter", { defaultValue: "First model token after {{seconds}} s", seconds });
-  } else if (sample.provider?.firstTextAt != null) {
-    const seconds = (Math.max(0, sample.provider.firstTextAt - sample.createdAt) / 1000).toFixed(1);
-    label = t2("pro.sheet.firstVisibleReplyAfter", { defaultValue: "First visible reply after {{seconds}} s", seconds });
-  } else if (status === "done") {
-    return null;
-  } else if (sample.provider?.modelStartedAt != null) {
-    label = t2("pro.sheet.waitingFirstToken", "Model started. Waiting for its first token.");
-  } else if (sample.provider?.consumedAt != null) {
-    label = t2("pro.sheet.providerConsumed", "The provider picked up the assignment.");
-  } else if (sample.admittedAt != null) {
-    label = t2("pro.sheet.providerQueued", "Accepted by the provider. Waiting for pickup.");
-  } else if (sample.provider?.readyAt != null) {
-    label = t2("pro.sheet.waitingProviderPickup", "Waiting for the provider to pick up the assignment.");
-  } else if (sample.state === "queued" || sample.state === "delivering") {
-    label = t2("pro.sheet.officeQueued", "Waiting for Office delivery.");
-  }
-  if (!label) return null;
-  const { model, effort } = sample.provider ?? {};
-  const selection = model && effort ? t2("pro.sheet.deliveryModelEffort", {
-    defaultValue: "{{model}} · Effort {{effort}}", model, effort
-  }) : model;
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(Section$4, { title: t2("pro.sheet.delivery", "Delivery"), children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$5, { children: label }, "timing"),
-    selection && /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$5, { children: selection }, "model")
-  ] });
-}
+const TaskActivity = createTaskActivity({ reactExports, jsxRuntimeExports, useTranslation, Section: Section$4, Muted: Muted$5, Btn });
 function TaskSheet({ task, all, onClose, refresh, office: office2 = false }) {
   const { t: t2, i18n } = useTranslation();
   const nav2 = usePaneNav();
@@ -51905,7 +51852,7 @@ Context: ${task.description?.trim() || "(no description)"}
           ] }) : task.assignee ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { title: nameFor(task.assignee), style: { fontSize: 13, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: nameFor(task.assignee) }) : /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { children: t2("pro.tasks.unassigned") }) }),
           god && !stopped && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: "ghost", onClick: assign, style: { alignSelf: "flex-start" }, children: t2("pro.sheet.assignVia", { name: god.name }) })
         ] }),
-        !office2 && /* @__PURE__ */ jsxRuntimeExports.jsx(TaskDeliveryTiming, { task }),
+        !office2 && !task.officeId && jsxRuntimeExports.jsx(TaskActivity, { task }, task.id),
         Array.isArray(task.requiresCapabilities) && task.requiresCapabilities.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(Section$4, { title: t2("pro.sheet.requiredCapabilities", "Required capabilities"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$5, { children: task.requiresCapabilities.join(", ") }) }),
         stopped && /* @__PURE__ */ jsxRuntimeExports.jsx(Muted$5, { children: task.lastError ?? t2("pro.sheet.taskHeld", "Review partial work before resuming.") }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(Section$4, { title: t2("pro.sheet.priority"), children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 13 }, children: [

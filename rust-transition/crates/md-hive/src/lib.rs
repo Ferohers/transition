@@ -6,6 +6,8 @@ pub mod hooks;
 pub mod kg;
 pub mod manager;
 mod manager_messaging;
+mod ticket_ids;
+pub mod task_history;
 pub mod memory;
 pub mod roster;
 pub mod supervisor;

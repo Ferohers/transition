@@ -298,7 +298,7 @@ fn run_watchdog_tick(state: &AppState) {
             "Watchdog detected `{}` (`{kind_label}`) open for {elapsed_s}s without completion hook.\nInspect `{}` or click Recover Agent in Advance.",
             alert.tool_name, alert.agent_id
         );
-        let _ = state.hive.lock().send_message(
+        let _ = crate::routes_hive::send_hive_message(state,
             serde_json::json!({
                 "to": recipient,
                 "act": "inform",

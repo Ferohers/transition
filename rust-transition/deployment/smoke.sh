@@ -31,6 +31,18 @@ fi
 curl -fsS "$base/health" >/dev/null
 html=$(curl -fsS "$base/")
 bundle=$(printf '%s\n' "$html" | sed -n 's@.*type="module"[^>]*src="\(/office-static/[^/"]*/assets/[^"]*\)".*@\1@p')
+if [ -z "$bundle" ]; then
+  # Newer releases preload the UI and import it once the roster is ready.
+  # Check the actual entry module and its matching preload in the same release.
+  entry=$(printf '%s\n' "$html" | sed -n 's@.*type="module"[^>]*src="\(/office-static/[^/"]*/src/app\.js\)".*@\1@p')
+  test -n "$entry"
+  loader=$(curl -fsS "$base$entry")
+  asset=$(printf '%s\n' "$loader" | sed -n "s@.*import('\.\./\(assets/[A-Za-z0-9_-]*\.js\)').*@\1@p")
+  test -n "$asset"
+  bundle="${entry%/src/app.js}/$asset"
+  printf '%s\n' "$html" | grep -F 'rel="modulepreload"' | grep -Fq "href=\"$bundle\""
+  curl -fsSI "$base$entry" | grep -qi '^cache-control: public, max-age=31536000, immutable'
+fi
 case "$bundle" in
   *\?*|*\#*|'') echo "Invalid frontend module URL: $bundle" >&2; exit 1 ;;
 esac

@@ -277,7 +277,6 @@ pub(crate) async fn deliver(
         .insert(item.agent_id.clone(), stop);
     let mut safely_stopped = true;
     let outcome = run_turn(state, item, &job, cancelled, &mut safely_stopped, warm).await;
-    state.delivery.acp_turns.lock().remove(&item.agent_id);
     match outcome {
         Ok(()) => {}
         Err(reason) => {
@@ -290,6 +289,7 @@ pub(crate) async fn deliver(
             }
         }
     }
+    state.delivery.acp_turns.lock().remove(&item.agent_id);
     if safely_stopped {
         let _ = crate::task_stop::confirm_task_stop(state, &job.id, &item.agent_id);
     }
@@ -538,8 +538,10 @@ async fn run_turn(
         }
         None
     };
-    let turn = turn.map_err(|error| format!("{UNCERTAIN} {error}"))?;
+    // A closed session or a reaped child confirms the local stop, even if
+    // session/cancel went unanswered. Only a reply can prove delivery.
     *safely_stopped = true;
+    let turn = turn.map_err(|error| format!("{UNCERTAIN} {error}"))?;
     if !turn.has_provider_reply {
         state
             .db

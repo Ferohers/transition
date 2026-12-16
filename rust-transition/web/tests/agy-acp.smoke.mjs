@@ -127,8 +127,13 @@ try {
   await api('/api/v1/hive/task-control', 'POST', { taskId: cancel.taskId, action: 'stop' });
   const held = await until(() => task(cancel.taskId), card => card?.stoppedAt != null && !card?.stopPending);
   assert.equal(held.status, 'blocked');
+  const stoppedRows = await queueFor(pending.task.assignmentReceipt);
+  assert.equal(stoppedRows.length, 1);
+  const [stoppedRow] = stoppedRows;
+  assert.ok(['failed', 'uncertain', 'delivered'].includes(stoppedRow.state));
+  assert.equal(stoppedRow.metaJson?.deliveryProof === 'agy-acp-terminal-result', stoppedRow.state === 'delivered');
   assert.ok(!(await api('/api/v1/pty/list')).some(pty => pty.id === `pty-${agent}`));
-  console.log(JSON.stringify({ task: cancel.taskId, stopped: true, terminalOpened: false }));
+  console.log(JSON.stringify({ task: cancel.taskId, stopped: true, terminalOpened: false, delivery: stoppedRow.state }));
   const afterStop = await finishTicket({ ...ticket, taskId: 'card-acp-after-stop',
     body: 'Reply with exactly the word OFFICE-ACP-RECOVERED.' }, /OFFICE-ACP-RECOVERED/, warmModel);
   assert.equal(afterStop.timing.warmProcessReused, false);
@@ -155,6 +160,11 @@ try {
   await pauseDelivery(false);
   const withFile = await finishTicket(native, new RegExp(marker), warmModel);
   assert.equal(withFile.receipt, preRestart.task.assignmentReceipt);
+  const preserved = await queueFor(pending.task.assignmentReceipt);
+  assert.equal(preserved.length, 1);
+  assert.equal(preserved[0].id, stoppedRow.id);
+  assert.equal(preserved[0].state, stoppedRow.state);
+  assert.equal((await task(cancel.taskId)).status, 'blocked');
   assert.equal(withFile.timing.nativeReadCompleted, true);
   assert.equal(withFile.timing.toolRequested, false);
   assert.equal(readFileSync(join(project, approvedFile), 'utf8'), `Marker: ${marker}\n`);

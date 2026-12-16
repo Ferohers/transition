@@ -130,7 +130,8 @@ fn control_task(state: &AppState, req: TaskControlRequest) -> Result<TaskControl
             TaskAction::Resume => {
                 if task["stopPending"] == true
                     && owner.is_some_and(|agent| {
-                        state.pty.info(&format!("pty-{agent}")).is_some()
+                        state.delivery.acp_turns.lock().contains_key(agent)
+                            || state.pty.info(&format!("pty-{agent}")).is_some()
                             || state
                                 .workers
                                 .lock()
@@ -324,4 +325,49 @@ pub(crate) fn confirm_task_stop(state: &AppState, id: &str, agent: &str) -> Resu
         state.fleet_sync.notify_dirty(state, true);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn acp_stop_holds_resume_until_process_exit_without_releasing_the_card() {
+        let (dir, _, state) = crate::routes_hive::tests::hive_test_state("acp-stop");
+        let agent = "designer";
+        let id = "design";
+        state
+            .hive
+            .lock()
+            .add_task(json!({
+                "id":id,"status":"doing","assignee":agent,"deliveryTransport":"agy-acp",
+                "assignmentReceipt":"assignment-held"
+            }))
+            .unwrap();
+        let (stop, cancelled) = tokio::sync::watch::channel(false);
+        state.delivery.acp_turns.lock().insert(agent.into(), stop);
+        let control = |action| {
+            control_task(
+                &state,
+                TaskControlRequest {
+                    task_id: id.into(),
+                    action,
+                },
+            )
+        };
+        assert!(control(TaskAction::Stop).unwrap().stop_pending);
+        assert!(*cancelled.borrow());
+        assert_eq!(
+            control(TaskAction::Resume).err().unwrap().code,
+            "stop_pending"
+        );
+        state.delivery.acp_turns.lock().remove(agent);
+        confirm_task_stop(&state, id, agent).unwrap();
+        let held = state.hive.lock().tasks()["tasks"][0].clone();
+        assert_eq!(held["status"], "blocked");
+        assert!(task_is_stopped(&held));
+        assert_eq!(held["stopPending"], false);
+        assert_eq!(held["assignmentReceipt"], "assignment-held");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

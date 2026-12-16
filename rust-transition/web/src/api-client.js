@@ -21,8 +21,12 @@ async function jsonFetch(url, options = {}) {
   return res.json();
 }
 
+export function getHealthMetrics() {
+  return jsonFetch('/api/v1/diagnostics/health-metrics', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+}
+
 export function getFlowHealth() {
-  return jsonFetch('/api/v1/diagnostics/flow', { cache: 'no-store' });
+  return jsonFetch('/api/v1/diagnostics/flow', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
 }
 
 export async function getWorkspaceDiagnostics(signal) {

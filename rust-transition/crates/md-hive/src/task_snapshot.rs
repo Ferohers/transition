@@ -23,20 +23,31 @@ impl HiveManager {
         self.snapshot_at(md_core::time::now_ms())
     }
 
+    /// A new floor may have no ledger yet. Diagnostics must distinguish that
+    /// from an unreadable file instead of announcing an empty, healthy floor.
+    pub fn monitored_tasks(&mut self) -> (Arc<Value>, bool) {
+        self.checked_snapshot_at(md_core::time::now_ms())
+    }
+
     fn snapshot_at(&mut self, now: u64) -> Arc<Value> {
+        self.checked_snapshot_at(now).0
+    }
+
+    fn checked_snapshot_at(&mut self, now: u64) -> (Arc<Value>, bool) {
         let Some(root) = self.root() else {
-            return Arc::new(self.tasks());
+            return (Arc::new(self.tasks()), true);
         };
         let path = root.join("tasks.json");
         let before = FileIdentity::of(&path);
         if let Some(saved) = &self.snapshot
             && Some(&saved.id) == before.as_ref()
         {
-            return Arc::clone(&saved.ledger);
+            return (Arc::clone(&saved.ledger), true);
         }
         self.snapshot = None;
         let Some((value, migrated)) = self.validated_tasks(&root) else {
-            return Arc::new(serde_json::json!({"tasks":[]}));
+            let missing = before.is_none() && matches!(path.try_exists(), Ok(false));
+            return (Arc::new(serde_json::json!({"tasks":[]})), missing);
         };
         let ledger = Arc::new(value);
         // Avoid caching rapid same-clock writes on coarse filesystems. A
@@ -53,7 +64,7 @@ impl HiveManager {
                 ledger: Arc::clone(&ledger),
             });
         }
-        ledger
+        (ledger, true)
     }
 }
 

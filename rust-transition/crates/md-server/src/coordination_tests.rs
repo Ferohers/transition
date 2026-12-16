@@ -532,10 +532,83 @@ fn delivery_summary_counts_only_current_recoveries_and_caps_attention() {
         .collect();
     tasks[0]["handoffRecovery"]["receipt"] = json!("stale");
     tasks[1]["handoffRecovery"]["attempts"] = json!(1);
-    let summary = handoffs::summary(&tasks);
+    let summary = json!(coordination_health::observe(&json!({"tasks":tasks}), true, Some([0; 4])));
     assert_eq!(summary["pendingAssignments"], 25);
     assert_eq!(summary["retrying"], 1);
     assert_eq!(summary["needsReview"], 23);
     assert_eq!(summary["attention"].as_array().unwrap().len(), 20);
     assert_eq!(summary["attention"][0]["id"], "card-2");
+}
+
+fn queue_health(state: &AppState) -> md_core::domain::FlowNodeHealth {
+    crate::routes_diagnostics::build_flow_health_snapshot(state)
+        .nodes.into_iter().find(|n| n.id == "queue_dag").unwrap()
+}
+
+#[tokio::test]
+async fn coordination_health_surfaces_failed_reports_in_advance_and_clears_on_delivery() {
+    use md_core::domain::FlowHealthLevel;
+    let (dir, _, state) = hive_test_state("health-report");
+    state.hive.lock().add_task(json!({"id":"review","status":"done","assignee":"designer",
+        "completedBy":"designer","summary":"private result","pendingReport":"private-token",
+        "handoffRecovery":{"receipt":"private-token","attempts":3}})).unwrap();
+    let before = state.hive.lock().tasks();
+    let queue = queue_health(&state);
+    assert_eq!(queue.level, FlowHealthLevel::Red);
+    let status = floor_status(State(state.clone())).await.unwrap().0;
+    let metrics = queue.metrics.unwrap();
+    assert_eq!(metrics["coordination"], status["coordination"]);
+    assert_eq!(metrics["coordination"]["attention"][0]["recipient"], "god");
+    assert!(!metrics.to_string().contains("private"));
+    assert_eq!(before, state.hive.lock().tasks());
+    state.hive.lock().patch_task("review", &Map::from_iter([
+        ("pendingReport".into(), Value::Null)
+    ])).unwrap();
+    assert_eq!(queue_health(&state).level, FlowHealthLevel::Green);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test]
+async fn coordination_health_never_replays_an_uncertain_provider_submission() {
+    use md_core::domain::FlowHealthLevel;
+    let (dir, _, state) = hive_test_state("health-uncertain");
+    let item = {
+        let db = state.db.lock();
+        let row = db.enqueue_outbound(md_db::EnqueueRequest {
+            agent_id:"designer".into(),kind:md_db::QueueItemKind::Human,priority:None,
+            text:"private prompt".into(),source:"human".into(),provider_hint:None,
+            precondition:None,dedupe_key:None,meta_json:None,now_ms:1000,
+        }).unwrap();
+        db.claim_next_outbound("designer",1100).unwrap().unwrap();
+        db.hold_outbound_uncertain(&row.id, "private error",1200).unwrap();
+        row
+    };
+    for _ in 0..2 {
+        let queue = queue_health(&state);
+        assert_eq!(queue.level, FlowHealthLevel::Red);
+        let metrics = queue.metrics.unwrap();
+        assert_eq!(metrics["coordination"]["uncertain"], 1);
+        assert!(!metrics.to_string().contains("private"));
+        assert!(state.db.lock().claim_next_outbound("designer",1300).unwrap().is_none());
+    }
+    assert!(state.db.lock().mark_uncertain_delivered(&item.id,"evidence",1400).unwrap());
+    assert_eq!(queue_health(&state).level, FlowHealthLevel::Green);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test]
+async fn coordination_health_distinguishes_corruption_from_an_empty_or_repaired_floor() {
+    use md_core::domain::FlowHealthLevel;
+    let (tmp, home, state) = hive_test_state("health-corruption");
+    let path = state.hive.lock().ensure_hive().unwrap().join("tasks.json");
+    assert_eq!(queue_health(&state).level, FlowHealthLevel::Green);
+    assert!(path.starts_with(home));
+    std::fs::write(&path,b"{").unwrap();
+    let broken = queue_health(&state);
+    assert_eq!(broken.level,FlowHealthLevel::Red);
+    assert_eq!(broken.metrics.unwrap()["coordination"]["ledgerAvailable"],false);
+    assert_eq!(std::fs::read(&path).unwrap(),b"{");
+    std::fs::write(&path,br#"{"tasks":[]}"#).unwrap();
+    assert_eq!(queue_health(&state).level,FlowHealthLevel::Green);
+    std::fs::remove_dir_all(tmp).ok();
 }

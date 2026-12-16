@@ -227,6 +227,7 @@ import {
   filterAdvanceItems,
   drawAdvanceGraph,
 } from "../src/advance-flow.js";
+import { createCoordinationMonitor, monitorLevel } from "../src/coordination-monitor.js";
 import { createDiagnosticsStore } from "../src/diagnostics-store.js";
 import { agentFileForProvider, automaticRoleChange } from "../src/agent-capabilities.js";
 import { capabilityControls, officeEngines, agentAssignments, editCapabilities, skillInventory } from "../src/capability-management.js";
@@ -71661,10 +71662,10 @@ function getAdvanceStore() {
 }
 function useAdvanceHealth() {
   const store = reactExports.useMemo(() => getAdvanceStore(), []);
-  const [overall, setOverall] = reactExports.useState(() => store.state.snapshot?.overall ?? "green");
+  const [overall, setOverall] = reactExports.useState(() => monitorLevel(store.state));
   reactExports.useEffect(() => {
     const off = store.subscribe((nextState) => {
-      const nextOverall = nextState?.snapshot?.overall ?? "green";
+      const nextOverall = monitorLevel(nextState);
       setOverall((prev) => prev === nextOverall ? prev : nextOverall);
     });
     return () => {
@@ -71925,7 +71926,9 @@ let capabilityIntent = null;
 function clearCapabilityIntent() {
   capabilityIntent = null;
 }
+const CoordinationMonitor = createCoordinationMonitor({ reactExports, useTranslation, Btn, Chip: Chip$2 });
 function AdvanceScreen() {
+  const openTask = useStore(s => s.openTaskDetail);
   const { t: t2 } = useTranslation();
   const { store, state: st } = useAdvanceStore();
   const recoveryCatalog = useModelCatalogVersion();
@@ -71953,7 +71956,7 @@ function AdvanceScreen() {
   const nodes = reactExports.useMemo(() => {
     const raw2 = Array.isArray(snapshot?.nodes) ? snapshot.nodes : [];
     if (raw2.length > 0) return raw2;
-    return ADVANCE_PIPELINE_GRID.map((slot) => ({ id: slot.id, label: slot.short, level: "green", reason: "Awaiting live sample" }));
+    return ADVANCE_PIPELINE_GRID.map((slot) => ({ id: slot.id, label: slot.short, level: "yellow", reason: "Awaiting live sample" }));
   }, [snapshot]);
   const traces = reactExports.useMemo(() => {
     const list = Array.isArray(snapshot?.traces) ? snapshot.traces : [];
@@ -71964,7 +71967,7 @@ function AdvanceScreen() {
     const list = Array.isArray(st.rosterAgents) && st.rosterAgents.length > 0 ? st.rosterAgents : localAgents;
     return list.filter((a) => !a.archived);
   }, [st.rosterAgents, localAgents]);
-  const overall = snapshot?.overall ?? "green";
+  const overall = monitorLevel(st);
   const selectedNode = reactExports.useMemo(() => nodes.find((n) => n.id === st.selectedNodeId) ?? null, [nodes, st.selectedNodeId]);
   const selectedTrace = reactExports.useMemo(() => traces.find((tr) => tr.traceId === st.selectedTraceId) ?? traces[0] ?? null, [traces, st.selectedTraceId]);
   const activeRecoveryAgent = reactExports.useMemo(() => agents.find((a) => a.id === recoveryAgentId) ?? agents.find((a) => !a.isGod) ?? agents[0] ?? null, [agents, recoveryAgentId]);
@@ -72185,6 +72188,12 @@ function AdvanceScreen() {
         title: "Drag to resize · Double-click to reset"
       }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("aside", { style: { borderLeft: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-50)", overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }, children: [
+        jsxRuntimeExports.jsx(CoordinationMonitor, {
+          sample: nodes.find(n => n.id === "queue_dag")?.metrics?.coordination,
+          selected: st.selectedNodeId === "queue_dag",
+          unavailable: st.flowUnavailable,
+          openTask
+        }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: "Subsystems" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", flexWrap: "wrap", gap: 6 }, children: nodes.map((node) => {
           const slot = ADVANCE_PIPELINE_GRID.find((s) => s.id === node.id);

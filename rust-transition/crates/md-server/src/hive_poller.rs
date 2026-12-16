@@ -446,8 +446,19 @@ static LAST_SUCCESS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64
 static POLLER_FAILURES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub(crate) fn poller_ready() -> bool {
-    let last = LAST_SUCCESS.load(std::sync::atomic::Ordering::Acquire);
-    last != 0 && now_ms().saturating_sub(last) < 15_000
+    poller_status() == "ready"
+}
+
+pub(crate) fn poller_status() -> &'static str {
+    use std::sync::atomic::Ordering;
+    let last = LAST_SUCCESS.load(Ordering::Acquire);
+    if last == 0 && POLLER_FAILURES.load(Ordering::Relaxed) == 0 {
+        "starting"
+    } else if last != 0 && now_ms().saturating_sub(last) < 15_000 {
+        "ready"
+    } else {
+        "stalled"
+    }
 }
 
 static RECENT_TICKS: parking_lot::Mutex<std::collections::VecDeque<u64>> =

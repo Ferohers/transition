@@ -1218,6 +1218,8 @@ pub(crate) fn brief_in_workspace(brief: &str, project: &str, workspace: &str) ->
 pub(crate) mod delegation;
 #[path = "task_activity.rs"]
 mod task_activity;
+#[path = "coordination_health.rs"]
+pub(crate) mod coordination_health;
 #[path = "handoffs.rs"]
 mod handoffs;
 use handoffs::deliver_handoff;
@@ -1228,9 +1230,9 @@ pub(crate) use handoffs::{reconcile_handoffs, check_managed_fields};
 async fn floor_status(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     tokio::task::spawn_blocking(move || -> Result<_, ApiError> {
         state.sync_hive_home();
-        let (registry, ledger) = {
+        let (registry, (ledger, available)) = {
             let mut hive = state.hive.lock();
-            (hive.registry(), hive.tasks())
+            (hive.registry(), hive.monitored_tasks())
         };
         let starting = state.launching_agents.lock().clone();
         let workers = state.workers.lock().clone();
@@ -1284,7 +1286,8 @@ async fn floor_status(State(state): State<AppState>) -> Result<Json<Value>, ApiE
                 }
             }
         }
-        let coordination = handoffs::summary(ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default());
+        let counts = state.db.lock().queue_metrics().ok().map(|(counts, _)| counts);
+        let coordination = coordination_health::observe(&ledger, available, counts);
         Ok(Json(json!({"observedAt":now_ms(),"coordination":coordination, "agents":agents, "starting":starting, "tasks":tasks, "queuedSpawns":queued,
             "reassignments":crate::resident_reassignment::snapshot(&state)?})))
     }).await.map_err(|e| ApiError::internal("join_error", e.to_string()))?

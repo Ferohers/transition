@@ -139,7 +139,7 @@ pub(crate) fn reconcile_handoffs(
             .or_else(|| task["pendingHandoff"].as_str());
         if pending.is_some()
             && pending == recovery["receipt"].as_str()
-            && (recovery["attempts"].as_u64().unwrap_or(0) >= 3
+            && (recovery["attempts"].as_u64().unwrap_or(0) >= REVIEW_ATTEMPTS
                 || recovery["nextAt"].as_u64().unwrap_or(0) > now_ms())
         {
             continue;
@@ -358,6 +358,8 @@ pub(crate) fn check_managed_fields(
     Ok(())
 }
 
+pub(super) const REVIEW_ATTEMPTS: u64 = 3;
+
 fn record_failure(state: &AppState, task: &Value, receipt: &str) {
     let Some(id) = task["id"].as_str() else {
         return;
@@ -366,7 +368,7 @@ fn record_failure(state: &AppState, task: &Value, receipt: &str) {
         task["handoffRecovery"]["attempts"]
             .as_u64()
             .unwrap_or(0)
-            .min(2)
+            .min(REVIEW_ATTEMPTS - 1)
             + 1
     } else {
         1
@@ -390,7 +392,7 @@ fn record_failure(state: &AppState, task: &Value, receipt: &str) {
         return;
     }
     crate::routes_hive::emit_tasks_changed(state);
-    if attempts == 3 {
+    if attempts == REVIEW_ATTEMPTS {
         let to = if task["pendingReport"].is_string() || task["assignee"] == "god" {
             "human"
         } else {
@@ -499,48 +501,4 @@ fn blocked(state: &AppState, card: &Value) -> bool {
         || card["assignee"]
             .as_str()
             .is_some_and(|to| crate::resident_reassignment::holds_delivery(state, to))
-}
-
-// Include undelivered reports even though completed cards are omitted from
-// the open-card list. The retry token is available only via task history.
-pub(super) fn summary(tasks: &[Value]) -> Value {
-    let (mut assignments, mut reports, mut retrying, mut review, mut deferred, mut integrations) =
-        (0, 0, 0, 0, 0, 0);
-    let mut attention = Vec::new();
-    for task in tasks {
-        if task["integrationPending"] == true {
-            integrations += 1;
-        }
-        if task["status"] == "todo" && task["awaitingDependencies"] == true {
-            deferred += 1;
-        }
-        let (receipt, recipient, kind) = if let Some(report) = task["pendingReport"].as_str() {
-            reports += 1;
-            (report, "god", "report")
-        } else if let Some(handoff) = task["pendingHandoff"].as_str() {
-            assignments += 1;
-            (
-                handoff,
-                task["assignee"].as_str().unwrap_or_default(),
-                "assignment",
-            )
-        } else {
-            continue;
-        };
-        let recovery = &task["handoffRecovery"];
-        if recovery["receipt"] != receipt {
-            continue;
-        }
-        let attempts = recovery["attempts"].as_u64().unwrap_or_default();
-        if attempts >= 3 {
-            review += 1;
-            if attention.len() < 20 {
-                attention.push(json!({"id":task["id"],"recipient":recipient,"kind":kind}));
-            }
-        } else if attempts > 0 {
-            retrying += 1;
-        }
-    }
-    json!({"pendingAssignments":assignments,"pendingReports":reports,"retrying":retrying,
-        "needsReview":review,"attention":attention,"deferred":deferred,"integrationPending":integrations})
 }

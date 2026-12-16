@@ -4,6 +4,7 @@
 
 import {
   getFlowHealth,
+  getHealthMetrics,
   getProviders,
   getRoster,
   getConfig,
@@ -28,6 +29,7 @@ export function createDiagnosticsStore({ onRoleApplied } = {}) {
     loading: false,
     error: null,
     snapshot: null,
+    flowUnavailable: false,
     providers: null,
     rosterAgents: [],
     config: null,
@@ -53,7 +55,10 @@ export function createDiagnosticsStore({ onRoleApplied } = {}) {
   let inFlightPoll = false;
 
   function applyFlowSnapshot(flow) {
-    if (!flow || typeof flow !== 'object') return false;
+    if (!Array.isArray(flow?.nodes)) return markUnavailable(state.snapshot);
+    if (flow.generatedAtMs < state.snapshot?.generatedAtMs) return false;
+    const recovered = state.flowUnavailable;
+    state.flowUnavailable = false;
     const prevSig = snapshotFingerprint(state.snapshot);
     const nextSig = snapshotFingerprint(flow);
     state.snapshot = flow;
@@ -65,13 +70,28 @@ export function createDiagnosticsStore({ onRoleApplied } = {}) {
     if (!state.selectedTraceId && Array.isArray(flow.traces) && flow.traces.length > 0) {
       state.selectedTraceId = flow.traces[flow.traces.length - 1].traceId;
     }
-    return prevSig !== nextSig;
+    return recovered || prevSig !== nextSig;
   }
 
-  async function pollFlowQuiet() {
+  function markUnavailable(previous) {
+    if (previous !== state.snapshot || state.flowUnavailable) return false;
+    state.flowUnavailable = true;
+    return true;
+  }
+
+  async function pollFlowQuiet(summaryOnly = false) {
     if (inFlightPoll || state.loading) return;
     inFlightPoll = true;
+    const previous = state.snapshot;
     try {
+      // The sidebar needs severity changes, not the graph or inventory on every tick.
+      if (summaryOnly && previous && !state.flowUnavailable) {
+        const metrics = await getHealthMetrics();
+        if (state.snapshot !== previous) return;
+        if (!metrics?.ok) throw new Error('Health metrics unavailable');
+        const level = previous.nodes.find(n => n.id === 'queue_dag')?.metrics?.coordination?.level;
+        if (level === metrics.coordination?.level) return;
+      }
       const [flow, skillProposals] = await Promise.all([
         getFlowHealth(),
         state.open ? getSkillProposals().catch(() => null) : null,
@@ -83,7 +103,7 @@ export function createDiagnosticsStore({ onRoleApplied } = {}) {
         emit();
       }
     } catch {
-      // Passive fallback poll stays silent if server is momentarily busy.
+      if (markUnavailable(previous)) emit();
     } finally {
       inFlightPoll = false;
     }
@@ -101,6 +121,7 @@ export function createDiagnosticsStore({ onRoleApplied } = {}) {
 
   async function refresh({ includeCatalog = false, refreshInventory = false } = {}) {
     if (refreshInventory) invalidateSkillInventory();
+    const previous = state.snapshot;
     state.loading = true;
     emit();
     try {
@@ -140,6 +161,7 @@ export function createDiagnosticsStore({ onRoleApplied } = {}) {
         }
       }
     } catch (err) {
+      markUnavailable(previous);
       state.error = String(err?.message || err);
     } finally {
       state.loading = false;
@@ -277,9 +299,10 @@ export function createDiagnosticsStore({ onRoleApplied } = {}) {
   }
 
   function start() {
+    const previous = state.snapshot;
     void getFlowHealth().then((flow) => {
       if (applyFlowSnapshot(flow)) emit();
-    }).catch(() => {});
+    }).catch(() => { if (markUnavailable(previous)) emit(); });
     unsubscribeWs = subscribeFlowHealth((payload) => {
       if (applyFlowSnapshot(payload)) {
         emit();
@@ -287,7 +310,7 @@ export function createDiagnosticsStore({ onRoleApplied } = {}) {
     });
     unsubscribeResync = window.cth?.onOfficeResync?.(() => void pollFlowQuiet());
     pollTimer = setInterval(() => {
-      if (state.open) void pollFlowQuiet();
+      if (globalThis.document?.visibilityState !== 'hidden') void pollFlowQuiet(!state.open);
     }, 15000);
   }
 

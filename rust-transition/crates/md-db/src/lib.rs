@@ -937,15 +937,16 @@ impl PersistStore {
     }
 
     /// Counts active queue states and reads the latest receipt for a transport.
-    pub fn outbound_health(&self, proof: &str) -> Result<(i64, i64, i64, Option<i64>), DbError> {
+    pub fn outbound_health(&self, proof: &str) -> Result<([i64; 4], Option<i64>), DbError> {
         Ok(self.conn.query_row(
             "SELECT count(CASE WHEN state = 'queued' THEN 1 END),
                     count(CASE WHEN state = 'delivering' THEN 1 END),
+                    count(CASE WHEN state = 'uncertain' THEN 1 END),
                     count(CASE WHEN state = 'stuck' THEN 1 END),
                     (SELECT max(created_at) FROM sent_receipts WHERE proof = ?1)
              FROM outbound_queue WHERE state IN ('queued', 'delivering', 'uncertain', 'stuck')",
             [proof],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |row| Ok(([row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?], row.get(4)?)),
         )?)
     }
 

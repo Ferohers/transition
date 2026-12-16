@@ -19,6 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use crate::state::AppState;
+use crate::routes_hive_orchestration::coordination_health;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -88,10 +89,10 @@ pub fn build_flow_health_snapshot_for(
     };
 
     state.sync_hive_home();
-    let (reg, tasks_val, unread_total) = {
+    let (reg, (tasks_val, available), unread_total) = {
         let mut hive = state.hive.lock();
         let reg = hive.registry();
-        let tasks = hive.tasks();
+        let tasks = hive.monitored_tasks();
         let mut unread = 0usize;
         if let Some(agents) = reg.get("agents").and_then(Value::as_object) {
             for id in agents.keys() {
@@ -101,17 +102,13 @@ pub fn build_flow_health_snapshot_for(
         (reg, tasks, unread)
     };
 
-    let tasks = tasks_val
-        .get("tasks")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+    let tasks = tasks_val["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
     let mut doing_count = 0usize;
     let mut blocked_count = 0usize;
     let mut stopped_count = 0usize;
     let mut stopping_count = 0usize;
     let mut open_human_qa = 0usize;
-    for t in &tasks {
+    for t in tasks {
         let status = t.get("status").and_then(Value::as_str);
         match status {
             Some("doing") => doing_count += 1,
@@ -248,17 +245,12 @@ pub fn build_flow_health_snapshot_for(
 
     // 3. Queue & Task DAG Router
     let outbound = state.db.lock().outbound_health(crate::delivery_actor::NATIVE_ADMISSION_PROOF);
-    let outbound_unavailable = outbound.is_err();
-    let (queued, delivering, stuck, last_native_admission) = outbound.unwrap_or_default();
+    let coordination = coordination_health::observe(&tasks_val, available, outbound.as_ref().ok().map(|v| v.0));
+    let ([queued, delivering, uncertain, stuck], last_native_admission) = outbound.unwrap_or_default();
     let queue_node = {
         let waiting = blocked_count - stopped_count - stopping_count;
-        let (level, mut reason) = if outbound_unavailable {
-            (FlowHealthLevel::Red, "Could not read the outbound queue".to_string())
-        } else if stuck > 0 {
-            (
-                FlowHealthLevel::Yellow,
-                format!("{stuck} stuck delivery request(s) · {waiting} blocked task(s)"),
-            )
+        let (level, mut reason) = if let Some(reason) = coordination.reason() {
+            (coordination.level, reason)
         } else if open_human_qa > 0 {
             (
                 FlowHealthLevel::Yellow,
@@ -295,7 +287,8 @@ pub fn build_flow_health_snapshot_for(
                 "unreadMail": unread_total,
                 "queued": queued,
                 "delivering": delivering,
-                "stuck": stuck,
+                "stuck": stuck, "uncertain": uncertain,
+                "coordination": coordination,
             })),
         }
     };
@@ -1108,9 +1101,14 @@ async fn get_health_metrics(State(state): State<AppState>) -> Json<Value> {
             Err(error) => return Json(json!({"ok":false, "error":error.to_string()})),
         };
         let oldest_queued_age_ms = oldest.map(|created| (now - created).max(0));
+        state.sync_hive_home();
+        let (ledger, available) = state.hive.lock().monitored_tasks();
+        let coordination = coordination_health::observe(&ledger, available, Some([queued, delivering, uncertain, stuck]));
         Json(json!({
             "ok": true,
+            "generatedAtMs": now,
             "poller": crate::hive_poller::poller_metrics_snapshot(),
+            "coordination": coordination,
             "delivery": {
                 "activeActors": state.delivery.active_actor_count(),
                 "queued": queued,

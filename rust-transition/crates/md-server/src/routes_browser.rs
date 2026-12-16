@@ -105,6 +105,9 @@ pub(crate) fn session_is_running(data_dir: &Path, session: &Path) -> bool {
     session_socket(data_dir, session).exists()
 }
 
+#[path = "browser_checkpoint.rs"]
+pub(crate) mod checkpoint;
+
 pub(crate) async fn close_operator_session(data_dir: &Path) {
     close_session(data_dir, &operator_session(data_dir)).await;
 }

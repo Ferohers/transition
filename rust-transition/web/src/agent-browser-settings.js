@@ -530,17 +530,18 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
     }
 
     async function handleClose() {
-      exitView();
-      resized.current = false;
-      setLiveOpen(false);
       setBusy('close');
       setError('');
       try {
         const res = await window.cth.browserManageClose();
         if (res?.ok) {
+          exitView();
+          resized.current = false;
+          setLiveOpen(false);
           setData(res);
-          if (proToast) proToast('Browser closed and logins saved.', { dedupeKey: 'agent-browser' });
+          if (proToast) proToast(res.message || 'Browser closed.', { dedupeKey: 'agent-browser' });
         } else {
+          exitView();
           setError(res?.error || 'Could not close the managed browser.');
         }
       } catch (err) {

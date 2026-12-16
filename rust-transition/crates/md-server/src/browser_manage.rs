@@ -835,10 +835,13 @@ async fn manage_close(
     Extension(operation): Extension<crate::routes_browser::BrowserOperation>,
 ) -> Json<Value> {
     let _guard = operation.lock().await;
-    close_operator_session(&state.data_dir).await;
+    let Ok(saved) = crate::routes_browser::checkpoint::save_and_close(&state.data_dir).await else {
+        return Json(json!({"ok":false,"error":"Could not verify the browser save and close. Check storage and retry."}));
+    };
     let cfg = state.config.lock().read();
     let mut snap = collect_browser_manage_snapshot(&state.data_dir, &cfg);
-    snap["message"] = json!("Browser closed and session state saved.");
+    snap["saved"] = json!(saved);
+    snap["message"] = json!(if saved { "Browser state saved and closed." } else { "Browser was already closed. No new state saved." });
     Json(snap)
 }
 

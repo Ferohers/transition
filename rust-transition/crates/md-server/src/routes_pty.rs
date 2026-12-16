@@ -337,20 +337,23 @@ struct PtyListRow {
     terminal: PtyListEntry,
     activity: crate::terminal_activity::TerminalActivity,
     activity_at: u64,
+    phase: Option<crate::terminal_activity::Phase>,
 }
 
-async fn pty_list(State(state): State<AppState>) -> Json<Vec<PtyListRow>> {
-    Json(
+async fn pty_list(State(state): State<AppState>) -> Result<Json<Vec<PtyListRow>>, crate::error::ApiError> {
+    tokio::task::spawn_blocking(move || Json(
         state.pty.list().into_iter().map(|terminal| {
             let activity_at = md_core::time::now_ms();
             let lines = state.pty.screen_lines(&terminal.id).unwrap_or_default();
+            let activity = crate::terminal_activity::terminal_activity(&lines);
             PtyListRow {
+                phase: crate::terminal_activity::phase(&state, &terminal.id, activity, activity_at),
                 terminal,
-                activity: crate::terminal_activity::terminal_activity(&lines),
+                activity,
                 activity_at,
             }
         }).collect(),
-    )
+    )).await.map_err(|e| crate::error::ApiError::internal("join_error", e.to_string()))
 }
 
 async fn pty_tail(

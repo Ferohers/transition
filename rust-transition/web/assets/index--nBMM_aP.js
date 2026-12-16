@@ -136,6 +136,7 @@ import {
   isTerminalReport,
 } from "../src/terminal-policy.js";
 import {
+  phasePatch, phaseLabel,
   VM_ENGINES,
   isVmEngine,
   shouldAutoOpenHive,
@@ -13415,23 +13416,34 @@ function useHive(config2) {
   const ptyLastOutput = reactExports.useRef({});
   const terminalActivity = reactExports.useRef(new Map());
   const lastHookActivity = reactExports.useRef(new Map());
-  const applyTerminalActivity = (ptyId, activity, at) => {
+  const applyTerminalActivity = (ptyId, activity, at, phase) => {
     if (!activity || !Number.isFinite(at)) return;
     const { agents, updateAgent } = useStore.getState();
     const agent = agents.find((row) => row.ptyId === ptyId);
     if (!agent || agent.sleeping || agent.waking || agent.exit || agent.onHold) return;
     const previous = terminalActivity.current.get(ptyId);
-    if (previous && previous.at > at) return;
-    if (previous?.kind === activity.kind && previous?.tool === activity.tool) {
+    if (previous && previous.at >= at) return;
+    // Raw screen deltas have no turn proof. Only the server snapshot can end a managed phase.
+    if (phase === undefined && previous?.phase && activity.kind !== "waiting") return;
+    if (!phase && !previous?.phase && previous?.kind === activity.kind && previous?.tool === activity.tool) {
       previous.at = at;
       return;
     }
-    const record = { ...activity, at, applied: null };
+    const record = { ...activity, at, phase, applied: null };
     terminalActivity.current.set(ptyId, record);
     const breaker = breakerLevel.current[agent.id];
     if (breaker === "constrained" || breaker === "stopped" || openQuestions.isOpen(agent.id)) return;
     const ownsStatus = previous?.applied?.status === agent.status && previous.applied.action === agent.action;
     const canShowActivity = ownsStatus || ["idle", "working", "thinking"].includes(agent.status);
+    if (phase) {
+      const patch = phasePatch(phase, agent.isGod);
+      if (!patch || !(canShowActivity || agent.status === "compacting" || agent.action === "Waiting for agent" || agent.action === "Waiting for you")) return;
+      record.applied = patch;
+      if (agent.status !== patch.status || agent.action !== patch.action) {
+        updateAgent(agent.id, patch.status === "idle" ? { ...patch, currentStation: "desk", carrying: void 0 } : patch);
+      }
+      return;
+    }
     if (activity.kind === "waiting" && canShowActivity) {
       record.applied = { status: agent.isGod ? "blocked" : "waiting", action: "waiting on you", currentStation: agent.isGod ? "mailbox" : "desk", carrying: void 0 };
     } else if (activity.kind === "working" && canShowActivity &&
@@ -13453,7 +13465,7 @@ function useHive(config2) {
       ]).then(([rows, reg]) => {
         if (!Array.isArray(rows)) return;
         const liveIds = new Set(rows.map((r) => r.id));
-        for (const row of rows) applyTerminalActivity(row.id, row.activity, row.activityAt);
+        for (const row of rows) applyTerminalActivity(row.id, row.activity, row.activityAt, row.phase);
         const regAgents = reg?.agents ?? {};
         const store = useStore.getState();
         for (const a of store.agents) {
@@ -13968,14 +13980,14 @@ function useHive(config2) {
       const lastOut = {};
       for (const p of ptys) {
         lastOut[p.id] = p.lastOutputAt;
-        if (window.cth.isWeb) applyTerminalActivity(p.id, p.activity, p.activityAt);
+        if (window.cth.isWeb) applyTerminalActivity(p.id, p.activity, p.activityAt, p.phase);
       }
       if (listed2) for (const id of terminalActivity.current.keys()) {
         if (!(id in lastOut)) terminalActivity.current.delete(id);
       }
       ptyLastOutput.current = lastOut;
       forgetExitedTerminals(openQuestions, useStore.getState().agents, { listed: listed2, liveIds: new Set(Object.keys(lastOut)) });
-      if (!ptys.length) return;
+      if (window.cth.isWeb || !ptys.length) return;
       const now2 = Date.now();
       const { agents, updateAgent } = useStore.getState();
       for (const a of agents) {
@@ -20086,7 +20098,7 @@ function AgentDetailPanel({ agent }) {
               minWidth: 0,
               overflow: "hidden"
             }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(PixelBadge, { status: agent.status }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(PixelBadge, { status: agent.status, label: phaseLabel(agent.status, agent.action, t2) }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: {
                 fontSize: 12,
                 color: "var(--cth-ink-500)",
@@ -26318,7 +26330,7 @@ function CommandCenterPanel({ agent, fullscreen = false }) {
               textOverflow: "ellipsis"
             }, children: t2("commandCenter.title") }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", marginTop: 1, minWidth: 0 }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx(PixelBadge, { status: agent.status }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(PixelBadge, { status: agent.status, label: phaseLabel(agent.status, agent.action, t2) }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: {
                 fontSize: 12,
                 color: "var(--cth-ink-500)",
@@ -49808,7 +49820,7 @@ function AgentRowBody({ agent, active, onSelect, onGo }) {
   const notRun = plainRow && !!agent.neverStarted && !agent.exit && agent.status !== "sleeping";
   const ended = plainRow ? agent.exit : void 0;
   const stoppedHere = move.state === "moved";
-  const statusWord2 = move.word ? t2(move.word.key, move.word.vars) : agent.waking ? t2("pro.agentSleep.waking") : ended ? t2(exitWordKey(ended.verdict)) : notRun || stoppedHere ? t2("pro.cloud.row.stopped") : t2(`pro.status.${agent.status}`);
+  const statusWord2 = move.word ? t2(move.word.key, move.word.vars) : agent.waking ? t2("pro.agentSleep.waking") : ended ? t2(exitWordKey(ended.verdict)) : notRun || stoppedHere ? t2("pro.cloud.row.stopped") : phaseLabel(agent.status, agent.action, t2) ?? t2(`pro.status.${agent.status}`);
   const statusPaint = ended ? exitPaint(ended.verdict) : stoppedHere ? exitPaint("stopped") : statusColor$1(statusKind);
   const ctxPct = agent.contextLimit && agent.contextTokens !== void 0 ? Math.min(100, Math.round(agent.contextTokens / agent.contextLimit * 100)) : null;
   const ctxColor = ctxPct === null ? void 0 : ctxPct >= 90 ? "var(--cth-status-blocked)" : ctxPct >= 75 ? "var(--cth-status-waiting)" : "var(--cth-ink-500)";

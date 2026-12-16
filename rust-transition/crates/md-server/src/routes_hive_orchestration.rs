@@ -1221,7 +1221,16 @@ async fn floor_status(State(state): State<AppState>) -> Result<Json<Value>, ApiE
             } else if running {
                 row["status"].as_str().filter(|s| !matches!(*s, "stopped" | "sleeping")).unwrap_or("running")
             } else if row["sleeping"] == true { "sleeping" } else { "stopped" };
-            agents.push(json!({"id":id, "status":status, "running":running,
+            let phase = running.then(|| {
+                let pty = format!("pty-{id}");
+                let lines = state.pty.screen_lines(&pty).unwrap_or_default();
+                let screen = crate::terminal_activity::terminal_activity(&lines);
+                crate::terminal_activity::phase(&state, &pty, screen, now_ms())
+            }).flatten();
+            let status = if matches!(status, "idle" | "running" | "working") {
+                phase.map_or(status, |p| p.status())
+            } else { status };
+            agents.push(json!({"id":id, "status":status, "phase":phase, "running":running,
                 "provider":row["provider"], "model":row["model"], "capabilities":row["capabilities"]}));
         }
         let tasks: Vec<_> = ledger["tasks"].as_array().into_iter().flatten()

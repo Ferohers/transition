@@ -24,7 +24,11 @@ async fn context_pressure_and_asked_compact_defer_mid_turn_until_stop() {
     };
     assert!(state.roster.lock().write(Some(&home_dir), &snap).ok);
     state.hive.lock().ensure_hive().unwrap();
-    state.hive.lock().sync_roster(&snap.agents, &snap.archived).unwrap();
+    state
+        .hive
+        .lock()
+        .sync_roster(&snap.agents, &snap.archived)
+        .unwrap();
 
     let spawn_res = state.pty.spawn(md_pty::manager::SpawnOptions {
         id: "pty-god".to_string(),
@@ -68,13 +72,19 @@ async fn context_pressure_and_asked_compact_defer_mid_turn_until_stop() {
         last_pressure.is_empty(),
         "pressure compact must not record cooldown while mid-turn"
     );
-    assert_eq!(state.asked_compact.lock().waiting(), vec!["god".to_string()]);
+    assert_eq!(
+        state.asked_compact.lock().waiting(),
+        vec!["god".to_string()]
+    );
 
     // Still deferred while waiting on an MCP tool call.
-    state
-        .supervisor
-        .lock()
-        .note_hook("god", "PreToolUse", Some("mcp__canva_create"), false, now + 20);
+    state.supervisor.lock().note_hook(
+        "god",
+        "PreToolUse",
+        Some("mcp__canva_create"),
+        false,
+        now + 20,
+    );
     crate::hive_poller::run_compact_and_clear_requests(&state);
     crate::hive_poller::run_context_trigger_tick(&state, &mut last_cadence, &mut last_pressure);
     assert!(last_pressure.is_empty());
@@ -85,39 +95,110 @@ async fn context_pressure_and_asked_compact_defer_mid_turn_until_stop() {
         );
     }
 
-    state.hooks.proof.lock().note(Some("god"), "UserPromptSubmit", Some("work"), None, None, now - 1);
-    state.supervisor.lock().note_hook("god", "Stop", None, false, now + 30);
+    state.hooks.proof.lock().note(
+        Some("god"),
+        "UserPromptSubmit",
+        Some("work"),
+        None,
+        None,
+        now - 1,
+    );
+    state
+        .supervisor
+        .lock()
+        .note_hook("god", "Stop", None, false, now + 30);
     crate::hive_poller::run_compact_and_clear_requests(&state);
     last_cadence.insert("compact", 1);
     crate::hive_poller::run_context_trigger_tick(&state, &mut last_cadence, &mut last_pressure);
     let mut notices = 0;
     while let Ok(ev) = rx.try_recv() {
-        if ev.channel == "hive:compactStatus" && ev.payload["agentId"] == "god" { notices += 1; }
+        if ev.channel == "hive:compactStatus" && ev.payload["agentId"] == "god" {
+            notices += 1;
+        }
     }
-    assert_eq!(notices, 1, "ask, cadence and pressure must share one attempt");
-    assert_eq!(state.db.lock().list_outbound(Some("god"), false).unwrap().len(), 1);
+    assert_eq!(
+        notices, 1,
+        "ask, cadence and pressure must share one attempt"
+    );
+    assert_eq!(
+        state
+            .db
+            .lock()
+            .list_outbound(Some("god"), false)
+            .unwrap()
+            .len(),
+        1
+    );
     state.db.lock().clear_all().unwrap();
     let at = now_ms();
     {
         let mut proof = state.hooks.proof.lock();
-        proof.note(Some("god"), "UserPromptSubmit", Some("/compact"), None, None, at);
+        proof.note(
+            Some("god"),
+            "UserPromptSubmit",
+            Some("/compact"),
+            None,
+            None,
+            at,
+        );
         proof.note(Some("god"), "PreCompact", None, None, None, at + 1);
         proof.note(Some("god"), "Stop", None, None, None, at + 2);
     }
     state.hooks.context_by_id.lock().clear();
-    let cadence = || crate::hive_poller_maintenance::execute_context_trigger(
-        &state, "compact", &serde_json::json!({}), None, at + 2_400_000);
+    let cadence = || {
+        crate::hive_poller_maintenance::execute_context_trigger(
+            &state,
+            "compact",
+            &serde_json::json!({}),
+            None,
+            at + 2_400_000,
+        )
+    };
     cadence();
-    assert!(state.db.lock().list_outbound(Some("god"), false).unwrap().is_empty());
-    state.hooks.context_by_id.lock().insert("god".into(), md_hive::hooks::ContextSnapshot {
-        agent_id: "god".into(), tokens: 148_300, limit: 200_000, ts: at + 3,
-    });
+    assert!(
+        state
+            .db
+            .lock()
+            .list_outbound(Some("god"), false)
+            .unwrap()
+            .is_empty()
+    );
+    state.hooks.context_by_id.lock().insert(
+        "god".into(),
+        md_hive::hooks::ContextSnapshot {
+            agent_id: "god".into(),
+            tokens: 148_300,
+            limit: 200_000,
+            ts: at + 3,
+        },
+    );
     cadence();
     crate::hive_poller::run_context_trigger_tick(&state, &mut last_cadence, &mut last_pressure);
-    assert!(state.db.lock().list_outbound(Some("god"), false).unwrap().is_empty());
-    state.hooks.proof.lock().note(Some("god"), "UserPromptSubmit", Some("next"), None, None, at + 4);
+    assert!(
+        state
+            .db
+            .lock()
+            .list_outbound(Some("god"), false)
+            .unwrap()
+            .is_empty()
+    );
+    state.hooks.proof.lock().note(
+        Some("god"),
+        "UserPromptSubmit",
+        Some("next"),
+        None,
+        None,
+        at + 4,
+    );
     cadence();
-    assert!(state.db.lock().list_outbound(Some("god"), false).unwrap().is_empty());
+    assert!(
+        state
+            .db
+            .lock()
+            .list_outbound(Some("god"), false)
+            .unwrap()
+            .is_empty()
+    );
     state.hooks.context_by_id.lock().get_mut("god").unwrap().ts = at + 5;
     crate::hive_poller::run_context_trigger_tick(&state, &mut last_cadence, &mut last_pressure);
     assert!(last_pressure.contains_key("god"));
@@ -136,7 +217,11 @@ async fn context_pressure_and_asked_compact_defer_mid_turn_until_stop() {
 
     // Even if a tiny turn updates snap.ts, a recent compaction.unavailable backs off unless tokens grow >= 10%.
     let avail_now = crate::routes_hive::now_ms();
-    state.hooks.proof.lock().note_compact_unavailable("god", avail_now);
+    state
+        .hooks
+        .proof
+        .lock()
+        .note_compact_unavailable("god", avail_now);
     state.hooks.context_by_id.lock().insert(
         "god".to_string(),
         md_hive::hooks::ContextSnapshot {
@@ -158,14 +243,29 @@ async fn context_pressure_and_asked_compact_defer_mid_turn_until_stop() {
     let _ = state.db.lock().clear_all();
     last_cadence.insert("compact", 1u64);
     crate::hive_poller::run_context_trigger_tick(&state, &mut last_cadence, &mut last_pressure);
-    assert!(state.db.lock().list_outbound(Some("god"), false).unwrap().is_empty(), "cadence must honor unavailable backoff");
+    assert!(
+        state
+            .db
+            .lock()
+            .list_outbound(Some("god"), false)
+            .unwrap()
+            .is_empty(),
+        "cadence must honor unavailable backoff"
+    );
     state.hooks.context_by_id.lock().clear();
     *state.hooks.proof.lock() = md_hive::hook_proof::HookProofRecord::new();
     last_cadence.insert("compact", 1u64);
     crate::hive_poller::run_context_trigger_tick(&state, &mut last_cadence, &mut last_pressure);
-    assert!(state.db.lock().list_outbound(Some("god"), false).unwrap().is_empty(), "cadence must skip idle sessions with zero turns");
+    assert!(
+        state
+            .db
+            .lock()
+            .list_outbound(Some("god"), false)
+            .unwrap()
+            .is_empty(),
+        "cadence must skip idle sessions with zero turns"
+    );
 
     state.pty.kill_all();
     std::fs::remove_dir_all(&tmp).ok();
 }
-

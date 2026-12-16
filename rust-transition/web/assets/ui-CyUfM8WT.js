@@ -1,7 +1,7 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./lookArt-BobBg7Xf.js","./index-ChdtDDPz.js","./portraitArt-B3eZ2mvW.js"])))=>i.map(i=>d[i]);
 import { q as shimExports, n as reactExports, g as getDefaultExportFromCjs, W as We, _ as __vitePreload, l as jsxRuntimeExports, t as useTranslation, i as i18nInstance, o as resolveGodName$1 } from "./index-ChdtDDPz.js";
 import { defaultProvider } from "../src/provider-capabilities.js";
-import { agentMissingPty, isSleepingAgent } from "../src/office-agent-policy.js";
+import { phaseLabel, agentMissingPty, isSleepingAgent } from "../src/office-agent-policy.js";
 import {
   isAgentProvider,
   normalizeAgentProvider,
@@ -6821,7 +6821,7 @@ function StatusChip({ status, raw, style, exit }) {
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(Chip, { tone: STATUS_TONE[status], title: technical && raw ? actionWords(raw, t) : void 0, style, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(StatusDot, { status }),
-    t(`pro.status.${status}`)
+    phaseLabel(status, raw, t) ?? t(`pro.status.${status}`)
   ] });
 }
 function Meter({ pct }) {

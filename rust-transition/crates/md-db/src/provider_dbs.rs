@@ -36,7 +36,7 @@ fn sqlite_has_table(conn: &Connection, table: &str) -> bool {
 /// Reads provider turn boundaries and assistant output, excluding queued inbox items.
 pub fn opencode_turn_activity(path: &Path, session: &str) -> Option<(u64, u64, u64)> {
     let conn = open_readonly(path).ok()?;
-    let (busy, idle) = conn.query_row(
+    let (busy, idle): (u64, u64) = conn.query_row(
         "SELECT coalesce(time_busy, 0), coalesce(time_idle, 0) FROM session_v2 WHERE id = ?1",
         [session],
         |row| Ok((row.get::<_, u64>(0)?, row.get::<_, u64>(1)?)),
@@ -52,6 +52,44 @@ pub fn opencode_turn_activity(path: &Path, session: &str) -> Option<(u64, u64, u
         ).unwrap_or(0)
     } else { 0 };
     Some((busy, idle, progress))
+}
+
+/// Bounded, read-only presentation sample. Never expose tool arguments or messages.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct TurnSample {
+    pub busy: u64,
+    pub idle: u64,
+    pub progress: u64,
+    pub writing: bool,
+    pub executing: bool,
+}
+
+pub fn opencode_turn_sample(path: &Path, session: &str, attached: u64) -> Option<TurnSample> {
+    let conn = open_readonly(path).ok()?;
+    conn.busy_timeout(Duration::from_millis(25)).ok()?;
+    let (busy, idle): (u64, u64) = conn.query_row(
+        "SELECT coalesce(time_busy, 0), coalesce(time_idle, 0) FROM session_v2 WHERE id = ?1",
+        [session], |r| Ok((r.get(0)?, r.get(1)?)),
+    ).ok()?;
+    if busy.max(idle) < attached { return None; }
+    let mut sample = TurnSample { busy, idle, ..Default::default() };
+    if busy > idle && busy >= attached {
+        sample.progress = busy;
+        if let Ok((at, status)) = conn.query_row(
+            "SELECT p.time_updated, CASE WHEN p.type = 'tool'
+                THEN json_extract(p.data, '$.state.status') END
+             FROM session_part p JOIN session_message m ON m.id = p.message_id
+             WHERE p.session_id = ?1 AND m.type = 'assistant' AND p.time_created >= ?2
+               AND p.type IN ('text', 'reasoning', 'tool')
+             ORDER BY p.time_updated DESC, p.time_created DESC LIMIT 1",
+            params![session, busy], |r| Ok((r.get::<_,u64>(0)?, r.get::<_, Option<String>>(1)?)),
+        ) {
+            sample.progress = busy.max(at);
+            sample.writing = status.as_deref() == Some("streaming");
+            sample.executing = status.as_deref() == Some("running");
+        }
+    }
+    Some(sample)
 }
 
 /// An interrupted turn stays interrupted until the provider starts another turn.
@@ -587,6 +625,12 @@ mod tests {
         assert!(!opencode_idle_after_interrupt(&temp, "qa"));
         assert!(!opencode_session_has_open_turn_since(&temp, "qa", 110));
         assert_eq!(opencode_turn_activity(&temp, "qa"), Some((100, 50, 150)));
+        conn.execute_batch(r#"ALTER TABLE session_part ADD COLUMN data TEXT;
+            UPDATE session_part SET data='{"state":{"status":"streaming"}}' WHERE type='tool';"#).unwrap();
+        assert!(opencode_turn_sample(&temp, "qa", 110).is_none());
+        let sample = opencode_turn_sample(&temp, "qa", 90).unwrap();
+        assert!(sample.writing && !sample.executing);
+        assert_eq!(sample.progress, 150);
         conn.execute("UPDATE session_v2 SET time_idle = 175 WHERE id = 'qa'", []).unwrap();
         assert!(!opencode_session_has_open_turn_since(&temp, "qa", 90));
         assert_eq!(opencode_turn_activity(&temp, "qa"), Some((100, 175, 0)));

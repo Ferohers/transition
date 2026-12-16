@@ -503,12 +503,23 @@ fn attached_session_db(state: &AppState, agent: &str) -> Option<(String, PathBuf
     Some((service.inbox.session_id().to_owned(), service.db_path.clone()?))
 }
 
+fn attachment(state: &AppState, agent: &str) -> Option<(String, PathBuf, u64)> {
+    let id = format!("pty-{agent}");
+    let generation = state.pty.active_generation(&id)?;
+    let services = state.delivery.native.services.lock();
+    let svc = services.get(&id).filter(|s| s.generation == generation)?;
+    Some((svc.inbox.session_id().to_owned(), svc.db_path.clone()?, svc.attached_at))
+}
+
 pub(crate) fn native_turn_open(state: &AppState, agent: &str) -> bool {
-    let attachment = state.delivery.native.services.lock().get(&format!("pty-{agent}"))
-        .map(|svc| (svc.inbox.session_id().to_owned(), svc.db_path.clone(), svc.attached_at));
-    attachment.is_some_and(|(session, path, attached)| {
-        path.is_some_and(|db| md_db::provider_dbs::opencode_session_has_open_turn_since(&db, &session, attached))
+    attachment(state, agent).is_some_and(|(session, db, attached)| {
+        md_db::provider_dbs::opencode_session_has_open_turn_since(&db, &session, attached)
     })
+}
+
+pub(crate) fn turn_sample(state: &AppState, agent: &str) -> Option<md_db::provider_dbs::TurnSample> {
+    let (session, db, attached) = attachment(state, agent)?;
+    md_db::provider_dbs::opencode_turn_sample(&db, &session, attached)
 }
 
 pub(crate) fn worker_turn_activity(state: &AppState, agent: &str) -> Option<(u64, u64, u64)> {

@@ -119,3 +119,30 @@ export function createModelSelectionHelpers({
     modelProvidersForAgent,
   };
 }
+
+// Rust owns the lifecycle. Preserve the existing coarse statuses used by controls.
+const phases = {
+  thinking: ['working', 'Thinking'],
+  writingCommand: ['working', 'Writing command'],
+  executing: ['working', 'Executing'],
+  stalled: ['working', 'Possibly stalled'],
+  waitingHuman: ['waiting', 'Waiting for you'],
+  waitingAgent: ['waiting', 'Waiting for agent'],
+  idle: ['idle', 'Idle'],
+  compacting: ['compacting', 'Compacting'],
+};
+
+export function phasePatch(phase, isGod) {
+  if (!Object.hasOwn(phases, phase)) return null;
+  const [status, action] = phases[phase];
+  return { status: phase === 'waitingHuman' && isGod ? 'blocked' : status, action };
+}
+
+export function phaseLabel(status, action, t) {
+  for (const [phase, [expected, label]] of Object.entries(phases)) {
+    if (action === label && (expected === status || (phase === 'waitingHuman' && status === 'blocked'))) {
+      return t('pro.activity.' + phase, { defaultValue: label });
+    }
+  }
+  return undefined;
+}

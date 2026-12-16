@@ -153,15 +153,20 @@ fn unavailable(
     // Take separate snapshots. Do not hold a control lock while looking at
     // delivery state, the registry or pending reassignments.
     let launching = state.launching_agents.lock().contains(id);
+    // Attached OpenCode sessions can accept mail without a SessionStart hook.
+    // Never treat a stale Booting label alone as proof of an active turn.
+    let pty = format!("pty-{id}");
+    let attached = state
+        .pty
+        .active_generation(&pty)
+        .is_some_and(|generation| state.delivery.native.inbox(&pty, generation).is_some());
     let held = {
         use md_core::domain::AgentFsmState as Fsm;
         let sup = state.supervisor.lock();
         sup.blocks_maintenance_or_wake(id)
             || sup.agent_state(id).is_some_and(|agent| {
-                matches!(
-                    agent.fsm,
-                    Fsm::Working | Fsm::WaitingMcp | Fsm::Compacting | Fsm::Booting
-                )
+                matches!(agent.fsm, Fsm::Working | Fsm::WaitingMcp | Fsm::Compacting)
+                    || (agent.fsm == Fsm::Booting && !attached)
             })
     };
     let inbox = state.hive.lock().inbox(id);
@@ -445,7 +450,7 @@ pub(super) fn resident_decision(
 ) -> Result<Value, ApiError> {
     let id = card["assignee"].as_str().unwrap_or_default();
     let criteria = json!({"cwd":card["cwd"],"requiresMcp":card["requiresMcp"],"requiresCapabilities":card["requiresCapabilities"]});
-    let residents = assess(
+    let mut residents = assess(
         state,
         &criteria,
         card["id"].as_str(),
@@ -459,6 +464,11 @@ pub(super) fn resident_decision(
             "resident_unavailable",
             format!("{id} is {status}. Check md-hive candidates again before dispatch."),
         ));
+    }
+    // The move has already verified the project and terminal. Its own seed
+    // can be queued now. The selected owner is no longer an alternative.
+    if mode == "transfer" {
+        residents.insert(id.to_owned(), "transferred");
     }
     Ok(decision(mode, residents))
 }

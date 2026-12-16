@@ -602,6 +602,8 @@ mod tests {
         assert_eq!(card["cwd"], json!(target));
         assert_eq!(card["status"], "doing");
         assert_eq!(card["reassignmentId"], first["id"]);
+        assert_eq!(card["staffing"]["reason"], "transfer");
+        assert_eq!(card["staffing"]["residents"]["editor"], "transferred");
         assert_eq!(
             state
                 .hive

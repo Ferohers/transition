@@ -24,15 +24,11 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::Message as TungMsg;
 
 const LIVE_STREAM_MAX_FPS: u8 = 6;
 const MAX_CLIENT_WS_BYTES: usize = 8192;
-const LIVE_STREAM_GRACE_SECS: u64 = 15;
-static LIVE_STREAM_CLIENTS: AtomicUsize = AtomicUsize::new(0);
-static LIVE_STREAM_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 pub const PERSISTENT_CONFIG_KEY: &str = "browserPersistentSession";
 pub const EXPIRE_DAYS_CONFIG_KEY: &str = "browserStateExpireDays";
@@ -729,39 +725,6 @@ async fn manage_import(State(state): State<AppState>, Extension(operation): Exte
     }
 }
 
-struct LiveStreamGuard {
-    data_dir: PathBuf,
-    operation: crate::routes_browser::BrowserOperation,
-}
-
-impl LiveStreamGuard {
-    fn enter(data_dir: PathBuf, operation: crate::routes_browser::BrowserOperation) -> Self {
-        LIVE_STREAM_CLIENTS.fetch_add(1, Ordering::SeqCst);
-        LIVE_STREAM_EPOCH.fetch_add(1, Ordering::SeqCst);
-        Self { data_dir, operation }
-    }
-}
-
-impl Drop for LiveStreamGuard {
-    fn drop(&mut self) {
-        let prev = LIVE_STREAM_CLIENTS.fetch_sub(1, Ordering::SeqCst);
-        let epoch = LIVE_STREAM_EPOCH.fetch_add(1, Ordering::SeqCst) + 1;
-        if prev <= 1 {
-            let data_dir = self.data_dir.clone();
-            let op = self.operation.clone();
-            tokio::spawn(async move {
-                tokio::time::sleep(Duration::from_secs(LIVE_STREAM_GRACE_SECS)).await;
-                if LIVE_STREAM_CLIENTS.load(Ordering::SeqCst) == 0 && LIVE_STREAM_EPOCH.load(Ordering::SeqCst) == epoch {
-                    let _guard = op.lock().await;
-                    if LIVE_STREAM_CLIENTS.load(Ordering::SeqCst) == 0 {
-                        close_operator_session(&data_dir).await;
-                    }
-                }
-            });
-        }
-    }
-}
-
 async fn ws_browser_stream(
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
@@ -775,26 +738,38 @@ async fn proxy_browser_stream(
     state: AppState,
     operation: crate::routes_browser::BrowserOperation,
 ) {
-    let port = match operator_stream_port(&state).await {
-        Ok(p) => p,
-        Err(err) => {
-            let _ = client_ws
-                .send(AxumWsMsg::Text(json!({ "type": "error", "error": err.to_string() }).to_string().into()))
-                .await;
-            return;
-        }
-    };
-    let upstream_url = format!("ws://127.0.0.1:{port}/?pacing=ack&maxFps={LIVE_STREAM_MAX_FPS}");
-    let Ok((upstream_ws, _)) = tokio_tungstenite::connect_async(&upstream_url).await else {
-        let _ = client_ws
-            .send(AxumWsMsg::Text(json!({ "type": "error", "error": "Could not connect to local browser stream." }).to_string().into()))
-            .await;
+    // A viewer owns a transport only. The driver owns idle expiry. In particular,
+    // dropping a tab must never shut down Firefox under another viewer or agent.
+    let guard = operation.lock().await;
+    if !session_is_running(&state.data_dir, &operator_session_dir(&state.data_dir)) {
+        drop(guard);
+        let _ = client_ws.send(AxumWsMsg::Text(json!({"type":"error","code":"session_closed"}).to_string().into())).await;
+        return;
+    }
+    let port = operator_stream_port(&state).await;
+    drop(guard);
+    let Ok(port) = port else {
+        let _ = client_ws.send(AxumWsMsg::Text(json!({"type":"error","code":"stream_unavailable"}).to_string().into())).await;
         return;
     };
-    let _live_guard = LiveStreamGuard::enter(state.data_dir.clone(), operation);
+    let upstream_url = format!("ws://127.0.0.1:{port}/?pacing=ack&maxFps={LIVE_STREAM_MAX_FPS}");
+    let Ok(Ok((upstream_ws, _))) = tokio::time::timeout(
+        Duration::from_secs(4), tokio_tungstenite::connect_async(&upstream_url)
+    ).await else {
+        let _ = client_ws.send(AxumWsMsg::Text(json!({"type":"error","code":"stream_unavailable"}).to_string().into())).await;
+        return;
+    };
+    let mut heartbeat = tokio::time::interval(Duration::from_secs(25));
+    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    heartbeat.tick().await;
+    let mut awaiting_pong = false;
     let (mut up_sink, mut up_stream) = upstream_ws.split();
     loop {
         tokio::select! {
+            _ = heartbeat.tick() => {
+                if awaiting_pong || client_ws.send(AxumWsMsg::Ping(Default::default())).await.is_err() { break; }
+                awaiting_pong = true;
+            }
             incoming = client_ws.recv() => {
                 match incoming {
                     Some(Ok(AxumWsMsg::Text(txt))) if txt.len() <= MAX_CLIENT_WS_BYTES => {
@@ -806,6 +781,7 @@ async fn proxy_browser_stream(
                     Some(Ok(AxumWsMsg::Ping(p))) if p.len() <= 125 => {
                         if up_sink.send(TungMsg::Ping(p.to_vec().into())).await.is_err() { break; }
                     }
+                    Some(Ok(AxumWsMsg::Pong(_))) => awaiting_pong = false,
                     Some(Ok(AxumWsMsg::Close(_))) | None | Some(Err(_)) => break,
                     _ => {}
                 }

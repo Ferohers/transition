@@ -1,3 +1,5 @@
+import { watchBrowserStream } from './browser-stream.js';
+
 export const EXPIRE_OPTIONS = [
   { value: 30, label: '30 days' },
   { value: 90, label: '90 days' },
@@ -172,9 +174,9 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
 
     // Live interactive browser stream state (works on headless Linux Docker + macOS)
     const [liveOpen, setLiveOpen] = useState(false);
-    const [liveState, setLiveState] = useState('disconnected'); // 'connecting' | 'live' | 'disconnected'
+    const [liveState, setLiveState] = useState('disconnected');
     const [liveError, setLiveError] = useState('');
-    const [hasFrame, setHasFrame] = useState(false);
+    const hasFrame = liveState === 'live';
     const [liveUrl, setLiveUrl] = useState('');
     const [liveUrlFocused, setLiveUrlFocused] = useState(false);
     const [viewportFocused, setViewportFocused] = useState(false);
@@ -185,8 +187,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
     const imgRef = useRef(null);
     const viewportRef = useRef(null);
     const frameMetaRef = useRef({ deviceWidth: 1280, deviceHeight: 720 });
-    const hasFrameRef = useRef(false);
-    const liveStateRef = useRef('disconnected');
+    const [viewAttempt, setViewAttempt] = useState(0);
     const lastMoveAtRef = useRef(0);
     const liveUrlFocusedRef = useRef(false);
     liveUrlFocusedRef.current = liveUrlFocused;
@@ -236,7 +237,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
       setExpanded(true);
       // Request synchronously during the click. Fixed positioning also works in embedded browsers.
       if (panel.requestFullscreen) void panel.requestFullscreen().catch(() => {});
-      if (!liveOpen || liveState === 'disconnected') void handleOpen('live');
+      if (!liveOpen || liveState === 'disconnected') void showBrowser();
     }
 
     useEffect(() => {
@@ -286,113 +287,59 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
       return () => { disposed = true; observer.disconnect(); clearTimeout(timer); };
     }, [expanded, liveOpen, liveState]);
 
-    // Connect/disconnect the proxied Firefox WebSocket stream whenever liveOpen toggles
     useEffect(() => {
       if (!liveOpen) {
-        if (wsRef.current) {
-          try { wsRef.current.close(); } catch {}
-          wsRef.current = null;
-        }
-        if (imgRef.current) imgRef.current.removeAttribute('src');
-        hasFrameRef.current = false;
-        liveStateRef.current = 'disconnected';
         setLiveState('disconnected');
-        setHasFrame(false);
-        return undefined;
+        return;
       }
-
-      let disposed = false;
-      hasFrameRef.current = false;
-      liveStateRef.current = 'connecting';
-      setLiveState('connecting');
-      setHasFrame(false);
-      setLiveError('');
-      const ws = new WebSocket(window.cth.browserStreamWsUrl());
-      wsRef.current = ws;
-
-      const pacer = createAckPacer(
-        (seq) => {
-          if (!disposed && ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: 'ack', seq }));
+      let pacer;
+      const visible = () => pacer?.onVisibilityChange();
+      document.addEventListener('visibilitychange', visible);
+      const stop = watchBrowserStream({
+        connect: () => new WebSocket(window.cth.browserStreamWsUrl()),
+        onState(state, socket) {
+          wsRef.current = socket ?? null;
+          setLiveState(state);
+          if (state !== 'live') {
+            pacer = null;
+            imgRef.current?.removeAttribute('src');
+          } else {
+            pacer = createAckPacer(seq => {
+              if (wsRef.current === socket && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({ type: 'ack', seq }));
+              }
+            }, () => document.hidden);
+          }
+          if (state === 'closed') {
+            setData(old => ({...old, operatorRunning:false}));
+            exitView();
+            setLiveOpen(false);
+            setError('The browser session ended. Open the live browser to start again.');
+          }
+          setLiveError(state === 'disconnected' ? 'Could not reconnect. Check your Office connection and retry.' : '');
+        },
+        onMessage(msg) {
+          if (msg.type === 'frame') {
+            if (msg.metadata) frameMetaRef.current = msg.metadata;
+            if (imgRef.current) imgRef.current.src = 'data:image/jpeg;base64,' + msg.data;
+            pacer?.onFrame(msg.seq);
+          } else if (msg.type === 'tabs' && Array.isArray(msg.tabs)) {
+            const active = msg.tabs.find(t => t?.active) || msg.tabs[0];
+            if (active?.url && !liveUrlFocusedRef.current) setLiveUrl(active.url);
+          } else if (msg.type === 'status' && msg.viewportWidth && msg.viewportHeight) {
+            frameMetaRef.current = {deviceWidth: msg.viewportWidth, deviceHeight: msg.viewportHeight};
+          } else if (msg.type === 'error') {
+            setLiveError(msg.error || 'Browser stream error.');
           }
         },
-        () => typeof document !== 'undefined' && document.hidden === true,
-      );
-
-      const handleVisibility = () => {
-        if (!disposed) pacer.onVisibilityChange();
-      };
-      if (typeof document !== 'undefined') {
-        document.addEventListener('visibilitychange', handleVisibility);
-      }
-
-      ws.onopen = () => {
-        if (!disposed && liveStateRef.current !== 'live') {
-          liveStateRef.current = 'live';
-          setLiveState('live');
-        }
-      };
-
-      ws.onmessage = (event) => {
-        if (disposed || typeof event.data !== 'string') return;
-        let msg;
-        try {
-          msg = JSON.parse(event.data);
-        } catch {
-          return;
-        }
-        if (msg.type === 'frame' && typeof msg.data === 'string') {
-          if (msg.metadata) frameMetaRef.current = msg.metadata;
-          if (imgRef.current) {
-            imgRef.current.src = `data:image/jpeg;base64,${msg.data}`;
-          }
-          if (!hasFrameRef.current) {
-            hasFrameRef.current = true;
-            setHasFrame(true);
-          }
-          if (liveStateRef.current !== 'live') {
-            liveStateRef.current = 'live';
-            setLiveState('live');
-          }
-          pacer.onFrame(msg.seq);
-        } else if (msg.type === 'tabs' && Array.isArray(msg.tabs)) {
-          const active = msg.tabs.find((t) => t && t.active) || msg.tabs[0];
-          if (active?.url && !liveUrlFocusedRef.current) {
-            setLiveUrl(active.url);
-          }
-        } else if (msg.type === 'status' && msg.viewportWidth && msg.viewportHeight) {
-          frameMetaRef.current = {
-            deviceWidth: msg.viewportWidth,
-            deviceHeight: msg.viewportHeight,
-          };
-        } else if (msg.type === 'error') {
-          setLiveError(msg.error || 'Browser stream error.');
-          liveStateRef.current = 'disconnected';
-          setLiveState('disconnected');
-        }
-      };
-
-      ws.onerror = () => {
-        if (!disposed) setLiveError('Live browser stream connection failed.');
-      };
-
-      ws.onclose = () => {
-        if (!disposed) {
-          liveStateRef.current = 'disconnected';
-          setLiveState('disconnected');
-        }
-      };
-
+      });
       return () => {
-        disposed = true;
+        stop();
         wsRef.current = null;
-        if (typeof document !== 'undefined') {
-          document.removeEventListener('visibilitychange', handleVisibility);
-        }
-        if (imgRef.current) imgRef.current.removeAttribute('src');
-        try { ws.close(); } catch {}
+        document.removeEventListener('visibilitychange', visible);
+        imgRef.current?.removeAttribute('src');
       };
-    }, [liveOpen]);
+    }, [liveOpen, viewAttempt]);
 
     // Attach a non-passive wheel listener to the live viewport so scrolling Firefox does not scroll Settings
     useEffect(() => {
@@ -470,6 +417,16 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
       }
     }
 
+    function showBrowser() {
+      if ((liveOpen && liveState === 'disconnected') || (!liveOpen && data?.operatorRunning)) {
+        setError('');
+        setLiveOpen(true);
+        setViewAttempt(attempt => attempt + 1);
+      } else {
+        void handleOpen('live');
+      }
+    }
+
     async function handleOpen(mode) {
       const normalized = normalizeBrowserUrl(urlInput);
       if (normalized === null) {
@@ -481,7 +438,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
       setError('');
       setLiveError('');
       try {
-        if (useLive) setLiveOpen(false);
+        // A navigation error should leave an attached view usable.
         const res = await window.cth.browserManageOpen(normalized || undefined, useLive ? 'live' : undefined);
         if (!res?.ok) {
           exitView();
@@ -491,7 +448,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
           if (useLive) {
             if (normalized) setLiveUrl(normalized);
             setLiveOpen(true);
-            if (proToast) proToast('Live browser connected — sign in, then click Save & close.', { dedupeKey: 'agent-browser' });
+            if (liveOpen && liveState === 'disconnected') setViewAttempt(attempt => attempt + 1);
           } else if (proToast) {
             proToast('Browser opened — sign in, then click Save & close.', { dedupeKey: 'agent-browser' });
           }
@@ -538,6 +495,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
           exitView();
           resized.current = false;
           setLiveOpen(false);
+          setError('');
           setData(res);
           if (proToast) proToast(res.message || 'Browser closed.', { dedupeKey: 'agent-browser' });
         } else {
@@ -719,14 +677,12 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
             size: 'sm',
             style: inlineBtnStyle,
             disabled: !ready || !!busy,
-            onClick: () => void handleOpen('live'),
+            onClick: showBrowser,
           }, busy === 'open-live'
             ? 'Connecting…'
-            : hasDesktopDisplay
-              ? 'Live view'
-              : data?.operatorRunning && !liveOpen
-                ? 'Reconnect live browser'
-                : 'Open live browser'),
+            : (liveOpen && liveState === 'disconnected') || (!liveOpen && data?.operatorRunning)
+              ? 'Reconnect live browser'
+              : hasDesktopDisplay ? 'Live view' : 'Open live browser'),
           h(Btn, {
             size: 'sm',
             style: inlineBtnStyle,
@@ -802,8 +758,9 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
               style: { ...inputBase, flex: '1 1 200px', minWidth: 140, fontFamily: 'var(--cth-font-mono)', fontSize: 12 },
             }),
             h(Chip, {
-              tone: liveState === 'live' ? 'ok' : liveState === 'connecting' ? 'muted' : 'warn',
-            }, liveState === 'live' ? 'Live' : liveState === 'connecting' ? 'Connecting…' : 'Disconnected'),
+              tone: liveState === 'live' ? 'ok' : liveState === 'disconnected' ? 'warn' : 'muted',
+            }, liveState === 'live' ? 'Live' : liveState === 'connecting' ? 'Connecting…' : liveState === 'reconnecting' ? 'Reconnecting…' : 'Disconnected'),
+            liveState === 'disconnected' && h(Btn, {size:'sm', onClick:showBrowser}, 'Reconnect'),
             expanded && h(Btn, { size: 'sm', style: inlineBtnStyle, onClick: exitView }, 'Exit full screen'),
             h(Btn, {
               kind: 'primary',
@@ -866,7 +823,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
             !hasFrame && h('span', { style: { fontSize: 12.5, color: 'var(--cth-ink-500)', padding: 24 } },
               liveState === 'connecting'
                 ? 'Connecting to headless Firefox stream…'
-                : 'Stream disconnected. Click Open live browser to reconnect.',
+                : liveState === 'reconnecting' ? 'Reconnecting to Firefox…' : 'Stream disconnected.',
             ),
           ),
           !expanded && h('div', {

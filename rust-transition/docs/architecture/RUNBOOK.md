@@ -1,5 +1,11 @@
 # Diagnostic Runbook — Symptom → Root Component → Fix
 
+## Investigate an apparently idle agent
+
+Check `GET /api/v1/hive/status` and `GET /api/v1/pty/list` for the same agent. A streaming tool call is **Writing command**. **Executing** means execution has started. **Possibly stalled** indicates five minutes without recorded progress, including long buffered output. Verify the card, holds and provider state before acting. When God has finished a turn and still has a live delegated worker, expect **Waiting for agent**.
+
+For repeated compaction notices compare timestamps in the provider session with the outbound compact receipts. Restored history can show old failures. Test the shared gate with `cargo test -p md-server --lib compact_tests`. Explicit compaction remains available when an automatic measurement is missing.
+
 ## Trace a handoff before retrying it
 
 1. Read the current owner, stops and open questions in `md-hive status`. Check Advance or `GET /api/v1/diagnostics/blockers` for provider pauses, tool approvals and sign-in requirements. Resolve the actual blocker first.

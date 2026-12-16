@@ -37,6 +37,12 @@
 3. Only the operator sets or clears a preference under **Task history** on an eligible completed resident card. Preferences apply to similar work in that project. A negative signal sorts last. Within each group, positive signals, matching approvals, fewer matching failures and agent ID determine order. A preference grants no permission. The list is a snapshot. God selects the owner and Office rechecks actual dispatch. Never create work to collect evidence.
 4. Residents and temps open their outputs and check the brief before reporting. Office checks nonempty regular files. Inside the project it also checks common media headers, JSON syntax and nonblank UTF-8 text for supported files. These checks are limited as described in the [runbook](docs/architecture/RUNBOOK.md#review-a-project-delivery). God examines the integrated result for accuracy, dimensions, content and the operator’s requirements. For revisions, wait for correction cards and include their IDs with `--after`. Use independent QA for high-impact work.
 
+### Turn status and context maintenance
+
+- Rust resolves the display phase for `/pty/list` and `/hive/status` in `terminal_activity.rs`. Prefer the attached OpenCode turn and supervisor holds. A screen redraw is only a hint. Never infer completion from elapsed time, send a duplicate command, release a worker or change an assignment because the badge says **Possibly stalled**.
+- An automatic compact needs a real prompt or invocation since startup and the previous attempt, plus a measured context from that work meeting the configured threshold. The timer, a Stop hook, a refreshed snapshot and the compact command itself cannot rearm it. Use the existing maintenance gate and one queue receipt for requests, cadence and pressure. Preserve explicit requests and human holds.
+- The operator’s Full screen control resizes the existing Firefox session. Keep resize input bounded, preserve the profile and map pointer events through the displayed frame. Never restart a session to change its aspect ratio.
+
 ### Failure and recovery
 
 - Inspect the card, assignment, delivery evidence and blockers before retrying. [Trace a handoff](docs/architecture/RUNBOOK.md#trace-a-handoff-before-retrying-it) describes the operator and `god` paths. Leave uncertain submissions for review. Do not copy prompts into another terminal or submit another job to test whether a worker is alive.

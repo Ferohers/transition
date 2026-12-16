@@ -97,7 +97,7 @@ fn collect_all_session_dirs(data_dir: &Path) -> (PathBuf, Vec<PathBuf>) {
     if let Ok(agents) = fs::read_dir(sessions_root_dir(data_dir)) {
         for entry in agents.flatten() {
             let p = entry.path();
-            if p.is_dir() {
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
                 agent_dirs.push(p);
             }
         }
@@ -111,7 +111,7 @@ fn collect_agent_leaf_sessions(agent_dirs: &[PathBuf]) -> Vec<PathBuf> {
         if let Ok(entries) = fs::read_dir(dir) {
             for e in entries.flatten() {
                 let p = e.path();
-                if p.is_dir() {
+                if e.file_type().is_ok_and(|t| t.is_dir()) {
                     out.push(p);
                 }
             }
@@ -135,7 +135,7 @@ fn normalize_domain(raw: &str) -> Option<String> {
     }
 }
 
-fn domain_matches(candidate: &str, target: &str) -> bool {
+pub(crate) fn domain_matches(candidate: &str, target: &str) -> bool {
     let Some(c) = normalize_domain(candidate) else {
         return false;
     };
@@ -249,6 +249,16 @@ pub fn collect_browser_manage_snapshot(data_dir: &Path, cfg: &HarnessConfig) -> 
         agent_sessions_bytes = agent_sessions_bytes.saturating_add(dir_size_and_files(dir).0);
     }
 
+    let profile_ready = crate::routes_browser::profile::exists(&op_dir);
+    if profile_ready {
+        for host in crate::routes_browser::profile::sites(&op_dir) {
+            let row = domains.entry(host).or_default();
+            if row.origins == 0 {
+                row.origins = 1;
+                total_origins += 1;
+            }
+        }
+    }
     let domain_rows: Vec<Value> = domains
         .into_iter()
         .map(|(domain, counts)| {
@@ -277,6 +287,7 @@ pub fn collect_browser_manage_snapshot(data_dir: &Path, cfg: &HarnessConfig) -> 
         "status": status,
         "persistentSession": is_persistent_shared(cfg),
         "stateExpireDays": state_expire_days(cfg),
+        "nativeProfile": profile_ready,
         "hasDesktopDisplay": has_desktop_display,
         "operatorRunning": op_running,
         "activeSessions": active_sessions,
@@ -288,6 +299,7 @@ pub fn collect_browser_manage_snapshot(data_dir: &Path, cfg: &HarnessConfig) -> 
             "origins": total_origins,
             "stateBytes": state_bytes,
             "cacheBytes": cache_bytes,
+            "nativeProfile": profile_ready,
             "downloadFiles": download_files,
             "downloadBytes": download_bytes,
             "agentSessionFolders": agent_root_dirs.len(),
@@ -361,6 +373,26 @@ pub fn perform_browser_clear(
     let mut all_sessions = vec![op_dir.clone()];
     all_sessions.extend(agent_leaf_dirs);
 
+    let mut _locks = Vec::new();
+    for session in &all_sessions {
+        if session.exists() {
+            _locks.push(crate::routes_browser::profile::lock(session)
+                .map_err(|_| "Browser busy. Finish the current operation and retry.".to_string())?);
+            if session_is_running(data_dir, session) {
+                return Err("Browser still active. Save and close before clearing.".into());
+            }
+        }
+    }
+    if matches!(scope, "cookies" | "storage" | "history" | "domain" | "all") {
+        let target = if scope == "domain" {
+            Some(domain.and_then(normalize_domain)
+                .ok_or_else(|| "Provide a valid domain to sign out.".to_string())?)
+        } else { None };
+        for session in &all_sessions {
+            crate::routes_browser::profile::clear(session, scope, target.as_deref())
+                .map_err(|_| "Could not clear the Firefox profile. Check storage and retry.".to_string())?;
+        }
+    }
     match scope {
         "cookies" => {
             for s in &all_sessions {
@@ -376,7 +408,7 @@ pub fn perform_browser_clear(
                     rewrite_state_file(&file, false, true, None)?;
                 }
             }
-            Ok("Cleared site storage (localStorage).".to_string())
+            Ok("Cleared site storage.".to_string())
         }
         "domain" => {
             let target = domain

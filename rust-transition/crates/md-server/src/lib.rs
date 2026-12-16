@@ -21,6 +21,8 @@ mod routes_avatars;
 pub mod routes_backup;
 mod routes_backup_restore;
 mod routes_browser;
+#[doc(hidden)]
+pub use routes_browser::profile::launch_if_requested;
 pub mod routes_catalog;
 mod routes_catalog_capabilities;
 mod routes_catalog_models;

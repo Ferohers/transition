@@ -110,6 +110,9 @@ pub(crate) fn session_is_running(data_dir: &Path, session: &Path) -> bool {
     session_socket(data_dir, session).exists()
 }
 
+#[path = "browser_profile.rs"]
+pub(crate) mod profile;
+
 #[path = "browser_checkpoint.rs"]
 pub(crate) mod checkpoint;
 
@@ -368,6 +371,7 @@ async fn run_with_viewport(data_dir: &Path, session: &Path, args: &[String], hea
     let driver = driver(data_dir).context("Install agent-browser from Capabilities first.")?;
     let firefox = firefox(data_dir).context("Install Firefox 150 or newer, or configure MD_FIREFOX.")?;
     private_dir(session)?;
+    let _session_lock = profile::lock(session)?;
     let socket_dir = sockets(data_dir);
     private_dir(&socket_dir)?;
     #[cfg(unix)]
@@ -390,32 +394,30 @@ async fn run_with_viewport(data_dir: &Path, session: &Path, args: &[String], hea
     }
     let command = || {
         let mut command = browser_command(&driver, data_dir, session, expire_days);
-        command.arg("--executable-path").arg(&firefox);
+        profile::configure(&mut command, &firefox)?;
         if headed {
             command.arg("--headed");
         }
-        command
+        Ok::<Command, anyhow::Error>(command)
     };
     let action = args.first().map(String::as_str);
-    if session == operator_session(data_dir) {
-        if session_is_running(data_dir, session) {
-            ensure!(!restore::pending(session), "Browser recovery pending. Use Save & close.");
-            if action == Some("close") {
-                checkpoint::save_and_close(data_dir).await.map_err(|_| anyhow::anyhow!("Could not confirm browser save."))?;
-                return Ok("Browser closed.".into());
-            }
-        } else {
-            if action == Some("close") { return Ok("Already closed.".into()); }
-            restore::cold_start(data_dir, session, expire_days, command()).await
-                .map_err(restore::public_error)?;
+    if session_is_running(data_dir, session) {
+        ensure!(!restore::pending(session), "Browser recovery pending. Use Save & close.");
+        if action == Some("close") {
+            checkpoint::close_session(data_dir, session).await.map_err(|_| anyhow::anyhow!("Could not confirm browser save."))?;
+            return Ok("Browser closed.".into());
         }
+    } else {
+        if action == Some("close") { return Ok("Already closed.".into()); }
+        restore::cold_start(data_dir, session, expire_days, command()?).await
+            .map_err(restore::public_error)?;
     }
     if let Some(viewport_wh) = viewport_wh && matches!(action, Some("open" | "tab" | "screenshot")) {
-        let mut viewport = command();
+        let mut viewport = command()?;
         viewport.args(["set", "viewport", viewport_wh.0, viewport_wh.1, "1"]);
         checked_output(viewport, Duration::from_secs(45)).await?;
     }
-    let mut command = command();
+    let mut command = command()?;
     if let [action, path] = args
         && action == "screenshot"
     {
@@ -866,10 +868,8 @@ async fn close_session(data_dir: &Path, session: &Path) {
     if !session_socket(data_dir, session).exists() || !session.join("config.json").is_file() {
         return;
     }
-    if let Some(driver) = driver(data_dir) {
-        let mut command = browser_command(&driver, data_dir, session, 365);
-        command.arg("close");
-        let _ = checked_output(command, Duration::from_secs(5)).await;
+    if let Ok(_session_lock) = profile::lock(session) {
+        let _ = checkpoint::close_session(data_dir, session).await;
     }
 }
 
@@ -879,7 +879,9 @@ pub async fn close_agent(data_dir: &Path, agent: &str) {
     }
     if let Ok(entries) = fs::read_dir(session_root(data_dir, agent)) {
         for entry in entries.flatten() {
-            close_session(data_dir, &entry.path()).await;
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                close_session(data_dir, &entry.path()).await;
+            }
         }
     }
 }
@@ -899,7 +901,7 @@ pub async fn close_all(data_dir: &Path) {
             jobs.spawn(async move { close_agent(&data, &agent).await });
         }
     }
-    let _ = tokio::time::timeout(Duration::from_secs(6), async {
+    let _ = tokio::time::timeout(Duration::from_secs(12), async {
         while jobs.join_next().await.is_some() {}
     })
     .await;

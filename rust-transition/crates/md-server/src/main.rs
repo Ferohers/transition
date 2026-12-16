@@ -9,6 +9,7 @@ fn main() -> anyhow::Result<()> {
         run_native_read_guard(workspace, files, io::stdin().lock(), io::stdout().lock())?;
         return Ok(());
     }
+    md_server::launch_if_requested()?;
     serve()
 }
 

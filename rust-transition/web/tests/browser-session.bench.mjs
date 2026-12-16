@@ -1,6 +1,6 @@
 // Run only in a disposable Office container. Use the three phases in AGENTS.md.
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { lookup } from 'node:dns/promises';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -78,6 +78,10 @@ try {
       const doc = JSON.parse(readFileSync(file,'utf8'));
       const session = doc.cookies.find(c => c.name === 'normal' && c.value === '1' && c.domain === host);
       assert.ok(session && doc.cookies.length === 2);
+      // Simulate an upgrade from a pre-profile installation. Never replay
+      // checkpoint origins into a profile that already has live storage.
+      const profile = snapshot.runtimeDir + '/operator/operator/firefox-profile';
+      if (snapshot.nativeProfile) renameSync(profile, profile + '.fixture');
       doc.cookies.unshift({...session,value:'old'});
       doc.cookies.push({...session,name:'rotated',value:'before'}, {...session,name:'expired',expires:1});
       doc.origins = [{origin:new URL(page).origin,localStorage:[{name:'test',value:'ok'}],sessionStorage:[]}];

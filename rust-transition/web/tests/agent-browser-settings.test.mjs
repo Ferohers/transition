@@ -118,3 +118,12 @@ test('restore summary distinguishes saved records from usable entries', async ()
   assert.match(restoreSummary({stats:{eligibleCookies:null}}), /could not verify/);
   assert.equal(restoreSummary({}), '');
 });
+
+test('native Firefox profiles allow cleanup even when the latest snapshot has no sites', async () => {
+  const { restoreSummary } = await import('../src/agent-browser-settings.js');
+  const stats = {nativeProfile:true, cookies:0, origins:0, cacheBytes:0};
+  for (const scope of ['cookies','storage','history']) {
+    assert.equal(CLEAR_ROWS.find(r => r.scope === scope).empty(stats), false);
+  }
+  assert.equal(restoreSummary({nativeProfile:true,stats:{cookies:5,eligibleCookies:2}}),'');
+});

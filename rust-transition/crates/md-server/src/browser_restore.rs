@@ -1,4 +1,4 @@
-//! Use the driver restore key as the only durable state. A dry run has a
+//! Checkpoints bootstrap a profile or supplement a clean close. A dry run has a
 //! separate HOME and socket, starts on about:blank and receives no origins.
 use super::*;
 use crate::routes_backup::ScratchDir;
@@ -142,7 +142,7 @@ fn complete(expected: &Value, actual: &Value) -> bool {
     };
     let index: HashMap<_, _> = after.iter().filter_map(|c| Some((key(c)?, c))).collect();
     index.len() == after.len()
-        && before.len() == after.len()
+        && (expected["officeNative"] == true || before.len() == after.len())
         && before.iter().all(|c| {
             key(c).and_then(|k| index.get(&k)).is_some_and(|saved| {
                 ["value", "httpOnly", "secure", "sameSite"]
@@ -207,7 +207,11 @@ pub(crate) async fn import(
     let mut doc = previous
         .clone()
         .unwrap_or_else(|| json!({"cookies":[],"origins":[]}));
-    let counts = crate::browser_manage::merge_import(&mut doc, batch)?;
+    let (mut cookies, mut origins) = batch;
+    for item in cookies.iter_mut().chain(origins.iter_mut()) {
+        item["officeImported"] = json!(true);
+    }
+    let counts = crate::browser_manage::merge_import(&mut doc, (cookies, origins))?;
     doc["cookies"] =
         json!(effective(&doc).ok_or("Conflicting saved browser data. Nothing was imported.")?);
     if !doc["cookies"].as_array().is_some_and(Vec::is_empty) {
@@ -248,8 +252,33 @@ async fn probe(data: &Path, parent: &Path, doc: &Value) -> Result<()> {
     result
 }
 
-// Check the actual cold session before navigation. Once a page has loaded,
-// cookie changes (including sign-out) belong to the browser and must stand.
+// A native profile already contains its durable cookies, localStorage and
+// IndexedDB. Never navigate to saved origins just to reconstruct them.
+fn startup(doc: &Value, native: bool) -> Result<Value> {
+    let mut cookies = Vec::new();
+    for mut c in doc["cookies"].as_array().into_iter().flatten().cloned() {
+        let imported =
+            c.as_object_mut().and_then(|o| o.remove("officeImported")) == Some(json!(true));
+        let transient = c["session"] == true || c["expires"].as_f64().is_none_or(|e| e < 0.);
+        if !native || imported || (doc["officeClosed"] == true && transient) {
+            cookies.push(c);
+        }
+    }
+    let mut origins = Vec::new();
+    for mut o in doc["origins"].as_array().into_iter().flatten().cloned() {
+        let imported =
+            o.as_object_mut().and_then(|o| o.remove("officeImported")) == Some(json!(true));
+        if !native || imported {
+            origins.push(o)
+        }
+    }
+    let mut staged = json!({"cookies":cookies,"origins":origins,"officeNative":native});
+    staged["cookies"] = json!(effective(&staged).context(Notice(
+        "Saved cookies have incompatible settings. Review site data before opening Firefox.",
+    ))?);
+    Ok(staged)
+}
+
 pub(super) async fn cold_start(
     data: &Path,
     session: &Path,
@@ -258,51 +287,23 @@ pub(super) async fn cold_start(
 ) -> Result<()> {
     let path = prepare(session)?;
     recover(session)?;
-    let Some(doc) = read(&path)? else {
+    if profile::expired(session, &path, days)? {
+        profile::clear(session, "all", None)?;
+        replace(&path, &json!({"cookies":[],"origins":[]}))?;
+    }
+    let Some(mut doc) = read(&path)? else {
         return Ok(());
     };
-    if doc["cookies"].as_array().is_some_and(Vec::is_empty) {
-        return Ok(());
+    let native = profile::exists(session) && doc["officeMigration"] != true;
+    if !native {
+        doc["officeMigration"] = json!(true);
     }
-    if days > 0
-        && fs::metadata(&path)?
-            .modified()?
-            .elapsed()
-            .is_ok_and(|age| age.as_secs() >= u64::from(days) * 86400)
-    {
-        return Ok(());
-    }
-    // Auto-restore visits saved origins, which can rotate cookies or sign
-    // out before we inspect the blank page. Load only storage in phase two.
-    let cookies = effective(&doc).context(Notice(
-        "Saved cookies have incompatible settings. Review site data before opening Firefox.",
-    ))?;
+    let staged = startup(&doc, native)?;
     let guard = undo(session);
-    let has_storage = doc["origins"].as_array().is_some_and(|v| !v.is_empty());
-    let storage = if has_storage {
-        let temp = ScratchDir::new(session, "site-data")?;
-        replace(
-            &temp.0.join("origins.json"),
-            &json!({"cookies":[],"origins":doc["origins"]}),
-        )?;
-        Some(temp)
-    } else {
-        None
-    };
     replace(&guard, &doc)?;
     let verified = async {
-        if has_storage
-            || doc["cookies"]
-                .as_array()
-                .is_some_and(|c| c.len() != cookies.len())
-        {
-            replace(&path, &json!({"cookies":cookies,"origins":[]}))?;
-        }
-        compare(data, session, &doc, start).await?;
-        if has_storage {
-            replace(&path, &json!({"cookies":cookies,"origins":doc["origins"]}))?;
-        }
-        Ok::<_, anyhow::Error>(())
+        replace(&path, &json!({"cookies":staged["cookies"],"origins":[]}))?;
+        compare(data, session, &staged, start).await
     }
     .await;
     if let Err(err) = verified {
@@ -313,18 +314,20 @@ pub(super) async fn cold_start(
         return Err(err);
     }
     fs::remove_file(guard)?;
-    if let Some(storage) = storage {
+    // Only one-time migration and explicit storage imports may load origins.
+    // This can rotate cookies. Never put an old checkpoint back afterwards.
+    if staged["origins"].as_array().is_some_and(|v| !v.is_empty()) {
+        let temp = ScratchDir::new(session, "site-data")?;
+        let file = temp.0.join("origins.json");
+        replace(&file, &json!({"cookies":[],"origins":staged["origins"]}))?;
         let mut load = browser_command(
             &driver(data).context("Browser unavailable")?,
             data,
             session,
             days,
         );
-        load.args(["state", "load"])
-            .arg(storage.0.join("origins.json"));
-        checked_output(load, Duration::from_secs(35))
-            .await
-            .context(Notice("Firefox verified cookies but could not load site storage. Check the live browser before continuing."))?;
+        load.args(["state", "load"]).arg(file);
+        checked_output(load,Duration::from_secs(35)).await.context(Notice("Firefox verified cookies but could not load site storage. Check the live browser before continuing."))?;
     }
     Ok(())
 }
@@ -332,6 +335,29 @@ pub(super) async fn cold_start(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_native_resume_never_replays_origins_or_persistent_cookies() {
+        let mut doc = json!({"cookies":[
+            {"name":"old","domain":"one.test","path":"/","value":"synthetic","expires":9999999999u64},
+            {"name":"transient","domain":"one.test","path":"/","value":"session","expires":-1},
+        ],"origins":[{"origin":"https://one.test"}]});
+        let cold = startup(&doc, true).unwrap();
+        assert_eq!(cold["cookies"], json!([]));
+        assert_eq!(cold["origins"], json!([]));
+        doc["officeClosed"] = json!(true);
+        let clean = startup(&doc, true).unwrap();
+        assert_eq!(clean["cookies"], json!([doc["cookies"][1]]));
+        assert_eq!(clean["origins"], json!([]));
+        let legacy = startup(&doc, false).unwrap();
+        assert_eq!(legacy["origins"], doc["origins"]);
+        assert_eq!(legacy["cookies"], doc["cookies"]);
+        doc["origins"][0]["officeImported"] = json!(true);
+        doc["cookies"][0]["officeImported"] = json!(true);
+        let explicit = startup(&doc, true).unwrap();
+        assert_eq!(explicit["origins"], legacy["origins"]);
+        assert_eq!(explicit["cookies"], legacy["cookies"]);
+    }
     #[test]
     fn saved_firefox_duplicates_follow_driver_order_without_reviving_expired_entries() {
         let first = json!({"name":"fixture","domain":"example.test","path":"/","value":"old","secure":true,"expires":-1});

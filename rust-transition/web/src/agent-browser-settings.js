@@ -12,6 +12,7 @@ export function restoreSummary(data) {
   if (data?.operatorRunning || !data?.stats) return '';
   const {cookies, eligibleCookies} = data.stats;
   if (eligibleCookies === null) return 'Office could not verify the saved cookie format. Review saved site data.';
+  if (data.nativeProfile) return '';
   if (!Number.isInteger(eligibleCookies) || eligibleCookies >= cookies) return '';
   return `${eligibleCookies} of ${cookies} saved cookies are eligible for restore. Office skips expired and superseded entries.`;
 }
@@ -29,21 +30,21 @@ export const CLEAR_ROWS = [
     title: 'Cookies & logins',
     action: 'Clear cookies',
     detail: (s) => `${s.cookies} cookie${s.cookies === 1 ? '' : 's'} saved`,
-    empty: (s) => s.cookies === 0,
+    empty: (s) => s.cookies === 0 && !s.nativeProfile,
   },
   {
     scope: 'storage',
-    title: 'Site storage (localStorage)',
+    title: 'Site storage (localStorage and IndexedDB)',
     action: 'Clear site data',
     detail: (s) => `${s.origins} site origin${s.origins === 1 ? '' : 's'}`,
-    empty: (s) => s.origins === 0,
+    empty: (s) => s.origins === 0 && !s.nativeProfile,
   },
   {
     scope: 'history',
     title: 'History, crash logs & cache',
     action: 'Clear history & cache',
     detail: (s) => formatBytes(s.cacheBytes),
-    empty: (s) => s.cacheBytes === 0,
+    empty: (s) => s.cacheBytes === 0 && !s.nativeProfile,
   },
   {
     scope: 'downloads',
@@ -650,7 +651,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
           h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: '1 1 240px' } },
             h('span', { style: heading }, 'Agent Browser'),
             h('span', { style: { fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-500)' } },
-              'Sign in directly in Firefox. Use Save & close to save site data and release the browser. Each site decides whether to keep you signed in.',
+              'Sign in directly in Firefox. Save & close lets Firefox finish writing its private profile and releases the browser. Each site decides whether to keep you signed in.',
             ),
           ),
           h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', flexShrink: 0 } },
@@ -660,6 +661,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
             data && h(Chip, { tone: data.operatorRunning ? 'accent' : 'muted' }, browserControlLabel(data, hasFrame)),
           ),
         ),
+        data?.nativeProfile && h('div', { style: { fontSize: 12, color: 'var(--cth-ink-500)' } }, 'Private Firefox profile on this Office server. Cookie counts reflect the last save.'),
         restoreSummary(data) && h('div', { role: 'status', style: { fontSize: 12, color: 'var(--cth-ink-500)' } }, restoreSummary(data)),
         status.message && h('div', { style: { fontSize: 12, color: 'var(--cth-status-warn, #8a5a00)' } }, status.message),
         error && h('div', { style: { fontSize: 12, color: 'var(--cth-status-blocked, #a83228)' } }, error),

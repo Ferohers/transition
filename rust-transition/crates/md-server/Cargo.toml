@@ -39,8 +39,9 @@ md-integrations = { path = "../md-integrations" }
 md-providers = { path = "../md-providers" }
 md-pty = { path = "../md-pty" }
 
-[dev-dependencies]
 rusqlite.workspace = true
+
+[dev-dependencies]
 tower.workspace = true
 
 [lints]

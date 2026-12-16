@@ -1,5 +1,13 @@
 import { watchBrowserStream } from './browser-stream.js';
 
+export function browserControlLabel(data, live) {
+  if (live) return 'Live session';
+  if (!data?.operatorRunning) return 'Browser closed';
+  if (data.control === 'agent') return 'Agent in control';
+  if (data.control === 'busy') return 'Browser busy';
+  return 'Operator in control';
+}
+
 export const EXPIRE_OPTIONS = [
   { value: 30, label: '30 days' },
   { value: 90, label: '90 days' },
@@ -304,6 +312,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
             pacer = null;
             imgRef.current?.removeAttribute('src');
           } else {
+            setData(old => ({...old, operatorRunning:true, control:'operator'}));
             pacer = createAckPacer(seq => {
               if (wsRef.current === socket && socket.readyState === WebSocket.OPEN) {
                 socket.send(JSON.stringify({ type: 'ack', seq }));
@@ -514,7 +523,6 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
         setError('Paste Cookie-Editor JSON, Playwright state JSON, or a Cookie: header first.');
         return;
       }
-      setLiveOpen(false);
       setBusy('import');
       setError('');
       try {
@@ -634,14 +642,14 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
           h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: '1 1 240px' } },
             h('span', { style: heading }, 'Agent Browser'),
             h('span', { style: { fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-500)' } },
-              'Sign into accounts once in the Office browser so agents can browse and act while logged in — no MCP required.',
+              'Sign in directly in Firefox. Use Save & close to save site data and release the browser. Each site decides whether to keep you signed in.',
             ),
           ),
           h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', flexShrink: 0 } },
             h(Chip, { tone: status.firefoxAvailable ? 'ok' : 'warn' }, firefoxLabel),
             h(Chip, { tone: status.driverInstalled ? 'ok' : 'warn' }, status.driverInstalled ? 'Driver ready' : 'Driver missing'),
             !hasDesktopDisplay && h(Chip, { tone: 'muted' }, 'Headless · Live stream'),
-            data?.operatorRunning && h(Chip, { tone: 'accent' }, liveOpen ? 'Live session' : 'Window open'),
+            data && h(Chip, { tone: data.operatorRunning ? 'accent' : 'muted' }, browserControlLabel(data, hasFrame)),
           ),
         ),
         status.message && h('div', { style: { fontSize: 12, color: 'var(--cth-status-warn, #8a5a00)' } }, status.message),
@@ -681,7 +689,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
           }, busy === 'open-live'
             ? 'Connecting…'
             : (liveOpen && liveState === 'disconnected') || (!liveOpen && data?.operatorRunning)
-              ? 'Reconnect live browser'
+              ? data?.control === 'agent' ? 'Take control' : 'Reconnect live browser'
               : hasDesktopDisplay ? 'Live view' : 'Open live browser'),
           h(Btn, {
             size: 'sm',
@@ -834,7 +842,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
               background: 'var(--cth-cream-50)',
               borderTop: '1px solid var(--cth-ink-100)',
             },
-          }, 'Click inside the viewport to type or paste (Cmd/Ctrl+V). Logins auto-save every 5s — click Save & close when done.'),
+          }, 'Click inside Firefox to type or paste. Shared agents wait while you use this browser.'),
         ),
         status.customFirefoxDir && h('span', { style: { fontSize: 11.5, color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-mono)', wordBreak: 'break-all' } },
           `Custom Firefox override folder: ${status.customFirefoxDir}`,
@@ -848,7 +856,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
             h('span', { style: { fontSize: 13, fontWeight: 500, color: 'var(--cth-ink-900)' } }, 'Persistent shared session for agents'),
             h('span', { style: { fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-500)' } },
               persistentOn
-                ? 'On. Floor agents and temps reuse the accounts you signed into above, and sessions auto-save every 5 seconds.'
+                ? 'On. Agents with browser access can use saved site data after you select Save & close.'
                 : 'Off. Each agent and project runs in its own isolated browser session without your signed-in accounts.',
             ),
           ),
@@ -865,11 +873,11 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
         h('div', { style: rowDivider }),
         h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' } },
           h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
-            h('span', { style: { fontSize: 13, color: 'var(--cth-ink-900)' } }, 'Keep saved logins for'),
-            h('span', { style: { fontSize: 12, color: 'var(--cth-ink-500)' } }, 'Controls when agent-browser expires saved session state files.'),
+            h('span', { style: { fontSize: 13, color: 'var(--cth-ink-900)' } }, 'Keep browser data for'),
+            h('span', { style: { fontSize: 12, color: 'var(--cth-ink-500)' } }, 'Sites can expire their sessions sooner.'),
           ),
           h('select', {
-            'aria-label': 'Keep saved logins for',
+            'aria-label': 'Keep browser data for',
             value: String(expireDays),
             disabled: !!busy,
             onChange: (e) => void saveConfigPatch(
@@ -886,13 +894,16 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
         h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' } },
           h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
             h('span', { style: heading }, `Sites with cookies & storage (${domains.length})`),
-            h('span', { style: { fontSize: 11.5, color: 'var(--cth-ink-500)' } }, 'From your persistent Office browser session · cookie values stay private on disk.'),
+            h('span', { style: { fontSize: 11.5, color: 'var(--cth-ink-500)' } }, 'Saved data can include preferences and expired sessions. Open the site to check your sign-in.'),
           ),
           h(Btn, {
             size: 'sm',
             style: inlineBtnStyle,
-            disabled: !!busy,
-            onClick: () => setImportOpen((prev) => !prev),
+            disabled: !!busy || (!importOpen && (liveOpen || !!data?.operatorRunning)),
+            onClick: () => {
+              if (importOpen) { setImportPayload(''); setImportDomain(''); }
+              setImportOpen((prev) => !prev);
+            },
           }, importOpen ? 'Hide import' : 'Import cookies'),
         ),
         importOpen && h('div', {
@@ -907,7 +918,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
           },
         },
           h('span', { style: { fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-600)' } },
-            'Optional fallback for sites that block remote login. Paste Cookie-Editor JSON, Playwright state JSON, or a raw Cookie: header string. Existing logins on other sites are kept.',
+            'Import only your own data. Firefox checks the cookie set before saving. Expired, ambiguous or partitioned entries cancel the import. Site access is unconfirmed.',
           ),
           h('label', { style: { display: 'block' } },
             h('span', { style: fieldLabel }, 'Cookies JSON or Cookie header'),
@@ -916,7 +927,8 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
               value: importPayload,
               onChange: (e) => setImportPayload(e.target.value),
               spellCheck: false,
-              placeholder: '[{"name":"li_at","value":"...","domain":".linkedin.com"}]  or  Cookie: name=value; ...',
+              autoComplete: 'off',
+              placeholder: 'Cookie-Editor JSON, storage state JSON, or a Cookie header',
               style: {
                 width: '100%',
                 boxSizing: 'border-box',
@@ -936,12 +948,12 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
           ),
           h('div', { style: { display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' } },
             h('label', { style: { flex: '1 1 200px', minWidth: 160 } },
-              h('span', { style: fieldLabel }, 'Target domain (only for raw Cookie: header)'),
+              h('span', { style: fieldLabel }, 'Exact host for a raw Cookie header'),
               h('input', {
                 type: 'text',
                 value: importDomain,
                 onChange: (e) => setImportDomain(e.target.value),
-                placeholder: 'linkedin.com',
+                placeholder: 'www.example.com',
                 style: { ...inputBase, fontFamily: 'var(--cth-font-mono)', fontSize: 12 },
               }),
             ),
@@ -949,7 +961,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
               kind: 'primary',
               size: 'sm',
               style: inlineBtnStyle,
-              disabled: !!busy || !importPayload.trim(),
+              disabled: !!busy || !importPayload.trim() || liveOpen || !!data?.operatorRunning,
               onClick: () => void handleImportCookies(),
             }, busy === 'import' ? 'Importing…' : 'Import into session'),
             h(Btn, {
@@ -969,9 +981,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
         }),
         domains.length === 0
           ? h('span', { style: { fontSize: 12, color: 'var(--cth-ink-500)' } },
-              hasDesktopDisplay
-                ? 'No saved site logins yet. Click "Open browser to sign in" (or "Live view"), log into a site, then click "Save & close".'
-                : 'No saved site logins yet. Click "Open live browser" (or "Import cookies"), sign into a site, then click "Save & close".',
+              'No saved site data yet. Open Firefox, sign in, then select Save & close.',
             )
           : filteredDomains.length === 0
             ? h('span', { style: { fontSize: 12, color: 'var(--cth-ink-500)' } }, 'No matching sites.')

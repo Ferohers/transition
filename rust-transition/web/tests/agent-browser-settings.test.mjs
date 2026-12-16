@@ -99,3 +99,12 @@ test('full screen matches the available display ratio and maps clicks through le
   assert.deepEqual(scaleStreamPoint(420, 185, box, meta), {x: 800, y: 0});
   assert.deepEqual(scaleStreamPoint(420, 635, box, meta), {x: 800, y: 900});
 });
+
+test('browser control reflects the active owner without implying authentication', async () => {
+  const { browserControlLabel } = await import('../src/agent-browser-settings.js');
+  assert.equal(browserControlLabel({operatorRunning:false, stats:{cookies:7}}, false), 'Browser closed');
+  const session = {operatorRunning:true, control:'agent'};
+  assert.equal(browserControlLabel(session, false), 'Agent in control');
+  assert.equal(browserControlLabel(session, true), 'Live session');
+  assert.equal(browserControlLabel({...session, control:'operator'}, false), 'Operator in control');
+});

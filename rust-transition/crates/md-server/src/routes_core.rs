@@ -60,12 +60,8 @@ async fn health() -> Json<serde_json::Value> {
     }))
 }
 
-async fn ready(State(state): State<AppState>) -> (StatusCode, Json<serde_json::Value>) {
-    let ok = state.maintenance.try_read().is_ok()
-        && crate::hive_poller::poller_ready()
-        && state.db.try_lock().is_some_and(|db| db.ready());
-    (if ok { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE }, Json(serde_json::json!({"ok":ok})))
-}
+#[path = "readiness.rs"]
+mod readiness;
 
 pub(crate) fn clear_floor_runtime(state: &AppState) {
     state.delivery.clear_all();
@@ -990,7 +986,7 @@ async fn history_list(
 pub(crate) fn core_router() -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
-        .route("/ready", get(ready))
+        .route("/ready", get(readiness::ready))
         .route("/api/v1/info", get(app_info))
         .route("/api/v1/startup", get(startup_snapshot))
         .route("/api/v1/floor/box", get(floor_box))

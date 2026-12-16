@@ -36,6 +36,10 @@ jobs:
         uses: ./.github/actions/office-web-check
       - name: Build linux/amd64 image
         run: |
+          # All build inputs are public. Ignore stale Docker Hub credentials
+          # on hosted runners and keep the later GHCR login in its own step.
+          DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/office-build.XXXXXXXX")"
+          export DOCKER_CONFIG
           docker build --platform linux/amd64 \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \

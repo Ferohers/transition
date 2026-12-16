@@ -81,6 +81,7 @@
 
 ### Coordination monitoring (P4-D)
 
+- **Probe readiness without blocking work.** A busy database mutex during diagnostics gets up to four asynchronous retries spaced 5 ms apart. Release both guards before waiting. A stalled poller, maintenance, a failed database query or persistent contention still returns HTTP 503. Never restart a worker on the strength of one probe.
 - **Read the same evidence.** `coordination_health.rs` computes `coordination` for `md-hive status`, `/api/v1/hive/status`, `/api/v1/diagnostics/health-metrics` and the `queue_dag` node’s metrics in `/api/v1/diagnostics/flow`. Each observation uses one validated ledger snapshot and the current outbound counts. Observations made at different times can differ. A newly initialized empty floor is valid. An unreadable ledger cannot establish that no work remains.
 - **Interpret the signals.** Yellow means Office is retrying a current receipt or the queue contains stuck deliveries. Inspect holds and wait for a scheduled retry. Red means the retry budget ran out, provider acceptance is uncertain, storage could not be read or the poller failed its existing readiness check. The queue node can also show separate waits for human answers or pending stops. A healthy coordination sample alone does not prove completion, provider availability or approval.
 - **Preserve ownership.** `attention` and `retries` each show up to 20 task IDs, recipients, directions and attempt counts. Totals cover every matching card. A pending report on a completed card belongs to God. A current assignment belongs to its assigned agent. Ignore stale recoveries, stopped work and unresolved questions when classifying assignment retries. Never put receipts, answers, prompts, output text or provider errors in these lists. With uncertain provider acceptance, verify delivery evidence first. Never resend, change owners, clear holds or create a replacement from an alert.
@@ -190,6 +191,8 @@ git push azure "${NEW_AZURE_SHA}:refs/heads/main"
 ```
 
 Build, tag, promote and publish Office images **only** through [Duman Office image](../.github/workflows/remote-ai-image.yml) in GitHub Actions. Never run, suggest or offer local or VPS image builds, including compose and buildx. Servers including `tr.iz.ci` only pull `ghcr.io/ferohers/duman-office:latest`. Check health and keep the previous working `:sha-*` for rollback.
+
+The image build step uses a fresh Docker client configuration for public base images. Keep the GHCR publishing login in its own step. If a build fails before compilation, check which registry rejected the pull before changing Office or its provider credentials.
 
 ### Local macOS Office
 

@@ -36,6 +36,40 @@ export function outcomeLabel(row, language) {
     [row[key], tr ? turkish : en].join(" ")).join(" · ");
 }
 
+// Report the recorded assessment, never re-rank past assignments against today's roster.
+const staffingLabels = {
+  resident: ["Resident in this project", "Projedeki yerleşik görevli"],
+  transfer: ["Resident transferred after idle check", "Boşta olduğu doğrulanan görevli aktarıldı"],
+  operator: ["Direct operator assignment", "Operatör doğrudan atadı"],
+  override: ["Orchestrator override", "Koordinatör kararı"],
+  deferred: ["Assigned subject to dependencies", "Ön koşullara bağlı atama"],
+  no_available_resident: ["Temp required · no available match", "Uygun yerleşik görevli yok"],
+  replacement: ["Replacement for interrupted temp", "Kesintiye uğrayan geçici görevlinin yerine"],
+  shortcut: ["Configured temp shortcut", "Tanımlı geçici görev kısayolu"],
+  parallel: ["Temp for parallel work", "Paralel çalışma için geçici görevli"],
+  isolation: ["Temp for isolated work", "Ayrı çalışma alanı için geçici görevli"],
+  independent_review: ["Independent review", "Bağımsız inceleme"],
+  skill_gap: ["Additional expertise needed", "Ek uzmanlık gerekiyor"],
+  specialty: ["Specialty", "Uzmanlık"], experience: ["Experience", "Deneyim"],
+  continuity: ["Continuity", "Devamlılık"], preference: ["Operator preference", "Operatör tercihi"],
+  transferable: ["Available to transfer", "Aktarılabilir"], ready: ["Available in project", "Projede uygun"],
+  capability: ["Missing capability", "Yetkinlik eksik"], mcp: ["Missing required MCP", "Gerekli MCP eksik"],
+  busy_or_held: ["Busy or on hold", "Meşgul veya beklemede"],
+  different_project: ["Project move unavailable", "Proje değiştirilemiyor"]
+};
+
+export function staffingSummary(event, language) {
+  const data = event.staffing;
+  const tr = language?.startsWith("tr");
+  const name = key => Object.hasOwn(staffingLabels, key) ? staffingLabels[key][tr ? 1 : 0] : null;
+  if (!data || !name(data.reason)) return null;
+  const title = [name(data.reason), name(data.basis)].filter(Boolean).join(" · ");
+  const rows = Object.entries(data.residents ?? {}).filter(([id, status]) => id !== event.owner && name(status))
+    .map(([id, status]) => id + " · " + name(status));
+  if (data.omitted > 0) rows.push(data.omitted + (tr ? " kişi daha" : " more residents"));
+  return { title, rows };
+}
+
 export function createTaskActivity({ reactExports, jsxRuntimeExports, useTranslation, Section, Muted, Btn }) {
   const { createElement: h, useState, useEffect } = reactExports;
   function TaskDeliveryTiming({ task }) {
@@ -135,6 +169,15 @@ export function createTaskActivity({ reactExports, jsxRuntimeExports, useTransla
     if (task.officeId) return null;
     const feedback = data?.feedback;
     const outcomes = Object.entries(data?.projectOutcomes ?? {});
+    const staffing = event => {
+      const summary = staffingSummary(event, i18n.language);
+      if (!summary) return null;
+      return h("div", { "data-staffing": "" },
+        h(Muted, null, summary.title),
+        summary.rows.length > 0 && h("details", null,
+          h("summary", { style: {cursor:"pointer"} }, label("Other residents considered", "Değerlendirilen diğer görevliler")),
+          summary.rows.map(row => h(Muted, {key:row}, row))));
+    };
     const preferences = [
       ["prefer", label("Prefer", "Tercih et")],
       ["avoid", label("Avoid", "Kaçın")],
@@ -167,6 +210,7 @@ export function createTaskActivity({ reactExports, jsxRuntimeExports, useTransla
           data?.events.length === 0 && h(Muted, null, label("No recorded changes yet.", "Henüz kayıtlı değişiklik yok.")),
           data?.events.map((event, i) => h("div", { key: i, "data-task-event": "" },
             h("div", null, eventLabel(event, i18n.language)),
+            staffing(event),
             h(Muted, null, [new Date(event.at).toLocaleString(i18n.language), deliveryEvidence(event, data.delivery)].filter(Boolean).join(" · ")))),
           data?.recovery?.receipt && h(Btn, { size: "sm", onClick: () => change(() => window.cth.hiveRetryHandoff(id, data.recovery.receipt)), disabled: busy || error },
             label("Retry delivery", "Teslimatı yeniden dene")),

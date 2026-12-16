@@ -87,14 +87,23 @@ pub(crate) fn change(before: Option<&Value>, card: &Value) -> Option<Value> {
             "status"
         });
     }
+    let staffing = card["staffing"].is_object()
+        && (card["staffing"] != old["staffing"]
+            || changes.contains(&"assigned")
+            || changes.contains(&"ownerChanged"));
+    if staffing {
+        changes.push("staffing");
+    }
     if changes.is_empty() {
         return None;
     }
-    Some(
-        json!({"task":id,"at":md_core::time::now_ms(),"changes":changes,
+    let mut event = json!({"task":id,"at":md_core::time::now_ms(),"changes":changes,
         "owner":card["assignee"].as_str(),"status":card["status"].as_str(),
-        "receipt":card["assignmentReceipt"].as_str(),"report":card["pendingReport"].as_str().or(old["pendingReport"].as_str())}),
-    )
+        "receipt":card["assignmentReceipt"].as_str(),"report":card["pendingReport"].as_str().or(old["pendingReport"].as_str())});
+    if staffing {
+        event["staffing"] = card["staffing"].clone();
+    }
+    Some(event)
 }
 
 fn directory(root: &Path) -> Result<PathBuf, CoreError> {

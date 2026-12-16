@@ -24,3 +24,16 @@ test("project history distinguishes approved matches from failures and waivers",
   assert.match(outcomeLabel(sample, "tr-TR"), /2 benzer onay/);
   assert.equal(eventLabel({ changes: ["preference"] }, "en"), "Project preference updated");
 });
+
+test("staffing explains the original decision with only approved reason labels", async () => {
+  const { staffingSummary } = await import("../src/task-activity.js");
+  const event = { owner: "designer", staffing: { reason: "transfer", basis: "specialty",
+    residents: { designer: "ready", writer: "capability", artist: "busy_or_held", invalid: "private message" } } };
+  assert.deepEqual(staffingSummary(event, "en"), {
+    title: "Resident transferred after idle check · Specialty",
+    rows: ["writer · Missing capability", "artist · Busy or on hold"]
+  });
+  assert.match(staffingSummary(event, "tr").title, /Uzmanlık/);
+  assert.equal(staffingSummary({}, "en"), null);
+  assert.equal(staffingSummary({staffing:{reason:"private message"}}, "en"), null);
+});

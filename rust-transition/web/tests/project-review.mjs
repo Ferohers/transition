@@ -39,7 +39,7 @@ export async function projectReview({ api, base, home, project, modelId, config,
   await poll(() => god(...criteria), result => result.candidates[0]?.id === 'author', 30000);
   assert.match(run('editor', criteria, 1), /operator/);
   const dispatch = ['dispatch', '--task', 'draft', '--title', 'Prepare JSON', '--to', 'author',
-    '--cwd', project, '--requires-capability', 'writing', '--artifact', 'report.json'];
+    '--cwd', project, '--requires-capability', 'writing', '--artifact', 'report.json', '--selection-reason', 'specialty'];
   const { assignmentReceipt } = god(...dispatch).task;
   assert.ok(assignmentReceipt);
   assert.equal(god(...dispatch).task.assignmentReceipt, assignmentReceipt);
@@ -63,6 +63,11 @@ export async function projectReview({ api, base, home, project, modelId, config,
   const history = god('history', '--task', 'draft');
   assert.equal(history.events.filter(e => e.changes.includes('approved')).length, 1);
   assert.equal(history.events.filter(e => e.changes.includes('assigned')).length, 1);
+  const choices = history.events.filter(e => e.staffing);
+  assert.equal(choices.length, 1);
+  assert.equal(choices[0].staffing.basis, 'specialty');
+  assert.equal(choices[0].staffing.residents.author, 'ready');
+  assert.equal(choices[0].staffing.residents.editor, 'capability');
   await api('/api/v1/hive/tasks/draft/preference', 'POST', { ...history.feedback, preference: 'prefer' });
   const result = await poll(() => god(...criteria), r => r.candidates[0]?.id === 'author');
   const { evidence } = result.candidates[0];

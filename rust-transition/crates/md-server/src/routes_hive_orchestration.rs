@@ -141,11 +141,22 @@ pub(crate) fn invalid_task_artifacts(home: Option<&FsPath>, task: &Value) -> Vec
     }).collect()
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum SelectionReason {
+    Continuity,
+    Experience,
+    Preference,
+    Specialty,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DispatchReq {
     #[serde(default)]
     pub(crate) task_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    selection_reason: Option<SelectionReason>,
     pub(crate) title: String,
     pub(crate) to: String,
     #[serde(default)]
@@ -633,6 +644,9 @@ fn dispatch_task(state: &AppState, req: DispatchReq, mode: DispatchMode<'_>) -> 
         else if req.force { "override" } else if deferred_reason.is_some() { "deferred" }
         else { "resident" };
     candidate["staffing"] = delegation::resident_decision(state, &candidate, selection)?;
+    if caller == "god" && let Some(reason) = req.selection_reason {
+        candidate["staffing"]["basis"] = json!(reason);
+    }
     handoffs::bind_assignment(&mut candidate, existing.as_ref());
     let changed = {
         let mut hive = state.hive.lock();
@@ -1294,6 +1308,7 @@ fn dispatch_payload(rest: &[String]) -> Value {
     let mut payload = json!({
         "taskId": flag_one(rest, "--task"),
         "to": flag_one(rest, "--to").unwrap_or_default(),
+        "selectionReason": flag_one(rest, "--selection-reason"),
         "title": flag_one(rest, "--title").unwrap_or_default(),
         "body": flag_one(rest, "--body").unwrap_or_default(),
         "orderId": flag_one(rest, "--order"),
@@ -1506,7 +1521,7 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
                  - temp     --request <id> --status\n\
                  - assign-project --agent <resident-id> --cwd <existing-office-project> [--when-idle [--task <id> --title <text> --body <text>]]\n\
                  - dispatch --to <agent> --title <text> [--task <id>] [--cwd <dir>] [--depends-on <id>] [--requires-capability <name>] [--requires-mcp <id>] [--artifact <path>] [--body <text>]\n\
-                 -          [--require-approved-dependencies] [--brand-kit-write <kit-relative-file>]\n\
+                 -          [--require-approved-dependencies] [--brand-kit-write <kit-relative-file>] [--selection-reason <reason>]\n\
                  - stop     --task <id>\n\
                  - resume   --task <id>\n\
                  - approve  --task <completed-task-id> [--after <correction-task-id>]\n\

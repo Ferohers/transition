@@ -102,6 +102,19 @@ async fn resident_first_checks_raw_spawns_and_transfers_without_changing_scope()
     assert_eq!(card["staffing"]["reason"], "parallel", "{ledger}");
     assert_eq!(card["staffing"]["residents"]["designer"], "transferable");
     assert_eq!(card["assignee"], "worker-separate");
+    let events =
+        md_hive::task_history::recent(&home.join("hive"), card["id"].as_str().unwrap()).unwrap();
+    assert_eq!(events[0]["staffing"], card["staffing"]);
+    assert!(!events[0].to_string().contains("Make a poster"));
+    assert!(
+        check_managed_fields(
+            json!({"staffing":{"reason":"parallel"}})
+                .as_object()
+                .unwrap(),
+            None
+        )
+        .is_err()
+    );
     state.pty.kill_all();
     std::fs::remove_dir_all(dir).ok();
 }

@@ -2,15 +2,7 @@
 use super::*;
 
 fn verify(path: &Path) -> Result<()> {
-    ensure!(
-        fs::symlink_metadata(path)?.is_file(),
-        "Invalid browser state file"
-    );
-    let doc: Value = serde_json::from_slice(&fs::read(path)?)?;
-    ensure!(
-        doc["cookies"].is_array() && doc["origins"].is_array(),
-        "Incomplete browser state"
-    );
+    restore::read(path)?.context("Missing browser checkpoint")?;
     Ok(())
 }
 
@@ -18,24 +10,18 @@ fn verify(path: &Path) -> Result<()> {
 // No cookie data, URLs or driver diagnostics belong in the API error response.
 pub(crate) async fn save_and_close(data: &Path) -> Result<bool> {
     let session = operator_session(data);
+    if restore::pending(&session) {
+        if session_is_running(data, &session) {
+            restore::close(data, &session).await?;
+        }
+        restore::recover(&session)?;
+        bail!("Recovered interrupted restore");
+    }
     if !session_is_running(data, &session) {
         return Ok(false);
     }
     let driver = driver(data).context("No browser driver")?;
-    private_dir(&session)?;
-    let root = session.join(".agent-browser");
-    let dir = root.join("sessions");
-    for path in [&root, &dir] {
-        if !path.exists() {
-            private_dir(path)?;
-        }
-        ensure!(
-            fs::symlink_metadata(path)?.is_dir(),
-            "Invalid session directory"
-        );
-    }
-    let key = session_name(&session);
-    let destination = dir.join(format!("{key}-{key}.json"));
+    let destination = restore::prepare(&session)?;
     let tmp = crate::routes_backup::ScratchDir::new(&session, "browser-save")?;
     let stage = tmp.0.join("state.json");
     let mut save = browser_command(&driver, data, &session, 365);
@@ -49,14 +35,13 @@ pub(crate) async fn save_and_close(data: &Path) -> Result<bool> {
     }
     fs::File::open(&stage)?.sync_all()?;
     fs::rename(stage, &destination)?;
-    let mut close = browser_command(&driver, data, &session, 365);
-    close.arg("close");
-    checked_output(close, Duration::from_secs(30)).await?;
+    restore::close(data, &session).await?;
     verify(&destination)?;
-    ensure!(
-        !session_is_running(data, &session),
-        "Browser is still running"
-    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(destination, fs::Permissions::from_mode(0o600))?;
+    }
     Ok(true)
 }
 

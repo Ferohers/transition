@@ -42,17 +42,28 @@ const START_HTML: &str = r#"<!doctype html>
 <main>
   <h1>Munder Difflin Browser</h1>
   <p>Enter a website address in the browser’s address bar to begin.</p>
-  <p class="detail">Agents open pages in their own browser sessions.</p>
+  <p class="detail">Shared agents wait while you use this browser. Save and close it to release control.</p>
 </main>
 </html>"#;
 const USER_SESSION: &str = "operator";
 pub(crate) const CLI_ENV: &str = "MD_BROWSER_CLI";
-pub(crate) const AGENT_GUIDANCE: &str = "\n- Browser automation: run `\"$MD_BROWSER_CLI\" browse help` for the managed browser commands. Open a URL, snapshot the page for element refs, and use those refs to click or fill. Run from your project folder to keep the session scoped to that project. Keep screenshots in your project.";
+pub(crate) const AGENT_GUIDANCE: &str = "\n- Browser automation: run `\"$MD_BROWSER_CLI\" browse help` for the managed browser commands. Open a URL, snapshot the page for element refs, and use those refs to click or fill. Use your assigned project folder. A shared browser is reserved while the operator uses it. If held, wait for release without retrying in a loop. Keep screenshots in your project.";
 const AGENT_ENV: &str = "MD_BROWSER_AGENT";
 const FLOOR_ENV: &str = "MD_BROWSER_FLOOR";
 const DATA_ENV: &str = "MD_BROWSER_DATA";
 
-pub(crate) type BrowserOperation = Arc<Mutex<()>>;
+pub(crate) type BrowserOperation = Arc<Mutex<BrowserOwner>>;
+
+#[derive(Default)]
+pub(crate) struct BrowserOwner {
+    pub(crate) operator: bool,
+}
+impl BrowserOwner {
+    fn available_to_worker(&mut self, running: bool) -> bool {
+        if !running { self.operator = false; }
+        !self.operator
+    }
+}
 type Operation = BrowserOperation;
 
 struct ReleaseAsset {
@@ -108,9 +119,8 @@ pub(crate) fn session_is_running(data_dir: &Path, session: &Path) -> bool {
 #[path = "browser_checkpoint.rs"]
 pub(crate) mod checkpoint;
 
-pub(crate) async fn close_operator_session(data_dir: &Path) {
-    close_session(data_dir, &operator_session(data_dir)).await;
-}
+#[path="browser_restore.rs"]
+pub(crate) mod restore;
 
 pub(crate) async fn open_operator_url(state: &AppState, url: Option<&str>, force_headless: bool) -> Result<()> {
     let session = operator_session(&state.data_dir);
@@ -393,6 +403,19 @@ async fn run_with_viewport(data_dir: &Path, session: &Path, args: &[String], hea
         command
     };
     let action = args.first().map(String::as_str);
+    if session == operator_session(data_dir) {
+        if session_is_running(data_dir, session) {
+            ensure!(!restore::pending(session), "Browser recovery pending. Use Save & close.");
+            if action == Some("close") {
+                checkpoint::save_and_close(data_dir).await.map_err(|_| anyhow::anyhow!("Could not confirm browser save."))?;
+                return Ok("Browser closed.".into());
+            }
+        } else {
+            if action == Some("close") { return Ok("Already closed.".into()); }
+            restore::cold_start(data_dir, session, expire_days, command()).await
+                .map_err(|_| anyhow::anyhow!("Browser restore incomplete. Review saved site data before retrying."))?;
+        }
+    }
     if let Some(viewport_wh) = viewport_wh && matches!(action, Some("open" | "tab" | "screenshot")) {
         let mut viewport = command();
         viewport.args(["set", "viewport", viewport_wh.0, viewport_wh.1, "1"]);
@@ -542,7 +565,8 @@ async fn open(
     State(state): State<AppState>,
     Extension(operation): Extension<Operation>,
 ) -> Json<Value> {
-    let _guard = operation.lock().await;
+    let mut guard = operation.lock().await;
+    guard.operator = true;
     let session = operator_session(&state.data_dir);
     let headed = cfg!(target_os = "macos");
     let start = format!("http://127.0.0.1:{}{START_PAGE}", state.port);
@@ -688,7 +712,13 @@ async fn agent_browse(
         .unwrap_or_else(|| canon_floor.clone());
     let persistent = crate::browser_manage::is_persistent_shared(&config);
     let expire_days = crate::browser_manage::state_expire_days(&config);
-    let _shared_guard = if persistent { Some(operation.lock().await) } else { None };
+    let _shared_guard = if persistent {
+        let mut guard=operation.lock().await;
+        if !guard.available_to_worker(session_is_running(&state.data_dir,&operator_session(&state.data_dir))) {
+            return Json(json!({"ok":false,"code":"operator_active","error":"The operator is using the browser. Wait for Save & close before continuing."}));
+        }
+        Some(guard)
+    } else { None };
     let policy = BrowseSessionPolicy {
         persistent_shared: persistent,
         expire_days,
@@ -737,7 +767,7 @@ pub fn add_agent_environment(
     enabled(&state.config.lock().read(), agent)
 }
 
-fn is_forbidden_browser_host(raw_url: &str) -> bool {
+pub(crate) fn is_forbidden_browser_host(raw_url: &str) -> bool {
     let Ok(parsed) = url::Url::parse(raw_url) else {
         return true;
     };
@@ -818,9 +848,7 @@ pub async fn agent_command(args: Vec<String>) -> Result<()> {
         return Ok(());
     }
     let cwd = env::current_dir()?;
-    // Route through the running md-server HTTP endpoint when available so Firefox
-    // launches outside the agent's OS kernel sandbox (preserving Firefox's own native
-    // content sandbox on both macOS Seatbelt and Linux bwrap).
+    // Broker shared access through Office, outside the agent sandbox.
     if let (Ok(server_url), Ok(token)) = (env::var("MD_SERVER_URL"), env::var("MD_BROKER_TOKEN"))
         && !server_url.trim().is_empty()
         && !token.trim().is_empty()
@@ -880,8 +908,10 @@ pub async fn agent_command(args: Vec<String>) -> Result<()> {
         })
         .flatten();
     validate_args_with_smoke_port(&args, smoke_port)?;
+    ensure!(smoke_port.is_some() || !crate::browser_manage::is_persistent_shared(&config),
+        "Shared browser access requires the Office broker.");
     let policy = BrowseSessionPolicy {
-        persistent_shared: crate::browser_manage::is_persistent_shared(&config),
+        persistent_shared: false,
         expire_days: crate::browser_manage::state_expire_days(&config),
         smoke_loopback_port: smoke_port,
     };
@@ -938,63 +968,5 @@ pub async fn close_all(data_dir: &Path) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn browser_sessions_are_local_to_the_floor_project_and_agent() {
-        let data = Path::new("/state");
-        let floor = Path::new("/floor");
-        let project = Path::new("/floor/hive/projects/atlas");
-        let session = agent_session(data, "writer", floor, project);
-        assert_ne!(session, agent_session(data, "reviewer", floor, project));
-        assert_ne!(
-            session,
-            agent_session(
-                data,
-                "writer",
-                floor,
-                Path::new("/floor/hive/projects/beta")
-            )
-        );
-        assert_ne!(
-            session,
-            agent_session(data, "writer", Path::new("/second-floor"), project)
-        );
-    }
-
-    #[test]
-    fn managed_arguments_cannot_override_the_browser_profile() {
-        for args in [
-            ["snapshot", "--profile=/other-profile"],
-            ["open", "file:///private/report"],
-            ["open", "http://127.0.0.1:3110/api/v1/config"],
-            ["open", "http://localhost:3110/health"],
-            ["open", "http://169.254.169.254/latest/meta-data/"],
-            ["open", "http://10.0.0.1/admin"],
-            ["open", "http://192.168.1.1/"],
-        ] {
-            assert!(validate_args(&args.map(str::to_string)).is_err(), "{args:?}");
-        }
-        assert!(validate_args(&["open".into(), "https://example.com".into()]).is_ok());
-        assert!(validate_args(&["open".into(), "about:blank".into()]).is_ok());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn custom_firefox_override_takes_precedence() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let dir = env::temp_dir().join(format!("md-custom-firefox-test-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        let nested = custom_firefox_dir(&dir).join("firefox");
-        fs::create_dir_all(&nested).unwrap();
-        let nested_bin = nested.join("firefox");
-        fs::write(&nested_bin, "#!/bin/sh\nexit 0\n").unwrap();
-        fs::set_permissions(&nested_bin, fs::Permissions::from_mode(0o755)).unwrap();
-
-        assert_eq!(custom_firefox(&dir), Some(nested_bin.clone()));
-        assert_eq!(firefox(&dir), Some(nested_bin));
-        let _ = fs::remove_dir_all(&dir);
-    }
-}
+#[path="browser_routes_tests.rs"]
+mod tests;

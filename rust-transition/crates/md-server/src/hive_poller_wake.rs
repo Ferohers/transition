@@ -178,17 +178,13 @@ pub fn run_worker_wake_tick_with(
     const MAX_WAKE_FAILURES: u32 = 2;
 
     state.sync_hive_home();
-    let (reg, all_tasks) = {
+    let (reg, ledger) = {
         let mut hive = state.hive.lock();
-        let reg = hive.registry();
-        let tasks = hive
-            .tasks()
-            .get("tasks")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        (reg, tasks)
+        (hive.registry(), hive.task_snapshot())
     };
+    let all_tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let question_owners: std::collections::HashSet<_> = all_tasks.iter()
+        .filter_map(md_hive::dag::open_question_owner).collect();
     let Some(agents) = reg.get("agents").and_then(|v| v.as_object()) else {
         return;
     };
@@ -227,7 +223,7 @@ pub fn run_worker_wake_tick_with(
         if waiting.contains(agent_id) {
             continue;
         }
-        if md_hive::dag::agent_has_open_human_qa(agent_id, &all_tasks).is_some() {
+        if question_owners.contains(agent_id.as_str()) {
             continue;
         }
         if state
@@ -332,7 +328,7 @@ pub fn run_worker_wake_tick_with(
             continue;
         }
 
-        recovery::check_assignments(state,agent_id,&all_tasks,now);
+        recovery::check_assignments(state,agent_id,all_tasks,now);
         let inbox = state.hive.lock().inbox(agent_id);
         let pending = pending_inbox_wake(state, agent_id, &inbox);
         if pending.is_empty() {
@@ -669,11 +665,11 @@ pub(crate) fn escalate_human_ask_from_message(state: &AppState, msg: &Value) {
 
 /// Reconciles `humanQA` changes written directly to `tasks.json` on disk into `AgentSupervisor`.
 pub(crate) fn reconcile_human_qa_states(state: &AppState) {
-    let (tasks, closed_cards) = {
+    let (ledger, closed_cards) = {
         let mut hive = state.hive.lock();
-        let tasks = hive.tasks()["tasks"].as_array().cloned().unwrap_or_default();
+        let ledger = hive.task_snapshot();
         let mut closed_cards = false;
-        for card in &tasks {
+        for card in ledger["tasks"].as_array().into_iter().flatten() {
             if matches!(card["status"].as_str(), Some("todo" | "blocked"))
                 && md_hive::dag::resolved_question_card(card)
                 && let Some(id) = card["id"].as_str()
@@ -682,13 +678,14 @@ pub(crate) fn reconcile_human_qa_states(state: &AppState) {
                     &Map::from_iter([("status".into(), "done".into())])).unwrap_or(false);
             }
         }
-        (tasks, closed_cards)
+        (ledger, closed_cards)
     };
     if closed_cards {
         crate::routes_hive::emit_tasks_changed(state);
     }
+    let tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
     let mut open_by_agent: HashMap<String, String> = HashMap::new();
-    for card in &tasks {
+    for card in tasks {
         for question in open_qa_entries(card) {
             if let Some(asker) = md_hive::dag::qa_asker(card, question)
                 && let Some(text) = question.get("q").and_then(Value::as_str)

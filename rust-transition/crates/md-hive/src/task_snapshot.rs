@@ -1,0 +1,115 @@
+//! One immutable, validated ledger for background scans of a quiet floor.
+//! Mutations, dispatch admission and final receipt checks still read the file.
+use super::HiveManager;
+use md_core::damaged::FileIdentity;
+use serde_json::Value;
+use std::sync::Arc;
+
+pub(super) struct Snapshot {
+    id: FileIdentity,
+    ledger: Arc<Value>,
+}
+
+impl std::fmt::Debug for Snapshot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Snapshot")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl HiveManager {
+    pub fn task_snapshot(&mut self) -> Arc<Value> {
+        self.snapshot_at(md_core::time::now_ms())
+    }
+
+    fn snapshot_at(&mut self, now: u64) -> Arc<Value> {
+        let Some(root) = self.root() else {
+            return Arc::new(self.tasks());
+        };
+        let path = root.join("tasks.json");
+        let before = FileIdentity::of(&path);
+        if let Some(saved) = &self.snapshot
+            && Some(&saved.id) == before.as_ref()
+        {
+            return Arc::clone(&saved.ledger);
+        }
+        self.snapshot = None;
+        let Some((value, migrated)) = self.validated_tasks(&root) else {
+            return Arc::new(serde_json::json!({"tasks":[]}));
+        };
+        let ledger = Arc::new(value);
+        // Avoid caching rapid same-clock writes on coarse filesystems. A
+        // migration can also return in-memory IDs after a failed write.
+        if let Some(id) = before
+            && !migrated
+            && id.size <= 2 * 1024 * 1024
+            && id.ctime_ns > 0
+            && now.saturating_sub(id.ctime_ns as u64 / 1_000_000) >= 2_000
+            && FileIdentity::of(&path).as_ref() == Some(&id)
+        {
+            self.snapshot = Some(Snapshot {
+                id,
+                ledger: Arc::clone(&ledger),
+            });
+        }
+        ledger
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::fs;
+
+    #[test]
+    fn scans_refresh_on_edits_damage_repair_and_floor_switches() {
+        let dir = std::env::temp_dir().join(format!("md-snapshot-{}", uuid::Uuid::new_v4()));
+        let mut hive = HiveManager::new(Some(dir.clone()));
+        let path = hive.ensure_hive().unwrap().join("tasks.json");
+        let first = json!({"tasks":[{"id":"a","status":"todo"}],"_history":{"next":1}});
+        fs::write(&path, first.to_string()).unwrap();
+        fs::File::open(&path)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+        hive.snapshot_at(0);
+        assert!(hive.snapshot.is_none());
+        let old = hive.snapshot_at(u64::MAX);
+        assert!(old.get("_history").is_none());
+        hive.set_home(Some(dir.clone()));
+        assert!(Arc::ptr_eq(&old, &hive.task_snapshot()));
+        fs::write(&path, first.to_string().replace("todo", "done")).unwrap();
+        let next = hive.snapshot_at(u64::MAX);
+        assert_eq!(next["tasks"][0]["status"], "done");
+        assert_eq!(old["tasks"][0]["status"], "todo");
+        md_core::repo_fs::atomic_write_json(&path, &first).unwrap();
+        assert_eq!(hive.snapshot_at(u64::MAX)["tasks"][0]["status"], "todo");
+        fs::write(&path, "{").unwrap();
+        assert_eq!(hive.snapshot_at(u64::MAX)["tasks"], json!([]));
+        assert!(hive.snapshot.is_none());
+        assert!(!hive.integrity_issues().is_empty());
+        fs::write(&path, r#"{"tasks":[{"title":"needs id"}]}"#).unwrap();
+        assert!(hive.snapshot_at(u64::MAX)["tasks"][0]["id"].is_string());
+        assert!(hive.snapshot.is_none());
+        hive.snapshot_at(u64::MAX);
+        assert!(hive.snapshot.is_some());
+        fs::remove_file(&path).unwrap();
+        assert_eq!(hive.task_snapshot()["tasks"], json!([]));
+        fs::write(&path, first.to_string()).unwrap();
+        hive.snapshot_at(u64::MAX);
+        hive.set_home(Some(dir.join("second")));
+        assert!(hive.snapshot.is_none());
+        assert_eq!(hive.task_snapshot()["tasks"], json!([]));
+        let large = hive.ensure_hive().unwrap().join("tasks.json");
+        fs::write(
+            large,
+            json!({"tasks":[{"id":"b","body":"x".repeat(2 * 1024 * 1024)}]}).to_string(),
+        )
+        .unwrap();
+        assert_eq!(hive.snapshot_at(u64::MAX)["tasks"][0]["id"], "b");
+        assert!(hive.snapshot.is_none());
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

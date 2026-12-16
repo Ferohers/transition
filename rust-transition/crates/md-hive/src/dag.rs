@@ -101,19 +101,16 @@ pub fn has_pending_question(task: &Value, agent_id: &str) -> bool {
     })
 }
 
+pub fn open_question_owner(task: &Value) -> Option<&str> {
+    let owner = task["assignee"].as_str()?;
+    (matches!(task["status"].as_str(), Some("doing" | "blocked"))
+        && open_human_qa_count(task) > 0).then_some(owner)
+}
+
 pub fn agent_has_open_human_qa(agent_id: &str, all_tasks: &[Value]) -> Option<String> {
-    for t in all_tasks {
-        let assigned = t.get("assignee").and_then(Value::as_str) == Some(agent_id);
-        let status = t.get("status").and_then(Value::as_str).unwrap_or("");
-        if assigned && matches!(status, "doing" | "blocked") && open_human_qa_count(t) > 0 {
-            let tid = t
-                .get("id")
-                .and_then(Value::as_str)
-                .unwrap_or("unknown");
-            return Some(tid.to_string());
-        }
-    }
-    None
+    all_tasks.iter()
+        .find(|task| open_question_owner(task) == Some(agent_id))
+        .map(|task| task["id"].as_str().unwrap_or("unknown").to_string())
 }
 
 pub fn dependency_ids(task: &Value) -> Vec<String> {

@@ -140,14 +140,9 @@ fn from_agents(states: &[md_hive::supervisor::AgentRuntimeState]) -> Vec<Blocker
 
 pub(crate) fn collect(state: &AppState) -> (Vec<Blocker>, usize) {
     state.sync_hive_home();
-    let (tasks, agent_ids, reg_agents) = {
+    let (ledger, agent_ids, reg_agents) = {
         let mut hive = state.hive.lock();
-        let tasks = hive
-            .tasks()
-            .get("tasks")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
+        let ledger = hive.task_snapshot();
         let reg_agents = hive
             .registry()
             .get("agents")
@@ -158,9 +153,10 @@ pub(crate) fn collect(state: &AppState) -> (Vec<Blocker>, usize) {
         if !ids.iter().any(|i| i == "god") {
             ids.push("god".into());
         }
-        (tasks, ids, reg_agents)
+        (ledger, ids, reg_agents)
     };
-    let mut out = from_questions(&tasks);
+    let tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let mut out = from_questions(tasks);
     {
         let control = state.control.lock();
         for id in &agent_ids {
@@ -188,7 +184,7 @@ pub(crate) fn collect(state: &AppState) -> (Vec<Blocker>, usize) {
         .collect();
     let live_pty_ids: HashSet<String> = state.pty.list().into_iter().map(|p| p.id).collect();
     let launching = state.launching_agents.lock().clone();
-    for task in &tasks {
+    for task in tasks {
         if task["status"] != "doing" {
             continue;
         }

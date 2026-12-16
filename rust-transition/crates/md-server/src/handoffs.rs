@@ -93,7 +93,11 @@ pub(crate) fn reconcile_handoffs(
     state: &AppState,
     completed: Option<&str>,
 ) -> Result<Vec<String>, ApiError> {
-    let ledger = state.hive.lock().tasks();
+    let ledger = if completed.is_some() {
+        std::sync::Arc::new(state.hive.lock().tasks())
+    } else {
+        state.hive.lock().task_snapshot()
+    };
     let Some(tasks) = ledger["tasks"].as_array() else {
         return Ok(Vec::new());
     };

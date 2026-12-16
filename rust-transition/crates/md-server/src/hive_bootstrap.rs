@@ -351,7 +351,7 @@ pub fn sync_fleet_json(state: &AppState) {
     let floor_mcp_agents = floor_mcp.get("agents").and_then(|v| v.as_object());
     let (reg, reader, ledger) = {
         let mut hive = state.hive.lock();
-        (hive.registry(), hive.mail_reader(), hive.tasks())
+        (hive.registry(), hive.mail_reader(), hive.task_snapshot())
     };
     let mut inbox_backlogs = std::collections::HashMap::new();
     if let Some(agents) = reg.get("agents").and_then(|v| v.as_object()) {

@@ -18,10 +18,14 @@ pub struct HiveSearchHit {
     pub snippet: String,
 }
 
+#[path = "task_snapshot.rs"]
+mod task_snapshot;
+
 #[derive(Debug, Default)]
 pub struct HiveManager {
     home: Option<PathBuf>,
     damage: DamagedFiles,
+    snapshot: Option<task_snapshot::Snapshot>,
     pub(crate) mail_cache: std::sync::Arc<crate::manager_messaging::MailCache>,
 }
 
@@ -30,12 +34,16 @@ impl HiveManager {
         Self {
             home,
             damage: DamagedFiles::new(),
+            snapshot: None,
             mail_cache: Default::default(),
         }
     }
 
     pub fn set_home(&mut self, home: Option<PathBuf>) {
-        self.home = home;
+        if self.home != home {
+            self.snapshot = None;
+            self.home = home;
+        }
     }
 
     pub fn mail_reader(&self) -> Self {
@@ -313,22 +321,25 @@ impl HiveManager {
     }
 
     pub fn tasks(&mut self) -> Value {
-        let Some(root) = self.root() else {
-            return serde_json::json!({ "tasks": [] });
-        };
+        self.root()
+            .and_then(|root| self.validated_tasks(&root))
+            .map(|(ledger, _)| ledger)
+            .unwrap_or_else(|| serde_json::json!({ "tasks": [] }))
+    }
+
+    fn validated_tasks(&mut self, root: &Path) -> Option<(Value, bool)> {
         let path = root.join("tasks.json");
-        match self.damage.read(&path, JsonShape::Tasks) {
-            ReadOutcome::Ok(mut v) => {
-                if self.auto_key_tasks(&root, &mut v) > 0
-                    && atomic_write_json(&path, &v).is_ok()
-                {
-                    self.damage.mark_wrote(&path);
-                }
-                if let Some(fields) = v.as_object_mut() { fields.remove("_history"); }
-                v
-            }
-            _ => serde_json::json!({ "tasks": [] }),
+        let ReadOutcome::Ok(mut ledger) = self.damage.read(&path, JsonShape::Tasks) else {
+            return None;
+        };
+        let migrated = self.auto_key_tasks(root, &mut ledger) > 0;
+        if migrated && atomic_write_json(&path, &ledger).is_ok() {
+            self.damage.mark_wrote(&path);
         }
+        if let Some(fields) = ledger.as_object_mut() {
+            fields.remove("_history");
+        }
+        Some((ledger, migrated))
     }
 
     pub fn tasks_archive(&self) -> Value {

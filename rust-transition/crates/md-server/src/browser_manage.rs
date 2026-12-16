@@ -489,7 +489,7 @@ async fn manage_status(
     snapshot["control"] = json!(if snapshot["operatorRunning"] != true {
         "closed"
     } else if let Ok(owner) = operation.try_lock() {
-        if owner.operator { "operator" } else { "agent" }
+        if owner.operator || owner.worker.is_none() { "operator" } else { "agent" }
     } else {
         "busy"
     });
@@ -688,7 +688,7 @@ async fn manage_close(
     State(state): State<AppState>,
     Extension(operation): Extension<crate::routes_browser::BrowserOperation>,
 ) -> Json<Value> {
-    let _guard = operation.lock().await;
+    let mut guard = operation.lock().await;
     let Ok(saved) = crate::routes_browser::checkpoint::save_and_close(&state.data_dir).await else {
         return Json(
             json!({"ok":false,"error":"Could not verify the browser save and close. Check storage and retry."}),
@@ -696,6 +696,7 @@ async fn manage_close(
     };
     let cfg = state.config.lock().read();
     let mut snap = collect_browser_manage_snapshot(&state.data_dir, &cfg);
+    guard.release();
     snap["saved"] = json!(saved);
     snap["message"] = json!(if saved {
         "Browser state saved and closed."

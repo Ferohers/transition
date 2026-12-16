@@ -47,23 +47,17 @@ const START_HTML: &str = r#"<!doctype html>
 </html>"#;
 const USER_SESSION: &str = "operator";
 pub(crate) const CLI_ENV: &str = "MD_BROWSER_CLI";
-pub(crate) const AGENT_GUIDANCE: &str = "\n- Browser automation: run `\"$MD_BROWSER_CLI\" browse help` for the managed browser commands. Open a URL, snapshot the page for element refs, and use those refs to click or fill. Use your assigned project folder. A shared browser is reserved while the operator uses it. If held, wait for release without retrying in a loop. Keep screenshots in your project.";
+pub(crate) const AGENT_GUIDANCE: &str = "\n- Browser automation: run `\"$MD_BROWSER_CLI\" browse help` for the managed browser commands. Open a URL, snapshot the page for element refs, and use those refs to click or fill. Use your assigned project folder. A shared browser is reserved while the operator uses it. Open once. If held, report the blocker and keep the same assignment. Take a new snapshot after any handoff and close when finished. Keep screenshots in your project.";
 const AGENT_ENV: &str = "MD_BROWSER_AGENT";
 const FLOOR_ENV: &str = "MD_BROWSER_FLOOR";
 const DATA_ENV: &str = "MD_BROWSER_DATA";
 
 pub(crate) type BrowserOperation = Arc<Mutex<BrowserOwner>>;
 
-#[derive(Default)]
-pub(crate) struct BrowserOwner {
-    pub(crate) operator: bool,
-}
-impl BrowserOwner {
-    fn available_to_worker(&mut self, running: bool) -> bool {
-        if !running { self.operator = false; }
-        !self.operator
-    }
-}
+#[path="browser_control.rs"]
+mod control;
+pub(crate) use control::BrowserOwner;
+use control::agent_browse;
 type Operation = BrowserOperation;
 
 struct ReleaseAsset {
@@ -672,62 +666,6 @@ async fn execute_agent_browse(
     }
     let result = run_with_expiry(data_dir, &session, &args, false, policy.expire_days).await?;
     Ok(frame_agent_browser_output(&args, result))
-}
-
-async fn agent_browse(
-    State(state): State<AppState>,
-    Extension(operation): Extension<Operation>,
-    headers: HeaderMap,
-    Json(req): Json<AgentBrowseReq>,
-) -> Json<Value> {
-    let Some(token) = crate::routes_integrations::extract_broker_token(&headers) else {
-        return Json(json!({ "ok": false, "error": "Missing agent credential." }));
-    };
-    let Some(caller) = state
-        .broker
-        .lock()
-        .validate_token(token)
-        .map(|cap| cap.worker_id.clone())
-    else {
-        return Json(json!({ "ok": false, "error": "Invalid agent credential." }));
-    };
-    if !md_core::repo_fs::is_safe_id(&caller) {
-        return Json(json!({ "ok": false, "error": "Invalid agent ID." }));
-    }
-    let config = state.config.lock().read();
-    if !enabled(&config, &caller) {
-        return Json(json!({ "ok": false, "error": "Managed browser access is off for this agent." }));
-    }
-    let Some(floor) = state.harness_home() else {
-        return Json(json!({ "ok": false, "error": "No active Office workspace." }));
-    };
-    let canon_floor = fs::canonicalize(&floor).unwrap_or_else(|_| floor.clone());
-    let cwd = req
-        .cwd
-        .as_deref()
-        .map(PathBuf::from)
-        .and_then(|p| fs::canonicalize(&p).ok())
-        .filter(|p| p.starts_with(&canon_floor))
-        .or_else(|| state.hooks.agent_project(&caller))
-        .unwrap_or_else(|| canon_floor.clone());
-    let persistent = crate::browser_manage::is_persistent_shared(&config);
-    let expire_days = crate::browser_manage::state_expire_days(&config);
-    let _shared_guard = if persistent {
-        let mut guard=operation.lock().await;
-        if !guard.available_to_worker(session_is_running(&state.data_dir,&operator_session(&state.data_dir))) {
-            return Json(json!({"ok":false,"code":"operator_active","error":"The operator is using the browser. Wait for Save & close before continuing."}));
-        }
-        Some(guard)
-    } else { None };
-    let policy = BrowseSessionPolicy {
-        persistent_shared: persistent,
-        expire_days,
-        smoke_loopback_port: None,
-    };
-    match execute_agent_browse(&state.data_dir, &canon_floor, &caller, &cwd, req.args, policy).await {
-        Ok(output) => Json(json!({ "ok": true, "output": output })),
-        Err(error) => Json(json!({ "ok": false, "error": error.to_string() })),
-    }
 }
 
 pub fn enabled(config: &md_core::config::HarnessConfig, agent: &str) -> bool {

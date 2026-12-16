@@ -63,12 +63,18 @@ fn custom_firefox_override_takes_precedence() {
 #[test]
 fn operator_ownership_survives_viewer_loss_but_not_browser_exit() {
     let mut owner = BrowserOwner::default();
-    assert!(owner.available_to_worker(true));
+    assert!(owner.blocked("god", false).is_none());
     owner.operator = true;
-    assert!(!owner.available_to_worker(true));
-    assert!(!owner.available_to_worker(true));
-    assert!(owner.available_to_worker(false));
-    assert!(owner.available_to_worker(true));
+    assert_eq!(
+        owner.blocked("god", true).unwrap()["code"],
+        "operator_active"
+    );
+    assert_eq!(
+        owner.blocked("god", true).unwrap()["code"],
+        "operator_active"
+    );
+    assert!(owner.blocked("god", false).is_none());
+    assert!(!owner.operator);
 }
 
 #[tokio::test]
@@ -101,6 +107,69 @@ async fn god_and_workers_cannot_interrupt_the_operator() {
         assert!(socket.exists());
     }
     fs::remove_file(socket).unwrap();
+    fs::remove_dir(sockets(data)).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn shared_browser_is_exclusive_and_only_a_fresh_open_can_wait() {
+    let op = Operation::default();
+    let mut owner = op.lock().await;
+    owner.worker = Some("designer".to_string());
+    assert!(owner.blocked("designer", true).is_none());
+    for caller in ["god", "worker-temp"] {
+        assert_eq!(owner.blocked(caller, true).unwrap()["code"], "agent_active");
+    }
+    let signal = owner.released.clone().notified_owned();
+    owner.release();
+    tokio::time::timeout(Duration::from_millis(200), signal)
+        .await
+        .unwrap();
+    assert!(owner.blocked("god", false).is_none());
+    assert!(owner.worker.is_none());
+    assert!(
+        owner.blocked("god", true).is_some(),
+        "unclaimed running session"
+    );
+}
+
+#[tokio::test]
+async fn revocation_while_waiting_for_a_shared_browser_cancels_the_open() {
+    let (dir, _, state) = crate::routes_hive::tests::hive_test_state("browser-revoked");
+    let op = Operation::default();
+    op.lock().await.operator = true;
+    let data = &state.data_dir;
+    let socket = session_socket(data, &operator_session(data));
+    private_dir(&sockets(data)).unwrap();
+    fs::write(&socket, []).unwrap();
+    let token = state.broker.lock().grant_capability("god", vec![], false);
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::AUTHORIZATION,
+        format!("Bearer {token}").parse().unwrap(),
+    );
+    let request = agent_browse(
+        State(state.clone()),
+        Extension(op.clone()),
+        headers,
+        Json(AgentBrowseReq {
+            cwd: None,
+            args: vec!["open".into(), "about:blank".into()],
+        }),
+    );
+    tokio::pin!(request);
+    tokio::select! {
+        result = &mut request => panic!("early response: {:?}",result.0["code"]),
+        _ = tokio::time::sleep(Duration::from_millis(20)) => {}
+    }
+    state.broker.lock().revoke_worker("god");
+    fs::remove_file(socket).unwrap();
+    op.lock().await.release();
+    let Json(result) = tokio::time::timeout(Duration::from_secs(1), request)
+        .await
+        .unwrap();
+    assert_eq!(result["code"], "browser_access_changed");
+    assert!(op.lock().await.worker.is_none());
     fs::remove_dir(sockets(data)).unwrap();
     fs::remove_dir_all(dir).unwrap();
 }

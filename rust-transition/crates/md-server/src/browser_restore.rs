@@ -4,6 +4,23 @@ use super::*;
 use crate::routes_backup::ScratchDir;
 use std::collections::HashMap;
 
+// Only Office-authored messages may cross the browser API boundary.
+#[derive(Debug)]
+struct Notice(&'static str);
+impl std::fmt::Display for Notice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+pub(super) fn public_error(err: anyhow::Error) -> anyhow::Error {
+    let message = err
+        .downcast_ref::<Notice>()
+        .map(|n| n.0)
+        .unwrap_or("Could not prepare the saved browser. Check storage and try again.");
+    anyhow::anyhow!(message)
+}
+
 fn destination(session: &Path) -> PathBuf {
     let name = session_name(session);
     session
@@ -83,26 +100,56 @@ fn key(c: &Value) -> Option<(&str, &str, &str)> {
     ))
 }
 
+// Firefox applies the saved list in order. A later expiration can be
+// a deletion, so resolve collisions BEFORE filtering by lifetime. Only
+// driver checkpoints use this rule. Incoming exports reject duplicates.
+pub(crate) fn effective(doc: &Value) -> Option<Vec<&Value>> {
+    let cookies = doc["cookies"].as_array()?;
+    let mut seen = HashMap::new();
+    let mut entries = Vec::new();
+    let now = md_core::time::now_ms() as f64 / 1000.;
+    for c in cookies.iter().rev() {
+        let id = key(c)?;
+        if !c["value"].is_string()
+            || !c["partitionKey"].is_null()
+            || c["partitioned"] == true
+            || c["firstPartyDomain"]
+                .as_str()
+                .is_some_and(|d| !d.is_empty())
+        {
+            return None;
+        }
+        if let Some(last) = seen.insert(id, c) {
+            if ["secure", "httpOnly", "sameSite", "hostOnly", "session"]
+                .iter()
+                .any(|k| c[k] != last[k])
+            {
+                return None;
+            }
+            continue;
+        }
+        if !c["expires"].as_f64().is_some_and(|t| t >= 0. && t <= now) {
+            entries.push(c);
+        }
+    }
+    entries.reverse();
+    Some(entries)
+}
+
 fn complete(expected: &Value, actual: &Value) -> bool {
-    let (Some(before), Some(after)) =
-        (expected["cookies"].as_array(), actual["cookies"].as_array())
-    else {
+    let (Some(before), Some(after)) = (effective(expected), actual["cookies"].as_array()) else {
         return false;
     };
     let index: HashMap<_, _> = after.iter().filter_map(|c| Some((key(c)?, c))).collect();
-    let now = md_core::time::now_ms() as f64 / 1000.;
-    before.iter().all(|c| {
-        if c["expires"].as_f64().is_some_and(|t| t >= 0. && t <= now) {
-            return true;
-        }
-        let Some(saved) = key(c).and_then(|k| index.get(&k)) else {
-            return false;
-        };
-        c["value"].is_string()
-            && ["value", "httpOnly", "secure", "sameSite"]
-                .iter()
-                .all(|k| saved[k] == c[k])
-    })
+    index.len() == after.len()
+        && before.len() == after.len()
+        && before.iter().all(|c| {
+            key(c).and_then(|k| index.get(&k)).is_some_and(|saved| {
+                ["value", "httpOnly", "secure", "sameSite"]
+                    .iter()
+                    .all(|k| saved[k] == c[k])
+            })
+        })
 }
 
 pub(super) async fn close(data: &Path, session: &Path) -> Result<()> {
@@ -121,7 +168,11 @@ pub(super) async fn close(data: &Path, session: &Path) -> Result<()> {
 
 async fn compare(data: &Path, session: &Path, expected: &Value, mut start: Command) -> Result<()> {
     start.args(["get", "url"]);
-    checked_output(start, Duration::from_secs(35)).await?;
+    checked_output(start, Duration::from_secs(35))
+        .await
+        .context(Notice(
+            "Firefox could not start. Check the browser driver and try again.",
+        ))?;
     let tmp = ScratchDir::new(session, "check")?;
     let file = tmp.0.join("state.json");
     let mut save = browser_command(
@@ -133,7 +184,11 @@ async fn compare(data: &Path, session: &Path, expected: &Value, mut start: Comma
     save.args(["state", "save"]).arg(&file);
     checked_output(save, Duration::from_secs(15)).await?;
     let actual = read(&file)?.context("Missing browser state")?;
-    ensure!(complete(expected, &actual), "Incomplete browser restore");
+    if !complete(expected, &actual) {
+        return Err(anyhow::anyhow!("Cookie mismatch").context(Notice(
+            "Firefox rejected saved cookies. Office kept the previous save. Review affected sites before clearing any data.",
+        )));
+    }
     Ok(())
 }
 
@@ -153,6 +208,8 @@ pub(crate) async fn import(
         .clone()
         .unwrap_or_else(|| json!({"cookies":[],"origins":[]}));
     let counts = crate::browser_manage::merge_import(&mut doc, batch)?;
+    doc["cookies"] =
+        json!(effective(&doc).ok_or("Conflicting saved browser data. Nothing was imported.")?);
     if !doc["cookies"].as_array().is_some_and(Vec::is_empty) {
         probe(data, &session, &doc).await.map_err(
             |_| "Firefox could not verify the complete cookie set. Nothing was imported.",
@@ -215,22 +272,103 @@ pub(super) async fn cold_start(
     {
         return Ok(());
     }
+    // Auto-restore visits saved origins, which can rotate cookies or sign
+    // out before we inspect the blank page. Load only storage in phase two.
+    let cookies = effective(&doc).context(Notice(
+        "Saved cookies have incompatible settings. Review site data before opening Firefox.",
+    ))?;
     let guard = undo(session);
+    let has_storage = doc["origins"].as_array().is_some_and(|v| !v.is_empty());
+    let storage = if has_storage {
+        let temp = ScratchDir::new(session, "site-data")?;
+        replace(
+            &temp.0.join("origins.json"),
+            &json!({"cookies":[],"origins":doc["origins"]}),
+        )?;
+        Some(temp)
+    } else {
+        None
+    };
     replace(&guard, &doc)?;
-    if compare(data, session, &doc, start).await.is_err() {
+    let verified = async {
+        if has_storage
+            || doc["cookies"]
+                .as_array()
+                .is_some_and(|c| c.len() != cookies.len())
+        {
+            replace(&path, &json!({"cookies":cookies,"origins":[]}))?;
+        }
+        compare(data, session, &doc, start).await?;
+        if has_storage {
+            replace(&path, &json!({"cookies":cookies,"origins":doc["origins"]}))?;
+        }
+        Ok::<_, anyhow::Error>(())
+    }
+    .await;
+    if let Err(err) = verified {
         if session_is_running(data, session) {
             close(data, session).await?;
         }
         recover(session)?;
-        bail!("Could not restore all saved cookies")
+        return Err(err);
     }
     fs::remove_file(guard)?;
+    if let Some(storage) = storage {
+        let mut load = browser_command(
+            &driver(data).context("Browser unavailable")?,
+            data,
+            session,
+            days,
+        );
+        load.args(["state", "load"])
+            .arg(storage.0.join("origins.json"));
+        checked_output(load, Duration::from_secs(35))
+            .await
+            .context(Notice("Firefox verified cookies but could not load site storage. Check the live browser before continuing."))?;
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn saved_firefox_duplicates_follow_driver_order_without_reviving_expired_entries() {
+        let first = json!({"name":"fixture","domain":"example.test","path":"/","value":"old","secure":true,"expires":-1});
+        let mut last = first.clone();
+        last["value"] = json!("current");
+        let mut other = first.clone();
+        other["domain"] = json!(".example.test");
+        let mut doc = json!({"cookies":[first,other,last],"origins":[]});
+        let restored = json!({"cookies":[other,last],"origins":[]});
+        assert!(complete(&doc, &restored));
+        assert!(!complete(&doc, &json!({"cookies":[first,other]})));
+        assert!(!complete(&doc, &json!({"cookies":[last]})));
+        assert!(!complete(&doc, &doc));
+        doc["cookies"][2]["expires"] = json!(1);
+        assert!(complete(&doc, &json!({"cookies":[other]})));
+        assert!(!complete(&doc, &json!({"cookies":[first,other]})));
+    }
+
+    #[test]
+    fn conflicting_protection_or_partition_scope_cannot_be_collapsed() {
+        let c =
+            json!({"name":"fixture","domain":"example.test","path":"/","value":"a","secure":true});
+        for k in [
+            "secure",
+            "httpOnly",
+            "hostOnly",
+            "sameSite",
+            "session",
+            "partitioned",
+            "partitionKey",
+        ] {
+            let mut doc = json!({"cookies":[c,c]});
+            doc["cookies"][1][k] = json!(k != "secure");
+            assert!(effective(&doc).is_none(), "{k}");
+        }
+    }
+
     #[test]
     fn partial_or_changed_restores_fail_but_expiry_is_respected() {
         let c = json!({"name":"fixture","domain":"example.test","path":"/","value":"a","secure":true,"expires":-1});
@@ -259,6 +397,17 @@ mod tests {
         recover(&session).unwrap();
         assert_eq!(read(&path).unwrap(), Some(empty));
     }
+    #[test]
+    fn driver_errors_stay_private() {
+        let err = anyhow::anyhow!("private-marker").context(Notice("Safe explanation"));
+        assert_eq!(public_error(err).to_string(), "Safe explanation");
+        assert!(
+            !public_error(anyhow::anyhow!("private-marker"))
+                .to_string()
+                .contains("private-marker")
+        );
+    }
+
     #[test]
     fn corrupt_state_is_not_an_empty_session() {
         let tmp = ScratchDir::new(&env::temp_dir(), "corrupt").unwrap();

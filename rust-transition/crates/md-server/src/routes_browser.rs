@@ -413,7 +413,7 @@ async fn run_with_viewport(data_dir: &Path, session: &Path, args: &[String], hea
         } else {
             if action == Some("close") { return Ok("Already closed.".into()); }
             restore::cold_start(data_dir, session, expire_days, command()).await
-                .map_err(|_| anyhow::anyhow!("Browser restore incomplete. Review saved site data before retrying."))?;
+                .map_err(restore::public_error)?;
         }
     }
     if let Some(viewport_wh) = viewport_wh && matches!(action, Some("open" | "tab" | "screenshot")) {

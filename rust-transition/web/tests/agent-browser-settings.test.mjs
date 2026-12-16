@@ -108,3 +108,13 @@ test('browser control reflects the active owner without implying authentication'
   assert.equal(browserControlLabel(session, true), 'Live session');
   assert.equal(browserControlLabel({...session, control:'operator'}, false), 'Operator in control');
 });
+
+test('restore summary distinguishes saved records from usable entries', async () => {
+  const { restoreSummary } = await import('../src/agent-browser-settings.js');
+  const stats = { cookies:63, eligibleCookies:48 };
+  assert.match(restoreSummary({stats}), /^48 of 63 .*expired and superseded/);
+  assert.equal(restoreSummary({stats,operatorRunning:true}), '');
+  assert.equal(restoreSummary({stats:{cookies:4,eligibleCookies:4}}), '');
+  assert.match(restoreSummary({stats:{eligibleCookies:null}}), /could not verify/);
+  assert.equal(restoreSummary({}), '');
+});

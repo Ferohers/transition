@@ -154,13 +154,13 @@ struct DomainCounts {
 fn inspect_state_file(
     path: &Path,
     domains: &mut BTreeMap<String, DomainCounts>,
-) -> (usize, usize, u64) {
+) -> (usize, usize, u64, Option<usize>) {
     let size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     let Ok(raw) = fs::read_to_string(path) else {
-        return (0, 0, size);
+        return (0, 0, size, None);
     };
     let Ok(doc) = serde_json::from_str::<Value>(&raw) else {
-        return (0, 0, size);
+        return (0, 0, size, None);
     };
     let mut cookies_n = 0usize;
     let mut origins_n = 0usize;
@@ -188,7 +188,8 @@ fn inspect_state_file(
             }
         }
     }
-    (cookies_n, origins_n, size)
+    let eligible = crate::routes_browser::restore::effective(&doc).map(|rows| rows.len());
+    (cookies_n, origins_n, size, eligible)
 }
 
 fn history_and_cache_bytes(session_dirs: &[PathBuf]) -> u64 {
@@ -227,13 +228,15 @@ pub fn collect_browser_manage_snapshot(data_dir: &Path, cfg: &HarnessConfig) -> 
 
     let mut domains: BTreeMap<String, DomainCounts> = BTreeMap::new();
     let mut total_cookies = 0usize;
+    let mut eligible_cookies = Some(0usize);
     let mut total_origins = 0usize;
     let mut state_bytes = 0u64;
 
     // Report sites/cookies from the persistent Office session so old ephemeral temp
     // browsing trackers don't clutter the user's saved-sites list.
     for file in session_state_files(&op_dir) {
-        let (c, o, b) = inspect_state_file(&file, &mut domains);
+        let (c, o, b, eligible) = inspect_state_file(&file, &mut domains);
+        eligible_cookies = eligible_cookies.zip(eligible).map(|(sum, n)| sum + n);
         total_cookies += c;
         total_origins += o;
         state_bytes = state_bytes.saturating_add(b);
@@ -281,6 +284,7 @@ pub fn collect_browser_manage_snapshot(data_dir: &Path, cfg: &HarnessConfig) -> 
         "domains": domain_rows,
         "stats": {
             "cookies": total_cookies,
+            "eligibleCookies": eligible_cookies,
             "origins": total_origins,
             "stateBytes": state_bytes,
             "cacheBytes": cache_bytes,
@@ -754,8 +758,8 @@ mod tests {
             sess_dir.join("operator-operator.json"),
             serde_json::to_string_pretty(&json!({
                 "cookies": [
-                    {"name": "li_at", "value": "secret-token", "domain": ".linkedin.com"},
-                    {"name": "auth", "value": "secret-x", "domain": ".x.com"}
+                    {"name": "li_at", "value": "secret-token", "path": "/", "domain": ".linkedin.com"},
+                    {"name": "auth", "value": "secret-x", "path": "/", "domain": ".x.com"}
                 ],
                 "origins": [
                     {"origin": "https://www.linkedin.com", "localStorage": [{"name": "k", "value": "v"}]},
@@ -794,6 +798,7 @@ mod tests {
         assert!(!text.contains("secret-x"), "must never leak cookie values");
         assert_eq!(snap["persistentSession"], true);
         assert_eq!(snap["stats"]["cookies"], 2);
+        assert_eq!(snap["stats"]["eligibleCookies"], 2);
         assert_eq!(snap["stats"]["origins"], 2);
         assert_eq!(snap["stats"]["downloadFiles"], 1);
         assert_eq!(snap["stats"]["agentSessionFolders"], 1);

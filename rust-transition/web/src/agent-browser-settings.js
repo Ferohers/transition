@@ -8,6 +8,14 @@ export function browserControlLabel(data, live) {
   return 'Operator in control';
 }
 
+export function restoreSummary(data) {
+  if (data?.operatorRunning || !data?.stats) return '';
+  const {cookies, eligibleCookies} = data.stats;
+  if (eligibleCookies === null) return 'Office could not verify the saved cookie format. Review saved site data.';
+  if (!Number.isInteger(eligibleCookies) || eligibleCookies >= cookies) return '';
+  return `${eligibleCookies} of ${cookies} saved cookies are eligible for restore. Office skips expired and superseded entries.`;
+}
+
 export const EXPIRE_OPTIONS = [
   { value: 30, label: '30 days' },
   { value: 90, label: '90 days' },
@@ -652,6 +660,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
             data && h(Chip, { tone: data.operatorRunning ? 'accent' : 'muted' }, browserControlLabel(data, hasFrame)),
           ),
         ),
+        restoreSummary(data) && h('div', { role: 'status', style: { fontSize: 12, color: 'var(--cth-ink-500)' } }, restoreSummary(data)),
         status.message && h('div', { style: { fontSize: 12, color: 'var(--cth-status-warn, #8a5a00)' } }, status.message),
         error && h('div', { style: { fontSize: 12, color: 'var(--cth-status-blocked, #a83228)' } }, error),
         h('div', { style: { display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap', marginTop: 4 } },

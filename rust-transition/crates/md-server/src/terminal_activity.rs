@@ -87,13 +87,15 @@ impl Phase {
 }
 
 /// The phase is display-only. Silence never authorizes retries or releases a card.
-pub(crate) fn phase(
+pub(crate) fn phase_and_turn_start(
     state: &crate::state::AppState,
     id: &str,
     screen: TerminalActivity,
     now: u64,
-) -> Option<Phase> {
-    let agent = id.strip_prefix("pty-")?;
+) -> (Option<Phase>, Option<u64>) {
+    let Some(agent) = id.strip_prefix("pty-") else {
+        return (None, None);
+    };
     let sample = crate::opencode_delivery::turn_sample(state, agent);
     let runtime = state.supervisor.lock().agent_state(agent).cloned();
     let waiting = state.hooks.proof.lock().ask_open(agent);
@@ -102,7 +104,26 @@ pub(crate) fn phase(
         .lock()
         .iter()
         .any(|w| w.requested_by == agent && !w.releasing);
-    resolve(runtime.as_ref(), sample, screen, waiting, delegated, now)
+    let phase = resolve(runtime.as_ref(), sample, screen, waiting, delegated, now);
+    let started = sample
+        .filter(|turn| turn.busy > turn.idle && turn.busy <= now)
+        .map(|turn| turn.busy)
+        .or_else(|| {
+            runtime
+                .as_ref()?
+                .active_tool
+                .as_ref()
+                .map(|span| span.started_at_ms)
+        });
+    (
+        phase,
+        started.filter(|_| {
+            matches!(
+                phase,
+                Some(Phase::Thinking | Phase::WritingCommand | Phase::Executing | Phase::Stalled)
+            )
+        }),
+    )
 }
 
 fn resolve(

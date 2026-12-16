@@ -135,6 +135,7 @@ import {
   cliMissingAction,
   isTerminalReport,
 } from "../src/terminal-policy.js";
+import { watchViewport, fitPreservingHistory, createSessionBar } from "../src/terminal-visibility.js";
 import {
   phasePatch, phaseLabel,
   VM_ENGINES,
@@ -12366,7 +12367,7 @@ function acquireTerminal(ptyId, theme2, fontSize = 14) {
           if (entry.replayViewport !== viewport) return;
           entry.replayViewport = null;
           if (!entry.host.isConnected) return;
-          entry.fit.fit();
+          fitPreservingHistory(entry);
           resizeCoalescers.get(entry.ptyId)?.cancel();
           resizeTerminalPty(entry, entry.term.cols, entry.term.rows, true);
         });
@@ -13029,11 +13030,10 @@ function reflowTerminal(ptyId) {
     entry.term.options.fontSize = entry.term.options.fontSize;
     entry.term.clearTextureAtlas?.();
     const before = { cols: entry.term.cols, rows: entry.term.rows };
-    entry.fit.fit();
+    fitPreservingHistory(entry);
     if (entry.term.cols !== before.cols || entry.term.rows !== before.rows) {
       resizeTerminalPty(entry, entry.term.cols, entry.term.rows);
     }
-    entry.term.refresh(0, Math.max(0, entry.term.rows - 1));
   } catch {
   }
 }
@@ -13416,7 +13416,7 @@ function useHive(config2) {
   const ptyLastOutput = reactExports.useRef({});
   const terminalActivity = reactExports.useRef(new Map());
   const lastHookActivity = reactExports.useRef(new Map());
-  const applyTerminalActivity = (ptyId, activity, at, phase) => {
+  const applyTerminalActivity = (ptyId, activity, at, phase, turnStartedAt) => {
     if (!activity || !Number.isFinite(at)) return;
     const { agents, updateAgent } = useStore.getState();
     const agent = agents.find((row) => row.ptyId === ptyId);
@@ -13438,8 +13438,9 @@ function useHive(config2) {
     if (phase) {
       const patch = phasePatch(phase, agent.isGod);
       if (!patch || !(canShowActivity || agent.status === "compacting" || agent.action === "Waiting for agent" || agent.action === "Waiting for you")) return;
+      patch.turnStartedAt = turnStartedAt ?? null;
       record.applied = patch;
-      if (agent.status !== patch.status || agent.action !== patch.action) {
+      if (agent.status !== patch.status || agent.action !== patch.action || agent.turnStartedAt !== patch.turnStartedAt) {
         updateAgent(agent.id, patch.status === "idle" ? { ...patch, currentStation: "desk", carrying: void 0 } : patch);
       }
       return;
@@ -13465,7 +13466,7 @@ function useHive(config2) {
       ]).then(([rows, reg]) => {
         if (!Array.isArray(rows)) return;
         const liveIds = new Set(rows.map((r) => r.id));
-        for (const row of rows) applyTerminalActivity(row.id, row.activity, row.activityAt, row.phase);
+        for (const row of rows) applyTerminalActivity(row.id, row.activity, row.activityAt, row.phase, row.turnStartedAt);
         const regAgents = reg?.agents ?? {};
         const store = useStore.getState();
         for (const a of store.agents) {
@@ -13980,7 +13981,7 @@ function useHive(config2) {
       const lastOut = {};
       for (const p of ptys) {
         lastOut[p.id] = p.lastOutputAt;
-        if (window.cth.isWeb) applyTerminalActivity(p.id, p.activity, p.activityAt, p.phase);
+        if (window.cth.isWeb) applyTerminalActivity(p.id, p.activity, p.activityAt, p.phase, p.turnStartedAt);
       }
       if (listed2) for (const id of terminalActivity.current.keys()) {
         if (!(id in lastOut)) terminalActivity.current.delete(id);
@@ -15634,7 +15635,7 @@ function noOutputYet(entry) {
   const first2 = b.getLine?.(0);
   return !first2 || first2.translateToString(true) === "";
 }
-function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen, fullscreen, embedded, chrome: chrome2 = "classic", provider, shown: shown2 = true }) {
+function PtyTerminalView({ ptyId, sessionExtras, onStreamData, onUserPrompt, onToggleFullscreen, fullscreen, embedded, chrome: chrome2 = "classic", provider, shown: shown2 = true }) {
   const hostRef = reactExports.useRef(null);
   const onStreamDataRef = reactExports.useRef(onStreamData);
   onStreamDataRef.current = onStreamData;
@@ -15653,7 +15654,8 @@ function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen
   ptyThemeRef.current = ptyTheme;
   const termThemeRef = reactExports.useRef(termTheme);
   termThemeRef.current = termTheme;
-  const shownBefore = reactExports.useRef(null);
+  const [viewport, setViewport] = reactExports.useState("live");
+  const sessionBar = chrome2 === "pro" && cloudPtyOf(ptyId) === null;
   const shownRef = reactExports.useRef(shown2);
   shownRef.current = shown2;
   const { t: t2 } = useTranslation();
@@ -15686,12 +15688,12 @@ function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen
     const container = hostRef.current;
     if (!container || !shown2) return;
     const entry = acquireTerminal(ptyId, termThemeRef.current, fontSizeRef.current);
-    const back = shownBefore.current === ptyId;
-    shownBefore.current = ptyId;
+    let disposed = false;
     entry.term.options.theme = termThemeRef.current;
     entry.term.options.fontSize = fontSizeRef.current;
     attachTerminal(entry, container);
-    const firstPlace = back && readingHistory(entry.term) ? "keep" : "end";
+    const stopWatching = sessionBar ? watchViewport(entry, setViewport) : null;
+    const firstPlace = readingHistory(entry.term) ? "keep" : "end";
     if (firstPlace === "end") {
       try {
         entry.term.scrollToBottom();
@@ -15700,10 +15702,10 @@ function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen
     }
     let initialFitDone = false;
     const tryFit = (place = false) => {
-      if (!container.clientWidth || !container.clientHeight || entry.replayViewport) return;
+      if (disposed || entry.host.parentElement !== container || !container.clientWidth || !container.clientHeight || entry.replayViewport) return;
       try {
         const before = { cols: entry.term.cols, rows: entry.term.rows };
-        entry.fit.fit();
+        fitPreservingHistory(entry);
         const resizes = resizeCoalescerFor(ptyId);
         if (!initialFitDone) {
           resizes.cancel();
@@ -15711,7 +15713,6 @@ function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen
         } else if (entry.term.cols !== before.cols || entry.term.rows !== before.rows) {
           resizes.request(before, { cols: entry.term.cols, rows: entry.term.rows });
         }
-        entry.term.refresh(0, Math.max(0, entry.term.rows - 1));
         initialFitDone = true;
       } catch {
       }
@@ -15726,6 +15727,7 @@ function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen
     const retries = [setTimeout(() => tryFit(firstPlace), 60), setTimeout(() => tryFit(firstPlace), 240)];
     if (typeof document !== "undefined" && document.fonts?.ready) {
       document.fonts.ready.then(() => {
+        if (disposed) return;
         try {
           const fam = entry.term.options.fontFamily;
           entry.term.options.fontFamily = fam;
@@ -15760,6 +15762,8 @@ function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen
     document.addEventListener("visibilitychange", onWake);
     window.addEventListener("focus", onWake);
     return () => {
+      disposed = true;
+      stopWatching?.();
       retries.forEach(clearTimeout);
       cancelAnimationFrame(fitFrame);
       resizeCoalescers.get(ptyId)?.flush();
@@ -15782,7 +15786,7 @@ function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen
     const host = hostRef.current;
     if (!host || !host.clientWidth || !host.clientHeight || entry.replayViewport) return;
     try {
-      entry.fit.fit();
+      fitPreservingHistory(entry);
       resizeCoalescers.get(ptyId)?.cancel();
       resizeTerminalPty(entry, entry.term.cols, entry.term.rows);
     } catch {
@@ -15838,6 +15842,9 @@ function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen
     display: "flex",
     flexDirection: "column"
   }, children: [
+    sessionBar && shown2 && jsxRuntimeExports.jsx(SessionBar, { ptyId, view: viewport, extras: sessionExtras,
+      jump: () => { const term = pool.get(ptyId)?.term; term?.scrollToBottom(); term?.focus(); }
+    }, ptyId),
     chrome2 === "classic" && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: {
       display: "flex",
       alignItems: "center",
@@ -50592,6 +50599,7 @@ function TerminalTextSize() {
     /* @__PURE__ */ jsxRuntimeExports.jsx(IconBtn, { name: "plus", size: 24, title: t2("pro.god.textLarger"), disabled: fontSize >= MAX_TERMINAL_FONT_SIZE, onClick: () => zoom(1) })
   ] });
 }
+const SessionBar = createSessionBar({React: reactExports, useTranslation, useStore, phaseLabel, StatusDot: StatusDot$1, TextSize: TerminalTextSize});
 function TerminalTextSizeRow() {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-terminal-text-size-row": true, style: { display: "flex", alignItems: "center", gap: 8, padding: "5px 18px", fontSize: 11.5, color: "var(--cth-ink-500)", flexShrink: 0 }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1 } }),
@@ -60790,20 +60798,14 @@ function TerminalTab({ agent }) {
   const ptyId = agent.ptyId;
   const id = sessionId ?? ptyId;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, padding: "5px 18px", fontSize: 11.5, color: "var(--cth-ink-500)", flexShrink: 0 }, children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx(StatusDot$1, { status: agent.status }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: t2("pro.god.session") }),
-      technical && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { ...monoText, fontSize: 11, color: "var(--cth-ink-700)" }, title: id, children: id.slice(0, 12) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(CopyBtn, { value: id, title: t2("pro.god.copySession"), size: 22 })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1 } }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(TerminalTextSize, {})
-    ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { flex: 1, minHeight: 0, display: "flex" }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeTerminalChannel, { ptyId, children: /* @__PURE__ */ jsxRuntimeExports.jsx(
       PtyTerminalView,
       {
         ptyId,
+        sessionExtras: technical && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { ...monoText, fontSize: 11, color: "var(--cth-ink-700)" }, title: id, children: id.slice(0, 12) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(CopyBtn, { value: id, title: t2("pro.god.copySession"), size: 22 })
+      ] }),
         provider: agent.provider,
         chrome: "pro",
         embedded: true,

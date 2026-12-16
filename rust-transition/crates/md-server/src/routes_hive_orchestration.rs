@@ -1233,7 +1233,7 @@ async fn floor_status(State(state): State<AppState>) -> Result<Json<Value>, ApiE
                 let pty = format!("pty-{id}");
                 let lines = state.pty.screen_lines(&pty).unwrap_or_default();
                 let screen = crate::terminal_activity::terminal_activity(&lines);
-                crate::terminal_activity::phase(&state, &pty, screen, now_ms())
+                crate::terminal_activity::phase_and_turn_start(&state, &pty, screen, now_ms()).0
             }).flatten();
             let status = if matches!(status, "idle" | "running" | "working") {
                 phase.map_or(status, |p| p.status())

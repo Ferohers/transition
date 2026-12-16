@@ -338,6 +338,7 @@ struct PtyListRow {
     activity: crate::terminal_activity::TerminalActivity,
     activity_at: u64,
     phase: Option<crate::terminal_activity::Phase>,
+    turn_started_at: Option<u64>,
 }
 
 async fn pty_list(State(state): State<AppState>) -> Result<Json<Vec<PtyListRow>>, crate::error::ApiError> {
@@ -346,8 +347,9 @@ async fn pty_list(State(state): State<AppState>) -> Result<Json<Vec<PtyListRow>>
             let activity_at = md_core::time::now_ms();
             let lines = state.pty.screen_lines(&terminal.id).unwrap_or_default();
             let activity = crate::terminal_activity::terminal_activity(&lines);
+            let (phase, turn_started_at) = crate::terminal_activity::phase_and_turn_start(&state, &terminal.id, activity, activity_at);
             PtyListRow {
-                phase: crate::terminal_activity::phase(&state, &terminal.id, activity, activity_at),
+                phase, turn_started_at,
                 terminal,
                 activity,
                 activity_at,

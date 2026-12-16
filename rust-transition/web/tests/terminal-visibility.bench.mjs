@@ -151,6 +151,16 @@ try {
   await waitFor(() => countLines('open', 'OPEN').length === 1000, '1,000 live lines');
   assert.deepEqual(countLines('open', 'OPEN'), Array.from({ length: 1000 }, (_, n) => n + 1));
 
+  if (!baseline) {
+    const screen = page.locator('.xterm-screen').first();
+    await screen.hover();
+    await page.mouse.wheel(0, -900);
+    await page.locator('[data-terminal-history]').first().waitFor({timeout:8000});
+    await write('sample-scroll');
+    await waitFor(() => countLines('open', 'SCROLL').length === 1000, 'output while reading');
+    await page.setViewportSize({width:1200,height:800});
+    await page.locator('[data-terminal-history="unread"]').first().waitFor({timeout:8000});
+  }
   phase = 'closedAgain';
   await page.locator('nav [data-screen="home"]').click();
   await page.locator('[data-office-pane="home"]:not([data-office-preparing])').waitFor();
@@ -170,6 +180,10 @@ try {
     assert.equal(countLines('reopened', 'HOME').length, 0);
     assert.equal(countLines('closedAgain', 'GAP').length, 0);
 
+    const jump = page.locator('[data-terminal-history="unread"]').first();
+    await jump.click({ timeout: 8000 });
+    await jump.waitFor({state:'hidden',timeout:8000});
+    await page.setViewportSize({width:1440,height:900});
     const completedId = 'pty-terminal-visibility-completed';
     const completed = await api('POST', 'pty/spawn', {
       id: completedId, cwd: workspace, provider: 'opencode', command: process.execPath,

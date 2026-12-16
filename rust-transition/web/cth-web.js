@@ -1,7 +1,7 @@
 import { createQueueSnapshot } from './src/queue-snapshot.js';
 import { scrubWakeSpamQueues } from './src/queue-guard.js';
 import { createWsClient } from './src/ws-client.js';
-import { createStartupSnapshots } from './src/startup-snapshot.js';
+import { createStartupSnapshots, loadOfficeStartup } from './src/startup-snapshot.js';
 import { createOfficeSnapshot } from './src/office-snapshot.js';
 import { createNotificationController } from './src/notifications.js';
 import { arrayBufferToBase64, triggerDownload, pickLocalFiles, uploadRawBytes as uploadRawBytesWithReq } from './src/file-dialog.js';
@@ -573,18 +573,11 @@ scrubWakeSpamQueues();
 
   let bootInfo = null;
   let resetEpoch = null;
-  const startupPromise = req('/api/v1/startup', { cache: 'no-store' })
-    .then(async (snap) => {
-      if (snap && typeof snap === 'object') return snap;
-      const [info, config, roster] = await Promise.all([
-        req('/api/v1/info', { cache: 'no-store' }).catch(() => null),
-        req('/api/v1/config', { cache: 'no-store' }).catch(() => null),
-        req('/api/v1/roster', { cache: 'no-store' }).catch(() => null),
-      ]);
-      return { info, config, roster };
-    })
-    .catch(() => ({ info: null, config: null, roster: null }));
+  const startupPromise = loadOfficeStartup(() => req('/api/v1/startup', {
+    cache: 'no-store', signal: AbortSignal.timeout(15000),
+  }));
   const startupSnapshots = createStartupSnapshots(startupPromise, (key) => req('/api/v1/' + key, { cache: 'no-store' }));
+  export const officeReady = startupSnapshots.ready;
   startupPromise.then((initial) => {
     if (!initial || typeof window === 'undefined') return;
     if (initial.queues && typeof initial.queues === 'object') {

@@ -10078,6 +10078,8 @@ const settings$a = {
     keepAwakeDesc: "Blocks display sleep so schedules and terminals keep firing on time. Costs battery — best on AC.",
     keepAgentOrder: "Keep my agent order",
     keepAgentOrderInfo: "Off: the sidebar puts the agents you used most recently on top. On: the order stays as you set it. Drag the handle under an agent's picture to move it within its project, or drag a project's name to move the whole project. Move up and Move down in the row menu work too. Takes effect when you press Save.",
+    sidebarGroupByProject: "Group agents by project",
+    sidebarGroupByProjectInfo: "Turn off to show one list. The orchestrator stays first. Assignments stay the same.",
     sidebarAgentsNotesOnly: "Sidebar shows only agents and notes",
     sidebarAgentsNotesOnlyInfo: "On: each agent in the sidebar shows its name, status and note, with no Ask me line and no tasks. Questions still wait under the bell at the top right.",
     simpleMode: "Explain things simply",

@@ -62,6 +62,29 @@ export function sidebarProjectLabel(agent, officeHome) {
   return label === folder ? '' : label;
 }
 
+// Display and drag order must use the same groups. In flat mode one unnamed
+// group preserves the incoming order and ignores saved project folds.
+export function groupAgentsByProject(ordered, officeHome, enabled = true) {
+  const pinned = [];
+  const byKey = new Map();
+  for (const agent of ordered) {
+    if (agent.isGod) {
+      pinned.push(agent);
+      continue;
+    }
+    const label = enabled ? sidebarProjectLabel(agent, officeHome) : '';
+    const key = label.toLowerCase();
+    const group = byKey.get(key);
+    if (group) group.agents.push(agent);
+    else byKey.set(key, { key, label, agents: [agent] });
+  }
+  const unassigned = byKey.get('');
+  byKey.delete('');
+  const groups = [...byKey.values()];
+  if (unassigned) groups.push(unassigned);
+  return { pinned, groups };
+}
+
 export function startedRowPatch(agent, rec) {
   if (!rowIsDown(agent)) return null;
   return {

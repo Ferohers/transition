@@ -1,25 +1,38 @@
+// Rust holds the maintenance read lock across /startup. Separate reads can
+// mix two offices or mistake a failed roster request for an empty floor.
+export async function loadOfficeStartup(read) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const snapshot = await read().catch(() => null);
+    if (snapshot?.info && snapshot.config &&
+        (snapshot.roster === null || Array.isArray(snapshot.roster?.agents))) {
+      return snapshot;
+    }
+  }
+  return null;
+}
+
 // Share the initial server snapshot, then coalesce overlapping GETs until they complete.
 export function createStartupSnapshots(seed, fetchSnapshot, now = Date.now) {
-  const startupUntil = now() + 3000;
+  let startupUntil = now() + 3000;
   const isAsyncSeed = seed && typeof seed.then === 'function';
   let seedPromise = isAsyncSeed ? seed.catch(() => null) : null;
   const entries = new Map();
   for (const key of ['info', 'config', 'roster']) {
     entries.set(key, { value: isAsyncSeed ? undefined : seed?.[key], revision: 0, pending: null });
   }
-  if (seedPromise) {
-    seedPromise.then((resolved) => {
-      if (resolved && typeof resolved === 'object') {
-        for (const key of ['info', 'config', 'roster']) {
-          const entry = entries.get(key);
-          if (entry.revision === 0 && entry.value === undefined && resolved[key] !== undefined) {
-            entry.value = resolved[key];
-          }
+  const ready = seedPromise ? seedPromise.then((resolved) => {
+    startupUntil = now() + 3000;
+    if (resolved && typeof resolved === 'object') {
+      for (const key of ['info', 'config', 'roster']) {
+        const entry = entries.get(key);
+        if (entry.revision === 0 && entry.value === undefined && resolved[key] !== undefined) {
+          entry.value = resolved[key];
         }
       }
-      seedPromise = null;
-    });
-  }
+    }
+    seedPromise = null;
+    return [...entries.values()].every(entry => entry.value !== undefined);
+  }) : Promise.resolve(true);
 
   function get(key) {
     const entry = entries.get(key);
@@ -53,5 +66,5 @@ export function createStartupSnapshots(seed, fetchSnapshot, now = Date.now) {
     entry.pending = null;
   }
 
-  return { get, peek: (key) => entries.get(key).value, invalidate };
+  return { ready, get, peek: (key) => entries.get(key).value, invalidate };
 }

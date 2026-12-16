@@ -400,6 +400,8 @@ const settings$5 = {
     keepAwakeDesc: "Verhindert, dass der Bildschirm in den Ruhezustand geht, damit Zeitpläne und Terminals pünktlich auslösen. Kostet Akku, am besten am Netzteil.",
     keepAgentOrder: "Meine Agenten-Reihenfolge beibehalten",
     keepAgentOrderInfo: "Aus: Die Seitenleiste zeigt die zuletzt genutzten Agenten oben. An: Die Reihenfolge bleibt, wie du sie festlegst. Zieh den Griff unter dem Bild eines Agenten, um ihn innerhalb seines Projekts zu verschieben, oder zieh den Namen eines Projekts, um das ganze Projekt zu verschieben. „Nach oben“ und „Nach unten“ im Zeilenmenü funktionieren auch. Wird wirksam, wenn du Speichern drückst.",
+    sidebarGroupByProject: "Agenten nach Projekt gruppieren",
+    sidebarGroupByProjectInfo: "Deaktivieren für eine gemeinsame Liste. Der Orchestrator bleibt oben. Zuweisungen bleiben unverändert.",
     sidebarAgentsNotesOnly: "Seitenleiste zeigt nur Agenten und Notizen",
     sidebarAgentsNotesOnlyInfo: "An: Jeder Agent in der Seitenleiste zeigt Name, Status und Notiz, ohne „Frag mich“-Zeile und ohne Aufgaben. Fragen warten weiterhin unter der Glocke oben rechts.",
     simpleMode: "Einfach erklären",

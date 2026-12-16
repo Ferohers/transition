@@ -142,7 +142,7 @@ import {
   isVmEngine,
   shouldAutoOpenHive,
   rowIsDown,
-  sidebarProjectLabel,
+  groupAgentsByProject,
   startedRowPatch,
   createModelSelectionHelpers,
 } from "../src/office-agent-policy.js";
@@ -39976,25 +39976,6 @@ function useRailDrag(enabled, groups, commit) {
   const headingDown = (e, key) => start2(e, key, true);
   return { order, wrap: wrap2, group, headingDown, dragging: drag && !drag.armed ? drag.id : null };
 }
-function groupAgentsByProject(ordered, officeHome) {
-  const pinned = [];
-  const byKey = /* @__PURE__ */ new Map();
-  for (const a of ordered) {
-    if (a.isGod) {
-      pinned.push(a);
-      continue;
-    }
-    const label2 = sidebarProjectLabel(a, officeHome);
-    const key = label2.toLowerCase();
-    const g = byKey.get(key);
-    if (g) g.agents.push(a);
-    else byKey.set(key, { key, label: label2, agents: [a] });
-  }
-  const groups = [...byKey.values()];
-  const named = groups.filter((g) => g.key !== "");
-  const orphans = groups.filter((g) => g.key === "");
-  return { pinned, groups: [...named, ...orphans] };
-}
 function showsGroupHeadings(groups) {
   return groups.length > 1;
 }
@@ -48923,6 +48904,7 @@ function ProSidebar({
   integrationsNeedLook = 0,
   openAskCount = 0,
   agentsAndNotesOnly = false,
+  groupByProject = true,
   compactMenu = false
 }) {
   const { t: t2 } = useTranslation();
@@ -48949,13 +48931,13 @@ function ProSidebar({
   const froze = reactExports.useRef(false);
   reactExports.useEffect(() => {
     if (!keep || savedAgentOrder && savedAgentOrder.length || froze.current) return;
-    const ids = orderFromGroups(groupAgentsByProject(autoOrdered, officeHome).groups.map((g) => g.agents.map((a) => a.id)));
+    const ids = orderFromGroups(groupAgentsByProject(autoOrdered, officeHome, groupByProject).groups.map((g) => g.agents.map((a) => a.id)));
     if (!ids.length) return;
     froze.current = true;
     void window.cth.updateConfig({ agentOrder: ids }).catch(() => {
       froze.current = false;
     });
-  }, [keep, savedAgentOrder, autoOrdered, officeHome]);
+  }, [keep, savedAgentOrder, autoOrdered, officeHome, groupByProject]);
   const [agentQuery, setAgentQuery] = reactExports.useState("");
   const [shutGroups, setShutGroupsState] = reactExports.useState(readShutGroups);
   const toggleGroup = (key) => {
@@ -48967,20 +48949,22 @@ function ProSidebar({
     }
   };
   const searching = agentQuery.trim().length > 0;
-  const shownAgents = reactExports.useMemo(() => orderedAgents.filter((a) => matchesAgentSearch(a, agentQuery)), [orderedAgents, agentQuery]);
+  const shownAgents = reactExports.useMemo(() => searching ? orderedAgents.filter((a) => matchesAgentSearch(a, agentQuery)) : orderedAgents, [searching, orderedAgents, agentQuery]);
   const [localProjects, setLocalProjects] = reactExports.useState(null);
   reactExports.useEffect(() => {
     setLocalProjects(null);
   }, [savedProjectOrder]);
   const projectList = localProjects ?? savedProjectOrder;
   const sortGroups = reactExports.useCallback((gs2) => keep && projectList && projectList.length ? applyGroupOrder(gs2, projectList) : gs2, [keep, projectList]);
-  const grouped = reactExports.useMemo(() => {
-    const g = groupAgentsByProject(shownAgents, officeHome);
+  const groupRows = reactExports.useCallback((rows) => {
+    const g = groupAgentsByProject(rows, officeHome, groupByProject);
     return { ...g, groups: sortGroups(g.groups) };
-  }, [shownAgents, sortGroups, officeHome]);
+  }, [sortGroups, officeHome, groupByProject]);
+  const allRows = reactExports.useMemo(() => groupRows(orderedAgents), [orderedAgents, groupRows]);
+  const grouped = reactExports.useMemo(() => searching ? groupRows(shownAgents) : allRows, [searching, shownAgents, groupRows, allRows]);
   const headings = showsGroupHeadings(grouped.groups);
-  const orderGroups = reactExports.useMemo(() => sortGroups(groupAgentsByProject(orderedAgents, officeHome).groups).map((g) => g.agents.map((a) => a.id)), [orderedAgents, sortGroups, officeHome]);
-  const projectKeys = reactExports.useMemo(() => [sortGroups(groupAgentsByProject(orderedAgents, officeHome).groups).filter((g) => g.key !== "").map((g) => g.key)], [orderedAgents, sortGroups, officeHome]);
+  const orderGroups = reactExports.useMemo(() => allRows.groups.map((g) => g.agents.map((a) => a.id)), [allRows]);
+  const projectKeys = reactExports.useMemo(() => [allRows.groups.filter((g) => g.key !== "").map((g) => g.key)], [allRows]);
   const commitProjects = reactExports.useCallback((next) => {
     const keys2 = next[0] ?? [];
     setLocalProjects(keys2);
@@ -78482,6 +78466,7 @@ function ProShell({
         savedAgentOrder: config2?.agentOrder,
         savedProjectOrder: config2?.projectOrder,
         agentsAndNotesOnly: config2?.sidebarAgentsNotesOnly === true,
+        groupByProject: config2?.sidebarGroupByProject !== false,
         integrationsNeedLook,
         openAskCount: openQuestions.count
       }

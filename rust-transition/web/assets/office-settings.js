@@ -3568,6 +3568,13 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
     if (next === keepOrderSaved) draft.unstage(["keepAgentOrder"]);
     else draft.stage({ keepAgentOrder: next });
   };
+  const groupByProjectSaved = cfgX.sidebarGroupByProject !== false;
+  const groupByProject = draft.value("sidebarGroupByProject", groupByProjectSaved);
+  const toggleGroupByProject = () => {
+    const next = !groupByProject;
+    if (next === groupByProjectSaved) draft.unstage(["sidebarGroupByProject"]);
+    else draft.stage({ sidebarGroupByProject: next });
+  };
   const bareRailSaved = cfgX.sidebarAgentsNotesOnly === true;
   const bareRail = draft.value("sidebarAgentsNotesOnly", bareRailSaved);
   const toggleBareRail = () => {
@@ -4221,6 +4228,13 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
                   /* @__PURE__ */ jsxRuntimeExports.jsx(InfoTip, { text: t2("settings.general.keepAgentOrderInfo"), label: t2("settings.general.keepAgentOrder") })
                 ] }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: keepOrder2 ? "primary" : "default", size: "sm", onClick: toggleKeepOrder, children: keepOrder2 ? t2("common.on") : t2("common.off") })
+              ] }),
+              /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-sidebar-group-by-project": true, style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }, children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, lineHeight: "20px", color: "var(--cth-ink-900)" }, children: [
+                  t2("settings.general.sidebarGroupByProject"),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(InfoTip, { text: t2("settings.general.sidebarGroupByProjectInfo"), label: t2("settings.general.sidebarGroupByProject") })
+                ] }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { kind: groupByProject ? "primary" : "default", size: "sm", onClick: toggleGroupByProject, children: groupByProject ? t2("common.on") : t2("common.off") })
               ] }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-sidebar-agents-notes-only": true, style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }, children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, lineHeight: "20px", color: "var(--cth-ink-900)" }, children: [

@@ -400,6 +400,8 @@ const settings$3 = {
     keepAwakeDesc: "Impedisce lo stop del display così pianificazioni e terminali continuano a partire in orario. Consuma batteria: meglio con l'alimentatore.",
     keepAgentOrder: "Mantieni il mio ordine degli agenti",
     keepAgentOrderInfo: "Disattivo: la barra laterale mette in cima gli agenti usati più di recente. Attivo: l'ordine resta come l'hai impostato. Trascina la maniglia sotto l'immagine di un agente per spostarlo nel suo progetto, o trascina il nome di un progetto per spostare l'intero progetto. Funzionano anche Sposta su e Sposta giù nel menu della riga. Ha effetto quando premi Salva.",
+    sidebarGroupByProject: "Raggruppa gli agenti per progetto",
+    sidebarGroupByProjectInfo: "Disattiva per mostrare un unico elenco. L’orchestratore resta in cima e le assegnazioni restano invariate.",
     sidebarAgentsNotesOnly: "La barra laterale mostra solo agenti e note",
     sidebarAgentsNotesOnlyInfo: "Attivo: ogni agente nella barra laterale mostra nome, stato e nota, senza la riga Chiedimi e senza attività. Le domande restano in attesa sotto la campanella in alto a destra.",
     simpleMode: "Spiega le cose in modo semplice",

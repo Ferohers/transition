@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createStartupSnapshots } from '../src/startup-snapshot.js';
-import { floorActivityLabel, sidebarProjectLabel } from '../src/office-agent-policy.js';
+import { createStartupSnapshots, loadOfficeStartup } from '../src/startup-snapshot.js';
+import { floorActivityLabel, groupAgentsByProject, sidebarProjectLabel } from '../src/office-agent-policy.js';
 
 test('floor activity follows status changes while the activity text catches up', () => {
   const label = (status, action) => floorActivityLabel(status, action, (text) => text, (value) => `status:${value}`);
@@ -137,6 +137,32 @@ import {
   normalizeSkillEntry,
   snapshotFingerprint,
 } from '../src/advance-flow.js';
+
+test('startup accepts an empty office only after a complete server snapshot', async () => {
+  const empty = { info: {}, config: {}, roster: null };
+  const responses = [{ ok: false }, empty];
+  assert.equal(await loadOfficeStartup(async () => responses.shift()), empty);
+  assert.equal(await loadOfficeStartup(async () => ({ info: {}, config: {} })), null);
+  assert.equal(await loadOfficeStartup(async () => { throw new Error('offline'); }), null);
+  const roster = { agents: [{ id: 'god' }, { id: 'second' }] };
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  let time = 0;
+  const seed = loadOfficeStartup(() => held);
+  const snapshots = createStartupSnapshots(seed, () => assert.fail('duplicate startup read'), () => time);
+  assert.equal(snapshots.peek('roster'), undefined);
+  time = 4000;
+  release({ ...empty, roster });
+  assert.equal(await snapshots.ready, true);
+  assert.deepEqual(snapshots.peek('roster'), roster);
+  assert.equal(await snapshots.get('roster'), roster);
+  const stale = createStartupSnapshots(Promise.resolve({ ...empty, roster }), () => assert.fail());
+  stale.invalidate('roster');
+  assert.equal(await stale.ready, false);
+  assert.equal(stale.peek('roster'), undefined);
+  const offline = createStartupSnapshots(Promise.resolve(null), () => assert.fail());
+  assert.equal(await offline.ready, false);
+});
 
 test('startup shares snapshots, coalesces refreshes, and retries reads invalidated by a change', async () => {
   let time = 0;
@@ -983,4 +1009,22 @@ test('the sidebar ignores generated agent workspace labels and preserves real pr
   assert.equal(sidebarProjectLabel({ ...agent, project: 'Kuku launch' }, officeHome), 'Kuku launch');
   assert.equal(sidebarProjectLabel({ ...agent, cwd: '/elsewhere/hive/projects/agents/design-chick-mxeza2xx' }, officeHome), agent.project);
   assert.equal(sidebarProjectLabel({ project: 'Kuku launch', cwd: '/office/hive/projects/kuku-launch' }, officeHome), 'Kuku launch');
+});
+
+test('project grouping changes only presentation and preserves same-name residents', () => {
+  const god = { id: 'god', isGod: true };
+  const first = { id: 'first', name: 'Graphic Designer', project: 'News' };
+  const second = { id: 'second', name: 'Graphic Designer', project: 'second', cwd: '/office/hive/projects/agents/second' };
+  const editor = { id: 'editor', project: 'news' };
+  const roster = Object.freeze([second, god, first, editor]);
+  const grouped = { pinned: [god], groups: [
+    { key: 'news', label: 'News', agents: [first, editor] },
+    { key: '', label: '', agents: [second] },
+  ] };
+  assert.deepEqual(groupAgentsByProject(roster, '/office'), grouped);
+  assert.deepEqual(groupAgentsByProject(roster, '/office', false), {
+    pinned: [god], groups: [{ key: '', label: '', agents: [second, first, editor] }],
+  });
+  assert.deepEqual(groupAgentsByProject([god], '/office', false), { pinned: [god], groups: [] });
+  assert.deepEqual(groupAgentsByProject(roster, '/office', true), grouped);
 });

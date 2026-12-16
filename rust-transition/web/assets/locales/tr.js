@@ -401,6 +401,8 @@ const settings = {
     keepAwakeDesc: "Ekranın uykuya geçmesini engeller, böylece zamanlamalar ve terminaller zamanında çalışmaya devam eder. Pil tüketir; en iyisi prize takılıyken kullanmaktır.",
     keepAgentOrder: "Ajan sıramı koru",
     keepAgentOrderInfo: "Kapalı: kenar çubuğu en son kullandığınız ajanları en üste koyar. Açık: sıra, ayarladığınız gibi kalır. Bir ajanı projesi içinde taşımak için resminin altındaki tutamacı sürükleyin; tüm projeyi taşımak için projenin adını sürükleyin. Satır menüsündeki Yukarı taşı ve Aşağı taşı da çalışır. Kaydet'e bastığınızda geçerli olur.",
+    sidebarGroupByProject: "Ajanları projeye göre grupla",
+    sidebarGroupByProjectInfo: "Kapatınca tüm ajanlar tek listede görünür. Orkestratör en üstte kalır. Görev atamaları değişmez.",
     sidebarAgentsNotesOnly: "Kenar çubuğu yalnızca ajanları ve notları gösterir",
     sidebarAgentsNotesOnlyInfo: "Açık: kenar çubuğundaki her ajan adını, durumunu ve notunu gösterir; Bana sor satırı ve görevler gösterilmez. Sorular yine sağ üstteki zilin altında bekler.",
     simpleMode: "Basitçe açıkla",

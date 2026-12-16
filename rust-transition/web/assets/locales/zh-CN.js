@@ -400,6 +400,8 @@ const settings$9 = {
     keepAwakeDesc: "阻止显示屏休眠，让计划任务和终端准时触发。更耗电——最好接电源。",
     keepAgentOrder: "保持我的代理顺序",
     keepAgentOrderInfo: "关闭时：侧边栏把最近使用的代理放在最上面。开启时：顺序保持你设定的样子。拖动代理头像下方的手柄可在项目内移动它，拖动项目名称可移动整个项目。行菜单中的上移和下移也可使用。按保存后生效。",
+    sidebarGroupByProject: "按项目对代理分组",
+    sidebarGroupByProjectInfo: "关闭后，所有代理将显示在同一列表中。协调者仍置顶，任务分配保持不变。",
     sidebarAgentsNotesOnly: "侧边栏只显示代理和备注",
     sidebarAgentsNotesOnlyInfo: "开启时：侧边栏中每个代理只显示名称、状态和备注，不显示“问我”行和任务。问题仍在右上角的铃铛里等你。",
     simpleMode: "用通俗方式解释",

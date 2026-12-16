@@ -400,6 +400,8 @@ const settings$7 = {
     keepAwakeDesc: "Evita que la pantalla entre en reposo para que las programaciones y las terminales se ejecuten a tiempo. Gasta batería: mejor con el cargador conectado.",
     keepAgentOrder: "Mantener mi orden de agentes",
     keepAgentOrderInfo: "Desactivado: la barra lateral pone arriba los agentes que usaste más recientemente. Activado: el orden se queda como lo dejaste. Arrastra el asa bajo la imagen de un agente para moverlo dentro de su proyecto, o arrastra el nombre de un proyecto para mover el proyecto entero. Subir y Bajar en el menú de la fila también sirven. Se aplica al pulsar Guardar.",
+    sidebarGroupByProject: "Agrupar agentes por proyecto",
+    sidebarGroupByProjectInfo: "Desactiva esta opción para ver una sola lista. El orquestador sigue primero y las asignaciones se mantienen.",
     sidebarAgentsNotesOnly: "La barra lateral muestra solo agentes y notas",
     sidebarAgentsNotesOnlyInfo: "Activado: cada agente de la barra lateral muestra su nombre, estado y nota, sin la línea Pregúntame ni tareas. Las preguntas siguen esperando bajo la campana, arriba a la derecha.",
     simpleMode: "Explicar las cosas de forma sencilla",

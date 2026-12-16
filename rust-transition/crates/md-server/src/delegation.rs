@@ -148,6 +148,7 @@ fn unavailable(
     tasks: &[Value],
     current: Option<&str>,
     moving: bool,
+    continuing: bool,
 ) -> bool {
     let control = state.control.lock().snapshot(id);
     // Take separate snapshots. Do not hold a control lock while looking at
@@ -165,8 +166,9 @@ fn unavailable(
         let sup = state.supervisor.lock();
         sup.blocks_maintenance_or_wake(id)
             || sup.agent_state(id).is_some_and(|agent| {
-                matches!(agent.fsm, Fsm::Working | Fsm::WaitingMcp | Fsm::Compacting)
-                    || (agent.fsm == Fsm::Booting && !attached)
+                matches!(agent.fsm, Fsm::WaitingMcp | Fsm::Compacting)
+                    || (!continuing
+                        && (agent.fsm == Fsm::Working || (agent.fsm == Fsm::Booting && !attached)))
             })
     };
     let inbox = state.hive.lock().inbox(id);
@@ -184,8 +186,9 @@ fn unavailable(
         .any(|k| row[*k] == true)
         || matches!(
             row["status"].as_str(),
-            Some("stopped" | "working" | "crashed" | "blocked" | "paused" | "starting")
+            Some("stopped" | "crashed" | "blocked" | "paused" | "starting")
         )
+        || (!continuing && row["status"] == "working")
         || control.paused
         || control.halted
         || control.auto_delivery_paused
@@ -194,10 +197,11 @@ fn unavailable(
         || asking
         || stopped
         || quota
-        || mail
+        || (!continuing && mail)
         || !control.tool_approvals.is_empty()
-        || crate::opencode_delivery::worker_turn_activity(state, id)
-            .is_some_and(|(busy, idle, _)| busy > idle)
+        || (!continuing
+            && crate::opencode_delivery::worker_turn_activity(state, id)
+                .is_some_and(|(busy, idle, _)| busy > idle))
         || (!moving && crate::resident_reassignment::holds_delivery(state, id))
         || md_hive::dag::agent_has_open_human_qa(id, tasks).is_some()
         || tasks.iter().any(|t| {
@@ -260,7 +264,7 @@ fn assess(
             {
                 "capability"
             } else if pending.contains(id)
-                || unavailable(state, id, row, tasks, current, moving == Some(id))
+                || unavailable(state, id, row, tasks, current, moving == Some(id), false)
             {
                 "busy_or_held"
             } else if needs_mcp
@@ -441,6 +445,41 @@ pub(crate) fn verify_move(state: &AppState, handoff: &DispatchReq) -> Result<(),
         ));
     }
     Ok(())
+}
+
+// The owner may already be processing the answer that unblocked this exact card.
+// Its inbox, terminal and outbound wake are not evidence of another assignment.
+pub(super) fn continuing_deferred(
+    state: &AppState,
+    caller: &str,
+    old: &Value,
+    candidate: &Value,
+    tasks: &[Value],
+) -> Result<bool, ApiError> {
+    if old["assignee"] != caller
+        || old["status"] != "todo"
+        || old["awaitingDependencies"] != true
+        || old["staffing"]["reason"] != "deferred"
+        || candidate["status"] != "doing"
+    {
+        return Ok(false);
+    }
+    let mut resumed = old.clone();
+    resumed["status"] = json!("doing");
+    if &resumed != candidate {
+        return Ok(false);
+    }
+    let registry = state.hive.lock().registry();
+    let row = &registry["agents"][caller];
+    if row["archived"] == true
+        || unavailable(state, caller, row, tasks, old["id"].as_str(), false, true)
+    {
+        return Err(ApiError::conflict(
+            "resident_unavailable",
+            "Resolve the resident's hold before continuing this assignment.",
+        ));
+    }
+    Ok(true)
 }
 
 pub(super) fn resident_decision(

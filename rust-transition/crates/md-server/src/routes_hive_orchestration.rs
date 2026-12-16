@@ -631,6 +631,9 @@ fn dispatch_task(state: &AppState, req: DispatchReq, mode: DispatchMode<'_>) -> 
             if old.get(field).is_some() { candidate[field] = Value::Null; }
         }
     }
+    let continuing = !direct && !req.force && plan_id.is_none()
+        && existing.as_ref().map(|old| delegation::continuing_deferred(state, caller, old, &candidate, &all_tasks))
+            .transpose()?.unwrap_or(false);
     candidate["awaitingDependencies"] = json!(deferred_reason.is_some());
     candidate["pendingHandoff"] = if deferred_reason.is_none() {
         new_handoff()
@@ -643,7 +646,9 @@ fn dispatch_task(state: &AppState, req: DispatchReq, mode: DispatchMode<'_>) -> 
     let selection = if direct { "operator" } else if plan_id.is_some() { "transfer" }
         else if req.force { "override" } else if deferred_reason.is_some() { "deferred" }
         else { "resident" };
-    candidate["staffing"] = delegation::resident_decision(state, &candidate, selection)?;
+    if !continuing {
+        candidate["staffing"] = delegation::resident_decision(state, &candidate, selection)?;
+    }
     if caller == "god" && let Some(reason) = req.selection_reason {
         candidate["staffing"]["basis"] = json!(reason);
     }

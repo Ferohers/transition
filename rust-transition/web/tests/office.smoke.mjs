@@ -1180,6 +1180,9 @@ async function configureFixture(page) {
   await api(page, 'PUT', 'roster', {
     agents: [{ id: 'god', name: 'Smoke Orchestrator', isGod: true, provider: 'opencode',
       command: 'opencode', cwd: workspace, status: 'idle', ptyId: 'pty-god' },
+    // The PTY below is a real resident. Keep it on the roster through reconciliation and QA.
+    { id: 'office-smoke-agent', name: 'Office smoke agent', provider: 'opencode',
+      cwd: workspace, status: 'idle', ptyId: 'pty-office-smoke-agent' },
     { id: 'worker-smoke-completion', name: 'Completion smoke temp', isTemp: true, provider: 'opencode',
       command: 'opencode', cwd: workspace, status: 'working', ptyId: 'pty-worker-smoke-completion' }],
     archived: [], restorable: [],
@@ -1336,6 +1339,9 @@ async function checkTaskWorkflow(page) {
       taskId, title: 'Office release smoke check', to: agent, dependsOn: [prerequisite],
     });
     assert.equal(resumed.ok, true, resumed.error);
+    assert.equal(resumed.task.assignee, agent);
+    assert.ok(resumed.task.assignmentReceipt);
+    assert.deepEqual(resumed.task.staffing, dispatched.task.staffing);
     const completed = await agentApi('hive/complete', { taskId, summary });
     assert.equal(completed.ok, true);
     const task = (await api(page, 'GET', 'hive/tasks')).tasks.find(card => card.id === taskId);

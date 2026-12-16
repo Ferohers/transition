@@ -118,3 +118,63 @@ async fn resident_first_checks_raw_spawns_and_transfers_without_changing_scope()
     state.pty.kill_all();
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[tokio::test]
+async fn answered_deferred_card_keeps_its_owner_without_reselecting_busy_worker() {
+    let (dir, home, state) = crate::routes_hive::tests::hive_test_state("deferred-owner");
+    state
+        .hive
+        .lock()
+        .sync_roster(
+            &[json!({"id":"editor","provider":"opencode","cwd":home})],
+            &[],
+        )
+        .unwrap();
+    let request = DispatchReq {
+        task_id: Some("review".into()),
+        title: "Review".into(),
+        to: "editor".into(),
+        depends_on: vec!["draft".into()],
+        ..Default::default()
+    };
+    let initial = dispatch_sync(&state, "editor", request.clone()).unwrap().0;
+    assert_eq!(initial["deferred"], true);
+    {
+        let mut hive = state.hive.lock();
+        hive.send_message(
+            json!({"to":"editor","act":"inform","subject":"Answer: Review","body":"Proceed"}),
+            "human",
+        )
+        .unwrap();
+        hive.add_task(json!({"id":"draft","title":"Draft","status":"done"}))
+            .unwrap();
+    }
+    let mut changed = request.clone();
+    changed.title = "Different job".into();
+    assert_eq!(
+        dispatch_sync(&state, "editor", changed).unwrap_err().code,
+        "resident_unavailable"
+    );
+    state.control.lock().pause("editor", true);
+    assert!(dispatch_sync(&state, "editor", request.clone()).is_err());
+    state.control.lock().pause("editor", false);
+    let resumed = dispatch_sync(&state, "editor", request.clone()).unwrap().0;
+    assert_eq!(resumed["task"]["staffing"], initial["task"]["staffing"]);
+    let retry = dispatch_sync(&state, "editor", request).unwrap().0;
+    assert_eq!(
+        retry["task"]["assignmentReceipt"],
+        resumed["task"]["assignmentReceipt"]
+    );
+    assert_eq!(
+        state
+            .hive
+            .lock()
+            .inbox("editor")
+            .iter()
+            .filter(|m| m["work"] == "review")
+            .count(),
+        1
+    );
+    state.delivery.clear_all();
+    std::fs::remove_dir_all(dir).unwrap();
+}

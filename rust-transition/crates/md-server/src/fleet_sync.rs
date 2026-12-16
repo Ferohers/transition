@@ -20,11 +20,60 @@ struct Inner {
     debounce_ms: u64,
 }
 
+/// The writer keeps only a timestamp. Every pass recomputes the whole
+/// roster and compares the canonical bytes with the file on this floor.
+#[derive(Debug, Default)]
+pub(crate) struct FleetWriter {
+    last_publish: Option<u64>,
+}
+
+impl FleetWriter {
+    fn stamp(doc: &mut serde_json::Value, ts: u64) {
+        doc["ts"] = ts.into();
+        if let Some(rows) = doc["agents"].as_array_mut() {
+            for row in rows {
+                row["lastActiveSecAgo"] = row["lastActiveAt"]
+                    .as_u64()
+                    .map(|last| ts.saturating_sub(last) / 1000)
+                    .into();
+            }
+        }
+    }
+
+    pub(crate) fn publish(&mut self, path: &std::path::Path, mut doc: serde_json::Value, now: u64) {
+        const HEARTBEAT_MS: u64 = 30_000;
+        if let Some(previous) = self.last_publish
+            && now
+                .checked_sub(previous)
+                .is_some_and(|age| age < HEARTBEAT_MS)
+        {
+            Self::stamp(&mut doc, previous);
+            if let Ok(expected) = serde_json::to_vec_pretty(&doc)
+                && std::fs::metadata(path).is_ok_and(|m| m.len() == expected.len() as u64)
+                && std::fs::read(path).is_ok_and(|stored| stored == expected)
+            {
+                return;
+            }
+        }
+        Self::stamp(&mut doc, now);
+        if md_core::repo_fs::atomic_write_json(path, &doc).is_ok() {
+            self.last_publish = Some(now);
+        }
+    }
+}
+
+pub(crate) fn activity_age(row: &serde_json::Value, now: u64) -> Option<u64> {
+    row["lastActiveAt"]
+        .as_u64()
+        .map(|t| now.saturating_sub(t) / 1000)
+        .or_else(|| row["lastActiveSecAgo"].as_u64())
+}
+
 /// Debounces and serializes background `fleet.json` + `flowHealth` refreshes off the async runtime.
 #[derive(Clone, Debug)]
 pub struct FleetSyncCoordinator {
     inner: Arc<Inner>,
-    pub(crate) writer: Arc<parking_lot::Mutex<()>>,
+    pub(crate) writer: Arc<parking_lot::Mutex<FleetWriter>>,
 }
 
 impl Default for FleetSyncCoordinator {
@@ -122,6 +171,51 @@ impl FleetSyncCoordinator {
 mod tests {
     use super::*;
 
+    #[test]
+    fn quiet_fleet_does_not_replace_a_current_snapshot() {
+        let (dir, home, state) = crate::routes_hive::tests::hive_test_state("quiet-fleet");
+        let file = home.join("hive/fleet.json");
+        crate::hive_bootstrap::sync_fleet_json(&state);
+        let initial = std::fs::read(&file).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        crate::hive_bootstrap::sync_fleet_json(&state);
+        assert!(std::fs::read(&file).unwrap() == initial, "idle rewrite");
+        std::fs::write(&file, "{").unwrap();
+        crate::hive_bootstrap::sync_fleet_json(&state);
+        assert!(
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(&file).unwrap()).is_ok()
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn heartbeat_preserves_activity_age_and_never_masks_real_changes() {
+        let scratch =
+            crate::routes_backup::ScratchDir::new(&std::env::temp_dir(), "fleet-age").unwrap();
+        let file = scratch.0.join("fleet.json");
+        let read =
+            || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&file).unwrap()).unwrap();
+        let mut writer = FleetWriter::default();
+        let mut doc =
+            serde_json::json!({"agents":[{"id":"designer","lastActiveAt":1000,"onHold":false}]});
+        writer.publish(&file, doc.clone(), 10_000);
+        writer.publish(&file, doc.clone(), 39_999);
+        let snap = read();
+        assert_eq!(snap["ts"], 10_000);
+        assert_eq!(snap["agents"][0]["lastActiveSecAgo"], 9);
+        assert_eq!(activity_age(&snap["agents"][0], 39_999), Some(38));
+        writer.publish(&file, doc.clone(), 40_000);
+        assert_eq!(read()["ts"], 40_000);
+        doc["agents"][0]["onHold"] = true.into();
+        writer.publish(&file, doc.clone(), 40_001);
+        assert_eq!(read()["agents"][0]["onHold"], true);
+        doc["agents"][0]["lastActiveAt"] = 1001.into();
+        writer.publish(&file, doc.clone(), 40_002);
+        assert_eq!(read()["agents"][0]["lastActiveAt"], 1001);
+        writer.publish(&file, doc, 20_000);
+        assert_eq!(read()["ts"], 20_000);
+    }
+
     #[tokio::test]
     async fn coalesces_burst_of_dirty_notifications_into_single_background_flush() {
         let root = std::env::temp_dir().join(format!(
@@ -182,7 +276,10 @@ mod tests {
 
         assert_eq!(state.fleet_sync.flush_count(), 1);
         assert!(root.join("hive/fleet.json").is_file());
-        assert!(saw_flow, "coalesced flush should retain flowHealth flag across notifications");
+        assert!(
+            saw_flow,
+            "coalesced flush should retain flowHealth flag across notifications"
+        );
 
         std::fs::remove_dir_all(&root).ok();
     }

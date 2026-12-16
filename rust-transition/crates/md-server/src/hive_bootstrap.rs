@@ -335,7 +335,7 @@ fn build_office_capabilities_summary(state: &AppState) -> Value {
 }
 
 pub fn sync_fleet_json(state: &AppState) {
-    let _writer = state.fleet_sync.writer.lock();
+    let mut writer = state.fleet_sync.writer.lock();
     let Some(home) = state.harness_home() else {
         return;
     };
@@ -473,7 +473,6 @@ pub fn sync_fleet_json(state: &AppState) {
                 (None, Some(b)) => Some(b),
                 (None, None) => None,
             };
-            let last_active_sec_ago = last_ts.map(|t| now_ms.saturating_sub(t) / 1000);
             let status = if sleeping {
                 "sleeping"
             } else if let Some(worker) = workers.iter().find(|worker| worker.worker_id == *id) {
@@ -521,7 +520,7 @@ pub fn sync_fleet_json(state: &AppState) {
                 "tokens": tokens,
                 "usd": usd,
                 "sessionUsd": usd,
-                "lastActiveSecAgo": last_active_sec_ago,
+                "lastActiveAt": last_ts,
                 "contextTokens": ctx.as_ref().map(|c| c.tokens),
                 "contextLimit": ctx.as_ref().map(|c| c.limit),
                 "contextPct": ctx_pct,
@@ -547,11 +546,7 @@ pub fn sync_fleet_json(state: &AppState) {
         "officeCapabilities": build_office_capabilities_summary(state),
         "agents": rows,
     });
-    let serialized = serde_json::to_string_pretty(&doc).unwrap_or_default();
-    let path = hive_root.join("fleet.json");
-    if fs::read_to_string(&path).ok().as_deref() != Some(serialized.as_str()) {
-        let _ = atomic_write_string(&path, &serialized);
-    }
+    writer.publish(&hive_root.join("fleet.json"), doc, now_ms);
 }
 
 pub fn build_seed_prompt(
@@ -1208,7 +1203,7 @@ pub fn build_hook_context_for_agent(
                         .and_then(|v| v.as_str())
                         .filter(|s| !s.is_empty())
                         .unwrap_or("agent");
-                    let active = match a.get("lastActiveSecAgo").and_then(|v| v.as_u64()) {
+                    let active = match crate::fleet_sync::activity_age(a, now_ms) {
                         Some(sec) => format!("active {}", format_ago_sec(sec)),
                         None => "no activity yet".to_string(),
                     };

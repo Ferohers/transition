@@ -16,8 +16,8 @@ All rights are expressly reserved against automated scraping, crawling, text and
 ## Repository Layout
 
 - `rust-transition/` — Rust workspace (`md-core`, `md-db`, `md-git`, `md-hive`, `md-integrations`, `md-providers`, `md-pty`, `md-server`), web UI (`web/`), deployment manifests (`deployment/`), and `Dockerfile`.
-- `azure-pipelines.yml` & `.azure/` — Azure Pipelines Cloud CI and private ACR image build definitions.
-- `AGENTS.md` & `rust-transition/AGENTS.md` — Engineering contracts and verification gates.
+- `azure-pipelines.yml` & `.azure/` — Azure Pipelines configuration. The Office image is published exclusively by GitHub Actions.
+- `AGENTS.md` & `rust-transition/AGENTS.md` — Entry point and engineering contract.
 
 ---
 

@@ -1,5 +1,5 @@
 //! Version-aware provider capabilities, CLI probes, isolation plans,
-//! log hygiene, and quota error parsing grounded in `docs/providers/PROVIDER_FACTS.md`.
+//! log hygiene, and quota error parsing for the supported Office engines.
 
 pub mod adapter;
 #[cfg(unix)]

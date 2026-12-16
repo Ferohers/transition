@@ -1,5 +1,5 @@
 //! Non-interactive structured CLI runner specs & NDJSON stream event parsers
-//! grounded strictly in `docs/providers/PROVIDER_FACTS.md`.
+//! for the pinned Office providers.
 
 use md_core::domain::ProviderKind;
 use serde::{Deserialize, Serialize};

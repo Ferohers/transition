@@ -1,5 +1,5 @@
 //! Version-aware `ProviderAdapter` capabilities and CLI launch specs.
-//! All flags, schemas, and isolation rules come strictly from `docs/providers/PROVIDER_FACTS.md`.
+//! Verify flags and schemas against the supported binaries and adapter tests.
 
 use md_core::domain::ProviderKind;
 use serde::{Deserialize, Serialize};

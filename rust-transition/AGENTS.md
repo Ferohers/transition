@@ -1,12 +1,12 @@
 # Duman Office engineering contract
 
-**Read this file and the references below before editing.** It applies to everyone changing the repository, including agents working inside this workspace. The first priority is agreement between Office, `god` and the assigned worker across retries, restarts and changes of owner.
+**Read this file before editing.** This is the single engineering contract. It applies to everyone changing the repository, including agents working inside this workspace. The first priority is agreement between Office, `god` and the assigned worker across retries, restarts and changes of owner.
 
 ## Before editing
 
-1. Read the [system map](docs/architecture/SYSTEM_MAP.md), [invariants](docs/architecture/INVARIANTS.md), [runbook](docs/architecture/RUNBOOK.md), [provider facts](docs/providers/PROVIDER_FACTS.md), [design language](docs/architecture/DESIGN_LANGUAGE.md) and [roadmap](ARCHITECTURE_ROADMAP.md). Older engine comparisons and proposed migrations are historical. The supported engines are **OpenCode V2** (`opencode`) and **Antigravity** (`antigravity` or `agy`).
+1. Use this contract, the active code and its tests. Keep engineering decisions here. The two supported engines are **OpenCode V2** (`opencode`) and **Antigravity** (`antigravity` or `agy`). Project deliverables, installed skills, operator setup instructions and generated CLI references serve their specific audiences.
 2. Inspect `git status` and the relevant diff. Preserve existing work. Identify the component that owns the decision, the rule that failed, and everyone affected. Trace a current request and find the nearest regression test. If a guide conflicts with a live path, check the implementation and tests, preserve the invariants and correct the stale guidance.
-3. Reproduce a bug in a focused test first. Change the owner of the behavior in place. Before adding a queue, state file, timer, provider branch or fallback, identify why the existing mechanism cannot express the requirement. Record a deliberate architecture change and its trade-offs in the roadmap. Never work around a safety control.
+3. Reproduce a bug in a focused test first. Change the owner of the behavior in place. Before adding a queue, state file, timer, provider branch or fallback, identify why the existing mechanism cannot express the requirement. Record a deliberate architecture change and its trade-offs in this file. Never work around a safety control.
 
 ## How a card moves through Office
 
@@ -30,12 +30,22 @@
 
 **Example.** A designer delivers a file and a reviewer needs approved artwork. Give each a separate card. The reviewer waits for the designer's integrated file and explicit approval. If the file disappears, restore it and let Office check the dependency again. If a revision is requested after sign-off, create a follow-up and review that revision. Replaying the original assignment could overwrite approved work.
 
-### Selecting a resident and reviewing outputs
+### Resident-first delegation and decision history
 
-1. Before a new assignment, God checks `md-hive status` and runs `md-hive candidates --cwd <absolute-project-dir> --requires-capability <skill> --requires-mcp <id>`. Omit unnecessary flags and repeat each real requirement. Use the same requirements for dispatch. The shortlist checks the resident’s current project, capability declarations, configured MCPs, pending work and holds. Check live MCP readiness separately. A different project requires the normal resident move. A temp follows the existing template and worktree flow.
-2. Read the per-resident counts. `approvedMatches` counts completed work in this project with all requested skills, verified files reported by that owner and current approval. A waiver, a stale approval, an unanswered question and an unmerged branch cannot earn that credit. A blocked task may need a human decision. Treat it separately from a failure. Without a skill requirement, use project totals for context only.
-3. Only the operator sets or clears a preference under **Task history** on an eligible completed resident card. Preferences apply to similar work in that project. A negative signal sorts last. Within each group, positive signals, matching approvals, fewer matching failures and agent ID determine order. A preference grants no permission. The list is a snapshot. God selects the owner and Office rechecks actual dispatch. Never create work to collect evidence.
-4. Residents and temps open their outputs and check the brief before reporting. Office checks nonempty regular files. Inside the project it also checks common media headers, JSON syntax and nonblank UTF-8 text for supported files. These checks are limited as described in the [runbook](docs/architecture/RUNBOOK.md#review-a-project-delivery). God examines the integrated result for accuracy, dimensions, content and the operator’s requirements. For revisions, wait for correction cards and include their IDs with `--after`. Use independent QA for high-impact work.
+1. **Compare before every choice.** God reads `md-hive status` and `md-hive candidates --cwd <absolute-project-dir> --requires-capability <skill> --requires-mcp <id>`. Repeat the flags for each actual requirement and omit unused flags. Match role labels from the live fleet. Reuse those exact requirements at dispatch. Confirm live tool readiness separately. A shortlist is a read-only snapshot. It never moves a resident, starts work, grants access or reserves a slot.
+2. **Prefer a resident.** First inspect `candidates` in this project. If none fits, inspect `transferable`. Office checks the destination and active roster, capabilities, configured MCPs, delivery backlog, worker activity, controls, unresolved work and holds. Inspect `excluded` for reasons. Never bypass a human question, quota, breaker, manual hold or project permission to make an agent appear eligible.
+3. **Transfer through Office.** For a suitable resident elsewhere use `md-hive assign-project --agent <id> --cwd <project> --when-idle --task <stable-id> --title <title> --body <brief>` with requirements and artifacts. Office waits for idle, holds delivery, checks the handoff, changes the workspace, verifies the terminal and write scope, then dispatches once. Monitor `reassignments` in status. Do not send a second dispatch or a temp while waiting. Keep the resident’s private state and the prior project intact. A plain dispatch with another project's directory must fail.
+4. **Use temps deliberately.** Check the existing roster even for a short job. The Rust spawn poller applies the same assessment to managed CLI and raw requests before preparation and again at launch. Include linked task requirements. Without explicit capabilities it uses the template or clone profile for comparison. With no available match Office records that outcome. To pass over an eligible resident specify `--temp-reason` (JSON `tempReason`) with one truthful value from `parallel`, `isolation`, `independent_review` or `skill_gap`. Check the receipt before retrying. Changed intent requires a fresh request ID. Verified replacement and scratch-only shortcut paths keep their own reasons. Explicit scheduled and webhook temp routes request isolation.
+5. **Review the choice.** When several residents fit, use `--selection-reason continuity|experience|preference|specialty` on dispatch or the attached handoff. Task history records the actual owner, route, declared reason and a bounded snapshot of alternatives. Use **Tasks → Task history** or `md-hive history --task <id>`. Do not reconstruct old choices from today's roster. Keep explanations categorical. Never store a prompt, private answer, tool payload, credential or project file in history.
+6. **Keep one implementation.** `delegation.rs` owns comparison, `resident_reassignment.rs` owns moves, `routes_hive_orchestration.rs` owns dispatch and `hive_spawn_hire.rs` owns temp admission. The ledger and linked events preserve decisions with the assignment. The UI reads them on demand. A transfer can take longer than a fresh temp, but preserves the employee's identity and avoids creating a second owner. No background staffing loop or automatic project switch.
+
+**Example.** An idle designer assigned to a private folder can appear under `transferable` for a poster in a shared project. Attach the poster card, brief and outputs to one scheduled move. If the designer is busy, wait or use a justified parallel temp. If approved artwork needs revision, create a linked follow-up.
+
+### Reviewing outputs and project evidence
+
+1. Read the per-resident counts. `approvedMatches` counts completed work in this project with all requested skills, verified files reported by that owner and current approval. A waiver, a stale approval, an unanswered question and an unmerged branch cannot earn that credit. A blocked task may need a human decision. Treat it separately from a failure. Without a skill requirement, use project totals for context only.
+2. Only the operator sets or clears a preference under **Task history** on an eligible completed resident card. Preferences apply to similar work in that project. A negative signal sorts last. Within each group, positive signals, matching approvals, fewer matching failures and agent ID determine order. A preference grants no permission. The list is a snapshot. God selects the owner and Office rechecks actual dispatch. Never create work to collect evidence.
+3. Residents and temps open their outputs and check the brief before reporting. Office checks nonempty regular files. Inside the project it also checks common media headers, JSON syntax and nonblank UTF-8 text for supported files. These bounded checks cannot establish quality or factual accuracy. God examines the integrated result for accuracy, dimensions, content and the operator’s requirements. For revisions, wait for correction cards and include their IDs with `--after`. Use independent QA for high-impact work.
 
 ### Turn status and context maintenance
 
@@ -45,7 +55,7 @@
 
 ### Failure and recovery
 
-- Inspect the card, assignment, delivery evidence and blockers before retrying. [Trace a handoff](docs/architecture/RUNBOOK.md#trace-a-handoff-before-retrying-it) describes the operator and `god` paths. Leave uncertain submissions for review. Do not copy prompts into another terminal or submit another job to test whether a worker is alive.
+- Inspect the card, assignment, delivery evidence and blockers before retrying. Use the [operational checks](#operational-checks) below. Leave uncertain submissions for review. Do not copy prompts into another terminal or submit another job to test whether a worker is alive.
 - Retrying a failed inbox write, waking an existing queue, restarting a process and reassigning a task have different effects. Use the existing operation for the failure. Keep attempts bounded, preserve the receipt and escalate to `god` or the human. One broken recipient must leave unrelated cards free to progress.
 - Persist history through `HiveManager`. Its ledger update commits the card and the history link together. Keep receipt evidence separate from content. No prompts, human answers, secrets or file contents in timeline metadata. Project outcomes are scoped evidence on request. They never grant permissions or choose an owner.
 
@@ -63,7 +73,7 @@ Never patch generated Office files or copy this engineering contract into every 
 
 ## Implementation ownership
 
-Paths below are relative to `crates/<crate>/src/` unless shown otherwise. Use the [system map](docs/architecture/SYSTEM_MAP.md) for the full inventory.
+Paths below are relative to `crates/<crate>/src/` unless shown otherwise.
 
 | Concern | Existing owner and entry points |
 |---|---|
@@ -92,6 +102,16 @@ Use typed `serde` data and `Result` propagation in production. Avoid new `unwrap
 3. Preserve `is_protected_control_file` in `routes_hive_hooks.rs` for `.agents/hooks.json`, `.opencode/opencode.json[c]`, Git hooks and `hive-plugin/`. Keep non-`god` OpenCode external directories scoped to the agent directory, assigned workspace and Brand Kit. Grant exact Brand Kit files only on active cards.
 4. Keep broker and operator permissions distinct in `security.rs`. Keep browser and webhook SSRF protections in `routes_browser.rs` and `blockers.rs`, including metadata and link-local blocks and the local webhook receiver exception. Preserve `<untrusted_web_content>` and `<untrusted_webhook_content>` framing, KG `safe_resolve`, PTY ESC/C0 filtering and OSC/CSI filtering on replay.
 
+## Operational checks
+
+- **One Office, one ledger.** Under the harness home, `hive/registry.json` holds roster metadata, `fleet.json` presents capabilities, `tasks.json` links to `.task-history/` and `board.md` is generated. A resident's private `hive/agents/<id>` survives project moves. Never reuse an archived ID. Keep projects and private state separate. Managed cleanup moves only unused marked folders to recoverable trash. Keep Brand Kit and user projects out of cleanup.
+- **Handoffs.** Compare `md-hive status`, `md-hive history --task <id>`, `/api/v1/diagnostics/blockers` and `/api/v1/diagnostics/delivery-timings`. Lost manual claim responses reuse `inbox --claim` and the same acknowledgement receipt. Retry a failed handoff only with the current recovery receipt. Inspect a preserved worktree and integrate it before releasing downstream work. Never replay uncertain provider submissions. An abnormal God exit must pause new dependent work and surface the problem to the operator.
+- **Timing.** Compare `/api/v1/pty/list` and `/api/v1/hive/status`. The session bar shows the current phase and elapsed time when Office has a start timestamp. Preserve normal scrollback through reattachment, resize and replay. Listen for both native scrolling and xterm events. In the alternate screen the provider owns navigation. Use its Jump to latest control. Never inject commands to navigate. Repaint the visible buffer after fitting and dispose subscriptions on hide. A display clock cannot change delivery or execution state.
+- **Schedules.** Persist the occurrence ID with its queue row before updating last-fired time. Coalesce overlapping pending runs. Keep failed and completed spawn receipts. Respect time zones and the compaction lane.
+- **Providers.** Verify flags against the pinned image and adapter tests. OpenCode V2 uses isolated XDG paths, stable queue IDs and the saved session on ordinary restarts. Distinguish native admission from consumption. Agy uses per-session settings and logs, workspace `.agents/hooks.json` and `.agents/mcp_config.json`. Keep MCP and integration access per agent. Verify a model change clears only the resolved quota hold. Check `agentApiAccess` and restart affected sessions after grant changes. Never copy credentials into fixtures.
+- **Interface.** Use the existing warm paper, cream, ink and status tokens. Use the app's Switch, Btn, Chip and PaneFrame components. Keep toast messages to one line with a stable deduplication key and a direct action. Preserve keyboard navigation, localized labels and compact layouts. Maintain proportional wall overlays. Keep voice and terminal logic in named web modules.
+- **Isolated verification.** For review and handoffs run `OFFICE_PROJECT_REVIEW=1 node web/tests/delivery.bench.mjs` against the test binary. For terminal replay, run `node web/tests/terminal-visibility.bench.mjs` with a disposable server, loopback `OFFICE_SMOKE_URL`, `OFFICE_SMOKE_WORKSPACE` and `OFFICE_SMOKE_ENGINE` set to `chromium` or `webkit`. These fixtures replace the test roster. Never point them at a shared home. Check the Agy resident pilot separately with `node web/tests/agy-acp.smoke.mjs`. The [deployment guide](deployment/README.md) covers host setup and isolated image checks.
+
 ## Verification and delivery
 
 Run these four commands from `rust-transition/` after the final edit. Report exact results, warnings, failures and ignored checks. Only claim a clean pass after the commands finish with zero failures and zero warnings.
@@ -103,7 +123,7 @@ cargo build -p md-server
 node --test web/tests/*.test.mjs
 ```
 
-For coordination changes, start with `cargo test -p md-server --lib routes_hive_orchestration`. Exercise duplicates, stale owners, delays, human holds, independent progress and restart recovery. After building, `python3 scripts/coordination_soak.py --cycles 1` runs isolated fixtures. A short drill does not establish long-term reliability. Test generated instructions with `cargo test -p md-server --lib coordination_guidance_matches`. Use the [runbook](docs/architecture/RUNBOOK.md) for additional provider and browser checks.
+For coordination changes, start with `cargo test -p md-server --lib routes_hive_orchestration`. Exercise duplicates, stale owners, delays, human holds, independent progress and restart recovery. After building, `python3 scripts/coordination_soak.py --cycles 1` runs isolated fixtures. A short drill does not establish long-term reliability. Test generated instructions with `cargo test -p md-server --lib coordination_guidance_matches`.
 
 ### Publishing
 

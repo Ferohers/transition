@@ -316,6 +316,7 @@ fn spawn_request(home: &Path, occ: &str, label: &str, body: &str, to: &str) -> b
         "name": label,
         "objective": body,
         "cwd": cwd.to_string_lossy(),
+        "tempReason": "isolation",
         "cloneOf": to.strip_prefix("temp:").filter(|s| !s.is_empty()),
         "occurrenceId": occ,
     });

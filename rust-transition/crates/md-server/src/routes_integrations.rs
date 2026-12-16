@@ -636,6 +636,7 @@ fn dispatch_webhook_entry(state: &AppState, entry: &md_integrations::webhooks::T
             "name": format!("Webhook: {}", title),
             "objective": body,
             "cwd": default_cwd.to_string_lossy().into_owned(),
+            "tempReason": "isolation",
             "cloneOf": target.strip_prefix("temp:").filter(|s| !s.is_empty()),
         });
         let file = format!("{slug}.json");

@@ -306,6 +306,7 @@ pub(crate) fn check_managed_fields(
         "assignmentReceipt",
         "receiptRequired",
         "assignmentOwners",
+        "staffing",
         "pendingHandoff",
         "pendingReport",
         "handoffRecovery",

@@ -141,12 +141,31 @@ pub(super) async fn candidates(
         .map_err(|e| ApiError::internal("join_error", e.to_string()))?
 }
 
-fn unavailable(state: &AppState, id: &str, row: &Value, tasks: &[Value]) -> bool {
+fn unavailable(
+    state: &AppState,
+    id: &str,
+    row: &Value,
+    tasks: &[Value],
+    current: Option<&str>,
+    moving: bool,
+) -> bool {
     let control = state.control.lock().snapshot(id);
     // Take separate snapshots. Do not hold a control lock while looking at
     // delivery state, the registry or pending reassignments.
     let launching = state.launching_agents.lock().contains(id);
-    let held = state.supervisor.lock().blocks_maintenance_or_wake(id);
+    let held = {
+        use md_core::domain::AgentFsmState as Fsm;
+        let sup = state.supervisor.lock();
+        sup.blocks_maintenance_or_wake(id)
+            || sup.agent_state(id).is_some_and(|agent| {
+                matches!(
+                    agent.fsm,
+                    Fsm::Working | Fsm::WaitingMcp | Fsm::Compacting | Fsm::Booting
+                )
+            })
+    };
+    let inbox = state.hive.lock().inbox(id);
+    let mail = !crate::hive_poller_wake::pending_inbox_wake(state, id, &inbox).is_empty();
     let asking = state.hooks.proof.lock().ask_open(id);
     let stopped =
         state.breaker.lock().state_for(id).level == md_hive::breaker::BreakerLevel::Stopped;
@@ -170,15 +189,278 @@ fn unavailable(state: &AppState, id: &str, row: &Value, tasks: &[Value]) -> bool
         || asking
         || stopped
         || quota
-        || crate::resident_reassignment::holds_delivery(state, id)
+        || mail
+        || !control.tool_approvals.is_empty()
+        || crate::opencode_delivery::worker_turn_activity(state, id)
+            .is_some_and(|(busy, idle, _)| busy > idle)
+        || (!moving && crate::resident_reassignment::holds_delivery(state, id))
         || md_hive::dag::agent_has_open_human_qa(id, tasks).is_some()
         || tasks.iter().any(|t| {
             t["assignee"] == id
+                && t["id"].as_str() != current
                 && (matches!(t["status"].as_str(), Some("doing" | "blocked"))
                     || t["stopPending"] == true
                     || t["pendingHandoff"].is_string()
                     || md_hive::dag::task_is_stopped(t))
         })
+}
+
+// Recompute at admission. A shortlist never reserves an agent or grants access.
+type Assessment = BTreeMap<String, &'static str>;
+
+fn assess(
+    state: &AppState,
+    criteria: &Value,
+    current: Option<&str>,
+    moving: Option<&str>,
+) -> Result<Assessment, ApiError> {
+    let (registry, ledger) = {
+        let mut hive = state.hive.lock();
+        (hive.registry(), hive.tasks())
+    };
+    let tasks = ledger["tasks"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let cwd = criteria["cwd"].as_str().unwrap_or_default();
+    let target = FsPath::new(cwd);
+    let movable = crate::routes_agent_workspaces::validate_reassignment_target(state, cwd)
+        .ok()
+        .and_then(|(home, _)| state.roster.lock().read(Some(&home)));
+    let pending = state
+        .db
+        .lock()
+        .pending_outbound_agents()
+        .map_err(|error| ApiError::internal("queue_unavailable", error.to_string()))?;
+    let needs_mcp =
+        !md_hive::dag::extract_string_list(criteria, &["requiresMcp", "requiredMcp"]).is_empty();
+    let mut result = Assessment::new();
+    for (id, row) in registry["agents"].as_object().into_iter().flatten() {
+        if !is_routable_agent(id)
+            || id == "god"
+            || row["isGod"] == true
+            || row["archived"] == true
+            || row["isTemp"] == true
+            || id.starts_with("worker-")
+            || id.starts_with("temp-")
+        {
+            continue;
+        }
+        let workspace = resident_workspace(state, id, Some(row));
+        let in_place =
+            workspace.as_deref() == Some(target) || (cwd.is_empty() && workspace.is_none());
+        let reason =
+            if !md_hive::dag::missing_dispatch_capabilities(criteria, None, &row["capabilities"])
+                .is_empty()
+            {
+                "capability"
+            } else if pending.contains(id)
+                || unavailable(state, id, row, tasks, current, moving == Some(id))
+            {
+                "busy_or_held"
+            } else if needs_mcp
+                && md_hive::dag::evaluate_dispatch_preflight(
+                    criteria,
+                    None,
+                    &[],
+                    &Default::default(),
+                    &dispatch_mcp_ids(state, id, &[]),
+                    None,
+                ) != md_hive::dag::DispatchPreflight::Ready
+            {
+                "mcp"
+            } else if in_place {
+                "ready"
+            } else if workspace.is_none()
+                || !movable.as_ref().is_some_and(|roster| {
+                    roster.agents.iter().any(|a| {
+                        a["id"] == *id
+                            && ![
+                                "archived",
+                                "isTemp",
+                                "isGod",
+                                "onHold",
+                                "manualWakeOnly",
+                                "sleepLocked",
+                                "stopped",
+                            ]
+                            .iter()
+                            .any(|k| a[*k] == true)
+                    })
+                })
+            {
+                "different_project"
+            } else if tasks.iter().any(|t| {
+                t["assignee"] == *id
+                    && md_hive::dag::task_accepts_human_qa(t)
+                    && t["id"].as_str() != current
+            }) {
+                "busy_or_held"
+            } else {
+                "transferable"
+            };
+        result.insert(id.clone(), reason);
+    }
+    Ok(result)
+}
+
+fn decision(reason: &str, residents: Assessment) -> Value {
+    // Bound the event well below task_history's 64 KiB limit.
+    let count = residents.len();
+    let residents: Assessment = residents
+        .into_iter()
+        .filter(|(id, _)| id.len() <= 128)
+        .take(100)
+        .collect();
+    json!({"reason":reason,"omitted":count-residents.len(),"residents":residents})
+}
+
+pub(crate) fn temp_decision(
+    state: &AppState,
+    req: &Value,
+    linked: Option<&Value>,
+    cwd: &FsPath,
+    capabilities: &Value,
+) -> Result<Value, String> {
+    let required = |keys: &[&str]| {
+        let mut names = md_hive::dag::extract_string_list(req, keys);
+        if let Some(task) = linked {
+            names.extend(md_hive::dag::extract_string_list(task, keys));
+        }
+        names
+    };
+    let mut skills = required(&["requiresCapabilities"]);
+    if skills.is_empty() {
+        skills.extend(
+            capabilities
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned),
+        );
+    }
+    let criteria = json!({"cwd":cwd,"requiresCapabilities":skills,"requiresMcp":required(&["requiresMcp","requiredMcp"])});
+    let residents = assess(
+        state,
+        &criteria,
+        linked.and_then(|t| t["id"].as_str()),
+        None,
+    )
+    .map_err(|e| e.message)?;
+    let reason = match req.get("tempReason") {
+        Some(value) => match value.as_str() {
+            Some(r @ ("isolation" | "parallel" | "independent_review" | "skill_gap")) => r,
+            _ => {
+                return Err(
+                    "Use tempReason isolation, parallel, independent_review or skill_gap.".into(),
+                );
+            }
+        },
+        None if req["replaceWorkerId"].is_string() => "replacement",
+
+        None if req["shortcut"]
+            .as_str()
+            .is_some_and(|s| !s.trim().is_empty())
+            && req["cwd"].as_str().is_none_or(|s| s.trim().is_empty())
+            && !req["cloneOf"].is_string() =>
+        {
+            "shortcut"
+        }
+        None => {
+            for (kind, action) in [
+                ("ready", "dispatch"),
+                ("transferable", "assign-project --when-idle"),
+            ] {
+                if let Some((id, _)) = residents.iter().find(|(_, status)| **status == kind) {
+                    return Err(format!(
+                        "Resident {id} is {kind}. Check md-hive candidates and use md-hive {action} with the task. For necessary exceptions use a new request ID and --temp-reason isolation, parallel, independent_review or skill_gap (JSON tempReason)."
+                    ));
+                }
+            }
+            "no_available_resident"
+        }
+    };
+    Ok(decision(reason, residents))
+}
+
+// A queued move can outlive the original shortlist. Validate the task and
+// requested skills before closing the old session, as well as at dispatch.
+pub(crate) fn verify_move(state: &AppState, handoff: &DispatchReq) -> Result<(), ApiError> {
+    let ledger = state.hive.lock().tasks();
+    let linked = ledger["tasks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|card| card["id"].as_str() == handoff.task_id.as_deref());
+    if linked.is_some_and(|t| {
+        t["status"] != "todo"
+            || md_hive::dag::task_is_stopped(t)
+            || md_hive::dag::open_human_qa_count(t) > 0
+            || t["assignee"]
+                .as_str()
+                .is_some_and(|id| !id.is_empty() && id != handoff.to)
+    }) {
+        return Err(ApiError::conflict(
+            "handoff_task_unavailable",
+            "Check the current owner, task state and questions before moving this resident.",
+        ));
+    }
+    let mut skills = handoff.requires_capabilities.clone();
+    let mut tools = handoff.requires_mcp.clone();
+    if let Some(t) = linked {
+        skills.extend(md_hive::dag::extract_string_list(
+            t,
+            &["requiresCapabilities"],
+        ));
+        tools.extend(md_hive::dag::extract_string_list(
+            t,
+            &["requiresMcp", "requiredMcp"],
+        ));
+    }
+    let criteria = json!({"requiresCapabilities":skills,"requiresMcp":tools});
+    check_dispatch_capabilities(state, &criteria, &handoff.to)?;
+    if !tools.is_empty()
+        && md_hive::dag::evaluate_dispatch_preflight(
+            &criteria,
+            None,
+            &[],
+            &Default::default(),
+            &dispatch_mcp_ids(state, &handoff.to, &[]),
+            None,
+        ) != md_hive::dag::DispatchPreflight::Ready
+    {
+        return Err(ApiError::conflict(
+            "mcp_unavailable",
+            "Check the required MCPs before moving this resident.",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn resident_decision(
+    state: &AppState,
+    card: &Value,
+    mode: &str,
+) -> Result<Value, ApiError> {
+    let id = card["assignee"].as_str().unwrap_or_default();
+    let criteria = json!({"cwd":card["cwd"],"requiresMcp":card["requiresMcp"],"requiresCapabilities":card["requiresCapabilities"]});
+    let residents = assess(
+        state,
+        &criteria,
+        card["id"].as_str(),
+        (mode == "transfer").then_some(id),
+    )?;
+    if mode == "resident"
+        && let Some(status) = residents.get(id)
+        && *status != "ready"
+    {
+        return Err(ApiError::conflict(
+            "resident_unavailable",
+            format!("{id} is {status}. Check md-hive candidates again before dispatch."),
+        ));
+    }
+    Ok(decision(mode, residents))
 }
 
 #[derive(Serialize)]
@@ -210,77 +492,46 @@ fn compare(state: &AppState, query: Query) -> Result<Json<Value>, ApiError> {
         .canonicalize()
         .map_err(|_| ApiError::bad_request("unknown_project", "Project unavailable."))?;
     state.sync_hive_home();
-    let (registry, ledger) = {
-        let mut hive = state.hive.lock();
-        (hive.registry(), hive.tasks())
-    };
+    let ledger = state.hive.lock().tasks();
     let tasks = ledger["tasks"]
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default();
     let criteria = json!({"cwd":cwd,"requiresCapabilities":query.requires_capabilities,"requiresMcp":query.requires_mcp});
     let mut history = outcomes(state, &criteria, tasks);
-    let pending = state
-        .db
-        .lock()
-        .pending_outbound_agents()
-        .map_err(|error| ApiError::internal("queue_unavailable", error.to_string()))?;
     let mut matches = Vec::new();
+    let mut transferable = Vec::new();
     let mut excluded = BTreeMap::new();
-    for (id, row) in registry["agents"].as_object().into_iter().flatten() {
-        if !is_routable_agent(id)
-            || id == "god"
-            || row["isGod"] == true
-            || row["archived"] == true
-            || row["isTemp"] == true
-            || id.starts_with("worker-")
-            || id.starts_with("temp-")
-        {
-            continue;
-        }
-        let missing =
-            md_hive::dag::missing_dispatch_capabilities(&criteria, None, &row["capabilities"]);
-        let workspace = resident_workspace(state, id, Some(row));
-        let reason = if !missing.is_empty() {
-            "capability"
-        } else if pending.contains(id) || unavailable(state, id, row, tasks) {
-            "busy_or_held"
-        } else if workspace.as_ref() != Some(&cwd) {
-            "different_project"
-        } else if !query.requires_mcp.is_empty()
-            && md_hive::dag::evaluate_dispatch_preflight(
-                &criteria,
-                None,
-                &[],
-                &Default::default(),
-                &dispatch_mcp_ids(state, id, &[]),
-                None,
-            ) != md_hive::dag::DispatchPreflight::Ready
-        {
-            "mcp"
-        } else {
-            matches.push(Match {
-                id: id.clone(),
-                evidence: history.remove(id).unwrap_or_default(),
-            });
-            continue;
+    for (id, status) in assess(state, &criteria, None, None)? {
+        let list = match status {
+            "ready" => &mut matches,
+            "transferable" => &mut transferable,
+            _ => {
+                excluded.insert(id, status);
+                continue;
+            }
         };
-        excluded.insert(id, reason);
+        list.push(Match {
+            evidence: history.remove(&id).unwrap_or_default(),
+            id,
+        });
     }
-    // Explicit negative feedback comes last. Within each preference group
-    // compare reviewed matches, then failures. Stable ties keep ID order.
-    matches.sort_by(|a, b| a.id.cmp(&b.id));
-    matches.sort_by_key(|m| {
-        let e = &m.evidence;
-        (
-            e.avoid > 0,
-            std::cmp::Reverse(e.prefer),
-            std::cmp::Reverse(e.approved_matches),
-            e.failed_matches,
-        )
-    });
+    for matches in [&mut matches, &mut transferable] {
+        // Explicit negative feedback comes last. Within each preference group
+        // compare reviewed matches, then failures. Stable ties keep ID order.
+        matches.sort_by(|a, b| a.id.cmp(&b.id));
+        matches.sort_by_key(|m| {
+            let e = &m.evidence;
+            (
+                e.avoid > 0,
+                std::cmp::Reverse(e.prefer),
+                std::cmp::Reverse(e.approved_matches),
+                e.failed_matches,
+            )
+        });
+    }
     Ok(Json(
-        json!({"advisory":true,"candidates":matches,"excluded":excluded}),
+        json!({"advisory":true,"transferable":transferable,"candidates":matches,"excluded":excluded}),
     ))
 }
 
@@ -361,3 +612,7 @@ pub(super) async fn preference(
     .await
     .map_err(|e| ApiError::internal("join_error", e.to_string()))?
 }
+
+#[cfg(test)]
+#[path = "resident_first_tests.rs"]
+mod resident_first_tests;

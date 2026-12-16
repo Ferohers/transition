@@ -629,6 +629,10 @@ fn dispatch_task(state: &AppState, req: DispatchReq, mode: DispatchMode<'_>) -> 
     if deferred_reason.is_none() && preflight.is_some() && task_activity::missing_dependency(state,&candidate,&all_tasks).is_some() {
         return Err(ApiError::conflict("missing_dependency_files","Restore the prerequisite files before dispatch."));
     }
+    let selection = if direct { "operator" } else if plan_id.is_some() { "transfer" }
+        else if req.force { "override" } else if deferred_reason.is_some() { "deferred" }
+        else { "resident" };
+    candidate["staffing"] = delegation::resident_decision(state, &candidate, selection)?;
     handoffs::bind_assignment(&mut candidate, existing.as_ref());
     let changed = {
         let mut hive = state.hive.lock();
@@ -636,6 +640,10 @@ fn dispatch_task(state: &AppState, req: DispatchReq, mode: DispatchMode<'_>) -> 
         let tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
         if tasks.iter().any(|task| task["assignee"] == to && task["stopPending"] == true) {
             return Err(ApiError::conflict("stop_pending", "Wait for the assignee's previous task to stop."));
+        }
+        if selection == "resident" && tasks.iter().any(|t| t["id"] != task_id && t["assignee"] == to
+            && (matches!(t["status"].as_str(), Some("doing" | "blocked")) || t["pendingHandoff"].is_string())) {
+            return Err(ApiError::conflict("resident_unavailable", "This resident already has work. Refresh the shortlist."));
         }
         if agy_acp && tasks.iter().any(|task| task["assignee"] == to && task["status"] == "doing") {
             return Err(ApiError::conflict("acp_resident_busy", "Finish the resident's current ticket before starting an ACP pilot turn."));
@@ -1189,7 +1197,7 @@ pub(crate) fn brief_in_workspace(brief: &str, project: &str, workspace: &str) ->
 }
 
 #[path = "delegation.rs"]
-mod delegation;
+pub(crate) mod delegation;
 #[path = "task_activity.rs"]
 mod task_activity;
 #[path = "handoffs.rs"]
@@ -1430,6 +1438,9 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
                     "requiresCapabilities": flag_values(rest, "--requires-capability"),
                     "expectedArtifacts": flag_values(rest, "--artifact"),
                 });
+                if let Some(reason) = flag_one(rest, "--temp-reason") {
+                    payload["tempReason"] = json!(reason);
+                }
                 if has_flag(rest, "--require-approved-dependencies") {
                     payload["requireApprovedDependencies"] = json!(true);
                 }
@@ -1491,7 +1502,7 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
         _ => {
             println!(
                 "Usage: md-hive <status|assign-project|dispatch|temp|stop|resume|approve|ask|complete|inbox> [options]\n\
-                 - temp     --request <id> (--template <role> --cwd <project> | --shortcut <id> [--cwd <project>]) --objective <brief> [--artifact <path>] [--depends-on <id>] [--requires-approved <id>]\n\
+                 - temp     --request <id> (--template <role> --cwd <project> | --shortcut <id> [--cwd <project>]) --objective <brief> [--temp-reason <reason>] [--artifact <path>] [--depends-on <id>] [--requires-approved <id>]\n\
                  - temp     --request <id> --status\n\
                  - assign-project --agent <resident-id> --cwd <existing-office-project> [--when-idle [--task <id> --title <text> --body <text>]]\n\
                  - dispatch --to <agent> --title <text> [--task <id>] [--cwd <dir>] [--depends-on <id>] [--requires-capability <name>] [--requires-mcp <id>] [--artifact <path>] [--body <text>]\n\

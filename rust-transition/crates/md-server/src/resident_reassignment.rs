@@ -280,6 +280,9 @@ fn apply_move(
             .any(|card| card["id"] == id && card["reassignmentId"] == plan.id)
     });
     if !dispatched {
+        if let Some(handoff) = &plan.handoff {
+            crate::routes_hive_orchestration::delegation::verify_move(state, handoff)?;
+        }
         crate::routes_agent_workspaces::assign_project(
             state,
             &plan.agent_id,

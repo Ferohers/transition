@@ -257,3 +257,209 @@ async fn missing_dependency_waits_for_restoration_and_history_is_project_scoped(
     state.delivery.clear_all();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[tokio::test]
+async fn invalid_deliverables_hold_review_until_repaired() {
+    let (dir, home, state) = hive_test_state("quality");
+    let req = || serde_json::from_value(json!({"taskId":"data","summary":"report"})).unwrap();
+    state
+        .hive
+        .lock()
+        .add_task(
+            json!({"id":"data","status":"doing","cwd":home,"assignee":"analyst",
+        "expectedArtifacts":["report.json","report.md"]}),
+        )
+        .unwrap();
+    std::fs::write(home.join("report.json"), "{broken").unwrap();
+    std::fs::write(home.join("report.md"), "  \n").unwrap();
+    let error = complete_sync(&state, "analyst", req()).unwrap_err();
+    assert!(error.message.contains("report.json") && error.message.contains("report.md"));
+    assert!(state.hive.lock().inbox("god").is_empty());
+    std::fs::write(home.join("report.json"), r#"{"count":1}"#).unwrap();
+    std::fs::write(home.join("report.md"), "One delivery").unwrap();
+    let _ = complete_sync(&state, "analyst", req()).unwrap();
+    let _ = dispatch_sync(
+        &state,
+        "god",
+        serde_json::from_value(json!({
+            "taskId":"publish","title":"Publish","to":"editor","requiresApproved":["data"]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let approve = || ApproveReq {
+        task_id: "data".into(),
+        after: vec![],
+    };
+    std::fs::write(home.join("report.json"), "bad").unwrap();
+    assert_eq!(
+        approve_sync(&state, approve()).unwrap_err().code,
+        "approval_artifacts_invalid"
+    );
+    assert!(state.hive.lock().inbox("editor").is_empty());
+    std::fs::write(home.join("report.json"), "[]").unwrap();
+    for _ in 0..2 {
+        let _ = approve_sync(&state, approve()).unwrap();
+    }
+    assert_eq!(state.hive.lock().inbox("editor").len(), 1);
+    state.delivery.clear_all();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn candidates_use_current_evidence_only_and_never_assign_or_grant() {
+    use axum::{
+        body::{Body, to_bytes},
+        http::Request,
+    };
+    use tower::ServiceExt;
+    let (dir, home, state) = hive_test_state("choices");
+    let home = home.canonicalize().unwrap();
+    let god = state.broker.lock().grant_capability("god", vec![], false);
+    let worker = state
+        .broker
+        .lock()
+        .grant_capability("author", vec![], false);
+    let app = crate::build_router(state.clone());
+    let query = json!({"cwd":home,"requiresCapabilities":["Writing"]});
+    let post = |path: &str, payload: Value, token: Option<&str>| {
+        let mut r = Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("content-type", "application/json");
+        if let Some(t) = token {
+            r = r.header("authorization", format!("Bearer {t}"));
+        }
+        let app = app.clone();
+        async move {
+            let res = app
+                .oneshot(r.body(Body::from(payload.to_string())).unwrap())
+                .await
+                .unwrap();
+            let status = res.status();
+            let body = to_bytes(res.into_body(), 100000).await.unwrap();
+            (
+                status,
+                serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null),
+            )
+        }
+    };
+    let path = "/api/v1/hive/candidates";
+    let pref = "/api/v1/hive/tasks/first/preference";
+    {
+        let mut hive = state.hive.lock();
+        let mut agents: Vec<_> = [
+            "god",
+            "author",
+            "zeta",
+            "busy",
+            "held",
+            "other",
+            "junior",
+            "worker-temp",
+        ]
+        .into_iter()
+        .map(|id| json!({"id":id,"cwd":home,"capabilities":["writing"],"provider":"opencode"}))
+        .collect();
+        agents[4]["onHold"] = true.into();
+        agents[5]["cwd"] = json!(dir);
+        agents[6]["capabilities"] = json!(["math"]);
+        hive.sync_roster(
+            &agents,
+            &[json!({"id":"retired","cwd":home,"capabilities":["writing"]})],
+        )
+        .unwrap();
+        let done = json!({"id":"first","cwd":home,"assignee":"zeta","completedBy":"zeta","status":"done",
+            "requiresCapabilities":["writing"],"completedAt":11,"approvedAt":12,"assignmentReceipt":"original",
+            "humanQA":[{"q":"private question","a":"private response"}],
+            "artifactVerification":{"result":"verified","by":"zeta","count":1}});
+        for id in [
+            "first",
+            "waived",
+            "stale",
+            "elsewhere",
+            "pending",
+            "other-work",
+        ] {
+            let mut card = done.clone();
+            card["id"] = json!(id);
+            match id {
+                "waived" => card["artifactVerification"]["result"] = json!("waived"),
+                "stale" => card["approvalAfter"] = json!(["missing"]),
+                "elsewhere" => card["cwd"] = json!(dir),
+                "pending" => card["integrationPending"] = true.into(),
+                "other-work" => card["requiresCapabilities"] = json!(["math"]),
+                _ => (),
+            }
+            hive.add_task(card).unwrap();
+        }
+        hive.add_task(json!({"id":"open","assignee":"busy","status":"doing","cwd":home}))
+            .unwrap();
+    }
+    let before = state.hive.lock().tasks();
+    let archived = json!({"tasks":[before["tasks"][0].clone(),
+        json!({"id":"past","cwd":home,"assignee":"zeta","status":"failed","requiresCapabilities":["writing"]})]});
+    std::fs::write(home.join("hive/tasks-archive.json"), archived.to_string()).unwrap();
+    let (status, choices) = post(path, query.clone(), Some(&god)).await;
+    assert_eq!(status, StatusCode::OK, "{choices}");
+    assert_eq!(choices["candidates"].as_array().unwrap().len(), 2);
+    let best = &choices["candidates"][0];
+    assert_eq!(best["id"], "zeta");
+    assert_eq!(best["evidence"]["approvedMatches"], 1);
+    assert_eq!(best["evidence"]["answered"], 4);
+    assert_eq!(best["evidence"]["failedMatches"], 1);
+    assert_eq!(best["evidence"]["completed"], 4);
+    assert_eq!(best["evidence"]["approved"], 3);
+    assert_eq!(best["evidence"]["waived"], 1);
+    assert!(!choices.to_string().contains("private"));
+    assert_eq!(
+        post(path, query.clone(), Some(&worker)).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let mcp = post(
+        path,
+        json!({"cwd":home,"requiresMcp":["unavailable"]}),
+        Some(&god),
+    )
+    .await
+    .1;
+    assert_eq!(mcp["candidates"], json!([]));
+    assert_eq!(state.hive.lock().tasks(), before);
+    assert!(state.hive.lock().inbox("zeta").is_empty());
+    let feedback =
+        json!({"receipt":"original","completedAt":11,"preference":"avoid","previous":null});
+    for token in [&worker, &god] {
+        assert_eq!(
+            post(pref, feedback.clone(), Some(token)).await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    let mut stale = feedback.clone();
+    stale["receipt"] = json!("old");
+    assert_eq!(post(pref, stale, None).await.0, StatusCode::CONFLICT);
+    assert_eq!(post(pref, feedback.clone(), None).await.0, StatusCode::OK);
+    *state.hive.lock() = md_hive::manager::HiveManager::new(Some(home.clone()));
+    let choices = post(path, query.clone(), Some(&god)).await.1;
+    assert_eq!(choices["candidates"][0]["id"], "author");
+    assert_eq!(choices["candidates"][1]["evidence"]["avoid"], 1);
+    let mut clear = feedback;
+    clear["preference"] = Value::Null;
+    assert_eq!(
+        post(pref, clear.clone(), None).await.0,
+        StatusCode::CONFLICT
+    );
+    clear["previous"] = json!("avoid");
+    assert_eq!(post(pref, clear, None).await.0, StatusCode::OK);
+    assert_eq!(
+        post(path, query, Some(&god)).await.1["candidates"][0]["id"],
+        "zeta"
+    );
+    assert!(
+        check_managed_fields(
+            &Map::from_iter([("projectPreference".into(), json!("prefer"))]),
+            None
+        )
+        .is_err()
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

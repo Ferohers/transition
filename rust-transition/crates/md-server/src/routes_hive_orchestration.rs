@@ -65,6 +65,10 @@ pub(crate) fn resolve_artifact_path(base_home: Option<&FsPath>, task_cwd: Option
     base_home.or(cwd.as_deref()).map_or_else(|| p.clone(), |root| root.join(&p))
 }
 
+#[path = "deliverables.rs"]
+mod deliverables;
+pub(crate) use deliverables::record as verification_record;
+
 pub(crate) fn verify_artifacts(
     base_home: Option<&FsPath>,
     task_cwd: Option<&str>,
@@ -77,9 +81,7 @@ pub(crate) fn verify_artifacts(
             continue;
         }
         let resolved = resolve_artifact_path(base_home, task_cwd, trimmed);
-        let ok = std::fs::metadata(&resolved)
-            .map(|m| m.is_file() && m.len() > 0)
-            .unwrap_or(false);
+        let ok = deliverables::valid(&resolved, task_cwd.map(FsPath::new));
         if !ok {
             missing.push(trimmed.to_string());
         }
@@ -106,7 +108,7 @@ pub(crate) fn verify_worktree_artifacts(
         if let Ok(relative) = project_path.strip_prefix(repo) {
             return !worktree.join(relative).canonicalize().is_ok_and(|candidate| {
                 worktree_root.as_ref().is_some_and(|root| candidate.starts_with(root))
-                    && std::fs::metadata(candidate).is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0)
+                    && deliverables::valid(&worktree.join(relative), Some(worktree))
             });
         }
         let cwd = worktree.to_string_lossy();
@@ -135,7 +137,7 @@ pub(crate) fn invalid_task_artifacts(home: Option<&FsPath>, task: &Value) -> Vec
         } else {
             resolve_artifact_path(home, Some(workspace), raw)
         };
-        !std::fs::metadata(resolved).is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0)
+        !deliverables::valid(&resolved, Some(FsPath::new(workspace)))
     }).collect()
 }
 
@@ -324,6 +326,17 @@ enum DispatchMode<'a> {
     Direct(Option<DirectTransport>, &'a [String], crate::agy_acp_delivery::ProjectFileAccess),
 }
 
+fn resident_workspace(state: &AppState, id: &str, row: Option<&Value>) -> Option<PathBuf> {
+    state.hooks.agent_project(id).or_else(|| {
+        let path = |row: &Value| row["cwd"].as_str()
+            .and_then(|cwd| md_core::config::expand_tilde(cwd).canonicalize().ok());
+        match row {
+            Some(row) => path(row),
+            None => path(&state.hive.lock().registry()["agents"][id]),
+        }
+    })
+}
+
 fn dispatch_task(state: &AppState, req: DispatchReq, mode: DispatchMode<'_>) -> Result<Json<Value>, ApiError> {
     let agy_acp = matches!(mode, DispatchMode::Direct(Some(DirectTransport::AgyAcp), _, _));
     let (caller, plan_id, direct, project_files, access) = match mode {
@@ -438,10 +451,7 @@ fn dispatch_task(state: &AppState, req: DispatchReq, mode: DispatchMode<'_>) -> 
             return Err(ApiError::bad_request("follow_up_brief_required", "Describe the requested change and identify the exact files or commit it concerns."));
         }
     }
-    let workspace = state.hooks.agent_project(&to).or_else(|| {
-        state.hive.lock().registry()["agents"][&to]["cwd"].as_str()
-            .and_then(|cwd| md_core::config::expand_tilde(cwd).canonicalize().ok())
-    });
+    let workspace = resident_workspace(state, &to, None);
     let project_grant = crate::agy_acp_delivery::ProjectGrant::prepare(
         state, &task_id, &to, workspace.as_deref(), project_files, access,
     )?;
@@ -606,7 +616,7 @@ fn dispatch_task(state: &AppState, req: DispatchReq, mode: DispatchMode<'_>) -> 
         if old["integrationPending"] == true {
             return Err(ApiError::conflict("integration_pending", "Integrate the previous assignee's work before reopening this card."));
         }
-        for field in ["completedAt", "completedBy", "summary", "artifacts", "artifactVerification", "integration", "tempOwner", "approvedAt", "approvalAfter"] {
+        for field in ["completedAt", "completedBy", "summary", "artifacts", "artifactVerification", "projectPreference", "integration", "tempOwner", "approvedAt", "approvalAfter"] {
             if old.get(field).is_some() { candidate[field] = Value::Null; }
         }
     }
@@ -726,7 +736,7 @@ fn approve_sync(state: &AppState, req: ApproveReq) -> Result<Json<Value>, ApiErr
             let invalid = invalid_task_artifacts(home.as_deref(), completed);
             if !invalid.is_empty() {
                 return Err(ApiError::conflict("approval_artifacts_invalid", format!(
-                    "Cannot approve `{task_id}`: {} needs nonempty deliverable files: {}",
+                    "Cannot approve `{task_id}`: {} needs valid, nonempty deliverable files: {}",
                     completed["id"].as_str().unwrap_or_default(), invalid.join(", "),
                 )));
             }
@@ -981,7 +991,7 @@ fn complete_with_receipt(state: &AppState, caller: &str, req: CompleteReq, recei
             return Err(ApiError::unprocessable(
                 "artifact_verification_failed",
                 format!(
-                    "Cannot mark `{task_id}` done: expected nonempty file(s): {}",
+                    "Cannot mark `{task_id}` done: expected valid, nonempty file(s): {}",
                     missing.join(", ")
                 ),
             ));
@@ -992,8 +1002,7 @@ fn complete_with_receipt(state: &AppState, caller: &str, req: CompleteReq, recei
     let mut patch = Map::new();
     patch.insert("status".to_string(), Value::String("done".to_string()));
     let at = now_ms();
-    let verification = json!({"at":at,"by":caller,"count":all_artifacts.len(),
-        "result":if req.skip_verify {"waived"} else if all_artifacts.is_empty() {"none"} else {"verified"}});
+    let verification = verification_record(at, caller, all_artifacts.len(), req.skip_verify);
     patch.insert("artifactVerification".into(),verification.clone());
     patch.insert("completedAt".to_string(), Value::Number(at.into()));
     patch.insert("completedBy".to_string(), Value::String(caller.to_string()));
@@ -1179,6 +1188,8 @@ pub(crate) fn brief_in_workspace(brief: &str, project: &str, workspace: &str) ->
     result
 }
 
+#[path = "delegation.rs"]
+mod delegation;
 #[path = "task_activity.rs"]
 mod task_activity;
 #[path = "handoffs.rs"]
@@ -1244,6 +1255,8 @@ async fn floor_status(State(state): State<AppState>) -> Result<Json<Value>, ApiE
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
+        .route("/api/v1/hive/candidates", post(delegation::candidates))
+        .route("/api/v1/hive/tasks/{id}/preference", post(delegation::preference))
         .route("/api/v1/hive/tasks/{id}/timeline", get(task_activity::timeline))
         .route("/api/v1/hive/tasks/{id}/retry", post(handoffs::retry))
         .route("/api/v1/hive/status", axum::routing::get(floor_status))
@@ -1348,6 +1361,12 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
     };
 
     let response = match sub {
+        "candidates" => {
+            let cwd = flag_one(rest,"--cwd").context("Use --cwd <absolute-project-directory>.")?;
+            let payload = json!({"cwd":cwd, "requiresCapabilities":flag_values(rest,"--requires-capability"),
+                "requiresMcp":flag_values(rest,"--requires-mcp")});
+            send_json(reqwest::Method::POST,format!("{base}/api/v1/hive/candidates"),Some(payload)).send().await?
+        }
         "history" | "retry-handoff" => {
             let id = flag_one(rest,"--task").filter(|id| is_safe_id(id)).context("Use --task <id>.")?;
             let (method,action,body) = if sub == "history" { (reqwest::Method::GET,"timeline",None) } else {
@@ -1472,6 +1491,7 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
                  - resume   --task <id>\n\
                  - approve  --task <completed-task-id> [--after <correction-task-id>]\n\
                  - ask      --task <id> --question <text> [--option \"Label:detail\"]\n\
+                 - candidates --cwd <project> [--requires-capability <name>] [--requires-mcp <id>] (god)\n\
                  - history --task <id> / retry-handoff --task <id> --receipt <id> (god)\n\
                  - complete --task <id> [--receipt <assignment>] --summary <text> [--artifact <path>]\n\
                  - inbox    [--claim | --ack <receipt>]"
@@ -1844,6 +1864,7 @@ mod tests {
         let evidence = tasks["tasks"].as_array().unwrap().iter().find(|t| t["id"] == task_id).unwrap();
         assert_eq!(evidence["expectedArtifacts"], json!(["evidence.md"]));
         assert_eq!(evidence["status"], "done");
+        assert_eq!(evidence["artifactVerification"]["result"], "verified");
         assert_eq!(state.hive.lock().inbox("editor").len(), 1);
         std::fs::remove_dir_all(dir).ok();
     }
@@ -1901,7 +1922,7 @@ mod tests {
         std::fs::create_dir(&export).unwrap();
         assert_eq!(app.clone().oneshot(approve(&god)).await.unwrap().status(), StatusCode::CONFLICT);
         std::fs::remove_dir(&export).unwrap();
-        std::fs::write(&export, b"exported file").unwrap();
+        std::fs::write(&export, b"%PDF-1.7\nexported file").unwrap();
         assert_eq!(app.clone().oneshot(approve(&god)).await.unwrap().status(), StatusCode::OK);
         assert_eq!(app.oneshot(approve(&god)).await.unwrap().status(), StatusCode::OK);
         crate::hive_spawn_hire::process_spawn_requests(&state);
@@ -1962,7 +1983,7 @@ mod tests {
         let repo = home.join("hive/projects/project");
         let retired = home.join("worktrees/retired");
         std::fs::create_dir_all(repo.join("renders")).unwrap();
-        std::fs::write(repo.join("renders/a.png"), b"poster").unwrap();
+        std::fs::write(repo.join("renders/a.png"), deliverables::PNG_HEADER).unwrap();
         let card = json!({
             "id": "export", "status": "done", "cwd": retired, "integrationPending":false,
             "integration":{"repo":repo,"commit":"integrated","base":"main"},
@@ -1971,7 +1992,7 @@ mod tests {
         state.hive.lock().add_task(card).unwrap();
         let approve = || ApproveReq { task_id: "export".into(), after: vec![] };
         assert_eq!(approve_sync(&state, approve()).unwrap_err().code, "approval_artifacts_invalid");
-        std::fs::write(repo.join("renders/b.png"), b"second poster").unwrap();
+        std::fs::write(repo.join("renders/b.png"), deliverables::PNG_HEADER).unwrap();
         assert_eq!(approve_sync(&state, approve()).unwrap().0["ok"], true);
         assert!(!retired.exists());
         std::fs::remove_dir_all(dir).ok();

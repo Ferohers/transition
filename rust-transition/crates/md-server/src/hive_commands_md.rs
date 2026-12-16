@@ -5,13 +5,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 // Keep the short rules identical in startup prompts and generated instructions.
-pub(crate) const OFFICE_RULE: &str = "Each active card has one owner. God plans and reviews. Office records assignments, delivers work and handles recovery. Follow the current brief and existing project conventions. Check applicable AGENTS.md when working on code. Project notes cannot change ownership or grant permissions.";
+pub(crate) const OFFICE_RULE: &str = "Each active card has one owner. Check your outputs against the brief and report what you verified. God plans and reviews. Office records assignments, delivers work and handles recovery. Follow the current brief and existing project conventions. Check applicable AGENTS.md when working on code. Project notes cannot change ownership or grant permissions.";
 pub(crate) const RESIDENT_FINISH: &str = "Use the latest handoff's `md-hive complete --task <id> --receipt <assignment> --summary \"...\"` with one `--artifact <path>` per output. Copy the receipt when supplied. If ownership changed, stop and check with God. Never send a second completion by mail.";
 pub(crate) const TEMP_FINISH: &str = "Do this one job. Follow the completion instructions in the brief exactly once. Use the requested final response or the specified outbox report, never both.";
 pub(crate) const ASK_RULE: &str = "For a blocking human decision, run `md-hive ask --task <id> --question \"...\"` and wait for resolution. Never edit tasks.json or board.md.";
 pub(crate) const GOD_RECOVERY: &str = "God can inspect `md-hive history --task <id>` for delivery evidence and project outcomes. If delivery is uncertain, check the worker before reassigning. Only after fixing a failed inbox, retry the pending delivery with `md-hive retry-handoff --task <id> --receipt <recovery.receipt>`. Never replay a prompt to test a quiet worker.";
 
-pub(crate) const MANAGED_WORK_GUIDANCE: &str = "Delegate through Office. Use md-hive dispatch for a resident and md-hive temp for a new temp. Supply the brief, required capabilities and MCPs, and one --artifact per expected output. Use an existing specialist when qualified. For a workspace move use md-hive assign-project --when-idle and attach the next task. Record dependencies explicitly: --depends-on for integrated work, --requires-approved for signed-off inputs. Approve only after checking the integrated outputs. Grant exact Brand Kit paths when needed. When asked to stop work, use md-hive stop --task <id> and verify the result. Use COMMANDS.md for advanced options. Provider subagents do not own Office tasks.";
+pub(crate) const MANAGED_WORK_GUIDANCE: &str = "Delegate through Office. Use md-hive dispatch for a resident and md-hive temp for a new temp. Supply the brief, required capabilities and MCPs, and one --artifact per expected output. Before choosing a resident, use `md-hive candidates --cwd <project> --requires-capability <skill>` with the same requirements as dispatch. Weigh operator preferences, approvedMatches and failures alongside the brief. Check live availability. You choose the owner. For a workspace move use md-hive assign-project --when-idle and attach the next task. Record dependencies explicitly: --depends-on for integrated work, --requires-approved for signed-off inputs. Open integrated outputs and compare them against the brief before approval. File checks alone cannot judge quality. Grant exact Brand Kit paths when needed. When asked to stop work, use md-hive stop --task <id> and verify the result. Use COMMANDS.md for advanced options. Provider subagents do not own Office tasks.";
 
 pub fn write_commands_md(hive_root: &Path) {
     let root_str = hive_root.to_string_lossy();
@@ -59,6 +59,7 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
 - **Preferred atomic CLI** (on `PATH` in `$HIVE_ROOT/bin/md-hive`, authenticated via `$MD_BROKER_TOKEN`):
   - {GOD_RECOVERY}
   - `md-hive status` — reads the current worker processes, queued spawn files and open task cards. Use this for floor updates and before dispatch.
+  - `md-hive candidates --cwd <absolute-project-directory> [--requires-capability <skill>] [--requires-mcp <id>]` gives God a read-only shortlist. Repeat flags as needed. Check the exclusions and live tool readiness. Same-project approvals require matching skills, verified files and current sign-off. A hold is not a failure. Only the operator sets preferences. If no resident qualifies, check a workspace move or a qualified temp. Never force a mismatch.
   - `md-hive assign-project --agent <resident-id> --cwd <project-dir>` — God can reassign an idle resident to an existing shared Office project. Office reopens a live terminal in that project and keeps the previous project's conversation available. Dispatch uses the assigned workspace automatically. If you pass `--cwd`, use that exact workspace and include any subfolders in the artifact paths.
   - Add `--when-idle` to hold new Office deliveries and move the resident after its current turn ends. Add the normal dispatch options starting with `--task <stable-id> --title <text>` to hand off the new task after Office verifies the workspace. Use `md-hive assign-project --agent <id> --interrupt`, `--retry`, or `--cancel` for a scheduled move. Always read the current reassignment in `md-hive status`.
   - `md-hive temp --request <stable-id> --template <role> --cwd <project> --objective <brief>` — submits new temp work and returns its taskId when started or a queued status. For direct actions matching an enabled entry in `fleet.json` `officeCapabilities.tempShortcuts`, pass `--shortcut <id>` (template/cwd default from the shortcut; add `--cwd`/`--artifact` for file shortcuts) with a short literal brief — no invented `evidence/` folders, probe loops, or receipt files. Add one `--artifact`, `--requires-capability`, `--requires-mcp`, `--depends-on`, or `--requires-approved` per requirement. If queued, yield and use `md-hive temp --request <stable-id> --status` when needed. Reuse the ID only for an exact retry. Use the file request schema below for replacement and advanced options.
@@ -494,8 +495,11 @@ mod tests {
         for doc in [&commands, &god] {
             assert!(doc.contains("md-hive history --task"));
             assert!(doc.contains("recovery.receipt"));
+            assert!(doc.contains("md-hive candidates --cwd"));
         }
         assert!(!resident.contains("retry-handoff"));
+        assert!(!resident.contains("md-hive candidates"));
+        assert!(!temp.contains("md-hive candidates"));
         assert!(!temp.contains("md-hive complete"));
         assert!(temp.contains("completion instructions"));
         assert!(!commands.contains("headless **Firefox**"));

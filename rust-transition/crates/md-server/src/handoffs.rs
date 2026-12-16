@@ -310,6 +310,7 @@ pub(crate) fn check_managed_fields(
         "pendingReport",
         "handoffRecovery",
         "artifactVerification",
+        "projectPreference",
         "waitingForFiles",
         "approvedAt",
         "approvalAfter",

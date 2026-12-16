@@ -495,6 +495,10 @@ fn finish_worker_record_with_failure(
                 ),
             };
             if result == "done" && md_hive::dag::open_human_qa_count(t) == 0 && missing.is_empty() {
+                let verification = crate::routes_hive_orchestration::verification_record(
+                    now, &w.worker_id, expected.len(), false,
+                );
+                patch.insert("artifactVerification".into(), verification);
                 // Keep the merge gate on the durable card across a server restart.
                 if w.worktree.as_deref() == Some("preserved") {
                     patch.insert("integrationPending".into(), Value::Bool(true));
@@ -519,7 +523,7 @@ fn finish_worker_record_with_failure(
                     Value::String(if let Some(reason) = failure_reason {
                         reason.to_owned()
                     } else if !missing.is_empty() {
-                        format!("Expected nonempty deliverable files: {}", missing.join(", "))
+                        format!("Expected valid, nonempty deliverable files: {}", missing.join(", "))
                     } else if md_hive::dag::open_human_qa_count(t) > 0 {
                         "Waiting for an answer to the open question.".into()
                     } else { format!("Temp worker {} ended ({result})", w.worker_id) }),

@@ -45,6 +45,9 @@ pub(crate) fn change(before: Option<&Value>, card: &Value) -> Option<Value> {
             "resolved"
         });
     }
+    if card["projectPreference"] != old["projectPreference"] {
+        changes.push("preference");
+    }
     if card["approvedAt"] != old["approvedAt"] && !card["approvedAt"].is_null() {
         changes.push("approved");
     }

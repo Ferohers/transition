@@ -16,3 +16,11 @@ test("delivery evidence follows each receipt and separates the report to God", (
   assert.equal(deliveryEvidence({ ...event, changes: ["assigned"] }, rows), "");
   assert.equal(deliveryEvidence({ ...event, changes: ["reported"] }, {}), "");
 });
+
+test("project history distinguishes approved matches from failures and waivers", async () => {
+  const { outcomeLabel } = await import("../src/task-activity.js");
+  const sample = { approvedMatches: 2, completed: 7, waived: 3, failed: 1, prefer: 1, avoid: 0, summary: "private" };
+  assert.equal(outcomeLabel(sample, "en"), "7 completed · 2 matching approvals · 1 failed · 3 waived · 1 preferred");
+  assert.match(outcomeLabel(sample, "tr-TR"), /2 benzer onay/);
+  assert.equal(eventLabel({ changes: ["preference"] }, "en"), "Project preference updated");
+});

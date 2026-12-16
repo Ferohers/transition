@@ -101,3 +101,19 @@ On a Unix host, `"projectFileAccess": "native-read"` stages read-only copies in 
 Run `cargo test -p md-providers live_scratch_tool_guard -- --ignored` with a signed-in Agy CLI to check the deny policy on the installed version. It compares a permitted synthetic read with denied reads and an edit across fresh sessions in one warm process, including a failing hook command.
 
 Agy can return its quota notice as visible ACP text. Office blocks that ticket and pauses the resident, with the provider notice on the card. Recover the resident through Advance after choosing a model with capacity or after quota resets.
+
+## Review a project delivery
+
+Use the same capability flags when comparing candidates and dispatching. For example, God can run the following commands in order, waiting for the assigned worker to report before viewing the finished card.
+
+```sh
+md-hive candidates --cwd "$PROJECT" --requires-capability writing
+md-hive dispatch --task draft --cwd "$PROJECT" --requires-capability writing --to "$AUTHOR" --title "Write the brief" --artifact brief.md
+md-hive history --task draft
+```
+
+Inspect the integrated file and compare it with the brief. Approve with `md-hive approve --task draft` only when satisfied. If corrections were needed, add `--after <correction-id>` for each. A downstream card can wait on `--requires-approved draft`. Never bypass a failed check to unblock dependent work.
+
+Office rejects missing files, directories, symlink files and empty files. For project files it checks PNG dimensions and signature, JPEG, WebP and PDF headers, and up to 1 MiB per JSON, Markdown, CSV or TXT file. Smaller JSON files must parse. Smaller text exports must contain non-whitespace UTF-8 text without NUL bytes. Larger text files, files outside the project and other formats get the regular nonempty file check. Media headers cannot prove the entire file decodes. Open the result. Operator preferences are per completed resident card with a receipt and declared skills. Use **Task history** to set or clear a preference. A stale edit requires a refresh.
+
+For an isolated regression with the installed OpenCode and a loopback model, run `OFFICE_PROJECT_REVIEW=1 node web/tests/delivery.bench.mjs` after building md-server. The test supplies the files and decisions, uses three broker identities and exercises the real CLI. Do not point it at a live Office.

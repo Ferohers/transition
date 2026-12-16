@@ -149,6 +149,10 @@ try {
   }
   console.log(JSON.stringify({ standaloneColdMs, officeSamples }, null, 2));
   await api('/api/v1/pty/kill', 'POST', { id: 'pty-benchmark' });
+  if (process.env.OFFICE_PROJECT_REVIEW === '1') {
+    const { projectReview } = await import('./project-review.mjs');
+    await projectReview({ api, base, home, project, modelId, config, isolation, poll });
+  }
 } finally {
   if (office && office.exitCode === null && office.signalCode === null) {
     const exited = once(office, 'exit');

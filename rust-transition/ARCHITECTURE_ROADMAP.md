@@ -16,6 +16,12 @@ The current office supports **OpenCode V2** and **Agy** (Google Antigravity CLI)
 | Deployment | The Duman Office linux/amd64 staging image is 3.14 GB on the Docker host and includes OpenCode 2.4.3 and Agy 1.5.22. Runtime, browser, upgrade, and rollback checks passed. The upgraded app reported the mounted skill's revision. Registry publication and rollout are pending. |
 | Frontend | Template profile selection and MCP status presentation now live in a named module. Continue extracting remaining render and state logic from the supplied bundle. |
 
+## P1 project evidence and review
+
+`md-server/src/delegation.rs` compares residents on request using the current roster, delivery controls and project ledger. Active cards take precedence over archived copies. The only new durable input is an operator preference tied to a completed assignment. Reset it on reopening or a scope change. This avoids a separate learning store, automatic reassignment and injecting historic answers into prompts. The trade-off is that deleting the source card also removes its evidence. The advisory list can change between lookup and dispatch.
+
+`deliverables.rs` shares bounded checks and verification metadata across residents and temps. File presence, format checks, successful integration and God’s approval remain distinct. See the [review procedure](docs/architecture/RUNBOOK.md#review-a-project-delivery).
+
 ## OpenCode recovery and agent skills
 
 Ship session recovery first. Then make installed skills easier for local models to find and use. Keep external discovery and installation behind the existing approval workflow.

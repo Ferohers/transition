@@ -53,69 +53,9 @@ pub(super) fn read(state: &AppState, id: &str) -> Result<Json<Value>, ApiError> 
         }
     }
     Ok(Json(
-        json!({"events":events,"projectOutcomes":project_outcomes(card,tasks),"waitingForFiles":card["waitingForFiles"],"delivery":deliveries,"recovery":card["handoffRecovery"],"verification":card["artifactVerification"]}),
+        json!({"events":events,"projectOutcomes":delegation::outcomes(state,card,tasks),
+            "feedback":delegation::feedback_view(card),"waitingForFiles":card["waitingForFiles"],"delivery":deliveries,"recovery":card["handoffRecovery"],"verification":card["artifactVerification"]}),
     ))
-}
-
-/// Outcome evidence is scoped to this workspace, returned only on explicit
-/// request, and never injected into agent instructions or capability checks.
-#[derive(Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Outcomes {
-    completed: u32,
-    verified: u32,
-    waived: u32,
-    approved: u32,
-    failed: u32,
-    answered: u32,
-    matching_capabilities: u32,
-}
-
-fn project_outcomes(card: &Value, tasks: &[Value]) -> std::collections::BTreeMap<String, Outcomes> {
-    let mut result = std::collections::BTreeMap::<String, Outcomes>::new();
-    let Some(cwd) = card["cwd"]
-        .as_str()
-        .filter(|p| FsPath::new(p).is_absolute())
-    else {
-        return result;
-    };
-    let required = md_hive::dag::extract_string_list(card, &["requiresCapabilities"]);
-    for prior in tasks
-        .iter()
-        .filter(|t| t["id"] != card["id"] && t["cwd"] == cwd && t["integrationPending"] != true)
-    {
-        let Some(owner) = prior["assignee"].as_str().filter(|id| is_safe_id(id)) else {
-            continue;
-        };
-        if !matches!(prior["status"].as_str(), Some("done" | "failed")) {
-            continue;
-        }
-        let stats = result.entry(owner.to_string()).or_default();
-        if prior["status"] == "failed" {
-            stats.failed += 1;
-            continue;
-        }
-        stats.completed += 1;
-        stats.answered += prior["humanQA"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|q| q["answer"].is_string())
-            .count() as u32;
-        if prior["approvedAt"].is_u64() {
-            stats.approved += 1;
-        }
-        match prior["artifactVerification"]["result"].as_str() {
-            Some("verified") => stats.verified += 1,
-            Some("waived") => stats.waived += 1,
-            _ => (),
-        }
-        let done = md_hive::dag::extract_string_list(prior, &["requiresCapabilities"]);
-        if !required.is_empty() && required.iter().all(|r| done.contains(r)) {
-            stats.matching_capabilities += 1;
-        }
-    }
-    result
 }
 
 pub(super) fn missing_dependency(

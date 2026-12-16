@@ -335,7 +335,7 @@ fn ensure_task_artifacts(state: &AppState, task: &Value) -> Result<(), crate::er
     }
     Err(crate::error::ApiError::unprocessable(
         "artifact_verification_failed",
-        format!("Expected nonempty deliverable files: {}", invalid.join(", ")),
+        format!("Expected valid, nonempty deliverable files: {}", invalid.join(", ")),
     ))
 }
 
@@ -654,9 +654,10 @@ fn hive_patch_task_sync(
     }
     let reopening = existing.as_ref().is_some_and(|task| task["status"] == "done")
         && patch.get("status").is_some_and(|status| status != "done");
-    if reopening || ["expectedArtifacts","artifacts","cwd"].iter().any(|key|
+    if reopening || ["expectedArtifacts","artifacts","cwd","requiresCapabilities","requiresMcp","assignee","completedBy","completedAt"].iter().any(|key|
         patch.get(*key).is_some_and(|v|existing.as_ref().is_some_and(|card| &card[*key]!=v))) {
         patch.insert("artifactVerification".into(), Value::Null);
+        patch.insert("projectPreference".into(), Value::Null);
         patch.insert("approvedAt".into(), Value::Null);
         patch.insert("approvalAfter".into(), Value::Null);
     }

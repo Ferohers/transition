@@ -1,5 +1,6 @@
 // All state transitions belong to Office. Open history only on request.
 const changes = {
+  preference: ["Project preference updated", "Proje tercihi güncellendi"],
   created: ["Created", "Oluşturuldu"], assigned: ["Assigned", "Atandı"],
   ownerChanged: ["Owner changed", "Sorumlu değişti"], waiting: ["Waiting for dependencies", "Bağımlılıklar bekleniyor"],
   stopped: ["Stopped", "Durduruldu"], resumed: ["Resumed", "Devam ediyor"],
@@ -22,6 +23,17 @@ export function deliveryEvidence(event, delivery) {
   const key = event.changes.includes("reported") ? event.report : event.changes.includes("inbox") ? event.receipt : null;
   const row = key && delivery?.[key];
   return row?.ownership || row?.state || "";
+}
+
+export function outcomeLabel(row, language) {
+  const tr = language?.startsWith("tr");
+  return [
+    ["completed", "completed", "tamamlandı"], ["approvedMatches", "matching approvals", "benzer onay"],
+    ["failed", "failed", "başarısız"], ["blocked", "blocked", "beklemede"],
+    ["waived", "waived", "doğrulama atlandı"], ["prefer", "preferred", "tercih"],
+    ["avoid", "avoid", "kaçın"]
+  ].filter(([key]) => row[key] > 0).map(([key, en, turkish]) =>
+    [row[key], tr ? turkish : en].join(" ")).join(" · ");
 }
 
 export function createTaskActivity({ reactExports, jsxRuntimeExports, useTranslation, Section, Muted, Btn }) {
@@ -106,12 +118,12 @@ export function createTaskActivity({ reactExports, jsxRuntimeExports, useTransla
       }).catch(() => { if (active) setError(true); });
       return () => { active = false; };
     }, [open, id, task.officeId, task.status, task.assignmentReceipt, task.handoffRecovery?.attempts,
-        task.pendingHandoff, task.pendingReport, task.approvedAt, task.humanQA?.length, task.waitingForFiles, version]);
+        task.pendingHandoff, task.pendingReport, task.approvedAt, task.projectPreference, task.completedAt, task.humanQA?.length, task.waitingForFiles, version]);
 
-    async function retry() {
+    async function change(action) {
       setBusy(true);
       try {
-        const result = await window.cth.hiveRetryHandoff(id, data.recovery.receipt);
+        const result = await action();
         if (result?.ok) reload();
         else setError(true);
       } catch {
@@ -121,6 +133,13 @@ export function createTaskActivity({ reactExports, jsxRuntimeExports, useTransla
       }
     }
     if (task.officeId) return null;
+    const feedback = data?.feedback;
+    const outcomes = Object.entries(data?.projectOutcomes ?? {});
+    const preferences = [
+      ["prefer", label("Prefer", "Tercih et")],
+      ["avoid", label("Avoid", "Kaçın")],
+      [null, label("Clear preference", "Tercihi temizle")]
+    ];
     return h(reactExports.Fragment, null,
       h(TaskDeliveryTiming, { task }),
       task.handoffRecovery?.attempts >= 3 && h(Muted, null, label("Delivery needs review", "Teslimat incelenmeli")),
@@ -130,11 +149,26 @@ export function createTaskActivity({ reactExports, jsxRuntimeExports, useTransla
         open && h("div", { style: { marginTop: 10, display: "grid", gap: 8, overflowWrap: "anywhere" } },
           error && h("span", { role: "alert" }, label("Could not update history. Refresh and check the current task.", "Geçmiş güncellenemedi. Yenileyip görevi kontrol edin.")),
           !data && !error && h(Muted, null, label("Loading…", "Yükleniyor…")),
+          feedback && h("div", { "data-project-preference": "" },
+            h("strong", null, label("Similar work in this project", "Bu projedeki benzer işler")),
+            h(Muted, null, label("Your choice guides future assignments for ", "Tercihiniz bu görevlinin gelecek atamalarına yön verir · ") + task.assignee),
+            h("div", { style: { display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 } },
+              preferences.map(([preference, text]) => (preference || feedback.previous) && h(Btn, {
+                key: preference ?? "clear", size: "sm",
+                kind: preference === feedback.previous ? "primary" : "secondary",
+                disabled: busy || error || preference === feedback.previous,
+                onClick: () => change(() => window.cth.hiveProjectPreference(id, { ...feedback, preference }))
+              }, text)))),
+          outcomes.length > 0 && h("details", { "data-project-outcomes": "" },
+            h("summary", { style: { cursor: "pointer" } }, label("Other work in this project", "Bu projedeki diğer işler")),
+            h(Muted, null, label("Matching approvals require verified files and sign-off for the same skills.", "Benzer onaylar aynı beceriler için doğrulanmış dosyalar ve onay gerektirir.")),
+            outcomes.map(([owner, row]) => h("div", { key: owner, style: { marginTop: 6 } },
+              h("strong", null, owner), h(Muted, null, outcomeLabel(row, i18n.language))))),
           data?.events.length === 0 && h(Muted, null, label("No recorded changes yet.", "Henüz kayıtlı değişiklik yok.")),
           data?.events.map((event, i) => h("div", { key: i, "data-task-event": "" },
             h("div", null, eventLabel(event, i18n.language)),
             h(Muted, null, [new Date(event.at).toLocaleString(i18n.language), deliveryEvidence(event, data.delivery)].filter(Boolean).join(" · ")))),
-          data?.recovery?.receipt && h(Btn, { size: "sm", onClick: retry, disabled: busy || error },
+          data?.recovery?.receipt && h(Btn, { size: "sm", onClick: () => change(() => window.cth.hiveRetryHandoff(id, data.recovery.receipt)), disabled: busy || error },
             label("Retry delivery", "Teslimatı yeniden dene")),
           (data || error) && h(Btn, { size: "sm", kind: "ghost", disabled: busy, onClick: reload }, label("Refresh", "Yenile"))
         )

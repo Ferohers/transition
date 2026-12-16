@@ -813,6 +813,7 @@ scrubWakeSpamQueues();
     hiveAddTask: (task) => writeTask('/api/v1/hive/tasks', 'POST', task),
     hiveDirectDispatch: (ticket) => writeTask('/api/v1/hive/direct-dispatch', 'POST', ticket),
     hiveTaskTimeline: (id) => req('/api/v1/hive/tasks/' + encodeURIComponent(id) + '/timeline'),
+    hiveProjectPreference: (id, feedback) => writeTask('/api/v1/hive/tasks/' + encodeURIComponent(id) + '/preference', 'POST', feedback),
     hiveRetryHandoff: (id, receipt) => writeTask('/api/v1/hive/tasks/' + encodeURIComponent(id) + '/retry', 'POST', { receipt }),
     hiveDeliveryTimings: (agentId) => req(`/api/v1/diagnostics/delivery-timings?agentId=${encodeURIComponent(agentId)}&limit=12`),
     hivePatchTask: (id, patch) => writeTask(`/api/v1/hive/tasks/${encodeURIComponent(id)}`, 'PATCH', patch),

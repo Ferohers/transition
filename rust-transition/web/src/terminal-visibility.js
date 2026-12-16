@@ -28,10 +28,14 @@ export function watchViewport(entry, changed) {
   function schedule() {
     if (!frame) frame = requestAnimationFrame(render);
   }
+  // Native wheel/scrollbar changes suppress xterm's public scroll event.
+  const viewport = entry.host?.querySelector('.xterm-viewport');
+  viewport?.addEventListener('scroll', schedule, {passive:true});
   const scroll = term.onScroll(schedule);
   const write = term.onWriteParsed(() => { pending = true; schedule(); });
   render();
   return () => {
+    viewport?.removeEventListener('scroll', schedule);
     scroll.dispose();
     write.dispose();
     cancelAnimationFrame(frame);

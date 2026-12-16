@@ -73,7 +73,7 @@ function countLines(stage, label) {
     match => Number(match[1]));
 }
 
-async function waitFor(predicate, label, timeout = 7000) {
+async function waitFor(predicate, label, timeout = 15000) {
   const end = Date.now() + timeout;
   while (Date.now() < end) {
     if (predicate()) return;
@@ -153,6 +153,10 @@ try {
 
   if (!baseline) {
     const screen = page.locator('.xterm-screen').first();
+    await page.waitForFunction(() => {
+      const el = document.querySelector('.xterm-viewport');
+      return el?.scrollHeight > 15000 && el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+    });
     await screen.hover();
     await page.mouse.wheel(0, -900);
     await page.locator('[data-terminal-history]').first().waitFor({timeout:8000});

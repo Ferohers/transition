@@ -6415,6 +6415,15 @@ async fn headless_standalone_boot_outbox_wake_large_prompt_cadence_and_recovery_
 
     // 3. Cadence compaction (`everyMs`) triggers directly via DeliveryActor with 0 WS clients.
     // Simulate a `Stop` hook completing the active turn so `AgentSupervisor` transitions `designer` to `Idle`.
+    // The mock terminal has no provider bridge. Supply the actual turn and context evidence.
+    for payload in [
+        serde_json::json!({"hook_event_name":"UserPromptSubmit","prompt":"BIG_PROMPT_TAIL"}),
+        serde_json::json!({"hook_event_name":"Status","context_window":{
+            "total_input_tokens":120_000,"context_window_size":200_000
+        }}),
+    ] {
+        state.hooks.handle_hook("designer", &payload, None, None, None, None);
+    }
     let stop_ts = md_core::time::now_ms();
     state
         .hive

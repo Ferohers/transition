@@ -874,19 +874,15 @@ mod tests {
             shell_script: None,
             hive: None,
         });
-        state.hooks.handle_hook(
-            "god",
-            &serde_json::json!({
-                "hook_event_name": "Stop",
-                "session_id": "ses-1",
-                "context_tokens": 120_000,
-                "context_limit": 200_000
-            }),
-            None,
-            None,
-            None,
-            None,
-        );
+        for payload in [
+            serde_json::json!({"hook_event_name":"UserPromptSubmit","prompt":"work"}),
+            serde_json::json!({"hook_event_name":"Status","context_window":{
+                "total_input_tokens":120_000,"context_window_size":200_000
+            }}),
+            serde_json::json!({"hook_event_name":"Stop"}),
+        ] {
+            state.hooks.handle_hook("god", &payload, None, None, None, None);
+        }
 
         let mut last_cadence = HashMap::new();
         let now = now_ms();

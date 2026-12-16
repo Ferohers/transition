@@ -647,6 +647,8 @@ struct OpenManageReq {
 #[serde(rename_all = "camelCase")]
 struct NavigateManageReq {
     action: String,
+    width: Option<u16>,
+    height: Option<u16>,
     #[serde(default)]
     url: Option<String>,
 }
@@ -699,7 +701,12 @@ async fn manage_navigate(State(state): State<AppState>, Extension(operation): Ex
             return Json(json!({ "ok": false, "error": "Enter a full https:// or http:// URL." }));
         }
     }
-    match navigate_operator(&state, req.action.trim(), url).await {
+    let result = if req.action == "resize" {
+        crate::routes_browser::resize_operator(&state, req.width.unwrap_or(0), req.height.unwrap_or(0)).await
+    } else {
+        navigate_operator(&state, req.action.trim(), url).await
+    };
+    match result {
         Ok(()) => Json(json!({ "ok": true })),
         Err(err) => Json(json!({ "ok": false, "error": err.to_string() })),
     }

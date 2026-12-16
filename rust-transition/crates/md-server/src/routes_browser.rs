@@ -95,21 +95,11 @@ fn release_asset() -> Option<ReleaseAsset> {
     Some(ReleaseAsset { file, sha256 })
 }
 
-pub(crate) fn runtime_root_dir(data_dir: &Path) -> PathBuf {
-    runtime_dir(data_dir)
-}
-
 pub(crate) fn sessions_root_dir(data_dir: &Path) -> PathBuf {
     runtime_dir(data_dir).join("sessions")
 }
 
-pub(crate) fn operator_session_dir(data_dir: &Path) -> PathBuf {
-    operator_session(data_dir)
-}
-
-pub(crate) fn browser_status_snapshot(data_dir: &Path) -> Value {
-    status_of(data_dir)
-}
+pub(crate) use {operator_session as operator_session_dir, runtime_dir as runtime_root_dir, status_of as browser_status_snapshot};
 
 pub(crate) fn session_is_running(data_dir: &Path, session: &Path) -> bool {
     session_socket(data_dir, session).exists()
@@ -125,7 +115,7 @@ pub(crate) async fn open_operator_url(state: &AppState, url: Option<&str>, force
     let target = url.map(ToString::to_string).unwrap_or_else(|| format!("http://127.0.0.1:{}{START_PAGE}", state.port));
     let expire_days = crate::browser_manage::state_expire_days(&state.config.lock().read());
     let vp = if force_headless { ("1280", "720") } else { ("1920", "1080") };
-    run_with_viewport(&state.data_dir, &session, &["open".to_string(), target], headed, expire_days, vp).await?;
+    run_with_viewport(&state.data_dir, &session, &["open".to_string(), target], headed, expire_days, Some(vp)).await?;
     Ok(())
 }
 
@@ -137,7 +127,17 @@ pub(crate) async fn navigate_operator(state: &AppState, action: &str, url: Optio
         "back" | "forward" | "reload" => vec![action.to_string()],
         _ => bail!("Unsupported navigation action."),
     };
-    run_with_viewport(&state.data_dir, &session, &args, false, expire_days, ("1280", "720")).await?;
+    run_with_viewport(&state.data_dir, &session, &args, false, expire_days, None).await?;
+    Ok(())
+}
+
+pub(crate) async fn resize_operator(state: &AppState, width: u16, height: u16) -> Result<()> {
+    ensure!((128..=2560).contains(&width) && (128..=2560).contains(&height), "Invalid viewport dimensions.");
+    let session = operator_session(&state.data_dir);
+    ensure!(session_is_running(&state.data_dir, &session), "Live browser is closed.");
+    let days = crate::browser_manage::state_expire_days(&state.config.lock().read());
+    let args = ["set".into(), "viewport".into(), width.to_string(), height.to_string(), "1".into()];
+    run_with_viewport(&state.data_dir, &session, &args, false, days, None).await?;
     Ok(())
 }
 
@@ -153,7 +153,7 @@ pub(crate) async fn operator_stream_port(state: &AppState) -> Result<u16> {
         .context("No active browser stream port. Open the browser first.")
 }
 
-fn runtime_dir(data_dir: &Path) -> PathBuf {
+pub(crate) fn runtime_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("browser-runtime")
 }
 
@@ -269,7 +269,7 @@ fn agent_session(data_dir: &Path, agent: &str, floor: &Path, project: &Path) -> 
     session_root(data_dir, agent).join(&identity[..24])
 }
 
-fn operator_session(data_dir: &Path) -> PathBuf {
+pub(crate) fn operator_session(data_dir: &Path) -> PathBuf {
     runtime_dir(data_dir).join("operator").join(USER_SESSION)
 }
 
@@ -354,10 +354,10 @@ async fn run(data_dir: &Path, session: &Path, args: &[String], headed: bool) -> 
 }
 
 async fn run_with_expiry(data_dir: &Path, session: &Path, args: &[String], headed: bool, expire_days: u32) -> Result<String> {
-    run_with_viewport(data_dir, session, args, headed, expire_days, ("1920", "1080")).await
+    run_with_viewport(data_dir, session, args, headed, expire_days, Some(("1920", "1080"))).await
 }
 
-async fn run_with_viewport(data_dir: &Path, session: &Path, args: &[String], headed: bool, expire_days: u32, viewport_wh: (&str, &str)) -> Result<String> {
+async fn run_with_viewport(data_dir: &Path, session: &Path, args: &[String], headed: bool, expire_days: u32, viewport_wh: Option<(&str, &str)>) -> Result<String> {
     let driver = driver(data_dir).context("Install agent-browser from Capabilities first.")?;
     let firefox = firefox(data_dir).context("Install Firefox 150 or newer, or configure MD_FIREFOX.")?;
     private_dir(session)?;
@@ -390,7 +390,7 @@ async fn run_with_viewport(data_dir: &Path, session: &Path, args: &[String], hea
         command
     };
     let action = args.first().map(String::as_str);
-    if matches!(action, Some("open" | "tab" | "screenshot")) {
+    if let Some(viewport_wh) = viewport_wh && matches!(action, Some("open" | "tab" | "screenshot")) {
         let mut viewport = command();
         viewport.args(["set", "viewport", viewport_wh.0, viewport_wh.1, "1"]);
         checked_output(viewport, Duration::from_secs(45)).await?;
@@ -412,7 +412,7 @@ async fn run_with_viewport(data_dir: &Path, session: &Path, args: &[String], hea
     checked_output(command, Duration::from_secs(45)).await
 }
 
-fn status_of(data_dir: &Path) -> Value {
+pub(crate) fn status_of(data_dir: &Path) -> Value {
     if release_asset().is_none() {
         return json!({"state":"unsupported","message":"The managed browser is unavailable on this platform."});
     }

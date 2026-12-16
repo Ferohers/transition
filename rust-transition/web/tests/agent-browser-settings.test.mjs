@@ -8,7 +8,7 @@ import {
   encodeStreamKeyEvent,
   formatBytes,
   normalizeBrowserUrl,
-  scaleStreamPoint,
+  scaleStreamPoint, liveViewportSize,
 } from '../src/agent-browser-settings.js';
 
 test('formatBytes formats byte sizes cleanly', () => {
@@ -87,4 +87,15 @@ test('createAckPacer pauses acks when tab is hidden and flushes on return', () =
   pacer.onVisibilityChange();
   assert.deepEqual(acked, [1, 3], 'returning to tab flushes latest seq immediately');
   assert.equal(pacer.hasPending(), false);
+});
+
+test('full screen matches the available display ratio and maps clicks through letterboxing', () => {
+  assert.deepEqual(liveViewportSize(1440, 850), {width: 1440, height: 850});
+  assert.deepEqual(liveViewportSize(390, 844), {width: 390, height: 844});
+  assert.deepEqual(liveViewportSize(5120, 2880), {width: 2560, height: 1440});
+  assert.equal(liveViewportSize(0, 0), null);
+  const meta = { deviceWidth: 1600, deviceHeight: 900 };
+  const box = {left: 20, top: 10, width: 800, height: 800};
+  assert.deepEqual(scaleStreamPoint(420, 185, box, meta), {x: 800, y: 0});
+  assert.deepEqual(scaleStreamPoint(420, 635, box, meta), {x: 800, y: 900});
 });

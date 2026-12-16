@@ -63,12 +63,22 @@ export function computeStreamModifiers(e) {
   return (e?.altKey ? 1 : 0) | (e?.ctrlKey ? 2 : 0) | (e?.metaKey ? 4 : 0) | (e?.shiftKey ? 8 : 0);
 }
 
+export function liveViewportSize(width, height) {
+  if (!(width > 0 && height > 0)) return null;
+  const scale = Math.min(2560 / Math.max(width, height), Math.max(1, 128 / Math.min(width, height)));
+  return {width: Math.max(128, Math.round(width * scale)), height: Math.max(128, Math.round(height * scale))};
+}
+
 export function scaleStreamPoint(clientX, clientY, rect, meta) {
   if (!rect || rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
   const dw = Number(meta?.deviceWidth) > 0 ? Number(meta.deviceWidth) : 1920;
   const dh = Number(meta?.deviceHeight) > 0 ? Number(meta.deviceHeight) : 1080;
-  const rx = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-  const ry = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+  // The frame uses object-fit: contain while the remote viewport catches up.
+  const scale = Math.min(rect.width / dw, rect.height / dh);
+  const left = rect.left + (rect.width - dw * scale) / 2;
+  const top = rect.top + (rect.height - dh * scale) / 2;
+  const rx = Math.max(0, Math.min(1, (clientX - left) / (dw * scale)));
+  const ry = Math.max(0, Math.min(1, (clientY - top) / (dh * scale)));
   return { x: Math.round(rx * dw), y: Math.round(ry * dh) };
 }
 
@@ -154,7 +164,6 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
 
   return function AgentBrowserSection({ config, heading, panel }) {
     const [data, setData] = useState(null);
-    const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState('');
     const [error, setError] = useState('');
     const [urlInput, setUrlInput] = useState('');
@@ -169,6 +178,9 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
     const [liveUrl, setLiveUrl] = useState('');
     const [liveUrlFocused, setLiveUrlFocused] = useState(false);
     const [viewportFocused, setViewportFocused] = useState(false);
+    const [expanded, setExpanded] = useState(false);
+    const panelRef = useRef(null);
+    const resized = useRef(false);
     const wsRef = useRef(null);
     const imgRef = useRef(null);
     const viewportRef = useRef(null);
@@ -184,8 +196,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
     const [importPayload, setImportPayload] = useState('');
     const [importDomain, setImportDomain] = useState('');
 
-    const refresh = useCallback(async (quiet = false) => {
-      if (!quiet) setLoading(true);
+    const refresh = useCallback(async () => {
       try {
         const res = await window.cth.browserManageStatus();
         if (res?.ok) {
@@ -196,13 +207,11 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
         }
       } catch (err) {
         setError(err?.message || 'Could not inspect the managed browser.');
-      } finally {
-        if (!quiet) setLoading(false);
       }
     }, []);
 
     useEffect(() => {
-      void refresh(false);
+      void refresh();
     }, [refresh]);
 
     const sendStreamMsg = useCallback((payload) => {
@@ -211,6 +220,71 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
         ws.send(JSON.stringify(payload));
       }
     }, []);
+
+    function exitView() {
+      const panel = panelRef.current;
+      if (panel && document.fullscreenElement === panel) void document.exitFullscreen().catch(() => {});
+      setExpanded(false);
+    }
+
+    function expandView() {
+      const panel = panelRef.current;
+      if (!panel || (!liveOpen && normalizeBrowserUrl(urlInput) === null)) {
+        setError('Enter a valid https:// or http:// website address.');
+        return;
+      }
+      setExpanded(true);
+      // Request synchronously during the click. Fixed positioning also works in embedded browsers.
+      if (panel.requestFullscreen) void panel.requestFullscreen().catch(() => {});
+      if (!liveOpen || liveState === 'disconnected') void handleOpen('live');
+    }
+
+    useEffect(() => {
+      if (!expanded) return;
+      const panel = panelRef.current;
+      const previous = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      const changed = () => { if (document.fullscreenElement !== panel) setExpanded(false); };
+      const escape = (e) => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        e.preventDefault();
+        exitView();
+      };
+      document.addEventListener('fullscreenchange', changed);
+      document.addEventListener('keydown', escape, true);
+      viewportRef.current?.focus();
+      return () => {
+        document.body.style.overflow = previous;
+        document.removeEventListener('fullscreenchange', changed);
+        document.removeEventListener('keydown', escape, true);
+      };
+    }, [expanded]);
+
+    useEffect(() => {
+      const node = viewportRef.current;
+      if (!liveOpen || liveState !== 'live' || !node) return;
+      let disposed = false;
+      let timer;
+      let last = '';
+      const fit = async () => {
+        const size = expanded ? liveViewportSize(node.clientWidth, node.clientHeight) : {width: 1280, height: 720};
+        if (!size || (!expanded && !resized.current)) return;
+        const key = size.width + 'x' + size.height;
+        if (last === key) return;
+        last = key;
+        resized.current = expanded;
+        const result = await window.cth.browserManageResize(size.width, size.height).catch(() => null);
+        if (!disposed && !result?.ok) setLiveError('Unable to resize Firefox. Showing the fitted browser view.');
+      };
+      const observer = new ResizeObserver(() => {
+        clearTimeout(timer);
+        timer = setTimeout(fit, 150);
+      });
+      if (expanded) observer.observe(node);
+      void fit();
+      return () => { disposed = true; observer.disconnect(); clearTimeout(timer); };
+    }, [expanded, liveOpen, liveState]);
 
     // Connect/disconnect the proxied Firefox WebSocket stream whenever liveOpen toggles
     useEffect(() => {
@@ -369,7 +443,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
       setError('');
       try {
         await window.cth.updateConfig(patch);
-        await refresh(true);
+        await refresh();
         if (toastMsg && proToast) proToast(toastMsg, { dedupeKey: 'agent-browser' });
       } catch (err) {
         setError(err?.message || 'Could not update browser settings.');
@@ -386,7 +460,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
         if (res?.state === 'failed') {
           setError(res.message || 'Browser driver install failed.');
         } else {
-          await refresh(true);
+          await refresh();
           if (proToast) proToast('Managed browser ready.', { dedupeKey: 'agent-browser' });
         }
       } catch (err) {
@@ -410,6 +484,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
         if (useLive) setLiveOpen(false);
         const res = await window.cth.browserManageOpen(normalized || undefined, useLive ? 'live' : undefined);
         if (!res?.ok) {
+          exitView();
           setError(res?.error || 'Could not open the managed browser.');
         } else {
           setData(res);
@@ -422,6 +497,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
           }
         }
       } catch (err) {
+        exitView();
         setError(err?.message || 'Could not open the managed browser.');
       } finally {
         setBusy('');
@@ -454,6 +530,8 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
     }
 
     async function handleClose() {
+      exitView();
+      resized.current = false;
       setLiveOpen(false);
       setBusy('close');
       setError('');
@@ -657,18 +735,21 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
           h(Btn, {
             size: 'sm',
             style: inlineBtnStyle,
-            disabled: !!busy,
-            onClick: () => void refresh(false),
-          }, loading ? 'Checking…' : 'Refresh'),
+            disabled: !ready || !!busy,
+            onClick: expandView,
+          }, 'Full screen'),
         ),
-        liveOpen && h('div', {
-          'data-browser-live-view': true,
+        h('div', {
+          ref: panelRef,
+          'data-browser-live-view': liveOpen || undefined,
+          'data-fullscreen': expanded || undefined,
           style: {
-            marginTop: 8,
-            border: '1px solid var(--cth-ink-300)',
+            marginTop: expanded ? 0 : 8,
+            border: expanded ? 0 : '1px solid var(--cth-ink-300)',
             background: 'var(--cth-paper-100)',
-            display: 'flex',
+            display: liveOpen || expanded ? 'flex' : 'none',
             flexDirection: 'column',
+            ...(expanded ? {position: 'fixed', inset: 0, zIndex: 2147483647, width: '100vw', height: '100dvh'} : {}),
           },
         },
           h('div', {
@@ -722,6 +803,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
             h(Chip, {
               tone: liveState === 'live' ? 'ok' : liveState === 'connecting' ? 'muted' : 'warn',
             }, liveState === 'live' ? 'Live' : liveState === 'connecting' ? 'Connecting…' : 'Disconnected'),
+            expanded && h(Btn, { size: 'sm', style: inlineBtnStyle, onClick: exitView }, 'Exit full screen'),
             h(Btn, {
               kind: 'primary',
               size: 'sm',
@@ -753,7 +835,8 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
             style: {
               position: 'relative',
               width: '100%',
-              minHeight: 360,
+              minHeight: expanded ? 0 : 360,
+              flex: expanded ? 1 : undefined,
               background: 'var(--cth-cream-50)',
               outline: 'none',
               boxShadow: viewportFocused ? 'inset 0 0 0 2px var(--cth-accent-500, #d4a11e)' : 'none',
@@ -773,7 +856,8 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
               style: {
                 display: hasFrame ? 'block' : 'none',
                 width: '100%',
-                height: 'auto',
+                height: expanded ? '100%' : 'auto',
+                objectFit: 'contain',
                 userSelect: 'none',
                 cursor: 'default',
               },
@@ -784,7 +868,7 @@ export function createAgentBrowserSection(React, { Btn, Switch, Chip, proToast }
                 : 'Stream disconnected. Click Open live browser to reconnect.',
             ),
           ),
-          h('div', {
+          !expanded && h('div', {
             style: {
               padding: '6px 10px',
               fontSize: 11.5,

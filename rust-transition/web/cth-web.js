@@ -1551,6 +1551,7 @@ scrubWakeSpamQueues();
     browserOpen: () => req('/api/v1/browser/open', { method: 'POST' }),
     browserManageStatus: () => req('/api/v1/browser/manage', { cache: 'no-store' }),
     browserManageOpen: (url, mode) => req('/api/v1/browser/manage/open', { method: 'POST', body: JSON.stringify({ url: url || null, mode: mode || null }) }),
+    browserManageResize: (width, height) => req('/api/v1/browser/manage/navigate', { method: 'POST', body: JSON.stringify({ action: 'resize', width, height }) }),
     browserManageNavigate: (action, url) => req('/api/v1/browser/manage/navigate', { method: 'POST', body: JSON.stringify({ action, url: url || null }) }),
     browserManageImport: (payload, defaultDomain) => req('/api/v1/browser/manage/import', { method: 'POST', body: JSON.stringify({ payload, defaultDomain: defaultDomain || null }) }),
     browserManageClose: () => req('/api/v1/browser/manage/close', { method: 'POST' }),

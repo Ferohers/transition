@@ -99,6 +99,9 @@ pub(crate) fn reconcile_handoffs(
     };
     let mut dispatched = Vec::new();
     let mut integration_changed = false;
+    // Build once, lazily. A prerequisite still in progress cannot release
+    // its dependents. Only the fresh under-lock preflight can admit work.
+    let mut complete_ids = None;
     for task in tasks {
         if task["status"] != "todo"
             && !task["pendingReport"].is_string()
@@ -106,6 +109,25 @@ pub(crate) fn reconcile_handoffs(
             && task["integrationPending"] != true
         {
             continue;
+        }
+        if task["status"] == "todo" && task["integrationPending"] != true {
+            if task["awaitingDependencies"] != true && completed.is_none() {
+                continue;
+            }
+            let deps = md_hive::dag::dependency_ids(task);
+            if deps.is_empty() || completed.is_some_and(|id| !deps.iter().any(|d| d == id)) {
+                continue;
+            }
+            let ready = complete_ids.get_or_insert_with(|| {
+                tasks
+                    .iter()
+                    .filter(|t| t["status"] == "done" && t["integrationPending"] != true)
+                    .filter_map(|t| t["id"].as_str())
+                    .collect::<std::collections::HashSet<_>>()
+            });
+            if deps.iter().any(|id| !ready.contains(id.as_str())) {
+                continue;
+            }
         }
         let recovery = &task["handoffRecovery"];
         let pending = task["pendingReport"]
@@ -214,12 +236,8 @@ fn reconcile_card(
     ) else {
         return Ok(());
     };
-    if crate::resident_reassignment::holds_delivery(state, to) {
-        return Ok(());
-    }
-    if tasks
-        .iter()
-        .any(|card| card["assignee"] == to && card["stopPending"] == true)
+    if md_hive::dag::open_human_qa_count(task) > 0
+        || !delegation::can_release(state, task, to, tasks)?
     {
         return Ok(());
     }
@@ -254,10 +272,7 @@ fn reconcile_card(
         if super::task_activity::inputs_changed(&deps, tasks, rows) {
             return Ok(());
         }
-        if rows
-            .iter()
-            .any(|card| card["assignee"] == to && card["stopPending"] == true)
-        {
+        if delegation::owner_occupied(rows, to, Some(id)) {
             return Ok(());
         }
         if md_hive::dag::evaluate_dispatch_preflight(task, Some(task), rows, &unmerged, &mcps, None)
@@ -480,4 +495,48 @@ fn blocked(state: &AppState, card: &Value) -> bool {
         || card["assignee"]
             .as_str()
             .is_some_and(|to| crate::resident_reassignment::holds_delivery(state, to))
+}
+
+// Include undelivered reports even though completed cards are omitted from
+// the open-card list. The retry token is available only via task history.
+pub(super) fn summary(tasks: &[Value]) -> Value {
+    let (mut assignments, mut reports, mut retrying, mut review, mut deferred, mut integrations) =
+        (0, 0, 0, 0, 0, 0);
+    let mut attention = Vec::new();
+    for task in tasks {
+        if task["integrationPending"] == true {
+            integrations += 1;
+        }
+        if task["status"] == "todo" && task["awaitingDependencies"] == true {
+            deferred += 1;
+        }
+        let (receipt, recipient, kind) = if let Some(report) = task["pendingReport"].as_str() {
+            reports += 1;
+            (report, "god", "report")
+        } else if let Some(handoff) = task["pendingHandoff"].as_str() {
+            assignments += 1;
+            (
+                handoff,
+                task["assignee"].as_str().unwrap_or_default(),
+                "assignment",
+            )
+        } else {
+            continue;
+        };
+        let recovery = &task["handoffRecovery"];
+        if recovery["receipt"] != receipt {
+            continue;
+        }
+        let attempts = recovery["attempts"].as_u64().unwrap_or_default();
+        if attempts >= 3 {
+            review += 1;
+            if attention.len() < 20 {
+                attention.push(json!({"id":task["id"],"recipient":recipient,"kind":kind}));
+            }
+        } else if attempts > 0 {
+            retrying += 1;
+        }
+    }
+    json!({"pendingAssignments":assignments,"pendingReports":reports,"retrying":retrying,
+        "needsReview":review,"attention":attention,"deferred":deferred,"integrationPending":integrations})
 }

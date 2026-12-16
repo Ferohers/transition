@@ -463,3 +463,79 @@ async fn candidates_use_current_evidence_only_and_never_assign_or_grant() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[tokio::test]
+async fn deferred_release_honors_holds_and_serializes_one_owners_ready_cards() {
+    let (dir, home, state) = hive_test_state("deferred-holds");
+    {
+        let mut hive = state.hive.lock();
+        hive.add_task(json!({"id":"source","status":"done"}))
+            .unwrap();
+        for (id, owner) in [
+            ("first", "editor"),
+            ("second", "editor"),
+            ("other", "designer"),
+        ] {
+            hive.add_task(
+                json!({"id":id,"status":"todo","assignee":owner,"awaitingDependencies":true,
+                "dependsOn":["source"]}),
+            )
+            .unwrap();
+        }
+    }
+    state.control.lock().pause("editor", true);
+    assert_eq!(
+        reconcile_handoffs(&state, Some("source")).unwrap(),
+        ["other"]
+    );
+    assert!(state.hive.lock().inbox("editor").is_empty());
+    state.control.lock().pause("editor", false);
+    assert_eq!(reconcile_handoffs(&state, None).unwrap(), ["first"]);
+    *state.hive.lock() = md_hive::manager::HiveManager::new(Some(home));
+    assert!(reconcile_handoffs(&state, None).unwrap().is_empty());
+    assert_eq!(state.hive.lock().inbox("editor").len(), 1);
+    assert_eq!(state.hive.lock().inbox("designer").len(), 1);
+    state.delivery.clear_all();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn floor_records_delivery_failure_for_completed_card_without_private_payload() {
+    let (dir, _, state) = hive_test_state("handoff-summary");
+    {
+        let mut hive = state.hive.lock();
+        hive.add_task(
+            json!({"id":"done-review","status":"done","assignee":"editor","completedBy":"editor",
+        "summary":"private result","pendingReport":"private-receipt",
+        "handoffRecovery":{"receipt":"private-receipt","attempts":3}}),
+        )
+        .unwrap();
+    }
+    let status = floor_status(State(state)).await.unwrap().0;
+    let delivery = &status["coordination"];
+    assert_eq!(delivery["needsReview"], 1);
+    assert_eq!(delivery["attention"][0]["id"], "done-review");
+    assert_eq!(delivery["attention"][0]["recipient"], "god");
+    assert!(!delivery.to_string().contains("private"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn delivery_summary_counts_only_current_recoveries_and_caps_attention() {
+    let mut tasks: Vec<Value> = (0..25)
+        .map(|i| {
+            json!({
+                "id":format!("card-{i}"), "assignee":"owner", "status":"doing",
+                "pendingHandoff":"current","handoffRecovery":{"receipt":"current","attempts":3}
+            })
+        })
+        .collect();
+    tasks[0]["handoffRecovery"]["receipt"] = json!("stale");
+    tasks[1]["handoffRecovery"]["attempts"] = json!(1);
+    let summary = handoffs::summary(&tasks);
+    assert_eq!(summary["pendingAssignments"], 25);
+    assert_eq!(summary["retrying"], 1);
+    assert_eq!(summary["needsReview"], 23);
+    assert_eq!(summary["attention"].as_array().unwrap().len(), 20);
+    assert_eq!(summary["attention"][0]["id"], "card-2");
+}

@@ -134,6 +134,7 @@ pub fn has_dependency_cycle(
     direct_deps: &[String],
     all_tasks: &[Value],
 ) -> bool {
+    if direct_deps.is_empty() { return false; }
     let mut deps_by_id: HashMap<&str, Vec<String>> = HashMap::new();
     for t in all_tasks {
         if let Some(id) = t.get("id").and_then(Value::as_str) {

@@ -104,6 +104,7 @@ try {
   });
   const spawned = await api('POST', 'pty/spawn', {
     id, cwd: workspace, provider: 'opencode', command: process.execPath, args: ['-e', program],
+    hive: { id: 'god', name: agentName, cwd: workspace, provider: 'opencode', isGod: true },
   });
   assert.equal(spawned.ok, true, spawned.error);
   await page.addInitScript(() => localStorage.setItem('cth.language', 'en'));

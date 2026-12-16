@@ -141,6 +141,20 @@ pub(super) async fn candidates(
         .map_err(|e| ApiError::internal("join_error", e.to_string()))?
 }
 
+// Also called under the ledger lock at the commit point. Never acquire
+// another lock here, and never use an older snapshot for the final check.
+pub(super) fn owner_occupied(tasks: &[Value], id: &str, current: Option<&str>) -> bool {
+    md_hive::dag::agent_has_open_human_qa(id, tasks).is_some()
+        || tasks.iter().any(|t| {
+            t["assignee"] == id
+                && t["id"].as_str() != current
+                && (matches!(t["status"].as_str(), Some("doing" | "blocked"))
+                    || t["stopPending"] == true
+                    || t["pendingHandoff"].is_string()
+                    || md_hive::dag::task_is_stopped(t))
+        })
+}
+
 fn unavailable(
     state: &AppState,
     id: &str,
@@ -171,8 +185,10 @@ fn unavailable(
                         && (agent.fsm == Fsm::Working || (agent.fsm == Fsm::Booting && !attached)))
             })
     };
-    let inbox = state.hive.lock().inbox(id);
-    let mail = !crate::hive_poller_wake::pending_inbox_wake(state, id, &inbox).is_empty();
+    let mail = !continuing && {
+        let inbox = state.hive.lock().inbox(id);
+        !crate::hive_poller_wake::pending_inbox_wake(state, id, &inbox).is_empty()
+    };
     let asking = state.hooks.proof.lock().ask_open(id);
     let stopped =
         state.breaker.lock().state_for(id).level == md_hive::breaker::BreakerLevel::Stopped;
@@ -197,21 +213,44 @@ fn unavailable(
         || asking
         || stopped
         || quota
-        || (!continuing && mail)
+        || mail
         || !control.tool_approvals.is_empty()
         || (!continuing
             && crate::opencode_delivery::worker_turn_activity(state, id)
                 .is_some_and(|(busy, idle, _)| busy > idle))
         || (!moving && crate::resident_reassignment::holds_delivery(state, id))
-        || md_hive::dag::agent_has_open_human_qa(id, tasks).is_some()
-        || tasks.iter().any(|t| {
-            t["assignee"] == id
-                && t["id"].as_str() != current
-                && (matches!(t["status"].as_str(), Some("doing" | "blocked"))
-                    || t["stopPending"] == true
-                    || t["pendingHandoff"].is_string()
-                    || md_hive::dag::task_is_stopped(t))
-        })
+        || owner_occupied(tasks, id, current)
+}
+
+pub(super) fn can_release(
+    state: &AppState,
+    task: &Value,
+    to: &str,
+    tasks: &[Value],
+) -> Result<bool, ApiError> {
+    let registry = state.hive.lock().registry();
+    let row = &registry["agents"][to];
+    if row["archived"] == true
+        || unavailable(state, to, row, tasks, task["id"].as_str(), false, false)
+    {
+        return Ok(false);
+    }
+    if let Some(cwd) = task["cwd"].as_str()
+        && let Some(workspace) = resident_workspace(state, to, Some(row))
+        && md_core::config::expand_tilde(cwd)
+            .canonicalize()
+            .ok()
+            .as_ref()
+            != Some(&workspace)
+    {
+        return Ok(false);
+    }
+    let pending = state
+        .db
+        .lock()
+        .pending_outbound_agents()
+        .map_err(|error| ApiError::internal("queue_unavailable", error.to_string()))?;
+    Ok(!pending.iter().any(|id| id == to))
 }
 
 // Recompute at admission. A shortlist never reserves an agent or grants access.

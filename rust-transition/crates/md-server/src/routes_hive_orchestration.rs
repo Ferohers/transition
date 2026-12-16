@@ -660,8 +660,7 @@ fn dispatch_task(state: &AppState, req: DispatchReq, mode: DispatchMode<'_>) -> 
         if tasks.iter().any(|task| task["assignee"] == to && task["stopPending"] == true) {
             return Err(ApiError::conflict("stop_pending", "Wait for the assignee's previous task to stop."));
         }
-        if selection == "resident" && tasks.iter().any(|t| t["id"] != task_id && t["assignee"] == to
-            && (matches!(t["status"].as_str(), Some("doing" | "blocked")) || t["pendingHandoff"].is_string())) {
+        if selection == "resident" && delegation::owner_occupied(tasks, &to, Some(&task_id)) {
             return Err(ApiError::conflict("resident_unavailable", "This resident already has work. Refresh the shortlist."));
         }
         if agy_acp && tasks.iter().any(|task| task["assignee"] == to && task["status"] == "doing") {
@@ -1235,12 +1234,13 @@ async fn floor_status(State(state): State<AppState>) -> Result<Json<Value>, ApiE
         };
         let starting = state.launching_agents.lock().clone();
         let workers = state.workers.lock().clone();
-        let terminals = state.pty.list();
+        let terminals: std::collections::HashSet<_> = state.pty.list().into_iter().map(|p| p.id).collect();
+        let by_worker: std::collections::HashMap<_,_> = workers.iter().map(|w| (w.worker_id.as_str(), w)).collect();
         let mut agents = Vec::new();
         for (id, row) in registry["agents"].as_object().into_iter().flatten() {
             if row["archived"] == true { continue; }
-            let worker = workers.iter().find(|w| &w.worker_id == id);
-            let running = worker.is_some() || terminals.iter().any(|p| p.id == format!("pty-{id}"));
+            let worker = by_worker.get(id.as_str()).copied();
+            let running = worker.is_some() || terminals.contains(&format!("pty-{id}"));
             let status = if starting.contains(id) { "starting" } else if let Some(worker) = worker {
                 crate::worker_lifecycle::worker_activity(
                     &state, worker, ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default(), md_core::time::now_ms(),
@@ -1284,7 +1284,8 @@ async fn floor_status(State(state): State<AppState>) -> Result<Json<Value>, ApiE
                 }
             }
         }
-        Ok(Json(json!({"observedAt":now_ms(), "agents":agents, "starting":starting, "tasks":tasks, "queuedSpawns":queued,
+        let coordination = handoffs::summary(ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default());
+        Ok(Json(json!({"observedAt":now_ms(),"coordination":coordination, "agents":agents, "starting":starting, "tasks":tasks, "queuedSpawns":queued,
             "reassignments":crate::resident_reassignment::snapshot(&state)?})))
     }).await.map_err(|e| ApiError::internal("join_error", e.to_string()))?
 }

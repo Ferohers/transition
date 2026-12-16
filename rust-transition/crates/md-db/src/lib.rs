@@ -682,6 +682,11 @@ impl PersistStore {
 
     /// Inserts a durable outbound delivery item, coalescing active duplicates with matching `dedupe_key`.
     pub fn enqueue_outbound(&self, req: EnqueueRequest) -> Result<OutboundQueueItem, DbError> {
+        self.enqueue_with_receipt(req).map(|(item, _)| item)
+    }
+
+    /// Report insertion separately from finding an existing pending delivery.
+    pub fn enqueue_with_receipt(&self, req: EnqueueRequest) -> Result<(OutboundQueueItem, bool), DbError> {
         let inbox_prefix = format!("inbox:{}:", req.agent_id);
         if let Some(ref dk) = req.dedupe_key
             && !dk.is_empty()
@@ -694,8 +699,8 @@ impl PersistStore {
                      FROM outbound_queue
                      WHERE agent_id = ?1 AND dedupe_key = ?2
                        AND (state IN ('queued', 'delivering', 'stuck') OR
-                            (?3 AND (state = 'uncertain' OR
-                             (state = 'delivered' AND
+                            ((?3 OR kind = 'compact') AND (state = 'uncertain' OR
+                             (?3 AND state = 'delivered' AND
                               COALESCE(json_extract(meta_json, '$.deliveryOutcome'), 'submitted') = 'submitted'))))
                      ORDER BY created_at DESC LIMIT 1",
                     params![&req.agent_id, dk, dk.starts_with(&inbox_prefix)],
@@ -703,7 +708,7 @@ impl PersistStore {
                 )
                 .optional()?
         {
-            return Ok(existing);
+            return Ok((existing, false));
         }
 
         let id = next_id("oq", req.now_ms);
@@ -730,7 +735,7 @@ impl PersistStore {
                 req.now_ms,
             ],
         )?;
-        Ok(OutboundQueueItem {
+        Ok((OutboundQueueItem {
             id,
             agent_id: req.agent_id,
             kind: req.kind,
@@ -747,7 +752,7 @@ impl PersistStore {
             meta_json: req.meta_json,
             created_at: req.now_ms,
             updated_at: req.now_ms,
-        })
+        }, true))
     }
 
     /// Returns the next attempt time, giving pending bootstrap prompts precedence.

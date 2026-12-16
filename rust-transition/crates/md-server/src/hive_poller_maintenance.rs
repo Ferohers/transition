@@ -146,13 +146,16 @@ fn can_background_compact_now(
                     .and_then(Value::as_str)
                     == Some("working"))
     };
-    if supervisor_blocks {
+    if supervisor_blocks || crate::resident_reassignment::holds_delivery(state, agent_id) {
         return false;
     }
     let pty_id = format!("pty-{agent_id}");
     let Some(pty_info) = state.pty.info(&pty_id) else {
         return false;
     };
+    if !force && crate::opencode_delivery::native_turn_open(state, agent_id) {
+        return false;
+    }
     let proof = state.hooks.proof.lock();
     if proof.ask_open(agent_id) {
         return false;
@@ -325,9 +328,6 @@ pub fn run_compact_and_clear_requests(state: &AppState) {
 
     let waiting = state.asked_compact.lock().waiting();
     for agent_id in waiting {
-        if crate::resident_reassignment::holds_delivery(state, &agent_id) {
-            continue;
-        }
         let agent_entry = agents_map.and_then(|m| m.get(&agent_id));
         if !can_background_compact_now(state, &agent_id, agent_entry, compact_force, now) {
             continue;
@@ -408,22 +408,8 @@ fn enqueue_maintenance_command(
     front: bool,
     now: u64,
 ) {
-    if kind == QueueItemKind::Compact {
-        state.emit(
-            "hive:compactStatus",
-            serde_json::json!({ "agentId": agent_id }),
-        );
-    }
-    let tag = if kind == QueueItemKind::Compact {
-        "compact"
-    } else {
-        "clear"
-    };
-    let source = if kind == QueueItemKind::Compact {
-        "server-compact"
-    } else {
-        "server-clear"
-    };
+    let compact = kind == QueueItemKind::Compact;
+    let (tag, source) = if compact { ("compact", "server-compact") } else { ("clear", "server-clear") };
     let _ = state.delivery.enqueue_and_notify(
         state,
         EnqueueRequest {
@@ -497,18 +483,14 @@ pub(crate) fn execute_context_trigger(
         }
 
         if action == "compact" {
-            let (last_turn_at, last_compact_at, unavailable_at) = {
+            let Some(snap) = snap.filter(|s| s.limit > 0 && s.tokens > 0) else { continue };
+            let unavailable_at = {
                 let proof = state.hooks.proof.lock();
-                let turn = proof.last_event_at(aid, "Stop")
-                    .max(proof.last_event_at(aid, "UserPromptSubmit"))
-                    .max(proof.last_event_at(aid, "PostToolUse"));
-                (turn, proof.last_compact_at(aid), proof.compact_unavailable_at(aid))
+                if !proof.has_fresh_compact_work(aid, snap.ts) { continue; }
+                proof.compact_unavailable_at(aid)
             };
-            let activity_ts = snap.map(|s| s.ts).unwrap_or(0).max(last_turn_at);
-            if activity_ts == 0
-                || last_compact_at >= activity_ts
+            if !can_background_compact_now(state, aid, agent_entry, force, now)
                 || (unavailable_at > 0 && now.saturating_sub(unavailable_at) < COMPACT_UNAVAILABLE_BACKOFF_MS)
-                || !can_background_compact_now(state, aid, agent_entry, force, now)
             {
                 continue;
             }
@@ -606,7 +588,8 @@ pub fn run_context_trigger_tick(
                 continue;
             }
             let agent_entry = agents_map.and_then(|m| m.get(&aid));
-            if !can_background_compact_now(state, &aid, agent_entry, compact_force, now) {
+            if !state.hooks.proof.lock().has_fresh_compact_work(&aid, snap.ts)
+                || !can_background_compact_now(state, &aid, agent_entry, compact_force, now) {
                 continue;
             }
             let provider_str = state

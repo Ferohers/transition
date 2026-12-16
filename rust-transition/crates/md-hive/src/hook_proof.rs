@@ -94,6 +94,8 @@ struct AgentHooks {
     prompts: VecDeque<(u64, String)>,
     ask_open_at: u64,
     compact_unavailable_at: u64,
+    compact_queued_at: u64,
+    work_at: u64,
 }
 
 #[derive(Default)]
@@ -120,6 +122,13 @@ impl HookProofRecord {
         };
         let a = self.by_agent.entry(agent_id.to_string()).or_default();
         a.last_at.insert(event.to_string(), at);
+        if matches!(event, "UserPromptSubmit" | "PreInvocation") {
+            if prompt.is_some_and(crate::switch_clear::is_compaction_command) {
+                a.compact_queued_at = at;
+            } else if event == "PreInvocation" || prompt.is_some_and(|p| !p.trim().is_empty()) {
+                a.work_at = at;
+            }
+        }
         if is_turn_event(event) || event == "Status" {
             a.turn_at = at;
         }
@@ -207,6 +216,21 @@ impl HookProofRecord {
         pre.max(post)
     }
 
+    /// A queue receipt consumes this work even if the provider omits PostCompact.
+    pub fn note_compact_queued(&mut self, agent_id: &str, at: u64) {
+        let a = self.by_agent.entry(agent_id.to_owned()).or_default();
+        a.compact_queued_at = at.max(a.work_at);
+    }
+
+    pub fn has_fresh_compact_work(&self, agent_id: &str, measured_at: u64) -> bool {
+        self.by_agent.get(agent_id).is_some_and(|a| {
+            let boundary = self.last_compact_at(agent_id)
+                .max(a.compact_queued_at)
+                .max(self.last_event_at(agent_id, "SessionStart"));
+            a.work_at > boundary && measured_at >= a.work_at
+        })
+    }
+
     pub fn note_compact_unavailable(&mut self, agent_id: &str, at: u64) {
         let a = self.by_agent.entry(agent_id.to_string()).or_default();
         a.compact_unavailable_at = at;
@@ -267,6 +291,24 @@ impl HookProofRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compaction_needs_new_work_in_the_same_session() {
+        let mut proof = HookProofRecord::new();
+        for id in ["god", "designer", "worker-1"] {
+            proof.note(Some(id), "UserPromptSubmit", Some("work"), None, None, 10);
+            assert!(proof.has_fresh_compact_work(id, 11));
+            proof.note_compact_queued(id, 12);
+            proof.note(Some(id), "UserPromptSubmit", Some("/compact focus"), None, None, 13);
+            proof.note(Some(id), "Stop", None, None, None, 14);
+            assert!(!proof.has_fresh_compact_work(id, 2_400_014));
+            proof.note(Some(id), "UserPromptSubmit", Some("next"), None, None, 20);
+            assert!(!proof.has_fresh_compact_work(id, 19));
+            assert!(proof.has_fresh_compact_work(id, 21));
+            proof.note(Some(id), "SessionStart", None, None, None, 22);
+            assert!(!proof.has_fresh_compact_work(id, 23));
+        }
+    }
 
     #[test]
     fn prompt_tail_strips_pasted_content_tags_and_whitespace() {

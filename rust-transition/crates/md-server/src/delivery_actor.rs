@@ -61,7 +61,12 @@ impl DeliveryCoordinator {
         req: EnqueueRequest,
     ) -> Result<OutboundQueueItem, md_db::DbError> {
         let agent_id = req.agent_id.clone();
-        let item = state.db.lock().enqueue_outbound(req)?;
+        let (item, inserted) = state.db.lock().enqueue_with_receipt(req)?;
+        if item.kind == md_db::QueueItemKind::Compact && item.source == "server-compact" {
+            state.hooks.proof.lock().note_compact_queued(&agent_id, item.created_at as u64);
+            if !inserted { return Ok(item); }
+            state.emit("hive:compactStatus", serde_json::json!({ "agentId": agent_id }));
+        }
         state.emit(
             "queue:changed",
             serde_json::json!({

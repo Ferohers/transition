@@ -345,6 +345,7 @@ pub fn sync_fleet_json(state: &AppState) {
         return;
     }
     write_commands_md(&hive_root);
+    crate::hive_commands_md::ensure_shared_dirs(&hive_root);
 
     let floor_mcp = crate::routes_diagnostics::collect_floor_mcp_summary(state);
     let floor_mcp_agents = floor_mcp.get("agents").and_then(|v| v.as_object());
@@ -399,7 +400,7 @@ pub fn sync_fleet_json(state: &AppState) {
                 .unwrap_or(false);
             let name = info.get("name").and_then(|v| v.as_str()).unwrap_or(id);
             if !archived {
-                ensure_agent_hive_dirs(&hive_root, id, name);
+                crate::hive_commands_md::ensure_agent_dirs(&hive_root, id, name);
             }
             let running = structured_workers.contains(id) || ptys.iter().any(|p| p.id == format!("pty-{id}"));
             let sleeping = info

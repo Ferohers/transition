@@ -430,11 +430,19 @@ exec "$MEM_BIN" "$@"
 }
 
 pub fn ensure_agent_hive_dirs(hive_root: &Path, agent_id: &str, name: &str) {
+    ensure_shared_dirs(hive_root);
+    ensure_agent_dirs(hive_root, agent_id, name);
+}
+
+pub(crate) fn ensure_shared_dirs(hive_root: &Path) {
     let _ = fs::create_dir_all(hive_root.join("spawn-requests"));
     let _ = fs::create_dir_all(hive_root.join("hire-requests"));
     let _ = fs::create_dir_all(hive_root.join("compact-requests"));
     let _ = fs::create_dir_all(hive_root.join("clear-requests"));
     ensure_hive_bin_helpers(hive_root);
+}
+
+pub(crate) fn ensure_agent_dirs(hive_root: &Path, agent_id: &str, name: &str) {
     if !is_safe_id(agent_id) {
         return;
     }

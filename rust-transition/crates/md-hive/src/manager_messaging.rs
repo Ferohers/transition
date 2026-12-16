@@ -248,20 +248,9 @@ impl HiveManager {
             return Vec::new();
         };
 
-        let mut active_ids: Vec<String> = Vec::new();
-        let mut runner_completions = std::collections::HashSet::new();
-        if let Some(map) = self.registry().get("agents").and_then(|v| v.as_object()) {
-            for (aid, info) in map {
-                if info["tempLaunch"]["completionMode"] == "runner" {
-                    runner_completions.insert(aid.clone());
-                }
-                let archived = info.get("archived").and_then(|v| v.as_bool()).unwrap_or(false);
-                if !archived && is_safe_id(aid) {
-                    active_ids.push(aid.clone());
-                }
-            }
-        }
-
+        // Only new messages need a roster. Pending deliveries already have
+        // durable recipients and must still be retried on every drain.
+        let mut routing = None;
         let mut delivered = Vec::new();
         for dir_entry in agent_dirs.flatten() {
             let from_id = dir_entry.file_name().to_string_lossy().into_owned();
@@ -277,7 +266,7 @@ impl HiveManager {
             let mut json_files: Vec<PathBuf> = files
                 .flatten()
                 .map(|e| e.path())
-                .filter(|p| p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("json"))
+                .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("json") && p.is_file())
                 .collect();
             json_files.sort();
 
@@ -304,6 +293,22 @@ impl HiveManager {
                     );
                     continue;
                 };
+                let (active_ids, runner_completions) = routing.get_or_insert_with(|| {
+                    let mut active_ids: Vec<String> = Vec::new();
+                    let mut runner_completions = std::collections::HashSet::new();
+                    if let Some(map) = self.registry().get("agents").and_then(|v| v.as_object()) {
+                        for (aid, info) in map {
+                            if info["tempLaunch"]["completionMode"] == "runner" {
+                                runner_completions.insert(aid.clone());
+                            }
+                            let archived = info.get("archived").and_then(|v| v.as_bool()).unwrap_or(false);
+                            if !archived && is_safe_id(aid) {
+                                active_ids.push(aid.clone());
+                            }
+                        }
+                    }
+                    (active_ids, runner_completions)
+                });
                 if runner_completions.contains(&from_id)
                     && obj.get("act").and_then(Value::as_str) == Some("done")
                 {

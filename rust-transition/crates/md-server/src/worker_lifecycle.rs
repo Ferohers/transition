@@ -623,6 +623,9 @@ pub(crate) fn finish_stopped_worker(state: &AppState, agent: &str) {
 pub fn prune_exited_workers(state: &AppState) {
     let exited_records = {
         let mut workers = state.workers.lock();
+        if workers.iter().all(|w| w.command.starts_with("structured:")) {
+            return;
+        }
         let ptys = state.pty.list();
         let mut exited = Vec::new();
         let mut i = 0;

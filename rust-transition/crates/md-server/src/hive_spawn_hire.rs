@@ -329,7 +329,7 @@ pub fn process_spawn_requests(state: &AppState) {
     if state.supervisor.lock().is_dispatch_paused_by_god() {
         return;
     }
-    let (allow_temps, max_workers, max_temps_per_agent, default_provider, config) = {
+    let (allow_temps, max_workers, max_temps_per_agent, config) = {
         let cfg = state.config.lock().read();
         let allow = cfg.orchestrator_may_spawn
             && cfg
@@ -348,12 +348,7 @@ pub fn process_spawn_requests(state: &AppState) {
             .get("maxTempsPerAgent")
             .and_then(|v| v.as_u64())
             .unwrap_or(2) as usize;
-        let reg = state.hive.lock().registry();
-        let reg_agents = reg.get("agents").and_then(|v| v.as_object());
-        let prov = md_providers::configured_office_provider(&cfg.extra, reg_agents)
-            .or_else(|| state.provider_registry.first_installed().map(ToString::to_string))
-            .unwrap_or_else(|| "opencode".to_string());
-        (allow, max_w, max_per_agent, prov, cfg)
+        (allow, max_w, max_per_agent, cfg)
     };
     if max_workers == 0 {
         return;
@@ -373,6 +368,7 @@ pub fn process_spawn_requests(state: &AppState) {
         }
     }
 
+    let mut provider_for_pass = None;
     for i in 0..dirs.len() {
         let (dir, requester) = dirs[i].clone();
         // Non-god agents are capped by `maxTempsPerAgent` (`0` disables agent-initiated temps).
@@ -385,7 +381,7 @@ pub fn process_spawn_requests(state: &AppState) {
         let mut files: Vec<PathBuf> = entries
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("json"))
+            .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("json") && p.is_file())
             .collect();
         files.sort();
 
@@ -807,6 +803,13 @@ pub fn process_spawn_requests(state: &AppState) {
                 Vec::new()
             };
 
+            let default_provider = provider_for_pass.get_or_insert_with(|| {
+                let reg = state.hive.lock().registry();
+                let reg_agents = reg.get("agents").and_then(|v| v.as_object());
+                md_providers::configured_office_provider(&config.extra, reg_agents)
+                    .or_else(|| state.provider_registry.first_installed().map(ToString::to_string))
+                    .unwrap_or_else(|| "opencode".to_string())
+            });
             let provider = explicit_req_prov
                 .map(ToString::to_string)
                 .or_else(|| active_shortcut.as_ref().and_then(|s| s.provider.clone()))
@@ -1025,7 +1028,7 @@ pub fn process_spawn_requests(state: &AppState) {
                 .filter(|s| !s.is_empty())
                 .or_else(|| clone_meta.as_ref().and_then(|(_, _, _, m, _)| m.as_deref()))
                 .or(tpl_model.as_deref())
-                .or_else(|| crate::worker_lifecycle::default_temp_model(&config, &provider, &default_provider));
+                .or_else(|| crate::worker_lifecycle::default_temp_model(&config, &provider, default_provider));
             let has_explicit_cmd = explicit_req_cmd
                 .is_some_and(|s| !s.trim().is_empty());
             let (cmd_bin, cmd_args, command_str) = match explicit_req_cmd {

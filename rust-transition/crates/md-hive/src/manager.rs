@@ -994,6 +994,27 @@ mod tests {
     }
 
     #[test]
+    fn idle_outboxes_skip_roster_but_new_broadcast_sees_current_agents() {
+        let dir = std::env::temp_dir().join(format!("md-idle-{}", uuid::Uuid::new_v4()));
+        let mut hive = HiveManager::new(Some(dir.clone()));
+        let root = hive.ensure_hive().unwrap();
+        let outbox = root.join("agents/god/outbox");
+        fs::create_dir_all(&outbox).unwrap();
+        fs::write(root.join("registry.json"), "{").unwrap();
+        assert!(hive.drain_outboxes().is_empty());
+        assert!(hive.damage.list().is_empty(), "idle drain read the registry");
+        atomic_write_json(&root.join("registry.json"), &serde_json::json!({
+            "agents": {"god":{}, "designer":{}, "former":{"archived":true}}
+        })).unwrap();
+        fs::write(outbox.join("request.json"), r#"{"to":"broadcast","body":"review"}"#).unwrap();
+        let routed = hive.drain_outboxes();
+        assert_eq!(routed[0]["targets"], serde_json::json!(["designer"]));
+        assert!(hive.drain_outboxes().is_empty());
+        assert_eq!(hive.inbox("designer").len(), 1);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn outbox_retries_partial_broadcast_after_restart_without_redelivery() {
         let dir = std::env::temp_dir().join(format!("md-hive-retry-{}", uuid::Uuid::new_v4()));
         let mut hive = HiveManager::new(Some(dir.clone()));

@@ -181,6 +181,25 @@ pub fn process_hire_requests(state: &AppState) {
     if state.hire_inflight.lock().is_some() {
         return;
     }
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    let mut files: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension().and_then(|s| s.to_str()) == Some("json")
+                && p.is_file()
+                && !p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with('.'))
+        })
+        .collect();
+    files.sort();
+    let Some(file) = files.into_iter().next() else {
+        return;
+    };
     let (may_add, registered_repos) = {
         let mut cfg_store = state.config.lock();
         let cfg = cfg_store.read();
@@ -198,25 +217,6 @@ pub fn process_hire_requests(state: &AppState) {
         .hire_runner_ready
         .load(std::sync::atomic::Ordering::Relaxed);
 
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        return;
-    };
-    let mut files: Vec<PathBuf> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.is_file()
-                && p.extension().and_then(|s| s.to_str()) == Some("json")
-                && !p
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.starts_with('.'))
-        })
-        .collect();
-    files.sort();
-    let Some(file) = files.into_iter().next() else {
-        return;
-    };
     let fname = file
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())

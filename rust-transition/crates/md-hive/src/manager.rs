@@ -86,13 +86,20 @@ impl HiveManager {
     }
 
     pub fn registry(&mut self) -> Value {
+        self.checked_registry().unwrap_or_else(|_| serde_json::json!({ "agents": {} }))
+    }
+
+    /// Creation must distinguish a new Office from a registry that cannot be read.
+    pub fn checked_registry(&mut self) -> Result<Value, CoreError> {
         let Some(root) = self.root() else {
-            return serde_json::json!({ "agents": {} });
+            return Ok(serde_json::json!({ "agents": {} }));
         };
-        let path = root.join("registry.json");
-        match self.damage.read(&path, JsonShape::Registry) {
-            ReadOutcome::Ok(v) => v,
-            _ => serde_json::json!({ "agents": {} }),
+        match self.damage.read(&root.join("registry.json"), JsonShape::Registry) {
+            ReadOutcome::Ok(v) => Ok(v),
+            ReadOutcome::Missing => Ok(serde_json::json!({ "agents": {} })),
+            ReadOutcome::Damaged | ReadOutcome::Unreadable => Err(CoreError::InvalidPath(
+                "Cannot verify the resident registry.".to_string(),
+            )),
         }
     }
 

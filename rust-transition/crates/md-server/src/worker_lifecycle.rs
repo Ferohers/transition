@@ -1166,6 +1166,7 @@ mod tests {
             memory: crate::memory_automation::Automation::default(),
             delivery: crate::delivery_actor::DeliveryCoordinator::new(),
             launching_agents: Default::default(),
+            resident_creation: Default::default(),
             temp_launch_commands: Vec::new(),
             fleet_sync: crate::fleet_sync::FleetSyncCoordinator::new(),
             maintenance: std::sync::Arc::new(tokio::sync::RwLock::new(())),

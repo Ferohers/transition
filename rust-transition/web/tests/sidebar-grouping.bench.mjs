@@ -32,7 +32,7 @@ try {
   for (const agent of agents) {
     const started = await api('POST', 'pty/spawn', {
       id: agent.ptyId, cwd: workspace, provider: 'opencode', command: 'node',
-      args: ['-e', 'process.stdin.resume()'],
+      args: ['-e', 'process.stdin.resume()'], hive: { id: agent.id, name: agent.name, isGod: agent.isGod },
     });
     assert.ok(started.ok, started.error);
   }
@@ -44,6 +44,7 @@ try {
   const cards = () => rail.locator('[data-agent-card]').evaluateAll(rows => rows.map(r => r.dataset.agentCard));
   await group.waitFor();
   assert.deepEqual(await cards(), ['god', 'first', 'second']);
+  assert.deepEqual(await rail.locator('[data-resident-id]').allTextContents(), ['#first', '#second']);
   assert.match(await rail.locator('[data-agent-group=""]').innerText(), /No project/);
   await group.click();
   await rail.locator('[data-agent-card="first"]').waitFor({ state: 'hidden' });
@@ -104,6 +105,44 @@ try {
   assert.deepEqual(await cards(), ['god', 'second']);
   assert.deepEqual(writes, []);
   assert.deepEqual(await api('GET', 'roster'), roster);
+  assert.equal(await rail.locator('[data-resident-id="second"]').innerText(), '#second');
+  const mutations = [];
+  page.on('request', req => {
+    if (req.method() === 'POST' && /pty\/spawn|agent-file\/apply/.test(req.url())) mutations.push(req.url());
+  });
+  await page.getByRole('button', { name: 'Add an agent', exact: true }).first().click();
+  const picker = page.locator('[data-agent-file-source]');
+  await picker.getByRole('button', { name: /template/i }).click();
+  await page.locator('[data-template="graphic-designer"]').getByRole('button').click();
+  await page.locator('[data-agent-file-card="add"]').waitFor();
+  const actions = page.locator('[data-agent-sheet-actions]');
+  await actions.getByRole('button').last().click();
+  const review = page.locator('[data-resident-review]');
+  await review.waitFor({ timeout: 10000 });
+  assert.equal(await review.getByRole('listitem').count(), 2);
+  const confirm = review.getByRole('button', { name: 'Add another' });
+  assert.ok(await confirm.isDisabled());
+  await review.getByRole('combobox').selectOption('parallel');
+  assert.ok(await confirm.isEnabled());
+  await review.getByRole('button', { name: 'Cancel' }).click();
+  await actions.getByRole('button', { name: 'Cancel' }).click();
+  assert.deepEqual(mutations, []);
+  assert.deepEqual(await api('GET', 'roster'), roster);
+  const spawn = residentAddition => api('POST', 'pty/spawn', {
+    id: 'pty-third', cwd: '@auto', provider: 'opencode', command: 'node', args: ['-e', 'process.stdin.resume()'],
+    hive: { id: 'third', name: 'Graphic Designer', residentAddition },
+  });
+  for (const approval of [{}, { matches: ['first'], reason: 'parallel' }]) {
+    const failed = await spawn(approval);
+    assert.equal(failed.ok, false);
+    assert.match(failed.error, /first, second/);
+  }
+  const third = await spawn({ matches: ['first','second'], reason: 'parallel' });
+  assert.ok(third.ok, third.error);
+  const registry = await api('GET', 'hive/registry');
+  assert.equal(registry.agents.third.residentCreation.source, 'add_agent');
+  assert.deepEqual(registry.agents.third.residentCreation.matches, ['first','second']);
+  console.log(engine, 'Duplicate review, cancellation, stale and explicit approval verified');
   console.log(engine, 'Grouping saved both ways, delayed and failed startup recovered, folds and roster preserved');
 } finally {
   await browser.close();

@@ -1028,3 +1028,25 @@ test('project grouping changes only presentation and preserves same-name residen
   assert.deepEqual(groupAgentsByProject([god], '/office', false), { pinned: [god], groups: [] });
   assert.deepEqual(groupAgentsByProject(roster, '/office', true), grouped);
 });
+
+import { residentLabels, residentRecipient, creationRows } from '../src/resident-creation.js';
+
+test('same-name residents retain distinct stable labels and answers prefer exact IDs', () => {
+  const rows = [
+    { id: 'one-abcdefgh', name: 'Graphic Designer' },
+    { id: 'two-abcdefgh', name: ' graphic  designer ' },
+    { id: 'editor', name: 'Editor' },
+  ];
+  const entries = rows.map(row => [row.id, row]);
+  const labels = residentLabels(rows);
+  assert.equal(labels.size, 2);
+  assert.notEqual(labels.get(rows[0].id), labels.get(rows[1].id));
+  assert.deepEqual(labels, residentLabels([...rows].reverse()));
+  assert.equal(residentRecipient(entries, 'Graphic Designer'), 'god');
+  assert.equal(residentRecipient(entries, 'two-abcdefgh'), 'two-abcdefgh');
+  assert.equal(residentRecipient(entries, 'Editor'), 'editor');
+  assert.equal(residentRecipient([...entries, ['Graphic Designer', {}]], 'Graphic Designer'), 'Graphic Designer');
+  assert.equal(creationRows('first', undefined, 'en')[1].v, 'Unrecorded');
+  assert.deepEqual(creationRows('next', {source:'hire_request', reason:'parallel', matches:['first']}, 'en').map(r => r.v),
+    ['next', 'Orchestrator hire request', 'Parallel work', 'first']);
+});

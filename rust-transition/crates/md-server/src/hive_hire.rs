@@ -3,7 +3,7 @@
 use crate::routes_hive::{deliver_or_enqueue_inner, now_ms, wake_agent_pty};
 use crate::state::AppState;
 use md_core::config::expand_tilde;
-use md_hive::manager::{hive_project_top_of, in_hive_projects, project_folder_name};
+use md_hive::manager::{hive_project_top_of, in_hive_projects};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -50,63 +50,6 @@ pub(crate) fn inform_god_hire(state: &AppState, subject: &str, body: &str) {
         let text = format!("[HIRE] {subject}\n{body}");
         deliver_or_enqueue_inner(state, "god", text, None, true);
     }
-}
-
-fn hire_repeat_key(val: &Value) -> (String, String) {
-    let name = val
-        .get("name")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .unwrap_or("")
-        .to_lowercase();
-    let cfg = val.get("configs").and_then(|v| v.as_object());
-    let role = cfg
-        .and_then(|c| c.get("role"))
-        .or_else(|| val.get("role"))
-        .or_else(|| cfg.and_then(|c| c.get("description")))
-        .or_else(|| val.get("description"))
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .unwrap_or("")
-        .to_lowercase();
-    (name, role)
-}
-
-fn added_before_hire(dir: &std::path::Path, reg: &Value, incoming: &Value) -> Option<String> {
-    let target = hire_repeat_key(incoming);
-    if target.0.is_empty() {
-        return None;
-    }
-    let done_dir = dir.join(".done");
-    let rd = std::fs::read_dir(&done_dir).ok()?;
-    for entry in rd.flatten() {
-        let p = entry.path();
-        if !p.is_file() || p.extension().and_then(|s| s.to_str()) != Some("json") {
-            continue;
-        }
-        let Ok(txt) = std::fs::read_to_string(&p) else {
-            continue;
-        };
-        let Ok(was) = serde_json::from_str::<Value>(&txt) else {
-            continue;
-        };
-        let Some(agent_id) = was.get("agentId").and_then(|v| v.as_str()) else {
-            continue;
-        };
-        let Some(agent) = reg.get("agents").and_then(|a| a.get(agent_id)) else {
-            continue;
-        };
-        if agent.get("archived").and_then(|v| v.as_bool()).unwrap_or(false) {
-            continue;
-        }
-        let Some(prev_req) = was.get("request") else {
-            continue;
-        };
-        if hire_repeat_key(prev_req) == target {
-            return Some(agent_id.to_string());
-        }
-    }
-    None
 }
 
 pub fn process_hire_requests(state: &AppState) {
@@ -270,34 +213,18 @@ pub fn process_hire_requests(state: &AppState) {
         return;
     }
 
-    let reg = state.hive.lock().registry();
-    if let Some(before) = added_before_hire(&dir, &reg, &raw_val) {
-        let err = format!(
-            "{name} with this role is already here as {before}, from an earlier request, so this one was not run. To add another, give it a different name."
-        );
-        file_hire_result(
-            &dir,
-            &file,
-            ".failed",
-            &fname,
-            &serde_json::json!({ "error": err, "request": raw_val }),
-        );
-        inform_god_hire(state, &format!("Hire request {req_id} rejected"), &err);
-        return;
-    }
-    let base_id = project_folder_name(name);
-    let mut agent_id = base_id.clone();
-    let mut n = 2usize;
-    while reg
-        .get("agents")
-        .and_then(|a| a.get(&agent_id))
-        .is_some()
-        || state.pty.info(&format!("pty-{agent_id}")).is_some()
-    {
-        agent_id = format!("{base_id}-{n}");
-        n += 1;
-    }
-
+    // Defer this poll if a manual addition is in flight. No file has been claimed yet.
+    let Some(creation) = state.resident_creation.try_lock() else { return; };
+    let (agent_id, confirmation) = match crate::resident_identity::check_hire(state, &raw_val, name) {
+        Ok(confirmation) => confirmation,
+        Err(error) => {
+            drop(creation);
+            file_hire_result(&dir, &file, ".failed", &fname,
+                &serde_json::json!({ "error": error, "request": raw_val }));
+            inform_god_hire(state, &format!("Hire request {req_id} rejected"), &error);
+            return;
+        }
+    };
     let template = match raw_val.get("agentFile") {
         None => None,
         Some(value) => {
@@ -436,6 +363,7 @@ pub fn process_hire_requests(state: &AppState) {
     if ui_hire_runner && template.is_none() {
         fill_hire_model_default(state, &mut card);
         *state.hire_inflight.lock() = Some(crate::state::HireInflight {
+            confirmation,
             req_id: req_id.clone(),
             file_path: claimed,
             agent_id: agent_id.clone(),
@@ -524,7 +452,15 @@ pub fn process_hire_requests(state: &AppState) {
         snap.agents
             .retain(|a| a.get("id").and_then(Value::as_str) != Some(agent_id.as_str()));
         snap.agents.push(agent_card_val.clone());
-        let _ = store.write(Some(&home), &snap);
+        if !store.write(Some(&home), &snap).ok {
+            drop(store);
+            drop(creation);
+            let error = "Could not save the resident roster.";
+            file_hire_result(&dir, &claimed, ".failed", &fname,
+                &serde_json::json!({ "error": error, "request": raw_val }));
+            inform_god_hire(state, &format!("Hire request {req_id} failed"), error);
+            return;
+        }
         state.sync_hive_home();
         let _ = state
             .hive
@@ -532,6 +468,9 @@ pub fn process_hire_requests(state: &AppState) {
             .sync_roster(&snap.agents, &snap.archived);
         snap.entry_count()
     };
+    crate::resident_identity::record(state, &agent_id, "hire_request",
+        raw_val.get("agentFile").and_then(Value::as_str), &confirmation);
+    drop(creation);
     state.fleet_sync.notify_dirty(state, false);
     state.emit(
         "roster:updated",

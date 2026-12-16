@@ -88,6 +88,7 @@ pub(crate) fn hive_test_state(tag: &str) -> (std::path::PathBuf, std::path::Path
         memory: crate::memory_automation::Automation::default(),
         delivery: crate::delivery_actor::DeliveryCoordinator::new(),
         launching_agents: Default::default(),
+        resident_creation: Default::default(),
         temp_launch_commands: Vec::new(),
         fleet_sync: crate::fleet_sync::FleetSyncCoordinator::new(),
         maintenance: std::sync::Arc::new(tokio::sync::RwLock::new(())),
@@ -122,6 +123,8 @@ async fn headless_hire_executes_without_browser_and_registers_agent() {
     assert_eq!(config.extra["agentMcp"]["architect"]["canva"], true);
     assert!(config.extra["agentSkills"]["architect"].as_array().unwrap().iter().any(|skill| skill == "hallmark"));
     let reg = state.hive.lock().registry();
+    assert_eq!(reg["agents"]["architect"]["residentCreation"]["source"], "hire_request");
+    assert_eq!(reg["agents"]["architect"]["residentCreation"]["reason"], "new_resident");
     assert_eq!(reg["agents"]["architect"]["name"], "Architect");
     assert_eq!(reg["agents"]["architect"]["model"], "office-gateway/architect-model");
     assert!(md_git::is_repo_sync(&home_dir.join("hive/projects/agents/architect")));
@@ -857,4 +860,54 @@ async fn interrupted_temp_handoff_keeps_the_task_and_quiet_turns_keep_their_owne
     assert_eq!(cards[0]["status"], "doing");
     state.pty.kill_all();
     let _ = std::fs::remove_dir_all(tmp);
+}
+
+#[tokio::test]
+async fn resident_creation_checks_existing_designer_before_preparing_hire() {
+    let (tmp, home, state) = hive_test_state("resident-check");
+    let root = state.hive.lock().ensure_hive().unwrap();
+    let existing = serde_json::json!({"id":"first","name":"Graphic Designer",
+        "agentFile":"graphic-designer","sleeping":true,"provider":"opencode"});
+    state.hive.lock().sync_roster(&[existing], &[]).unwrap();
+    let hires = root.join("hire-requests");
+    std::fs::create_dir_all(&hires).unwrap();
+    std::fs::write(hires.join("again.json"),
+        r#"{"name":"Poster artist","agentFile":"graphic-designer","provider":"opencode"}"#).unwrap();
+    process_hire_requests(&state);
+    let rejected = hires.join(".failed/again.json");
+    assert!(rejected.is_file(), "a sleeping, manually added designer also counts");
+    assert!(std::fs::read_to_string(rejected).unwrap().contains("first"));
+    assert!(!home.join("hive/projects/agents/poster-artist").exists());
+    let request = hires.join("parallel.json");
+    std::fs::write(&request, r#"{"name":"Graphic Designer","provider":"opencode",
+        "additionalResident":{"matches":["first"],"reason":"parallel"},"goal":"private brief"}"#).unwrap();
+    let guard = state.resident_creation.lock();
+    process_hire_requests(&state);
+    assert!(request.exists());
+    drop(guard);
+    process_hire_requests(&state);
+    assert!(hires.join(".done/parallel.json").is_file());
+    let registry = state.hive.lock().registry();
+    let creation = &registry["agents"]["graphic-designer"]["residentCreation"];
+    assert_eq!(creation["reason"], "parallel");
+    assert_eq!(creation["matches"], serde_json::json!(["first"]));
+    assert!(!creation.to_string().contains("private brief"));
+    state.pty.kill_all();
+    std::fs::remove_dir_all(tmp).ok();
+}
+
+#[test]
+fn question_recipients_prefer_ids_and_escalate_ambiguous_legacy_names() {
+    let registry = serde_json::json!({"agents":{
+        "a":{"name":"Graphic Designer","sleeping":true},
+        "b":{"name":"Graphic  Designer","stopped":true},
+        "c":{"name":"A"},
+        "d":{"name":"Editor"},
+        "old":{"name":"Editor","archived":true}
+    }});
+    assert_eq!(crate::resident_identity::question_recipient(&registry, "a"), "a");
+    assert_eq!(crate::resident_identity::question_recipient(&registry, "A"), "a");
+    assert_eq!(crate::resident_identity::question_recipient(&registry, "graphic designer"), "god");
+    assert_eq!(crate::resident_identity::question_recipient(&registry, "Editor"), "d");
+    assert_eq!(crate::resident_identity::question_recipient(&registry, "worker-active"), "worker-active");
 }

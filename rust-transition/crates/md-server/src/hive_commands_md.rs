@@ -112,6 +112,7 @@ Every agent runs with environment variables: `AGENT_ID`, `AGENT_NAME`, `AGENT_DI
 - Note: Respects Settings -> Autonomy & Budgets (`orchestratorMaySpawn` & `maxConcurrentWorkers`). While `orchestratorMaySpawn` is off, requests wait in `spawn-requests/`.
 
 ## 2b. Adding a Lasting Agent (`hire-requests/`)
+- Check all residents first, including sleeping and held agents and those on other projects. Reuse or transfer by ID. A matching name or template needs a deliberate additional position. Never rename to bypass this check. For justified parallel work, a distinct specialty or isolation only, include `"additionalResident":{{"matches":["existing-id"],"reason":"parallel"}}` with ALL current matching IDs and one of `parallel`, `specialty`, `isolation`. Recheck stale matches before retrying. Consult `registry.json` → `residentCreation` for the creation channel and reason. Older entries may be unknown.
 - For a persistent specialist that stays on the roster across restarts, `god` writes ONE `.json` file into `$HIVE_ROOT/hire-requests/<id>.json` (`spec: "munder-difflin/hire@1"` with flat fields):
 ```json
 {{

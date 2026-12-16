@@ -1314,7 +1314,7 @@ function isTempAgentId(id) {
 }
 function namedAgentId(name, stamp) {
   const id = `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${stamp}`;
-  return isTempAgentId(id) ? `agent-${id}` : id;
+  return isTempAgentId(id) || id.startsWith("temp-") ? `agent-${id}` : id;
 }
 function reopenableArchived(archived) {
   return archived.filter((a) => !a.isGod && !isTempAgentId(a.id));

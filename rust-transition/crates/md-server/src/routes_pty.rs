@@ -111,6 +111,15 @@ pub(crate) fn pty_spawn_sync(state: &AppState, mut opts: SpawnOptions) -> SpawnR
     let role = hive_meta
         .and_then(|m| m.get("role").and_then(|v| v.as_str()))
         .map(ToString::to_string);
+    let addition = if let Some(meta) = opts.hive.as_ref().filter(|meta| !is_god || meta.get("residentAddition").is_some()) {
+        match crate::resident_identity::admit(state, &agent_id, &name, meta) {
+            Ok(addition) => addition,
+            Err(error) => return SpawnResult { ok: false, error: Some(error), cwd: None,
+                cli_missing: None, seed_prompt: None, resumed: None, resume_not_found: None },
+        }
+    } else {
+        None
+    };
     // Inherit configured model if none was supplied in `opts.hive.model`:
     // - For `god`, inherit `config.godModel` when spawning on the configured `godProvider`.
     // - For workers, inherit `default_worker_model` (falling back to `godModel` on same provider).
@@ -228,6 +237,9 @@ pub(crate) fn pty_spawn_sync(state: &AppState, mut opts: SpawnOptions) -> SpawnR
     };
     opts.provider = Some(provider.clone());
     let mut res = crate::opencode_delivery::spawn_terminal(state, opts);
+    if let Some(addition) = addition {
+        addition.finish(state, &agent_id, res.ok);
+    }
     if res.ok {
         let now = md_core::time::now_ms();
         state.ended_agents.lock().remove(&agent_id);
@@ -863,6 +875,7 @@ pub(crate) fn pty_router() -> Router<AppState> {
     Router::new()
         .route("/ws/events", get(ws_events))
         .route("/ws/pty/{id}", get(ws_pty))
+        .route("/api/v1/roster/check-addition", post(crate::resident_identity::preview))
         .route("/api/v1/pty/spawn", post(pty_spawn))
         .route("/api/v1/pty/write", post(pty_write))
         .route("/api/v1/pty/resize", post(pty_resize))

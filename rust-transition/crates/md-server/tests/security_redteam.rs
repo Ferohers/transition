@@ -115,6 +115,7 @@ fn build_isolated_app() -> (ScratchDir, axum::Router, AppState) {
         recovery_lock: Default::default(),
         delivery: md_server::delivery_actor::DeliveryCoordinator::new(),
         launching_agents: Default::default(),
+        resident_creation: Default::default(),
         temp_launch_commands: vec![],
         fleet_sync: md_server::fleet_sync::FleetSyncCoordinator::new(),
         memory: memory_automation::Automation::default(),

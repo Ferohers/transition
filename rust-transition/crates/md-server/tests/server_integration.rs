@@ -176,6 +176,7 @@ fn test_state(dir: &std::path::Path) -> AppState {
         recovery_lock: Default::default(),
         delivery: md_server::delivery_actor::DeliveryCoordinator::new(),
         launching_agents: Default::default(),
+        resident_creation: Default::default(),
         temp_launch_commands: ["/bin/sh -c true", "/bin/sh -c 'sleep 30'", "/bin/sleep 30"].map(String::from).to_vec(),
         fleet_sync: md_server::fleet_sync::FleetSyncCoordinator::new(),
         memory: memory_automation::Automation::default(),

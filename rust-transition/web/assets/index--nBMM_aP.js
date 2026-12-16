@@ -146,6 +146,7 @@ import {
   startedRowPatch,
   createModelSelectionHelpers,
 } from "../src/office-agent-policy.js";
+import { residentNameKey, residentLabels, residentRecipient, reviewAddition, creationRows } from "../src/resident-creation.js";
 import { createStandingContextHelpers } from "../src/standing-context.js";
 import {
   SMALL_WINDOW_TOKENS,
@@ -20814,9 +20815,9 @@ function askerOf(w2) {
 function answerRecipient(task, roster) {
   const who = askerOf(task).toLowerCase();
   if (!who || who === "god" || !roster?.agents) return "god";
-  const live2 = Object.entries(roster.agents).filter(([id, a]) => id !== roster.godId && isLive$2(a) && !a?.isAssistant);
-  const hit = live2.find(([id]) => id.toLowerCase() === who) ?? live2.find(([, a]) => (a?.name ?? "").trim().toLowerCase() === who);
-  return hit ? hit[0] : "god";
+  const entries = Object.entries(roster.agents).filter(([id, a]) => id !== roster.godId && a && !a.archived && !a.isAssistant);
+  const recipient = residentRecipient(entries, askerOf(task));
+  return isLive$2(roster.agents[recipient]) ? recipient : "god";
 }
 function ownsAsk(w2, agentId, agentName, isGod = false) {
   const who = askerOf(w2).toLowerCase();
@@ -30807,7 +30808,7 @@ function filterRealRepos(list, home) {
   return (Array.isArray(list) ? list : []).filter((r) => !isInternalRepoPath(r, home));
 }
 function AddAgentModal({ onClose, config: config2, onConfigChange }) {
-  const { t: tr2 } = useTranslation();
+  const { t: tr2, i18n } = useTranslation();
   useModelCatalogVersion();
   const rtl = useRtl();
   const kit = useKitOn();
@@ -31009,6 +31010,16 @@ function AddAgentModal({ onClose, config: config2, onConfigChange }) {
       return;
     }
     setBusy(true);
+    let residentAddition;
+    try {
+      residentAddition = await reviewAddition(name2, undefined, i18n.language);
+    } catch (error) {
+      setError(error.message);
+    }
+    if (!residentAddition) {
+      setBusy(false);
+      return;
+    }
     const id = uniqueId$1(name2);
     const ptyId = `pty-${id}`;
     const attempt = {
@@ -31047,6 +31058,7 @@ function AddAgentModal({ onClose, config: config2, onConfigChange }) {
       // Provision this agent in the hive (memory + mailbox + identity/protocol).
       hive: {
         id,
+        residentAddition,
         name: name2.trim(),
         provider,
         cwd: effCwd,
@@ -48949,6 +48961,7 @@ function ProSidebar({
     }
   };
   const searching = agentQuery.trim().length > 0;
+  const labels = reactExports.useMemo(() => residentLabels(orderedAgents), [orderedAgents]);
   const shownAgents = reactExports.useMemo(() => searching ? orderedAgents.filter((a) => matchesAgentSearch(a, agentQuery)) : orderedAgents, [searching, orderedAgents, agentQuery]);
   const [localProjects, setLocalProjects] = reactExports.useState(null);
   reactExports.useEffect(() => {
@@ -48985,7 +48998,7 @@ function ProSidebar({
     followAgentHold();
   }, []);
   const agentRow = (a) => {
-    const row2 = /* @__PURE__ */ jsxRuntimeExports.jsx(AgentRow$1, { id: a.id, active: current2 === `agent:${a.id}`, onSelect: selectAgent, onGo: goTo }, a.id);
+    const row2 = /* @__PURE__ */ jsxRuntimeExports.jsx(AgentRow$1, { id: a.id, residentLabel: labels.get(a.id), active: current2 === `agent:${a.id}`, onSelect: selectAgent, onGo: goTo }, a.id);
     return a.isGod ? row2 : railDrag.wrap(a.id, row2, a.name);
   };
   const live2 = agents.filter((a) => LIVE.has(a.status)).length;
@@ -49752,16 +49765,16 @@ function NavRow({ id, label: label2, labelPeer, icon, active, collapsed: collaps
     }
   );
 }
-const AgentRow$1 = reactExports.memo(function AgentRow2({ id, active, onSelect, onGo }) {
+const AgentRow$1 = reactExports.memo(function AgentRow2({ id, active, onSelect, onGo, residentLabel }) {
   const agent = useAgent(id);
   if (!agent) return null;
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(AgentRowBody, { agent, active, onSelect, onGo });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(AgentRowBody, { agent, active, onSelect, onGo, residentLabel });
 });
-function ticketFor$1(tasks, agent) {
-  return ticketOf(tasks, agent.id) ?? ticketOf(tasks, agent.name);
+function ticketFor$1(tasks, agent, fallbackName) {
+  return ticketOf(tasks, agent.id) ?? (fallbackName ? ticketOf(tasks, fallbackName) : null);
 }
-function askFor(agent, tasks) {
-  const newest = tasks ? asksFor(tasks.filter(waitsOnHuman), agent.id, agent.name, agent.isGod === true).sort((a, b) => compareByNewestAsk(openQuestion(a), openQuestion(b)))[0] : void 0;
+function askFor(agent, tasks, fallbackName) {
+  const newest = tasks ? asksFor(tasks.filter(waitsOnHuman), agent.id, fallbackName, agent.isGod === true).sort((a, b) => compareByNewestAsk(openQuestion(a), openQuestion(b)))[0] : void 0;
   const own2 = agent.blockReason?.summary?.trim();
   if (own2) return { text: own2, card: newest?.id };
   if (!newest) return {};
@@ -49769,7 +49782,7 @@ function askFor(agent, tasks) {
 }
 const MOVE_LINE = { fontSize: 10.5, lineHeight: 1.35, color: "var(--cth-ink-500)", minWidth: 0, overflowWrap: "anywhere" };
 const MOVE_ACT = { flexShrink: 0, padding: 0, border: "none", background: "transparent", color: "var(--cth-ink-700)", font: "inherit", fontWeight: 600, textDecoration: "underline", cursor: "pointer" };
-function AgentRowBody({ agent, active, onSelect, onGo }) {
+function AgentRowBody({ agent, active, onSelect, onGo, residentLabel }) {
   const { t: t2 } = useTranslation();
   const beat = useBeat(agent.id);
   const kit = useKitOn();
@@ -49781,10 +49794,11 @@ function AgentRowBody({ agent, active, onSelect, onGo }) {
   const updateAgent = useStore((s) => s.updateAgent);
   const { tasks } = useTaskLedger(1e4);
   const bare2 = reactExports.useContext(AgentsAndNotesOnly);
-  const ticket = bare2 ? null : ticketFor$1(tasks, agent);
-  const { text: ask2, card: askCard } = reactExports.useMemo(() => bare2 ? {} : askFor(agent, tasks), [agent, tasks, bare2]);
+  const fallbackName = residentLabel ? undefined : agent.name;
+  const ticket = bare2 ? null : ticketFor$1(tasks, agent, fallbackName);
+  const { text: ask2, card: askCard } = reactExports.useMemo(() => bare2 ? {} : askFor(agent, tasks, fallbackName), [agent, tasks, bare2, fallbackName]);
   const mail2 = useHumanMailFor(agent.id);
-  const finishedCards = useFinishedSince(agent.id, agent.name);
+  const finishedCards = useFinishedSince(agent.id, fallbackName);
   const finished = bare2 ? NO_FINISHED : finishedCards;
   const tip = useRailTip();
   const railOrder = useRailOrder();
@@ -50032,6 +50046,7 @@ function AgentRowBody({ agent, active, onSelect, onGo }) {
                 style: { ...inputStyle$3, height: 18, padding: "0 6px", borderRadius: 5, fontSize: 12.5, flex: 1, minWidth: 0, width: "auto" }
               }
             ) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-agent-name": true, style: { fontSize: 13, fontWeight: unread ? 600 : 400, color: unread || active ? "var(--cth-ink-900)" : "inherit", flex: "0 1 auto", minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: agent.name }),
+            residentLabel && !renaming && jsxRuntimeExports.jsx("span", { "data-resident-id": agent.id, title: agent.id, style: { fontFamily: "var(--cth-font-figures)", fontSize: 10, color: "var(--cth-ink-700)", flexShrink: 0, maxWidth: "48%", overflowWrap: "anywhere" }, children: "#" + residentLabel }),
             isGodRow && /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: "accent", style: { height: 16, fontSize: 9, padding: "0 5px", flexShrink: 0 }, children: t2("pro.agents.orchestrator") }),
             agent.onHold && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-agent-hold": true, title: t2("pro.rail.oneOnOneTitle"), style: { display: "inline-flex", alignItems: "center", height: 15, padding: "0 5px", borderRadius: 6, fontSize: 9.5, fontWeight: 500, background: "var(--cth-cream-200)", color: "var(--cth-ink-500)", flexShrink: 0 }, children: t2("pro.rail.oneOnOne") }),
             mail2.count > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -52808,11 +52823,15 @@ function useSentHistory(agentId, status) {
   }, [agentId, queueLen, there, status]);
   return rows;
 }
+function useUniqueResidentName(agent) {
+  return useStore(s => s.agents.some(a => a.id !== agent.id && residentNameKey(a.name) === residentNameKey(agent.name)) ? undefined : agent.name);
+}
 function AskMeBell({ agent, tasks: given, open: open2 = false, onToggle }) {
   const { t: t2 } = useTranslation();
   const { tasks: local } = useTaskLedger(1e4);
   const tasks = given !== void 0 ? given : local;
-  const badge = askMeBadge((tasks ?? []).filter(waitsOnHuman), agent.id, agent.name, agent.isGod === true);
+  const fallbackName = useUniqueResidentName(agent);
+  const badge = askMeBadge((tasks ?? []).filter(waitsOnHuman), agent.id, fallbackName, agent.isGod === true);
   if (badge.total === 0) return null;
   const hot = badge.mine > 0;
   const title = hot ? badge.mine === 1 ? t2("pro.agent.askWaitingMineOne", { name: agent.name }) : t2("pro.agent.askWaitingMineMany", { name: agent.name, count: badge.mine }) : badge.total === 1 ? t2("pro.agent.askWaitingOne") : t2("pro.agent.askWaitingMany", { count: badge.total });
@@ -53125,9 +53144,10 @@ function AskMeList({ agent, onClose }) {
   const officeTasks = useScreenTasks();
   const tasks = there ? officeTasks : localTasks;
   const waiting2 = reactExports.useMemo(() => (tasks ?? []).filter(waitsOnHuman), [tasks]);
+  const fallbackName = useUniqueResidentName(agent);
   const mine = reactExports.useMemo(
-    () => asksFor(waiting2, agent.id, agent.name, agent.isGod === true).sort((a, b) => compareByNewestAsk(openQuestion(a), openQuestion(b))),
-    [waiting2, agent.id, agent.name, agent.isGod]
+    () => asksFor(waiting2, agent.id, fallbackName, agent.isGod === true).sort((a, b) => compareByNewestAsk(openQuestion(a), openQuestion(b))),
+    [waiting2, agent.id, fallbackName, agent.isGod]
   );
   const [asking2, setAsking] = reactExports.useState(null);
   const closeAsking = reactExports.useCallback(() => setAsking(null), []);
@@ -57123,6 +57143,16 @@ function useRecentSkillLoads(agentId, enabled) {
   return enabled && snapshot?.agentId === agentId ? snapshot : null;
 }
 function DetailsPanel({ agent, config: config2 }) {
+  const [origin, setOrigin] = reactExports.useState(null);
+  const localResident = !agent.isGod && !isTempAgentId(agent.id) && !OFFICE_WINDOW.inOffice && !cloudPtyOf(agent.ptyId ?? "");
+  reactExports.useEffect(() => {
+    if (!localResident || !window.cth?.hiveRegistry) return;
+    let current = true;
+    window.cth.hiveRegistry().then(reg => {
+      if (current) setOrigin({ id: agent.id, creation: reg?.agents?.[agent.id]?.residentCreation });
+    }).catch(() => { if (current) setOrigin(null); });
+    return () => { current = false; };
+  }, [agent.id, localResident]);
   const { t: t2, i18n } = useTranslation();
   const moving = useAgentMoving(agent.id);
   const technical = useTechnical();
@@ -57229,6 +57259,7 @@ function DetailsPanel({ agent, config: config2 }) {
     agent.ptyId && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: compact, disabled: !!agent.sleeping || !!agent.waking, style: { alignSelf: "flex-start" }, children: t2("pro.room.compact") }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-agent-identity": true, style: { display: "flex", flexDirection: "column", gap: "inherit" }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.identity") }),
+      localResident && jsxRuntimeExports.jsx(Kv, { rows: creationRows(agent.id, origin?.id === agent.id ? origin.creation : null, i18n.language) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Field$1, { label: t2("pro.agent.name"), children: /* @__PURE__ */ jsxRuntimeExports.jsx(Draft, { value: agent.name, onCommit: (v2) => {
         void saveName(v2);
       }, ariaLabel: t2("pro.agent.name") }) }),
@@ -67661,6 +67692,16 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
       return;
     }
     setBusy(true);
+    let residentAddition;
+    try {
+      residentAddition = await reviewAddition(name2, fromFile.opened?.templateId, i18n.language);
+    } catch (error) {
+      setError(error.message);
+    }
+    if (!residentAddition) {
+      setBusy(false);
+      return;
+    }
     const fileStart = await fromFile.applyBeforeStart(uniqueId(name2), { command: command2.trim(), provider, model });
     if (!fileStart.ok) {
       setBusy(false);
@@ -67712,6 +67753,7 @@ function AgentSheet({ config: config2, agent, templateId, office: office2, editO
         // Provision the agent in the registry (memory, mailbox, identity).
         hive: {
           id,
+          residentAddition,
           name: name2.trim(),
           provider,
           cwd: effCwd,

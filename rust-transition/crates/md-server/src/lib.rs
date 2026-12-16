@@ -36,6 +36,7 @@ mod routes_integrations;
 mod routes_memory_kg;
 mod routes_opencode_settings;
 mod routes_projects;
+mod resident_identity;
 mod routes_pty;
 mod terminal_activity;
 mod routes_share;
@@ -677,6 +678,7 @@ pub async fn run_server() -> anyhow::Result<()> {
         recovery_lock: Default::default(),
         delivery: delivery_actor::DeliveryCoordinator::new(),
         launching_agents: Default::default(),
+        resident_creation: Default::default(),
         temp_launch_commands: Vec::new(),
         fleet_sync: fleet_sync::FleetSyncCoordinator::new(),
         memory: memory_automation::Automation::default(),

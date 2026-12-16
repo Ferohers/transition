@@ -821,3 +821,36 @@ body:has([data-compact-office]) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+dialog[data-resident-review] {
+  width: min(420px, calc(100vw - 40px));
+  max-height: calc(100dvh - 44px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 22px;
+  border: 1px solid var(--cth-line, #ddd8ce);
+  border-radius: 14px;
+  background: var(--cth-paper, #fff);
+  color: var(--cth-ink-900, #201e1b);
+  font-size: 14px;
+  line-height: 1.5;
+  box-shadow: 0 16px 54px #211b1326;
+}
+[data-resident-review]::backdrop { background: #1e191448; }
+[data-resident-review] h2 { margin: 0; font-size: 17px; }
+[data-resident-review] p { margin: 8px 0 14px; color: var(--cth-ink-700); }
+[data-resident-review] ul { padding: 0; list-style: none; max-height: 28dvh; overflow: auto; }
+[data-resident-review] li { padding: 8px 0; overflow-wrap: anywhere; border-top: 1px solid var(--cth-line, #ddd8ce); }
+[data-resident-review] code { display: block; font-size: 12px; color: var(--cth-ink-700); }
+[data-resident-review] select, [data-resident-review] button {
+  border: 1px solid var(--cth-line, #ddd8ce);
+  border-radius: 7px;
+  background: var(--cth-paper, #fff);
+  color: inherit;
+  font: inherit;
+  padding: 7px 12px;
+}
+[data-resident-review] select { display: block; margin-top: 5px; width: 100%; }
+[data-resident-review] footer { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; margin-top: 20px; }
+[data-resident-review] button:last-child { background: var(--cth-accent, #ffca55); color: #201e1b; border-color: transparent; }
+[data-resident-review] button:disabled { opacity: .45; }

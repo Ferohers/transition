@@ -703,8 +703,8 @@ scrubWakeSpamQueues();
     historySearch: (q, limit) => req(`/api/v1/history?${new URLSearchParams({ q, ...(limit ? { limit: String(limit) } : {}) })}`).then((r) => (Array.isArray(r) ? r : [])),
 
     // PTY
+    checkResidentAddition: data => req('/api/v1/roster/check-addition', { method: 'POST', body: JSON.stringify(data) }),
     spawnPty: async (opts) => {
-      if (opts?.hive) recordAgentEntry(opts.hive);
       const res = await req('/api/v1/pty/spawn', { method: 'POST', body: JSON.stringify(opts) });
       if (res?.cliMissing && typeof opts?.id === 'string' && typeof opts.command === 'string') {
         const missing = { bin: opts.command, provider: opts.provider || opts.hive?.provider || 'custom', rung: 'manual' };
@@ -714,7 +714,11 @@ scrubWakeSpamQueues();
         emitLocal(`pty:cliMissing:${opts.id}`, missing);
         return { ...res, error: `The app server could not find ${opts.command}. Install it on the server or choose an installed engine, then try again. For Docker, the CLI must be available inside the app container.` };
       }
-      if (res?.ok) ptySnapshot.invalidate();
+      if (res?.ok) {
+        if (opts?.hive) recordAgentEntry(opts.hive);
+        if (opts?.hive?.residentAddition) registrySnapshot.invalidate();
+        ptySnapshot.invalidate();
+      }
       if (res?.ok && res.seedPrompt && typeof opts?.id === 'string') {
         serverSeededPtys.add(opts.id);
       }

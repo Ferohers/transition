@@ -44,6 +44,7 @@ pub struct PreservedWorktree {
 
 #[derive(Debug, Clone)]
 pub struct HireInflight {
+    pub confirmation: serde_json::Value,
     pub req_id: String,
     pub file_path: PathBuf,
     pub agent_id: String,
@@ -145,6 +146,7 @@ pub struct AppState {
     /// The startup journal must be recovered before any dispatch is safe.
     pub recovery_lock: Arc<Mutex<Option<tokio::sync::OwnedRwLockWriteGuard<()>>>>,
     pub delivery: crate::delivery_actor::DeliveryCoordinator,
+    pub resident_creation: Arc<Mutex<()>>,
     pub launching_agents: Arc<Mutex<HashSet<String>>>,
     pub temp_launch_commands: Vec<String>,
     pub fleet_sync: crate::fleet_sync::FleetSyncCoordinator,
@@ -384,6 +386,7 @@ impl AppState {
             recovery_lock: Default::default(),
             delivery: crate::delivery_actor::DeliveryCoordinator::new(),
             launching_agents: Default::default(),
+            resident_creation: Default::default(),
             temp_launch_commands: Vec::new(),
             fleet_sync: crate::fleet_sync::FleetSyncCoordinator::new(),
             memory: crate::memory_automation::Automation::default(),

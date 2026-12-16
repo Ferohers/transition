@@ -520,16 +520,17 @@ pub(crate) fn notify_human_qa_resolved(
         let trimmed = who.trim();
         !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("human")
     };
+    let registry = state.hive.lock().registry();
     let assignee = raw_assignee
         .map(str::trim)
         .filter(|s| is_routable(s))
-        .map(ToString::to_string);
+        .map(|who| crate::resident_identity::question_recipient(&registry, who));
     let asker = answered_entry
         .and_then(|entry| entry.get("from"))
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| is_routable(s))
-        .map(ToString::to_string);
+        .map(|who| crate::resident_identity::question_recipient(&registry, who));
     let mut recover_targets = Vec::new();
     if let Some(ref who) = asker {
         recover_targets.push(who.clone());

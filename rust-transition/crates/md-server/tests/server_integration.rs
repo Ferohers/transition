@@ -5272,6 +5272,10 @@ for line in sys.stdin:
         "mcpDefaults": {
             "sequential-thinking": false, "time": false, "fetch": false, "context7": false
         },
+        "agentSkills": {
+            "tier2-oc": ["customer-research", "signup"],
+            "tier2-agy": ["customer-research", "signup"]
+        },
         "agentCustomMcp": {"tier2-oc": [server.clone()], "tier2-agy": [server]}
     })).unwrap();
 
@@ -5320,8 +5324,8 @@ for line in sys.stdin:
             "---\nname: copywriting\ndescription: Private copywriting test revision.\n---\n\nPrivate revision fixture.\n",
         )
         .unwrap();
-        // The host can also have customer-research installed as a shared skill.
-        // Verify discovery through the CLI below regardless of which root supplies it.
+        // Both roles request exactly the two shared skills. The private
+        // revision must remain visible alongside them in this Office.
 
         // A cold OpenCode location can report an empty MCP registry before its
         // connections finish starting. Poll the same private service throughout.

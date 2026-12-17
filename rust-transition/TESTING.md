@@ -44,8 +44,9 @@ separately. A full browser fallback cannot establish cross-platform Rust results
 
 The full suite reports separate timings for [compact Office](web/tests/compact-office.mjs)
 fit and zoom, then navigation and viewport restoration. It resizes one floor
-through five viewports and checks that zoom restores the original width on
-both layouts. The 844 × 390 side rail opens Tasks from Settings. The 390 × 844
+through five viewports. On both layouts a pointer click enlarges the floor,
+the canvas permits panning along the scrollable axes, and Enter restores
+the fitted width. The 844 × 390 side rail opens Tasks from Settings. The 390 × 844
 bottom bar exercises the agent tabs and Settings, then returns Home at 320 × 568.
 Both menus check pointer and keyboard activation, dismissal and focus return.
 Without a workspace, an empty floor or one waiting for its first agent shows

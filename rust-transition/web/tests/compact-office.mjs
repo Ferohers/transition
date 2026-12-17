@@ -15,13 +15,14 @@ async function checkFit(page, width, height, expectGod) {
     const { left, right, top, bottom, width } = floor;
     const zoom = document.querySelector('[data-floor-zoom="fit"]');
     const box = zoom.getBoundingClientRect();
-    const zoomHit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    const zoomPoint = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const zoomHit = document.elementFromPoint(zoomPoint.x, zoomPoint.y);
     const targets = [...shortcuts.querySelectorAll('button')].map(button => {
       const box = button.getBoundingClientRect();
       return { screen: button.dataset.screen, width: box.width, height: box.height };
     });
     return {
-      left, right, top, bottom, width, targets, zoomReachable: zoom.contains(zoomHit),
+      left, right, top, bottom, width, targets, zoomPoint, zoomReachable: zoom.contains(zoomHit),
       header: Boolean(document.querySelector('.compact-floor-header')),
       stageWidth: stage.width,
       recipientHeight: document.querySelector('[data-home-to]')?.offsetHeight ?? null,
@@ -57,20 +58,39 @@ async function checkFit(page, width, height, expectGod) {
   }
   assert.ok(layout.targets.every(t => t.width >= 44 && t.height >= 44),
     `Shortcuts have 44px targets at ${size}`);
-  return layout.width;
+  return { fittedWidth: layout.width, zoomPoint: layout.zoomPoint };
 }
 
-async function checkZoom(page, fittedWidth) {
-  const zoom = page.locator('[data-floor-zoom]');
-  await zoom.click();
-  const scroll = page.locator('.floor-viewport[data-zoomed]');
-  await scroll.waitFor();
-  await page.waitForFunction(width => document.querySelector('.floorbox').clientWidth > width * 1.7, fittedWidth);
-  assert.ok(await scroll.evaluate(el => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight));
-  assert.notEqual(await scroll.locator('canvas').first().evaluate(el => getComputedStyle(el).touchAction), 'none',
-    'The canvas allows the browser to pan the enlarged office');
-  await zoom.click();
-  await page.locator('[data-floor-zoom="fit"]').waitFor();
+async function checkZoom(page, { fittedWidth, zoomPoint }) {
+  // Click the exact point hit-tested in the fitted layout.
+  await page.mouse.click(zoomPoint.x, zoomPoint.y);
+  await page.locator('.floor-viewport[data-zoomed]').waitFor();
+  const detail = page.locator('[data-floor-zoom="detail"][aria-pressed="true"]');
+  // Read the enlarged view in one pass, including the control for returning to fit.
+  const layout = await detail.evaluate(button => {
+    const scroll = document.querySelector('.floor-viewport[data-zoomed]');
+    const style = getComputedStyle(scroll);
+    const canScroll = overflow => overflow === 'auto' || overflow === 'scroll';
+    const box = button.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return {
+      reachable: button.contains(hit),
+      width: scroll.querySelector('.floorbox').clientWidth,
+      horizontal: scroll.scrollWidth > scroll.clientWidth && canScroll(style.overflowX),
+      vertical: scroll.scrollHeight > scroll.clientHeight && canScroll(style.overflowY),
+      touchAction: getComputedStyle(scroll.querySelector('canvas')).touchAction,
+    };
+  });
+  assert.ok(layout.width > fittedWidth * 1.7, 'Zoom enlarges the floor');
+  assert.ok(layout.horizontal || layout.vertical, 'The enlarged floor scrolls');
+  if (!['auto', 'manipulation'].includes(layout.touchAction)) {
+    if (layout.horizontal) assert.match(layout.touchAction, /pan-x/, 'Allow horizontal panning');
+    if (layout.vertical) assert.match(layout.touchAction, /pan-y/, 'Allow vertical panning');
+  }
+  assert.ok(layout.reachable, 'Return to fit is reachable while zoomed');
+  await detail.press('Enter');
+  const fit = page.locator('[data-floor-zoom="fit"][aria-pressed="false"]');
+  await fit.waitFor();
   const restored = await page.locator('[data-home-stage] .floorbox').boundingBox();
   assert.ok(restored && Math.abs(restored.width - fittedWidth) <= 1, 'Zoom restores the fitted floor width');
 }
@@ -133,12 +153,12 @@ export async function checkCompactOffice(page, expectGod) {
     // Resize one mounted floor across both orientations. A fresh mount can
     // hide a stale fit after rotating or leaving zoom mode.
     await fit(320, 568);
-    const phoneWidth = await fit(390, 844);
-    await checkZoom(page, phoneWidth);
+    const phone = await fit(390, 844);
+    await checkZoom(page, phone);
     await fit(1024, 768);
     await fit(820, 1180);
-    const railWidth = await fit(844, 390);
-    await checkZoom(page, railWidth);
+    const rail = await fit(844, 390);
+    await checkZoom(page, rail);
     fitted = performance.now();
 
     await openMenu(page, 'home');

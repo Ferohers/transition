@@ -138,6 +138,23 @@ pub(crate) fn exists(session: &Path) -> bool {
         && fs::symlink_metadata(path.join("user.js")).is_ok_and(|m| m.is_file())
 }
 
+// Read only while the Office profile lock is held, before launching Firefox.
+// The driver flattens originAttributes when it exports cookies.
+pub(super) fn cookie_reader(session: &Path) -> Result<Option<rusqlite::Connection>> {
+    let file = session.join(PROFILE).join("cookies.sqlite");
+    if !file.try_exists()? {
+        return Ok(None);
+    }
+    ensure!(
+        exists(session) && fs::symlink_metadata(&file)?.is_file(),
+        "Invalid cookie storage"
+    );
+    Ok(Some(rusqlite::Connection::open_with_flags(
+        file,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?))
+}
+
 pub(super) fn expired(session: &Path, checkpoint: &Path, days: u32) -> Result<bool> {
     if days == 0 {
         return Ok(false);

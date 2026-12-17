@@ -1,5 +1,5 @@
 // Disposable, network-isolated Firefox only. Simulate two native cookie jars
-// sharing a key outside the set Office has been asked to restore.
+// sharing the exact key Office has been asked to restore.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { lookup } from 'node:dns/promises';
@@ -30,7 +30,7 @@ const server=createServer((req,res)=>{
   ]);
   if(req.url==='/check') {
     const cookies=(req.headers.cookie||'').split('; ');
-    received.push([host,cookies.includes('theme=plain'),cookies.includes('short=test'),cookies.includes('fresh=synthetic'),cookies.includes('theme=isolated')]);
+    received.push([host,cookies.includes('theme=updated'),cookies.includes('short=test'),cookies.includes('fresh=synthetic'),cookies.includes('theme=isolated')]);
   }
   res.end('ok');
 });
@@ -46,7 +46,7 @@ try {
     if (phase==='import') {
       assert.equal(status.nativeProfile,true);
       const batch=['other.test','last.test'].map(domain=>({domain:'.'+domain,hostOnly:false,name:'fresh',value:'synthetic',path:'/',expirationDate:Date.now()/1000+3600,secure:false,httpOnly:true,sameSite:'lax'}));
-      assert.equal((await call('/import',{payload:JSON.stringify(batch)})).verifiedCookies,2);
+      batch.push({...batch[0],domain:a,hostOnly:true,name:'theme',value:'updated'});
       const db=new DatabaseSync(session+'firefox-profile/cookies.sqlite');
       try {
         const cols=db.prepare('PRAGMA table_info(moz_cookies)').all().map(col=>col.name).filter(name=>name!=='id');
@@ -55,6 +55,7 @@ try {
         const inserted=db.prepare('INSERT INTO moz_cookies ('+cols.join(',')+') SELECT '+select.join(',')+' FROM moz_cookies WHERE name=? AND host=? AND originAttributes=?').run('^partitionKey=%28http%2Cother.test%29','theme',a,'');
         assert.equal(inserted.changes,1);
       } finally {db.close();}
+      assert.equal((await call('/import',{payload:JSON.stringify(batch)})).verifiedCookies,3);
     }
     for(const host of [a,b,c]) await open(host,'check');
     for(let i=0; i<30 && received.length<3; i++) await delay(100);

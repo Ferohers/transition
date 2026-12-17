@@ -136,6 +136,99 @@ pub(crate) fn effective(doc: &Value) -> Option<Vec<&Value>> {
     Some(entries)
 }
 
+// Record only the existing third-party rows that could collide with this
+// restore. Keep no raw values or database handle across Firefox startup.
+struct Partition {
+    digest: [u8; 32],
+    expires: i64,
+    secure: bool,
+    http_only: bool,
+    same_site: i64,
+}
+
+impl Partition {
+    fn matches(&self, row: &Value) -> bool {
+        let Some(value) = row["value"].as_str() else {
+            return false;
+        };
+        let Some(expires) = row["expires"].as_f64() else {
+            return false;
+        };
+        let same_site = match self.same_site {
+            0 => "None",
+            1 => "Lax",
+            2 => "Strict",
+            _ => return false,
+        };
+        row["secure"] == self.secure
+            && row["httpOnly"] == self.http_only
+            && row["sameSite"] == same_site
+            && row["session"] == false
+            && expires as i64 == self.expires / 1000
+            && self.digest == <[u8; 32]>::from(Sha256::digest(value.as_bytes()))
+    }
+}
+
+type Partitions = HashMap<(String, String, String), Vec<Partition>>;
+
+fn partitions(session: &Path, expected: &Value) -> Result<Partitions> {
+    let mut known = HashMap::new();
+    if expected["officeNative"] != true || expected["cookies"].as_array().is_none_or(Vec::is_empty)
+    {
+        return Ok(known);
+    }
+    let Some(db) = profile::cookie_reader(session)? else {
+        return Ok(known);
+    };
+    let mut select = db.prepare(
+        "SELECT value, expiry, isSecure, isHttpOnly, sameSite FROM moz_cookies
+         WHERE name=?1 AND host=?2 AND path=?3 AND expiry>?4
+           AND instr(originAttributes,'partitionKey=')>0",
+    )?;
+    let now = md_core::time::now_ms();
+    for c in expected["cookies"].as_array().context("Missing cookies")? {
+        let (host, path, name) = key(c).context("Invalid cookie key")?;
+        let mut rows = select.query((name, host, path, now))?;
+        while let Some(row) = rows.next()? {
+            known
+                .entry((host.into(), path.into(), name.into()))
+                .or_insert_with(Vec::new)
+                .push(Partition {
+                    digest: Sha256::digest(row.get_ref(0)?.as_bytes()?).into(),
+                    expires: row.get(1)?,
+                    secure: row.get(2)?,
+                    http_only: row.get(3)?,
+                    same_site: row.get(4)?,
+                });
+        }
+    }
+    Ok(known)
+}
+
+// Match as a multiset. A missing partition, unexplained duplicate or
+// missing first-party row must still fail verification, in either order.
+fn account_for_partitions(mut known: Partitions, actual: &mut Value) -> bool {
+    if known.is_empty() {
+        return true;
+    }
+    let Some(rows) = actual["cookies"].as_array_mut() else {
+        return false;
+    };
+    rows.retain(|row| {
+        let Some(group) = key(row)
+            .and_then(|(host, path, name)| known.get_mut(&(host.into(), path.into(), name.into())))
+        else {
+            return true;
+        };
+        let Some(i) = group.iter().position(|p| p.matches(row)) else {
+            return true;
+        };
+        group.swap_remove(i);
+        false
+    });
+    known.values().all(Vec::is_empty)
+}
+
 fn complete(expected: &Value, actual: &Value) -> bool {
     let (Some(before), Some(after)) = (effective(expected), actual["cookies"].as_array()) else {
         return false;
@@ -194,6 +287,7 @@ pub(super) async fn close(data: &Path, session: &Path) -> Result<()> {
 }
 
 async fn compare(data: &Path, session: &Path, expected: &Value, mut start: Command) -> Result<()> {
+    let known = partitions(session, expected)?;
     start.args(["get", "url"]);
     checked_output(start, Duration::from_secs(35))
         .await
@@ -210,8 +304,8 @@ async fn compare(data: &Path, session: &Path, expected: &Value, mut start: Comma
     );
     save.args(["state", "save"]).arg(&file);
     checked_output(save, Duration::from_secs(15)).await?;
-    let actual = read(&file)?.context("Missing browser state")?;
-    if !complete(expected, &actual) {
+    let mut actual = read(&file)?.context("Missing browser state")?;
+    if !account_for_partitions(known, &mut actual) || !complete(expected, &actual) {
         return Err(anyhow::anyhow!("Cookie mismatch").context(Notice(
             "Firefox rejected saved cookies. Office kept the previous save. Review affected sites before clearing any data.",
         )));
@@ -385,6 +479,37 @@ mod tests {
         assert_eq!(explicit["origins"], legacy["origins"]);
         assert_eq!(explicit["cookies"], legacy["cookies"]);
     }
+    #[test]
+    fn native_restore_requires_the_first_party_cookie_and_every_known_partition() {
+        let tmp = ScratchDir::new(&env::temp_dir(), "cookie-partition").unwrap();
+        let dir = tmp.0.join("firefox-profile");
+        private_dir(&dir).unwrap();
+        fs::write(dir.join("user.js"), "").unwrap();
+        let db = rusqlite::Connection::open(dir.join("cookies.sqlite")).unwrap();
+        db.execute_batch("CREATE TABLE moz_cookies(host,path,name,originAttributes,value,expiry,isSecure,isHttpOnly,sameSite);
+            INSERT INTO moz_cookies VALUES ('.example.test','/','theme','^partitionKey=%28https%2Cother.test%29','isolated',4102444800000,1,1,0);
+            INSERT INTO moz_cookies VALUES ('.example.test','/','theme','','old',4102444800000,1,1,0);").unwrap();
+        drop(db);
+        let first = json!({"domain":".example.test","name":"theme","path":"/","value":"new",
+            "httpOnly":true,"secure":true,"sameSite":"None","session":false,"expires":4102444800u64});
+        let mut third = first.clone();
+        third["value"] = json!("isolated");
+        let native = json!({"cookies":[first],"officeNative":true});
+        let verify = |rows| {
+            let mut actual = json!({"cookies":rows});
+            account_for_partitions(partitions(&tmp.0, &native).unwrap(), &mut actual)
+                && complete(&native, &actual)
+        };
+        assert!(verify(vec![&third, &first]));
+        assert!(verify(vec![&first, &third]));
+        assert!(!verify(vec![&third]));
+        assert!(!verify(vec![&first]));
+        assert!(!verify(vec![&third, &first, &first]));
+        let mut wrong = first.clone();
+        wrong["secure"] = json!(false);
+        assert!(!verify(vec![&third, &wrong]));
+    }
+
     #[test]
     fn native_check_scopes_ambiguity_to_the_requested_keys() {
         let requested = json!({"domain":"alpha.test","path":"/","name":"session","value":"one","secure":true,"httpOnly":true,"sameSite":"Lax"});

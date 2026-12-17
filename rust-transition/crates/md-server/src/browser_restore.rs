@@ -140,16 +140,39 @@ fn complete(expected: &Value, actual: &Value) -> bool {
     let (Some(before), Some(after)) = (effective(expected), actual["cookies"].as_array()) else {
         return false;
     };
-    let index: HashMap<_, _> = after.iter().filter_map(|c| Some((key(c)?, c))).collect();
-    index.len() == after.len()
-        && (expected["officeNative"] == true || before.len() == after.len())
-        && before.iter().all(|c| {
-            key(c).and_then(|k| index.get(&k)).is_some_and(|saved| {
-                ["value", "httpOnly", "secure", "sameSite"]
-                    .iter()
-                    .all(|k| saved[k] == c[k])
-            })
-        })
+    // Firefox can return a partitioned and an unpartitioned native cookie
+    // under the same driver key. Unrelated rows are outside this restore.
+    // A requested key must still have exactly one unambiguous match.
+    let native = expected["officeNative"] == true;
+    let mut requested = HashMap::with_capacity(before.len());
+    for cookie in before {
+        let Some(id) = key(cookie) else { return false };
+        requested.insert(id, Some(cookie));
+    }
+    for saved in after {
+        let Some(id) = key(saved) else { return false };
+        let Some(entry) = requested.get_mut(&id) else {
+            if native {
+                continue;
+            }
+            return false;
+        };
+        let Some(cookie) = entry.take() else {
+            return false;
+        };
+        if !saved["partitionKey"].is_null()
+            || saved["partitioned"] == true
+            || saved["firstPartyDomain"]
+                .as_str()
+                .is_some_and(|d| !d.is_empty())
+            || ["value", "httpOnly", "secure", "sameSite"]
+                .iter()
+                .any(|k| saved[k] != cookie[k])
+        {
+            return false;
+        }
+    }
+    requested.values().all(Option::is_none)
 }
 
 pub(super) async fn close(data: &Path, session: &Path) -> Result<()> {
@@ -358,6 +381,34 @@ mod tests {
         assert_eq!(explicit["origins"], legacy["origins"]);
         assert_eq!(explicit["cookies"], legacy["cookies"]);
     }
+    #[test]
+    fn native_check_scopes_ambiguity_to_the_requested_keys() {
+        let requested = json!({"domain":"alpha.test","path":"/","name":"session","value":"one","secure":true,"httpOnly":true,"sameSite":"Lax"});
+        let other = json!({"domain":"beta.test","path":"/","name":"session","value":"two"});
+        let mut partition = other.clone();
+        partition["value"] = json!("separate");
+        let native = json!({"cookies":[requested],"officeNative":true});
+        let actual = json!({"cookies":[other,requested,partition]});
+        assert!(complete(&native, &actual));
+        assert!(!complete(&json!({"cookies":[requested]}), &actual));
+        assert!(!complete(&native, &json!({"cookies":[other,partition]})));
+        assert!(!complete(
+            &native,
+            &json!({"cookies":[requested,requested]})
+        ));
+        assert!(!complete(&native, &json!({"cookies":[requested,{}]})));
+        let mut marked = actual.clone();
+        marked["cookies"][1]["partitionKey"] = json!("other");
+        assert!(!complete(&native, &marked));
+        for field in [
+            "value", "httpOnly", "secure", "sameSite", "domain", "path", "name",
+        ] {
+            let mut changed = actual.clone();
+            changed["cookies"][1][field] = json!("changed");
+            assert!(!complete(&native, &changed), "{field}");
+        }
+    }
+
     #[test]
     fn saved_firefox_duplicates_follow_driver_order_without_reviving_expired_entries() {
         let first = json!({"name":"fixture","domain":"example.test","path":"/","value":"old","secure":true,"expires":-1});

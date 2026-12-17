@@ -1586,7 +1586,7 @@ async function checkRegression() {
         if (suite === 'full') await run(checkDictationSettingsLayout);
         await run(checkRestoreDestination);
         if (taskId) await run(checkResetCancellation);
-        if (suite === 'full') await run(checkCompactOffice);
+        if (suite === 'full') await run(checkCompactOffice, Boolean(taskId));
         if (taskId) {
           // Source CI owns viewport matrices and simulated interactions. Exercise
           // packaged assets, real API writes, PTYs and reconnects on every image.

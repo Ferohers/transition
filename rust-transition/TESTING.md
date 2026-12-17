@@ -39,6 +39,12 @@ unreadable result retains `full`. The run summary identifies the decision. Every
 image still runs the packaging and restart checks. Check the source CI result
 separately. A full browser fallback cannot establish cross-platform Rust results.
 
+The full suite times [compact Office](web/tests/compact-office.mjs) separately.
+It checks floor fit, zoom reachability, shortcut sizes and orientation at five
+viewports. Zoom, menu focus, keyboard dismissal and Settings run once per
+navigation layout (390 × 844 bottom bar and 844 × 390 side rail). The touch
+fixture separately exercises phone rotation, the keyboard and graph controls.
+
 The regression runner reports the suite, browser, locale and failing step.
 Use [withRoutes](web/tests/scenario.mjs) for temporary browser responses so
 each check removes its own handlers and preserves the page's write guard.

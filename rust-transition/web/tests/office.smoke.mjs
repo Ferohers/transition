@@ -996,12 +996,14 @@ async function tempCompletionFixture(page, run) {
       await api(page, 'DELETE', `hive/tasks/${id}`);
     }
 
-    // Send from Home so opening the agent cannot mark the new message read.
-    // A sidebar poll could hide a missing event or a stale subscription.
-    await page.locator('nav [data-screen="home"]').click();
+    // Let the agent pane finish marking mail read before the next send.
+    // Return to Tasks without loading the Home floor between messages.
+    await page.locator('nav [data-screen="tasks"]').click();
+    await page.locator('[data-office-pane="tasks"]:not([data-office-preparing])').waitFor();
     const liveSubject = 'Inbox update after reconnect';
     const messageId = await sendMail(liveSubject, 'Visible in the sidebar');
     await acknowledgeMail(liveSubject);
+    // A sidebar poll could hide a missing event or a stale subscription.
     assert.equal(mailEvents.filter(id => id === messageId).length, 1, 'One live delivery after reconnect');
     console.log('Reconnect restored tasks and mail, refreshed projects and Advance health, and delivered new mail once');
   }

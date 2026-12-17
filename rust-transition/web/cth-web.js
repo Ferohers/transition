@@ -169,13 +169,27 @@ scrubWakeSpamQueues();
     authBannerShown = true;
     const banner = document.createElement('div');
     banner.setAttribute('data-auth-expired-banner', '1');
-    banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;display:flex;align-items:center;justify-content:center;gap:12px;padding:7px 14px;background:#fef3c7;border-bottom:1px solid #f59e0b;color:#1f2937;font:12.5px/18px Inter,system-ui,sans-serif;';
+    // A redirect can arrive before the app and its toast host have loaded.
+    const labels = {
+      en: ['Session expired', 'Refresh to sync'],
+      ar: ['انتهت الجلسة', 'حدّث الصفحة للمزامنة'],
+      de: ['Sitzung abgelaufen', 'Neu laden'],
+      es: ['Sesión caducada', 'Recargar'],
+      fr: ['Session expirée', 'Actualiser'],
+      it: ['Sessione scaduta', 'Ricarica'],
+      ja: ['セッション切れ', '再読み込みして同期'],
+      ko: ['세션 만료', '새로고침하여 동기화'],
+      'pt-BR': ['Sessão expirada', 'Recarregar'],
+      tr: ['Oturum sona erdi', 'Eşitlemek için yenile'],
+      'zh-CN': ['会话已过期', '刷新以同步'],
+    };
+    const [message, action] = labels[document.documentElement.lang] ?? labels.en;
     const msg = document.createElement('span');
-    msg.textContent = 'Session expired while idle — background sync paused.';
+    msg.setAttribute('role', 'alert');
+    msg.textContent = message;
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.textContent = 'Refresh session';
-    btn.style.cssText = 'padding:3px 10px;border:1px solid #b45309;background:#fff;color:#92400e;font:500 12px/16px Inter,system-ui,sans-serif;cursor:pointer;';
+    btn.textContent = action;
     btn.onclick = () => window.location.reload();
     banner.append(msg, btn);
     document.body.prepend(banner);

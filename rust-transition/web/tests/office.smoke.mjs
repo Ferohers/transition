@@ -6,7 +6,7 @@ import { installUsageFixture, checkAdvanceIndicator } from './home-indicators.mj
 import { checkCompactOffice, checkTouchLayout } from './compact-office.mjs';
 import { checkMarketplaceRecovery } from './marketplace.mjs';
 import {
-  checkOnboardingThemes, closePage, holdAsset, homeVoiceButton, prepareHome, sampleHome,
+  checkOnboardingThemes, closePage, holdAsset, homeVoiceButton, installSessionExpiry, prepareHome, sampleHome,
   terminalConstructors, watchShutdown,
 } from './office-startup.mjs';
 import { checkAntigravitySettings, checkSavedAntigravity, checkSkillInventoryPopups } from './settings.mjs';
@@ -1552,6 +1552,7 @@ async function checkRegression() {
         });
       }
       await prepareHome(page, saved);
+      const checkExpiry = missingLocale && suite === 'full' ? await installSessionExpiry(page) : null;
       if (missingLocale) {
         await page.route(`**/assets/locales/${missingLocale}`, route => route.fulfill({ status: 404 }));
       }
@@ -1612,6 +1613,7 @@ async function checkRegression() {
         const terminals = await api(page, 'GET', 'pty/list');
         assert.deepEqual(terminals.map(pty => pty.id), [], 'No fixture terminal or provider remains after dispatch');
       }
+      if (checkExpiry) await run(checkExpiry);
       if (taskId && language === 'tr') await run(checkSavedAntigravity);
       if (orchestrator) {
         stage = 'pending orchestrator launch';

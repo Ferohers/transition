@@ -16,6 +16,38 @@ export function homeVoiceButton(page) {
   return page.locator('[data-composer-voice-mode="off"]').first();
 }
 
+// Use the last locale page. Once its session expires the bridge stops all API reads.
+export async function installSessionExpiry(page) {
+  const probe = '/api/v1/expired-session-probe';
+  await page.addInitScript(path => {
+    const fetch = window.fetch.bind(window);
+    // WebKit cannot fulfill a Playwright route with a redirect. Supply the
+    // zero status seen by the bridge when a login redirect is opaque.
+    window.fetch = (input, options) => input === path ? Promise.resolve(Response.error()) : fetch(input, options);
+  }, probe);
+  return async function checkSessionExpiry(page) {
+    const result = await page.evaluate(async path => {
+      await Promise.all([fetch(path), fetch(path)]);
+      const response = await fetch('/api/v1/info');
+      return [response.status, (await response.json()).authExpired];
+    }, probe);
+    assert.deepEqual(result, [401, true], 'Background sync stays paused until refresh');
+    const notice = page.locator('[data-auth-expired-banner]');
+    assert.equal(await notice.getByRole('alert').textContent(), 'Session expired');
+    const refresh = notice.getByRole('button', { name: 'Refresh to sync' });
+    for (const width of [740, 320]) {
+      await page.setViewportSize({ width, height: 568 });
+      await refresh.click({ trial: true });
+      assert.ok(await notice.evaluate(element => {
+        const box = element.getBoundingClientRect();
+        return box.left > 0 && box.right < innerWidth && box.top > 0 &&
+          element.scrollWidth <= element.clientWidth + 1;
+      }), `Session recovery fits without covering the full width at ${width}px`);
+    }
+    console.log('Expired sessions pause sync and show one reachable refresh action');
+  };
+}
+
 export async function sampleHome(page, timeout = 30_000) {
   // Trial checks visibility, enabled state and hit testing without opening a microphone.
   await homeVoiceButton(page).click({ trial: true, timeout });

@@ -53,6 +53,23 @@ Without a workspace, an empty floor or one waiting for its first agent shows
 the chat toggle alone. The workspace fixture must also show the recipient.
 The touch fixture separately exercises phone rotation, the keyboard and graph controls.
 
+The [browser runner](web/tests/office.smoke.mjs) checks Integrations and
+Automations during webhook creation. With a workspace it updates a schedule
+before leaving Automations. Dictation (full only), backup inspection and reset
+cancellation (workspace only) share one Settings visit. The reset request
+guard stays active until Settings closes.
+
+Both workspace suites use one temporary Memory note for graph updates, list
+display and keyword searches across everyone and within one agent. They restore
+the original note even on failure. Four terminals run together, each tagging
+its lines so the test catches output delivered to the wrong terminal as well
+as missing, duplicate or reordered lines.
+
+The full suite checks the New Task dialog on the populated board at desktop
+and phone widths. It checks Tab in both directions at each width and splits
+the five Escape origins across the two layouts. The board remains open for
+live dispatch. The package suite opens Tasks after dispatch.
+
 Both workspace suites recover missed mail after a disconnect, then check that a
 new message arrives once over the event socket and appears in the sidebar.
 The receipt scenario advances the browser clock after queue admission to check

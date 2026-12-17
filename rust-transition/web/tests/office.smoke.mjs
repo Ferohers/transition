@@ -95,9 +95,19 @@ async function holdOrchestratorLaunch(page) {
   return { launch, release };
 }
 
+async function checkActiveScreen(page, screen) {
+  const pane = page.locator(`[data-office-pane="${screen}"]:not([data-office-preparing])`);
+  await pane.waitFor();
+  await pane.locator('button, [role="status"], canvas, h1, h2').filter({ visible: true }).first().waitFor();
+  assert.equal(await page.locator(`nav [data-screen="${screen}"]`).getAttribute('aria-current'), 'page', `${screen} opened`);
+  assert.equal(await page.locator('[data-error-boundary="app"]').count(), 0, `${screen} rendered`);
+  return pane;
+}
+
 async function checkOfficeScreens(page) {
   assert.equal(await page.locator('nav [data-screen="diagnostics"]').count(), 0);
-  for (const screen of ['tasks', 'inbox', 'automations', 'memory', 'capabilities', 'integrations', 'advance', 'home']) {
+  // Webhook creation already visits Integrations and Automations.
+  for (const screen of ['tasks', 'inbox', 'memory', 'capabilities', 'advance', 'home']) {
     const row = page.locator(`nav [data-screen="${screen}"]`);
     if (screen === 'capabilities') {
       const release = await holdAsset(page, '**/office-capabilities.js');
@@ -130,24 +140,16 @@ async function checkOfficeScreens(page) {
       }
       await row.click();
     }
-    const pane = page.locator(`[data-office-pane="${screen}"]:not([data-office-preparing])`);
-    await pane.waitFor();
-    assert.ok(await pane.locator('button, [role="status"], canvas, h1, h2').first().count(), `${screen} has visible content`);
+    const pane = await checkActiveScreen(page, screen);
     if (screen === 'home') {
       await pane.locator('[data-home-floor="drawn"] canvas, [data-home-no-draw]').first().waitFor();
       assert.equal(await page.evaluate(() => window.__landedOnBlankFloor), false);
     }
-    assert.equal(await row.getAttribute('aria-current'), 'page', `${screen} opened`);
-    assert.equal(await page.locator('[data-error-boundary="app"]').count(), 0, `${screen} rendered`);
     if (screen === 'advance') assert.equal(await page.getByText('Roles & Skills', { exact: true }).count(), 0);
   }
 }
 
-async function checkNewTaskKeyboard(page) {
-  const viewport = page.viewportSize();
-  await page.locator('nav [data-screen="tasks"]').click();
-  const pane = page.locator('[data-office-pane="tasks"]:not([data-office-preparing])');
-  const trigger = pane.getByRole('button', { name: 'New task', exact: true });
+async function checkNewTaskKeyboard(page, trigger, narrow) {
   const dialog = page.getByRole('dialog', { name: 'Create new task' });
   const title = dialog.locator('input[name="title"]');
   const desc = dialog.locator('textarea');
@@ -157,45 +159,38 @@ async function checkNewTaskKeyboard(page) {
   async function assertFocus(control) {
     assert.ok(await control.evaluate(element => document.activeElement === element), `Expected focus on ${control}`);
   }
-  try {
-    for (const width of [viewport.width, 390]) {
-      await page.setViewportSize({ width, height: viewport.height });
-      await trigger.click();
-      await assertFocus(title);
-      assert.ok(await dialog.evaluate(element => {
-        const box = element.getBoundingClientRect();
-        return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
-      }));
-      await page.keyboard.press('Shift+Tab');
-      await assertFocus(cancel);
-      await page.keyboard.press('Tab');
-      await assertFocus(title);
-      await title.fill('Draft task for keyboard regression');
-      for (const control of [desc, assignee, cancel, create, title]) {
-        await page.keyboard.press('Tab');
-        await assertFocus(control);
-      }
-      await page.keyboard.press('Shift+Tab');
-      await assertFocus(create);
-      await desc.focus();
-      await page.keyboard.press('Escape');
-      await dialog.waitFor({ state: 'hidden' });
-      await assertFocus(trigger);
-
-      for (const control of [assignee, cancel, create, title]) {
-        await trigger.click();
-        assert.equal(await title.inputValue(), '');
-        await title.fill('Draft task for keyboard regression');
-        await control.focus();
-        await page.keyboard.press('Escape');
-        await dialog.waitFor({ state: 'hidden' });
-        await assertFocus(trigger);
-      }
-    }
-  } finally {
-    await page.setViewportSize(viewport);
+  await trigger.click();
+  await assertFocus(title);
+  assert.ok(await dialog.evaluate(element => {
+    const box = element.getBoundingClientRect();
+    return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
+  }));
+  await page.keyboard.press('Shift+Tab');
+  await assertFocus(cancel);
+  await page.keyboard.press('Tab');
+  await assertFocus(title);
+  await title.fill('Draft task for keyboard regression');
+  for (const control of [desc, assignee, cancel, create, title]) {
+    await page.keyboard.press('Tab');
+    await assertFocus(control);
   }
-  console.log('New Task traps Tab in both directions and Escape restores focus from every field and action');
+  await page.keyboard.press('Shift+Tab');
+  await assertFocus(create);
+  // Exercise the focus cycle at both widths. Escape handling is shared by
+  // the dialog, so cover each origin once across the two layouts.
+  async function dismissFrom(control) {
+    await control.focus();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    await assertFocus(trigger);
+  }
+  await dismissFrom(narrow ? desc : create);
+  for (const control of narrow ? [title] : [assignee, cancel]) {
+    await trigger.click();
+    assert.equal(await title.inputValue(), '');
+    await title.fill('Draft task for keyboard regression');
+    await dismissFrom(control);
+  }
 }
 
 async function checkNarrowControls(page) {
@@ -289,8 +284,19 @@ async function checkNarrowControls(page) {
   }
 }
 
-async function checkMemoryGraph(page) {
-  const original = await api(page, 'GET', 'memory/god');
+async function checkMemory(page) {
+  const content = (await api(page, 'GET', 'memory/god')).content ?? '';
+  const token = 'office-memory-audit-keyword';
+  const pane = page.locator('[data-office-pane="memory"]');
+  try {
+    await checkMemoryGraph(page, pane, content, token);
+    await checkMemorySearch(page, pane, token);
+  } finally {
+    assert.ok((await api(page, 'PUT', 'memory/god', { content })).ok, 'Restore the original memory');
+  }
+}
+
+async function checkMemoryGraph(page, pane, content, token) {
   const batchRequests = [];
   const countReads = request => {
     const pathname = new URL(request.url()).pathname;
@@ -313,7 +319,6 @@ async function checkMemoryGraph(page) {
     const opened = waitForBatch();
     await page.locator('nav [data-screen="memory"]').click();
     assert.ok((await opened).ok());
-    const pane = page.locator('[data-office-pane="memory"]');
     const stage = pane.locator('[data-memory-stage]');
     const canvas = stage.locator('canvas');
     await canvas.waitFor();
@@ -333,7 +338,7 @@ async function checkMemoryGraph(page) {
     const title = 'Memory live update';
     const beforeNote = await draws();
     assert.ok((await api(page, 'PUT', 'memory/god', {
-      content: `## Durable facts\n\n- **${title}** This content came from a live Memory event.\n\n${original.content ?? ''}`,
+      content: `## Durable facts\n\n- **${title}** This content came from a live Memory event.\n\n${token}\n\n${content}`,
     })).ok);
     const updated = await liveBatch;
     assert.ok(updated.ok());
@@ -355,66 +360,50 @@ async function checkMemoryGraph(page) {
   } finally {
     page.off('request', countReads);
     await page.evaluate(() => window.restoreMemoryGraphProbe?.());
-    await page.locator('nav [data-screen="home"]').click();
-    await api(page, 'PUT', 'memory/god', { content: original.content ?? '' });
   }
 }
 
-async function checkMemorySearch(page) {
-  const saved = await api(page, 'GET', 'memory/god');
-  const token = 'office-memory-audit-keyword';
-  await api(page, 'PUT', 'memory/god', { content: `${saved.content ?? ''}
-
-## Search regression
-
-${token}
-` });
-  let startOld;
-  let releaseOld;
-  let finishOld;
-  const started = new Promise(resolve => { startOld = resolve; });
-  const held = new Promise(resolve => { releaseOld = resolve; });
-  const finished = new Promise(resolve => { finishOld = resolve; });
-  const routePattern = '**/api/v1/hive/search?*';
+async function checkMemorySearch(page, memory, token) {
+  const held = Promise.withResolvers();
+  const searchQuery = url => url.pathname === '/api/v1/hive/search' ? url.searchParams.get('q') : null;
   async function respond(route) {
-    const query = new URL(route.request().url()).searchParams.get('q');
-    if (!['older-audit-query', 'newer-audit-query'].includes(query)) return route.fallback();
-    if (query === 'older-audit-query') {
-      startOld();
-      await held;
-    }
-    const snippet = query === 'older-audit-query' ? 'Older memory search result' : 'Newer memory search result';
+    const older = searchQuery(new URL(route.request().url())) === 'older-audit-query';
+    if (older) await held.promise;
+    const snippet = older ? 'Older memory search result' : 'Newer memory search result';
     try {
       await route.fulfill({ json: [{ file: 'board.md', line: 1, snippet }] });
     } catch (error) {
-      if (query !== 'older-audit-query') throw error;
-    } finally {
-      if (query === 'older-audit-query') finishOld();
+      if (!older) throw error;
     }
   }
-  await page.route(routePattern, respond);
+  const matches = url => ['older-audit-query', 'newer-audit-query'].includes(searchQuery(url));
+  await page.route(matches, respond);
   try {
-    await page.locator('nav [data-screen="memory"]').click();
-    const memory = page.locator('[data-office-pane="memory"]');
     const query = memory.locator('input').first();
-    await query.fill(token);
     const savedNote = memory.getByText(token, { exact: true }).last();
-    await savedNote.waitFor();
-    const scoped = page.waitForResponse(response => {
-      const url = new URL(response.url());
-      return url.pathname.endsWith('/memory/search') && url.searchParams.get('wing') === 'god';
-    });
-    await memory.locator('aside').getByRole('button', { name: 'Smoke Orchestrator', exact: true }).click();
-    assert.ok((await (await scoped).json()).some(hit => hit.agentId === 'god' && hit.snippet === token));
-    await savedNote.waitFor();
-    await memory.locator('aside').getByRole('button', { name: 'Everyone', exact: true }).click();
+    const scope = name => memory.locator('aside').getByRole('button', { name, exact: true });
+    for (const wing of [null, 'god']) {
+      const results = page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return url.pathname.endsWith('/memory/search') && url.searchParams.get('q') === token &&
+          url.searchParams.get('wing') === wing;
+      });
+      if (wing) await scope('Smoke Orchestrator').click();
+      else await query.fill(token);
+      assert.ok((await (await results).json()).some(hit => hit.agentId === 'god' && hit.snippet === token));
+      await savedNote.waitFor();
+    }
+    await scope('Everyone').click();
+    const older = page.waitForRequest(request => searchQuery(new URL(request.url())) === 'older-audit-query');
     await query.fill('older-audit-query');
-    await started;
+    const request = await older;
     await query.fill('newer-audit-query');
     const newest = memory.getByText('Newer memory search result', { exact: true }).last();
     await newest.waitFor();
-    releaseOld();
-    await finished;
+    held.resolve();
+    // Read through the late response, or accept a cancelled request.
+    const response = await request.response();
+    if (response) await response.finished();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await newest.waitFor();
     assert.equal(await memory.getByText('Older memory search result', { exact: true }).count(), 0);
@@ -422,9 +411,8 @@ ${token}
     await newest.waitFor({ state: 'hidden' });
     console.log('Memory finds saved notes by keyword and ignores older responses after the query changes');
   } finally {
-    releaseOld();
-    await page.unroute(routePattern, respond);
-    await api(page, 'PUT', 'memory/god', { content: saved.content ?? '' });
+    held.resolve();
+    await page.unroute(matches, respond);
   }
 }
 
@@ -445,6 +433,7 @@ async function checkDeferredWebhookPopups(page) {
     releaseScreen();
     releaseConnections?.();
   }
+  await checkActiveScreen(page, 'integrations');
   const addHook = page.locator('[data-integrations-add-row="webhook"]');
   const popup = page.getByRole('dialog').filter({ has: page.locator('[data-inbound-form]') });
   const form = popup.locator('[data-inbound-form]');
@@ -499,6 +488,7 @@ async function checkDeferredWebhookPopups(page) {
   }
 
   await page.locator('nav [data-screen="automations"]').click();
+  await checkActiveScreen(page, 'automations');
   await page.getByRole('button', { name: 'New automation', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Webhook endpoint', exact: true }).click();
   const automationEditor = page.locator('.cm-content');
@@ -548,7 +538,6 @@ async function checkWorkbenchPreview(page) {
 }
 
 async function checkDeferredVoice(page) {
-  await page.locator('nav [data-screen="home"]').click();
   assert.equal(await page.evaluate(() => performance.getEntriesByType('resource')
     .some(entry => entry.name.endsWith('/realtime-sdk.js'))), false);
   const config = await api(page, 'GET', 'config');
@@ -745,6 +734,26 @@ async function checkCatalogWidths(page, pane, toolbar, list, row = '') {
   await page.setViewportSize(viewport);
 }
 
+// Watch for unintended resets through the final close, even without a workspace.
+async function checkSettings(page, run) {
+  const resetRequests = [];
+  const record = request => {
+    if (new URL(request.url()).pathname === '/api/v1/reset') resetRequests.push(request.method());
+  };
+  page.on('request', record);
+  try {
+    if (suite === 'full') await run(checkDictationSettingsLayout);
+    await run(checkRestoreDestination);
+    if (taskId) await run(checkResetCancellation);
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.locator('[data-settings-flat]').waitFor({ state: 'hidden' });
+    assert.deepEqual(resetRequests, [], 'Cancel must leave Office untouched');
+    if (taskId) console.log('Reset opens over Settings and cancellation leaves the Office intact');
+  } finally {
+    page.off('request', record);
+  }
+}
+
 async function checkRestoreDestination(page) {
   const initial = '/office/first';
   const edited = '/office/second';
@@ -777,9 +786,14 @@ async function checkRestoreDestination(page) {
     } });
   });
   try {
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent('cth:open-settings', {
-      detail: { section: 'Backup Management' },
-    })));
+    if (suite === 'full') {
+      await page.getByRole('navigation', { name: 'Settings' })
+        .getByRole('button', { name: 'Backup Management', exact: true }).click();
+    } else {
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('cth:open-settings', {
+        detail: { section: 'Backup Management' },
+      })));
+    }
     await active.getByRole('alert').getByText('Workspace backup or maintenance is in progress').waitFor();
     assert.ok(await active.getByRole('button', { name: 'Create Backup', exact: true }).isDisabled());
     assert.ok(!(await active.getByText(/No backups created yet/).isVisible()));
@@ -803,7 +817,7 @@ async function checkRestoreDestination(page) {
     await active.getByText(/new-file\.txt/).waitFor();
     assert.ok(await confirm.isEnabled());
     await active.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await field.waitFor({ state: 'hidden' });
     console.log('Backup status recovers on Refresh, and Restore requires a fresh destination check');
   } finally {
     release();
@@ -843,48 +857,32 @@ async function checkDictationSettingsLayout(page) {
     assert.ok(Math.abs(available - used) <= 1, `Dictation uses the available Settings width at ${width}px`);
   }
   await page.setViewportSize(original);
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
-  await pane.waitFor({ state: 'hidden' });
   console.log('Dictation fills the Settings pane at wide and narrow widths');
 }
 
 async function checkResetCancellation(page) {
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent('cth:open-settings', {
-    detail: { section: 'General' },
-  })));
+  await page.getByRole('navigation', { name: 'Settings' })
+    .getByRole('button', { name: 'General', exact: true }).click();
   const pane = page.locator('[data-settings-flat]');
   const trigger = pane.getByRole('button', { name: /reset & start over/i });
   const dialog = page.getByRole('alertdialog', { name: /reset everything/i });
-  const resetRequests = [];
-  const record = request => {
-    if (new URL(request.url()).pathname === '/api/v1/reset') resetRequests.push(request.method());
-  };
-  page.on('request', record);
-  try {
-    await trigger.click();
-    await dialog.waitFor();
-    assert.equal(await dialog.getAttribute('aria-modal'), 'true');
-    assert.equal(await pane.count(), 1);
-    assert.ok(await trigger.isVisible(), 'The original pane stays mounted behind the dialog');
-    const box = await dialog.boundingBox();
-    const { width, height } = page.viewportSize();
-    assert.ok(Math.abs(box.x + box.width / 2 - width / 2) < 2);
-    assert.ok(Math.abs(box.y + box.height / 2 - height / 2) < 2);
-    const close = page.getByRole('button', { name: 'Close', exact: true });
-    const erase = dialog.getByRole('button', { name: /erase everything/i });
-    for (const control of [dialog, erase, close]) {
-      assert.equal(await control.evaluate(el => getComputedStyle(el).borderRadius), '0px');
-    }
-    await dialog.getByRole('button', { name: /^cancel$/i }).last().click();
-    await dialog.waitFor({ state: 'hidden' });
-    await trigger.click({ trial: true });
-    await close.click();
-    await pane.waitFor({ state: 'hidden' });
-    assert.deepEqual(resetRequests, [], 'Cancel must leave Office untouched');
-    console.log('Reset opens over Settings and cancellation leaves the Office intact');
-  } finally {
-    page.off('request', record);
+  await trigger.click();
+  await dialog.waitFor();
+  assert.equal(await dialog.getAttribute('aria-modal'), 'true');
+  assert.equal(await pane.count(), 1);
+  assert.ok(await trigger.isVisible(), 'The original pane stays mounted behind the dialog');
+  const box = await dialog.boundingBox();
+  const { width, height } = page.viewportSize();
+  assert.ok(Math.abs(box.x + box.width / 2 - width / 2) < 2);
+  assert.ok(Math.abs(box.y + box.height / 2 - height / 2) < 2);
+  const close = page.getByRole('button', { name: 'Close', exact: true });
+  const erase = dialog.getByRole('button', { name: /erase everything/i });
+  for (const control of [dialog, erase, close]) {
+    assert.equal(await control.evaluate(el => getComputedStyle(el).borderRadius), '0px');
   }
+  await dialog.getByRole('button', { name: /^cancel$/i }).last().click();
+  await dialog.waitFor({ state: 'hidden' });
+  await trigger.click({ trial: true });
 }
 
 async function checkGraphicDesignerTemplate(page) {
@@ -1046,7 +1044,6 @@ async function checkProviderConcurrencySetting(page) {
   await page.locator('[data-god-tab="messages"]').click();
   await page.locator('[data-god-tab="config"]').click();
   assert.equal(await select.inputValue(), String(next));
-  await page.locator('nav [data-screen="home"]').click();
   console.log('The provider concurrency setting saved from the Temp Model card');
 }
 
@@ -1147,7 +1144,6 @@ async function checkAgentDetails(page) {
   await toggle.click();
   await checkControls();
   if (!wasOpen) await toggle.click();
-  await page.locator('nav [data-screen="home"]').click();
   console.log('Engine and tool controls survive reopening the agent sidebar');
 }
 
@@ -1187,17 +1183,19 @@ async function checkTaskBoardWindow(page) {
     await api(page, 'PATCH', `hive/tasks/${offscreen}`, { status: 'done' });
     await board.locator(`[data-task-column="done"] [data-task-card="${offscreen}"]`).waitFor();
     await search.fill('');
+    const create = pane.getByRole('button', { name: 'New task', exact: true });
+    await checkNewTaskKeyboard(page, create, false);
     const viewport = page.viewportSize();
     try {
       await page.setViewportSize({ width: 390, height: 844 });
-      const create = pane.locator('[data-tasks-new]');
-      await create.click({ trial: true, timeout: 5000 });
+      await checkNewTaskKeyboard(page, create, true);
       assert.equal(await create.evaluate(el => getComputedStyle(el).order), '0');
       assert.match(await board.evaluate(el => getComputedStyle(el).scrollSnapType, undefined, { timeout: 5000 }), /^x( proximity)?$/);
       assert.ok(await board.evaluate(el => el.scrollWidth > el.clientWidth));
     } finally {
       await page.setViewportSize(viewport);
     }
+    console.log('New Task traps Tab at both widths and Escape restores focus from every field and action');
     console.log('Tasks board keeps card rendering bounded while scrolling, searching, and applying live changes');
   } finally {
     for (const id of ids) await api(page, 'DELETE', `hive/tasks/${id}`);
@@ -1222,7 +1220,8 @@ async function checkTaskWorkflow(page) {
     assert.equal(dispatched.deferred, true, 'The prerequisite keeps the fixture from launching a provider');
     assert.equal(dispatched.deferredReason.split(prerequisite).length, 2, 'The dependency is listed once');
 
-    await page.locator('nav [data-screen="tasks"]').click();
+    // The full suite is already on the board and must see the live dispatch.
+    if (suite === 'package') await page.locator('nav [data-screen="tasks"]').click();
     await page.locator('[data-task-card], [data-task-row]').filter({ hasText: 'Office release smoke check' }).first().click();
     const taskDetails = page.getByRole('dialog').filter({ hasText: 'Office release smoke check' });
     await taskDetails.locator('.cth-md-preview').getByText('Markdown in a task popup', { exact: true }).waitFor();
@@ -1283,51 +1282,59 @@ async function checkTaskWorkflow(page) {
 }
 
 async function checkTerminalStreams(page) {
+  // Start the three short streams together with the sustained one. Keep the
+  // source in every line so swapping two equal-length streams fails the test.
+  const streams = [1000, 300, 300, 300].map((count, index) => ({
+    id: `pty-office-smoke-stream-${index}`, count, source: String(index),
+  }));
   const program = `
     const terminal = require('node:readline').createInterface({ input: process.stdin });
+    const count = Number(process.argv[1]);
+    const source = process.argv[2];
     console.log('SMOKE-STREAM-READY');
     terminal.once('line', () => {
       let line = 0;
-      const count = Number(process.argv[1]);
       const timer = setInterval(() => {
-        for (let i = 0; i < 10; i++) console.log('SMOKE-STREAM-LINE-' + (++line));
+        for (let i = 0; i < 10; i++) console.log('SMOKE-STREAM-' + source + ':' + (++line));
         if (line === count) clearInterval(timer);
       }, 50);
     });
   `;
-  for (const counts of [[1000], [300, 300, 300]]) {
-    const streams = Object.fromEntries(counts.map((count, index) => [`pty-office-smoke-stream-${index}`, count]));
+  try {
+    await Promise.all(streams.map(async ({ id, count, source }) => {
+      const result = await api(page, 'POST', 'pty/spawn', {
+        id, cwd: workspace, provider: 'opencode', command: 'node', args: ['-e', program, String(count), source],
+      });
+      assert.equal(result.ok, true, result.error);
+    }));
+    await page.evaluate(streams => {
+      window.smokeStreams = streams.map(({ id }) => {
+        const stream = { text: '' };
+        stream.stop = window.cth.onPtyData(id, data => { stream.text += data; });
+        return stream;
+      });
+    }, streams);
+    await page.waitForFunction(() => window.smokeStreams.every(stream =>
+      stream.text.includes('SMOKE-STREAM-READY')));
+    await Promise.all(streams.map(async ({ id }) => {
+      const written = await api(page, 'POST', 'pty/write', { id, data: 'start\r' });
+      assert.equal(written.ok, true, written.error);
+    }));
+    await page.waitForFunction(streams => streams.every(({ count }, i) =>
+      window.smokeStreams[i].text.includes(`:${count}\r\n`)), streams, { timeout: 10000 });
+    const lines = await page.evaluate(() => window.smokeStreams.map(stream =>
+      Array.from(stream.text.matchAll(/SMOKE-STREAM-(\d+:\d+)/g), match => match[1])));
+    for (const [i, { id, source, count }] of streams.entries()) {
+      assert.deepEqual(lines[i], Array.from({ length: count }, (_, n) => `${source}:${n + 1}`), id);
+    }
+  } finally {
     try {
-      await Promise.all(Object.entries(streams).map(async ([id, count]) => {
-        const result = await api(page, 'POST', 'pty/spawn', {
-          id, cwd: workspace, provider: 'opencode', command: 'node', args: ['-e', program, String(count)],
-        });
-        assert.equal(result.ok, true, result.error);
-      }));
-      await page.evaluate(ids => {
-        window.smokeStreams = Object.fromEntries(ids.map(id => {
-          const stream = { text: '' };
-          stream.stop = window.cth.onPtyData(id, data => { stream.text += data; });
-          return [id, stream];
-        }));
-      }, Object.keys(streams));
-      await page.waitForFunction(() => Object.values(window.smokeStreams).every(stream =>
-        stream.text.includes('SMOKE-STREAM-READY')));
-      await Promise.all(Object.keys(streams).map(async id => {
-        const written = await api(page, 'POST', 'pty/write', { id, data: 'start\r' });
-        assert.equal(written.ok, true, written.error);
-      }));
-      await page.waitForFunction(expected => Object.entries(expected).every(([id, count]) =>
-        window.smokeStreams[id].text.includes(`SMOKE-STREAM-LINE-${count}\r\n`)), streams, { timeout: 10000 });
-      const lines = await page.evaluate(() => Object.values(window.smokeStreams).map(stream =>
-        Array.from(stream.text.matchAll(/SMOKE-STREAM-LINE-(\d+)/g), match => Number(match[1]))));
-      assert.deepEqual(lines, counts.map(count => Array.from({ length: count }, (_, index) => index + 1)));
+      await page.evaluate(() => window.smokeStreams?.forEach(stream => stream.stop()));
     } finally {
-      await page.evaluate(() => Object.values(window.smokeStreams ?? {}).forEach(stream => stream.stop()));
-      await Promise.allSettled(Object.keys(streams).map(id => api(page, 'POST', 'pty/kill', { id })));
+      await Promise.allSettled(streams.map(({ id }) => api(page, 'POST', 'pty/kill', { id })));
     }
   }
-  console.log('PTY streams delivered 1,000 sustained lines and three concurrent 300-line streams in order');
+  console.log('PTY streams delivered 1,000 sustained lines alongside three 300-line streams in order and on the correct terminal');
 }
 
 async function checkDeferredIde(page) {
@@ -1414,7 +1421,6 @@ async function checkAutomationScheduleRefresh(page) {
   const id = 'office-smoke-schedule-update';
   const label = 'Office smoke schedule update';
   const mission = { id, label, to: 'god', intervalMs: 86400000, body: 'Smoke test', enabled: false, kind: 'dispatch' };
-  await page.locator('nav [data-screen="automations"]').click();
   const row = page.locator('[data-automation-row="schedule"]').filter({ hasText: label });
   try {
     assert.ok((await api(page, 'PATCH', 'missions', { [id]: mission })).ok);
@@ -1610,25 +1616,19 @@ async function checkRegression() {
       }
       if (saved === 'en') {
         await run(checkEntryPoints);
-        await run(checkDeferredWebhookPopups);
         await run(checkDeferredVoice);
+        await run(checkDeferredWebhookPopups);
+        if (taskId) await run(checkAutomationScheduleRefresh);
         await run(checkOfficeScreens);
         await run(checkWorkbenchPreview);
-        if (suite === 'full') await run(checkDictationSettingsLayout);
-        await run(checkRestoreDestination);
-        if (taskId) await run(checkResetCancellation);
+        await checkSettings(page, run);
         if (suite === 'full') await run(checkCompactOffice, Boolean(taskId));
         if (taskId) {
           // Source CI owns viewport matrices and simulated interactions. Exercise
           // packaged assets, real API writes, PTYs and reconnects on every image.
           if (suite === 'full') await run(checkNarrowControls);
-          await run(checkAutomationScheduleRefresh);
-          await run(checkMemoryGraph);
-          await run(checkMemorySearch);
-          if (suite === 'full') {
-            await run(checkNewTaskKeyboard);
-            await run(checkMarketplaceRecovery);
-          }
+          await run(checkMemory);
+          if (suite === 'full') await run(checkMarketplaceRecovery);
           await run(checkGraphicDesignerTemplate);
           if (suite === 'full') await run(checkSharePrompt);
           await run(checkDeferredIde);

@@ -51,7 +51,8 @@ try {
       try {
         const cols=db.prepare('PRAGMA table_info(moz_cookies)').all().map(col=>col.name).filter(name=>name!=='id');
         assert.ok(cols.every(col=>/^[a-zA-Z_][a-zA-Z_0-9]*$/.test(col)));
-        const select=cols.map(col=>col==='originAttributes'?'?':col==='value'?"'isolated'":col);
+        // Force the upper half of a second. Firefox rounds this expiry up in the driver.
+        const select=cols.map(col=>col==='originAttributes'?'?':col==='value'?"'isolated'":col==='expiry'?'expiry - (expiry % 1000) + 750':col);
         const inserted=db.prepare('INSERT INTO moz_cookies ('+cols.join(',')+') SELECT '+select.join(',')+' FROM moz_cookies WHERE name=? AND host=? AND originAttributes=?').run('^partitionKey=%28http%2Cother.test%29','theme',a,'');
         assert.equal(inserted.changes,1);
       } finally {db.close();}

@@ -164,7 +164,9 @@ impl Partition {
             && row["httpOnly"] == self.http_only
             && row["sameSite"] == same_site
             && row["session"] == false
-            && expires as i64 == self.expires / 1000
+            // Firefox stores milliseconds. The pinned driver rounds to
+            // whole seconds, including rounding exactly 500 ms up.
+            && expires == (self.expires as f64 / 1000.0).round()
             && self.digest == <[u8; 32]>::from(Sha256::digest(value.as_bytes()))
     }
 }
@@ -487,13 +489,14 @@ mod tests {
         fs::write(dir.join("user.js"), "").unwrap();
         let db = rusqlite::Connection::open(dir.join("cookies.sqlite")).unwrap();
         db.execute_batch("CREATE TABLE moz_cookies(host,path,name,originAttributes,value,expiry,isSecure,isHttpOnly,sameSite);
-            INSERT INTO moz_cookies VALUES ('.example.test','/','theme','^partitionKey=%28https%2Cother.test%29','isolated',4102444800000,1,1,0);
+            INSERT INTO moz_cookies VALUES ('.example.test','/','theme','^partitionKey=%28https%2Cother.test%29','isolated',4102444800750,1,1,0);
             INSERT INTO moz_cookies VALUES ('.example.test','/','theme','','old',4102444800000,1,1,0);").unwrap();
         drop(db);
         let first = json!({"domain":".example.test","name":"theme","path":"/","value":"new",
             "httpOnly":true,"secure":true,"sameSite":"None","session":false,"expires":4102444800u64});
         let mut third = first.clone();
         third["value"] = json!("isolated");
+        third["expires"] = json!(4102444801u64);
         let native = json!({"cookies":[first],"officeNative":true});
         let verify = |rows| {
             let mut actual = json!({"cookies":rows});
@@ -505,6 +508,9 @@ mod tests {
         assert!(!verify(vec![&third]));
         assert!(!verify(vec![&first]));
         assert!(!verify(vec![&third, &first, &first]));
+        let mut truncated = third.clone();
+        truncated["expires"] = json!(4102444800u64);
+        assert!(!verify(vec![&truncated, &first]));
         let mut wrong = first.clone();
         wrong["secure"] = json!(false);
         assert!(!verify(vec![&third, &wrong]));

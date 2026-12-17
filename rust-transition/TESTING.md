@@ -26,6 +26,9 @@ Keep the last known good release until confirmation succeeds.
 Run `npm run smoke` in `web/`. Set `OFFICE_SMOKE_URL` explicitly.
 Only a fresh, isolated loopback Office with a disposable home and empty roster may
 receive `OFFICE_SMOKE_WORKSPACE`. The fixture writes config, people, tasks and files.
+To reproduce the CI browser locally, use the Node version in `web/.node-version`,
+run `npx playwright install --only-shell chromium` from `web/` after `npm ci`,
+and leave `OFFICE_SMOKE_CHROMIUM` and `OFFICE_SMOKE_ENGINE` unset.
 
 | `OFFICE_SMOKE_SUITE` | Target and scope |
 | --- | --- |
@@ -45,6 +48,11 @@ viewports. Zoom, menu focus, keyboard dismissal and Settings run once per
 navigation layout (390 × 844 bottom bar and 844 × 390 side rail). The touch
 fixture separately exercises phone rotation, the keyboard and graph controls.
 
+Both workspace suites recover missed mail after a disconnect, then check that a
+new message arrives once over the event socket and appears in the sidebar.
+The receipt scenario advances the browser clock after queue admission to check
+automatic dismissal on success and manual dismissal on failure.
+
 The regression runner reports the suite, browser, locale and failing step.
 Use [withRoutes](web/tests/scenario.mjs) for temporary browser responses so
 each check removes its own handlers and preserves the page's write guard.
@@ -52,6 +60,8 @@ During shutdown, the smoke runner reports the phase and active Node resource
 types if a page, the browser or Node takes over ten seconds to exit. The diagnostic
 leaves the process exit status intact. Wait for the command to finish before
 recording a pass.
+For slow shutdowns with a local Chrome override, compare the pinned shell and
+use `DEBUG=pw:browser` to see which browser subprocess exits last.
 
 ## Live confirmation
 

@@ -8,7 +8,7 @@ import { checkMarketplaceRecovery } from './marketplace.mjs';
 import { checkOnboardingThemes, closePage, holdAsset, terminalConstructors, watchShutdown } from './office-startup.mjs';
 import { checkAntigravitySettings, checkSkillInventoryPopups } from './settings.mjs';
 import { allowLiveRequest, withRoutes } from './scenario.mjs';
-import { checkNotifications, checkServerQueue } from './server-queue.mjs';
+import { checkSendReceipts, checkServerQueue } from './server-queue.mjs';
 
 const base = new URL(process.env.OFFICE_SMOKE_URL || 'http://127.0.0.1:3110');
 const workspace = process.env.OFFICE_SMOKE_WORKSPACE;
@@ -906,11 +906,15 @@ async function tempCompletionFixture(page, run) {
   let finished = false;
   let events;
   let mutedSocket;
+  const mailEvents = [];
   await page.routeWebSocket('**/ws/events', socket => {
     events = socket;
     const server = socket.connectToServer();
     server.onMessage(message => {
-      if (socket !== mutedSocket) socket.send(message);
+      if (socket === mutedSocket) return;
+      const event = JSON.parse(message);
+      if (event.channel === 'hive:message') mailEvents.push(event.payload.id);
+      socket.send(message);
     });
   });
   await page.route('**/api/v1/workers', route => route.fulfill({
@@ -940,8 +944,24 @@ async function tempCompletionFixture(page, run) {
     await run(checkServerQueue, events);
     if (suite === 'full') await run(checkAdvanceIndicator, events);
     await run(checkReconnect);
-    await run(checkNotifications, events, api);
+    await run(checkSendReceipts, events);
   };
+
+  async function sendMail(subject, body) {
+    const sent = await api(page, 'POST', 'hive/send', {
+      from: 'god', msg: { to: 'human', act: 'inform', subject, body },
+    });
+    assert.ok(sent.ok, sent.error);
+    return sent.message.id;
+  }
+
+  async function acknowledgeMail(subject) {
+    const badge = page.locator('[data-agent-badge="god"]');
+    await badge.hover({ timeout: 10000 });
+    await page.getByText(subject, { exact: true }).waitFor({ timeout: 10000 });
+    await badge.click();
+    await badge.waitFor({ state: 'hidden' });
+  }
 
   async function checkReconnect() {
     await page.locator('nav [data-screen="tasks"]').click();
@@ -952,19 +972,17 @@ async function tempCompletionFixture(page, run) {
     try {
       mutedSocket = events;
       await api(page, 'POST', 'hive/tasks', { id, status: 'todo', title });
-      await api(page, 'POST', 'hive/send', {
-        from: 'god', msg: { to: 'human', act: 'inform', subject, body: 'Recovered after reconnect' },
-      });
+      await sendMail(subject, 'Recovered after reconnect');
       assert.equal(await card.count(), 0, 'The browser missed the original task event');
       const projects = page.waitForResponse(response => response.url().endsWith('/api/v1/projects/list'));
       const health = page.waitForResponse(response => response.url().endsWith('/api/v1/diagnostics/flow'));
-      await events.close({ code: 1012, reason: 'Smoke test reconnect' });
+      // Playwright forwards the close to a native WebSocket. A server-only
+      // code like 1012 leaves that connection subscribed after the reconnect.
+      await mutedSocket.close({ code: 4000, reason: 'Smoke test reconnect' });
       assert.ok((await projects).ok());
       assert.ok((await health).ok());
       await card.waitFor({ timeout: 10000 });
-      const badge = page.locator('[data-agent-badge="god"]');
-      await badge.hover({ timeout: 10000 });
-      await page.getByText(subject, { exact: true }).waitFor({ timeout: 10000 });
+      assert.notEqual(events, mutedSocket, 'Office opened a replacement event socket');
       await card.click();
       const dialog = page.getByRole('dialog').filter({ hasText: title });
       await dialog.waitFor();
@@ -972,13 +990,20 @@ async function tempCompletionFixture(page, run) {
       await dialog.locator('[data-task-event]').first().waitFor({ timeout: 5000 });
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'hidden' });
-      await badge.click();
-      await badge.waitFor({ state: 'hidden' });
-      console.log('Reconnect restored missed tasks and unread mail and refreshed projects and Advance health');
+      await acknowledgeMail(subject);
     } finally {
       mutedSocket = null;
       await api(page, 'DELETE', `hive/tasks/${id}`);
     }
+
+    // Send from Home so opening the agent cannot mark the new message read.
+    // A sidebar poll could hide a missing event or a stale subscription.
+    await page.locator('nav [data-screen="home"]').click();
+    const liveSubject = 'Inbox update after reconnect';
+    const messageId = await sendMail(liveSubject, 'Visible in the sidebar');
+    await acknowledgeMail(liveSubject);
+    assert.equal(mailEvents.filter(id => id === messageId).length, 1, 'One live delivery after reconnect');
+    console.log('Reconnect restored tasks and mail, refreshed projects and Advance health, and delivered new mail once');
   }
 }
 

@@ -62,19 +62,8 @@ export async function checkServerQueue(page, events) {
   console.log('Queue edit, promotion and cancellation used the server receipt');
 }
 
-export async function checkNotifications(page, events, api) {
-  const subject = 'Smoke test notification';
-  await api(page, 'POST', 'hive/send', {
-    from: 'god', msg: { to: 'human', act: 'inform', subject, body: 'Visible in the sidebar' },
-  });
-  const badge = page.locator('[data-agent-badge="god"]');
-  await badge.waitFor({ timeout: 20000 });
-  await badge.hover();
-  await page.getByText(subject, { exact: true }).waitFor();
-  await badge.click();
-  await badge.waitFor({ state: 'hidden' });
+export async function checkSendReceipts(page, events) {
   await page.locator('nav [data-screen="home"]').click();
-
   // Exercise the receipt across a server ID change without launching a model.
   return withRoutes(page, async intercept => {
     await intercept('**/api/v1/agents/god/messages', route => route.fulfill({
@@ -98,25 +87,32 @@ export async function checkNotifications(page, events, api) {
     }));
     signal({ admittedId: item.id });
     await page.locator('[data-home-receipt="admitted"]').getByText('Queued in OpenCode', { exact: true }).waitFor();
+    // Keep real time through reconnect and mail. Give both states the same
+    // dismissal window, including the exit animation that starts at expiry.
+    await page.clock.install();
+    const advancePastExpiry = async () => {
+      await page.clock.fastForward(5000);
+      await page.clock.runFor(250);
+    };
     signal({ deliveredId: item.id });
     const received = page.locator('[data-home-receipt="has"]');
     await received.getByText('Received by Smoke Orchestrator').waitFor({ timeout: 5000 });
     await received.hover();
-    await received.waitFor({ state: 'hidden', timeout: 6000 });
+    await advancePastExpiry();
+    await received.waitFor({ state: 'hidden', timeout: 2000 });
 
     await intercept('**/api/v1/agents/god/messages', route => route.fulfill({
       status: 503, json: { ok: false },
     }));
-    await page.clock.install();
     await composer.fill('Check the error receipt');
     await composer.press('Enter');
     const failed = page.locator('[data-home-receipt="failed"]');
     await failed.waitFor();
-    await page.clock.fastForward(5000);
-    assert.equal(await failed.isVisible(), true);
+    await advancePastExpiry();
+    assert.ok(await failed.isVisible(), 'A failed send stays visible until dismissed');
     await failed.getByRole('button', { name: 'Dismiss' }).click();
     await page.clock.fastForward(200);
     await failed.waitFor({ state: 'hidden' });
-    console.log('Office unread preview, acknowledgement, and send receipt expiry passed');
+    console.log('Delivered receipts expire on hover and failed sends stay visible until dismissed');
   });
 }

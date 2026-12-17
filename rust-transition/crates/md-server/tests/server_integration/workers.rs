@@ -1,4 +1,4 @@
-use super::TestOffice;
+use super::{TestOffice, emitted};
 use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
@@ -123,7 +123,7 @@ async fn agy_bootstrap_installs_workspace_hooks_and_records_prompt_evidence() {
 }
 
 #[tokio::test]
-async fn durable_hires_publish_cards_and_file_both_request_formats() {
+async fn durable_hires_accept_both_formats_and_reject_replays_and_duplicate_residents() {
     let office = office_with_god();
     let state = &office.state;
     let home = state.harness_home().unwrap();
@@ -140,35 +140,53 @@ async fn durable_hires_publish_cards_and_file_both_request_formats() {
         .send("POST", "/api/v1/hive/hire-runner-ready", json!({}))
         .await;
     assert_eq!(ready["ok"], true);
-    let mut events = state.events_tx.subscribe();
+    let process = |req_id: &str, request: &Value| {
+        let mut events = state.events_tx.subscribe();
+        fs::write(requests.join(format!("{req_id}.json")), request.to_string()).unwrap();
+        routes_hive::process_hire_requests(state);
+        emitted(&mut events, "hire:request")
+    };
+    let receipt = |dir: &str, req_id: &str| {
+        let path = requests.join(dir).join(format!("{req_id}.json"));
+        serde_json::from_slice::<Value>(&fs::read(path).unwrap()).unwrap()
+    };
     for (id, request) in [
         (
             "designer",
             json!({"name":"Designer","configs":{"role":"Visual designer","provider":"opencode"}}),
         ),
         (
-            "researcher",
-            json!({"spec":"munder-difflin/hire@1","name":"Researcher","description":"Market analyst",
+            "market-researcher",
+            json!({"spec":"munder-difflin/hire@1","name":"Market Researcher","description":"Market analyst",
             "goal":"Cite every claim","provider":"opencode","character":"oscar","accent":"peach","isolate":false}),
         ),
     ] {
         let req_id = format!("add-{id}");
-        fs::write(requests.join(format!("{req_id}.json")), request.to_string()).unwrap();
-        routes_hive::process_hire_requests(state);
+        let jobs = process(&req_id, &request);
+        assert_eq!(jobs.len(), 1, "one hire job for {req_id}");
+        assert_eq!(jobs[0]["reqId"], req_id);
+        assert_eq!(jobs[0]["agentId"], id);
         assert!(requests.join(format!(".inflight-{req_id}.json")).is_file());
         assert!(md_git::is_repo_sync(
             &home.join(format!("hive/projects/agents/{id}"))
         ));
-        let event = std::iter::from_fn(|| events.try_recv().ok())
-            .find(|e| e.channel == "hire:request" && e.payload["agentId"] == id)
-            .unwrap_or_else(|| panic!("missing hire event for {id}"));
-        let card = &event.payload["card"];
-        if id == "researcher" {
+        let card = &jobs[0]["card"];
+        assert_eq!(card["name"], request["name"]);
+        if let Some(config) = request.get("configs") {
+            assert_eq!(card["role"], config["role"]);
+            assert_eq!(card["provider"], config["provider"]);
+        } else {
             assert_eq!(card["role"], request["description"]);
             for key in ["goal", "provider", "character", "accent", "isolate"] {
                 assert_eq!(card[key], request[key], "{key}");
             }
         }
+        // Stand in for the UI runner registering the resident before completion.
+        state
+            .hive
+            .lock()
+            .register_worker(id, card.as_object().unwrap().clone())
+            .unwrap();
         let done = office
             .send(
                 "POST",
@@ -179,7 +197,9 @@ async fn durable_hires_publish_cards_and_file_both_request_formats() {
             )
             .await;
         assert_eq!(done["ok"], true, "{done}");
-        assert!(requests.join(format!(".done/{req_id}.json")).is_file());
+        let saved = receipt(".done", &req_id);
+        assert_eq!(saved["agentId"], id);
+        assert_eq!(saved["request"], request);
         assert!(state.hive.lock().inbox("god").iter().any(|m| {
             m["subject"]
                 .as_str()
@@ -187,6 +207,31 @@ async fn durable_hires_publish_cards_and_file_both_request_formats() {
                 .contains(request["name"].as_str().unwrap())
         }));
     }
+    // Change the name on replay, then change the request ID for an existing
+    // resident. Neither rejection can be explained by the other safeguard.
+    let original = receipt(".done", "add-market-researcher");
+    let changed = json!({"name":"Copywriter","provider":"opencode"});
+    assert!(process("add-market-researcher", &changed).is_empty());
+    assert_eq!(
+        receipt(".failed", "add-market-researcher")["request"],
+        changed
+    );
+    assert_eq!(receipt(".done", "add-market-researcher"), original);
+    assert!(!home.join("hive/projects/agents/copywriter").exists());
+
+    assert!(process("another", &original["request"]).is_empty());
+    let refused = receipt(".failed", "another");
+    assert!(
+        refused["error"]
+            .as_str()
+            .unwrap()
+            .contains("market-researcher")
+    );
+    assert!(
+        !home
+            .join("hive/projects/agents/market-researcher-2")
+            .exists()
+    );
 }
 
 #[tokio::test]
@@ -506,42 +551,6 @@ async fn fleet_tools_report_models_limits_and_live_roster_telemetry() {
     assert!(
         rctx.contains("snapshot ") && rctx.contains("active ") && rctx.contains("inbox "),
         "got: {rctx}"
-    );
-}
-
-#[tokio::test]
-async fn previously_added_resident_cannot_be_hired_twice() {
-    let office = TestOffice::with_home();
-    let state = &office.state;
-    let home_dir = state.harness_home().unwrap();
-    let hive_root = home_dir.join("hive");
-    fs::create_dir_all(hive_root.join("hire-requests/.done")).unwrap();
-    let mut agents = vec![god(&home_dir)];
-    office
-        .send("POST", "/api/v1/hive/hire-runner-ready", json!({}))
-        .await;
-    let _rx = state.events_tx.subscribe();
-    agents.push(json!({"id":"copywriter-1","name":"Copywriter","role":"Writes copy","archived":false,"stopped":false}));
-    state.hive.lock().sync_roster(&agents, &[]).unwrap();
-    fs::write(
-        hive_root.join("hire-requests/.done/first.json"),
-        json!({
-            "agentId": "copywriter-1",
-            "request": { "name": "Copywriter", "description": "Writes copy" }
-        })
-        .to_string(),
-    )
-    .unwrap();
-    fs::write(
-        hive_root.join("hire-requests/second.json"),
-        json!({ "spec": "munder-difflin/hire@1", "name": "Copywriter", "description": "Writes copy" }).to_string(),
-    )
-    .unwrap();
-    routes_hive::process_hire_requests(state);
-    assert!(
-        hive_root
-            .join("hire-requests/.failed/second.json")
-            .is_file()
     );
 }
 

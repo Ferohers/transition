@@ -94,6 +94,10 @@ use `DEBUG=pw:browser` to see which browser subprocess exits last.
 - **Terminal and UI** — Select the affected script from `web/tests/`, including
   `terminal-visibility`, `agent-overview`, `sidebar-grouping`, `startup` and `idle`
   benchmarks. Use disposable fixtures. Add WebKit when behavior varies by engine.
+  Run [sidebar grouping](web/tests/sidebar-grouping.bench.mjs) in Chromium and
+  WebKit with a fresh Office for each. The initial residents sleep so their
+  startup prompts cannot delay Settings saves. Only the approved addition
+  starts an inert terminal.
 - **Managed browser and storage** — Use the isolated Firefox profile, partition,
   browser session and reconnect fixtures with synthetic sites. The image's browser
   fixture writes a proof file. Exercise backup restore, failure and rollback in
@@ -186,7 +190,7 @@ and zero duplicates. The live VPS remained on its original container.
 | Integrations, sharing, voice and webhooks | [Integration routes](crates/md-server/tests/server_integration/integrations.rs) check secret removal, link reuse, provider availability and durable webhook history. | `cargo test --locked -p md-server --test server_integration integrations::` |
 | Backup, reset, migration and floor recovery | [Backup scenarios](crates/md-server/tests/server_integration/backups.rs) verify refusal without data loss, restore into another home, database reopening, stale writes and intentional terminal shutdown on reset. | `cargo test --locked -p md-server --test server_integration backups::` |
 | Projects and file sharing | [Project scenarios](crates/md-server/tests/server_integration/projects.rs) verify assignment checks, archive contents, symlink rejection and workspace boundaries. The full browser suite opens a temporary share in a separate session. | `cargo test --locked -p md-server --test server_integration projects::` |
-| Worker lifecycle and hiring | [Worker scenarios](crates/md-server/tests/server_integration/workers.rs) verify capacity, worktree preservation, outbox delivery, hire requests, compact requests and hook evidence. | `cargo test --locked -p md-server --test server_integration workers::` |
+| Worker lifecycle and hiring | [Worker scenarios](crates/md-server/tests/server_integration/workers.rs) verify capacity, worktree preservation, outbox delivery, both hire formats, request replay, duplicate residents, compact requests and hook evidence. | `cargo test --locked -p md-server --test server_integration workers::` |
 | Wake delivery, acknowledgement, hooks and pauses | [Orchestration cases](crates/md-server/tests/server_integration/orchestration.rs) exercise the real HTTP router, terminal and inbox. | `cargo test --locked -p md-server --test server_integration orchestration::` |
 | Recovery, dependencies and headless delivery | [Recovery cases](crates/md-server/tests/server_integration/recovery.rs) check quota recovery with dependencies, headless delivery order and explicit retry after an interrupted SQLite claim. | `cargo test --locked -p md-server --test server_integration recovery::` |
 | Server queue persistence and events | [Server integration](crates/md-server/tests/server_integration.rs) enqueues before subscribing, recovers the receipt and checks each mutation. | `cargo test --locked -p md-server --test server_integration server_outbound_queue` |
@@ -195,6 +199,10 @@ and zero duplicates. The live VPS remained on its original container.
 Use `TestOffice` for a fresh router per scenario. Its workspace and private state
 are separate. Check the populated state before testing cleanup. Keep distinct
 failure reports for unrelated contracts even when they share a fixture.
+For events published before a route returns, subscribe before the request
+and use `emitted` after each action. It drains the subscription and fails on
+lost events. For background work, wait for the relevant event or state change
+with a deadline.
 
 Web unit tests import the shipped modules directly. Keep rendered behavior in
 an existing browser journey. Avoid reading bundle source, extracting functions

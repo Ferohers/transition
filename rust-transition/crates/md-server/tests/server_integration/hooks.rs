@@ -1,4 +1,4 @@
-use super::TestOffice;
+use super::{TestOffice, emitted};
 use axum::{
     body::Body,
     http::{Request, StatusCode, header::AUTHORIZATION},
@@ -51,17 +51,12 @@ async fn skill_history_records_only_provider_reports_and_keeps_recent_calls() {
     let mut events = state.events_tx.subscribe();
     for id in 0..22 {
         report_skill(hook, auth, id, StatusCode::OK).await;
+        let recorded = emitted(&mut events, "agent:skillHistoryChanged");
+        assert_eq!(recorded.len(), 1, "skill report {id}");
+        assert_eq!(recorded[0]["agentId"], "researcher");
     }
     report_skill(hook, auth, 21, StatusCode::OK).await;
-    let recorded: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
-        .filter(|event| event.channel == "agent:skillHistoryChanged")
-        .collect();
-    assert_eq!(recorded.len(), 22);
-    assert!(
-        recorded
-            .iter()
-            .all(|event| event.payload["agentId"] == "researcher")
-    );
+    assert!(emitted(&mut events, "agent:skillHistoryChanged").is_empty());
     let history = read_history("researcher").await;
     assert_eq!(history.len(), 20);
     assert_eq!(history[0]["skillId"], "signup");
@@ -78,7 +73,7 @@ async fn skill_history_records_only_provider_reports_and_keeps_recent_calls() {
         "error": "", "result": "fixture skill", "agent_id": "researcher",
         "toolCall": { "name": "read_file", "id": "call_agy", "args": { "Path": office_skill } },
     });
-    for _ in 0..2 {
+    for expected in [1, 0] {
         office
             .response(
                 authorized(TestOffice::json_request(
@@ -89,6 +84,11 @@ async fn skill_history_records_only_provider_reports_and_keeps_recent_calls() {
                 StatusCode::OK,
             )
             .await;
+        let recorded = emitted(&mut events, "agent:skillHistoryChanged");
+        assert_eq!(recorded.len(), expected, "repeated Antigravity tool call");
+        if let Some(event) = recorded.first() {
+            assert_eq!(event["agentId"], "designer");
+        }
     }
     let agy_history = read_history("designer").await;
     assert_eq!(agy_history.len(), 1);

@@ -1,4 +1,4 @@
-use super::TestOffice;
+use super::{TestOffice, emitted};
 use axum::http::{StatusCode, header::AUTHORIZATION};
 use serde_json::json;
 
@@ -27,6 +27,7 @@ async fn browser_can_resolve_concurrent_questions_without_overwriting_the_card()
         }))
         .unwrap();
     let mut events = state.events_tx.subscribe();
+    let mut changes = || emitted(&mut events, "hive:tasksChanged").len();
     let badge = "/api/v1/diagnostics/blockers";
     let resolve = "/api/v1/hive/tasks/specs/resolve-question";
     let answer = json!({
@@ -44,6 +45,7 @@ async fn browser_can_resolve_concurrent_questions_without_overwriting_the_card()
     );
     assert_eq!(first["ok"], true);
     assert_eq!(second["ok"], true);
+    assert_eq!(changes(), 2, "one change per resolution");
     assert_eq!(office.get(badge).await["count"], 1);
     let load_card = async || {
         let ledger = office.get("/api/v1/hive/tasks").await;
@@ -78,6 +80,7 @@ async fn browser_can_resolve_concurrent_questions_without_overwriting_the_card()
         }),
     );
     office.request(blank, StatusCode::BAD_REQUEST).await;
+    assert_eq!(changes(), 0, "rejected answers leave the ledger untouched");
 
     // The operator answers the visible question while an authenticated agent adds another.
     let token = state.broker.lock().grant_capability("god", vec![], false);
@@ -100,6 +103,7 @@ async fn browser_can_resolve_concurrent_questions_without_overwriting_the_card()
     );
     assert_eq!(last_on_screen["ok"], true);
     assert_eq!(added["ok"], true);
+    assert_eq!(changes(), 2, "both the answer and the new question publish");
     assert_eq!(office.get(badge).await["count"], 1);
     let updated = load_card().await;
     let qa = &updated["humanQA"];
@@ -109,15 +113,9 @@ async fn browser_can_resolve_concurrent_questions_without_overwriting_the_card()
         "question": "New question?", "askedAt": qa[3]["askedAt"], "resolution": {"action": "dismiss"}
     })).await;
     assert_eq!(final_question["remaining"], 0);
+    assert_eq!(changes(), 1, "final dismissal");
     assert_eq!(office.get(badge).await["count"], 0);
     assert_eq!(load_card().await["status"], "todo");
-    let mut ledger_events = 0;
-    while let Ok(event) = events.try_recv() {
-        if event.channel == "hive:tasksChanged" {
-            ledger_events += 1;
-        }
-    }
-    assert_eq!(ledger_events, 5);
 }
 
 #[tokio::test]

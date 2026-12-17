@@ -16,7 +16,7 @@ use md_pty::{
 };
 use md_server::{
     build_router, hive_bootstrap, memory_automation, pty_replay_offset,
-    state::{AppState, IdeState},
+    state::{AppState, IdeState, ServerEvent},
 };
 use parking_lot::Mutex;
 use std::collections::HashMap;
@@ -167,6 +167,21 @@ fn test_state(dir: &std::path::Path) -> AppState {
         fleet_sync: md_server::fleet_sync::FleetSyncCoordinator::new(),
         memory: memory_automation::Automation::default(),
         events_tx,
+    }
+}
+
+// For synchronous publications, drain the entire action before starting the
+// next one. A lost event must never count as evidence that nothing happened.
+#[track_caller]
+fn emitted(events: &mut broadcast::Receiver<ServerEvent>, channel: &str) -> Vec<serde_json::Value> {
+    let mut payloads = Vec::new();
+    loop {
+        match events.try_recv() {
+            Ok(event) if event.channel == channel => payloads.push(event.payload),
+            Ok(_) => {}
+            Err(broadcast::error::TryRecvError::Empty) => return payloads,
+            Err(error) => panic!("Cannot verify {channel} events: {error}"),
+        }
     }
 }
 
@@ -705,16 +720,11 @@ async fn server_outbound_queue_http_crud_and_ws_parity_work() {
     }
 
     let mut events = office.state.events_tx.subscribe();
-    let mut expect_change = |field: &str| {
-        while let Ok(event) = events.try_recv() {
-            if event.channel == "queue:changed"
-                && event.payload["agentId"] == "designer"
-                && event.payload[field] == id
-            {
-                return;
-            }
-        }
-        panic!("missing queue:changed for designer with {field}={id}");
+    let mut expect_change = |action: &str, field: &str| {
+        let changes = emitted(&mut events, "queue:changed");
+        assert_eq!(changes.len(), 1, "{action} must publish one queue change");
+        assert_eq!(changes[0]["agentId"], "designer", "{action}");
+        assert_eq!(changes[0][field], id, "{action} must identify the receipt");
     };
     let edit = office
         .send(
@@ -724,13 +734,13 @@ async fn server_outbound_queue_http_crud_and_ws_parity_work() {
         )
         .await;
     assert_eq!(edit["ok"], true);
-    expect_change("itemId");
+    expect_change("edit", "itemId");
 
     let promote = Request::post(format!("{path}/send-now"))
         .body(Body::empty())
         .unwrap();
     assert_eq!(office.request(promote, StatusCode::OK).await["ok"], true);
-    expect_change("itemId");
+    expect_change("promotion", "itemId");
     let agent = office.get("/api/v1/agents/designer/queue").await;
     assert_eq!(agent["items"][0]["id"], id);
     assert_eq!(agent["items"][0]["text"], "Updated hero prompt");
@@ -738,7 +748,7 @@ async fn server_outbound_queue_http_crud_and_ws_parity_work() {
 
     let cancel = Request::delete(path).body(Body::empty()).unwrap();
     assert_eq!(office.request(cancel, StatusCode::OK).await["ok"], true);
-    expect_change("cancelledId");
+    expect_change("cancellation", "cancelledId");
     assert_eq!(
         office.get("/api/v1/agents/designer/queue").await["items"],
         serde_json::json!([])

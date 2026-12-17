@@ -25,18 +25,22 @@ try {
     { id: 'second', name: 'Graphic Designer', project: 'second', cwd: workspace + '/hive/projects/agents/second' },
   ].map(agent => ({
     ...agent, provider: 'opencode', command: 'opencode', description: agent.name,
-    ptyId: 'pty-' + agent.id, status: 'idle', sleeping: false,
+    ptyId: 'pty-' + agent.id, status: 'sleeping', sleeping: true, manualWakeOnly: true,
   }));
-  await api('PUT', 'roster', { agents, archived: [], restorable: [] });
-  // Keep the registry and roster in sync without launching a provider.
-  for (const agent of agents) {
-    const started = await api('POST', 'pty/spawn', {
-      id: agent.ptyId, cwd: workspace, provider: 'opencode', command: 'node',
-      args: ['-e', 'process.stdin.resume()'], hive: { id: agent.id, name: agent.name, isGod: agent.isGod },
-    });
-    assert.ok(started.ok, started.error);
-  }
+  // Roster PUT also populates the registry. Inert terminals cannot acknowledge
+  // startup prompts and would hold the maintenance lock during Settings saves.
+  const saved = await api('PUT', 'roster', { agents, archived: [], restorable: [] });
+  assert.ok(saved.ok, saved.error);
+  const initial = await api('GET', 'hive/registry');
+  for (const agent of agents) assert.equal(initial.agents[agent.id].name, agent.name);
   const roster = await api('GET', 'roster');
+  const mutations = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() !== 'GET' && ['/api/v1/roster', '/api/v1/pty/spawn', '/api/v1/agent-file/apply'].includes(path)) {
+      mutations.push(`${request.method()} ${path}`);
+    }
+  });
   await page.addInitScript(() => localStorage.setItem('cth.language', 'en'));
   await page.goto(base.href, { waitUntil: 'domcontentloaded' });
   const rail = page.locator('[data-pro-rail]');
@@ -48,10 +52,6 @@ try {
   assert.match(await rail.locator('[data-agent-group=""]').innerText(), /No project/);
   await group.click();
   await rail.locator('[data-agent-card="first"]').waitFor({ state: 'hidden' });
-  const writes = [];
-  page.on('request', r => {
-    if (new URL(r.url()).pathname === '/api/v1/roster' && r.method() !== 'GET') writes.push(r.method());
-  });
   async function toggle(enabled) {
     await page.locator('[data-sidebar-settings]').click();
     const row = page.locator('[data-sidebar-group-by-project]');
@@ -103,13 +103,9 @@ try {
   await retry.click();
   await group.waitFor();
   assert.deepEqual(await cards(), ['god', 'second']);
-  assert.deepEqual(writes, []);
+  assert.deepEqual(mutations, []);
   assert.deepEqual(await api('GET', 'roster'), roster);
   assert.equal(await rail.locator('[data-resident-id="second"]').innerText(), '#second');
-  const mutations = [];
-  page.on('request', req => {
-    if (req.method() === 'POST' && /pty\/spawn|agent-file\/apply/.test(req.url())) mutations.push(req.url());
-  });
   await page.getByRole('button', { name: 'Add an agent', exact: true }).first().click();
   const picker = page.locator('[data-agent-file-source]');
   await picker.getByRole('button', { name: /template/i }).click();

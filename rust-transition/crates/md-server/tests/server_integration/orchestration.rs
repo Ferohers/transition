@@ -1,4 +1,4 @@
-use super::{TestOffice, eventually};
+use super::{TestOffice, emitted};
 use axum::http::{StatusCode, header::AUTHORIZATION};
 use md_server::state::EndedAgentRecord;
 use serde_json::{Value, json};
@@ -42,6 +42,16 @@ async fn orchestrator_bootstrap_and_inbox_wake_require_separate_delivery_and_ack
         assert!(hive.join(dir).is_dir(), "missing {dir}");
     }
 
+    // Reserve the terminal for the direct submissions below. Cancel just this
+    // notification through the queue API while the delivery actor is paused.
+    let pause = |on: bool| {
+        office.send(
+            "POST",
+            "/api/v1/control/pause",
+            json!({"agentId":"god","on":on}),
+        )
+    };
+    assert_eq!(pause(true).await["snapshot"]["paused"], true);
     let mut events = state.events_tx.subscribe();
     let message = json!({
         "from": "human",
@@ -49,31 +59,24 @@ async fn orchestrator_bootstrap_and_inbox_wake_require_separate_delivery_and_ack
     });
     let sent = office.send("POST", "/api/v1/hive/send", message).await;
     assert_eq!(sent["ok"], true);
-    let wake = std::iter::from_fn(|| events.try_recv().ok())
-        .find(|e| e.channel == "hive:enqueue" && e.payload["targetId"] == "god")
-        .expect("sending inbox mail must enqueue a wake");
-    assert_eq!(wake.payload["fromInbox"], true);
+    let wakes = emitted(&mut events, "hive:enqueue");
+    assert_eq!(wakes.len(), 1);
+    assert_eq!(wakes[0]["targetId"], "god");
+    assert_eq!(wakes[0]["fromInbox"], true);
+    let wake_id = wakes[0]["queueId"].as_str().expect("missing wake receipt");
+    let path = format!("/api/v1/queues/{wake_id}");
+    assert_eq!(office.send("DELETE", &path, json!({})).await["ok"], true);
+    assert_eq!(pause(false).await["snapshot"]["paused"], false);
+    assert_eq!(
+        state.hive.lock().inbox("god")[0]["id"],
+        sent["message"]["id"]
+    );
     let stop = hook(&office, json!({"hook_event_name":"Stop"})).await;
     assert!(
         stop.get("decision").is_none(),
         "unread mail must not block OpenCode Stop"
     );
 
-    // The following direct submissions need exclusive access to this PTY.
-    // Wait out any active attempt and retire only this fixture's wake.
-    let wake_id = wake.payload["queueId"]
-        .as_str()
-        .expect("missing wake receipt");
-    eventually("background wake to settle", async || {
-        let db = state.db.lock();
-        let items = db.list_outbound(Some("god"), false).unwrap();
-        match items.iter().find(|item| item.id == wake_id) {
-            None => Some(()),
-            Some(item) if item.state == md_db::QueueItemState::Delivering => None,
-            Some(_) => db.cancel_outbound(wake_id).unwrap().then_some(()),
-        }
-    })
-    .await;
     let text = office.get("/api/v1/hive/wake-text/god").await;
     let text = text.as_str().unwrap();
     assert!(text.contains("md-hive inbox --claim"));
@@ -261,12 +264,10 @@ async fn auto_delivery_pause_survives_reload_and_live_wake_does_not_loop() {
         .send("POST", "/api/v1/hive/wake", json!({"agentId":"god"}))
         .await;
     assert_eq!(result["ok"], true);
-    while let Ok(event) = events.try_recv() {
-        assert_ne!(
-            event.channel, "hive:enqueue",
-            "live wake must not loop back to the UI queue"
-        );
-    }
+    assert!(
+        emitted(&mut events, "hive:enqueue").is_empty(),
+        "live wake must not loop back to the UI queue"
+    );
 }
 
 #[tokio::test]

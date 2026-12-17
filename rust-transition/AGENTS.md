@@ -176,7 +176,15 @@ Use typed `serde` data and `Result` propagation in production. Avoid new `unwrap
 
 ## Verification and delivery
 
-Run these four commands from `rust-transition/` after the final edit. Report exact results, warnings, failures and ignored checks. Only claim a clean pass after the commands finish with zero failures and zero warnings.
+### Development is the default
+
+- From `rust-transition/`, run the focused regression first and then `./scripts/verify.sh`. It runs all Rust library tests across the workspace, including Office, God, resident, temp and Firefox behavior, plus web syntax, types and unit tests. Install web dependencies with `(cd web && npm ci)` on a new checkout or after a lockfile change. Add the relevant integration or UI fixture when a change crosses a process or browser boundary.
+- Keep ordinary edits, fixes and commits on this path. Report what passed and what is still pending for release. GitHub CI runs independently on push. A commit, push, or request to test on ai.iz.ci alone does **not** request an image or restart. For remote iteration, use isolated source tests or a disposable test home with the existing published image and a test binary. Leave the shared app, operator profile and endurance container alone.
+- Batch changes until the operator asks for a release, upgrade or rollout. Compare the deployed revision label to the selected commit with `git diff --stat <deployed-revision> HEAD`. Review the whole batch. Documentation and development scripts alone need no image. Keep local Office on its current release until a rollout is requested.
+
+### Release checks
+
+Run `./scripts/verify.sh release` once on the final batch. This runs the checks below with the Cargo lockfile enforced, includes the web tests through `npm run check` and ends with one isolated coordination drill. Both script modes only verify source. Report exact results, warnings, failures and ignored checks. Only claim a clean pass after the commands finish with zero failures and zero warnings.
 
 ```sh
 cargo test --workspace -- --test-threads=4
@@ -186,6 +194,8 @@ node --test web/tests/*.test.mjs
 ```
 
 For coordination changes, start with `cargo test -p md-server --lib routes_hive_orchestration`. Exercise duplicates, stale owners, delays, human holds, independent progress and restart recovery. After building, `python3 scripts/coordination_soak.py --cycles 1` runs isolated fixtures. A short drill does not establish long-term reliability. Test generated instructions with `cargo test -p md-server --lib coordination_guidance_matches`.
+
+For a requested rollout, publish one image for the verified batch. Reuse the successful workflow run for that revision if available. Verify the revision label, test the exact pulled image in isolation, and deploy once after the readiness, coordination, browser and affected UI checks pass. Reuse successful checks only for the same immutable image, test inputs and environment. A failed check blocks rollout. Resume from the failed step after diagnosing it. Recheck live state immediately before and after a restart.
 
 ### Remote endurance and recovery
 

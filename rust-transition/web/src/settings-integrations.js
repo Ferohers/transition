@@ -30,6 +30,17 @@ export function createNewWebhook(
   };
 }
 
+/**
+ * @param {{
+ *   getBridge?: () => Partial<OfficeBridge>,
+ *   defaultContextTrigger?: ContextTrigger,
+ *   fillRule?: typeof import('./context-trigger.js').fillRule,
+ *   sanitizeSwitchClear?: (partial: unknown, fallback: ContextTrigger['switchClear']) => ContextTrigger['switchClear'],
+ *   defaultTriggerMode?: string,
+ *   defaultWebhookSchema?: string,
+ *   logger?: Pick<Console, 'warn'>
+ * }} [options]
+ */
 export function createSettingsIntegrationsClient({
   getBridge = () => globalThis.cth,
   defaultContextTrigger,

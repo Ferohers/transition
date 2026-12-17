@@ -108,6 +108,7 @@ export function createModelCatalogStore(bakedCatalog, appVersion = '0.5.10') {
     catalogProviders: () => current.providers,
     applyRemote,
     hasLive,
+    liveModels: provider => hasLive(provider) ? current.providers[provider] ?? null : null,
     refresh,
     modelsForProviderAtVersion,
     modelsForProvider: (provider) => modelsForProviderAtVersion(provider, appVersion),

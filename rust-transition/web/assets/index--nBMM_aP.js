@@ -135,12 +135,12 @@ import {
   cliMissingAction,
   isTerminalReport,
 } from "../src/terminal-policy.js";
-import { watchViewport, fitPreservingHistory, createSessionBar } from "../src/terminal-visibility.js";
+import { getTerminalRuntime, watchViewport, fitPreservingHistory, createSessionBar, sleepResidentTerminal, restartTerminalStream } from "../src/terminal-visibility.js";
 import {
-  phasePatch, phaseLabel,
+  phasePatch, phaseLabel, detailsActivityText, watchRecentSkillLoads,
   VM_ENGINES,
   isVmEngine,
-  shouldAutoOpenHive,
+  shouldAutoOpenHive, onboardingTransition,
   rowIsDown,
   groupAgentsByProject,
   startedRowPatch,
@@ -178,7 +178,13 @@ import {
   firstLine,
   officeQueueRows,
   createOfficeQueueSender,
+  createTaskLedgerRefresh,
 } from "../src/task-board.js";
+import {
+  taskClosedToQuestions, askClosed, isOpenAsk, openQuestion, waitsOnHuman,
+  compareTasksByNewestAsk, localInboxTasks, cloudInboxTasks, countInboxQuestions,
+  normalizeOptionsIndexed, askRef, dismissalItems, dismissAllAtOnce, taskDisplayId,
+} from "../src/inbox-questions.js";
 import { createSettingsIntegrationsClient, localSecret } from "../src/settings-integrations.js";
 import { createBrandKitSection } from "../src/brand-kit.js";
 import {
@@ -1880,12 +1886,6 @@ const {
   inferAgentProvider,
   tokenizeCommand,
 });
-// Keep terminal acquisition synchronous for replay and input. Home can show
-// activity from Office without constructing xterm and its add-ons.
-let terminalRuntime;
-function getTerminalRuntime() {
-  return terminalRuntime ??= createTerminalRuntime();
-}
 function createTerminalRuntime() {
 // Bundled xterm and add-ons.
 var xterm = { exports: {} };
@@ -12293,7 +12293,7 @@ function acquireTerminal(ptyId, theme2, fontSize = 14) {
   const host = document.createElement("div");
   host.style.width = "100%";
   host.style.height = "100%";
-  const { Terminal, FitAddon, UnicodeAddon } = getTerminalRuntime();
+  const { Terminal, FitAddon, UnicodeAddon } = getTerminalRuntime(createTerminalRuntime);
   const term = new Terminal({
     theme: theme2,
     // v0.3.4: JetBrains Mono replaces VT323 — the narrow CRT face strained at
@@ -12882,7 +12882,7 @@ function leaseWebglRenderer(entry) {
   if (entry.webgl) return;
   if (isArabicTerminalEnabled()) return;
   try {
-    const { WebglAddon } = getTerminalRuntime();
+    const { WebglAddon } = getTerminalRuntime(createTerminalRuntime);
     const webgl = new WebglAddon();
     webgl.onContextLoss(() => {
       if (entry.webgl !== webgl) return;
@@ -13493,17 +13493,11 @@ function useHive(config2) {
           const pid = a.ptyId || `pty-${a.id}`;
           const serverSleeping = srv?.sleeping === true || (!liveIds.has(pid) && !a.isGod && !a.isAssistant && !a.waking && !a.exit);
           if (serverSleeping && !a.sleeping) {
-            pool.get(pid)?.stopStream?.();
-            store.updateAgent(a.id, { sleeping: true, waking: false, status: "sleeping", action: "Sleeping" });
+            sleepResidentTerminal(pool.get(pid), store, a.id);
           } else if (liveIds.has(pid) && a.sleeping) {
             const patch = startedRowPatch(a, { id: a.id, ptyId: pid, ...(srv ?? {}) });
             if (patch) store.updateAgent(a.id, patch);
-            const entry = pool.get(pid);
-            if (entry) {
-              entry.stopStream?.();
-              entry.streamCursor = {};
-              if (entry.host.isConnected && !document.hidden) entry.startStream();
-            }
+            restartTerminalStream(pool.get(pid), document.hidden);
           }
         }
       }).catch(() => {});
@@ -14372,12 +14366,7 @@ ${msg.context}` : text2;
         const patch = startedRowPatch(listed2, rec);
         if (patch) useStore.getState().updateAgent(rec.id, patch);
         const pid = rec.ptyId ?? listed2.ptyId ?? `pty-${rec.id}`;
-        const entry = pool.get(pid);
-        if (entry) {
-          entry.stopStream?.();
-          entry.streamCursor = {};
-          if (entry.host.isConnected && !document.hidden) entry.startStream();
-        }
+        restartTerminalStream(pool.get(pid), document.hidden);
         return;
       }
       const castMember = (q) => q ? OFFICE_CAST.find((m) => m.name === q || m.displayName.toLowerCase() === q)?.name : void 0;
@@ -14437,13 +14426,7 @@ ${msg.context}` : text2;
       const a = useStore.getState().agents.find((x) => x.id === id);
       if (!a) return;
       const pid = a.ptyId ?? `pty-${id}`;
-      pool.get(pid)?.stopStream?.();
-      useStore.getState().updateAgent(id, {
-        sleeping: true,
-        waking: false,
-        status: "sleeping",
-        action: "Sleeping"
-      });
+      sleepResidentTerminal(pool.get(pid), useStore.getState(), id);
     });
     return () => {
       offSpawn?.();
@@ -20245,37 +20228,6 @@ function EmptyTab({ title, children }) {
     }, children })
   ] });
 }
-function taskClosedToQuestions(task) {
-  return task?.qaClosed === true || ["done", "cancelled", "canceled", "archived"].includes(task?.status);
-}
-function askClosed(e) {
-  return typeof e.a === "string" && e.a.trim() !== "" || typeof e.dismissedAt === "string" && e.dismissedAt.trim() !== "";
-}
-function isOpenAsk(entry) {
-  return entry && typeof entry.q === "string" && entry.q.trim() !== "" && !askClosed(entry);
-}
-function openAskEntries(task) {
-  return taskClosedToQuestions(task) || !Array.isArray(task?.humanQA) ? [] : task.humanQA.filter(isOpenAsk);
-}
-function openQuestion$1(card2) {
-  if (taskClosedToQuestions(card2)) return void 0;
-  const qa = card2?.humanQA;
-  if (!Array.isArray(qa)) return void 0;
-  for (let i8 = qa.length - 1; i8 >= 0; i8--) {
-    const e = qa[i8];
-    if (isOpenAsk(e)) return e;
-  }
-  return void 0;
-}
-function waitsOnHuman$1(card2) {
-  return !!openQuestion$1(card2);
-}
-function openQuestion(t2) {
-  return openQuestion$1(t2);
-}
-function waitsOnHuman(t2) {
-  return waitsOnHuman$1(t2);
-}
 const COLUMNS = [
   { key: "todo", labelKey: "kanban.colTodo", accent: "var(--cth-sky)" },
   { key: "doing", labelKey: "kanban.colDoing", accent: "var(--cth-lemon)" },
@@ -20667,80 +20619,6 @@ function PriorityDots({ level }) {
     boxShadow: "inset 0 0 0 1px var(--cth-ink-300)"
   } }, i8)) });
 }
-function askedAtMs(open2) {
-  const raw2 = open2?.askedAt;
-  if (!raw2) return null;
-  const ms2 = Date.parse(raw2);
-  return Number.isNaN(ms2) ? null : ms2;
-}
-function compareByNewestAsk(a, b) {
-  const ax = askedAtMs(a);
-  const bx = askedAtMs(b);
-  if (ax === null && bx === null) return 0;
-  if (ax === null) return 1;
-  if (bx === null) return -1;
-  return bx - ax;
-}
-async function dismissAllAtOnce(tasks, patchFor, send) {
-  const patches = [];
-  let taskCount = 0;
-  for (const task of tasks) {
-    const taskPatches = patchFor(task);
-    if (taskPatches.length > 0) taskCount++;
-    for (const patch of taskPatches) patches.push({ id: task.id, patch });
-  }
-  if (patches.length === 0) return { dismissed: 0, failed: 0 };
-  let reply;
-  try {
-    reply = await send(patches);
-  } catch {
-    return { dismissed: 0, failed: taskCount };
-  }
-  const applied = new Set(reply?.ok ? reply.applied ?? [] : []);
-  const dismissed = new Set(patches.filter((p) => applied.has(p.id)).map((p) => p.id)).size;
-  return { dismissed, failed: taskCount - dismissed };
-}
-const MAX_OPTIONS = 8;
-const MAX_RAW_OPTIONS = 64;
-const MAX_LABEL = 200;
-const MAX_DETAIL = 2e3;
-function normalizeOptionsIndexed(raw2) {
-  let list2 = raw2;
-  if (!Array.isArray(list2) && raw2 && typeof raw2 === "object") {
-    const flat = [];
-    for (const [grp, vals] of Object.entries(raw2)) {
-      if (!Array.isArray(vals)) continue;
-      for (const v2 of vals) {
-        if (typeof v2 === "string" && v2.trim()) {
-          flat.push({ label: v2.trim(), detail: grp });
-        } else if (v2 && typeof v2 === "object" && typeof v2.label === "string") {
-          flat.push({ label: v2.label, detail: typeof v2.detail === "string" && v2.detail.trim() ? v2.detail : grp });
-        }
-      }
-    }
-    if (!flat.length) return void 0;
-    list2 = flat;
-  }
-  if (!Array.isArray(list2)) return void 0;
-  const out = [];
-  const rawIndex = [];
-  for (let r6 = 0; r6 < Math.min(list2.length, MAX_RAW_OPTIONS); r6++) {
-    const o = list2[r6];
-    if (out.length >= MAX_OPTIONS) break;
-    const label2 = typeof o === "string" ? o : o && typeof o === "object" ? o.label : void 0;
-    if (typeof label2 !== "string" || !label2.trim()) continue;
-    const detail = o && typeof o === "object" ? o.detail : void 0;
-    out.push({
-      label: label2.trim().slice(0, MAX_LABEL),
-      ...typeof detail === "string" && detail.trim() ? { detail: detail.trim().slice(0, MAX_DETAIL) } : {}
-    });
-    rawIndex.push(r6);
-  }
-  return out.length ? { options: out, rawIndex } : void 0;
-}
-function askLabels(rawOptions) {
-  return (normalizeOptionsIndexed(rawOptions)?.options ?? []).map((o) => o.label);
-}
 function normalizeHumanQA(raw2) {
   if (!raw2 || typeof raw2 !== "object") return null;
   const e = raw2;
@@ -20852,16 +20730,6 @@ function askMeBadge(waiting2, agentId, agentName, isGod = false) {
 function withDismissal(qa, open2, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
   return (qa ?? []).map((e) => e === open2 ? { ...e, dismissedAt: now2 } : e);
 }
-function askRef(task, open2) {
-  const labels = askLabels(open2.options);
-  const qa = task.humanQA ?? [];
-  const askedAt = typeof open2.askedAt === "string" ? open2.askedAt : void 0;
-  const position = qa.indexOf(open2);
-  const nth = position < 0 ? 0 : qa.slice(0, position).filter((entry) =>
-    entry?.q === open2.q && (typeof entry.askedAt === "string" ? entry.askedAt : void 0) === askedAt
-  ).length;
-  return { q: open2.q, askedAt, nth, labels };
-}
 function saveAnswer(task, open2, text2, chosen, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
   const raw2 = rawChosen(open2, chosen);
   return window.cth.hiveAnswerQuestion(task.id, askRef(task, open2), { a: text2, answeredAt: now2, ...raw2.length ? { chosen: raw2 } : {} });
@@ -20934,9 +20802,6 @@ async function dismissOpenQuestion(task) {
   if (!open2) return false;
   const result = await saveDismissal(task, open2);
   return !!result.ok;
-}
-function dismissalItems(task, now2) {
-  return openAskEntries(task).map((entry) => ({ ref: askRef(task, entry), change: { dismissedAt: now2 } }));
 }
 function dismissAllOpenQuestions(tasks) {
   const now2 = (/* @__PURE__ */ new Date()).toISOString();
@@ -21065,7 +20930,7 @@ function settleNotSents(notes2, tasks, stranded = {}, closed = {}) {
   let changed2 = false;
   for (const [id, v2] of Object.entries(notes2)) {
     const x = byId.get(id);
-    const s = settleNotSent(v2, x ? openQuestion$1(x) : void 0);
+    const s = settleNotSent(v2, x ? openQuestion(x) : void 0);
     if (s !== v2) changed2 = true;
     if (s) next[id] = s;
   }
@@ -21097,7 +20962,7 @@ function takeStrandedAnswer(task, open2) {
   return (base2 ? askAnswerState(base2, note2, { q: picksKey(base2), picked: picked2 }).text : note2).trim();
 }
 function takeClosedUnsent(was) {
-  const open2 = openQuestion$1(was);
+  const open2 = openQuestion(was);
   if (!open2) return null;
   const st2 = useStore.getState();
   const key = picksKey(open2);
@@ -21116,19 +20981,19 @@ function takeClosedUnsents(shown2, tasks) {
   const out = {};
   for (const [id, was] of shown2) {
     const cur2 = now2.get(id);
-    if (cur2 && openQuestion$1(cur2)) continue;
+    if (cur2 && openQuestion(cur2)) continue;
     const note2 = takeClosedUnsent(was);
     if (note2) out[id] = note2;
   }
   return out;
 }
 function waitingById(tasks) {
-  return new Map(tasks.filter((x) => openQuestion$1(x)).map((x) => [x.id, x]));
+  return new Map(tasks.filter((x) => openQuestion(x)).map((x) => [x.id, x]));
 }
 function takeStrandedAnswers(tasks) {
   const out = {};
   for (const x of tasks) {
-    const open2 = openQuestion$1(x);
+    const open2 = openQuestion(x);
     const kept2 = open2 ? takeStrandedAnswer(x, open2) : "";
     if (kept2) out[x.id] = kept2;
   }
@@ -21136,14 +21001,14 @@ function takeStrandedAnswers(tasks) {
 }
 function openAsksKey(tasks) {
   return tasks && tasks.flatMap((x) => {
-    const o = openQuestion$1(x);
+    const o = openQuestion(x);
     return o ? [`${x.id}${askId(o)}`] : [];
   }).join("\0");
 }
 function withClosedAsks(waiting2, notes2) {
   const live2 = new Set(waiting2.map((x) => x.id));
   const kept2 = Object.entries(notes2).flatMap(([id, v2]) => v2.why === "gone" && v2.was && !live2.has(id) ? [v2.was.task] : []);
-  return kept2.length ? [...waiting2, ...kept2].sort((a, b) => compareByNewestAsk(openQuestion$1(a), openQuestion$1(b))) : waiting2;
+  return kept2.length ? [...waiting2, ...kept2].sort(compareTasksByNewestAsk) : waiting2;
 }
 function AskClosed({ state: state2, look, size }) {
   const was = state2?.why === "gone" ? state2.was : void 0;
@@ -21262,7 +21127,7 @@ function AskMeTab() {
     };
   }, [refresh]);
   const nameFor = (id) => id ? agents.find((a) => a.id === id)?.name ?? restorable.find((a) => a.id === id)?.name ?? id : void 0;
-  const waiting2 = tasks.filter(waitsOnHuman).sort((a, b) => compareByNewestAsk(openQuestion(a), openQuestion(b)));
+  const waiting2 = localInboxTasks(tasks);
   const [notSent, setNotSent] = reactExports.useState({});
   const markNotSent = (id, v2) => setNotSent((m) => {
     if (v2) return { ...m, [id]: v2 };
@@ -29452,56 +29317,18 @@ function useAgent(id) {
   return useStore((s) => agentIn(s.agents, id));
 }
 let ledger = null;
-let stamp$2 = "";
-let raw = "";
 const subs$j = /* @__PURE__ */ new Set();
 const wants = /* @__PURE__ */ new Map();
 let timer$1 = null;
 let timerMs = 0;
-let inflight = null;
-let refreshAfterInflight = false;
 let stopLedgerEvents = null;
 function notify$8() {
   subs$j.forEach((f) => f());
 }
-function refreshTaskLedger(fresh = false) {
-  if (inflight) {
-    if (fresh) refreshAfterInflight = true;
-    return inflight;
-  }
-  const api2 = typeof window === "undefined" ? void 0 : window.cth;
-  if (!api2?.hiveTasks) return Promise.resolve();
-  inflight = (async () => {
-    do {
-      refreshAfterInflight = false;
-      try {
-        const since = !api2.isWeb && typeof api2.hiveTasksSince === "function" ? await api2.hiveTasksSince(ledger === null ? "" : stamp$2).catch(() => null) : null;
-        if (since && typeof since.stamp === "string") {
-          if ("tasks" in since && !refreshAfterInflight) {
-            stamp$2 = since.stamp;
-            raw = "";
-            take$1(since.tasks);
-          }
-        } else {
-          const got = await api2.hiveTasks({ fresh });
-          if (Array.isArray(got?.tasks) && !refreshAfterInflight) {
-            const text2 = JSON.stringify(got);
-            if (ledger === null || text2 !== raw) {
-              raw = text2;
-              stamp$2 = "";
-              take$1(got);
-            }
-          }
-        }
-      } catch {
-      }
-      fresh = true;
-    } while (refreshAfterInflight);
-  })();
-  const clear = () => { inflight = null; };
-  void inflight.then(clear, clear);
-  return inflight;
-}
+const refreshTaskLedger = createTaskLedgerRefresh(
+  () => typeof window === "undefined" ? undefined : window.cth,
+  take$1
+);
 function take$1(got) {
   ledger = parseTasks(Array.isArray(got) ? { tasks: got } : got);
   byAssignee = null;
@@ -40367,11 +40194,8 @@ function priorityOf(p) {
   return null;
 }
 function openAsk$1(t2) {
-  const q = openQuestion$1(t2)?.q;
+  const q = openQuestion(t2)?.q;
   return typeof q === "string" && q.trim() ? q.trim() : null;
-}
-function taskDisplayId(id, askLabel) {
-  return /^ask-.+-out-[a-f0-9]{16,}$/i.test(id) ? askLabel : id;
 }
 function ticketTipFacts(t2) {
   const created = t2.createdAt ? Date.parse(t2.createdAt) : NaN;
@@ -49792,7 +49616,7 @@ function ticketFor$1(tasks, agent, fallbackName) {
   return ticketOf(tasks, agent.id) ?? (fallbackName ? ticketOf(tasks, fallbackName) : null);
 }
 function askFor(agent, tasks, fallbackName) {
-  const newest = tasks ? asksFor(tasks.filter(waitsOnHuman), agent.id, fallbackName, agent.isGod === true).sort((a, b) => compareByNewestAsk(openQuestion(a), openQuestion(b)))[0] : void 0;
+  const newest = tasks ? asksFor(tasks.filter(waitsOnHuman), agent.id, fallbackName, agent.isGod === true).sort(compareTasksByNewestAsk)[0] : void 0;
   const own2 = agent.blockReason?.summary?.trim();
   if (own2) return { text: own2, card: newest?.id };
   if (!newest) return {};
@@ -50093,6 +49917,7 @@ function AgentRowBody({ agent, active, onSelect, onGo, residentLabel }) {
               "span",
               {
                 "data-agent-status": agent.status,
+                "data-agent-station": agent.currentStation,
                 "data-agent-exit": ended?.verdict,
                 "data-agent-moving": move.word ? "1" : void 0,
                 "data-agent-wake-word": wakeable && plainRow ? "" : void 0,
@@ -53099,7 +52924,7 @@ function AskMeModal({ focusId, tasks, refresh, closeAskMe: closeAskMe2, door: do
   const openTaskDetail = useStore((s) => s.openTaskDetail);
   const { busy, act: act2, dismissAll, gone, notSent, forgetNotSent } = useAskMeAct(refresh, tasks, door2);
   const [confirming, setConfirming] = reactExports.useState(false);
-  const waiting2 = reactExports.useMemo(() => (tasks ?? []).filter((x) => waitsOnHuman(x) && !gone.has(x.id)).sort((a, b) => compareByNewestAsk(openQuestion(a), openQuestion(b))), [tasks, gone]);
+  const waiting2 = reactExports.useMemo(() => (tasks ?? []).filter((x) => waitsOnHuman(x) && !gone.has(x.id)).sort(compareTasksByNewestAsk), [tasks, gone]);
   const cards = reactExports.useMemo(() => {
     const list2 = withClosedAsks(waiting2, notSent);
     const i8 = focusId ? list2.findIndex((x) => x.id === focusId) : -1;
@@ -53164,7 +52989,7 @@ function AskMeList({ agent, onClose }) {
   const waiting2 = reactExports.useMemo(() => (tasks ?? []).filter(waitsOnHuman), [tasks]);
   const fallbackName = useUniqueResidentName(agent);
   const mine = reactExports.useMemo(
-    () => asksFor(waiting2, agent.id, fallbackName, agent.isGod === true).sort((a, b) => compareByNewestAsk(openQuestion(a), openQuestion(b))),
+    () => asksFor(waiting2, agent.id, fallbackName, agent.isGod === true).sort(compareTasksByNewestAsk),
     [waiting2, agent.id, fallbackName, agent.isGod]
   );
   const [asking2, setAsking] = reactExports.useState(null);
@@ -57113,50 +56938,12 @@ function Ctl({ on, onClick, title, disabled, children }) {
     whiteSpace: "nowrap"
   }, children });
 }
-function detailsActivityText(agent, last, t2, technical) {
-  const role = agent.description?.trim();
-  const assistantText = agent.recentAssistantText?.trim();
-  if (assistantText && assistantText !== role) return assistantText;
-  const activityText = last ? describeEntry(last, t2, technical)?.trim() : null;
-  return activityText && activityText !== role ? activityText : null;
-}
-function recentSkillLoads(history) {
-  const seen = new Set();
-  return history
-    .filter((item) => typeof item?.skillId === "string" && item.skillId && Number.isFinite(item.atMs) && Number.isFinite(new Date(item.atMs).getTime()))
-    .sort((a, b) => b.atMs - a.atMs)
-    .filter((item) => {
-      if (seen.has(item.skillId)) return false;
-      seen.add(item.skillId);
-      return true;
-    })
-    .slice(0, 5);
-}
 function useRecentSkillLoads(agentId, enabled) {
   const [snapshot, setSnapshot] = reactExports.useState(null);
   reactExports.useEffect(() => {
     setSnapshot(null);
     if (!enabled) return;
-    let request = 0;
-    const refresh = async () => {
-      const next = ++request;
-      let history = null;
-      try {
-        history = await window.cth.agentSkillHistory(agentId);
-      } catch {
-      }
-      if (next === request) {
-        setSnapshot({ agentId, rows: Array.isArray(history) ? recentSkillLoads(history) : null });
-      }
-    };
-    const unsubscribe = window.cth.onAgentSkillHistoryChanged(({ agentId: changed } = {}) => {
-      if (changed === agentId) void refresh();
-    });
-    void refresh();
-    return () => {
-      request++;
-      unsubscribe();
-    };
+    return watchRecentSkillLoads(window.cth, agentId, setSnapshot);
   }, [agentId, enabled]);
   return enabled && snapshot?.agentId === agentId ? snapshot : null;
 }
@@ -57193,7 +56980,7 @@ function DetailsPanel({ agent, config: config2 }) {
   const limitable = !agent.isGod && !agent.isAssistant;
   const limitIds = reactExports.useMemo(() => limitable ? [agent.id] : [], [limitable, agent.id]);
   const { view: limits, refresh: refreshLimits } = useTokenLimits(limitIds);
-  const now2 = detailsActivityText(agent, last, t2, technical);
+  const now2 = detailsActivityText(agent, last, entry => describeEntry(entry, t2, technical));
   const restarts2 = agent.terminalGeneration ?? 0;
   const ctxPct = agent.contextLimit && agent.contextTokens !== void 0 ? Math.min(100, Math.round(agent.contextTokens / agent.contextLimit * 100)) : null;
   const mcps = MCP_CATALOG.filter((m) => mcpEnabledFor(m, config2?.mcpDefaults, config2?.agentMcp, agent.id));
@@ -57841,7 +57628,7 @@ function OfficeDetailsPanel({ agent, row: row2, usable, waiting: waiting2 }) {
   const { kind, vars } = useReadLine("details", agent.name, waiting2);
   const off = kind === "stale" || !usable;
   const last = activity.length ? activity[activity.length - 1] : void 0;
-  const now2 = detailsActivityText(agent, last, t2, technical);
+  const now2 = detailsActivityText(agent, last, entry => describeEntry(entry, t2, technical));
   const engine = engineOf(row2.engine);
   reactExports.useSyncExternalStore(subscribeOfficePanel, officePanelVersion);
   const restarts2 = officeRestartsOf(agent.ptyId ?? "");
@@ -59903,15 +59690,10 @@ function readFolds() {
 }
 function useOpenInboxQuestions(ledgers) {
   const { tasks, refresh } = useTaskLedger(5e3);
-  const local = reactExports.useMemo(() => (tasks ?? []).filter(waitsOnHuman).sort((a, b) => compareByNewestAsk(openQuestion(a), openQuestion(b))), [tasks]);
-  const cloud = reactExports.useMemo(() => ledgers.flatMap(({ tasks: officeTasks, officeId }) =>
-    (officeTasks ?? []).filter(waitsOnHuman).map((task) => ({ ...task, officeId }))
-  ).sort((a, b) => compareByNewestAsk(openQuestion(a), openQuestion(b))), [ledgers]);
+  const local = reactExports.useMemo(() => localInboxTasks(tasks), [tasks]);
+  const cloud = reactExports.useMemo(() => cloudInboxTasks(ledgers), [ledgers]);
   const count = reactExports.useMemo(() => countInboxQuestions(local, cloud), [local, cloud]);
   return { local, cloud, count, refresh };
-}
-function countInboxQuestions(local, cloud) {
-  return [...local, ...cloud].reduce((total, task) => total + openAskEntries(task).length, 0);
 }
 function InboxScreen({ places, openQuestions }) {
   const { t: t2, i18n } = useTranslation();
@@ -59991,7 +59773,7 @@ function InboxScreen({ places, openQuestions }) {
         name2 = t2("pro.inbox.askme");
         sub = t2("pro.inbox.askmeSub");
         count = openQuestions.count;
-        const newest = [waiting2[0], cloudWaiting[0]].filter((x) => !!x).sort((a, b) => compareByNewestAsk(openQuestion(a), openQuestion(b)))[0];
+        const newest = [waiting2[0], cloudWaiting[0]].filter((x) => !!x).sort(compareTasksByNewestAsk)[0];
         when = fmtWhenOf(i18n.language, newest ? openQuestion(newest)?.askedAt : void 0);
         break;
       }
@@ -75668,7 +75450,7 @@ function subscribeWorkbenchModels(listener) {
   return () => window.removeEventListener(MODEL_CATALOG_EVENT, listener);
 }
 function workbenchCodexModels() {
-  return hasLiveModelCatalog("codex") ? catalogProviders().codex ?? null : null;
+  return modelCatalogStore.liveModels("codex");
 }
 function compareWorkbenchModelVersions(a, b) {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -82063,10 +81845,10 @@ function App() {
   onboardingDoneRef.current = !!config2?.onboardingComplete;
   useHoldOptionToTalk();
   reactExports.useEffect(() => window.cth.onConfigChanged((c) => {
-    if (!c || typeof c !== "object" || (!("harnessHome" in c) && !("onboardingComplete" in c))) return;
-    if (onboardingDoneRef.current && c.onboardingComplete === false) return;
+    const transition = onboardingTransition(onboardingDoneRef.current, c);
+    if (transition === "ignore") return;
     void refreshCanDictate();
-    if (!onboardingDoneRef.current && c?.onboardingComplete) setHiveOpened(true);
+    if (transition === "open") setHiveOpened(true);
     setConfig(c);
     const god = useStore.getState().agents.find((a) => a.isGod);
     if (god && (c.godProvider || c.godModel !== void 0 || c.godCommand !== void 0)) {
@@ -82768,7 +82550,7 @@ export {
   webhooksStatus,
   whenShort,
   worksWithEvery,
-  waitsOnHuman$1 as E,
+  waitsOnHuman as E,
   walkFrame as F,
   watchTaskLedger as G,
   watchWindowOfficeAsleep as H,

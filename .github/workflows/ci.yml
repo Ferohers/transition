@@ -39,7 +39,7 @@ jobs:
       - name: Run isolated Office browser smoke
         if: runner.os == 'Linux'
         run: |
-          (cd web && npm ci && npx playwright install --with-deps chromium)
+          (cd web && npm ci && npx playwright install --with-deps --only-shell chromium)
           scratch="$(mktemp -d)"
           mkdir "$scratch/workspace"
           export OFFICE_SMOKE_WORKSPACE="$scratch/workspace"

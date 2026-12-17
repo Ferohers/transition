@@ -127,6 +127,10 @@ export function roleConnections(file, catalog = []) {
   });
 }
 
+/**
+ * @returns {{text: string, tone: string, detail: string, providerAuth?: boolean,
+ *   record?: unknown, observation?: unknown, broker?: string}}
+ */
 export function roleConnectionStatus(connection, check) {
   if (!check) return { text: 'Unchecked', tone: 'muted', detail: 'Run diagnostics to check Office settings and the selected agent.' };
   const { records, evidence, agentName, signIns = [] } = check;

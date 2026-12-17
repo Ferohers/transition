@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "skipDefaultLibCheck": true,
+    "target": "ES2023",
+    "module": "NodeNext",
+    "lib": ["ES2023"],
+    "types": [],
+    "strict": true
+  },
+  "files": ["src/gemini-pcm-worklet.js", "types/worklet.d.ts"]
+}

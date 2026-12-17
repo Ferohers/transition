@@ -123,12 +123,9 @@ try {
   }
 
   const agent = page.locator('nav [data-agent-name]').filter({ hasText: agentName }).first();
-  const expectStatus = (status, station) => page.waitForFunction(async expected => {
-    const resource = performance.getEntriesByType('resource').find(entry => entry.name.endsWith('/ui-CyUfM8WT.js'));
-    const { eb: store } = await import(resource.name);
-    const agent = store.getState().agents.find(row => row.id === 'god');
-    return agent?.status === expected.status && agent.currentStation === expected.station;
-  }, { status, station });
+  const expectStatus = (status, station) => page.locator(
+    `nav [data-agent-nav="god"] [data-agent-status="${status}"][data-agent-station="${station}"]`
+  ).waitFor({ state: 'attached' });
   if (!baseline) {
     await write('working');
     await expectStatus('working', 'shelf');

@@ -3,9 +3,12 @@
     "allowJs": true,
     "checkJs": true,
     "noEmit": true,
+    "skipDefaultLibCheck": true,
+    "noResolve": true,
     "target": "ES2023",
     "module": "NodeNext",
     "lib": ["ES2023", "DOM", "DOM.Iterable"]
   },
-  "files": ["src/gemini-live.js", "src/voice-session.js", "src/voice-controls.js", "src/voice-facts.js"]
+  "include": ["src/**/*.js", "types/**/*.d.ts"],
+  "exclude": ["src/gemini-pcm-worklet.js", "types/worklet.d.ts"]
 }

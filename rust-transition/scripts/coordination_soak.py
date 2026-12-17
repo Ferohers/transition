@@ -22,13 +22,14 @@ SUITES = [
     (["--lib"], ["coordination_tests::", "recovery::tests::launch_retry_budget","never_replay_ambiguous", "retry_and_restart_keep_one_handoff",
                  "managed_temp_result_releases", "handle_agent_pty_exit_writes_crash_log"]),
     (["--test", "server_integration"], ["tier3_multi_step_dag_mcp_humanqa_quota_recovery_e2e",
-                                         "headless_standalone_boot_outbox_wake_large_prompt_cadence"]),
+                                         "headless_standalone_boot_outbox_wake_large_prompt_cadence",
+                                         "restart_recovery_requires_explicit_retry_and_delivers_once"]),
 ]
 
 
 def check_suites():
     for target, names in SUITES:
-        run = subprocess.run(["cargo", "test", "-p", "md-server", *target, "--",
+        run = subprocess.run(["cargo", "test", "--locked", "-p", "md-server", *target, "--",
                               "--test-threads=2", "--nocapture", *names],
                              cwd=ROOT, capture_output=True, text=True, timeout=600)
         if run.returncode or not all(any(name in line and line.endswith(" ... ok")
@@ -145,6 +146,8 @@ def main():
     target = parser.add_mutually_exclusive_group()
     target.add_argument("--release", action="store_true", help="Exercise the release binary")
     target.add_argument("--image", action="store_true", help="Run the process drill in a published image without Cargo")
+    parser.add_argument("--process-only", action="store_true",
+                        help="Skip the Rust preflight after a successful workspace test run")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--cycles", type=int)
     mode.add_argument("--hours", type=float)
@@ -156,9 +159,9 @@ def main():
     total = 0
     restarts = 0
     print(json.dumps({"started": time.time(), "hours": args.hours, "image": args.image}), flush=True)
+    if not args.image and not args.process_only:
+        check_suites()
     while True:
-        if not args.image:
-            check_suites()
         batch = min(30, remaining) if remaining else 30
         with tempfile.TemporaryDirectory(prefix="office-drill-") as tmp:
             binary = ROOT / "target" / ("release" if args.release else "debug") / "md-server"

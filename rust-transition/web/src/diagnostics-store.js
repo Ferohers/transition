@@ -24,6 +24,7 @@ import {
 } from './api-client.js';
 import { snapshotFingerprint } from './advance-flow.js';
 
+/** @param {{onRoleApplied?: (agentId: string, card: unknown) => void}} [options] */
 export function createDiagnosticsStore({ onRoleApplied } = {}) {
   const state = {
     open: false,

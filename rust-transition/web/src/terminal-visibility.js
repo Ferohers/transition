@@ -1,3 +1,11 @@
+// The factory stays in the preloaded UI bundle. Without a factory, callers
+// can inspect the loaded runtime without starting xterm on Home.
+let runtime;
+export function getTerminalRuntime(initialize) {
+  if (!runtime && initialize) runtime = initialize();
+  return runtime;
+}
+
 // Observe xterm locally. The provider owns its alternate-screen scrollback.
 // Never synthesize terminal input to move either viewport.
 export function viewportState(buffer, rows) {
@@ -101,4 +109,18 @@ export function createSessionBar({ React, useTranslation, useStore, phaseLabel, 
       }, action),
       h('span',{style:{flex:1}}), h(TextSize));
   };
+}
+
+// Both reconnect reconciliation and lifecycle events can report the same PTY.
+// Stop reading before marking sleep. A new process may reuse the old PTY ID.
+export function sleepResidentTerminal(entry, store, id) {
+  entry?.stopStream?.();
+  store.updateAgent(id, { sleeping: true, waking: false, status: 'sleeping', action: 'Sleeping' });
+}
+
+export function restartTerminalStream(entry, hidden) {
+  if (!entry) return;
+  entry.stopStream?.();
+  entry.streamCursor = {};
+  if (entry.host.isConnected && !hidden) entry.startStream();
 }

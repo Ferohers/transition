@@ -2,15 +2,26 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, webkit } from 'playwright';
-import { checkCompactOffice } from './compact-office.mjs';
+import { installUsageFixture, checkAdvanceIndicator } from './home-indicators.mjs';
+import { checkCompactOffice, checkTouchLayout } from './compact-office.mjs';
+import { checkMarketplaceRecovery } from './marketplace.mjs';
+import { checkOnboardingThemes, closePage, holdAsset, terminalConstructors, watchShutdown } from './office-startup.mjs';
+import { checkAntigravitySettings, checkSkillInventoryPopups } from './settings.mjs';
+import { allowLiveRequest, withRoutes } from './scenario.mjs';
+import { checkNotifications, checkServerQueue } from './server-queue.mjs';
 
 const base = new URL(process.env.OFFICE_SMOKE_URL || 'http://127.0.0.1:3110');
 const workspace = process.env.OFFICE_SMOKE_WORKSPACE;
+const suite = process.env.OFFICE_SMOKE_SUITE || 'full';
+assert.ok(['full', 'package', 'live'].includes(suite), 'Unknown Office smoke suite');
+assert.ok(suite !== 'package' || workspace, 'Package checks require a disposable workspace');
+assert.ok(suite !== 'live' || !workspace, 'Live checks cannot use a fixture workspace');
 const taskId = workspace ? `office-smoke-${randomUUID()}` : null;
 const engine = process.env.OFFICE_SMOKE_ENGINE || 'chromium';
 assert.ok(['chromium', 'webkit'].includes(engine), 'Use chromium or webkit for the browser smoke test');
-assert.ok(!workspace || ['127.0.0.1', 'localhost'].includes(base.hostname),
-  'The write smoke test requires an isolated loopback server');
+assert.ok(!workspace || (process.env.OFFICE_SMOKE_URL && ['127.0.0.1', 'localhost'].includes(base.hostname)),
+  'Set OFFICE_SMOKE_URL explicitly to an isolated loopback server for write checks');
+console.log(`Office UI suite ${suite} (${workspace ? 'disposable workspace' : 'no workspace writes'})`);
 const browser = await (engine === 'webkit' ? webkit : chromium).launch({
   executablePath: process.env.OFFICE_SMOKE_CHROMIUM || undefined,
 });
@@ -21,60 +32,53 @@ async function api(page, method, path, data) {
   return response.json();
 }
 
-async function holdAsset(page, pattern) {
-  let release;
-  const pending = new Promise(resolve => { release = resolve; });
-  await page.route(pattern, async route => {
-    await pending;
-    await route.continue();
-  }, { times: 1 });
-  return release;
+async function checkSharePrompt(page) {
+  const name = 'office-smoke-share.txt';
+  const uploaded = await api(page, 'POST', `share/upload?name=${name}`, Buffer.from('Share fixture'));
+  assert.ok(uploaded.ok, uploaded.error);
+  const id = encodeURIComponent(uploaded.share.id);
+  try {
+    const prompt = await browser.newPage();
+    try {
+      const response = await prompt.goto(new URL(`/share/${id}`, base).href);
+      assert.ok(response.ok());
+      const main = prompt.getByRole('main');
+      await main.getByRole('heading', { name: 'Download shared file' }).waitFor();
+      await main.getByText(name, { exact: true }).waitFor();
+      await main.getByText('AD', { exact: true }).waitFor();
+      assert.equal(await main.getByText('MD', { exact: true }).count(), 0);
+      assert.ok(await main.evaluate(el => getComputedStyle(el).backgroundColor !== getComputedStyle(document.body).backgroundColor),
+        'The download card is distinct from the page background');
+      const field = main.getByLabel('Share password');
+      assert.equal(await field.getAttribute('type'), 'password');
+      await field.fill('wrong');
+      await main.getByRole('button', { name: 'Download' }).click();
+      await main.getByRole('alert').filter({ hasText: /Incorrect share password/ }).waitFor();
+    } finally {
+      await closePage(prompt, suite, 'share');
+    }
+  } finally {
+    assert.ok((await api(page, 'DELETE', `share/${id}`)).ok);
+  }
+  console.log('The shared file page identifies the file and reports wrong passwords');
 }
 
-async function checkOnboardingThemes() {
-  const page = await browser.newPage();
-  const release = await holdAsset(page, '**/assets/office-CG8KwfZ-.png');
-  await page.route('**/assets/cover-JB0wiq1H.png', route => route.fulfill({ status: 404 }));
-  await page.route('**/api/v1/startup', async route => {
-    const response = await route.fetch();
-    const snapshot = await response.json();
-    await route.fulfill({
-      response,
-      json: { ...snapshot, config: { ...snapshot.config, onboardingComplete: false } },
-    });
-  });
-  await page.addInitScript(() => {
-    if (window === window.top) localStorage.setItem('cth.language', 'en');
-  });
-  try {
-    await page.goto(base.href, { waitUntil: 'domcontentloaded' });
-    const workspaceHeading = page.getByRole('heading', { name: 'Name your workspace' });
-    await workspaceHeading.waitFor();
-    await page.getByText('Non-technical', { exact: true }).click();
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.locator('[data-onboard-themes-loading]').waitFor();
-    assert.equal(await workspaceHeading.isVisible(), true);
-    assert.equal(await page.getByRole('heading', { name: 'Pick a simulation.' }).count(), 0);
-    release();
-    const themes = page.locator('[data-onboard-theme-step="ready"]');
-    const themeHeading = themes.getByRole('heading', { name: 'Pick a simulation.' });
-    await themeHeading.waitFor();
-    assert.equal(await themes.locator('[data-onboard-theme]').count(), 8);
-    assert.equal(await themes.getByText('Preview unavailable', { exact: true }).count(), 1);
-    assert.equal(await themes.locator('.ob-sim-frame img').evaluateAll(images =>
-      images.length === 7 && images.every(image => image.complete && image.naturalWidth > 0)), true);
-    await themes.locator('[data-onboard-theme="wizard-school"]').click();
-    assert.equal(await themes.locator('[data-onboard-theme="wizard-school"] input').isChecked(), true);
-    await themes.getByRole('button', { name: /^continue$/i }).click();
-    await themeHeading.waitFor({ state: 'hidden' });
-    await page.getByRole('button', { name: 'Back', exact: true }).click();
-    await themeHeading.waitFor();
-    assert.equal(await themes.locator('[data-onboard-theme="wizard-school"] input').isChecked(), true);
-    console.log('Onboarding reveals decoded theme covers together and labels a failed cover');
-  } finally {
-    release();
-    await page.close();
-  }
+async function checkEntryPoints(page) {
+  const ide = await page.request.get(new URL('/ide.html', base).href);
+  assert.ok(ide.ok());
+  const { manifests, directories } = await page.evaluate(html => {
+    const docs = [document, new DOMParser().parseFromString(html, 'text/html')];
+    const manifests = docs.map(doc => Array.from(doc.querySelectorAll('link[rel="manifest"]'),
+      link => [link.getAttribute('href'), link.crossOrigin]));
+    const directories = performance.getEntriesByType('resource')
+      .map(entry => new URL(entry.name))
+      .filter(url => url.origin === location.origin && /\/src[^/]*\/.*\.js$/.test(url.pathname))
+      .map(url => url.pathname.match(/^.*\/src[^/]*\//)[0]);
+    return { manifests, directories };
+  }, await ide.text());
+  for (const links of manifests) assert.deepEqual(links, [['/site.webmanifest', 'use-credentials']]);
+  assert.ok(directories.length > 1 && new Set(directories).size === 1,
+    'The running bridge and Office load modules from one release directory');
 }
 
 async function holdOrchestratorLaunch(page) {
@@ -109,7 +113,8 @@ async function checkOfficeScreens(page) {
         release();
       }
       await page.locator('[data-agent-templates-tab]').waitFor();
-      await checkCapabilityLayout(page);
+      if (suite === 'full') await checkCapabilityLayout(page);
+      if (suite === 'package') await checkTemplateCopy(page);
     } else {
       if (screen === 'home') {
         await page.evaluate(() => {
@@ -193,59 +198,6 @@ async function checkNewTaskKeyboard(page) {
   console.log('New Task traps Tab in both directions and Escape restores focus from every field and action');
 }
 
-async function checkMarketplaceRecovery(page) {
-  const pattern = '**/api/v1/catalog/capabilities';
-  let scenario = 'unavailable';
-  let requests = 0;
-  const route = async request => {
-    requests++;
-    if (scenario === 'unavailable') return request.fulfill({ status: 503, json: { error: 'fixture unavailable' } });
-    if (scenario === 'disconnected') return request.abort('failed');
-    if (scenario === 'empty') return request.fulfill({ json: { version: 1, entries: [], purposes: [] } });
-    return request.fallback();
-  };
-  await page.route(pattern, route);
-  try {
-    await page.locator('nav [data-screen="capabilities"]').click();
-    const pane = page.locator('[data-office-pane="capabilities"]:not([data-office-preparing])');
-    await pane.getByRole('tab', { name: 'Marketplace', exact: true }).click();
-    const failure = pane.locator('[data-catalog-missing][role="alert"]');
-    const empty = pane.locator('[data-catalog-missing][role="status"]');
-    const retry = pane.getByRole('button', { name: 'Try again', exact: true });
-    await failure.getByText('Marketplace is unavailable', { exact: true }).waitFor();
-    assert.ok(await failure.evaluate(element => element === element.parentElement.firstElementChild));
-    assert.equal(await empty.count(), 0);
-    assert.equal(requests, 1);
-
-    scenario = 'disconnected';
-    await retry.click();
-    await failure.getByText('Marketplace is unavailable', { exact: true }).waitFor();
-    assert.equal(requests, 2);
-    assert.equal(await empty.count(), 0);
-
-    scenario = 'empty';
-    await retry.click();
-    await empty.getByText('The catalog is empty', { exact: true }).waitFor();
-    assert.equal(await failure.count(), 0);
-    assert.equal(requests, 3);
-
-    scenario = 'restored';
-    await retry.click();
-    await pane.locator('[data-catalog-bar]').waitFor();
-    assert.equal(await pane.locator('[data-catalog-missing]').count(), 0);
-    assert.equal(requests, 4);
-  } finally {
-    await page.unroute(pattern, route);
-  }
-  const reusesCatalog = await page.evaluate(async () => {
-    const first = await window.cth.capabilitiesCatalog();
-    const second = await window.cth.capabilitiesCatalog();
-    return first?.entries.length > 0 && second === first;
-  });
-  assert.ok(reusesCatalog, 'Revalidation reuses the parsed catalog');
-  console.log('Marketplace handles failures, reloads on Retry, and reuses a revalidated catalog');
-}
-
 async function checkNarrowControls(page) {
   const viewport = page.viewportSize();
   async function checkReachable(control, { scroll = true } = {}) {
@@ -287,9 +239,16 @@ async function checkNarrowControls(page) {
         await checkReachable(tab, { scroll: false });
         await tab.click();
         assert.equal(await tab.getAttribute('aria-selected'), 'true');
+        if ((await tab.textContent()).includes('Marketplace')) {
+          await activePane('capabilities').locator('[data-templates-hero]').waitFor();
+          assert.equal(await activePane('capabilities').locator('[data-hero-cast]').isVisible(), false);
+        }
       }
       await page.locator('nav [data-screen="inbox"]').click();
       await checkReachable(activePane('inbox').locator('[data-inbox-thread]').getByRole('button', { name: /^send$/i }).last());
+      const thread = activePane('inbox').locator('[data-inbox-thread]');
+      assert.ok(await thread.evaluate(el => CSS.supports('max-width',
+        getComputedStyle(el).getPropertyValue('--cth-bubble-max'))));
       await page.locator('[data-office-menu-toggle]').click();
       await page.locator('nav [data-screen="automations"]').click();
       await checkReachable(activePane('automations').locator('[data-office-split="automations"]').getByRole('switch').first());
@@ -312,6 +271,9 @@ async function checkNarrowControls(page) {
         const stage = activePane(screen).locator(`[data-${screen}-stage]`);
         const zoom = stage.locator('button[title="Zoom in"]');
         await checkReachable(zoom);
+        assert.equal(await zoom.evaluate(el => el.offsetHeight), 30);
+        await activePane(screen).locator('[data-stage-legend]').waitFor({ state: 'attached', timeout: 3000 });
+        if (screen === 'advance') await activePane(screen).locator('[data-stage-status]').waitFor({ state: 'attached', timeout: 3000 });
         await zoom.click();
         await checkReachable(stage.locator('button[title^="Reset"]'));
         await checkReachable(page.locator(`[data-office-split="${screen}"] > aside button`).first());
@@ -593,33 +555,32 @@ async function checkDeferredVoice(page) {
     if (typeof realtimeVoiceEnabled !== 'boolean') return route.fallback();
     return route.fulfill({ json: { ...config, onboardingComplete: true, realtimeVoiceEnabled } });
   };
-  await page.route('**/api/v1/config', fakeMicGate);
-  await page.route('**/api/v1/realtime/mint-token', route => route.fulfill({
-    json: { ok: false, error: 'Smoke voice provider unavailable' },
-  }), { times: 1 });
-  const runtime = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/realtime-sdk.js'));
-  const micOff = page.waitForResponse(response => {
-    const request = response.request();
-    return response.url().endsWith('/api/v1/config') && request.method() === 'PATCH' &&
-      request.postDataJSON()?.realtimeVoiceEnabled === false;
+  const sdkUrl = await withRoutes(page, async intercept => {
+    await intercept('**/api/v1/config', fakeMicGate);
+    await intercept('**/api/v1/realtime/mint-token', route => route.fulfill({
+      json: { ok: false, error: 'Smoke voice provider unavailable' },
+    }), { times: 1 });
+    const runtime = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/realtime-sdk.js'));
+    const micOff = page.waitForResponse(response => {
+      const request = response.request();
+      return response.url().endsWith('/api/v1/config') && request.method() === 'PATCH' &&
+        request.postDataJSON()?.realtimeVoiceEnabled === false;
+    });
+    const off = page.locator('[data-composer-voice-mode="off"]').first();
+    await off.click();
+    const response = await runtime;
+    assert.ok(response.ok());
+    await micOff;
+    await off.waitFor();
+    return response.url();
   });
-  const off = page.locator('[data-composer-voice-mode="off"]').first();
-  await off.click();
-  assert.ok((await runtime).ok());
-  await micOff;
-  await off.waitFor();
-  await page.unroute('**/api/v1/config', fakeMicGate);
-  const exportsLoaded = await page.evaluate(async () => {
-    const entry = performance.getEntriesByType('resource')
-      .find(resource => new URL(resource.name).pathname.endsWith('/realtime-sdk.js'));
-    const [sdk, agent] = await Promise.all([
-      import(entry.name),
-      import(new URL('./agent-Dzq047OD.js', entry.name).href),
-    ]);
+  const exportsLoaded = await page.evaluate(async url => {
+    const sdk = await import(url);
+    const agent = await sdk.loadSandboxAgent();
     return typeof sdk.RealtimeSession === 'function' && typeof sdk.tool === 'function' &&
       typeof agent.SandboxAgent === 'function';
-  });
-  assert.ok(exportsLoaded);
+  }, sdkUrl);
+  assert.ok(exportsLoaded, 'The shipped SDK and its deferred sandbox module both load');
   console.log('Voice loads its runtime on demand and recovers from an unavailable provider');
 }
 
@@ -653,6 +614,11 @@ async function checkCapabilityLayout(page) {
   }
   await page.setViewportSize(viewport);
 
+  await checkTemplateCopy(page);
+  await checkWorkspaceDiagnostics(page);
+}
+
+async function checkTemplateCopy(page) {
   const template = page.locator('[data-template="graphic-designer"]');
   await template.getByText('Graphic Designer', { exact: true }).click();
   const details = page.getByRole('dialog').filter({ has: page.locator('[data-template-detail="graphic-designer"]') });
@@ -690,7 +656,9 @@ async function checkCapabilityLayout(page) {
   await page.keyboard.press('Escape');
   await details.waitFor({ state: 'hidden' });
   console.log('Agent template details, provider selection, and the nested template copy form passed');
+}
 
+async function checkWorkspaceDiagnostics(page) {
   const diagnostics = page.getByRole('tab', { name: 'Diagnostics', exact: true });
   await diagnostics.click();
   assert.equal(await diagnostics.getAttribute('aria-selected'), 'true');
@@ -840,121 +808,6 @@ async function checkRestoreDestination(page) {
   }
 }
 
-async function checkAntigravitySettings(page) {
-  let release;
-  const pending = new Promise(resolve => { release = resolve; });
-  const model = { label: 'Fixture Antigravity model with a long name', effort: 'medium' };
-  const antigravity = '**/api/v1/antigravity/';
-  await page.route(antigravity + 'effective-model', async route => {
-    await pending;
-    await route.fulfill({ json: { model, effortSupport: { adjustable: true, available: ['medium', 'high'] } } });
-  });
-  await page.route(antigravity + 'account', async route => {
-    await pending;
-    await route.fulfill({ json: { email: 'fixture-account-for-antigravity@example.test' } });
-  });
-  await page.route(antigravity + 'image-status', async route => {
-    await pending;
-    await route.fulfill({ json: { outcome: 'exported', observedAt: Date.now() } });
-  });
-
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent('cth:open-settings', {
-    detail: { section: 'OpenCode' },
-  })));
-  const settings = page.getByRole('navigation', { name: /^settings$/i });
-  const effort = page.getByRole('combobox', { name: 'Antigravity default reasoning effort', exact: true });
-  const signIn = page.getByRole('button', { name: 'Sign in to Antigravity', exact: true });
-  await page.locator('[data-opencode-settings]').waitFor();
-  assert.equal(await signIn.count(), 0);
-  await settings.getByRole('button', { name: 'Agents & Models', exact: true }).click();
-  assert.equal(await effort.count(), 0);
-  await settings.getByRole('button', { name: 'Antigravity', exact: true }).click();
-  const panel = page.locator('[data-antigravity-settings]');
-  await panel.getByText('Effective model · Checking…', { exact: true }).waitFor();
-  const before = await Promise.all([effort.boundingBox(), signIn.boundingBox()]);
-  release();
-  await panel.getByText(`Effective model · ${model.label}`, { exact: true }).waitFor();
-  await panel.getByText(/Signed in as fixture-account/).waitFor();
-  await panel.getByText(/Latest Office image run · Verified export/).waitFor();
-  assert.deepEqual(await Promise.all([effort.boundingBox(), signIn.boundingBox()]), before);
-
-  if (workspace) {
-    await effort.selectOption('high');
-    const saved = page.waitForResponse(response =>
-      response.url().endsWith('/api/v1/config') && response.request().method() === 'PATCH');
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    assert.equal((await (await saved).json()).antigravityEffort, 'high');
-    await page.waitForFunction(async () => (await window.cth.getConfig())?.antigravityEffort === 'high');
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.locator('[data-sidebar-settings]').click();
-    await settings.getByRole('button', { name: 'Antigravity', exact: true }).click();
-    assert.equal(await effort.inputValue(), 'high');
-  }
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
-  await panel.waitFor({ state: 'hidden' });
-  console.log('Antigravity controls stayed in place while account, model, and image details loaded');
-}
-
-async function checkSkillInventoryPopups(page) {
-  const name = 'office-smoke-popup-skill';
-  const requests = { bundled: 0, local: 0, removed: 0 };
-  await page.route('**/api/v1/skills/catalog', route => {
-    requests.bundled++;
-    return route.fulfill({ json: { skills: [{ name: 'popup-bundled', bundledPath: '/fixture/bundled' }] } });
-  });
-  await page.route('**/api/v1/skills/local', route => {
-    requests.local++;
-    return route.fulfill({ json: requests.removed ? [] : [{ name, path: `/fixture/${name}`, version: 'first' }] });
-  });
-  await page.route('**/api/v1/skills/uninstall', route => {
-    assert.equal(route.request().postDataJSON().path, `/fixture/${name}`);
-    requests.removed++;
-    return route.fulfill({ json: { ok: true } });
-  });
-
-  await page.locator('nav [data-screen="capabilities"]').click();
-  await page.getByRole('tab', { name: /^Installed/ }).click();
-  const installed = page.locator('[data-installed-tab]');
-  const refresh = installed.locator('[data-installed-refresh]');
-  await refresh.click();
-  const card = installed.locator('[data-installed-skill]').filter({ hasText: name });
-  await card.waitFor();
-  const beforePopups = { ...requests };
-  await card.click();
-  await page.getByRole('dialog').getByText(name, { exact: true }).first().waitFor();
-  await page.keyboard.press('Escape');
-
-  await installed.locator('[data-manage-skills]').click();
-  const manager = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Check for updates' }) });
-  const remove = manager.getByRole('button', { name: 'Remove', exact: true });
-  await remove.click();
-  const confirmation = page.getByRole('dialog').last();
-  await confirmation.getByRole('button', { name: 'Cancel' }).click();
-  assert.deepEqual(requests, beforePopups, 'Opening and cancelling popups reuses inventory');
-
-  await remove.click();
-  await confirmation.getByRole('button', { name: 'Remove', exact: true }).click();
-  await manager.getByText(name, { exact: true }).waitFor({ state: 'hidden' });
-  assert.equal(requests.local, beforePopups.local + 1, 'Removal reloads local inventory once');
-  assert.equal(requests.bundled, beforePopups.bundled, 'Removal preserves the bundled catalog');
-  assert.equal(requests.removed, 1);
-  await page.keyboard.press('Escape');
-
-  const advancing = page.waitForResponse(response => response.url().endsWith('/api/v1/skills/proposals'));
-  await page.locator('nav [data-screen="advance"]').click();
-  await advancing;
-  const advanceRefresh = page.locator('[data-advance-screen]').getByRole('button', { name: 'Refresh', exact: true });
-  await page.locator('[data-advance-screen] button[title="Refresh live telemetry"]:enabled').waitFor();
-  assert.equal(requests.local, beforePopups.local + 1, 'Advance reuses local inventory');
-  assert.equal(requests.bundled, beforePopups.bundled, 'Advance reuses the bundled catalog');
-  const catalogRefreshed = page.waitForResponse(response => response.url().endsWith('/api/v1/skills/catalog'));
-  await advanceRefresh.click();
-  await catalogRefreshed;
-  assert.equal(requests.bundled, beforePopups.bundled + 1, 'Explicit refresh rereads the catalog');
-  assert.equal(requests.local, beforePopups.local + 2, 'Explicit refresh rereads local inventory');
-  console.log('Skill details, manager confirmations, and Advance share inventory and honor refreshes');
-}
-
 async function checkDictationSettingsLayout(page) {
   const original = page.viewportSize();
   const release = await holdAsset(page, '**/office-settings.js');
@@ -969,6 +822,11 @@ async function checkDictationSettingsLayout(page) {
   }
   const pane = page.locator('[data-settings-flat]');
   await pane.locator('[data-classic-dictation]').waitFor();
+  const chip = page.locator('[data-limits-chip] button[aria-haspopup="dialog"]');
+  await chip.click();
+  await page.locator('[data-limits-chip] [role="dialog"]').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-limits-chip] [role="dialog"]').waitFor({ state: 'hidden' });
   for (const width of [1440, 850]) {
     await page.setViewportSize({ width, height: original.height });
     const { available, used } = await pane.evaluate(element => {
@@ -986,6 +844,45 @@ async function checkDictationSettingsLayout(page) {
   console.log('Dictation fills the Settings pane at wide and narrow widths');
 }
 
+async function checkResetCancellation(page) {
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('cth:open-settings', {
+    detail: { section: 'General' },
+  })));
+  const pane = page.locator('[data-settings-flat]');
+  const trigger = pane.getByRole('button', { name: /reset & start over/i });
+  const dialog = page.getByRole('alertdialog', { name: /reset everything/i });
+  const resetRequests = [];
+  const record = request => {
+    if (new URL(request.url()).pathname === '/api/v1/reset') resetRequests.push(request.method());
+  };
+  page.on('request', record);
+  try {
+    await trigger.click();
+    await dialog.waitFor();
+    assert.equal(await dialog.getAttribute('aria-modal'), 'true');
+    assert.equal(await pane.count(), 1);
+    assert.ok(await trigger.isVisible(), 'The original pane stays mounted behind the dialog');
+    const box = await dialog.boundingBox();
+    const { width, height } = page.viewportSize();
+    assert.ok(Math.abs(box.x + box.width / 2 - width / 2) < 2);
+    assert.ok(Math.abs(box.y + box.height / 2 - height / 2) < 2);
+    const close = page.getByRole('button', { name: 'Close', exact: true });
+    const erase = dialog.getByRole('button', { name: /erase everything/i });
+    for (const control of [dialog, erase, close]) {
+      assert.equal(await control.evaluate(el => getComputedStyle(el).borderRadius), '0px');
+    }
+    await dialog.getByRole('button', { name: /^cancel$/i }).last().click();
+    await dialog.waitFor({ state: 'hidden' });
+    await trigger.click({ trial: true });
+    await close.click();
+    await pane.waitFor({ state: 'hidden' });
+    assert.deepEqual(resetRequests, [], 'Cancel must leave Office untouched');
+    console.log('Reset opens over Settings and cancellation leaves the Office intact');
+  } finally {
+    page.off('request', record);
+  }
+}
+
 async function checkGraphicDesignerTemplate(page) {
   await page.getByRole('button', { name: 'Add an agent', exact: true }).first().click();
   const picker = page.locator('[data-agent-file-source]');
@@ -1000,7 +897,7 @@ async function checkGraphicDesignerTemplate(page) {
   console.log('Graphic Designer opens with its bundled skills and MCPs selected');
 }
 
-async function tempCompletionFixture(page) {
+async function tempCompletionFixture(page, run) {
   const workerId = 'worker-smoke-completion';
   const name = 'Completion smoke temp';
   const finalResponse = 'Temp completed and saved the screenshot.';
@@ -1023,7 +920,7 @@ async function tempCompletionFixture(page) {
     json: finished ? [{ ...worker, id: 'finished-smoke-temp', result: 'done',
       spawnedAt: Date.now() - 5000, endedAt: Date.now(), finalResponse }] : [],
   }));
-  return async () => {
+  return async function checkTempCompletion() {
     await page.locator('nav [data-screen="temps"]').click();
     await page.getByText('Needs recovery', { exact: true }).waitFor();
     await page.getByRole('button', { name, exact: true }).click();
@@ -1040,18 +937,13 @@ async function tempCompletionFixture(page) {
     const historyRow = page.locator('tr').filter({ hasText: name });
     await historyRow.waitFor();
     console.log('Office temp profile showed its saved result after the archive event');
-    const item = { id: 'smoke-pending-hive', kind: 'inbox_wake', text: '[HIVE] Review the completed task' };
-    let queues = { god: [item] };
-    await page.route('**/api/v1/queues?groupedOnly=true', route => route.fulfill({ json: { ok: true, queues } }));
-    await page.locator('nav [data-agent-name]').filter({ hasText: 'Smoke Orchestrator' }).click();
-    await page.locator('[data-god-tab="messages"]').click();
-    events.send(JSON.stringify({ channel: 'queue:changed', payload: { agentId: 'god', item } }));
-    const pending = page.locator('[data-queue-panel]').getByText(item.text, { exact: true });
-    await pending.waitFor();
-    queues = {};
-    events.send(JSON.stringify({ channel: 'queue:changed', payload: { agentId: 'god', deliveredId: item.id } }));
-    await pending.waitFor({ state: 'hidden' });
-    console.log('God’s pending Hive message cleared on delivery without reloading');
+    await run(checkServerQueue, events);
+    if (suite === 'full') await run(checkAdvanceIndicator, events);
+    await run(checkReconnect);
+    await run(checkNotifications, events, api);
+  };
+
+  async function checkReconnect() {
     await page.locator('nav [data-screen="tasks"]').click();
     const id = `${taskId}-reconnect`;
     const title = 'Task created during an event outage';
@@ -1087,28 +979,38 @@ async function tempCompletionFixture(page) {
       mutedSocket = null;
       await api(page, 'DELETE', `hive/tasks/${id}`);
     }
-    await page.locator('nav [data-screen="home"]').click();
-  };
+  }
 }
 
 async function checkProviderConcurrencySetting(page) {
   const initial = await api(page, 'PATCH', 'config', { onboardingComplete: true });
-  await page.route('**/api/v1/config', route => {
+  const allowSave = route => {
     const request = route.request();
     if (request.method() === 'PATCH' && Object.keys(request.postDataJSON()).join() === 'maxConcurrentPerProvider') {
       return route.continue();
     }
     return route.fallback();
-  });
+  };
   await page.locator('nav [data-agent-name]').filter({ hasText: 'Smoke Orchestrator' }).click();
+  await page.locator('[data-god-tab="terminal"]').click();
+  await page.locator('[data-office-pane="agent:god"] .xterm-screen').waitFor({ timeout: 5000 });
+  const constructors = await terminalConstructors(page);
+  for (const name of ['Terminal', 'FitAddon', 'UnicodeAddon', 'WebglAddon']) {
+    assert.ok(constructors.includes(name), `Terminal provides ${name} on first use`);
+  }
   await page.locator('[data-god-tab="config"]').click();
   const section = page.locator('[data-temp-provider-concurrency]');
   const select = section.getByRole('combobox', { name: 'Max concurrent per provider' });
   await select.waitFor();
   const next = initial.maxConcurrentPerProvider === 2 ? 3 : 2;
-  const saved = page.waitForResponse(response => response.url().endsWith('/api/v1/config') && response.request().method() === 'PATCH');
-  await select.selectOption(String(next));
-  assert.equal((await (await saved).json()).maxConcurrentPerProvider, next);
+  await withRoutes(page, async intercept => {
+    await intercept('**/api/v1/config', allowSave);
+    const [saved] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith('/api/v1/config') && response.request().method() === 'PATCH'),
+      select.selectOption(String(next)),
+    ]);
+    assert.equal((await saved.json()).maxConcurrentPerProvider, next);
+  });
   assert.equal((await api(page, 'GET', 'config')).maxConcurrentPerProvider, next);
   await page.locator('[data-god-tab="messages"]').click();
   await page.locator('[data-god-tab="config"]').click();
@@ -1117,63 +1019,10 @@ async function checkProviderConcurrencySetting(page) {
   console.log('The provider concurrency setting saved from the Temp Model card');
 }
 
-async function checkNotifications(page) {
-  const subject = 'Smoke test notification';
-  await api(page, 'POST', 'hive/send', {
-    from: 'god', msg: { to: 'human', act: 'inform', subject, body: 'Visible in the sidebar' },
-  });
-  const badge = page.locator('[data-agent-badge="god"]');
-  await badge.waitFor({ timeout: 20000 });
-  await badge.hover();
-  await page.getByText(subject, { exact: true }).waitFor();
-  await badge.click();
-  await badge.waitFor({ state: 'hidden' });
-  await page.locator('nav [data-screen="home"]').click();
-
-  // Exercise the receipt across a server ID change without launching a model.
-  await page.route('**/api/v1/agents/god/messages', route => route.fulfill({
-    json: { ok: true, item: { id: 'smoke-server-queue-id', createdAt: Date.now() } },
-  }));
-  const composer = page.locator('[data-office-pane="home"]:not([data-office-preparing]) [data-home-input] textarea').first();
-  await composer.fill('Check the delivery receipt');
-  await composer.press('Enter');
-  await page.locator('[data-home-receipt="queued"]').waitFor();
-  const signal = async event => {
-    await page.evaluate(async event => {
-      const url = performance.getEntriesByType('resource').find(
-        entry => new URL(entry.name).pathname.endsWith('/ui-CyUfM8WT.js'),
-      )?.name;
-      const { eb: store } = await import(url);
-      store.getState().syncServerQueues({}, { agentId: 'god', ...event });
-    }, event);
-  };
-  await signal({ admittedId: 'smoke-server-queue-id' });
-  await page.locator('[data-home-receipt="admitted"]').getByText('Queued in OpenCode', { exact: true }).waitFor();
-  await signal({ deliveredId: 'smoke-server-queue-id' });
-  const received = page.locator('[data-home-receipt="has"]');
-  await received.getByText('Received by Smoke Orchestrator').waitFor({ timeout: 5000 });
-  await received.hover();
-  await received.waitFor({ state: 'hidden', timeout: 6000 });
-
-  await page.unroute('**/api/v1/agents/god/messages');
-  await page.route('**/api/v1/agents/god/messages', route => route.fulfill({
-    status: 503, json: { ok: false },
-  }));
-  await composer.fill('Check the error receipt');
-  await composer.press('Enter');
-  const failed = page.locator('[data-home-receipt="failed"]');
-  await failed.waitFor();
-  await page.clock.install();
-  await page.clock.fastForward(5000);
-  assert.equal(await failed.isVisible(), true);
-  await failed.getByRole('button', { name: 'Dismiss' }).click();
-  await page.clock.fastForward(200);
-  console.log('Office unread preview, acknowledgement, and send receipt expiry passed');
-}
-
 async function configureFixture(page) {
   const config = await api(page, 'GET', 'config');
   assert.ok(!config.onboardingComplete, 'Task fixtures require an unused Office server');
+  assert.equal(await api(page, 'GET', 'roster'), null, 'Refusing to replace an existing roster');
   if (config.harnessHome !== workspace) {
     assert.equal((await api(page, 'PATCH', 'config', { harnessHome: workspace })).harnessHome, workspace);
   }
@@ -1250,6 +1099,27 @@ async function checkCleanRosterUnload(page) {
   console.log('Idle navigation leaves the server roster untouched');
 }
 
+async function checkAgentDetails(page) {
+  await page.locator('[data-agent-nav="office-smoke-agent"]').click({ timeout: 5000 });
+  const toggle = page.locator('[data-agent-details-toggle]');
+  const panel = page.locator('[data-agent-details]');
+  await toggle.waitFor({ timeout: 5000 });
+  const wasOpen = await panel.isVisible();
+  const checkControls = async () => {
+    await panel.locator('[data-agent-engine-editor]').waitFor({ timeout: 5000 });
+    await panel.locator('[data-agent-tool-controls="details"]').waitFor({ timeout: 5000 });
+  };
+  if (!wasOpen) await toggle.click();
+  await checkControls();
+  await toggle.click();
+  await panel.waitFor({ state: 'hidden' });
+  await toggle.click();
+  await checkControls();
+  if (!wasOpen) await toggle.click();
+  await page.locator('nav [data-screen="home"]').click();
+  console.log('Engine and tool controls survive reopening the agent sidebar');
+}
+
 async function checkTaskBoardWindow(page) {
   const prefix = `${taskId}-board`;
   const ids = [];
@@ -1286,6 +1156,17 @@ async function checkTaskBoardWindow(page) {
     await api(page, 'PATCH', `hive/tasks/${offscreen}`, { status: 'done' });
     await board.locator(`[data-task-column="done"] [data-task-card="${offscreen}"]`).waitFor();
     await search.fill('');
+    const viewport = page.viewportSize();
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const create = pane.locator('[data-tasks-new]');
+      await create.click({ trial: true, timeout: 5000 });
+      assert.equal(await create.evaluate(el => getComputedStyle(el).order), '0');
+      assert.match(await board.evaluate(el => getComputedStyle(el).scrollSnapType, undefined, { timeout: 5000 }), /^x( proximity)?$/);
+      assert.ok(await board.evaluate(el => el.scrollWidth > el.clientWidth));
+    } finally {
+      await page.setViewportSize(viewport);
+    }
     console.log('Tasks board keeps card rendering bounded while scrolling, searching, and applying live changes');
   } finally {
     for (const id of ids) await api(page, 'DELETE', `hive/tasks/${id}`);
@@ -1323,8 +1204,20 @@ async function checkTaskWorkflow(page) {
     const inbox = page.locator('nav [data-screen="inbox"]');
     const count = page.getByRole('button', { name: /Inbox.*1 waiting/ });
     await count.waitFor();
-    await inbox.locator("[data-inbox-notice]").waitFor();
+    const notice = inbox.locator('[data-inbox-notice]');
+    const rail = page.locator('[data-pro-rail]');
+    const wasCollapsed = await rail.getAttribute('data-pro-rail') === 'collapsed';
+    for (const collapsed of [wasCollapsed, !wasCollapsed]) {
+      await notice.waitFor();
+      assert.equal(await notice.getAttribute('aria-hidden'), 'true');
+      assert.equal(await notice.textContent(), '');
+      assert.match(await inbox.getAttribute('aria-label'), /Inbox.*1 waiting/);
+      if (collapsed) assert.equal(await inbox.getAttribute('title'), await inbox.getAttribute('aria-label'));
+      await rail.getByRole('button', { name: collapsed ? 'Expand the rail' : 'Collapse the rail' }).click();
+      await page.locator(`[data-pro-rail="${collapsed ? 'open' : 'collapsed'}"]`).waitFor();
+    }
     await inbox.click();
+    assert.equal(await inbox.getAttribute('aria-current'), 'page');
     await page.getByRole('button', { name: /Ask me.*Questions waiting/ }).click();
     const card = page.locator(`[data-ask-card="${taskId}"]`);
     await card.getByText(question, { exact: true }).waitFor();
@@ -1333,6 +1226,8 @@ async function checkTaskWorkflow(page) {
     await card.getByRole('button', { name: 'Answer', exact: true }).click();
     assert.equal((await (await response).json()).remaining, 0);
     await count.waitFor({ state: 'hidden' });
+    await notice.waitFor({ state: 'detached' });
+    assert.equal(await inbox.getAttribute('aria-label'), null);
 
     await api(page, 'POST', 'hive/tasks', { id: prerequisite, status: 'done', title: 'Fixture prerequisite' });
     const resumed = await agentApi('hive/dispatch', {
@@ -1501,23 +1396,76 @@ async function checkAutomationScheduleRefresh(page) {
   }
 }
 
-try {
-  if (workspace) await checkOnboardingThemes();
+async function checkLiveHome() {
+  const password = process.env.OFFICE_SMOKE_OPERATOR_PASSWORD;
+  const page = await browser.newPage({
+    serviceWorkers: 'block',
+    httpCredentials: password ? { username: 'operator', password, origin: base.origin } : undefined,
+  });
+  try {
+    await checkLiveNavigation(page);
+  } finally {
+    await closePage(page, suite, 'live');
+  }
+}
+
+async function checkLiveNavigation(page) {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.context().route('**/*', route => {
+    const request = route.request();
+    return allowLiveRequest(base, request.method(), request.url())
+      ? route.continue() : route.fulfill({ status: 403, json: { ok: false } });
+  });
+  // Keep the browser end local. Even connecting a terminal socket can attach a viewer.
+  await page.context().routeWebSocket('**/*', socket => socket.onMessage(() => {}));
+  const [response] = await Promise.all([
+    page.waitForResponse(response => response.url() === new URL('/api/v1/startup', base).href),
+    page.goto(base.href, { waitUntil: 'domcontentloaded' }),
+  ]);
+  assert.ok(response.ok(), `Office startup returned ${response.status()}`);
+  assert.ok((await response.json()).config.onboardingComplete, 'Live Office has not completed onboarding');
+  for (const screen of ['tasks', 'home']) {
+    const link = page.locator(`nav [data-screen="${screen}"]`);
+    await link.click();
+    await page.locator(`[data-office-pane="${screen}"]:not([data-office-preparing])`).waitFor();
+    assert.equal(await link.getAttribute('aria-current'), 'page');
+  }
+  await page.locator('[data-home-floor="drawn"] canvas, [data-home-no-draw]').first().waitFor();
+  assert.equal(await page.locator('[data-error-boundary="app"]').count(), 0);
+  assert.deepEqual(errors, []);
+  console.log('Deployed startup and Tasks/Home navigation passed with read-only startup and terminal checks');
+}
+
+async function checkRegression() {
+  if (workspace) await checkOnboardingThemes(browser, { base, workspace, suite });
   for (const { saved, language, missingLocale } of [
     { saved: 'en', language: 'en' },
     { saved: 'tr', language: 'tr' },
     { saved: 'tr', language: 'en', missingLocale: 'tr.js' },
   ]) {
     const password = process.env.OFFICE_SMOKE_OPERATOR_PASSWORD;
-    const page = await browser.newPage(password ? {
-      httpCredentials: { username: 'operator', password, origin: base.origin },
-    } : {});
+    const touch = Boolean(taskId && missingLocale && suite === 'full');
+    const page = await browser.newPage({
+      httpCredentials: password ? { username: 'operator', password, origin: base.origin } : undefined,
+      hasTouch: touch,
+      viewport: touch ? { width: 1440, height: 900 } : undefined,
+    });
     let orchestrator;
+    let stage = 'startup';
+    const pageErrors = [];
+    const run = async (check, ...args) => {
+      stage = check.name;
+      await check(page, ...args);
+      assert.deepEqual(pageErrors, [], `Browser errors during ${stage}`);
+    };
     try {
       let checkTempCompletion;
-      const pageErrors = [];
       const localeResponses = [];
       page.on('pageerror', error => pageErrors.push(error.stack ?? error.message));
+      page.on('console', message => {
+        if (/two children with the same key/i.test(message.text())) pageErrors.push(message.text());
+      });
       page.on('response', response => {
         if (new URL(response.url()).pathname.includes('/assets/locales/')) {
           localeResponses.push([new URL(response.url()).pathname.split('/').at(-1), response.status()]);
@@ -1567,13 +1515,19 @@ try {
         boot.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
       }, saved);
       if (saved === 'en' && taskId) {
-        checkTempCompletion = await tempCompletionFixture(page);
+        checkTempCompletion = await tempCompletionFixture(page, run);
         await configureFixture(page);
         orchestrator = await holdOrchestratorLaunch(page);
       }
-      const releaseFloor = saved === 'en' ? await holdAsset(page, '**/OfficeFloor-B_pXRTlb.js') : null;
+      const checkUsage = taskId && language === 'en' && suite === 'full'
+        ? await installUsageFixture(page, Boolean(missingLocale)) : null;
+      const floor = '**/assets/OfficeFloor-*.js';
+      const releaseFloor = saved === 'en' ? await holdAsset(page, floor) : null;
       try {
-        await page.goto(base.href, { waitUntil: 'domcontentloaded' });
+        await Promise.all([
+          releaseFloor && page.waitForRequest(floor),
+          page.goto(base.href, { waitUntil: 'domcontentloaded' }),
+        ]);
         if (releaseFloor) {
           await page.locator('[data-home-floor="loading"]').waitFor({ state: 'attached' });
           assert.equal(await page.locator('#cth-splash').isVisible(), true, 'Startup covers an unfinished floor');
@@ -1606,7 +1560,11 @@ try {
         'Startup keeps brief reconnects behind the splash');
       assert.equal(await page.locator('[data-error-boundary="app"]').count(), 0);
       console.log(`Office home rendered (${language}${missingLocale ? ' fallback' : ''}, ${startupScriptBytes} decoded script bytes)`);
+      if (checkUsage) await run(checkUsage);
+      if (touch) await run(checkTouchLayout);
       if (orchestrator) {
+        stage = 'pending orchestrator launch';
+        assert.deepEqual(await terminalConstructors(page), [], 'Home defers xterm and its add-ons');
         await Promise.race([
           orchestrator.launch,
           delay(5000, null, { ref: false }).then(() => assert.fail('Expected an orchestrator launch request')),
@@ -1620,46 +1578,67 @@ try {
         console.log('Home and Tasks work while the orchestrator launch is pending');
       }
       if (saved === 'en') {
-        await checkDeferredWebhookPopups(page);
-        await checkDeferredVoice(page);
-        await checkOfficeScreens(page);
-        await checkWorkbenchPreview(page);
-        await checkDictationSettingsLayout(page);
-        await checkRestoreDestination(page);
-        await checkCompactOffice(page);
+        await run(checkEntryPoints);
+        await run(checkDeferredWebhookPopups);
+        await run(checkDeferredVoice);
+        await run(checkOfficeScreens);
+        await run(checkWorkbenchPreview);
+        if (suite === 'full') await run(checkDictationSettingsLayout);
+        await run(checkRestoreDestination);
+        if (taskId) await run(checkResetCancellation);
+        if (suite === 'full') await run(checkCompactOffice);
         if (taskId) {
-          await checkNarrowControls(page);
-          await checkAutomationScheduleRefresh(page);
-          await checkMemoryGraph(page);
-          await checkMemorySearch(page);
-          await checkNewTaskKeyboard(page);
-          await checkMarketplaceRecovery(page);
-          await checkGraphicDesignerTemplate(page);
-          await checkDeferredIde(page);
-          await checkTerminalStreams(page);
-          await checkCleanRosterUnload(page);
-          await checkTaskBoardWindow(page);
-          await checkTaskWorkflow(page);
-          await checkTempCompletion();
-          await checkNotifications(page);
-          await checkProviderConcurrencySetting(page);
+          // Source CI owns viewport matrices and simulated interactions. Exercise
+          // packaged assets, real API writes, PTYs and reconnects on every image.
+          if (suite === 'full') await run(checkNarrowControls);
+          await run(checkAutomationScheduleRefresh);
+          await run(checkMemoryGraph);
+          await run(checkMemorySearch);
+          if (suite === 'full') {
+            await run(checkNewTaskKeyboard);
+            await run(checkMarketplaceRecovery);
+          }
+          await run(checkGraphicDesignerTemplate);
+          if (suite === 'full') await run(checkSharePrompt);
+          await run(checkDeferredIde);
+          await run(checkTerminalStreams);
+          await run(checkCleanRosterUnload);
+          if (suite === 'full') {
+            await run(checkAgentDetails);
+            await run(checkTaskBoardWindow);
+          }
+          await run(checkTaskWorkflow);
+          await run(checkTempCompletion);
+          await run(checkProviderConcurrencySetting);
         }
-        await checkAntigravitySettings(page);
-        await checkSkillInventoryPopups(page);
-        await page.evaluate(async () => {
-          const entry = document.querySelector('link[href$="/assets/index-ChdtDDPz.js"]');
-          const { p: setLanguage } = await import(entry.href);
-          await setLanguage('ar');
-        });
+        await run(checkAntigravitySettings, workspace);
+        await run(checkSkillInventoryPopups);
+        stage = 'switch to Arabic';
+        await page.locator('[data-sidebar-settings]').click();
+        await page.getByRole('navigation', { name: /^settings$/i })
+          .getByRole('button', { name: 'General', exact: true }).click();
+        await page.locator('#settings-language').selectOption('ar');
         await page.locator('html[lang="ar"][dir="rtl"]').waitFor({ state: 'attached' });
+        await page.waitForFunction(() => localStorage.getItem('cth.language') === 'ar');
         assert.deepEqual(localeResponses, [['ar.js', 200]]);
         assert.deepEqual(pageErrors, []);
       }
+    } catch (cause) {
+      const locale = missingLocale ? `${saved} fallback to ${language}` : language;
+      throw new Error(`Office ${suite} (${engine}, ${locale}) failed during ${stage}`, { cause });
     } finally {
       orchestrator?.release();
-      await page.close();
+      await closePage(page, suite, missingLocale ? 'fallback' : language);
     }
   }
+}
+
+try {
+  if (suite === 'live') await checkLiveHome();
+  else await checkRegression();
 } finally {
+  const timer = watchShutdown(suite, 'closing the browser');
   await browser.close();
+  clearTimeout(timer);
+  watchShutdown(suite, 'waiting for Node to exit');
 }

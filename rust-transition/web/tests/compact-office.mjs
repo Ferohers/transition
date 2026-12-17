@@ -27,7 +27,12 @@ export async function checkCompactOffice(page) {
       } else {
         await page.locator('[data-rotate-hint]').waitFor();
       }
-      for (const button of await page.locator('.office-shortcuts button').all()) {
+      const shortcuts = page.locator('.office-shortcuts');
+      const edge = width <= 680 ? 'borderBlockStartWidth' : 'borderInlineEndWidth';
+      assert.equal(await shortcuts.evaluate((el, edge) => getComputedStyle(el)[edge], edge), '1px');
+      assert.equal(await page.locator('html').evaluate(el => getComputedStyle(el).overscrollBehaviorY), 'none');
+      assert.ok(await page.locator('[data-home-to]').evaluate(el => el.offsetHeight < 44));
+      for (const button of await shortcuts.locator('button').all()) {
         const box = await button.boundingBox();
         assert.ok(box.width >= 44 && box.height >= 44);
       }
@@ -84,4 +89,57 @@ export async function checkCompactOffice(page) {
     await page.setViewportSize(original);
   }
   console.log('Compact Office floor, navigation, keyboard dismissal and Settings work across phone and tablet sizes');
+}
+
+// Reuse the touch-enabled locale check after its normal startup assertions.
+export async function checkTouchLayout(page) {
+  await page.clock.install();
+  await page.setViewportSize({ width: 820, height: 1180 });
+  const hint = page.locator('[data-rotate-hint]');
+  await hint.waitFor();
+  await page.clock.fastForward(10000);
+  assert.ok(await hint.isVisible());
+  await page.clock.fastForward(5100);
+  await hint.waitFor({ state: 'hidden', timeout: 2000 });
+
+  const gate = page.locator('[data-phone-portrait-gate]');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await gate.waitFor();
+  assert.equal(await page.locator('[data-home-stage]').count(), 0);
+  await page.setViewportSize({ width: 740, height: 360 });
+  await gate.waitFor({ state: 'detached' });
+  await page.locator('[data-home-stage]').waitFor();
+
+  // Desktop headless browsers do not create an on-screen keyboard on focus.
+  // Change only the visual viewport and let Office handle the resize.
+  const layout = await page.evaluate(() => {
+    const root = document.documentElement;
+    const viewport = window.visualViewport;
+    const chat = document.querySelector('[data-home-chat]');
+    const measure = () => ({
+      keyboard: root.dataset.keyboardOpen === 'true',
+      height: getComputedStyle(chat).getPropertyValue('--chat-write-height'),
+    });
+    const before = measure();
+    try {
+      Object.defineProperty(viewport, 'height', { configurable: true, value: root.clientHeight - 120 });
+      viewport.dispatchEvent(new Event('resize'));
+      return { before, reduced: measure() };
+    } finally {
+      delete viewport.height;
+      viewport.dispatchEvent(new Event('resize'));
+    }
+  });
+  assert.equal(layout.before.keyboard, false);
+  assert.equal(layout.reduced.keyboard, true);
+  assert.notEqual(layout.before.height, layout.reduced.height);
+  assert.equal(await page.locator('html').getAttribute('data-keyboard-open'), null);
+  await page.locator('[data-office-menu-toggle]').click();
+  await page.locator('nav [data-screen="memory"]').click();
+  const target = page.locator('[data-memory-stage] button').first();
+  assert.ok(await target.evaluate(el => {
+    const hit = getComputedStyle(el, '::after');
+    return hit.content !== 'none' && el.offsetHeight - parseFloat(hit.top) - parseFloat(hit.bottom) >= 44;
+  }), 'Touch targets extend beyond the compact graph button');
+  console.log('Tablet hint expiry, phone rotation, keyboard resize and graph touch targets passed');
 }

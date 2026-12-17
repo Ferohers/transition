@@ -4,6 +4,54 @@
 use std::{fs, os::unix::fs::PermissionsExt, process::Command};
 
 #[test]
+fn deployment_smoke_requires_an_explicit_disposable_fixture_for_writes() {
+    // Stop at the first operation after config validation, before any network access.
+    let dir = std::env::temp_dir().join(format!("office-smoke-test-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/dirname", dir.join("dirname")).unwrap();
+    let docker = dir.join("docker");
+    fs::write(
+        &docker,
+        r#"#!/bin/sh
+case "$*" in
+    "compose config --quiet") exit 0 ;;
+    "compose port app 3110") exit 41 ;;
+    "compose up -d --wait --pull never app") exit 42 ;;
+    *) exit 43 ;;
+esac
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(docker, fs::Permissions::from_mode(0o700)).unwrap();
+    let smoke = |args: &[&str], fixture: bool| {
+        let mut command = Command::new("/bin/sh");
+        command
+            .env_clear()
+            .env("PATH", &dir)
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../deployment/smoke.sh"
+            ))
+            .args(args);
+        if fixture {
+            command
+                .env("COMPOSE_PROJECT_NAME", "remote-ai-ci")
+                .env("RUNNER_TEMP", &dir)
+                .env("MD_OFFICE_HOME", dir.join("office-home"))
+                .env("MD_IMAGE", "duman-office:ci")
+                .env("MD_HOST_PORT", "13110");
+        }
+        command.output().unwrap().status.code().unwrap()
+    };
+    assert_eq!(smoke(&[], false), 41);
+    assert_eq!(smoke(&["--read-only"], true), 41);
+    assert_eq!(smoke(&["--fixture"], false), 2);
+    assert_eq!(smoke(&["--fixture", "--read-only"], true), 2);
+    assert_eq!(smoke(&["--fixture"], true), 42);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn check_only_never_pulls_or_starts_endurance_and_requires_a_successful_exit() {
     let dir = std::env::temp_dir().join(format!("office-release-test-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();

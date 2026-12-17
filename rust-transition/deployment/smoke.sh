@@ -1,10 +1,18 @@
 #!/bin/sh
 set -eu
 
-case "${1:-}" in
-  '') read_only=0 ;;
-  --read-only) read_only=1 ;;
-  *) printf 'Usage: %s [--read-only]\n' "$0" >&2; exit 2 ;;
+case "$#:${1:-}" in
+  0:|1:--read-only) read_only=1 ;;
+  1:--fixture)
+    # Never let the write and recreate checks inherit the live Compose defaults.
+    if [ "${COMPOSE_PROJECT_NAME:-}" != remote-ai-ci ] || [ -z "${RUNNER_TEMP:-}" ] ||
+       [ "${MD_OFFICE_HOME:-}" != "$RUNNER_TEMP/office-home" ] ||
+       [ "${MD_IMAGE:-}" != duman-office:ci ] || [ "${MD_HOST_PORT:-}" != 13110 ]; then
+      echo 'The fixture requires the disposable image workflow project, home, image and port.' >&2
+      exit 2
+    fi
+    read_only=0 ;;
+  *) printf 'Usage: %s [--read-only|--fixture]\n' "$0" >&2; exit 2 ;;
 esac
 
 compose_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)

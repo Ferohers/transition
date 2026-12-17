@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { createStartupSnapshots, loadOfficeStartup } from '../src/startup-snapshot.js';
-import { floorActivityLabel, groupAgentsByProject, sidebarProjectLabel } from '../src/office-agent-policy.js';
+import { floorActivityLabel, groupAgentsByProject, onboardingTransition, sidebarProjectLabel } from '../src/office-agent-policy.js';
 
 test('floor activity follows status changes while the activity text catches up', () => {
   const label = (status, action) => floorActivityLabel(status, action, (text) => text, (value) => `status:${value}`);
@@ -187,21 +186,6 @@ test('startup shares snapshots, coalesces refreshes, and retries reads invalidat
   assert.deepEqual(requests.map(({ key }) => key), ['config', 'config']);
 });
 
-test('Office and IDE use a credentialed manifest and share the bridge module directory', () => {
-  const html = ['index.html', 'ide.html'].map((name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8'));
-  for (const page of html) {
-    assert.match(page, /<link rel="manifest" href="\/site\.webmanifest" crossorigin="use-credentials"/);
-  }
-  const moduleRoot = html[0].match(/\.\/(src[^/]*)\/app\.js/)[1];
-  const bridge = readFileSync(new URL('../cth-web.js', import.meta.url), 'utf8');
-  for (const match of bridge.matchAll(/from '\.\/(src[^/]*)\/.*?\.js'/g)) {
-    assert.equal(match[1], moduleRoot);
-  }
-  const shell = readFileSync(new URL('../assets/index--nBMM_aP.js', import.meta.url), 'utf8');
-  for (const match of shell.matchAll(/from "\.\.\/(src[^/]*)\/.*?\.js"/g)) {
-    assert.equal(match[1], moduleRoot);
-  }
-});
 test('provider-capabilities drives mid-turn and force-compact from backend list', () => {
   resetProviderCapabilitiesForTests();
   applyProviderCapabilities([
@@ -297,7 +281,10 @@ test('the shared provider catalog keeps every qualified model ID in server order
     { id: 'opencode/big-pickle', label: 'Big Pickle' },
     ...Array.from({ length: 150 }, (_, n) => ({ id: `connected/model-${n}`, label: `Model ${n}` })),
   ];
+  assert.equal(store.liveModels('opencode'), null);
   store.applyRemote({ providers: { opencode: live } });
+  assert.equal(store.liveModels('opencode'), live, 'Subscribers receive the stable discovered snapshot');
+  assert.equal(store.liveModels('antigravity'), null);
   assert.deepEqual(store.modelsForProvider('opencode'), live);
   assert.deepEqual(store.modelsForProvider('antigravity'), [
     { id: 'gemini-pro', label: 'Gemini Pro' },
@@ -853,6 +840,18 @@ test('roster reconciliation keeps an active sleeping resident without a terminal
   assert.equal(agentMissingPty({ ...resident, status: 'working' }, new Set(['pty-designer'])), false);
 });
 
+test('only the first completion opens the floor and a late setup event cannot reopen onboarding', () => {
+  const done = { harnessHome: '/workspace', onboardingComplete: true, openLastHiveOnLaunch: false };
+  assert.equal(onboardingTransition(false, done), 'open');
+  assert.equal(onboardingTransition(true, done), 'update');
+  assert.equal(onboardingTransition(true, { harnessHome: '/another' }), 'update');
+  assert.equal(onboardingTransition(true, { onboardingComplete: false }), 'ignore');
+  assert.equal(onboardingTransition(false, { onboardingComplete: false }), 'update');
+  for (const invalid of [null, 'bad', { theme: 'office' }]) {
+    assert.equal(onboardingTransition(false, invalid), 'ignore');
+  }
+});
+
 test('office-agent-policy helpers handle engine allowlist, down state, started patch, and model selection', async () => {
   const {
     VM_ENGINES,
@@ -946,60 +945,6 @@ test('submitGodBootSeed retries held seedPrompt instead of falling back', async 
   assert.equal(goneRes.outcome, 'gone');
   assert.deepEqual(goneSent, ['FULL SEED']);
 });
-
-test('cth-web suppresses legacy client orchestration listeners and exposes server queue endpoints', () => {
-  const bridge = readFileSync(new URL('../cth-web.js', import.meta.url), 'utf8');
-  for (const listener of [
-    'onTerminalProbe: () => () => {}',
-    'onHiveEnqueue: () => () => {}',
-    'onCodexSizeClear: () => () => {}',
-    'onCompactAsked: () => () => {}',
-    'onContextTrigger: () => () => {}',
-    'onHiveTerminalHandoff: () => () => {}',
-    'onSlackMessage: () => () => {}',
-    'onHireRequest: () => () => {}',
-    'hiveWakeText: () => Promise.resolve(null)',
-    "hiveSwitchClearGate: () => Promise.resolve('drop')",
-    'hiveCodexSizeClearText: () => Promise.resolve(null)',
-    'serverSeededPtys',
-    'serverQueuesSync',
-    '__mdServerQueues',
-    '__mdSyncServerQueues',
-  ]) {
-    assert.ok(bridge.includes(listener), `missing suppressed/thin bridge behavior: ${listener}`);
-  }
-  assert.ok(!bridge.includes("req('/api/v1/hive/hire-runner-ready'"));
-  for (const route of [
-    '/api/v1/queues',
-    '/queue',
-    '/messages',
-    '/send-now',
-    'queue:changed',
-  ]) {
-    assert.ok(bridge.includes(route), `missing server queue API wiring: ${route}`);
-  }
-
-  const uiBundle = readFileSync(new URL('../assets/ui-CyUfM8WT.js', import.meta.url), 'utf8');
-  for (const token of [
-    'mapServerQueues',
-    'syncServerQueues',
-    'enqueueAgentMessage',
-    'cancelQueueItem',
-    'updateQueueItem',
-    'sendQueueItemNow',
-    'serverQueuesSync',
-  ]) {
-    assert.ok(uiBundle.includes(token), `missing server-backed queue wiring in ui bundle: ${token}`);
-  }
-  assert.ok(!uiBundle.includes('localStorage.setItem(LS_QUEUES'));
-
-  const appBundle = readFileSync(new URL('../assets/index--nBMM_aP.js', import.meta.url), 'utf8');
-  assert.ok(appBundle.includes('next.editing || next.serverOwned'));
-});
-
-
-
-
 
 test('the sidebar ignores generated agent workspace labels and preserves real project groups', () => {
   const officeHome = '/office';

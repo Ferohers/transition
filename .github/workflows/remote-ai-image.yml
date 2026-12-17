@@ -51,15 +51,32 @@ jobs:
           MD_OFFICE_HOME: ${{ runner.temp }}/office-home
         run: |
           sudo install -d -m 0700 -o 10001 -g 10001 "$MD_OFFICE_HOME" "$MD_OFFICE_HOME/workspace"
-          sh rust-transition/deployment/smoke.sh
+          sh rust-transition/deployment/smoke.sh --fixture
           docker compose -f rust-transition/deployment/compose.yaml exec -T app node --input-type=module \
             < rust-transition/deployment/provider-smoke.mjs
           docker compose -f rust-transition/deployment/compose.yaml exec -T app sh -eu \
             < rust-transition/deployment/browser-smoke.sh
           sudo install -m 0644 "$MD_OFFICE_HOME/workspace/hive/projects/browser-smoke-test/browser-proof.jpg" \
             "$RUNNER_TEMP/browser-proof.jpg"
+      - name: Check source CI for this revision
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A missing, pending or failed source run keeps the complete browser suite.
+          if proof=$(gh run list --workflow ci.yml --branch main --event push --commit "$GITHUB_SHA" \
+              --limit 1 --json headSha,conclusion,url \
+              --jq '.[0] | select(.conclusion == "success") | [.headSha, .url] | @tsv') &&
+             [[ "$proof" == "$GITHUB_SHA"$'\t'https://* ]]; then
+            echo "suite=package" >> "$GITHUB_OUTPUT"
+            echo "Package UI checks with full source coverage from ${proof#*$'\t'}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Full UI checks on the image" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Smoke-test the Office UI
         working-directory: rust-transition/web
+        env:
+          OFFICE_SMOKE_SUITE: ${{ steps.source.outputs.suite || 'full' }}
         run: |
           npx playwright install --with-deps --only-shell chromium
           OFFICE_SMOKE_URL="http://127.0.0.1:$MD_HOST_PORT" \

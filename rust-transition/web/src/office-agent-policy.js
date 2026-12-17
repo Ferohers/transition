@@ -18,6 +18,15 @@ export function shouldAutoOpenHive(cfg) {
   );
 }
 
+// A completed setup opens its floor immediately. Later config updates must
+// preserve the current floor selection, including a missing workspace.
+export function onboardingTransition(completed, config) {
+  if (!config || typeof config !== 'object' ||
+      !('harnessHome' in config || 'onboardingComplete' in config)) return 'ignore';
+  if (completed && config.onboardingComplete === false) return 'ignore';
+  return !completed && config.onboardingComplete ? 'open' : 'update';
+}
+
 export function isSleepingAgent(agent) {
   return agent?.sleeping === true || agent?.status === 'sleeping';
 }
@@ -168,4 +177,61 @@ export function phaseLabel(status, action, t) {
     }
   }
   return undefined;
+}
+
+export function detailsActivityText(agent, last, describe) {
+  const role = agent.description?.trim();
+  const assistant = agent.recentAssistantText?.trim();
+  if (assistant && assistant !== role) return assistant;
+  const activity = last ? describe(last)?.trim() : null;
+  return activity && activity !== role ? activity : null;
+}
+
+/** @typedef {{skillId: string, atMs: number}} SkillLoad */
+
+/** @param {SkillLoad[]} history */
+export function recentSkillLoads(history) {
+  const seen = new Set();
+  return history
+    .filter(item => typeof item?.skillId === 'string' && item.skillId &&
+      Number.isFinite(item.atMs) && Number.isFinite(new Date(item.atMs).getTime()))
+    .sort((a, b) => b.atMs - a.atMs)
+    .filter(item => {
+      if (seen.has(item.skillId)) return false;
+      seen.add(item.skillId);
+      return true;
+    })
+    .slice(0, 5);
+}
+
+/**
+ * @param {{
+ *   agentSkillHistory(id: string): Promise<SkillLoad[]>,
+ *   onAgentSkillHistoryChanged(fn: (event: {agentId?: string}) => void): () => void
+ * }} api
+ * @param {string} agentId
+ * @param {(snapshot: {agentId: string, rows: SkillLoad[] | null}) => void} publish
+ */
+export function watchRecentSkillLoads(api, agentId, publish) {
+  let request = 0;
+  async function refresh() {
+    const next = ++request;
+    let history;
+    try {
+      history = await api.agentSkillHistory(agentId);
+    } catch {
+      // Unavailable history is distinct from an empty list.
+    }
+    if (next === request) {
+      publish({ agentId, rows: Array.isArray(history) ? recentSkillLoads(history) : null });
+    }
+  }
+  const unsubscribe = api.onAgentSkillHistoryChanged(({ agentId: changed } = {}) => {
+    if (changed === agentId) void refresh();
+  });
+  void refresh();
+  return () => {
+    request++;
+    unsubscribe();
+  };
 }

@@ -67,3 +67,51 @@ export function createOfficeQueueSender({ isPersonAddress, parseCrossOfficeAddre
     return from;
   };
 }
+
+// Readers share one flight. A task change during a read invalidates that
+// response and requests one fresh read before any subscriber is notified.
+export function createTaskLedgerRefresh(getApi, publish) {
+  let pending;
+  let invalidated = false;
+  let stamp = '';
+  let previous = '';
+
+  return function refresh(fresh = false) {
+    if (pending) {
+      if (fresh) invalidated = true;
+      return pending;
+    }
+    const api = getApi();
+    if (!api?.hiveTasks) return Promise.resolve();
+    pending = (async () => {
+      do {
+        invalidated = false;
+        try {
+          const delta = !api.isWeb && typeof api.hiveTasksSince === 'function'
+            ? await api.hiveTasksSince(stamp).catch(() => null) : null;
+          if (delta && typeof delta.stamp === 'string') {
+            if ('tasks' in delta && !invalidated) {
+              stamp = delta.stamp;
+              previous = '';
+              publish(delta.tasks);
+            }
+          } else {
+            const snapshot = await api.hiveTasks({ fresh });
+            if (!invalidated && Array.isArray(snapshot?.tasks)) {
+              const next = JSON.stringify(snapshot);
+              if (next !== previous) {
+                previous = next;
+                stamp = '';
+                publish(snapshot);
+              }
+            }
+          }
+        } catch {
+          // Retain the last usable ledger until the next refresh.
+        }
+        fresh = true;
+      } while (invalidated);
+    })().finally(() => { pending = undefined; });
+    return pending;
+  };
+}

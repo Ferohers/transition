@@ -22,6 +22,11 @@ export const usePortraitOrientation = () => React.useSyncExternalStore(subscribe
 export const usePhonePortraitBlocked = () => React.useSyncExternalStore(subscribePhonePortrait, () => phonePortrait.matches);
 export const officeShortcuts = ['home', 'tasks', 'inbox'];
 
+/**
+ * @param {{screen: string, menuOpen: boolean, onMenu: () => void,
+ *   onSelect: (id: string) => void, openAskCount: number, menuId: string,
+ *   menuRef: {current: HTMLButtonElement | null}}} props
+ */
 export function CompactNavigation({ screen, menuOpen, onMenu, onSelect, openAskCount, menuId, menuRef }) {
   const { t } = useTranslation();
   return jsx.jsxs('nav', { className: 'office-shortcuts', 'aria-label': t('pro.office.main'), children: [
@@ -74,6 +79,7 @@ function RotatePhoneIcon({ size = 15 }) {
   });
 }
 
+/** @param {{onDismiss: () => void}} props */
 export function RotateOrientationNotice({ onDismiss }) {
   const { t } = useTranslation();
   return jsx.jsxs('div', {
@@ -94,6 +100,7 @@ export function RotateOrientationNotice({ onDismiss }) {
   });
 }
 
+/** @param {{logoSrc?: string}} props */
 export function PortraitOrientationGate({ logoSrc }) {
   const { t } = useTranslation();
   return jsx.jsx('main', {
@@ -131,6 +138,7 @@ export function PortraitOrientationGate({ logoSrc }) {
 }
 
 // Safari shrinks the visual viewport when its keyboard opens while dvh stays at the layout height.
+/** @param {boolean} compactLayout */
 export function useOfficeKeyboardHeight(compactLayout) {
   React.useLayoutEffect(() => {
     const viewport = window.visualViewport;

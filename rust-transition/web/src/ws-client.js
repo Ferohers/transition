@@ -25,6 +25,20 @@ export function reconnectDelay(retry, openedAt, initialDelay, nowFn = () => perf
   return delay + (randFn() * delay) / 4;
 }
 
+/**
+ * @param {{
+ *   WebSocketImpl?: typeof WebSocket,
+ *   locationObj?: Pick<Location, 'protocol' | 'host'>,
+ *   performanceImpl?: Pick<Performance, 'now'>,
+ *   setTimeoutImpl?: typeof setTimeout,
+ *   clearTimeoutImpl?: typeof clearTimeout,
+ *   onEventMessage?: (channel: string, payload: unknown, tools: {
+ *     emitLocal: (channel: string, payload: unknown, details?: unknown) => void
+ *   }) => boolean | void,
+ *   onEventsResync?: (event: {reason: 'reconnect'} | {reason: 'lagged', skipped: number}) => void,
+ *   onListenerError?: (channel: string, error: unknown) => void
+ * }} [options]
+ */
 export function createWsClient({
   WebSocketImpl = globalThis.WebSocket,
   locationObj = globalThis.location,

@@ -1,0 +1,198 @@
+# Office test map
+
+Run commands from `rust-transition/`. The [engineering contract](AGENTS.md#verification-and-delivery)
+defines release and rollout authority. This guide maps each question to the cheapest check that can answer it.
+
+## Which check answers my question?
+
+| When | Check | Evidence |
+| --- | --- | --- |
+| Editing one behavior | Run its named Rust or Node test. For wider feedback use `./scripts/verify.sh web` or `./scripts/verify.sh rust`. | Web syntax, source types and Node tests, or locked Rust library tests |
+| Finishing a change | `./scripts/verify.sh` plus the affected integration or browser scenario | Both fast suites and the boundary that changed |
+| Preparing a release batch | `./scripts/verify.sh release` once on the final tree | Includes the fast checks, integration and doc tests, strict Clippy, debug server build and one offline restart with three handoffs |
+| Pushing main or opening a PR | [GitHub CI](../.github/workflows/ci.yml) | Web job plus locked Rust checks on Ubuntu and macOS. Linux runs the full browser suite on a fresh source server |
+| Publishing a requested image | [Duman Office image](../.github/workflows/remote-ai-image.yml) | Image prerequisites, replacement, provider binaries, Firefox, browser journeys, running image identity and an offline drill before publication |
+| Rolling out to Linux | [Operator guide](deployment/README.md#stage-1--build-and-deploy-privately) | Pull only. Match the release report, platform, revision and image ID. Check that exact image in isolation, then compare live state across the approved restart |
+| Rolling out to macOS | [Local Office](AGENTS.md#local-macos-office) | Stage the release binary, web and resources together, verify in a disposable home, preserve the previous plist and compare live state across the approved reload |
+
+Use the inclusive check once. A final release run already contains the default checks.
+A passing source run says nothing about a new image ID or a host's current state.
+Keep the revision, environment, suite, result, elapsed time, ignored cases and report link
+together. Diagnose failures and repeat the failed step plus anything invalidated by the fix.
+Keep the last known good release until confirmation succeeds.
+
+## Browser coverage
+
+Run `npm run smoke` in `web/`. Set `OFFICE_SMOKE_URL` explicitly.
+Only a fresh, isolated loopback Office with a disposable home and empty roster may
+receive `OFFICE_SMOKE_WORKSPACE`. The fixture writes config, people, tasks and files.
+
+| `OFFICE_SMOKE_SUITE` | Target and scope |
+| --- | --- |
+| `full` (default) | CI supplies a workspace for all scenarios. Without one the write scenarios are omitted. Covers viewport and catalog layouts, keyboard use, mocked failures, workspace diagnostics and a large scrolling board in addition to the package journeys. |
+| `package` | Requires a workspace. Exercises onboarding, localized assets and fallback, navigation, template copies, webhooks, voice loading, backup UI, schedules, memory, IDE writes, PTY streams, dispatch, human answers, temp completion, reconnect, notifications and settings. |
+| `live` | Requires an onboarded Office and refuses a workspace. Loads the deployed assets, startup snapshot and terminal lists. Opens Tasks and returns Home. Checks navigation only. The task ledger, provider refreshes, notification acknowledgement and server sockets stay outside the check. |
+
+The image job checks the latest main push CI result for the exact commit just before
+the UI step. Only success selects `package`. An absent, unsuccessful, pending or
+unreadable result retains `full`. The run summary identifies the decision. Every
+image still runs the packaging and restart checks. Check the source CI result
+separately. A full browser fallback cannot establish cross-platform Rust results.
+
+The regression runner reports the suite, browser, locale and failing step.
+Use [withRoutes](web/tests/scenario.mjs) for temporary browser responses so
+each check removes its own handlers and preserves the page's write guard.
+During shutdown, the smoke runner reports the phase and active Node resource
+types if a page, the browser or Node takes over ten seconds to exit. The diagnostic
+leaves the process exit status intact. Wait for the command to finish before
+recording a pass.
+
+## Live confirmation
+
+1. Compare the expected release and running version. Capture owners, terminals,
+   open work, unanswered questions, receipts, holds, queues and browser storage.
+2. Check both `/health` and `/ready`. The Docker health check only probes liveness.
+   Use the repository's current [read-only command](deployment/README.md#stage-2--verify-the-linux-deployment)
+   over SSH. The VPS copy inspected on December 17 lacked the readiness probe.
+   Never rely on the default mode of an older deployed script.
+3. For the Mac use port 3110. For Linux use the [SSH tunnel](deployment/README.md#stage-1--build-and-deploy-privately)
+   and port 13110. Run the following with the appropriate port.
+
+   ```sh
+   (cd web && OFFICE_SMOKE_URL=http://127.0.0.1:3110 OFFICE_SMOKE_SUITE=live npm run smoke)
+   ```
+
+4. Verify poller progress, expected returns and preserved stops against the snapshot.
+   A successful page load alone cannot establish this. Keep live credentials, private
+   records and screenshots out of reports.
+
+## Checks to select by risk
+
+- **Coordination and recovery** — Use the orchestration library tests and relevant
+  server integration cases. After building, `python3 scripts/coordination_soak.py --cycles 1`
+  runs a locked Rust preflight once and then exercises a real process restart. The
+  release script uses `--process-only` after the workspace run. The image verifier
+  requires three cycles, nine handoffs, one restart, zero duplicates and zero losses.
+  The VPS `--check-only` launcher exits. Its SHA argument alone starts a detached
+  24-hour run. Neither establishes the separate 72-hour endurance result.
+- **Terminal and UI** — Select the affected script from `web/tests/`, including
+  `terminal-visibility`, `agent-overview`, `sidebar-grouping`, `startup` and `idle`
+  benchmarks. Use disposable fixtures. Add WebKit when behavior varies by engine.
+- **Managed browser and storage** — Use the isolated Firefox profile, partition,
+  browser session and reconnect fixtures with synthetic sites. The image's browser
+  fixture writes a proof file. Exercise backup restore, failure and rollback in
+  separate homes. The settings dialog test covers only the UI.
+- **Providers** — Keep signed-in Agy, native OpenCode, delivery and live CLI exercises
+  separate from offline gates. The image prerequisite checks cannot confirm a real
+  model response. The ignored skill inventory benchmark measures timing separately.
+- **Azure** — [Azure Pipelines](../azure-pipelines.yml) is a manual Ubuntu fallback
+  for Rust and web checks. It has no automatic push or PR trigger and no browser job.
+
+## Baseline on December 17, 2026
+
+The audit used the latest 25 [CI runs](https://github.com/Ferohers/transition/actions/runs/50019737071)
+and 25 [image runs](https://github.com/Ferohers/transition/actions/runs/50019769103)
+through `dabab8fe`, December 14–17 UTC. Elapsed medians use creation to last update
+for successful runs, including queue time and retries. Step times use the last attempt.
+Jobs overlap, so adding the medians would overstate elapsed time.
+
+| Workflow | Results | Median elapsed | Median steps on success |
+| --- | --- | --- | --- |
+| CI | 23 passed, 2 failed | 7m 13s | Linux Rust tests 1m 53s, browser including setup 4m 16s. Entire Mac job 1m 24s, web job 14s |
+| Image | 20 passed, 3 failed, 2 cancelled | 13m 56s | Build 7m 09s, prerequisites 28s, browser including setup 4m 33s, publication 1m 04s |
+
+The browser step used 61% of successful Linux CI job time. Of 21 matching revisions,
+16 passed both workflows. For 13 of those 16, CI had finished before the image UI step.
+Measure the updated workflows before claiming a hosted speedup. Compare like suites,
+record fallback frequency and count first-attempt failures separately from reruns.
+
+[Both](https://github.com/Ferohers/transition/actions/runs/49806236942)
+[CI failures](https://github.com/Ferohers/transition/actions/runs/49808387202)
+and [one image failure](https://github.com/Ferohers/transition/actions/runs/49808422107)
+hit the same busy agent on dispatch. The other failures involved a
+[frontend module URL](https://github.com/Ferohers/transition/actions/runs/49875137002)
+and [registry authentication](https://github.com/Ferohers/transition/actions/runs/49901797387).
+Classify these separately before changing retries or timeouts.
+
+The source baseline had 446 Rust tests and 119 Node tests. Five Rust checks were opt-in.
+The new deployment guard adds one Rust case. The reset regression now requires an
+intentional kill of the original terminal generation. A natural 30-second exit used
+to satisfy the empty-list assertion. The standalone drill's 22 Rust cases already
+run in a complete workspace test.
+
+For a fresh comparison, use `gh run list --workflow ci.yml --limit 25` and
+repeat for `remote-ai-image.yml`. Inspect `gh run view <id> --json jobs` for
+step timestamps and `gh run view <id> --log-failed` for the first failing assertion.
+Match by commit, distinguish builds from promotions and exclude cancelled runs
+from successful timing samples.
+
+### Linux VPS measurements on December 17
+
+The published `dabab8fe` image supplied Node 22.24.0 and the original web tree.
+A disposable container on `tr.iz.ci` ran `npm run check` with one CPU, 768 MiB,
+no network and the same TypeScript installation for both versions. Medians of
+three runs exclude file transfer, dependency installation and container setup.
+
+| Web checks | Passing Node tests | Median elapsed |
+| --- | ---: | ---: |
+| Published baseline, four source files in the type check | 119 | 9.56 s |
+| Expanded source checks including the audio worklet | 116 | 14.37 s |
+| Same coverage with `skipDefaultLibCheck` | 116 | 11.55 s |
+
+The final configuration skips checking the compiler's own declarations for
+internal errors. It still checks all 45 Office source files and Office declarations.
+The additional coverage costs about two seconds on this constrained container.
+These timings do not predict hosted runner performance.
+
+The isolated three-cycle drill on the same published binary took 2.86 s including
+container startup. Nine handoffs survived one restart (825 ms) with zero losses
+and zero duplicates. The live VPS remained on its original container.
+
+## Where to add a regression
+
+| Behavior | Existing coverage | Focused check |
+| --- | --- | --- |
+| Tab wake, queue requests, server-owned delivery, boot and reset | [Bridge tests](web/tests/bridge.test.mjs) load the shipped module with isolated HTTP and WebSocket transports. | `node --test web/tests/bridge.test.mjs` |
+| Rendered controls, manifests, queued edits and cancelling reset | [Office smoke](web/tests/office.smoke.mjs) and [queue interaction](web/tests/server-queue.mjs) exercise the UI in the same browser session. | Use a disposable workspace with the full or package suite. |
+| Inbox ordering, unanswered counts, dismissal and refresh races | [Inbox tests](web/tests/inbox-badge.test.mjs) import the same selectors and refresh function as Office. The task journey checks the badge before and after a real answer. | `node --test web/tests/inbox-badge.test.mjs` |
+| Agent activity, skill history and PTY reuse | [Agent details](web/tests/agent-details.test.mjs) and [terminal visibility](web/tests/terminal-visibility.test.mjs) cover stale responses, cleanup and cursor resets. | `node --test web/tests/{agent-details,terminal-visibility}.test.mjs` |
+| Home usage, Advance health, touch layout and sidebar controls | [Home indicators](web/tests/home-indicators.mjs) and [compact Office](web/tests/compact-office.mjs) reuse the English and fallback boots. | Run the full browser suite on a disposable workspace. |
+| Onboarding, Firefox availability and terminal startup | [Startup](web/tests/office-startup.mjs) observes the first floor state and reads the loaded xterm constructors. [Marketplace](web/tests/marketplace.mjs) checks the Firefox action against contradictory legacy status flags. | Run the full browser suite with a disposable workspace. |
+| Live confirmation | [Live requests](web/tests/live-smoke.test.mjs) restrict reads to startup, terminal reconciliation and same-origin assets. A login GET with `markSeen=true` changes operator notifications. | `node --test web/tests/live-smoke.test.mjs` |
+| Microphone audio | [PCM worklet](web/tests/pcm-worklet.test.mjs) verifies clipping, resampling, transfer and buffering across calls. | `node --test web/tests/pcm-worklet.test.mjs` |
+| Browser entry points and request boundaries | [Frontend routes](crates/md-server/tests/server_integration/frontend.rs) cover static files, uncached modules, compatibility routes, origin and host checks. | `cargo test --locked -p md-server --test server_integration frontend::` |
+| Role catalog and agent files | [Catalog scenarios](crates/md-server/tests/server_integration/catalog.rs) compare the two role listings, save the imported card before export and replay a stale roster after applying a role. | `cargo test --locked -p md-server --test server_integration catalog::` |
+| Tool approvals, skill history and permissions | [Hook scenarios](crates/md-server/tests/server_integration/hooks.rs) exercise authorization, one-time decisions, replay, skill attribution and MCP restrictions. | `cargo test --locked -p md-server --test server_integration hooks::` |
+| Workspace isolation and cleanup | [Workspace scenarios](crates/md-server/tests/server_integration/workspaces.rs) protect private state, brand files and unrelated projects during file edits and cleanup. | `cargo test --locked -p md-server --test server_integration workspaces::` |
+| Human questions and blockers | [Questions](crates/md-server/tests/server_integration/questions.rs) covers concurrent answers, holds, notification state, sign-in and webhook secrecy with isolated routers. | `cargo test --locked -p md-server --test server_integration questions::` |
+| Ask Me feed permissions and replay | [Blocker tests](crates/md-server/src/blockers_tests.rs) verify the full router from token issuance through a single wake and a rejected replay. | `cargo test --locked -p md-server --lib blockers::tests` |
+| Memory, search and limits | [Memory routes](crates/md-server/tests/server_integration/memory.rs) verify saved content, batch validation, document identity and legacy and explicit token periods. | `cargo test --locked -p md-server --test server_integration memory::` |
+| Integrations, sharing, voice and webhooks | [Integration routes](crates/md-server/tests/server_integration/integrations.rs) check secret removal, link reuse, provider availability and durable webhook history. | `cargo test --locked -p md-server --test server_integration integrations::` |
+| Backup, reset, migration and floor recovery | [Backup scenarios](crates/md-server/tests/server_integration/backups.rs) verify refusal without data loss, restore into another home, database reopening, stale writes and intentional terminal shutdown on reset. | `cargo test --locked -p md-server --test server_integration backups::` |
+| Projects and file sharing | [Project scenarios](crates/md-server/tests/server_integration/projects.rs) verify assignment checks, archive contents, symlink rejection and workspace boundaries. The full browser suite opens a temporary share in a separate session. | `cargo test --locked -p md-server --test server_integration projects::` |
+| Worker lifecycle and hiring | [Worker scenarios](crates/md-server/tests/server_integration/workers.rs) verify capacity, worktree preservation, outbox delivery, hire requests, compact requests and hook evidence. | `cargo test --locked -p md-server --test server_integration workers::` |
+| Wake delivery, acknowledgement, hooks and pauses | [Orchestration cases](crates/md-server/tests/server_integration/orchestration.rs) exercise the real HTTP router, terminal and inbox. | `cargo test --locked -p md-server --test server_integration orchestration::` |
+| Recovery, dependencies and headless delivery | [Recovery cases](crates/md-server/tests/server_integration/recovery.rs) check quota recovery with dependencies, headless delivery order and explicit retry after an interrupted SQLite claim. | `cargo test --locked -p md-server --test server_integration recovery::` |
+| Server queue persistence and events | [Server integration](crates/md-server/tests/server_integration.rs) enqueues before subscribing, recovers the receipt and checks each mutation. | `cargo test --locked -p md-server --test server_integration server_outbound_queue` |
+| Roster updates, history and terminal state | The roster scenario checks history before, during and after a real PTY. Separate cases protect explicit removal, appearance changes and archived workers. | `cargo test --locked -p md-server --test server_integration roster` |
+
+Use `TestOffice` for a fresh router per scenario. Its workspace and private state
+are separate. Check the populated state before testing cleanup. Keep distinct
+failure reports for unrelated contracts even when they share a fixture.
+
+Web unit tests import the shipped modules directly. Keep rendered behavior in
+an existing browser journey. Avoid reading bundle source, extracting functions
+with regular expressions or executing bundle fragments in a VM. Retire a duplicate
+only after identifying the same failure caught by a retained check on the same boundary.
+
+Run `(cd web && npm run typecheck)` for static checks. The [browser project](web/tsconfig.json)
+includes new JavaScript under `web/src/` by default. It uses `noResolve` to keep the
+prebuilt bundles and `cth-web.js` outside the compiler input. [Browser types](web/types/office.d.ts)
+describe the bridge methods used by source modules. Keep their signatures aligned
+with `web/cth-web.js` and exercise runtime behavior in the bridge and browser tests.
+The [audio project](web/tsconfig.worklet.json) checks the microphone processor
+separately with strict typing and [audio globals](web/types/worklet.d.ts) so DOM
+access fails the check.
+
+[Live provider scenarios](crates/md-server/tests/server_integration/live.rs) remain
+opt-in. The normal server integration run compiles both and reports them as ignored.

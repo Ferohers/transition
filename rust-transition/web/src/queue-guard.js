@@ -111,6 +111,7 @@ export function scrubPersistedQueues(storage = globalThis?.localStorage) {
 function clearStaleQuotaBanners() {
   const candidates = document.querySelectorAll('[role="alert"], [class*="toast"], [class*="banner"], [class*="error"]');
   for (const el of candidates) {
+    if (!(el instanceof HTMLElement || el instanceof SVGElement)) continue;
     if (el.closest('#md-advance-drawer')) continue;
     const text = (el.textContent || '').trim().toLowerCase();
     if (!text) continue;

@@ -3,11 +3,13 @@
 class GeminiPcmWorkletProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
+    /** @type {number[]} */
     this._buffer = [];
     this._targetRate = 16000;
     this._chunkSamples = 1600; // ~100ms at 16 kHz
   }
 
+  /** @param {Float32Array[][]} inputs */
   process(inputs) {
     const input = inputs[0]?.[0];
     if (!input || !input.length) return true;

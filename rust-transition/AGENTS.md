@@ -194,20 +194,21 @@ Use typed `serde` data and `Result` propagation in production. Avoid new `unwrap
 
 ### Development is the default
 
-- From `rust-transition/`, run the focused regression first and then `./scripts/verify.sh`. It runs all Rust library tests across the workspace, including Office, God, resident, temp and Firefox behavior, plus web syntax, types and unit tests. Install web dependencies with `(cd web && npm ci)` on a new checkout or after a lockfile change. Add the relevant integration or UI fixture when a change crosses a process or browser boundary.
+- From `rust-transition/`, run the focused regression first. Use `./scripts/verify.sh web` or `./scripts/verify.sh rust` for quick feedback while editing. Run `./scripts/verify.sh` once for the finished change, or use the inclusive release check below for a final release batch. The default covers all Rust library tests plus web syntax, types and unit tests. Install web dependencies with `(cd web && npm ci)` on a new checkout or after a lockfile change. Add the relevant integration or UI fixture when a change crosses a process or browser boundary. See the [test map and measurement baseline](TESTING.md).
 - Keep ordinary edits, fixes and commits on this path. Report what passed and what is still pending for release. GitHub CI runs independently on push. A commit, push, or request to test on ai.iz.ci alone does **not** request an image or restart. For remote iteration, use isolated source tests or a disposable test home with the existing published image and a test binary. Leave the shared app, operator profile and endurance container alone.
 - Batch changes until the operator asks for a release, upgrade or rollout. Compare the deployed revision label to the selected commit with `git diff --stat <deployed-revision> HEAD`. Review the whole batch. Documentation and development scripts alone need no image. Keep local Office on its current release until a rollout is requested.
 - Remove disposable containers, test volumes, build targets and test copies created for the batch after use. Check disk usage and retire superseded Office images. Keep the live image, one recovery version and images used by running drills. Never prune unrelated data or touch the active endurance run. Keep release fixtures scoped to the affected behavior and the Office handoff checks.
 
 ### Release checks
 
-Run `./scripts/verify.sh release` once on the final batch. This runs the checks below with the Cargo lockfile enforced, includes the web tests through `npm run check` and ends with one isolated coordination drill. Both script modes only verify source. Report exact results, warnings, failures and ignored checks. Only claim a clean pass after the commands finish with zero failures and zero warnings.
+Run `./scripts/verify.sh release` once on the final batch. This runs the checks below with the Cargo lockfile enforced, includes the web tests through `npm run check` and ends with one isolated coordination drill. The workspace tests cover the drill's Rust preflight. All script modes only verify source. Report exact results, warnings, failures and ignored checks. Only claim a clean pass after the commands finish with zero failures and zero warnings.
 
 ```sh
-cargo test --workspace -- --test-threads=4
-cargo clippy --workspace --all-targets -- -D warnings
-cargo build -p md-server
-node --test web/tests/*.test.mjs
+cargo test --locked --workspace -- --test-threads=4
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo build --locked -p md-server
+(cd web && npm run check)
+python3 scripts/coordination_soak.py --cycles 1 --process-only
 ```
 
 For coordination changes, start with `cargo test -p md-server --lib routes_hive_orchestration`. Exercise duplicates, stale owners, delays, human holds, independent progress and restart recovery. After building, `python3 scripts/coordination_soak.py --cycles 1` runs isolated fixtures. A short drill does not establish long-term reliability. Test generated instructions with `cargo test -p md-server --lib coordination_guidance_matches`.

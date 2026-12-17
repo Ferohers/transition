@@ -53,18 +53,21 @@ ssh -NT -o BatchMode=yes -o ExitOnForwardFailure=yes \
   -L 127.0.0.1:13110:127.0.0.1:3110 tr.iz.ci
 ```
 
-After each deployment, run the read-only browser check from `rust-transition/web`
-with the tunnel open.
+After each deployment, run the browser check from `rust-transition/web`
+with the tunnel open. It reads the deployed assets, startup snapshot and terminal
+lists, then checks navigation to Tasks and back Home. It skips the task ledger,
+notification acknowledgements and server sockets and refuses a fixture workspace.
 
 ```sh
 npm ci
 npx playwright install --only-shell chromium
-OFFICE_SMOKE_URL=http://127.0.0.1:13110 npm run smoke
+OFFICE_SMOKE_URL=http://127.0.0.1:13110 OFFICE_SMOKE_SUITE=live npm run smoke
 ```
 
 The release workflow also covers dispatch, answering in Ask me, and marking a task
 complete on its isolated Office server. `OFFICE_SMOKE_WORKSPACE` enables that
-fixture on an unused, loopback-only server. Leave it unset for the deployed office.
+fixture on an unused, loopback-only server with an explicit URL and empty roster.
+Leave it unset for the deployed office. See the [test map](../TESTING.md).
 For an optional WebKit run, install `webkit` with Playwright and set
 `OFFICE_SMOKE_ENGINE=webkit`. Check two-way voice separately in Chrome and Safari
 using the intended microphone or headset.
@@ -142,22 +145,36 @@ the container stay the same when the workspace was already under
 
 ## Stage 2 · Verify the Linux deployment
 
-1. Run `sh smoke.sh` next to the Compose file. Confirm Settings → Prerequisites
+1. Use the current repository check from `rust-transition/` so an older copy on
+   the host cannot silently skip readiness. This command leaves Compose running.
+
+   ```sh
+   ssh -o BatchMode=yes tr.iz.ci 'cd ~/remote-ai && sh -s -- --read-only' < deployment/smoke.sh
+   ```
+
+   With the current script installed, `sh smoke.sh --read-only` next to the
+   Compose file is equivalent. Confirm Settings → Prerequisites
    shows Git, uv, Node.js, MemPalace, OpenCode, and Agy. MemPalace can report
    installed before it indexes its first workspace.
-2. Check Home, Settings, and IDE over SSH. Verify file links, live terminal
-   output, WebSocket reconnect after a restart, and persistent app and project data.
-   Run `docker compose exec -T app sh -eu < browser-smoke.sh` to exercise the
-   managed browser and save `browser-proof.jpg` under
-   `workspace/hive/projects/browser-smoke-test` in the bind mount.
-3. In the volume, sign in to OpenCode's chosen provider and to Antigravity using
+2. Check the UI over the tunnel as above. Compare active work, holds, queues,
+   receipts, storage and advancing poller timestamps with the pre-restart snapshot.
+   Keep the previous image available for rollback.
+
+### Separate acceptance exercises
+
+Use disposable homes for these exercises. The image workflow's `smoke.sh --fixture`
+can recreate containers. Its `browser-smoke.sh` writes files inside the workspace.
+Keep both away from the shared deployment. Test file links, live terminal output,
+WebSocket reconnect and persistence in isolation.
+
+1. Only for an explicitly requested provider check, sign in to OpenCode's chosen provider and to Antigravity using
    its documented CLI flow. Confirm one real response from each through the app,
    then restart and verify both logins still work.
-4. In a disposable Compose project and volume, create a project with a file, an
+2. In a disposable Compose project and volume, create a project with a file, an
    agent, a task, and a conversation. Export and download a backup, then restore
    into a second fresh volume. Compare the files, project paths, agents, inbox,
    and task board. Keep the active deployment out of the reset drill.
-5. Give Altan one project, verify the handoffs and final artifact, then give
+3. Give Altan one project, verify the handoffs and final artifact, then give
    Altan a second independent project. Check that its tasks, workspace, files,
    and outputs stay separate. Exercise MemPalace recall with a non-sensitive
    fixture after the initial model download.
@@ -276,6 +293,10 @@ commands can also write files, so configure both groups when both routes need
 review.
 
 ## Isolated coordination drill
+
+For a rollout use `sh deployment/coordination-soak.sh --check-only sha256:<image-id>`
+with the verified local Docker image ID. It exits after three cycles. Compare
+the final counts with the release report. The longer run below is separate.
 
 Run `sh deployment/coordination-soak.sh <full-git-sha>` from the Rust workspace on the Docker host after **Duman Office image** publishes that revision. Only the launcher and `scripts/coordination_soak.py` are needed on the host. Preserve their relative paths and make the Python file readable by container UID 10001.
 

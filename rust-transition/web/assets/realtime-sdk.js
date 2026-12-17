@@ -19092,7 +19092,7 @@ class SandboxMemoryGenerationManager {
     if (!transcript) {
       throw new UserError(`Memory rollout transcript was not found: ${transcriptPath}`);
     }
-    const { SandboxAgent } = await import("./agent-Dzq047OD.js");
+    const { SandboxAgent } = await loadSandboxAgent();
     const phaseOneAgent = new SandboxAgent({
       name: "sandbox-memory-phase-one",
       instructions: renderRolloutExtractionInstructions(generate.extraPrompt),
@@ -19153,7 +19153,7 @@ class SandboxMemoryGenerationManager {
     })) {
       return;
     }
-    const { SandboxAgent } = await import("./agent-Dzq047OD.js");
+    const { SandboxAgent } = await loadSandboxAgent();
     const phaseTwoAgent = new SandboxAgent({
       name: "sandbox-memory-phase-two",
       model: generate.phaseTwoModel,
@@ -30048,6 +30048,10 @@ class RealtimeSession extends BrowserEventEmitter {
     }
   }
 }
+export function loadSandboxAgent() {
+  return import("./agent-Dzq047OD.js");
+}
+
 export {
   OpenAIRealtimeWebRTC,
   RealtimeAgent,

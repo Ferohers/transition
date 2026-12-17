@@ -10,7 +10,7 @@ import {
   terminalConstructors, watchShutdown,
 } from './office-startup.mjs';
 import { checkAntigravitySettings, checkSavedAntigravity, checkSkillInventoryPopups } from './settings.mjs';
-import { allowLiveRequest, withRoutes } from './scenario.mjs';
+import { allowLiveRequest, checkActiveScreen, withRoutes } from './scenario.mjs';
 import { checkSendReceipts, checkServerQueue } from './server-queue.mjs';
 
 const base = new URL(process.env.OFFICE_SMOKE_URL || 'http://127.0.0.1:3110');
@@ -98,15 +98,6 @@ async function holdOrchestratorLaunch(page) {
   return { launch, release };
 }
 
-async function checkActiveScreen(page, screen) {
-  const pane = page.locator(`[data-office-pane="${screen}"]:not([data-office-preparing])`);
-  await pane.waitFor();
-  await pane.locator('button, [role="status"], canvas, h1, h2').filter({ visible: true }).first().waitFor();
-  assert.equal(await page.locator(`nav [data-screen="${screen}"]`).getAttribute('aria-current'), 'page', `${screen} opened`);
-  assert.equal(await page.locator('[data-error-boundary="app"]').count(), 0, `${screen} rendered`);
-  return pane;
-}
-
 async function checkTasksAndHome(page, timeout) {
   await page.locator('nav [data-screen="tasks"]').click({ timeout });
   await checkActiveScreen(page, 'tasks');
@@ -130,13 +121,13 @@ async function checkTasksAndHome(page, timeout) {
     'The first active Home shows the floor or its fallback');
 }
 
-async function checkOfficeScreens(page) {
-  assert.equal(await page.locator('nav [data-screen="diagnostics"]').count(), 0);
-  for (const screen of ['inbox', 'memory']) {
-    await page.locator(`nav [data-screen="${screen}"]`).click();
-    await checkActiveScreen(page, screen);
-  }
+async function openInbox(page) {
+  await page.locator('nav [data-screen="inbox"]').click();
+  await checkActiveScreen(page, 'inbox');
+}
 
+async function checkCapabilities(page) {
+  assert.equal(await page.locator('nav [data-screen="diagnostics"]').count(), 0);
   const row = page.locator('nav [data-screen="capabilities"]');
   const release = await holdAsset(page, '**/office-capabilities.js');
   try {
@@ -154,10 +145,6 @@ async function checkOfficeScreens(page) {
   if (suite === 'full') await checkCapabilityLayout(page);
   if (suite === 'package') await checkTemplateCopy(page);
   await checkActiveScreen(page, 'capabilities');
-
-  await page.locator('nav [data-screen="advance"]').click();
-  await checkActiveScreen(page, 'advance');
-  assert.equal(await page.getByText('Roles & Skills', { exact: true }).count(), 0);
 }
 
 async function checkNewTaskKeyboard(page, trigger, narrow) {
@@ -303,19 +290,23 @@ async function checkNarrowControls(page) {
   }
 }
 
+async function openMemory(page) {
+  await page.locator('nav [data-screen="memory"]').click();
+  return checkActiveScreen(page, 'memory');
+}
+
 async function checkMemory(page) {
   const content = (await api(page, 'GET', 'memory/god')).content ?? '';
   const token = 'office-memory-audit-keyword';
-  const pane = page.locator('[data-office-pane="memory"]');
   try {
-    await checkMemoryGraph(page, pane, content, token);
+    const pane = await checkMemoryGraph(page, content, token);
     await checkMemorySearch(page, pane, token);
   } finally {
     assert.ok((await api(page, 'PUT', 'memory/god', { content })).ok, 'Restore the original memory');
   }
 }
 
-async function checkMemoryGraph(page, pane, content, token) {
+async function checkMemoryGraph(page, content, token) {
   const batchRequests = [];
   const countReads = request => {
     const pathname = new URL(request.url()).pathname;
@@ -335,9 +326,8 @@ async function checkMemoryGraph(page, pane, content, token) {
   const waitForBatch = () => page.waitForResponse(response =>
     new URL(response.url()).pathname === '/api/v1/memory' && response.request().method() === 'POST');
   try {
-    const opened = waitForBatch();
-    await page.locator('nav [data-screen="memory"]').click();
-    assert.ok((await opened).ok());
+    const [opened, pane] = await Promise.all([waitForBatch(), openMemory(page)]);
+    assert.ok(opened.ok());
     const stage = pane.locator('[data-memory-stage]');
     const canvas = stage.locator('canvas');
     await canvas.waitFor();
@@ -376,6 +366,7 @@ async function checkMemoryGraph(page, pane, content, token) {
     }
     assert.ok(quiet, 'The Memory canvas stops after its assets and live updates settle');
     console.log('Memory batches its opening reads, redraws for zoom and live notes, and stops when idle');
+    return pane;
   } finally {
     page.off('request', countReads);
     await page.evaluate(() => window.restoreMemoryGraphProbe?.());
@@ -963,6 +954,7 @@ async function tempCompletionFixture(page, run) {
     await historyRow.waitFor();
     console.log('Office temp profile showed its saved result after the archive event');
     await run(checkServerQueue, events);
+    await run(checkProviderConcurrencySetting);
     if (suite === 'full') await run(checkAdvanceIndicator, events);
     await run(checkReconnect);
     await run(checkSendReceipts, events);
@@ -1031,7 +1023,7 @@ async function tempCompletionFixture(page, run) {
 }
 
 async function checkProviderConcurrencySetting(page) {
-  const initial = await api(page, 'PATCH', 'config', { onboardingComplete: true });
+  const initial = await api(page, 'GET', 'config');
   const allowSave = route => {
     const request = route.request();
     if (request.method() === 'PATCH' && Object.keys(request.postDataJSON()).join() === 'maxConcurrentPerProvider') {
@@ -1039,7 +1031,6 @@ async function checkProviderConcurrencySetting(page) {
     }
     return route.fallback();
   };
-  await page.locator('nav [data-agent-name]').filter({ hasText: 'Smoke Orchestrator' }).click();
   await page.locator('[data-god-tab="terminal"]').click();
   await page.locator('[data-office-pane="agent:god"] .xterm-screen').waitFor({ timeout: 5000 });
   const constructors = await terminalConstructors(page);
@@ -1070,11 +1061,15 @@ async function configureFixture(page) {
   const config = await api(page, 'GET', 'config');
   assert.ok(!config.onboardingComplete, 'Task fixtures require an unused Office server');
   assert.equal(await api(page, 'GET', 'roster'), null, 'Refusing to replace an existing roster');
-  if (config.harnessHome !== workspace) {
-    assert.equal((await api(page, 'PATCH', 'config', { harnessHome: workspace })).harnessHome, workspace);
-  }
-  await api(page, 'PUT', 'roster', {
-    agents: [{ id: 'god', name: 'Smoke Orchestrator', isGod: true, provider: 'opencode',
+  // Finish setup before the app starts issuing reads. A config PATCH takes
+  // the server's maintenance lock and can interrupt unrelated requests.
+  const ready = await api(page, 'PATCH', 'config', { harnessHome: workspace, onboardingComplete: true });
+  assert.equal(ready.harnessHome, workspace);
+  assert.equal(ready.onboardingComplete, true);
+  // Browser spawn requests stay behind the write guard. Keep the server's
+  // wake loop from starting a real provider for fixture mail as well.
+  const roster = await api(page, 'PUT', 'roster', {
+    agents: [{ id: 'god', name: 'Smoke Orchestrator', isGod: true, manualWakeOnly: true, provider: 'opencode',
       command: 'opencode', cwd: workspace, status: 'idle', ptyId: 'pty-god' },
     // The PTY below is a real resident. Keep it on the roster through reconciliation and QA.
     { id: 'office-smoke-agent', name: 'Office smoke agent', provider: 'opencode',
@@ -1083,6 +1078,7 @@ async function configureFixture(page) {
       command: 'opencode', cwd: workspace, status: 'working', ptyId: 'pty-worker-smoke-completion' }],
     archived: [], restorable: [],
   });
+  assert.ok(roster.ok, 'The disposable roster was accepted');
 }
 
 // Run the actor-only endpoints with the broker identity issued at launch.
@@ -1265,8 +1261,7 @@ async function checkTaskWorkflow(page) {
       await rail.getByRole('button', { name: collapsed ? 'Expand the rail' : 'Collapse the rail' }).click();
       await page.locator(`[data-pro-rail="${collapsed ? 'open' : 'collapsed'}"]`).waitFor();
     }
-    await inbox.click();
-    assert.equal(await inbox.getAttribute('aria-current'), 'page');
+    await openInbox(page);
     await page.getByRole('button', { name: /Ask me.*Questions waiting/ }).click();
     const card = page.locator(`[data-ask-card="${taskId}"]`);
     await card.getByText(question, { exact: true }).waitFor();
@@ -1294,9 +1289,16 @@ async function checkTaskWorkflow(page) {
     assert.equal(task?.summary, summary);
     console.log('Office dispatch, Ask me, and task completion passed');
   } finally {
-    await api(page, 'POST', 'pty/kill', { id });
-    await api(page, 'DELETE', tasksPath);
-    await api(page, 'DELETE', `hive/tasks/${prerequisite}`);
+    // Keep the resident eligible through dispatch, then prevent pending mail
+    // from waking a real provider when its Node terminal exits.
+    try {
+      const saved = await api(page, 'PATCH', `roster/agents/${agent}`, { manualWakeOnly: true });
+      assert.ok(saved.ok && saved.agent.manualWakeOnly);
+    } finally {
+      await api(page, 'POST', 'pty/kill', { id });
+      await api(page, 'DELETE', tasksPath);
+      await api(page, 'DELETE', `hive/tasks/${prerequisite}`);
+    }
   }
 }
 
@@ -1375,7 +1377,6 @@ async function checkDeferredIde(page) {
   };
   await page.route(fsRequests, fixtureFs);
   try {
-    await page.locator('nav [data-screen="home"]').click();
     const mac = await page.evaluate(() => /mac/i.test(navigator.userAgent));
     await page.keyboard.press(mac ? 'Meta+i' : 'Control+i');
     const panel = page.locator('[data-ide-panel]');
@@ -1452,6 +1453,15 @@ async function checkAutomationScheduleRefresh(page) {
   }
 }
 
+async function openOffice(page) {
+  const [response] = await Promise.all([
+    page.waitForResponse(response => response.url() === new URL('/api/v1/startup', base).href),
+    page.goto(base.href, { waitUntil: 'domcontentloaded' }),
+  ]);
+  assert.ok(response.ok(), `Office startup returned ${response.status()}`);
+  assert.ok((await response.json()).config.onboardingComplete, 'Office has not completed onboarding');
+}
+
 async function checkLiveHome() {
   const password = process.env.OFFICE_SMOKE_OPERATOR_PASSWORD;
   const page = await browser.newPage({
@@ -1475,12 +1485,7 @@ async function checkLiveNavigation(page) {
   });
   // Keep the browser end local. Even connecting a terminal socket can attach a viewer.
   await page.context().routeWebSocket('**/*', socket => socket.onMessage(() => {}));
-  const [response] = await Promise.all([
-    page.waitForResponse(response => response.url() === new URL('/api/v1/startup', base).href),
-    page.goto(base.href, { waitUntil: 'domcontentloaded' }),
-  ]);
-  assert.ok(response.ok(), `Office startup returned ${response.status()}`);
-  assert.ok((await response.json()).config.onboardingComplete, 'Live Office has not completed onboarding');
+  await openOffice(page);
   await checkTasksAndHome(page);
   assert.deepEqual(errors, []);
   console.log('Deployed startup and Tasks/Home navigation passed with read-only startup and terminal checks');
@@ -1533,17 +1538,19 @@ async function checkRegression() {
         }
         return route.fulfill({ json: { ok: false } });
       });
-      // Use the built image's real assets and APIs with a completed onboarding
-      // state and voice availability. No provider keys or network calls are needed.
-      await page.route('**/api/v1/startup', async route => {
-        const response = await route.fetch();
-        const snapshot = await response.json();
-        assert.ok(snapshot.config, 'Office startup returned a config');
-        await route.fulfill({
-          response,
-          json: { ...snapshot, config: { ...snapshot.config, onboardingComplete: true } },
+      // The disposable workspace uses the server's unmodified startup snapshot.
+      // Simulate completed onboarding only when we cannot configure a fixture.
+      if (!taskId) {
+        await page.route('**/api/v1/startup', async route => {
+          const response = await route.fetch();
+          const snapshot = await response.json();
+          assert.ok(snapshot.config, 'Office startup returned a config');
+          await route.fulfill({
+            response,
+            json: { ...snapshot, config: { ...snapshot.config, onboardingComplete: true } },
+          });
         });
-      });
+      }
       await prepareHome(page, saved);
       if (missingLocale) {
         await page.route(`**/assets/locales/${missingLocale}`, route => route.fulfill({ status: 404 }));
@@ -1572,7 +1579,7 @@ async function checkRegression() {
       try {
         await Promise.all([
           releaseFloor && page.waitForRequest(floor),
-          page.goto(base.href, { waitUntil: 'domcontentloaded' }),
+          openOffice(page),
         ]);
         if (releaseFloor) {
           await page.locator('[data-home-floor="loading"]').waitFor({ state: 'attached' });
@@ -1600,6 +1607,11 @@ async function checkRegression() {
       console.log(`Office home rendered (${language}${missingLocale ? ' fallback' : ''}, ${Math.round(startup.readyMs)} ms, ${startup.decodedBytes} decoded script bytes)`);
       if (checkUsage) await run(checkUsage);
       if (touch) await run(checkTouchLayout);
+      if (taskId && missingLocale) {
+        stage = 'terminal cleanup';
+        const terminals = await api(page, 'GET', 'pty/list');
+        assert.deepEqual(terminals.map(pty => pty.id), [], 'No fixture terminal or provider remains after dispatch');
+      }
       if (taskId && language === 'tr') await run(checkSavedAntigravity);
       if (orchestrator) {
         stage = 'pending orchestrator launch';
@@ -1619,19 +1631,25 @@ async function checkRegression() {
         await run(checkEntryPoints);
         await run(checkDeferredVoice);
         await run(checkDeferredWebhookPopups);
-        if (taskId) await run(checkAutomationScheduleRefresh);
-        await run(checkOfficeScreens);
+        if (taskId) {
+          // Inbox opens later when answering the dispatched task's question.
+          await run(checkAutomationScheduleRefresh);
+          await run(checkMemory);
+        } else {
+          await run(openInbox);
+          await run(openMemory);
+        }
+        await run(checkCapabilities);
         await run(checkWorkbenchPreview);
+        if (taskId) await run(checkDeferredIde);
         await checkSettings(page, run);
         if (suite === 'full') await run(checkCompactOffice, Boolean(taskId));
         if (taskId) {
           // Source CI owns viewport matrices and simulated interactions. Exercise
           // packaged assets, real API writes, PTYs and reconnects on every image.
           if (suite === 'full') await run(checkNarrowControls);
-          await run(checkMemory);
           await run(checkGraphicDesignerTemplate);
           if (suite === 'full') await run(checkSharePrompt);
-          await run(checkDeferredIde);
           await run(checkTerminalStreams);
           await run(checkCleanRosterUnload);
           if (suite === 'full') {
@@ -1640,12 +1658,11 @@ async function checkRegression() {
           }
           await run(checkTaskWorkflow);
           await run(checkTempCompletion);
-          await run(checkProviderConcurrencySetting);
         }
         // Finish the real catalog checks before replacing skill inventory.
         if (suite === 'full' && taskId) await run(checkMarketplaceRecovery);
         else await page.locator('nav [data-screen="capabilities"]').click();
-        await run(checkSkillInventoryPopups);
+        await run(checkSkillInventoryPopups, workspace);
         await run(checkAntigravitySettings, workspace);
         stage = 'switch to Arabic';
         await page.locator('#settings-language').selectOption('ar');

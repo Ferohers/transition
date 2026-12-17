@@ -63,7 +63,10 @@ The touch fixture separately exercises phone rotation, the keyboard and graph co
 
 The [browser runner](web/tests/office.smoke.mjs) checks Integrations and
 Automations during webhook creation. With a workspace it updates a schedule
-before leaving Automations. Dictation (full only), backup inspection and reset
+before leaving Automations, checks Memory on its first visit and opens the
+IDE from the Home screen reached through Workbench. Inbox navigation is
+checked while answering a task question. Without a workspace, Inbox and
+Memory still get navigation checks. Dictation (full only), backup inspection and reset
 cancellation (workspace only) share one Settings visit. The reset request
 guard stays active until Settings closes.
 
@@ -72,11 +75,19 @@ both 390 and 600 pixels. It resets graph zoom before resizing. Marketplace
 recovery and skill inventory share a later Capabilities visit. The retry
 check waits for the failed request because HTTP and network errors show the
 same alert. Installed and Advance each refresh both skill inventories once.
+The Advance visit also checks navigation and skill proposals. An empty server
+without an open Office returns `409 office_missing` for proposals.
 The Arabic language check uses the Settings pane left open after testing
 Antigravity. With a workspace, the next cold start in Turkish verifies the
 saved reasoning effort in a fresh browser context.
 
-Both workspace suites use one temporary Memory note for graph updates, list
+Both workspace suites complete onboarding during fixture setup and load the
+server's startup snapshot unchanged. The orchestrator uses manual wake from
+the start. The resident stays eligible through dispatch and switches to manual
+wake before its Node terminal closes. This keeps pending test mail from
+starting installed providers. The final session checks for leftover terminals.
+
+Both suites use one temporary Memory note for graph updates, list
 display and keyword searches across everyone and within one agent. They restore
 the original note even on failure. Four terminals run together, each tagging
 its lines so the test catches output delivered to the wrong terminal as well
@@ -87,7 +98,8 @@ and phone widths. It checks Tab in both directions at each width and splits
 the five Escape origins across the two layouts. The board remains open for
 live dispatch. The package suite opens Tasks after dispatch.
 
-Both workspace suites recover missed mail after a disconnect, then check that a
+The orchestrator's queue and provider limit share one visit. Both workspace
+suites recover missed mail after a disconnect, then check that a
 new message arrives once over the event socket and appears in the sidebar.
 The receipt scenario advances the browser clock after queue admission to check
 automatic dismissal on success and manual dismissal on failure.

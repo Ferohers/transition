@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { withRoutes } from './scenario.mjs';
+import { checkActiveScreen, withRoutes } from './scenario.mjs';
 
 const model = { label: 'Fixture Antigravity model with a long name', effort: 'medium' };
 const effortControl = page => page.getByRole('combobox', { name: 'Antigravity default reasoning effort', exact: true });
@@ -72,7 +72,7 @@ export async function checkSavedAntigravity(page) {
   });
 }
 
-export async function checkSkillInventoryPopups(page) {
+export async function checkSkillInventoryPopups(page, workspace) {
   const name = 'office-smoke-popup-skill';
   const requests = { bundled: 0, local: 0, removed: 0 };
   await page.getByRole('tab', { name: /^Installed/ }).click();
@@ -135,7 +135,14 @@ export async function checkSkillInventoryPopups(page) {
 
     const advancing = page.waitForResponse(response => response.url().endsWith('/api/v1/skills/proposals'));
     await page.locator('nav [data-screen="advance"]').click();
-    await advancing;
+    const proposals = await advancing;
+    if (!workspace && proposals.status() === 409) {
+      assert.equal((await proposals.json()).code, 'office_missing');
+    } else {
+      assert.ok(proposals.ok(), `Advance skill proposals returned ${proposals.status()}`);
+    }
+    await checkActiveScreen(page, 'advance');
+    assert.equal(await page.getByText('Roles & Skills', { exact: true }).count(), 0);
     const advanceRefresh = page.locator('[data-advance-screen]').getByRole('button', { name: 'Refresh', exact: true });
     await page.locator('[data-advance-screen] button[title="Refresh live telemetry"]:enabled').waitFor();
     assert.equal(requests.local, beforePopups.local + 1, 'Advance reuses local inventory');

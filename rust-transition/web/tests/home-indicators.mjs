@@ -3,26 +3,33 @@ import assert from 'node:assert/strict';
 // Use the existing English and fallback boots to exercise both successful and
 // unavailable readings without another launch or a real provider account.
 export async function installUsageFixture(page, failed) {
-  const board = page.locator('ul[data-floor-map="true"]');
+  const selector = 'ul[data-floor-map="true"]';
+  const board = page.locator(selector);
   const rows = board.locator('li[data-usage-engine]');
   const reading = (engine, percent) => ({
     engine, state: 'ok', failed, windows: [{ kind: 'weekly', usedPercent: percent, resetsAt: null }],
   });
   const snapshot = { engines: [reading('antigravity', 20), reading('opencode', 0)] };
-  const { promise, resolve } = Promise.withResolvers();
-  await page.route('**/api/v1/usage/limits', async route => {
-    await promise;
-    await route.fulfill({ json: snapshot });
-  });
+  // Capture the board's first render before its async reading arrives. Holding
+  // the HTTP request until Home is interactive can exhaust the bridge timeout.
+  await page.addInitScript(selector => {
+    if (window !== window.top) return;
+    const observer = new MutationObserver(() => {
+      const board = document.querySelector(selector);
+      if (!board) return;
+      window.__initialUsage = [...board.querySelectorAll('li[data-usage-engine]')]
+        .map(row => [row.getAttribute('aria-label'), row.textContent]);
+      observer.disconnect();
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  }, selector);
+  await page.route('**/api/v1/usage/limits', route => route.fulfill({ json: snapshot }));
   const labels = () => rows.evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-label')));
   return async function checkUsage() {
-    try {
-      await rows.first().waitFor({ state: 'attached' });
-      assert.deepEqual(await labels(), ['OpenCode Checking', 'Antigravity Checking']);
-      assert.deepEqual(await rows.allTextContents(), ['', '']);
-    } finally {
-      resolve();
-    }
+    await rows.first().waitFor({ state: 'attached' });
+    assert.deepEqual(await page.evaluate(() => window.__initialUsage), [
+      ['OpenCode Checking', ''], ['Antigravity Checking', ''],
+    ]);
     const expected = failed ? ['OpenCode Not available', 'Antigravity Not available']
       : ['OpenCode 0%', 'Antigravity 20%'];
     await board.locator(`li[aria-label="${expected[0]}"]`).waitFor({ state: 'attached' });

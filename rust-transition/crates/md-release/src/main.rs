@@ -1,4 +1,6 @@
 //! Read-only release checks. Only the GitHub workflow can publish the image.
+mod live;
+
 use anyhow::{Context, Result, ensure};
 use md_release::{Candidate, Report, Totals};
 use std::{
@@ -22,10 +24,17 @@ fn checked(command: &mut Command) -> Result<Vec<u8>> {
 
 fn main() -> Result<()> {
     let mut args = env::args().skip(1);
-    let candidate = Candidate::new(
-        args.next().context("missing Git revision")?,
-        args.next().context("missing image ID")?,
-    )?;
+    let first = args.next().context("missing Git revision or live check")?;
+    if matches!(first.as_str(), "--snapshot" | "--compare") {
+        let prior = if first == "--compare" {
+            Some(fs::read(args.next().context("missing snapshot path")?)?)
+        } else {
+            None
+        };
+        ensure!(args.next().is_none(), "use --snapshot or --compare FILE");
+        return live::check(prior.as_deref());
+    }
+    let candidate = Candidate::new(first, args.next().context("missing image ID")?)?;
     if let Some(path) = args.next() {
         ensure!(
             args.next().is_none(),

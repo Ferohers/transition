@@ -28,11 +28,13 @@ predate reports, the workflow warns that it cannot compare the original ID and
 checks the revision label, platform and drill results. A promotion leaves the
 running Office untouched.
 
-Put `compose.yaml`, `.env.example`, and `smoke.sh` in `~/remote-ai` on the Docker host.
+For the initial setup on `tr.iz.ci`, put `compose.yaml`, `.env.example`, and `smoke.sh` in `~/remote-ai` on the Docker host.
 Create `.env` with mode 600 and set `MD_IMAGE=ghcr.io/ferohers/duman-office:latest`.
-Run `docker compose pull app && docker compose up -d --wait app && sh smoke.sh --read-only`
-to download, start, and verify the current release. Keep the same mount and Compose project
-name to retain existing office data.
+Pull the candidate with `docker compose pull app`. Verify its revision, platform,
+image identity and isolated checks before starting it. Pin `MD_IMAGE` to
+`ghcr.io/ferohers/duman-office@sha256:<verified-manifest-digest>` in the private
+environment file. Keep the same mount and Compose project name to retain data.
+For an existing Office follow [the rollout comparison](#compare-a-remote-rollout).
 Set `MD_OFFICE_HOME` to an existing directory on the Docker host if using
 a location other than `./office-home`. The app runs as UID and GID 10001.
 
@@ -159,6 +161,39 @@ the container stay the same when the workspace was already under
 2. Check the UI over the tunnel as above. Compare active work, holds, queues,
    receipts, storage and advancing poller timestamps with the pre-restart snapshot.
    Keep the previous image available for rollback.
+
+### Compare a remote rollout
+
+The only live Office runs on `tr.iz.ci`. Keep the macOS LaunchAgent disabled.
+Before an approved restart, record the previous image digest for rollback. Confirm
+the pulled manifest belongs to the requested revision. If the Docker host shows
+a manifest digest and the workflow recorded a config ID, inspect that exact
+manifest and match its `config.digest` to the report. Verify the actual running
+digest and revision again after replacement.
+
+From `rust-transition/` on your development machine, take the baseline immediately
+before the restart. Use the same shell for the comparison after readiness returns.
+
+```sh
+before=$(mktemp)
+cargo run --locked -q -p md-release -- --snapshot > "$before"
+```
+
+Stop if the snapshot fails. After the approved rollout and the read-only checks above, run
+
+```sh
+cargo run --locked -q -p md-release -- --compare "$before"
+```
+
+Both commands use SSH to read the remote loopback APIs and verify poller progress.
+The local file holds counts and SHA-256 digests. Delete it after review.
+The comparison ignores process IDs and row order. It checks terminal and resident
+IDs, running flags, holds, open work, receipts, human questions, transfers, pending
+spawns, queues and saved browser storage metadata. It cannot prove website access.
+These reads are sequential. A legitimate change during sampling can require review.
+A mismatch exits nonzero and names the affected sections. Check live evidence
+against the expected returns and preserved stops. Never automatically wake agents,
+resubmit work or roll back in response to a difference.
 
 ### Separate acceptance exercises
 
@@ -300,7 +335,7 @@ the final counts with the release report. The longer run below is separate.
 
 Run `sh deployment/coordination-soak.sh <full-git-sha>` from the Rust workspace on the Docker host after **Duman Office image** publishes that revision. Only the launcher and `scripts/coordination_soak.py` are needed on the host. Preserve their relative paths and make the Python file readable by container UID 10001.
 
-The launcher verifies the published SHA label, exercises three cycles including a forced restart, then starts a detached 24-hour container. It uses no published ports, external network, provider accounts, Compose environment or production volume. A read-only script mount and private temporary storage keep the test separate. The image includes Python through the MemPalace environment.
+The launcher verifies the published SHA label, exercises three cycles including a forced restart, then starts a detached container for at most 24 hours. The drill requests 23.98 hours, reserving just over a minute for its last restart and final totals. A separate 86,390-second cutoff stops a hung process. A cutoff is a failed verification. It uses no published ports, external network, provider accounts, Compose environment or production volume. A read-only script mount and private temporary storage keep the test separate. The image includes Python through the MemPalace environment.
 
 Each cycle sends duplicate approval requests for three synthetic recipients. Every batch checks all its inbox and queue records across a process restart. The drill logs memory and restart timing and exits on a failed check. It measures the server delivery path. Run the separate Rust suites for worker execution, quota and dependency behavior.
 

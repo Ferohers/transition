@@ -152,8 +152,8 @@ def main():
     mode.add_argument("--cycles", type=int)
     mode.add_argument("--hours", type=float)
     args = parser.parse_args()
-    if not ((args.hours and 0 < args.hours <= 72) or (args.cycles and args.cycles > 0)):
-        parser.error("Choose a positive cycle count or up to 72 hours")
+    if not ((args.hours and 0 < args.hours <= 24) or (args.cycles and args.cycles > 0)):
+        parser.error("Choose a positive cycle count or up to 24 hours")
     deadline = time.monotonic() + (args.hours or 0) * 3600
     remaining = args.cycles
     total = 0

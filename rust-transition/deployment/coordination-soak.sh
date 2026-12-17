@@ -4,20 +4,23 @@ set -eu
 script=$(cd "$(dirname "$0")/../scripts" && pwd)/coordination_soak.py
 test -r "$script"
 
+python=/opt/uv/tools/mempalace/bin/python
 drill() {
+    entry=$1
+    shift
     docker run --pull never --network none --read-only \
         --tmpfs /tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777 \
         --cap-drop ALL --security-opt no-new-privileges --pids-limit 160 \
         --memory 768m --cpus 1 --no-healthcheck --log-opt max-size=5m --log-opt max-file=2 \
         --mount "type=bind,src=$script,dst=/opt/coordination_soak.py,readonly" \
-        --entrypoint /opt/uv/tools/mempalace/bin/python "$@"
+        --entrypoint "$entry" "$@"
 }
 
 check() {
     case "$1" in sha256:*) digest=${1#sha256:} ;; *) exit 2 ;; esac
     case "$digest" in *[!0-9a-f]*) exit 2 ;; esac
     [ "${#digest}" -eq 64 ] || exit 2
-    drill --rm "$1" -B -u /opt/coordination_soak.py --image --cycles 3
+    drill "$python" --rm "$1" -B -u /opt/coordination_soak.py --image --cycles 3
 }
 
 if [ "${1:-}" = --check-only ]; then
@@ -40,5 +43,8 @@ actual=$(docker image inspect --format '{{index .Config.Labels "org.opencontaine
 [ "$actual" = "$revision" ] || { echo "Image revision mismatch" >&2; exit 1; }
 
 check "$id"
-drill --detach --name "$name" "$id" -B -u /opt/coordination_soak.py --image --hours 24
+# Leave 62 seconds for the last restart and totals. A hung drill must still
+# stop inside 24 hours, and a timeout must never count as a successful run.
+drill /usr/bin/timeout --detach --name "$name" "$id" -s KILL 86390s \
+    "$python" -B -u /opt/coordination_soak.py --image --hours 23.98
 printf 'Monitor with docker logs --tail 10 %s\n' "$name"

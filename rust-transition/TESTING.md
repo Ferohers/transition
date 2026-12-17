@@ -12,8 +12,8 @@ defines release and rollout authority. This guide maps each question to the chea
 | Preparing a release batch | `./scripts/verify.sh release` once on the final tree | Includes the fast checks, integration and doc tests, strict Clippy, debug server build and one offline restart with three handoffs |
 | Pushing main or opening a PR | [GitHub CI](../.github/workflows/ci.yml) | Web job plus locked Rust checks on Ubuntu and macOS. Linux runs the full browser suite on a fresh source server |
 | Publishing a requested image | [Duman Office image](../.github/workflows/remote-ai-image.yml) | Image prerequisites, replacement, provider binaries, Firefox, browser journeys, running image identity and an offline drill before publication |
-| Rolling out to Linux | [Operator guide](deployment/README.md#stage-1--build-and-deploy-privately) | Pull only. Match the release report, platform, revision and image ID. Check that exact image in isolation, then compare live state across the approved restart |
-| Rolling out to macOS | [Local Office](AGENTS.md#local-macos-office) | Stage the release binary, web and resources together, verify in a disposable home, preserve the previous plist and compare live state across the approved reload |
+| Rolling out to `tr.iz.ci` | [Operator guide](deployment/README.md#stage-1--build-and-deploy-privately) | Pull only. Match the release report, platform, revision and image ID. Check that exact image in isolation, then compare live state across the approved restart |
+| Developing on macOS | [Local development](AGENTS.md#local-macos-development) | Use disposable homes for write tests. Leave the local LaunchAgent disabled. Check the live Office through the SSH tunnel only. |
 
 Use the inclusive check once. A final release run already contains the default checks.
 A passing source run says nothing about a new image ID or a host's current state.
@@ -71,8 +71,9 @@ cancellation (workspace only) share one Settings visit. The reset request
 guard stays active until Settings closes.
 
 With a workspace the full suite opens each narrow pane once, checking it at
-both 390 and 600 pixels. It resets graph zoom before resizing. Marketplace
-recovery and skill inventory share a later Capabilities visit. The retry
+both 390 and 600 pixels. It resets graph zoom before resizing. On the later Capabilities visit, the restored
+Marketplace supplies the layout checks. Installed layout and manager counts
+use real skills before the inventory fixture replaces them in the same tab. The retry
 check waits for the failed request because HTTP and network errors show the
 same alert. Installed and Advance each refresh both skill inventories once.
 The Advance visit also checks navigation and skill proposals. An empty server
@@ -116,17 +117,17 @@ use `DEBUG=pw:browser` to see which browser subprocess exits last.
 
 ## Live confirmation
 
-1. Compare the expected release and running version. Capture owners, terminals,
-   open work, unanswered questions, receipts, holds, queues and browser storage.
+1. Compare the expected release and running version. Use the
+   [remote snapshot and comparison](deployment/README.md#compare-a-remote-rollout)
+   around an approved restart.
 2. Check both `/health` and `/ready`. The Docker health check only probes liveness.
    Use the repository's current [read-only command](deployment/README.md#stage-2--verify-the-linux-deployment)
-   over SSH. The VPS copy inspected on December 17 lacked the readiness probe.
-   Never rely on the default mode of an older deployed script.
-3. For the Mac use port 3110. For Linux use the [SSH tunnel](deployment/README.md#stage-1--build-and-deploy-privately)
-   and port 13110. Run the following with the appropriate port.
+   over SSH. An older host copy may skip readiness or default to writing fixtures.
+3. Use the [SSH tunnel](deployment/README.md#stage-1--build-and-deploy-privately)
+   to the remote Office on port 13110.
 
    ```sh
-   (cd web && OFFICE_SMOKE_URL=http://127.0.0.1:3110 OFFICE_SMOKE_SUITE=live npm run smoke)
+   (cd web && OFFICE_SMOKE_URL=http://127.0.0.1:13110 OFFICE_SMOKE_SUITE=live npm run smoke)
    ```
 
 4. Verify poller progress, expected returns and preserved stops against the snapshot.
@@ -141,7 +142,8 @@ use `DEBUG=pw:browser` to see which browser subprocess exits last.
   release script uses `--process-only` after the workspace run. The image verifier
   requires three cycles, nine handoffs, one restart, zero duplicates and zero losses.
   The VPS `--check-only` launcher exits. Its SHA argument alone starts a detached
-  24-hour run. Neither establishes the separate 72-hour endurance result.
+  run capped at 24 hours. Require a successful exit and final totals before
+  recording an endurance pass. A timeout or partial run is inconclusive.
 - **Terminal and UI** — Select the affected script from `web/tests/`, including
   `terminal-visibility`, `agent-overview`, `sidebar-grouping`, `startup` and `idle`
   benchmarks. Use disposable fixtures. Add WebKit when behavior varies by engine.

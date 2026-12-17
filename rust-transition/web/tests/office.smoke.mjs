@@ -141,10 +141,10 @@ async function checkCapabilities(page) {
   } finally {
     release();
   }
+  await checkActiveScreen(page, 'capabilities');
   await page.locator('[data-agent-templates-tab]').waitFor();
   if (suite === 'full') await checkCapabilityLayout(page);
   if (suite === 'package') await checkTemplateCopy(page);
-  await checkActiveScreen(page, 'capabilities');
 }
 
 async function checkNewTaskKeyboard(page, trigger, narrow) {
@@ -589,21 +589,8 @@ async function checkDeferredVoice(page) {
 
 async function checkCapabilityLayout(page) {
   const viewport = page.viewportSize();
-  const market = page.getByRole('tab', { name: 'Marketplace', exact: true });
-  await market.click();
-  await checkCatalogWidths(page, '[data-market-scroller]', '[data-catalog-bar]', '[data-catalog-list]', '> div');
-  await page.getByRole('tab', { name: /Installed/ }).click();
-  await checkCatalogWidths(page, '[data-installed-tab]', '[data-installed-bar]', '[data-installed-list]');
-  const installed = page.locator('[data-installed-tab]');
-  await installed.locator('[data-installed-skill]').first().waitFor();
-  const count = await installed.locator('[data-installed-skill]').count();
-  await installed.locator('[data-manage-skills]').click();
-  const manager = page.getByRole('dialog').last();
-  await manager.getByRole('button', { name: 'Check for updates' }).waitFor();
-  assert.equal(await manager.getByRole('button', { name: 'Open in IDE', exact: true }).count(), count);
-  await page.keyboard.press('Escape');
-  await page.getByRole('tab', { name: /Agent templates/ }).click();
   const tabs = page.getByRole('tab', { name: /^(Marketplace|Installed|Agent templates|Diagnostics)/ });
+  await tabs.last().waitFor();
   assert.deepEqual((await tabs.allTextContents()).map(text => text.replace(/\s*\d+$/, '')),
     ['Marketplace', 'Installed', 'Agent templates', 'Diagnostics']);
   for (const width of [1660, 800]) {
@@ -708,6 +695,31 @@ async function checkWorkspaceDiagnostics(page) {
   assert.equal(await page.getByRole('tab', { name: 'Marketplace' }).getAttribute('aria-selected'), 'true');
   assert.equal(await page.locator('[data-catalog-bar] input').inputValue(), skill);
   assert.equal(await panel.count(), 0);
+}
+
+async function checkSkillCatalog(page, run) {
+  // Measure the real catalog returned by Retry before substituting fixture skills.
+  if (suite === 'full' && taskId) await run(checkMarketplaceRecovery);
+  else await page.locator('nav [data-screen="capabilities"]').click();
+  if (suite === 'full') {
+    if (!taskId) await page.getByRole('tab', { name: 'Marketplace', exact: true }).click();
+    await checkCatalogWidths(page, '[data-market-scroller]', '[data-catalog-bar]', '[data-catalog-list]', '> div');
+  }
+  await page.getByRole('tab', { name: /^Installed/ }).click();
+  if (suite === 'full') await run(checkInstalledLayout);
+  await run(checkSkillInventoryPopups, workspace);
+}
+
+async function checkInstalledLayout(page) {
+  await checkCatalogWidths(page, '[data-installed-tab]', '[data-installed-bar]', '[data-installed-list]');
+  const installed = page.locator('[data-installed-tab]');
+  await installed.locator('[data-installed-skill]').first().waitFor();
+  const count = await installed.locator('[data-installed-skill]').count();
+  await installed.locator('[data-manage-skills]').click();
+  const manager = page.getByRole('dialog').last();
+  await manager.getByRole('button', { name: 'Check for updates' }).waitFor();
+  assert.equal(await manager.getByRole('button', { name: 'Open in IDE', exact: true }).count(), count);
+  await page.keyboard.press('Escape');
 }
 
 async function checkCatalogWidths(page, pane, toolbar, list, row = '') {
@@ -1661,10 +1673,7 @@ async function checkRegression() {
           await run(checkTaskWorkflow);
           await run(checkTempCompletion);
         }
-        // Finish the real catalog checks before replacing skill inventory.
-        if (suite === 'full' && taskId) await run(checkMarketplaceRecovery);
-        else await page.locator('nav [data-screen="capabilities"]').click();
-        await run(checkSkillInventoryPopups, workspace);
+        await checkSkillCatalog(page, run);
         await run(checkAntigravitySettings, workspace);
         stage = 'switch to Arabic';
         await page.locator('#settings-language').selectOption('ar');

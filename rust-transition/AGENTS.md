@@ -196,7 +196,7 @@ Use typed `serde` data and `Result` propagation in production. Avoid new `unwrap
 
 - From `rust-transition/`, run the focused regression first. Use `./scripts/verify.sh web` or `./scripts/verify.sh rust` for quick feedback while editing. Run `./scripts/verify.sh` once for the finished change, or use the inclusive release check below for a final release batch. The default covers all Rust library tests plus web syntax, types and unit tests. Install web dependencies with `(cd web && npm ci)` on a new checkout or after a lockfile change. Add the relevant integration or UI fixture when a change crosses a process or browser boundary. See the [test map and measurement baseline](TESTING.md).
 - Keep ordinary edits, fixes and commits on this path. Report what passed and what is still pending for release. GitHub CI runs independently on push. A commit, push, or request to test on ai.iz.ci alone does **not** request an image or restart. For remote iteration, use isolated source tests or a disposable test home with the existing published image and a test binary. Leave the shared app, operator profile and endurance container alone.
-- Batch changes until the operator asks for a release, upgrade or rollout. Compare the deployed revision label to the selected commit with `git diff --stat <deployed-revision> HEAD`. Review the whole batch. Documentation and development scripts alone need no image. Keep local Office on its current release until a rollout is requested.
+- Batch changes until the operator asks for a release, upgrade or rollout. Compare the deployed revision label to the selected commit with `git diff --stat <deployed-revision> HEAD`. Review the whole batch. Documentation and development scripts alone need no image. The only live rollout target is `tr.iz.ci`. Keep local development isolated.
 - Remove disposable containers, test volumes, build targets and test copies created for the batch after use. Check disk usage and retire superseded Office images. Keep the live image, one recovery version and images used by running drills. Never prune unrelated data or touch the active endurance run. Keep release fixtures scoped to the affected behavior and the Office handoff checks.
 
 ### Release checks
@@ -223,7 +223,7 @@ Use `cargo test --locked -p md-release` for the verifier and its simulated Docke
 
 ### Remote endurance and recovery
 
-Run `scripts/coordination_soak.py --image --hours 72` with the image’s Python interpreter in a detached, network-isolated container using the tested image and a disposable home. Never mount the shared Office home. The drill sends duplicate approvals for God, designer and editor and checks each inbox and queue through process restarts. Monitor restart time, memory, duplicates and losses. Require a successful exit and final totals before calling it a pass. Keep real provider checks separate. Compare the active roster, open work, receipts, unanswered questions, holds, queues and browser storage before and after deployment. Keep the previous verified image available for recovery.
+For a requested endurance run, use `sh deployment/coordination-soak.sh <full-git-sha>` with the tested image. Limit the detached, network-isolated run to 24 hours including final restart and shutdown. Use a disposable home. Never mount the shared Office home. The drill sends duplicate approvals for God, designer and editor and checks each inbox and queue through process restarts. Monitor restart time, memory, duplicates and losses. Require a successful exit and final totals before calling it a pass. Keep real provider checks separate. Use [the rollout comparison](deployment/README.md#compare-a-remote-rollout) to check active residents, terminals, open work, receipts, questions, holds, queues and browser storage. Review differences before confirming recovery. Never automatically wake a stopped or held agent. Keep the previous verified image available for recovery.
 
 ### Publishing
 
@@ -235,12 +235,10 @@ NEW_AZURE_SHA=$(git commit-tree HEAD^{tree} -p "$(git rev-parse azure/main)" -m 
 git push azure "${NEW_AZURE_SHA}:refs/heads/main"
 ```
 
-Build, tag, promote and publish Office images **only** through [Duman Office image](../.github/workflows/remote-ai-image.yml) in GitHub Actions. Never run, suggest or offer local or VPS image builds, including compose and buildx. Servers including `tr.iz.ci` only pull `ghcr.io/ferohers/duman-office:latest`. Check health and keep the previous working `:sha-*` for rollback.
+Build, tag, promote and publish Office images **only** through [Duman Office image](../.github/workflows/remote-ai-image.yml) in GitHub Actions. Never run, suggest or offer local or VPS image builds, including compose and buildx. On `tr.iz.ci`, pull only published `ghcr.io/ferohers/duman-office` images. Pin the verified digest for deployment. Check health and keep the previous working `:sha-*` for rollback.
 
 The image build step uses a fresh Docker client configuration for public base images. Keep the GHCR publishing login in its own step. If a build fails before compilation, check which registry rejected the pull before changing Office or its provider credentials.
 
-### Local macOS Office
+### Local macOS development
 
-The LaunchAgent `~/Library/LaunchAgents/io.munder-difflin.local-office.plist` runs a staged release. For runtime source changes, build `cargo build --release -p md-server`, stage `md-server`, `web/` and `resources/` together under `~/Library/Application Support/Munder Difflin Local Server/releases/<release-id>/` and preserve `previous-agent.plist`. Record current owners, holds, active terminals and queued work before reloading. A reload interrupts live terminals.
-
-Update the plist, reload `io.munder-difflin.local-office` with `launchctl` and verify `/health` and `/ready` at `http://127.0.0.1:3110`. Confirm that the poller advances, the expected agents return and task ownership, unanswered questions and holds survive. Restore the previous release if startup fails.
+Use macOS for development, disposable fixtures and browser checks through the SSH tunnel. Leave the local Office LaunchAgent disabled and preserve its data. A remote release does not require staging a Mac build. Never point a write fixture at the tunnel or a preserved Office home.

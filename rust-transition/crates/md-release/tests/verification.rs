@@ -70,8 +70,18 @@ fn check_only_never_pulls_or_starts_endurance_and_requires_a_successful_exit() {
     fs::write(&docker, r#"#!/bin/sh
 set -eu
 case "$*" in
+    "pull ghcr.io/ferohers/duman-office:sha-$TEST_REV") ;;
+    "image inspect --format {{.Id}} ghcr.io/ferohers/duman-office:sha-$TEST_REV") echo "$TEST_ID" ;;
+    "image inspect --format "*"$TEST_ID") echo "$TEST_REV" ;;
     "image inspect $TEST_ID")
         printf '[{"Id":"%s","Os":"linux","Architecture":"amd64","Config":{"Labels":{"org.opencontainers.image.revision":"%s"}}}]\n' "$TEST_ID" "$TEST_REV"
+        ;;
+    "run --pull never --network none --read-only "*"--detach "*)
+        test "${ENDURANCE:-}" = yes || exit 5
+        case "$*" in
+            *"--entrypoint /usr/bin/timeout "*" $TEST_ID -s KILL 86390s /opt/uv/tools/mempalace/bin/python -B -u /opt/coordination_soak.py --image --hours 23.98") echo bounded ;;
+            *) exit 8 ;;
+        esac
         ;;
     "run --pull never --network none --read-only "*)
         case "$*" in *--detach*|*--publish*) exit 5 ;; esac
@@ -105,5 +115,23 @@ esac
     let failed = command.env("DRILL_EXIT", "1").output().unwrap();
     assert!(!failed.status.success());
     assert!(failed.stdout.is_empty());
+    let mut endurance = Command::new("/bin/sh");
+    endurance
+        .env_clear()
+        .env("PATH", &dir)
+        .env("TEST_ID", &image)
+        .env("TEST_REV", &revision)
+        .env("ENDURANCE", "yes")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../deployment/coordination-soak.sh"
+        ))
+        .arg(&revision);
+    let blocked = endurance.env("DRILL_EXIT", "1").output().unwrap();
+    assert!(!blocked.status.success());
+    assert!(!String::from_utf8_lossy(&blocked.stdout).contains("bounded"));
+    let started = endurance.env("DRILL_EXIT", "0").output().unwrap();
+    assert!(started.status.success());
+    assert!(String::from_utf8_lossy(&started.stdout).contains("bounded"));
     fs::remove_dir_all(dir).unwrap();
 }

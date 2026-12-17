@@ -75,7 +75,6 @@ export async function checkSavedAntigravity(page) {
 export async function checkSkillInventoryPopups(page, workspace) {
   const name = 'office-smoke-popup-skill';
   const requests = { bundled: 0, local: 0, removed: 0 };
-  await page.getByRole('tab', { name: /^Installed/ }).click();
   const installed = page.locator('[data-installed-tab]');
   const refresh = installed.locator('[data-installed-refresh="idle"]');
   await refresh.waitFor();

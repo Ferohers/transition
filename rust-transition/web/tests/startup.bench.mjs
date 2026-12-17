@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
+import { prepareHome, sampleHome } from './office-startup.mjs';
 
 const url = process.env.OFFICE_SMOKE_URL ?? 'http://127.0.0.1:3110';
 const sampleCount = Number(process.env.OFFICE_STARTUP_SAMPLES ?? 10);
@@ -26,34 +27,9 @@ try {
       const page = await context.newPage();
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
-      await page.addInitScript(() => {
-        localStorage.setItem('cth.language', 'en');
-        localStorage.setItem('cth.voiceActiveMode', 'off');
-      });
-      // Match the smoke fixture without opening a microphone or using a provider key.
-      await page.route('**/api/v1/realtime/has-key', route => route.fulfill({
-        json: { hasKey: true, hasGeminiKey: true, hasOpenAiKey: false },
-      }));
+      await prepareHome(page, 'en');
       await page.goto(url, { waitUntil: 'domcontentloaded' });
-      await page.locator('[data-composer-voice-mode="off"]').first().click({ trial: true, timeout: 30_000 });
-      const sample = await page.evaluate(() => {
-        const scripts = performance.getEntriesByType('resource')
-          .filter(entry => new URL(entry.name).pathname.endsWith('.js'));
-        const downloads = new Set();
-        const repeatedDownloads = new Set();
-        for (const entry of scripts) {
-          if (entry.transferSize === 0) continue;
-          const path = new URL(entry.name).pathname;
-          if (downloads.has(path)) repeatedDownloads.add(path);
-          downloads.add(path);
-        }
-        return {
-          readyMs: performance.now(),
-          decodedBytes: scripts.reduce((sum, entry) => sum + entry.decodedBodySize, 0),
-          scripts: scripts.map(entry => new URL(entry.name).pathname),
-          repeatedDownloads: [...repeatedDownloads],
-        };
-      });
+      const sample = await sampleHome(page);
       // Measure retained JS after recording readiness. GC must not affect the timing.
       if (engine === 'chromium') {
         const session = await context.newCDPSession(page);

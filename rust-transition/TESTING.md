@@ -42,6 +42,14 @@ unreadable result retains `full`. The run summary identifies the decision. Every
 image still runs the packaging and restart checks. Check the source CI result
 separately. A full browser fallback cannot establish cross-platform Rust results.
 
+The [startup benchmark](web/tests/startup.bench.mjs) and regression suites
+sample readiness and decoded script bytes when the Home voice control first
+accepts a trial click. The benchmark uses fresh browser contexts. Regression
+timings include the deliberately delayed floor and any roster recovery.
+Compare timings within the same fixture. All suites check the first visible
+Home frame on return from Tasks. The live check keeps its read-only network
+policy and uses the deployed configuration.
+
 The full suite reports separate timings for [compact Office](web/tests/compact-office.mjs)
 fit and zoom, then navigation and viewport restoration. It resizes one floor
 through five viewports. On both layouts a pointer click enlarges the floor,
@@ -64,7 +72,9 @@ both 390 and 600 pixels. It resets graph zoom before resizing. Marketplace
 recovery and skill inventory share a later Capabilities visit. The retry
 check waits for the failed request because HTTP and network errors show the
 same alert. Installed and Advance each refresh both skill inventories once.
-The language check uses the Settings pane left open after verifying Antigravity.
+The Arabic language check uses the Settings pane left open after testing
+Antigravity. With a workspace, the next cold start in Turkish verifies the
+saved reasoning effort in a fresh browser context.
 
 Both workspace suites use one temporary Memory note for graph updates, list
 display and keyword searches across everyone and within one agent. They restore

@@ -1,5 +1,45 @@
 import assert from 'node:assert/strict';
 
+// Use the same locale and voice fixture in the browser suite and cold starts.
+export async function prepareHome(page, language) {
+  await page.addInitScript(code => {
+    if (window !== window.top) return;
+    localStorage.setItem('cth.language', code);
+    localStorage.setItem('cth.voiceActiveMode', 'off');
+  }, language);
+  await page.route('**/api/v1/realtime/has-key', route => route.fulfill({
+    json: { hasKey: true, hasGeminiKey: true, hasOpenAiKey: false },
+  }));
+}
+
+export function homeVoiceButton(page) {
+  return page.locator('[data-composer-voice-mode="off"]').first();
+}
+
+export async function sampleHome(page, timeout = 30_000) {
+  // Trial checks visibility, enabled state and hit testing without opening a microphone.
+  await homeVoiceButton(page).click({ trial: true, timeout });
+  return page.evaluate(() => {
+    const readyMs = performance.now();
+    const scripts = performance.getEntriesByType('resource')
+      .filter(entry => new URL(entry.name).pathname.endsWith('.js'));
+    const downloads = new Set();
+    const repeatedDownloads = new Set();
+    for (const entry of scripts) {
+      if (entry.transferSize === 0) continue;
+      const path = new URL(entry.name).pathname;
+      if (downloads.has(path)) repeatedDownloads.add(path);
+      downloads.add(path);
+    }
+    return {
+      readyMs,
+      decodedBytes: scripts.reduce((sum, entry) => sum + entry.decodedBodySize, 0),
+      scripts: scripts.map(entry => new URL(entry.name).pathname),
+      repeatedDownloads: [...repeatedDownloads],
+    };
+  });
+}
+
 export async function holdAsset(page, pattern) {
   let release;
   const pending = new Promise(resolve => { release = resolve; });

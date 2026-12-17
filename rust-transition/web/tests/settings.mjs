@@ -1,31 +1,33 @@
 import assert from 'node:assert/strict';
 import { withRoutes } from './scenario.mjs';
 
+const model = { label: 'Fixture Antigravity model with a long name', effort: 'medium' };
+const effortControl = page => page.getByRole('combobox', { name: 'Antigravity default reasoning effort', exact: true });
+
+async function mockAntigravity(intercept, pending = Promise.resolve()) {
+  const fixtures = {
+    'effective-model': { model, effortSupport: { adjustable: true, available: ['medium', 'high'] } },
+    account: { email: 'fixture-account-for-antigravity@example.test' },
+    'image-status': { outcome: 'exported', observedAt: Date.now() },
+  };
+  for (const [path, json] of Object.entries(fixtures)) {
+    await intercept(`**/api/v1/antigravity/${path}`, async route => {
+      await pending;
+      await route.fulfill({ json });
+    });
+  }
+}
+
 export async function checkAntigravitySettings(page, workspace) {
-  let release;
-  const pending = new Promise(resolve => { release = resolve; });
-  const model = { label: 'Fixture Antigravity model with a long name', effort: 'medium' };
-  const antigravity = '**/api/v1/antigravity/';
+  const { promise, resolve: release } = Promise.withResolvers();
   try {
     await withRoutes(page, async intercept => {
-      await intercept(antigravity + 'effective-model', async route => {
-        await pending;
-        await route.fulfill({ json: { model, effortSupport: { adjustable: true, available: ['medium', 'high'] } } });
-      });
-      await intercept(antigravity + 'account', async route => {
-        await pending;
-        await route.fulfill({ json: { email: 'fixture-account-for-antigravity@example.test' } });
-      });
-      await intercept(antigravity + 'image-status', async route => {
-        await pending;
-        await route.fulfill({ json: { outcome: 'exported', observedAt: Date.now() } });
-      });
-
+      await mockAntigravity(intercept, promise);
       await page.evaluate(() => window.dispatchEvent(new CustomEvent('cth:open-settings', {
         detail: { section: 'OpenCode' },
       })));
       const settings = page.getByRole('navigation', { name: /^settings$/i });
-      const effort = page.getByRole('combobox', { name: 'Antigravity default reasoning effort', exact: true });
+      const effort = effortControl(page);
       const signIn = page.getByRole('button', { name: 'Sign in to Antigravity', exact: true });
       await page.locator('[data-opencode-settings]').waitFor();
       assert.equal(await signIn.count(), 0);
@@ -48,10 +50,6 @@ export async function checkAntigravitySettings(page, workspace) {
         await page.getByRole('button', { name: 'Save', exact: true }).click();
         assert.equal((await (await saved).json()).antigravityEffort, 'high');
         await page.waitForFunction(async () => (await window.cth.getConfig())?.antigravityEffort === 'high');
-        await page.reload({ waitUntil: 'domcontentloaded' });
-        await page.locator('[data-sidebar-settings]').click();
-        await settings.getByRole('button', { name: 'Antigravity', exact: true }).click();
-        assert.equal(await effort.inputValue(), 'high');
       }
       await settings.getByRole('button', { name: 'General', exact: true }).click();
       await panel.waitFor({ state: 'hidden' });
@@ -60,6 +58,18 @@ export async function checkAntigravitySettings(page, workspace) {
   } finally {
     release();
   }
+}
+
+// Read the saved value in another browser context after its cold-start checks.
+export async function checkSavedAntigravity(page) {
+  await withRoutes(page, async intercept => {
+    await mockAntigravity(intercept);
+    await page.locator('[data-sidebar-settings]').click();
+    await page.locator('[data-settings-flat-edge] nav').getByRole('button', { name: 'Antigravity', exact: true }).click();
+    await page.locator('[data-antigravity-settings]').getByText(model.label, { exact: false }).waitFor();
+    assert.equal(await effortControl(page).inputValue(), 'high', 'A fresh session reads the saved effort');
+    console.log('The saved Antigravity effort survived a fresh browser session');
+  });
 }
 
 export async function checkSkillInventoryPopups(page) {

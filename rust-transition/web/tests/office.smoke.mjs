@@ -5,8 +5,11 @@ import { chromium, webkit } from 'playwright';
 import { installUsageFixture, checkAdvanceIndicator } from './home-indicators.mjs';
 import { checkCompactOffice, checkTouchLayout } from './compact-office.mjs';
 import { checkMarketplaceRecovery } from './marketplace.mjs';
-import { checkOnboardingThemes, closePage, holdAsset, terminalConstructors, watchShutdown } from './office-startup.mjs';
-import { checkAntigravitySettings, checkSkillInventoryPopups } from './settings.mjs';
+import {
+  checkOnboardingThemes, closePage, holdAsset, homeVoiceButton, prepareHome, sampleHome,
+  terminalConstructors, watchShutdown,
+} from './office-startup.mjs';
+import { checkAntigravitySettings, checkSavedAntigravity, checkSkillInventoryPopups } from './settings.mjs';
 import { allowLiveRequest, withRoutes } from './scenario.mjs';
 import { checkSendReceipts, checkServerQueue } from './server-queue.mjs';
 
@@ -104,49 +107,57 @@ async function checkActiveScreen(page, screen) {
   return pane;
 }
 
+async function checkTasksAndHome(page, timeout) {
+  await page.locator('nav [data-screen="tasks"]').click({ timeout });
+  await checkActiveScreen(page, 'tasks');
+
+  // Record the first committed Home, before a later paint can hide a blank floor.
+  const floor = '[data-home-floor="drawn"] canvas, [data-home-no-draw]';
+  await page.evaluate(selector => {
+    window.__firstHomeReady = null;
+    const observer = new MutationObserver(() => {
+      const home = document.querySelector('[data-office-pane="home"]:not([data-office-preparing])');
+      if (!home) return;
+      window.__firstHomeReady = Boolean(home.querySelector(selector));
+      observer.disconnect();
+    });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-office-preparing'] });
+  }, floor);
+  await page.locator('nav [data-screen="home"]').click();
+  const home = await checkActiveScreen(page, 'home');
+  await home.locator(floor).first().waitFor();
+  assert.equal(await page.evaluate(() => window.__firstHomeReady), true,
+    'The first active Home shows the floor or its fallback');
+}
+
 async function checkOfficeScreens(page) {
   assert.equal(await page.locator('nav [data-screen="diagnostics"]').count(), 0);
-  // Webhook creation already visits Integrations and Automations.
-  for (const screen of ['tasks', 'inbox', 'memory', 'capabilities', 'advance', 'home']) {
-    const row = page.locator(`nav [data-screen="${screen}"]`);
-    if (screen === 'capabilities') {
-      const release = await holdAsset(page, '**/office-capabilities.js');
-      try {
-        await row.click();
-        await page.locator('[data-office-navigation="loading"]').waitFor();
-        assert.equal(await page.locator('nav [data-screen="memory"]').getAttribute('aria-current'), 'page');
-        assert.equal(await row.getAttribute('aria-current'), null);
-        await page.evaluate(() => {
-          window.dispatchEvent(new CustomEvent('cth:caps-view', { detail: { view: 'templates' } }));
-        });
-      } finally {
-        release();
-      }
-      await page.locator('[data-agent-templates-tab]').waitFor();
-      if (suite === 'full') await checkCapabilityLayout(page);
-      if (suite === 'package') await checkTemplateCopy(page);
-    } else {
-      if (screen === 'home') {
-        await page.evaluate(() => {
-          window.__landedOnBlankFloor = false;
-          const observer = new MutationObserver(() => {
-            const home = document.querySelector('[data-office-pane="home"]:not([data-office-preparing])');
-            if (!home) return;
-            window.__landedOnBlankFloor = !home.querySelector('[data-home-floor="drawn"] canvas, [data-home-no-draw]');
-            observer.disconnect();
-          });
-          observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-office-preparing'] });
-        });
-      }
-      await row.click();
-    }
-    const pane = await checkActiveScreen(page, screen);
-    if (screen === 'home') {
-      await pane.locator('[data-home-floor="drawn"] canvas, [data-home-no-draw]').first().waitFor();
-      assert.equal(await page.evaluate(() => window.__landedOnBlankFloor), false);
-    }
-    if (screen === 'advance') assert.equal(await page.getByText('Roles & Skills', { exact: true }).count(), 0);
+  for (const screen of ['inbox', 'memory']) {
+    await page.locator(`nav [data-screen="${screen}"]`).click();
+    await checkActiveScreen(page, screen);
   }
+
+  const row = page.locator('nav [data-screen="capabilities"]');
+  const release = await holdAsset(page, '**/office-capabilities.js');
+  try {
+    await row.click();
+    await page.locator('[data-office-navigation="loading"]').waitFor();
+    assert.equal(await page.locator('nav [data-screen="memory"]').getAttribute('aria-current'), 'page');
+    assert.equal(await row.getAttribute('aria-current'), null);
+    await page.evaluate(() => {
+      window.dispatchEvent(new CustomEvent('cth:caps-view', { detail: { view: 'templates' } }));
+    });
+  } finally {
+    release();
+  }
+  await page.locator('[data-agent-templates-tab]').waitFor();
+  if (suite === 'full') await checkCapabilityLayout(page);
+  if (suite === 'package') await checkTemplateCopy(page);
+  await checkActiveScreen(page, 'capabilities');
+
+  await page.locator('nav [data-screen="advance"]').click();
+  await checkActiveScreen(page, 'advance');
+  assert.equal(await page.getByText('Roles & Skills', { exact: true }).count(), 0);
 }
 
 async function checkNewTaskKeyboard(page, trigger, narrow) {
@@ -567,7 +578,7 @@ async function checkDeferredVoice(page) {
       return response.url().endsWith('/api/v1/config') && request.method() === 'PATCH' &&
         request.postDataJSON()?.realtimeVoiceEnabled === false;
     });
-    const off = page.locator('[data-composer-voice-mode="off"]').first();
+    const off = homeVoiceButton(page);
     await off.click();
     const response = await runtime;
     assert.ok(response.ok());
@@ -1470,14 +1481,7 @@ async function checkLiveNavigation(page) {
   ]);
   assert.ok(response.ok(), `Office startup returned ${response.status()}`);
   assert.ok((await response.json()).config.onboardingComplete, 'Live Office has not completed onboarding');
-  for (const screen of ['tasks', 'home']) {
-    const link = page.locator(`nav [data-screen="${screen}"]`);
-    await link.click();
-    await page.locator(`[data-office-pane="${screen}"]:not([data-office-preparing])`).waitFor();
-    assert.equal(await link.getAttribute('aria-current'), 'page');
-  }
-  await page.locator('[data-home-floor="drawn"] canvas, [data-home-no-draw]').first().waitFor();
-  assert.equal(await page.locator('[data-error-boundary="app"]').count(), 0);
+  await checkTasksAndHome(page);
   assert.deepEqual(errors, []);
   console.log('Deployed startup and Tasks/Home navigation passed with read-only startup and terminal checks');
 }
@@ -1540,16 +1544,12 @@ async function checkRegression() {
           json: { ...snapshot, config: { ...snapshot.config, onboardingComplete: true } },
         });
       });
-      await page.route('**/api/v1/realtime/has-key', route => route.fulfill({
-        json: { hasKey: true, hasGeminiKey: true, hasOpenAiKey: false },
-      }));
+      await prepareHome(page, saved);
       if (missingLocale) {
         await page.route(`**/assets/locales/${missingLocale}`, route => route.fulfill({ status: 404 }));
       }
-      await page.addInitScript(code => {
+      await page.addInitScript(() => {
         if (window !== window.top) return;
-        localStorage.setItem('cth.language', code);
-        localStorage.setItem('cth.voiceActiveMode', 'off');
         window.__briefRecoveryExposed = false;
         const boot = new MutationObserver(() => {
           const recovery = document.querySelector('[data-boot-overlay]');
@@ -1558,7 +1558,8 @@ async function checkRegression() {
           if (!splash || splash.style.opacity === '0') window.__briefRecoveryExposed = true;
         });
         boot.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
-      }, saved);
+        window.__stopBootObserver = () => boot.disconnect();
+      });
       if (saved === 'en' && taskId) {
         checkTempCompletion = await tempCompletionFixture(page, run);
         await configureFixture(page);
@@ -1580,33 +1581,26 @@ async function checkRegression() {
       } finally {
         releaseFloor?.();
       }
-      const button = page.locator('[data-composer-voice-mode="off"]').first();
-      await button.waitFor({ state: 'visible' }).catch(error => {
-        throw new Error(`Office voice button failed to render (${language}): ${pageErrors.join('; ') || error.message}`, { cause: error });
+      // Allow the 10s splash ceiling on software-rendered CI while launch is held.
+      const startup = await sampleHome(page, orchestrator ? 15_000 : 30_000).catch(error => {
+        throw new Error(`Home voice control unavailable (${language}): ${pageErrors.join('; ') || error.message}`, { cause: error });
       });
-      assert.equal(await button.isEnabled(), true, 'Voice control is usable on the home page');
       await page.locator(`html[lang="${language}"]`).waitFor({ state: 'attached' });
       assert.deepEqual(pageErrors, []);
       const expectedLocales = missingLocale ? [[missingLocale, 404]] : language === 'tr' ? [['tr.js', 200]] : [];
       assert.deepEqual(localeResponses, expectedLocales);
-      const startupScriptBytes = await page.evaluate(() => performance.getEntriesByType('resource')
-        .filter(entry => new URL(entry.name).pathname.endsWith('.js'))
-        .reduce((size, entry) => size + entry.decodedBodySize, 0));
-      assert.equal(await page.evaluate(() => performance.getEntriesByType('resource')
-        .some(entry => /\/office-(?:markdown|ide-panel|capabilities|integrations|settings)\.js$/.test(new URL(entry.name).pathname))), false,
+      assert.equal(startup.scripts.some(path =>
+        /\/office-(?:markdown|ide-panel|capabilities|integrations|settings)\.js$/.test(path)), false,
       'An idle Home keeps feature modules off the startup path');
-      // Rendering behind the boot overlay is not sufficient. Check that a user
-      // can reach the control without starting a real provider session.
-      // Software WebGL on slower 2-vCPU CI runners can take >5s to settle before
-      // DRAW_WAIT_MS (8s) / SPLASH_CEILING_MS (10s) clears #cth-splash while
-      // the orchestrator launch remains held below.
-      await button.click({ trial: true, timeout: orchestrator ? 15000 : 30000 });
-      assert.equal(await page.evaluate(() => window.__briefRecoveryExposed), false,
-        'Startup keeps brief reconnects behind the splash');
+      assert.equal(await page.evaluate(() => {
+        window.__stopBootObserver();
+        return window.__briefRecoveryExposed;
+      }), false, 'Startup keeps brief reconnects behind the splash');
       assert.equal(await page.locator('[data-error-boundary="app"]').count(), 0);
-      console.log(`Office home rendered (${language}${missingLocale ? ' fallback' : ''}, ${startupScriptBytes} decoded script bytes)`);
+      console.log(`Office home rendered (${language}${missingLocale ? ' fallback' : ''}, ${Math.round(startup.readyMs)} ms, ${startup.decodedBytes} decoded script bytes)`);
       if (checkUsage) await run(checkUsage);
       if (touch) await run(checkTouchLayout);
+      if (taskId && language === 'tr') await run(checkSavedAntigravity);
       if (orchestrator) {
         stage = 'pending orchestrator launch';
         assert.deepEqual(await terminalConstructors(page), [], 'Home defers xterm and its add-ons');
@@ -1614,15 +1608,14 @@ async function checkRegression() {
           orchestrator.launch,
           delay(5000, null, { ref: false }).then(() => assert.fail('Expected an orchestrator launch request')),
         ]);
-        const tasks = page.locator('nav [data-screen="tasks"]');
-        await tasks.click({ timeout: 5000 });
-        assert.equal(await tasks.getAttribute('aria-current'), 'page');
-        await page.locator('nav [data-screen="home"]').click();
-        await button.click({ trial: true });
-        orchestrator.release();
-        console.log('Home and Tasks work while the orchestrator launch is pending');
       }
       if (saved === 'en') {
+        await run(checkTasksAndHome, orchestrator ? 5000 : undefined);
+        if (orchestrator) {
+          await homeVoiceButton(page).click({ trial: true });
+          orchestrator.release();
+          console.log('Home and Tasks work while the orchestrator launch is pending');
+        }
         await run(checkEntryPoints);
         await run(checkDeferredVoice);
         await run(checkDeferredWebhookPopups);
@@ -1650,7 +1643,6 @@ async function checkRegression() {
           await run(checkProviderConcurrencySetting);
         }
         // Finish the real catalog checks before replacing skill inventory.
-        // Saving Antigravity then reloads the page with a fresh inventory cache.
         if (suite === 'full' && taskId) await run(checkMarketplaceRecovery);
         else await page.locator('nav [data-screen="capabilities"]').click();
         await run(checkSkillInventoryPopups);

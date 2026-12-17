@@ -182,7 +182,11 @@ pub(super) async fn close(data: &Path, session: &Path) -> Result<()> {
     let res = checked_output(command, Duration::from_secs(30)).await;
     for _ in 0..40 {
         if !session_is_running(data, session) {
-            return res.map(|_| ());
+            res?;
+            if profile::note_driver_close(session).is_err() {
+                tracing::warn!("Could not record an early Firefox shutdown");
+            }
+            return Ok(());
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }

@@ -5,6 +5,25 @@ use std::ffi::OsString;
 
 const LAUNCH: &str = "MD_OFFICE_FIREFOX_EXEC";
 const PROFILE: &str = "firefox-profile";
+const SHORT_CLOSE: &str = ".office-short-close";
+
+// Firefox can count a deliberate driver shutdown during early startup
+// as a crash. A headless driver cannot answer its recovery dialog.
+pub(super) fn note_driver_close(session: &Path) -> Result<()> {
+    let profile = session.join(PROFILE);
+    if exists(session) && profile.join(".startup-incomplete").is_file() {
+        fs::File::create_new(profile.join(SHORT_CLOSE))?;
+    }
+    Ok(())
+}
+
+fn take_short_close(profile: &Path) -> io::Result<bool> {
+    match fs::remove_file(profile.join(SHORT_CLOSE)) {
+        Ok(()) => Ok(profile.join(".startup-incomplete").is_file()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
 
 // Private CLI sessions can span processes. Keep close, cold-start and
 // maintenance from rewriting one profile concurrently. The operator lock
@@ -53,6 +72,11 @@ pub fn launch_if_requested() -> Result<()> {
         .create_new(true)
         .open(&file)?;
     out.write_all(&prefs)?;
+    // Consume once, before exec. A later unexpected exit retains normal
+    // Firefox crash detection. Never edit prefs.js or remove Firefox locks.
+    if take_short_close(&profile)? {
+        out.write_all(b"\nuser_pref(\"toolkit.startup.recent_crashes\", 0);\n")?;
+    }
     // Never navigate to last session's tabs before the new owner opens a URL.
     out.write_all(b"\nuser_pref(\"browser.sessionstore.resume_from_crash\", false);\nuser_pref(\"browser.startup.page\", 0);\nuser_pref(\"signon.rememberSignons\", false);\n")?;
     drop(out);
@@ -264,6 +288,21 @@ pub(crate) fn sites(session: &Path) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::routes_backup::ScratchDir;
+
+    #[test]
+    fn browser_short_close_only_covers_one_confirmed_driver_shutdown() {
+        let home = ScratchDir::new(&env::temp_dir(), "short-close").unwrap();
+        let dir = home.0.join(PROFILE);
+        private_dir(&dir).unwrap();
+        fs::write(dir.join("user.js"), "").unwrap();
+        note_driver_close(&home.0).unwrap();
+        fs::write(dir.join(".startup-incomplete"), "").unwrap();
+        assert!(!take_short_close(&dir).unwrap());
+        note_driver_close(&home.0).unwrap();
+        assert!(take_short_close(&dir).unwrap());
+        assert!(!take_short_close(&dir).unwrap());
+        assert!(dir.join(".startup-incomplete").is_file());
+    }
 
     #[test]
     fn browser_launcher_accepts_only_one_private_driver_profile() {

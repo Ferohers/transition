@@ -53,7 +53,7 @@ export async function checkAntigravitySettings(page, workspace) {
         await settings.getByRole('button', { name: 'Antigravity', exact: true }).click();
         assert.equal(await effort.inputValue(), 'high');
       }
-      await page.getByRole('button', { name: 'Close', exact: true }).click();
+      await settings.getByRole('button', { name: 'General', exact: true }).click();
       await panel.waitFor({ state: 'hidden' });
       console.log('Antigravity controls stayed in place while account, model, and image details loaded');
     });
@@ -65,6 +65,25 @@ export async function checkAntigravitySettings(page, workspace) {
 export async function checkSkillInventoryPopups(page) {
   const name = 'office-smoke-popup-skill';
   const requests = { bundled: 0, local: 0, removed: 0 };
+  await page.getByRole('tab', { name: /^Installed/ }).click();
+  const installed = page.locator('[data-installed-tab]');
+  const refresh = installed.locator('[data-installed-refresh="idle"]');
+  await refresh.waitFor();
+
+  // Both screens refresh the two inventories concurrently. Neither response
+  // tells us that the other request has reached its handler.
+  async function refreshInventory(button) {
+    const { bundled, local, removed } = requests;
+    const [catalog, skills] = await Promise.all([
+      page.waitForResponse('**/api/v1/skills/catalog'),
+      page.waitForResponse('**/api/v1/skills/local'),
+      button.click(),
+    ]);
+    assert.ok(catalog.ok() && skills.ok(), 'Both skill inventory reads succeed');
+    assert.deepEqual(requests, { bundled: bundled + 1, local: local + 1, removed },
+      'Explicit refresh reads each inventory once');
+  }
+
   return withRoutes(page, async intercept => {
     await intercept('**/api/v1/skills/catalog', route => {
       requests.bundled++;
@@ -80,11 +99,7 @@ export async function checkSkillInventoryPopups(page) {
       return route.fulfill({ json: { ok: true } });
     });
 
-    await page.locator('nav [data-screen="capabilities"]').click();
-    await page.getByRole('tab', { name: /^Installed/ }).click();
-    const installed = page.locator('[data-installed-tab]');
-    const refresh = installed.locator('[data-installed-refresh]');
-    await refresh.click();
+    await refreshInventory(refresh);
     const card = installed.locator('[data-installed-skill]').filter({ hasText: name });
     await card.waitFor();
     const beforePopups = { ...requests };
@@ -115,11 +130,7 @@ export async function checkSkillInventoryPopups(page) {
     await page.locator('[data-advance-screen] button[title="Refresh live telemetry"]:enabled').waitFor();
     assert.equal(requests.local, beforePopups.local + 1, 'Advance reuses local inventory');
     assert.equal(requests.bundled, beforePopups.bundled, 'Advance reuses the bundled catalog');
-    const catalogRefreshed = page.waitForResponse(response => response.url().endsWith('/api/v1/skills/catalog'));
-    await advanceRefresh.click();
-    await catalogRefreshed;
-    assert.equal(requests.bundled, beforePopups.bundled + 1, 'Explicit refresh rereads the catalog');
-    assert.equal(requests.local, beforePopups.local + 2, 'Explicit refresh rereads local inventory');
+    await refreshInventory(advanceRefresh);
     console.log('Skill details, manager confirmations, and Advance share inventory and honor refreshes');
   });
 }

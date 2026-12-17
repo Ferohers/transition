@@ -59,6 +59,13 @@ before leaving Automations. Dictation (full only), backup inspection and reset
 cancellation (workspace only) share one Settings visit. The reset request
 guard stays active until Settings closes.
 
+With a workspace the full suite opens each narrow pane once, checking it at
+both 390 and 600 pixels. It resets graph zoom before resizing. Marketplace
+recovery and skill inventory share a later Capabilities visit. The retry
+check waits for the failed request because HTTP and network errors show the
+same alert. Installed and Advance each refresh both skill inventories once.
+The language check uses the Settings pane left open after verifying Antigravity.
+
 Both workspace suites use one temporary Memory note for graph updates, list
 display and keyword searches across everyone and within one agent. They restore
 the original note even on failure. Four terminals run together, each tagging

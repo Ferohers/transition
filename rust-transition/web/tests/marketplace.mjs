@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { withRoutes } from './scenario.mjs';
 
 async function checkBrowserCapability(page, pane) {
   const pattern = '**/api/v1/browser/status';
@@ -12,8 +13,8 @@ async function checkBrowserCapability(page, pane) {
       state: 'installed', driverInstalled: true, firefoxAvailable: available,
       chromiumAvailable: !available, message,
     } });
-    await page.route(pattern, status);
-    try {
+    await withRoutes(page, async intercept => {
+      await intercept(pattern, status);
       await pane.locator('[data-builtin-entry="agent-browser"]').click({ timeout: 5000 });
       await panel.getByText(message, { exact: true }).waitFor({ timeout: 5000 });
       assert.doesNotMatch(await panel.innerText(), /Chrome for Testing/i);
@@ -21,9 +22,7 @@ async function checkBrowserCapability(page, pane) {
       else assert.equal(await open.count(), 0);
       await header.getByTitle('Close').click({ timeout: 5000 });
       await panel.waitFor({ state: 'detached' });
-    } finally {
-      await page.unroute(pattern, status);
-    }
+    });
   }
   console.log('Marketplace offers Open only when managed Firefox is available');
 }
@@ -40,21 +39,27 @@ export async function checkMarketplaceRecovery(page) {
     if (scenario === 'empty') return request.fulfill({ json: { version: 1, entries: [], purposes: [] } });
     return request.fallback();
   };
-  await page.route(pattern, route);
-  try {
+  await withRoutes(page, async intercept => {
+    await intercept(pattern, route);
     await page.locator('nav [data-screen="capabilities"]').click();
     await pane.getByRole('tab', { name: 'Marketplace', exact: true }).click();
     const failure = pane.locator('[data-catalog-missing][role="alert"]');
     const empty = pane.locator('[data-catalog-missing][role="status"]');
     const retry = pane.getByRole('button', { name: 'Try again', exact: true });
-    await failure.getByText('Marketplace is unavailable', { exact: true }).waitFor();
+    const unavailable = failure.getByText('Marketplace is unavailable', { exact: true });
+    await unavailable.waitFor();
     assert.ok(await failure.evaluate(element => element === element.parentElement.firstElementChild));
     assert.equal(await empty.count(), 0);
     assert.equal(requests, 1);
 
     scenario = 'disconnected';
-    await retry.click();
-    await failure.getByText('Marketplace is unavailable', { exact: true }).waitFor();
+    // Both failures use the same alert. Observe the failed retry itself
+    // before accepting that message again.
+    await Promise.all([
+      page.waitForEvent('requestfailed', request => request.url().endsWith('/api/v1/catalog/capabilities')),
+      retry.click(),
+    ]);
+    await unavailable.waitFor();
     assert.equal(requests, 2);
     assert.equal(await empty.count(), 0);
 
@@ -69,9 +74,7 @@ export async function checkMarketplaceRecovery(page) {
     await pane.locator('[data-catalog-bar]').waitFor();
     assert.equal(await pane.locator('[data-catalog-missing]').count(), 0);
     assert.equal(requests, 4);
-  } finally {
-    await page.unroute(pattern, route);
-  }
+  });
   const reusesCatalog = await page.evaluate(async () => {
     const first = await window.cth.capabilitiesCatalog();
     const second = await window.cth.capabilitiesCatalog();

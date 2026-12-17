@@ -219,19 +219,24 @@ async function checkNarrowControls(page) {
     }
     assert.fail(`Control is clipped or covered at ${page.viewportSize().width}px: ${control}`);
   }
-  const activePane = screen => page.locator(`[data-office-pane="${screen}"]:not([data-office-preparing])`);
-  try {
-    // Check both widths on the Home opened by compact navigation before
-    // moving on to the other panes, which don't need a running floor.
-    for (const width of [390, 600]) {
-      await page.setViewportSize({ width, height: viewport.height });
-      await checkReachable(activePane('home').locator('[data-home-chat-toggle]'));
+  // Resize the same mounted pane in both directions. Start each check at
+  // the previous pane's final width to avoid an extra resize between screens.
+  async function bothWidths(screen, check) {
+    if (screen !== 'home') {
+      if (screen !== 'inbox') await page.locator('[data-office-menu-toggle]').click();
+      await page.locator(`nav [data-screen="${screen}"]`).click();
     }
-    for (const width of [600, 390]) {
-      await page.setViewportSize({ width, height: viewport.height });
-      await page.locator('[data-office-menu-toggle]').click();
-      await page.locator('nav [data-screen="capabilities"]').click();
-      const tabs = activePane('capabilities').locator('[data-capabilities-tabs] [role="tab"]');
+    const pane = page.locator(`[data-office-pane="${screen}"]:not([data-office-preparing])`);
+    await pane.waitFor();
+    for (const width of page.viewportSize().width === 600 ? [600, 390] : [390, 600]) {
+      if (page.viewportSize().width !== width) await page.setViewportSize({ width, height: viewport.height });
+      await check(pane);
+    }
+  }
+  try {
+    await bothWidths('home', pane => checkReachable(pane.locator('[data-home-chat-toggle]')));
+    await bothWidths('capabilities', async pane => {
+      const tabs = pane.locator('[data-capabilities-tabs] [role="tab"]');
       await tabs.last().waitFor();
       assert.equal(await tabs.count(), 4);
       for (const tab of await tabs.all()) {
@@ -239,18 +244,19 @@ async function checkNarrowControls(page) {
         await tab.click();
         assert.equal(await tab.getAttribute('aria-selected'), 'true');
         if ((await tab.textContent()).includes('Marketplace')) {
-          await activePane('capabilities').locator('[data-templates-hero]').waitFor();
-          assert.equal(await activePane('capabilities').locator('[data-hero-cast]').isVisible(), false);
+          await pane.locator('[data-templates-hero]').waitFor();
+          assert.equal(await pane.locator('[data-hero-cast]').isVisible(), false);
         }
       }
-      await page.locator('nav [data-screen="inbox"]').click();
-      await checkReachable(activePane('inbox').locator('[data-inbox-thread]').getByRole('button', { name: /^send$/i }).last());
-      const thread = activePane('inbox').locator('[data-inbox-thread]');
+    });
+    await bothWidths('inbox', async pane => {
+      const thread = pane.locator('[data-inbox-thread]');
+      await checkReachable(thread.getByRole('button', { name: /^send$/i }).last());
       assert.ok(await thread.evaluate(el => CSS.supports('max-width',
         getComputedStyle(el).getPropertyValue('--cth-bubble-max'))));
-      await page.locator('[data-office-menu-toggle]').click();
-      await page.locator('nav [data-screen="automations"]').click();
-      await checkReachable(activePane('automations').locator('[data-office-split="automations"]').getByRole('switch').first());
+    });
+    await bothWidths('automations', async pane => {
+      await checkReachable(pane.locator('[data-office-split="automations"]').getByRole('switch').first());
       const trigger = page.getByRole('button', { name: 'New automation', exact: true });
       const schedule = page.getByRole('menuitem', { name: 'Schedule', exact: true });
       await trigger.focus();
@@ -264,19 +270,21 @@ async function checkNarrowControls(page) {
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('Enter');
       await page.locator('[data-autos-save]').getByRole('button', { name: 'Discard' }).click();
-      for (const screen of ['memory', 'advance']) {
-        await page.locator('[data-office-menu-toggle]').click();
-        await page.locator(`nav [data-screen="${screen}"]`).click();
-        const stage = activePane(screen).locator(`[data-${screen}-stage]`);
+    });
+    for (const screen of ['memory', 'advance']) {
+      await bothWidths(screen, async pane => {
+        const stage = pane.locator(`[data-${screen}-stage]`);
         const zoom = stage.locator('button[title="Zoom in"]');
         await checkReachable(zoom);
         assert.equal(await zoom.evaluate(el => el.offsetHeight), 30);
-        await activePane(screen).locator('[data-stage-legend]').waitFor({ state: 'attached', timeout: 3000 });
-        if (screen === 'advance') await activePane(screen).locator('[data-stage-status]').waitFor({ state: 'attached', timeout: 3000 });
+        await pane.locator('[data-stage-legend]').waitFor({ state: 'attached', timeout: 3000 });
+        if (screen === 'advance') await pane.locator('[data-stage-status]').waitFor({ state: 'attached', timeout: 3000 });
         await zoom.click();
-        await checkReachable(stage.locator('button[title^="Reset"]'));
-        await checkReachable(page.locator(`[data-office-split="${screen}"] > aside button`).first());
-      }
+        const reset = stage.locator('button[title^="Reset"]');
+        await checkReachable(reset);
+        await reset.click();
+        await checkReachable(pane.locator(`[data-office-split="${screen}"] > aside button`).first());
+      });
     }
     console.log('Narrow Office tabs, Inbox Send, Automations menu and switches, and graph controls are reachable at 600px and 390px');
   } finally {
@@ -1628,7 +1636,6 @@ async function checkRegression() {
           // packaged assets, real API writes, PTYs and reconnects on every image.
           if (suite === 'full') await run(checkNarrowControls);
           await run(checkMemory);
-          if (suite === 'full') await run(checkMarketplaceRecovery);
           await run(checkGraphicDesignerTemplate);
           if (suite === 'full') await run(checkSharePrompt);
           await run(checkDeferredIde);
@@ -1642,12 +1649,13 @@ async function checkRegression() {
           await run(checkTempCompletion);
           await run(checkProviderConcurrencySetting);
         }
-        await run(checkAntigravitySettings, workspace);
+        // Finish the real catalog checks before replacing skill inventory.
+        // Saving Antigravity then reloads the page with a fresh inventory cache.
+        if (suite === 'full' && taskId) await run(checkMarketplaceRecovery);
+        else await page.locator('nav [data-screen="capabilities"]').click();
         await run(checkSkillInventoryPopups);
+        await run(checkAntigravitySettings, workspace);
         stage = 'switch to Arabic';
-        await page.locator('[data-sidebar-settings]').click();
-        await page.getByRole('navigation', { name: /^settings$/i })
-          .getByRole('button', { name: 'General', exact: true }).click();
         await page.locator('#settings-language').selectOption('ar');
         await page.locator('html[lang="ar"][dir="rtl"]').waitFor({ state: 'attached' });
         await page.waitForFunction(() => localStorage.getItem('cth.language') === 'ar');

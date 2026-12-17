@@ -42,11 +42,15 @@ unreadable result retains `full`. The run summary identifies the decision. Every
 image still runs the packaging and restart checks. Check the source CI result
 separately. A full browser fallback cannot establish cross-platform Rust results.
 
-The full suite times [compact Office](web/tests/compact-office.mjs) separately.
-It checks floor fit, zoom reachability, shortcut sizes and orientation at five
-viewports. Zoom, menu focus, keyboard dismissal and Settings run once per
-navigation layout (390 × 844 bottom bar and 844 × 390 side rail). The touch
-fixture separately exercises phone rotation, the keyboard and graph controls.
+The full suite reports separate timings for [compact Office](web/tests/compact-office.mjs)
+fit and zoom, then navigation and viewport restoration. It resizes one floor
+through five viewports and checks that zoom restores the original width on
+both layouts. The 844 × 390 side rail opens Tasks from Settings. The 390 × 844
+bottom bar exercises the agent tabs and Settings, then returns Home at 320 × 568.
+Both menus check pointer and keyboard activation, dismissal and focus return.
+Without a workspace, an empty floor or one waiting for its first agent shows
+the chat toggle alone. The workspace fixture must also show the recipient.
+The touch fixture separately exercises phone rotation, the keyboard and graph controls.
 
 Both workspace suites recover missed mail after a disconnect, then check that a
 new message arrives once over the event socket and appears in the sidebar.

@@ -2,20 +2,17 @@ import assert from 'node:assert/strict';
 
 // Measure each viewport after the floor's ResizeObserver has applied the new fit.
 // Read geometry in one frame so the canvas and its controls describe the same layout.
-async function checkFit(page, width, height) {
+async function checkFit(page, width, height, expectGod) {
   await page.setViewportSize({ width, height });
   await page.locator('[data-office-menu-toggle]').waitFor();
   await page.locator('[data-home-floor="drawn"] canvas').waitFor();
-  await page.waitForFunction(() => {
+  const snapshot = await page.waitForFunction(() => {
     const stage = document.querySelector('[data-home-stage]').getBoundingClientRect();
     const floor = document.querySelector('[data-home-stage] .floorbox').getBoundingClientRect();
-    return Math.abs(floor.left + floor.right - stage.left - stage.right) <= 2;
-  });
-  const layout = await page.evaluate(() => {
+    if (Math.abs(floor.left + floor.right - stage.left - stage.right) > 2) return null;
     const shortcuts = document.querySelector('.office-shortcuts');
     const style = getComputedStyle(shortcuts);
-    const floor = document.querySelector('[data-home-stage] .floorbox');
-    const { left, right, top, bottom, width } = floor.getBoundingClientRect();
+    const { left, right, top, bottom, width } = floor;
     const zoom = document.querySelector('[data-floor-zoom="fit"]');
     const box = zoom.getBoundingClientRect();
     const zoomHit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
@@ -26,12 +23,15 @@ async function checkFit(page, width, height) {
     return {
       left, right, top, bottom, width, targets, zoomReachable: zoom.contains(zoomHit),
       header: Boolean(document.querySelector('.compact-floor-header')),
-      stageWidth: document.querySelector('[data-home-stage]').getBoundingClientRect().width,
-      recipientHeight: document.querySelector('[data-home-to]').offsetHeight,
+      stageWidth: stage.width,
+      recipientHeight: document.querySelector('[data-home-to]')?.offsetHeight ?? null,
+      noAgents: Boolean(document.querySelector('[data-home-empty], [data-home-joining]')),
       overscroll: getComputedStyle(document.documentElement).overscrollBehaviorY,
       edge: innerWidth <= 680 ? style.borderBlockStartWidth : style.borderInlineEndWidth,
     };
   });
+  const layout = await snapshot.jsonValue();
+  await snapshot.dispose();
   const size = `${width}×${height}`;
   assert.ok(!layout.header, `No title header steals floor space at ${size}`);
   assert.ok(layout.left >= -1 && layout.right <= width + 1, `Floor fits horizontally at ${size}`);
@@ -46,7 +46,12 @@ async function checkFit(page, width, height) {
   assert.ok(layout.zoomReachable, `Zoom is reachable at ${size}`);
   assert.equal(layout.edge, '1px', size);
   assert.equal(layout.overscroll, 'none', size);
-  assert.ok(layout.recipientHeight < 44, size);
+  if (layout.recipientHeight === null) {
+    assert.ok(!expectGod && layout.noAgents, `Missing recipient on a populated floor at ${size}`);
+    await page.locator('[data-home-chat-toggle]').waitFor();
+  } else {
+    assert.ok(layout.recipientHeight > 0 && layout.recipientHeight < 44, size);
+  }
   for (const screen of ['home', 'tasks', 'inbox']) {
     assert.ok(layout.targets.some(t => t.screen === screen), `Missing ${screen} shortcut at ${size}`);
   }
@@ -66,24 +71,38 @@ async function checkZoom(page, fittedWidth) {
     'The canvas allows the browser to pan the enlarged office');
   await zoom.click();
   await page.locator('[data-floor-zoom="fit"]').waitFor();
+  const restored = await page.locator('[data-home-stage] .floorbox').boundingBox();
+  assert.ok(restored && Math.abs(restored.width - fittedWidth) <= 1, 'Zoom restores the fitted floor width');
 }
 
-async function checkNavigation(page, phone, expectGod) {
+async function openMenu(page, screen) {
   const toggle = page.locator('[data-office-menu-toggle]');
-  const home = page.locator('nav [data-screen="home"]');
+  const current = page.locator(`nav [data-screen="${screen}"]`);
+  assert.equal(await current.getAttribute('aria-current'), 'page');
   for (const dismiss of ['close', 'escape']) {
-    await toggle.click();
+    if (dismiss === 'close') await toggle.click();
+    else await page.keyboard.press('Enter');
     await page.locator('.office-menu:focus').waitFor();
-    assert.equal(await home.getAttribute('aria-current'), null);
+    assert.equal(await current.getAttribute('aria-current'), null);
     if (dismiss === 'close') await page.locator('[data-office-menu-close]').click();
     else await page.keyboard.press('Escape');
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
     assert.ok(await toggle.evaluate(el => document.activeElement === el));
+    assert.equal(await current.getAttribute('aria-current'), 'page');
   }
 
-  await toggle.click();
+  await page.keyboard.press('Space');
+  await page.locator('.office-menu:focus').waitFor();
+}
+
+async function openSettings(page) {
+  await page.locator('.office-menu [data-sidebar-settings]').click();
+  await page.locator('[data-office-pane="settings"]:not([data-office-preparing])').waitFor();
+}
+
+async function checkPhoneSettings(page, expectGod) {
   const agent = page.locator('.office-menu [data-agent-nav="god"]');
-  if (phone && (expectGod || await agent.count())) {
+  if (expectGod || await agent.count()) {
     await agent.click();
     const terminal = page.locator('[data-office-pane="agent:god"]');
     const ide = await terminal.locator('[data-god-ide]').boundingBox();
@@ -92,47 +111,56 @@ async function checkNavigation(page, phone, expectGod) {
     await terminal.getByRole('tab').last().click();
     assert.equal(await terminal.getByRole('tab').last().getAttribute('aria-selected'), 'true');
     await terminal.locator(`[data-god-tab="${previous}"]`).click();
-    await toggle.click();
+    await page.locator('[data-office-menu-toggle]').click();
   }
-  await page.locator('.office-menu [data-sidebar-settings]').click();
-  await page.locator('[data-office-pane="settings"]:not([data-office-preparing])').waitFor();
-  if (phone) {
-    await page.locator('.settings-section-picker select').selectOption('Dictation & Meetings');
-    const body = page.locator('[data-settings-flat]');
-    await body.locator('[data-classic-dictation]').waitFor();
-    assert.ok((await body.boundingBox()).height > page.viewportSize().height / 3);
-    await page.setViewportSize({ width: 320, height: 568 });
-    assert.ok((await body.boundingBox()).height > 568 / 3);
-  }
-  await home.click();
-  await page.locator('[data-floor-zoom="fit"]').waitFor();
+  await openSettings(page);
+  await page.locator('.settings-section-picker select').selectOption('Dictation & Meetings');
+  const body = page.locator('[data-settings-flat]');
+  await body.locator('[data-classic-dictation]').waitFor();
+  assert.ok((await body.boundingBox()).height > page.viewportSize().height / 3);
+  await page.setViewportSize({ width: 320, height: 568 });
+  assert.ok((await body.boundingBox()).height > 568 / 3);
 }
 
 export async function checkCompactOffice(page, expectGod) {
   const original = page.viewportSize();
+  const fit = (width, height) => checkFit(page, width, height, expectGod);
   const railPreference = () => page.evaluate(() => localStorage.getItem('cth.railCollapsed'));
   const saved = await railPreference();
   const start = performance.now();
+  let fitted;
   try {
-    await page.locator('nav [data-screen="home"]').click();
-    await checkFit(page, 320, 568);
+    // Resize one mounted floor across both orientations. A fresh mount can
+    // hide a stale fit after rotating or leaving zoom mode.
+    await fit(320, 568);
+    const phoneWidth = await fit(390, 844);
+    await checkZoom(page, phoneWidth);
+    await fit(1024, 768);
+    await fit(820, 1180);
+    const railWidth = await fit(844, 390);
+    await checkZoom(page, railWidth);
+    fitted = performance.now();
 
-    // One journey for each shortcut layout. Resizing the same Home also catches
-    // stale fits that a fresh floor on every viewport would hide.
-    for (const [width, height] of [[390, 844], [844, 390]]) {
-      const fittedWidth = await checkFit(page, width, height);
-      await checkZoom(page, fittedWidth);
-      await checkNavigation(page, width <= 680, expectGod);
-      assert.equal(await railPreference(), saved);
-    }
-    await checkFit(page, 820, 1180);
-    await checkFit(page, 1024, 768);
+    await openMenu(page, 'home');
+    await openSettings(page);
+    // Exercise both shortcuts without rebuilding the floor between menus.
+    await page.locator('nav [data-screen="tasks"]').click();
+    await page.locator('[data-office-pane="tasks"]:not([data-office-preparing])').waitFor();
+    assert.equal(await railPreference(), saved);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openMenu(page, 'tasks');
+    await checkPhoneSettings(page, expectGod);
+    await page.locator('nav [data-screen="home"]').click();
+    await page.locator('[data-floor-zoom="fit"]').waitFor();
     assert.equal(await railPreference(), saved);
   } finally {
     await page.setViewportSize(original);
   }
   const elapsed = Math.round(performance.now() - start);
-  console.log(`Compact Office passed five viewport checks and both navigation layouts in ${elapsed} ms`);
+  const fitMs = Math.round(fitted - start);
+  console.log(`Compact Office passed five viewport checks and both navigation layouts in ${elapsed} ms ` +
+    `(fit and zoom ${fitMs} ms, navigation and restore ${elapsed - fitMs} ms)`);
 }
 
 // Reuse the touch-enabled locale check after its normal startup assertions.

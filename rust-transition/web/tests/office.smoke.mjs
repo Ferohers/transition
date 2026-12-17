@@ -226,10 +226,14 @@ async function checkNarrowControls(page) {
   }
   const activePane = screen => page.locator(`[data-office-pane="${screen}"]:not([data-office-preparing])`);
   try {
+    // Check both widths on the Home opened by compact navigation before
+    // moving on to the other panes, which don't need a running floor.
+    for (const width of [390, 600]) {
+      await page.setViewportSize({ width, height: viewport.height });
+      await checkReachable(activePane('home').locator('[data-home-chat-toggle]'));
+    }
     for (const width of [600, 390]) {
       await page.setViewportSize({ width, height: viewport.height });
-      await page.locator('nav [data-screen="home"]').click();
-      await checkReachable(activePane('home').locator('[data-home-chat-toggle]'));
       await page.locator('[data-office-menu-toggle]').click();
       await page.locator('nav [data-screen="capabilities"]').click();
       const tabs = activePane('capabilities').locator('[data-capabilities-tabs] [role="tab"]');

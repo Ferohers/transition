@@ -18,6 +18,11 @@ loopback_base() {
   esac
 }
 
+check_ready() {
+  curl -fsS --max-time 5 "$base/health" >/dev/null
+  curl -fsS --retry 8 --retry-delay 1 --max-time 5 "$base/ready" >/dev/null
+}
+
 compose config --quiet
 if [ "$read_only" -eq 0 ]; then
   compose up -d --wait --pull never app
@@ -28,7 +33,7 @@ if [ "$read_only" -eq 1 ]; then
 else
   test "$(compose ps --services --filter status=running)" = app
 fi
-curl -fsS "$base/health" >/dev/null
+check_ready
 html=$(curl -fsS "$base/")
 bundle=$(printf '%s\n' "$html" | sed -n 's@.*type="module"[^>]*src="\(/office-static/[^/"]*/assets/[^"]*\)".*@\1@p')
 if [ -z "$bundle" ]; then
@@ -259,7 +264,7 @@ if [ "${MD_SMOKE_RECREATE:-0}" = 1 ]; then
   after=$(compose ps -q app)
   test -n "$after" && test "$before" != "$after"
   base=$(loopback_base)
-  curl -fsS "$base/health" >/dev/null
+  check_ready
   compose exec -T app sh -eu -c '
     test "$(cat "$HOME/.agents/skills/.$1")" = "$1"
     test "$(cat "$HOME/workspace/.$1")" = "$1"

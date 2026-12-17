@@ -1880,6 +1880,14 @@ const {
   inferAgentProvider,
   tokenizeCommand,
 });
+// Keep terminal acquisition synchronous for replay and input. Home can show
+// activity from Office without constructing xterm and its add-ons.
+let terminalRuntime;
+function getTerminalRuntime() {
+  return terminalRuntime ??= createTerminalRuntime();
+}
+function createTerminalRuntime() {
+// Bundled xterm and add-ons.
 var xterm = { exports: {} };
 (function(module, exports) {
   !function(e, t2) {
@@ -11643,6 +11651,13 @@ var Ke = class {
   dispose() {
   }
 };
+  return {
+    Terminal: xtermExports.Terminal,
+    FitAddon: addonFitExports.FitAddon,
+    UnicodeAddon: Ke,
+    WebglAddon: xr
+  };
+}
 function isArabicCp(cp) {
   return cp >= 1536 && cp <= 1791 || cp >= 1872 && cp <= 1919 || cp >= 64336 && cp <= 65023 || cp >= 65136 && cp <= 65279;
 }
@@ -12278,7 +12293,8 @@ function acquireTerminal(ptyId, theme2, fontSize = 14) {
   const host = document.createElement("div");
   host.style.width = "100%";
   host.style.height = "100%";
-  const term = new xtermExports.Terminal({
+  const { Terminal, FitAddon, UnicodeAddon } = getTerminalRuntime();
+  const term = new Terminal({
     theme: theme2,
     // v0.3.4: JetBrains Mono replaces VT323 — the narrow CRT face strained at
     // data density. lineHeight stays 1.0 so TUI box-drawing rows stay joined.
@@ -12309,9 +12325,9 @@ function acquireTerminal(ptyId, theme2, fontSize = 14) {
       }
     }
   });
-  const fit = new addonFitExports.FitAddon();
+  const fit = new FitAddon();
   term.loadAddon(fit);
-  term.loadAddon(new Ke());
+  term.loadAddon(new UnicodeAddon());
   term.unicode.activeVersion = "11";
   registerMarkdownLinkProvider(term, ptyId);
   const entry = {
@@ -12866,7 +12882,8 @@ function leaseWebglRenderer(entry) {
   if (entry.webgl) return;
   if (isArabicTerminalEnabled()) return;
   try {
-    const webgl = new xr();
+    const { WebglAddon } = getTerminalRuntime();
+    const webgl = new WebglAddon();
     webgl.onContextLoss(() => {
       if (entry.webgl !== webgl) return;
       console.warn("[terminal] webgl context lost — falling back to DOM renderer");
@@ -71927,9 +71944,14 @@ function clearCapabilityIntent() {
   capabilityIntent = null;
 }
 const CoordinationMonitor = createCoordinationMonitor({ reactExports, useTranslation, Btn, Chip: Chip$2 });
+const AgentOverview = reactExports.lazy(async () => {
+  const { createAgentOverview } = await import("../src/agent-overview.js");
+  return { default: createAgentOverview({ React: reactExports, useTranslation, Btn, Chip: Chip$2 }) };
+});
 function AdvanceScreen() {
   const openTask = useStore(s => s.openTaskDetail);
-  const { t: t2 } = useTranslation();
+  const { t: t2, i18n } = useTranslation();
+  const tr = i18n.language?.startsWith("tr");
   const { store, state: st } = useAdvanceStore();
   const recoveryCatalog = useModelCatalogVersion();
   const localAgents = useStore((s) => s.agents);
@@ -72043,9 +72065,9 @@ function AdvanceScreen() {
     /* @__PURE__ */ jsxRuntimeExports.jsxs(Bar$1, {
       title: t2("pro.nav.advance", "Advance"),
       chip: /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: chipToneForLevel(overall), children: levelWord(overall) }),
-      sub: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontVariantNumeric: "tabular-nums" }, children: `${nodes.length} nodes · ${traces.length} traces · ${agents.length} agents` }),
+      sub: view2 === "agents" ? void 0 : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontVariantNumeric: "tabular-nums" }, children: `${nodes.length} nodes · ${traces.length} traces · ${agents.length} agents` }),
       children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(SearchBox, { value: q, onChange: setQ, placeholder: "Search nodes and traces…", style: { flex: "0 1 230px", minWidth: 180 } }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(SearchBox, { value: q, onChange: setQ, placeholder: view2 === "agents" ? (tr ? "Ajan veya kart ara…" : "Search agents and cards…") : "Search nodes and traces…", style: { flex: "0 1 230px", minWidth: 150 } }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0, maxWidth: "100%", flexWrap: "wrap" }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(Seg$1, {
             value: view2,
@@ -72053,10 +72075,11 @@ function AdvanceScreen() {
             onChange: setView,
             options: [
               { value: "graph", label: "Pipeline" },
-              { value: "traces", label: "Traces" }
+              { value: "traces", label: "Traces" },
+              { value: "agents", label: tr ? "Ajanlar" : "Agents" }
             ]
           }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, {
+          view2 !== "agents" && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, {
             size: "sm",
             kind: cleanArmed ? "danger" : "default",
             style: { height: 28, padding: "0 10px", borderRadius: 8, fontSize: 12, fontWeight: 500, flexShrink: 0 },
@@ -72130,7 +72153,10 @@ function AdvanceScreen() {
         ] })
       ]
     }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-office-split": "advance", style: { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: `var(--office-split-columns, minmax(0, 1fr) 8px min(${railW}px, calc(100% - 260px)))` }, children: [
+    view2 === "agents" ? jsxRuntimeExports.jsx(reactExports.Suspense, {
+      fallback: jsxRuntimeExports.jsx("p", { role: "status", children: tr ? "Yükleniyor…" : "Loading…" }),
+      children: jsxRuntimeExports.jsx(AgentOverview, { store, query: q, openTask })
+    }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-office-split": "advance", style: { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: `var(--office-split-columns, minmax(0, 1fr) 8px min(${railW}px, calc(100% - 260px)))` }, children: [
       view2 === "graph" ? /* @__PURE__ */ jsxRuntimeExports.jsx(AdvanceGraphStage, {
         nodes,
         selectedNodeId: st.selectedNodeId,

@@ -54,6 +54,13 @@ try {
           repeatedDownloads: [...repeatedDownloads],
         };
       });
+      // Measure retained JS after recording readiness. GC must not affect the timing.
+      if (engine === 'chromium') {
+        const session = await context.newCDPSession(page);
+        await session.send('HeapProfiler.collectGarbage');
+        sample.retainedJsBytes = (await session.send('Runtime.getHeapUsage')).usedSize;
+        await session.detach();
+      }
       assert.deepEqual(errors, []);
       samples.push(sample);
     } finally {
@@ -66,6 +73,7 @@ try {
     samples: samples.length,
     readyMs: summarize('readyMs'),
     decodedBytes: summarize('decodedBytes'),
+    ...(engine === 'chromium' && { retainedJsBytes: summarize('retainedJsBytes') }),
     scripts: [...new Set(samples.flatMap(sample => sample.scripts))].sort(),
     repeatedDownloads: [...new Set(samples.flatMap(sample => sample.repeatedDownloads))].sort(),
   }, null, 2));

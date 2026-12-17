@@ -9,6 +9,7 @@ members = [
     "crates/md-integrations",
     "crates/md-providers",
     "crates/md-server",
+    "crates/md-release",
 ]
 
 [workspace.package]

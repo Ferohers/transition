@@ -1,18 +1,8 @@
 #!/bin/sh
-# Run only a published revision. The production Compose project is never opened.
+# A check uses only a cached image ID. Endurance is a separate explicit request.
 set -eu
-revision=$1
-case "$revision" in
-    *[!0-9a-f]*|'') echo "Expected a full Git commit" >&2; exit 2 ;;
-esac
-[ "${#revision}" -eq 40 ] || exit 2
 script=$(cd "$(dirname "$0")/../scripts" && pwd)/coordination_soak.py
 test -r "$script"
-image="ghcr.io/ferohers/duman-office:sha-$revision"
-name="office-soak-$(printf '%.12s' "$revision")"
-docker pull "$image"
-actual=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")
-[ "$actual" = "$revision" ] || { echo "Image revision mismatch" >&2; exit 1; }
 
 drill() {
     docker run --pull never --network none --read-only \
@@ -22,6 +12,33 @@ drill() {
         --mount "type=bind,src=$script,dst=/opt/coordination_soak.py,readonly" \
         --entrypoint /opt/uv/tools/mempalace/bin/python "$@"
 }
-drill --rm "$image" -B -u /opt/coordination_soak.py --image --cycles 3
-drill --detach --name "$name" "$image" -B -u /opt/coordination_soak.py --image --hours 24
+
+check() {
+    case "$1" in sha256:*) digest=${1#sha256:} ;; *) exit 2 ;; esac
+    case "$digest" in *[!0-9a-f]*) exit 2 ;; esac
+    [ "${#digest}" -eq 64 ] || exit 2
+    drill --rm "$1" -B -u /opt/coordination_soak.py --image --cycles 3
+}
+
+if [ "${1:-}" = --check-only ]; then
+    [ "$#" -eq 2 ] || exit 2
+    check "$2"
+    exit 0
+fi
+
+[ "$#" -eq 1 ] || exit 2
+revision=$1
+case "$revision" in
+    *[!0-9a-f]*|'') echo "Expected a full Git commit" >&2; exit 2 ;;
+esac
+[ "${#revision}" -eq 40 ] || exit 2
+image="ghcr.io/ferohers/duman-office:sha-$revision"
+name="office-soak-$(printf '%.12s' "$revision")"
+docker pull "$image"
+id=$(docker image inspect --format '{{.Id}}' "$image")
+actual=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$id")
+[ "$actual" = "$revision" ] || { echo "Image revision mismatch" >&2; exit 1; }
+
+check "$id"
+drill --detach --name "$name" "$id" -B -u /opt/coordination_soak.py --image --hours 24
 printf 'Monitor with docker logs --tail 10 %s\n' "$name"

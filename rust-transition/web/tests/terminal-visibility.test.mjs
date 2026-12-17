@@ -1,6 +1,44 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fitPreservingHistory, viewportState, turnDuration, watchViewport } from '../src/terminal-visibility.js';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { createSessionBar, fitPreservingHistory, viewportState, turnDuration, watchViewport } from '../src/terminal-visibility.js';
+
+test('the session bar leaves provider navigation in the terminal and keeps normal scrollback clickable', () => {
+  for (const language of ['en', 'tr']) {
+    const SessionBar = createSessionBar({
+      React: {
+        createElement: (type, props, ...children) => ({ type, props, children }),
+        useState: initial => [initial], useRef: current => ({ current }), useEffect() {},
+      },
+      useTranslation: () => ({ t: () => 'Session', i18n: { language } }),
+      useStore: () => undefined, phaseLabel: () => '',
+    });
+    const jump = () => {};
+    const history = view => SessionBar({ view, jump }).children.find(el => el?.props?.['data-terminal-history']);
+    assert.equal(history('provider'), undefined);
+    for (const view of ['history', 'unread']) {
+      assert.equal(history(view).type, 'button');
+      assert.equal(history(view).props.onClick, jump);
+    }
+  }
+});
+
+test('the bundled terminal runtime initializes synchronously on demand and is shared', () => {
+  const bundle = readFileSync(new URL('../assets/index--nBMM_aP.js', import.meta.url), 'utf8');
+  const start = bundle.indexOf('let terminalRuntime;');
+  const end = bundle.indexOf('function isArabicCp(', start);
+  assert.ok(start >= 0 && end > start);
+  const runtime = runInNewContext(bundle.slice(start, end) + '\n({ initial: terminalRuntime, getTerminalRuntime })', {
+    window: {}, self: {}, navigator: { language: 'en', userAgent: '', platform: '' }, document: {}, queueMicrotask,
+  });
+  assert.equal(runtime.initial, undefined);
+  const first = runtime.getTerminalRuntime();
+  for (const key of ['Terminal', 'FitAddon', 'UnicodeAddon', 'WebglAddon']) {
+    assert.equal(typeof first[key], 'function');
+  }
+  assert.equal(runtime.getTerminalRuntime(), first);
+});
 
 test('stay above live output when reading and follow only from the bottom', () => {
   const active = { type: 'normal', baseY: 40, viewportY: 8 };

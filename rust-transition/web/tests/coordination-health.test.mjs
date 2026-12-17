@@ -74,3 +74,46 @@ test('hidden tabs skip the existing monitoring tick and health requests have a d
   assert.equal(requests.length, 1);
   assert.ok(requests[0][1] instanceof AbortSignal);
 });
+
+test('only a visible agent view reads observations, and late responses cannot restore stale rows', async t => {
+  const previous = globalThis.document;
+  t.after(() => { globalThis.document = previous; });
+  globalThis.document = { visibilityState: 'visible' };
+  const requests = [];
+  const { store, tick } = fixture(t, (url, options) => {
+    if (url.endsWith('/agents')) return new Promise(resolve => requests.push({ resolve, signal: options.signal }));
+    if (url.endsWith('/flow')) return Promise.resolve(Response.json(flow(123, 'green')));
+    return Promise.resolve(Response.json([]));
+  });
+  await settle();
+  store.setOpen(true);
+  await settle();
+  assert.equal(requests.length, 0);
+  const samples = [];
+  const off = store.watchAgents(sample => samples.push(sample?.observedAt));
+  assert.equal(requests.length, 1);
+  globalThis.document.visibilityState = 'hidden';
+  tick();
+  assert.equal(requests.length, 1);
+  globalThis.document.visibilityState = 'visible';
+  tick();
+  assert.ok(requests[0].signal.aborted);
+  const respond = index => requests[index].resolve(Response.json({ agents: [], ledgerAvailable: true, observedAt: index }));
+  respond(1);
+  await settle();
+  respond(0);
+  await settle();
+  assert.deepEqual(samples, [1]);
+  tick();
+  requests[2].resolve(Response.json({ agents: [] }));
+  await settle();
+  assert.deepEqual(samples, [1, undefined]);
+  tick();
+  off();
+  assert.ok(requests[3].signal.aborted);
+  respond(3);
+  await settle();
+  tick();
+  assert.equal(requests.length, 4);
+  assert.deepEqual(samples, [1, undefined]);
+});

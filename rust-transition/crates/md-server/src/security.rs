@@ -5,7 +5,7 @@
 
 use axum::{
     extract::{ConnectInfo, Request, State},
-    http::{HeaderValue, Method, StatusCode, Uri, header},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header},
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -42,30 +42,38 @@ impl FromStr for TrustedOrigin {
     }
 }
 
-fn is_loopback_host(raw: &str) -> bool {
-    let host_only = raw
-        .trim()
-        .strip_prefix('[')
-        .and_then(|s| s.split(']').next())
-        .or_else(|| raw.trim().split(':').next())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    matches!(host_only.as_str(), "127.0.0.1" | "localhost" | "::1")
+// Treat malformed or repeated security headers separately from absent headers.
+// Native Office clients normally send neither Origin nor Fetch Metadata.
+fn single_header<'a>(headers: &'a HeaderMap, name: &str) -> Result<Option<&'a str>, ()> {
+    let mut values = headers.get_all(name).iter();
+    let value = values.next().map(HeaderValue::to_str).transpose().map_err(|_| ())?;
+    if values.next().is_some() { return Err(()); }
+    Ok(value)
 }
 
-fn is_loopback_origin(raw: &str) -> bool {
-    let lower = raw.trim().to_ascii_lowercase();
-    if lower == "null" {
-        return false;
-    }
-    let Some(rest) = lower
-        .strip_prefix("http://")
-        .or_else(|| lower.strip_prefix("https://"))
-    else {
-        return false;
+fn is_loopback_host(raw: &str) -> bool {
+    let (name, port) = match raw.rsplit_once(':') {
+        Some((name, port)) if raw != "[::1]" => (name, Some(port)),
+        _ => (raw, None),
     };
-    let authority = rest.split('/').next().unwrap_or("");
-    is_loopback_host(authority)
+    (name.eq_ignore_ascii_case("localhost") || matches!(name, "127.0.0.1" | "[::1]"))
+        && port.is_none_or(|p| p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok())
+}
+
+fn request_host(req: &Request) -> Result<Option<&str>, ()> {
+    let host = single_header(req.headers(), "host")?;
+    let authority = req.uri().authority().map(|a| a.as_str());
+    if let (Some(host), Some(authority)) = (host, authority)
+        && !host.eq_ignore_ascii_case(authority)
+    {
+        return Err(());
+    }
+    let target = host.or(authority);
+    // Network requests always have ConnectInfo. Direct router calls can omit Host.
+    if target.is_none() && req.extensions().get::<ConnectInfo<SocketAddr>>().is_some() {
+        return Err(());
+    }
+    Ok(target)
 }
 
 pub(super) async fn origin_guard(
@@ -81,15 +89,39 @@ pub(super) async fn origin_guard(
         || path == "/api/v1/ask-me/feed/answer"
         || is_share;
 
-    let host = req
-        .headers()
-        .get(header::HOST)
-        .and_then(|v| v.to_str().ok());
+    let api = path.starts_with("/api/");
+    let Ok(host) = request_host(&req) else {
+        return (StatusCode::FORBIDDEN, "invalid host").into_response();
+    };
     let trusted_origin = trusted_origin
         .as_ref()
         .filter(|origin| host.is_some_and(|host| host.eq_ignore_ascii_case(&origin.authority)));
     if host.is_some_and(|host| !is_loopback_host(host)) && trusted_origin.is_none() {
         return (StatusCode::FORBIDDEN, "forbidden host").into_response();
+    }
+
+    if !skip_origin {
+        let origin_ok = match single_header(req.headers(), "origin") {
+            Ok(None) => true,
+            Ok(Some(value)) => match trusted_origin {
+                Some(origin) => value.eq_ignore_ascii_case(&origin.origin),
+                // The local listener serves HTTP. TLS terminates at the configured proxy.
+                None => value.strip_prefix("http://").zip(host)
+                    .is_some_and(|(source, target)| source.eq_ignore_ascii_case(target)),
+            },
+            Err(()) => false,
+        };
+        if !origin_ok {
+            return (StatusCode::FORBIDDEN, "forbidden cross-origin request").into_response();
+        }
+
+        let is_mutating = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+        if is_mutating && !matches!(
+            single_header(req.headers(), "sec-fetch-site"),
+            Ok(None | Some("same-origin" | "none"))
+        ) {
+            return (StatusCode::FORBIDDEN, "forbidden cross-site mutation").into_response();
+        }
     }
 
     if is_share && let Some(ConnectInfo(peer)) = req.extensions().get::<ConnectInfo<SocketAddr>>() {
@@ -108,35 +140,12 @@ pub(super) async fn origin_guard(
         req.extensions_mut().insert(ShareClientIp(client));
     }
 
-    if !skip_origin {
-        if let Some(origin_val) = req
-            .headers()
-            .get(header::ORIGIN)
-            .and_then(|v| v.to_str().ok())
-            && !trusted_origin.map_or_else(
-                || is_loopback_origin(origin_val),
-                |origin| origin_val.eq_ignore_ascii_case(&origin.origin),
-            )
-        {
-            return (StatusCode::FORBIDDEN, "forbidden cross-origin request").into_response();
-        }
-
-        let is_mutating = matches!(
-            *req.method(),
-            Method::POST | Method::PUT | Method::PATCH | Method::DELETE
-        );
-        if is_mutating
-            && let Some(fetch_site) = req
-                .headers()
-                .get("sec-fetch-site")
-                .and_then(|v| v.to_str().ok())
-            && fetch_site.eq_ignore_ascii_case("cross-site")
-        {
-            return (StatusCode::FORBIDDEN, "forbidden cross-site mutation").into_response();
-        }
-    }
-
     let mut res = next.run(req).await;
+    if api {
+        // Keep explicit cache policies such as the revalidated capability catalog.
+        res.headers_mut().entry(header::CACHE_CONTROL)
+            .or_insert(HeaderValue::from_static("no-store"));
+    }
     res.headers_mut().insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
@@ -254,6 +263,10 @@ mod tests {
             (Method::POST, "/api/v1/projects/manage/remove", Some(worker.as_str()), StatusCode::FORBIDDEN),
             (Method::POST, "/api/v1/projects/manage/remove", Some(god.as_str()), StatusCode::OK),
             (Method::PATCH, "/api/v1/config", Some(god.as_str()), StatusCode::FORBIDDEN),
+            (Method::GET, "/api/v1/diagnostics/agents", Some(god.as_str()), StatusCode::FORBIDDEN),
+            (Method::GET, "/api/v1/backups/a.tar.gz/download", Some(worker.as_str()), StatusCode::FORBIDDEN),
+            (Method::POST, "/api/v1/backups/restore", Some(god.as_str()), StatusCode::FORBIDDEN),
+            (Method::GET, "/api/v1/diagnostics/agents", Some(password.as_ref()), StatusCode::OK),
             (Method::PATCH, "/api/v1/config", None, StatusCode::UNAUTHORIZED),
             (Method::PATCH, "/api/v1/config", Some(password.as_ref()), StatusCode::OK),
             (Method::POST, "/api/v1/skills/proposals/skill-test/approve", Some(god.as_str()), StatusCode::FORBIDDEN),
@@ -298,6 +311,46 @@ mod tests {
             let content = axum::body::to_bytes(response.into_body(), 1024).await.unwrap();
             assert_eq!(content.as_ref(), expected.as_bytes());
         }
+    }
+
+    #[tokio::test]
+    async fn local_browser_requests_match_one_office_authority() {
+        let app = Router::new()
+            .fallback(|| async { StatusCode::OK })
+            .layer(middleware::from_fn_with_state(None::<TrustedOrigin>, origin_guard));
+        let local = "localhost:3110";
+        for (host, origin, allowed) in [
+            (local, "http://localhost:3110", true),
+            ("127.0.0.1:13110", "http://127.0.0.1:13110", true),
+            ("[::1]:3110", "http://[::1]:3110", true),
+            (local, "http://localhost:3111", false),
+            (local, "http://127.0.0.1:3110", false),
+            (local, "https://localhost:3110", false),
+            (local, "http://localhost:3110/path", false),
+            (local, "null", false),
+        ] {
+            for method in [Method::GET, Method::POST] {
+                let req = Request::builder().method(method.clone()).uri("/")
+                    .header(header::HOST, host).header(header::ORIGIN, origin);
+                let res = app.clone().oneshot(req.body(Body::empty()).unwrap()).await.unwrap();
+                assert_eq!(res.status(), if allowed { StatusCode::OK } else { StatusCode::FORBIDDEN },
+                    "{method} {host} {origin}");
+            }
+        }
+        let request = || Request::post("/").header(header::HOST, local);
+        for req in [
+            request().header(header::HOST, local),
+            request().header(header::ORIGIN, "http://localhost:3110").header(header::ORIGIN, "null"),
+            request().header(header::ORIGIN, HeaderValue::from_bytes(&[0xff]).unwrap()),
+            request().header("sec-fetch-site", "same-site"),
+            Request::get("/").extension(ConnectInfo("127.0.0.1:1234".parse::<SocketAddr>().unwrap())),
+        ] {
+            let result = app.clone().oneshot(req.body(Body::empty()).unwrap()).await.unwrap();
+            assert_eq!(result.status(), StatusCode::FORBIDDEN);
+        }
+        // Local CLI clients don't send browser headers.
+        let result = app.oneshot(request().body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(result.status(), StatusCode::OK);
     }
 
     #[tokio::test]

@@ -1218,6 +1218,8 @@ pub(crate) fn brief_in_workspace(brief: &str, project: &str, workspace: &str) ->
 pub(crate) mod delegation;
 #[path = "task_activity.rs"]
 mod task_activity;
+#[path = "agent_observation.rs"]
+mod agent_observation;
 #[path = "coordination_health.rs"]
 pub(crate) mod coordination_health;
 #[path = "handoffs.rs"]
@@ -1235,33 +1237,13 @@ async fn floor_status(State(state): State<AppState>) -> Result<Json<Value>, ApiE
             (hive.registry(), hive.monitored_tasks())
         };
         let starting = state.launching_agents.lock().clone();
-        let workers = state.workers.lock().clone();
-        let terminals: std::collections::HashSet<_> = state.pty.list().into_iter().map(|p| p.id).collect();
-        let by_worker: std::collections::HashMap<_,_> = workers.iter().map(|w| (w.worker_id.as_str(), w)).collect();
-        let mut agents = Vec::new();
-        for (id, row) in registry["agents"].as_object().into_iter().flatten() {
-            if row["archived"] == true { continue; }
-            let worker = by_worker.get(id.as_str()).copied();
-            let running = worker.is_some() || terminals.contains(&format!("pty-{id}"));
-            let status = if starting.contains(id) { "starting" } else if let Some(worker) = worker {
-                crate::worker_lifecycle::worker_activity(
-                    &state, worker, ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default(), md_core::time::now_ms(),
-                ).0
-            } else if running {
-                row["status"].as_str().filter(|s| !matches!(*s, "stopped" | "sleeping")).unwrap_or("running")
-            } else if row["sleeping"] == true { "sleeping" } else { "stopped" };
-            let phase = running.then(|| {
-                let pty = format!("pty-{id}");
-                let lines = state.pty.screen_lines(&pty).unwrap_or_default();
-                let screen = crate::terminal_activity::terminal_activity(&lines);
-                crate::terminal_activity::phase_and_turn_start(&state, &pty, screen, now_ms()).0
-            }).flatten();
-            let status = if matches!(status, "idle" | "running" | "working") {
-                phase.map_or(status, |p| p.status())
-            } else { status };
-            agents.push(json!({"id":id, "status":status, "phase":phase, "running":running,
-                "provider":row["provider"], "model":row["model"], "capabilities":row["capabilities"]}));
-        }
+        let cards = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let agents: Vec<_> = agent_observation::sample(&state, &registry, cards, &starting, now_ms())
+            .into_iter().map(|agent| {
+                let row = &registry["agents"][&agent.id];
+                json!({"id":agent.id, "status":agent.status, "phase":agent.phase, "running":agent.running,
+                    "provider":row["provider"], "model":row["model"], "capabilities":row["capabilities"]})
+            }).collect();
         let tasks: Vec<_> = ledger["tasks"].as_array().into_iter().flatten()
             .filter(|t| md_hive::dag::task_accepts_human_qa(t))
             .map(|t| json!({"id":t["id"], "title":t["title"], "assignee":t["assignee"],
@@ -1300,6 +1282,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/hive/tasks/{id}/timeline", get(task_activity::timeline))
         .route("/api/v1/hive/tasks/{id}/retry", post(handoffs::retry))
         .route("/api/v1/hive/status", axum::routing::get(floor_status))
+        .route("/api/v1/diagnostics/agents", get(agent_observation::inspect))
         .route("/api/v1/hive/assign-project", post(post_assign_project))
         .route("/api/v1/hive/dispatch", post(post_dispatch))
         .route("/api/v1/hive/direct-dispatch", post(post_direct_dispatch))

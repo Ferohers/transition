@@ -7,17 +7,26 @@ Claude Code are not installed in the office image.
 
 ## Stage 1 · Build and deploy privately
 
-Run **Duman Office image** manually from GitHub Actions. After the smoke test,
-the workflow publishes `ghcr.io/ferohers/duman-office:sha-<commit>` and advances
-`ghcr.io/ferohers/duman-office:latest`. Builds from the default branch also
-advance the compatibility tag `amd64`, and GHCR retention keeps only the newest 2 versions.
-The workflow's optional `promote_run`
-input can publish a previously successful build as `latest` without rebuilding.
-Ordinary pushes do not build images. Use the previous SHA tag for rollback. New GitHub
-Container Registry packages are private by default. Build images in GitHub
-Actions and pull the published image on the deployment host. A host without
-registry credentials can load an image exported from another machine with
-`docker load`.
+Run **Duman Office image** manually from GitHub Actions. Ordinary pushes run CI.
+The workflow checks `/health` and `/ready` before and after container replacement,
+runs the provider, browser and UI checks, then verifies that the running container
+uses the built image. A separate offline drill tests nine handoffs over three
+cycles and one forced restart. Any loss, duplicate, failed command or missing
+final count stops publication.
+
+The run summary and `office-release` artifact record the commit, Docker image ID
+and delivery totals. The workflow publishes that image to
+`ghcr.io/ferohers/duman-office:sha-<commit>` and advances `latest`. Default branch
+builds also update `amd64`. Retention keeps two versions. Record the previous
+working SHA before a rollout.
+
+Use `promote_run` with a successful build run ID to reuse a published image.
+The workflow pulls the SHA tag, checks it against the original report and runs
+the short drill on the pulled image before changing `latest`. A missing or expired
+report on a build that used verification stops promotion. For older builds that
+predate reports, the workflow warns that it cannot compare the original ID and
+checks the revision label, platform and drill results. A promotion leaves the
+running Office untouched.
 
 Put `compose.yaml`, `.env.example`, and `smoke.sh` in `~/remote-ai` on the Docker host.
 Create `.env` with mode 600 and set `MD_IMAGE=ghcr.io/ferohers/duman-office:latest`.
@@ -190,9 +199,9 @@ The first semantic run may download the selected local embedding model.
 
 ### Update the office engines
 
-Engine updates are deliberate image updates. Change the pinned package/release
-versions in the root `Dockerfile`, build and smoke-test a new image, then
-publish it through the manual **Duman Office image** workflow on GitHub Actions. On the office host,
+Change the pinned package versions in the Rust workspace’s `Dockerfile`. Use
+the manual **Duman Office image** workflow on GitHub Actions to build, test
+and publish the image. On the office host,
 run `docker compose pull app` followed by `docker compose up -d --wait app` from
 the deployment directory. Record the previous commit tag before switching so
 `sh update-image.sh ghcr.io/OWNER/REPO:sha-<full-commit>` can restore that image.

@@ -44,6 +44,7 @@ jobs:
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --tag "$MD_IMAGE" rust-transition
+          docker image inspect --format '{{.Id}}' "$MD_IMAGE" > "$RUNNER_TEMP/built-id"
       - name: Test image and prerequisites
         env:
           MD_SMOKE_RECREATE: '1'
@@ -63,6 +64,23 @@ jobs:
           npx playwright install --with-deps --only-shell chromium
           OFFICE_SMOKE_URL="http://127.0.0.1:$MD_HOST_PORT" \
             OFFICE_SMOKE_WORKSPACE=/home/office/workspace npm run smoke
+      - name: Verify Office release
+        timeout-minutes: 5
+        working-directory: rust-transition
+        env:
+          MD_OFFICE_HOME: ${{ runner.temp }}/office-home
+        run: |
+          container=$(docker compose -f deployment/compose.yaml ps -q app)
+          tested=$(docker container inspect --format '{{.Image}}' "$container")
+          test "$tested" = "$(cat "$RUNNER_TEMP/built-id")"
+          cargo run --locked -p md-release -- "$GITHUB_SHA" "$tested" > "$RUNNER_TEMP/office-release.json"
+      - name: Upload Office release report
+        uses: actions/upload-artifact@v4
+        with:
+          name: office-release
+          path: ${{ runner.temp }}/office-release.json
+          if-no-files-found: error
+          overwrite: true
       - name: Upload managed browser screenshot
         uses: actions/upload-artifact@v4
         with:
@@ -79,37 +97,61 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/duman-office"
+          image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/duman-office"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker tag "$MD_IMAGE" "$image:sha-$GITHUB_SHA"
+          tested=$(jq -er '.candidate.image_id' "$RUNNER_TEMP/office-release.json")
+          docker tag "$tested" "$image:sha-$GITHUB_SHA"
           docker push "$image:sha-$GITHUB_SHA"
-          docker tag "$MD_IMAGE" "$image:latest"
+          docker tag "$tested" "$image:latest"
           docker push "$image:latest"
           if [ "$GITHUB_REF_NAME" = "$DEFAULT_BRANCH" ]; then
-            docker tag "$MD_IMAGE" "$image:amd64"
+            docker tag "$tested" "$image:amd64"
             docker push "$image:amd64"
           fi
 
   promote:
     if: ${{ !inputs.cleanup_only && inputs.promote_run != '' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - name: Publish a previously tested image as latest
+      - uses: actions/checkout@v6
+      - name: Resolve successful Office build
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BUILD_RUN: ${{ inputs.promote_run }}
         run: |
           [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
-          revision=$(gh run view "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" \
-            --json conclusion,headSha,jobs,workflowName | jq -er '
+          run=$(gh run view "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --json conclusion,headSha,jobs,workflowName)
+          revision=$(jq -er '
               select(.workflowName == "Duman Office image" and .conclusion == "success")
               | select(any(.jobs[].steps[]; .name == "Publish image to GitHub Container Registry" and .conclusion == "success"))
-              | .headSha | select(test("^[0-9a-f]{40}$"))')
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/duman-office"
+              | .headSha | select(test("^[0-9a-f]{40}$"))' <<< "$run")
+          if jq -e 'any(.jobs[].steps[]; .name == "Verify Office release")' <<< "$run" >/dev/null; then
+            gh run download "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --name office-release --dir "$RUNNER_TEMP/prior"
+            test -s "$RUNNER_TEMP/prior/office-release.json"
+          else
+            echo '::warning::Legacy build has no recorded image ID. Checking the published revision and running a fresh drill.'
+          fi
+          image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/duman-office"
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker buildx imagetools create --prefer-index=false --tag "$image:latest" "$image:sha-$revision"
-          printf 'Promoted tested image sha-%s to latest\n' "$revision"
+          docker pull "$image:sha-$revision"
+          docker image inspect --format '{{.Id}}' "$image:sha-$revision" > "$RUNNER_TEMP/pulled-id"
+          echo "REVISION=$revision" >> "$GITHUB_ENV"
+      - name: Verify pulled Office image
+        working-directory: rust-transition
+        run: |
+          prior=()
+          if [ -d "$RUNNER_TEMP/prior" ]; then
+            prior=("$RUNNER_TEMP/prior/office-release.json")
+          fi
+          cargo run --locked -p md-release -- "$REVISION" "$(cat "$RUNNER_TEMP/pulled-id")" "${prior[@]}" > "$RUNNER_TEMP/office-release.json"
+      - name: Publish a previously tested image as latest
+        run: |
+          image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/duman-office"
+          tested=$(jq -er '.candidate.image_id' "$RUNNER_TEMP/office-release.json")
+          docker tag "$tested" "$image:latest"
+          docker push "$image:latest"
+          printf 'Promoted tested image sha-%s to latest\n' "$REVISION"
 
   prune:
     needs: [build, promote]

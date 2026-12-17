@@ -25,6 +25,8 @@ const program = `
   const input = require('node:readline').createInterface({ input: process.stdin });
   console.log('TERMINAL-READY');
   input.on('line', command => {
+    if (command === 'provider') return process.stdout.write('\\x1b[?1049h\\x1b[999;1HJump to latest ↓');
+    if (command === 'normal') return process.stdout.write('\\x1b[?1049l');
     if (command.startsWith('sample-')) {
       let line = 0;
       const timer = setInterval(() => {
@@ -188,6 +190,13 @@ try {
     const jump = page.locator('[data-terminal-history="unread"]').first();
     await jump.click({ timeout: 8000 });
     await jump.waitFor({state:'hidden',timeout:8000});
+    await write('provider');
+    await waitFor(() => output.get('reopened')?.includes('Jump to latest ↓'), 'provider navigation');
+    const session = page.locator('[data-session-bar]').first();
+    await session.waitFor();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.doesNotMatch(await session.innerText(), /Jump to latest/i);
+    await write('normal');
     await page.setViewportSize({width:1440,height:900});
     const completedId = 'pty-terminal-visibility-completed';
     const completed = await api('POST', 'pty/spawn', {

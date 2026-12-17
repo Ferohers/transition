@@ -85,16 +85,15 @@ export function createSessionBar({ React, useTranslation, useStore, phaseLabel, 
     const label = phaseLabel(agent?.status, agent?.action, t) || t('pro.god.session');
     const message = finished ? (tr ? 'Yanıt hazır' : 'Reply ready') :
       view === 'unread' ? (tr ? 'Yeni çıktı' : 'New output') : '';
-    const hint = view === 'provider' ? (tr ? 'Terminalde en alta geçin' : 'Use Jump to latest in terminal') :
-      (tr ? 'En alta git ↓' : 'Jump to latest ↓');
-    const action = [message, hint].filter(Boolean).join(' · ');
+    const action = view === 'provider' ? message :
+      [message, tr ? 'En alta git ↓' : 'Jump to latest ↓'].filter(Boolean).join(' · ');
     return h('div', { 'data-session-bar': '', style: { display:'flex', alignItems:'center', gap:8, padding:'5px 12px',
       fontSize:11.5, color:'var(--cth-ink-500)', flexShrink:0, whiteSpace:'nowrap', minWidth:0 } },
       agent && h(StatusDot, { status: agent.status }),
       h('span', { style: { overflow:'hidden', textOverflow:'ellipsis' } }, label),
       duration && h('span', { style: { fontVariantNumeric:'tabular-nums' } }, duration),
       view === 'live' && extras,
-      view !== 'live' && h(view === 'provider' ? 'span' : 'button', {
+      view !== 'live' && action && h(view === 'provider' ? 'span' : 'button', {
         ...(view === 'provider' ? {role:'status'} : {type:'button', onClick:jump}),
         'data-terminal-history':view, title:action, style:{ font:'inherit', color:'var(--cth-ink-900)',
           background:'var(--cth-cream-200)', borderRadius:7, padding:'3px 7px', overflow:'hidden',

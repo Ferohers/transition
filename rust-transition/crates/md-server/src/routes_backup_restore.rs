@@ -5,7 +5,7 @@ use crate::routes_backup::{
     BackupManifest, BackupTree, DATA_DIRS_TO_COPY, DATA_FILES_TO_COPY, DirtyReport,
     HOME_RESTORE_EXCLUDED, InspectBackupReq, RestoreBackupReq, ScratchDir, backup_error,
     backups_dir, backups_dir_with_flag, copy_dir_filtered, inspect_dir_dirty, is_safe_backup_name,
-    optional_metadata, read_manifest_from_archive, stop_all_runtime, tar_bin, verify_tar_safe,
+    optional_metadata, stop_all_runtime, tar_bin, verify_tar_safe,
 };
 use crate::state::AppState;
 use anyhow::Context;
@@ -21,6 +21,9 @@ use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+#[path = "backup_validation.rs"]
+pub(crate) mod validation;
 
 const DATA_CLEAN_PATHS: &[&str] = &[
     "config.json",
@@ -70,6 +73,15 @@ impl RestoreSwap {
     fn rollback(&self) -> std::io::Result<()> {
         let has_saved = optional_metadata(&self.saved)?.is_some();
         if self.had_previous && !has_saved {
+            // Before installation and after a completed rollback, the original
+            // is live and any replacement is still in its staging slot.
+            let replacement_missing = match &self.incoming {
+                Some(path) => optional_metadata(path)?.is_none(),
+                None => false,
+            };
+            if replacement_missing || optional_metadata(&self.live)?.is_none() {
+                return Err(std::io::Error::other("original restore data unavailable"));
+            }
             return Ok(());
         }
         if let Some(meta) = optional_metadata(&self.live)? {
@@ -411,19 +423,10 @@ fn prepare_restored_workspace(
 ) -> anyhow::Result<()> {
     let prefixes = restore_old_prefixes(old_home, home);
     let new_prefix = home.to_string_lossy();
+    validation::relocate_cards(staged, &prefixes, &new_prefix)?;
     let roster_path = staged.join("roster.json");
     if let Some(mut doc) = optional_json(&roster_path)? {
-        let roster = doc
-            .as_object_mut()
-            .context("backed-up roster must be an object")?;
-        // Older releases omitted empty roster lists.
-        for list in ["agents", "archived", "restorable"] {
-            roster
-                .entry(list)
-                .or_insert_with(|| Value::Array(Vec::new()));
-        }
-        serde_json::from_value::<RosterSnapshot>(doc.clone())
-            .context("invalid backed-up roster")?;
+        validation::normalize_roster(&mut doc)?;
         rewrite_path_in_value(&mut doc, &prefixes, &new_prefix);
         let mut removed_ids = Vec::new();
         for key in ["agents", "restorable"] {
@@ -465,10 +468,6 @@ fn prepare_restored_workspace(
 
     let registry = staged.join("hive/registry.json");
     if let Some(mut doc) = optional_json(&registry)? {
-        use md_core::damaged::{JsonShape, shape_problem};
-        if let Some(problem) = shape_problem(&doc, JsonShape::Registry) {
-            anyhow::bail!("invalid backed-up registry: {problem}");
-        }
         rewrite_path_in_value(&mut doc, &prefixes, &new_prefix);
         if let Some(agents) = doc.get_mut("agents").and_then(Value::as_object_mut) {
             for info in agents.values_mut() {
@@ -539,11 +538,11 @@ fn backup_inspect_inner(state: &AppState, req: InspectBackupReq) -> Json<Value> 
     if !archive.is_file() {
         return Json(serde_json::json!({ "ok": false, "error": "backup not found" }));
     }
-    if let Err(err) = verify_tar_safe(&archive) {
-        return Json(serde_json::json!({ "ok": false, "error": err }));
-    }
-    let manifest = read_manifest_from_archive(&archive);
-    let target = resolve_restore_target(state, req.target_home.as_deref(), manifest.as_ref());
+    let manifest = match validation::inspect(&archive) {
+        Ok(manifest) => manifest,
+        Err(error) => return backup_error(error),
+    };
+    let target = resolve_restore_target(state, req.target_home.as_deref(), Some(&manifest));
     if let Some(ref p) = target
         && let Err(err) = validate_restore_target(state, p)
     {
@@ -586,13 +585,8 @@ fn backup_restore_inner(
     anyhow::ensure!(is_safe_backup_name(&req.name), "invalid backup name");
     let archive = backups_dir(state).join(&req.name);
     anyhow::ensure!(archive.is_file(), "backup not found");
-    verify_tar_safe(&archive).map_err(anyhow::Error::msg)?;
-    let manifest = read_manifest_from_archive(&archive).context("invalid backup manifest")?;
-    anyhow::ensure!(
-        manifest.version == 1,
-        "unsupported backup version {}",
-        manifest.version
-    );
+    let stage = ScratchDir::new(&std::env::temp_dir(), "restore-extract")?;
+    let manifest = validation::extract(&archive, &stage.0, false)?;
     let target = resolve_restore_target(state, req.target_home.as_deref(), Some(&manifest));
     if let Some(ref path) = target {
         validate_restore_target(state, path).map_err(anyhow::Error::msg)?;
@@ -614,30 +608,6 @@ fn backup_restore_inner(
             "targetHome": target.map(|p| p.to_string_lossy().into_owned()),
             "targetDirty": target_dirty,
         })));
-    }
-
-    let stage = ScratchDir::new(&std::env::temp_dir(), "restore-extract")?;
-    let out = Command::new(tar_bin())
-        .arg("-xzf")
-        .arg(&archive)
-        .arg("-C")
-        .arg(&stage.0)
-        .output()?;
-    anyhow::ensure!(
-        out.status.success(),
-        "tar extract failed: {}",
-        String::from_utf8_lossy(&out.stderr).trim()
-    );
-    for item in &manifest.items {
-        let entry = Path::new(item);
-        anyhow::ensure!(
-            entry
-                .components()
-                .all(|part| matches!(part, std::path::Component::Normal(_)))
-                && (entry.starts_with("home") || entry.starts_with("data"))
-                && stage.0.join(entry).exists(),
-            "missing or invalid backup item {item}",
-        );
     }
 
     // Prepare candidates beside their live locations, so installing them uses
@@ -696,10 +666,6 @@ fn backup_restore_inner(
 
     let preserved_backup_dir = backups_dir_with_flag(state);
     let config_path = next_data.join("config.json");
-    if let Some(raw) = optional_json(&config_path)? {
-        serde_json::from_value::<md_core::config::HarnessConfig>(raw)
-            .context("invalid backed-up config")?;
-    }
     if let Some(ref home) = target {
         let prefixes = restore_old_prefixes(manifest.harness_home.as_deref(), home);
         relocate_json_paths(&config_path, &prefixes, &home.to_string_lossy())?;
@@ -713,15 +679,7 @@ fn backup_restore_inner(
     }
     let restored_cfg = ConfigStore::new(&next_data).update(config_patch)?;
 
-    anyhow::ensure!(
-        !manifest.items.is_empty(),
-        "backup manifest contains no files to restore",
-    );
     let staged_db = next_data.join("harness.db");
-    if staged_db.is_file() {
-        md_db::provider_dbs::validate_sqlite_readonly(&staged_db)
-            .map_err(anyhow::Error::msg)?;
-    }
     // Also validate the schema and migrations used by the running app.
     drop(PersistStore::open(&staged_db).context("could not load backed-up SQLite database")?);
 
@@ -946,3 +904,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "backup_validation_tests.rs"]
+mod validation_tests;

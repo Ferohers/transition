@@ -6,12 +6,12 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
+use ring::digest::{self, SHA256};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs,
-    io::{self, Read},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -37,19 +37,49 @@ struct Asset {
 }
 
 impl Asset {
-    fn new(bytes: &[u8]) -> Self {
-        Self {
-            size: bytes.len() as u64,
-            hash: digest(bytes),
+    // Hash exactly the bytes written to staging. The initial scan uses the
+    // same buffer with a sink, even for multi-megabyte editor workers.
+    fn copy(path: &Path, mut out: impl Write, buffer: &mut [u8]) -> io::Result<Self> {
+        let mut source = md_core::repo_fs::open_nofollow_read(path).map_err(io::Error::other)?;
+        let mut hash = digest::Context::new(&SHA256);
+        let mut size = 0;
+        loop {
+            let n = match source.read(buffer) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            };
+            out.write_all(&buffer[..n])?;
+            hash.update(&buffer[..n]);
+            size += n as u64;
         }
+        Ok(Self {
+            size,
+            hash: hex(hash.finish()),
+        })
     }
 }
 
-fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+fn hex(hash: digest::Digest) -> String {
+    use std::fmt::Write;
+    let mut text = String::with_capacity(hash.as_ref().len() * 2);
+    for byte in hash.as_ref() {
+        let _ = write!(text, "{byte:02x}");
+    }
+    text
 }
 
-fn collect(web: &Path, dir: &Path, files: &mut BTreeMap<String, Asset>) -> io::Result<()> {
+fn digest(bytes: &[u8]) -> String {
+    hex(digest::digest(&SHA256, bytes))
+}
+
+fn collect(
+    web: &Path,
+    dir: &Path,
+    files: &mut BTreeMap<String, Asset>,
+    buffer: &mut [u8],
+) -> io::Result<()> {
     for file in fs::read_dir(dir)? {
         let file = file?;
         if file.file_name().to_string_lossy().starts_with('.') {
@@ -58,14 +88,14 @@ fn collect(web: &Path, dir: &Path, files: &mut BTreeMap<String, Asset>) -> io::R
         let path = file.path();
         let kind = file.file_type()?;
         if kind.is_dir() {
-            collect(web, &path, files)?;
+            collect(web, &path, files, buffer)?;
         } else if kind.is_file() {
             let name = path
                 .strip_prefix(web)
                 .map_err(io::Error::other)?
                 .to_string_lossy()
                 .replace('\\', "/");
-            files.insert(name, Asset::new(&fs::read(path)?));
+            files.insert(name, Asset::copy(&path, io::sink(), buffer)?);
         }
     }
     Ok(())
@@ -74,12 +104,13 @@ fn collect(web: &Path, dir: &Path, files: &mut BTreeMap<String, Asset>) -> io::R
 impl WebRelease {
     pub(crate) fn prepare(web: &Path, data: &Path) -> io::Result<Self> {
         let mut files = BTreeMap::new();
+        let mut buffer = vec![0; 64 * 1024];
         for directory in ["assets", "src"] {
-            collect(web, &web.join(directory), &mut files)?;
+            collect(web, &web.join(directory), &mut files, &mut buffer)?;
         }
         files.insert(
             "cth-web.js".into(),
-            Asset::new(&fs::read(web.join("cth-web.js"))?),
+            Asset::copy(&web.join("cth-web.js"), io::sink(), &mut buffer)?,
         );
         let manifest = Manifest { files };
         let bytes = serde_json::to_vec(&manifest)?;
@@ -92,17 +123,17 @@ impl WebRelease {
             fs::create_dir(&staging)?;
             let publish = (|| -> io::Result<()> {
                 for (name, asset) in &manifest.files {
-                    let payload = fs::read(web.join(name))?;
-                    if digest(&payload) != asset.hash {
-                        return Err(io::Error::other(
-                            "web source changed while publishing assets",
-                        ));
-                    }
                     let target = staging.join(name);
                     if let Some(parent) = target.parent() {
                         fs::create_dir_all(parent)?;
                     }
-                    fs::write(target, payload)?;
+                    let output = fs::File::create_new(target)?;
+                    let copied = Asset::copy(&web.join(name), output, &mut buffer)?;
+                    if copied.size != asset.size || copied.hash != asset.hash {
+                        return Err(io::Error::other(
+                            "web source changed while publishing assets",
+                        ));
+                    }
                 }
                 fs::write(staging.join(MANIFEST), bytes)?;
                 fs::rename(&staging, &live)?;
@@ -176,7 +207,13 @@ impl WebRelease {
         let root = self.store.join(release);
         let path = md_core::repo_fs::safe_resolve(root.to_str()?, name)?;
         let file = md_core::repo_fs::open_nofollow_read(&path).ok()?;
+        if file.metadata().ok()?.len() != asset.size {
+            return None;
+        }
         let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(usize::try_from(asset.size).ok()?)
+            .ok()?;
         file.take(asset.size.saturating_add(1))
             .read_to_end(&mut bytes)
             .ok()?;
@@ -214,6 +251,34 @@ mod tests {
     use super::*;
     use axum::{Router, body::to_bytes, http::Request, routing::get};
     use tower::ServiceExt;
+
+    #[test]
+    fn multi_chunk_assets_keep_the_existing_release_id_and_reject_tampering() {
+        let base = crate::routes_backup::ScratchDir::new(&std::env::temp_dir(), "web-chunks").unwrap();
+        let web = base.0.join("web");
+        fs::create_dir_all(web.join("assets")).unwrap();
+        fs::create_dir_all(web.join("src")).unwrap();
+        let mut payload = vec![42; 256 * 1024];
+        payload.extend_from_slice(b"tail");
+        fs::write(web.join("assets/sample.js"), &payload).unwrap();
+        fs::write(web.join("cth-web.js"), []).unwrap();
+
+        // Release ID produced by the original whole-file SHA-256 publisher.
+        let id = "2de5ce11d0efdf65ee595906314b88b8ed9121bff5589c9b46956e24532ae06d";
+        let release = WebRelease::prepare(&web, &base.0).unwrap();
+        assert_eq!(release.current, id);
+        assert_eq!(release.verified_asset(id, "cth-web.js"), Some(vec![]));
+        let name = "assets/sample.js";
+        assert_eq!(release.verified_asset(id, name).unwrap(), payload);
+        let path = release.store.join(id).join(name);
+        payload[256 * 1024] ^= 1;
+        fs::write(&path, &payload).unwrap();
+        assert!(release.verified_asset(id, name).is_none());
+        payload[256 * 1024] ^= 1;
+        payload.push(0);
+        fs::write(path, payload).unwrap();
+        assert!(release.verified_asset(id, name).is_none());
+    }
 
     #[test]
     fn expires_only_old_snapshots_beyond_two_rollback_versions() {

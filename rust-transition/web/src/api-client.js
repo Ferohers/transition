@@ -29,6 +29,15 @@ export function getFlowHealth() {
   return jsonFetch('/api/v1/diagnostics/flow', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
 }
 
+export async function getAgentOverview(signal) {
+  const sample = await jsonFetch('/api/v1/diagnostics/agents', { cache: 'no-store', signal });
+  if (!Number.isFinite(sample?.observedAt) || typeof sample.ledgerAvailable !== 'boolean' ||
+      !Array.isArray(sample.agents) || !sample.agents.every(a => a?.id && Array.isArray(a.cards) && Array.isArray(a.holds))) {
+    throw new Error('Invalid agent observation');
+  }
+  return sample;
+}
+
 export async function getWorkspaceDiagnostics(signal) {
   const result = await jsonFetch('/api/v1/diagnostics/workspaces', { cache: 'no-store', signal });
   if (!result.ok || !Array.isArray(result.agents)) {

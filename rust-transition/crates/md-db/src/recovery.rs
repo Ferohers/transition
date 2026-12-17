@@ -1,6 +1,44 @@
 use super::*;
 
 impl PersistStore {
+    /// Check a snapshot before opening it for migration. SQLite accepts an
+    /// empty file as a new database, and quick_check alone accepts other apps.
+    pub fn validate_snapshot(path: &Path) -> Result<(), String> {
+        provider_dbs::validate_sqlite_readonly(path)?;
+        let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| format!("could not read SQLite snapshot: {e}"))?;
+        let version: i64 = db
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .map_err(|e| format!("could not read SQLite schema version: {e}"))?;
+        let migrations: &[&[&str]] = &[
+            &["kv", "command_history"],
+            &["outbound_queue", "sent_receipts", "agent_ephemeral_state"],
+            &["scheduled_occurrences"],
+            &["orders"],
+            &["inbox_delivery"],
+        ];
+        if !(1..=migrations.len() as i64).contains(&version) {
+            return Err(format!(
+                "unsupported Office SQLite schema version {version}"
+            ));
+        }
+        for tables in &migrations[..version as usize] {
+            for table in *tables {
+                if db
+                    .query_row(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1",
+                        [table],
+                        |_| Ok(()),
+                    )
+                    .is_err()
+                {
+                    return Err(format!("Office SQLite snapshot is missing table {table}"));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// A failed restore must never silently accept new writes into a scratch database.
     pub fn offline() -> Result<Self, DbError> {
         let conn = Connection::open_in_memory()?;

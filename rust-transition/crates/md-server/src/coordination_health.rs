@@ -90,6 +90,35 @@ fn summarize<'a>(
     result
 }
 
+// Keep the pending totals even when a hold or a stale receipt rules out
+// recovery. Only expose attempts for the current direction and receipt.
+pub(super) fn pending_delivery(task: &Value) -> Option<(&str, &'static str, Option<u64>)> {
+    let (receipt, recipient, kind) = match task["status"].as_str() {
+        Some("done") => (task["pendingReport"].as_str()?, "god", "report"),
+        Some("doing") if task["stopPending"] != true && !md_hive::dag::task_is_stopped(task) => (
+            task["pendingHandoff"].as_str()?,
+            task["assignee"].as_str().unwrap_or_default(),
+            "assignment",
+        ),
+        _ => return None,
+    };
+    let current = !receipt.is_empty()
+        && (kind == "report"
+            || (task["assignmentReceipt"]
+                .as_str()
+                .is_none_or(|r| r == receipt)
+                && md_hive::dag::open_human_qa_count(task) == 0));
+    let recovery = &task["handoffRecovery"];
+    let attempts = current.then(|| {
+        if recovery["receipt"] == receipt {
+            recovery["attempts"].as_u64().unwrap_or_default()
+        } else {
+            0
+        }
+    });
+    Some((recipient, kind, attempts))
+}
+
 impl<'a> Coordination<'a> {
     fn include(&mut self, task: &'a Value) {
         if task["integrationPending"] == true {
@@ -98,42 +127,15 @@ impl<'a> Coordination<'a> {
         if task["status"] == "todo" && task["awaitingDependencies"] == true {
             self.deferred += 1;
         }
-        // Follow reconcile_card's direction, including reports after the card leaves the open list.
-        let (receipt, recipient, kind) = match task["status"].as_str() {
-            Some("done") => {
-                let Some(report) = task["pendingReport"].as_str() else {
-                    return;
-                };
-                self.pending_reports += 1;
-                (report, "god", "report")
-            }
-            Some("doing")
-                if task["stopPending"] != true && !md_hive::dag::task_is_stopped(task) =>
-            {
-                let Some(handoff) = task["pendingHandoff"].as_str() else {
-                    return;
-                };
-                self.pending_assignments += 1;
-                if task["assignmentReceipt"]
-                    .as_str()
-                    .is_some_and(|current| current != handoff)
-                    || md_hive::dag::open_human_qa_count(task) > 0
-                {
-                    return;
-                }
-                (
-                    handoff,
-                    task["assignee"].as_str().unwrap_or_default(),
-                    "assignment",
-                )
-            }
-            _ => return,
-        };
-        let recovery = &task["handoffRecovery"];
-        if receipt.is_empty() || recovery["receipt"] != receipt {
+        let Some((recipient, kind, attempts)) = pending_delivery(task) else {
             return;
+        };
+        if kind == "report" {
+            self.pending_reports += 1;
+        } else {
+            self.pending_assignments += 1;
         }
-        let attempts = recovery["attempts"].as_u64().unwrap_or_default();
+        let Some(attempts) = attempts else { return };
         let list = if attempts >= REVIEW_ATTEMPTS {
             self.needs_review += 1;
             &mut self.attention

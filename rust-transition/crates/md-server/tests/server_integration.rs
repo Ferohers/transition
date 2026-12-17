@@ -733,6 +733,7 @@ async fn share_form_and_raw_download_share_a_password_attempt_limit() {
     let id = state.file_share.lock().create_upload(SharedUpload(path), "fixture.txt".into(), 7, "VALID").unwrap().id;
     let app = build_router(state);
     let request = |peer: &str| Request::builder().uri(format!("/share/{id}"))
+        .header(header::HOST, "localhost:3110")
         .extension(ConnectInfo(peer.parse::<SocketAddr>().unwrap()));
     let source = "192.0.2.21:1234";
 
@@ -4013,6 +4014,15 @@ async fn fresh_install_backup_import_inspect_and_restore_boots_cleanly() {
     )
     .unwrap();
     std::fs::write(src_home.join("hive/agents/altan.md"), "# Altan\n").unwrap();
+    let card = serde_json::json!({
+        "id": "task-restore", "status": "blocked", "assignee": "agent1",
+        "cwd": src_home.join("agent1"), "assignmentReceipt": "original-receipt",
+        "humanQA": [{"q":"Review this?"}]
+    });
+    std::fs::write(
+        src_home.join("hive/tasks.json"),
+        serde_json::json!({"tasks": [card]}).to_string(),
+    ).unwrap();
 
     let src_state = test_state(&src_data);
     src_state
@@ -4064,6 +4074,7 @@ async fn fresh_install_backup_import_inspect_and_restore_boots_cleanly() {
     let download = fresh_app.clone().oneshot(Request::builder()
         .uri(format!("/api/v1/backups/{}/download", uploaded["backup"]["name"].as_str().unwrap()))
         .body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(download.headers()[axum::http::header::CACHE_CONTROL], "no-store");
     assert_eq!(axum::body::to_bytes(download.into_body(), usize::MAX).await.unwrap(), archive_bytes);
 
     let import_res = fresh_app
@@ -4120,6 +4131,11 @@ async fn fresh_install_backup_import_inspect_and_restore_boots_cleanly() {
     assert_eq!(inspect_json["ok"], true);
     assert_eq!(inspect_json["targetDirty"]["dirty"], true);
     assert_eq!(inspect_json["manifest"]["godName"], "Dwight");
+    for name in ["data/harness.db", "home/hive/tasks.json"] {
+        let digest = &inspect_json["manifest"]["coreSha256"][name];
+        assert_eq!(digest.as_str().unwrap().len(), 64);
+        assert_eq!(digest, &import_json["backup"]["manifest"]["coreSha256"][name]);
+    }
 
     // Unsafe target paths (root, traversal, backups dir overlap) are rejected before restore.
     for bad_target in [
@@ -4213,6 +4229,12 @@ async fn fresh_install_backup_import_inspect_and_restore_boots_cleanly() {
     assert!(fresh_target.join("roster.json").is_file());
     assert!(fresh_target.join("hive/agents/altan.md").is_file());
     assert!(fresh_target.join("agent1/.crush/state.txt").is_file());
+    let ledger: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(fresh_target.join("hive/tasks.json")).unwrap(),
+    ).unwrap();
+    let mut expected = card;
+    expected["cwd"] = serde_json::json!(fresh_target.join("agent1"));
+    assert_eq!(ledger["tasks"][0], expected);
     let relocated_roster: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(fresh_target.join("roster.json")).unwrap(),
     )

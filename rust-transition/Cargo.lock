@@ -1207,6 +1207,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "md-release"
+version = "0.5.10-rs.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "md-server"
 version = "0.5.10-rs.0"
 dependencies = [
@@ -1230,6 +1239,7 @@ dependencies = [
  "png",
  "regex",
  "reqwest",
+ "ring",
  "rusqlite",
  "serde",
  "serde_json",

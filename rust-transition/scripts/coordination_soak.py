@@ -39,6 +39,17 @@ def check_suites():
                 print(json.dumps({"suite": target[-1], "result": line}), flush=True)
 
 
+def rss_kib(pid):
+    # The slim Linux image has procfs but does not require procps.
+    status = Path(f"/proc/{pid}/status")
+    if status.is_file():
+        for line in status.read_bytes().splitlines():
+            if line.startswith(b"VmRSS:"):
+                return int(line.split()[1])
+        raise RuntimeError("Missing process memory sample")
+    return int(subprocess.check_output(["ps", "-o", "rss=", "-p", str(pid)]))
+
+
 def exercise(binary, home, iterations, pause, deadline):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -99,7 +110,7 @@ def exercise(binary, home, iterations, pause, deadline):
                 if not all(pool.map(lambda job: request(job[2], {"decision": "approved"})["ok"], jobs * 2)):
                     raise RuntimeError("Approval failed")
             expected.extend(jobs)
-            samples.append(int(subprocess.check_output(["ps", "-o", "rss=", "-p", str(proc.pid)])))
+            samples.append(rss_kib(proc.pid))
             recovery = None
             if index == iterations - 1 or (pause and time.monotonic() >= deadline):
                 started = time.monotonic()

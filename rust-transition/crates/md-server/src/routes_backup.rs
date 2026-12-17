@@ -57,6 +57,8 @@ pub struct BackupManifest {
     pub harness_home: Option<String>,
     pub god_name: Option<String>,
     pub items: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_sha256: Option<std::collections::BTreeMap<String, String>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -366,7 +368,13 @@ impl ScratchDir {
     pub fn new(parent: &Path, purpose: &str) -> std::io::Result<Self> {
         fs::create_dir_all(parent)?;
         let path = parent.join(format!(".md-{purpose}-{}", uuid::Uuid::new_v4()));
-        fs::create_dir(&path)?;
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(&path)?;
         Ok(Self(path, false))
     }
 }
@@ -385,7 +393,7 @@ pub(crate) fn backup_error(error: impl std::fmt::Display) -> Json<Value> {
     Json(serde_json::json!({ "ok": false, "error": format!("{error:#}") }))
 }
 
-pub(crate) fn verify_tar_safe(archive: &Path) -> Result<(), String> {
+pub(crate) fn verify_tar_safe(archive: &Path) -> Result<String, String> {
     let verbose = md_core::bounded_process::output(
         Command::new(tar_bin()).arg("-tvzf").arg(archive),
         std::time::Duration::from_secs(90), 64 * 1024 * 1024,
@@ -400,8 +408,8 @@ pub(crate) fn verify_tar_safe(archive: &Path) -> Result<(), String> {
         if trimmed.is_empty() {
             continue;
         }
-        if trimmed.starts_with('l') || trimmed.starts_with('h') {
-            return Err("archive contains disallowed symlinks or hardlinks".to_string());
+        if !trimmed.starts_with(['-', 'd']) {
+            return Err("archive contains disallowed links or special files".to_string());
         }
     }
 
@@ -414,8 +422,9 @@ pub(crate) fn verify_tar_safe(archive: &Path) -> Result<(), String> {
         let err = String::from_utf8_lossy(&list.stderr);
         return Err(format!("invalid tar.gz archive: {}", err.trim()));
     }
+    let members = String::from_utf8_lossy(&list.stdout).into_owned();
     let mut saw_manifest = false;
-    for line in String::from_utf8_lossy(&list.stdout).lines() {
+    for line in members.lines() {
         let raw = line.trim_end_matches('\r');
         if raw.is_empty() {
             continue;
@@ -424,14 +433,12 @@ pub(crate) fn verify_tar_safe(archive: &Path) -> Result<(), String> {
         if norm.starts_with('/') || norm.split('/').any(|seg| seg == "..") {
             return Err(format!("archive contains unsafe path: {raw}"));
         }
-        if norm == "manifest.json" {
-            saw_manifest = true;
-        }
+        saw_manifest |= norm == "manifest.json";
     }
     if !saw_manifest {
         return Err("archive missing manifest.json".to_string());
     }
-    Ok(())
+    Ok(members)
 }
 
 pub(crate) fn read_manifest_from_archive(archive: &Path) -> Option<BackupManifest> {
@@ -743,6 +750,7 @@ fn backup_create_inner(
         }
     }
 
+    crate::routes_backup_restore::validation::validate_records(&stage.0)?;
     let manifest = BackupManifest {
         version: 1,
         app: "duman-office".to_string(),
@@ -751,6 +759,7 @@ fn backup_create_inner(
         harness_home: harness_home_str,
         god_name,
         items,
+        core_sha256: Some(crate::routes_backup_restore::validation::core_hashes(&stage.0)?),
     };
     fs::write(
         stage.0.join("manifest.json"),
@@ -869,7 +878,7 @@ async fn backup_import(
     run_blocking_json(move || backup_import_inner(&state, req)).await
 }
 
-fn backup_import_inner(state: &AppState, req: ImportBackupReq) -> Json<Value> {
+pub(crate) fn backup_import_inner(state: &AppState, req: ImportBackupReq) -> Json<Value> {
     let raw_b64 = req.data_base64.trim();
     let b64_payload = raw_b64
         .split_once("base64,")
@@ -896,7 +905,10 @@ fn backup_import_inner(state: &AppState, req: ImportBackupReq) -> Json<Value> {
 }
 
 fn publish_import(bdir: &Path, tmp: &Path, original: Option<&str>, size_bytes: u64) -> Json<Value> {
-    if let Err(err) = verify_tar_safe(tmp) { return backup_error(err); }
+    let manifest = match crate::routes_backup_restore::validation::inspect(tmp) {
+        Ok(manifest) => manifest,
+        Err(err) => return backup_error(err),
+    };
     let mut name = sanitize_backup_filename(original);
     if bdir.join(&name).exists() {
         let stem = name.trim_end_matches(".tar.gz");
@@ -911,18 +923,13 @@ fn publish_import(bdir: &Path, tmp: &Path, original: Option<&str>, size_bytes: u
         }
         if let Err(err) = fs::rename(tmp, &dest) { return backup_error(err); }
     }
-    let manifest = read_manifest_from_archive(&dest);
-    let created_at_ms = manifest
-        .as_ref()
-        .map(|m| m.created_at_ms)
-        .unwrap_or_else(now_ms);
     Json(serde_json::json!({
         "ok": true,
         "backup": BackupSummary {
             name,
             size_bytes,
-            created_at_ms,
-            manifest,
+            created_at_ms: manifest.created_at_ms,
+            manifest: Some(manifest),
         }
     }))
 }

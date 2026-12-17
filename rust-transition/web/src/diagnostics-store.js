@@ -4,6 +4,7 @@
 
 import {
   getFlowHealth,
+  getAgentOverview,
   getHealthMetrics,
   getProviders,
   getRoster,
@@ -53,6 +54,32 @@ export function createDiagnosticsStore({ onRoleApplied } = {}) {
   let unsubscribeWs = null;
   let unsubscribeResync = null;
   let inFlightPoll = false;
+  let agentObserver = null;
+  let agentRequest = null;
+
+  async function refreshAgents() {
+    if (!agentObserver || globalThis.document?.visibilityState === 'hidden') return;
+    agentRequest?.abort();
+    const request = agentRequest = new AbortController();
+    try {
+      const sample = await getAgentOverview(AbortSignal.any([request.signal, AbortSignal.timeout(10000)]));
+      if (request === agentRequest) agentObserver(sample);
+    } catch {
+      if (request === agentRequest) agentObserver(null);
+    } finally {
+      if (request === agentRequest) agentRequest = null;
+    }
+  }
+
+  function watchAgents(observer) {
+    agentObserver = observer;
+    void refreshAgents();
+    return () => {
+      if (agentObserver !== observer) return;
+      agentRequest?.abort();
+      agentRequest = agentObserver = null;
+    };
+  }
 
   function applyFlowSnapshot(flow) {
     if (!Array.isArray(flow?.nodes)) return markUnavailable(state.snapshot);
@@ -80,6 +107,7 @@ export function createDiagnosticsStore({ onRoleApplied } = {}) {
   }
 
   async function pollFlowQuiet(summaryOnly = false) {
+    if (!summaryOnly) void refreshAgents();
     if (inFlightPoll || state.loading) return;
     inFlightPoll = true;
     const previous = state.snapshot;
@@ -120,6 +148,7 @@ export function createDiagnosticsStore({ onRoleApplied } = {}) {
   }
 
   async function refresh({ includeCatalog = false, refreshInventory = false } = {}) {
+    void refreshAgents();
     if (refreshInventory) invalidateSkillInventory();
     const previous = state.snapshot;
     state.loading = true;
@@ -315,6 +344,8 @@ export function createDiagnosticsStore({ onRoleApplied } = {}) {
   }
 
   function stop() {
+    agentRequest?.abort();
+    agentRequest = agentObserver = null;
     if (pollTimer) clearInterval(pollTimer);
     if (typeof unsubscribeWs === 'function') unsubscribeWs();
     unsubscribeResync?.();
@@ -349,6 +380,7 @@ export function createDiagnosticsStore({ onRoleApplied } = {}) {
     start,
     stop,
     refresh,
+    watchAgents,
     checkSkillUpdates,
     setOpen,
     selectNode,

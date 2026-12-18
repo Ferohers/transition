@@ -223,7 +223,7 @@ pub fn search_memory(home: &Path, query: &str, limit: usize) -> Vec<MemorySearch
 }
 
 pub fn search_memory_scoped(home: &Path, query: &str, limit: usize, wing: Option<&str>) -> Vec<MemorySearchHit> {
-    let q = query.trim().to_ascii_lowercase();
+    let q = query.trim().to_lowercase();
     if q.is_empty() {
         return Vec::new();
     }
@@ -252,7 +252,7 @@ pub fn search_memory_scoped(home: &Path, query: &str, limit: usize, wing: Option
                 searchable.push(' ');
                 searchable.push_str(&file.to_string_lossy());
             }
-            let searchable = searchable.to_ascii_lowercase();
+            let searchable = searchable.to_lowercase();
             let matches = q.split_whitespace().all(|word| searchable.contains(word));
             if matches && completion_ids.insert(note.task_id.clone()) {
                 hits.push(MemorySearchHit {
@@ -285,7 +285,10 @@ pub fn search_memory_scoped(home: &Path, query: &str, limit: usize, wing: Option
             })
         });
         for (idx, line) in body.lines().enumerate() {
-            let snippet = if line.to_ascii_lowercase().contains(&q) {
+            // A spoken query often reorders words. Keep each match on one line,
+            // using the same all-terms rule as the completion records above.
+            let lower = line.to_lowercase();
+            let snippet = if q.split_whitespace().all(|word| lower.contains(word)) {
                 line.chars().take(240).collect()
             } else if let Some(id) = task_id
                 && (line.starts_with("## ") || unsectioned_note == Some(idx))
@@ -331,6 +334,19 @@ mod tests {
     use super::*;
     use crate::manager::HiveManager;
     use serde_json::json;
+
+    #[test]
+    fn scoped_notes_match_reordered_keywords_in_one_line() {
+        let home = std::env::temp_dir().join(format!("md-scoped-memory-{}", uuid::Uuid::new_v4()));
+        write_agent_memory(&home, "current", "The final color for the front door is emerald green.\nColor palette.\nFront door.").unwrap();
+        write_agent_memory(&home, "archived", "Front door color was purple.").unwrap();
+        let hits = search_memory_scoped(&home, "front door COLOR", 10, Some("current"));
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].agent_id, "current");
+        assert!(hits[0].snippet.contains("emerald green"));
+        assert!(search_memory(&home, "front door material", 10).is_empty());
+        fs::remove_dir_all(&home).unwrap();
+    }
 
     #[test]
     fn checkpoint_survives_a_stop_and_completion_links_move_to_the_integrated_project() {

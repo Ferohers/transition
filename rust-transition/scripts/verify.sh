@@ -4,12 +4,24 @@ set -eu
 cd "$(dirname "$0")/.."
 mode=${1-dev}
 case "$#:$mode" in
-    0:dev|1:dev|1:rust|1:web|1:release) ;;
-    *) echo "Usage: scripts/verify.sh [web|rust|dev|release]" >&2; exit 2 ;;
+    0:dev|1:dev|1:rust|1:web|1:browser|1:release) ;;
+    *) echo "Usage: scripts/verify.sh [web|rust|browser|dev|release]" >&2; exit 2 ;;
 esac
 
 started=$(date +%s)
 echo "Running Office $mode checks"
+if [ "$mode" = browser ]; then
+    cargo build --locked -p md-server
+    exec python3 scripts/browser_smoke.py
+fi
+# Offline checks must not ask an installed provider to authenticate.
+if [ "$mode" != web ]; then
+    providers=$(mktemp -d)
+    trap 'rm -f "$providers/agy" "$providers/opencode"; rmdir "$providers"' EXIT
+    ln -s /usr/bin/false "$providers/agy"
+    ln -s /usr/bin/false "$providers/opencode"
+    export PATH="$providers:$PATH"
+fi
 if [ "$mode" = dev ] || [ "$mode" = rust ]; then
     cargo test --locked --workspace --lib -- --test-threads=4
 elif [ "$mode" = release ]; then

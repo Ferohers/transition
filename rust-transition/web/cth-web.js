@@ -1,3 +1,4 @@
+import { watchVoiceUpdates } from './src/voice-updates.js';
 import { readVoiceFloor, readVoiceTasks, resolveVoiceAgent } from './src/voice-facts.js';
 import { createQueueSnapshot } from './src/queue-snapshot.js';
 import { scrubWakeSpamQueues } from './src/queue-guard.js';
@@ -1786,9 +1787,10 @@ scrubWakeSpamQueues();
     realtimeHasOpenAiKey: () => req('/api/v1/realtime/has-key').then((r) => !!r?.hasKey),
     realtimeHasKey: () => req('/api/v1/realtime/has-key'),
     realtimeMintToken: (p) => req('/api/v1/realtime/mint-token', { method: 'POST', body: JSON.stringify(p || {}) }),
-    onRealtimeCompletion: (fn) => addListener('realtime:completion', fn),
-    onRealtimeFloorDelta: (fn) => addListener('realtime:floorDelta', fn),
-    onRealtimeBlocker: (fn) => addListener('diagnostics:blocker', fn),
+    watchVoiceUpdates: handlers => watchVoiceUpdates(baseApi, addListener, async () => {
+      const result = await req('/api/v1/diagnostics/blockers', { cache: 'no-store' });
+      return Array.isArray(result?.blockers) ? result.blockers : null;
+    }, handlers),
     realtimeAction: async (reqObj) => {
       const p = reqObj && typeof reqObj === 'object' ? reqObj : {};
       const verb = String(p.verb || '').trim();
@@ -1967,12 +1969,10 @@ scrubWakeSpamQueues();
       pendingVoiceAction = null;
       return { ok: true, spoken: 'Cancelled.' };
     },
-    realtimeDrainCompletions: () => Promise.resolve([]),
     realtimeSetSessionLive: async live => {
       if (!live) pendingVoiceAction = null;
       return { ok: true };
     },
-    realtimeWaitFor: () => Promise.resolve({ ok: false, timedOut: true }),
   };
 
   window.cth = new Proxy(baseApi, {

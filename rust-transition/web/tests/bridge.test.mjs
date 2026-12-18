@@ -187,3 +187,40 @@ test('voice setting changes preserve boolean and numeric types', async t => {
     { realtimeQuietMode: false }, { realtimeIdleDisconnectMs: 60000 },
   ]);
 });
+
+test('connected voice follows real Office events once and unsubscribes on disconnect', async t => {
+  const { cth, events, replies, requests } = await openBridge(t);
+  const task = { id: 'T-1', title: 'Cover', status: 'doing' };
+  const agent = { id: 'current', name: 'Designer' };
+  replies.set('/api/v1/hive/directory', { agents: [agent] });
+  replies.set('/api/v1/hive/status', { agents: [{ id: agent.id, status: 'working', running: true }] });
+  replies.set('/api/v1/hive/tasks', { tasks: [task] });
+  replies.set('/api/v1/diagnostics/blockers', { blockers: [] });
+  const updates = [];
+  const stop = cth.watchVoiceUpdates({
+    completion: text => updates.push(text), blocker: text => updates.push(text), floor: text => updates.push(text),
+  });
+  await setImmediate();
+  assert.deepEqual(updates, []);
+  replies.set('/api/v1/diagnostics/blockers', { blockers: [
+    { id: 'qa:T-1:0', kind: 'human-question', detail: 'Which color?', agentId: agent.id },
+  ] });
+  events.emit('hive:tasksChanged');
+  await setImmediate();
+  replies.set('/api/v1/hive/tasks', { tasks: [{ ...task, status: 'done' }] });
+  events.emit('hive:tasksChanged');
+  events.emit('hive:tasksChanged');
+  await setImmediate();
+  replies.set('/api/v1/hive/status', { agents: [{ id: agent.id, status: 'stopped' }] });
+  events.emit('hive:agentExited');
+  await setImmediate();
+  assert.equal(updates.length, 3);
+  assert.match(updates[0], /Which color/);
+  assert.match(updates[1], /Cover/);
+  assert.match(updates[2], /Designer.*stopped/);
+  stop();
+  const total = requests.length;
+  events.emit('hive:tasksChanged');
+  await setImmediate();
+  assert.equal(requests.length, total);
+});

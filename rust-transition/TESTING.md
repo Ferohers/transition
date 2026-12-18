@@ -23,7 +23,12 @@ Keep the last known good release until confirmation succeeds.
 
 ## Browser coverage
 
-Run `npm run smoke` in `web/`. Set `OFFICE_SMOKE_URL` explicitly.
+For local browser checks use `./scripts/verify.sh browser`. It builds the server
+and runs the same disposable fixture as Linux CI. The fixture isolates the home
+directory and shadows Agy and OpenCode so model and quota reads cannot start
+interactive provider login. A temporary home alone still inherits installed CLIs.
+
+For a separately managed server run `npm run smoke` in `web/`. Set `OFFICE_SMOKE_URL` explicitly.
 Only a fresh, isolated loopback Office with a disposable home and empty roster may
 receive `OFFICE_SMOKE_WORKSPACE`. The fixture writes config, people, tasks and files.
 To reproduce the CI browser locally, use the Node version in `web/.node-version`,

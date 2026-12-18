@@ -40,12 +40,4 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           (cd web && npm ci && npx playwright install --with-deps --only-shell chromium)
-          scratch="$(mktemp -d)"
-          mkdir "$scratch/workspace"
-          export OFFICE_SMOKE_WORKSPACE="$scratch/workspace"
-          export OFFICE_SMOKE_URL=http://127.0.0.1:13110
-          HOME="$scratch" MD_PORT=13110 MD_DATA_DIR="$scratch/data" target/debug/md-server &
-          server=$!
-          trap 'kill "$server" || true' EXIT
-          curl --retry 15 --retry-delay 1 --retry-connrefused -fsS "$OFFICE_SMOKE_URL/ready"
-          node web/tests/office.smoke.mjs
+          python3 scripts/browser_smoke.py

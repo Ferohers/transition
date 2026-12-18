@@ -145,7 +145,7 @@ test('Gemini setup sends the selected voice and leaves provider default unset', 
   }
 });
 
-function makeVoiceController(getUserMedia) {
+function makeVoiceController(getUserMedia, api = {}) {
   const sessions = [];
   const local = new Map([['cth.voiceInputDevice', 'headset']]);
   let savedVoice = 'Kore';
@@ -161,6 +161,8 @@ function makeVoiceController(getUserMedia) {
     emit(name, data) {
       this.callbacks.get(name)?.(data);
     }
+    sent = [];
+    sendMessage(text) { this.sent.push(text); }
     async connect(params) {
       this.params = params;
     }
@@ -185,14 +187,15 @@ function makeVoiceController(getUserMedia) {
     createGeminiSession: () => new GeminiLiveSession(),
     getApi: () => ({
       realtimeMintToken: async () => ({ ok: true, token: 'test', sessionConfig: { provider: 'gemini', model: 'gemini-test', voice: savedVoice } }),
-      realtimeDrainCompletions: async () => [],
       updateConfig: async () => {},
       getConfig: async () => ({ realtimeQuietMode: true }),
       realtimeSetSessionLive: async () => {},
+      ...api,
     }),
-    realtimeSessionSummary: async () => '',
     getOrchestratorName: () => 'Boss',
     buildVoicePersona: () => '',
+    neutralizeHostile: text => text,
+    getVoiceGreetings: () => ['Hi'],
     prepareVoiceRuntime: async () => ({ officeTools: [] }),
     resetRealtimeCost() {},
     endRealtimeCost() {},
@@ -359,4 +362,27 @@ test('voice shortcut accepts function keys and modifier chords without consuming
   assert.equal(voiceShortcutFor({ key: '∫', code: 'KeyB', altKey: true, shiftKey: true }), 'Alt+Shift+B');
   assert.equal(voiceShortcutFor({ key: 'b', code: 'KeyB' }), null);
   assert.equal(voiceShortcutFor({ key: 'F8', code: 'F8', repeat: true }), null);
+});
+
+test('announcement subscriptions wait for the config write and close with the session', async () => {
+  let finish;
+  const gate = new Promise(resolve => { finish = resolve; });
+  let events;
+  let closed = false;
+  const ctl = makeVoiceController(() => assert.fail('announce only must not request a mic'), {
+    getConfig: async () => ({}),
+    updateConfig: () => gate,
+    watchVoiceUpdates: handlers => { events = handlers; return () => { closed = true; }; },
+  });
+  const opening = ctl.selectVoiceMode('speak');
+  await flush();
+  assert.equal(events, undefined);
+  finish();
+  await opening;
+  events.completion('Greenhouse');
+  events.blocker('Which color?');
+  assert.match(ctl.sessions[0].sent.at(-2), /Greenhouse/);
+  assert.match(ctl.sessions[0].sent.at(-1), /Which color/);
+  await ctl.selectVoiceMode('off');
+  assert.equal(closed, true);
 });

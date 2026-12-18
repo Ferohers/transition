@@ -92,14 +92,14 @@ jobs:
           test "$tested" = "$(cat "$RUNNER_TEMP/built-id")"
           cargo run --locked -p md-release -- "$GITHUB_SHA" "$tested" > "$RUNNER_TEMP/office-release.json"
       - name: Upload Office release report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: office-release
           path: ${{ runner.temp }}/office-release.json
           if-no-files-found: error
           overwrite: true
       - name: Upload managed browser screenshot
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: browser-proof
           path: ${{ runner.temp }}/browser-proof.jpg

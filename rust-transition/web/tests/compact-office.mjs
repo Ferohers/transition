@@ -91,8 +91,11 @@ async function checkZoom(page, { fittedWidth, zoomPoint }) {
   await detail.press('Enter');
   const fit = page.locator('[data-floor-zoom="fit"][aria-pressed="false"]');
   await fit.waitFor();
-  const restored = await page.locator('[data-home-stage] .floorbox').boundingBox();
-  assert.ok(restored && Math.abs(restored.width - fittedWidth) <= 1, 'Zoom restores the fitted floor width');
+  // ResizeObserver can restore the canvas one frame after the button changes.
+  await page.waitForFunction(width => {
+    const floor = document.querySelector('[data-home-stage] .floorbox');
+    return floor && Math.abs(floor.getBoundingClientRect().width - width) <= 1;
+  }, fittedWidth, { timeout: 5000 });
 }
 
 async function openMenu(page, screen) {
@@ -143,44 +146,38 @@ async function checkPhoneSettings(page, expectGod) {
 }
 
 export async function checkCompactOffice(page, expectGod) {
-  const original = page.viewportSize();
   const fit = (width, height) => checkFit(page, width, height, expectGod);
   const railPreference = () => page.evaluate(() => localStorage.getItem('cth.railCollapsed'));
   const saved = await railPreference();
   const start = performance.now();
-  let fitted;
-  try {
-    // Resize one mounted floor across both orientations. A fresh mount can
-    // hide a stale fit after rotating or leaving zoom mode.
-    await fit(320, 568);
-    const phone = await fit(390, 844);
-    await checkZoom(page, phone);
-    await fit(1024, 768);
-    await fit(820, 1180);
-    const rail = await fit(844, 390);
-    await checkZoom(page, rail);
-    fitted = performance.now();
+  // Resize one mounted floor across both orientations. A fresh mount can
+  // hide a stale fit after rotating or leaving zoom mode.
+  await fit(320, 568);
+  const phone = await fit(390, 844);
+  await checkZoom(page, phone);
+  await fit(1024, 768);
+  await fit(820, 1180);
+  const rail = await fit(844, 390);
+  await checkZoom(page, rail);
+  const fitted = performance.now();
 
-    await openMenu(page, 'home');
-    await openSettings(page);
-    // Exercise both shortcuts without rebuilding the floor between menus.
-    await page.locator('nav [data-screen="tasks"]').click();
-    await page.locator('[data-office-pane="tasks"]:not([data-office-preparing])').waitFor();
-    assert.equal(await railPreference(), saved);
+  await openMenu(page, 'home');
+  await openSettings(page);
+  // Exercise both shortcuts without rebuilding the floor between menus.
+  await page.locator('nav [data-screen="tasks"]').click();
+  await page.locator('[data-office-pane="tasks"]:not([data-office-preparing])').waitFor();
+  assert.equal(await railPreference(), saved);
 
-    await page.setViewportSize({ width: 390, height: 844 });
-    await openMenu(page, 'tasks');
-    await checkPhoneSettings(page, expectGod);
-    await page.locator('nav [data-screen="home"]').click();
-    await page.locator('[data-floor-zoom="fit"]').waitFor();
-    assert.equal(await railPreference(), saved);
-  } finally {
-    await page.setViewportSize(original);
-  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openMenu(page, 'tasks');
+  await checkPhoneSettings(page, expectGod);
+  await page.locator('nav [data-screen="home"]').click();
+  await page.locator('[data-floor-zoom="fit"]').waitFor();
+  assert.equal(await railPreference(), saved);
   const elapsed = Math.round(performance.now() - start);
   const fitMs = Math.round(fitted - start);
   console.log(`Compact Office passed five viewport checks and both navigation layouts in ${elapsed} ms ` +
-    `(fit and zoom ${fitMs} ms, navigation and restore ${elapsed - fitMs} ms)`);
+    `(fit and zoom ${fitMs} ms, navigation ${elapsed - fitMs} ms)`);
 }
 
 // Reuse the touch-enabled locale check after its normal startup assertions.

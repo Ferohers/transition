@@ -51,12 +51,15 @@ Home frame on return from Tasks. The live check keeps its read-only network
 policy and uses the deployed configuration.
 
 The full suite reports separate timings for [compact Office](web/tests/compact-office.mjs)
-fit and zoom, then navigation and viewport restoration. It resizes one floor
+fit and zoom, then navigation. It resizes one floor
 through five viewports. On both layouts a pointer click enlarges the floor,
 the canvas permits panning along the scrollable axes, and Enter restores
 the fitted width. The 844 × 390 side rail opens Tasks from Settings. The 390 × 844
 bottom bar exercises the agent tabs and Settings, then returns Home at 320 × 568.
 Both menus check pointer and keyboard activation, dismissal and focus return.
+With a workspace, the narrow controls check continues from that same Home
+screen at the original test height. The runner restores the desktop viewport
+once after both checks, including on failure.
 Without a workspace, an empty floor or one waiting for its first agent shows
 the chat toggle alone. The workspace fixture must also show the recipient.
 The touch fixture separately exercises phone rotation, the keyboard and graph controls.
@@ -198,6 +201,22 @@ repeat for `remote-ai-image.yml`. Inspect `gh run view <id> --json jobs` for
 step timestamps and `gh run view <id> --log-failed` for the first failing assertion.
 Match by commit, distinguish builds from promotions and exclude cancelled runs
 from successful timing samples.
+
+### First 14 main pushes after the baseline
+
+From `32898cbb` through [`d109cec6`](https://github.com/Ferohers/transition/actions/runs/50119917474),
+13 of 14 CI runs passed on their first attempt. There were no reruns. The
+[one failure](https://github.com/Ferohers/transition/actions/runs/50046083487)
+was the usage indicator check during locale fallback. Using the same timing
+method, successful runs had a median elapsed time of 6m 11s. The Linux Rust
+test step took a median 2m 06s and browser including setup took 2m 44s
+(range 2m 07s to 4m 45s). Multiple test changes landed during this period.
+Compare future batches before attributing a timing change to any one edit.
+
+The [single image build](https://github.com/Ferohers/transition/actions/runs/50111197736)
+passed in 12m 27s. It selected `package` after successful CI. Its UI step
+took 1m 48s. This sample has no `full` fallback and cannot establish an image
+timing trend.
 
 ### Linux VPS measurements on December 17
 

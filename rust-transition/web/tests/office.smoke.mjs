@@ -191,8 +191,18 @@ async function checkNewTaskKeyboard(page, trigger, narrow) {
   }
 }
 
-async function checkNarrowControls(page) {
-  const viewport = page.viewportSize();
+async function checkResponsiveLayouts(page, run) {
+  const desktop = page.viewportSize();
+  try {
+    await run(checkCompactOffice, Boolean(taskId));
+    // Continue from the 320px Home screen without remounting the desktop rail.
+    if (taskId) await run(checkNarrowControls, desktop.height);
+  } finally {
+    await page.setViewportSize(desktop);
+  }
+}
+
+async function checkNarrowControls(page, height) {
   async function checkReachable(control, { scroll = true } = {}) {
     const deadline = Date.now() + 5000;
     while (Date.now() < deadline) {
@@ -227,67 +237,63 @@ async function checkNarrowControls(page) {
     const pane = page.locator(`[data-office-pane="${screen}"]:not([data-office-preparing])`);
     await pane.waitFor();
     for (const width of page.viewportSize().width === 600 ? [600, 390] : [390, 600]) {
-      if (page.viewportSize().width !== width) await page.setViewportSize({ width, height: viewport.height });
+      if (page.viewportSize().width !== width) await page.setViewportSize({ width, height });
       await check(pane);
     }
   }
-  try {
-    await bothWidths('home', pane => checkReachable(pane.locator('[data-home-chat-toggle]')));
-    await bothWidths('capabilities', async pane => {
-      const tabs = pane.locator('[data-capabilities-tabs] [role="tab"]');
-      await tabs.last().waitFor();
-      assert.equal(await tabs.count(), 4);
-      for (const tab of await tabs.all()) {
-        await checkReachable(tab, { scroll: false });
-        await tab.click();
-        assert.equal(await tab.getAttribute('aria-selected'), 'true');
-        if ((await tab.textContent()).includes('Marketplace')) {
-          await pane.locator('[data-templates-hero]').waitFor();
-          assert.equal(await pane.locator('[data-hero-cast]').isVisible(), false);
-        }
+  await bothWidths('home', pane => checkReachable(pane.locator('[data-home-chat-toggle]')));
+  await bothWidths('capabilities', async pane => {
+    const tabs = pane.locator('[data-capabilities-tabs] [role="tab"]');
+    await tabs.last().waitFor();
+    assert.equal(await tabs.count(), 4);
+    for (const tab of await tabs.all()) {
+      await checkReachable(tab, { scroll: false });
+      await tab.click();
+      assert.equal(await tab.getAttribute('aria-selected'), 'true');
+      if ((await tab.textContent()).includes('Marketplace')) {
+        await pane.locator('[data-templates-hero]').waitFor();
+        assert.equal(await pane.locator('[data-hero-cast]').isVisible(), false);
       }
-    });
-    await bothWidths('inbox', async pane => {
-      const thread = pane.locator('[data-inbox-thread]');
-      await checkReachable(thread.getByRole('button', { name: /^send$/i }).last());
-      assert.ok(await thread.evaluate(el => CSS.supports('max-width',
-        getComputedStyle(el).getPropertyValue('--cth-bubble-max'))));
-    });
-    await bothWidths('automations', async pane => {
-      await checkReachable(pane.locator('[data-office-split="automations"]').getByRole('switch').first());
-      const trigger = page.getByRole('button', { name: 'New automation', exact: true });
-      const schedule = page.getByRole('menuitem', { name: 'Schedule', exact: true });
-      await trigger.focus();
-      await page.keyboard.press('Enter');
-      await checkReachable(schedule);
-      assert.ok(await schedule.evaluate(el => el === document.activeElement));
-      await page.keyboard.press('ArrowDown');
-      assert.ok(await page.getByRole('menuitem', { name: /webhook/i }).evaluate(el => el === document.activeElement));
-      await page.keyboard.press('Escape');
-      assert.ok(await trigger.evaluate(el => el === document.activeElement));
-      await page.keyboard.press('ArrowDown');
-      await page.keyboard.press('Enter');
-      await page.locator('[data-autos-save]').getByRole('button', { name: 'Discard' }).click();
-    });
-    for (const screen of ['memory', 'advance']) {
-      await bothWidths(screen, async pane => {
-        const stage = pane.locator(`[data-${screen}-stage]`);
-        const zoom = stage.locator('button[title="Zoom in"]');
-        await checkReachable(zoom);
-        assert.equal(await zoom.evaluate(el => el.offsetHeight), 30);
-        await pane.locator('[data-stage-legend]').waitFor({ state: 'attached', timeout: 3000 });
-        if (screen === 'advance') await pane.locator('[data-stage-status]').waitFor({ state: 'attached', timeout: 3000 });
-        await zoom.click();
-        const reset = stage.locator('button[title^="Reset"]');
-        await checkReachable(reset);
-        await reset.click();
-        await checkReachable(pane.locator(`[data-office-split="${screen}"] > aside button`).first());
-      });
     }
-    console.log('Narrow Office tabs, Inbox Send, Automations menu and switches, and graph controls are reachable at 600px and 390px');
-  } finally {
-    await page.setViewportSize(viewport);
+  });
+  await bothWidths('inbox', async pane => {
+    const thread = pane.locator('[data-inbox-thread]');
+    await checkReachable(thread.getByRole('button', { name: /^send$/i }).last());
+    assert.ok(await thread.evaluate(el => CSS.supports('max-width',
+      getComputedStyle(el).getPropertyValue('--cth-bubble-max'))));
+  });
+  await bothWidths('automations', async pane => {
+    await checkReachable(pane.locator('[data-office-split="automations"]').getByRole('switch').first());
+    const trigger = page.getByRole('button', { name: 'New automation', exact: true });
+    const schedule = page.getByRole('menuitem', { name: 'Schedule', exact: true });
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    await checkReachable(schedule);
+    assert.ok(await schedule.evaluate(el => el === document.activeElement));
+    await page.keyboard.press('ArrowDown');
+    assert.ok(await page.getByRole('menuitem', { name: /webhook/i }).evaluate(el => el === document.activeElement));
+    await page.keyboard.press('Escape');
+    assert.ok(await trigger.evaluate(el => el === document.activeElement));
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.locator('[data-autos-save]').getByRole('button', { name: 'Discard' }).click();
+  });
+  for (const screen of ['memory', 'advance']) {
+    await bothWidths(screen, async pane => {
+      const stage = pane.locator(`[data-${screen}-stage]`);
+      const zoom = stage.locator('button[title="Zoom in"]');
+      await checkReachable(zoom);
+      assert.equal(await zoom.evaluate(el => el.offsetHeight), 30);
+      await pane.locator('[data-stage-legend]').waitFor({ state: 'attached', timeout: 3000 });
+      if (screen === 'advance') await pane.locator('[data-stage-status]').waitFor({ state: 'attached', timeout: 3000 });
+      await zoom.click();
+      const reset = stage.locator('button[title^="Reset"]');
+      await checkReachable(reset);
+      await reset.click();
+      await checkReachable(pane.locator(`[data-office-split="${screen}"] > aside button`).first());
+    });
   }
+  console.log('Narrow Office tabs, Inbox Send, Automations menu and switches, and graph controls are reachable at 600px and 390px');
 }
 
 async function openMemory(page) {
@@ -1657,11 +1663,10 @@ async function checkRegression() {
         await run(checkWorkbenchPreview);
         if (taskId) await run(checkDeferredIde);
         await checkSettings(page, run);
-        if (suite === 'full') await run(checkCompactOffice, Boolean(taskId));
+        if (suite === 'full') await checkResponsiveLayouts(page, run);
         if (taskId) {
           // Source CI owns viewport matrices and simulated interactions. Exercise
           // packaged assets, real API writes, PTYs and reconnects on every image.
-          if (suite === 'full') await run(checkNarrowControls);
           await run(checkGraphicDesignerTemplate);
           if (suite === 'full') await run(checkSharePrompt);
           await run(checkTerminalStreams);

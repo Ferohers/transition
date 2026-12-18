@@ -42,3 +42,30 @@ test('latest completion uses completion times across the board and archive', asy
   }, true);
   assert.equal(latestCompletedTask(tasks).task, archived);
 });
+
+test('voice uses the live worker, keeps archived IDs addressable and joins assignments by ID', async () => {
+  const { resolveVoiceAgent, voiceAssignments } = await import('../src/voice-facts.js');
+  const floor = await readVoiceFloor({
+    hiveAgentDirectory: async () => ({ agents: [
+      { id: 'old', name: 'Designer', archived: true },
+      { id: 'current', name: 'Designer', stopped: true, status: 'idle' },
+      { id: 'other', name: 'Writer', status: 'idle' },
+    ] }),
+    voiceStatus: async () => ({
+      agents: [{ id: 'current', running: true, status: 'working' }, { id: 'other', running: true, status: 'idle' }],
+      coordination: { ledgerAvailable: true },
+      tasks: [
+        { id: 'a', title: 'Layout', assignee: 'current', status: 'doing' },
+        { id: 'b', title: 'Draft', assignee: 'other', status: 'blocked' },
+        { id: 'c', title: 'Past', assignee: 'old', status: 'doing', stoppedAt: 'yesterday' },
+      ],
+    }),
+  });
+  assert.deepEqual(floor.active.map(a => a.status), ['working', 'idle']);
+  assert.equal(resolveVoiceAgent(floor.agents, 'DESIGNER').id, 'current');
+  assert.equal(resolveVoiceAgent(floor.agents, 'old').archived, true);
+  assert.throws(() => resolveVoiceAgent([...floor.agents, { id: 'second', name: 'Designer' }], 'Designer'), /ambiguous/i);
+  assert.deepEqual(voiceAssignments(floor, 'current').map(t => t.title), ['Layout']);
+  assert.equal(voiceAssignments(floor, 'old')[0].status, 'stopped');
+  assert.equal(voiceAssignments({ ...floor, tasks: null }, 'current'), null);
+});

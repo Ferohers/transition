@@ -1,11 +1,24 @@
 // Voice reads distinguish an unavailable API response from a confirmed empty floor.
 export async function readVoiceFloor(api) {
-  const directory = await api.hiveAgentDirectory({ fresh: true });
+  const [directory, snapshot] = await Promise.all([
+    api.hiveAgentDirectory({ fresh: true }),
+    api.voiceStatus?.(),
+  ]);
   if (!Array.isArray(directory?.agents) || directory.ok === false) {
     throw new Error("the live directory is unavailable");
   }
-  const agents = directory.agents.filter(agent => agent && typeof agent.id === "string");
-  return { ...directory, agents, active: agents.filter(agent => !agent.archived && !agent.stopped) };
+  const live = new Map();
+  for (const row of snapshot?.agents ?? []) live.set(row.id, row);
+  const agents = directory.agents.filter(agent => agent?.id).map(agent => {
+    const row = live.get(agent.id);
+    if (agent.archived) return agent;
+    if (!row) return api.voiceStatus ? { ...agent, status: "unknown" } : agent;
+    return { ...agent, status: row.status || agent.status, phase: row.phase,
+      stopped: row.status === "stopped" };
+  });
+  const tasks = snapshot?.coordination?.ledgerAvailable && Array.isArray(snapshot.tasks)
+    ? snapshot.tasks : null;
+  return { ...directory, agents, tasks, active: agents.filter(agent => !agent.archived && !agent.stopped) };
 }
 
 export async function readVoiceTasks(api, includeArchive = false) {
@@ -40,4 +53,44 @@ export function latestCompletedTask(tasks) {
     }
   }
   return latest;
+}
+
+// An explicit ID can address a historical record. A spoken name usually refers
+// to the current resident, even when an older namesake appears first.
+export function resolveVoiceAgent(agents, query) {
+  const key = String(query || "").trim().toLowerCase();
+  if (!key) throw new Error("Please specify an agent.");
+  const exact = agents.find(a => a.id.toLowerCase() === key);
+  if (exact) return exact;
+  const name = a => (a.name || "").toLowerCase();
+  let matches = agents.filter(a => name(a) === key);
+  if (!matches.length) matches = agents.filter(a => name(a).startsWith(key) || a.id.toLowerCase().startsWith(key));
+  for (const group of [matches.filter(a => !a.archived && !a.stopped), matches.filter(a => !a.archived), matches]) {
+    if (group.length > 1) throw new Error("Ambiguous agent name. Please specify the agent ID.");
+    if (group.length) return group[0];
+  }
+  throw new Error("No matching agent in the directory.");
+}
+
+export function voiceTaskStatus(task) {
+  return task.stoppedAt ? "stopped" : task.stopPending ? "stopping" : task.status;
+}
+
+export function voiceAssignments(floor, agentId = "") {
+  if (!floor.tasks) return null;
+  return floor.tasks.filter(t => t.status !== "done" && (!agentId || t.assignee === agentId)).map(t => ({
+    id: t.id, title: t.title, status: voiceTaskStatus(t), assignee: t.assignee,
+    owner: floor.agents.find(a => a.id === t.assignee)?.name || t.assignee || "unassigned",
+  }));
+}
+
+// Only advertise actions implemented by the web bridge for this Office.
+const webActions = new Set([
+  "ping_agent", "dispatch_agent", "steer_agent", "create_task", "assign_task",
+  "update_task", "delete_task", "pause_agent", "halt_agent", "resume_agent",
+  "archive_agent", "unarchive_agent", "update_setting", "confirm_action", "cancel_action",
+]);
+
+export function webVoiceTools(reads, actions) {
+  return [...reads.filter(t => t.name !== "get_cloud_office"), ...actions.filter(t => webActions.has(t.name))];
 }

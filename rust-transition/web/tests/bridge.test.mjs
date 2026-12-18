@@ -137,3 +137,53 @@ test('local reset ignores socket updates from the old Office through reload', as
   assert.deepEqual(updates, ['before']);
   assert.deepEqual(requests.slice(start), [['POST', '/api/v1/reset', undefined]]);
 });
+
+test('voice reads scoped notes freshly and distinguishes unavailable from empty', async t => {
+  const { cth, replies } = await openBridge(t);
+  const path = '/api/v1/memory/current';
+  for (const content of ['', 'Remember the blue cover']) {
+    replies.set(path, { ok: true, content });
+    assert.equal(await cth.hiveMemory('current', { strict: true }), content);
+  }
+  replies.set(path, { ok: false });
+  await assert.rejects(cth.hiveMemory('current', { strict: true }), /unavailable/);
+});
+
+test('voice confirms only the intended live recipient once and reports rejected sends', async t => {
+  const { cth, requests, replies } = await openBridge(t);
+  replies.set('/api/v1/hive/directory', { agents: [
+    { id: 'old', name: 'Designer', archived: true },
+    { id: 'current', name: 'Designer' },
+    { id: 'god', name: 'Lead', isGod: true },
+  ] });
+  replies.set('/api/v1/hive/send', { ok: false, error: 'Mailbox unavailable' });
+  const ping = () => cth.realtimeAction({ verb: 'ping', agentId: 'Designer', message: 'Check the layout' });
+  const confirm = phrase => cth.realtimeActionConfirm({ phrase });
+  assert.equal((await ping()).needsConfirm, true);
+  assert.equal((await confirm('yes')).ok, false);
+  await confirm('cancel');
+  assert.equal((await confirm('confirm')).ok, false);
+  await ping();
+  await cth.realtimeSetSessionLive(false);
+  assert.equal((await confirm('confirm')).ok, false);
+  await ping();
+  assert.match((await confirm('Confirm.')).spoken, /Mailbox unavailable/);
+  assert.equal((await confirm('confirm')).ok, false);
+  assert.equal((await cth.realtimeAction({ verb: 'halt', agentId: 'god' })).ok, false);
+  assert.equal((await cth.realtimeAction({ verb: 'create_task', title: 'Bad owner', assignee: 'missing' })).ok, false);
+  const writes = requests.filter(([method]) => method === 'POST');
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0][2].msg.to, 'current');
+});
+
+test('voice setting changes preserve boolean and numeric types', async t => {
+  const { cth, replies, requests } = await openBridge(t);
+  const change = (key, value) => cth.realtimeAction({ verb: 'update_setting', key, value });
+  replies.set('/api/v1/config', { realtimeQuietMode: false, realtimeIdleDisconnectMs: 60000 });
+  assert.ok((await change('realtimeQuietMode', 'false')).ok);
+  assert.ok((await change('realtimeIdleDisconnectMs', '60000')).ok);
+  assert.equal((await change('realtimeQuietMode', 'maybe')).ok, false);
+  assert.deepEqual(requests.filter(([method]) => method === 'PATCH').map(r => r[2]), [
+    { realtimeQuietMode: false }, { realtimeIdleDisconnectMs: 60000 },
+  ]);
+});

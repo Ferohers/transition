@@ -553,7 +553,29 @@ async function checkWorkbenchPreview(page) {
   }
 }
 
-async function checkDeferredVoice(page) {
+async function installVoiceProvider(page) {
+  // Exercise the tools the provider actually receives. Close the loopback
+  // socket before setup completes so this check never opens a microphone.
+  const wsUrl = 'ws://127.0.0.1/voice-smoke';
+  const answers = new Map();
+  await page.routeWebSocket(wsUrl + '*', socket => {
+    socket.onMessage(data => {
+      const { setup, toolResponse } = JSON.parse(data);
+      if (setup) {
+        const names = ['get_fleet_status', 'get_floor_state', 'get_agent_detail', 'get_memory'];
+        socket.send(JSON.stringify({ toolCall: { functionCalls: names.map(name => ({
+          name, id: name, args: name === 'get_agent_detail' || name === 'get_memory' ? { agentId: 'Designer' } : {},
+        })) } }));
+      } else if (toolResponse) {
+        for (const { name, response } of toolResponse.functionResponses) answers.set(name, response.output);
+        void socket.close();
+      }
+    });
+  });
+  return { answers, wsUrl };
+}
+
+async function checkDeferredVoice(page, { answers, wsUrl }) {
   assert.equal(await page.evaluate(() => performance.getEntriesByType('resource')
     .some(entry => entry.name.endsWith('/realtime-sdk.js'))), false);
   const config = await api(page, 'GET', 'config');
@@ -566,8 +588,20 @@ async function checkDeferredVoice(page) {
   };
   const sdkUrl = await withRoutes(page, async intercept => {
     await intercept('**/api/v1/config', fakeMicGate);
+    const agents = [
+      { id: 'former', name: 'Designer', archived: true },
+      { id: 'god', name: 'Lead', isGod: true, status: 'idle' },
+      { id: 'current', name: 'Designer', status: 'idle' },
+    ];
+    await intercept('**/api/v1/hive/directory', route => route.fulfill({ json: { agents } }));
+    await intercept('**/api/v1/hive/status', route => route.fulfill({ json: {
+      agents: [{ id: 'current', running: true, status: 'working' }],
+      tasks: [{ title: 'Cover', assignee: 'current', status: 'doing' }],
+      coordination: { ledgerAvailable: true },
+    } }));
+    await intercept('**/api/v1/memory/current', route => route.fulfill({ json: { ok: true, content: 'Use blue ink' } }));
     await intercept('**/api/v1/realtime/mint-token', route => route.fulfill({
-      json: { ok: false, error: 'Smoke voice provider unavailable' },
+      json: { ok: true, token: 'local', sessionConfig: { provider: 'gemini', model: 'fixture', wsUrl } },
     }), { times: 1 });
     const runtime = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/realtime-sdk.js'));
     const micOff = page.waitForResponse(response => {
@@ -581,6 +615,12 @@ async function checkDeferredVoice(page) {
     assert.ok(response.ok());
     await micOff;
     await off.waitFor();
+    assert.match(answers.get('get_fleet_status'), /2 agents on the floor.*1 archived/);
+    const floor = JSON.parse(answers.get('get_floor_state').split('DATA: ')[1]);
+    assert.equal(floor.agents.find(a => a.id === 'current').status, 'working');
+    assert.equal(floor.tasks[0].owner, 'Designer');
+    assert.match(answers.get('get_agent_detail'), /Cover.*recorded memory/);
+    assert.equal(answers.get('get_memory'), 'Use blue ink');
     return response.url();
   });
   const exportsLoaded = await page.evaluate(async url => {
@@ -1569,6 +1609,7 @@ async function checkRegression() {
           });
         });
       }
+      const voiceProvider = saved === 'en' ? await installVoiceProvider(page) : null;
       await prepareHome(page, saved);
       const checkExpiry = missingLocale && suite === 'full' ? await installSessionExpiry(page) : null;
       if (missingLocale) {
@@ -1649,7 +1690,7 @@ async function checkRegression() {
           console.log('Home and Tasks work while the orchestrator launch is pending');
         }
         await run(checkEntryPoints);
-        await run(checkDeferredVoice);
+        await run(checkDeferredVoice, voiceProvider);
         await run(checkDeferredWebhookPopups);
         if (taskId) {
           // Inbox opens later when answering the dispatched task's question.

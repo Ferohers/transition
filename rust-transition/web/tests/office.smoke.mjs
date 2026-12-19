@@ -598,65 +598,77 @@ async function checkWorkbenchPreview(page) {
   }
 }
 
+const voiceSmokeUrl = 'ws://127.0.0.1/voice-smoke';
 async function installVoiceProvider(page) {
   // Exercise the tools the provider actually receives. Close the loopback
   // socket before setup completes so this check never opens a microphone.
-  const wsUrl = 'ws://127.0.0.1/voice-smoke';
-  const answers = new Map();
-  const received = Promise.withResolvers();
-  await page.routeWebSocket(wsUrl + '*', socket => {
-    const followups = workspace ? [
-      ['Remember this.', 'remember', 'proposal', { text: 'Use navy folders' }],
-      ['Cancel.', 'cancel_action', 'cancelled', {}],
-      ['Remember this.', 'remember', 'summary', { text: 'Use walnut desks' }],
-      ['Confirm.', 'confirm_action', 'confirmed', { phrase: 'ignored model wording' }],
-      ['Which desks?', 'get_memory', 'recalled', { query: 'walnut' }],
-    ] : [];
+  const connected = Promise.withResolvers();
+  let pending;
+  await page.routeWebSocket(voiceSmokeUrl + '*', socket => {
     socket.onMessage(data => {
       const { setup, toolResponse } = JSON.parse(data);
-      if (setup) {
-        const declared = setup.tools.flatMap(t => t.functionDeclarations).map(t => t.name);
-        for (const name of ['spawn_agent', 'kill_agent', 'create_schedule', 'edit_schedule',
-          'wait_for', 'set_auto_delivery', 'gate_tool', 'clear_agent_context']) {
-          assert.equal(declared.filter(n => n === name).length, 1, name);
-        }
-        assert.ok(!declared.some(n => n.includes('cloud_office')));
-        const names = ['get_fleet_status', 'get_floor_state', 'get_agent_detail', 'get_memory'];
-        const calls = names.map(name => ({
-          name, id: name, args: name === 'get_agent_detail' || name === 'get_memory' ? { agentId: 'Designer' } : {},
-        }));
-        if (workspace) calls.push(
-          { name: 'get_memory', id: 'completion', args: { query: 'sapphire receipt' } },
-          { name: 'get_memory', id: 'scoped', args: { query: 'sapphire receipt', agentId: 'Designer' } },
-          { name: 'get_memory', id: 'related', args: { query: 'palette', agentId: 'Designer' } },
-        );
-        if (workspace) {
-          assert.equal(declared.filter(name => name === 'remember').length, 1);
-          socket.send(JSON.stringify({ serverContent: { inputTranscription: { text: 'Remember this: use lilac stationery.' } } }));
-          calls.unshift({ name: 'remember', id: 'note', args: {
-            text: 'Use lilac stationery', category: 'preference', topic: 'Stationery color',
-          } });
-          calls.push({ name: 'get_memory', id: 'savedNote', args: { query: 'stationery lilac' } });
-        }
-        socket.send(JSON.stringify({ toolCall: { functionCalls: calls } }));
-      } else if (toolResponse) {
-        for (const { id, response } of toolResponse.functionResponses) answers.set(id, response.output);
-        if (followups.length) {
-          const [text, name, id, args] = followups.shift();
-          socket.send(JSON.stringify({ serverContent: { turnComplete: true } }));
-          socket.send(JSON.stringify({ serverContent: { inputTranscription: { text } } }));
-          socket.send(JSON.stringify({ toolCall: { functionCalls: [{ name, id, args }] } }));
-          return;
-        }
-        received.resolve();
-        void socket.close();
-      }
+      if (setup) connected.resolve({ setup, socket });
+      if (toolResponse) pending?.resolve(toolResponse.functionResponses);
     });
   });
-  return { answers, wsUrl, received: received.promise };
+
+  // Bound each exchange, including setup, independently. A slow renderer
+  // can finish every turn promptly but take over ten seconds for the call.
+  const withinTurn = async (reply, label) => {
+    const timer = setTimeout(() => reply.reject(new Error(`Voice timed out waiting for ${label}`)), 10000);
+    try {
+      return await reply.promise;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  return async function exerciseVoice() {
+    const { socket, setup } = await withinTurn(connected, 'Gemini setup');
+    const declared = setup.tools.flatMap(t => t.functionDeclarations).map(t => t.name);
+    for (const name of ['spawn_agent', 'kill_agent', 'create_schedule', 'edit_schedule',
+      'wait_for', 'set_auto_delivery', 'gate_tool', 'clear_agent_context', 'remember']) {
+      assert.equal(declared.filter(n => n === name).length, 1, name);
+    }
+    assert.ok(!declared.some(n => n.includes('cloud_office')));
+    const answers = new Map();
+    const turn = async (text, ...calls) => {
+      pending = Promise.withResolvers();
+      socket.send(JSON.stringify({ serverContent: { inputTranscription: { text } } }));
+      socket.send(JSON.stringify({ toolCall: { functionCalls: calls } }));
+      const ids = calls.map(call => call.id);
+      const responses = await withinTurn(pending, ids.join(', '));
+      assert.deepEqual(responses.map(r => r.id), ids);
+      for (const { id, response } of responses) {
+        assert.equal(response.error, undefined, `Voice tool failed: ${id}`);
+        answers.set(id, response.output);
+      }
+      socket.send(JSON.stringify({ serverContent: { turnComplete: true } }));
+    };
+    const call = (name, args = {}, id = name) => ({ name, args, id });
+    const designer = { agentId: 'Designer' };
+    await turn('Who is working?', call('get_fleet_status'), call('get_floor_state'));
+    await turn('What does Designer know?', call('get_agent_detail', designer), call('get_memory', designer));
+    if (workspace) {
+      await turn('Which receipts are signed?',
+        call('get_memory', { query: 'sapphire receipt' }, 'completion'),
+        call('get_memory', { query: 'sapphire receipt', ...designer }, 'scoped'));
+      await turn('Which palette?', call('get_memory', { query: 'palette', ...designer }, 'related'));
+      await turn('Remember this: use lilac stationery.', call('remember', {
+        text: 'Use lilac stationery', category: 'preference', topic: 'Stationery color',
+      }, 'note'));
+      await turn('Which stationery?', call('get_memory', { query: 'stationery lilac' }, 'savedNote'));
+      await turn('Remember this.', call('remember', { text: 'Use navy folders' }, 'proposal'));
+      await turn('Cancel.', call('cancel_action', {}, 'cancelled'));
+      await turn('Remember this.', call('remember', { text: 'Use walnut desks' }, 'summary'));
+      await turn('Confirm.', call('confirm_action', { phrase: 'ignored model wording' }, 'confirmed'));
+      await turn('Which desks?', call('get_memory', { query: 'walnut' }, 'recalled'));
+    }
+    await socket.close();
+    return answers;
+  };
 }
 
-async function checkDeferredVoice(page, { answers, wsUrl, received }) {
+async function checkDeferredVoice(page, exerciseVoice) {
   assert.equal(await page.evaluate(() => performance.getEntriesByType('resource')
     .some(entry => entry.name.endsWith('/realtime-sdk.js'))), false);
   const sdkUrl = await withRoutes(page, async intercept => {
@@ -691,14 +703,14 @@ async function checkDeferredVoice(page, { answers, wsUrl, received }) {
       id: receipt, title: 'Sapphire shipment receipt', status: 'done', summary: 'Signed by Robin',
     });
     await intercept('**/api/v1/realtime/mint-token', route => route.fulfill({
-      json: { ok: true, token: 'local', sessionConfig: { provider: 'gemini', model: 'fixture', wsUrl } },
+      json: { ok: true, token: 'local', sessionConfig: { provider: 'gemini', model: 'fixture', wsUrl: voiceSmokeUrl } },
     }), { times: 1 });
     const runtime = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/realtime-sdk.js'));
     const off = homeVoiceButton(page);
     await off.click();
     const response = await runtime;
     assert.ok(response.ok());
-    await Promise.race([received, delay(10000, null, { ref: false }).then(() => assert.fail('Voice tool response timed out'))]);
+    const answers = await exerciseVoice();
     await off.waitFor();
     assert.ok(!writes.some(p => 'realtimeVoiceEnabled' in p), 'A voice call must not change shared mic settings');
     assert.match(answers.get('get_fleet_status'), /2 agents on the floor.*1 archived/);

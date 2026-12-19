@@ -165,6 +165,7 @@ pub struct SpawnResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PtyListEntry {
+    pub stream_id: String,
     pub id: String,
     pub cwd: String,
     pub command: String,
@@ -178,6 +179,7 @@ pub struct PtyListEntry {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PtyInfo {
+    pub stream_id: String,
     pub pid: Option<u32>,
     pub cols: u16,
     pub rows: u16,
@@ -633,11 +635,20 @@ impl PtyManager {
     }
 
     pub async fn write(&self, id: &str, data: &str) -> Result<(), PtyError> {
+        self.write_for_stream(id, None, data).await
+    }
+
+    /// Check the conversation and capture its writer under the same lock.
+    /// A replacement PTY can reuse the agent ID and even the process ID.
+    pub(crate) async fn write_for_stream(
+        &self, id: &str, stream: Option<&str>, data: &str,
+    ) -> Result<(), PtyError> {
         let (writer, io) = self
             .inner
             .lock()
             .sessions
             .get(id)
+            .filter(|session| stream.is_none_or(|expected| expected == session.stream_id))
             .map(|session| (Arc::clone(&session.writer), Arc::clone(&session.io)))
             .ok_or_else(|| PtyError::NotFound(id.to_string()))?;
         // A child that stops reading can block writes to its terminal. Keep
@@ -784,6 +795,7 @@ impl PtyManager {
             .sessions
             .values()
             .map(|s| PtyListEntry {
+                stream_id: s.stream_id.clone(),
                 id: s.id.clone(),
                 cwd: s.cwd.clone(),
                 command: s.command.clone(),
@@ -799,6 +811,7 @@ impl PtyManager {
     pub fn info(&self, id: &str) -> Option<PtyInfo> {
         let guard = self.inner.lock();
         guard.sessions.get(id).map(|s| PtyInfo {
+            stream_id: s.stream_id.clone(),
             pid: s.pid,
             cols: s.cols,
             rows: s.rows,
@@ -876,6 +889,28 @@ fn kill_session_tree(mut session: PtySession) -> Result<(), PtyError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn replacing_a_terminal_between_text_and_enter_rejects_the_old_keypress() {
+        let mgr = PtyManager::new();
+        let id = "pty-reused";
+        let spawn = || {
+            let result = mgr.spawn(serde_json::from_value(serde_json::json!({
+                "id": id, "cwd": std::env::temp_dir(), "command": "/bin/cat"
+            })).unwrap());
+            assert!(result.ok, "{:?}", result.error);
+            mgr.list()[0].stream_id.clone()
+        };
+        let original = spawn();
+        mgr.write_for_stream(id, Some(&original), "/new").await.unwrap();
+        mgr.kill(id).unwrap();
+        let replacement = spawn();
+        assert_ne!(original, replacement);
+        assert!(mgr.write_for_stream(id, Some(&original), "\r").await.is_err());
+        mgr.write_for_stream(id, Some(&replacement), "hello\r").await.unwrap();
+        mgr.kill(id).unwrap();
+    }
 
     #[tokio::test]
     async fn blocked_write_leaves_terminal_registry_accessible() {

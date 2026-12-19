@@ -28,6 +28,7 @@ struct Target {
     name: String,
     provider: String,
     pid: u32,
+    stream_id: String,
 }
 
 async fn resident(State(state): State<AppState>, Json(command): Json<Command>) -> Json<Value> {
@@ -112,17 +113,25 @@ fn apply(state: &AppState, command: Command) -> Result<Value, String> {
         || id == "god"
         || id.starts_with("worker-")
         || reg["godId"] == id
-        || !live.is_object()
-        || [agent, live].iter().any(|a| {
-            a["isGod"] == true
-                || a["isTemp"] == true
-                || a["archived"] == true
-                || a["name"] != target.name
-                || a["provider"] != target.provider
-        })
-        || state.pty.info(&pty).and_then(|p| p.pid) != Some(target.pid)
+        || [agent, live]
+            .iter()
+            .any(|a| a["isGod"] == true || a["isTemp"] == true)
     {
-        return Err("Resident or terminal changed, or this agent is protected.".into());
+        return Err("This agent is protected from voice resets and termination.".into());
+    }
+    if !live.is_object()
+        || [agent, live].iter().any(|a| {
+            a["archived"] == true || a["name"] != target.name || a["provider"] != target.provider
+        })
+    {
+        return Err("The resident changed. Check the roster and make a new request.".into());
+    }
+    if state
+        .pty
+        .info(&pty)
+        .is_none_or(|p| p.pid != Some(target.pid) || p.stream_id != target.stream_id)
+    {
+        return Err("The terminal changed. Nothing was done. A new request and confirmation are needed for the current session.".into());
     }
     if clear {
         let command = md_hive::switch_clear::clear_command_for_provider(&target.provider)
@@ -132,7 +141,7 @@ fn apply(state: &AppState, command: Command) -> Result<Value, String> {
             id,
             &target.provider,
             command.to_owned(),
-            md_db::QueueItemKind::SwitchClear,
+            crate::hive_poller_maintenance::Maintenance::VoiceClear(&target.stream_id),
             false,
             crate::routes_hive::now_ms(),
         )
@@ -214,7 +223,11 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn stale_targets_are_harmless_clear_respects_holds_and_kill_preserves_history() {
-        let (tmp, home, state) = hive_test_state("voice-resident");
+        let (tmp, home, mut state) = hive_test_state("voice-resident");
+        state.submitter = md_pty::submitter::PtySubmitter::with_timings(
+            state.pty.clone(),
+            md_pty::submitter::SubmitTimings::fast_for_test(),
+        );
         let snap: md_hive::roster::RosterSnapshot = serde_json::from_value(json!({
             "agents":[{"id":"god","isGod":true,"name":"Alex","provider":"opencode"},
                 {"id":"editor","name":"Ada","provider":"opencode","role":"editor"}],
@@ -228,27 +241,29 @@ mod tests {
             .sync_roster(&snap.agents, &snap.archived)
             .unwrap();
         state.control.lock().pause("editor", true);
-        let spawn = state.pty.spawn(
-            serde_json::from_value(json!({
-                "id":"pty-editor","cwd":home,"command":"/bin/cat","provider":"opencode"
-            }))
-            .unwrap(),
-        );
-        assert!(spawn.ok, "{:?}", spawn.error);
+        let spawn = || {
+            let result = state.pty.spawn(serde_json::from_value(json!({
+                "id":"pty-editor","cwd":home,"command":"/bin/sh","args":["-c","echo ready; exec /bin/cat"],"provider":"opencode"
+            })).unwrap());
+            assert!(result.ok, "{:?}", result.error);
+        };
+        spawn();
         let pid = state.pty.info("pty-editor").unwrap().pid.unwrap();
-        let run =
-            |action: &str, pid: u32| {
-                apply(&state,serde_json::from_value(json!({
-            "action":action,"agentId":"editor","name":"Ada","pid":pid,"provider":"opencode"
-        })).unwrap())
-            };
+        let run = |action: &str, pid: u32, stream: &str| {
+            let request = json!({
+                "action":action,"agentId":"editor","name":"Ada","pid":pid,
+                "provider":"opencode","streamId":stream
+            });
+            apply(&state, serde_json::from_value(request).unwrap())
+        };
+        let stream = state.pty.info("pty-editor").unwrap().stream_id;
         let reservation = state.reserve_project_assignment("editor").unwrap();
-        assert!(run("kill", pid).is_err());
+        assert!(run("kill", pid, &stream).is_err());
         drop(reservation);
-        assert!(run("clear", pid + 1).is_err());
-        assert!(run("kill", pid + 1).is_err());
-        let receipt = run("clear", pid).unwrap();
-        assert_eq!(receipt, run("clear", pid).unwrap());
+        assert!(run("clear", pid + 1, &stream).is_err());
+        assert!(run("kill", pid + 1, &stream).is_err());
+        let receipt = run("clear", pid, &stream).unwrap();
+        assert_eq!(receipt, run("clear", pid, &stream).unwrap());
         let queued = state
             .db
             .lock()
@@ -257,12 +272,57 @@ mod tests {
         assert_eq!(queued.len(), 1);
         assert_eq!(queued[0].text, "/new");
         assert_eq!(receipt["receipt"], queued[0].id);
-        assert_eq!(run("kill", pid).unwrap()["archived"], "editor");
+        // A hold can outlive a terminal. Reusing the agent and PTY IDs
+        // must never deliver the old clear to a new conversation.
+        state.pty.kill("pty-editor").unwrap();
+        spawn();
+        state.control.lock().pause("editor", false);
+        state.delivery.notify(&state, "editor");
+        tokio::time::timeout(std::time::Duration::from_secs(8), async {
+            loop {
+                assert!(
+                    !state.pty.tail("pty-editor").contains("/new"),
+                    "the stale clear reached a new terminal"
+                );
+                if state
+                    .db
+                    .lock()
+                    .list_outbound(Some("editor"), false)
+                    .unwrap()
+                    .is_empty()
+                {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("stale clear should leave the active queue");
+        let old = state.db.lock().list_outbound(Some("editor"), true).unwrap();
+        assert_eq!(old[0].state, md_db::QueueItemState::Failed);
+        assert_eq!(old[0].last_error.as_deref(), Some("terminal-changed"));
+        let pid = state.pty.info("pty-editor").unwrap().pid.unwrap();
+        for verb in ["kill", "clear"] {
+            let error = run(verb, pid, &stream).unwrap_err();
+            assert!(error.contains("terminal changed"), "{error}");
+            assert!(!error.contains("protected"), "{error}");
+        }
+        let stream = state.pty.info("pty-editor").unwrap().stream_id;
+        let fresh = run("clear", pid, &stream).unwrap();
+        assert_ne!(fresh["receipt"], receipt["receipt"]);
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while !state.pty.tail("pty-editor").contains("/new") {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("fresh confirmation should clear the replacement session");
+        assert_eq!(run("kill", pid, &stream).unwrap()["archived"], "editor");
         assert!(state.pty.info("pty-editor").is_none());
         let saved = state.roster.lock().read(Some(&home)).unwrap();
         assert_eq!(saved.archived[0]["role"], "editor");
         assert_eq!(saved.selected_id.as_deref(), Some("god"));
-        assert!(run("kill", pid).is_err());
+        assert!(run("kill", pid, &stream).is_err());
         std::fs::remove_dir_all(tmp).unwrap();
     }
 }

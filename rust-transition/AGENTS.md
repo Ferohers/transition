@@ -59,6 +59,9 @@
 
 ### Turn status and context maintenance
 
+- **Voice confirmation belongs to one terminal.** Read the resident ID, name, provider, PID and PTY stream ID back from Office when preparing a clear or termination. Only the name and effect need to be spoken. Recheck the target at confirmation. A paused queue can outlive a session, so confirmed voice clears use the existing outbound precondition and deduplication key to identify the stream. Fail a stale request and require a fresh confirmation. Check the stream under the writer lock lookup for both text and Enter. Keep routine scheduled maintenance independent of voice confirmation.
+- **Voice watches live only during the call.** The current task event subscription drives explicit waits, including in quiet mode. A call-local timeout is needed even when no events arrive. Cancel it on completion, replacement or disconnect. A watch never creates durable work or keeps the microphone muted while waiting.
+
 - Rust resolves the display phase for `/pty/list` and `/hive/status` in `terminal_activity.rs`. Prefer the attached OpenCode turn and supervisor holds. A screen redraw is only a hint. Never infer completion from elapsed time, send a duplicate command, release a worker or change an assignment because the badge says **Possibly stalled**.
 - An automatic compact needs a real prompt or invocation since startup and the previous attempt, plus a measured context from that work meeting the configured threshold. The timer, a Stop hook, a refreshed snapshot and the compact command itself cannot rearm it. Use the existing maintenance gate and one queue receipt for requests, cadence and pressure. Preserve explicit requests and human holds.
 - The operator’s Full screen control resizes the existing Firefox session. Keep resize input bounded, preserve the profile and map pointer events through the displayed frame. Never restart a session to change its aspect ratio.

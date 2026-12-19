@@ -237,7 +237,7 @@ async function voiceOffice(t) {
   ];
   replies.set('/api/v1/hive/directory', { agents, godId: 'god' });
   replies.set('/api/v1/hive/status', { agents: agents.map(a => ({ ...a, running: true, status: 'idle' })) });
-  replies.set('/api/v1/pty/list', [{ id: 'pty-editor', pid: 123 }]);
+  replies.set('/api/v1/pty/list', [{ id: 'pty-editor', pid: 123, streamId: 'original' }]);
   replies.set('/api/v1/roster/check-addition', { ok: true, matches: [] });
   const action = (verb, data = {}) => cth.realtimeAction({ verb, ...data });
   const confirm = (phrase = 'confirm') => cth.realtimeActionConfirm({ phrase });
@@ -266,6 +266,7 @@ test('voice hiring, clear and termination require individual confirmation and a 
   assert.ok((await action('clear_context', { agentId: 'Ada' })).needsConfirm);
   assert.match((await confirm('clear')).spoken, /queued/i);
   assert.equal(writes()[1][2].pid, 123);
+  assert.equal(writes()[1][2].streamId, 'original');
   replies.set(path, { ok: false, error: 'Terminal changed' });
   assert.ok((await action('kill', { agentId: 'Ada' })).needsConfirm);
   assert.match((await confirm()).spoken, /Terminal changed/);
@@ -374,4 +375,39 @@ test('explicit voice watches expire once and are cancelled on disconnect', async
   stop();
   t.mock.timers.tick(2000);
   assert.equal(said.length, 1);
+});
+
+test('overlapping kill and archive proposals can only close the original terminal once', async t => {
+  const { action, confirm, replies, writes } = await voiceOffice(t);
+  const target = { agentId: 'Ada' };
+  const path = '/api/v1/voice/resident';
+  replies.set(path, { ok: false, error: 'The terminal changed.' });
+  const first = action('kill', target);
+  const second = action('archive', target);
+  await Promise.all([first, second]);
+  replies.set('/api/v1/pty/list', [{ id: 'pty-editor', pid: 123, streamId: 'replacement' }]);
+  assert.match((await confirm()).spoken, /terminal changed/i);
+  assert.equal(writes()[0][1], path);
+  assert.equal(writes()[0][2].streamId, 'original');
+  assert.equal((await confirm()).ok, false);
+  assert.equal(writes().length, 1);
+  replies.set(path, { ok: true, archived: 'editor' });
+  assert.ok((await action('archive', target)).needsConfirm);
+  assert.ok((await confirm('archive')).ok);
+  assert.equal(writes()[1][2].streamId, 'replacement');
+});
+
+test('archiving a sleeping resident refuses a new terminal or an unavailable list', async t => {
+  const { action, confirm, replies, writes } = await voiceOffice(t);
+  const archive = () => action('archive', { agentId: 'Alan' });
+  assert.ok((await archive()).needsConfirm);
+  replies.set('/api/v1/pty/list', [{ id: 'pty-other', pid: 11, streamId: 'awake' }]);
+  assert.equal((await confirm()).ok, false);
+  replies.set('/api/v1/pty/list', { ok: false });
+  assert.equal((await archive()).ok, false);
+  assert.equal(writes().length, 0);
+  replies.set('/api/v1/pty/list', []);
+  assert.ok((await archive()).needsConfirm);
+  assert.ok((await confirm()).ok);
+  assert.deepEqual(writes()[0][2], { id: 'other', value: true });
 });

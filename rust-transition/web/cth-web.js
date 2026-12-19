@@ -1816,7 +1816,7 @@ scrubWakeSpamQueues();
         const restore = verb === 'unarchive' || verb === 'unarchive_agent';
         const target = query === 'god' && godId ? godId : query;
         const agent = resolveVoiceAgent(restore ? agents.filter(a => a.archived) : agents, target);
-        if (['kill', 'clear_context', 'gate_tool', 'auto_delivery', 'create_schedule'].includes(verb) &&
+        if (['kill', 'archive', 'archive_agent', 'clear_context', 'gate_tool', 'auto_delivery', 'create_schedule'].includes(verb) &&
             ![agent.id, agent.name].some(v => v?.toLowerCase() === String(target).trim().toLowerCase())) {
           throw new Error('Use the full agent name or ID.');
         }
@@ -1953,13 +1953,6 @@ scrubWakeSpamQueues();
           return queueConfirm(`Halt ${ag.name} immediately.`, async () => {
             check(await baseApi.controlHalt(ag.id));
             return { ok: true, spoken: `Halted ${ag.name}.` };
-          });
-        }
-        if (verb === 'archive' || verb === 'archive_agent') {
-          const ag = await resolveAgent(p.agentId);
-          return queueConfirm(`Archive ${ag.name}.`, async () => {
-            check(await baseApi.hiveSetArchived(ag.id, true));
-            return { ok: true, spoken: `Archived ${ag.name}.` };
           });
         }
         if (verb === 'delete_task') {

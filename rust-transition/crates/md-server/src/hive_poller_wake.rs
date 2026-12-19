@@ -400,6 +400,7 @@ pub fn run_worker_wake_tick_with(
                         settle_ms: Some(250),
                         press_only: false,
                         idle: Some(true),
+                        stream_id: None,
                         ref_id: None,
                     },
                     Some(&probe),

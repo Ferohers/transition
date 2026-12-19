@@ -28,16 +28,34 @@ export async function voiceAction(p, { api, resolveAgent, check, queueConfirm, w
       return ok(`Hire request queued for ${name}. Startup is pending.`);
     });
   }
-  if (verb === "kill" || verb === "clear_context") {
+  const archive = verb === "archive" || verb === "archive_agent";
+  if (verb === "kill" || verb === "clear_context" || archive) {
     const agent = await resolveAgent(p.agentId);
-    const terminal = (await api.voiceTerminals())?.find(row => row.id === "pty-" + agent.id);
-    requireValue(!agent.id.startsWith("worker-") && Number.isInteger(terminal?.pid), "Choose a resident with a running terminal.");
+    requireValue(!agent.id.startsWith("worker-"), "Choose a permanent resident.");
+    const readTerminal = async () => {
+      const rows = await api.voiceTerminals();
+      requireValue(Array.isArray(rows), "Could not check the active terminals.");
+      return rows.find(row => row.id === "pty-" + agent.id);
+    };
+    const terminal = await readTerminal();
+    if (archive && !terminal) {
+      return queueConfirm(`Archive ${agent.name}?`, async () => {
+        const current = await resolveAgent(agent.id);
+        requireValue(current.id === agent.id && current.name === agent.name && !(await readTerminal()),
+          "The resident or terminal changed. Make a new archive request.");
+        check(await api.hiveSetArchived(agent.id, true));
+        return ok(`Archived ${agent.name}.`);
+      });
+    }
+    // Archiving a running resident also terminates its PTY. Both tools must
+    // bind confirmation to the same immutable terminal identity.
+    requireValue(terminal?.streamId && Number.isInteger(terminal.pid), "Choose a resident with a running terminal.");
     const clear = verb === "clear_context";
     const summary = clear ? `Should I queue a conversation reset for ${agent.name} when idle? Saved memory stays intact.`
       : `Terminate ${agent.name}'s terminal and archive the resident?`;
     return queueConfirm(summary, async () => {
       const result = await api.voiceResident({ action: clear ? "clear" : "kill",
-        agentId: agent.id, provider: agent.provider, name: agent.name, pid: terminal.pid });
+        agentId: agent.id, provider: agent.provider, name: agent.name, pid: terminal.pid, streamId: terminal.streamId });
       check(result);
       requireValue(clear ? result.receipt : result.archived === agent.id, "Office could not verify the action.");
       return ok(clear ? `Context clear queued for ${agent.name}.` : `Terminated and archived ${agent.name}.`);

@@ -263,11 +263,7 @@ fn agent_is_archived_or_ended(state: &AppState, agent_id: &str) -> bool {
 
 fn fail_all_active_items(state: &AppState, agent_id: &str, reason: &str) {
     let now = now_ms() as i64;
-    let items = state
-        .db
-        .lock()
-        .list_outbound(Some(agent_id), false)
-        .unwrap_or_default();
+    let items = state.db.lock().list_outbound(Some(agent_id), false).unwrap_or_default();
     if items.is_empty() {
         return;
     }
@@ -277,10 +273,7 @@ fn fail_all_active_items(state: &AppState, agent_id: &str, reason: &str) {
             let _ = db.fail_outbound(&item.id, Some(reason), now);
         }
     }
-    state.emit(
-        "queue:changed",
-        serde_json::json!({ "agentId": agent_id, "reason": reason }),
-    );
+    state.emit("queue:changed", serde_json::json!({ "agentId": agent_id, "reason": reason }));
 }
 
 fn backoff_ms_for(attempts: i64, reason: Option<&str>) -> i64 {
@@ -554,11 +547,23 @@ async fn run_agent_actor(
             continue;
         }
 
-        let candidate = state.db.lock().peek_next_outbound(&agent_id, now).ok().flatten();
-        let Some(candidate) = candidate else {
+        let Some(candidate) = state.db.lock().peek_next_outbound(&agent_id, now).ok().flatten() else {
             continue;
         };
 
+        let stream = candidate.precondition.as_deref().and_then(|s| s.strip_prefix("pty-stream:"));
+        if let Some(expected) = stream
+            && state.pty.info(&format!("pty-{agent_id}")).is_none_or(|pty| pty.stream_id != expected)
+        {
+            let result = state.db.lock().fail_outbound(&candidate.id, Some("terminal-changed"), now);
+            if result.is_err() {
+                drop(_maintenance);
+                sleep_or_wake(&wake, Duration::from_millis(1_500)).await;
+            } else {
+                state.emit("queue:changed", serde_json::json!({"agentId":agent_id,"failedId":candidate.id}));
+            }
+            continue;
+        }
         if candidate.source == crate::hive_poller_maintenance::TEMP_WRAPUP_SOURCE
             && crate::opencode_delivery::idle_after_interrupt(&state, &agent_id)
         {
@@ -731,6 +736,7 @@ async fn run_agent_actor(
                         settle_ms: Some(250),
                         press_only: false,
                         idle: req_idle,
+                        stream_id: stream.map(str::to_owned),
                         ref_id: None,
                     },
                     Some(&probe),

@@ -317,7 +317,7 @@ pub fn run_compact_and_clear_requests(state: &AppState) {
                         agent_id,
                         provider,
                         cmd.to_string(),
-                        QueueItemKind::SwitchClear,
+                        Maintenance::Clear,
                         true,
                         now,
                     );
@@ -342,7 +342,7 @@ pub fn run_compact_and_clear_requests(state: &AppState) {
                 &agent_id,
                 provider,
                 cmd,
-                QueueItemKind::Compact,
+                Maintenance::Compact,
                 compact_force,
                 now,
             );
@@ -399,17 +399,26 @@ fn should_pressure_compact(
     true
 }
 
+pub(crate) enum Maintenance<'a> {
+    Compact,
+    Clear,
+    VoiceClear(&'a str),
+}
+
 pub(crate) fn enqueue_maintenance_command(
     state: &AppState,
     agent_id: &str,
     provider: &str,
     command: String,
-    kind: QueueItemKind,
+    action: Maintenance<'_>,
     front: bool,
     now: u64,
 ) -> Result<md_db::OutboundQueueItem, md_db::DbError> {
-    let compact = kind == QueueItemKind::Compact;
-    let (tag, source) = if compact { ("compact", "server-compact") } else { ("clear", "server-clear") };
+    let (kind, tag, source, stream) = match action {
+        Maintenance::Compact => (QueueItemKind::Compact, "compact", "server-compact", None),
+        Maintenance::Clear => (QueueItemKind::SwitchClear, "clear", "server-clear", None),
+        Maintenance::VoiceClear(stream) => (QueueItemKind::SwitchClear, "clear", "server-clear", Some(stream)),
+    };
     state.delivery.enqueue_and_notify(
         state,
         EnqueueRequest {
@@ -419,8 +428,11 @@ pub(crate) fn enqueue_maintenance_command(
             text: command,
             source: source.to_string(),
             provider_hint: Some(provider.to_string()),
-            precondition: None,
-            dedupe_key: Some(format!("{tag}:{agent_id}")),
+            precondition: stream.map(|id| format!("pty-stream:{id}")),
+            dedupe_key: Some(match stream {
+                Some(id) => format!("{tag}:{agent_id}:{id}"),
+                None => format!("{tag}:{agent_id}"),
+            }),
             meta_json: None,
             now_ms: now as i64,
         },
@@ -502,7 +514,7 @@ pub(crate) fn execute_context_trigger(
                 aid,
                 provider,
                 cmd,
-                QueueItemKind::Compact,
+                Maintenance::Compact,
                 force,
                 now,
             );
@@ -520,7 +532,7 @@ pub(crate) fn execute_context_trigger(
                 aid,
                 provider,
                 cmd.to_string(),
-                QueueItemKind::SwitchClear,
+                Maintenance::Clear,
                 force,
                 now,
             );
@@ -629,7 +641,7 @@ pub fn run_context_trigger_tick(
                     &aid,
                     provider,
                     cmd,
-                    QueueItemKind::Compact,
+                    Maintenance::Compact,
                     compact_force,
                     now,
                 );

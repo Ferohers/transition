@@ -106,6 +106,7 @@ async fn antigravity_workspace_trust_keeps_queued_text_out_of_the_terminal() {
     let result = submitter
         .submit_with_context(
             PtySubmitRequest {
+                stream_id: None,
                 pty_id: pty_id.into(),
                 agent_id: None,
                 provider: "antigravity".into(),
@@ -150,6 +151,7 @@ async fn submit_verifies_via_hook_proof_and_screen_proof() {
     let res = submitter
         .submit_with_context(
             PtySubmitRequest {
+                stream_id: None,
                 pty_id: "pty-a1".into(),
                 agent_id: Some("a1".into()),
                 provider: "opencode".into(),
@@ -208,6 +210,7 @@ async fn submit_verifies_via_hook_proof_and_screen_proof() {
     let res2 = submitter
         .submit_with_context(
             PtySubmitRequest {
+                stream_id: None,
                 pty_id: "pty-a1".into(),
                 agent_id: Some("a1".into()),
                 provider: "opencode".into(),
@@ -261,6 +264,7 @@ async fn submit_holds_when_prompt_on_screen() {
     let res = submitter
         .submit_with_context(
             PtySubmitRequest {
+                stream_id: None,
                 pty_id: "pty-a2".into(),
                 agent_id: Some("a2".into()),
                 provider: "opencode".into(),
@@ -304,6 +308,7 @@ async fn slash_compact_with_activity_never_flags_moved() {
     let res = submitter
         .submit_with_context(
             PtySubmitRequest {
+                stream_id: None,
                 pty_id: "pty-a3".into(),
                 agent_id: Some("a3".into()),
                 provider: "opencode".into(),
@@ -356,6 +361,7 @@ async fn submit_holds_duplicate_recent_and_open_turn_and_forgets_pty() {
     let first = submitter
         .submit_with_context(
             PtySubmitRequest {
+                stream_id: None,
                 pty_id: "pty-a4".into(),
                 agent_id: Some("a4".into()),
                 provider: "opencode".into(),
@@ -377,6 +383,7 @@ async fn submit_holds_duplicate_recent_and_open_turn_and_forgets_pty() {
     let dup = submitter
         .submit_with_context(
             PtySubmitRequest {
+                stream_id: None,
                 pty_id: "pty-a4".into(),
                 agent_id: Some("a4".into()),
                 provider: "opencode".into(),
@@ -400,6 +407,7 @@ async fn submit_holds_duplicate_recent_and_open_turn_and_forgets_pty() {
     let open_turn = submitter
         .submit_with_context(
             PtySubmitRequest {
+                stream_id: None,
                 pty_id: "pty-a4".into(),
                 agent_id: Some("a4".into()),
                 provider: "opencode".into(),
@@ -450,6 +458,7 @@ async fn holds_submission_while_compacting_past_ready_deadline() {
     let res = submitter
         .submit_with_context(
             PtySubmitRequest {
+                stream_id: None,
                 pty_id: "pty-compact".into(),
                 agent_id: Some("compact-agent".into()),
                 provider: "opencode".into(),
@@ -509,6 +518,7 @@ async fn opencode_does_not_stall_boot_wait_when_hooks_or_prior_submit_confirm_re
         Duration::from_secs(2),
         submitter.submit_with_context(
             PtySubmitRequest {
+                stream_id: None,
                 pty_id: "pty-oc-ready".into(),
                 agent_id: Some("oc-ready".into()),
                 provider: "opencode".into(),
@@ -541,6 +551,7 @@ async fn opencode_does_not_stall_boot_wait_when_hooks_or_prior_submit_confirm_re
         Duration::from_secs(2),
         submitter.submit_with_context(
             PtySubmitRequest {
+                stream_id: None,
                 pty_id: "pty-oc-ready".into(),
                 agent_id: Some("oc-ready".into()),
                 provider: "opencode".into(),
@@ -595,6 +606,7 @@ async fn submits_large_multikb_prompt_via_chunked_writes() {
     let res = submitter
         .submit_with_context(
             PtySubmitRequest {
+                stream_id: None,
                 pty_id: "pty-huge".into(),
                 agent_id: Some("huge".into()),
                 provider: "opencode".into(),

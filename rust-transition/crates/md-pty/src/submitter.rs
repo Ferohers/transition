@@ -71,6 +71,8 @@ impl SubmitTimings {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PtySubmitRequest {
+    #[serde(skip)]
+    pub stream_id: Option<String>,
     pub pty_id: String,
     pub agent_id: Option<String>,
     pub provider: String,
@@ -608,7 +610,7 @@ impl PtySubmitter {
                     && let Some(ref lines) = reply.lines
                     && submit_still_pending(lines, &prev.tail) == Some(true)
                 {
-                    let _ = self.pty.write(&req.pty_id, encoding.key).await;
+                    let _ = self.pty.write_for_stream(&req.pty_id, req.stream_id.as_deref(), encoding.key).await;
                     tokio::time::sleep(Duration::from_millis(self.timings.clear_settle_ms)).await;
                     if let Some(reply2) = p.probe(&req.pty_id).await
                         && let Some(ref lines2) = reply2.lines
@@ -672,7 +674,7 @@ impl PtySubmitter {
             let chunks = split_payload_chunks(&encoding.payload, 2048);
             let total_chunks = chunks.len();
             for (idx, chunk) in chunks.into_iter().enumerate() {
-                self.pty.write(&req.pty_id, chunk).await?;
+                self.pty.write_for_stream(&req.pty_id, req.stream_id.as_deref(), chunk).await?;
                 if total_chunks > 1
                     && idx + 1 < total_chunks
                     && self.timings.submit_delay_ms >= 50
@@ -978,7 +980,7 @@ impl PtySubmitter {
         {
             return Ok(false);
         }
-        self.pty.write(&req.pty_id, submit_key).await?;
+        self.pty.write_for_stream(&req.pty_id, req.stream_id.as_deref(), submit_key).await?;
         Ok(true)
     }
 }

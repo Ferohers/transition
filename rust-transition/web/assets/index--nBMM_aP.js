@@ -28105,7 +28105,7 @@ function realtimeActionTools(tool) {
     }),
     tool({
       name: "kill_agent",
-      description: "Terminate a running agent (closes its terminal, archives it). DESTRUCTIVE — does NOT run immediately; returns an echo-back and asks for verbal confirmation. After the user confirms, call confirm_action. Killing the god orchestrator or all agents at once is forbidden.",
+      description: "Terminate and archive one running agent. This single tool does both. Never combine with archive_agent. DESTRUCTIVE — does NOT run immediately; returns an echo-back and asks for verbal confirmation. After the user confirms, call confirm_action. Killing the god orchestrator or all agents at once is forbidden.",
       parameters: {
         type: "object",
         properties: { agentId: { type: "string", description: "Agent name or id to kill." } },
@@ -28226,7 +28226,7 @@ function realtimeActionTools(tool) {
     }),
     tool({
       name: "archive_agent",
-      description: "Archive an agent — takes it off the floor, history kept (unarchive brings it back). DESTRUCTIVE — returns an echo-back and asks for verbal confirmation. After the user confirms, call confirm_action.",
+      description: "Archive a resident and keep history. For a request to terminate and archive, use only kill_agent. DESTRUCTIVE — returns an echo-back and asks for verbal confirmation. After the user confirms, call confirm_action.",
       parameters: {
         type: "object",
         properties: { agentId: { type: "string", description: "Agent name or id to archive." } },

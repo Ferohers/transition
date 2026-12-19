@@ -558,36 +558,40 @@ async function installVoiceProvider(page) {
   // socket before setup completes so this check never opens a microphone.
   const wsUrl = 'ws://127.0.0.1/voice-smoke';
   const answers = new Map();
+  const received = Promise.withResolvers();
   await page.routeWebSocket(wsUrl + '*', socket => {
     socket.onMessage(data => {
       const { setup, toolResponse } = JSON.parse(data);
       if (setup) {
+        const declared = setup.tools.flatMap(t => t.functionDeclarations).map(t => t.name);
+        for (const name of ['spawn_agent', 'kill_agent', 'create_schedule', 'edit_schedule',
+          'wait_for', 'set_auto_delivery', 'gate_tool', 'clear_agent_context']) {
+          assert.equal(declared.filter(n => n === name).length, 1, name);
+        }
+        assert.ok(!declared.some(n => n.includes('cloud_office')));
         const names = ['get_fleet_status', 'get_floor_state', 'get_agent_detail', 'get_memory'];
         socket.send(JSON.stringify({ toolCall: { functionCalls: names.map(name => ({
           name, id: name, args: name === 'get_agent_detail' || name === 'get_memory' ? { agentId: 'Designer' } : {},
         })) } }));
       } else if (toolResponse) {
         for (const { name, response } of toolResponse.functionResponses) answers.set(name, response.output);
+        received.resolve();
         void socket.close();
       }
     });
   });
-  return { answers, wsUrl };
+  return { answers, wsUrl, received: received.promise };
 }
 
-async function checkDeferredVoice(page, { answers, wsUrl }) {
+async function checkDeferredVoice(page, { answers, wsUrl, received }) {
   assert.equal(await page.evaluate(() => performance.getEntriesByType('resource')
     .some(entry => entry.name.endsWith('/realtime-sdk.js'))), false);
-  const config = await api(page, 'GET', 'config');
-  const fakeMicGate = route => {
-    const request = route.request();
-    if (request.method() !== 'PATCH') return route.fallback();
-    const { realtimeVoiceEnabled } = request.postDataJSON();
-    if (typeof realtimeVoiceEnabled !== 'boolean') return route.fallback();
-    return route.fulfill({ json: { ...config, onboardingComplete: true, realtimeVoiceEnabled } });
-  };
   const sdkUrl = await withRoutes(page, async intercept => {
-    await intercept('**/api/v1/config', fakeMicGate);
+    const writes = [];
+    await intercept('**/api/v1/config', route => {
+      if (route.request().method() === 'PATCH') writes.push(route.request().postDataJSON());
+      return route.fallback();
+    });
     const agents = [
       { id: 'former', name: 'Designer', archived: true },
       { id: 'god', name: 'Lead', isGod: true, status: 'idle' },
@@ -604,17 +608,13 @@ async function checkDeferredVoice(page, { answers, wsUrl }) {
       json: { ok: true, token: 'local', sessionConfig: { provider: 'gemini', model: 'fixture', wsUrl } },
     }), { times: 1 });
     const runtime = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/realtime-sdk.js'));
-    const micOff = page.waitForResponse(response => {
-      const request = response.request();
-      return response.url().endsWith('/api/v1/config') && request.method() === 'PATCH' &&
-        request.postDataJSON()?.realtimeVoiceEnabled === false;
-    });
     const off = homeVoiceButton(page);
     await off.click();
     const response = await runtime;
     assert.ok(response.ok());
-    await micOff;
+    await Promise.race([received, delay(10000, null, { ref: false }).then(() => assert.fail('Voice tool response timed out'))]);
     await off.waitFor();
+    assert.ok(!writes.some(p => 'realtimeVoiceEnabled' in p), 'A voice call must not change shared mic settings');
     assert.match(answers.get('get_fleet_status'), /2 agents on the floor.*1 archived/);
     const floor = JSON.parse(answers.get('get_floor_state').split('DATA: ')[1]);
     assert.equal(floor.agents.find(a => a.id === 'current').status, 'working');

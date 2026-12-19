@@ -1,3 +1,4 @@
+import { voiceAction } from './src/voice-actions.js';
 import { watchVoiceUpdates } from './src/voice-updates.js';
 import { readVoiceFloor, readVoiceTasks, resolveVoiceAgent } from './src/voice-facts.js';
 import { createQueueSnapshot } from './src/queue-snapshot.js';
@@ -102,7 +103,7 @@ scrubWakeSpamQueues();
         workerSnapshot.invalidate();
         registrySnapshot.invalidate();
       }
-      if (channel === 'hive:agentSpawned') ptySnapshot.invalidate();
+      if (channel === 'hive:agentSpawned' || channel === 'hive:agentArchived') ptySnapshot.invalidate();
       if (channel === 'roster:updated' || channel === 'hive:registryChanged' || channel === 'hive:agentHold') {
         registrySnapshot.invalidate();
       }
@@ -650,6 +651,8 @@ scrubWakeSpamQueues();
   }
 
   let pendingVoiceAction;
+  let voiceWait;
+  let voiceActionRevision = 0;
   const baseApi = {
     voiceStatus: () => req('/api/v1/hive/status', { cache: 'no-store' }),
     isWeb: true,
@@ -1787,19 +1790,38 @@ scrubWakeSpamQueues();
     realtimeHasOpenAiKey: () => req('/api/v1/realtime/has-key').then((r) => !!r?.hasKey),
     realtimeHasKey: () => req('/api/v1/realtime/has-key'),
     realtimeMintToken: (p) => req('/api/v1/realtime/mint-token', { method: 'POST', body: JSON.stringify(p || {}) }),
-    watchVoiceUpdates: handlers => watchVoiceUpdates(baseApi, addListener, async () => {
-      const result = await req('/api/v1/diagnostics/blockers', { cache: 'no-store' });
-      return Array.isArray(result?.blockers) ? result.blockers : null;
-    }, handlers),
+    voiceTerminals: () => req('/api/v1/pty/list', { cache: 'no-store' }),
+    voiceResident: data => req('/api/v1/voice/resident', { method: 'POST', body: JSON.stringify(data) }),
+    watchVoiceUpdates: handlers => {
+      const stop = watchVoiceUpdates(baseApi, addListener, async () => {
+        const result = await req('/api/v1/diagnostics/blockers', { cache: 'no-store' });
+        return Array.isArray(result?.blockers) ? result.blockers : null;
+      }, handlers);
+      voiceWait = stop.waitFor;
+      return () => {
+        if (voiceWait === stop.waitFor) voiceWait = null;
+        stop();
+      };
+    },
     realtimeAction: async (reqObj) => {
       const p = reqObj && typeof reqObj === 'object' ? reqObj : {};
       const verb = String(p.verb || '').trim();
+      // A new action supersedes any previous proposal, even when validation
+      // fails. A later "confirm" must never apply to an older request.
+      pendingVoiceAction = null;
+      const revision = ++voiceActionRevision;
       const resolveAgent = async query => {
+        if (/^(all|everyone|all agents)$/i.test(String(query).trim())) throw new Error('Specify one agent.');
         const { agents, godId } = await readVoiceFloor(baseApi);
         const restore = verb === 'unarchive' || verb === 'unarchive_agent';
-        const agent = resolveVoiceAgent(restore ? agents.filter(a => a.archived) : agents, query);
+        const target = query === 'god' && godId ? godId : query;
+        const agent = resolveVoiceAgent(restore ? agents.filter(a => a.archived) : agents, target);
+        if (['kill', 'clear_context', 'gate_tool', 'auto_delivery', 'create_schedule'].includes(verb) &&
+            ![agent.id, agent.name].some(v => v?.toLowerCase() === String(target).trim().toLowerCase())) {
+          throw new Error('Use the full agent name or ID.');
+        }
         if (Boolean(agent.archived) !== restore) throw new Error('Check the archive status of that agent.');
-        if ((agent.isGod || agent.id === godId || agent.id === 'god') && /^(pause|halt|archive)(_agent)?$/.test(verb)) {
+        if ((agent.isGod || agent.id === godId || agent.id === 'god') && /^(pause|halt|archive|kill|clear_context)(_agent)?$/.test(verb)) {
           throw new Error('Voice cannot interrupt the orchestrator.');
         }
         return agent;
@@ -1817,11 +1839,14 @@ scrubWakeSpamQueues();
       const check = result => {
         if (!result || result.ok === false || result.error) throw new Error(result?.error || 'Office could not verify the action.');
       };
-      const queueConfirm = (summary, run) => {
-        pendingVoiceAction = { verb: verb.split('_')[0], run, expiresAt: Date.now() + 90_000 };
+      const queueConfirm = (summary, run, word = verb.split('_')[0]) => {
+        if (revision !== voiceActionRevision) throw new Error('That request is no longer current.');
+        pendingVoiceAction = { verb: word, run, expiresAt: Date.now() + 90_000 };
         return { ok: true, needsConfirm: true, spoken: `${summary} Say confirm to go ahead, or cancel.` };
       };
       try {
+        const action = await voiceAction({ ...p, verb }, { api: baseApi, resolveAgent, check, queueConfirm, waitFor: voiceWait });
+        if (action) return action;
         if (verb === 'create_task') {
           const title = String(p.title || '').trim();
           if (!title) return { ok: false, spoken: 'Need a task title.' };
@@ -1966,11 +1991,12 @@ scrubWakeSpamQueues();
       }
     },
     realtimeActionCancel: async () => {
+      voiceActionRevision++;
       pendingVoiceAction = null;
       return { ok: true, spoken: 'Cancelled.' };
     },
     realtimeSetSessionLive: async live => {
-      if (!live) pendingVoiceAction = null;
+      if (!live) { voiceActionRevision++; pendingVoiceAction = null; }
       return { ok: true };
     },
   };

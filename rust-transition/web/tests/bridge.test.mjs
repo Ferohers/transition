@@ -36,7 +36,9 @@ async function openBridge(t) {
     },
     fetch: async (url, { method = 'GET', body } = {}) => {
       requests.push([method, url, body && JSON.parse(body)]);
-      return Response.json(await replies.get(url) ?? { ok: true, items: [queued] });
+      const reply = replies.get(url);
+      if (typeof reply === 'function') return Response.json(reply(method, JSON.parse(body || 'null')));
+      return Response.json(await reply ?? { ok: true, items: [queued] });
     },
   };
   for (const [key, value] of Object.entries(globals)) {
@@ -223,4 +225,153 @@ test('connected voice follows real Office events once and unsubscribes on discon
   events.emit('hive:tasksChanged');
   await setImmediate();
   assert.equal(requests.length, total);
+});
+
+async function voiceOffice(t) {
+  const b = await openBridge(t);
+  const { cth, replies, requests } = b;
+  const agents = [
+    { id: 'god', name: 'Alex', isGod: true, provider: 'opencode' },
+    { id: 'editor', name: 'Ada', provider: 'opencode' },
+    { id: 'other', name: 'Alan', provider: 'antigravity' },
+  ];
+  replies.set('/api/v1/hive/directory', { agents, godId: 'god' });
+  replies.set('/api/v1/hive/status', { agents: agents.map(a => ({ ...a, running: true, status: 'idle' })) });
+  replies.set('/api/v1/pty/list', [{ id: 'pty-editor', pid: 123 }]);
+  replies.set('/api/v1/roster/check-addition', { ok: true, matches: [] });
+  const action = (verb, data = {}) => cth.realtimeAction({ verb, ...data });
+  const confirm = (phrase = 'confirm') => cth.realtimeActionConfirm({ phrase });
+  const writes = () => requests.filter(([method, path]) => method !== 'GET' && !path.endsWith('check-addition'));
+  return { ...b, action, confirm, writes };
+}
+
+test('voice hiring, clear and termination require individual confirmation and a stable identity', async t => {
+  const { action, confirm, writes, replies, cth } = await voiceOffice(t);
+  const path = '/api/v1/voice/resident';
+  const hire = { name: 'Robin', role: 'Designer', provider: 'antigravity' };
+  assert.equal((await action('spawn', { ...hire, provider: 'unsupported' })).ok, false);
+  assert.ok((await action('spawn', hire)).needsConfirm);
+  await cth.realtimeActionCancel();
+  assert.equal((await confirm()).ok, false);
+  for (const agentId of ['Alex', 'A', 'unknown']) {
+    assert.equal((await action('kill', { agentId })).ok, false);
+  }
+  assert.equal(writes().length, 0);
+  replies.set(path, { ok: true, requestId: 'hire-1' });
+  assert.ok((await action('spawn', hire)).needsConfirm);
+  assert.match((await confirm()).spoken, /queued/i);
+  assert.equal(writes()[0][2].provider, 'antigravity');
+  assert.equal((await confirm()).ok, false);
+  replies.set(path, { ok: true, receipt: 'clear-1' });
+  assert.ok((await action('clear_context', { agentId: 'Ada' })).needsConfirm);
+  assert.match((await confirm('clear')).spoken, /queued/i);
+  assert.equal(writes()[1][2].pid, 123);
+  replies.set(path, { ok: false, error: 'Terminal changed' });
+  assert.ok((await action('kill', { agentId: 'Ada' })).needsConfirm);
+  assert.match((await confirm()).spoken, /Terminal changed/);
+  assert.deepEqual(writes().map(r => r[2].action), ['spawn', 'clear', 'kill']);
+});
+
+test('voice edits one named schedule, preserves its history and refuses stale deletes', async t => {
+  const { action, confirm, writes, replies } = await voiceOffice(t);
+  const path = '/api/v1/missions';
+  const mission = { label: 'Review', prompt: 'Review the cover', intervalMinutes: 30, to: 'Ada' };
+  const replyWith = rows => replies.set(path, (method, patch) => method === 'PATCH'
+    ? { ok: true, missions: Object.values(patch).filter(Boolean) } : rows);
+  replyWith([]);
+  assert.equal((await action('create_schedule', { ...mission, intervalMinutes: 1 })).ok, false);
+  assert.ok((await action('create_schedule', mission)).needsConfirm);
+  assert.equal(writes().length, 0);
+  assert.equal((await confirm()).ok, true);
+  const [[method, url, patch]] = writes();
+  assert.equal(method, 'PATCH');
+  assert.equal(url, path);
+  const row = Object.values(patch)[0];
+  assert.equal(row.intervalMs, 1800000);
+  assert.equal(row.body, mission.prompt);
+  assert.equal(row.to, 'editor');
+  replyWith([{ ...row, lastFiredAt: 123 }]);
+  const edit = actionName => action('edit_schedule', { missionId: 'Review', action: actionName });
+  assert.ok((await edit('disable')).ok);
+  assert.deepEqual(writes().at(-1)[2], { [row.id]: { ...row, lastFiredAt: 123, enabled: false } });
+  assert.ok((await edit('delete')).needsConfirm);
+  replies.set(path, [{ ...row, body: 'Another objective' }]);
+  assert.equal((await confirm()).ok, false);
+  replies.set(path, [row, { ...row, id: 'different' }]);
+  assert.equal((await edit('delete')).ok, false);
+  assert.equal(writes().length, 2);
+  replyWith([row]);
+  assert.ok((await edit('enable')).ok);
+  assert.ok((await edit('delete')).needsConfirm);
+  assert.ok((await confirm('delete')).ok);
+  assert.deepEqual(writes().at(-1)[2], { [row.id]: null });
+});
+
+test('voice delivery and tool controls check the resulting state and propagate refusal', async t => {
+  const { action, writes, replies } = await voiceOffice(t);
+  const agentId = 'Ada';
+  replies.set('/api/v1/control/auto-delivery', { ok: true, snapshot: { autoDeliveryPaused: true } });
+  assert.ok((await action('auto_delivery', { agentId, state: 'pause' })).ok);
+  assert.equal((await action('auto_delivery', { agentId, state: 'resume' })).ok, false);
+  assert.equal((await action('auto_delivery', { agentId, state: 'maybe' })).ok, false);
+  assert.equal(writes().length, 2);
+  replies.set('/api/v1/control/gate-tool', { ok: true, snapshot: { gatedTools: ['bash'] } });
+  assert.ok((await action('gate_tool', { agentId, tool: 'Bash', state: 'gate' })).ok);
+  replies.set('/api/v1/control/gate-tool', { ok: false, error: 'Hook unavailable' });
+  assert.match((await action('gate_tool', { agentId, tool: 'Bash', state: 'allow' })).spoken, /Hook unavailable/);
+});
+
+test('voice waits follow a single card without holding the mic or replaying completion', async t => {
+  const { action, cth, replies, events } = await voiceOffice(t);
+  const task = { id: 'A-7', title: 'Review', status: 'doing' };
+  replies.set('/api/v1/hive/tasks', { tasks: [task] });
+  replies.set('/api/v1/hive/tasks/archive', { tasks: [] });
+  const said = [];
+  const stop = cth.watchVoiceUpdates({ completion: x => said.push(x), waited: x => said.push(x) });
+  await setImmediate();
+  assert.match((await action('wait_for', { taskId: 'Review', timeoutSeconds: 30 })).spoken, /watching/i);
+  assert.equal((await action('wait_for', { taskId: 'absent' })).ok, false);
+  replies.set('/api/v1/hive/tasks', { tasks: [{ ...task, status: 'done', summary: 'Approved' }] });
+  events.emit('hive:tasksChanged');
+  events.emit('hive:tasksChanged');
+  await setImmediate();
+  assert.equal(said.length, 1);
+  assert.match(said[0], /Approved/);
+  stop();
+});
+
+test('voice never confirms a superseded action, a partial agent name or a disconnected proposal', async t => {
+  const { action, confirm, cth, writes, replies } = await voiceOffice(t);
+  const target = { agentId: 'Ada' };
+  assert.ok((await action('clear_context', target)).needsConfirm);
+  assert.equal((await action('kill', { agentId: 'Ad' })).ok, false);
+  assert.equal((await confirm()).ok, false);
+  assert.ok((await action('kill', target)).needsConfirm);
+  await cth.realtimeSetSessionLive(false);
+  assert.equal((await confirm()).ok, false);
+  assert.equal(writes().length, 0);
+  replies.set('/api/v1/control/gate-tool', { ok: true, snapshot: { gatedTools: ['bash'], toolControlsReady: false } });
+  assert.match((await action('gate_tool', { ...target, tool: 'Bash', state: 'gate' })).spoken, /cannot enforce/i);
+});
+
+test('explicit voice watches expire once and are cancelled on disconnect', async t => {
+  const { action, cth, replies } = await voiceOffice(t);
+  replies.set('/api/v1/hive/tasks', { tasks: [{ id: 'W', title: 'Watch', status: 'doing' }] });
+  replies.set('/api/v1/hive/tasks/archive', { tasks: [{ id: 'D', status: 'done', result: 'archived work' }] });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const said = [];
+  const stop = cth.watchVoiceUpdates({ waited: text => said.push(text) });
+  const watch = timeoutSeconds => action('wait_for', { taskId: 'W', timeoutSeconds });
+  assert.equal((await watch(601)).ok, false);
+  assert.match((await action('wait_for', { taskId: 'D' })).spoken, /archived work/);
+  await watch(1);
+  await watch(2);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(said, []);
+  t.mock.timers.tick(1000);
+  assert.match(said[0], /timed out/i);
+  await watch(1);
+  stop();
+  t.mock.timers.tick(2000);
+  assert.equal(said.length, 1);
 });

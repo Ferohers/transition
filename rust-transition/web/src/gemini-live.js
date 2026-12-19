@@ -50,6 +50,8 @@ export class GeminiLiveSession {
     this.platform = platform;
     this.instructions = instructions;
     this.tools = tools || [];
+    this.toolsThisTurn = false;
+    this.heard = "";
     this.toolMap = new Map(this.tools.map((t) => [t.name, t]));
     this.mediaStream = mediaStream || null;
     this.outputDeviceId = outputDeviceId;
@@ -142,13 +144,22 @@ export class GeminiLiveSession {
     const responses = [];
     for (const fc of calls) {
       if (this.ws !== ws) return;
+      // A proposal and its confirmation must be separated by a spoken turn.
+      // Providers can split one response across multiple toolCall frames.
+      const premature = fc.name === "confirm_action" && (this.toolsThisTurn || !this.heard.trim());
+      this.toolsThisTurn = true;
       const tool = this.toolMap.get(fc.name);
       let result;
       try {
-        if (!tool) {
+        if (premature) {
+          result = { error: "Wait for the operator to confirm in a separate turn." };
+        } else if (!tool) {
           result = { error: `unknown tool ${fc.name}` };
         } else {
-          const out = await tool.invoke(null, JSON.stringify(fc.args ?? {}));
+          // A model-supplied argument is not evidence that the operator
+          // actually said "confirm". Give the bridge the utterance itself.
+          const args = fc.name === "confirm_action" ? { phrase: this.heard } : fc.args;
+          const out = await tool.invoke(null, JSON.stringify(args ?? {}));
           result = typeof out === "string" ? { output: out } : out ?? { ok: true };
         }
       } catch (err) {
@@ -200,6 +211,7 @@ export class GeminiLiveSession {
           setup: {
             model: fullModel,
             generationConfig,
+            ...(this.toolMap.has("confirm_action") ? { inputAudioTranscription: {} } : {}),
             contextWindowCompression: {
               triggerTokens: "104857",
               slidingWindow: { targetTokens: "52428" }
@@ -260,7 +272,11 @@ export class GeminiLiveSession {
               }
             }
           }
+          const words = msg.serverContent?.inputTranscription?.text;
+          if (words) this.heard = (this.heard + words).slice(0, 64);
           if (msg.serverContent?.turnComplete) {
+            this.heard = "";
+            this.toolsThisTurn = false;
             this.emit("agent_end");
           }
           if (msg.toolCall?.functionCalls) {

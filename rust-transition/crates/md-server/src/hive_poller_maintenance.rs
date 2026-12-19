@@ -312,7 +312,7 @@ pub fn run_compact_and_clear_requests(state: &AppState) {
                     serde_json::json!({ "action": "clear", "rule": ct_clear_rule }),
                 );
                 if let Some(cmd) = clear_command_for_provider(provider) {
-                    enqueue_maintenance_command(
+                    let _ = enqueue_maintenance_command(
                         state,
                         agent_id,
                         provider,
@@ -337,7 +337,7 @@ pub fn run_compact_and_clear_requests(state: &AppState) {
             .unwrap_or_else(|| "unknown".to_string());
         let provider = provider_str.as_str();
         if let Some(cmd) = compaction_command_for_provider(provider, &compact_focus) {
-            enqueue_maintenance_command(
+            let _ = enqueue_maintenance_command(
                 state,
                 &agent_id,
                 provider,
@@ -399,7 +399,7 @@ fn should_pressure_compact(
     true
 }
 
-fn enqueue_maintenance_command(
+pub(crate) fn enqueue_maintenance_command(
     state: &AppState,
     agent_id: &str,
     provider: &str,
@@ -407,10 +407,10 @@ fn enqueue_maintenance_command(
     kind: QueueItemKind,
     front: bool,
     now: u64,
-) {
+) -> Result<md_db::OutboundQueueItem, md_db::DbError> {
     let compact = kind == QueueItemKind::Compact;
     let (tag, source) = if compact { ("compact", "server-compact") } else { ("clear", "server-clear") };
-    let _ = state.delivery.enqueue_and_notify(
+    state.delivery.enqueue_and_notify(
         state,
         EnqueueRequest {
             agent_id: agent_id.to_string(),
@@ -424,7 +424,7 @@ fn enqueue_maintenance_command(
             meta_json: None,
             now_ms: now as i64,
         },
-    );
+    )
 }
 
 pub(crate) fn execute_context_trigger(
@@ -497,7 +497,7 @@ pub(crate) fn execute_context_trigger(
             let Some(cmd) = compaction_command_for_provider(provider, focus_msg) else {
                 continue;
             };
-            enqueue_maintenance_command(
+            let _ = enqueue_maintenance_command(
                 state,
                 aid,
                 provider,
@@ -515,7 +515,7 @@ pub(crate) fn execute_context_trigger(
             let Some(cmd) = clear_command_for_provider(provider) else {
                 continue;
             };
-            enqueue_maintenance_command(
+            let _ = enqueue_maintenance_command(
                 state,
                 aid,
                 provider,
@@ -624,7 +624,7 @@ pub fn run_context_trigger_tick(
                         tokens: snap.tokens,
                     },
                 );
-                enqueue_maintenance_command(
+                let _ = enqueue_maintenance_command(
                     state,
                     &aid,
                     provider,

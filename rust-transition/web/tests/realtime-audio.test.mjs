@@ -364,25 +364,46 @@ test('voice shortcut accepts function keys and modifier chords without consuming
   assert.equal(voiceShortcutFor({ key: 'F8', code: 'F8', repeat: true }), null);
 });
 
-test('announcement subscriptions wait for the config write and close with the session', async () => {
-  let finish;
-  const gate = new Promise(resolve => { finish = resolve; });
+test('voice starts and stops without locking workspace config and releases event subscriptions', async () => {
   let events;
   let closed = false;
+  const writes = [];
   const ctl = makeVoiceController(() => assert.fail('announce only must not request a mic'), {
     getConfig: async () => ({}),
-    updateConfig: () => gate,
+    updateConfig: async patch => { writes.push(patch); },
     watchVoiceUpdates: handlers => { events = handlers; return () => { closed = true; }; },
   });
-  const opening = ctl.selectVoiceMode('speak');
-  await flush();
-  assert.equal(events, undefined);
-  finish();
-  await opening;
+  await ctl.selectVoiceMode('speak');
   events.completion('Greenhouse');
   events.blocker('Which color?');
   assert.match(ctl.sessions[0].sent.at(-2), /Greenhouse/);
   assert.match(ctl.sessions[0].sent.at(-1), /Which color/);
   await ctl.selectVoiceMode('off');
   assert.equal(closed, true);
+  await flush();
+  assert.deepEqual(writes, []);
+});
+
+test('Gemini cannot confirm a proposal in the same response, even across tool batches', async () => {
+  const phrases = [];
+  const { session } = makeSession({ canResume: () => true, tools: [
+    { name: 'kill_agent', invoke: () => 'Say confirm to go ahead, or cancel.' },
+    { name: 'confirm_action', invoke: (_, args) => phrases.push(JSON.parse(args).phrase) },
+  ] });
+  await session.connect(connectOptions);
+  const confirm = { name: 'confirm_action', args: { phrase: 'confirm' } };
+  await session.ws.onmessage({ data: '{"serverContent":{"inputTranscription":{"text":"Confirm"}}}' });
+  await session.handleToolCalls([{ name: 'kill_agent' }, confirm]);
+  await session.handleToolCalls([confirm]);
+  assert.deepEqual(phrases, []);
+  await session.ws.onmessage({ data: '{"serverContent":{"turnComplete":true}}' });
+  await session.handleToolCalls([confirm]);
+  assert.deepEqual(phrases, []);
+  for (const text of ['Yes.', 'Con', 'firm.']) {
+    if (text !== 'firm.') await session.ws.onmessage({ data: '{"serverContent":{"turnComplete":true}}' });
+    await session.ws.onmessage({ data: JSON.stringify({serverContent:{inputTranscription:{text}}}) });
+    if (text !== 'Con') await session.handleToolCalls([confirm]);
+  }
+  assert.deepEqual(phrases, ['Yes.', 'Confirm.']);
+  session.close();
 });

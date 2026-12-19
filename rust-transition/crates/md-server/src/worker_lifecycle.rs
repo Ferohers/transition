@@ -49,22 +49,22 @@ pub(crate) fn default_temp_model<'a>(
         .flatten().map(str::trim).filter(|model| !model.is_empty())
 }
 
-pub(crate) fn stop_archived_agent_terminal(state: &AppState, agent_id: &str) {
+pub(crate) fn stop_archived_agent_terminal(state: &AppState, agent_id: &str) -> bool {
     let pty_id = format!("pty-{agent_id}");
     if state.pty.info(&pty_id).is_none() {
-        return;
+        return true;
     }
     // A restore can update the registry after the poller took its snapshot.
     let mut hive = state.hive.lock();
     if hive.registry()["agents"][agent_id]["archived"].as_bool() != Some(true) {
-        return;
+        return false;
     }
     state.delivery.native.remove(&pty_id);
     let result = state.pty.kill(&pty_id);
     state.pty.forget_pty(&pty_id);
     state.submitter.forget_pty(&pty_id);
     drop(hive);
-    if let Err(error) = result {
+    if let Err(error) = &result {
         tracing::warn!(%agent_id, %error, "could not fully stop archived agent terminal");
     }
     let data_dir = state.data_dir.clone();
@@ -72,6 +72,7 @@ pub(crate) fn stop_archived_agent_terminal(state: &AppState, agent_id: &str) {
     tokio::spawn(async move {
         crate::routes_browser::close_agent(&data_dir, &agent_id).await;
     });
+    result.is_ok()
 }
 
 pub(crate) fn worker_tokens_used(state: &AppState, worker_id: &str, cwd: &str) -> u64 {

@@ -262,6 +262,8 @@ mod tests {
             (Method::POST, "/api/v1/hive/tasks/card/other/retry", Some(god.as_str()), StatusCode::FORBIDDEN),
             (Method::POST, "/api/v1/projects/manage/remove", Some(worker.as_str()), StatusCode::FORBIDDEN),
             (Method::POST, "/api/v1/projects/manage/remove", Some(god.as_str()), StatusCode::OK),
+            (Method::POST, "/api/v1/voice/resident", Some(god.as_str()), StatusCode::FORBIDDEN),
+            (Method::POST, "/api/v1/voice/resident", Some(worker.as_str()), StatusCode::FORBIDDEN),
             (Method::PATCH, "/api/v1/config", Some(god.as_str()), StatusCode::FORBIDDEN),
             (Method::GET, "/api/v1/diagnostics/agents", Some(god.as_str()), StatusCode::FORBIDDEN),
             (Method::GET, "/api/v1/backups/a.tar.gz/download", Some(worker.as_str()), StatusCode::FORBIDDEN),

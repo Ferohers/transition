@@ -83,14 +83,3 @@ export function voiceAssignments(floor, agentId = "") {
     owner: floor.agents.find(a => a.id === t.assignee)?.name || t.assignee || "unassigned",
   }));
 }
-
-// Only advertise actions implemented by the web bridge for this Office.
-const webActions = new Set([
-  "ping_agent", "dispatch_agent", "steer_agent", "create_task", "assign_task",
-  "update_task", "delete_task", "pause_agent", "halt_agent", "resume_agent",
-  "archive_agent", "unarchive_agent", "update_setting", "confirm_action", "cancel_action",
-]);
-
-export function webVoiceTools(reads, actions) {
-  return [...reads.filter(t => t.name !== "get_cloud_office"), ...actions.filter(t => webActions.has(t.name))];
-}

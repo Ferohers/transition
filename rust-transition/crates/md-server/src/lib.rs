@@ -43,6 +43,7 @@ mod routes_pty;
 mod terminal_activity;
 mod routes_share;
 mod routes_sign_in;
+mod routes_voice;
 mod routes_silenced;
 mod routes_simulation;
 mod routes_skill_history;
@@ -517,6 +518,7 @@ fn build_router_with_origin(
             routes_usage_memory_kg::usage_memory_kg_router()
                 .layer(Extension(antigravity_limits.clone())),
         )
+        .merge(routes_voice::router())
         .merge(routes_sign_in::router().layer(Extension(antigravity_limits)))
         .merge(memory_automation::router())
 

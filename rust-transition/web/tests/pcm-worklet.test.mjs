@@ -43,4 +43,16 @@ test('microphone worklet buffers mono PCM and transfers complete 100 ms chunks',
   assert.equal(chunks.length, 3);
   assert.equal(chunks[2].length, 1600);
   assert.deepEqual([...chunks[2].slice(0, 3)], [16383, -16384, 0]);
+
+  // Real desktop render quanta do not divide evenly into 16 kHz samples.
+  for (const rate of [48000, 44100]) {
+    globalThis.sampleRate = rate;
+    const capture = new Processor();
+    chunks.length = 0;
+    const samples = new Float32Array(rate * 2).fill(0.5);
+    for (let i = 0; i < samples.length; i += 128) capture.process([[samples.subarray(i, i + 128)]]);
+    assert.equal(chunks.length, 20, `${rate} Hz`);
+    assert.equal(capture.mic.used, 0, `${rate} Hz drift`);
+    assert.ok(chunks.every(c => c.every(s => s === 16383)));
+  }
 });

@@ -1385,6 +1385,24 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
     };
 
     let response = match sub {
+        "memory" => {
+            let usage = "Use md-hive memory search \"keywords\" [--agent <id>] [--project <name-or-path>]";
+            let [action, query, filters @ ..] = rest else { anyhow::bail!(usage) };
+            anyhow::ensure!(action == "search" && !query.trim().is_empty() && !query.starts_with("--"), usage);
+            let mut params = vec![("q", query)];
+            for filter in filters.chunks(2) {
+                let [flag, value] = filter else { anyhow::bail!(usage) };
+                let key = match flag.as_str() {
+                    "--agent" => "agent",
+                    "--project" => "project",
+                    _ => anyhow::bail!(usage),
+                };
+                anyhow::ensure!(!value.trim().is_empty() && !params.iter().any(|(k,_)| *k == key), usage);
+                params.push((key, value));
+            }
+            send_json(reqwest::Method::GET,format!("{base}/api/v1/hive/memory/search"),None)
+                .query(&params).send().await?
+        }
         "candidates" => {
             let cwd = flag_one(rest,"--cwd").context("Use --cwd <absolute-project-directory>.")?;
             let payload = json!({"cwd":cwd, "requiresCapabilities":flag_values(rest,"--requires-capability"),
@@ -1519,6 +1537,7 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
                  - approve  --task <completed-task-id> [--after <correction-task-id>]\n\
                  - ask      --task <id> --question <text> [--option \"Label:detail\"]\n\
                  - candidates --cwd <project> [--requires-capability <name>] [--requires-mcp <id>] (god)\n\
+                 - memory search \"keywords\" [--agent <id>] [--project <name-or-path>]\n\
                  - history --task <id> / retry-handoff --task <id> --receipt <id> (god)\n\
                  - complete --task <id> [--receipt <assignment>] --summary <text> [--artifact <path>]\n\
                  - inbox    [--claim | --ack <receipt>]"

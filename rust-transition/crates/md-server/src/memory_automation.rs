@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -32,8 +32,52 @@ const STAGED_FILE_TYPES: &[&str] = &["memory.md"];
 #[derive(Clone, Default)]
 pub struct Automation {
     gate: Arc<tokio::sync::Mutex<()>>,
-    pub(crate) documents: Arc<Mutex<()>>,
+    documents: Arc<Mutex<BTreeMap<PathBuf, (SystemTime, u64)>>>,
     last: Arc<Mutex<Option<(PathBuf, RunReport)>>>,
+}
+
+pub(crate) fn rebuild_index(state: &AppState, home: &Path) -> Result<String, String> {
+    let _documents = state.memory.documents.lock();
+    md_hive::memory::write_memory_index(home)
+}
+
+pub(crate) fn save_note(
+    state: &AppState, home: &Path, id: &str, content: &str,
+) -> Result<String, String> {
+    let path = {
+        let _documents = state.memory.documents.lock();
+        md_hive::memory::write_agent_memory(home, id, content)?
+    };
+    publish_checkpoint(state, home, id, true);
+    Ok(path)
+}
+
+// Providers write directly to their own memory.md. Check only the reporting
+// agent's file on a hook, and rescan the shared index only for changed notes.
+pub(crate) fn publish_checkpoint(state: &AppState, home: &Path, id: &str, force: bool) {
+    if !is_safe_id(id) { return; }
+    let path = home.join("hive/agents").join(id).join("memory.md");
+    let mut documents = state.memory.documents.lock();
+    let stamp = match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() => meta.modified().ok().map(|time| (time, meta.len())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        _ => return,
+    };
+    if !force && documents.get(&path).copied() == stamp {
+        return;
+    }
+    match md_hive::memory::write_memory_index(home) {
+        Ok(_) => {
+            if let Some(stamp) = stamp {
+                documents.insert(path, stamp);
+            } else {
+                documents.remove(&path);
+            }
+        }
+        Err(error) => tracing::warn!(%error, "Could not refresh the shared memory index"),
+    }
+    drop(documents);
+    state.emit("hive:memoryChanged", json!({ "agentId": id }));
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -74,7 +118,7 @@ fn model(cfg: &HarnessConfig) -> &str {
     }
 }
 
-fn read_text(path: &Path) -> std::io::Result<Option<String>> {
+pub(crate) fn read_text(path: &Path) -> std::io::Result<Option<String>> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.is_file() && meta.len() <= READ_LIMIT => (),
         Ok(_) => return Err(std::io::Error::other("unsafe or oversized memory file")),
@@ -115,37 +159,42 @@ fn digest(text: &str) -> String {
     format!("{:x}", Sha256::digest(text.as_bytes()))
 }
 
+/// Keep reflection and scoped search in agreement about headings in examples.
+#[derive(Default)]
+pub(crate) struct MarkdownFence(Option<(u8, usize)>);
+
+impl MarkdownFence {
+    pub(crate) fn in_code(&mut self, line: &str) -> bool {
+        let trimmed = line.trim_start();
+        if let Some(marker @ (b'`' | b'~')) = trimmed.bytes().next() {
+            let run = trimmed.bytes().take_while(|&ch| ch == marker).count();
+            match self.0 {
+                None if run >= 3 => self.0 = Some((marker, run)),
+                Some((open, width)) if open == marker && run >= width && trimmed[run..].trim().is_empty() => {
+                    self.0 = None;
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        self.0.is_some()
+    }
+}
+
 /// Move old second-level sections and preserve the preamble, pinned notes, and
 /// the three latest sections. Only trim at complete lines inside a newer section.
 fn reflection_plan(text: &str) -> Option<(String, String)> {
     if text.len() <= MEMORY_BUDGET {
         return None;
     }
-    let mut fence = None;
+    let mut fence = MarkdownFence::default();
     let mut notes = Vec::new();
     for (offset, line) in text.split_inclusive('\n').scan(0, |offset, line| {
         let start = *offset;
         *offset += line.len();
         Some((start, line))
     }) {
-        let trimmed = line.trim_start();
-        let run = trimmed
-            .chars()
-            .take_while(|ch| matches!(ch, '`' | '~'))
-            .count();
-        if run >= 3 {
-            let marker = trimmed.as_bytes()[0];
-            match fence {
-                None => fence = Some((marker, run)),
-                Some((open, width))
-                    if open == marker && run >= width && trimmed[run..].trim().is_empty() =>
-                {
-                    fence = None
-                }
-                _ => {}
-            }
-        }
-        if fence.is_none()
+        if !fence.in_code(line)
             && let Some(heading) = line.strip_prefix("## ")
         {
             let heading = heading.trim().to_ascii_lowercase();
@@ -290,7 +339,7 @@ fn reflect(dir: &Path) -> std::io::Result<bool> {
     Ok(true)
 }
 
-fn scrub(state: &AppState, text: &str) -> String {
+pub(crate) fn scrub(state: &AppState, text: &str) -> String {
     static TOKENS: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
         regex::Regex::new(
             r#"(?i)(?:sk-(?:proj-|ant-)?[a-z0-9_-]{16,}|gh[pousr]_[a-z0-9]{20,}|AIza[a-z0-9_-]{30,}|(?:access[_-]?token|api[_-]?key|password|client[_-]?secret)\s*[:=]\s*["']?[^\s"']{8,})"#,
@@ -443,9 +492,15 @@ async fn run(job: Job, state: &AppState, home: &Path, cfg: HarnessConfig) -> Run
         let dir = entry.path();
         scoped_dirs.insert(id.clone());
         if reflect_enabled {
-            let _documents = state.memory.documents.lock();
-            match reflect(&dir) {
-                Ok(true) => report.archived += 1,
+            let result = {
+                let _documents = state.memory.documents.lock();
+                reflect(&dir)
+            };
+            match result {
+                Ok(true) => {
+                    report.archived += 1;
+                    publish_checkpoint(state, home, &id, true);
+                }
                 Ok(false) => (),
                 Err(_) => report
                     .errors

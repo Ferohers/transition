@@ -564,8 +564,9 @@ pub fn build_seed_prompt(
     let arch = md_core::host_node_arch();
     use crate::hive_commands_md::{ASK_RULE, GOD_RECOVERY, OFFICE_RULE, RESIDENT_FINISH, TEMP_FINISH};
     let is_temp = role == Some("temp") || agent_id.starts_with("worker-");
+    let recall = crate::hive_commands_md::MEMORY_RULE;
     let shared_memory = format!(
-        "For resumed or multi-stage work, use relevant notes from `{hr}/memory-index.md`. Before a pause or long operation, checkpoint the task ID, verified findings, evidence paths and next step in `{agent_dir}/memory.md`. Keep hard constraints under `# Rules`."
+        "{recall} Before a pause or long operation, checkpoint the task ID, verified findings, evidence paths and next step in `{agent_dir}/memory.md`. Keep hard constraints under `# Rules`."
     );
 
     if is_god {
@@ -755,7 +756,7 @@ pub fn prepare_agent_spawn(
         let _ = state.hive.lock().register_worker(agent_id, entry);
     }
 
-    let _ = md_hive::memory::write_memory_index(&home);
+    let _ = crate::memory_automation::rebuild_index(state, &home);
 
     let port = state.port;
     opts.env.insert("AGENT_ID".into(), agent_id.into());

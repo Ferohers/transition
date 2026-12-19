@@ -1,3 +1,5 @@
+import { MicPcm16k } from "./mic-pcm.js";
+
 function geminiStripSchema(node) {
   if (!node || typeof node !== "object") return node;
   if (Array.isArray(node)) return node.map(geminiStripSchema);
@@ -20,26 +22,8 @@ function geminiInt16FromBase64(b64) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new Int16Array(bytes.buffer);
 }
-function geminiDownsampleTo16k(float32, srcRate) {
-  const dstRate = 16000;
-  if (srcRate === dstRate) {
-    const out = new Int16Array(float32.length);
-    for (let i = 0; i < float32.length; i++) {
-      const s = Math.max(-1, Math.min(1, float32[i]));
-      out[i] = s < 0 ? s * 32768 : s * 32767;
-    }
-    return out;
-  }
-  const ratio = srcRate / dstRate;
-  const newLen = Math.max(1, Math.floor(float32.length / ratio));
-  const out = new Int16Array(newLen);
-  for (let i = 0; i < newLen; i++) {
-    const idx = Math.min(float32.length - 1, Math.floor(i * ratio));
-    const s = Math.max(-1, Math.min(1, float32[idx]));
-    out[i] = s < 0 ? s * 32768 : s * 32767;
-  }
-  return out;
-}
+// Schedule ahead once per burst. Consecutive packets share a sample clock.
+const PLAYBACK_LEAD_SECONDS = 0.080;
 const GEMINI_WORKLET_URL = new URL("./gemini-pcm-worklet.js", import.meta.url);
 export function geminiVoiceName(value) {
   const name = typeof value === "string" ? value.trim() : "";
@@ -50,8 +34,10 @@ export class GeminiLiveSession {
     this.platform = platform;
     this.instructions = instructions;
     this.tools = tools || [];
+    this.turnId = 0;
     this.toolsThisTurn = false;
     this.heard = "";
+    this.memoryRequested = false;
     this.taskWriteSinceSpeech = false;
     this.toolMap = new Map(this.tools.map((t) => [t.name, t]));
     this.mediaStream = mediaStream || null;
@@ -122,7 +108,9 @@ export class GeminiLiveSession {
     const src = this.outCtx.createBufferSource();
     src.buffer = buf;
     src.connect(this.outCtx.destination);
-    const startAt = Math.max(this.outCtx.currentTime, this.nextPlayTime);
+    const now = this.outCtx.currentTime;
+    const startAt = !this.speaking || this.nextPlayTime < now
+      ? now + PLAYBACK_LEAD_SECONDS : this.nextPlayTime;
     this.nextPlayTime = startAt + buf.duration;
     this.activeSources.add(src);
     if (!this.speaking) {
@@ -141,13 +129,21 @@ export class GeminiLiveSession {
   async handleToolCalls(calls) {
     const ws = this.ws;
     if (!ws || !Array.isArray(calls) || !calls.length) return;
+    const turnId = this.turnId;
+    const heard = this.heard;
     this.emit("agent_tool_start");
     const responses = [];
     for (const fc of calls) {
       if (this.ws !== ws) return;
+      // An earlier tool in this batch may have awaited I/O past a turn
+      // boundary. Never borrow the next utterance or consume its permissions.
+      if (turnId !== this.turnId) {
+        responses.push({ id: fc.id, name: fc.name, response: { error: "The operator turn ended. Ask again." } });
+        continue;
+      }
       // A proposal and its confirmation must be separated by a spoken turn.
       // Providers can split one response across multiple toolCall frames.
-      const premature = fc.name === "confirm_action" && (this.toolsThisTurn || !this.heard.trim());
+      const premature = fc.name === "confirm_action" && (this.toolsThisTurn || !heard.trim());
       this.toolsThisTurn = true;
       const tool = this.toolMap.get(fc.name);
       let result;
@@ -161,13 +157,19 @@ export class GeminiLiveSession {
         } else {
           // A model-supplied argument is not evidence that the operator
           // actually said "confirm". Give the bridge the utterance itself.
-          const args = fc.name === "confirm_action" ? { phrase: this.heard } : fc.args;
+          const args = fc.name === "confirm_action" ? { phrase: heard } : fc.args;
           // Gemini can send turnComplete between chained calls without any
           // new operator input. An unsuccessful edit is not a request to create.
           if (["create_task", "assign_task", "update_task", "delete_task"].includes(fc.name)) {
             this.taskWriteSinceSpeech = true;
           }
-          const out = await tool.invoke(null, JSON.stringify(args ?? {}));
+          let context = null;
+          if (fc.name === "remember") {
+            if (this.memoryRequested) throw new Error("Wait for a new spoken request before saving another note.");
+            this.memoryRequested = true;
+            context = { heard };
+          }
+          const out = await tool.invoke(context, JSON.stringify(args ?? {}));
           result = typeof out === "string" ? { output: out } : out ?? { ok: true };
         }
       } catch (err) {
@@ -202,6 +204,10 @@ export class GeminiLiveSession {
     const voiceName = geminiVoiceName(voice);
     await new Promise((resolve, reject) => {
       const ws = new this.platform.WebSocket(url);
+      // Decode binary messages synchronously so adjacent PCM packets and
+      // interruption events cannot overtake each other during Blob reads.
+      ws.binaryType = "arraybuffer";
+      const decoder = new TextDecoder();
       this.ws = ws;
       let settled = false;
       ws.onopen = () => {
@@ -219,7 +225,7 @@ export class GeminiLiveSession {
           setup: {
             model: fullModel,
             generationConfig,
-            ...(this.toolMap.has("confirm_action") ? { inputAudioTranscription: {} } : {}),
+            ...(this.toolMap.has("confirm_action") || this.toolMap.has("remember") ? { inputAudioTranscription: {} } : {}),
             contextWindowCompression: {
               triggerTokens: "104857",
               slidingWindow: { targetTokens: "52428" }
@@ -248,10 +254,10 @@ export class GeminiLiveSession {
           this.emit("closed", { code: ev.code, reason: ev.reason || "" });
         }
       };
-      ws.onmessage = async (ev) => {
+      ws.onmessage = (ev) => {
         try {
-          const text = typeof ev.data === "string" ? ev.data : await ev.data.text();
           if (this.ws !== ws) return;
+          const text = typeof ev.data === "string" ? ev.data : decoder.decode(ev.data);
           const msg = JSON.parse(text);
           if (msg.setupComplete && !settled) {
             settled = true;
@@ -271,6 +277,9 @@ export class GeminiLiveSession {
           }
           if (msg.serverContent?.interrupted) {
             this.stopPlayback();
+            this.turnId++;
+            this.heard = "";
+            this.memoryRequested = false;
           }
           const parts = msg.serverContent?.modelTurn?.parts;
           if (Array.isArray(parts)) {
@@ -283,15 +292,17 @@ export class GeminiLiveSession {
           const words = msg.serverContent?.inputTranscription?.text;
           if (words) {
             if (!this.heard.trim() && words.trim()) this.taskWriteSinceSpeech = false;
-            this.heard = (this.heard + words).slice(0, 64);
-          }
-          if (msg.serverContent?.turnComplete) {
-            this.heard = "";
-            this.toolsThisTurn = false;
-            this.emit("agent_end");
+            this.heard = (this.heard + words).slice(0, 2048);
           }
           if (msg.toolCall?.functionCalls) {
             void this.handleToolCalls(msg.toolCall.functionCalls);
+          }
+          if (msg.serverContent?.turnComplete) {
+            this.turnId++;
+            this.memoryRequested = false;
+            this.heard = "";
+            this.toolsThisTurn = false;
+            this.emit("agent_end");
           }
         } catch (err) {
           this.emit("error", { error: err });
@@ -385,9 +396,9 @@ export class GeminiLiveSession {
     }
     if (this.inCtx !== input || this.ws?.readyState !== this.platform.WebSocket.OPEN) return;
     this.processor = input.createScriptProcessor(4096, 1, 1);
+    const mic = new MicPcm16k(input.sampleRate, sendPcmChunk);
     this.processor.onaudioprocess = (ev) => {
-      const samples = ev.inputBuffer.getChannelData(0);
-      sendPcmChunk(geminiDownsampleTo16k(samples, input.sampleRate));
+      mic.push(ev.inputBuffer.getChannelData(0));
     };
     source.connect(this.processor);
     this.processor.connect(zeroGain);
@@ -404,6 +415,7 @@ export class GeminiLiveSession {
     this.mediaStream = null;
   }
   close() {
+    this.heard = "";
     this.removeAudioUnlock();
     this.stopPlayback();
     this.releaseMic();

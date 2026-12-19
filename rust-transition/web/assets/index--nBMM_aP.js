@@ -1,7 +1,8 @@
+import { VoiceNotes } from "../src/voice-notes.js";
 import { HomeQuota } from "../src/home-quota.js";
 import { createTaskActivity } from "../src/task-activity.js";
 import { CompactNavigation, PortraitOrientationGate, RotateOrientationNotice, officeShortcuts, useCompactOffice, useOfficeKeyboardHeight, usePhonePortraitBlocked, usePortraitOrientation } from "../src/compact-office.js";
-import { findVoiceTask, latestCompletedTask, readVoiceFloor, readVoiceTasks, resolveVoiceAgent, voiceAssignments, voiceTaskStatus, voiceUsage, voiceMailQuery } from "../src/voice-facts.js";
+import { findVoiceTask, hasVoiceNotes, latestCompletedTask, readVoiceFloor, readVoiceTasks, resolveVoiceAgent, voiceAssignments, voiceTaskStatus, voiceUsage, voiceMailQuery } from "../src/voice-facts.js";
 import { createVoiceController, prepareVoiceTools, REALTIME_VOICE } from "../src/voice-session.js";
 import { createVoiceControls } from "../src/voice-controls.js";
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./ui-CyUfM8WT.js","./index-ChdtDDPz.js","./ui-J-tJ2CZk.css","./SpriteEditor-suP0z23y.js","./portraitArt-B3eZ2mvW.js","./global-DYy7uepk.js","./global-BTapEx7T.css","./glyph-CD_xZXfA.js",null,null,"./lookArt-BobBg7Xf.js","./themeCatalog-CVKmJPh3.js","./agent-Dzq047OD.js","./OfficeFloor-B_pXRTlb.js","./StationFloor-C8oG0qID.js","./WorkbenchPreview-BIS60-au.js"])))=>i.map(i=>d[i]).filter(Boolean);
@@ -27705,7 +27706,7 @@ function realtimeReadTools(tool) {
     // ── get_memory ────────────────────────────────────────────────────────
     tool({
       name: "get_memory",
-      description: "Read the team's memory. You can ALWAYS answer with this — it never dead-ends. Pass a query to search everything the hive has learned; pass an agentId to read ONE agent's notes (works for any agent, active OR archived); pass BOTH to search within that one agent's notes; pass neither for memory status. Semantic search is used when available, otherwise a direct text search across every agent's memory file. Call this whenever the user asks what the team learned, remembered, decided, or noted.",
+      description: "Search current agent notes and completed tasks by short keywords, then use semantic recall if needed. Pass agentId to scope a search or read one active or archived agent's notes. Pass neither argument for memory status. This tool only reads memory. Use remember for explicit save requests if available.",
       parameters: {
         type: "object",
         properties: {
@@ -27720,9 +27721,10 @@ function realtimeReadTools(tool) {
         const query = str$3(a.query).trim();
         const agentId = await voiceAgentId(str$3(a.agentId).trim());
         const semantic = async (q, wing) => {
-          const res = await window.cth.searchMemory(q, wing);
+          const res = await window.cth.searchMemory(q, wing, { keywordsFirst: true });
           if (!res?.ok) throw new Error("memory search unavailable");
           if (!res.output.trim()) return "";
+          if (res.hits) return clip$1(res.output, MEMORY_RESULT_CHARS);
           if (res.output.startsWith("Exact matches in current notes:")) {
             return clip$1(res.output.split(/^\s*\[\d+\]\s+/m)[0].trim(), MEMORY_RESULT_CHARS);
           }
@@ -27734,11 +27736,11 @@ function realtimeReadTools(tool) {
         if (query && agentId) {
           const sem2 = await semantic(query, agentId).catch(() => "");
           if (sem2) return sem2;
-          const mem = await window.cth.hiveMemory(agentId, { strict: true });
+          const mem = await window.cth.hiveMemory(agentId, { strict: true, includeVoice: true });
           const ql = query.toLowerCase();
           const matched = mem.split("\n").map((l) => l.trim()).filter((l) => l.toLowerCase().includes(ql)).slice(0, 8);
           if (matched.length) return clip$1(`From ${agentId}'s memory — ${matched.join(" ")}`, MEMORY_RESULT_CHARS);
-          return mem.trim() ? `I read ${agentId}'s memory but found nothing about "${query}".` : `${agentId} has not recorded any memory yet.`;
+          return hasVoiceNotes(mem) ? `I read ${agentId}'s memory but found nothing about "${query}".` : `${agentId} has not recorded any memory yet.`;
         }
         if (query) {
           const sem2 = await semantic(query);
@@ -27746,8 +27748,8 @@ function realtimeReadTools(tool) {
           return `I searched the team's memory but found nothing about "${query}".`;
         }
         if (agentId) {
-          const mem = await window.cth.hiveMemory(agentId, { strict: true }).then((m) => m.trim());
-          if (!mem) return `${agentId} has not recorded any memory yet.`;
+          const mem = await window.cth.hiveMemory(agentId, { strict: true, includeVoice: true }).then((m) => m.trim());
+          if (!hasVoiceNotes(mem)) return `${agentId} has not recorded any memory yet.`;
           return mem.length > MEMORY_RESULT_CHARS ? `The latest of ${agentId}'s notes: …${mem.slice(-MEMORY_RESULT_CHARS).trimStart()}` : mem;
         }
         const status = await window.cth.memoryStatus();
@@ -27855,8 +27857,8 @@ function realtimeReadTools(tool) {
         if (e.inboxBacklog) parts2.push(`${plural(e.inboxBacklog, "message")} waiting in its inbox.`);
         const tasks = voiceAssignments(floor, e.id);
         parts2.push(tasks ? tasks.length ? "Assigned cards: " + tasks.map(t => `${t.title} (${t.status})`).join(", ") + "." : "No open cards assigned." : "Assignments unavailable.");
-        const notes = await window.cth.hiveMemory(e.id, { strict: true }).catch(() => null);
-        parts2.push(notes === null ? "Memory unavailable." : notes.trim() ? "Has recorded memory." : "No notes recorded.");
+        const notes = await window.cth.hiveMemory(e.id, { strict: true, includeVoice: true }).catch(() => null);
+        parts2.push(notes === null ? "Memory unavailable." : hasVoiceNotes(notes) ? "Has recorded memory." : "No notes recorded.");
         return parts2.join(" ");
       }, "agent detail")
     }),
@@ -70340,7 +70342,7 @@ function MemoryScreen({ config: config2 }) {
   const layout = reactExports.useMemo(() => layout3d(graph), [structKey]);
   const keep = reactExports.useMemo(() => keepFor(graph, whose), [graph, whose]);
   reactExports.useEffect(() => {
-    const query = q.trim();
+    const query = view2 === "voice" ? "" : q.trim();
     setHits([]);
     setByMeaning(null);
     setSearching(!!query);
@@ -70369,9 +70371,9 @@ function MemoryScreen({ config: config2 }) {
       clearTimeout(id);
       controller.abort();
     };
-  }, [q, whose, meaning]);
+  }, [q, whose, meaning, view2]);
   const hitAgents = reactExports.useMemo(() => new Set(hits.map((h) => h.source.split("/")[0]).filter((id) => agents.some((a) => a.id === id))), [hits, agents]);
-  const shownHits = reactExports.useMemo(() => hits.filter((h) => !whose || h.source.startsWith(whose + "/")), [hits, whose]);
+  const shownHits = reactExports.useMemo(() => hits.filter((h) => !whose || h.voiceAgentId === whose || h.source.startsWith(whose + "/")), [hits, whose]);
   const joins = reactExports.useMemo(
     () => shownHits.map((h) => ({ hit: h, join: joinHit({ hit: h, query: q, tasks: ledger2 ?? [], messages: floor, roster: agents }) })),
     [shownHits, q, ledger2, floor, agents]
@@ -70388,7 +70390,7 @@ function MemoryScreen({ config: config2 }) {
     const on = q.trim().length > 0;
     if (on !== hadQuery.current) {
       hadQuery.current = on;
-      setView((v2) => on ? "results" : v2 === "results" ? "graph" : v2);
+      setView((v2) => v2 === "voice" ? v2 : on ? "results" : v2 === "results" ? "graph" : v2);
       if (!on) setPicked([]);
     }
   }, [q]);
@@ -70454,10 +70456,10 @@ function MemoryScreen({ config: config2 }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeRoster.Provider, { value: office2.byId, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column" }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs(Bar$1, { title: t2("pro.memory.title"), sub: t2("pro.memory.sub", { topics: topics.length, agents: agents.length }), children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(SearchBox, { value: q, onChange: setQ, placeholder: t2("pro.memory.search"), style: { flex: "0 1 280px", minWidth: 120 } }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(Seg$1, { value: view2, ariaLabel: t2("pro.memory.view"), onChange: setView, options: [{ value: "graph", label: t2("pro.memory.graph") }, { value: "list", label: t2("pro.memory.list") }, { value: "results", label: t2("pro.memory.resultsView") }] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Seg$1, { value: view2, ariaLabel: t2("pro.memory.view"), onChange: setView, options: [{ value: "graph", label: t2("pro.memory.graph") }, { value: "list", label: t2("pro.memory.list") }, { value: "results", label: t2("pro.memory.resultsView") }, { value: "voice", label: t2("pro.memory.voiceNotes.tab") }], style: { maxWidth: "100%", flexWrap: "wrap" } }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { onClick: openSettings, title: t2("pro.memory.settingsHint"), children: t2("pro.menu.settings") })
     ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-office-split": "memory", style: { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: `var(--office-split-columns, minmax(0, 1fr) 8px min(${railW}px, calc(100% - 260px)))` }, children: [
+    view2 === "voice" ? jsxRuntimeExports.jsx(VoiceNotes, { query: q, agents: localAgents }) : jsxRuntimeExports.jsxs("div", { "data-office-split": "memory", style: { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: `var(--office-split-columns, minmax(0, 1fr) 8px min(${railW}px, calc(100% - 260px)))` }, children: [
       view2 === "results" ? /* @__PURE__ */ jsxRuntimeExports.jsx(
         ResultsPane,
         {

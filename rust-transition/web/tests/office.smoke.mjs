@@ -307,9 +307,54 @@ async function checkMemory(page) {
   try {
     const pane = await checkMemoryGraph(page, content, token);
     await checkMemorySearch(page, pane, token);
+    await checkVoiceNotes(page, pane);
   } finally {
     assert.ok((await api(page, 'PUT', 'memory/god', { content })).ok, 'Restore the original memory');
   }
+}
+
+async function checkVoiceNotes(page, pane) {
+  const tab = name => pane.getByRole('radio', { name, exact: true });
+  await tab('Voice').click();
+  const notes = pane.locator('[data-voice-notes]');
+  const entry = text => notes.getByText(text, { exact: true });
+  const action = name => notes.getByRole('button', { name, exact: true }).click();
+  await entry('Use lilac stationery').waitFor();
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 740 });
+  await notes.getByRole('combobox').selectOption('project');
+  await entry('No matching notes.').waitFor();
+  await notes.getByRole('combobox').selectOption('office');
+  await entry('Use lilac stationery').waitFor();
+  assert.ok(await notes.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await page.setViewportSize(viewport);
+  const query = pane.locator('input').first();
+  await query.fill('unknown-color');
+  await entry('No matching notes.').waitFor();
+  await query.fill('lilac');
+  await action('Edit');
+  await notes.locator('textarea').fill('Use apricot stationery');
+  await action('Save');
+  await entry('No matching notes.').waitFor();
+  await query.fill('');
+  await entry('Use apricot stationery').waitFor();
+  await entry('Previous versions').click();
+  await notes.getByText(/Use lilac stationery/).waitFor();
+  await action('Archive');
+  await entry('No matching notes.').waitFor();
+  assert.deepEqual(await api(page, 'GET', 'memory/search?q=apricot'), []);
+  await action('Archived');
+  await action('Restore');
+  await entry('No matching notes.').waitFor();
+  await action('Active');
+  await action('Delete');
+  await action('Cancel');
+  await action('Delete');
+  await action('Delete');
+  await notes.locator('article').waitFor({ state: 'detached' });
+  assert.deepEqual((await api(page,'GET','memory/voice/notes')).notes, []);
+  await tab('Graph').click();
+  console.log('Voice notes passed spoken creation, recall, search, revision history, archive, restore and deletion');
 }
 
 async function checkMemoryGraph(page, content, token) {
@@ -560,6 +605,13 @@ async function installVoiceProvider(page) {
   const answers = new Map();
   const received = Promise.withResolvers();
   await page.routeWebSocket(wsUrl + '*', socket => {
+    const followups = workspace ? [
+      ['Remember this.', 'remember', 'proposal', { text: 'Use navy folders' }],
+      ['Cancel.', 'cancel_action', 'cancelled', {}],
+      ['Remember this.', 'remember', 'summary', { text: 'Use walnut desks' }],
+      ['Confirm.', 'confirm_action', 'confirmed', { phrase: 'ignored model wording' }],
+      ['Which desks?', 'get_memory', 'recalled', { query: 'walnut' }],
+    ] : [];
     socket.onMessage(data => {
       const { setup, toolResponse } = JSON.parse(data);
       if (setup) {
@@ -570,11 +622,32 @@ async function installVoiceProvider(page) {
         }
         assert.ok(!declared.some(n => n.includes('cloud_office')));
         const names = ['get_fleet_status', 'get_floor_state', 'get_agent_detail', 'get_memory'];
-        socket.send(JSON.stringify({ toolCall: { functionCalls: names.map(name => ({
+        const calls = names.map(name => ({
           name, id: name, args: name === 'get_agent_detail' || name === 'get_memory' ? { agentId: 'Designer' } : {},
-        })) } }));
+        }));
+        if (workspace) calls.push(
+          { name: 'get_memory', id: 'completion', args: { query: 'sapphire receipt' } },
+          { name: 'get_memory', id: 'scoped', args: { query: 'sapphire receipt', agentId: 'Designer' } },
+          { name: 'get_memory', id: 'related', args: { query: 'palette', agentId: 'Designer' } },
+        );
+        if (workspace) {
+          assert.equal(declared.filter(name => name === 'remember').length, 1);
+          socket.send(JSON.stringify({ serverContent: { inputTranscription: { text: 'Remember this: use lilac stationery.' } } }));
+          calls.unshift({ name: 'remember', id: 'note', args: {
+            text: 'Use lilac stationery', category: 'preference', topic: 'Stationery color',
+          } });
+          calls.push({ name: 'get_memory', id: 'savedNote', args: { query: 'stationery lilac' } });
+        }
+        socket.send(JSON.stringify({ toolCall: { functionCalls: calls } }));
       } else if (toolResponse) {
-        for (const { name, response } of toolResponse.functionResponses) answers.set(name, response.output);
+        for (const { id, response } of toolResponse.functionResponses) answers.set(id, response.output);
+        if (followups.length) {
+          const [text, name, id, args] = followups.shift();
+          socket.send(JSON.stringify({ serverContent: { turnComplete: true } }));
+          socket.send(JSON.stringify({ serverContent: { inputTranscription: { text } } }));
+          socket.send(JSON.stringify({ toolCall: { functionCalls: [{ name, id, args }] } }));
+          return;
+        }
         received.resolve();
         void socket.close();
       }
@@ -603,7 +676,20 @@ async function checkDeferredVoice(page, { answers, wsUrl, received }) {
       tasks: [{ title: 'Cover', assignee: 'current', status: 'doing' }],
       coordination: { ledgerAvailable: true },
     } }));
-    await intercept('**/api/v1/memory/current', route => route.fulfill({ json: { ok: true, content: 'Use blue ink' } }));
+    await intercept('**/api/v1/memory/current?includeVoice=true', route => route.fulfill({
+      json: { ok: true, content: 'Use blue ink', voiceNotes: ['Print on matte paper'] },
+    }));
+    await intercept('**/api/v1/memory/meaning?*', route => {
+      const query = new URL(route.request().url()).searchParams;
+      const output = query.get('q') === 'palette' && query.get('wing') === 'current'
+        ? 'Results for: palette\n[1] current / design\nSource: memory.md\nUse indigo.\n[2] former / design\nUse violet.'
+        : 'Results for: sapphire receipt\nNo results found.';
+      return route.fulfill({ json: { ok: true, output } });
+    });
+    const receipt = `voice-recall-${randomUUID()}`;
+    if (workspace) await api(page, 'POST', 'hive/tasks', {
+      id: receipt, title: 'Sapphire shipment receipt', status: 'done', summary: 'Signed by Robin',
+    });
     await intercept('**/api/v1/realtime/mint-token', route => route.fulfill({
       json: { ok: true, token: 'local', sessionConfig: { provider: 'gemini', model: 'fixture', wsUrl } },
     }), { times: 1 });
@@ -620,7 +706,25 @@ async function checkDeferredVoice(page, { answers, wsUrl, received }) {
     assert.equal(floor.agents.find(a => a.id === 'current').status, 'working');
     assert.equal(floor.tasks[0].owner, 'Designer');
     assert.match(answers.get('get_agent_detail'), /Cover.*recorded memory/);
-    assert.equal(answers.get('get_memory'), 'Use blue ink');
+    assert.equal(answers.get('get_memory'), 'Use blue ink\n[Human voice] Print on matte paper');
+    if (workspace) {
+      await api(page, 'DELETE', `hive/tasks/${receipt}`);
+      assert.match(answers.get('completion'), /Sapphire shipment receipt.*Signed by Robin/);
+      assert.match(answers.get('scoped'), /found nothing/);
+      assert.match(answers.get('related'), /Use indigo/);
+      assert.doesNotMatch(answers.get('related'), /violet/);
+      assert.match(answers.get('note'), /Saved to Memory/);
+      assert.match(answers.get('savedNote'), /Use lilac stationery/);
+      assert.match(answers.get('proposal'), /navy folders.*confirm/);
+      assert.match(answers.get('cancelled'), /Cancel/i);
+      assert.match(answers.get('summary'), /walnut desks.*confirm/);
+      assert.match(answers.get('confirmed'), /Saved to Memory/);
+      assert.match(answers.get('recalled'), /Use walnut desks/);
+      const { notes } = await api(page, 'GET', 'memory/voice/notes');
+      assert.deepEqual(notes.map(n => n.text).sort(), ['Use lilac stationery', 'Use walnut desks']);
+      const extra = notes.find(n => n.text === 'Use walnut desks');
+      await api(page, 'DELETE', `memory/voice/notes/${extra.id}`, { revision: extra.revision });
+    }
     return response.url();
   });
   const exportsLoaded = await page.evaluate(async url => {
@@ -630,6 +734,28 @@ async function checkDeferredVoice(page, { answers, wsUrl, received }) {
       typeof agent.SandboxAgent === 'function';
   }, sdkUrl);
   assert.ok(exportsLoaded, 'The shipped SDK and its deferred sandbox module both load');
+  if (workspace && engine === 'chromium') {
+    // Use the browser's real audio renderer with no microphone or loudspeaker.
+    const audio = await page.evaluate(async () => {
+      const url = performance.getEntriesByType('resource').find(e => e.name.includes('/src/gemini-live.js')).name;
+      const { GeminiLiveSession } = await import(url);
+      const ctx = new OfflineAudioContext(1, 12000, 24000);
+      await ctx.audioWorklet.addModule(new URL('gemini-pcm-worklet.js', url));
+      const session = new GeminiLiveSession();
+      session.outCtx = ctx;
+      const packet = btoa('\x00\x40'.repeat(480));
+      session.playPcm24k(packet);
+      const pause = ctx.suspend(0.064);
+      const rendered = ctx.startRendering();
+      await pause;
+      for (let i = 0; i < 3; i++) session.playPcm24k(packet);
+      await ctx.resume();
+      const samples = (await rendered).getChannelData(0);
+      const start = samples.indexOf(0.5);
+      return { count: samples.filter(x => x === 0.5).length, span: samples.lastIndexOf(0.5) - start + 1 };
+    });
+    assert.deepEqual(audio, { count: 1920, span: 1920 });
+  }
   console.log('Voice loads its runtime on demand and recovers from an unavailable provider');
 }
 
@@ -1588,6 +1714,7 @@ async function checkRegression() {
         const path = new URL(request.url()).pathname;
         if (['GET', 'HEAD', 'OPTIONS'].includes(request.method()) || path === '/api/v1/hive/human-mail-since' ||
           (path === '/api/v1/memory' && request.method() === 'POST') ||
+          (taskId && saved === 'en' && path.startsWith('/api/v1/memory/voice/notes')) ||
           path === '/api/v1/agent-file/plan' ||
           (taskId && saved === 'en' && path === '/api/v1/config' && request.method() === 'PATCH' &&
             request.postDataJSON()?.antigravityEffort === 'high') ||

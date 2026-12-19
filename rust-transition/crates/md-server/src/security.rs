@@ -214,7 +214,7 @@ pub(super) fn operator_authorization(password: &str) -> Arc<str> {
 fn agent_api(method: &Method, path: &str, caller: &str) -> bool {
     match *method {
         Method::GET => matches!(path,
-            "/api/v1/hive/status" | "/api/v1/models" | "/api/v1/catalog/models"
+            "/api/v1/hive/status" | "/api/v1/hive/memory/search" | "/api/v1/models" | "/api/v1/catalog/models"
             | "/api/v1/usage/limits" | "/api/v1/mcp/servers" | "/api/v1/catalog/mcp-builtins"
             | "/api/v1/skills/catalog" | "/api/v1/skills/local" | "/api/v1/skills/discover"
             | "/api/v1/skills/available"
@@ -255,6 +255,13 @@ mod tests {
         let god = format!("Bearer {god}");
         for (method, path, auth, status) in [
             (Method::POST, "/api/v1/hive/complete", Some(worker.as_str()), StatusCode::OK),
+            (Method::GET, "/api/v1/memory/search?q=receipt", Some(worker.as_str()), StatusCode::FORBIDDEN),
+            (Method::GET, "/api/v1/hive/memory/search?q=receipt", Some(worker.as_str()), StatusCode::OK),
+            (Method::GET, "/api/v1/memory/voice/notes", Some(worker.as_str()), StatusCode::FORBIDDEN),
+            (Method::POST, "/api/v1/memory/voice/notes", Some(god.as_str()), StatusCode::FORBIDDEN),
+            (Method::GET, "/api/v1/memory/search?q=receipt", Some(god.as_str()), StatusCode::FORBIDDEN),
+            (Method::GET, "/api/v1/memory/search?q=receipt", Some(password.as_ref()), StatusCode::OK),
+            (Method::PUT, "/api/v1/memory/another", Some(worker.as_str()), StatusCode::FORBIDDEN),
             (Method::GET, "/api/v1/hive/tasks/card/timeline", Some(worker.as_str()), StatusCode::FORBIDDEN),
             (Method::POST, "/api/v1/hive/tasks/card/retry", Some(worker.as_str()), StatusCode::FORBIDDEN),
             (Method::GET, "/api/v1/hive/tasks/card/timeline", Some(god.as_str()), StatusCode::OK),

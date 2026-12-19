@@ -12,6 +12,7 @@ mod hive_poller_maintenance;
 mod hive_poller_wake;
 pub mod hive_spawn_hire;
 pub mod memory_automation;
+mod office_memory;
 pub mod provider_bridges;
 mod provider_bridges_opencode;
 mod role_profiles;
@@ -521,6 +522,7 @@ fn build_router_with_origin(
         .merge(routes_voice::router())
         .merge(routes_sign_in::router().layer(Extension(antigravity_limits)))
         .merge(memory_automation::router())
+        .merge(office_memory::router())
 
         .merge(routes_integrations::integrations_router())
         .merge(routes_catalog::catalog_router())

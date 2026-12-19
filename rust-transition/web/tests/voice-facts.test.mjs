@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { latestCompletedTask, readVoiceFloor, readVoiceTasks } from '../src/voice-facts.js';
+import { hasVoiceNotes, latestCompletedTask, readVoiceFloor, readVoiceTasks } from '../src/voice-facts.js';
+
+test('a generated memory heading alone is not an agent checkpoint', () => {
+  assert.equal(hasVoiceNotes('# Memory: Designer\n\n'), false);
+  assert.equal(hasVoiceNotes('# Memory: Designer\n## Decision\nUse blue ink.'), true);
+});
 
 test('live voice headcount includes idle agents and the orchestrator', async () => {
   const floor = await readVoiceFloor({

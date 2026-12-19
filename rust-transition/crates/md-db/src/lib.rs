@@ -6,6 +6,7 @@ pub use receipt_status::ReceiptStatus;
 mod recovery;
 pub use inbox_delivery::ProviderClaim;
 pub mod provider_dbs;
+pub mod voice_notes;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -376,7 +377,8 @@ impl PersistStore {
         }
 
         conn.execute_batch(
-            "CREATE INDEX IF NOT EXISTS idx_oq_active ON outbound_queue(priority, created_at)
+            "CREATE TABLE IF NOT EXISTS voice_notes(id TEXT PRIMARY KEY, updated_at INTEGER NOT NULL, document TEXT NOT NULL);
+             CREATE INDEX IF NOT EXISTS idx_oq_active ON outbound_queue(priority, created_at)
                WHERE state IN ('queued', 'delivering', 'uncertain', 'stuck');
              CREATE INDEX IF NOT EXISTS idx_oq_recent ON outbound_queue(created_at DESC);",
         )?;

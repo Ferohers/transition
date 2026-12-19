@@ -1,3 +1,4 @@
+import { rememberTool } from "./voice-memory.js";
 import { GeminiLiveSession, geminiVoiceName } from "./gemini-live.js";
 
 export const REALTIME_VOICE = "cedar";
@@ -127,7 +128,10 @@ export function createVoiceController({
       if (run.ready && !run.pendingTools) setState({ status: "responding" });
     });
     const finishResponse = () => {
-      if (run.ready && !run.pendingTools) setState({ status: "listening" });
+      if (run.ready && !run.pendingTools) {
+        const playing = run.provider === "gemini" && run.session.speaking;
+        setState({ status: playing ? "responding" : "listening" });
+      }
     };
     on("audio_stopped", finishResponse);
     on("audio_interrupted", finishResponse);
@@ -245,8 +249,8 @@ export function createVoiceController({
       run.voice = geminiVoiceName(voice);
       if (isGemini) {
         run.session = createGeminiSession({
-          instructions: persona,
-          tools: voiceRuntime.geminiTools ?? officeTools,
+          instructions: persona + "\nMEMORY. Call remember only when the operator explicitly asks you to save a fact. Never claim a save without its receipt. For a read-back request, wait for a separate spoken confirmation and use confirm_action. Use get_memory for recall.",
+          tools: [...(voiceRuntime.geminiTools ?? officeTools), rememberTool(getApi())],
           outputDeviceId: state.outputDeviceId
         });
       } else {

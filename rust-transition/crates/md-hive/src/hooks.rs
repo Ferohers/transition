@@ -45,6 +45,7 @@ pub struct HookEngine {
 struct AgentHookCredential {
     token: String,
     project: Option<std::path::PathBuf>,
+    memory_project: Option<std::path::PathBuf>,
 }
 
 pub fn normalize_hook_event(raw: &str) -> &str {
@@ -120,13 +121,27 @@ impl HookEngine {
     pub fn issue_agent_token(&self, agent: &str, project: Option<std::path::PathBuf>) -> String {
         let token = uuid::Uuid::new_v4().to_string();
         self.agent_tokens.lock().insert(agent.to_owned(), AgentHookCredential {
-            token: token.clone(), project,
+            token: token.clone(), memory_project: project.clone(), project,
         });
         token
     }
 
     pub fn agent_project(&self, agent: &str) -> Option<std::path::PathBuf> {
         self.agent_tokens.lock().get(agent).and_then(|credential| credential.project.clone())
+    }
+
+    /// An Office-created temporary checkout keeps its original project's
+    /// recall scope, while file writes remain confined to the checkout.
+    pub fn bind_memory_project(&self, agent: &str, token: &str, source: &std::path::Path) {
+        if let Some(credential) = self.agent_tokens.lock().get_mut(agent)
+            && credential.token == token && credential.project.is_some()
+        {
+            credential.memory_project = Some(source.to_owned());
+        }
+    }
+
+    pub fn memory_project(&self, agent: &str) -> Option<std::path::PathBuf> {
+        self.agent_tokens.lock().get(agent).and_then(|credential| credential.memory_project.clone())
     }
 
     /// Trusted server calls may relay events. A launched provider may only

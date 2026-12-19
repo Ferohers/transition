@@ -1,3 +1,8 @@
+// Match the shared memory index. Office creates a heading at agent startup.
+export function hasVoiceNotes(text) {
+  return text.split("\n").some(line => line.trim() && !line.trimStart().startsWith("#"));
+}
+
 // Voice reads distinguish an unavailable API response from a confirmed empty floor.
 export async function readVoiceFloor(api) {
   const [directory, snapshot] = await Promise.all([

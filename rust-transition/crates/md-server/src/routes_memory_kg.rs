@@ -113,8 +113,15 @@ async fn memory_search(State(state): State<AppState>, Query(q): Query<SearchQuer
         let Some(home) = state.harness_home() else {
             return Json(json!([]));
         };
-        let hits = memory::search_memory_scoped(&home, &q.q, q.limit.unwrap_or(20), q.wing.as_deref());
-        Json(serde_json::to_value(hits).unwrap_or(Value::Null))
+        let cap = q.limit.unwrap_or(20).clamp(1, 200);
+        let Ok(mut hits) = crate::office_memory::operator_hits(&state, &q.q, q.wing.as_deref(), cap) else {
+            return Json(json!({"ok":false,"error":"Memory unavailable."}));
+        };
+        if hits.len() < cap {
+            let notes = memory::search_memory_scoped(&home, &q.q, cap - hits.len(), q.wing.as_deref());
+            hits.extend(notes.into_iter().filter_map(|hit| serde_json::to_value(hit).ok()));
+        }
+        Json(Value::Array(hits))
     })
     .await
 }
@@ -124,7 +131,7 @@ async fn memory_build_index(State(state): State<AppState>) -> Json<Value> {
         let Some(home) = state.harness_home() else {
             return Json(json!({ "ok": false, "error": "harnessHome is not set" }));
         };
-        match memory::write_memory_index(&home) {
+        match crate::memory_automation::rebuild_index(&state, &home) {
             Ok(path) => Json(json!({ "ok": true, "path": path })),
             Err(error) => Json(json!({ "ok": false, "error": error })),
         }
@@ -158,16 +165,38 @@ async fn memory_get_batch(
     .await)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MemoryRead {
+    #[serde(default)]
+    include_voice: bool,
+}
+
 async fn memory_get_agent(
     State(state): State<AppState>,
     Path(agent_id): Path<String>,
+    Query(options): Query<MemoryRead>,
 ) -> Json<Value> {
     run_blocking_json(move || {
         let Some(home) = state.harness_home() else {
             return Json(json!({ "ok": false, "error": "harnessHome is not set" }));
         };
         match memory::read_agent_memory(&home, &agent_id) {
-            Ok(content) => Json(json!({ "ok": true, "agentId": agent_id, "content": content })),
+            Ok(content) => {
+                let mut result = json!({ "ok": true, "agentId": agent_id, "content": content });
+                if options.include_voice {
+                    // Keep the writable Markdown document separate from the
+                    // human's notes, including when the document is empty.
+                    let Ok(notes) = state.db.lock().voice_notes() else {
+                        return Json(json!({"ok": false, "error": "Voice notes unavailable."}));
+                    };
+                    result["voiceNotes"] = Value::Array(notes.into_iter()
+                        .filter(|note| !note.archived && note.scope == md_db::voice_notes::Scope::Agent
+                            && note.target.as_deref() == Some(&agent_id))
+                        .take(8).map(|note| Value::String(note.text)).collect());
+                }
+                Json(result)
+            }
             Err(error) => Json(json!({ "ok": false, "error": error })),
         }
     })
@@ -183,15 +212,8 @@ async fn memory_put_agent(
         let Some(home) = state.harness_home() else {
             return Json(json!({ "ok": false, "error": "harnessHome is not set" }));
         };
-        let saved = {
-            let _documents = state.memory.documents.lock();
-            memory::write_agent_memory(&home, &agent_id, &req.content)
-        };
-        match saved {
-            Ok(path) => {
-                state.emit("hive:memoryChanged", json!({ "agentId": agent_id }));
-                Json(json!({ "ok": true, "path": path }))
-            }
+        match crate::memory_automation::save_note(&state, &home, &agent_id, &req.content) {
+            Ok(path) => Json(json!({ "ok": true, "path": path })),
             Err(error) => Json(json!({ "ok": false, "error": error })),
         }
     })

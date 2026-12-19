@@ -8,6 +8,33 @@ function requireValue(condition, reason) {
 
 export async function voiceAction(p, { api, resolveAgent, check, queueConfirm, waitFor }) {
   const { verb } = p;
+  if (verb === "remember") {
+    const scope = p.scope ?? "office";
+    const note = text(p.text).replace(/\s+/g, " ");
+    const category = p.category ?? "fact";
+    const topic = text(p.topic);
+    const target = text(p.target);
+    requireValue(note && note.length <= 1200 && topic.length <= 80, "Specify one short note.");
+    // Refuse before composing a spoken read-back. Office validates writes separately.
+    const credential = /\b(?:password|api[\s_-]?key|access[\s_-]?token|client[\s_-]?secret)(?:\s*[:=]\s*|\s+is\s+)\S/i;
+    requireValue(![note, topic, target].some(value => credential.test(value)), "Remove credentials before saving a memory.");
+    requireValue(["office", "project", "agent"].includes(scope) &&
+      (scope === "office" ? !target : !!target), "Specify exactly who this memory is for.");
+    const recipient = scope === "agent" ? await resolveAgent(target) : null;
+    const audience = recipient ? recipient.name : scope === "project" ? `project ${target}` : "the whole office";
+    const save = async () => {
+      if (recipient) {
+        const current = await resolveAgent(recipient.id);
+        requireValue(current.id === recipient.id && current.name === recipient.name, "The agent changed. Please ask again.");
+      }
+      const result = await api.saveVoiceNote({ text: note, category, topic, scope, target: recipient?.id || target || undefined });
+      check(result);
+      requireValue(result?.ok && result.note?.id && result.note.scope === scope &&
+        result.note.text?.toLowerCase() === note.toLowerCase(), "Office could not verify the saved note.");
+      return ok(result.duplicate ? `Already remembered for ${audience}.` : `Saved to Memory for ${audience}.`);
+    };
+    return p.review || scope !== "office" ? queueConfirm(`Remember “${note}” for ${audience}?`, save, "confirm") : save();
+  }
   const command = verb.replace(/_agent$/, "");
   if (["pause", "resume", "halt", "steer", "ping", "dispatch"].includes(command)) {
     const { id, name, provider } = await resolveAgent(p.agentId);

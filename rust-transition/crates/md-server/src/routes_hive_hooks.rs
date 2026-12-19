@@ -621,6 +621,11 @@ fn handle_hook_sync(
     ) {
         state.delivery.notify(&state, &eff_agent_id);
     }
+    if matches!(event_name, "Stop" | "StopFailure" | "PostInvocation" | "PostToolUse" | "SubagentStop")
+        && let Some(home) = state.harness_home()
+    {
+        crate::memory_automation::publish_checkpoint(&state, &home, &eff_agent_id, false);
+    }
     if event_name == "PreToolUse" && query.format.as_deref() == Some("agy") {
         reply = crate::provider_bridges::agy_pre_tool_reply(&reply);
     }

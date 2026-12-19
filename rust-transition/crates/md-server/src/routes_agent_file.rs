@@ -411,7 +411,7 @@ pub(crate) fn apply_agent_edits(
             v.as_str()
                 .or_else(|| v.get("content").and_then(|c| c.as_str()))
         })
-        && memory::write_agent_memory(&home, agent_id, content).is_ok()
+        && crate::memory_automation::save_note(state, &home, agent_id, content).is_ok()
     {
         applied.push("memories:content".to_string());
     }

@@ -8,6 +8,9 @@ interface Window {
 }
 
 interface OfficeBridge {
+  voiceNotes(): Promise<{ ok: boolean; notes: VoiceNote[] } | null>;
+  changeVoiceNote(id: string, method: 'PATCH' | 'DELETE', change: { revision: number; text?: string; archived?: boolean }): Promise<{ ok: boolean; error?: string } | null>;
+  onHiveMemoryChanged(listener: (event: {source?: string}) => void): () => void;
   isWeb: boolean;
   getConfig(): Promise<Record<string, unknown>>;
   updateConfig(patch: Record<string, unknown>): Promise<Record<string, unknown>>;
@@ -85,4 +88,18 @@ interface ContextTrigger {
 
 declare module '*/cth-web.js' {
   export const officeReady: Promise<boolean>;
+}
+
+interface VoiceNote {
+  id: string;
+  revision: number;
+  scope: 'office' | 'project' | 'agent';
+  target: string | null;
+  category: 'preference' | 'decision' | 'fact' | 'lesson';
+  text: string;
+  topic: string;
+  createdAt: number;
+  updatedAt: number;
+  archived: boolean;
+  previous: { text: string; supersededAt: number }[];
 }

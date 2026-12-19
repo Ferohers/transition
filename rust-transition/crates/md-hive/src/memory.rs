@@ -1,7 +1,7 @@
 //! Local agent memory management (`agents/<id>/memory.md`), atomic
 //! `memory-index.md` generation, and local keyword memory search.
 
-use md_core::repo_fs::is_safe_id;
+use md_core::repo_fs::{atomic_write_string, is_safe_id};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -57,21 +57,32 @@ pub struct CompletionMemory {
     pub deliverables: Vec<PathBuf>,
 }
 
-/// Save the Office-owned note with the task, independently of any agent-authored notes.
-pub(crate) fn record_completion_memory(home: &Path, task: &mut serde_json::Value) {
-    if task["status"] != "done" {
-        if let Some(card) = task.as_object_mut() {
-            card.remove("completionMemory");
-        }
-        return;
-    }
-    let Some(id) = task["id"].as_str() else { return };
+pub fn completion_summary(task: &serde_json::Value) -> Option<CompletionMemory> {
+    if task["status"] != "done" { return None; }
+    let id = task["id"].as_str().filter(|id| !id.trim().is_empty())?;
     let text = |key: &str| task[key].as_str().unwrap_or("").trim();
     let agent_id = [text("completedBy"), text("assignee")]
         .into_iter()
         .find(|agent| is_safe_id(agent))
         .unwrap_or("god");
-    let mut deliverables = Vec::new();
+    Some(CompletionMemory {
+        task_id: id.to_owned(),
+        title: task["title"].as_str().unwrap_or(id).chars().take(160).collect(),
+        summary: text("summary").split_whitespace().collect::<Vec<_>>().join(" ").chars().take(600).collect(),
+        agent_id: agent_id.to_owned(),
+        deliverables: Vec::new(),
+    })
+}
+
+/// Save the Office-owned note with the task, independently of any agent-authored notes.
+pub(crate) fn record_completion_memory(home: &Path, task: &mut serde_json::Value) {
+    let Some(mut memory) = completion_summary(task) else {
+        if let Some(card) = task.as_object_mut() {
+            card.remove("completionMemory");
+        }
+        return;
+    };
+    let deliverables = &mut memory.deliverables;
     if task["integrationPending"] != true {
         let cwd = task["cwd"].as_str().map(md_core::config::expand_tilde);
         let repo = task["integration"]["repo"].as_str().map(Path::new).filter(|path| path.is_absolute());
@@ -105,13 +116,6 @@ pub(crate) fn record_completion_memory(home: &Path, task: &mut serde_json::Value
             }
         }
     }
-    let memory = CompletionMemory {
-        task_id: id.to_owned(),
-        title: task["title"].as_str().unwrap_or(id).chars().take(160).collect(),
-        summary: text("summary").split_whitespace().collect::<Vec<_>>().join(" ").chars().take(600).collect(),
-        agent_id: agent_id.to_owned(),
-        deliverables,
-    };
     if let Ok(value) = serde_json::to_value(memory) {
         task["completionMemory"] = value;
     }
@@ -134,12 +138,7 @@ pub fn read_agent_memory(home: &Path, agent_id: &str) -> Result<String, String> 
 
 pub fn write_agent_memory(home: &Path, agent_id: &str, content: &str) -> Result<String, String> {
     let path = agent_memory_path(home, agent_id)?;
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let tmp = path.with_extension("md.tmp");
-    fs::write(&tmp, content).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+    atomic_write_string(&path, content).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -212,9 +211,7 @@ pub fn write_memory_index(home: &Path) -> Result<String, String> {
         lines.push(String::new());
     }
     let idx_path = root.join(MEMORY_INDEX_FILE);
-    let tmp = root.join(format!("{MEMORY_INDEX_FILE}.tmp"));
-    fs::write(&tmp, lines.join("\n")).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, &idx_path).map_err(|e| e.to_string())?;
+    atomic_write_string(&idx_path, &lines.join("\n")).map_err(|e| e.to_string())?;
     Ok(idx_path.to_string_lossy().into_owned())
 }
 
@@ -229,23 +226,32 @@ pub fn search_memory_scoped(home: &Path, query: &str, limit: usize, wing: Option
     }
     let cap = limit.clamp(1, 200);
     let mut hits = Vec::new();
-    let mut completion_ids = HashSet::new();
+    let mut seen_tasks = HashSet::new();
     let mut temp_worker_tasks = HashMap::new();
     for file in ["tasks.json", "tasks-archive.json"] {
         let path = home.join("hive").join(file);
         let Ok(raw) = fs::read(&path) else { continue };
         let Ok(ledger) = serde_json::from_slice::<serde_json::Value>(&raw) else { continue };
         for task in ledger["tasks"].as_array().into_iter().flatten().rev() {
+            // The current card shadows its archived copy even after a reopen,
+            // reassignment or edit that makes it stop matching this search.
+            let Some(id) = task["id"].as_str() else { continue };
+            if !seen_tasks.insert(id.to_owned()) { continue; }
             // A temp worker's notes can inherit a task ID only when its file belongs to one card.
-            if let (Some(worker), Some(id)) = (task["tempOwner"].as_str(), task["id"].as_str()) {
+            if let Some(worker) = task["tempOwner"].as_str() {
                 let owner_task = temp_worker_tasks.entry(worker.to_owned())
                     .or_insert_with(|| Some(id.to_owned()));
                 if owner_task.as_deref() != Some(id) {
                     *owner_task = None;
                 }
             }
-            let Some(note) = task.get("completionMemory") else { continue };
-            let Ok(note) = serde_json::from_value::<CompletionMemory>(note.clone()) else { continue };
+            if task["status"] != "done" { continue; }
+            // Older auto-numbered cards can lack a saved note. Recover text
+            // from the ledger without rewriting history or guessing files.
+            let Some(note) = task.get("completionMemory")
+                .and_then(|note| serde_json::from_value::<CompletionMemory>(note.clone()).ok())
+                .filter(|note| task["id"] == note.task_id)
+                .or_else(|| completion_summary(task)) else { continue };
             if wing.is_some_and(|id| id != note.agent_id) { continue; }
             let mut searchable = format!("{} {} {}", note.task_id, note.title, note.summary);
             for file in &note.deliverables {
@@ -254,7 +260,7 @@ pub fn search_memory_scoped(home: &Path, query: &str, limit: usize, wing: Option
             }
             let searchable = searchable.to_lowercase();
             let matches = q.split_whitespace().all(|word| searchable.contains(word));
-            if matches && completion_ids.insert(note.task_id.clone()) {
+            if matches {
                 hits.push(MemorySearchHit {
                     agent_id: note.agent_id.clone(),
                     line: 1,
@@ -334,6 +340,42 @@ mod tests {
     use super::*;
     use crate::manager::HiveManager;
     use serde_json::json;
+
+    #[test]
+    fn older_done_cards_without_a_completion_note_are_searchable_without_rewriting_history() {
+        let home = std::env::temp_dir().join(format!("md-old-memory-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(home.join("hive")).unwrap();
+        let archive = home.join("hive/tasks-archive.json");
+        let original = json!({"tasks":[
+            {"id":"HAR-1", "status":"done", "assignee":"artist", "title":"Old receipt", "summary":"Signed by Robin"},
+            {"id":"HAR-2", "status":"doing", "assignee":"artist", "title":"New receipt"}
+        ]}).to_string();
+        fs::write(&archive, &original).unwrap();
+        let hits = search_memory_scoped(&home, "receipt", 10, Some("artist"));
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].snippet.contains("HAR-1 · Old receipt — Signed by Robin"));
+        assert_eq!(fs::read_to_string(archive).unwrap(), original);
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn auto_numbered_completions_are_searchable_until_reopened() {
+        let home = std::env::temp_dir().join(format!("md-auto-memory-{}", uuid::Uuid::new_v4()));
+        let mut hive = HiveManager::new(Some(home.clone()));
+        hive.add_task(json!({"title":"Receipt", "status":"done", "assignee":"artist",
+            "summary":"Signed by Robin"})).unwrap();
+        let task = &hive.tasks()["tasks"][0];
+        let id = task["id"].as_str().unwrap();
+        assert!(!id.is_empty());
+        assert_eq!(task["completionMemory"]["taskId"], id);
+        let hits = search_memory_scoped(&home, "Robin receipt", 10, Some("artist"));
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].completion.as_ref().unwrap().task_id, id);
+        fs::copy(home.join("hive/tasks.json"), home.join("hive/tasks-archive.json")).unwrap();
+        hive.patch_task(id, &serde_json::Map::from_iter([("status".into(), json!("doing"))])).unwrap();
+        assert!(search_memory(&home, "Robin receipt", 10).is_empty());
+        fs::remove_dir_all(home).unwrap();
+    }
 
     #[test]
     fn scoped_notes_match_reordered_keywords_in_one_line() {

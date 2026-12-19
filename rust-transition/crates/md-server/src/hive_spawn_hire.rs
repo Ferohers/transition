@@ -1181,6 +1181,11 @@ pub fn process_spawn_requests(state: &AppState) {
                 Some("temp"),
             );
             let preparation_ms = prepare_started.elapsed().as_millis() as u64;
+            if prepared.is_ok() && created_worktree.is_some()
+                && let Some(token) = spawn_opts.env.get("MD_HOOK_TOKEN")
+            {
+                state.hooks.bind_memory_project(&worker_id, token, &source_workspace);
+            }
             let requested_effort = req["effort"].as_str();
             let effective_effort = if md_providers::runner::structured_result_required(&provider) {
                 md_providers::antigravity_effort::launch_effort(&spawn_opts.args)

@@ -58,6 +58,48 @@ function makeSession({ canResume, mediaStream, silentSink = true, tools }) {
 
 const connectOptions = { apiKey: 'test', model: 'test', wsUrl: 'ws://localhost' };
 
+test('Gemini schedules one continuous reply across startup jitter and cancels buffered speech', async () => {
+  const { session } = makeSession({ canResume: () => true });
+  await session.connect(connectOptions);
+  const sources = [];
+  Object.assign(session.outCtx, {
+    createBuffer: (_, length, rate) => ({
+      duration: length / rate, getChannelData: () => new Float32Array(length),
+    }),
+    createBufferSource() {
+      return { connect() {}, start(time) { this.time = time; sources.push(this); }, stop() { this.stopped = true; } };
+    },
+  });
+  const data = Buffer.alloc(960).toString('base64'); // 20 ms of 24 kHz PCM
+  const chunk = { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm', data } }] } };
+  assert.equal(session.ws.binaryType, 'arraybuffer');
+  const receive = (time, serverContent) => {
+    session.outCtx.currentTime = time;
+    const data = new TextEncoder().encode(JSON.stringify({ serverContent })).buffer;
+    session.ws.onmessage({ data });
+  };
+  for (const time of [1, 1.075, 1.084, 1.098]) receive(time, chunk);
+  assert.equal(sources.length, 4);
+  for (let i = 1; i < sources.length; i++) {
+    assert.equal(sources[i].time, sources[i - 1].time + 0.020);
+  }
+  assert.ok(sources[0].time <= 1.100);
+  receive(1.105, { interrupted: true });
+  assert.ok(sources.every(s => s.stopped));
+  receive(1.110, chunk);
+  assert.ok(sources[4].time > 1.110 && sources[4].time <= 1.210);
+  for (const s of sources.slice(0, 4)) s.onended?.();
+  assert.equal(session.speaking, true);
+  sources[4].onended();
+  assert.equal(session.speaking, false);
+  receive(2, chunk);
+  session.setAudioMuted(true);
+  receive(2.020, chunk);
+  assert.equal(sources.length, 6);
+  assert.ok(sources[5].stopped);
+  session.close();
+});
+
 test('Gemini starts a suspended microphone context as soon as capture is available', async () => {
   const { session } = makeSession({ canResume: () => true, mediaStream: {} });
   await session.connect(connectOptions);
@@ -223,6 +265,20 @@ function makeInput(label) {
 }
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
+
+test('Gemini generation can finish before buffered playback ends', async () => {
+  const ctl = makeVoiceController(async () => makeInput('Mic'));
+  await ctl.connect('full');
+  const session = ctl.sessions[0];
+  session.speaking = true;
+  session.emit('audio_start');
+  session.emit('agent_end');
+  assert.equal(ctl.snapshot().status, 'responding');
+  session.speaking = false;
+  session.emit('audio_stopped');
+  assert.equal(ctl.snapshot().status, 'listening');
+  ctl.disconnect();
+});
 
 test('a late permission result is stopped when voice has been disconnected and reopened', async () => {
   const requests = [];
@@ -406,6 +462,28 @@ test('Gemini cannot confirm a proposal in the same response, even across tool ba
   }
   assert.deepEqual(phrases, ['Yes.', 'Confirm.']);
   session.close();
+});
+
+test('a delayed Gemini tool batch cannot use the next turn to authorize a write', async () => {
+  for (const name of ['confirm_action', 'remember']) {
+    const heard = [];
+    let release;
+    const { session } = makeSession({ canResume: () => true, tools: [
+      { name: 'lookup', invoke: () => new Promise(resolve => { release = resolve; }) },
+      { name, invoke: (context, args) => heard.push(context?.heard || JSON.parse(args).phrase) },
+    ] });
+    await session.connect(connectOptions);
+    const batch = session.handleToolCalls([{ name: 'lookup' }, { name }]);
+    await session.ws.onmessage({ data: '{"serverContent":{"turnComplete":true}}' });
+    const text = name === 'remember' ? 'Remember this.' : 'Confirm.';
+    await session.ws.onmessage({ data: JSON.stringify({ serverContent: { inputTranscription: { text } } }) });
+    release('done');
+    await batch;
+    assert.deepEqual(heard, []);
+    await session.handleToolCalls([{ name }]);
+    assert.deepEqual(heard, [text]);
+    session.close();
+  }
 });
 
 test('Gemini must not turn a failed assignment into a new card without new speech', async () => {

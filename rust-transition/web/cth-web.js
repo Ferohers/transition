@@ -1102,8 +1102,12 @@ scrubWakeSpamQueues();
     agentContextLimit: (agentId) => req(`/api/v1/hive/context/${encodeURIComponent(agentId)}`).then((r) => r?.context?.limit ?? null),
     setTokenLimit: (agentId, limit) => req('/api/v1/config/token-limit', { method: 'POST', body: JSON.stringify({ agentId, limit }) }),
     memoryStatus: () => req('/api/v1/memory/status'),
-    hiveMemory: (agentId, { strict = false } = {}) => req(`/api/v1/memory/${encodeURIComponent(agentId)}`, strict ? { cache: 'no-store' } : {}).then(r => {
+    hiveMemory: (agentId, { strict = false, includeVoice = false } = {}) => req(`/api/v1/memory/${encodeURIComponent(agentId)}${includeVoice ? '?includeVoice=true' : ''}`, strict ? { cache: 'no-store' } : {}).then(r => {
       if (strict && (r?.ok === false || typeof r?.content !== 'string')) throw new Error('Agent memory unavailable.');
+      if (includeVoice && r?.voiceNotes?.length) {
+        const recent = r.voiceNotes.slice().reverse().map(text => '[Human voice] ' + text);
+        return [r.content, ...recent].filter(Boolean).join('\n');
+      }
       return r?.content ?? '';
     }),
     hiveMemoryBatch: async (agentIds, signal) => {
@@ -1121,6 +1125,11 @@ scrubWakeSpamQueues();
       return Object.assign(Object.create(null), ...results.map(result => result.memories));
     },
     onHiveMemoryChanged: (fn) => addListener('hive:memoryChanged', fn),
+    onOfficeResync: (fn) => addListener('office:resync', fn),
+    voiceNotes: () => req('/api/v1/memory/voice/notes', { cache: 'no-store' }),
+    saveVoiceNote: note => req('/api/v1/memory/voice/notes', { method: 'POST', body: JSON.stringify(note) }, true),
+    changeVoiceNote: (id, method, change) => req('/api/v1/memory/voice/notes/' + encodeURIComponent(id),
+      { method, body: JSON.stringify(change) }, true),
     memoryAutomation: () => req('/api/v1/memory/automation'),
     memoryReflectNow: () => req('/api/v1/memory/reflect', { method: 'POST', body: '{}' }),
     memoryMineNow: () => req('/api/v1/memory/mine', { method: 'POST', body: '{}' }),
@@ -1131,26 +1140,37 @@ scrubWakeSpamQueues();
       if (wing) query.set('wing', wing);
       const hits = await req('/api/v1/memory/search?' + query, { signal });
       return Array.isArray(hits) ? hits.map(hit => ({
-        source: hit.completion ? `Task ${hit.completion.taskId}` : `${hit.agentId}/memory.md`,
+        source: hit.source === 'voice' ? 'Voice' : hit.completion ? `Task ${hit.completion.taskId}` : `${hit.agentId}/memory.md`,
+        voiceAgentId: hit.source === 'voice' ? hit.agentId : undefined,
         line: hit.line,
         excerpt: hit.snippet,
         completion: hit.completion,
       })) : [];
     },
-    searchMemory: async (q, scope, { signal, fallbackToKeywords = true } = {}) => {
+    searchMemory: async (q, scope, { signal, fallbackToKeywords = true, keywordsFirst = false } = {}) => {
       const query = new URLSearchParams({ q });
       if (typeof scope === 'number') query.set('limit', scope);
       if (typeof scope === 'string' && scope.startsWith('cloud:')) return { ok: false, output: '', error: 'Memory search is unavailable for this office.' };
       if (typeof scope === 'string') query.set('wing', scope);
+      // Voice needs current checkpoints and completion cards even when a
+      // semantic index is available but stale or only returns a banner.
+      const keywords = async () => {
+        const hits = await req('/api/v1/memory/search?' + query, { signal, cache: 'no-store' });
+        if (!Array.isArray(hits)) return { ok: false, output: '', error: 'Memory search failed.' };
+        const output = hits.map(hit => hit.source === 'voice'
+          ? `[Human voice · ${hit.category} · ${hit.scope}] ${hit.snippet}`
+          : `[${hit.agentId || 'memory'}:${hit.line ?? 0}] ${hit.snippet || ''}`).join('\n');
+        return { ok: true, output, hits };
+      };
+      const current = keywordsFirst ? await keywords() : null;
+      if (current && (current.output || signal?.aborted)) return current;
       const semantic = await req('/api/v1/memory/meaning?' + query, { signal }).catch(() => null);
       if (semantic?.ok && semantic.output.trim()) return semantic;
+      if (current) return current;
       if (signal?.aborted || !fallbackToKeywords) {
         return semantic ?? { ok: false, output: '', error: 'Memory search failed.' };
       }
-      const hits = await req('/api/v1/memory/search?' + query, { signal });
-      if (!Array.isArray(hits)) return { ok: false, output: '', error: 'Memory search failed.' };
-      const output = hits.map((hit) => `[${hit.agentId || 'memory'}:${hit.line ?? 0}] ${hit.snippet || ''}`).join('\n');
-      return { ok: true, output, hits };
+      return keywords();
     },
     antigravitySignInStart: () => req('/api/v1/sign-in/antigravity', { method: 'POST', body: '{}' }),
     antigravitySignInStatus: (id) => req('/api/v1/sign-in/antigravity/' + encodeURIComponent(id)),

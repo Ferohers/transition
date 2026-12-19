@@ -57,6 +57,12 @@
 2. Only the operator sets or clears a preference under **Task history** on an eligible completed resident card. Preferences apply to similar work in that project. A negative signal sorts last. Within each group, positive signals, matching approvals, fewer matching failures and agent ID determine order. A preference grants no permission. The list is a snapshot. God selects the owner and Office rechecks actual dispatch. Never create work to collect evidence.
 3. Residents and temps open their outputs and check the brief before reporting. Office checks nonempty regular files. Inside the project it also checks common media headers, JSON syntax and nonblank UTF-8 text for supported files. These bounded checks cannot establish quality or factual accuracy. God examines the integrated result for accuracy, dimensions, content and the operator’s requirements. For revisions, wait for correction cards and include their IDs with `--after`. Use independent QA for high-impact work.
 
+### Memory access
+
+Explicit voice notes live in the active floor’s `harness.db` so a provider checkpoint rewrite cannot erase them. They stay out of the shared semantic index to make changes and revocation immediate. Only operator routes can create, revise, archive or delete a note. Gemini binds each request to spoken input. Read back contextual summaries and targeted notes for separate confirmation. Never persist the call transcript.
+
+Use `md-hive memory search "keywords"` for agent recall. The broker resolves the caller. Project access follows the server-issued workspace and task ownership. Share only task-attributed checkpoint sections within the same project. Use the existing operator routes for broader review. Keep raw files, older revisions, absolute file paths and other agents’ private notes out of broker results. This bounded keyword lookup trades semantic ranking for enforceable access checks on every request.
+
 ### Turn status and context maintenance
 
 - **Voice confirmation belongs to one terminal.** Read the resident ID, name, provider, PID and PTY stream ID back from Office when preparing a clear or termination. Only the name and effect need to be spoken. Recheck the target at confirmation. A paused queue can outlive a session, so confirmed voice clears use the existing outbound precondition and deduplication key to identify the stream. Fail a stale request and require a fresh confirmation. Check the stream under the writer lock lookup for both text and Enter. Keep routine scheduled maintenance independent of voice confirmation.

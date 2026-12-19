@@ -375,13 +375,13 @@ impl HiveManager {
         if task["status"] == "done" && task["completedAt"].is_null() && task["doneAt"].is_null() {
             task["completedAt"] = Value::from(md_core::time::now_ms());
         }
-        if let Some(home) = &self.home {
-            crate::memory::record_completion_memory(home, &mut task);
-        }
         let index = list.len();
         list.push(task);
         if ledger["tasks"][index]["id"].as_str().is_none_or(|id| id.trim().is_empty()) {
             self.auto_key_tasks(&root, &mut ledger);
+        }
+        if let Some(home) = &self.home {
+            crate::memory::record_completion_memory(home, &mut ledger["tasks"][index]);
         }
         let event = crate::task_history::change(None, &ledger["tasks"][index]);
         crate::task_history::record(&root, &mut ledger, event)?;

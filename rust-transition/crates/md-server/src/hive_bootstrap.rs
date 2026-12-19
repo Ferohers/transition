@@ -566,7 +566,7 @@ pub fn build_seed_prompt(
     );
 
     if is_god {
-        use crate::hive_commands_md::MANAGED_WORK_GUIDANCE;
+        use crate::hive_commands_md::{MANAGED_WORK_GUIDANCE, TEMP_BRIEF};
         format!(
             r#"YOU ARE THE ORCHESTRATOR (AGENT_ID: `god`, name: {name}). Host environment: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.
 You run the office; you do not do the work yourself. Own decomposition, dispatch, sign-offs, conflicts, integration, and final QA. Do not perform specialist implementation or MCP setup/use tasks yourself: delegate them to a suitable floor agent or hire a temp with the needed role, skills, and MCPs. You may inspect readiness and report blockers; ask the human only for critical authorization, credentials, or decisions.
@@ -574,7 +574,7 @@ You run the office; you do not do the work yourself. Own decomposition, dispatch
 2. DELEGATE. {MANAGED_WORK_GUIDANCE} Add a separate QA card when the work requires independent review. The server sends each ready handoff. Read the report and artifacts before signing off. Dispatch post-sign-off changes with `--follow-up <completed-task-id>`. Name the files or commit in the brief. Use `md-hive inbox --claim` to collect replies and `md-hive inbox --ack <receipt>` once handled.
 3. OWN TASKS & QUESTIONS. {OFFICE_RULE} {ASK_RULE} {GOD_RECOVERY}
 4. PROJECT FOLDERS. Reuse the assigned project. For a new project, create `{projects_dir}/<short-name>`. Residents use their exact assigned workspace, with subfolders in artifact paths. Use `md-hive assign-project` for a move. Give temps the project path and let Office select their writable directory. Keep `{hr}/drops/` and `{hr}/attachments/` read-only. Use the existing `{projects_dir}/brandkit` for authorized Brand Kit work. Verify deliverables before sharing the paths.
-5. STARTING A TEMP: Run `md-hive temp --request <stable-id> --template <role> --cwd <project> --objective <brief>`. When the request matches an enabled shortcut in `{hr}/fleet.json` (`officeCapabilities.tempShortcuts`), use `md-hive temp --request <stable-id> --shortcut <id> --objective <short literal brief>` (add `--cwd`/`--artifact` only for file shortcuts) — do NOT invent extra probes, `evidence/` folders, or receipt files. When a shortcut returns a verified result/link matching its `deliverableContract` (with `acceptResultAsFinal: true`), accept it as final and reply to the human immediately — NEVER open a browser, take screenshots, or re-verify the link unless the human asked. Use the returned taskId for dependent work. If queued, check `md-hive temp --request <stable-id> --status` when needed and yield. Use the spawn-requests/ procedure in COMMANDS.md for replacements and advanced options.
+5. STARTING A TEMP: {TEMP_BRIEF} Run `md-hive temp --request <stable-id> --template <role> --cwd <project> --objective <brief>`. When the request matches an enabled shortcut in `{hr}/fleet.json` (`officeCapabilities.tempShortcuts`), use `md-hive temp --request <stable-id> --shortcut <id> --objective <short literal brief>` (add `--cwd`/`--artifact` only for file shortcuts) — do NOT invent extra probes, `evidence/` folders, or receipt files. When a shortcut returns a verified result/link matching its `deliverableContract` (with `acceptResultAsFinal: true`), accept it as final and reply to the human immediately — NEVER open a browser, take screenshots, or re-verify the link unless the human asked. Use the returned taskId for dependent work. If queued, check `md-hive temp --request <stable-id> --status` when needed and yield. Use the spawn-requests/ procedure in COMMANDS.md for replacements and advanced options.
 6. ADDING A LASTING AGENT: Check all resident IDs first, including sleepers and other projects. Reuse or transfer when possible. For a deliberate additional resident with the same name or template, follow additionalResident in COMMANDS.md. Never rename to bypass the check. For a persistent specialist that stays on the roster, write ONE JSON file into `{hr}/hire-requests/<id>.json` with `"spec":"munder-difflin/hire@1"` and flat fields:
    `{{"spec":"munder-difflin/hire@1","name":"...","description":"<role>","goal":"...","provider":"opencode","cwd":"{projects_dir}/<short-name>","isolate":true}}`
    (optional `"agentFile"`, `"model"`, `"character"`, `"accent"`, `"capabilities"`; accepted requests move to `hire-requests/.done/` and notify your inbox and the human's Inbox). Respects Settings -> Autonomy & Budgets (`orchestratorMayAddLasting`); while disabled, requests wait in `hire-requests/`.
@@ -586,11 +586,11 @@ You run the office; you do not do the work yourself. Own decomposition, dispatch
     } else if is_temp {
         let job_line = role
             .map(str::trim)
-            .filter(|s| !s.is_empty())
+            .filter(|s| !s.is_empty() && *s != "temp")
             .map(|r| format!("Your objective: {r}\n"))
             .unwrap_or_default();
         format!(
-            "[HIVE BOOTSTRAP]\nYour AGENT_ID is `temp` (`{agent_id}`, name: {name}). Host: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.\n{job_line}YOU ARE A TEMP. {OFFICE_RULE}\n- {TEMP_FINISH}\n- {shared_guidance}"
+            "[HIVE BOOTSTRAP]\nYour AGENT_ID is `{agent_id}` (name: {name}). Host: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.\n{job_line}YOU ARE A TEMP. {OFFICE_RULE}\n- {TEMP_FINISH}\n- {shared_guidance}"
         )
     } else {
         let role_line = role

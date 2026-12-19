@@ -639,6 +639,11 @@ mod tests {
         state.config.lock().update(json!({"harnessHome": root})).unwrap();
         state.sync_hive_home();
         let agent = "worker-wrapup";
+        state.hive.lock().register_worker(agent, serde_json::Map::from_iter([
+            ("isTemp".into(), json!(true)),
+            ("tempLaunch".into(), json!({"taskId":"task","completionMode":"outbox","requestedBy":"editor"})),
+        ])).unwrap();
+        state.hive.lock().add_task(json!({"id":"task","status":"doing","assignee":agent,"tempOwner":agent})).unwrap();
         let pty_id = format!("pty-{agent}");
         let now = md_core::time::now_ms();
         let started_at = now - 25 * 60 * 1_000;
@@ -722,6 +727,9 @@ mod tests {
         let rows = active_rows();
         assert_eq!(rows.len(), 1, "normal completed turns still allow one wrap-up");
         assert_eq!(rows[0].source, TEMP_WRAPUP_SOURCE);
+        assert!(rows[0].text.contains("done-worker-wrapup.json"));
+        assert!(rows[0].text.contains(r#""to":"editor""#));
+        assert!(!rows[0].text.contains("mark your task complete"));
 
         state.delivery.native.remove(&pty_id);
         state.pty.kill(&pty_id).unwrap();

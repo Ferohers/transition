@@ -511,7 +511,7 @@ async fn floor_records_delivery_failure_for_completed_card_without_private_paylo
         )
         .unwrap();
     }
-    let status = floor_status(State(state)).await.unwrap().0;
+    let status = floor_status(State(state), HeaderMap::new()).await.unwrap().0;
     let delivery = &status["coordination"];
     assert_eq!(delivery["needsReview"], 1);
     assert_eq!(delivery["attention"][0]["id"], "done-review");
@@ -555,7 +555,7 @@ async fn coordination_health_surfaces_failed_reports_in_advance_and_clears_on_de
     let before = state.hive.lock().tasks();
     let queue = queue_health(&state);
     assert_eq!(queue.level, FlowHealthLevel::Red);
-    let status = floor_status(State(state.clone())).await.unwrap().0;
+    let status = floor_status(State(state.clone()), HeaderMap::new()).await.unwrap().0;
     let metrics = queue.metrics.unwrap();
     assert_eq!(metrics["coordination"], status["coordination"]);
     assert_eq!(metrics["coordination"]["attention"][0]["recipient"], "god");
@@ -611,4 +611,104 @@ async fn coordination_health_distinguishes_corruption_from_an_empty_or_repaired_
     std::fs::write(&path,br#"{"tasks":[]}"#).unwrap();
     assert_eq!(queue_health(&state).level,FlowHealthLevel::Green);
     std::fs::remove_dir_all(tmp).ok();
+}
+
+#[tokio::test]
+async fn temp_completion_rejects_message_receipts_and_recovers_the_launch_protocol() {
+    let (dir, home, state) = hive_test_state("temp-receipt");
+    for (worker, mode, recipient) in [
+        ("worker-report", "outbox", "god"),
+        ("worker-agent", "outbox", "editor"),
+        ("worker-final", "runner", "god"),
+    ] {
+        {
+            let mut hive = state.hive.lock();
+            hive.register_worker(
+                worker,
+                Map::from_iter([
+                    ("isTemp".into(), json!(true)),
+                    (
+                        "tempLaunch".into(),
+                        json!({"taskId":worker,"completionMode":mode,"requestedBy":recipient}),
+                    ),
+                ]),
+            )
+            .unwrap();
+            hive.add_task(json!({"id":worker,"assignee":worker,"tempOwner":worker,"status":"doing","receiptRequired":true})).unwrap();
+        }
+        let report = |caller: &str, receipt: Option<&str>| {
+            complete_sync(
+                &state,
+                caller,
+                serde_json::from_value(json!({
+                    "taskId":worker, "summary":"tested", "assignmentReceipt":receipt
+                }))
+                .unwrap(),
+            )
+            .unwrap_err()
+        };
+        assert_eq!(report("former-owner", None).code, "assignment_changed");
+        let god = report("god", None);
+        assert_eq!(god.code, "temp_report_required");
+        assert!(!god.message.contains("outbox/"));
+        let error = report(worker, Some("msg-1b2f"));
+        assert_eq!(error.code, "temp_report_required");
+        assert_eq!(report(worker, None).message, error.message);
+        assert!(error.message.contains("No task receipt"));
+        assert!(error.message.contains(recipient));
+        if mode == "runner" {
+            assert!(error.message.contains("final response"));
+            assert!(!error.message.contains("done-"));
+        } else {
+            let path = home.join(format!("hive/agents/{worker}/outbox/done-{worker}.json"));
+            assert!(error.message.contains(path.to_str().unwrap()));
+            let body: Value = serde_json::from_str(error.message.lines().last().unwrap()).unwrap();
+            assert_eq!(body["to"], recipient);
+            assert_eq!(body["act"], "done");
+        }
+        assert_eq!(
+            state.hive.lock().tasks()["tasks"]
+                .as_array()
+                .unwrap()
+                .last()
+                .unwrap()["status"],
+            "doing"
+        );
+        let mut headers = HeaderMap::new();
+        let token = state.broker.lock().grant_capability(worker, vec![], false);
+        headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
+        let status = async || {
+            floor_status(State(state.clone()), headers.clone())
+                .await
+                .unwrap()
+                .0
+        };
+        assert_eq!(status().await["tempCompletion"], error.message);
+        for patch in [
+            json!({"humanQA":[{"q":"Need approval"}]}),
+            json!({"humanQA":[],"stoppedAt":123}),
+            json!({"stoppedAt":null,"status":"blocked"}),
+        ] {
+            state
+                .hive
+                .lock()
+                .patch_task(worker, patch.as_object().unwrap())
+                .unwrap();
+            assert_eq!(report(worker, Some("msg-1b2f")).code, "task_inactive");
+            assert!(status().await.get("tempCompletion").is_none());
+        }
+        state
+            .hive
+            .lock()
+            .patch_task(
+                worker,
+                json!({"status":"doing","assignee":"replacement"})
+                    .as_object()
+                    .unwrap(),
+            )
+            .unwrap();
+        assert!(status().await.get("tempCompletion").is_none());
+        assert_eq!(report(worker, None).code, "assignment_changed");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }

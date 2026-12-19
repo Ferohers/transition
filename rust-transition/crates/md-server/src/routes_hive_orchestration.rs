@@ -945,14 +945,8 @@ fn complete_with_receipt(state: &AppState, caller: &str, req: CompleteReq, recei
         return Err(ApiError::bad_request("missing_task_id", "`taskId` is required."));
     }
     state.sync_hive_home();
-    let tasks = state
-        .hive
-        .lock()
-        .tasks()
-        .get("tasks")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+    let ledger = state.hive.lock().tasks();
+    let tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
     let Some(existing) = tasks
         .iter()
         .find(|t| t.get("id").and_then(Value::as_str) == Some(task_id.as_str()))
@@ -969,6 +963,7 @@ fn complete_with_receipt(state: &AppState, caller: &str, req: CompleteReq, recei
     if caller != "god" && existing["assignee"].as_str() != Some(caller) {
         return Err(ApiError::conflict("assignment_changed", "Only the current assignee or God can complete this card."));
     }
+    crate::temp_completion::check_resident_completion(state, caller, &existing)?;
     if req.assignment_receipt.as_deref().is_some_and(|r| existing["assignmentReceipt"] != r)
         || (existing["receiptRequired"] == true && caller != "god" && receipt.is_none() && req.assignment_receipt.is_none())
     {
@@ -990,13 +985,6 @@ fn complete_with_receipt(state: &AppState, caller: &str, req: CompleteReq, recei
     }
     if existing["status"] != "doing" || md_hive::dag::open_human_qa_count(&existing) > 0 {
         return Err(ApiError::conflict("task_inactive", "Resolve outstanding questions and dispatch the card before completing it."));
-    }
-    if let Some(temp) = existing["tempOwner"].as_str()
-        && existing["assignee"].as_str() == Some(temp)
-    {
-        return Err(ApiError::conflict("temp_report_required", format!(
-            "Temp {temp} must send its done report through its outbox so the server can settle the worktree before releasing dependent cards."
-        )));
     }
     let mut all_artifacts = md_hive::dag::extract_string_list(&existing, &["expectedArtifacts"]);
     for art in &req.artifacts {
@@ -1230,12 +1218,13 @@ pub(crate) use handoffs::{reconcile_handoffs, check_managed_fields};
 
 /// A compact observation for the operator and smaller models. Process state is
 /// sampled for this request, independently of the debounced telemetry export.
-async fn floor_status(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+async fn floor_status(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    let caller = resolve_caller(&state, &headers).ok();
     tokio::task::spawn_blocking(move || -> Result<_, ApiError> {
         state.sync_hive_home();
-        let (registry, (ledger, available)) = {
+        let (root, registry, (ledger, available)) = {
             let mut hive = state.hive.lock();
-            (hive.registry(), hive.monitored_tasks())
+            (hive.root(), hive.registry(), hive.monitored_tasks())
         };
         let starting = state.launching_agents.lock().clone();
         let cards = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
@@ -1271,8 +1260,14 @@ async fn floor_status(State(state): State<AppState>) -> Result<Json<Value>, ApiE
         }
         let counts = state.db.lock().queue_metrics().ok().map(|(counts, _)| counts);
         let coordination = coordination_health::observe(&ledger, available, counts);
-        Ok(Json(json!({"observedAt":now_ms(),"coordination":coordination, "agents":agents, "starting":starting, "tasks":tasks, "queuedSpawns":queued,
-            "reassignments":crate::resident_reassignment::snapshot(&state)?})))
+        let mut status = json!({"observedAt":now_ms(),"coordination":coordination, "agents":agents, "starting":starting, "tasks":tasks, "queuedSpawns":queued,
+            "reassignments":crate::resident_reassignment::snapshot(&state)?});
+        if available && let (Some(worker), Some(root)) = (caller, root)
+            && let Some(report) = crate::temp_completion::recover(&root, &registry, cards, &worker)
+        {
+            status["tempCompletion"] = Value::String(report);
+        }
+        Ok(Json(status))
     }).await.map_err(|e| ApiError::internal("join_error", e.to_string()))?
 }
 
@@ -1540,7 +1535,8 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
                  - candidates --cwd <project> [--requires-capability <name>] [--requires-mcp <id>] (god)\n\
                  - memory search \"keywords\" [--agent <id>] [--project <name-or-path>]\n\
                  - history --task <id> / retry-handoff --task <id> --receipt <id> (god)\n\
-                 - complete --task <id> [--receipt <assignment>] --summary <text> [--artifact <path>]\n\
+                 - complete --task <id> [--receipt <assignment>] --summary <text> [--artifact <path>] (resident assignments only)\n\
+                 - temps    use tempCompletion in md-hive status. No task receipt needed.\n\
                  - inbox    [--claim | --ack <receipt>]"
             );
             return Ok(());
@@ -1548,6 +1544,9 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
     };
 
     let status = response.status();
+    if sub == "history" && status == StatusCode::FORBIDDEN {
+        anyhow::bail!("Task history is restricted to God and operators (HTTP 403). Temps should follow tempCompletion in md-hive status. No task receipt is needed.");
+    }
     let text = response.text().await?;
     println!("{text}");
     if !status.is_success() {
@@ -1576,13 +1575,13 @@ mod tests {
         std::fs::write(queue.join("review.json"), "{}").unwrap();
         let reservation = state.reserve_launch("qa").unwrap();
         assert!(state.reserve_launch("qa").is_none());
-        let floor = floor_status(State(state.clone())).await.unwrap().0;
+        let floor = floor_status(State(state.clone()), HeaderMap::new()).await.unwrap().0;
         assert_eq!(floor["starting"], json!(["qa"]));
         assert_eq!(floor["queuedSpawns"][0]["file"], "review.json");
         assert_eq!(floor["tasks"][0]["status"], "todo");
         drop(reservation);
         state.hive.lock().patch_task("A", &Map::from_iter([("status".into(), "done".into())])).unwrap();
-        let next = floor_status(State(state)).await.unwrap().0;
+        let next = floor_status(State(state), HeaderMap::new()).await.unwrap().0;
         assert_eq!(next["starting"], json!([]));
         assert_eq!(next["tasks"], json!([]));
         std::fs::remove_dir_all(dir).ok();

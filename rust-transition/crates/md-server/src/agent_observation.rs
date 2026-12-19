@@ -318,7 +318,7 @@ mod tests {
         );
         assert_eq!(find("other")["status"], "working");
         assert_eq!(find("other")["cards"][0]["reason"], "assigned");
-        let floor = floor_status(State(state.clone())).await.unwrap().0;
+        let floor = floor_status(State(state.clone()), HeaderMap::new()).await.unwrap().0;
         for agent in floor["agents"].as_array().unwrap() {
             let view = find(agent["id"].as_str().unwrap());
             for field in ["running", "phase", "status"] {

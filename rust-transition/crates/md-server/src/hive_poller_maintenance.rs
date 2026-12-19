@@ -796,6 +796,13 @@ pub(crate) fn run_temp_wrapup_nudge_tick(state: &AppState) {
         let worker_id = worker.worker_id;
         let started_at = worker.started_at;
         let provider = worker.provider;
+        if nudged.lock().contains(&(worker_id.clone(), started_at)) {
+            continue;
+        }
+        let Some(report) = ({
+            let mut hive = state.hive.lock();
+            hive.root().and_then(|root| crate::temp_completion::recover(&root, &hive.registry(), tasks, &worker_id))
+        }) else { continue };
         {
             let mut set = nudged.lock();
             if !set.insert((worker_id.clone(), started_at)) {
@@ -803,7 +810,7 @@ pub(crate) fn run_temp_wrapup_nudge_tick(state: &AppState) {
             }
         }
         let text = format!(
-            "[WRAP-UP NUDGE] This task has been open for over {wrapup_minutes} minutes. Please stop additional exploratory loops, finalize your deliverables on disk, mark your task complete, and send your concise summary to god now."
+            "[WRAP-UP NUDGE] This task has been open for over {wrapup_minutes} minutes. Stop exploring and verify your deliverables. If already reported, do not report again.\n{report}"
         );
         let _ = state.delivery.enqueue_and_notify(
             state,

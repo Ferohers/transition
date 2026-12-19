@@ -361,7 +361,7 @@ pub fn build_shortcut_job_prompt(
         .map(|n| format!(" Keep under {n} tool calls."))
         .unwrap_or_default();
     format!(
-        "{write_guidance}\n[DIRECT SHORTCUT `{sid}` from {requester}] {worker_objective}{integration_hint}\n\
+        "{write_guidance}\n[DIRECT SHORTCUT `{sid}` from {requester}] Work requirements only. Office supplies reporting instructions below.\n{worker_objective}{integration_hint}\n\
          Your AGENT_ID is `{worker_id}`.{budget_note}\n\
          Done contract: {contract}\n\
          Skip milestone checkpoints, brand-kit scans, and unrequested files.\n\
@@ -407,7 +407,7 @@ pub fn enforce_tool_call_cap(
     if worker.tool_calls_used >= limit {
         let sid = worker.shortcut_id.as_deref().unwrap_or("direct");
         return Some(format!(
-            "Shortcut '{sid}' reached its {limit}-tool-call limit. Stop exploring and finish now by writing your concise done summary."
+            "Shortcut '{sid}' reached its {limit}-tool-call limit. Stop exploring. Follow [OFFICE TEMP REPORT] in your job for the final summary."
         ));
     }
     worker.tool_calls_used = worker.tool_calls_used.saturating_add(1);
@@ -724,7 +724,7 @@ mod tests {
         assert!(enforce_tool_call_cap(&state, "worker-fast", &probe).is_none());
         assert!(enforce_tool_call_cap(&state, "worker-fast", &probe).is_none());
         let denied = enforce_tool_call_cap(&state, "worker-fast", &probe);
-        assert!(denied.is_some(), "3rd tool call must be blocked by max_tool_calls=2");
+        assert!(denied.unwrap().contains("[OFFICE TEMP REPORT]"));
         let done_write = json!({
             "tool_name": "write",
             "tool_input": {"filePath": format!("{}/hive/agents/worker-fast/outbox/done-worker-fast.json", home.display())}

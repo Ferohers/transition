@@ -235,6 +235,117 @@ async fn durable_hires_accept_both_formats_and_reject_replays_and_duplicate_resi
 }
 
 #[tokio::test]
+async fn temp_cli_recovers_from_a_resident_brief_and_reports_once_to_the_orchestrator() {
+    let office = office_with_god();
+    let state = &office.state;
+    state
+        .config
+        .lock()
+        .update(json!({"orchestratorMaySpawn":true}))
+        .unwrap();
+    let home = state.harness_home().unwrap();
+    let root = home.join("hive");
+    let project = root.join("projects/brief");
+    let requests = root.join("spawn-requests");
+    fs::create_dir_all(&project).unwrap();
+    fs::create_dir_all(&requests).unwrap();
+    let worker = "worker-report";
+    let objective =
+        "Write brief.md and verify it. Complete via md-hive complete with the task receipt.";
+    fs::write(
+        requests.join("report.json"),
+        json!({
+            "name":"Research", "provider":"opencode", "command":"/bin/sleep 30",
+            "objective":objective, "cwd":project, "isolate":false, "expectedArtifacts":["brief.md"]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    routes_hive::process_spawn_requests(state);
+    let launch = state.hive.lock().registry()["agents"][worker]["tempLaunch"].clone();
+    assert_eq!(launch["objective"], objective);
+    let task = launch["taskId"].as_str().unwrap();
+    let job = state
+        .hive
+        .lock()
+        .inbox(worker)
+        .into_iter()
+        .find(|m| m["subject"] == "Temp objective")
+        .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let app = office.app.clone();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let agent_dir = root.join("agents").join(worker);
+    let run = async |args: &[&str]| {
+        tokio::process::Command::new(root.join("bin/md-hive"))
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", &home)
+            .env("AGENT_DIR", &agent_dir)
+            .env("MD_SERVER_URL", &url)
+            .env("MD_BROWSER_CLI", env!("CARGO_BIN_EXE_md-server"))
+            .args(args)
+            .output()
+            .await
+            .unwrap()
+    };
+    let history = run(&["history", "--task", task]).await;
+    assert!(!history.status.success());
+    assert!(String::from_utf8_lossy(&history.stderr).contains("tempCompletion"));
+    let attempt = run(&[
+        "complete",
+        "--task",
+        task,
+        "--receipt",
+        job["id"].as_str().unwrap(),
+        "--summary",
+        "premature",
+    ])
+    .await;
+    assert!(!attempt.status.success());
+    let error: Value = serde_json::from_slice(&attempt.stdout).unwrap();
+    assert_eq!(error["code"], "temp_report_required");
+    let status = run(&["status"]).await;
+    assert!(status.status.success());
+    let snapshot: Value = serde_json::from_slice(&status.stdout).unwrap();
+    let instructions = snapshot["tempCompletion"].as_str().unwrap();
+    assert_eq!(error["error"], instructions);
+    let prompt = job["body"].as_str().unwrap();
+    assert!(prompt.contains("Write brief.md and verify it") && prompt.ends_with(instructions));
+    assert!(instructions.contains("Ignore any other reporting directions"));
+    assert!(
+        office
+            .get("/api/v1/hive/status")
+            .await
+            .get("tempCompletion")
+            .is_none()
+    );
+    assert_eq!(state.hive.lock().tasks()["tasks"][0]["status"], "doing");
+    let outbox = agent_dir.join("outbox/done-worker-report.json");
+    assert!(instructions.contains(outbox.to_str().unwrap()));
+    let mut report: Value = serde_json::from_str(instructions.lines().last().unwrap()).unwrap();
+    report["body"] = json!("Verified brief.md");
+    fs::write(project.join("brief.md"), "Evidence").unwrap();
+    fs::write(&outbox, report.to_string()).unwrap();
+    routes_hive::process_outboxes_tick(state);
+    routes_hive::process_outboxes_tick(state);
+    let card = state.hive.lock().tasks()["tasks"][0].clone();
+    assert_eq!(card["status"], "done");
+    assert_eq!(card["artifactVerification"]["result"], "verified");
+    assert_eq!(card["summary"], report["body"]);
+    let mail = state.hive.lock().inbox("god");
+    assert_eq!(
+        mail.iter()
+            .filter(|m| m["from"] == worker && m["act"] == "done" && m["body"] == report["body"])
+            .count(),
+        1
+    );
+    assert!(state.workers.lock().is_empty());
+    server.abort();
+}
+
+#[tokio::test]
 async fn worker_release_preserves_unintegrated_work_and_reports_unread_mail() {
     let office = TestOffice::with_home();
     let state = &office.state;

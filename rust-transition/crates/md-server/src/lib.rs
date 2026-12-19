@@ -62,6 +62,7 @@ mod routes_workspaces;
 mod security;
 mod skills_upstream;
 pub mod state;
+mod temp_completion;
 pub mod temp_shortcuts;
 pub mod worker_lifecycle;
 mod worker_runner;

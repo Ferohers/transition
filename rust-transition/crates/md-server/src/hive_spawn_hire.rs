@@ -1251,17 +1251,13 @@ pub fn process_spawn_requests(state: &AppState) {
                 brand_kit_writes.as_deref().unwrap_or_default(),
             );
             let write_guidance = workspace_write_guidance(&cwd_disp);
-            let runner_reports_completion = structured_mode && md_providers::runner::structured_result_required(&provider);
-            let completion = if runner_reports_completion {
-                "When finished, return a concise result and the paths of the files you wrote in your final response. Office records completion when the provider finishes the turn.".to_owned()
-            } else {
-                format!("When finished, write ONE JSON file to `{hr_str}/agents/{worker_id}/outbox/done-{worker_id}.json` containing:\n{{\"to\":\"{requester}\",\"act\":\"done\",\"subject\":\"Result\",\"body\":\"<concise summary of your findings/files written>\"}}")
-            };
+            let mode = crate::temp_completion::Mode::at_launch(&provider, structured_mode);
+            let completion = mode.instructions(&hive_root, &worker_id, &requester);
             let design = crate::hive_commands_md::image_guidance(&req);
             let job_prompt = if let Some(ref sc) = active_shortcut {
                 crate::temp_shortcuts::build_shortcut_job_prompt(&write_guidance, &requester, &worker_objective, &worker_id, sc, &completion)
             } else {
-                format!("{write_guidance}\n{job_context}[TEMP JOB from {requester}] {worker_objective}\nYour AGENT_ID is `{worker_id}`.{design}{brand_kit_guidance}{browser_guidance}{skill_guidance}\n{completion}")
+                format!("{write_guidance}\n{job_context}[TEMP JOB from {requester}] Work requirements only. Office supplies reporting instructions below.\n{worker_objective}\nYour AGENT_ID is `{worker_id}`.{design}{brand_kit_guidance}{browser_guidance}{skill_guidance}\n{completion}")
             };
             let trace_id = format!("tr-{worker_id}-{}", now_ms());
 
@@ -1469,7 +1465,7 @@ pub fn process_spawn_requests(state: &AppState) {
                 "hasSlack": req.get("slack").is_some(), "effort": effective_effort,
                 "requestedEffort": requested_effort,
                 "templateApplied": template_applied, "structured": structured_mode,
-                "completionMode": if runner_reports_completion { "runner" } else { "outbox" },
+                "completionMode": mode.name(),
                 "taskId": linked_task_id, "replacesWorkerId": replacing,
             }));
 

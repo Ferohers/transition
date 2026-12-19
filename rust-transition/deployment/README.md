@@ -17,8 +17,11 @@ final count stops publication.
 The run summary and `office-release` artifact record the commit, Docker image ID
 and delivery totals. The workflow publishes that image to
 `ghcr.io/ferohers/duman-office:sha-<commit>` and advances `latest`. Default branch
-builds also update `amd64`. Retention keeps two versions. Record the previous
-working SHA before a rollout.
+builds also update `amd64`. Retention keeps two versions. For a rollout, pass
+the full revision label of the running Office as `rollback_revision`. This keeps
+the live image even when a newer build was published without being deployed.
+Cleanup stops before deletion if the selected tag is missing or the protected
+images cannot fit within the two-version limit.
 
 Use `promote_run` with a successful build run ID to reuse a published image.
 The workflow pulls the SHA tag, checks it against the original report and runs

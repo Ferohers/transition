@@ -3,6 +3,10 @@ name: Duman Office image
 on:
   workflow_dispatch:
     inputs:
+      rollback_revision:
+        description: Full commit SHA of the live Office to keep for rollback
+        type: string
+        required: false
       promote_run:
         description: Successful image build run ID to publish as latest without rebuilding
         type: string
@@ -180,6 +184,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           KEEP: '2'
+          ROLLBACK: ${{ inputs.rollback_revision }}
           BUILD_RUN: ${{ inputs.promote_run }}
         run: |
           set -euo pipefail
@@ -196,11 +201,17 @@ jobs:
           esac
           api_base="/$namespace/$GITHUB_REPOSITORY_OWNER/packages/container/duman-office/versions"
           versions=$(gh api --paginate --slurp "$api_base?per_page=100")
-          # Count deployed aliases within the cap, then fill with newest tagged builds.
-          plan=$(jq -c --argjson keep "$KEEP" '
+          # A published build may never have been deployed. Protect the actual live SHA.
+          plan=$(jq -ce --argjson keep "$KEEP" --arg rollback "$ROLLBACK" '
             def tags: .metadata.container.tags;
+            def recovery: $rollback != "" and (tags | any(. == ("sha-" + $rollback)));
+            def protected: recovery or (tags | any(. == "latest" or . == "amd64"));
             add
-            | sort_by([((tags | any(. == "latest" or . == "amd64"))), .created_at, .id])
+            | if $rollback != "" and (($rollback | test("^[0-9a-f]{40}$") | not) or (any(.[]; recovery) | not))
+              then error("Rollback SHA missing or invalid. Skipping deletion.") else . end
+            | if (map(select(protected)) | length) > $keep
+              then error("Protected images exceed retention. Skipping deletion.") else . end
+            | sort_by([protected, .created_at, .id])
             | reverse
             | ([.[] | select(tags | length > 0)][: $keep] | map(.id)) as $retained
             | {retain: $retained, delete: (map(.id) - $retained)}

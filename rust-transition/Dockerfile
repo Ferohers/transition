@@ -44,7 +44,7 @@ COPY --from=node_tools /usr/local/lib/node_modules/npm /usr/local/lib/node_modul
 COPY --from=node_tools /out/opencode /usr/local/bin/opencode
 RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
-    && node --version && npx --version && opencode --version
+    && node --version && npx --version
 ENV UV_PYTHON_INSTALL_DIR=/opt/uv/python \
     UV_TOOL_DIR=/opt/uv/tools \
     UV_TOOL_BIN_DIR=/usr/local/bin \
@@ -70,12 +70,14 @@ RUN set -eu; \
     echo "7265b9b1ce68fce4e5b29e12bcfbb2c67a04c675d5b1f7698ed6d693e93422d2  $temp/agy.tar.gz" | sha256sum -c -; \
     tar -xzf "$temp/agy.tar.gz" -C "$temp" antigravity; \
     install "$temp/antigravity" /usr/local/bin/agy; \
-    opencode --version | grep -F '2.5.1'; \
     agy --version | grep -F '1.5.27'; \
     rm -rf "$temp"
 
+# Even a version probe initializes /tmp/opencode. Give the runtime user a
+# private directory and run the final image's probe only after switching users.
 RUN useradd --uid 10001 --create-home --shell /bin/bash office \
     && install -d -o office -g office -m 0700 \
+       /tmp/opencode \
        /home/office/workspace /home/office/.local /home/office/.local/share \
        /home/office/.local/share/munder-difflin-rs \
        /home/office/.local/share/munder-difflin-rs/browser-runtime \
@@ -97,6 +99,8 @@ ENV HOME=/home/office \
     PATH=/home/office/.local/bin:/usr/local/bin:/usr/bin:/bin
 WORKDIR /home/office
 USER office
+RUN opencode --version | grep -F '2.5.1' \
+    && test -w /tmp/opencode && test -x /tmp/opencode
 EXPOSE 3110
 HEALTHCHECK --interval=5s --timeout=3s --start-period=15s --retries=8 \
     CMD curl -fsS "http://127.0.0.1:${MD_PORT}/health" >/dev/null || exit 1

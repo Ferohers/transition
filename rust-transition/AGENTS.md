@@ -228,6 +228,8 @@ For a requested rollout, publish one image for the verified batch. Reuse the suc
 
 ### Image verification (P7)
 
+Run the final image's OpenCode version probe as `office`. OpenCode initializes `/tmp/opencode` even for `--version`. Keep that directory private to UID 10001 and verify a local download and read-back under that UID in the disposable image fixture.
+
 The manual **Duman Office image** workflow compares the running smoke container’s image ID with the build, then runs `md-release` before publication. The Rust verifier checks the platform, revision label and immutable ID. The check-only launcher runs three isolated cycles and exits. Require a successful exit and a final record showing nine handoffs, one restart, no duplicates and no losses. Keep the detached endurance path separate.
 
 Use `cargo test --locked -p md-release` for the verifier and its simulated Docker CLI test. Check `deployment/smoke.sh` and `deployment/coordination-soak.sh` with `sh -n` and lint the image workflow with `actionlint`. Leave real publication and deployment to a requested release. See the [operator guide](deployment/README.md#stage-1--build-and-deploy-privately) for the report and promotion rules.

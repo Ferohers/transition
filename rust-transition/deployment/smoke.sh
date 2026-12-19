@@ -118,7 +118,6 @@ compose exec -T app sh -eu -c '
   npm --version
   npx --version
   uvx --version
-  opencode --version
   test -x /usr/local/bin/opencode
   test ! -L /usr/local/bin/opencode
   test ! -d /usr/local/lib/node_modules/@opencode
@@ -134,6 +133,22 @@ compose exec -T app sh -eu -c '
   mempalace --help >/dev/null
   uv tool list | grep -F "mempalace v3.3.5"
 '
+
+# A successful version check can hide a root-owned scratch directory.
+# Exercise curl's output path without relying on an external website.
+compose exec -T app sh -eu -s <<'OPENCODE'
+test "$(id -u)" = 10001
+opencode --version
+if [ "$(stat -c '%u:%a' /tmp/opencode)" != "10001:700" ]; then
+  echo 'Expected a private /tmp/opencode owned by office (UID 10001).' >&2
+  exit 1
+fi
+probe=$(mktemp -d /tmp/opencode/office-smoke.XXXXXX)
+trap 'rm -f "$probe/download"; rmdir "$probe"' EXIT
+curl -fsS file:///etc/hostname -o "$probe/download"
+cmp /etc/hostname "$probe/download"
+echo 'OpenCode scratch download and read-back passed as office.'
+OPENCODE
 
 curl -fsS "$base/api/v1/tools/status" | python3 -c '
 import json, sys

@@ -309,7 +309,7 @@ async fn startup_snapshot(State(state): State<AppState>) -> impl IntoResponse {
     let snap = tokio::task::spawn_blocking(move || {
         let config = with_merged_context_trigger(state.config.lock().read());
         let home = config.harness_home.as_deref().map(std::path::Path::new);
-        let roster = state.roster.lock().read(home);
+        let roster = display_roster(&state, home);
         let items = state.db.lock().list_outbound(None, false).map_err(|err| err.to_string())?;
         let mut queues: std::collections::BTreeMap<String, Vec<md_db::OutboundQueueItem>> =
             std::collections::BTreeMap::new();
@@ -481,8 +481,24 @@ async fn integrity_issues(State(state): State<AppState>) -> Json<Vec<IntegrityIs
 
 async fn roster_get(State(state): State<AppState>) -> Json<Option<RosterSnapshot>> {
     let home = state.harness_home();
-    let store = state.roster.lock();
-    Json(store.read(home.as_deref()))
+    Json(display_roster(&state, home.as_deref()))
+}
+
+fn display_roster(state: &AppState, home: Option<&std::path::Path>) -> Option<RosterSnapshot> {
+    let mut roster = state.roster.lock().read(home)?;
+    let registry = state.hive.lock().registry();
+    for row in roster.agents.iter_mut().chain(&mut roster.restorable) {
+        let Some(id) = row["id"].as_str() else { continue };
+        let agent = &registry["agents"][id];
+        if agent["stoppedByRemoval"] == true || agent["isTemp"] == true { continue; }
+        if agent.as_object().is_some_and(md_hive::roster::is_stopped) {
+            row["stopped"] = serde_json::json!(true);
+            row["sleeping"] = serde_json::json!(false);
+            row["status"] = serde_json::json!("stopped");
+            row["action"] = serde_json::json!("stopped");
+        }
+    }
+    Some(roster)
 }
 
 #[derive(Deserialize)]

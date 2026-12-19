@@ -31,6 +31,14 @@ async fn resident_first_checks_raw_spawns_and_transfers_without_changing_scope()
     };
     assert_eq!(query(&project, &[])["transferable"][0]["id"], "designer");
     assert_eq!(query(&old, &[])["candidates"][0]["id"], "designer");
+    // An omitted row can come back asleep during restoration. The synthetic
+    // archive stop must not disqualify it from delegation or transfer.
+    state.hive.lock().sync_roster(&[], &[]).unwrap();
+    let mut restored = roster.agents.clone();
+    restored[0]["sleeping"] = json!(true);
+    state.hive.lock().sync_roster(&restored, &[]).unwrap();
+    assert_eq!(query(&project, &[])["transferable"][0]["id"], "designer");
+    assert_eq!(query(&old, &[])["candidates"][0]["id"], "designer");
     assert_eq!(
         query(&project, &["missing-tool"])["excluded"]["designer"],
         "mcp"

@@ -229,6 +229,7 @@ pub(crate) fn recover_pending_stops(state: &AppState) {
         let recovered = (|| {
             if !other_work {
                 hive.patch_agent(agent, |row| {
+                    row.remove("stoppedByRemoval");
                     row.insert("stopped".into(), json!(true));
                     row.insert("sleeping".into(), json!(false));
                     row.insert("status".into(), json!("idle"));

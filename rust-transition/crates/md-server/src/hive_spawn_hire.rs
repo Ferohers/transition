@@ -1257,10 +1257,11 @@ pub fn process_spawn_requests(state: &AppState) {
             } else {
                 format!("When finished, write ONE JSON file to `{hr_str}/agents/{worker_id}/outbox/done-{worker_id}.json` containing:\n{{\"to\":\"{requester}\",\"act\":\"done\",\"subject\":\"Result\",\"body\":\"<concise summary of your findings/files written>\"}}")
             };
+            let design = crate::hive_commands_md::image_guidance(&req);
             let job_prompt = if let Some(ref sc) = active_shortcut {
                 crate::temp_shortcuts::build_shortcut_job_prompt(&write_guidance, &requester, &worker_objective, &worker_id, sc, &completion)
             } else {
-                format!("{write_guidance}\n{job_context}[TEMP JOB from {requester}] {worker_objective}\nYour AGENT_ID is `{worker_id}`. Read `{hr_str}/COMMANDS.md` if needed.{brand_kit_guidance}{browser_guidance}{skill_guidance}\n{completion}")
+                format!("{write_guidance}\n{job_context}[TEMP JOB from {requester}] {worker_objective}\nYour AGENT_ID is `{worker_id}`.{design}{brand_kit_guidance}{browser_guidance}{skill_guidance}\n{completion}")
             };
             let trace_id = format!("tr-{worker_id}-{}", now_ms());
 

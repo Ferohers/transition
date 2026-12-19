@@ -139,6 +139,7 @@ compose exec -T app sh -eu -c '
 compose exec -T app sh -eu -s <<'OPENCODE'
 test "$(id -u)" = 10001
 opencode --version
+python3 -c 'import json, pathlib, tempfile; print("Office Python runtime available")'
 if [ "$(stat -c '%u:%a' /tmp/opencode)" != "10001:700" ]; then
   echo 'Expected a private /tmp/opencode owned by office (UID 10001).' >&2
   exit 1

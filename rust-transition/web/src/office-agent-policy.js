@@ -27,17 +27,32 @@ export function onboardingTransition(completed, config) {
   return !completed && config.onboardingComplete ? 'open' : 'update';
 }
 
+export function isStoppedAgent(agent) {
+  return agent?.stopped === true || agent?.status === 'stopped';
+}
+
+// Preserve a known crash or exit time. A server stop without a local
+// exit event uses the same undated verdict as other restored terminals.
+export function stoppedRowPatch(agent) {
+  return {
+    stopped: true, sleeping: false, waking: false,
+    status: 'idle', action: 'stopped',
+    exit: agent.exit ?? { verdict: 'stopped', at: 0 },
+  };
+}
+
 export function isSleepingAgent(agent) {
+  if (isStoppedAgent(agent)) return false;
   return agent?.sleeping === true || agent?.status === 'sleeping';
 }
 
 export function agentMissingPty(agent, livePtyIds) {
   return Boolean(agent.ptyId && !livePtyIds.has(agent.ptyId) &&
-    !agent.isGod && !agent.isAssistant && !isSleepingAgent(agent));
+    !agent.isGod && !agent.isAssistant && !isStoppedAgent(agent) && !isSleepingAgent(agent));
 }
 
 export function rowIsDown(agent) {
-  return isSleepingAgent(agent) || !agent?.ptyId || !!agent?.exit;
+  return isStoppedAgent(agent) || isSleepingAgent(agent) || !agent?.ptyId || !!agent?.exit;
 }
 
 export function isFloorWorking(status) {
@@ -100,6 +115,7 @@ export function startedRowPatch(agent, rec) {
     ptyId: rec.ptyId ?? rec.id,
     exit: undefined,
     sleeping: false,
+    stopped: false,
     waking: false,
     neverStarted: undefined,
     archived: false,

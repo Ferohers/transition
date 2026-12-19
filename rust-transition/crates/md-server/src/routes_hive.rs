@@ -1053,7 +1053,7 @@ async fn hive_directory(State(state): State<AppState>) -> Json<Value> {
                         None
                     }
                 });
-                let sleeping = info.get("sleeping").and_then(|v| v.as_bool()).unwrap_or(false);
+                let sleeping = md_hive::roster::is_sleeping(info);
                 let pty_running = ptys.iter().any(|p| p.id == format!("pty-{id}"));
                 let stopped = !pty_running && !sleeping;
                 let inbox_backlog = inbox_backlogs.get(id).copied().unwrap_or(0);

@@ -144,9 +144,9 @@ fn project_write_denied(state: &AppState, agent: &str, payload: &Value) -> bool 
     let own_checkpoint = own.as_ref().map(|dir| dir.join("memory.md"));
     let mut roots: Vec<_> = project.iter().cloned().collect();
     if let Some(own) = own {
-        roots.extend(["outbox", "spawn-requests"].into_iter()
-            .filter_map(|folder| own.join(folder).canonicalize().ok())
-            .filter(|path| path.starts_with(&own)));
+        roots.extend(["outbox", "spawn-requests", "tmp"].into_iter()
+            .map(|folder| own.join(folder))
+            .filter(|path| path.canonicalize().as_ref().ok() == Some(path)));
     }
     if agent == "god"
         && let Some(ref hive) = hive_home
@@ -823,6 +823,16 @@ mod tests {
             format!("*** Delete File: {}\n", checkpoint.display())})));
         assert!(denied("another-worker", "edit", serde_json::json!({"path":checkpoint})));
         assert!(denied(agent, "write", serde_json::json!({"path":own.join("identity.md")})));
+        let tmp = crate::hive_commands_md::agent_scratch_dir(&own).unwrap();
+        let file = serde_json::json!({"path":tmp.join("fonts/sample.ttf")});
+        assert!(!denied(agent, "write", file.clone()));
+        assert!(denied("another-worker", "write", file));
+        assert!(denied(agent, "write", serde_json::json!({"path":"/tmp/opencode/fonts/font.ttf"})));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&own, tmp.join("redirect")).unwrap();
+            assert!(denied(agent, "write", serde_json::json!({"path":tmp.join("redirect/identity.md")})));
+        }
 
         #[cfg(unix)]
         {

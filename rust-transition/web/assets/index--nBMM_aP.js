@@ -143,7 +143,7 @@ import {
   VM_ENGINES,
   isVmEngine,
   shouldAutoOpenHive, onboardingTransition,
-  rowIsDown,
+  rowIsDown, isStoppedAgent, isSleepingAgent, stoppedRowPatch,
   groupAgentsByProject,
   startedRowPatch,
   createModelSelectionHelpers,
@@ -13493,10 +13493,13 @@ function useHive(config2) {
         for (const a of store.agents) {
           const srv = regAgents[a.id];
           const pid = a.ptyId || `pty-${a.id}`;
-          const serverSleeping = srv?.sleeping === true || (!liveIds.has(pid) && !a.isGod && !a.isAssistant && !a.waking && !a.exit);
-          if (serverSleeping && !a.sleeping) {
+          const stopped = !liveIds.has(pid) && isStoppedAgent(srv);
+          const serverSleeping = !liveIds.has(pid) && !stopped && (isSleepingAgent(srv) || (!a.isGod && !a.isAssistant && !a.waking && !a.exit));
+          if (stopped && (a.sleeping || !a.stopped)) {
+            store.updateAgent(a.id, stoppedRowPatch(a));
+          } else if (serverSleeping && !a.sleeping) {
             sleepResidentTerminal(pool.get(pid), store, a.id);
-          } else if (liveIds.has(pid) && a.sleeping) {
+          } else if (liveIds.has(pid) && (a.sleeping || a.stopped)) {
             const patch = startedRowPatch(a, { id: a.id, ptyId: pid, ...(srv ?? {}) });
             if (patch) store.updateAgent(a.id, patch);
             restartTerminalStream(pool.get(pid), document.hidden);
@@ -13581,7 +13584,11 @@ function useHive(config2) {
       if (stopped) return;
       for (const row2 of useStore.getState().agents) {
         const fact = reg.agents?.[row2.id];
-        const asleep = fact?.sleeping === true;
+        if (isStoppedAgent(fact)) {
+          if (!row2.stopped || row2.sleeping || !row2.exit) useStore.getState().updateAgent(row2.id, stoppedRowPatch(row2));
+          continue;
+        }
+        const asleep = isSleepingAgent(fact);
         const waking = fact?.waking === true;
         if (row2.sleeping !== asleep || !!row2.waking !== waking) useStore.getState().updateAgent(row2.id, {
           sleeping: asleep,
@@ -29705,6 +29712,7 @@ function useRestoreTeam(config2) {
         if (autoRestoring && !a.isGod) {
           landed++;
           emit$3();
+          if (isStoppedAgent(a)) return { ...a, ...stoppedRowPatch(a), seedPrompt: void 0 };
           return { ...a, ptyId: a.ptyId ?? `pty-${a.id}`, sleeping: true, exit: void 0, status: "sleeping", action: "Sleeping", seedPrompt: void 0 };
         }
         if (held2.has(a.id)) return null;

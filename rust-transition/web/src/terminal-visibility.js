@@ -115,7 +115,7 @@ export function createSessionBar({ React, useTranslation, useStore, phaseLabel, 
 // Stop reading before marking sleep. A new process may reuse the old PTY ID.
 export function sleepResidentTerminal(entry, store, id) {
   entry?.stopStream?.();
-  store.updateAgent(id, { sleeping: true, waking: false, status: 'sleeping', action: 'Sleeping' });
+  store.updateAgent(id, { sleeping: true, stopped: false, waking: false, status: 'sleeping', action: 'Sleeping' });
 }
 
 export function restartTerminalStream(entry, hidden) {

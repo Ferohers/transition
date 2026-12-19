@@ -230,28 +230,31 @@ pub fn parse_structured_event_line(provider: &str, line: &str) -> StructuredStre
         return StructuredStreamEvent::Unknown;
     };
 
-    if let Some(quota) = crate::quota::parse_opencode_quota_error_line(trimmed) {
-        return StructuredStreamEvent::QuotaError {
-            message: "Free usage limit reached".to_string(),
-            reset_at: (!quota.reset_at.is_empty()).then_some(quota.reset_at),
+    let ev_type = v["type"].as_str().or_else(|| v["event"].as_str()).unwrap_or("");
+    if ev_type == "error" || (ev_type.is_empty() && !v["error"].is_null()) {
+        let error = &v["error"];
+        let msg = [&error["data"]["message"], &error["message"], error, &v["message"]]
+            .into_iter().find_map(Value::as_str).unwrap_or("provider error");
+        let coded = [&error["code"], &error["type"], &error["data"]["code"], &v["code"]]
+            .into_iter().filter_map(Value::as_str)
+            .any(|s| matches!(s, "insufficient_quota" | "rate_limit" | "rate_limit_exceeded"));
+        let lower = msg.to_ascii_lowercase();
+        if coded || ["free usage limit reached", "rate limit", "rate_limit", "insufficient_quota",
+            "quota exceeded", "exceeded your current quota", "quota reached", "quota exhausted",
+            "out of free messages", "resource_exhausted",
+            "insufficient balance", "credit balance", "too many requests"]
+            .iter().any(|s| lower.contains(s))
+        {
+            return StructuredStreamEvent::QuotaError {
+                message: msg.chars().take(2048).collect(),
+                reset_at: None,
+            };
+        }
+        return StructuredStreamEvent::Failure {
+            message: msg.chars().take(2048).collect(),
         };
     }
 
-    let lower_line = trimmed.to_ascii_lowercase();
-    if (lower_line.contains("rate_limit") || lower_line.contains("insufficient_quota") || lower_line.contains("free usage limit"))
-        && let Some(msg) = v
-            .get("message")
-            .or_else(|| v.get("error").and_then(|e| e.get("message")))
-            .or_else(|| v.get("error"))
-            .and_then(Value::as_str)
-    {
-        return StructuredStreamEvent::QuotaError {
-            message: msg.to_string(),
-            reset_at: None,
-        };
-    }
-
-    let ev_type = v.get("type").and_then(Value::as_str).unwrap_or("");
     let norm = provider.trim().to_ascii_lowercase();
 
     match norm.as_str() {
@@ -321,22 +324,6 @@ fn parse_opencode_json_event(ev_type: &str, v: &Value) -> StructuredStreamEvent 
                 session_id: sid,
                 cost_usd,
                 tokens,
-            }
-        }
-        "error" => {
-            let msg = v
-                .get("error")
-                .and_then(|e| e.get("data").and_then(|d| d.get("message")).or_else(|| e.get("message")))
-                .and_then(Value::as_str)
-                .or_else(|| v["error"].as_str())
-                .unwrap_or("opencode error");
-            if msg.to_ascii_lowercase().contains("limit") || msg.to_ascii_lowercase().contains("quota") {
-                StructuredStreamEvent::QuotaError {
-                    message: msg.to_string(),
-                    reset_at: None,
-                }
-            } else {
-                StructuredStreamEvent::Failure { message: msg.chars().take(2048).collect() }
             }
         }
         _ => StructuredStreamEvent::Unknown,
@@ -426,6 +413,27 @@ mod tests {
             agy_args,
             vec!["--output-format", "stream-json", "--model", "gemini-3-pro", "--log-file=/tmp/agy-fixture.log", "--print=hi"]
         );
+    }
+
+    #[test]
+    fn quota_requires_an_error_event() {
+        for line in [
+            r#"{"type":"text","message":"free usage limit reached","part":{"text":"discussing a warning"}}"#,
+            r#"{"type":"tool_call","message":"lookup","part":{"tool":"search","input":"rate_limit"}}"#,
+            r#"{"type":"error","error":{"data":{"message":"file size limit exceeded"}}}"#,
+            r#"{"type":"text","message":"level=ERROR session.id=foo stream error Free usage limit reached"}"#,
+        ] {
+            assert!(!matches!(parse_structured_event_line("opencode", line),
+                StructuredStreamEvent::QuotaError { .. }), "{line}");
+        }
+        for line in [
+            r#"{"type":"error","error":{"data":{"message":"Free usage limit reached."}}}"#,
+            r#"{"type":"error","error":{"code":"insufficient_quota","message":"upgrade"}}"#,
+            r#"{"error":{"code":"rate_limit","message":"retry later"}}"#,
+        ] {
+            assert!(matches!(parse_structured_event_line("opencode", line),
+                StructuredStreamEvent::QuotaError { .. }), "{line}");
+        }
     }
 
     #[test]

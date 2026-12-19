@@ -834,6 +834,9 @@ test('roster reconciliation keeps an active sleeping resident without a terminal
   const resident = { id: 'designer', ptyId: 'pty-designer', status: 'sleeping' };
   const live = new Set(['pty-god']);
   assert.equal(isSleepingAgent(resident), true);
+  assert.equal(isSleepingAgent({ ...resident, stopped: true }), false);
+  assert.equal(isSleepingAgent({ status: 'stopped', sleeping: true }), false);
+  assert.equal(agentMissingPty({ ...resident, stopped: true }, live), false);
   assert.equal(agentMissingPty(resident, live), false);
   assert.equal(agentMissingPty({ ...resident, status: 'idle', sleeping: true }, live), false);
   assert.equal(agentMissingPty({ ...resident, status: 'working' }, live), true);
@@ -858,6 +861,7 @@ test('office-agent-policy helpers handle engine allowlist, down state, started p
     isVmEngine,
     shouldAutoOpenHive,
     rowIsDown,
+    stoppedRowPatch,
     startedRowPatch,
     officeProviderPresets,
     createModelSelectionHelpers,
@@ -874,6 +878,12 @@ test('office-agent-policy helpers handle engine allowlist, down state, started p
   assert.equal(rowIsDown({ sleeping: true, ptyId: 'p1' }), true);
   assert.equal(startedRowPatch({ sleeping: false, ptyId: 'p1' }, { id: 'p2' }), null);
   const patch = startedRowPatch({ sleeping: true, ptyId: null }, { id: 'p2', command: 'codex', model: 'gpt-5' });
+  const stop = stoppedRowPatch({ sleeping: true, ptyId: 'p2' });
+  assert.equal(stop.exit.verdict, 'stopped');
+  assert.equal(stop.sleeping, false);
+  const restarted = startedRowPatch(stop, { id: 'p3' });
+  assert.equal(restarted.stopped, false);
+  assert.equal(restarted.exit, undefined);
   assert.equal(patch.ptyId, 'p2');
   assert.equal(patch.sleeping, false);
   assert.equal(patch.command, 'codex');

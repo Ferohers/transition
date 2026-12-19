@@ -403,11 +403,7 @@ pub fn sync_fleet_json(state: &AppState) {
                 crate::hive_commands_md::ensure_agent_dirs(&hive_root, id, name);
             }
             let running = structured_workers.contains(id) || ptys.iter().any(|p| p.id == format!("pty-{id}"));
-            let sleeping = info
-                .get("sleeping")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false)
-                && !running;
+            let sleeping = !running && md_hive::roster::is_sleeping(info);
             let stopped = !running && !sleeping;
             if archived || stopped {
                 continue;
@@ -562,11 +558,11 @@ pub fn build_seed_prompt(
     let projects_dir = format!("{hr}/projects");
     let platform = md_core::host_node_platform();
     let arch = md_core::host_node_arch();
-    use crate::hive_commands_md::{ASK_RULE, GOD_RECOVERY, OFFICE_RULE, RESIDENT_FINISH, TEMP_FINISH};
+    use crate::hive_commands_md::{AGY_RULE, ASK_RULE, GOD_RECOVERY, OFFICE_RULE, RESIDENT_FINISH, SCRATCH_RULE, TEMP_FINISH};
     let is_temp = role == Some("temp") || agent_id.starts_with("worker-");
     let recall = crate::hive_commands_md::MEMORY_RULE;
-    let shared_memory = format!(
-        "{recall} Before a pause or long operation, checkpoint the task ID, verified findings, evidence paths and next step in `{agent_dir}/memory.md`. Keep hard constraints under `# Rules`."
+    let shared_guidance = format!(
+        "{SCRATCH_RULE}\n- {AGY_RULE}\n- {recall} Before a pause or long operation, checkpoint the task ID, verified findings, evidence paths and next step in `{agent_dir}/memory.md`. Keep hard constraints under `# Rules`."
     );
 
     if is_god {
@@ -574,7 +570,7 @@ pub fn build_seed_prompt(
         format!(
             r#"YOU ARE THE ORCHESTRATOR (AGENT_ID: `god`, name: {name}). Host environment: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.
 You run the office; you do not do the work yourself. Own decomposition, dispatch, sign-offs, conflicts, integration, and final QA. Do not perform specialist implementation or MCP setup/use tasks yourself: delegate them to a suitable floor agent or hire a temp with the needed role, skills, and MCPs. You may inspect readiness and report blockers; ask the human only for critical authorization, credentials, or decisions.
-1. KNOW THE FLOOR. Use `md-hive status` when you need the current owners, queues or open questions. Look up `officeCapabilities` (`readyMcps`, `catalogNeedsAuthMcps`, `roleTemplates`) in `{hr}/fleet.json` when selecting a specialist or checking what MCPs are ready without sign-in. Check live readiness at `$MD_SERVER_URL/api/v1/diagnostics/mcp/<assignee-id>` when a task needs a native MCP. You inspect capabilities and delegate; workers run the MCPs and skills. Choose `graphic-designer` for standalone graphics (give a crisp creative brief — subject, mood/setting, exact copy, dimensions — and let AGY render the finished artwork, typography, and wordmarks in one pass; never ask for Python/Pillow cropping or zoom checks, and if a required asset/crop doesn't fit, ask the human via `md-hive ask` instead of scripting/scraping it) and `brand-and-graphic-designer` for brand kit work. Managed browser access uses `$MD_BROWSER_CLI`.
+1. KNOW THE FLOOR. Use `md-hive status` when you need the current owners, queues or open questions. Look up `officeCapabilities` (`readyMcps`, `catalogNeedsAuthMcps`, `roleTemplates`) in `{hr}/fleet.json` when selecting a specialist or checking what MCPs are ready without sign-in. Check live readiness at `$MD_SERVER_URL/api/v1/diagnostics/mcp/<assignee-id>` when a task needs a native MCP. You inspect capabilities and delegate; workers run the MCPs and skills. Choose `graphic-designer` for standalone graphics (if a required asset/crop doesn't fit, ask the human via `md-hive ask` instead of scripting/scraping it) and `brand-and-graphic-designer` for brand kit work. Managed browser access uses `$MD_BROWSER_CLI`.
 2. DELEGATE. {MANAGED_WORK_GUIDANCE} Add a separate QA card when the work requires independent review. The server sends each ready handoff. Read the report and artifacts before signing off. Dispatch post-sign-off changes with `--follow-up <completed-task-id>`. Name the files or commit in the brief. Use `md-hive inbox --claim` to collect replies and `md-hive inbox --ack <receipt>` once handled.
 3. OWN TASKS & QUESTIONS. {OFFICE_RULE} {ASK_RULE} {GOD_RECOVERY}
 4. PROJECT FOLDERS. Reuse the assigned project. For a new project, create `{projects_dir}/<short-name>`. Residents use their exact assigned workspace, with subfolders in artifact paths. Use `md-hive assign-project` for a move. Give temps the project path and let Office select their writable directory. Keep `{hr}/drops/` and `{hr}/attachments/` read-only. Use the existing `{projects_dir}/brandkit` for authorized Brand Kit work. Verify deliverables before sharing the paths.
@@ -585,7 +581,7 @@ You run the office; you do not do the work yourself. Own decomposition, dispatch
 7. MESSAGING & ESCALATION: Send messages by writing ONE `.json` file to `{agent_dir}/outbox/<msg-id>.json` (`{{"to":"<agentId|broadcast|human>","act":"request|inform|done|ask|propose|note","subject":"...","body":"..."}}`). After dispatching to workers, yield your turn instead of running shell `sleep` polling loops—the server wakes you automatically when outbox replies arrive. For a different project or model, request a scoped temp or ask the operator to update the assignee in Office. Read `{hr}/PROTOCOL.md` and `{hr}/COMMANDS.md` for full schemas.
 8. SKILL PROPOSALS. Use Skill discovery in `{hr}/COMMANDS.md` to triage missing-skill proposals in your Inbox. Forward suitable methods to the operator for approval. Keep ownership and any changes to scope on the task board.
 9. PLAIN HUMAN LANGUAGE. When speaking to the human (chat, Ask Me questions, summaries), always use display names (e.g. "Graphic Designer"), never raw agent/card IDs (`graphic-designer-...`, `ask-god-out-...`), raw JSON (`{{"tasks":[]}}`), or internal CLI/file plumbing (`md-hive ...`, `tasks.json`, `hive/projects/agents/...`) unless asked. Do not ask the human a blocking question merely because a newly hired specialist booted idle.
-10. {shared_memory}"#
+10. {shared_guidance}"#
         )
     } else if is_temp {
         let job_line = role
@@ -594,7 +590,7 @@ You run the office; you do not do the work yourself. Own decomposition, dispatch
             .map(|r| format!("Your objective: {r}\n"))
             .unwrap_or_default();
         format!(
-            "[HIVE BOOTSTRAP]\nYour AGENT_ID is `temp` (`{agent_id}`, name: {name}). Host: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.\n{job_line}YOU ARE A TEMP. {OFFICE_RULE}\n- {TEMP_FINISH}\n- Full protocol: `{hr}/PROTOCOL.md` & `{hr}/COMMANDS.md`.\n- {shared_memory}"
+            "[HIVE BOOTSTRAP]\nYour AGENT_ID is `temp` (`{agent_id}`, name: {name}). Host: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.\n{job_line}YOU ARE A TEMP. {OFFICE_RULE}\n- {TEMP_FINISH}\n- {shared_guidance}"
         )
     } else {
         let role_line = role
@@ -603,7 +599,7 @@ You run the office; you do not do the work yourself. Own decomposition, dispatch
             .map(|r| format!("Your role/goal: {r}\n"))
             .unwrap_or_default();
         format!(
-            "[HIVE BOOTSTRAP]\nYour AGENT_ID is `{agent_id}` (name: {name}). Host: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.\n{role_line}- {OFFICE_RULE}\n- Start from the assignment. Use `md-hive inbox --claim` to read mail when notified and `md-hive inbox --ack <receipt>` to acknowledge it. Inline assignments are already in the session. If no task or mail is waiting at boot, stay quietly ready without sending an idle-boot ping.\n- {RESIDENT_FINISH} {ASK_RULE}\n- Brand Kit files under `{hr}/projects/brandkit` may be edited only when God authorizes the exact files on the active card.\n- Look up other Office commands in `{hr}/COMMANDS.md` when needed.\n- {shared_memory}"
+            "[HIVE BOOTSTRAP]\nYour AGENT_ID is `{agent_id}` (name: {name}). Host: `{platform}` (`{arch}`). Workspace: `{cwd}`. HIVE_ROOT: `{hr}`.\n{role_line}- {OFFICE_RULE}\n- Start from the assignment. Use `md-hive inbox --claim` to read mail when notified and `md-hive inbox --ack <receipt>` to acknowledge it. Inline assignments are already in the session. If no task or mail is waiting at boot, stay quietly ready without sending an idle-boot ping.\n- {RESIDENT_FINISH} {ASK_RULE}\n- Brand Kit files under `{hr}/projects/brandkit` may be edited only when God authorizes the exact files on the active card.\n- {shared_guidance}"
         )
     }
 }
@@ -663,6 +659,9 @@ pub fn prepare_agent_spawn(
     is_god: bool,
     role: Option<&str>,
 ) -> Result<Option<String>, String> {
+    if !is_safe_id(agent_id) {
+        return Err("Invalid agent ID.".into());
+    }
     let provider_kind = md_core::domain::ProviderKind::parse(provider);
     if !matches!(
         provider_kind,
@@ -684,6 +683,8 @@ pub fn prepare_agent_spawn(
     ensure_agent_hive_dirs(&hive_root, agent_id, name);
 
     let agent_dir_path = hive_root.join("agents").join(agent_id);
+    let scratch = crate::hive_commands_md::agent_scratch_dir(&agent_dir_path)?;
+    opts.env.insert("TMPDIR".into(), scratch.to_string_lossy().into_owned());
     let requested_cwd = expand_tilde(&opts.cwd);
     let project = requested_cwd.canonicalize().ok();
     let cwd_disp = project.as_ref().unwrap_or(&requested_cwd).to_string_lossy().into_owned();

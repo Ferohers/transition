@@ -67,18 +67,36 @@ pub fn parse_opencode_quota_error_line(line: &str) -> Option<QuotaAlert> {
 /// Detects OpenCode free-tier quota wording from normalized ANSI-stripped terminal text.
 /// Returns the reset hint string when matched (or empty string if none present).
 pub fn credit_exhausted_in_normalized_text(norm: &str) -> Option<String> {
-    let reset = extract_reset_hint(norm);
-    if norm.contains("free usage limit reached") || norm.contains("free usage limit") {
-        return Some(reset);
+    // Terminal output includes reports, tool input and past conversations.
+    // Require a provider notice at the start of a displayed line.
+    let line = norm.trim_start_matches([' ', '┃', '│', '▌', '▍', '╎', '⚠', '\u{fe0f}']);
+    let notice = ["ai_apicallerror: ", "ai.error: ", "error: "]
+        .iter()
+        .find_map(|prefix| line.strip_prefix(prefix))
+        .unwrap_or(line);
+    if let Some(suffix) = notice.strip_prefix("free usage limit reached") {
+        let detail = suffix.strip_prefix(". ").unwrap_or_default();
+        if matches!(suffix, "" | "." | "!") || (notice != line && suffix.starts_with(['.', '!', ':']))
+            || ["free models work in opencode", "connect a provider", "they reset at ", "reset at "]
+                .iter().any(|prefix| detail.starts_with(prefix))
+        {
+            return Some(extract_reset_hint(notice));
+        }
     }
-    let exhausted = norm.contains("free messages")
-        && (norm.contains("used today")
-            || norm.contains("used all")
-            || norm.contains("out of free"));
-    if !exhausted || reset.is_empty() {
+    let exhausted = [
+        "you've used today's free messages",
+        "you have used today's free messages",
+        "you've used all your free messages",
+        "you've used all of today's free messages",
+        "you have used all your free messages",
+        "you're out of free messages",
+        "out of free messages",
+    ].iter().any(|prefix| notice.starts_with(prefix));
+    if !exhausted {
         return None;
     }
-    Some(reset)
+    let reset = extract_reset_hint(notice);
+    (!reset.is_empty()).then_some(reset)
 }
 
 /// Agy ACP can return an individual-quota warning as its entire visible reply.

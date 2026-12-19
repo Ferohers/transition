@@ -387,6 +387,32 @@ async fn mission_edits_keep_schedules_the_browser_has_not_loaded() {
 }
 
 #[tokio::test]
+async fn restoring_a_sleeper_preserves_only_real_stops() {
+    let office = TestOffice::with_home();
+    let agents = serde_json::json!([
+        {"id":"designer","sleeping":true}, {"id":"editor","sleeping":true}
+    ]);
+    let active = serde_json::json!({"agents":agents, "archived":[], "restorable":[]});
+    assert!(office.put_roster(&active).await);
+    office.state.hive.lock().patch_agent_field("editor", "stopped", Some(true.into())).unwrap();
+    let restoring = serde_json::json!({"agents":[], "archived":[], "restorable":agents});
+    assert!(office.put_roster(&restoring).await);
+    assert!(office.put_roster(&active).await);
+    let roster = office.get("/api/v1/roster").await;
+    let startup = office.get("/api/v1/startup").await;
+    assert_eq!(startup["roster"]["agents"], roster["agents"]);
+    assert_eq!(roster["agents"][0]["sleeping"], true);
+    assert_eq!(roster["agents"][1]["sleeping"], false);
+    assert_eq!(roster["agents"][1]["stopped"], true);
+    assert_eq!(roster["agents"][1]["status"], "stopped");
+    let live = office.get("/api/v1/hive/status").await;
+    for (id, status) in [("designer","sleeping"), ("editor","stopped")] {
+        let row = live["agents"].as_array().unwrap().iter().find(|r| r["id"] == id).unwrap();
+        assert_eq!(row["status"], status);
+    }
+}
+
+#[tokio::test]
 async fn browser_roster_writes_only_remove_explicitly_named_agents() {
     let office = TestOffice::with_home();
     let initial = serde_json::json!({ "agents": [{"id":"first"},{"id":"second"}],

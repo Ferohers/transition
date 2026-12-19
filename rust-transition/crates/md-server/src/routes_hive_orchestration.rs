@@ -1187,7 +1187,8 @@ pub(crate) fn check_dispatch_capabilities(state: &AppState, card: &Value, agent:
 // The card owns the delivery receipt. If the office stops between the ledger
 // write and inbox delivery, the poller retries the same message ID.
 pub(crate) fn workspace_write_guidance(cwd: &str) -> String {
-    format!("[WRITE LOCATION] Write all project deliverables under `{cwd}`. Resolve project-relative paths against this directory. Use this location for project outputs even if the brief mentions another checkout.")
+    let scratch = crate::hive_commands_md::SCRATCH_RULE;
+    format!("[WRITE LOCATION] Write all project deliverables under `{cwd}`. Resolve project-relative paths against this directory. Use this location for project outputs even if the brief mentions another checkout. {scratch}")
 }
 
 // Remap only a reference to this project's root or a file beneath it.
@@ -1675,7 +1676,7 @@ mod tests {
             std::fs::create_dir_all(folder).unwrap();
         }
         let roster: md_hive::roster::RosterSnapshot = serde_json::from_value(json!({
-            "agents":[{"id":"designer","name":"Designer","provider":"opencode","cwd":old}],
+            "agents":[{"id":"designer","name":"Designer","provider":"opencode","cwd":old,"capabilities":["graphics"]}],
             "archived":[],"restorable":[],
         })).unwrap();
         assert!(state.roster.lock().write(Some(&home), &roster).ok);
@@ -1717,7 +1718,7 @@ mod tests {
             "expectedArtifacts":[old.join("poster.md")],
         })).unwrap();
         let dispatched = dispatch_sync(&state, "god", serde_json::from_value(json!({
-            "taskId":"poster","to":"designer","title":"Lay out poster",
+            "taskId":"poster","to":"designer","title":"Lay out poster","requiresCapabilities":["graphics"],
         })).unwrap()).unwrap();
         assert_eq!(dispatched.0["task"]["cwd"], json!(canonical));
         let inbox = state.hive.lock().inbox("designer");
@@ -1725,6 +1726,8 @@ mod tests {
         let handoff = inbox[0]["body"].as_str().unwrap();
         assert!(handoff.contains(&format!("Write all project deliverables under `{}`", canonical.display())));
         assert!(handoff.contains(&format!("`{}`", canonical.join("poster.md").display())));
+        assert!(handoff.contains(crate::hive_commands_md::AGY_RULE));
+        assert!(handoff.contains("$TMPDIR"));
         assert!(!handoff.contains(old.to_str().unwrap()));
         assert_eq!(dispatched.0["task"]["expectedArtifacts"], json!(["poster.md"]));
         std::fs::write(old.join("poster.md"), "Previous poster").unwrap();

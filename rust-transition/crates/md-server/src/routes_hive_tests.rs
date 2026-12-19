@@ -308,7 +308,7 @@ async fn opencode_graphic_designer_temp_loads_its_template_and_inherited_model()
     state.temp_launch_commands.push(fixture.to_string_lossy().into_owned());
     let proof = tmp.join("opencode-config.json");
     std::fs::write(&fixture, format!(
-        "#!/bin/sh\nprintf '%s' \"$OPENCODE_CONFIG_CONTENT\" > '{}'\nexec sleep 30\n",
+        "#!/bin/sh\nif [ \"$TMPDIR\" = \"$AGENT_DIR/tmp\" ]; then printf 'ok' > \"$TMPDIR/probe\"; fi\nprintf '%s' \"$OPENCODE_CONFIG_CONTENT\" > '{}'\nexec sleep 30\n",
         proof.display(),
     )).unwrap();
     std::fs::set_permissions(&fixture, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -350,6 +350,9 @@ async fn opencode_graphic_designer_temp_loads_its_template_and_inherited_model()
     let objective_id = objective["id"].as_str().unwrap();
     let body = objective["body"].as_str().unwrap();
     assert!(body.contains("Capture the interactive configuration"));
+    assert_eq!(std::fs::read_to_string(home.join("hive/agents/worker-model-proof/tmp/probe")).unwrap(), "ok");
+    assert!(body.contains("$TMPDIR") && body.contains("font downloads"));
+    assert!(!body.contains("/hive/COMMANDS.md"));
     assert!(body.contains("An empty brand kit does not block a draft"), "{body}");
     assert!(body.contains("Deliver a usable draft early"), "{body}");
     assert!(body.contains("graphic-design-production: Design and deliver"), "{body}");

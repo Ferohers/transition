@@ -48,6 +48,16 @@ pub struct RosterWriteResult {
     pub error: Option<String>,
 }
 
+pub fn is_stopped(row: &serde_json::Map<String, Value>) -> bool {
+    row.get("stopped") == Some(&Value::Bool(true))
+        || row.get("status").and_then(Value::as_str) == Some("stopped")
+}
+
+/// A stale browser sleep flag must never mask a terminal stop.
+pub fn is_sleeping(agent: &Value) -> bool {
+    agent["sleeping"] == true && !agent.as_object().is_some_and(is_stopped)
+}
+
 pub fn temp_has_finished(agent: &Value) -> bool {
     agent["isTemp"] == true && (agent["tempFinishedAt"].is_u64()
         || (agent["stopped"] == true && matches!(agent["status"].as_str(),
@@ -284,6 +294,41 @@ fn reap_backups(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sync_roster_clears_working_status_when_archiving_removed_agent() {
+        let dir = std::env::temp_dir().join(format!("md-hive-arch-{}", uuid::Uuid::new_v4()));
+        let mut mgr = crate::manager::HiveManager::new(Some(dir.clone()));
+        mgr.ensure_hive().unwrap();
+
+        let initial = vec![
+            serde_json::json!({ "id": "god", "name": "Altan", "isGod": true, "status": "working" }),
+            serde_json::json!({ "id": "phyllis", "name": "Phyllis", "status": "working" }),
+        ];
+        mgr.sync_roster(&initial, &[]).unwrap();
+        assert_eq!(mgr.registry()["agents"]["phyllis"]["status"], "working");
+
+        // Remove Phyllis from active roster -> must mark archived, stopped, AND clear working status.
+        let without_phyllis = vec![
+            serde_json::json!({ "id": "god", "name": "Altan", "isGod": true, "status": "working" }),
+        ];
+        mgr.sync_roster(&without_phyllis, &[]).unwrap();
+        let reg = mgr.registry();
+        assert_eq!(reg["agents"]["phyllis"]["archived"], true);
+        assert_eq!(reg["agents"]["phyllis"]["stopped"], true);
+        assert_eq!(reg["agents"]["phyllis"]["status"], "idle");
+
+        let sleeper = serde_json::json!({"id":"phyllis","sleeping":true});
+        mgr.sync_roster(std::slice::from_ref(&sleeper), &[]).unwrap();
+        assert_ne!(mgr.registry()["agents"]["phyllis"]["stopped"], true);
+        mgr.patch_agent_field("phyllis", "stopped", Some(Value::Bool(true))).unwrap();
+        mgr.sync_roster(&without_phyllis, &[]).unwrap();
+        mgr.sync_roster(&[sleeper], &[]).unwrap();
+        let reg = mgr.registry();
+        assert_eq!(reg["agents"]["phyllis"]["stopped"], true);
+        assert_eq!(reg["agents"]["phyllis"]["sleeping"], false);
+        fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn empty_first_write_guard_protects_existing_roster() {

@@ -144,6 +144,14 @@ impl HiveManager {
                         continue;
                     }
                     let Some(existing) = existing.as_object_mut() else { continue; };
+                    // A temporary roster omission archives the row. Undo only the
+                    // stop that reconciliation itself set when the resident returns.
+                    if !is_archived && existing.remove("stoppedByRemoval") == Some(Value::Bool(true))
+                        && !crate::roster::is_stopped(obj)
+                    {
+                        existing.insert("stopped".into(), Value::Bool(false));
+                        changed = true;
+                    }
                     let prev_provider = existing
                         .get("provider")
                         .and_then(|v| v.as_str())
@@ -167,11 +175,18 @@ impl HiveManager {
                         "capabilities",
                     ] {
                         if let Some(v) = obj.get(k).cloned()
+                            && !(k == "sleeping" && crate::roster::is_stopped(existing))
                             && existing.get(k) != Some(&v)
                         {
                             existing.insert(k.to_string(), v);
                             changed = true;
                         }
+                    }
+                    if crate::roster::is_stopped(existing)
+                        && existing.get("sleeping") == Some(&Value::Bool(true))
+                    {
+                        existing.insert("sleeping".into(), Value::Bool(false));
+                        changed = true;
                     }
                     let next_provider = obj
                         .get("provider")
@@ -237,6 +252,7 @@ impl HiveManager {
                     "model",
                     "cwd",
                     "isGod",
+                    "stopped",
                     "sleeping",
                     "onHold",
                     "manualWakeOnly",
@@ -252,6 +268,9 @@ impl HiveManager {
                     if let Some(v) = obj.get(k).cloned() {
                         entry.insert(k.to_string(), v);
                     }
+                }
+                if crate::roster::is_stopped(&entry) {
+                    entry.insert("sleeping".into(), Value::Bool(false));
                 }
                 entry.insert("archived".to_string(), Value::Bool(is_archived));
                 agents_map.insert(id.to_string(), Value::Object(entry));
@@ -282,6 +301,9 @@ impl HiveManager {
             if obj.get("archived").and_then(|v| v.as_bool()) != Some(true)
                 || obj.get("status").and_then(|v| v.as_str()) == Some("working")
             {
+                if !crate::roster::is_stopped(obj) {
+                    obj.insert("stoppedByRemoval".into(), Value::Bool(true));
+                }
                 obj.insert("archived".to_string(), Value::Bool(true));
                 obj.insert("stopped".to_string(), Value::Bool(true));
                 obj.insert("status".to_string(), Value::String("idle".to_string()));
@@ -300,11 +322,16 @@ impl HiveManager {
         key: &str,
         value: Option<Value>,
     ) -> Result<bool, CoreError> {
-        self.patch_agent(id, |agent| match value {
-            Some(v) => {
-                agent.insert(key.to_string(), v);
+        self.patch_agent(id, |agent| {
+            if key == "stopped" {
+                agent.remove("stoppedByRemoval");
+                if value == Some(Value::Bool(true)) {
+                    agent.insert("sleeping".into(), Value::Bool(false));
+                }
             }
-            None => {
+            if let Some(v) = value {
+                agent.insert(key.to_string(), v);
+            } else {
                 agent.remove(key);
             }
         })
@@ -1275,32 +1302,6 @@ mod tests {
         assert!(!pending.join("orphan-reply.json").exists());
         assert!(!pending.join("abandoned-job").exists());
         assert!(outbox.join(".sent/stray-orphan-reply.json").is_file());
-
-        fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn sync_roster_clears_working_status_when_archiving_removed_agent() {
-        let dir = std::env::temp_dir().join(format!("md-hive-arch-{}", uuid::Uuid::new_v4()));
-        let mut mgr = HiveManager::new(Some(dir.clone()));
-        mgr.ensure_hive().unwrap();
-
-        let initial = vec![
-            serde_json::json!({ "id": "god", "name": "Altan", "isGod": true, "status": "working" }),
-            serde_json::json!({ "id": "phyllis", "name": "Phyllis", "status": "working" }),
-        ];
-        mgr.sync_roster(&initial, &[]).unwrap();
-        assert_eq!(mgr.registry()["agents"]["phyllis"]["status"], "working");
-
-        // Remove Phyllis from active roster -> must mark archived, stopped, AND clear working status.
-        let without_phyllis = vec![
-            serde_json::json!({ "id": "god", "name": "Altan", "isGod": true, "status": "working" }),
-        ];
-        mgr.sync_roster(&without_phyllis, &[]).unwrap();
-        let reg = mgr.registry();
-        assert_eq!(reg["agents"]["phyllis"]["archived"], true);
-        assert_eq!(reg["agents"]["phyllis"]["stopped"], true);
-        assert_eq!(reg["agents"]["phyllis"]["status"], "idle");
 
         fs::remove_dir_all(&dir).ok();
     }

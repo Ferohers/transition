@@ -27,6 +27,8 @@ try {
     ...agent, provider: 'opencode', command: 'opencode', description: agent.name,
     ptyId: 'pty-' + agent.id, status: 'sleeping', sleeping: true, manualWakeOnly: true,
   }));
+  // Simulate a stale sleep flag saved after a real stop.
+  agents[2].stopped = true;
   // Roster PUT also populates the registry. Inert terminals cannot acknowledge
   // startup prompts and would hold the maintenance lock during Settings saves.
   const saved = await api('PUT', 'roster', { agents, archived: [], restorable: [] });
@@ -48,6 +50,8 @@ try {
   const cards = () => rail.locator('[data-agent-card]').evaluateAll(rows => rows.map(r => r.dataset.agentCard));
   await group.waitFor();
   assert.deepEqual(await cards(), ['god', 'first', 'second']);
+  assert.match(await rail.locator('[data-agent-card="first"]').innerText(), /sleeping/i);
+  assert.match(await rail.locator('[data-agent-card="second"]').innerText(), /stopped/i);
   assert.deepEqual(await rail.locator('[data-resident-id]').allTextContents(), ['#first', '#second']);
   assert.match(await rail.locator('[data-agent-group=""]').innerText(), /No project/);
   await group.click();

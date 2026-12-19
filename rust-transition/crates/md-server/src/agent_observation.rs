@@ -47,7 +47,7 @@ pub(super) fn sample(
                 .as_str()
                 .filter(|s| !matches!(*s, "stopped" | "sleeping"))
                 .unwrap_or("running")
-        } else if row["sleeping"] == true {
+        } else if md_hive::roster::is_sleeping(row) {
             "sleeping"
         } else {
             "stopped"

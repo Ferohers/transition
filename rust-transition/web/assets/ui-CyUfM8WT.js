@@ -1,7 +1,7 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./lookArt-BobBg7Xf.js","./index-ChdtDDPz.js","./portraitArt-B3eZ2mvW.js"])))=>i.map(i=>d[i]);
 import { q as shimExports, n as reactExports, g as getDefaultExportFromCjs, W as We, _ as __vitePreload, l as jsxRuntimeExports, t as useTranslation, i as i18nInstance, o as resolveGodName$1 } from "./index-ChdtDDPz.js";
 import { defaultProvider } from "../src/provider-capabilities.js";
-import { phaseLabel, agentMissingPty, isSleepingAgent } from "../src/office-agent-policy.js";
+import { phaseLabel, agentMissingPty, isSleepingAgent, isStoppedAgent, stoppedRowPatch } from "../src/office-agent-policy.js";
 import {
   isAgentProvider,
   normalizeAgentProvider,
@@ -3580,6 +3580,7 @@ function loadPersistedAgents() {
     const parsed = persistedSlice(LS_AGENTS, fileRoster?.agents);
     if (!parsed.length) return [];
     return parsed.map((a) => {
+      if (isStoppedAgent(a)) return { ...a, ...stoppedRowPatch(a), progress: 0, currentStation: "desk" };
       const sleeping = isSleepingAgent(a);
       return {
         ...a,

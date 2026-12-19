@@ -80,7 +80,7 @@ test('sleep stops output and a reused PTY resumes from a fresh cursor only while
     const store = { updateAgent: (id, patch) => calls.push([id, patch]) };
     sleepResidentTerminal(entry, store, 'designer');
     assert.deepEqual(calls, ['stop', ['designer', {
-      sleeping: true, waking: false, status: 'sleeping', action: 'Sleeping',
+      sleeping: true, stopped: false, waking: false, status: 'sleeping', action: 'Sleeping',
     }]]);
     restartTerminalStream(entry, hidden);
     assert.deepEqual(entry.streamCursor, {});

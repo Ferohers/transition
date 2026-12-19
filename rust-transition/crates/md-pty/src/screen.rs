@@ -342,8 +342,22 @@ fn normalize_match_text(text: &str) -> String {
 pub fn credit_exhausted_in_tail(raw: &str) -> Option<String> {
     let start = raw.ceil_char_boundary(raw.len().saturating_sub(8192));
     let newest = raw[start..].rsplit("\x1b[2J").next().unwrap_or_default();
-    let norm = normalize_match_text(&strip_ansi(newest));
-    md_providers::credit_exhausted_in_normalized_text(&norm)
+    let text = strip_ansi(newest);
+    let mut reset_line = None;
+    for mut line in text.lines().rev().map(normalize_match_text) {
+        if line.starts_with("they reset at ") || line.starts_with("reset at ") {
+            reset_line = Some(line);
+            continue;
+        }
+        if let Some(reset) = reset_line.take() {
+            line.push(' ');
+            line.push_str(&reset);
+        }
+        if let Some(reset) = md_providers::credit_exhausted_in_normalized_text(&line) {
+            return Some(reset);
+        }
+    }
+    None
 }
 
 pub(crate) fn workspace_trust_on_screen(lines: &[String]) -> bool {
@@ -489,6 +503,24 @@ mod tests {
         assert_eq!(injected_single.payload, "helloworld");
         let injected_multi = submit_encoding_for("antigravity", "line1\x1b[201~\x04\nline2");
         assert_eq!(injected_multi.payload, "\x1b[200~line1\nline2\x1b[201~");
+    }
+
+    #[test]
+    fn quota_discussion_does_not_trigger_a_provider_notice() {
+        for line in [
+            "Designer hit the free usage limit before and recovered.",
+            "Investigate Free usage limit reached. They reset at 7:05 PM.",
+            "Report: You've used today's free messages. They reset at 3:45 AM.",
+            "free usage limit reached yesterday",
+            "Free usage limit reached. That was last week.",
+            "AI_APICallError: Free usage limit reached.\x1b[2Jready",
+        ] {
+            assert_eq!(credit_exhausted_in_tail(line), None, "{line}");
+        }
+        let real = "previous output\n┃ \x1b[31mAI.Error: Free usage limit reached. They reset at 5:30 PM.\x1b[0m";
+        assert_eq!(credit_exhausted_in_tail(real).as_deref(), Some("5:30 pm"));
+        assert_eq!(credit_exhausted_in_tail("Free usage limit reached."), Some(String::new()));
+        assert_eq!(credit_exhausted_in_tail("Free usage limit reached. Connect a provider or subscribe to OpenCode Go"), Some(String::new()));
     }
 
     #[test]

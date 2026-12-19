@@ -702,7 +702,7 @@ pub(crate) fn run_idle_sleep_tick(state: &AppState) {
         };
         let is_god = info.get("isGod").and_then(Value::as_bool).unwrap_or(false);
         let sleeping = info.get("sleeping").and_then(Value::as_bool).unwrap_or(false);
-        if is_god || sleeping {
+        if is_god || sleeping || info["stopped"] == true || info["status"] == "stopped" {
             continue;
         }
         let last_active = state
@@ -737,7 +737,9 @@ pub(crate) fn run_idle_sleep_tick(state: &AppState) {
         }
         let _ = md_core::repo_fs::atomic_write_string(&screen_path, &tail);
         state.delivery.native.remove(&entry.id);
-        let _ = state.pty.kill(&entry.id);
+        if state.pty.kill(&entry.id).is_err() {
+            continue;
+        }
         state.pty.forget_pty(&entry.id);
         state.submitter.forget_pty(&entry.id);
         let _ = state

@@ -16,6 +16,7 @@ pub(super) fn deliver_handoff(state: &AppState, card: &Value) -> Result<(), ApiE
         || description.to_owned(),
         |cwd| format!("{}\n{description}", workspace_write_guidance(cwd)),
     );
+    body.push_str(&crate::hive_commands_md::image_guidance(card));
     if let Some(parent) = card["followsUp"].as_str() {
         body.push_str(&format!("\nThis follow-up has its own task ID. Keep the completion and QA record on {parent}. Report changes and verification on {id}."));
     }

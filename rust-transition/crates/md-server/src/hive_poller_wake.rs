@@ -201,8 +201,7 @@ pub fn run_worker_wake_tick_with(
             || agent_id.starts_with("temp-")
             || agent_id.starts_with("worker-");
         let is_sleeping = info.get("sleeping").and_then(Value::as_bool).unwrap_or(false);
-        let is_stopped = info.get("stopped").and_then(Value::as_bool).unwrap_or(false)
-            || info.get("status").and_then(Value::as_str) == Some("stopped");
+        let is_stopped = info.as_object().is_some_and(md_hive::roster::is_stopped);
         let manual_wake = info
             .get("manualWakeOnly")
             .and_then(Value::as_bool)
@@ -270,7 +269,7 @@ pub fn run_worker_wake_tick_with(
         let Some(pty_info) = state.pty.info(&pty_id) else {
             // Inbox mail and persisted human prompts can wake lasting agents.
             if !is_temp
-                && !(is_stopped && !is_sleeping)
+                && !is_stopped
                 && let Some(info_obj) = info.as_object()
             {
                 let inbox = state.hive.lock().inbox(agent_id);
@@ -881,9 +880,15 @@ mod tests {
                 "cwd": ws.to_string_lossy().into_owned(),
                 "sleeping": true
             }),
+            serde_json::json!({
+                "id":"stopped-agent","name":"Stopped","provider":"opencode","cwd":ws,"sleeping":true
+            }),
         ];
         state.hive.lock().sync_roster(&agents, &[]).unwrap();
-        for target in ["designer", "held-agent", "manual-agent"] {
+        state.hive.lock().patch_agent("stopped-agent", |row| {
+            row.insert("stopped".into(), Value::Bool(true));
+        }).unwrap();
+        for target in ["designer", "held-agent", "manual-agent", "stopped-agent"] {
             state
                 .hive
                 .lock()
@@ -915,6 +920,7 @@ mod tests {
             state.pty.info("pty-designer").is_some(),
             "sleeping lasting agent with pending inbox mail must auto-wake headlessly"
         );
+        assert!(state.pty.info("pty-stopped-agent").is_none(), "explicit stops win over stale sleep flags");
         assert!(state.pty.info("pty-held-agent").is_none(), "onHold agent must stay asleep");
         assert!(
             state.pty.info("pty-manual-agent").is_none(),

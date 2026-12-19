@@ -432,7 +432,7 @@ pub fn reconcile_floor_boot_with(
             }) {
                 continue;
             }
-        } else if !is_god && (!auto_start || sleeping) {
+        } else if !is_god && (!auto_start || sleeping || md_hive::roster::is_stopped(info)) {
             continue;
         }
         if state.pty.info(&format!("pty-{id}")).is_some() {

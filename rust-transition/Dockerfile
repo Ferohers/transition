@@ -49,7 +49,8 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/uv/python \
     UV_TOOL_DIR=/opt/uv/tools \
     UV_TOOL_BIN_DIR=/usr/local/bin \
     UV_NO_CACHE=1
-RUN uv tool install mempalace==3.3.5 --python 3.10
+RUN uv tool install mempalace==3.3.5 --python 3.10 \
+    && ln -s "$(uv python find --managed-python 3.10)" /usr/local/bin/python3
 
 # Keep this in sync with the pinned release in routes_browser.rs.
 RUN set -eu; \
@@ -99,7 +100,8 @@ ENV HOME=/home/office \
     PATH=/home/office/.local/bin:/usr/local/bin:/usr/bin:/bin
 WORKDIR /home/office
 USER office
-RUN opencode --version | grep -F '2.5.1' \
+RUN python3 -c 'import json, pathlib, tempfile' \
+    && opencode --version | grep -F '2.5.1' \
     && test -w /tmp/opencode && test -x /tmp/opencode
 EXPOSE 3110
 HEALTHCHECK --interval=5s --timeout=3s --start-period=15s --retries=8 \

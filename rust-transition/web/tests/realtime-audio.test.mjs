@@ -465,7 +465,7 @@ test('Gemini cannot confirm a proposal in the same response, even across tool ba
 });
 
 test('a delayed Gemini tool batch cannot use the next turn to authorize a write', async () => {
-  for (const name of ['confirm_action', 'remember']) {
+  for (const name of ['confirm_action', 'remember', 'delegate_to_orchestrator']) {
     const heard = [];
     let release;
     const { session } = makeSession({ canResume: () => true, tools: [
@@ -475,7 +475,7 @@ test('a delayed Gemini tool batch cannot use the next turn to authorize a write'
     await session.connect(connectOptions);
     const batch = session.handleToolCalls([{ name: 'lookup' }, { name }]);
     await session.ws.onmessage({ data: '{"serverContent":{"turnComplete":true}}' });
-    const text = name === 'remember' ? 'Remember this.' : 'Confirm.';
+    const text = name === 'remember' ? 'Remember this.' : name === 'delegate_to_orchestrator' ? 'Do research' : 'Confirm.';
     await session.ws.onmessage({ data: JSON.stringify({ serverContent: { inputTranscription: { text } } }) });
     release('done');
     await batch;
@@ -522,4 +522,21 @@ test('Gemini receives optional arguments even when the OpenAI SDK requires every
   await fixture.session.handleToolCalls([{ name: 'get_messages', args: { agentId: 'editor' } }]);
   assert.equal(fixture.messages.at(-1).toolResponse.functionResponses[0].response.output, 'mail');
   fixture.session.close();
+});
+
+test('Gemini rejects a placeholder for execution and forwards the actual speech once', async () => {
+  const actions = [];
+  const { session } = makeSession({ canResume: () => true, tools: [
+    { name: 'create_task', invoke: () => actions.push('card') },
+    { name: 'delegate_to_orchestrator', invoke: ctx => actions.push(ctx.heard) },
+  ] });
+  await session.connect(connectOptions);
+  const work = { name:'delegate_to_orchestrator', id:'w1' };
+  const card = { name:'create_task', id:'card' };
+  await session.handleToolCalls([work]);
+  const text = 'Add screenshots to this task';
+  await session.ws.onmessage({ data: JSON.stringify({serverContent:{inputTranscription:{text}}}) });
+  await session.handleToolCalls([card,work,work,card]);
+  assert.deepEqual(actions,[text]);
+  session.close();
 });

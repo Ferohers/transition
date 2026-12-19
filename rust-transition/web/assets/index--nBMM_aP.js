@@ -28040,7 +28040,7 @@ function realtimeActionTools(tool) {
     }),
     tool({
       name: "create_task",
-      description: 'Only create a card when the operator explicitly requests a new task. Soft action — runs immediately. Use for "make a task to X", optionally assigned to someone.',
+      description: 'Record a board card only. This NEVER starts work. For actual work or a follow-up use delegate_to_orchestrator.',
       parameters: {
         type: "object",
         properties: {
@@ -28056,7 +28056,7 @@ function realtimeActionTools(tool) {
     }),
     tool({
       name: "assign_task",
-      description: "Assign an existing task to an agent. Soft action — runs immediately.",
+      description: "Change the owner field only. This does not start work. For execution or continuation use delegate_to_orchestrator.",
       parameters: {
         type: "object",
         properties: {
@@ -28281,7 +28281,7 @@ function realtimeActionTools(tool) {
     // ── confirm / cancel (drive the two-phase commit) ─────────────────────
     tool({
       name: "confirm_action",
-      description: `Commit the destructive action that is currently awaiting confirmation, using the EXACT words the user just spoke. Only call this right after a destructive tool returned an echo-back and the user verbally confirmed. Main rejects a bare "yes" — pass the user's real phrase.`,
+      description: `Commit the destructive action that is currently awaiting confirmation, using the EXACT words the user just spoke. Only call this right after a tool returned a confirmation request and the user verbally confirmed. Main rejects a bare "yes" — pass the user's real phrase.`,
       parameters: {
         type: "object",
         properties: { phrase: { type: "string", description: "The confirmation words the user actually said." } },
@@ -28439,7 +28439,7 @@ WHERE ANSWERS COME FROM. For current floor headcount or who is on the floor, alw
 
 LOOKUPS. Call the tool before speaking. Do not announce a lookup or stop at "let me check". For a roster including sleeping or stopped residents use list_agents. For a named task use get_tasks with taskId.
 
-WHAT YOU CAN DO. Use only the available tools. For a new task call create_task immediately. When no owner is specified omit assignee. When a write fails, report the error and stop. Never replace a failed task edit with a new card. You can send a message or work order, steer, pause, resume, halt, archive or restore an agent, edit task cards, and change allowed settings. Use spawn_agent for hiring, kill_agent for termination, clear_agent_context for conversation resets, set_auto_delivery for delivery holds, gate_tool for tool access, create_schedule and edit_schedule for recurring messages, and wait_for to watch a task during this call. Check recent activity before dispatching work or creating a card. Report success only when verified.
+WHAT YOU CAN DO. Use only the available tools. Only call create_task to record an explicit board item. For work use delegate_to_orchestrator. When no owner is specified omit assignee. When a write fails, report the error and stop. Never replace a failed task edit with a new card. You can send a message or work order, steer, pause, resume, halt, archive or restore an agent, edit task cards, and change allowed settings. Use spawn_agent for hiring, kill_agent for termination, clear_agent_context for conversation resets, set_auto_delivery for delivery holds, gate_tool for tool access, create_schedule and edit_schedule for recurring messages, and wait_for to watch a task during this call. Check recent activity before dispatching work or creating a card. Report success only when verified.
 
 CONFIRMATION. First call the requested action tool immediately. It only prepares a proposal for sending, steering, halting, archiving, hiring, terminating, clearing context, creating or deleting schedules and deleting tasks. Never ask for confirmation before the tool returns a proposal. For a hire omit cwd and let Office choose the workspace unless the user explicitly supplied a registered path. Read the returned proposal verbatim. Nothing has been queued or changed yet. Include names and message, then wait for the user to say "confirm" or the action word in a separate turn. Only then pass their exact words to confirm_action. A bare "yes" is insufficient. For anything else use cancel_action. Never confirm for them or in the same turn. Do not pause, halt, terminate, clear or archive the orchestrator. Report queued actions as pending. If a tool hook is inactive say the restriction cannot be enforced.
 
@@ -28476,10 +28476,27 @@ function createOpenAiVoiceSession(sdk, { mediaStream, audioElement, orchName, pe
 }
 const voiceController = createVoiceController({
   getApi: () => window.cth,
-  prepareVoiceRuntime: async () => {
+  recordVoiceSend: entry => {
+    const store = useStore.getState();
+    if (!store.sentLog.god?.some(row => row.id === entry.id)) store.noteHumanSend("god", { ...entry, status: "queued" });
+  },
+  prepareVoiceRuntime: async work => {
     const sdk = await import("./realtime-sdk.js");
+    const tools = prepareVoiceTools(sdk.tool, realtimeReadTools, realtimeActionTools, work.definitions);
+    // Gemini binds confirmation to its own input transcription. WebRTC must
+    // also use the spoken phrase instead of the model's proposed argument.
+    const officeTools = tools.officeTools.map(tool => {
+      if (tool.name === "confirm_action") return {
+        ...tool, invoke: async context => tool.invoke(context, JSON.stringify({ phrase: await work.confirm() }))
+      };
+      if (tool.name === "create_task") return {
+        ...tool, invoke: async (context, raw) => await work.canCreateCard() ? tool.invoke(context, raw)
+          : "No card created. For an execution request use delegate_to_orchestrator."
+      };
+      return tool;
+    });
     return {
-      ...prepareVoiceTools(sdk.tool, realtimeReadTools, realtimeActionTools),
+      ...tools, officeTools,
       createOpenAiSession: (options) => createOpenAiVoiceSession(sdk, options)
     };
   },

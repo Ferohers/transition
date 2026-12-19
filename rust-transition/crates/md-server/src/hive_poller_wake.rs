@@ -280,6 +280,7 @@ pub fn run_worker_wake_tick_with(
                         items.iter().any(|item| {
                             let inbox_mail = item.precondition.as_deref() == Some("inbox-nonempty");
                             let wakes_agent = inbox_mail || item.kind == QueueItemKind::InboxWake
+                                || item.is_voice_request()
                                 || is_sleeping && matches!(
                                 item.kind,
                                 QueueItemKind::Human

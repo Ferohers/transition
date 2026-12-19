@@ -2,7 +2,7 @@ import { readVoiceFloor, readVoiceTasks, voiceTaskStatus } from "./voice-facts.j
 
 // Subscribe only for the life of a call. Office events invalidate snapshots,
 // so a reconnect, a repeated event or an unavailable read cannot replay history.
-export function watchVoiceUpdates(api, subscribe, readBlockers, { completion, blocker, floor, waited }) {
+export function watchVoiceUpdates(api, subscribe, readBlockers, { completion, blocker, floor, waited, delegation }) {
   const off = [];
   let closed = false;
   function observe(channels, read, change, includeFirst = false) {
@@ -26,6 +26,19 @@ export function watchVoiceUpdates(api, subscribe, readBlockers, { completion, bl
     for (const name of channels) off.push(subscribe(name, refresh));
     void refresh();
     return refresh;
+  }
+
+  if (delegation) {
+    let receipt;
+    off.push(subscribe("voice:delegated", entry => { receipt = entry.id; }));
+    observe(["voice:delegated", "queue:changed", "delivery:updated", "office:resync"], async () => {
+      if (!receipt) return null;
+      const result = await api.voiceDelegation(receipt);
+      return result?.ok && result.queueId === receipt ? result : null;
+    }, (before, current) => {
+      if (current.delivery === "queued" || current.delivery === "delivering") return;
+      if (before.queueId !== current.queueId || before.delivery !== current.delivery) delegation(current);
+    });
   }
 
   // One deadline per requested card, scoped to this call. Reuse task events

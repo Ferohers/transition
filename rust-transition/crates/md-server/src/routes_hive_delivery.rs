@@ -936,9 +936,13 @@ struct QueuesQuery {
     include_terminal: Option<bool>,
 }
 
+#[path = "voice_delegation.rs"]
+pub(crate) mod voice_delegation;
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AgentMessageReq {
+    voice: Option<voice_delegation::Request>,
     text: String,
     kind: Option<String>,
     front: Option<bool>,
@@ -1047,6 +1051,12 @@ async fn enqueue_agent_message(
             Json(serde_json::json!({ "ok": false, "error": "empty message" })),
         )
             .into_response();
+    }
+    if let Err(reason) = voice_delegation::validate_envelope(&id, &req) {
+        return voice_delegation::invalid(reason);
+    }
+    if let Some(voice) = req.voice {
+        return voice_delegation::submit(state.clone(), req.text, voice).await;
     }
     let kind = req
         .kind
@@ -1163,6 +1173,8 @@ pub(crate) fn hive_delivery_router() -> Router<AppState> {
         .route("/api/v1/pty/screen-lines", post(pty_screen_lines))
         .route("/api/v1/hive/hire-runner-ready", post(hire_runner_ready))
         .route("/api/v1/hive/hire-done", post(hire_request_done))
+        .route("/api/v1/voice/capabilities", get(voice_delegation::capabilities))
+        .route("/api/v1/voice/delegation", get(voice_delegation::status))
         .route("/api/v1/queues", get(list_queues))
         .route("/api/v1/agents/{id}/queue", get(agent_queue))
         .route("/api/v1/agents/{id}/queue/{item}", get(queue_receipt))

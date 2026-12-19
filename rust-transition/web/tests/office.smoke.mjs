@@ -626,7 +626,8 @@ async function installVoiceProvider(page) {
     const { socket, setup } = await withinTurn(connected, 'Gemini setup');
     const declared = setup.tools.flatMap(t => t.functionDeclarations).map(t => t.name);
     for (const name of ['spawn_agent', 'kill_agent', 'create_schedule', 'edit_schedule',
-      'wait_for', 'set_auto_delivery', 'gate_tool', 'clear_agent_context', 'remember']) {
+      'wait_for', 'set_auto_delivery', 'gate_tool', 'clear_agent_context', 'remember',
+      'delegate_to_orchestrator', 'get_delegation_status', 'get_office_capabilities']) {
       assert.equal(declared.filter(n => n === name).length, 1, name);
     }
     assert.ok(!declared.some(n => n.includes('cloud_office')));
@@ -662,6 +663,13 @@ async function installVoiceProvider(page) {
       await turn('Remember this.', call('remember', { text: 'Use walnut desks' }, 'summary'));
       await turn('Confirm.', call('confirm_action', { phrase: 'ignored model wording' }, 'confirmed'));
       await turn('Which desks?', call('get_memory', { query: 'walnut' }, 'recalled'));
+      const work = 'delegate_to_orchestrator';
+      await turn('Aktüel dergisini araştır.', call(work, { subject: 'Aktüel', followUp: false, review: false }, 'research'));
+      await turn('Add Internet Archive screenshots to this project.', call(work, { followUp: true, review: false }, 'screenshots'));
+      await turn('Why is everyone idle?', call('get_delegation_status'));
+      await turn('Can Office take screenshots?', call('get_office_capabilities'));
+      await turn('Publish it.', call(work, { followUp: true, review: false }, 'publish'));
+      await turn('Cancel.', call('cancel_action', {}, 'cancelPublish'));
     }
     await socket.close();
     return answers;
@@ -698,6 +706,21 @@ async function checkDeferredVoice(page, exerciseVoice) {
         : 'Results for: sapphire receipt\nNo results found.';
       return route.fulfill({ json: { ok: true, output } });
     });
+    const research = `research-${randomUUID()}`;
+    if (workspace) {
+      // This disposable floor's orchestrator is deliberately held. Exercise
+      // the real queue and delivery receipts without starting a provider.
+      const roster = await api(page, 'GET', 'roster');
+      assert.ok(roster.agents.some(agent => agent.id === 'god' && agent.manualWakeOnly));
+      assert.ok(!(await api(page,'GET','pty/list')).some(pty => pty.id === 'pty-god'));
+      await api(page, 'POST', 'hive/tasks', { id: research, title: 'Aktüel dergisi araştırması', status: 'todo' });
+      await intercept('**/api/v1/agents/god/messages', route => {
+        const body = route.request().postDataJSON();
+        assert.equal(body.kind, 'human');
+        assert.ok(body.voice?.requestId && !body.voice.confirmed);
+        return route.continue();
+      });
+    }
     const receipt = `voice-recall-${randomUUID()}`;
     if (workspace) await api(page, 'POST', 'hive/tasks', {
       id: receipt, title: 'Sapphire shipment receipt', status: 'done', summary: 'Signed by Robin',
@@ -721,6 +744,22 @@ async function checkDeferredVoice(page, exerciseVoice) {
     assert.equal(answers.get('get_memory'), 'Use blue ink\n[Human voice] Print on matte paper');
     if (workspace) {
       await api(page, 'DELETE', `hive/tasks/${receipt}`);
+      assert.match(answers.get('research'), /Queued for Lead/);
+      assert.match(answers.get('screenshots'), /Queued for Lead/);
+      assert.match(answers.get('get_delegation_status'), /Queued.*without a dispatch receipt/);
+      assert.equal(JSON.parse(answers.get('get_office_capabilities')).ok, true);
+      assert.match(answers.get('publish'), /confirm/i);
+      assert.match(answers.get('cancelPublish'), /cancel/i);
+      const queued = (await api(page, 'GET', 'agents/god/queue')).items.filter(item => item.metaJson?.voice);
+      assert.equal(queued.length, 2);
+      const first = queued.find(item => item.text === 'Aktüel dergisini araştır.');
+      const second = queued.find(item => item.text.startsWith('Add Internet Archive'));
+      assert.equal(first.metaJson.voice.taskId, research);
+      assert.equal(second.metaJson.voice.taskId, research);
+      assert.equal(second.metaJson.voice.previousId, first.id);
+      for (const item of queued) await api(page, 'DELETE', 'queues/' + item.id);
+      await api(page, 'DELETE', 'hive/tasks/' + research);
+      console.log('Voice delegated research and a screenshot follow-up to the held human queue and cancelled publication');
       assert.match(answers.get('completion'), /Sapphire shipment receipt.*Signed by Robin/);
       assert.match(answers.get('scoped'), /found nothing/);
       assert.match(answers.get('related'), /Use indigo/);

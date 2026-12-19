@@ -459,3 +459,56 @@ test('voice accepts an explicitly unassigned card without guessing an owner', as
   assert.equal((await action('create_task', { title: 'Paint the gate', assignee: 'unassigned' })).ok, true);
   assert.deepEqual(writes()[0][2], { title: 'Paint the gate', status: 'todo' });
 });
+
+test('spoken work goes to the orchestrator queue and follows up on the same Aktüel card', async t => {
+  const { cth, requests, replies } = await openBridge(t);
+  replies.set('/api/v1/hive/directory', { agents: [{id:'god',isGod:true,name:'Altan'}] });
+  replies.set('/api/v1/hive/tasks', { tasks: [
+    { id:'HAR-9', title:'Aktüel Dergisi Projesi', status:'todo' },
+    { id:'HAR-10', title:'Aktüel dergisi araştırması', status:'todo', assignee:'god' },
+  ] });
+  const url = '/api/v1/agents/god/messages';
+  const messages = [];
+  replies.set(url, (_, body) => {
+    messages.push(body);
+    return {ok:true,item:{id:'receipt-'+messages.length, agentId:'god',kind:'human',state:'queued',dedupeKey:'voice:'+body.voice.requestId}};
+  });
+  const say = (text, extra={}) => cth.realtimeAction({verb:'delegate_to_orchestrator',text,requestId:crypto.randomUUID(), ...extra});
+  const first = await say('Aktüel dergisini araştır.', { subject:'Aktüel' });
+  assert.match(first.spoken, /Queued.*Altan/);
+  assert.equal(messages[0].voice.taskId,'HAR-10');
+  assert.equal(messages[0].kind,'human');
+  assert.equal(messages[0].text,'Aktüel dergisini araştır.');
+  await say('Add Internet Archive screenshots to this project.', { previousId:first.queueId });
+  assert.equal(messages[1].voice.previousId,'receipt-1');
+  assert.ok(!requests.some(([m,url]) => m !== 'GET' && url !== '/api/v1/agents/god/messages'));
+  await say('Publish the report.', {review:true});
+  assert.equal(messages.length,2);
+  await cth.realtimeActionConfirm({phrase:'yes'});
+  assert.equal(messages.length,2);
+  await say('Publish the report.', {review:true});
+  await cth.realtimeActionConfirm({phrase:'Onaylıyorum.'});
+  assert.equal(messages.length,3);
+  assert.equal(messages[2].voice.confirmed,true);
+});
+
+test('voice delivery updates are scoped to this call and never replay old receipts', async t => {
+  const {cth,events,replies} = await openBridge(t);
+  const updates = [];
+  const stop = cth.watchVoiceUpdates({delegation: d => updates.push(d.delivery)});
+  const status = '/api/v1/voice/delegation?queueId=q1';
+  const change = delivery => replies.set(status, {ok:true,queueId:'q1',delivery});
+  change('queued');
+  events.emit('voice:delegated',{id:'q1'});
+  await setImmediate();
+  change('delivered');
+  events.emit('queue:changed',{agentId:'god'});
+  await setImmediate();
+  events.emit('office:resync');
+  await setImmediate();
+  stop();
+  change('failed');
+  events.emit('queue:changed',{agentId:'god'});
+  await setImmediate();
+  assert.deepEqual(updates,['delivered']);
+});

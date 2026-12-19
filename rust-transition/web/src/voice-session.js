@@ -1,3 +1,4 @@
+import { createVoiceWork, describeDelegation, workInstructions } from './voice-delegation.js';
 import { rememberTool } from "./voice-memory.js";
 import { GeminiLiveSession, geminiVoiceName } from "./gemini-live.js";
 
@@ -81,6 +82,7 @@ export function createVoiceController({
   browser = window,
   timers = globalThis,
   getApi,
+  recordVoiceSend = (_entry) => {},
   createGeminiSession = (options) => new GeminiLiveSession(options),
   prepareVoiceRuntime,
   getOrchestratorName,
@@ -155,6 +157,7 @@ export function createVoiceController({
       disconnect(failed ? "error" : "closed", { keepError: failed });
     });
     on("transport_event", (event) => {
+      run.work.onTransport(event);
       if (event.type === "response.done" && event.response?.usage) {
         recordRealtimeUsage(event.response.usage, Date.now());
       }
@@ -233,15 +236,21 @@ export function createVoiceController({
     try {
       // Mic state belongs to this tab. Writing it to shared config takes
       // the workspace lock and can reject minting and other concurrent reads.
+      const work = createVoiceWork(getApi(), getOrchestratorName(), () => activeVoiceRun === run && run.mode !== "speak");
+      run.work = work;
+      run.offWork = getApi().onVoiceDelegated?.(entry => {
+        work.accepted(entry.id);
+        recordVoiceSend(entry);
+      });
       const [mint, voiceCfg, voiceRuntime] = await Promise.all([
         getApi().realtimeMintToken(),
         getApi().getConfig().catch(() => ({})),
-        prepareVoiceRuntime(),
+        prepareVoiceRuntime(work),
       ]);
       if (activeVoiceRun !== run) return;
       if (!mint?.ok || !mint.sessionConfig) throw new Error(mint?.error || "Could not start voice.");
       const orchName = getOrchestratorName();
-      const persona = buildVoicePersona(orchName);
+      const persona = buildVoicePersona(orchName) + workInstructions;
       const { officeTools, createOpenAiSession } = voiceRuntime;
       const { model, provider, voice, wsUrl } = mint.sessionConfig;
       const isGemini = provider === "gemini";
@@ -250,7 +259,10 @@ export function createVoiceController({
       if (isGemini) {
         run.session = createGeminiSession({
           instructions: persona + "\nMEMORY. Call remember only when the operator explicitly asks you to save a fact. Never claim a save without its receipt. For a read-back request, wait for a separate spoken confirmation and use confirm_action. Use get_memory for recall.",
-          tools: [...(voiceRuntime.geminiTools ?? officeTools), rememberTool(getApi())],
+          tools: [...(voiceRuntime.geminiTools ?? officeTools).map(tool =>
+            tool.name === 'delegate_to_orchestrator'
+              ? { ...tool, invoke: (context, raw) => work.submit(context, JSON.parse(raw)) }
+              : tool), rememberTool(getApi())],
           outputDeviceId: state.outputDeviceId
         });
       } else {
@@ -300,6 +312,11 @@ export function createVoiceController({
         } catch {}
       };
       run.offUpdates = getApi().watchVoiceUpdates?.({
+        delegation: speakFloorUpdates ? data => {
+          const text = describeDelegation(data, orchName);
+          if (["failed", "uncertain", "stuck"].includes(data.delivery)) announce("delivery problem", text);
+          else if (activeVoiceRun === run) injectSilent("(Office delivery update. Mention only when asked. " + sanitizeForVoice(text) + ")");
+        } : null,
         waited: text => announce("requested task update", text),
         completion: speakCompletions ? text => announce("task completed", text) : null,
         blocker: speakQuestions ? text => announce("needs attention", text) : null,
@@ -359,6 +376,8 @@ export function createVoiceController({
       }
       timers.clearInterval(run.costGuardTimer);
       run.offUpdates?.();
+      run.offWork?.();
+      run.work?.clearInput();
       endRealtimeCost();
       void getApi().realtimeSetSessionLive(false);
     }

@@ -62,6 +62,10 @@ impl DeliveryCoordinator {
     ) -> Result<OutboundQueueItem, md_db::DbError> {
         let agent_id = req.agent_id.clone();
         let (item, inserted) = state.db.lock().enqueue_with_receipt(req)?;
+        // A replay must never wake a failed/uncertain or completed voice order.
+        if !inserted && item.is_voice_request() {
+            return Ok(item);
+        }
         if item.kind == md_db::QueueItemKind::Compact && item.source == "server-compact" {
             state.hooks.proof.lock().note_compact_queued(&agent_id, item.created_at as u64);
             if !inserted { return Ok(item); }
@@ -446,6 +450,15 @@ fn claim_delivery(state: &AppState, agent_id: &str, now: i64, expected: &str) ->
         return None;
     }
     let item = db.claim_next_outbound(agent_id, now).ok().flatten()?;
+    if item.is_voice_request()
+        && !crate::routes_hive_delivery::voice_delegation::current_at_claim(&item, &db, &mut hive)
+    {
+        let _ = db.fail_outbound(&item.id, Some("voice-context-changed"), now);
+        drop(db);
+        drop(hive);
+        state.emit("queue:changed", serde_json::json!({"agentId":agent_id,"failedId":item.id}));
+        return None;
+    }
     if let Some(id) = inline_message_id(&item) {
         let message = hive.inbox(agent_id).into_iter().find(|message| message["id"] == id);
         if let Some(message) = &message
@@ -614,7 +627,9 @@ async fn run_agent_actor(
             }
         }
 
-        if blocks_item_delivery(&state, &agent_id, candidate.kind) {
+        if blocks_item_delivery(&state, &agent_id, candidate.kind)
+            || candidate.is_voice_request() && crate::routes_hive_delivery::voice_delegation::hold(&state).is_some()
+        {
             drop(_maintenance);
             sleep_or_wake(&wake, Duration::from_millis(1_500)).await;
             continue;
@@ -941,41 +956,9 @@ pub(crate) fn reconcile_provider_inbox(state: &AppState) {
     }
 }
 
-const LARGE_PROMPT_FILE_THRESHOLD_BYTES: usize = 65_536;
-
-/// Offloads oversized (>64 KB) prompt payloads into `hive/temp-prompts/<id>.md`
-/// and substitutes a short file-pointer instruction so multi-MB prompts never clog PTYs.
-fn prepare_submission_payload(state: &AppState, item: &OutboundQueueItem) -> String {
-    if item.text.len() <= LARGE_PROMPT_FILE_THRESHOLD_BYTES {
-        return item.text.clone();
-    }
-    let Some(home) = state.harness_home() else {
-        return item.text.clone();
-    };
-    let dir = home.join("hive").join("temp-prompts");
-    if std::fs::create_dir_all(&dir).is_err() {
-        return item.text.clone();
-    }
-    let safe_id: String = item
-        .id
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-        .collect();
-    let filename = if safe_id.is_empty() {
-        format!("prompt-{}.md", now_ms())
-    } else {
-        format!("{safe_id}.md")
-    };
-    let path = dir.join(filename);
-    if md_core::repo_fs::atomic_write_string(&path, &item.text).is_err() {
-        return item.text.clone();
-    }
-    format!(
-        "[HIVE LARGE PROMPT] The full prompt ({} bytes) was saved to `{}`. Read that file completely and execute every instruction inside it.",
-        item.text.len(),
-        path.display()
-    )
-}
+#[path = "delivery_payload.rs"]
+mod payload;
+use payload::prepare_submission_payload;
 
 #[cfg(test)]
 mod tests {

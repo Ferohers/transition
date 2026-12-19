@@ -517,3 +517,392 @@ async fn restart_recovery_requires_explicit_retry_and_delivers_once() {
         1
     );
 }
+
+#[tokio::test]
+async fn voice_delegation_survives_restart_and_reuses_a_real_card() {
+    let office = TestOffice::with_home();
+    let state = &office.state;
+    let db_path = state.data_dir.join("voice-queue.db");
+    *state.db.lock() = PersistStore::open(&db_path).unwrap();
+    assert!(
+        office
+            .put_roster(&json!({"agents":[{"id":"god","name":"Altan","isGod":true,
+        "provider":"opencode","manualWakeOnly":true}],"archived":[],"restorable":[]}))
+            .await
+    );
+    state.control.lock().pause("god", true);
+    for id in ["HAR-9", "HAR-10"] {
+        state
+            .hive
+            .lock()
+            .add_task(json!({"id":id,"title":"Aktüel","status":"todo"}))
+            .unwrap();
+    }
+    let message = json!({"text":"Aktüel dergisini araştır.","kind":"human",
+        "voice":{"requestId":uuid::Uuid::new_v4().to_string(),"taskId":"HAR-10"}});
+    let send = || {
+        office.request(
+            TestOffice::json_request("POST", "/api/v1/agents/god/messages", &message),
+            StatusCode::ACCEPTED,
+        )
+    };
+    let (a, b) = tokio::join!(send(), send());
+    let id = a["item"]["id"].as_str().unwrap();
+    assert_eq!(a["hold"], "paused");
+    assert_eq!(a["item"]["kind"], "human");
+    assert_eq!(b["item"]["id"], id);
+    assert_eq!(a["item"]["metaJson"]["voice"]["taskId"], "HAR-10");
+    assert!(
+        a["item"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Aktüel dergisini araştır.")
+    );
+    assert!(state.pty.info("pty-god").is_none());
+    assert_eq!(
+        state.hive.lock().tasks()["tasks"].as_array().unwrap().len(),
+        2
+    );
+    let status = "/api/v1/voice/delegation";
+    assert_eq!(office.get(status).await["delivery"], "queued");
+    state.delivery.clear_all();
+    *state.db.lock() = PersistStore::open(&db_path).unwrap();
+    assert_eq!(office.get(status).await["queueId"], id);
+    {
+        let db = state.db.lock();
+        let now = now_ms() as i64;
+        assert_eq!(db.claim_next_outbound("god", now).unwrap().unwrap().id, id);
+        assert!(
+            db.mark_outbound_delivered(id, "submitted", "hook", now)
+                .unwrap()
+        );
+    }
+    assert_eq!(send().await["item"]["id"], id);
+    let mut conflict = message.clone();
+    conflict["voice"]["taskId"] = json!("HAR-9");
+    office
+        .response(
+            TestOffice::json_request("POST", "/api/v1/agents/god/messages", conflict),
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+    let latest = office.get(status).await;
+    assert_eq!(latest["delivery"], "delivered");
+    assert_eq!(latest["task"]["id"], "HAR-10");
+    assert_eq!(latest["task"]["status"], "todo");
+    let follow = json!({"text":"İnternet Arşivi'nden ekran görüntüleri de ekle.",
+        "voice":{"requestId":uuid::Uuid::new_v4().to_string(),"previousId":id}});
+    let next = office
+        .request(
+            TestOffice::json_request("POST", "/api/v1/agents/god/messages", follow),
+            StatusCode::ACCEPTED,
+        )
+        .await;
+    assert_ne!(next["item"]["id"], id);
+    assert_eq!(next["item"]["metaJson"]["voice"]["taskId"], "HAR-10");
+    assert_eq!(
+        state
+            .db
+            .lock()
+            .list_outbound(Some("god"), true)
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn voice_delegation_rejects_unsafe_or_stale_targets() {
+    let office = TestOffice::with_home();
+    let state = &office.state;
+    assert!(
+        office
+            .put_roster(&json!({"agents":[{"id":"god","name":"Altan","isGod":true,
+        "manualWakeOnly":true}],"archived":[],"restorable":[]}))
+            .await
+    );
+    state.control.lock().pause("god", true);
+    for (who, text, mut voice) in [
+        ("designer", "Do research", json!({})),
+        ("god", "Find a picture", json!({"taskId":"HAR-missing"})),
+        ("god", "Continue", json!({"previousId":"unknown"})),
+        ("god", "Edit it", json!({"project":"missing"})),
+        ("god", "Publish the report", json!({})),
+        ("god", "My password is example", json!({"confirmed":true})),
+        ("god", "Tüm dosyaları sil", json!({})),
+    ] {
+        voice["requestId"] = json!(uuid::Uuid::new_v4().to_string());
+        let request = TestOffice::json_request(
+            "POST",
+            &format!("/api/v1/agents/{who}/messages"),
+            json!({"text":text,"voice":voice}),
+        );
+        office.response(request, StatusCode::BAD_REQUEST).await;
+    }
+    assert!(
+        state
+            .db
+            .lock()
+            .list_outbound(None, true)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn voice_delegation_wakes_sleeping_altan_after_hold_without_a_browser() {
+    let office = TestOffice::with_home();
+    let state = &office.state;
+    let ws = state.harness_home().unwrap().join("hive/projects/aktuel");
+    fs::create_dir_all(&ws).unwrap();
+    assert!(office.put_roster(&json!({"agents":[{"id":"god","name":"Altan","isGod":true,"provider":"opencode","cwd":ws,
+        "sleeping":true,"status":"sleeping"}],"archived":[],"restorable":[]})).await);
+    state.control.lock().pause_auto_delivery("god", true);
+    let request = json!({"text":"RESEARCH_MARKER Aktüel", "voice":{"requestId":uuid::Uuid::new_v4().to_string(),"project":"aktuel"}});
+    let send = || {
+        office.request(
+            TestOffice::json_request("POST", "/api/v1/agents/god/messages", &request),
+            StatusCode::ACCEPTED,
+        )
+    };
+    let queued = send().await;
+    assert_eq!(queued["hold"], "automatic delivery paused");
+    let tick = || {
+        hive_poller::run_worker_wake_tick_with(
+            state,
+            &mut HashMap::new(),
+            &state.wake_failures,
+            &Default::default(),
+            Some(fake_cli()),
+        )
+    };
+    tick();
+    assert!(state.pty.info("pty-god").is_none());
+    state.control.lock().pause_auto_delivery("god", false);
+    tick();
+    let tx = transcript(&ws, "RESEARCH_MARKER").await;
+    assert!(tx.contains("YOU ARE THE ORCHESTRATOR"));
+    assert!(tx.contains("aktuel"));
+    assert_eq!(send().await["item"]["id"], queued["item"]["id"]);
+    assert_eq!(
+        state
+            .db
+            .lock()
+            .list_outbound(Some("god"), true)
+            .unwrap()
+            .iter()
+            .filter(|r| r.kind == QueueItemKind::Human)
+            .count(),
+        1
+    );
+    let skills = office.get("/api/v1/voice/capabilities").await;
+    assert!(skills["browser"]["allowed"].is_boolean());
+    assert!(skills["roles"].is_array());
+    assert!(!skills.to_string().contains("firefoxPath"));
+}
+
+#[tokio::test]
+async fn voice_delegation_tracks_dispatch_completion_and_fresh_follow_up() {
+    let office = TestOffice::with_home();
+    let state = &office.state;
+    let project = state.harness_home().unwrap().join("hive/projects/aktuel");
+    fs::create_dir_all(&project).unwrap();
+    assert!(
+        office
+            .put_roster(&json!({"agents":[
+        {"id":"god","name":"Altan","isGod":true,"provider":"opencode","cwd":project},
+        {"id":"editor","name":"Editor","provider":"opencode","cwd":project}
+    ],"archived":[],"restorable":[]}))
+            .await
+    );
+    state.control.lock().pause("god", true);
+    office.start_terminal("pty-editor", &project);
+    let send = |text: &str, previous: &Value| {
+        TestOffice::json_request(
+            "POST",
+            "/api/v1/agents/god/messages",
+            json!({"text":text, "voice":{"requestId":uuid::Uuid::new_v4().to_string(),
+            "previousId": previous}}),
+        )
+    };
+    let agent = |who: &str, path: &str, body: Value| {
+        let token = state.broker.lock().grant_capability(who, vec![], true);
+        let mut req = TestOffice::json_request("POST", path, body);
+        req.headers_mut()
+            .insert("authorization", format!("Bearer {token}").parse().unwrap());
+        req
+    };
+    let first = office
+        .request(
+            send("Aktüel dergisini araştır.", &Value::Null),
+            StatusCode::ACCEPTED,
+        )
+        .await;
+    let queue_id = &first["item"]["id"];
+    let parent = &first["item"]["metaJson"]["voice"]["root"];
+    let status = "/api/v1/voice/delegation";
+    {
+        let db = state.db.lock();
+        let now = now_ms() as i64;
+        assert_eq!(
+            db.claim_next_outbound("god", now).unwrap().unwrap().id,
+            queue_id.as_str().unwrap()
+        );
+        assert!(
+            db.mark_outbound_delivered(queue_id.as_str().unwrap(), "submitted", "hook", now)
+                .unwrap()
+        );
+    }
+    let dispatch = "/api/v1/hive/dispatch";
+    let assigned = office.request(agent("god",dispatch,json!({
+        "taskId":parent, "title":"Aktüel research", "to":"editor",
+        "expectedArtifacts":["research.md"], "body":"Research Aktüel and prepare research.md."
+    })),StatusCode::OK).await;
+    let doing = office.get(status).await;
+    assert_eq!(doing["task"]["assigned"], true);
+    assert_eq!(doing["task"]["status"], "doing");
+    assert_eq!(doing["task"]["assignee"], "editor");
+    fs::write(project.join("research.md"), "Synthetic research fixture.").unwrap();
+    let completion = office
+        .request(
+            agent(
+                "editor",
+                "/api/v1/hive/complete",
+                json!({
+                    "taskId":parent, "assignmentReceipt":assigned["task"]["assignmentReceipt"],
+                    "summary":"Research finished", "artifacts":["research.md"]
+                }),
+            ),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(completion["ok"], true);
+    assert_eq!(office.get(status).await["task"]["status"], "done");
+
+    let second = office
+        .request(
+            send(
+                "Add Internet Archive screenshots to this project.",
+                queue_id,
+            ),
+            StatusCode::ACCEPTED,
+        )
+        .await;
+    let context = &second["item"]["metaJson"]["voice"];
+    let child = &context["root"];
+    assert_ne!(
+        child, parent,
+        "new work must not inherit the completed card's status"
+    );
+    assert_eq!(context["followsUp"], *parent);
+    assert!(office.get(status).await["task"].is_null());
+    let next = office.request(agent("god",dispatch,json!({
+        "taskId":child, "title":"Archive screenshots", "to":"editor", "followsUp":parent,
+        "body":"Add the requested archive screenshots to research.md."
+    })),StatusCode::OK).await;
+    assert_eq!(next["task"]["dependsOn"], json!([parent]));
+    assert_eq!(office.get(status).await["task"]["id"], *child);
+    assert_eq!(office.get(status).await["task"]["status"], "doing");
+    let old_status = office
+        .get(&format!("{status}?queueId={}", queue_id.as_str().unwrap()))
+        .await;
+    assert_eq!(old_status["task"]["status"], "done");
+    assert_eq!(old_status["task"]["id"], *parent);
+}
+
+#[tokio::test]
+async fn voice_delegation_cancel_survives_restart_and_rejects_late_replay() {
+    let office = TestOffice::with_home();
+    let state = &office.state;
+    let path = state.data_dir.join("voice-cancel.db");
+    *state.db.lock() = PersistStore::open(&path).unwrap();
+    assert!(
+        office
+            .put_roster(&json!({
+                "agents":[{"id":"god","isGod":true,"name":"Altan","manualWakeOnly":true}],
+                "archived":[],"restorable":[]
+            }))
+            .await
+    );
+    state.control.lock().pause("god", true);
+    let key = uuid::Uuid::new_v4();
+    let send = |id: uuid::Uuid| {
+        TestOffice::json_request(
+            "POST",
+            "/api/v1/agents/god/messages",
+            json!({"text":"Research Aktüel","voice":{"requestId":id.to_string()}}),
+        )
+    };
+    let original = office.request(send(key), StatusCode::ACCEPTED).await;
+    let id = original["item"]["id"].as_str().unwrap();
+    let cancelled = office
+        .send("DELETE", &format!("/api/v1/queues/{id}"), json!({}))
+        .await;
+    assert_eq!(cancelled["ok"], true);
+    state.delivery.clear_all();
+    *state.db.lock() = PersistStore::open(&path).unwrap();
+    let replay = office.request(send(key), StatusCode::BAD_REQUEST).await;
+    assert!(replay["error"].as_str().unwrap().contains("cancelled"));
+    let status = office
+        .get(&format!("/api/v1/voice/delegation?queueId={id}"))
+        .await;
+    assert_eq!(status["delivery"], "cancelled");
+    assert!(!status.to_string().contains("Aktüel"));
+    assert!(
+        state
+            .db
+            .lock()
+            .list_outbound(Some("god"), false)
+            .unwrap()
+            .is_empty()
+    );
+    let saved = state.db.lock().voice_request(Some(id)).unwrap().unwrap();
+    assert!(saved.text.is_empty() && saved.meta_json.is_none());
+    let fresh_key = uuid::Uuid::new_v4();
+    let fresh = office.request(send(fresh_key), StatusCode::ACCEPTED).await;
+    assert_ne!(fresh["item"]["id"], id);
+    assert_eq!(
+        state
+            .db
+            .lock()
+            .list_outbound(Some("god"), false)
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Withdrawing a possibly accepted turn must not claim it never ran.
+    let fresh_id = fresh["item"]["id"].as_str().unwrap();
+    {
+        let db = state.db.lock();
+        let now = now_ms() as i64;
+        assert_eq!(
+            db.claim_next_outbound("god", now).unwrap().unwrap().id,
+            fresh_id
+        );
+        assert!(
+            db.hold_outbound_uncertain(fresh_id, "unconfirmed", now)
+                .unwrap()
+        );
+    }
+    let withdrawn = office
+        .send("DELETE", &format!("/api/v1/queues/{fresh_id}"), json!({}))
+        .await;
+    assert_eq!(withdrawn["ok"], true);
+    assert_eq!(
+        office.get("/api/v1/voice/delegation").await["delivery"],
+        "uncertain"
+    );
+    let retry = office
+        .request(send(fresh_key), StatusCode::BAD_REQUEST)
+        .await;
+    assert!(retry["error"].as_str().unwrap().contains("uncertain"));
+    assert!(
+        state
+            .db
+            .lock()
+            .peek_next_outbound("god", now_ms() as i64)
+            .unwrap()
+            .is_none()
+    );
+}

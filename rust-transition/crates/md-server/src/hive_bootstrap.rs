@@ -294,7 +294,7 @@ fn classify_office_mcps(state: Option<&AppState>) -> (Vec<String>, Vec<String>, 
     (ready, needs_auth, global)
 }
 
-fn build_office_capabilities_summary(state: &AppState) -> Value {
+pub(crate) fn build_office_capabilities_summary(state: &AppState) -> Value {
     let (ready, needs_auth, global) = classify_office_mcps(Some(state));
     let mut roles = Vec::new();
     crate::routes_catalog::collect_templates_from(

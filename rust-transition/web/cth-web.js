@@ -1,3 +1,4 @@
+import { submitVoiceWork } from './src/voice-delegation.js';
 import { voiceAction } from './src/voice-actions.js';
 import { watchVoiceUpdates } from './src/voice-updates.js';
 import { findVoiceTask, readVoiceFloor, readVoiceTasks, resolveVoiceAgent } from './src/voice-facts.js';
@@ -802,10 +803,13 @@ scrubWakeSpamQueues();
       `/api/v1/agents/${encodeURIComponent(agentId)}/queue/${encodeURIComponent(id)}`,
       { cache: 'no-store' },
     ),
+    voiceDelegation: id => req('/api/v1/voice/delegation' + (id ? '?queueId=' + encodeURIComponent(id) : ''), { cache:'no-store' }),
+    voiceCapabilities: () => req('/api/v1/voice/capabilities', { cache:'no-store' }),
+    onVoiceDelegated: fn => addListener('voice:delegated', fn),
     enqueueAgentMessage: (agentId, body) => req(`/api/v1/agents/${encodeURIComponent(agentId)}/messages`, {
       method: 'POST',
       body: JSON.stringify(body && typeof body === 'object' ? body : { text: String(body ?? '') }),
-    }).then((r) => r || { ok: false, error: 'request failed' }),
+    }, true).then((r) => r || { ok: false, error: 'request failed' }),
     sendQueueItemNow: (id) => req(`/api/v1/queues/${encodeURIComponent(id)}/send-now`, { method: 'POST', body: '{}' }).then((r) => r || { ok: false }),
     updateQueueItem: (id, text) => req(`/api/v1/queues/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ text }) }).then((r) => r || { ok: false }),
     cancelQueueItem: (id) => req(`/api/v1/queues/${encodeURIComponent(id)}`, { method: 'DELETE' }).then((r) => r || { ok: false }),
@@ -1859,6 +1863,12 @@ scrubWakeSpamQueues();
         return { ok: true, needsConfirm: true, spoken: `${summary} Say confirm to go ahead, or cancel.` };
       };
       try {
+        if (verb === 'delegate_to_orchestrator') {
+          return await submitVoiceWork(p, {
+            api: baseApi, resolveAgent, queueConfirm, isCurrent: () => revision === voiceActionRevision,
+            accepted: item => emitLocal('voice:delegated', { id: item.id, text: p.text, ts: item.createdAt }),
+          });
+        }
         const action = await voiceAction({ ...p, verb }, { api: baseApi, resolveAgent, check, queueConfirm, waitFor: voiceWait });
         if (action) return action;
         if (verb === 'create_task') {
@@ -1877,7 +1887,7 @@ scrubWakeSpamQueues();
             status: 'todo',
           });
           return res?.ok === true
-            ? { ok: true, spoken: `Created task "${title}"${owner ? ` for ${owner.name}` : ''}.` }
+            ? { ok: true, spoken: `Created task "${title}"${owner ? ` for ${owner.name}` : ''} on the board. No work dispatched.` }
             : { ok: false, spoken: res?.error || 'Could not create task.' };
         }
         if (verb === 'assign_task' || verb === 'update_task') {
@@ -1896,7 +1906,7 @@ scrubWakeSpamQueues();
           if (!Object.keys(patch).length) throw new Error('Specify a task change.');
           const res = await baseApi.hivePatchTask(task.id, patch);
           return res?.ok === true
-            ? { ok: true, spoken: `Updated ${task.id} (${task.title}).` }
+            ? { ok: true, spoken: `Updated ${task.id} (${task.title}) on the board. This edit did not dispatch work.` }
             : { ok: false, spoken: res?.error || 'Could not update task.' };
         }
         if (verb === 'update_setting') {
@@ -1947,7 +1957,7 @@ scrubWakeSpamQueues();
       }
       const phrase = String(p?.phrase || '').trim().toLowerCase().replace(/[.!]+$/, '');
       pendingVoiceAction = null;
-      if (phrase !== 'confirm' && phrase !== pending.verb) return { ok: false, spoken: 'Cancelled.' };
+      if (!['confirm', 'onaylıyorum', 'onayla', pending.verb].includes(phrase)) return { ok: false, spoken: 'Cancelled.' };
       try {
         return await pending.run();
       } catch (err) {

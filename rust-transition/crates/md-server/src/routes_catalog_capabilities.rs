@@ -443,7 +443,7 @@ pub(crate) fn refresh_shared_skill_mirror(source: &FsPath, target: &FsPath) {
     let _ = std::fs::remove_dir_all(&staging);
 }
 
-fn list_local_skills(home: &FsPath) -> Vec<Value> {
+pub(crate) fn list_local_skills(home: &FsPath) -> Vec<Value> {
     static REVISIONS: Mutex<InventoryRevisions> = Mutex::new(InventoryRevisions::new());
     REVISIONS.lock().scan(|inventory| local_skills_in(home, inventory))
 }

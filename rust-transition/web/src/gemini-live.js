@@ -1,3 +1,4 @@
+import { cardOnly } from "./voice-delegation.js";
 import { MicPcm16k } from "./mic-pcm.js";
 
 function geminiStripSchema(node) {
@@ -35,6 +36,7 @@ export class GeminiLiveSession {
     this.instructions = instructions;
     this.tools = tools || [];
     this.turnId = 0;
+    this.delegationIds = new Map();
     this.toolsThisTurn = false;
     this.heard = "";
     this.memoryRequested = false;
@@ -150,8 +152,10 @@ export class GeminiLiveSession {
       try {
         if (premature) {
           result = { error: "Wait for the operator to confirm in a separate turn." };
-        } else if (this.taskWriteSinceSpeech && fc.name === "create_task") {
+        } else if (this.taskWriteSinceSpeech && ["create_task", "delegate_to_orchestrator"].includes(fc.name)) {
           result = { error: "Do not create another card or replace a failed edit with a new card. Wait for a new spoken request." };
+        } else if (fc.name === "create_task" && !cardOnly(heard)) {
+          result = { error: "No card created. For an execution request use delegate_to_orchestrator." };
         } else if (!tool) {
           result = { error: `unknown tool ${fc.name}` };
         } else {
@@ -164,6 +168,13 @@ export class GeminiLiveSession {
             this.taskWriteSinceSpeech = true;
           }
           let context = null;
+          if (fc.name === "delegate_to_orchestrator") {
+            if (!heard.trim() || this.memoryRequested) throw new Error("Wait for a new spoken work request.");
+            this.taskWriteSinceSpeech = true;
+            const requestId = this.delegationIds.get(fc.id) || crypto.randomUUID();
+            if (fc.id) this.delegationIds.set(fc.id, requestId);
+            context = { heard, requestId };
+          }
           if (fc.name === "remember") {
             if (this.memoryRequested) throw new Error("Wait for a new spoken request before saving another note.");
             this.memoryRequested = true;
@@ -225,7 +236,7 @@ export class GeminiLiveSession {
           setup: {
             model: fullModel,
             generationConfig,
-            ...(this.toolMap.has("confirm_action") || this.toolMap.has("remember") ? { inputAudioTranscription: {} } : {}),
+            ...(this.toolMap.has("confirm_action") || this.toolMap.has("remember") || this.toolMap.has("delegate_to_orchestrator") ? { inputAudioTranscription: {} } : {}),
             contextWindowCompression: {
               triggerTokens: "104857",
               slidingWindow: { targetTokens: "52428" }
@@ -292,7 +303,7 @@ export class GeminiLiveSession {
           const words = msg.serverContent?.inputTranscription?.text;
           if (words) {
             if (!this.heard.trim() && words.trim()) this.taskWriteSinceSpeech = false;
-            this.heard = (this.heard + words).slice(0, 2048);
+            this.heard = (this.heard + words).slice(0, 2049);
           }
           if (msg.toolCall?.functionCalls) {
             void this.handleToolCalls(msg.toolCall.functionCalls);

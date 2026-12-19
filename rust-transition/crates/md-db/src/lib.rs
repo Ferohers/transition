@@ -700,12 +700,12 @@ impl PersistStore {
                             created_at, updated_at
                      FROM outbound_queue
                      WHERE agent_id = ?1 AND dedupe_key = ?2
-                       AND (state IN ('queued', 'delivering', 'stuck') OR
+                       AND (?4 OR state IN ('queued', 'delivering', 'stuck') OR
                             ((?3 OR kind = 'compact') AND (state = 'uncertain' OR
                              (?3 AND state = 'delivered' AND
                               COALESCE(json_extract(meta_json, '$.deliveryOutcome'), 'submitted') = 'submitted'))))
                      ORDER BY created_at DESC LIMIT 1",
-                    params![&req.agent_id, dk, dk.starts_with(&inbox_prefix)],
+                    params![&req.agent_id, dk, dk.starts_with(&inbox_prefix), dk.starts_with("voice:")],
                     map_outbound_row,
                 )
                 .optional()?
@@ -784,7 +784,8 @@ impl PersistStore {
         Ok(rows)
     }
 
-    /// A pending bootstrap prompt blocks other queued work even during its retry delay.
+    /// A pending bootstrap blocks the agent. A delayed voice request only
+    /// blocks its own dependent follow-ups, even if another item is promoted.
     pub fn peek_next_outbound(
         &self,
         agent_id: &str,
@@ -796,6 +797,11 @@ impl PersistStore {
                     created_at, updated_at
              FROM outbound_queue
              WHERE agent_id = ?1 AND state = 'queued' AND next_attempt_at <= ?2
+               AND (dedupe_key IS NULL OR dedupe_key NOT GLOB 'voice:*' OR NOT EXISTS (
+                   SELECT 1 FROM outbound_queue AS parent
+                   WHERE parent.id = json_extract(outbound_queue.meta_json, '$.voice.previousId')
+                     AND parent.state IN ('queued', 'delivering')
+               ))
                AND (kind = 'seed' OR NOT EXISTS (
                    SELECT 1 FROM outbound_queue
                    WHERE agent_id = ?1 AND state = 'queued' AND kind = 'seed'
@@ -1167,14 +1173,6 @@ impl PersistStore {
              WHERE id = ?1 AND state IN ('queued', 'stuck', 'uncertain')",
             params![id, now_ms],
         )?;
-        Ok(changed > 0)
-    }
-
-    pub fn cancel_outbound(&self, id: &str) -> Result<bool, DbError> {
-        let changed = self
-            .conn
-            .execute("DELETE FROM outbound_queue WHERE id = ?1 AND state IN ('queued', 'stuck', 'uncertain')
-             AND NOT EXISTS (SELECT 1 FROM inbox_delivery WHERE queue_id = ?1)", [id])?;
         Ok(changed > 0)
     }
 

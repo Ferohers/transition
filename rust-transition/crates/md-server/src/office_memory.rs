@@ -46,24 +46,28 @@ fn home(state: &AppState) -> Result<PathBuf, ApiError> {
         .filter(|p| p.is_dir())
         .ok_or_else(|| invalid("Open an Office first."))
 }
-fn clean(state: &AppState, input: &str, max: usize) -> Result<String, ApiError> {
+pub(crate) fn contains_credentials(state: &AppState, text: &str) -> bool {
     static CREDENTIAL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(
             r"(?i)\b(?:password|api[ _-]?key|access[ _-]?token|client[ _-]?secret)(?:\s*[:=]\s*|\s+is\s+)\S",
         )
         .expect("valid credential pattern")
     });
+    CREDENTIAL.is_match(text) || scrub(state, text) != text
+}
+
+fn clean(state: &AppState, input: &str, max: usize) -> Result<String, ApiError> {
     let text = input.split_whitespace().collect::<Vec<_>>().join(" ");
     if text.is_empty() || text.chars().count() > max || text.chars().any(char::is_control) {
         return Err(invalid("Provide a short, nonempty note."));
     }
-    if CREDENTIAL.is_match(&text) || scrub(state, &text) != text {
+    if contains_credentials(state, &text) {
         return Err(invalid("Remove credentials before saving a memory."));
     }
     Ok(text)
 }
 
-fn resolve_project(state: &AppState, name: &str) -> Result<PathBuf, ApiError> {
+pub(crate) fn resolve_project(state: &AppState, name: &str) -> Result<PathBuf, ApiError> {
     let name = name.trim();
     let (_, paths) = crate::routes_workspaces::collect_real_project_paths(state, false);
     let mut found: BTreeSet<_> = paths

@@ -407,7 +407,55 @@ test('archiving a sleeping resident refuses a new terminal or an unavailable lis
   assert.equal((await archive()).ok, false);
   assert.equal(writes().length, 0);
   replies.set('/api/v1/pty/list', []);
+  replies.set('/api/v1/voice/resident', { ok: true, archived: 'other' });
   assert.ok((await archive()).needsConfirm);
   assert.ok((await confirm()).ok);
-  assert.deepEqual(writes()[0][2], { id: 'other', value: true });
+  assert.deepEqual(writes()[0][2], { action: 'archive', agentId: 'other', name: 'Alan', provider: 'antigravity' });
+});
+
+test('voice dispatch confirms the full ticket, rechecks the recipient and requires a tracked card', async t => {
+  const { action, confirm, writes, replies } = await voiceOffice(t);
+  const proposal = () => action('dispatch', { agentId: 'Ada', objective: 'Fix cover', constraints: 'No red', doneWhen: 'Approved' });
+  const path = '/api/v1/hive/direct-dispatch';
+  replies.set(path, (_, data) => ({ ok: true, taskId: data.taskId, deferred: true }));
+  assert.match((await proposal()).spoken, /No red.*Approved/s);
+  assert.match((await confirm()).spoken, /deferred/i);
+  assert.equal(writes()[0][1], path);
+  assert.equal(writes()[0][2].to, 'editor');
+  assert.ok(writes()[0][2].taskId);
+  await proposal();
+  replies.set('/api/v1/hive/directory', { agents: [{ id: 'editor', name: 'Eve' }] });
+  assert.equal((await confirm()).ok, false);
+  assert.equal(writes().length, 1);
+});
+
+test('voice refuses partial names, invalid task changes and deletion after a card changes', async t => {
+  const { action, confirm, writes, replies } = await voiceOffice(t);
+  const task = { id: 'C', title: 'Paint the gate', status: 'todo' };
+  replies.set('/api/v1/hive/tasks', { tasks: [task] });
+  assert.equal((await action('delete_task', { taskId: 'gate' })).ok, false);
+  assert.equal((await action('pause', { agentId: 'Ed' })).ok, false);
+  assert.equal((await action('assign_task', { taskId: 'C' })).ok, false);
+  assert.equal((await action('update_task', { taskId: 'C', status: 'oops' })).ok, false);
+  assert.equal((await action('create_task', { title: 'Invalid', priority: -1 })).ok, false);
+  assert.equal((await action('delete_task', { taskId: 'paint the gate' })).needsConfirm, true);
+  task.status = 'doing';
+  assert.equal((await confirm()).ok, false);
+  assert.equal(writes().length, 0);
+});
+
+test('voice control verbs require the expected control state', async t => {
+  const { action, confirm, replies } = await voiceOffice(t);
+  for (const verb of ['resume', 'pause', 'halt', 'steer']) {
+    replies.set('/api/v1/control/' + verb, { snapshot: { paused: false, halted: false, pendingSteers: 0 } });
+    if (verb === 'resume') replies.set('/api/v1/control/resume', { snapshot: { halted: true } });
+    const proposal = await action(verb, { agentId: 'Ada', text: 'Try green' });
+    assert.equal((proposal.needsConfirm ? await confirm() : proposal).ok, false, verb);
+  }
+});
+
+test('voice accepts an explicitly unassigned card without guessing an owner', async t => {
+  const { action, writes } = await voiceOffice(t);
+  assert.equal((await action('create_task', { title: 'Paint the gate', assignee: 'unassigned' })).ok, true);
+  assert.deepEqual(writes()[0][2], { title: 'Paint the gate', status: 'todo' });
 });

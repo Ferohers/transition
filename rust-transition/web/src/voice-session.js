@@ -59,6 +59,19 @@ export function voiceErrorMessage(error, orchestratorName = "the orchestrator") 
   if (error?.name === "NotReadableError") return "The browser could not open the microphone. Check the input device in Settings.";
   return micFriendly(error instanceof Error ? error.message : String(error), orchestratorName);
 }
+// OpenAI strict mode rewrites optional properties as required nullable fields.
+// Keep the original schema for Gemini and share the same action implementation.
+export function prepareVoiceTools(tool, ...groups) {
+  const geminiTools = [];
+  const officeTools = groups.flatMap(group => group(definition => {
+    const wrapped = tool(definition);
+    geminiTools.push({ name: wrapped.name, description: wrapped.description,
+      parameters: definition.parameters, invoke: wrapped.invoke });
+    return wrapped;
+  }));
+  return { officeTools, geminiTools };
+}
+
 /**
  * Owns the active voice run for a browser window.
  * The app supplies its existing provider SDK, API bridge and Office callbacks.
@@ -233,7 +246,7 @@ export function createVoiceController({
       if (isGemini) {
         run.session = createGeminiSession({
           instructions: persona,
-          tools: officeTools,
+          tools: voiceRuntime.geminiTools ?? officeTools,
           outputDeviceId: state.outputDeviceId
         });
       } else {

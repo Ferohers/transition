@@ -17,6 +17,8 @@ enum Command {
         role: Option<String>,
         cwd: Option<String>,
     },
+    Archive(Target),
+    Restore(Target),
     Kill(Target),
     Clear(Target),
 }
@@ -27,8 +29,8 @@ struct Target {
     agent_id: String,
     name: String,
     provider: String,
-    pid: u32,
-    stream_id: String,
+    pid: Option<u32>,
+    stream_id: Option<String>,
 }
 
 async fn resident(State(state): State<AppState>, Json(command): Json<Command>) -> Json<Value> {
@@ -90,7 +92,13 @@ fn apply(state: &AppState, command: Command) -> Result<Value, String> {
         return Ok(json!({"ok":true,"requestId":id.to_string()}));
     }
     let clear = matches!(command, Command::Clear(_));
-    let (Command::Kill(target) | Command::Clear(target)) = command else {
+    let restore = matches!(command, Command::Restore(_));
+    let sleeping = restore || matches!(command, Command::Archive(_));
+    let (Command::Kill(target)
+    | Command::Clear(target)
+    | Command::Archive(target)
+    | Command::Restore(target)) = command
+    else {
         unreachable!()
     };
     let id = target.agent_id.as_str();
@@ -98,15 +106,22 @@ fn apply(state: &AppState, command: Command) -> Result<Value, String> {
     let _reservation = state
         .reserve_project_assignment(id)
         .ok_or("Resident is changing sessions. Try again.")?;
+    if state.delivery.acp_turns.lock().contains_key(id) {
+        return Err("This resident has an active ACP turn. Wait for it to finish.".into());
+    }
     let pty = format!("pty-{id}");
     let mut store = state.roster.lock();
     let mut snap = store.read(Some(&home)).ok_or("No resident roster.")?;
-    let index = snap
-        .agents
+    let residents = if restore {
+        &snap.archived
+    } else {
+        &snap.agents
+    };
+    let index = residents
         .iter()
         .position(|a| a["id"] == id)
-        .ok_or("Resident is no longer active.")?;
-    let agent = &snap.agents[index];
+        .ok_or("Resident is no longer in the requested roster.")?;
+    let agent = &residents[index];
     let reg = state.hive.lock().registry();
     let live = &reg["agents"][id];
     if !md_core::repo_fs::is_safe_id(id)
@@ -120,17 +135,26 @@ fn apply(state: &AppState, command: Command) -> Result<Value, String> {
         return Err("This agent is protected from voice resets and termination.".into());
     }
     if !live.is_object()
+        || (live["archived"] == true) != restore
         || [agent, live].iter().any(|a| {
-            a["archived"] == true || a["name"] != target.name || a["provider"] != target.provider
+            (!restore && a["archived"] == true)
+                || a["name"] != target.name
+                || a["provider"] != target.provider
         })
     {
         return Err("The resident changed. Check the roster and make a new request.".into());
     }
-    if state
-        .pty
-        .info(&pty)
-        .is_none_or(|p| p.pid != Some(target.pid) || p.stream_id != target.stream_id)
-    {
+    let session = state.pty.info(&pty);
+    let unchanged = if sleeping {
+        session.is_none() && target.pid.is_none() && target.stream_id.is_none()
+    } else {
+        session.is_some_and(|p| {
+            p.pid.is_some()
+                && p.pid == target.pid
+                && target.stream_id.as_ref() == Some(&p.stream_id)
+        })
+    };
+    if !unchanged {
         return Err("The terminal changed. Nothing was done. A new request and confirmation are needed for the current session.".into());
     }
     if clear {
@@ -141,7 +165,12 @@ fn apply(state: &AppState, command: Command) -> Result<Value, String> {
             id,
             &target.provider,
             command.to_owned(),
-            crate::hive_poller_maintenance::Maintenance::VoiceClear(&target.stream_id),
+            crate::hive_poller_maintenance::Maintenance::VoiceClear(
+                target
+                    .stream_id
+                    .as_deref()
+                    .ok_or("Missing terminal identity.")?,
+            ),
             false,
             crate::routes_hive::now_ms(),
         )
@@ -149,8 +178,16 @@ fn apply(state: &AppState, command: Command) -> Result<Value, String> {
         return Ok(json!({"ok":true,"receipt":item.id}));
     }
     let previous = snap.clone();
-    snap.archived.push(snap.agents.remove(index));
-    if snap.selected_id.as_deref() == Some(id) {
+    if restore {
+        let mut agent = snap.archived.remove(index);
+        agent["archived"] = json!(false);
+        agent["manualWakeOnly"] = json!(true);
+        agent["sleeping"] = json!(true);
+        snap.agents.push(agent);
+    } else {
+        snap.archived.push(snap.agents.remove(index));
+    }
+    if !restore && snap.selected_id.as_deref() == Some(id) {
         snap.selected_id = snap
             .agents
             .iter()
@@ -170,13 +207,17 @@ fn apply(state: &AppState, command: Command) -> Result<Value, String> {
         let _ = store.write(Some(&home), &previous);
         return Err("Could not synchronize the archive.".into());
     }
-    let stopped = crate::worker_lifecycle::stop_archived_agent_terminal(state, id);
+    let stopped = sleeping || crate::worker_lifecycle::stop_archived_agent_terminal(state, id);
     drop(store);
     state.fleet_sync.notify_dirty(state, false);
     state.emit(
         "roster:updated",
         json!({"count":snap.entry_count(), "agentId":id}),
     );
+    if restore {
+        state.emit("hive:registryChanged", Value::Null);
+        return Ok(json!({"ok":true,"restored":id}));
+    }
     state.emit("hive:agentArchived", json!({"id":id}));
     if !stopped || state.pty.info(&pty).is_some() {
         return Err("Archived, but terminal shutdown could not be verified.".into());
@@ -323,6 +364,41 @@ mod tests {
         assert_eq!(saved.archived[0]["role"], "editor");
         assert_eq!(saved.selected_id.as_deref(), Some("god"));
         assert!(run("kill", pid, &stream).is_err());
+        let sleeping = |action: &str, name: &str| {
+            let cmd = serde_json::from_value(json!({"action":action,"agentId":"editor",
+                "name":name,"provider":"opencode"}))
+            .unwrap();
+            apply(&state, cmd)
+        };
+        assert!(sleeping("restore", "wrong").is_err());
+        assert_eq!(sleeping("restore", "Ada").unwrap()["restored"], "editor");
+        let saved = state.roster.lock().read(Some(&home)).unwrap();
+        assert!(saved.archived.is_empty());
+        assert_eq!(saved.agents[1]["role"], "editor");
+        assert_ne!(
+            state.hive.lock().registry()["agents"]["editor"]["archived"],
+            true
+        );
+        assert!(sleeping("restore", "Ada").is_err());
+        let (stop, _rx) = tokio::sync::watch::channel(false);
+        state
+            .delivery
+            .acp_turns
+            .lock()
+            .insert("editor".into(), stop);
+        assert!(sleeping("archive", "Ada").is_err());
+        state.delivery.acp_turns.lock().remove("editor");
+        assert_eq!(sleeping("archive", "Ada").unwrap()["archived"], "editor");
+        assert_eq!(
+            state
+                .roster
+                .lock()
+                .read(Some(&home))
+                .unwrap()
+                .archived
+                .len(),
+            1
+        );
         std::fs::remove_dir_all(tmp).unwrap();
     }
 }

@@ -407,3 +407,41 @@ test('Gemini cannot confirm a proposal in the same response, even across tool ba
   assert.deepEqual(phrases, ['Yes.', 'Confirm.']);
   session.close();
 });
+
+test('Gemini must not turn a failed assignment into a new card without new speech', async () => {
+  const changes = [];
+  const { session } = makeSession({ canResume: () => true, tools: [
+    { name: 'assign_task', invoke: () => 'Use the exact task title or ID.' },
+    { name: 'create_task', invoke: () => changes.push('created') },
+  ] });
+  await session.connect(connectOptions);
+  const words = text => session.ws.onmessage({ data: JSON.stringify({ serverContent: { inputTranscription: { text } } }) });
+  const end = () => session.ws.onmessage({ data: '{"serverContent":{"turnComplete":true}}' });
+  await words('Assign the painting to Ada');
+  await session.handleToolCalls([{ name: 'assign_task' }]);
+  await end();
+  await session.handleToolCalls([{ name: 'create_task' }]);
+  assert.deepEqual(changes, []);
+  await end();
+  await words('Create the painting task');
+  await session.handleToolCalls([{ name: 'create_task' }, { name: 'create_task' }]);
+  assert.deepEqual(changes, ['created']);
+  session.close();
+});
+
+test('Gemini receives optional arguments even when the OpenAI SDK requires every field', async () => {
+  const { prepareVoiceTools } = await import('../src/voice-session.js');
+  const messages = build => [build({ name: 'get_messages', parameters: {
+    type: 'object', properties: { agentId: { type: 'string' }, messageId: { type: 'string' } }, required: [],
+  } })];
+  const strict = ({ name, parameters }) => ({ name, invoke: () => 'mail',
+    parameters: { ...parameters, required: Object.keys(parameters.properties) } });
+  const { officeTools, geminiTools } = prepareVoiceTools(strict, messages);
+  assert.deepEqual(officeTools[0].parameters.required, ['agentId', 'messageId']);
+  const fixture = makeSession({ canResume: () => true, tools: geminiTools });
+  await fixture.session.connect(connectOptions);
+  assert.deepEqual(fixture.messages[0].setup.tools[0].functionDeclarations[0].parameters.required, []);
+  await fixture.session.handleToolCalls([{ name: 'get_messages', args: { agentId: 'editor' } }]);
+  assert.equal(fixture.messages.at(-1).toolResponse.functionResponses[0].response.output, 'mail');
+  fixture.session.close();
+});

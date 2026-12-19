@@ -8,6 +8,64 @@ function requireValue(condition, reason) {
 
 export async function voiceAction(p, { api, resolveAgent, check, queueConfirm, waitFor }) {
   const { verb } = p;
+  const command = verb.replace(/_agent$/, "");
+  if (["pause", "resume", "halt", "steer", "ping", "dispatch"].includes(command)) {
+    const { id, name, provider } = await resolveAgent(p.agentId);
+    if (command === "pause") {
+      const state = await api.controlPause(id, true);
+      requireValue(state?.paused === true, "Office could not verify the pause.");
+      return ok(`Paused delivery to ${name}.`);
+    }
+    if (command === "resume") {
+      const state = await api.controlResume(id);
+      requireValue(state?.paused === false && state.halted === false, "Office could not verify the resume.");
+      return ok(`Cleared pause and halt for ${name}.`);
+    }
+    const propose = (summary, run) => queueConfirm(summary, async () => {
+      const current = await resolveAgent(id);
+      requireValue(current.id === id && current.name === name && current.provider === provider,
+        "The recipient changed. Please make a new request.");
+      return run();
+    });
+    if (command === "halt") {
+      return propose(`Halt delivery and supported tool calls for ${name}? Running processes may continue.`, async () => {
+        const state = await api.controlHalt(id);
+        requireValue(state?.halted === true, "Office could not verify the halt.");
+        return ok(`Halt enabled for ${name}.`);
+      });
+    }
+    if (command === "steer") {
+      const guidance = text(p.text);
+      requireValue(guidance, "Specify the steering guidance.");
+      return propose(`Queue guidance for ${name}: "${guidance}".`, async () => {
+        const state = await api.controlSteer(id, guidance);
+        requireValue(state?.pendingSteers > 0, "Office could not verify queued guidance.");
+        return ok(`Queued guidance for ${name}.`);
+      });
+    }
+    if (command === "ping") {
+      const body = text(p.message);
+      requireValue(body, "Specify a message.");
+      return propose(`Send to ${name}: "${body}".`, async () => {
+        const result = await api.hiveSend({ to: id, act: "request", subject: "Voice message", body }, "human");
+        check(result);
+        requireValue(result.message?.id && result.message.to === id, "Office could not verify the message.");
+        return ok(`Sent to ${name}'s inbox.`);
+      });
+    }
+    const title = text(p.objective);
+    requireValue(title, "Specify an objective.");
+    const body = [`Objective: ${title}`, text(p.context) && `Context: ${text(p.context)}`,
+      text(p.constraints) && `Constraints: ${text(p.constraints)}`,
+      text(p.doneWhen) && `Done when: ${text(p.doneWhen)}`].filter(Boolean).join("\n");
+    return propose(`Dispatch to ${name}? ${body}`, async () => {
+      const taskId = "card-" + crypto.randomUUID();
+      const result = await api.hiveDirectDispatch({ taskId, title, to: id, body });
+      check(result);
+      requireValue(result.ok && result.taskId === taskId, "Office could not verify the work order.");
+      return ok(`Created a work order for ${name}.${result.deferred ? " Delivery is deferred." : ""}`);
+    });
+  }
   if (verb === "wait_for") {
     requireValue(waitFor, "Start a voice call to watch a task.");
     return ok(await waitFor(text(p.taskId), p.timeoutSeconds));
@@ -28,6 +86,13 @@ export async function voiceAction(p, { api, resolveAgent, check, queueConfirm, w
       return ok(`Hire request queued for ${name}. Startup is pending.`);
     });
   }
+  if (verb === "unarchive" || verb === "unarchive_agent") {
+    const { id, name, provider } = await resolveAgent(p.agentId);
+    const result = await api.voiceResident({ action: "restore", agentId: id, name, provider });
+    check(result);
+    requireValue(result.restored === id, "Office could not verify the restore.");
+    return ok(`Restored ${name} to the roster asleep.`);
+  }
   const archive = verb === "archive" || verb === "archive_agent";
   if (verb === "kill" || verb === "clear_context" || archive) {
     const agent = await resolveAgent(p.agentId);
@@ -43,7 +108,10 @@ export async function voiceAction(p, { api, resolveAgent, check, queueConfirm, w
         const current = await resolveAgent(agent.id);
         requireValue(current.id === agent.id && current.name === agent.name && !(await readTerminal()),
           "The resident or terminal changed. Make a new archive request.");
-        check(await api.hiveSetArchived(agent.id, true));
+        const result = await api.voiceResident({ action: "archive", agentId: agent.id,
+          name: agent.name, provider: agent.provider });
+        check(result);
+        requireValue(result.archived === agent.id, "Office could not verify the archive.");
         return ok(`Archived ${agent.name}.`);
       });
     }

@@ -52,6 +52,7 @@ export class GeminiLiveSession {
     this.tools = tools || [];
     this.toolsThisTurn = false;
     this.heard = "";
+    this.taskWriteSinceSpeech = false;
     this.toolMap = new Map(this.tools.map((t) => [t.name, t]));
     this.mediaStream = mediaStream || null;
     this.outputDeviceId = outputDeviceId;
@@ -153,12 +154,19 @@ export class GeminiLiveSession {
       try {
         if (premature) {
           result = { error: "Wait for the operator to confirm in a separate turn." };
+        } else if (this.taskWriteSinceSpeech && fc.name === "create_task") {
+          result = { error: "Do not create another card or replace a failed edit with a new card. Wait for a new spoken request." };
         } else if (!tool) {
           result = { error: `unknown tool ${fc.name}` };
         } else {
           // A model-supplied argument is not evidence that the operator
           // actually said "confirm". Give the bridge the utterance itself.
           const args = fc.name === "confirm_action" ? { phrase: this.heard } : fc.args;
+          // Gemini can send turnComplete between chained calls without any
+          // new operator input. An unsuccessful edit is not a request to create.
+          if (["create_task", "assign_task", "update_task", "delete_task"].includes(fc.name)) {
+            this.taskWriteSinceSpeech = true;
+          }
           const out = await tool.invoke(null, JSON.stringify(args ?? {}));
           result = typeof out === "string" ? { output: out } : out ?? { ok: true };
         }
@@ -273,7 +281,10 @@ export class GeminiLiveSession {
             }
           }
           const words = msg.serverContent?.inputTranscription?.text;
-          if (words) this.heard = (this.heard + words).slice(0, 64);
+          if (words) {
+            if (!this.heard.trim() && words.trim()) this.taskWriteSinceSpeech = false;
+            this.heard = (this.heard + words).slice(0, 64);
+          }
           if (msg.serverContent?.turnComplete) {
             this.heard = "";
             this.toolsThisTurn = false;

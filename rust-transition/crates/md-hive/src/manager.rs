@@ -372,6 +372,9 @@ impl HiveManager {
         {
             return Ok(false);
         }
+        if task["status"] == "done" && task["completedAt"].is_null() && task["doneAt"].is_null() {
+            task["completedAt"] = Value::from(md_core::time::now_ms());
+        }
         if let Some(home) = &self.home {
             crate::memory::record_completion_memory(home, &mut task);
         }
@@ -412,6 +415,16 @@ impl HiveManager {
                     fields.insert(k.clone(), v.clone());
                 }
             }
+        }
+        if before["status"] != "done" && card["status"] == "done"
+            && card["completedAt"].is_null() && card["doneAt"].is_null()
+        {
+            card["completedAt"] = Value::from(md_core::time::now_ms());
+        } else if before["status"] == "done" && card["status"] != "done"
+            && let Some(fields) = card.as_object_mut()
+        {
+            fields.remove("completedAt");
+            fields.remove("doneAt");
         }
         if let Some(home) = &self.home {
             crate::memory::record_completion_memory(home, card);
@@ -979,6 +992,8 @@ mod tests {
             assert!(!hive.messages(None, 1).is_empty());
         }
         assert_eq!(hive.messages(None, 1)[0]["id"], "b");
+        assert_eq!(hive.messages(Some("human"), 1)[0]["id"], "b");
+        assert!(hive.messages_matching(Some("other"), Some("a"), 1).is_empty());
         assert_eq!(hive.messages_matching(None, Some("a"), 1)[0]["ts"], 1);
         assert!(hive.messages_matching(None, Some("missing"), 1).is_empty());
         fs::remove_dir_all(root).unwrap();
@@ -1099,6 +1114,12 @@ mod tests {
         patch.insert("status".to_string(), Value::String("done".to_string()));
         assert!(mgr.patch_task("MD-1", &patch).unwrap());
 
+        let completed = mgr.tasks()["tasks"][0]["completedAt"].as_u64().unwrap();
+        assert!(mgr.patch_task("MD-1", &patch).unwrap());
+        assert_eq!(mgr.tasks()["tasks"][0]["completedAt"], completed);
+        patch.insert("status".into(), serde_json::json!("todo"));
+        assert!(mgr.patch_task("MD-1", &patch).unwrap());
+        assert!(mgr.tasks()["tasks"][0]["completedAt"].is_null());
         let hits = mgr.text_search("HookServer");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].file, "tasks.json");

@@ -69,3 +69,41 @@ test('voice uses the live worker, keeps archived IDs addressable and joins assig
   assert.equal(voiceAssignments(floor, 'old')[0].status, 'stopped');
   assert.equal(voiceAssignments({ ...floor, tasks: null }, 'current'), null);
 });
+
+test('voice distinguishes token use from placeholder rows and missing telemetry', async () => {
+  const { voiceUsage } = await import('../src/voice-facts.js');
+  const actual = { agentId: 'editor', input: 120, output: 0 };
+  assert.deepEqual(voiceUsage({ usage: [{ agentId: 'old', input: 0, output: 0 }, actual] }), [actual]);
+  assert.throws(() => voiceUsage(null), /unavailable/);
+});
+
+test('a missing message ID selects recent mail without dropping the named mailbox', async () => {
+  const { voiceMailQuery } = await import('../src/voice-facts.js');
+  assert.deepEqual(voiceMailQuery('editor', 'none', 5), { agentId: 'editor', limit: 5, strict: true });
+  assert.deepEqual(voiceMailQuery('editor', 'msg-3', 2), { agentId: 'editor', id: 'msg-3', strict: true });
+});
+
+test('restored sleeping residents are listed separately from live idle terminals', async () => {
+  const floor = await readVoiceFloor({
+    hiveAgentDirectory: async () => ({ agents: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] }),
+    voiceStatus: async () => ({ agents: [
+      { id: 'a', running: true, status: 'idle' },
+      { id: 'b', running: false, status: 'sleeping' },
+      { id: 'c', running: false, status: 'stopped' },
+    ] }),
+  });
+  assert.deepEqual(floor.active.map(a => a.id), ['a']);
+  assert.equal(floor.agents[1].status, 'sleeping');
+});
+
+test('named task lookups include todo and finished cards without guessing from a partial title', async () => {
+  const { findVoiceTask } = await import('../src/voice-facts.js');
+  const cards = [
+    { id: 'A', title: 'Paint the gate', status: 'todo' },
+    { id: 'B', title: 'Paint the garden gate', status: 'done' },
+  ];
+  assert.equal(findVoiceTask(cards, 'paint the gate'), cards[0]);
+  assert.equal(findVoiceTask(cards, 'B'), cards[1]);
+  assert.equal(findVoiceTask(cards, 'gate'), undefined);
+  assert.throws(() => findVoiceTask([...cards, { ...cards[0], id: 'C' }], 'Paint the gate'), /ambiguous/i);
+});

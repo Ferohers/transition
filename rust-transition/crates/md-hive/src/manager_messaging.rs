@@ -457,13 +457,14 @@ impl HiveManager {
         let mut out = Vec::new();
         for entry in dirs.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if let Some(target) = agent_id
-                && name != target
-            {
-                continue;
-            }
             for sub in ["inbox", "inbox/.done", "outbox", "outbox/.sent"] {
                 for msg in self.mail_cache.read(&entry.path().join(sub), sub.contains("/.")) {
+                    // A direct send may exist only in the recipient's inbox.
+                    if let Some(target) = agent_id
+                        && name != target && msg["from"] != target && msg["to"] != target
+                    {
+                        continue;
+                    }
                     let id = msg
                         .get("id")
                         .and_then(|v| v.as_str())

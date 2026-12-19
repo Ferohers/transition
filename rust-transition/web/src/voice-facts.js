@@ -14,7 +14,7 @@ export async function readVoiceFloor(api) {
     if (agent.archived) return agent;
     if (!row) return api.voiceStatus ? { ...agent, status: "unknown" } : agent;
     return { ...agent, status: row.status || agent.status, phase: row.phase,
-      stopped: row.status === "stopped" };
+      stopped: row.status === "stopped" || row.status === "sleeping" };
   });
   const tasks = snapshot?.coordination?.ledgerAvailable && Array.isArray(snapshot.tasks)
     ? snapshot.tasks : null;
@@ -82,4 +82,24 @@ export function voiceAssignments(floor, agentId = "") {
     id: t.id, title: t.title, status: voiceTaskStatus(t), assignee: t.assignee,
     owner: floor.agents.find(a => a.id === t.assignee)?.name || t.assignee || "unassigned",
   }));
+}
+
+export function voiceUsage(snapshot) {
+  if (!Array.isArray(snapshot?.usage)) throw new Error("telemetry is unavailable");
+  return snapshot.usage.filter(row => row?.input > 0 || row?.output > 0);
+}
+
+export function voiceMailQuery(agentId, messageId, limit) {
+  // Live models sometimes fill an omitted optional ID with a literal placeholder.
+  const id = /^(none|null|undefined)$/i.test(messageId) ? "" : messageId;
+  return id ? { agentId, id, strict: true } : { agentId, limit, strict: true };
+}
+
+export function findVoiceTask(cards, query) {
+  const key = String(query || "").trim().toLowerCase();
+  if (!key) return undefined;
+  const ids = cards.filter(t => t.id?.toLowerCase() === key);
+  const matches = ids.length ? ids : cards.filter(t => t.id && t.title?.trim().toLowerCase() === key);
+  if (matches.length > 1) throw new Error("Ambiguous task title. Please specify the task ID.");
+  return matches[0];
 }

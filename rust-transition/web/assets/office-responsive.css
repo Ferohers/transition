@@ -637,9 +637,175 @@
   direction: ltr;
 }
 
-[data-compact-office] .cth-home .home-limit-board[data-floor-map="true"] {
-  --em: calc(var(--fb-w) * .0068);
+/* Keep quota above the floor, outside its scroll and zoom coordinate system. */
+.cth-home .quota-track {
+  --chip: min(100%, 73px);
+  --quota-ink: #302a28;
+  --quota-pixel: "Press Start 2P", var(--mono);
+  --panel: min(100%, 244px);
+  --default-top: max(0px, calc(var(--fb-y, 0px) + var(--fb-h, 0px) * .066 - 22px));
+  --default-left: calc(var(--fb-x, 0px) + var(--fb-w, 100%) * .91 - var(--chip) - 8px);
+  --offset: clamp(0px, var(--left, var(--default-left)), 100% - var(--chip) - var(--reserve, 0px));
+  --vertical: var(--top, var(--default-top));
+  position: absolute;
+  z-index: 58;
+  inset: 8px;
+  pointer-events: none;
+  color: var(--i9);
 }
+
+.cth-home .quota-track[data-placed] {
+  --left: calc((100% - var(--chip)) * var(--x));
+  --top: calc((100% - 28px) * var(--y));
+}
+
+[data-compact-office] .cth-home .quota-track {
+  --default-top: 0px;
+  --default-left: calc((100% - var(--chip)) * .93 - var(--fb-x, 0px));
+}
+
+/* Leave the zoom button reachable without reserving a strip down the entire floor. */
+[data-compact-office] .stage:has([data-floor-zoom]) .quota-track[data-near-top] {
+  --reserve: 110px;
+}
+
+.cth-home [data-home-quota], .cth-home [data-quota-details] {
+  position: absolute;
+  pointer-events: auto;
+  box-sizing: border-box;
+  color: var(--quota-ink);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  border-image: url('./quota-frame.svg') 5 fill / 5px;
+  filter: drop-shadow(0 2px 0 rgb(48 42 40 / 24%));
+}
+
+.cth-home [data-home-quota] {
+  left: var(--offset);
+  top: var(--vertical);
+  width: var(--chip);
+  padding-inline: 5px 1px;
+  gap: 4px;
+}
+
+.cth-home [data-home-quota]:hover { filter: drop-shadow(0 2px 0 rgb(48 42 40 / 50%)); }
+.cth-home [data-home-quota]:focus-visible { outline: 2px solid var(--quota-ink); outline-offset: 2px; }
+.cth-home .quota-track img { image-rendering: pixelated; }
+.cth-home .quota-track .cth-lim-lgD { display: none; }
+.cth-home .quota-track .cth-lim-lgL { display: block; }
+.cth-home .quota-track .cth-lim-cell { width: 47px; row-gap: 1px; }
+.cth-home .quota-track .cth-lim-top { gap: 2px; }
+.cth-home .quota-track .cth-lim-num {
+  color: inherit;
+  font: 8px/12px var(--quota-pixel);
+}
+
+.cth-home .quota-track .cth-lim-end {
+  width: 16px;
+  margin: 1px 0;
+  border-inline-start: 1px solid var(--quota-ink);
+  color: inherit;
+}
+
+.cth-home .quota-track .cth-lim-end::after {
+  content: "";
+  width: 9px;
+  height: 5px;
+  background: currentColor;
+  clip-path: polygon(0 0, 2px 0, 2px 1px, 3px 1px, 3px 2px, 6px 2px, 6px 1px, 7px 1px, 7px 0, 9px 0, 9px 2px, 8px 2px, 8px 3px, 7px 3px, 7px 4px, 6px 4px, 6px 5px, 3px 5px, 3px 4px, 2px 4px, 2px 3px, 1px 3px, 1px 2px, 0 2px);
+}
+
+.cth-home [aria-expanded=true] .cth-lim-end::after { transform: rotate(180deg); }
+
+.cth-home [data-home-quota], .cth-home .quota-heading strong {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.cth-home [data-home-quota]:active, .cth-home .quota-heading strong:active { cursor: grabbing; }
+.cth-home [data-home-quota] * { pointer-events: none; }
+
+/* Enlarge the touch target to 44px without scaling the Settings control. */
+@media (any-pointer: coarse) {
+  .cth-home [data-home-quota] { overflow: visible; }
+  .cth-home [data-home-quota]::before { content: ""; position: absolute; inset: -9px -1px; }
+}
+
+.cth-home .quota-meter {
+  box-sizing: border-box;
+  border: 1px solid var(--quota-ink);
+  border-radius: 1px;
+  background: #cecac4;
+  height: 6px;
+  box-shadow: inset 0 1px #a49b96;
+}
+
+.cth-home .quota-meter span {
+  display: block;
+  height: 100%;
+  background: #52b63d;
+  box-shadow: inset 0 1px rgb(255 255 210 / 55%), inset 0 -1px rgb(39 40 20 / 38%);
+}
+
+.cth-home .quota-meter [data-level=warning] { background: #e29929; }
+.cth-home .quota-meter [data-level=low] { background: #df5543; }
+
+.cth-home [data-quota-details] {
+  top: calc(var(--vertical) + 36px);
+  width: var(--panel);
+  left: clamp(0px, calc(var(--offset) + var(--chip) - var(--panel)), 100% - var(--panel));
+  max-height: calc(100% - var(--vertical) - 36px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 14px 12px;
+  font: 500 13px/19px var(--cth-font-ui);
+  overflow-wrap: anywhere;
+}
+
+.cth-home .quota-track[data-above] [data-quota-details] {
+  top: auto;
+  bottom: calc(100% - var(--vertical) + 8px);
+  max-height: calc(var(--vertical) - 8px);
+}
+
+.cth-home .quota-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-end: -6px;
+}
+
+.cth-home .quota-heading strong { flex: 1; padding-block: 5px; font-size: 14px; font-weight: 650; }
+.cth-home .quota-heading .cth-lim-btn { color: inherit; border-radius: 0; }
+.cth-home .quota-heading .cth-lim-btn:hover { background: #dedbd3; border-color: #bcb7ac; }
+.cth-home .quota-heading .cth-lim-btn:focus-visible { outline-color: var(--quota-ink); }
+.cth-home .quota-heading + [data-usage-engine] { margin-top: 5px; }
+
+.cth-home [data-usage-engine] {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 5px 7px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #ccc8bf;
+}
+
+.cth-home [data-usage-engine] .quota-meter {
+  grid-column: 1 / -1;
+  border: none;
+  background: #d2cfc7;
+  box-shadow: inset 0 0 0 1px #bebbb3;
+}
+
+.cth-home [data-usage-engine] .quota-meter span { box-shadow: none; }
+.cth-home [data-usage-engine] .quota-meter [data-level=normal] { background: #418459; }
+.cth-home [data-usage-engine] bdi { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.cth-home [data-usage-engine] small { grid-column: 1 / -1; color: #57534e; font-size: 12px; font-weight: 400; }
 
 [data-compact-office] .cth-home .picker {
   max-height: min(360px, 44dvh);

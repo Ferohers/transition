@@ -1,3 +1,4 @@
+import { HomeQuota } from "../src/home-quota.js";
 import { createTaskActivity } from "../src/task-activity.js";
 import { CompactNavigation, PortraitOrientationGate, RotateOrientationNotice, officeShortcuts, useCompactOffice, useOfficeKeyboardHeight, usePhonePortraitBlocked, usePortraitOrientation } from "../src/compact-office.js";
 import { findVoiceTask, latestCompletedTask, readVoiceFloor, readVoiceTasks, resolveVoiceAgent, voiceAssignments, voiceTaskStatus, voiceUsage, voiceMailQuery } from "../src/voice-facts.js";
@@ -73576,16 +73577,6 @@ const SIM_BTN_CSS = `.cth-simbtn{width:28px;height:28px;box-sizing:border-box;bo
 const HOME_CSS = `
 [data-home-top-inset]{min-height:3px;flex:none}
 .cth-home{position:relative}
-.cth-home .home-limit-board{position:absolute;z-index:58;left:calc(var(--fb-x,5%) + 12px);top:calc(var(--fb-y,16px) + 12px);display:grid;gap:2px;margin:0;padding:4px 6px;list-style:none;background:#302e29;color:#ffe2a1;font:600 11px/1.25 var(--cth-font-mono);white-space:nowrap;pointer-events:none}
-.cth-home .home-limit-board[data-floor-map="true"]{--em:clamp(5px,calc(var(--fb-w,700px) * .0068),9.5px);left:calc(var(--fb-x,5%) + var(--fb-w,700px) * .221 - 2.3em);top:calc(var(--fb-y,16px) + var(--fb-h,420px) * .448);display:flex;align-items:flex-start;gap:max(.4em,calc(var(--fb-w,700px) * .062 - 4.6em));padding:0;background:none;font-size:var(--em);line-height:1;text-align:center}
-.cth-home .home-limit-board[data-floor-map="true"] li{position:relative;display:grid;grid-template-rows:auto auto;place-content:center;gap:.16em;box-sizing:border-box;width:4.6em;height:4.9em;padding:.95em .2em .2em;color:#3b2a1c;box-shadow:.12em .18em 0 rgba(40,30,20,.32);transform:rotate(-2deg)}
-.cth-home .home-limit-board[data-floor-map="true"] li::before{content:"";position:absolute;top:.22em;left:50%;transform:translateX(-50%);width:.58em;height:.58em;border-radius:50%;background:#c0392b;box-shadow:inset .12em .12em 0 rgba(255,255,255,.45),0 .12em 0 rgba(35,20,10,.4)}
-.cth-home .home-limit-board[data-floor-map="true"] li+li{transform:rotate(1.5deg)}
-.cth-home .home-limit-board[data-floor-map="true"] li+li::before{background:#2f6f9f}
-.cth-home .home-limit-board[data-floor-map="true"] [data-usage-engine="opencode"]{background:#f6e27a}
-.cth-home .home-limit-board[data-floor-map="true"] [data-usage-engine="antigravity"]{background:#f5a9bb}
-.cth-home .home-limit-board [data-usage-code]{font-weight:700;letter-spacing:.06em;font-size:.82em}
-.cth-home .home-limit-board [data-usage-value]{font-weight:700;font-size:1.05em;white-space:nowrap}
 .cth-home .chat-toggle[data-home-chat-toggle]{position:relative;flex:none;margin-inline-start:auto;display:grid;place-items:center;width:44px;height:26px;padding:0;border:1px solid var(--bd);border-radius:999px;background:var(--p);color:var(--i7)}
 .cth-home .chat-toggle:hover{color:var(--i9);border-color:var(--i5)}
 .cth-home .chat-toggle:focus-visible{outline:2px solid var(--i7);outline-offset:2px}
@@ -75054,7 +75045,7 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat, 
     el.scrollLeft = zoomed ? (el.scrollWidth - el.clientWidth) / 2 : 0;
     el.scrollTop = zoomed ? (el.scrollHeight - el.clientHeight) / 2 : 0;
   }, [zoomed]);
-  const wallUsage = boxKind === "floor" && !!spots && (floorTheme === "office" || officeThemeBaseOf(floorTheme) === "office");
+  const showQuota = compact ? config2?.homeQuotaMobile === true : config2?.homeQuotaDesktop !== false;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "cth-home", "data-home": true, "data-home-box": boxKind, ref: homeRef, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("style", { children: HOME_CSS }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "stage", "data-home-stage": true, ref: stageRef, children: [
@@ -75073,18 +75064,17 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat, 
         }
       ),
       codeTheme && codeEnd?.themeId === codeTheme && codeEnd.reason !== "notAllowed" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "notice", "data-home-code-ended": codeEnd.reason, children: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: t2(`pro.codeTheme.ended.${codeEnd.reason}`) }) }),
-      !noDraw && !codeRuns && jsxRuntimeExports.jsxs("div", { className: "floor-viewport", ref: floorScroll,
+      !noDraw && !codeRuns && jsxRuntimeExports.jsx("div", { className: "floor-viewport", ref: floorScroll,
         "data-zoomed": zoomed || void 0,
         onDoubleClick: (e) => {
           if (compact && boxKind === "floor" && spots && !listOnly && !e.target.closest(".fa")) setEnlarged((value) => !value);
         },
-        children: [
-        jsxRuntimeExports.jsxs("div", { className: "floorbox", children: [
+        children: jsxRuntimeExports.jsxs("div", { className: "floorbox", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: "100%", height: "100%", visibility: spots ? "visible" : "hidden" }, "data-home-floor": spots ? "drawn" : "loading", children: jsxRuntimeExports.jsx(ScreenLoadBoundary, { onFailure: onCannotDraw, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: null, children: /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeFloor$1, { onPage: true, onCannotDraw, onFallback, onSpots }) }) }) }),
           spots && /* @__PURE__ */ jsxRuntimeExports.jsx(HomeFloorTags, { agents, read: spots, toId, flyRef })
-        ] }),
-        wallUsage && jsxRuntimeExports.jsx(HomeUsageBoard, { onWall: true })
-      ] }),
+        ] })
+      }),
+      showQuota && jsxRuntimeExports.jsx(HomeQuotaWidget, { compact }, compact ? "mobile" : "desktop"),
       floorEmpty === "empty" && !listOnly && spots && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overlaymsg", "data-home-empty": true, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "box", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("b", { children: t2("pro.home.floor.emptyTitle") }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: t2("pro.home.floor.emptyBody") }),
@@ -75130,7 +75120,6 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat, 
         onDismiss: () => setRotateDismissed(true)
       })
     ] }),
-    !wallUsage && jsxRuntimeExports.jsx(HomeUsageBoard, { onWall: false }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "chat-dock", "data-home-chat": chat.hidden ? "hidden" : "open", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { id: chatId, className: "chat-body", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "chat-clip", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HomeInput, {
       agents,
       onTo: setToId,
@@ -78763,40 +78752,22 @@ function AllowanceRow({ a, offer }) {
     !full && offer && topupOffered(a) && /* @__PURE__ */ jsxRuntimeExports.jsx(MdTopup, { offer })
   ] }) });
 }
-function HomeUsageBoard({ onWall }) {
-  const { t: t2 } = useTranslation();
+function HomeQuotaWidget({ compact }) {
+  const { t: t2, i18n } = useTranslation();
   const { own } = useLimits();
   const readings = listOf(own);
   const now2 = Date.now();
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("ul", {
-    className: "home-limit-board",
-    "data-floor-map": onWall,
-    "aria-label": t2("pro.limits.title"),
-    children: [["opencode", "OpenCode", "OC"], ["antigravity", "Antigravity", "AG"]].map(([id, label, code]) => {
-      const engine = readings.find((entry) => entry.engine === id);
-      const window2 = engine && !engine.failed ? fullestWindow(engine, now2) : null;
-      const pct = window2 ? Number(window2.usedPercent) || 0 : 0;
-      const reading = window2 ? pctText(window2.usedPercent) + "%" : null;
-      const blankPaper = !!onWall && (!window2 || pct <= 0);
-      const emptyLabel = t2(own === null ? "pro.limits.checking" : "pro.limits.notAvailable");
-      return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", {
-        "data-usage-engine": id,
-        "data-usage-blank": blankPaper || void 0,
-        title: reading ? label + " " + reading : label,
-        "aria-label": reading ? label + " " + reading : label + " " + emptyLabel,
-        children: blankPaper ? null : [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-usage-code": true, "aria-hidden": true, children: code }),
-          " ",
-          reading ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-usage-value": true, "aria-label": label + " " + reading, children: reading }) : /* @__PURE__ */ jsxRuntimeExports.jsx("span", {
-            "data-usage-value": true,
-            role: "img",
-            "aria-label": emptyLabel,
-            children: "—"
-          })
-        ]
-      }, id);
-    })
+  const rows = [["antigravity", "Antigravity"], ["opencode", "OpenCode"]].map(([engine, name]) => {
+    const entry = readings.find((e) => e.engine === engine);
+    const w = entry && !entry.failed ? fullestWindow(entry, now2) : null;
+    const left = Number.isFinite(w?.usedPercent) ? Math.min(100, leftPercent(w.usedPercent)) : null;
+    return {
+      engine, name, left,
+      pct: left === null ? null : pctText(left),
+      reset: left !== null && w.resetsAt != null ? resetFull(t2, i18n.language, w.resetsAt, now2) : null
+    };
   });
+  return jsxRuntimeExports.jsx(HomeQuota, { compact, rows, checking: own === null, Mark: LimitsMark });
 }
 function LimitsChip({ skin }) {
   const { t: t2, i18n } = useTranslation();

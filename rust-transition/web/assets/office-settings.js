@@ -1,3 +1,4 @@
+import { resetQuotaPosition } from "../src/home-quota.js";
 import {
   t as useTranslation,
   n as reactExports,
@@ -3498,6 +3499,32 @@ function DefaultAgentModelSetting({ config: config2, godName, heading }) {
     ] })
   ] });
 }
+function HomeQuotaSettings({ config, draft, heading }) {
+  const { t } = useTranslation();
+  const reset = "resetHomeQuotaPosition";
+  const toggle = (key, saved, label) => jsxRuntimeExports.jsxs("div", {
+    style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, fontSize: 13 },
+    children: [
+      label,
+      jsxRuntimeExports.jsx(Switch, {
+        label, on: draft.value(key, saved),
+        onChange: value => value === saved ? draft.unstage([key]) : draft.stage({ [key]: value })
+      })
+    ]
+  });
+  return jsxRuntimeExports.jsxs("div", { "data-quota-settings": true, children: [
+    jsxRuntimeExports.jsx("div", { style: heading, children: t("settings.general.remainingQuota") }),
+    jsxRuntimeExports.jsxs("div", { style: { display: "grid", gap: 12 }, children: [
+      toggle("homeQuotaDesktop", config.homeQuotaDesktop !== false, t("settings.general.quotaDesktop")),
+      toggle("homeQuotaMobile", config.homeQuotaMobile === true, t("settings.general.quotaMobile")),
+      jsxRuntimeExports.jsx("div", { children: jsxRuntimeExports.jsx(Btn, {
+        size: "sm", disabled: draft.hasTask(reset),
+        onClick: () => draft.setTask(reset, resetQuotaPosition),
+        children: t("settings.general.resetQuota")
+      }) })
+    ] })
+  ] });
+}
 function SettingsModal({ config: config2, onClose, initialSection, chrome: chrome2 = "modal" }) {
   const skin = useAppSkin();
   const {
@@ -4190,6 +4217,8 @@ function SettingsModal({ config: config2, onClose, initialSection, chrome: chrom
             ] })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { height: 1, background: "var(--cth-ink-300)" } }),
+          jsxRuntimeExports.jsx(HomeQuotaSettings, { config: cfgX, draft, heading: sectionHead2 }),
+          jsxRuntimeExports.jsx("div", { style: { height: 1, background: "var(--cth-ink-300)" } }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: sectionHead2, children: t2("settings.general.environment") }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 12 }, children: [

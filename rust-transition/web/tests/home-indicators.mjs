@@ -3,41 +3,36 @@ import assert from 'node:assert/strict';
 // Use the existing English and fallback boots to exercise both successful and
 // unavailable readings without another launch or a real provider account.
 export async function installUsageFixture(page, failed) {
-  const selector = 'ul[data-floor-map="true"]';
-  const board = page.locator(selector);
-  const rows = board.locator('li[data-usage-engine]');
-  const reading = (engine, percent) => ({
-    engine, state: 'ok', failed, windows: [{ kind: 'weekly', usedPercent: percent, resetsAt: null }],
+  const chip = page.locator('[data-home-quota]');
+  const panel = page.locator('[data-quota-details]');
+  const reading = (engine, usedPercent) => ({
+    engine, state: 'ok', failed, windows: [
+      { kind: 'weekly', usedPercent, resetsAt: Date.now() + 3600000 },
+      { kind: '5h', usedPercent: 100, resetsAt: Date.now() - 1000 },
+    ],
   });
   const snapshot = { engines: [reading('antigravity', 20), reading('opencode', 0)] };
-  // Capture the board's first render before its async reading arrives. Holding
-  // the HTTP request until Home is interactive can exhaust the bridge timeout.
-  await page.addInitScript(selector => {
-    if (window !== window.top) return;
-    const observer = new MutationObserver(() => {
-      const board = document.querySelector(selector);
-      if (!board) return;
-      window.__initialUsage = [...board.querySelectorAll('li[data-usage-engine]')]
-        .map(row => [row.getAttribute('aria-label'), row.textContent]);
-      observer.disconnect();
-    });
-    observer.observe(document, { childList: true, subtree: true });
-  }, selector);
   await page.route('**/api/v1/usage/limits', route => route.fulfill({ json: snapshot }));
-  const labels = () => rows.evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-label')));
   return async function checkUsage() {
-    await rows.first().waitFor({ state: 'attached' });
-    assert.deepEqual(await page.evaluate(() => window.__initialUsage), [
-      ['OpenCode Checking', ''], ['Antigravity Checking', ''],
-    ]);
-    const expected = failed ? ['OpenCode Not available', 'Antigravity Not available']
-      : ['OpenCode 0%', 'Antigravity 20%'];
-    await board.locator(`li[aria-label="${expected[0]}"]`).waitFor({ state: 'attached' });
-    assert.deepEqual(await labels(), expected);
-    if (!failed) assert.deepEqual(await rows.evaluateAll(nodes => nodes.map(n => n.title)), expected);
-    assert.deepEqual(await rows.allTextContents(), ['', failed ? '' : 'AG 20%']);
-    assert.equal(await board.locator('[data-usage-blank]').count(), failed ? 2 : 1);
-    assert.equal(await board.locator('button, a, [role="button"]').count(), 0);
+    await chip.waitFor({ timeout: 8000 });
+    assert.equal(await page.locator('.home-limit-board').count(), 0);
+    await chip.click();
+    await panel.waitFor();
+    const rows = panel.locator('[data-usage-engine]');
+    assert.equal(await rows.count(), 2);
+    if (failed) {
+      await panel.getByText('Not available', { exact: true }).first().waitFor();
+      assert.equal(await panel.getByText('Not available', { exact: true }).count(), 2);
+      assert.equal(await chip.textContent(), '—');
+    } else {
+      await panel.getByText('80%', { exact: true }).waitFor();
+      assert.equal(await chip.textContent(), '80%');
+      assert.match(await chip.getAttribute('aria-label'), /Antigravity.*80% left/);
+      assert.match(await rows.first().innerText(), /Resets in/);
+      assert.match(await rows.last().innerText(), /100%/);
+    }
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'hidden' });
   };
 }
 

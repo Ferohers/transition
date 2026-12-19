@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 13 13" shape-rendering="crispEdges">
+  <!-- The arch opens at mid-height, with a flared blue foot on each side. -->
+  <path fill="#3186ff" d="M5 0h3v1h1v2h1v3h1v3h1v2h1v1h-2v-1h-1v-1H9V8H8V7H5v1H4v2H3v1H2v1H0v-1h1V9h1V6h1V3h1V1h1z"/>
+  <path fill="#56b4f4" d="M0 11h2v-1h1V9h1V8H2v1H1v2z"/>
+  <path fill="#25bba1" d="M2 6h3v2H4v1H2z"/>
+  <path fill="#54bf62" d="M3 3h2v3H4v1H3z"/>
+  <path fill="#aed044" d="M4 2h2v2H4z"/>
+  <path fill="#ffcc35" d="M4 1h2v2H4z"/>
+  <path fill="#ff9230" d="M5 0h3v4H5z"/>
+  <path fill="#fb563b" d="M7 0h1v1h1v2h1v2H7z"/>
+  <path fill="#db486c" d="M8 4h2v2H8z"/>
+  <path fill="#9962b2" d="M7 5h2v1h2v2H9V7H7z"/>
+  <path fill="#6676d7" d="M6 6h2v1H6zm3 1h2v2H9z"/>
+  <path fill="#409bcb" d="M4 6h2v1H4z"/>
+  <path fill="#e68d53" d="M5 4h2v2H5z"/>
+</svg>

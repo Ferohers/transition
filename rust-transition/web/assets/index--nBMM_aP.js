@@ -15949,6 +15949,13 @@ function StuckQueueNotice({ agentId, agentName, message }) {
   const { t: t2 } = useTranslation();
   const setStuck = useStore((s) => s.setQueuedMessageStuck);
   const stuck = message.stuck;
+  if (message.serverOwned && (message.heldDraft || stuck)) {
+    return jsxRuntimeExports.jsx("div", {
+      "data-testid": message.heldDraft ? "queue-held" : "queue-stuck",
+      style: { fontSize: 12, color: "var(--cth-ink-700)" },
+      children: message.heldDraft ? t2("queueComposer.heldDraft", { name: agentName }) : t2("queueComposer.movedChip")
+    });
+  }
   if (!stuck) return null;
   const word = stuck.moved ? "moved" : stuck.boxGone ? "boxGone" : "stuck";
   const action = {
@@ -17477,7 +17484,7 @@ function QueuedMessageRow({ index: index2, agentId, agentName, message, paused, 
           children: message.text
         }
       ),
-      message.stuck && /* @__PURE__ */ jsxRuntimeExports.jsx(StuckQueueNotice, { agentId, agentName, message }),
+      (message.stuck || message.heldDraft) && /* @__PURE__ */ jsxRuntimeExports.jsx(StuckQueueNotice, { agentId, agentName, message }),
       (clipped || expanded || paused) && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 10 }, children: [
         (clipped || expanded) && /* @__PURE__ */ jsxRuntimeExports.jsx(
           "button",
@@ -52372,7 +52379,7 @@ function AgentThread({ agent }) {
       ] }, `w${i8}`);
     }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(InboxThinking, { agent }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11, color: "var(--cth-ink-500)", alignSelf: "center", padding: "2px 0" }, children: queue2.length > 0 ? t2("pro.room.waitingToSend", { count: queue2.length, name: agent.name }) : null }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11, color: "var(--cth-ink-500)", alignSelf: "center", padding: "2px 0" }, children: queue2.length > 0 && !queue2[0]?.heldDraft && !queue2[0]?.stuck && !queue2[0]?.maintenance ? t2("pro.room.waitingToSend", { count: queue2.length, name: agent.name }) : null }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { ref: endRef })
   ] });
 }
@@ -55833,7 +55840,7 @@ Attached files:
     /* @__PURE__ */ jsxRuntimeExports.jsx(DropZone, { onFiles: addFiles }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(SeasonCorner, { agent, quiet: !!setupPanel, crowded: queue2.length > 0 }),
     setupPanel,
-    queue2.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { marginBottom: 8 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(QueuePanel, { count: queue2.length, note: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11, color: "var(--cth-ink-500)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }, children: t2(asleep ? "pro.room.queueNoteAsleep" : asking2 ? "pro.room.queueNoteQuestion" : "pro.room.queueNote", { name: agent.name }) }), children: queue2.map((m, i8) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { borderTop: i8 === 0 ? void 0 : "1px solid var(--cth-ink-300)" }, children: [
+    queue2.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { marginBottom: 8 }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(QueuePanel, { count: queue2.length, note: /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: 11, color: "var(--cth-ink-500)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }, children: queue2[0]?.heldDraft || queue2[0]?.stuck || queue2[0]?.maintenance ? null : t2(asleep ? "pro.room.queueNoteAsleep" : asking2 ? "pro.room.queueNoteQuestion" : "pro.room.queueNote", { name: agent.name }) }), children: queue2.map((m, i8) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { borderTop: i8 === 0 ? void 0 : "1px solid var(--cth-ink-300)" }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: m.id === editId ? "flex-start" : "center", gap: 8, padding: "6px 10px", fontSize: 12, color: "var(--cth-ink-900)", minWidth: 0 }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("b", { style: { fontFamily: "var(--cth-font-figures)", fontSize: 11, fontWeight: 500, color: "var(--cth-ink-500)", flexShrink: 0 }, children: i8 + 1 }),
         m.id === editId ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
@@ -55865,12 +55872,12 @@ Attached files:
         ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, title: m.text, children: m.text }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("time", { style: { fontFamily: "var(--cth-font-figures)", color: "var(--cth-ink-500)", fontSize: 10.5, flexShrink: 0 }, children: fmtWhen(m.ts, i18n.language) }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => beginEdit(m), title: t2("pro.room.edit"), style: { border: "none", background: "none", cursor: "pointer", color: "var(--cth-ink-500)", font: "inherit", fontSize: 11, fontWeight: 600, padding: 0, flexShrink: 0 }, children: t2("pro.room.edit") }),
-          m.stuck ? null : m.manual ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-send-now-pending": m.id, title: intoCli ? t2("pro.room.sendNowCliTitle", { name: agent.name }) : t2("pro.room.sendNowTitle", { name: agent.name }), style: { color: "var(--cth-ink-500)", fontSize: 11, flexShrink: 0 }, children: m.now && intoCli ? t2("pro.room.sendNowSending") : t2("pro.room.sendNowNext") }) : /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", "data-send-now": m.id, onClick: () => sendNow(m), title: intoCli ? t2("pro.room.sendNowCliTitle", { name: agent.name }) : t2("pro.room.sendNowTitle", { name: agent.name }), style: { border: "none", background: "none", cursor: "pointer", color: "var(--cth-accent-text)", font: "inherit", fontSize: 11, fontWeight: 600, padding: 0, flexShrink: 0 }, children: t2("pro.room.sendNow") }),
+          !m.maintenance && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => beginEdit(m), title: t2("pro.room.edit"), style: { border: "none", background: "none", cursor: "pointer", color: "var(--cth-ink-500)", font: "inherit", fontSize: 11, fontWeight: 600, padding: 0, flexShrink: 0 }, children: t2("pro.room.edit") }),
+          m.stuck || m.maintenance ? null : m.manual ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "data-send-now-pending": m.id, title: intoCli ? t2("pro.room.sendNowCliTitle", { name: agent.name }) : t2("pro.room.sendNowTitle", { name: agent.name }), style: { color: "var(--cth-ink-500)", fontSize: 11, flexShrink: 0 }, children: m.now && intoCli ? t2("pro.room.sendNowSending") : t2("pro.room.sendNowNext") }) : /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", "data-send-now": m.id, onClick: () => sendNow(m), title: intoCli ? t2("pro.room.sendNowCliTitle", { name: agent.name }) : t2("pro.room.sendNowTitle", { name: agent.name }), style: { border: "none", background: "none", cursor: "pointer", color: "var(--cth-accent-text)", font: "inherit", fontSize: 11, fontWeight: 600, padding: 0, flexShrink: 0 }, children: t2("pro.room.sendNow") }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", "data-queue-cross": m.id, onClick: () => withdrawQueuedMessage(agent.id, m.id), "aria-label": t2("pro.room.remove"), title: t2("pro.room.remove"), style: { border: "none", background: "none", cursor: "pointer", color: "var(--cth-ink-500)", font: "inherit", padding: 0, flexShrink: 0 }, children: "×" })
         ] })
       ] }),
-      m.stuck && m.id !== editId && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { padding: "0 10px 6px 28px" }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(StuckQueueNotice, { agentId: agent.id, agentName: agent.name, message: m }) })
+      (m.stuck || m.heldDraft) && m.id !== editId && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { padding: "0 10px 6px 28px" }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(StuckQueueNotice, { agentId: agent.id, agentName: agent.name, message: m }) })
     ] }, m.id)) }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(FogWrap, { style: { display: "block" }, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-mic-scope": true, style: { border: "1px solid var(--cth-ink-300)", borderRadius: 10, background: "var(--cth-cream-100)", padding: "8px 8px 6px 12px" }, children: [
       files.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }, children: files.map((f) => /* @__PURE__ */ jsxRuntimeExports.jsxs(Chip$2, { title: f.path, children: [

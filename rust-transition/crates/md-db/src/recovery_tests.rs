@@ -58,3 +58,25 @@ fn busy_reset_preserves_committed_state() {
     drop((writer, db));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn compact_draft_waits_do_not_spend_retries_or_replay_uncertain_work() {
+    let db = PersistStore::open_in_memory().unwrap();
+    db.conn.execute_batch("INSERT INTO outbound_queue(id,agent_id,kind,text,state,last_error,attempts,created_at,updated_at)
+        VALUES ('old','editor','compact','/compact','stuck','draft-in-box',8,1,1),
+               ('unknown','editor','compact','/compact','uncertain','delivery-uncertain',2,2,2),
+               ('typed','editor','compact','/compact','stuck','still-in-box',8,3,3)").unwrap();
+    assert_eq!(db.recover_inflight_outbound(10).unwrap(), 1);
+    for now in 10..22 {
+        let item = db.claim_next_outbound("editor", now).unwrap().unwrap();
+        assert_eq!(item.id, "old");
+        assert_eq!(item.attempts, 1);
+        db.reschedule_outbound(&item.id, now + 1, Some("draft-in-box"), false, now).unwrap();
+    }
+    db.conn.execute_batch("UPDATE outbound_queue SET state='stuck',attempts=8 WHERE id='old'").unwrap();
+    assert_eq!(db.recover_stuck_for_agent("editor", 100).unwrap(), 1);
+    let item = db.claim_next_outbound("editor", 100).unwrap().unwrap();
+    assert_eq!(item.id, "old");
+    assert_eq!(item.attempts, 1);
+    assert!(db.peek_next_outbound("editor", 101).unwrap().is_none());
+}

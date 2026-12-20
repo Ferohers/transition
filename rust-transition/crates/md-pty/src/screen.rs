@@ -176,38 +176,59 @@ fn extract_box_inner(lines: &[String], top: usize, bot: usize) -> Vec<String> {
         .collect()
 }
 
+// OpenCode V2 uses a left rail, a mode/model row and a lower half-block
+// edge. Look here first, even when older output contains a complete table.
+pub(crate) fn opencode_input(lines: &[String]) -> Option<String> {
+    let edge = lines.iter().rposition(|line| {
+        line.trim_start().starts_with("╹▀▀▀▀")
+    })?;
+    if lines[edge + 1..].iter().filter(|l| !l.trim().is_empty()).count() > 3 {
+        return None;
+    }
+    let mut rail = lines[..edge].iter().rev()
+        .map_while(|line| line.trim_start().strip_prefix('┃').map(str::trim));
+    let mode = rail.next()?;
+    if !mode.contains('·') {
+        return None;
+    }
+    let mut rows: Vec<_> = rail.collect();
+    if rows.is_empty() {
+        return None;
+    }
+    rows.reverse();
+    Some(rows.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" "))
+}
+
 pub fn input_box_text(lines: &[String]) -> Option<String> {
+    if let Some(text) = opencode_input(lines) {
+        return Some(text);
+    }
     let limit = lines.len();
     let start_scan = limit.saturating_sub(48);
     let rules: Vec<usize> = (start_scan..limit).filter(|&i| is_box_rule(&lines[i])).collect();
-    if rules.len() >= 2 {
-        // Prefer the lowest rule pair containing an actual composer prompt marker (`❯` / `›` / `>`),
-        // skipping Agy's bottom background-task bar (`● [HH:MM:SS] ... running`) below the composer.
-        for pair in rules.windows(2).rev() {
-            let (top, bot) = (pair[0], pair[1]);
-            if bot > top + 1 && bot - top <= 40 && lines[top + 1..bot].iter().any(|l| has_composer_prompt_prefix(l)) {
-                return Some(extract_box_inner(lines, top, bot).join(" "));
-            }
+    // Require positive evidence of a composer. Two dividers in output,
+    // even with a quoted prompt inside a table, are insufficient.
+    for pair in rules.windows(2).rev() {
+        let (top, bot) = (pair[0], pair[1]);
+        if bot <= top + 1 || bot - top > 40 {
+            continue;
         }
-        for pair in rules.windows(2).rev() {
-            let (top, bot) = (pair[0], pair[1]);
-            if bot > top + 1 && bot - top <= 40 && !is_background_task_bar(&lines[top + 1..bot]) {
-                return Some(extract_box_inner(lines, top, bot).join(" "));
-            }
+        let upper = lines[top].trim();
+        let lower = lines[bot].trim();
+        if [upper, lower].iter().any(|line| line.contains(['┼', '┬', '┴', '╋', '╬'])
+            || line.starts_with(['├', '┝', '┠']) || line.matches('+').count() > 2) {
+            continue;
         }
-    }
-    // Single bottom prompt marker fallback (`❯ ...` / `› ...`) inside last 6 lines.
-    let prompt_scan = limit.saturating_sub(6);
-    for l in &lines[prompt_scan..] {
-        let trimmed = l.trim();
-        if let Some(rest) = trimmed
-            .strip_prefix("❯")
-            .or_else(|| trimmed.strip_prefix("›"))
-        {
-            return Some(rest.trim().to_string());
+        let inner = &lines[top + 1..bot];
+        let framed = upper.starts_with(['╭', '┌']) && lower.starts_with(['╰', '└'])
+            && inner.iter().all(|line| line.trim().starts_with(['│', '┃', '║']));
+        if !is_background_task_bar(inner) && (framed || has_composer_prompt_prefix(&inner[0])) {
+            return Some(extract_box_inner(lines, top, bot).join(" "));
         }
     }
-    None
+    lines[limit.saturating_sub(6)..].iter().rev().find_map(|line| {
+        line.trim().strip_prefix(['❯', '›']).map(|text| text.trim().to_string())
+    })
 }
 
 fn strip_prompt_chrome(line: &str) -> String {
@@ -228,7 +249,7 @@ fn is_placeholder_draft(text: &str) -> bool {
     let lower = text.trim().to_ascii_lowercase();
     lower.is_empty()
         || lower.starts_with("try \"")
-        || lower.starts_with("ask anything")
+        || lower == "ask anything" || lower.starts_with("ask anything...") || lower.starts_with("ask anything…")
         || lower.starts_with("type your message")
         || lower.starts_with("send a message")
         || lower.starts_with("write a message")
@@ -575,3 +596,7 @@ mod tests {
         assert!(scaled_submit_settle_ms(240, 20_480, 4) > 240);
     }
 }
+
+#[cfg(test)]
+#[path = "composer_tests.rs"]
+mod composer_tests;

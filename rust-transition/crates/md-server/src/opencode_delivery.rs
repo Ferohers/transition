@@ -954,3 +954,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "opencode_compact_tests.rs"]
+mod compact_tests;

@@ -1106,7 +1106,10 @@ impl PersistStore {
         let state = if stuck { "stuck" } else { "queued" };
         self.conn.execute(
             "UPDATE outbound_queue
-             SET state = ?2, next_attempt_at = ?3, last_error = ?4, updated_at = ?5
+             SET state = ?2, next_attempt_at = ?3, last_error = ?4, updated_at = ?5,
+                 attempts = CASE WHEN ?4 = 'draft-in-box' OR
+                     (kind = 'compact' AND ?4 IN ('turn-open','ask-open','compacting','workspace-trust','terminal-not-ready','prompt-on-screen'))
+                     THEN max(0, attempts - 1) ELSE attempts END
              WHERE id = ?1 AND state = 'delivering'",
             params![id, state, next_attempt_at, reason, now_ms],
         )?;
@@ -1206,7 +1209,8 @@ impl PersistStore {
         )?;
         let requeued = self.conn.execute(
             "UPDATE outbound_queue
-             SET state = 'queued', next_attempt_at = ?1, updated_at = ?1
+             SET state = 'queued', next_attempt_at = ?1, updated_at = ?1,
+                 attempts = CASE WHEN last_error = 'draft-in-box' THEN 0 ELSE attempts END
              WHERE state = 'stuck'
                AND last_error IN ('turn-open', 'compacting', 'ask-open', 'workspace-trust', 'terminal-not-ready', 'draft-in-box')",
             [now_ms],
@@ -1218,7 +1222,8 @@ impl PersistStore {
     pub fn recover_stuck_for_agent(&self, agent_id: &str, now_ms: i64) -> Result<usize, DbError> {
         let changed = self.conn.execute(
             "UPDATE outbound_queue
-             SET state = 'queued', next_attempt_at = ?2, updated_at = ?2
+             SET state = 'queued', next_attempt_at = ?2, updated_at = ?2,
+                 attempts = CASE WHEN last_error = 'draft-in-box' THEN 0 ELSE attempts END
              WHERE agent_id = ?1
                AND state = 'stuck'
                AND last_error IN ('turn-open', 'compacting', 'ask-open', 'workspace-trust', 'terminal-not-ready', 'draft-in-box')",

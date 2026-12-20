@@ -437,12 +437,14 @@ export const HiveBridge = async (ctx) => {
           officeInboxIds.set(inboxId, queueId);
           if (officeInboxIds.size > 256) officeInboxIds.delete(officeInboxIds.keys().next().value);
         }
-        if (item?.type === "user") {
+        // Delivery events only carry an ID. Remember maintenance receipts so
+        // they cannot manufacture a user turn and re-arm auto-compaction.
+        if (item?.type === "user" || item?.type === "compaction") {
           if (inboxId) {
             enqueuedInboxIds.add(inboxId);
             if (enqueuedInboxIds.size > 256) enqueuedInboxIds.delete(enqueuedInboxIds.keys().next().value);
           }
-          await promptSubmitted(sid, item?.payload?.text);
+          if (item.type === "user") await promptSubmitted(sid, item.payload?.text);
         } else if (item?.type === "synthetic" && inboxId && item.payload?.metadata?.officeQueueId) {
           pendingSynthetic.set(inboxId, item.payload.text);
           if (pendingSynthetic.size > 256) pendingSynthetic.delete(pendingSynthetic.keys().next().value);
@@ -459,7 +461,7 @@ export const HiveBridge = async (ctx) => {
           const text = pendingSynthetic.get(inboxId);
           pendingSynthetic.delete(inboxId);
           await promptSubmitted(sid, text);
-        } else if (inboxId && !enqueuedInboxIds.delete(inboxId)) {
+        } else if (inboxId && !enqueuedInboxIds.has(inboxId)) {
           await promptSubmitted(sid, "[HIVE inbox delivery]");
         }
       } else if (t === "session.step.started") {
@@ -476,6 +478,10 @@ export const HiveBridge = async (ctx) => {
           lastCompactAt = 0;
           await postHook({ hook_event_name: "PreCompact", session_id: sid });
         }
+      } else if (t === "session.compaction.failed") {
+        const detail = errorDetailOf(d?.error, "failed");
+        const unavailable = d?.error?.type === "compaction.unavailable" || /nothing to compact|compaction\.unavailable/i.test(detail);
+        await emitPostCompact(sid, unavailable ? "compaction.unavailable" : "failed");
       } else if (t === "session.compacting" || t === "session.compaction.started") {
         clearStopTimer();
         lastCompactAt = 0;
@@ -980,12 +986,9 @@ mod tests {
         {
             assert!(status.success(), "generated OpenCode index.mjs failed node --check");
             let invoke = std::process::Command::new("node")
-                .arg("--input-type=module")
-                .arg("-e")
-                .arg(format!(
-                    "import {{ HiveBridge }} from {:?}; const hooks = await HiveBridge({{}}); if (!hooks || typeof hooks.event !== 'function') process.exit(2);",
-                    agent_dir.join("hive-plugin/index.mjs").to_string_lossy()
-                ))
+                .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/src/opencode_compact_events.test.mjs"))
+                .arg(agent_dir.join("hive-plugin/index.mjs"))
+                .env_remove("AGENT_DIR")
                 .status()
                 .unwrap();
             assert!(invoke.success(), "HiveBridge({{}}) threw or returned invalid hooks");

@@ -3685,7 +3685,10 @@ function mapServerQueues(raw, prevQueues = {}) {
           ...(m.kind === "human" || m.person ? { person: true } : {}),
           ...(Number(m.priority) === 0 || m.manual ? { manual: true, now: true } : {}),
           ...(prev?.editing ? { editing: prev.editing } : {}),
-          ...(m.state === "stuck" && m.lastError ? { stuck: { since: Date.now(), reason: m.lastError } } : {}),
+          ...(m.kind === "compact" ? { maintenance: true } : {}),
+          ...(m.lastError === "draft-in-box" && ["queued", "stuck"].includes(m.state)
+            ? { heldDraft: true }
+            : ["stuck", "uncertain"].includes(m.state) ? { stuck: { since: Date.now(), reason: m.lastError } } : {}),
           serverOwned: true
         };
       });

@@ -252,6 +252,16 @@ fn fake_cli() -> (String, Vec<String>) {
     )
 }
 
+// The standalone compact path requires a visible, empty OpenCode composer.
+// Keep table borders above it so headless delivery also exercises the ambiguous screen.
+fn idle_opencode_cli() -> (String, Vec<String>) {
+    let script = r#"stty raw -echo 2>/dev/null
+printf '├─────┼─────────────────┤\r\n│  9  │ search result   │\r\n├─────┼─────────────────┤\r\n'
+printf '┃\r\n┃\r\n┃\r\n┃  Build auto · model\r\n╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀\r\n~/project\r\n'
+exec cat >> ./pty-transcript.txt"#;
+    ("/bin/sh".into(), vec!["-c".into(), script.into()])
+}
+
 async fn transcript(workspace: &Path, marker: &str) -> String {
     let path = workspace.join("pty-transcript.txt");
     eventually(&format!("{marker} in {}", path.display()), async || {
@@ -309,7 +319,7 @@ async fn headless_standalone_boot_outbox_wake_large_prompt_cadence() {
     state.hive.lock().ensure_hive().unwrap();
     assert_eq!(state.events_tx.receiver_count(), 0);
 
-    let booted = routes_hive_delivery::reconcile_floor_boot_with(state, Some(fake_cli()));
+    let booted = routes_hive_delivery::reconcile_floor_boot_with(state, Some(idle_opencode_cli()));
     assert!(
         booted.iter().any(|id| id == "god"),
         "expected headless boot: {booted:?}"
@@ -347,7 +357,7 @@ async fn headless_standalone_boot_outbox_wake_large_prompt_cadence() {
         &mut HashMap::new(),
         &state.wake_failures,
         &Default::default(),
-        Some(fake_cli()),
+        Some(idle_opencode_cli()),
     );
     for id in ["pty-designer", "pty-reviewer"] {
         assert!(
@@ -405,6 +415,7 @@ async fn headless_standalone_boot_outbox_wake_large_prompt_cadence() {
 
     let compacted = transcript(&ws_designer, "/compact").await;
     assert_eq!(compacted.matches(&payload).count(), 1);
+    assert_eq!(compacted.matches("/compact").count(), 1);
     assert_eq!(state.events_tx.receiver_count(), 0);
 }
 

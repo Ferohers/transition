@@ -83,6 +83,9 @@ struct InterruptReceipt {
 
 #[derive(Deserialize)]
 struct Admission {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    delivery: Option<String>,
     #[serde(rename = "sessionID")]
     session_id: String,
     id: String,
@@ -230,6 +233,19 @@ impl SessionInbox {
         Ok(receipt.interrupted)
     }
 
+    /// Compact the already attached session without creating a conversation or
+    /// sending a slash command as user text. Admission is not completion.
+    pub async fn compact(&self, queue_id: &str) -> Result<(), InboxError> {
+        let id = queue_message_id(queue_id);
+        let request = self.request(Method::POST, &format!("api/session/{}/compact", self.session_id))?
+            .json(&serde_json::json!({"id": id, "delivery": "queue"}));
+        let receipt = self.admit(request, &id).await?;
+        if receipt.kind.as_deref() != Some("compaction") || receipt.delivery.as_deref() != Some("queue") {
+            return Err(InboxError::AdmissionUncertain("unexpected compaction receipt".into()));
+        }
+        Ok(())
+    }
+
     /// Admits a message to the inbox under a stable Duman queue identity.
     pub async fn submit(
         &self,
@@ -240,7 +256,7 @@ impl SessionInbox {
     ) -> Result<(), InboxError> {
         let method = if synthetic { "synthetic" } else { "prompt" };
         let id = queue_message_id(queue_id);
-        let response = self
+        let request = self
             .request(
                 Method::POST,
                 &format!("api/session/{}/{method}", self.session_id),
@@ -253,8 +269,12 @@ impl SessionInbox {
                     office_queue_id: queue_id,
                     source,
                 },
-            })
-            .send()
+            });
+        self.admit(request, &id).await.map(|_| ())
+    }
+
+    async fn admit(&self, request: reqwest::RequestBuilder, id: &str) -> Result<Admission, InboxError> {
+        let response = request.send()
             .await
             .map_err(|error| {
                 if error.is_connect() || error.is_builder() {
@@ -275,6 +295,6 @@ impl SessionInbox {
         if queued.data.session_id != self.session_id || queued.data.id != id {
             return Err(InboxError::AdmissionUncertain("unexpected receipt".into()));
         }
-        Ok(())
+        Ok(queued.data)
     }
 }

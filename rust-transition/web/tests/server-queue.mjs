@@ -23,6 +23,22 @@ export async function checkServerQueue(page, events) {
       events.send(JSON.stringify({ channel: 'queue:changed', payload: { agentId: 'god', deliveredId: item.id } }));
       await pending.waitFor({ state: 'hidden' });
       console.log('God’s pending Hive message cleared on delivery without reloading');
+      const compact = { id: 'compact-1', kind: 'compact', source: 'server-compact', text: '/compact',
+        state: 'queued', lastError: 'draft-in-box' };
+      queues = { god: [compact] };
+      const notify = () => events.send(JSON.stringify({ channel: 'queue:changed', payload: { agentId: 'god', item: compact } }));
+      notify();
+      await panel.getByText('/compact', { exact: true }).waitFor();
+      await panel.getByText(/terminal has unsent text/).waitFor({ timeout: 3000 });
+      compact.state = 'stuck';
+      compact.lastError = 'still-in-box';
+      notify();
+      await panel.getByText('Not confirmed', { exact: true }).waitFor({ timeout: 3000 });
+      assert.equal(await panel.locator('[data-stuck-press], [data-stuck-retype]').count(), 0);
+      queues = {};
+      events.send(JSON.stringify({ channel: 'queue:changed', payload: { agentId: 'god', admittedId: compact.id } }));
+      await panel.getByText('/compact', { exact: true }).waitFor({ state: 'hidden' });
+      console.log('Server compact holds and recovery avoid browser terminal actions');
       const draft = { id: 'smoke-queued-draft', kind: 'human', text: 'Queue fixture draft', priority: 1 };
       queues = { god: [draft] };
       events.send(JSON.stringify({ channel: 'queue:changed', payload: { agentId: 'god', item: draft } }));

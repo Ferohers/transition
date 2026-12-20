@@ -122,7 +122,7 @@ pub(crate) fn evaluate_circuit_breaker_tick(state: &AppState) {
 /// Returns true when `agent_id` can safely receive a background `/compact` command now:
 /// live PTY, not sleeping or halted on human/quota/breaker/crash, no ask modal or compaction
 /// already in flight, and at a turn boundary unless `force` is true.
-fn can_background_compact_now(
+pub(crate) fn can_background_compact_now(
     state: &AppState,
     agent_id: &str,
     agent_entry: Option<&Value>,

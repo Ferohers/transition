@@ -642,3 +642,41 @@ async fn submits_large_multikb_prompt_via_chunked_writes() {
     let _ = mgr.kill("pty-huge");
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[tokio::test]
+async fn background_compact_only_types_in_an_identified_empty_prompt() {
+    let mgr = PtyManager::new();
+    let id = "pty-fallback-compact";
+    assert!(mgr.spawn(SpawnOptions {
+        id: id.into(), cwd: "/tmp".into(), command: "/bin/sh".into(),
+        args: vec!["-c".into(), "echo ready; cat".into()],
+        cols: Some(80), rows: Some(24), env: HashMap::new(),
+        provider: Some("opencode".into()), resume: None, shell_script: None, hive: None,
+    }).ok);
+    let submitter = PtySubmitter::with_timings(mgr.clone(), SubmitTimings::fast_for_test());
+    let hooks = MockHooks::new();
+    let began = AtomicUsize::new(0);
+    for (input, expected) in [
+        (None, Some("terminal-not-ready")),
+        (Some("save my draft"), Some("draft-in-box")),
+        (Some("[Pasted ~8 lines]"), Some("draft-in-box")),
+        (Some(""), None),
+    ] {
+        let mut lines = vec!["├──────┼────────┤".into(), "│ data │ output │".into(), "├──────┼────────┤".into()];
+        if let Some(text) = input {
+            lines.extend(["┃".into(), format!("┃ {text}"), "┃".into(), "┃ Build · test".into(), "╹▀▀▀▀▀▀▀▀▀▀▀▀▀".into()]);
+        }
+        let probe = ScriptedProbe::new(vec![TerminalProbeReply {
+            id: "screen".into(), safe: !box_has_unsent_draft(&lines), lines: Some(lines), pooled: false,
+        }]);
+        let result = submitter.submit_with_context(PtySubmitRequest {
+            stream_id: None, pty_id: id.into(), agent_id: Some("fallback-compact".into()),
+            provider: "opencode".into(), text: "/compact".into(), source: "server-compact".into(),
+            settle_ms: None, press_only: false, idle: Some(true), ref_id: None,
+        }, Some(&probe), &hooks, |_| { began.fetch_add(1, Ordering::SeqCst); }).await.unwrap();
+        assert_eq!(result.reason.as_deref(), expected);
+        assert_eq!(result.presses, u32::from(expected.is_none()));
+    }
+    assert_eq!(began.load(Ordering::SeqCst), 1);
+    let _ = mgr.kill(id);
+}

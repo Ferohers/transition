@@ -15,6 +15,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::Notify;
 
+#[path = "compact_delivery.rs"]
+mod compact;
+
 pub(crate) const NATIVE_ADMISSION_PROOF: &str = "opencode-inbox-admission";
 
 struct ActorWakeHandle {
@@ -281,7 +284,7 @@ fn fail_all_active_items(state: &AppState, agent_id: &str, reason: &str) {
 }
 
 fn backoff_ms_for(attempts: i64, reason: Option<&str>) -> i64 {
-    if matches!(reason, Some("turn-open" | "compacting" | "ask-open")) {
+    if matches!(reason, Some("turn-open" | "compacting" | "ask-open" | "draft-in-box")) {
         return 5_000;
     }
     let exp = (attempts.saturating_sub(1)).clamp(0, 4) as u32;
@@ -289,19 +292,14 @@ fn backoff_ms_for(attempts: i64, reason: Option<&str>) -> i64 {
 }
 
 fn is_transient_wait_hold(outcome: &str, reason: Option<&str>) -> bool {
-    outcome == "held"
-        && matches!(
-            reason,
-            Some("turn-open" | "compacting" | "ask-open" | "workspace-trust")
-        )
+    outcome == "held" && matches!(reason, Some(
+        "turn-open" | "compacting" | "ask-open" | "workspace-trust"
+        | "draft-in-box" | "terminal-not-ready" | "prompt-on-screen"
+    ))
 }
 
 fn delivery_is_stuck(attempts: i64, reason: Option<&str>) -> bool {
-    attempts >= 8
-        && !matches!(
-            reason,
-            Some("turn-open" | "compacting" | "ask-open" | "workspace-trust" | "terminal-not-ready")
-        )
+    attempts >= 8 && !is_transient_wait_hold("held", reason)
 }
 
 fn effective_provider_key(state: &AppState, agent_id: &str) -> String {
@@ -700,7 +698,9 @@ async fn run_agent_actor(
         let notice = matches!(claimed.source.as_str(), "nudge" | "hive-wake")
             && claimed.precondition.as_deref() == Some("inbox-nonempty");
         let current_notice = claimed.meta_json.as_ref().is_some_and(|meta| meta["inboxNotice"] == true);
+        let native_compact = compact::is_native_request(&claimed, &prov);
         let inbox = match claimed.kind {
+            QueueItemKind::Compact if native_compact => state.delivery.native.inbox(&pty_id, generation),
             QueueItemKind::Seed
             | QueueItemKind::Control
             | QueueItemKind::InboxWake
@@ -730,7 +730,13 @@ async fn run_agent_actor(
             continue;
         }
         let submit_res: anyhow::Result<md_pty::submitter::SubmitResult> = if let Some(inbox) = inbox {
-            submit_native(&state, inbox, &claimed, submit_text).await
+            if native_compact {
+                compact::submit(&state, &claimed, &inbox, generation).await
+            } else {
+                submit_native(&state, inbox, &claimed, submit_text).await
+            }
+        } else if compact::previous_session(&claimed).is_some() {
+            Err(compact::changed_session())
         } else {
             let st_clone = state.clone();
             let probe = AppScreenProbe::new(&state);
@@ -784,7 +790,9 @@ async fn run_agent_actor(
             Ok(res) => {
                 let reason = res.reason.as_deref();
                 let transient_hold = is_transient_wait_hold(&res.outcome, reason);
-                if !transient_hold {
+                if transient_hold {
+                    state.delivery.release_provider_slot(&agent_id);
+                } else {
                     let active_provider = state
                         .resolve_agent_provider(None, &agent_id)
                         .or_else(|| claimed.provider_hint.clone());
@@ -860,7 +868,9 @@ async fn run_agent_actor(
                         err.downcast_ref::<md_providers::opencode_session::InboxError>(),
                         Some(md_providers::opencode_session::InboxError::AdmissionUncertain(_))
                     );
-                    if !admission_uncertain || db.note_uncertain_admission(&claimed.id).is_ok_and(|saved| saved) {
+                    if admission_uncertain && claimed.kind == QueueItemKind::Compact {
+                        let _ = db.hold_outbound_uncertain(&claimed.id, "compact-unconfirmed", done_now);
+                    } else if !admission_uncertain || db.note_uncertain_admission(&claimed.id).is_ok_and(|saved| saved) {
                         let _ = db.reschedule_outbound(
                             &claimed.id, done_now + delay, Some(&err_str), stuck, done_now,
                         );
@@ -970,6 +980,8 @@ mod tests {
         for reason in ["turn-open", "compacting", "ask-open", "workspace-trust"] {
             assert!(!delivery_is_stuck(100, Some(reason)), "{reason}");
         }
+        assert!(is_transient_wait_hold("held", Some("draft-in-box")));
+        assert!(!delivery_is_stuck(100, Some("draft-in-box")));
         assert!(delivery_is_stuck(8, Some("still-in-box")));
         assert!(!delivery_is_stuck(7, Some("still-in-box")));
     }

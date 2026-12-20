@@ -634,6 +634,9 @@ impl PtySubmitter {
         }
 
         // Pre-type screen safety probe (menu / approval prompt / live draft in box).
+        // A disconnected OpenCode service can leave only a partial terminal
+        // redraw. Absence of a detectable draft is not proof of an empty input.
+        let compact = !req.press_only && req.source == "server-compact" && req.provider == "opencode";
         if !req.press_only
             && let Some(p) = probe
             && let Some(reply) = p.probe(&req.pty_id).await
@@ -654,7 +657,10 @@ impl PtySubmitter {
                     false,
                 ));
             }
-            if req.source != "queue" && !reply.safe && box_has_unsent_draft(lines) {
+            if compact && opencode_input(lines).is_none() {
+                return Ok(make_res("held", "none", 0, Some("terminal-not-ready"), false, false, false));
+            }
+            if req.source != "queue" && (compact || !reply.safe) && box_has_unsent_draft(lines) {
                 return Ok(make_res(
                     "held",
                     "none",
@@ -665,6 +671,8 @@ impl PtySubmitter {
                     false,
                 ));
             }
+        } else if compact {
+            return Ok(make_res("held", "none", 0, Some("terminal-not-ready"), false, false, false));
         }
 
         let began_ms = unix_now_ms();

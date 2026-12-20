@@ -24,7 +24,7 @@ use tokio::{process::Command, sync::Mutex};
 
 const VERSION: &str = "0.45.0";
 const MAX_DOWNLOAD: &str = "30000000";
-const HELP: &str = "Managed browser commands: open <https://url>, wait <selector>, snapshot, click <ref>, fill <ref> <text>, press <key>, get title|url, get text <selector>, back, reload, screenshot <path>, close";
+const HELP: &str = "Managed browser commands: open <https://url>, wait <selector>, snapshot, click <ref>, fill <ref> <text>, press <key>, get title|url, get text <selector>, back, reload, screenshot <project or $AGENT_DIR/tmp path>, download <ref> <new filename in $AGENT_DIR/tmp>, close";
 const START_PAGE: &str = "/browser/start";
 const START_HTML: &str = r#"<!doctype html>
 <html lang="en">
@@ -47,7 +47,7 @@ const START_HTML: &str = r#"<!doctype html>
 </html>"#;
 const USER_SESSION: &str = "operator";
 pub(crate) const CLI_ENV: &str = "MD_BROWSER_CLI";
-pub(crate) const AGENT_GUIDANCE: &str = "\n- Browser automation: run `\"$MD_BROWSER_CLI\" browse help` for the managed browser commands. Open a URL, snapshot the page for element refs, and use those refs to click or fill. Use your assigned project folder. A shared browser is reserved while the operator uses it. Open once. If held, report the blocker and keep the same assignment. Take a new snapshot after any handoff and close when finished. Keep screenshots in your project.";
+pub(crate) const AGENT_GUIDANCE: &str = "\n- Browser automation: run `\"$MD_BROWSER_CLI\" browse help` for the managed browser commands. Open a URL, snapshot the page for element refs, and use those refs to click or fill. Use your assigned project folder. A shared browser is reserved while the operator uses it. Open once. If held, report the blocker and keep the same assignment. Take a new snapshot after any handoff and close when finished. Save scratch screenshots to $AGENT_DIR/tmp. For a Download button use `browse download <ref> <filename>` instead of click. Read that file from $AGENT_DIR/tmp. Never inspect Office state, profiles, or shared downloads to resolve a hold.";
 const AGENT_ENV: &str = "MD_BROWSER_AGENT";
 const FLOOR_ENV: &str = "MD_BROWSER_FLOOR";
 const DATA_ENV: &str = "MD_BROWSER_DATA";
@@ -56,6 +56,9 @@ pub(crate) type BrowserOperation = Arc<Mutex<BrowserOwner>>;
 
 #[path="browser_control.rs"]
 mod control;
+#[path="browser_files.rs"]
+mod files;
+pub(crate) use files::targets_operator_session;
 pub(crate) use control::BrowserOwner;
 use control::agent_browse;
 type Operation = BrowserOperation;
@@ -632,6 +635,8 @@ fn frame_agent_browser_output(args: &[String], result: String) -> String {
 }
 
 struct BrowseSessionPolicy {
+    floor: PathBuf,
+    assignment: Option<PathBuf>,
     persistent_shared: bool,
     expire_days: u32,
     smoke_loopback_port: Option<u16>,
@@ -639,32 +644,23 @@ struct BrowseSessionPolicy {
 
 async fn execute_agent_browse(
     data_dir: &Path,
-    floor: &Path,
     agent: &str,
     cwd: &Path,
-    mut args: Vec<String>,
+    args: Vec<String>,
     policy: BrowseSessionPolicy,
 ) -> Result<String> {
     validate_args_with_smoke_port(&args, policy.smoke_loopback_port)?;
-    let project = md_hive::manager::hive_project_top_of(&floor.join("hive"), cwd)
-        .unwrap_or_else(|| cwd.to_path_buf());
+    let floor = &policy.floor;
+    let assigned = policy.assignment.as_deref().unwrap_or(cwd);
+    let project = md_hive::manager::hive_project_top_of(&floor.join("hive"), assigned)
+        .unwrap_or_else(|| assigned.to_path_buf());
     let session = if policy.persistent_shared && policy.smoke_loopback_port.is_none() {
         operator_session(data_dir)
     } else {
         agent_session(data_dir, agent, floor, &project)
     };
-    if args[0] == "screenshot" {
-        let screenshot = cwd.join(&args[1]);
-        let relative = screenshot
-            .strip_prefix(&project)
-            .context("Save screenshots inside the project.")?;
-        let resolved =
-            md_core::repo_fs::safe_resolve(&project.to_string_lossy(), &relative.to_string_lossy())
-                .context("Save screenshots inside the project.")?;
-        if let Some(parent) = resolved.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        args[1] = resolved.to_string_lossy().into_owned();
+    if matches!(args[0].as_str(), "screenshot" | "download") {
+        return files::save(data_dir, &session, agent, cwd, &args, &policy).await;
     }
     let result = run_with_expiry(data_dir, &session, &args, false, policy.expire_days).await?;
     Ok(frame_agent_browser_output(&args, result))
@@ -774,6 +770,7 @@ fn validate_args_with_smoke_port(args: &[String], smoke_port: Option<u16>) -> Re
             );
             Ok(())
         }
+        ["download", reference, name] if files::valid_ref(reference) && !name.is_empty() => Ok(()),
         ["snapshot" | "back" | "reload" | "close"] | ["get", "url" | "title"] => Ok(()),
         ["wait" | "click" | "press" | "screenshot", _] | ["fill", _, _] | ["get", "text", _] => {
             Ok(())
@@ -851,11 +848,13 @@ pub async fn agent_command(args: Vec<String>) -> Result<()> {
     ensure!(smoke_port.is_some() || !crate::browser_manage::is_persistent_shared(&config),
         "Shared browser access requires the Office broker.");
     let policy = BrowseSessionPolicy {
+        assignment: md_hive::manager::hive_project_top_of(&floor.join("hive"), &cwd),
+        floor,
         persistent_shared: false,
         expire_days: crate::browser_manage::state_expire_days(&config),
         smoke_loopback_port: smoke_port,
     };
-    let framed = execute_agent_browse(&data_dir, &floor, &agent, &cwd, args, policy).await?;
+    let framed = execute_agent_browse(&data_dir, &agent, &cwd, args, policy).await?;
     io::stdout().write_all(framed.as_bytes())?;
     Ok(())
 }

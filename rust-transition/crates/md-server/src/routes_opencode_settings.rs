@@ -107,6 +107,29 @@ fn annotate_live_mcps(overview: &mut Value, floor: &Value) {
 #[cfg(test)]
 mod live_mcp_tests {
     #[test]
+    fn worker_keeps_registered_public_client_when_a_profile_uses_an_alias() {
+        let url = "https://mcp.leonardo.ai/v2/mcp";
+        let cfg = serde_json::json!({
+            "type": "remote", "url": url,
+            "oauth": {"client_id":"office-test","callback_port":8787,
+                "redirect_uri":"http://localhost:8787/callback","scope":"mcp.generate"}
+        });
+        let global = std::collections::BTreeMap::from([("leonardo".into(), cfg.clone())]);
+        let profile = crate::provider_bridges::ResolvedMcpServer {
+            id: "leonardo-ai".into(),
+            url: Some(format!("{url}/")),
+            command: String::new(),
+            args: Vec::new(),
+            env: std::collections::BTreeMap::new(),
+        };
+        let merged = crate::provider_bridges_opencode::merge_opencode_mcp_servers_with_auth(
+            global, &[profile], &Default::default(),
+        );
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged["leonardo"], cfg);
+    }
+
+    #[test]
     fn remote_status_distinguishes_live_connection_from_saved_auth() {
         let mut overview = serde_json::json!({"mcps":[
             {"name":"parallel-search","type":"remote","connected":false},

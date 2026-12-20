@@ -1734,7 +1734,7 @@ mod tests {
         let handoff = inbox[0]["body"].as_str().unwrap();
         assert!(handoff.contains(&format!("Write all project deliverables under `{}`", canonical.display())));
         assert!(handoff.contains(&format!("`{}`", canonical.join("poster.md").display())));
-        assert!(handoff.contains(crate::hive_commands_md::AGY_RULE));
+        assert!(handoff.contains(crate::hive_commands_md::GENERATED_IMAGE_RULE));
         assert!(handoff.contains("$TMPDIR"));
         assert!(!handoff.contains(old.to_str().unwrap()));
         assert_eq!(dispatched.0["task"]["expectedArtifacts"], json!(["poster.md"]));

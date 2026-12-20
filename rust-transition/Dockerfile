@@ -11,7 +11,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
 
 FROM node:22-bookworm-slim AS node_tools
-RUN npm install -g --no-audit --no-fund @opencode/cli-linux-x64-baseline@2.5.1 \
+RUN npm install -g --no-audit --no-fund @opencode/cli-linux-x64-baseline@2.6.6 \
     && install -D /usr/local/lib/node_modules/@opencode/cli-linux-x64-baseline/bin/opencode /out/opencode \
     && /out/opencode --version
 
@@ -101,7 +101,7 @@ ENV HOME=/home/office \
 WORKDIR /home/office
 USER office
 RUN python3 -c 'import json, pathlib, tempfile' \
-    && opencode --version | grep -F '2.5.1' \
+    && opencode --version | grep -F '2.6.6' \
     && test -w /tmp/opencode && test -x /tmp/opencode
 EXPOSE 3110
 HEALTHCHECK --interval=5s --timeout=3s --start-period=15s --retries=8 \

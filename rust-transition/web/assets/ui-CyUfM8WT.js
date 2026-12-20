@@ -1061,7 +1061,7 @@ const AGENT_PROVIDER_PRESETS = [
     // in opencode.db (SQLite), not a file per session, so resumeStore.ts has
     // no spec for it: the recorded id is attached unchecked.
     resumeFlag: "--session",
-    installCommand: "npm install -g @opencode/cli@2.5.1",
+    installCommand: "npm install -g @opencode/cli@2.6.6",
     // trusted, hardcoded
     // Node-free installers, for the rung that runs when npm is absent AND no Node
     // installer could be resolved (offline / unsupported platform) — until now

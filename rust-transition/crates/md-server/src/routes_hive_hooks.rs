@@ -5,6 +5,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
+use md_core::repo_fs::is_protected_control_file;
 use md_core::time::now_ms;
 use md_hive::{breaker::BreakerState, switch_clear::HookFacts};
 use serde::Deserialize;
@@ -99,20 +100,6 @@ fn writable_tool_path(root: &std::path::Path, raw: &str) -> bool {
     }
     root.to_str().zip(raw.to_str())
         .is_some_and(|(root, path)| md_core::repo_fs::safe_resolve(root, path).is_some())
-}
-
-fn is_protected_control_file(path: &std::path::Path) -> bool {
-    let comps: Vec<String> = path
-        .components()
-        .map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase())
-        .collect();
-    // Never allow agents to tamper with their own hook/plugin/git-hook configuration files.
-    comps.windows(2).any(|w| {
-        (w[0] == ".agents" && w[1] == "hooks.json")
-            || (w[0] == ".opencode" && (w[1] == "opencode.json" || w[1] == "opencode.jsonc"))
-            || (w[0] == ".git" && w[1] == "hooks")
-            || w[0] == "hive-plugin"
-    })
 }
 
 fn project_write_denied(state: &AppState, agent: &str, payload: &Value) -> bool {
@@ -310,6 +297,8 @@ fn handle_hook_sync(
             && md_providers::adapter::is_native_delegation_tool(provider, tool)
         {
             Some(crate::hive_commands_md::MANAGED_WORK_GUIDANCE.to_string())
+        } else if crate::routes_browser::targets_operator_session(&payload["tool_input"]) {
+            Some("Leave the operator browser session private. Use browse download <ref> <filename> on the download control and read the result from $AGENT_DIR/tmp.".to_string())
         } else if project_write_denied(&state, &eff_agent_id, &payload) {
             Some("Write inside your assigned project, use the documented Hive queues, or ask God to authorize the specific Brand Kit file on your card.".to_string())
         } else {

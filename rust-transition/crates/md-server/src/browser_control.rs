@@ -122,17 +122,18 @@ pub(super) async fn agent_browse(
         .as_deref()
         .map(PathBuf::from)
         .and_then(|p| fs::canonicalize(&p).ok())
-        .filter(|p| p.starts_with(&canon_floor))
-        .or(assigned_project)
+        .filter(|p| assigned_project.as_ref().is_some_and(|root| p.starts_with(root)))
+        .or_else(|| assigned_project.clone())
         .unwrap_or_else(|| canon_floor.clone());
     let policy = BrowseSessionPolicy {
+        floor,
+        assignment: assigned_project,
         persistent_shared: persistent,
         expire_days: crate::browser_manage::state_expire_days(&config),
         smoke_loopback_port: None,
     };
     let result = execute_agent_browse(
         &state.data_dir,
-        &canon_floor,
         &caller,
         &cwd,
         req.args,

@@ -209,6 +209,7 @@ fn collect_mcps_from_config(
                 "target": target,
                 "disabled": disabled,
                 "noAuth": no_auth,
+                "registeredClient": obj.get("oauth").and_then(|o| o.get("client_id")).is_some_and(Value::is_string),
                 "connected": connected,
                 "scope": scope,
             }));
@@ -645,6 +646,77 @@ pub struct UpsertMcpReq {
     command: Vec<String>,
     #[serde(default)]
     no_auth: bool,
+    #[serde(default)]
+    oauth: Option<PublicMcpOAuth>,
+    #[serde(default, rename = "resetOAuth")]
+    reset_oauth: bool,
+}
+
+/// OpenCode V2 public-client metadata. Credentials belong to OpenCode's sign-in flow.
+#[derive(Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct PublicMcpOAuth {
+    client_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    callback_port: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    redirect_uri: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scope: Option<String>,
+}
+
+impl PublicMcpOAuth {
+    fn validated(self) -> Result<Value, String> {
+        if self.client_id.is_empty()
+            || self.client_id.len() > 256
+            || !self
+                .client_id
+                .bytes()
+                .all(|b| b.is_ascii_graphic() && !matches!(b, b'{' | b'}'))
+        {
+            return Err("Enter a public OAuth client ID.".into());
+        }
+        if self.callback_port == Some(0) {
+            return Err("Choose a callback port between 1 and 65535.".into());
+        }
+        if let Some(uri) = &self.redirect_uri {
+            let redirect = Url::parse(uri).map_err(|_| "Invalid OAuth callback URL.")?;
+            if redirect.scheme() != "http"
+                || !matches!(redirect.host_str(), Some("localhost" | "127.0.0.1"))
+                || redirect.port().is_none()
+                || redirect.port() != self.callback_port
+                || !redirect.username().is_empty()
+                || redirect.password().is_some()
+                || redirect.query().is_some()
+                || redirect.fragment().is_some()
+                || redirect.as_str() != uri
+                || uri.contains(['{', '}'])
+            {
+                return Err(
+                    "Use an HTTP localhost or 127.0.0.1 callback URL with the specified port."
+                        .into(),
+                );
+            }
+        }
+        if let Some(scope) = &self.scope
+            && (scope.trim().is_empty()
+                || scope.len() > 1024
+                || !scope.bytes().all(|b| {
+                    (b' '..=b'~').contains(&b) && !matches!(b, b'{' | b'}' | b'"' | b'\\')
+                }))
+        {
+            return Err("Enter space-separated OAuth scopes.".into());
+        }
+        serde_json::to_value(self).map_err(|_| "Could not encode OAuth settings.".into())
+    }
+}
+
+pub fn mcp_requires_sign_in(cfg: &Value) -> bool {
+    cfg.get("oauth").is_some_and(Value::is_object)
+        || cfg
+            .get("url")
+            .and_then(Value::as_str)
+            .is_some_and(|url| url.trim_end_matches('/') == "https://mcp.leonardo.ai/v2/mcp")
 }
 
 fn default_mcp_kind() -> String {
@@ -657,6 +729,12 @@ pub fn upsert_mcp_in_dir(dir: &FsPath, req: UpsertMcpReq) -> Result<Value, Strin
         return Err("MCP name must use only letters, numbers, '-', '_', or '.'.".into());
     }
     let kind = req.kind.trim().to_ascii_lowercase();
+    if req.reset_oauth && (req.oauth.is_some() || req.no_auth || kind != "remote") {
+        return Err("Choose a single sign-in method for the remote MCP.".into());
+    }
+    if req.oauth.is_some() && (kind != "remote" || req.no_auth) {
+        return Err("OAuth settings require a remote MCP with sign-in enabled.".into());
+    }
     let mut entry = Map::new();
     match kind.as_str() {
         "remote" => {
@@ -673,7 +751,9 @@ pub fn upsert_mcp_in_dir(dir: &FsPath, req: UpsertMcpReq) -> Result<Value, Strin
             }
             entry.insert("type".to_string(), Value::String("remote".to_string()));
             entry.insert("url".to_string(), Value::String(raw_url.to_string()));
-            if req.no_auth {
+            if let Some(oauth) = req.oauth {
+                entry.insert("oauth".to_string(), oauth.validated()?);
+            } else if req.no_auth {
                 entry.insert("oauth".to_string(), Value::Bool(false));
             }
         }
@@ -705,6 +785,19 @@ pub fn upsert_mcp_in_dir(dir: &FsPath, req: UpsertMcpReq) -> Result<Value, Strin
         .or_insert_with(|| Value::Object(Map::new()))
         .as_object_mut()
         .ok_or_else(|| "Existing `mcp.servers` field in config is not an object.".to_string())?;
+    // Saving the same endpoint must not erase existing provider-specific settings,
+    // or carry headers and OAuth registrations across a change of server.
+    if kind == "remote"
+        && let Some(old) = servers.get(&name).and_then(Value::as_object)
+        && old.get("url") == entry.get("url")
+    {
+        let mut merged = old.clone();
+        if req.reset_oauth || merged.get("oauth") == Some(&Value::Bool(false)) {
+            merged.remove("oauth");
+        }
+        merged.extend(entry);
+        entry = merged;
+    }
     servers.insert(name.clone(), Value::Object(entry));
     let backup = write_config_safely(dir, &config)?;
     Ok(json!({ "ok": true, "name": name, "backup": backup }))

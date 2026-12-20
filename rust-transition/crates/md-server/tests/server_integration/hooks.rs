@@ -148,6 +148,41 @@ async fn orchestrator_mcp_is_blocked_for_both_hook_protocols() {
 }
 
 #[tokio::test]
+async fn worker_tools_redirect_shared_browser_reads_to_managed_downloads() {
+    let office = TestOffice::new();
+    for (tool, input, expected) in [
+        (
+            "read_file",
+            json!({"path":"/data/browser-runtime/operator/operator/downloads/a.jpg"}),
+            "deny",
+        ),
+        (
+            "run_command",
+            json!({"command":"cp /data/browser-runtime/operator/operator/downloads/a.jpg ."}),
+            "deny",
+        ),
+        (
+            "run_command",
+            json!({"command":"$MD_BROWSER_CLI browse download @e3 a.jpg"}),
+            "allow",
+        ),
+        ("read_file", json!({"path":"$AGENT_DIR/tmp/a.jpg"}), "allow"),
+    ] {
+        let reply = office
+            .request(
+                authorized(TestOffice::json_request(
+                    "POST",
+                    "/hook/designer?event=PreToolUse&format=agy",
+                    json!({"toolCall":{"name":tool,"args":input}}),
+                )),
+                StatusCode::OK,
+            )
+            .await;
+        assert_eq!(reply["decision"], expected, "{tool} {reply}");
+    }
+}
+
+#[tokio::test]
 async fn open_code_approval_releases_only_the_held_call() {
     let office = TestOffice::new();
     let post_hook = async |path: &str, payload: Value| {

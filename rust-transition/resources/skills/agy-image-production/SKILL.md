@@ -19,7 +19,7 @@ Run the bundled script once per requested image (`$AGENT_DIR/.opencode/skills/ag
 
 ```sh
 uv run --python 3.10 --script "$AGENT_DIR/.opencode/skills/agy-image-production/scripts/generate-image.py" \
-  --prompt "$VISUAL_BRIEF" --aspect-ratio 3:4 --size 1080 1350 \
+  --prompt "$VISUAL_BRIEF" --aspect-ratio 3:4 \
   --output "$PWD/output.jpg"
 ```
 

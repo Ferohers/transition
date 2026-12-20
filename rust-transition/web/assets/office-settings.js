@@ -1,3 +1,4 @@
+import { isLeonardoUrl, leonardoPreset, createMcpRegistration, oauthDraft, oauthChanges, registrationMode } from "../src/mcp-oauth.js";
 import { resetQuotaPosition } from "../src/home-quota.js";
 import {
   t as useTranslation,
@@ -2838,6 +2839,7 @@ function BackupManagementSection({ chrome: chrome2 }) {
     ] })
   ] });
 }
+const McpRegistration = createMcpRegistration(reactExports, Switch);
 function OpenCodeSettingsSection({ chrome: chrome2 }) {
   const { sectionHead: sectionHead2, panel, input: inputStyle2, statusDot, chip: chip2, errorText } = settingsChrome(chrome2);
   const [data, setData] = reactExports.useState(null);
@@ -2862,6 +2864,7 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
   const [mcpKind, setMcpKind] = reactExports.useState("remote");
   const [mcpUrl, setMcpUrl] = reactExports.useState("");
   const [mcpCmd, setMcpCmd] = reactExports.useState("");
+  const [registration, setRegistration] = reactExports.useState(oauthDraft);
   const [mcpNoAuth, setMcpNoAuth] = reactExports.useState(false);
   const [mcpErr, setMcpErr] = reactExports.useState("");
   const [mcpRemoveConfirm, setMcpRemoveConfirm] = reactExports.useState(null);
@@ -3106,8 +3109,30 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
     }
   };
 
+  const useMcpPreset = ({ name, url, noAuth = false }) => {
+    setMcpErr("");
+    setMcpNoAuth(noAuth);
+    setRegistration(oauthDraft(url));
+    setMcpKind("remote");
+    setMcpName(name);
+    setMcpUrl(url);
+    setAddingMcp(true);
+  };
   const onAddMcp = async () => {
     if (!mcpName.trim()) return;
+    if (isLeonardo && mcps.some(m => m.name === mcpName.trim() && !isLeonardoUrl(m.target))) {
+      setMcpErr("That name belongs to another MCP server. Choose a different name.");
+      return;
+    }
+    let registrationChanges = {};
+    if (mcpKind === "remote" && !mcpNoAuth) {
+      try {
+        registrationChanges = oauthChanges(registration, registrationEnabled, hasRegistration);
+      } catch (error) {
+        setMcpErr(error.message);
+        return;
+      }
+    }
     setBusy("add-mcp");
     setErr("");
     setMcpErr("");
@@ -3121,7 +3146,8 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
           kind: mcpKind,
           url: mcpUrl.trim(),
           command,
-          noAuth: mcpKind === "remote" && mcpNoAuth
+          noAuth: mcpKind === "remote" && !isLeonardo && mcpNoAuth,
+          ...registrationChanges
         })
       });
       const d = await r.json();
@@ -3129,6 +3155,7 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
       else {
         proToast(`Saved MCP ${d.name}. Restart running OpenCode agents to load it.`, { tone: "ok" });
         setAddingMcp(false);
+        setRegistration(oauthDraft());
         setMcpName("");
         setMcpUrl("");
         setMcpCmd("");
@@ -3223,6 +3250,9 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
 
   const providers = data?.providers ?? [];
   const mcps = data?.mcps ?? [];
+  const leonardo = leonardoPreset(mcps);
+  const isLeonardo = mcpKind === "remote" && isLeonardoUrl(mcpUrl);
+  const { registered: hasRegistration, enabled: registrationEnabled } = registrationMode(mcps, mcpName, mcpUrl, registration.enabled);
   const plugins = data?.plugins ?? [];
   const skills = data?.skills ?? [];
   const backups = data?.backups ?? [];
@@ -3352,12 +3382,13 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: kindHead, children: `Added MCPs (${mcps.length})` }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => setAddingMcp((v2) => !v2), style: flatBtn(addingMcp ? "default" : "primary", false), children: addingMcp ? "Cancel" : "+ Add MCP" })
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => { if (addingMcp) useMcpPreset({ name: "", url: "" }); setAddingMcp(!addingMcp); }, style: flatBtn(addingMcp ? "default" : "primary", false), children: addingMcp ? "Cancel" : "+ Add MCP" })
       ] }),
       addingMcp && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: (e) => { e.preventDefault(); void onAddMcp(); }, style: row$1, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 11, color: "var(--cth-ink-500)" }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Quick preset:" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => { setMcpName("canva"); setMcpKind("remote"); setMcpUrl("https://mcp.canva.com/mcp"); }, style: flatBtn("default", false), children: "Canva" })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => useMcpPreset({ name: "canva", url: "https://mcp.canva.com/mcp" }), style: flatBtn("default", false), children: "Canva" }),
+          jsxRuntimeExports.jsx("button", { type: "button", onClick: () => useMcpPreset(leonardo), style: flatBtn("default", false), children: "Leonardo.Ai" })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "grid", gridTemplateColumns: "1fr auto", gap: 8 }, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", name: "mcpName", placeholder: "MCP name (e.g. canva or parallel-search — no spaces)", value: mcpName, onChange: (e) => { setMcpName(e.target.value); if (mcpErr) setMcpErr(""); }, style: flatInput }),
@@ -3368,8 +3399,12 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
         ] }),
         mcpKind === "remote"
           ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", name: "mcpUrl", placeholder: "Server URL (e.g. https://mcp.canva.com/mcp)", value: mcpUrl, onChange: (e) => setMcpUrl(e.target.value), style: { ...flatInput, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--cth-ink-700)", cursor: "pointer", userSelect: "none" }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "text", name: "mcpUrl", placeholder: "Server URL (e.g. https://mcp.canva.com/mcp)", value: mcpUrl, onChange: (e) => { setMcpUrl(e.target.value); setRegistration(oauthDraft(e.target.value)); setMcpNoAuth(false); setMcpErr(""); }, style: { ...flatInput, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
+            !mcpNoAuth && jsxRuntimeExports.jsx(McpRegistration, {
+              draft: registration, enabled: registrationEnabled, registered: hasRegistration,
+              update: value => { setRegistration(value); setMcpErr(""); }, inputStyle: flatInput
+            }),
+            !isLeonardo && (!registrationEnabled || mcpNoAuth) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--cth-ink-700)", cursor: "pointer", userSelect: "none" }, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", name: "mcpNoAuth", checked: mcpNoAuth, onChange: (e) => setMcpNoAuth(e.target.checked), style: { position: "absolute", opacity: 0, width: 1, height: 1, pointerEvents: "none" } }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": true, style: { width: 14, height: 14, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0, borderRadius: 0, background: mcpNoAuth ? "var(--cth-accent)" : "var(--cth-paper-100)", color: "var(--cth-accent-ink)", boxShadow: `inset 0 0 0 1px ${mcpNoAuth ? "var(--cth-accent)" : "var(--cth-ink-300)"}`, fontFamily: "var(--cth-font-mono)", fontSize: 10, fontWeight: 700, lineHeight: 1 }, children: mcpNoAuth ? "✓" : "" }),
               "No sign-in required (no OAuth)"
@@ -3396,7 +3431,7 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }, children: [
               isOAuthRemote && authForThis && ["starting", "approval", "verifying"].includes(authForThis.phase)
                 ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => void onCancelMcpAuth(), style: flatBtn("default", !!busy), children: "Cancel sign-in" })
-                : isOAuthRemote && !isConnected && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => void onStartMcpAuth(m.name), style: flatBtn("primary", !!busy), children: busy === `auth-mcp:${m.name}` ? "Starting…" : "Connect" }),
+                : isOAuthRemote && !isLeonardoUrl(m.target) && !isConnected && !liveAgents.length && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => void onStartMcpAuth(m.name), style: flatBtn("primary", !!busy), children: busy === `auth-mcp:${m.name}` ? "Starting…" : "Connect" }),
               mcpRemoveConfirm === m.name ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => void (isOAuthRemote ? onDisconnectMcp(m.name) : onRemoveMcp(m.name)), style: flatBtn("danger", !!busy), children: busy === `rm-mcp:${m.name}` ? (isOAuthRemote && isConnected ? "Disconnecting…" : "Removing…") : "Confirm" }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => setMcpRemoveConfirm(null), style: flatBtn("default", false), children: "Cancel" })
@@ -3404,6 +3439,10 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
             ] })
           ] }),
           m.target && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11, lineHeight: "16px", fontFamily: "var(--cth-font-mono)", color: "var(--cth-ink-500)", wordBreak: "break-all" }, children: m.target }),
+          m.type === "remote" && m.scope === "global" && !(mcpAuthActive && authForThis) && jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, fontSize: 12 }, children: [
+            isLeonardoUrl(m.target) && !liveAgents.length && (!isConnected || m.noAuth) && (m.registeredClient ? "After restarting OpenCode, use /mcps to sign in. Keep the callback port free." : "Use /mcps for automatic sign-in or configure a registered OAuth client."),
+            jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => useMcpPreset({ name: m.name, url: m.target, noAuth: m.noAuth && !isLeonardoUrl(m.target) }), style: flatBtn("default", !!busy), children: "Configure OAuth" })
+          ] }),
           authForThis && authForThis.phase === "starting" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "Starting OAuth sign-in…" }),
           authForThis && authForThis.phase === "verifying" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "Verifying callback with OpenCode…" }),
           authForThis && authForThis.phase === "approval" && authForThis.approvalUrl && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: (e) => void onSubmitMcpCallback(e), style: { display: "flex", flexDirection: "column", gap: 6, padding: 8, background: "var(--cth-cream-100)", boxShadow: "inset 0 0 0 1px var(--cth-ink-300)" }, children: [
@@ -3412,7 +3451,7 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
               /* @__PURE__ */ jsxRuntimeExports.jsx("a", { href: authForThis.approvalUrl, target: "_blank", rel: "noopener noreferrer", style: { textDecoration: "underline", color: "var(--cth-ink-900)" }, children: `Open ${m.name} sign-in` }),
               " in your browser and approve access."
             ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-700)" }, children: "2. On localhost, sign-in completes automatically after you approve. On a remote server, copy the 127.0.0.1 callback URL from your browser's address bar and paste it below:" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-700)" }, children: "2. On localhost, sign-in completes automatically after you approve. On a remote server, copy the localhost or 127.0.0.1 callback URL from your browser’s address bar and paste it below." }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "password", name: "mcpCallback", autoComplete: "off", spellCheck: false, placeholder: "http://127.0.0.1:.../callback?code=...&state=...", value: mcpCallbackDraft, onChange: (e) => setMcpCallbackDraft(e.target.value), style: { ...flatInput, flex: 1, minWidth: 220, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "submit", disabled: !!busy || !mcpCallbackDraft.trim(), style: flatBtn("primary", !!busy || !mcpCallbackDraft.trim()), children: busy === "verify-mcp" ? "Verifying…" : "Verify sign-in" })

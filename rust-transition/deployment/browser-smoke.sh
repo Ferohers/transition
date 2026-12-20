@@ -69,13 +69,17 @@ const server = http.createServer((request, response) => {
         document.body.dataset.defaults = 'verified';
       }
       </script>`);
+  } else if (request.url === '/download') {
+    response.setHeader('Content-Type', 'application/octet-stream');
+    response.setHeader('Content-Disposition', 'attachment; filename="fixture.txt"');
+    response.end('office download fixture');
   } else if (request.url === '/login') {
     response.setHeader('Set-Cookie', 'office_smoke=1; Path=/; Max-Age=600; HttpOnly');
     response.end(`<title>Test login</title><h1>Test login</h1>
       <script>localStorage.setItem('office_smoke', '1'); location.replace('/account');</script>`);
   } else {
     const signedIn = /(?:^|; )office_smoke=1(?:;|$)/.test(request.headers.cookie || '');
-    response.end(`<title>Test account</title><h1>Test account</h1><script>
+    response.end(`<title>Test account</title><h1>Test account</h1><a href="/download" download>Get fixture</a><script>
       document.body.dataset.login = ${signedIn} && localStorage.getItem('office_smoke') === '1'
         ? 'remembered' : 'signed-out';
       </script>`);
@@ -124,6 +128,23 @@ isolation_project=$(mktemp -d "$MD_BROWSER_FLOOR/hive/projects/browser-smoke-iso
 )
 rmdir "$isolation_project"
 isolation_project=
+step=private-browser-files
+scratch="$MD_BROWSER_FLOOR/hive/agents/browser-smoke/tmp"
+browse screenshot "$scratch/check.png"
+test -s "$scratch/check.png"
+if browse screenshot "$MD_BROWSER_FLOOR/hive/agents/other/tmp/check.png" 2>/dev/null; then
+  echo 'Unexpected cross-agent screenshot' >&2
+  exit 1
+fi
+ref=$(browse snapshot | sed -nE '/link "Get fixture"/s/.*\[ref=(e[0-9]+)\].*/@\1/p' | head -n 1)
+test -n "$ref"
+browse download "$ref" fixture.txt
+test "$(cat "$scratch/fixture.txt")" = "office download fixture"
+if browse download "$ref" fixture.txt 2>/dev/null; then
+  echo 'Unexpected download overwrite' >&2
+  exit 1
+fi
+rm -f "$scratch/check.png" "$scratch/fixture.txt"
 step=screenshot
 browse screenshot browser-proof.jpg
 node - browser-proof.jpg <<'JS'

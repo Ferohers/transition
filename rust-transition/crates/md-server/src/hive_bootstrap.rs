@@ -266,7 +266,8 @@ fn classify_office_mcps(state: Option<&AppState>) -> (Vec<String>, Vec<String>, 
         let no_auth = cfg.get("oauth").and_then(Value::as_bool) == Some(false);
         let url_login = cfg.get("url").and_then(Value::as_str)
             .is_some_and(|u| u.contains("?login") || u.to_ascii_lowercase().contains("oauth"));
-        let known_oauth = specs.iter().any(|(id, rem, _)| *rem && id.eq_ignore_ascii_case(name));
+        let known_oauth = md_providers::opencode_settings::mcp_requires_sign_in(cfg)
+            || specs.iter().any(|(id, rem, _)| *rem && id.eq_ignore_ascii_case(name));
         let is_authed = authed.iter().any(|a| a.eq_ignore_ascii_case(name));
         let live_needs_auth = obs_needs.contains_key(&name.to_ascii_lowercase());
         if !live_needs_auth && (!is_remote || no_auth || is_authed || (!known_oauth && !url_login)) {
@@ -558,11 +559,11 @@ pub fn build_seed_prompt(
     let projects_dir = format!("{hr}/projects");
     let platform = md_core::host_node_platform();
     let arch = md_core::host_node_arch();
-    use crate::hive_commands_md::{AGY_RULE, ASK_RULE, GOD_RECOVERY, OFFICE_RULE, RESIDENT_FINISH, SCRATCH_RULE, TEMP_FINISH};
+    use crate::hive_commands_md::{GENERATED_IMAGE_RULE, ASK_RULE, GOD_RECOVERY, OFFICE_RULE, RESIDENT_FINISH, SCRATCH_RULE, TEMP_FINISH};
     let is_temp = role == Some("temp") || agent_id.starts_with("worker-");
     let recall = crate::hive_commands_md::MEMORY_RULE;
     let shared_guidance = format!(
-        "{SCRATCH_RULE}\n- {AGY_RULE}\n- {recall} Before a pause or long operation, checkpoint the task ID, verified findings, evidence paths and next step in `{agent_dir}/memory.md`. Keep hard constraints under `# Rules`."
+        "{SCRATCH_RULE}\n- {GENERATED_IMAGE_RULE}\n- {recall} Before a pause or long operation, checkpoint the task ID, verified findings, evidence paths and next step in `{agent_dir}/memory.md`. Keep hard constraints under `# Rules`."
     );
 
     if is_god {

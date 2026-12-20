@@ -486,12 +486,12 @@ mod tests {
     #[test]
     fn parses_real_cli_version_formats() {
         assert_eq!(
-            parse_version_output("2.5.1\n"),
+            parse_version_output("opencode v2.6.6\n"),
             Some(ProviderVersion {
                 major: 2,
-                minor: 5,
-                patch: 1,
-                raw: "2.5.1".to_string(),
+                minor: 6,
+                patch: 6,
+                raw: "opencode v2.6.6".to_string(),
             })
         );
         assert_eq!(
@@ -543,7 +543,7 @@ mod tests {
 
     #[test]
     fn capabilities_capture_verified_provider_differences() {
-        let oc = capabilities_for("opencode", parse_version_output("2.5.1").as_ref());
+        let oc = capabilities_for("opencode", parse_version_output("opencode v2.6.6").as_ref());
         assert_eq!(oc.mcp_format, "opencode_json_v2");
         assert_eq!(oc.model_flag.as_deref(), Some("-m"));
         assert!(!oc.supports_blocking_stop);

@@ -412,6 +412,8 @@ fn mcp_crud_preserves_legacy_entries() {
             url: "https://mcp.canva.com/mcp".into(),
             command: Vec::new(),
             no_auth: false,
+            oauth: None,
+            reset_oauth: false,
         },
     )
     .unwrap();
@@ -545,4 +547,124 @@ fn no_auth_remote_mcp_persists_oauth_false_and_marks_connected() {
     assert_eq!(row["target"], "https://mcp.parallel.ai/mcp");
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn registered_mcp_updates_in_place_and_keeps_oauth_on_resave() {
+    let dir = std::env::temp_dir().join(format!("md-mcp-public-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dir).unwrap();
+    let url = "https://mcp.leonardo.ai/v2/mcp";
+    let path = dir.join("opencode.json");
+    let existing = json!({"mcp":{"servers":{
+        "leonardo":{"type":"remote","url":url,"timeout":9700},
+        "other":{"type":"local","command":["fixture"]}
+    }}});
+    fs::write(&path, existing.to_string()).unwrap();
+    let oauth = json!({
+        "client_id":"office-test", "callback_port":8787,
+        "redirect_uri":"http://localhost:8787/callback",
+        "scope":"mcp.generate mcp.assets mcp.agent offline_access"
+    });
+    let mut request = json!({"name":"leonardo","url":url,"oauth":oauth});
+    for _ in 0..2 {
+        upsert_mcp_in_dir(&dir, serde_json::from_value(request.clone()).unwrap()).unwrap();
+        let doc: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let servers = &doc["mcp"]["servers"];
+        assert_eq!(servers["leonardo"]["oauth"], oauth);
+        assert_eq!(servers["leonardo"]["timeout"], 9700);
+        assert_eq!(servers["other"], existing["mcp"]["servers"]["other"]);
+        assert_eq!(servers.as_object().unwrap().len(), 2);
+        let overview = build_overview(&dir, true, None, vec![]);
+        let row = overview["mcps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["name"] == "leonardo")
+            .unwrap();
+        assert_eq!(row["connected"], false);
+        assert_eq!(row["registeredClient"], true);
+        assert!(!overview.to_string().contains("office-test"));
+        request.as_object_mut().unwrap().remove("oauth");
+    }
+    let changed = json!({"name":"leonardo","url":"https://example.org/mcp"});
+    upsert_mcp_in_dir(&dir, serde_json::from_value(changed).unwrap()).unwrap();
+    let doc: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert!(doc["mcp"]["servers"]["leonardo"].get("oauth").is_none());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn registered_mcp_rejects_invalid_metadata_before_writing() {
+    let dir = std::env::temp_dir().join(format!("md-mcp-invalid-{}", uuid::Uuid::new_v4()));
+    let valid = json!({
+        "client_id":"fixture", "callback_port":8787,
+        "redirect_uri":"http://localhost:8787/callback", "scope":"read write"
+    });
+    for change in [
+        json!({"client_id":" "}),
+        json!({"client_id":"{env:EXAMPLE}"}),
+        json!({"client_secret":"forbidden"}),
+        json!({"redirect_uri":"http://example.org:8787/callback"}),
+        json!({"redirect_uri":"http://me@localhost:8787/callback"}),
+        json!({"redirect_uri":"http://localhost:8787/callback?state=x"}),
+        json!({"callback_port":8786}),
+        json!({"callback_port":65536}),
+        json!({"scope":"read\nwrite"}),
+        json!({"scope":"{file:example}"}),
+        json!({}),
+    ] {
+        let mut oauth = valid.clone();
+        oauth
+            .as_object_mut()
+            .unwrap()
+            .extend(change.as_object().unwrap().clone());
+        let request = json!({"name":"example","url":"https://example.org/mcp",
+            "noAuth":change==json!({}), "oauth":oauth});
+        if let Ok(req) = serde_json::from_value::<UpsertMcpReq>(request) {
+            assert!(upsert_mcp_in_dir(&dir, req).is_err());
+        }
+        assert!(!dir.exists());
+    }
+    let local = json!({"name":"local","kind":"local","command":["example"],"oauth":valid});
+    assert!(upsert_mcp_in_dir(&dir, serde_json::from_value(local).unwrap()).is_err());
+    assert!(!dir.exists());
+}
+
+#[test]
+fn remote_mcp_requires_evidence_before_reporting_oauth_ready() {
+    assert!(mcp_requires_sign_in(
+        &json!({"url":"https://mcp.leonardo.ai/v2/mcp"})
+    ));
+    assert!(mcp_requires_sign_in(
+        &json!({"url":"https://example.org/mcp","oauth":{"client_id":"fixture"}})
+    ));
+    assert!(!mcp_requires_sign_in(
+        &json!({"url":"https://example.org/mcp"})
+    ));
+}
+
+#[test]
+fn mcp_explicit_automatic_mode_resets_only_the_selected_registration() {
+    let dir = std::env::temp_dir().join(format!("md-oc-mode-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dir).unwrap();
+    let url = "https://example.org/mcp";
+    let path = dir.join("opencode.json");
+    let registered = json!({"type":"remote","url":url,"oauth":{"client_id":"example"}});
+    fs::write(
+        &path,
+        json!({"mcp":{"servers":{"a":registered,"b":registered}}}).to_string(),
+    )
+    .unwrap();
+    let conflicting = json!({"name":"a","url":url,"resetOAuth":true,"oauth":{"client_id":"new"}});
+    assert!(upsert_mcp_in_dir(&dir, serde_json::from_value(conflicting).unwrap()).is_err());
+    let new = json!({"name":"c","url":url,"oauth":{"client_id":"third"}});
+    upsert_mcp_in_dir(&dir, serde_json::from_value(new).unwrap()).unwrap();
+    let req = json!({"name":"a","url":url,"resetOAuth":true});
+    upsert_mcp_in_dir(&dir, serde_json::from_value(req).unwrap()).unwrap();
+    let doc: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let servers = &doc["mcp"]["servers"];
+    assert!(servers["a"].get("oauth").is_none());
+    assert_eq!(servers["b"], registered);
+    assert_eq!(servers["c"]["oauth"], json!({"client_id":"third"}));
+    fs::remove_dir_all(dir).unwrap();
 }

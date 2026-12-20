@@ -1,7 +1,7 @@
 # Duman Office on amd64
 
 The app runs directly as a Rust server in Debian, as UID 10001. The image pins
-OpenCode 2.5.1 and Agy 1.5.27, plus Node.js 22, Firefox, the managed browser
+OpenCode 2.6.6 and Agy 1.5.27, plus Node.js 22, Firefox, the managed browser
 driver, Git, uv, and MemPalace 3.3.5 with uv-managed Python 3.10. Codex and
 Claude Code are not installed in the office image.
 
@@ -125,6 +125,35 @@ OpenCode can briefly report an empty MCP list while a new workspace is starting.
 Recheck from the same running session after startup. The per-agent config uses
 the OpenCode V2 `mcp.servers` format. Global broker integrations are configured
 separately in the office.
+
+#### Public OAuth clients for remote OpenCode MCPs
+
+In **Settings → OpenCode**, choose **Configure OAuth** on a remote MCP or
+**Add MCP**. Enable **Use a registered OAuth client** for a public client ID
+accepted by that server. Supply the registered HTTP loopback callback URL
+(with its port) and space-separated scopes if required. Blank optional fields
+use OpenCode defaults. Keep any saved registration by leaving its fields
+untouched. Switching the option off and saving restores automatic OAuth for
+that server. This does not revoke existing tokens at the provider.
+
+Each provider controls its own registrations. The same client ID and callback
+may be rejected by a different service. Never enter client secrets here.
+
+#### Leonardo.Ai with OpenCode
+
+Open **Settings → OpenCode → Add MCP → Leonardo.Ai**. If you already added
+the v2 endpoint, use **Configure OAuth** on that row to keep its name.
+Enable the registered client option and enter an authorized public client ID. The preset uses
+`https://mcp.leonardo.ai/v2/mcp`, the loopback callback
+`http://localhost:8787/callback`, and the scopes
+`mcp.generate mcp.assets mcp.agent offline_access`. Leave existing fields untouched to
+retain a saved registration. Office does not need an API key.
+
+Keep port 8787 available on the OpenCode host during sign-in. Restart the
+intended OpenCode agent and use `/mcps` in its terminal. Return to Settings and
+select **Refresh**. A saved registration alone does not prove a live connection.
+If Leonardo rejects the client metadata, check the registration with the
+provider before trying again. Generation uses Leonardo account credits.
 
 ### Authorize Agy (Google Antigravity CLI) from your Mac
 

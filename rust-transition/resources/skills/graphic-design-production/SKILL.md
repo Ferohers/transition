@@ -7,20 +7,16 @@ description: Design and deliver social graphics, posters, handouts, deck visuals
 
 Read the brief for audience, goal, exact copy, dimensions/format, and any already-supplied local assets. A missing brand kit is fine for standalone visuals — pick a strong direction and move forward.
 
-## Choose ONE production path (do not mix them)
+## Generated artwork
 
-### 1. AGY Image Generation (default for posters, social graphics, ads, and hero visuals)
+Use the generator the operator chose. Otherwise prefer AGY when available and use `agy-image-production` for its helper. Apply the same review to browser generators, MCPs, native image tools and future providers.
 
-When using AGY, switch immediately to `agy-image-production` and **do not use other design skills**:
-- Write **one** complete, well-directed visual prompt (setting/scene, mood/lighting, strong focal point, clean composition, readable copy, wordmark placement) and run AGY once directly to the final output path.
-- **Never** write Pillow/Python crop, zoom, or compositing scripts (`_check*`, `_z_*`), letter-by-letter inspection loops, SVG kits, HTML compositors, or web-scraping scripts to download logos.
-- If a required input image, logo, or crop does not fit the requirement, ask the human via Inbox (`md-hive ask`) to provide the cropped/ready asset or confirm the ratio instead of attempting AI cropping in Python.
-- View the finished image at most once as a whole and deliver it right away.
+- Give the tool one complete prompt per requested asset. Include the subject, scene, composition, mood, palette, wordmark and exact copy with accents. Let the generator handle the lettering.
+- Follow the tool’s normal workflow. Keep its native format and resolution and choose the closest supported ratio for preferences. A destination platform alone does not require conversion. Do not repeat a pending submission or spend credits on speculative variations.
+- For a browser download, use `"$MD_BROWSER_CLI" browse download <ref> <filename>` on the download control. Read the file in `$AGENT_DIR/tmp` and place the original in the project with its real extension. Leave browser profiles and shared downloads alone.
+- Review the final image once as a whole for obvious defects. Report actual dimensions, format, path and visible issues. If text is unclear, say so. Do not claim a character-by-character verification. Skip Pillow zoom crops, glyph checks, font installation, recomposition and resizing. A delegated checklist alone does not justify these steps.
+- Only perform additional processing or a detailed audit when the operator explicitly asks. Resolve an incompatible hard requirement before spending credits. Follow the selected tool’s retry and quota limits.
 
-### 2. Non-AGY Manual Design (ONLY when AGY is NOT used)
+## Manual design
 
-Act as a hands-on layout designer **only** when the brief specifically requires non-AGY work (editable Canva design, vector/SVG artwork, multi-page deck/print PDF) or when AGY is unavailable:
-- For Canva briefs, use the Canva MCP if connected and export into the assigned project.
-- For manual vector, layout, or print deliverables, design directly in SVG/HTML/PDF/raster with clear hierarchy, contrast, consistent margins, and requested print dimensions/bleed.
-
-Report the saved output path(s), format, and dimensions clearly in Hive.
+For editable designs, layout, vector work or a permitted manual fallback, check the fonts and glyphs you actually typeset. Use Canva when requested and connected. Verify the final exported layout and required dimensions. Report the project file, dimensions and format through Hive.

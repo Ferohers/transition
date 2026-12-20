@@ -168,6 +168,21 @@ pub fn safe_resolve(root: &str, rel: &str) -> Option<PathBuf> {
     Some(abs)
 }
 
+/// Files that can alter the hooks or plugins controlling an agent.
+pub fn is_protected_control_file(path: &Path) -> bool {
+    let comps: Vec<String> = path
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase())
+        .collect();
+    // Never allow agents to tamper with their own hook/plugin/git-hook configuration files.
+    comps.windows(2).any(|w| {
+        (w[0] == ".agents" && w[1] == "hooks.json")
+            || (w[0] == ".opencode" && (w[1] == "opencode.json" || w[1] == "opencode.jsonc"))
+            || (w[0] == ".git" && w[1] == "hooks")
+            || w[0] == "hive-plugin"
+    })
+}
+
 pub fn is_safe_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128

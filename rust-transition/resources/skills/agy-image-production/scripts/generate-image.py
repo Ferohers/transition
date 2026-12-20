@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -181,18 +182,24 @@ def export(source, output, image_format, size, attempt):
         staged = Path(file.name)
     try:
         with Image.open(source) as original:
-            image = ImageOps.exif_transpose(original).convert("RGBA")
-            if size:
-                image = ImageOps.fit(image, size, Image.Resampling.LANCZOS)
-            if image_format == "JPEG":
-                background = Image.new("RGB", image.size, "white")
-                background.paste(image, mask=image.getchannel("A"))
-                image = background
-            options = {"quality": 92} if image_format in {"JPEG", "WEBP"} else {}
-            image.save(staged, format=image_format, **options)
+            if original.format == image_format and (not size or tuple(size) == original.size):
+                # Keep the provider's original encoding and metadata on a native export.
+                shutil.copyfile(source, staged)
+                expected = original.size
+            else:
+                image = ImageOps.exif_transpose(original).convert("RGBA")
+                if size:
+                    image = ImageOps.fit(image, size, Image.Resampling.LANCZOS)
+                if image_format == "JPEG":
+                    background = Image.new("RGB", image.size, "white")
+                    background.paste(image, mask=image.getchannel("A"))
+                    image = background
+                options = {"quality": 92} if image_format in {"JPEG", "WEBP"} else {}
+                image.save(staged, format=image_format, **options)
+                expected = image.size
         with Image.open(staged) as verified:
             verified.load()
-            if verified.format != image_format or verified.size != image.size:
+            if verified.format != image_format or verified.size != expected:
                 raise ValueError("Export failed format or dimension verification")
             width, height = verified.size
         office_attempt("publish", output, attempt)

@@ -18,6 +18,66 @@ async function mockAntigravity(intercept, pending = Promise.resolve()) {
   }
 }
 
+// Exercise the actual provider API only on a disposable server, without signing in.
+async function checkLeonardoSettings(page) {
+  const panel = page.locator('[data-opencode-settings]');
+  const button = name => panel.getByRole('button', { name, exact: true });
+  const client = panel.getByRole('textbox', { name: 'Public OAuth client ID' });
+  await button('+ Add MCP').click();
+  await button('Leonardo.Ai').click();
+  assert.equal(await panel.locator('[name=mcpName]').inputValue(), 'leonardo-ai');
+  const toggle = panel.getByRole('switch', { name: 'Use a registered OAuth client' });
+  assert.equal(await toggle.isChecked(), true);
+  await client.fill('example');
+  await button('Canva').click();
+  assert.equal(await client.count(), 0);
+  assert.equal(await toggle.isChecked(), false);
+  await toggle.click();
+  assert.equal(await client.inputValue(), '');
+  assert.equal(await panel.locator('[name=mcpRedirect]').inputValue(), '');
+  assert.equal(await panel.locator('[name=mcpScopes]').inputValue(), '');
+  await client.fill('separate-test');
+  await button('Leonardo.Ai').click();
+  assert.equal(await client.inputValue(), '');
+  await panel.locator('[name=mcpName]').fill('leonardo');
+  await client.fill('office-test');
+  const saving = page.waitForResponse('**/api/v1/opencode/mcps');
+  await button('Save MCP').click();
+  const saved = await saving;
+  assert.deepEqual(saved.request().postDataJSON().oauth, {
+    client_id: 'office-test', callback_port: 8787, redirect_uri: 'http://localhost:8787/callback',
+    scope: 'mcp.generate mcp.assets mcp.agent offline_access',
+  });
+  assert.equal((await saved.json()).ok, true);
+  await panel.getByText(/use \/mcps to sign in/).waitFor();
+  assert.equal(await button('Connect').count(), 0);
+  await button('+ Add MCP').click();
+  await button('Leonardo.Ai').click();
+  assert.equal(await panel.locator('[name=mcpName]').inputValue(), 'leonardo');
+  assert.equal(await client.getAttribute('required'), null);
+  const reload = page.waitForResponse('**/api/v1/opencode/overview');
+  await button('Save MCP').click();
+  const rows = (await (await reload).json()).mcps.filter(m => m.target === 'https://mcp.leonardo.ai/v2/mcp');
+  assert.deepEqual(rows.map(m => [m.name, m.registeredClient, m.connected]), [['leonardo', true, false]]);
+  await button('+ Add MCP').waitFor();
+  assert.equal(await panel.getByText('LEONARDO', { exact: true }).count(), 1);
+  await button('Configure OAuth').click();
+  assert.equal(await toggle.isChecked(), true);
+  await toggle.click();
+  assert.equal(await client.count(), 0);
+  const reset = page.waitForResponse('**/api/v1/opencode/mcps');
+  const refresh = page.waitForResponse('**/api/v1/opencode/overview');
+  await button('Save MCP').click();
+  assert.equal((await reset).request().postDataJSON().resetOAuth, true);
+  const automatic = (await (await refresh).json()).mcps.find(m => m.name === 'leonardo');
+  assert.equal(automatic.registeredClient, false);
+  assert.equal(automatic.noAuth, false);
+  await button('Configure OAuth').click();
+  assert.equal(await toggle.isChecked(), false);
+  await button('Cancel').click();
+  console.log('Leonardo OAuth settings saved, reused and reset without signing in or duplicating the MCP');
+}
+
 export async function checkAntigravitySettings(page, workspace) {
   const { promise, resolve: release } = Promise.withResolvers();
   try {
@@ -30,6 +90,7 @@ export async function checkAntigravitySettings(page, workspace) {
       const effort = effortControl(page);
       const signIn = page.getByRole('button', { name: 'Sign in to Antigravity', exact: true });
       await page.locator('[data-opencode-settings]').waitFor();
+      if (workspace) await checkLeonardoSettings(page);
       assert.equal(await signIn.count(), 0);
       await settings.getByRole('button', { name: 'Agents & Models', exact: true }).click();
       assert.equal(await effort.count(), 0);

@@ -173,3 +173,13 @@ async fn revocation_while_waiting_for_a_shared_browser_cancels_the_open() {
     fs::remove_dir(sockets(data)).unwrap();
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn managed_download_uses_a_single_snapshot_ref_and_output() {
+    assert!(validate_args(&["download", "e12", "art.jpg"].map(String::from)).is_ok());
+    assert!(validate_args(&["download", "@e12", "art.jpg"].map(String::from)).is_ok());
+    for bad in ["", "e", "#other", "--profile", "e123 extra", "https://example.org/"] {
+        assert!(validate_args(&["download", bad, "file"].map(String::from)).is_err());
+    }
+    assert!(validate_args(&["download", "@e1"].map(String::from)).is_err());
+}

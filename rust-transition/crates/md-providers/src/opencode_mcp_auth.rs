@@ -482,6 +482,27 @@ mod tests {
     }
 
     #[test]
+    fn localhost_oauth_requires_matching_port_path_and_state() {
+        let line = "https://example.org/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A8787%2Fcallback&state=sample";
+        let (_, port, path, state) = extract_mcp_approval_url(line).unwrap();
+        assert_eq!(port, 8787);
+        assert_eq!(path, "/callback");
+        let validate = |s| validate_mcp_callback(s, port, &path, state.as_deref());
+        assert_eq!(
+            validate("http://localhost:8787/callback?code=ok&state=sample").unwrap(),
+            "/callback?code=ok&state=sample"
+        );
+        for wrong in [
+            "http://localhost:8788/callback?code=ok&state=sample",
+            "http://localhost:8787/wrong?code=ok&state=sample",
+            "http://localhost:8787/callback?code=ok&state=stale",
+            "http://localhost:8787/callback?code=ok",
+        ] {
+            assert!(validate(wrong).is_err());
+        }
+    }
+
+    #[test]
     fn oauth_callback_must_match_the_active_loopback_listener() {
         let line = "●  https://mcp.canva.com/authorize?response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A37997%2Fcallback&state=abc123";
         let (url, port, path, state) = extract_mcp_approval_url(line).expect("extracted");

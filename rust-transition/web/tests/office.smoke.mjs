@@ -1766,6 +1766,8 @@ async function checkRegression() {
         if (['GET', 'HEAD', 'OPTIONS'].includes(request.method()) || path === '/api/v1/hive/human-mail-since' ||
           (path === '/api/v1/memory' && request.method() === 'POST') ||
           (taskId && saved === 'en' && path.startsWith('/api/v1/memory/voice/notes')) ||
+          (taskId && saved === 'en' && path === '/api/v1/opencode/mcps' && request.method() === 'POST' &&
+            request.postDataJSON()?.name === 'leonardo' && request.postDataJSON()?.url === 'https://mcp.leonardo.ai/v2/mcp') ||
           path === '/api/v1/agent-file/plan' ||
           (taskId && saved === 'en' && path === '/api/v1/config' && request.method() === 'PATCH' &&
             request.postDataJSON()?.antigravityEffort === 'high') ||

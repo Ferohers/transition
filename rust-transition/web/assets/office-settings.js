@@ -2882,13 +2882,18 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
         const d = await r.json();
         if (stopped) return;
         if (d?.ok) {
-          setMcpAuth(d);
           if (d.phase === "connected") {
-            proToast(`Connected MCP ${d.mcpName}.`, { tone: "ok" });
+            setData(prev => prev && { ...prev, mcps: (prev.mcps ?? []).map(m =>
+              m.name === d.mcpName && m.type === "remote" ? { ...m, connected: true } : m
+            ) });
+            setMcpAuth(null);
+            proToast(`Signed in to ${d.mcpName}.`, { tone: "ok" });
             setMcpCallbackDraft("");
             return;
           }
+          setMcpAuth(d);
           if (["failed", "cancelled", "expired"].includes(d.phase)) {
+            setMcpCallbackDraft("");
             if (d.error) setErr(d.error);
             return;
           }
@@ -3225,7 +3230,10 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
       });
       const d = await r.json();
       if (!d?.ok) setErr(d?.error || "Callback URL was rejected.");
-      else setMcpAuth(d);
+      else {
+        setMcpCallbackDraft("");
+        setMcpAuth(d);
+      }
     } catch {
       setErr("Could not verify MCP sign-in.");
     } finally {
@@ -3416,7 +3424,7 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
       ] }),
       mcps.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { ...row$1, fontSize: 12, color: "var(--cth-ink-500)" }, children: "No MCP servers configured in opencode.json." }) : mcps.map((m) => {
         const authForThis = mcpAuth?.mcpName === m.name ? mcpAuth : null;
-        const isConnected = !!m.connected || authForThis?.phase === "connected";
+        const isConnected = !!m.connected;
         const isOAuthRemote = m.type === "remote" && !m.noAuth;
         const liveAgents = m.liveAgents ?? [];
         return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: row$1, children: [
@@ -3431,7 +3439,7 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }, children: [
               isOAuthRemote && authForThis && ["starting", "approval", "verifying"].includes(authForThis.phase)
                 ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => void onCancelMcpAuth(), style: flatBtn("default", !!busy), children: "Cancel sign-in" })
-                : isOAuthRemote && !isLeonardoUrl(m.target) && !isConnected && !liveAgents.length && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => void onStartMcpAuth(m.name), style: flatBtn("primary", !!busy), children: busy === `auth-mcp:${m.name}` ? "Starting…" : "Connect" }),
+                : isOAuthRemote && !liveAgents.length && !mcpAuthActive && (!isConnected || isLeonardoUrl(m.target)) && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => void onStartMcpAuth(m.name), style: flatBtn(isConnected ? "default" : "primary", !!busy), children: busy === `auth-mcp:${m.name}` ? "Starting…" : isConnected ? "Sign in again" : "Connect" }),
               mcpRemoveConfirm === m.name ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => void (isOAuthRemote ? onDisconnectMcp(m.name) : onRemoveMcp(m.name)), style: flatBtn("danger", !!busy), children: busy === `rm-mcp:${m.name}` ? (isOAuthRemote && isConnected ? "Disconnecting…" : "Removing…") : "Confirm" }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: () => setMcpRemoveConfirm(null), style: flatBtn("default", false), children: "Cancel" })
@@ -3439,21 +3447,22 @@ function OpenCodeSettingsSection({ chrome: chrome2 }) {
             ] })
           ] }),
           m.target && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 11, lineHeight: "16px", fontFamily: "var(--cth-font-mono)", color: "var(--cth-ink-500)", wordBreak: "break-all" }, children: m.target }),
-          m.type === "remote" && m.scope === "global" && !(mcpAuthActive && authForThis) && jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, fontSize: 12 }, children: [
-            isLeonardoUrl(m.target) && !liveAgents.length && (!isConnected || m.noAuth) && (m.registeredClient ? "After restarting OpenCode, use /mcps to sign in. Keep the callback port free." : "Use /mcps for automatic sign-in or configure a registered OAuth client."),
+          m.type === "remote" && m.scope === "global" && !liveAgents.length && (m.noAuth || !isConnected) && !(mcpAuthActive && authForThis) && jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, fontSize: 12 }, children: [
+            isLeonardoUrl(m.target) && m.noAuth && "Configure OAuth to enable sign-in.",
             jsxRuntimeExports.jsx("button", { type: "button", disabled: !!busy, onClick: () => useMcpPreset({ name: m.name, url: m.target, noAuth: m.noAuth && !isLeonardoUrl(m.target) }), style: flatBtn("default", !!busy), children: "Configure OAuth" })
           ] }),
           authForThis && authForThis.phase === "starting" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "Starting OAuth sign-in…" }),
           authForThis && authForThis.phase === "verifying" && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-500)" }, children: "Verifying callback with OpenCode…" }),
+          authForThis?.phase === "approval" && authForThis.error && jsxRuntimeExports.jsx("div", { role: "alert", style: errorText, children: authForThis.error }),
           authForThis && authForThis.phase === "approval" && authForThis.approvalUrl && /* @__PURE__ */ jsxRuntimeExports.jsxs("form", { onSubmit: (e) => void onSubmitMcpCallback(e), style: { display: "flex", flexDirection: "column", gap: 6, padding: 8, background: "var(--cth-cream-100)", boxShadow: "inset 0 0 0 1px var(--cth-ink-300)" }, children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { fontSize: 12, color: "var(--cth-ink-700)" }, children: [
               "1. ",
               /* @__PURE__ */ jsxRuntimeExports.jsx("a", { href: authForThis.approvalUrl, target: "_blank", rel: "noopener noreferrer", style: { textDecoration: "underline", color: "var(--cth-ink-900)" }, children: `Open ${m.name} sign-in` }),
               " in your browser and approve access."
             ] }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-700)" }, children: "2. On localhost, sign-in completes automatically after you approve. On a remote server, copy the localhost or 127.0.0.1 callback URL from your browser’s address bar and paste it below." }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { fontSize: 12, color: "var(--cth-ink-700)" }, children: "2. If sign-in doesn’t finish automatically, paste the full localhost or 127.0.0.1 URL from the address bar here, including code and state. This works even if the callback page can’t load." }),
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "password", name: "mcpCallback", autoComplete: "off", spellCheck: false, placeholder: "http://127.0.0.1:.../callback?code=...&state=...", value: mcpCallbackDraft, onChange: (e) => setMcpCallbackDraft(e.target.value), style: { ...flatInput, flex: 1, minWidth: 220, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "password", name: "mcpCallback", "aria-label": "OAuth callback URL", autoComplete: "off", spellCheck: false, placeholder: "http://127.0.0.1:.../callback?code=...&state=...", value: mcpCallbackDraft, onChange: (e) => setMcpCallbackDraft(e.target.value), style: { ...flatInput, flex: 1, minWidth: 220, fontFamily: "var(--cth-font-mono)", fontSize: 12 } }),
               /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "submit", disabled: !!busy || !mcpCallbackDraft.trim(), style: flatBtn("primary", !!busy || !mcpCallbackDraft.trim()), children: busy === "verify-mcp" ? "Verifying…" : "Verify sign-in" })
             ] })
           ] })

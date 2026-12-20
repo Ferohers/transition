@@ -49,8 +49,48 @@ async function checkLeonardoSettings(page) {
     scope: 'mcp.generate mcp.assets mcp.agent offline_access',
   });
   assert.equal((await saved.json()).ok, true);
-  await panel.getByText(/use \/mcps to sign in/).waitFor();
-  assert.equal(await button('Connect').count(), 0);
+  // Keep browser approval and the remote callback inside Office. No provider
+  // or user credentials are involved in this fixture.
+  await panel.getByText('LEONARDO', { exact: true }).waitFor();
+  assert.equal(await button('Connect').count(), 1);
+  assert.equal(await button('Configure OAuth').count(), 1);
+  await withRoutes(page, async intercept => {
+    const approvalUrl = 'https://example.test/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A8787%2Fcallback&state=test';
+    const callbackUrl = 'http://localhost:8787/callback?code=fixture&state=test';
+    const attempt = { ok: true, mcpName: 'leonardo', id: 'fixture', approvalUrl };
+    let phase = 'approval';
+    await intercept('**/api/v1/opencode/mcps/leonardo/auth', route =>
+      route.fulfill({ json: { ...attempt, phase: 'starting' } }));
+    await intercept('**/api/v1/opencode/mcps/auth/fixture', route => {
+      if (route.request().method() === 'POST') {
+        assert.deepEqual(route.request().postDataJSON(), { callbackUrl });
+        phase = 'connected';
+        return route.fulfill({ json: { ...attempt, phase: 'verifying' } });
+      }
+      return route.fulfill({ json: { ...attempt, phase } });
+    });
+    await button('Connect').click();
+    const link = panel.getByRole('link', { name: 'Open leonardo sign-in' });
+    assert.equal(await link.getAttribute('href'), approvalUrl);
+    const field = panel.getByLabel('OAuth callback URL', { exact: true });
+    assert.equal(await field.getAttribute('type'), 'password');
+    await field.fill(callbackUrl);
+    await button('Verify sign-in').click();
+    await panel.getByText('Signed in', { exact: true }).waitFor();
+    assert.equal(await field.count(), 0);
+    assert.equal(await button('Configure OAuth').count(), 0);
+    assert.equal(await button('Sign in again').count(), 1);
+    await intercept('**/api/v1/opencode/overview', async route => {
+      const response = await route.fetch();
+      const json = await response.json();
+      json.mcps.find(m => m.name === 'leonardo').liveAgents = ['Editor'];
+      await route.fulfill({ response, json });
+    });
+    await button('Refresh').click();
+    await panel.getByText('Connected', { exact: true }).waitFor();
+    assert.equal(await button('Configure OAuth').count(), 0);
+    assert.equal(await button('Sign in again').count(), 0);
+  });
   await button('+ Add MCP').click();
   await button('Leonardo.Ai').click();
   assert.equal(await panel.locator('[name=mcpName]').inputValue(), 'leonardo');

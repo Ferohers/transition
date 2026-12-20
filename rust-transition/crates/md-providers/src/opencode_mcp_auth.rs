@@ -303,11 +303,11 @@ async fn run_mcp_auth_task(
                             Ok(Ok(_)) => {
                                 store.update(id, |a| {
                                     a.status.phase = "failed";
-                                    a.status.error = Some(if last_detail.is_empty() {
-                                        "OpenCode rejected the OAuth callback.".into()
-                                    } else {
-                                        last_detail.clone()
-                                    });
+                                    // Output captured before the callback is often just
+                                    // "Waiting for authorization" or the approval URL.
+                                    a.status.error = Some(
+                                        "OpenCode could not verify the callback. Start a new sign-in and use the new callback URL.".into(),
+                                    );
                                 });
                             }
                             _ => {

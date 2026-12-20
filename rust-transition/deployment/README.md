@@ -149,9 +149,16 @@ Enable the registered client option and enter an authorized public client ID. Th
 `mcp.generate mcp.assets mcp.agent offline_access`. Leave existing fields untouched to
 retain a saved registration. Office does not need an API key.
 
-Keep port 8787 available on the OpenCode host during sign-in. Restart the
-intended OpenCode agent and use `/mcps` in its terminal. Return to Settings and
-select **Refresh**. A saved registration alone does not prove a live connection.
+Keep port 8787 available on the OpenCode host during sign-in. After saving,
+select **Connect** on the Leonardo row and open the sign-in link. If Office has
+saved credentials but no connected agent, **Sign in again** starts a fresh
+attempt without removing the configuration. Approve access in the browser.
+If sign-in does not finish automatically, copy the entire loopback URL from
+the address bar, including `code` and `state`, even if the page fails to load.
+Paste it only into the callback field in Office and select **Verify sign-in**.
+Restart the intended OpenCode agent after changing its configuration, then
+select **Refresh**. **Signed in** indicates saved credentials. **Connected**
+indicates a running agent has reported a connection.
 If Leonardo rejects the client metadata, check the registration with the
 provider before trying again. Generation uses Leonardo account credits.
 

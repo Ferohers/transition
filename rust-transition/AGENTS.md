@@ -230,7 +230,7 @@ For a requested rollout, publish one image for the verified batch. Reuse the suc
 
 Run the final image's OpenCode version probe as `office`. OpenCode initializes `/tmp/opencode` even for `--version`. Keep that directory private to UID 10001 and verify a local download and read-back under that UID in the disposable image fixture.
 
-The manual **Duman Office image** workflow compares the running smoke container’s image ID with the build, then runs `md-release` before publication. The Rust verifier checks the platform, revision label and immutable ID. The check-only launcher runs three isolated cycles and exits. Require a successful exit and a final record showing nine handoffs, one restart, no duplicates and no losses. Keep the detached endurance path separate.
+Both manual image pipelines use [ci-image.sh](scripts/ci-image.sh). Each compares the running smoke container’s image ID with the build, then runs `md-release` before publication. The Rust verifier checks the platform, revision label and immutable ID. The check-only launcher runs three isolated cycles and exits. Require a successful exit and a final record showing nine handoffs, one restart, no duplicates and no losses. Keep the detached endurance path separate.
 
 Use `cargo test --locked -p md-release` for the verifier and its simulated Docker CLI test. Check `deployment/smoke.sh` and `deployment/coordination-soak.sh` with `sh -n` and lint the image workflow with `actionlint`. Leave real publication and deployment to a requested release. See the [operator guide](deployment/README.md#stage-1--build-and-deploy-privately) for the report and promotion rules.
 
@@ -248,9 +248,11 @@ NEW_AZURE_SHA=$(git commit-tree HEAD^{tree} -p "$(git rev-parse azure/main)" -m 
 git push azure "${NEW_AZURE_SHA}:refs/heads/main"
 ```
 
-Build, tag, promote and publish Office images **only** through [Duman Office image](../.github/workflows/remote-ai-image.yml) in GitHub Actions. Never run, suggest or offer local or VPS image builds, including compose and buildx. On `tr.iz.ci`, pull only published `ghcr.io/ferohers/duman-office` images. Pin the verified digest for deployment. Check health and keep the previous working `:sha-*` for rollback.
+Build, tag, promote and publish Office images only in hosted CI. Use [Duman Office image](../.github/workflows/remote-ai-image.yml) on GitHub by default. Use the manual [Azure pipeline](../.azure/duman-office-image.yml) for explicitly requested ACR builds. Never run, suggest or offer local or VPS image builds, including compose and buildx. On `tr.iz.ci`, pull only published `ghcr.io/ferohers/duman-office` images. Pin the verified digest for deployment. Check health and keep the previous working `:sha-*` for rollback.
 
-The image build step uses a fresh Docker client configuration for public base images. Keep the GHCR publishing login in its own step. If a build fails before compilation, check which registry rejected the pull before changing Office or its provider credentials.
+Keep source checks in [verify.sh](scripts/verify.sh), hosted image steps in [ci-image.sh](scripts/ci-image.sh) and registry retention decisions in [retention.py](scripts/retention.py). Keep registry authentication and artifact transfer in the provider workflows. Azure runs the Rust matrix before each new image because its separate CI is manual. This costs additional hosted minutes and ties full browser coverage to the same commit. Use each registry's own commit SHA for rollback. Run the offline pipeline tests with `python3 -B scripts/test_ci.py`.
+
+The image build step uses a fresh Docker client configuration for public base images. Keep the registry login in its own step. If a build fails before compilation, check which registry rejected the pull before changing Office or its provider credentials.
 
 ### Local macOS development
 

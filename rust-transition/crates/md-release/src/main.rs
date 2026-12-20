@@ -1,4 +1,4 @@
-//! Read-only release checks. Only the GitHub workflow can publish the image.
+//! Read-only release checks. Publication belongs to the hosted workflows.
 mod live;
 
 use anyhow::{Context, Result, ensure};

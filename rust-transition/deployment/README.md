@@ -31,6 +31,26 @@ predate reports, the workflow warns that it cannot compare the original ID and
 checks the revision label, platform and drill results. A promotion leaves the
 running Office untouched.
 
+### Manual Azure image
+
+Run the [Azure image pipeline](../../.azure/duman-office-image.yml) on `main` for an
+explicitly requested Azure Container Registry build. Its defaults use `duman-acr` and
+`altanduman.azurecr.io/duman-office`. Azure runs the Linux and macOS source jobs first,
+including the full Linux browser suite, then the shared image checks and restart drill.
+Both providers upload `office-release` and `browser-proof` before publishing.
+They share the release verifier and retention rules. Each registry has its own
+commit history, tags and image IDs.
+
+Set `rollbackRevision` to a full **Azure** SHA to protect its ACR tag. Leave it at
+`none` when there is no protected revision. `keepImages` defaults to two.
+For a prior verified Azure build, set `promoteRun` to its numeric build ID. The
+pipeline requires a successful publication and the original report, then pulls
+and verifies the image again before advancing `latest`. Set `cleanupOnly` with
+`promoteRun` at zero for retention alone. Wait for one Azure registry operation
+to finish before starting another. Neither pipeline deploys the live Office.
+
+### Initial host setup
+
 For the initial setup on `tr.iz.ci`, put `compose.yaml`, `.env.example`, and `smoke.sh` in `~/remote-ai` on the Docker host.
 Create `.env` with mode 600 and set `MD_IMAGE=ghcr.io/ferohers/duman-office:latest`.
 Pull the candidate with `docker compose pull app`. Verify its revision, platform,

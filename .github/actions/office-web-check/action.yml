@@ -9,5 +9,4 @@ runs:
         cache: npm
         cache-dependency-path: rust-transition/web/package-lock.json
     - shell: bash
-      working-directory: rust-transition/web
-      run: npm ci && npm run check
+      run: rust-transition/scripts/verify.sh ci-web

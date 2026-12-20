@@ -31,37 +31,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      MD_IMAGE: duman-office:ci
-      MD_HOST_PORT: '13110'
-      COMPOSE_PROJECT_NAME: remote-ai-ci
+      REVISION: ${{ github.sha }}
+      IMAGE_SOURCE: ${{ github.server_url }}/${{ github.repository }}
     steps:
       - uses: actions/checkout@v6
       - name: Check Office web code
         uses: ./.github/actions/office-web-check
       - name: Build linux/amd64 image
-        run: |
-          # All build inputs are public. Ignore stale Docker Hub credentials
-          # on hosted runners and keep the later GHCR login in its own step.
-          DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/office-build.XXXXXXXX")"
-          export DOCKER_CONFIG
-          docker build --platform linux/amd64 \
-            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --tag "$MD_IMAGE" rust-transition
-          docker image inspect --format '{{.Id}}' "$MD_IMAGE" > "$RUNNER_TEMP/built-id"
+        run: rust-transition/scripts/ci-image.sh build
       - name: Test image and prerequisites
-        env:
-          MD_SMOKE_RECREATE: '1'
-          MD_OFFICE_HOME: ${{ runner.temp }}/office-home
-        run: |
-          sudo install -d -m 0700 -o 10001 -g 10001 "$MD_OFFICE_HOME" "$MD_OFFICE_HOME/workspace"
-          sh rust-transition/deployment/smoke.sh --fixture
-          docker compose -f rust-transition/deployment/compose.yaml exec -T app node --input-type=module \
-            < rust-transition/deployment/provider-smoke.mjs
-          docker compose -f rust-transition/deployment/compose.yaml exec -T app sh -eu \
-            < rust-transition/deployment/browser-smoke.sh
-          sudo install -m 0644 "$MD_OFFICE_HOME/workspace/hive/projects/browser-smoke-test/browser-proof.jpg" \
-            "$RUNNER_TEMP/browser-proof.jpg"
+        run: rust-transition/scripts/ci-image.sh smoke
       - name: Check source CI for this revision
         id: source
         env:
@@ -72,29 +51,18 @@ jobs:
               --limit 1 --json headSha,conclusion,url \
               --jq '.[0] | select(.conclusion == "success") | [.headSha, .url] | @tsv') &&
              [[ "$proof" == "$GITHUB_SHA"$'\t'https://* ]]; then
-            echo "suite=package" >> "$GITHUB_OUTPUT"
+            echo "revision=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
             echo "Package UI checks with full source coverage from ${proof#*$'\t'}" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "Full UI checks on the image" >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Smoke-test the Office UI
-        working-directory: rust-transition/web
         env:
-          OFFICE_SMOKE_SUITE: ${{ steps.source.outputs.suite || 'full' }}
-        run: |
-          npx playwright install --with-deps --only-shell chromium
-          OFFICE_SMOKE_URL="http://127.0.0.1:$MD_HOST_PORT" \
-            OFFICE_SMOKE_WORKSPACE=/home/office/workspace npm run smoke
+          SOURCE_TESTED_REVISION: ${{ steps.source.outputs.revision }}
+        run: rust-transition/scripts/ci-image.sh ui
       - name: Verify Office release
         timeout-minutes: 5
-        working-directory: rust-transition
-        env:
-          MD_OFFICE_HOME: ${{ runner.temp }}/office-home
-        run: |
-          container=$(docker compose -f deployment/compose.yaml ps -q app)
-          tested=$(docker container inspect --format '{{.Image}}' "$container")
-          test "$tested" = "$(cat "$RUNNER_TEMP/built-id")"
-          cargo run --locked -p md-release -- "$GITHUB_SHA" "$tested" > "$RUNNER_TEMP/office-release.json"
+        run: rust-transition/scripts/ci-image.sh verify
       - name: Upload Office release report
         uses: actions/upload-artifact@v7
         with:
@@ -110,25 +78,15 @@ jobs:
           if-no-files-found: error
       - name: Report container logs on failures
         if: failure()
-        env:
-          MD_OFFICE_HOME: ${{ runner.temp }}/office-home
-        run: docker compose -f rust-transition/deployment/compose.yaml logs app
+        run: rust-transition/scripts/ci-image.sh logs
       - name: Publish image to GitHub Container Registry
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          IS_DEFAULT_BRANCH: ${{ github.ref_name == github.event.repository.default_branch }}
         run: |
-          image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/duman-office"
+          export IMAGE_REPOSITORY="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/duman-office"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          tested=$(jq -er '.candidate.image_id' "$RUNNER_TEMP/office-release.json")
-          docker tag "$tested" "$image:sha-$GITHUB_SHA"
-          docker push "$image:sha-$GITHUB_SHA"
-          docker tag "$tested" "$image:latest"
-          docker push "$image:latest"
-          if [ "$GITHUB_REF_NAME" = "$DEFAULT_BRANCH" ]; then
-            docker tag "$tested" "$image:amd64"
-            docker push "$image:amd64"
-          fi
+          rust-transition/scripts/ci-image.sh publish
 
   promote:
     if: ${{ !inputs.cleanup_only && inputs.promote_run != '' }}
@@ -151,28 +109,16 @@ jobs:
             gh run download "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --name office-release --dir "$RUNNER_TEMP/prior"
             test -s "$RUNNER_TEMP/prior/office-release.json"
           else
+            echo "LEGACY_BUILD=true" >> "$GITHUB_ENV"
             echo '::warning::Legacy build has no recorded image ID. Checking the published revision and running a fresh drill.'
           fi
-          image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/duman-office"
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker pull "$image:sha-$revision"
-          docker image inspect --format '{{.Id}}' "$image:sha-$revision" > "$RUNNER_TEMP/pulled-id"
+          echo "IMAGE_REPOSITORY=ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/duman-office" >> "$GITHUB_ENV"
           echo "REVISION=$revision" >> "$GITHUB_ENV"
       - name: Verify pulled Office image
-        working-directory: rust-transition
-        run: |
-          prior=()
-          if [ -d "$RUNNER_TEMP/prior" ]; then
-            prior=("$RUNNER_TEMP/prior/office-release.json")
-          fi
-          cargo run --locked -p md-release -- "$REVISION" "$(cat "$RUNNER_TEMP/pulled-id")" "${prior[@]}" > "$RUNNER_TEMP/office-release.json"
+        run: rust-transition/scripts/ci-image.sh verify-promotion
       - name: Publish a previously tested image as latest
-        run: |
-          image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/duman-office"
-          tested=$(jq -er '.candidate.image_id' "$RUNNER_TEMP/office-release.json")
-          docker tag "$tested" "$image:latest"
-          docker push "$image:latest"
-          printf 'Promoted tested image sha-%s to latest\n' "$REVISION"
+        run: rust-transition/scripts/ci-image.sh promote
 
   prune:
     needs: [build, promote]
@@ -180,6 +126,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v6
       - name: Enforce GHCR image retention
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -200,22 +147,7 @@ jobs:
             *) echo "::error::Unsupported package owner type: $owner_type"; exit 1 ;;
           esac
           api_base="/$namespace/$GITHUB_REPOSITORY_OWNER/packages/container/duman-office/versions"
-          versions=$(gh api --paginate --slurp "$api_base?per_page=100")
-          # A published build may never have been deployed. Protect the actual live SHA.
-          plan=$(jq -ce --argjson keep "$KEEP" --arg rollback "$ROLLBACK" '
-            def tags: .metadata.container.tags;
-            def recovery: $rollback != "" and (tags | any(. == ("sha-" + $rollback)));
-            def protected: recovery or (tags | any(. == "latest" or . == "amd64"));
-            add
-            | if $rollback != "" and (($rollback | test("^[0-9a-f]{40}$") | not) or (any(.[]; recovery) | not))
-              then error("Rollback SHA missing or invalid. Skipping deletion.") else . end
-            | if (map(select(protected)) | length) > $keep
-              then error("Protected images exceed retention. Skipping deletion.") else . end
-            | sort_by([protected, .created_at, .id])
-            | reverse
-            | ([.[] | select(tags | length > 0)][: $keep] | map(.id)) as $retained
-            | {retain: $retained, delete: (map(.id) - $retained)}
-          ' <<< "$versions")
+          plan=$(gh api --paginate --slurp "$api_base?per_page=100" | python3 rust-transition/scripts/retention.py)
 
           status=0
           for version_id in $(jq -r '.delete[]' <<< "$plan"); do

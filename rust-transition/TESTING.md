@@ -41,7 +41,7 @@ and leave `OFFICE_SMOKE_CHROMIUM` and `OFFICE_SMOKE_ENGINE` unset.
 | `package` | Requires a workspace. Exercises onboarding, localized assets and fallback, navigation, template copies, webhooks, voice loading, backup UI, schedules, memory, IDE writes, PTY streams, dispatch, human answers, temp completion, reconnect, notifications and settings. |
 | `live` | Requires an onboarded Office and refuses a workspace. Loads the deployed assets, startup snapshot and terminal lists. Opens Tasks and returns Home. Checks navigation only. The task ledger, provider refreshes, notification acknowledgement and server sockets stay outside the check. |
 
-The image job checks the latest main push CI result for the exact commit just before
+The GitHub image job checks the latest main push CI result for the exact commit just before
 the UI step. Only success selects `package`. An absent, unsuccessful, pending or
 unreadable result retains `full`. The run summary identifies the decision. Every
 image still runs the packaging and restart checks. Check the source CI result
@@ -166,8 +166,14 @@ use `DEBUG=pw:browser` to see which browser subprocess exits last.
 - **Providers** — Keep signed-in Agy, native OpenCode, delivery and live CLI exercises
   separate from offline gates. The image prerequisite checks cannot confirm a real
   model response. The ignored skill inventory benchmark measures timing separately.
-- **Azure** — [Azure Pipelines](../azure-pipelines.yml) is a manual Ubuntu fallback
-  for Rust and web checks. It has no automatic push or PR trigger and no browser job.
+- **Azure** — [Manual CI](../azure-pipelines.yml) and the [ACR image pipeline](../.azure/duman-office-image.yml)
+  share the Ubuntu and macOS Rust matrix. Linux runs the full isolated source browser suite.
+  New image builds require both jobs and the web checks. Only then can the image use the
+  package UI suite. Manual triggers keep routine pushes off the Azure hosted-minute budget.
+- **Workflow changes** — Run `python3 -B scripts/test_ci.py` with Bash and jq installed.
+  The offline tests use isolated command doubles and registry fixtures. They also run in
+  both hosted web checks and the local release check. The hosted image jobs supply the
+  real container, registry access and release artifacts.
 
 ## Baseline on December 17, 2026
 

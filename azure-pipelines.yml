@@ -1,86 +1,16 @@
-# Azure Pipelines — CI (manual backup; primary CI and image builds run on GitHub Actions)
-
+# Manual source checks. The Azure image pipeline also includes the Rust matrix.
 trigger: none
 pr: none
 
-pool:
-  vmImage: 'ubuntu-24.04'
-
 jobs:
   - job: Web
-    displayName: 'Web check'
+    pool:
+      vmImage: ubuntu-24.04
     timeoutInMinutes: 10
     steps:
       - checkout: self
         fetchDepth: 1
-
-      - task: NodeTool@0
-        displayName: 'Use Node.js 22.x'
-        inputs:
-          versionSpec: '22.x'
-
-      - task: Cache@2
-        displayName: 'Cache npm'
-        inputs:
-          key: 'npm | "$(Agent.OS)" | rust-transition/web/package-lock.json'
-          restoreKeys: |
-            npm | "$(Agent.OS)"
-          path: '$(Pipeline.Workspace)/.npm'
-
-      - bash: |
-          set -euo pipefail
-          npm ci --cache "$(Pipeline.Workspace)/.npm" --prefer-offline
-          npm run check
-        workingDirectory: rust-transition/web
-        displayName: 'Install dependencies and run web check'
-
-  - job: Rust
-    displayName: 'Rust clippy, test, and build'
-    timeoutInMinutes: 25
-    variables:
-      CARGO_INCREMENTAL: '0'
-      CARGO_TERM_COLOR: 'always'
-    steps:
-      - checkout: self
-        fetchDepth: 1
-
-      - bash: |
-          set -euo pipefail
-          export PATH="$HOME/.cargo/bin:$PATH"
-          if ! command -v cargo >/dev/null 2>&1; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --component clippy
-          else
-            rustup update stable --no-self-update
-            rustup default stable
-            rustup component add clippy
-          fi
-          mkdir -p "$HOME/.cargo/registry"
-          echo "##vso[task.prependpath]$HOME/.cargo/bin"
-          rustc --version
-          cargo --version
-          cargo clippy --version
-        displayName: 'Ensure stable Rust + clippy'
-
-      - task: Cache@2
-        displayName: 'Cache Cargo registry'
-        inputs:
-          key: 'cargo-registry | "$(Agent.OS)" | rust-transition/Cargo.lock'
-          restoreKeys: |
-            cargo-registry | "$(Agent.OS)"
-          path: '$(HOME)/.cargo/registry'
-
-      - task: Cache@2
-        displayName: 'Cache Rust target directory'
-        inputs:
-          key: 'cargo-target | "$(Agent.OS)" | rust-transition/Cargo.lock'
-          restoreKeys: |
-            cargo-target | "$(Agent.OS)"
-          path: 'rust-transition/target'
-
-      - bash: |
-          set -euo pipefail
-          cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo test --workspace --locked -- --test-threads=4
-          cargo build -p md-server --locked
-        workingDirectory: rust-transition
-        displayName: 'Run clippy, workspace tests, and md-server build'
+      - template: .azure/node.yml
+      - bash: rust-transition/scripts/verify.sh ci-web
+        displayName: Check Office web code
+  - template: .azure/rust-jobs.yml

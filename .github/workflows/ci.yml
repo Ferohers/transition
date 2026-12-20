@@ -29,15 +29,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust-transition
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked -- --test-threads=4
-      - run: cargo build -p md-server --locked
+      - name: Clippy, workspace tests and server build
+        run: ./scripts/verify.sh ci-rust
       - if: runner.os == 'Linux'
         uses: actions/setup-node@v6
         with:
           node-version-file: rust-transition/web/.node-version
       - name: Run isolated Office browser smoke
         if: runner.os == 'Linux'
-        run: |
-          (cd web && npm ci && npx playwright install --with-deps --only-shell chromium)
-          python3 scripts/browser_smoke.py
+        run: ./scripts/verify.sh ci-browser

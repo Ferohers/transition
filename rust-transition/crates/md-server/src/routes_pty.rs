@@ -410,6 +410,19 @@ async fn pty_submit(
         .agent_id
         .clone()
         .or_else(|| req.pty_id.strip_prefix("pty-").map(ToString::to_string));
+    if !req.press_only && req.text.trim() == "/compact" {
+        let Ok(_guard) = state.maintenance.try_read() else {
+            return Json(serde_json::json!({"ok":false,"error":"Workspace change in progress"}));
+        };
+        let Some(id) = eff_agent_id.as_deref().filter(|id| req.pty_id == format!("pty-{id}")) else {
+            return Json(serde_json::json!({"ok":false,"error":"Missing compact target"}));
+        };
+        return match crate::hive_poller_maintenance::request_compact(&state, id) {
+            Ok(item) => Json(serde_json::json!({"ok":true,"sent":false,"item":item,
+                "result":{"ok":true,"outcome":"queued","proof":"none","presses":0,"ms":0,"chars":0}})),
+            Err(error) => Json(serde_json::json!({"ok":false,"error":error.to_string()})),
+        };
+    }
     if !req.press_only
         && !req.text.trim_start().starts_with('/')
         && let Some(generation) = state.pty.active_generation(&req.pty_id)

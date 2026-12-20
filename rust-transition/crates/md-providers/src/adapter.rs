@@ -158,7 +158,7 @@ pub fn capabilities_for(provider: &str, version: Option<&ProviderVersion>) -> Pr
             supports_blocking_stop: true,
             supports_mid_turn_input: false,
             supports_force_compact: false,
-            compact_command: None,
+            compact_command: Some("/compact".to_string()),
             clear_command: Some("/clear".to_string()),
             compact_takes_focus: false,
             supports_structured_run: true,
@@ -551,7 +551,9 @@ mod tests {
         let agy = capabilities_for("agy", parse_version_output("1.5.27").as_ref());
         assert_eq!(agy.id, "antigravity");
         assert_eq!(agy.binary, "agy");
-        assert_eq!(agy.compact_command, None);
+        assert_eq!(agy.compact_command.as_deref(), Some("/compact"));
+        assert!(!agy.compact_takes_focus);
+        assert!(!agy.supports_force_compact);
         assert!(agy.supports_blocking_stop);
     }
 

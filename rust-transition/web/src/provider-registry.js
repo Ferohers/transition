@@ -93,7 +93,7 @@ export function submitEncodingFor(provider, text, claudeVersion) {
     };
   }
   const codexLine = provider === 'codex' && text.length > 0;
-  if (provider === 'antigravity' && /^\/clear\s*$/.test(text)) {
+  if (provider === 'antigravity' && /^\/(?:clear|compact)\s*$/.test(text)) {
     return { payload: `${text.trimEnd()} `, key: '\r', bracketed: false, pastes: 0, slash: true };
   }
   if (provider === 'antigravity' || (!codexLine && !text.includes('\n'))) {

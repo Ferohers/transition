@@ -1058,11 +1058,13 @@ async fn enqueue_agent_message(
     if let Some(voice) = req.voice {
         return voice_delegation::submit(state.clone(), req.text, voice).await;
     }
-    let kind = req
-        .kind
-        .as_deref()
-        .map(QueueItemKind::parse)
-        .unwrap_or(QueueItemKind::Human);
+    if req.text.trim() == "/compact" {
+        return match crate::hive_poller_maintenance::request_compact(&state, &id) {
+            Ok(item) => (StatusCode::ACCEPTED, Json(serde_json::json!({"ok": true, "item": item}))).into_response(),
+            Err(error) => (StatusCode::CONFLICT, Json(serde_json::json!({"ok": false, "error": error.to_string()}))).into_response(),
+        };
+    }
+    let kind = req.kind.as_deref().map(QueueItemKind::parse).unwrap_or(QueueItemKind::Human);
     let urgent = req.now.unwrap_or(false) || req.front.unwrap_or(false);
     let source = if req.now.unwrap_or(false) {
         "human-now"

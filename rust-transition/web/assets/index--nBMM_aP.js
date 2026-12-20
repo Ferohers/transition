@@ -235,7 +235,7 @@ import {
   filterAdvanceItems,
   drawAdvanceGraph,
 } from "../src/advance-flow.js";
-import { createCoordinationMonitor, monitorLevel } from "../src/coordination-monitor.js";
+import { createCoordinationMonitor, monitorLevel, openQueue, useRequestedInbox } from "../src/coordination-monitor.js";
 import { createDiagnosticsStore } from "../src/diagnostics-store.js";
 import { agentFileForProvider, automaticRoleChange } from "../src/agent-capabilities.js";
 import { capabilityControls, officeEngines, agentAssignments, editCapabilities, skillInventory } from "../src/capability-management.js";
@@ -56670,6 +56670,7 @@ function AgentScreen({ agent, config: config2, shortcut }) {
     });
   };
   const [tab, setTab] = reactExports.useState(() => readAgentTab(technical));
+  useRequestedInbox(reactExports, reactExports.useContext(ScreenActiveContext), agent.id, setTab, "inbox");
   const wake = useWakeOnOpen(OFFICE_WINDOW.office, agent.id);
   const cliMissing = useCliMissing(agent.ptyId);
   const officeTerminal = typeof OFFICE_WINDOW.office === "string" || !!agent.ptyId && cloudPtyOf(agent.ptyId) !== null;
@@ -56897,7 +56898,7 @@ function DetailsPanel({ agent, config: config2 }) {
   const nav2 = usePaneNav();
   const renameAgent = useStore((s) => s.renameAgent);
   const updateAgent = useStore((s) => s.updateAgent);
-  const enqueueMessage = useStore((s) => s.enqueueMessage);
+  const [requestingCompact, setRequestingCompact] = reactExports.useState(false);
   const archiveAgent = useStore((s) => s.archiveAgent);
   const setIdeOpen = useStore((s) => s.setIdeOpen);
   const openTaskDetail = useStore((s) => s.openTaskDetail);
@@ -56961,10 +56962,23 @@ function DetailsPanel({ agent, config: config2 }) {
       proToast(t2("pro.room.copied"));
     }
   };
-  const compact = () => {
-    if (agent.sleeping || agent.waking) return;
-    enqueueMessage(agent.id, "/compact");
-    proToast(t2("pro.room.compactToast", { name: agent.name }));
+  const compact = async () => {
+    if (requestingCompact || agent.sleeping || agent.waking) return;
+    setRequestingCompact(true);
+    const tr = i18n.language?.startsWith("tr");
+    const dedupeKey = "compact-" + agent.id;
+    try {
+      const result = await window.cth.enqueueAgentMessage(agent.id, { text: "/compact", kind: "compact" });
+      if (!result?.ok || !result.item?.id) throw new Error();
+      const message = result.item.state === "delivered"
+        ? (tr ? "Bu tur için istek zaten gönderildi." : "Already submitted for this turn.")
+        : (tr ? "Sıkıştırma kuyruğa alındı." : "Compaction queued.");
+      proToast(message, { dedupeKey });
+    } catch {
+      proToast(tr ? "İstek doğrulanamadı. Kuyruğu kontrol edin." : "Request unconfirmed. Check the queue.", { dedupeKey, tone: "bad" });
+    } finally {
+      setRequestingCompact(false);
+    }
   };
   const openTerminal = async () => {
     const r6 = await window.cth.openTerminalAt(agent.cwd).catch(() => ({ ok: false }));
@@ -56994,7 +57008,7 @@ function DetailsPanel({ agent, config: config2 }) {
         technical && /* @__PURE__ */ jsxRuntimeExports.jsx(IconBtn, { name: "copy", size: 20, title: t2("pro.room.copySession"), onClick: copySession })
       ] }) : t2("pro.agent.noSession") }
     ] }),
-    agent.ptyId && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: compact, disabled: !!agent.sleeping || !!agent.waking, style: { alignSelf: "flex-start" }, children: t2("pro.room.compact") }),
+    agent.ptyId && /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", onClick: compact, dataAttrs: { "data-request-compact": "" }, disabled: requestingCompact || !!agent.sleeping || !!agent.waking, style: { alignSelf: "flex-start" }, children: t2("pro.room.compact") }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-agent-identity": true, style: { display: "flex", flexDirection: "column", gap: "inherit" }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(SectionH, { children: t2("pro.agent.identity") }),
       localResident && jsxRuntimeExports.jsx(Kv, { rows: creationRows(agent.id, origin?.id === agent.id ? origin.creation : null, i18n.language) }),
@@ -60899,6 +60913,7 @@ function GodScreen({ agent, config: config2 }) {
   usePaneNav();
   const technical = useTechnical();
   const [tab, setTabState] = reactExports.useState(() => readGodTab(technical));
+  useRequestedInbox(reactExports, reactExports.useContext(ScreenActiveContext), agent.id, setTabState, "messages");
   const askMe = useAskMeOpen(agent.id);
   const before = reactExports.useRef("terminal");
   const setTab = reactExports.useCallback((next) => {
@@ -71664,6 +71679,8 @@ const AgentOverview = reactExports.lazy(async () => {
   return { default: createAgentOverview({ React: reactExports, useTranslation, Btn, Chip: Chip$2 }) };
 });
 function AdvanceScreen() {
+  const nav = usePaneNav();
+  const inspector = reactExports.useRef(null);
   const openTask = useStore(s => s.openTaskDetail);
   const { t: t2, i18n } = useTranslation();
   const tr = i18n.language?.startsWith("tr");
@@ -71705,6 +71722,19 @@ function AdvanceScreen() {
     return list.filter((a) => !a.archived);
   }, [st.rosterAgents, localAgents]);
   const overall = monitorLevel(st);
+  const queueMetrics = nodes.find(n => n.id === "queue_dag")?.metrics;
+  const showWarning = (id) => {
+    setQ("");
+    if (view2 === "agents") setView("traces");
+    store.selectNode(id);
+    requestAnimationFrame(() => {
+      const panel = inspector.current;
+      if (!panel) return;
+      panel.focus({ preventScroll: true });
+      panel.scrollTop = 0;
+      panel.scrollIntoView({ block: "nearest" });
+    });
+  };
   const selectedNode = reactExports.useMemo(() => nodes.find((n) => n.id === st.selectedNodeId) ?? null, [nodes, st.selectedNodeId]);
   const selectedTrace = reactExports.useMemo(() => traces.find((tr) => tr.traceId === st.selectedTraceId) ?? traces[0] ?? null, [traces, st.selectedTraceId]);
   const activeRecoveryAgent = reactExports.useMemo(() => agents.find((a) => a.id === recoveryAgentId) ?? agents.find((a) => !a.isGod) ?? agents[0] ?? null, [agents, recoveryAgentId]);
@@ -71779,7 +71809,13 @@ function AdvanceScreen() {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-advance-screen": true, style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column" }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs(Bar$1, {
       title: t2("pro.nav.advance", "Advance"),
-      chip: /* @__PURE__ */ jsxRuntimeExports.jsx(Chip$2, { tone: chipToneForLevel(overall), children: levelWord(overall) }),
+      chip: overall === "green" ? jsxRuntimeExports.jsx(Chip$2, { tone: "ok", children: levelWord(overall) }) :
+        jsxRuntimeExports.jsx("button", {
+          type: "button", "data-show-warning": "", title: tr ? "Sorunu göster" : "Show issue",
+          style: { display: "inline-flex", border: 0, padding: 0, background: "none", cursor: "pointer", borderRadius: 6 },
+          onClick: () => showWarning(nodes.find(n => n.level === overall)?.id ?? "queue_dag"),
+          children: jsxRuntimeExports.jsx(Chip$2, { tone: chipToneForLevel(overall), children: levelWord(overall) + " ›" })
+        }),
       sub: view2 === "agents" ? void 0 : /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontVariantNumeric: "tabular-nums" }, children: `${nodes.length} nodes · ${traces.length} traces · ${agents.length} agents` }),
       children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(SearchBox, { value: q, onChange: setQ, placeholder: view2 === "agents" ? (tr ? "Ajan veya kart ara…" : "Search agents and cards…") : "Search nodes and traces…", style: { flex: "0 1 230px", minWidth: 150 } }),
@@ -71928,9 +71964,12 @@ function AdvanceScreen() {
         label: "Resize Advance inspector",
         title: "Drag to resize · Double-click to reset"
       }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("aside", { style: { borderLeft: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-50)", overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("aside", { ref: inspector, tabIndex: -1, "aria-label": tr ? "Sistem ayrıntıları" : "Subsystem details", style: { borderLeft: "1px solid var(--cth-ink-300)", background: "var(--cth-cream-50)", overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }, children: [
         jsxRuntimeExports.jsx(CoordinationMonitor, {
-          sample: nodes.find(n => n.id === "queue_dag")?.metrics?.coordination,
+          sample: queueMetrics?.coordination,
+          queueIssues: queueMetrics?.queueIssues,
+          agents: localById,
+          onQueue: id => openQueue(nav, id),
           selected: st.selectedNodeId === "queue_dag",
           unavailable: st.flowUnavailable,
           openTask

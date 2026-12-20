@@ -1667,17 +1667,8 @@ const CONTEXT_COMMANDS = {
   // `/clear` (alias /reset) "Clear the current session's context and start a
   // new conversation". NB `/new` there forks a session rather than discarding.
   kimi: { compact: "/compact", clear: "/clear", compactTakesFocus: true },
-  // antigravity.google/docs/cli/reference (Google's own command table):
-  //   "/clear  (/new)  — Clear the terminal and reset active conversation
-  //    contexts."     ← a REAL context reset, and
-  //   "Ctrl+L  cli.clear_screen — Refreshes and clears the visual terminal
-  //    buffer."       ← the screen-only one. The two are different things, so
-  // the "agy /clear only clears the screen" worry does not hold.
-  // That reference lists NO compaction verb at all (zero hits for compact /
-  // compress / summarize), and the shipped `agy` binary has no such literal
-  // either — agy compacts AUTOMATICALLY when the window fills ("# Resuming from
-  // a compaction"). Nothing to type, so: null.
-  antigravity: { compact: null, clear: "/clear", compactTakesFocus: false },
+  // AGY treats text after /compact as a follow-up turn. Keep maintenance bare.
+  antigravity: { compact: "/compact", clear: "/clear", compactTakesFocus: false },
   // Google Gemini CLI's command reference documents `/compress` as replacing
   // the chat context with a summary and `/clear` as starting a clean context.
   // `/compress` has no focus-argument contract, so never append user prose.
@@ -4133,7 +4124,7 @@ const useStore = create((set2, get) => ({
           if (realId === tempId) return;
           set2((s) => {
             const cur = s.messageQueues[agentId] ?? [];
-            const hasReal = cur.some((m) => m.id === realId);
+            const hasReal = res.item.state === "delivered" || cur.some((m) => m.id === realId);
             const nextQ = hasReal || earlyQueueSettlements.has(realId)
               ? cur.filter((m) => m.id !== tempId)
               : cur.map((m) => m.id === tempId ? { ...m, id: realId, ts: Number(res.item.createdAt || m.ts) } : m);

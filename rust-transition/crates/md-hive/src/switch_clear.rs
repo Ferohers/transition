@@ -182,6 +182,10 @@ impl AskedCompact {
         self.asked_at.insert(agent_id.to_string(), now_ms);
     }
 
+    pub fn satisfied_since_ask(&self, agent_id: &str, compact_at: u64) -> bool {
+        self.asked_at.get(agent_id).is_some_and(|at| compact_at >= *at)
+    }
+
     pub fn waiting(&self) -> Vec<String> {
         let mut out: Vec<String> = self.open.iter().cloned().collect();
         out.sort();
@@ -751,7 +755,9 @@ mod tests {
             compaction_command_for_provider("opencode", "preserve paths").as_deref(),
             Some("/compact")
         );
-        assert_eq!(compaction_command_for_provider("antigravity", "x"), None);
+        for provider in ["agy", "antigravity"] {
+            assert_eq!(compaction_command_for_provider(provider, "x").as_deref(), Some("/compact"));
+        }
         assert_eq!(compaction_command_for_provider("claude", "x"), None);
         assert_eq!(compaction_command_for_provider("codex", "x"), None);
         assert!(is_compaction_command("/compact keep details"));

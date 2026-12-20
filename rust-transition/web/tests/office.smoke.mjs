@@ -1389,6 +1389,16 @@ async function checkAgentDetails(page) {
   };
   if (!wasOpen) await toggle.click();
   await checkControls();
+  await withRoutes(page, async intercept => {
+    const requests = [];
+    await intercept('**/api/v1/agents/office-smoke-agent/messages', route => {
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({ json: { ok: true, item: { id: 'test-compact', state: 'queued' } } });
+    });
+    await panel.locator('[data-request-compact]').click({ timeout: 4000 });
+    await page.getByText('Compaction queued.', { exact: true }).first().waitFor({ timeout: 4000 });
+    assert.deepEqual(requests, [{ text: '/compact', kind: 'compact' }]);
+  });
   await toggle.click();
   await panel.waitFor({ state: 'hidden' });
   await toggle.click();

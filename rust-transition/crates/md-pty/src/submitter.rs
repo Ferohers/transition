@@ -389,6 +389,7 @@ impl PtySubmitter {
         F: Fn(&PtySubmitRequest) + Send + Sync,
     {
         let start = Instant::now();
+        let checking_since = unix_now_ms();
         let chars = req.text.chars().count();
         let eff_agent = req
             .agent_id
@@ -595,8 +596,9 @@ impl PtySubmitter {
             }
         }
 
-        // Check earlier unproved send on this PTY before typing new content.
-        if !req.press_only {
+        // Maintenance must never press Enter on an earlier unproved draft.
+        let compact = !req.press_only && req.source == "server-compact";
+        if !req.press_only && !compact {
             let prev_unproved = self.unproved.lock().get(&req.pty_id).cloned();
             if let Some(prev) = prev_unproved {
                 let proved_since = eff_agent.is_some_and(|a| {
@@ -636,7 +638,6 @@ impl PtySubmitter {
         // Pre-type screen safety probe (menu / approval prompt / live draft in box).
         // A disconnected OpenCode service can leave only a partial terminal
         // redraw. Absence of a detectable draft is not proof of an empty input.
-        let compact = !req.press_only && req.source == "server-compact" && req.provider == "opencode";
         if !req.press_only
             && let Some(p) = probe
             && let Some(reply) = p.probe(&req.pty_id).await
@@ -657,7 +658,7 @@ impl PtySubmitter {
                     false,
                 ));
             }
-            if compact && opencode_input(lines).is_none() {
+            if compact && !(if agy_prompt { antigravity_composer_ready(lines) } else { opencode_input(lines).is_some() }) {
                 return Ok(make_res("held", "none", 0, Some("terminal-not-ready"), false, false, false));
             }
             if req.source != "queue" && (compact || !reply.safe) && box_has_unsent_draft(lines) {
@@ -675,6 +676,10 @@ impl PtySubmitter {
             return Ok(make_res("held", "none", 0, Some("terminal-not-ready"), false, false, false));
         }
 
+        if compact && agy_prompt && eff_agent.is_some_and(|a| hooks.turn_open(a, unix_now_ms())
+            || hooks.event_seen(a, checking_since, &["AgyBusy", "ContextReduced", "CompactPrompt", "PreCompact", "PostCompact"])) {
+            return Ok(make_res("held", "none", 0, Some("turn-open"), true, false, false));
+        }
         let began_ms = unix_now_ms();
         on_began(req);
 
@@ -727,8 +732,13 @@ impl PtySubmitter {
         let mut gone_unpressed = false;
         let mut elsewhere = false;
 
-        if self.press_safe(req, encoding.key, probe).await? {
+        if !(compact && agy_prompt && eff_agent.is_some_and(|a| hooks.event_seen(a, began_ms,
+            &["AgyBusy", "ContextReduced", "PreCompact", "PostCompact", "UserPromptSubmit"])))
+            && self.press_safe(req, encoding.key, probe).await? {
             presses += 1;
+            seen |= compact && agy_prompt;
+        } else if compact && agy_prompt {
+            return Ok(make_res("stuck", "none", 0, Some("presses-refused"), false, false, false));
         }
 
         let hook_channel = eff_agent.is_some_and(|a| hooks.activity_seen(a, pty_started_at));
@@ -766,7 +776,7 @@ impl PtySubmitter {
                 ));
             }
 
-            if let Some(aid) = eff_agent {
+            if (!compact || presses > 0) && let Some(aid) = eff_agent {
                 if !tail.is_empty() && hooks.prompt_seen(aid, began_ms, &tail) {
                     return Ok(make_res("submitted", "hook", presses, None, false, false, false));
                 }
@@ -972,26 +982,10 @@ impl PtySubmitter {
         Ok(make_res("unconfirmed", "none", presses, None, false, false, false))
     }
 
-    async fn press_safe(
-        &self,
-        req: &PtySubmitRequest,
-        submit_key: &str,
-        probe: Option<&dyn ScreenProbe>,
-    ) -> Result<bool> {
-        if self.is_withdrawn(req.ref_id.as_deref()) {
-            return Ok(false);
-        }
-        if let Some(p) = probe
-            && let Some(reply) = p.probe(&req.pty_id).await
-            && let Some(ref lines) = reply.lines
-            && (workspace_trust_on_screen(lines) || (req.source != "human" && prompt_on_screen(lines)))
-        {
-            return Ok(false);
-        }
-        self.pty.write_for_stream(&req.pty_id, req.stream_id.as_deref(), submit_key).await?;
-        Ok(true)
-    }
 }
+
+#[path = "submit_key.rs"]
+mod submit_key;
 
 #[cfg(test)]
 #[path = "submitter_tests.rs"]

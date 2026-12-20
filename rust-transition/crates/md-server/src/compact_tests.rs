@@ -269,3 +269,257 @@ async fn context_pressure_and_asked_compact_defer_mid_turn_until_stop() {
     state.pty.kill_all();
     std::fs::remove_dir_all(&tmp).ok();
 }
+
+fn agy_status(state: &AppState, tokens: u64, phase: &str, at: u64) {
+    crate::agy_context::observe(
+        state,
+        "god",
+        &serde_json::json!({
+            "product":"antigravity", "session_id":"conv", "agent_state":phase,
+            "context_window":{"total_input_tokens":500_000, "context_window_size":1000,
+                "current_usage":{"input_tokens":tokens}}
+        }),
+        at,
+    );
+}
+
+#[tokio::test]
+async fn agy_compact_uses_one_return_across_manual_pressure_and_asked_requests() {
+    check_agy_terminal("accepted", "delivered").await;
+    check_agy_terminal("changed-input", "uncertain").await;
+    check_agy_terminal("draft", "failed").await;
+    check_agy_terminal("replaced", "failed").await;
+}
+
+async fn compact_from_ui(state: &AppState, path: &str) -> serde_json::Value {
+    use axum::{
+        body::{Body, to_bytes},
+        http::Request,
+    };
+    use tower::ServiceExt;
+    let app = crate::routes_hive_delivery::hive_delivery_router()
+        .merge(crate::routes_pty::pty_router())
+        .with_state(state.clone());
+    let body = if path.ends_with("/submit") {
+        serde_json::json!({"agentId":"god","ptyId":"pty-god","provider":"antigravity","text":"/compact","source":"queue"})
+    } else {
+        serde_json::json!({"text":" /compact ", "kind":"compact"})
+    };
+    let response = app
+        .oneshot(
+            Request::post(path)
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    serde_json::from_slice(&to_bytes(response.into_body(), 16384).await.unwrap()).unwrap()
+}
+
+async fn check_agy_terminal(case: &str, expected: &str) {
+    use crate::hive_poller_maintenance::{execute_context_trigger, request_compact};
+    use std::time::Duration;
+    let (tmp, home, mut state) = hive_test_state("agy-compact");
+    state.hive.lock().ensure_hive().unwrap();
+    state.hive.lock().sync_roster(&[serde_json::json!({
+        "id":"god","name":"Altan","isGod":true,"provider":"antigravity","cwd":home,"sleeping":false
+    })], &[]).unwrap();
+    state
+        .config
+        .lock()
+        .update(serde_json::json!({"godProvider":"antigravity",
+        "contextTrigger":{"compact":{"enabled":true,"minContextPct":40,"force":true}}}))
+        .unwrap();
+    let timings = md_pty::submitter::SubmitTimings {
+        submit_delay_ms: 150,
+        final_wait_ms: 400,
+        boot_wait_ms: 600,
+        ..md_pty::submitter::SubmitTimings::fast_for_test()
+    };
+    state.submitter = md_pty::submitter::PtySubmitter::with_timings(state.pty.clone(), timings);
+    let script = r#"
+import os, sys, tty
+tty.setraw(0)
+mode = sys.argv[1]
+def draw(text):
+    print('\x1b[2J\x1b[H' + '─'*48 + '\r\n> ' + text + '\r\n' + '─'*48 + ' ctx 80%\r\n? for shortcuts', end='', flush=True)
+draw('my unsent draft' if mode == 'draft' else '')
+with open('received', 'wb', buffering=0) as out:
+    while True:
+        data = os.read(0, 1024)
+        out.write(data)
+        if b'\r' in data:
+            draw('')
+        elif b' ' in data:
+            draw('/compact extra' if mode == 'changed-input' else '/compact ')
+"#;
+    let pty = "pty-god";
+    assert!(
+        state
+            .pty
+            .spawn(md_pty::manager::SpawnOptions {
+                id: pty.into(),
+                cwd: home.to_string_lossy().into_owned(),
+                command: "python3".into(),
+                args: vec!["-c".into(), script.into(), case.into()],
+                env: Default::default(),
+                cols: Some(80),
+                rows: Some(24),
+                shell_script: None,
+                provider: Some("antigravity".into()),
+                resume: None,
+                hive: None,
+            })
+            .ok
+    );
+    tokio::time::timeout(Duration::from_secs(4), async {
+        while !state.pty.tail(pty).contains("shortcuts") {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let now = now_ms();
+    state
+        .hooks
+        .session_by_id
+        .lock()
+        .insert("god".into(), "conv".into());
+    state.hooks.proof.lock().note(
+        Some("god"),
+        "UserPromptSubmit",
+        Some("work"),
+        None,
+        None,
+        now - 10,
+    );
+    let tick = || {
+        execute_context_trigger(
+            &state,
+            "compact",
+            &serde_json::json!({"force":true}),
+            None,
+            now_ms(),
+        )
+    };
+    agy_status(&state, 810, "working", now - 5);
+    tick();
+    assert!(
+        state
+            .db
+            .lock()
+            .list_outbound(None, true)
+            .unwrap()
+            .is_empty()
+    );
+    state
+        .hooks
+        .proof
+        .lock()
+        .note(Some("god"), "Stop", None, None, None, now - 2);
+    agy_status(&state, 820, "idle", now - 1);
+    state.control.lock().pause("god", true);
+    tick();
+    state.asked_compact.lock().ask("god", now);
+    crate::hive_poller::run_compact_and_clear_requests(&state);
+    assert!(state.asked_compact.lock().waiting().is_empty());
+    let item = request_compact(&state, "god").unwrap();
+    assert_eq!(item.text, "/compact");
+    assert_eq!(item.source, "server-compact");
+    assert_ne!(item.priority, 1);
+    let stream = state.pty.info(pty).unwrap().stream_id;
+    assert_eq!(item.precondition, Some(format!("pty-stream:{stream}")));
+    let (messages, terminal) = tokio::join!(
+        compact_from_ui(&state, "/api/v1/agents/god/messages"),
+        compact_from_ui(&state, "/api/v1/pty/submit")
+    );
+    assert_eq!(messages["item"]["id"], item.id);
+    assert_eq!(terminal["item"]["id"], item.id);
+    assert_eq!(terminal["sent"], false);
+    crate::hive_poller::run_context_trigger_tick(
+        &state,
+        &mut Default::default(),
+        &mut Default::default(),
+    );
+    assert_eq!(state.db.lock().list_outbound(None, true).unwrap().len(), 1);
+    if case == "replaced" {
+        state
+            .hooks
+            .session_by_id
+            .lock()
+            .insert("god".into(), "new".into());
+    }
+    state.control.lock().pause("god", false);
+    state.delivery.notify(&state, "god");
+    let mut saw_draft = false;
+    let result = tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            let row = state.db.lock().list_outbound(None, true).unwrap().remove(0);
+            if case == "draft" && !saw_draft && row.last_error.as_deref() == Some("draft-in-box") {
+                saw_draft = true;
+                assert_eq!(row.attempts, 0);
+                // AGY compacted independently while Office was holding a draft.
+                state.asked_compact.lock().ask("god", now_ms());
+                agy_status(&state, 510, "idle", now_ms());
+                crate::hive_poller::run_compact_and_clear_requests(&state);
+                assert!(state.asked_compact.lock().waiting().is_empty());
+                state.delivery.notify(&state, "god");
+            }
+            if row.state.as_str() == expected {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await;
+    if result.is_ok() && case == "accepted" {
+        assert_eq!(request_compact(&state, "god").unwrap().id, item.id);
+        agy_status(&state, 820, "idle", now_ms());
+        tick();
+    }
+    if case == "changed-input" {
+        state.delivery.recover_and_notify_all(&state);
+        assert!(request_compact(&state, "god").is_err());
+        let again = compact_from_ui(&state, "/api/v1/agents/god/messages").await;
+        assert_eq!(again["ok"], false);
+    }
+    let rows = state.db.lock().list_outbound(None, true).unwrap();
+    if case == "accepted" {
+        state.control.lock().pause("god", true);
+        let at = now_ms() + 1;
+        state.hooks.proof.lock().note(
+            Some("god"),
+            "UserPromptSubmit",
+            Some("new work"),
+            None,
+            None,
+            at,
+        );
+        tick();
+        assert_eq!(state.db.lock().list_outbound(None, true).unwrap().len(), 1);
+        state
+            .hooks
+            .proof
+            .lock()
+            .note(Some("god"), "Stop", None, None, None, at + 1);
+        agy_status(&state, 930, "idle", at + 2);
+        tick();
+        tick();
+        assert_eq!(state.db.lock().list_outbound(None, true).unwrap().len(), 2);
+    }
+    let received = std::fs::read(home.join("received")).unwrap();
+    let tail = state.pty.tail(pty);
+    state.delivery.clear_all();
+    state.pty.kill_all();
+    std::fs::remove_dir_all(tmp).ok();
+    assert!(result.is_ok(), "{case}: {rows:?} {tail:?}");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(saw_draft, case == "draft");
+    let wanted = match case {
+        "accepted" => "/compact \r",
+        "changed-input" => "/compact ",
+        _ => "",
+    };
+    assert_eq!(received, wanted.as_bytes(), "{case}");
+}

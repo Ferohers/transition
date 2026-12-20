@@ -1043,6 +1043,7 @@ pub fn prepare_agent_spawn(
                 }
             }
             "antigravity" => {
+                crate::agy_context::install(&opts.command, &mut opts.args);
                 sanitize_stale_electron_hooks();
                 install_antigravity_workspace_config(&cwd_expanded, &mcp_servers);
                 if !opts.args.iter().any(|a| a == "--log-file") {

@@ -35,6 +35,44 @@ export async function checkServerQueue(page, events) {
       notify();
       await panel.getByText('Not confirmed', { exact: true }).waitFor({ timeout: 3000 });
       assert.equal(await panel.locator('[data-stuck-press], [data-stuck-retype]').count(), 0);
+      const flow = await (await page.request.get(new URL('/api/v1/diagnostics/flow', page.url()).href)).json();
+      const issue = { agentId: 'god', state: 'stuck', kind: 'compact', attempts: 8, reason: 'draft-in-box', updatedAt: Date.now() };
+      const resident = { ...issue, agentId: 'office-smoke-agent', state: 'uncertain', reason: 'compact-unconfirmed', attempts: 1 };
+      const alert = { ...flow, overall: 'yellow', generatedAtMs: Date.now(), nodes: flow.nodes.map(node => node.id === 'queue_dag'
+        ? { ...node, level: 'yellow', metrics: { queueIssues: [issue], coordination: { level: 'yellow', stuck: 1,
+          ledgerAvailable: true, queueAvailable: true, pendingAssignments: 0, pendingReports: 0 } } }
+        : { ...node, level: 'green' }) };
+      await intercept('**/api/v1/diagnostics/flow', route => route.fulfill({ json: alert }));
+      await page.locator('[data-god-tab="terminal"]').click();
+      await page.locator('nav [data-screen="advance"]').click();
+      events.send(JSON.stringify({ channel: 'system:flowHealth', payload: alert }));
+      await page.locator('[data-advance-screen] [data-show-warning]').click();
+      const details = page.locator('[data-queue-issues]');
+      await details.getByText('Smoke Orchestrator · /compact').waitFor();
+      await details.getByText('Unsent text in the terminal').waitFor();
+      await details.getByText(/Attempts · 8/).waitFor();
+      await details.getByRole('button', { name: 'Open queue' }).click();
+      await panel.getByText('/compact', { exact: true }).waitFor();
+      // A resident has an Inbox rather than the orchestrator's Messages tab.
+      const residentItem = { ...compact, id: 'resident-compact', state: 'uncertain', lastError: resident.reason };
+      queues = { [resident.agentId]: [residentItem] };
+      const node = alert.nodes.find(n => n.id === 'queue_dag');
+      alert.generatedAtMs = Date.now() + 1;
+      alert.overall = node.level = node.metrics.coordination.level = 'red';
+      node.metrics.queueIssues = [resident];
+      Object.assign(node.metrics.coordination, { uncertain: 1, stuck: 0 });
+      await page.locator('nav [data-screen="advance"]').click();
+      events.send(JSON.stringify({ channel: 'system:flowHealth', payload: alert }));
+      events.send(JSON.stringify({ channel: 'queue:changed', payload: { agentId: resident.agentId, item: residentItem } }));
+      await details.getByText('Office smoke agent · /compact').waitFor({ timeout: 5000 });
+      await details.getByText('Compaction unconfirmed').waitFor();
+      await details.getByRole('button', { name: 'Open queue' }).click();
+      await page.locator('[data-agent-tabs]').waitFor({ timeout: 5000 });
+      await panel.getByText('/compact', { exact: true }).waitFor({ timeout: 5000 });
+      assert.equal(await panel.locator('[data-stuck-press], [data-stuck-retype]').count(), 0);
+      await page.locator('nav [data-agent-name]').filter({ hasText: 'Smoke Orchestrator' }).click();
+      await page.locator('[data-god-tab="messages"]').click();
+      console.log('Advance opened both queues without resubmitting a command');
       queues = {};
       events.send(JSON.stringify({ channel: 'queue:changed', payload: { agentId: 'god', admittedId: compact.id } }));
       await panel.getByText('/compact', { exact: true }).waitFor({ state: 'hidden' });

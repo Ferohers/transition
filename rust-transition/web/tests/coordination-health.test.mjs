@@ -117,3 +117,41 @@ test('only a visible agent view reads observations, and late responses cannot re
   assert.equal(requests.length, 4);
   assert.deepEqual(samples, [1, undefined]);
 });
+
+test('queue warnings localize safe reasons, suppress stale actions and navigate by ID only', async () => {
+  const { createCoordinationMonitor, queueReason, openQueue, useRequestedInbox } = await import('../src/coordination-monitor.js');
+  assert.equal(queueReason({ reason: 'draft-in-box' }, true), 'Terminalde gönderilmemiş metin var');
+  for (const reason of ['secret provider error', '__proto__', null]) {
+    assert.equal(queueReason({ reason }, false), 'Check the terminal for details');
+  }
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useLayoutEffect: effect => effect(),
+  };
+  const Monitor = createCoordinationMonitor({
+    reactExports: React, useTranslation: () => ({ i18n: { language: 'en' } }), Btn: 'button', Chip: 'chip',
+  });
+  const actions = [];
+  const props = {
+    sample: { level: 'red', queueAvailable: true, ledgerAvailable: true, uncertain: 21 },
+    agents: new Map([['b', { name: 'Designer' }], ['a', { name: 'Designer' }]]),
+    queueIssues: ['b', 'retired'].map(agentId => ({ agentId, kind: 'compact', updatedAt: 1234,
+      attempts: 1, reason: 'compact-unconfirmed', state: 'uncertain' })),
+    onQueue: id => openQueue({ go: path => actions.push(path) }, id),
+  };
+  const tree = Monitor(props);
+  const json = JSON.stringify(tree);
+  assert.match(json, /Showing 2 of 21/);
+  assert.match(json, /Do not resend/);
+  assert.match(json, /Agent unavailable/);
+  assert.doesNotMatch(JSON.stringify(Monitor({ ...props, unavailable: true })), /Open queue|Designer/);
+  assert.equal(Monitor({ ...props, sample: { level: 'green' } }), null);
+  const list = tree.children.find(node => node?.props?.['data-queue-issues'] === '');
+  const buttons = list.children.flat().flatMap(row => row.children.filter(n => n?.type === 'button'));
+  assert.equal(buttons.length, 1);
+  buttons[0].props.onClick();
+  for (const [active, id] of [[false, 'b'], [true, 'a'], [true, 'b'], [true, 'b']]) {
+    useRequestedInbox(React, active, id, tab => actions.push(tab), 'inbox');
+  }
+  assert.deepEqual(actions, ['agent:b', 'inbox']);
+});

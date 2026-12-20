@@ -244,7 +244,16 @@ pub fn build_flow_health_snapshot_for(
     };
 
     // 3. Queue & Task DAG Router
-    let outbound = state.db.lock().outbound_health(crate::delivery_actor::NATIVE_ADMISSION_PROOF);
+    let (outbound, queue_issues) = {
+        let db = state.db.lock();
+        let counts = db.outbound_health(crate::delivery_actor::NATIVE_ADMISSION_PROOF);
+        let issues = if counts.as_ref().is_ok_and(|(c, _)| c[2] + c[3] > 0) {
+            db.queue_issues().ok()
+        } else {
+            Some(Vec::new())
+        };
+        (counts, issues)
+    };
     let coordination = coordination_health::observe(&tasks_val, available, outbound.as_ref().ok().map(|v| v.0));
     let ([queued, delivering, uncertain, stuck], last_native_admission) = outbound.unwrap_or_default();
     let queue_node = {
@@ -288,6 +297,7 @@ pub fn build_flow_health_snapshot_for(
                 "queued": queued,
                 "delivering": delivering,
                 "stuck": stuck, "uncertain": uncertain,
+                "queueIssues": queue_issues,
                 "coordination": coordination,
             })),
         }
@@ -1498,6 +1508,15 @@ mod tests {
         assert_eq!(queue.level, FlowHealthLevel::Yellow);
         let metrics = queue.metrics.as_ref().unwrap();
         assert_eq!(metrics["stuck"], 1);
+        let issues = &metrics["queueIssues"];
+        assert_eq!(issues[0]["agentId"], "god");
+        assert_eq!(issues[0]["state"], "stuck");
+        assert_eq!(issues[0]["kind"], "human");
+        assert_eq!(issues[0]["reason"], "unknown");
+        assert_eq!(issues[0]["attempts"], 1);
+        assert_eq!(issues[0]["updatedAt"], now);
+        assert!(!issues.to_string().contains("fixture"));
+        assert!(!issues.to_string().contains(&item.id));
         assert_eq!(metrics["blocked"], 0);
         let _ = std::fs::remove_dir_all(tmp);
     }

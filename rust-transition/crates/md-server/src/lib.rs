@@ -4,6 +4,7 @@ pub mod error;
 pub mod fleet_sync;
 pub mod hive_bootstrap;
 mod agy_acp_delivery;
+mod agy_context;
 mod hive_commands_md;
 mod hive_hire;
 pub mod hive_poller;

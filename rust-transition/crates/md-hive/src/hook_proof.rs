@@ -95,6 +95,7 @@ struct AgentHooks {
     ask_open_at: u64,
     compact_unavailable_at: u64,
     compact_queued_at: u64,
+    agy_busy: bool,
     work_at: u64,
 }
 
@@ -122,8 +123,12 @@ impl HookProofRecord {
         };
         let a = self.by_agent.entry(agent_id.to_string()).or_default();
         a.last_at.insert(event.to_string(), at);
+        if matches!(event, "AgyBusy" | "AgyIdle") {
+            a.agy_busy = event == "AgyBusy";
+        }
         if matches!(event, "UserPromptSubmit" | "PreInvocation") {
             if prompt.is_some_and(crate::switch_clear::is_compaction_command) {
+                a.last_at.insert("CompactPrompt".into(), at);
                 a.compact_queued_at = at;
             } else if event == "PreInvocation" || prompt.is_some_and(|p| !p.trim().is_empty()) {
                 a.work_at = at;
@@ -214,6 +219,16 @@ impl HookProofRecord {
         let pre = self.last_event_at(agent_id, "PreCompact");
         let post = self.last_event_at(agent_id, "PostCompact");
         pre.max(post)
+            .max(self.last_event_at(agent_id, "ContextReduced"))
+            .max(self.last_event_at(agent_id, "CompactPrompt"))
+    }
+
+    pub fn compact_work_at(&self, agent_id: &str) -> u64 {
+        self.by_agent.get(agent_id).map_or(0, |a| a.work_at)
+    }
+
+    pub fn agy_busy(&self, agent_id: &str) -> bool {
+        self.by_agent.get(agent_id).is_some_and(|a| a.agy_busy)
     }
 
     /// A queue receipt consumes this work even if the provider omits PostCompact.
@@ -227,7 +242,7 @@ impl HookProofRecord {
             let boundary = self.last_compact_at(agent_id)
                 .max(a.compact_queued_at)
                 .max(self.last_event_at(agent_id, "SessionStart"));
-            a.work_at > boundary && measured_at >= a.work_at
+            !a.agy_busy && a.work_at > boundary && measured_at >= a.work_at
         })
     }
 

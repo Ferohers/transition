@@ -4,6 +4,34 @@ use super::*;
 use md_providers::opencode_session::{InboxError, SessionInbox};
 use md_pty::submitter::SubmitResult;
 
+pub(super) fn is_agy_request(item: &OutboundQueueItem) -> bool {
+    item.kind == QueueItemKind::Compact
+        && item.source == "server-compact"
+        && matches!(item.provider_hint.as_deref(), Some("antigravity" | "agy"))
+}
+
+pub(super) fn superseded(state: &AppState, item: &OutboundQueueItem) -> bool {
+    let id = &item.agent_id;
+    let expected = item
+        .meta_json
+        .as_ref()
+        .and_then(|m| m["agyConversation"].as_str());
+    item.text.trim() != "/compact"
+        || !item
+            .precondition
+            .as_deref()
+            .is_some_and(|s| s.starts_with("pty-stream:"))
+        || expected.is_some_and(|sid| {
+            state
+                .hooks
+                .session_by_id
+                .lock()
+                .get(id)
+                .is_none_or(|s| s != sid)
+        })
+        || state.hooks.proof.lock().last_compact_at(id) >= item.created_at as u64
+}
+
 pub(super) fn is_native_request(item: &OutboundQueueItem, provider: &str) -> bool {
     item.kind == QueueItemKind::Compact
         && item.source == "server-compact"

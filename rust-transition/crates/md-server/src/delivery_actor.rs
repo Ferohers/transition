@@ -71,6 +71,10 @@ impl DeliveryCoordinator {
         }
         if item.kind == md_db::QueueItemKind::Compact && item.source == "server-compact" {
             state.hooks.proof.lock().note_compact_queued(&agent_id, item.created_at as u64);
+            // The persisted receipt now owns this ask, including a hold or uncertain delivery.
+            if item.provider_hint.as_deref() == Some("antigravity") || item.state == md_db::QueueItemState::Delivered {
+                state.asked_compact.lock().forget(&agent_id);
+            }
             if !inserted { return Ok(item); }
             state.emit("hive:compactStatus", serde_json::json!({ "agentId": agent_id }));
         }
@@ -283,24 +287,7 @@ fn fail_all_active_items(state: &AppState, agent_id: &str, reason: &str) {
     state.emit("queue:changed", serde_json::json!({ "agentId": agent_id, "reason": reason }));
 }
 
-fn backoff_ms_for(attempts: i64, reason: Option<&str>) -> i64 {
-    if matches!(reason, Some("turn-open" | "compacting" | "ask-open" | "draft-in-box")) {
-        return 5_000;
-    }
-    let exp = (attempts.saturating_sub(1)).clamp(0, 4) as u32;
-    (500_i64 * (1_i64 << exp)).min(15_000)
-}
-
-fn is_transient_wait_hold(outcome: &str, reason: Option<&str>) -> bool {
-    outcome == "held" && matches!(reason, Some(
-        "turn-open" | "compacting" | "ask-open" | "workspace-trust"
-        | "draft-in-box" | "terminal-not-ready" | "prompt-on-screen"
-    ))
-}
-
-fn delivery_is_stuck(attempts: i64, reason: Option<&str>) -> bool {
-    attempts >= 8 && !is_transient_wait_hold("held", reason)
-}
+use gates::{backoff_ms_for, delivery_is_stuck, is_transient_wait_hold};
 
 fn effective_provider_key(state: &AppState, agent_id: &str) -> String {
     let model = state
@@ -391,37 +378,9 @@ fn provider_concurrency_full(state: &AppState, agent_id: &str, kind: QueueItemKi
     active_others.len() >= limit
 }
 
-fn blocks_item_delivery(state: &AppState, agent_id: &str, kind: QueueItemKind) -> bool {
-    let ctl = state.control.lock().snapshot(agent_id);
-    if ctl.halted {
-        return true;
-    }
-    if matches!(kind, QueueItemKind::Seed) {
-        return provider_concurrency_full(state, agent_id, kind);
-    }
-    if ctl.paused {
-        return true;
-    }
-    if matches!(
-        kind,
-        QueueItemKind::InboxWake | QueueItemKind::Webhook | QueueItemKind::Slack
-    ) && ctl.auto_delivery_paused
-    {
-        return true;
-    }
-    if !matches!(kind, QueueItemKind::Control | QueueItemKind::Human)
-        && state
-            .supervisor
-            .lock()
-            .blocks_maintenance_or_wake(agent_id)
-    {
-        return true;
-    }
-    if provider_concurrency_full(state, agent_id, kind) {
-        return true;
-    }
-    false
-}
+#[path = "delivery_gates.rs"]
+mod gates;
+use gates::blocks_item_delivery;
 
 async fn sleep_or_wake(wake: &ActorWakeHandle, wait: Duration) {
     tokio::select! {
@@ -574,6 +533,19 @@ async fn run_agent_actor(
                 state.emit("queue:changed", serde_json::json!({"agentId":agent_id,"failedId":candidate.id}));
             }
             continue;
+        }
+        let agy_compact = compact::is_agy_request(&candidate);
+        if agy_compact {
+            if compact::superseded(&state, &candidate) {
+                let _ = state.db.lock().fail_outbound(&candidate.id, Some("compact-superseded"), now);
+                state.emit("queue:changed", serde_json::json!({"agentId":agent_id, "cancelledId":candidate.id}));
+                continue;
+            }
+            if !crate::hive_poller_maintenance::can_background_compact_now(&state, &agent_id, None, false, now as u64) {
+                drop(_maintenance);
+                sleep_or_wake(&wake, Duration::from_millis(1_500)).await;
+                continue;
+            }
         }
         if candidate.source == crate::hive_poller_maintenance::TEMP_WRAPUP_SOURCE
             && crate::opencode_delivery::idle_after_interrupt(&state, &agent_id)
@@ -771,6 +743,15 @@ async fn run_agent_actor(
         };
 
         let done_now = now_ms() as i64;
+        // A PTY cannot replay by receipt ID. Once typing may have begun, only
+        // positive proof or operator review can settle this attempt.
+        if agy_compact && !matches!(&submit_res, Ok(r) if r.outcome == "submitted"
+            || is_transient_wait_hold(&r.outcome, r.reason.as_deref())) {
+            state.delivery.release_provider_slot(&agent_id);
+            let _ = state.db.lock().hold_outbound_uncertain(&claimed.id, "compact-unconfirmed", done_now);
+            state.emit("queue:changed", serde_json::json!({"agentId":agent_id, "uncertainId":claimed.id}));
+            continue;
+        }
         let submit_res = submit_res.and_then(|mut res| {
             if fallback_notice && res.outcome == "submitted" {
                 res.proof = "inbox-notification".into();
@@ -868,7 +849,7 @@ async fn run_agent_actor(
                         err.downcast_ref::<md_providers::opencode_session::InboxError>(),
                         Some(md_providers::opencode_session::InboxError::AdmissionUncertain(_))
                     );
-                    if admission_uncertain && claimed.kind == QueueItemKind::Compact {
+                    if agy_compact || admission_uncertain && claimed.kind == QueueItemKind::Compact {
                         let _ = db.hold_outbound_uncertain(&claimed.id, "compact-unconfirmed", done_now);
                     } else if !admission_uncertain || db.note_uncertain_admission(&claimed.id).is_ok_and(|saved| saved) {
                         let _ = db.reschedule_outbound(

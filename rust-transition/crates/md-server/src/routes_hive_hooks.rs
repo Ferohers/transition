@@ -248,6 +248,13 @@ fn handle_hook_sync(
         crate::routes_skill_history::record_agy_hook(&state, &agent_id, &payload);
     }
 
+    if query.format.as_deref() == Some("agy") {
+        if query.event.as_deref() == Some("Status") {
+            crate::agy_context::observe(&state, &agent_id, &payload, now_ms());
+            return Ok(Json(serde_json::json!({})));
+        }
+        crate::agy_context::invocation(&mut payload, query.event.as_deref());
+    }
     normalize_hook_payload(&mut payload, query.event.as_deref());
     let eff_agent_id = payload
         .get("agent_id")

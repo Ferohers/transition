@@ -157,7 +157,7 @@ pub(crate) fn can_background_compact_now(
         return false;
     }
     let proof = state.hooks.proof.lock();
-    if proof.ask_open(agent_id) {
+    if proof.ask_open(agent_id) || proof.agy_busy(agent_id) {
         return false;
     }
     proof.compact_running_since(
@@ -328,6 +328,13 @@ pub fn run_compact_and_clear_requests(state: &AppState) {
 
     let waiting = state.asked_compact.lock().waiting();
     for agent_id in waiting {
+        let compact_at = state.hooks.proof.lock().last_compact_at(&agent_id);
+        let mut asks = state.asked_compact.lock();
+        if asks.satisfied_since_ask(&agent_id, compact_at) {
+            asks.forget(&agent_id);
+            continue;
+        }
+        drop(asks);
         let agent_entry = agents_map.and_then(|m| m.get(&agent_id));
         if !can_background_compact_now(state, &agent_id, agent_entry, compact_force, now) {
             continue;
@@ -399,45 +406,9 @@ fn should_pressure_compact(
     true
 }
 
-pub(crate) enum Maintenance<'a> {
-    Compact,
-    Clear,
-    VoiceClear(&'a str),
-}
-
-pub(crate) fn enqueue_maintenance_command(
-    state: &AppState,
-    agent_id: &str,
-    provider: &str,
-    command: String,
-    action: Maintenance<'_>,
-    front: bool,
-    now: u64,
-) -> Result<md_db::OutboundQueueItem, md_db::DbError> {
-    let (kind, tag, source, stream) = match action {
-        Maintenance::Compact => (QueueItemKind::Compact, "compact", "server-compact", None),
-        Maintenance::Clear => (QueueItemKind::SwitchClear, "clear", "server-clear", None),
-        Maintenance::VoiceClear(stream) => (QueueItemKind::SwitchClear, "clear", "server-clear", Some(stream)),
-    };
-    state.delivery.enqueue_and_notify(
-        state,
-        EnqueueRequest {
-            agent_id: agent_id.to_string(),
-            kind,
-            priority: if front { Some(1) } else { None },
-            text: command,
-            source: source.to_string(),
-            provider_hint: Some(provider.to_string()),
-            precondition: stream.map(|id| format!("pty-stream:{id}")),
-            dedupe_key: Some(match stream {
-                Some(id) => format!("{tag}:{agent_id}:{id}"),
-                None => format!("{tag}:{agent_id}"),
-            }),
-            meta_json: None,
-            now_ms: now as i64,
-        },
-    )
-}
+#[path = "maintenance_queue.rs"]
+mod queue;
+pub(crate) use queue::{Maintenance, enqueue_maintenance_command, request_compact};
 
 pub(crate) fn execute_context_trigger(
     state: &AppState,

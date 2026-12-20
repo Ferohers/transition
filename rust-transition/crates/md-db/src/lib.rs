@@ -2,6 +2,8 @@
 
 mod inbox_delivery;
 mod receipt_status;
+mod queue_issues;
+pub use queue_issues::QueueIssue;
 pub use receipt_status::ReceiptStatus;
 mod recovery;
 pub use inbox_delivery::ProviderClaim;
@@ -25,6 +27,8 @@ fn next_id(prefix: &str, now_ms: i64) -> String {
 
 #[derive(Debug, Error)]
 pub enum DbError {
+    #[error("No active terminal for compaction")]
+    MissingTerminal,
     #[error("sqlite error: {0}")]
     Sqlite(#[from] rusqlite::Error),
     #[error("json error: {0}")]
@@ -701,11 +705,15 @@ impl PersistStore {
                      FROM outbound_queue
                      WHERE agent_id = ?1 AND dedupe_key = ?2
                        AND (?4 OR state IN ('queued', 'delivering', 'stuck') OR
+                            (?5 IS NOT NULL AND kind = 'compact' AND state = 'delivered'
+                             AND json_extract(meta_json, '$.compactStream') = ?6 AND updated_at >= ?5) OR
                             ((?3 OR kind = 'compact') AND (state = 'uncertain' OR
                              (?3 AND state = 'delivered' AND
                               COALESCE(json_extract(meta_json, '$.deliveryOutcome'), 'submitted') = 'submitted'))))
                      ORDER BY created_at DESC LIMIT 1",
-                    params![&req.agent_id, dk, dk.starts_with(&inbox_prefix), dk.starts_with("voice:")],
+                    params![&req.agent_id, dk, dk.starts_with(&inbox_prefix), dk.starts_with("voice:"),
+                        req.meta_json.as_ref().and_then(|m| m["compactWorkAt"].as_i64()),
+                        req.meta_json.as_ref().and_then(|m| m["compactStream"].as_str())],
                     map_outbound_row,
                 )
                 .optional()?
@@ -944,20 +952,6 @@ impl PersistStore {
         )?)
     }
 
-    /// Counts active queue states and reads the latest receipt for a transport.
-    pub fn outbound_health(&self, proof: &str) -> Result<([i64; 4], Option<i64>), DbError> {
-        Ok(self.conn.query_row(
-            "SELECT count(CASE WHEN state = 'queued' THEN 1 END),
-                    count(CASE WHEN state = 'delivering' THEN 1 END),
-                    count(CASE WHEN state = 'uncertain' THEN 1 END),
-                    count(CASE WHEN state = 'stuck' THEN 1 END),
-                    (SELECT max(created_at) FROM sent_receipts WHERE proof = ?1)
-             FROM outbound_queue WHERE state IN ('queued', 'delivering', 'uncertain', 'stuck')",
-            [proof],
-            |row| Ok(([row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?], row.get(4)?)),
-        )?)
-    }
-
     /// Lists outbound queue items globally or filtered to a single agent.
     pub fn list_outbound(
         &self,
@@ -1159,7 +1153,7 @@ impl PersistStore {
         let changed = self.conn.execute(
             "UPDATE outbound_queue
              SET text = ?2, state = 'queued', next_attempt_at = ?3, last_error = NULL, updated_at = ?3
-             WHERE id = ?1 AND state IN ('queued', 'stuck', 'uncertain')
+             WHERE id = ?1 AND state IN ('queued', 'stuck', 'uncertain') AND kind != 'compact'
                AND NOT (precondition IS 'inbox-nonempty' AND
                    (source IN ('nudge', 'hive-wake') OR
                     COALESCE(substr(dedupe_key, 1, length(agent_id) + 7), '') = 'inbox:' || agent_id || ':'))
@@ -1173,7 +1167,7 @@ impl PersistStore {
         let changed = self.conn.execute(
             "UPDATE outbound_queue
              SET priority = 0, state = 'queued', next_attempt_at = ?2, last_error = NULL, updated_at = ?2
-             WHERE id = ?1 AND state IN ('queued', 'stuck', 'uncertain')",
+             WHERE id = ?1 AND state IN ('queued', 'stuck', 'uncertain') AND kind != 'compact'",
             params![id, now_ms],
         )?;
         Ok(changed > 0)

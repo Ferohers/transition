@@ -89,7 +89,7 @@ pub fn is_slash_command(text: &str) -> bool {
 pub fn submit_encoding_for(provider: &str, text: &str) -> SubmitEncoding {
     let clean = sanitize_pty_input(text);
     let slash = is_slash_command(&clean);
-    if provider == "antigravity" && clean.trim() == "/clear" {
+    if provider == "antigravity" && matches!(clean.trim(), "/clear" | "/compact") {
         return SubmitEncoding {
             payload: format!("{} ", clean.trim_end()),
             key: "\r",
@@ -132,6 +132,11 @@ pub fn command_proof_events(text: &str) -> &'static [&'static str] {
 
 pub fn is_box_rule(line: &str) -> bool {
     let t = line.trim();
+    // AGY can append its context indicator to the lower divider.
+    let t = t.rsplit_once(" ctx ").and_then(|(rule, label)| {
+        let pct = label.trim_end_matches([' ', '─']).strip_suffix('%')?.parse::<u8>().ok()?;
+        (pct <= 100 && rule.starts_with('─')).then_some(rule)
+    }).unwrap_or(t);
     if t.chars().count() < 8 {
         return false;
     }
@@ -510,6 +515,10 @@ mod tests {
         let agy = submit_encoding_for("antigravity", "/clear");
         assert_eq!(agy.payload, "/clear ");
         assert!(agy.slash);
+        let compact = submit_encoding_for("antigravity", "/compact");
+        assert_eq!(compact.payload, "/compact ");
+        assert!(compact.slash);
+        assert_eq!(compact.key, "\r");
         let agy_multiline = submit_encoding_for("antigravity", "first line\nsecond line");
         assert_eq!(agy_multiline.payload, "\x1b[200~first line\nsecond line\x1b[201~");
         assert!(agy_multiline.bracketed);

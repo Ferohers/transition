@@ -101,3 +101,26 @@ test('a busy doorway never sends a resident around the building, but a short byp
   const bypass = open.plan(start, goal, crowd, chairs, 2);
   assert.deepEqual(bypass.map(index), [7, 16, 25, 26]);
 });
+
+test('a moving hit target only changes its transform until its pose changes', async () => {
+  const { placeFloorTag } = await import('../src/office-traffic.js');
+  const writes = [];
+  const track = obj => new Proxy(obj, { set(o, k, v) { writes.push(k); o[k] = v; return true; } });
+  const tag = {
+    style: track({ setProperty(k, v) { this[k] = v; } }), dataset: track({}),
+    toggleAttribute(k) { writes.push(k); }, matches: () => false,
+  };
+  const a = { x: 8, y: 50, w: 30, h: 40, place: 'floor', seated: false, clouded: false };
+  placeFloorTag(tag, a);
+  assert.equal(tag.dataset.plate, 'paper');
+  writes.length = 0;
+  const b = { ...a, x: 9, y: 49 };
+  placeFloorTag(tag, b, a);
+  assert.deepEqual(writes, ['transform']);
+  placeFloorTag(tag, { ...b, h: 31, seated: true, place: 'meeting' }, b);
+  assert.equal(tag.dataset.plate, 'brass');
+  assert.equal(tag.dataset.place, 'meeting');
+  assert.equal(tag.style.height, '31px');
+  placeFloorTag(tag, null, b);
+  assert.equal(tag.style.display, 'none');
+});

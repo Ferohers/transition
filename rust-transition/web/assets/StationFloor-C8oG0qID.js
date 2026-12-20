@@ -23042,7 +23042,9 @@ _CanvasTextMetrics.graphemeSegmenter = (() => {
 })();
 _CanvasTextMetrics.experimentalLetterSpacing = false;
 _CanvasTextMetrics._fonts = {};
-_CanvasTextMetrics._measurementCache = lru(1e3);
+// Keep recent labels and conversations without holding the last thousand
+// unique task titles, jokes and activity strings across floor remounts.
+_CanvasTextMetrics._measurementCache = lru(96);
 let CanvasTextMetrics = _CanvasTextMetrics;
 const genericFontFamilies = [
   "serif",
@@ -26870,7 +26872,7 @@ class MessageEnvelope {
     return landed >= this.hold;
   }
   destroy() {
-    this.container.destroy({ children: true });
+    this.container.destroy({ children: true, context: true });
   }
 }
 function FloorEdge({ fill, children }) {

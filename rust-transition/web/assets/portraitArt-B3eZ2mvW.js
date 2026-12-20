@@ -1,3 +1,4 @@
+import { expression, paintPose } from "../src/office-poses.js";
 import { dd as recipeKey, cm as migrateRecipe, b$ as isCustomAvatarId, bO as getCustomAvatar, m as CUSTOM_PREFIX, d3 as presetIndexOf, d4 as presetRecipe, au as PORTRAIT_W, at as PORTRAIT_H } from "./ui-CyUfM8WT.js";
 import "./index-ChdtDDPz.js";
 const CAST_COSTUMES = {
@@ -756,6 +757,7 @@ function drawFace(buf, r) {
     open: []
   };
   for (const [x, y] of mouths[mouth]) set(buf, x, y, mc);
+  if (r.speaking) rect(buf, 8, 14, 9, 14, [104, 53, 54]);
   if (mouth === "open") {
     rect(buf, 8, 13, 9, 14, [88, 40, 46]);
     set(buf, 7, 14, mc);
@@ -1444,20 +1446,24 @@ function drawHeadBackAny(buf, r) {
     for (const [x, y] of [[5, 0], [6, 0], [3, 1], [2, 2], [2, 3]]) set(buf, x, y, hi);
   }
 }
+// Composition is synchronous. Collect edge pixels before painting them so an
+// outline never expands itself. Reuse the scratch space across all poses.
+const outlinePixels = new Uint16Array(Math.max(SCENE_W * SCENE_H, PORTRAIT_W * PORTRAIT_H));
 function outlinePass(buf) {
-  const pts = [];
+  let count = 0;
   for (let y = 0; y < CUR_H; y++) {
     for (let x = 0; x < CUR_W; x++) {
       if (alphaAt(buf, x, y) !== 0) continue;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        if (alphaAt(buf, x + dx, y + dy) === 255) {
-          pts.push([x, y]);
-          break;
-        }
+      if (alphaAt(buf, x - 1, y) === 255 || alphaAt(buf, x + 1, y) === 255 ||
+          alphaAt(buf, x, y - 1) === 255 || alphaAt(buf, x, y + 1) === 255) {
+        outlinePixels[count++] = y * CUR_W + x;
       }
     }
   }
-  for (const [x, y] of pts) set(buf, x, y, OUTLINE);
+  for (let i = 0; i < count; i++) {
+    const index = outlinePixels[i];
+    set(buf, index % CUR_W, Math.floor(index / CUR_W), OUTLINE);
+  }
 }
 const CAST_RECIPES = {
   michael: { skin: "light", hairc: [58, 42, 28], hair: "styleShort", hairargs: { part: "L" }, cloth: "suit", c1: [58, 63, 74], tie: [170, 58, 58], brow: "flat", mouth: "smile" },
@@ -1516,10 +1522,11 @@ function compose(r, costume = null) {
   outlinePass(buf);
   return buf;
 }
-function composeScene(r, phase, back, costume = null) {
+function composeScene(r, phase, back, costume = null, pose = "", target = null, nod = false) {
   CUR_W = SCENE_W;
   CUR_H = SCENE_H;
-  const buf = new Uint8ClampedArray(SCENE_W * SCENE_H * 4);
+  const buf = target ?? new Uint8ClampedArray(SCENE_W * SCENE_H * 4);
+  if (target) buf.fill(0);
   if (costume) r = migrateRecipe(costumeRecipe(r, costume));
   const c = garmentCtx(r);
   const art = GARMENT_ART[r.cloth];
@@ -1528,9 +1535,10 @@ function composeScene(r, phase, back, costume = null) {
   drawSceneLegs(buf, defaultPants(r), phase);
   art?.skirt?.(buf, c);
   if (back) drawHeadBackAny(buf, r);
-  else drawHeadGroup(buf, r);
+  else drawHeadGroup(buf, pose ? expression(r, pose) : r);
   if (!back) art?.over?.(buf, c, true);
   if (costume) paintCostume(pxFor(buf), costume, { T: 18, scene: true, back, r });
+  if (pose || nod) paintPose(buf, pxFor(buf), c, pose, back, nod);
   outlinePass(buf);
   return buf;
 }
@@ -1589,6 +1597,7 @@ function sceneFrameBufsFor(recipe) {
   if (!frames) {
     if (sceneCache.size >= CACHE_CAP) sceneCache.clear();
     frames = {
+      pose: (phase, back, pose, target, nod) => composeScene(m, phase, back, costume, pose, target, nod),
       front: [0, 1, 2].map((ph) => composeScene(m, ph, false, costume)),
       seated: composeScene(m, "seated", false, costume),
       back: [0, 1, 2].map((ph) => composeScene(m, ph, true, costume))

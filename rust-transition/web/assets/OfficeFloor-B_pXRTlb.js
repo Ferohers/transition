@@ -1,9 +1,10 @@
+import { updateGestures, paintMonitor } from "../src/office-gestures.js";
 import { taskNoteTrips, paintTaskNote, paintSheet } from "../src/office-task-notes.js";
 import { inspectDemoBoard, pickDemoResident } from "../src/office-demo-boards.js";
 import { deskVisits, floorLabel, meetingAgenda, raiseVisit } from "../src/office-scenes.js";
 import { floorRoutes, floorSpots, floorTraffic } from "../src/office-traffic.js";
 import { bindFloorEvents, floorDemoEnabled, floorMotion, previewCrowd } from "../src/office-events.js";
-import { briskWalkRate, holdMeetingPair, inviteGroup, MEETING_LEAD, chairPath, coffeeCapacity, coffeeStation, loneMeetingAction, errandRotation, conversationPair, floorCharacter, floorMode, meetingSeats, nextDeparture, restPace, restSeat, restSeconds, socialSeats } from "../src/office-life.js";
+import { briskWalkRate, holdMeetingPair, inviteGroup, MEETING_LEAD, SEAT_LEG_CROP, chairLegCrop, chairPath, coffeeCapacity, coffeeStation, loneMeetingAction, errandRotation, conversationPair, floorCharacter, floorMode, meetingSeats, nextDeparture, restPace, restSeat, restSeconds, socialSeats } from "../src/office-life.js";
 import { floorActivityLabel } from "../src/office-agent-policy.js";
 import { t as useTranslation, n as reactExports, l as jsxRuntimeExports } from "./index-ChdtDDPz.js";
 import { g as colors, b as OFFICE_FLOOR, v as readThemeOverlay, z as savedThemeName, r as openFloorDataFeed, j as fitRect, m as floorPowerPreference, w as recordFloorRenderer, H as watchWindowOfficeAsleep, E as waitsOnHuman, G as watchTaskLedger, u as readTaskLedger } from "./index--nBMM_aP.js";
@@ -559,6 +560,10 @@ class TiledMapRenderer {
     this.height = mapData.height;
     this.tileSize = mapData.tilewidth;
     this.rootContainer = new Container();
+    this.rootContainer.once("destroyed", () => {
+      for (const frame of this.tileFrames.values()) frame.destroy(false);
+      this.tileFrames.clear();
+    });
     this.characterContainer = new Container();
     this.characterContainer.sortableChildren = true;
     this.parseCollisionLayer();
@@ -570,6 +575,7 @@ class TiledMapRenderer {
   width;
   height;
   tileSize;
+  tileCount = 0;
   walkabilityGrid = [];
   spawnPoints = /* @__PURE__ */ new Map();
   zones = /* @__PURE__ */ new Map();
@@ -611,15 +617,14 @@ class TiledMapRenderer {
     if (!layer?.data || tx < 0 || ty < 0 || tx >= this.width || ty >= this.height) return 0;
     return (layer.data[ty * this.width + tx] ?? 0) & TILE_ID_MASK;
   }
-  /** A sub-texture for one tileset tile, addressed by gid — for dynamic props
-   *  that reuse map art (e.g. the lit monitor variant overlaid when an agent
-   *  sits down). Returns undefined for gid 0 / out-of-range.
-   *  NOTE: allocates a fresh Texture per call and the CALLER owns its lifetime
-   *  (fine for constructor-time use, kept alive by sprites; do NOT call this
-   *  per frame or the textures leak). */
+  // The map owns one frame per tile ID. Each frame listens for source
+  // resizes until destroyed, even after the last desk using it disappears.
+  tileFrames = new Map();
   textureForGid(gid) {
     const tileId = gid & TILE_ID_MASK;
     if (tileId === 0) return void 0;
+    const cached = this.tileFrames.get(tileId);
+    if (cached) return cached;
     const resolved = this.resolveTileset(tileId);
     if (!resolved) return void 0;
     const { tileset, texture } = resolved;
@@ -628,7 +633,9 @@ class TiledMapRenderer {
     const th = tileset.tileheight ?? this.tileSize;
     const localId = tileId - tileset.firstgid;
     const frame = new Rectangle(localId % cols * tw, Math.floor(localId / cols) * th, tw, th);
-    return new Texture({ source: texture.source, frame });
+    const tile = new Texture({ source: texture.source, frame });
+    this.tileFrames.set(tileId, tile);
+    return tile;
   }
   parseCollisionLayer() {
     const layer = this.findLayer(COLLISION_LAYER, "tilelayer");
@@ -683,6 +690,10 @@ class TiledMapRenderer {
   }
   buildTileLayers() {
     if (this.mapData.tilesets.length === 0) return;
+    // Keep static tile instructions across cast reordering and camera moves.
+    // A render group shares the atlas and needs no extra bitmap.
+    const tiles = new Container({ isRenderGroup: true });
+    this.rootContainer.addChild(tiles);
     for (const layerName of TILE_LAYERS) {
       const layer = this.findLayer(layerName, "tilelayer");
       const container = new Container();
@@ -695,18 +706,9 @@ class TiledMapRenderer {
             const flippedH = (raw & FLIPPED_H_FLAG) !== 0;
             const flippedV = (raw & FLIPPED_V_FLAG) !== 0;
             const flippedD = (raw & FLIPPED_D_FLAG) !== 0;
-            const tileId = raw & TILE_ID_MASK;
-            const resolved = this.resolveTileset(tileId);
-            if (!resolved) continue;
-            const { tileset, texture } = resolved;
-            const cols = tileset.columns ?? 16;
-            const tw = tileset.tilewidth ?? this.tileSize;
-            const th = tileset.tileheight ?? this.tileSize;
-            const localId = tileId - tileset.firstgid;
-            const srcX = localId % cols * tw;
-            const srcY = Math.floor(localId / cols) * th;
-            const frame = new Rectangle(srcX, srcY, tw, th);
-            const sprite = new Sprite(new Texture({ source: texture.source, frame }));
+            const tile = this.textureForGid(raw);
+            if (!tile) continue;
+            const sprite = new Sprite(tile);
             if (flippedH || flippedV || flippedD) {
               sprite.anchor.set(0.5, 0.5);
               sprite.x = x * this.tileSize + this.tileSize / 2;
@@ -734,16 +736,20 @@ class TiledMapRenderer {
             // Split the conference chair at the seat. Its back covers the lap
             // but leaves the shoulders visible, even when all four seats fill.
             if (layerName === "furniture-above" && raw === 258 && this.gidAt("furniture-below", x, y + 1) === 274) {
+              const th = tile.frame.height;
               sprite.height = th - 4;
               sprite.y += 4;
               sprite.zIndex = (y + 2) * th - 1;
               sprite.eventMode = "none";
               this.characterContainer.addChild(sprite);
-            } else container.addChild(sprite);
+            } else {
+              container.addChild(sprite);
+              this.tileCount++;
+            }
           }
         }
       }
-      this.rootContainer.addChild(container);
+      tiles.addChild(container);
     }
     this.rootContainer.addChild(this.characterContainer);
   }
@@ -856,21 +862,23 @@ class Camera {
         this.nudgeOffsetY = 0;
       }
     }
-    this.container.scale.set(this.currentZoom);
-    this.container.x = this.viewWidth / 2 - this.currentX * this.currentZoom;
-    this.container.y = this.viewHeight / 2 - this.currentY * this.currentZoom;
+    // Writing a temporary pan invalidates the entire world even if the
+    // final, clamped position is unchanged. Commit only the fitted values.
     const z = this.currentZoom;
+    this.container.scale.set(z);
+    const x = this.viewWidth / 2 - this.currentX * z;
+    const y = this.viewHeight / 2 - this.currentY * z;
     const scaledW = this.artW * z;
     const scaledH = this.artH * z;
     if (scaledW <= this.viewWidth) {
       this.container.x = (this.viewWidth - scaledW) / 2 - this.artX * z;
     } else {
-      this.container.x = Math.min(-this.artX * z, Math.max(this.viewWidth - (this.artX + this.artW) * z, this.container.x));
+      this.container.x = Math.min(-this.artX * z, Math.max(this.viewWidth - (this.artX + this.artW) * z, x));
     }
     if (scaledH <= this.viewHeight) {
       this.container.y = (this.viewHeight - scaledH) / 2 - this.artY * z;
     } else {
-      this.container.y = Math.min(-this.artY * z, Math.max(this.viewHeight - (this.artY + this.artH) * z, this.container.y));
+      this.container.y = Math.min(-this.artY * z, Math.max(this.viewHeight - (this.artY + this.artH) * z, y));
     }
   }
 }
@@ -882,12 +890,13 @@ const DIRECTION_ROW = {
 };
 const ANIM_FRAMES = {
   walk: [0, 1, 2, 1],
-  type: [0, 1, 2, 1],
-  read: [0, 1, 2, 1],
   seated: [3],
   idle: [0]
 };
 const CHAR_SCALE = 1.08;
+// These subtrees own their drawing contexts and text styles. Pixi needs
+// explicit flags when destroying children. Atlas and cast textures are shared.
+const FLOOR_DESTROY = { children: true, context: true, style: true };
 class CharacterSprite {
   container;
   sprite;
@@ -919,6 +928,7 @@ class CharacterSprite {
    * status glyphs / bubbles parented elsewhere are unaffected.
    */
   setSeatedCrop(cropPx) {
+    if (this.cropPx === cropPx) return;
     this.cropPx = cropPx;
     if (cropPx <= 0) {
       if (this.cropMask) {
@@ -959,6 +969,32 @@ class CharacterSprite {
     const row = DIRECTION_ROW[direction];
     return ANIM_FRAMES[anim].map((col) => this.frames[row][col]);
   }
+  pose = "";
+  nodding = false;
+  setPose(pose, nod = false) {
+    if (!this.frames.pose) return;
+    const resting = !pose && !nod;
+    if (pose === this.pose && nod === this.nodding && (resting || this.sprite.texture === this.poseTexture)) return;
+    this.nodding = nod;
+    this.pose = pose;
+    const col = ANIM_FRAMES[this.currentAnim][this.sprite.currentFrame];
+    const row = DIRECTION_ROW[this.currentDirection];
+    if (resting) {
+      this.sprite.texture = this.frames[row][col];
+      return;
+    }
+    // Reuse one native-size texture, even as walk phases change underneath a wave.
+    if (!this.poseTexture) {
+      this.poseImage = new ImageData(SCENE_W, SCENE_H);
+      this.poseTexture = bufToTexture(this.poseImage.data);
+      this.poseCtx = this.poseTexture.source.resource.getContext("2d");
+      this.sprite.once("destroyed", () => this.poseTexture.destroy(true));
+    }
+    this.frames.pose(col === 3 ? "seated" : col, row === 1, pose, this.poseImage.data, nod);
+    this.poseCtx.putImageData(this.poseImage, 0, 0);
+    this.poseTexture.source.update();
+    this.sprite.texture = this.poseTexture;
+  }
   setAnimation(anim, direction) {
     if (anim === this.currentAnim && direction === this.currentDirection) return;
     this.currentAnim = anim;
@@ -976,7 +1012,7 @@ class CharacterSprite {
     this.container.alpha = alpha;
   }
   destroy() {
-    this.container.destroy({ children: true });
+    this.container.destroy(FLOOR_DESTROY);
   }
 }
 function advanceAlongPath(x, y, path, toPixel, budget) {
@@ -1211,7 +1247,7 @@ class ThoughtBubble {
     }
   }
   destroy() {
-    this.container.destroy({ children: true });
+    this.container.destroy(FLOOR_DESTROY);
   }
   redraw() {
     this.bgW = this.label.width + PADDING_X * 2;
@@ -1248,7 +1284,6 @@ const SIT_OFFSET = 5;
 const SIT_OFFSET_DOWN = 12;
 const SIT_OFFSET_UP = 5;
 const SIT_OFFSET_SIDE = 4;
-const SEAT_LEG_CROP = 8;
 const SEAT_BACK_CROP = 6;
 const NAME_TAG_FONT_SIZE = 6;
 const NAME_TAG_STROKE_WIDTH = 1;
@@ -1292,7 +1327,6 @@ class Character {
   statusGlyph = "none";
   glyphElapsed = 0;
   onClick;
-  noNameTag;
   // ── Office-life effects (cheer / coffee / watering) ────────────────────────
   /** Effect layer riding on the sprite: confetti, the carried cup, droplets. */
   fx;
@@ -1323,7 +1357,6 @@ class Character {
     this.deskTile = options.seatTile;
     this.seatDirection = options.seatDirection ?? "down";
     this.onClick = options.onClick;
-    this.noNameTag = options.noNameTag === true;
     const start = options.spawnTile ?? this.deskTile;
     const pos = this.mapRenderer.tileToPixel(start.x, start.y);
     this.px = pos.x + this.mapRenderer.tileSize / 2;
@@ -1336,34 +1369,19 @@ class Character {
       this.mapRenderer.width * this.mapRenderer.tileSize,
       this.mapRenderer.height * this.mapRenderer.tileSize
     );
-    this.nameTag = new Container();
-    this.nameTag.zIndex = NAME_TAG_Z;
-    this.nameTag.eventMode = "none";
-    this.nameTagPlate = new Graphics();
-    this.nameTagText = new Text({
-      text: options.displayName,
-      style: {
-        fontSize: NAME_TAG_FONT_SIZE,
-        fontWeight: "bold",
-        fill: colors.cream[50],
-        stroke: { color: colors.ink[900], width: NAME_TAG_STROKE_WIDTH, join: "round" },
-        fontFamily: "monospace",
-        align: "center"
-      }
-    });
-    this.nameTagText.anchor.set(0.5, 0);
-    this.nameTag.addChild(this.nameTagPlate);
-    this.nameTag.addChild(this.nameTagText);
-    this.drawNameTagPlate();
+    // Home already draws the interactive HTML nameplate.
+    if (!options.noNameTag) this.createNameTag(options.displayName);
     this.workGlow = new Graphics();
     this.workGlow.circle(0, 0, 14);
     this.workGlow.fill({ color: options.glowColor, alpha: 1 });
-    this.workGlow.alpha = 0;
+    this.workGlow.visible = false;
     this.workGlow.eventMode = "none";
     this.overlay = new Graphics();
     this.overlay.eventMode = "none";
+    this.overlay.visible = false;
     this.fx = new Graphics();
     this.fx.eventMode = "none";
+    this.fx.visible = false;
     this.deskCup = new Graphics();
     this.deskCup.eventMode = "none";
     this.deskCup.visible = false;
@@ -1394,10 +1412,11 @@ class Character {
   chairSteps = [];
   chairRoute = null;
   leaveChair() {
-    if (!this.chairRoute) return;
+    if (!this.sitting || !this.chairRoute) return;
     const exit = this.chairRoute.slice(0, this.chairRoute.length - this.chairSteps.length).reverse();
     this.chairSteps = this.motion.matches ? [] : exit;
-    this.chairRoute = null;
+    // Keep the original seat anchor until the reverse path reaches the aisle.
+    if (!this.chairSteps.length) this.chairRoute = null;
   }
   stepChair(dt) {
     const sprite = this.sprite.container;
@@ -1405,13 +1424,17 @@ class Character {
     const dx = step.x - sprite.x, dy = step.y - sprite.y;
     this.sprite.setPosition(step.x, step.y);
     if (step.consumed) this.chairSteps.splice(0, step.consumed);
-    if (this.chairSteps.length) {
+    const seat = this.chairRoute.at(-1);
+    const crop = chairLegCrop(this.direction, seat, step.x, step.y);
+    const atEndChair = this.seatAnim === "seated" && Math.hypot(step.x - seat.x, step.y - seat.y) <= 5;
+    if (crop || atEndChair) {
+      this.sprite.setAnimation(this.seatAnim, this.direction);
+    } else {
       const dir = Math.abs(dx) > Math.abs(dy) ? dx > 0 ? "right" : "left" : dy > 0 ? "down" : "up";
       this.sprite.setAnimation("walk", dir);
-    } else if (this.sitting) {
-      this.sprite.setAnimation(this.seatAnim, this.direction);
-      this.sprite.setSeatedCrop(this.seatAnim === "seated" ? 0 : SEAT_LEG_CROP);
     }
+    this.sprite.setSeatedCrop(crop);
+    if (!this.chairSteps.length && !this.sitting) this.chairRoute = null;
   }
   walkRate = 1;
   moveTo(tile, brisk = false) {
@@ -1419,11 +1442,13 @@ class Character {
     const path = this.route(this, tile);
     if (path && (path.length > 0 || this.chairSteps.length)) {
       this.sitting = false;
-      this.sprite.setSeatedCrop(0);
       this.path = path;
       this.walkRate = brisk ? briskWalkRate(path.length * this.mapRenderer.tileSize / SPEED) : 1;
       this.state = "walk";
-      this.sprite.setAnimation("walk", this.direction);
+      if (!this.chairSteps.length) {
+        this.sprite.setSeatedCrop(0);
+        this.sprite.setAnimation("walk", this.direction);
+      }
     }
   }
   walkToAndThen(tile, callback, brisk = false) {
@@ -1541,9 +1566,11 @@ class Character {
     this.sitting = false;
     this.path = [];
     this.glowOn = false;
-    this.sprite.setSeatedCrop(0);
-    this.sprite.setAnimation("idle", this.direction);
-    if (!this.chairSteps.length) this.sprite.setPosition(this.px, this.py);
+    if (!this.chairSteps.length) {
+      this.sprite.setSeatedCrop(0);
+      this.sprite.setAnimation("idle", this.direction);
+      this.sprite.setPosition(this.px, this.py);
+    }
   }
   placeAt({ x: tx, y: ty }) {
     const pos = this.mapRenderer.tileToPixel(tx, ty);
@@ -1574,11 +1601,32 @@ class Character {
   setBubbleZoom(z) {
     this.thoughtBubble.setZoom(z);
   }
+  createNameTag(displayName) {
+    this.nameTag = new Container();
+    this.nameTag.zIndex = NAME_TAG_Z;
+    this.nameTag.eventMode = "none";
+    this.nameTagPlate = new Graphics();
+    this.nameTagText = new Text({
+      text: displayName,
+      style: {
+        fontSize: NAME_TAG_FONT_SIZE,
+        fontWeight: "bold",
+        fill: colors.cream[50],
+        stroke: { color: colors.ink[900], width: NAME_TAG_STROKE_WIDTH, join: "round" },
+        fontFamily: "monospace",
+        align: "center"
+      }
+    });
+    this.nameTagText.anchor.set(0.5, 0);
+    this.nameTag.addChild(this.nameTagPlate);
+    this.nameTag.addChild(this.nameTagText);
+    this.drawNameTagPlate();
+  }
   /** Update the nameplate text (a rename mid-session, e.g. god's name). No-op
    *  when unchanged — cheap to call on every store tick, and the plate is only
    *  repainted when the text it has to cover actually changed. */
   setName(displayName) {
-    if (this.nameTagText.text === displayName) return;
+    if (!this.nameTagText || this.nameTagText.text === displayName) return;
     this.nameTagText.text = displayName;
     this.drawNameTagPlate();
   }
@@ -1593,6 +1641,7 @@ class Character {
     if (glyph === this.statusGlyph) return;
     this.statusGlyph = glyph;
     this.glyphElapsed = 0;
+    this.overlay.visible = glyph !== "none";
     if (glyph === "none") this.overlay.clear();
   }
   nod(amount) {
@@ -1679,7 +1728,7 @@ class Character {
     parent.addChild(this.sprite.container);
     this.sprite.container.addChild(this.overlay);
     this.sprite.container.addChild(this.fx);
-    if (!this.noNameTag) parent.addChild(this.nameTag);
+    if (this.nameTag) parent.addChild(this.nameTag);
     parent.addChild(this.deskCup);
     parent.addChild(this.thoughtBubble.container);
     this.enableClick();
@@ -1701,9 +1750,9 @@ class Character {
     if (delay > 0) this.hideTimer = setTimeout(begin, delay);
     else begin();
   }
-  update(dt) {
+  update(dt, still = this.motion.matches) {
     if (this.fadeDirection) {
-      this.fadeElapsed += this.motion.matches ? this.fadeDuration : dt;
+      this.fadeElapsed += still ? this.fadeDuration : dt;
       const t = Math.min(this.fadeElapsed / this.fadeDuration, 1);
       this.sprite.setAlpha(this.fadeDirection === "in" ? t : 1 - t);
       if (t >= 1) {
@@ -1715,37 +1764,41 @@ class Character {
           this.thoughtBubble.hide();
           this.thoughtBubble.container.parent?.removeChild(this.thoughtBubble.container);
           this.workGlow.parent?.removeChild(this.workGlow);
-          this.nameTag.parent?.removeChild(this.nameTag);
+          this.nameTag?.parent?.removeChild(this.nameTag);
           this.deskCup.parent?.removeChild(this.deskCup);
         }
       }
     }
     this.thoughtBubble.update(dt);
     if (!this.isVisible) return;
-    if (!this.motion.matches) this.sprite.advance(this.state === "walk" && !this.chairSteps.length ? dt * this.walkRate : dt);
+    // Both idle and seated animations have a single frame. Gestures are
+    // applied separately after movement.
+    if (!still && this.sprite.currentAnim === "walk") this.sprite.advance(this.chairSteps.length ? dt : dt * this.walkRate);
     if (this.chairSteps.length) this.stepChair(dt);
     else if (this.state === "walk") this.updateWalk(dt);
     this.sprite.container.zIndex = this.sprite.container.y;
     this.thoughtBubble.setPosition(this.sprite.container.x, this.sprite.container.y);
-    this.nameTag.x = Math.round(this.sprite.container.x);
-    this.nameTag.y = Math.round(this.sprite.container.y + NAME_TAG_OFFSET_Y);
-    this.nameTag.zIndex = NAME_TAG_Z + this.py;
-    this.nameTag.alpha = this.sprite.container.alpha;
-    const ts = this.mapRenderer.tileSize;
-    this.workGlow.x = this.sprite.container.x;
-    this.workGlow.y = this.sprite.container.y - ts / 2;
-    this.workGlow.zIndex = this.sprite.container.y - 1;
+    if (this.nameTag) {
+      this.nameTag.x = Math.round(this.sprite.container.x);
+      this.nameTag.y = Math.round(this.sprite.container.y + NAME_TAG_OFFSET_Y);
+      this.nameTag.zIndex = NAME_TAG_Z + this.py;
+      this.nameTag.alpha = this.sprite.container.alpha;
+    }
     if (this.glowOn) {
-      this.workGlowElapsed += this.motion.matches ? 0 : dt;
+      this.workGlow.visible = true;
+      this.workGlow.x = this.sprite.container.x;
+      this.workGlow.y = this.sprite.container.y - this.mapRenderer.tileSize / 2;
+      this.workGlow.zIndex = this.sprite.container.y - 1;
+      this.workGlowElapsed += still ? 0 : dt;
       const phase = (Math.sin(this.workGlowElapsed * Math.PI / 0.6) + 1) / 2;
       this.workGlow.alpha = (0.18 + 0.27 * phase) * this.sprite.container.alpha;
       this.workGlow.scale.set(0.95 + 0.15 * phase);
-    } else {
-      this.workGlow.alpha = 0;
+    } else if (this.workGlow.visible) {
+      this.workGlow.visible = false;
       this.workGlowElapsed = 0;
     }
-    this.updateStatusGlyph(this.motion.matches ? 0 : dt);
-    this.updateFx(this.motion.matches ? 0 : dt);
+    this.updateStatusGlyph(still ? 0 : dt);
+    this.updateFx(still ? 0 : dt);
   }
   /** True while parked in the seated pose at the HOME desk (not a café seat). */
   isSittingAtDesk() {
@@ -1798,10 +1851,12 @@ class Character {
     if (!active) {
       if (this.fxDirty) {
         this.fx.clear();
+        this.fx.visible = false;
         this.fxDirty = false;
       }
       return;
     }
+    this.fx.visible = true;
     this.fx.clear();
     this.fxDirty = true;
     if (this.carryingCup) {
@@ -1950,12 +2005,9 @@ class Character {
       this.hideTimer = null;
     }
     this.thoughtBubble.destroy();
-    this.sprite.destroy();
+    this.sprite.destroy(); // includes the crop mask, overlay and effects
     this.workGlow.destroy();
-    this.overlay.destroy();
-    this.fx.destroy();
-    this.nameTag.parent?.removeChild(this.nameTag);
-    this.nameTag.destroy({ children: true });
+    this.nameTag?.destroy(FLOOR_DESTROY);
     this.deskCup.parent?.removeChild(this.deskCup);
     this.deskCup.destroy();
   }
@@ -1967,12 +2019,12 @@ const DEFAULT_ON_GIDS = [
   [383, 0, 1],
   [384, 1, 1]
 ];
-const SCREEN = { x: 5, y: 11, h: 6 };
 class DeskScreen {
   container = new Container();
   anim = new Graphics();
   on = false;
-  t = 0;
+  mode = "";
+  tick = -1;
   constructor(mapRenderer, topLeft, monitor) {
     const ts = mapRenderer.tileSize;
     const onGids = monitor?.onGids ?? DEFAULT_ON_GIDS;
@@ -1997,28 +2049,18 @@ class DeskScreen {
     if (on === this.on) return;
     this.on = on;
     this.container.visible = on;
-    if (!on) {
-      this.anim.clear();
-      this.t = 0;
-    }
+    if (!on) this.update("", -1);
   }
-  update(dt) {
-    if (!this.on) return;
-    this.t += dt;
+  update(mode, tick) {
+    if (mode === this.mode && tick === this.tick) return;
+    this.mode = mode;
+    this.tick = tick;
     const g = this.anim;
     g.clear();
-    for (let i = 0; i < 2; i++) {
-      const phase = (this.t * 3.2 + i * (SCREEN.h / 2)) % SCREEN.h;
-      const y = SCREEN.y + SCREEN.h - 1 - phase;
-      const w = 3 + (i * 3 + Math.floor(this.t / 1.7)) % 6;
-      g.rect(SCREEN.x, Math.ceil(y), w, 1).fill({ color: 13625087, alpha: 0.55 });
-    }
-    if (Math.floor(this.t / 0.53) % 2 === 0) {
-      g.rect(SCREEN.x, SCREEN.y + SCREEN.h - 2, 1, 2).fill({ color: 16777215, alpha: 0.9 });
-    }
+    paintMonitor((x, y, w, h, color) => g.rect(x, y, w, h).fill(color), mode, tick);
   }
   destroy() {
-    this.container.destroy({ children: true });
+    this.container.destroy(FLOOR_DESTROY);
   }
 }
 const frameCache = /* @__PURE__ */ new Map();
@@ -2030,7 +2072,7 @@ function bufToTexture(buf) {
   const img = ctx.createImageData(SCENE_W, SCENE_H);
   img.data.set(buf);
   ctx.putImageData(img, 0, 0);
-  const tex = Texture.from(canvas);
+  const tex = Texture.from(canvas, true);
   tex.source.scaleMode = "nearest";
   return tex;
 }
@@ -2039,7 +2081,7 @@ async function getCastFrames(name) {
   const key = `${name}|${recipeKey(recipe)}|${costumeOf(recipe) ?? ""}`;
   const cached = frameCache.get(key);
   if (cached) return cached;
-  const { front, back, seated } = sceneFrameBufs(name);
+  const { front, back, seated, pose } = sceneFrameBufs(name);
   const toRow = (bufs) => {
     const [stand, stepL, stepR] = bufs.map(bufToTexture);
     return [stand, stepL, stepR, stand, stand, stand, stand];
@@ -2048,6 +2090,10 @@ async function getCastFrames(name) {
   const sideRow = frontRow.slice();
   sideRow[3] = bufToTexture(seated);
   const frames = [frontRow, toRow(back), sideRow];
+  frames.pose = pose;
+  // Old custom avatar revisions can drop out of the cache. Sprites still
+  // on screen keep their own references until the next costume change.
+  if (frameCache.size >= 64) frameCache.delete(frameCache.keys().next().value);
   frameCache.set(key, frames);
   return frames;
 }
@@ -2682,7 +2728,8 @@ function loadTexture(url) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
-      const tex = Texture.from(img);
+      // Each mount owns fresh images. Bypass Pixi's persistent texture cache.
+      const tex = Texture.from(img, true);
       tex.source.scaleMode = "nearest";
       resolve(tex);
     };
@@ -2913,11 +2960,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         safeDestroy(app);
         return;
       }
-      const tileCount = mapRenderer.getContainer().children.reduce(
-        (n, c) => n + (c.children?.length ?? 0),
-        0
-      );
-      console.log(`[OfficeFloor] map ${mapRenderer.width}x${mapRenderer.height}, ${tileCount} tile sprites rendered`);
+      console.log(`[OfficeFloor] map ${mapRenderer.width}x${mapRenderer.height}, ${mapRenderer.tileCount} tile sprites rendered`);
       const camera = new Camera(world);
       camera.setMapSize(mapRenderer.width * mapRenderer.tileSize, mapRenderer.height * mapRenderer.tileSize);
       if (theme.art) camera.setArt(theme.art.x, theme.art.y, theme.art.w, theme.art.h);
@@ -3425,6 +3468,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
           first.character.thoughtBubble.hide();
           say(second, answer);
           room.chat.answer = null;
+          room.chat.repliedAt = elapsed;
         }
         const nod = t => t > 0 && t < 0.55 ? Math.round(2 * Math.sin(Math.PI * t / 0.55)) : 0;
         second.character.nod(nod(age - 2.4));
@@ -3536,21 +3580,13 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       };
       const ERRAND_SPOTS = theme.errandSpots;
       const nextErrand = errandRotation(ERRAND_SPOTS, p => mapRenderer.isWalkable(p.x, p.y) && reachable(p));
-      const errandTaken = new Array(ERRAND_SPOTS.length).fill(null);
-      const errandFx = /* @__PURE__ */ new Map();
-      const fxFor = (idx) => {
-        let g = errandFx.get(idx);
-        if (!g) {
-          const spot = ERRAND_SPOTS[idx];
-          g = new Graphics();
-          g.eventMode = "none";
-          g.position.set(spot.fx.x * ts0, spot.fx.y * ts0);
-          g.zIndex = (spot.fx.y + 1) * ts0;
-          charLayer.addChild(g);
-          errandFx.set(idx, g);
-        }
-        return g;
-      };
+      // Errands are exclusive. Move one effect between stops instead of
+      // retaining an empty drawing in the scene for every visited location.
+      let errandOwner = null;
+      const errandFx = new Graphics();
+      errandFx.eventMode = "none";
+      errandFx.visible = false;
+      charLayer.addChild(errandFx);
       const drawErrandFx = (spot, g, t2) => {
         const { kind, stand, fx } = spot;
         g.clear();
@@ -3586,8 +3622,9 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       };
       const releaseErrand = (rt) => {
         if (!rt.err) return;
-        errandTaken[rt.err.idx] = null;
-        errandFx.get(rt.err.idx)?.clear();
+        errandOwner = null;
+        errandFx.visible = false;
+        errandFx.clear();
         rt.character.thoughtBubble.hide();
         rt.err = void 0;
         rt.character.stopWatering();
@@ -3607,7 +3644,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
             }
             continue;
           }
-          drawErrandFx(spot2, fxFor(err.idx), err.timer);
+          if (errandFx.visible) drawErrandFx(spot2, errandFx, err.timer);
           if (spot2.kind !== "water" && err.timer >= spot2.duration) {
             releaseErrand(rt2);
             startBreak(rt2.character.agentId, rt2);
@@ -3616,7 +3653,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         errCooldown -= dt;
         if (errCooldown > 0) return;
         errCooldown = 2;
-        if (officeAsleep || errandTaken.some(Boolean)) return;
+        if (officeAsleep || errandOwner) return;
         const candidates = availableResidents();
         if (!candidates.length || !pace.depart(elapsed)) return;
         // One roll per office errand, independent of roster size and FPS.
@@ -3638,11 +3675,16 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         errCooldown = 14 + Math.random() * 5;
         const c = rt.character;
         releaseBreak(rt);
-        errandTaken[idx] = c.agentId;
+        errandOwner = c.agentId;
         rt.err = { phase: "walking", timer: 0, idx };
         c.walkToAndThen(spot.stand, () => {
           if (!rt.err || rt.err.idx !== idx) return;
           rt.err.phase = "doing";
+          if (spot.kind !== "water") {
+            errandFx.position.set(spot.fx.x * ts0, spot.fx.y * ts0);
+            errandFx.zIndex = (spot.fx.y + 1) * ts0;
+            errandFx.visible = true;
+          }
           rt.err.timer = 0;
           c.faceDirection(spot.facing);
           const remarks = t("office.errand." + spot.kind, { returnObjects: true });
@@ -3656,13 +3698,16 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
           if (spot.kind === "water") c.startWatering(spot.duration, finish);
         });
       };
-      const updateDeskLife = (dt) => {
-        for (const rt of runtimes.values()) {
-          if (rt.screen) {
-            rt.screen.setOn(rt.character.isSittingAtDesk());
-            if (dt > 0 && rt.mode !== "quiet") rt.screen.update(dt);
+      let nextWaveCheck = 0;
+      const canGreet = (c, other) => {
+        if (visits.visiting(c) || visits.visiting(other) || visits.replying(c) || visits.replying(other)) return false;
+        const a = c.getTilePosition(), b = other.getTilePosition();
+        for (let x = Math.min(a.x, b.x); x <= Math.max(a.x, b.x); x++) {
+          for (let y = Math.min(a.y, b.y); y <= Math.max(a.y, b.y); y++) {
+            if (!mapRenderer.isWalkable(x, y)) return false;
           }
         }
+        return true;
       };
       const BOARD_TILE = theme.anchors.boards;
       const BOARD_CENTER_PAD = 15;
@@ -3780,10 +3825,22 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         if (god) st.select(god.id);
         st.requestCommandCenterTab("human");
       });
-      charLayer.addChild(askG);
-      let askCount = 0;
+      // Only the outline pulses. Keep the board and pins out of the
+      // per-frame geometry rebuild, including when demo questions are on.
+      const askOutline = new Graphics();
+      askOutline.eventMode = "none";
+      askOutline.position.copyFrom(askG.position);
+      askOutline.zIndex = askG.zIndex;
+      askOutline.rect(-2, -10, 34, 26).stroke({ color: 13481192, width: 2 });
+      charLayer.addChild(askG, askOutline);
       let askPulse = 0;
-      const drawAskBoard = (pulse) => {
+      const pulseQuestions = () => {
+        askOutline.alpha = 0.35 + 0.3 * Math.sin(askPulse * 4);
+      };
+      const drawAskBoard = (askCount) => {
+        askOutline.visible = askCount > 0;
+        pulseQuestions();
+        askG.hitArea = askCount ? new Rectangle(-3, -11, 36, 28) : null;
         askG.clear();
         askG.rect(0, -8, 30, 22).fill(5982827);
         askG.rect(1, -7, 28, 3).fill(13481192);
@@ -3800,8 +3857,6 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
             askG.rect(x, y, 5, 4).fill(13481192);
             askG.rect(x + 2, y, 1, 1).fill(4864850);
           }
-          const a = 0.35 + 0.3 * Math.sin(pulse * 4);
-          askG.rect(-2, -10, 34, 26).stroke({ color: 13481192, width: 2, alpha: a });
         }
       };
       drawAskBoard(0);
@@ -3908,7 +3963,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
           const agent = agentById(id);
           if (!rt || rt.fading || rt.seatIndex == null ||
               (!rt.report && (!agent || agent.isGod || ["quiet", "attention"].includes(floorMode(agent)))) ||
-              (demo && (!onBreak(rt) || speaking(rt)))) return null;
+              (demo && !onBreak(rt))) return null;
           const c = rt.character;
           visits.cancel(c);
           // A resident without a personal desk keeps their shared chair reserved
@@ -4280,8 +4335,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         boardG.hitArea = demoCardsRef.current ? new Rectangle(0, -8, 82, 24) : null;
         const cards = app.shownCards = notes.project(demoCardsRef.current ?? readTaskLedger() ?? []);
         drawTaskBoard(cards);
-        askCount = cards.filter(waitsOnHuman).length;
-        drawAskBoard(askPulse);
+        drawAskBoard(cards.filter(waitsOnHuman).length);
       };
       app.resetBoardTrips = () => { notes.clear(); app.refreshBoards(); };
       if (demoCardsRef.current) app.refreshBoards();
@@ -4440,7 +4494,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         const zoom = world.scale.x;
         for (const rt of runtimes.values()) {
           rt.character.setBubbleZoom(zoom);
-          rt.character.update(dt);
+          rt.character.update(dt, still);
         }
         if (!still) {
           notes.update(dt);
@@ -4449,9 +4503,11 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
           updateCoffeeRuns(dt);
           updateErrands(dt);
           askPulse += dt;
-          if (askCount > 0) drawAskBoard(askPulse);
+          if (askOutline.visible) pulseQuestions();
         }
-        updateDeskLife(still ? 0 : dt);
+        const check = elapsed >= nextWaveCheck;
+        updateGestures(runtimes, elapsed, check ? canGreet : null, still || officeAsleep);
+        if (check) nextWaveCheck = elapsed + .2;
         resolveBubbleOverlaps();
         events.update(dt);
       };
@@ -4575,7 +4631,7 @@ function safeDestroy(app) {
   } catch {
   }
   try {
-    app.destroy(true, { children: true });
+    app.destroy(true, FLOOR_DESTROY);
   } catch {
   }
 }

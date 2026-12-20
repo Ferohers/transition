@@ -2,6 +2,83 @@
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
 
+// Compare live Pixi objects on the same small floor after removing the demo
+// guests. Warm the shared cast first. GC and object inspection are test-only.
+async function checkGuestCleanup(page) {
+  const cdp = await page.context().newCDPSession(page);
+  const sizes = async () => {
+    await cdp.send('HeapProfiler.collectGarbage');
+    const result = {};
+    for (const [name, key] of [['graphics', 'H'], ['text', 'W'], ['texture', 'X']]) {
+      const { result: proto } = await cdp.send('Runtime.evaluate', {
+        expression: `import(performance.getEntriesByType('resource')
+          .find(r => r.name.endsWith('/assets/StationFloor-C8oG0qID.js')).name)
+          .then(mod => mod['${key}'].prototype)`,
+        awaitPromise: true, objectGroup: 'floor-check',
+      });
+      const { objects } = await cdp.send('Runtime.queryObjects', {
+        prototypeObjectId: proto.objectId, objectGroup: 'floor-check',
+      });
+      const { result: count } = await cdp.send('Runtime.callFunctionOn', {
+        objectId: objects.objectId,
+        functionDeclaration: `function (type) {
+          const counts = { [type]: this.length };
+          if (type === 'graphics') counts.destroyed = this.filter(g => g.destroyed).length;
+          if (type === 'texture') counts.images = new Set(this.map(t => t.source?.resource)
+            .filter(x => x instanceof HTMLImageElement)).size;
+          return counts;
+        }`,
+        arguments: [{ value: name }],
+        returnByValue: true,
+      });
+      Object.assign(result, count.value);
+      assert.ok(result[name] > 0, name + ' must be present on the floor');
+    }
+    await cdp.send('Runtime.releaseObjectGroup', { objectGroup: 'floor-check' });
+    return result;
+  };
+  const cycle = async () => {
+    for (const enabled of [true, false]) {
+      await page.locator('.crowd').click();
+      await page.locator('.crowd[aria-pressed="' + enabled + '"]').waitFor();
+      // Guests load asynchronously, then fade in over half a second.
+      await page.waitForTimeout(enabled ? 700 : 350);
+    }
+  };
+  try {
+    await cycle();
+    const baseline = await sizes();
+    for (let i = 0; i < 4; i++) await cycle();
+    const end = await sizes();
+    // Allow room for transient props, new poses and speech bubbles. Previously
+    // every cycle left 40+ monitor frames and 20 name labels behind.
+    for (const k of ['graphics', 'text', 'texture']) {
+      assert.ok(end[k] <= baseline[k] + 16, k + ' count grew from ' + baseline[k] + ' to ' + end[k]);
+    }
+
+    const demo = page.locator('.floor-demo');
+    for (let i = 0; i < 3; i++) {
+      await demo.getByRole('button', { name: 'Handoff', exact: true }).click();
+      await page.waitForTimeout(450);
+      await demo.getByRole('button', { name: 'Completion', exact: true }).click();
+      await page.waitForTimeout(2100);
+    }
+    const settled = await sizes();
+    assert.ok(settled.destroyed <= end.destroyed, 'Expired envelopes retained destroyed graphics');
+    assert.ok(settled.images > 0, 'Floor textures must be loaded');
+    for (let i = 0; i < 3; i++) {
+      await page.locator('[data-screen="tasks"]').first().click();
+      await demo.waitFor({ state: 'hidden' });
+      await page.locator('[data-screen="home"]').first().click();
+      await page.waitForFunction(() => document.querySelectorAll('[data-home-tag][data-place]').length === 4);
+    }
+    const remounted = await sizes();
+    assert.equal(remounted.images, settled.images, 'Remounting the floor retained its old tilesets');
+  } finally {
+    await cdp.detach();
+  }
+}
+
 const base = new URL(process.env.OFFICE_SMOKE_URL);
 const workspace = process.env.OFFICE_SMOKE_WORKSPACE;
 const engine = process.env.OFFICE_SMOKE_ENGINE || 'chromium';
@@ -134,6 +211,10 @@ try {
   assert.ok(settled[0] > 0, 'The carrier is walking');
   assert.equal(settled[1], 0, 'All hit targets moved with their residents on the same frame');
   await page.locator('.task-trip:disabled').filter({ hasText: 'Run task' }).waitFor();
+  if (engine === 'chromium') {
+    await page.locator('.floor-demo button[aria-pressed="true"]').filter({ hasText: 'Reduce motion' }).click();
+    await checkGuestCleanup(page);
+  }
   assert.deepEqual(launches, [], 'Opening the demo must not relaunch the Orchestrator');
   await api('PATCH', 'config', { officeTheme: 'starhike' });
   await page.close();
@@ -208,14 +289,14 @@ try {
       });
       const extra = large.locator('[data-home-tag="guest-20"]');
       await extra.locator('.hit[aria-label*="Working"]').waitFor({ timeout: 4000 });
-      await large.waitForFunction(() => document.querySelector('[data-home-tag="guest-20"]').dataset.at.includes(',true,true,'));
+      await large.waitForFunction(() => document.querySelector('[data-home-tag="guest-20"]').matches('[data-clouded][data-plate="brass"]'));
       assert.equal(await extra.getAttribute('data-plate'), 'brass');
       await large.emulateMedia({ reducedMotion: 'no-preference' });
-      const speakers = large.locator('[data-home-tag]:not([data-home-tag="guest-20"])[data-place="meeting"][data-at*=",true,true,"]');
+      const speakers = large.locator('[data-home-tag]:not([data-home-tag="guest-20"])[data-place="meeting"][data-clouded][data-plate="brass"]');
       await speakers.first().waitFor({ timeout: 10000 });
       const first = await speakers.first().getAttribute('data-home-tag');
-      await large.locator('[data-place="meeting"][data-at*=",true,true,"]:not([data-home-tag="guest-20"]):not([data-home-tag="' + first + '"])').first().waitFor({ timeout: 10000 });
-      await large.locator('[data-home-tag][data-place="floor"][data-at*=",true,false,"]').first().waitFor({ timeout: 25000 });
+      await large.locator('[data-place="meeting"][data-clouded][data-plate="brass"]:not([data-home-tag="guest-20"]):not([data-home-tag="' + first + '"])').first().waitFor({ timeout: 10000 });
+      await large.locator('[data-home-tag][data-place="floor"][data-clouded][data-plate="paper"]').first().waitFor({ timeout: 25000 });
       await large.emulateMedia({ reducedMotion: 'reduce' });
       await large.waitForFunction(() => document.querySelectorAll('[data-home-tag][data-plate="brass"]').length === 25);
     }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { floorRoutes } from '../src/office-traffic.js';
-import { chairPath, errandRotation, conversationPair, floorCharacter, floorMode, meetingSeats, nextDeparture, PRESET_COUNT, restPace, restSeat, restSeconds } from '../src/office-life.js';
+import { chairLegCrop, chairPath, errandRotation, conversationPair, floorCharacter, floorMode, meetingSeats, nextDeparture, PRESET_COUNT, restPace, restSeat, restSeconds } from '../src/office-life.js';
 
 test('default outfits survive roster sorting and reserve manually selected presets', () => {
   const roster = [
@@ -162,8 +162,28 @@ test('boardroom exchanges never wait on a cafe turn, and pause for actual work',
 test('the far chair uses the back aisle in both directions', () => {
   const aisle = { x: 280, y: 80 }, seat = { x: 216, y: 72 };
   const path = chairPath(aisle, seat, 'down');
-  assert.deepEqual(path, [aisle, { x: 280, y: 52 }, { x: 216, y: 52 }, seat]);
+  assert.deepEqual(path, [aisle, { x: 280, y: 49 }, { x: 216, y: 49 }, seat]);
   assert.deepEqual(chairPath(aisle, seat, 'left'), [aisle, seat]);
+});
+
+test('legs tuck on the approach and uncover along the same path when a meeting is interrupted', () => {
+  const seat = { x: 216, y: 72 };
+  const crop = (dir, x, y) => chairLegCrop(dir, seat, x, y);
+  assert.equal(crop('down', 200, 64), 0, 'the adjoining aisle is clear');
+  assert.equal(crop('left', 216, 72), 0, 'end chair has its own seated artwork');
+  for (const dir of ['down', 'up']) {
+    const start = dir === 'down' ? 49 : 98;
+    const stride = Math.sign(seat.y - start);
+    const frames = Array.from({ length: Math.abs(seat.y - start) + 1 },
+      (_, i) => crop(dir, seat.x, start + i * stride));
+    assert.equal(frames[0], 0);
+    assert.equal(frames.at(-1), 8);
+    assert.deepEqual([...new Set(frames)], [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    for (let i = 1; i < frames.length; i++) {
+      assert.ok(frames[i] >= frames[i - 1] && frames[i] <= frames[i - 1] + 1);
+    }
+    if (dir === 'down') assert.equal(frames[8], 8, 'no feet over the chair back');
+  }
 });
 
 test('plant and trash visits rotate among reachable public fixtures', () => {

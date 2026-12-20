@@ -143,3 +143,26 @@ export function floorSpots(read, ticker) {
     },
   });
 }
+
+// Both renderers move the HTML target with the sprite. A hidden label only
+// needs its edge clamp when it becomes visible, not at every step.
+export function centerFloorTag(el, spot) {
+  if (spot) el.style.setProperty('--tag-center', (spot.x + spot.w / 2) + 'px');
+}
+
+export function placeFloorTag(el, spot, prev) {
+  if (spot === prev) return;
+  if (!spot || !prev) el.style.display = spot ? '' : 'none';
+  if (!spot) return;
+  const { x, y, w, h, place, seated, clouded } = spot;
+  if (x !== prev?.x || y !== prev?.y) el.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+  if (w !== prev?.w) el.style.width = w + 'px';
+  if (h !== prev?.h) el.style.height = h + 'px';
+  if ((x !== prev?.x || w !== prev?.w) && el.matches('.to, .over, :focus-within')) centerFloorTag(el, spot);
+  if (!prev || place !== prev.place || seated !== prev.seated)
+    el.dataset.place = place ?? (seated ? 'desk' : 'floor');
+  if (!prev || seated !== prev.seated) el.dataset.plate = seated ? 'brass' : 'paper';
+  if (!prev || clouded !== prev.clouded) el.toggleAttribute('data-clouded', !!clouded);
+  const under = seated || clouded || y < 22;
+  if (!prev || under !== (prev.seated || prev.clouded || prev.y < 22)) el.toggleAttribute('data-under', under);
+}

@@ -9,10 +9,10 @@ const task = { ...todo, status: 'doing', assignee: 'editor' };
 const done = { ...task, status: 'done', doneAt: 42 };
 const trip = { id: task.id, actor: task.assignee, from: 'todo', done: false };
 
-function office(sharedSeat = undefined) {
+function office(sharedSeat = undefined, repaint = () => {}) {
   const labels = [], actions = [], people = new Map();
   const notes = taskNoteTrips({
-    stops, sharedSeat, progress: label => labels.push(label), repaint() {}, draw() {},
+    stops, sharedSeat, progress: label => labels.push(label), repaint, draw() {},
     acquire(actor) {
       if (actor === 'missing') return null;
       const c = {
@@ -35,6 +35,32 @@ function office(sharedSeat = undefined) {
   const arrive = (actor = 'editor') => people.get(actor).arrivalCallback();
   return { actions, labels, people, notes, sync, arrive };
 }
+
+test('a pickup repaints the pin once until it moves to the hand', () => {
+  let paints = 0;
+  const { notes, arrive } = office(undefined, () => paints++);
+  notes.start(trip, true);
+  notes.update(.1);
+  arrive();
+  assert.equal(paints, 1);
+  notes.update(.46);
+  notes.update(.56);
+  assert.equal(paints, 2);
+  arrive();
+  assert.equal(paints, 3);
+});
+
+test('demo route comparisons score each tied resident at most once', async () => {
+  const { pickDemoResident } = await import('../src/office-demo-boards.js');
+  const ready = [3, 1, 1, 4, 5].map(distance => ({ distance }));
+  const seen = new Set();
+  const picked = pickDemoResident(ready, rt => {
+    assert.ok(!seen.has(rt));
+    seen.add(rt);
+    return rt.distance;
+  });
+  assert.equal(picked, ready[1]);
+});
 
 test('preview moves one note from pin to hand, desk, hand and tray without changing the card', () => {
   const { notes, labels, actions, arrive } = office();
@@ -221,9 +247,10 @@ test('demo prefers a free resident even when the last assignee is the only one f
 test('the note waits for washing, the walk back and placement without expiring', () => {
   for (const demo of [true, false]) {
     let coffee = true;
+    const labels = [];
     const actions = [];
     const notes = taskNoteTrips({
-      stops, repaint() {}, draw() {}, release() {}, progress() {},
+      stops, repaint() {}, draw() {}, release() {}, progress: label => labels.push(label),
       finishingCoffee: id => coffee && id === trip.actor,
       acquire: () => ({ getDeskTile: () => 'desk', walkToAndThen: dest => actions.push(dest) }),
     });
@@ -231,24 +258,26 @@ test('the note waits for washing, the walk back and placement without expiring',
     for (let i = 0; i < 120; i++) notes.update(.1);
     assert.deepEqual(actions, []);
     assert.deepEqual(notes.project([todo]), [todo]);
+    assert.deepEqual(labels, demo ? ['After coffee'] : []);
     coffee = false;
     notes.update(.1);
     assert.deepEqual(actions, ['yellow']);
+    assert.deepEqual(labels, demo ? ['After coffee', 'Picking up'] : []);
     notes.clear();
   }
 });
 
-test('a speaker can finish an entire exchange before the demo acquires the character', () => {
-  let talking = true;
+test('a temporarily unavailable preview character can load before pickup', () => {
+  let loading = true;
   const labels = [];
   const notes = taskNoteTrips({
     stops, repaint() {}, draw() {}, release() {}, progress: label => labels.push(label),
-    acquire: () => talking ? null : { getDeskTile: () => 'desk', walkToAndThen() {} },
+    acquire: () => loading ? null : { getDeskTile: () => 'desk', walkToAndThen() {} },
   });
   notes.start(trip, true);
   for (let i = 0; i < 65; i++) notes.update(.1);
   assert.equal(notes.hasDemo(), true);
-  talking = false;
+  loading = false;
   notes.update(.1);
   assert.deepEqual(labels, ['Picking up']);
   notes.clear();
@@ -258,11 +287,29 @@ test('a speaker can finish an entire exchange before the demo acquires the chara
 test('demo selection protects a pair, avoids a repeat and lets speakers finish', async () => {
   const { pickDemoResident } = await import('../src/office-demo-boards.js');
   const speaker = { conversation: {}, distance: 2 };
-  const other = { run: {}, distance: 3 };
+  const other = { distance: 3 };
   assert.equal(pickDemoResident([speaker, other], rt => rt.distance), other);
   assert.equal(pickDemoResident([speaker], () => 0), speaker);
   const attendee = { brk: { place: 'meeting' }, distance: 1 };
   assert.equal(pickDemoResident([attendee, other], rt => rt.distance, true), other);
   other.lastDemo = 42;
   assert.equal(pickDemoResident([attendee, other], rt => rt.distance, true), attendee);
+});
+
+test('a ready resident takes priority over rotating to a speaker or a coffee run', async () => {
+  const { pickDemoResident } = await import('../src/office-demo-boards.js');
+  const ready = { lastDemo: 42, brk: { place: 'meeting' } };
+  const chat = { conversation: { start: 5 } };
+  const coffee = { run: { phase: 'drinking' } };
+  for (const protect of [true, false]) {
+    assert.equal(pickDemoResident([chat, ready, coffee], () => 1, protect), ready);
+  }
+  assert.equal(pickDemoResident([ready, { distance: 1 }], () => 1, true).distance, 1);
+});
+
+test('when everyone is occupied a demo can leave a conversation before borrowing a full cup', async () => {
+  const { pickDemoResident } = await import('../src/office-demo-boards.js');
+  const cup = { run: { phase: 'drinking' } };
+  const chat = { conversation: {}, lastDemo: 50 };
+  assert.equal(pickDemoResident([cup, chat], () => 1), chat);
 });

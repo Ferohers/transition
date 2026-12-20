@@ -1,3 +1,4 @@
+import { centerFloorTag, placeFloorTag } from "../src/office-traffic.js";
 import { demoBoardCards } from "../src/office-demo-boards.js";
 import { floorSpace, indexFloorNotes } from "../src/office-scenes.js";
 import { floorDemoEnabled, floorMotion } from "../src/office-events.js";
@@ -72353,27 +72354,22 @@ function HomeFloorTags({ agents, read: read2, toId, chooseRef }) {
   const spots = reactExports.useRef(/* @__PURE__ */ new Map());
   const linger = reactExports.useRef(void 0);
   reactExports.useEffect(() => () => clearTimeout(linger.current), []);
+  reactExports.useLayoutEffect(() => {
+    for (const id of [hover, toId]) {
+      const el = spots.current.get(id);
+      if (el && read2) centerFloorTag(el, read2(id));
+    }
+  }, [hover, toId, read2]);
   reactExports.useEffect(() => {
     if (!read2) return void 0;
     const previous = new WeakMap();
     const place = () => {
       for (const [id, el2] of spots.current) {
         const s = read2(id);
-        if (previous.get(el2) === s) continue;
+        const prev = previous.get(el2);
+        if (prev === s) continue;
+        placeFloorTag(el2, s, prev);
         previous.set(el2, s);
-        const at2 = s ? `${s.x},${s.y},${s.w},${s.h},${s.clouded},${s.seated},${s.place}` : "none";
-        if (el2.dataset.at === at2) continue;
-        el2.dataset.at = at2;
-        el2.style.display = s ? "" : "none";
-        if (!s) continue;
-        el2.style.transform = `translate(${s.x}px,${s.y}px)`;
-        el2.style.width = `${s.w}px`;
-        el2.style.height = `${s.h}px`;
-        el2.style.setProperty("--tag-center", `${s.x + s.w / 2}px`);
-        // Keep pose and placement independent of React's hover/recipient classes.
-        el2.dataset.place = s.place ?? (s.seated ? "desk" : "floor");
-        el2.dataset.plate = s.seated ? "brass" : "paper";
-        el2.toggleAttribute("data-under", s.seated || s.clouded || s.y < 22);
       }
     };
     place();
@@ -72389,6 +72385,7 @@ function HomeFloorTags({ agents, read: read2, toId, chooseRef }) {
       {
         className: `fa${on ? " to" : ""}${over2 ? " over" : ""}`,
         "data-home-tag": a.id,
+        onFocusCapture: e => centerFloorTag(e.currentTarget, read2?.(a.id)),
         style: { display: "none" },
         ref: (el2) => {
           if (el2) spots.current.set(a.id, el2);

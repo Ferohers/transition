@@ -63,20 +63,29 @@ export function inspectDemoBoard(host, kind, cards = demoBoardCards(true)) {
   dialog.showModal();
 }
 
-// Rotate before comparing routes. If the next person is still speaking,
-// the note waits for the exchange to finish.
+// Prefer free hands and a finished conversation before rotating. If the
+// whole floor is busy, a demo can leave a chat but must wait for a cup.
 export function pickDemoResident(ready, distance, protectMeeting = false) {
-  const free = ready.filter(rt => !rt.run);
-  const pool = free.some(rt => !rt.conversation && !(protectMeeting && rt.brk?.place === 'meeting'))
-    ? free : ready;
-  const last = Math.max(...pool.map(rt => rt.lastDemo ?? -1));
-  return pool.reduce((best, rt) => {
+  const last = Math.max(...ready.map(rt => rt.lastDemo ?? -1));
+  // Each score walks three paths. Reuse the leader's score until it changes.
+  let bestDistance;
+  return ready.reduce((best, rt) => {
     if (!best) return rt;
-    const order = Number(rt.lastDemo === last) - Number(best.lastDemo === last) ||
+    const order = Number(!!rt.run) - Number(!!best.run) ||
       Number(!!rt.conversation) - Number(!!best.conversation) ||
+      Number(rt.lastDemo === last) - Number(best.lastDemo === last) ||
       (protectMeeting && Number(rt.brk?.place === 'meeting') - Number(best.brk?.place === 'meeting')) ||
-      Number(!!(rt.run || rt.err)) - Number(!!(best.run || best.err)) ||
-      (rt.lastDemo ?? -1) - (best.lastDemo ?? -1) || distance(rt) - distance(best);
-    return order < 0 ? rt : best;
+      Number(!!rt.err) - Number(!!best.err) ||
+      (rt.lastDemo ?? -1) - (best.lastDemo ?? -1);
+    if (order > 0) return best;
+    if (order < 0) {
+      bestDistance = undefined;
+      return rt;
+    }
+    bestDistance ??= distance(best);
+    const next = distance(rt);
+    if (next >= bestDistance) return best;
+    bestDistance = next;
+    return rt;
   }, undefined);
 }

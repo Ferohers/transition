@@ -220,12 +220,24 @@ export function conversationPair(people, spots, room) {
   return [first, seated.find(p => p.brk.spotIdx === opposite) ?? seated[1]];
 }
 
+export const SEAT_LEG_CROP = 8;
+const BACK_AISLE = 23; // Native pixels from the seated anchor to the top of the chair.
+
 // The far row shares an aisle at each end. Walk behind the chair backs so
 // the person in the outside chair stays visible as their neighbour passes.
 export function chairPath(aisle, seat, facing) {
   if (facing !== 'down') return [aisle, seat];
-  const y = seat.y - 20;
+  const y = seat.y - BACK_AISLE;
   return [aisle, { x: aisle.x, y }, { x: seat.x, y }, seat];
+}
+
+// Derive the mask from position, so even a mid-step reversal retraces it.
+// In the far row the chair back hides the feet first. In the near row
+// the chair faces away from us and the lap disappears at the table.
+export function chairLegCrop(facing, seat, x, y) {
+  if (x !== seat.x || facing === 'left') return 0;
+  const depth = facing === 'down' ? y - (seat.y - BACK_AISLE) : seat.y + 10 - y;
+  return Math.min(SEAT_LEG_CROP, Math.max(0, Math.round(depth)));
 }
 
 // Visit every reachable fixture. Interleave the three planters and two bins

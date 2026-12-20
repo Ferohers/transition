@@ -8,11 +8,21 @@ export function taskNoteTrips({ stops, acquire, release, repaint, progress, draw
     for (const trip of trips.values()) if (trip.actor === actor) return trip;
   };
   let filed = null;
+  // Only rebuild the boards when the note changes surfaces. The sprite
+  // layer handles the intervening walk, reach and filing animation.
+  function surface({ phase, pickup }) {
+    if (phase === 'waiting') return pickup ? 'pin' : 'desk';
+    if (phase === 'approach' || phase === 'reach') return 'pin';
+    if (phase === 'working' || phase === 'return') return 'desk';
+    if (phase === 'landed') return 'tray';
+    return 'hand';
+  }
   function setPhase(trip, phase, label = '') {
+    const before = surface(trip);
     trip.phase = phase;
     trip.age = 0;
     if (trip.demo && label) progress(label);
-    repaint();
+    if (before !== surface(trip)) repaint();
   }
   function finish(trip, resume = true) {
     trips.delete(trip.id);
@@ -49,9 +59,10 @@ export function taskNoteTrips({ stops, acquire, release, repaint, progress, draw
     if (old) finish(old);
     if (demo) filed = null;
     const source = from === 'blocked' ? 'blocked' : 'todo';
-    const trip = { id, actor, source, demo, done, pickup: !done, person: null, phase: '', age: 0 };
+    const waitingForCup = demo && finishingCoffee?.(actor);
+    const trip = { id, actor, source, demo, done, waitingForCup, pickup: !done, person: null, phase: '', age: 0 };
     trips.set(id, trip);
-    setPhase(trip, 'waiting', 'Picking up');
+    setPhase(trip, 'waiting', waitingForCup ? 'After coffee' : 'Picking up');
     return true;
   }
   function advance(trip, dt) {
@@ -73,14 +84,14 @@ export function taskNoteTrips({ stops, acquire, release, repaint, progress, draw
       // The task event can precede the roster update and sprite load.
       const c = acquire(trip.actor, trip.demo);
       if (!c) {
-        // A demo may be waiting for the current 6.4-second exchange.
+        // Allow a little longer for a preview character to load.
         if (age > (trip.demo ? 8 : 5)) finish(trip);
         return;
       }
       trip.person = c;
       trip.seat = sharedSeat?.(c);
       trip.desk = trip.seat?.tile ?? c.getDeskTile();
-      if (trip.pickup) walk(trip, stops[source], 'approach', 'reach', '');
+      if (trip.pickup) walk(trip, stops[source], 'approach', 'reach', trip.waitingForCup ? 'Picking up' : '');
       else if (!trip.seat && c.isSittingAtDesk()) setPhase(trip, 'working');
       else walk(trip, trip.desk, 'return', 'working', 'To desk');
       return;
@@ -132,10 +143,11 @@ export function taskNoteTrips({ stops, acquire, release, repaint, progress, draw
           continue;
         }
         const trip = trips.get(card.id);
-        if (!trip || trip.phase === 'landed') shown.push(card);
-        else if (['waiting', 'approach', 'reach'].includes(trip.phase) && trip.pickup)
+        const place = trip && surface(trip);
+        if (!trip || place === 'tray') shown.push(card);
+        else if (place === 'pin')
           shown.push({ ...card, status: trip.source });
-        else if (['working', 'return', 'waiting'].includes(trip.phase))
+        else if (place === 'desk')
           shown.push({ ...card, status: 'doing', assignee: trip.actor });
       }
       return shown;

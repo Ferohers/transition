@@ -712,3 +712,122 @@ async fn temp_completion_rejects_message_receipts_and_recovers_the_launch_protoc
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[tokio::test]
+async fn one_image_handoff_and_one_artifact_across_retry_and_late_mail() {
+    let (dir, home, state) = hive_test_state("image-handoff");
+    let project = home.join("hive/projects/magazine");
+    std::fs::create_dir_all(&project).unwrap();
+    let path = project.join("cover.png");
+    state
+        .hive
+        .lock()
+        .sync_roster(
+            &[json!({"id":"designer","name":"Designer","provider":"opencode","cwd":project})],
+            &[],
+        )
+        .unwrap();
+    let request = |id: &str, file: &str| {
+        serde_json::from_value(json!({
+        "taskId":id,"to":"designer","title":"Draw cover","body":"Full visual brief","expectedArtifacts":[file]
+    })).unwrap()
+    };
+    let first = dispatch_sync(&state, "god", request("cover-1", "cover.png"))
+        .unwrap()
+        .0;
+    let repeat = dispatch_sync(&state, "god", request("cover-1", "cover.png"))
+        .unwrap()
+        .0;
+    assert_eq!(
+        first["task"]["assignmentReceipt"],
+        repeat["task"]["assignmentReceipt"]
+    );
+    assert_eq!(state.hive.lock().inbox("designer").len(), 1);
+    std::fs::write(&path, deliverables::PNG_HEADER).unwrap();
+    let finish = || {
+        serde_json::from_value(json!({
+            "taskId":"cover-1","assignmentReceipt":first["task"]["assignmentReceipt"],
+            "summary":"Verified","artifacts":[path,"./cover.png","cover.png"]
+        }))
+        .unwrap()
+    };
+    let done = complete_sync(&state, "designer", finish()).unwrap().0;
+    assert_eq!(done["verification"]["count"], 1);
+    assert_eq!(done["verifiedArtifacts"], json!(["cover.png"]));
+    assert_eq!(
+        complete_sync(&state, "designer", finish()).unwrap().0["alreadyDone"],
+        true
+    );
+    let reports = state.hive.lock().inbox("god");
+    assert_eq!(reports.len(), 1);
+    assert_eq!(
+        reports[0]["body"]
+            .as_str()
+            .unwrap()
+            .matches("cover.png")
+            .count(),
+        1
+    );
+    let again =
+        dispatch_sync(&state, "god", request("cover-fix", path.to_str().unwrap())).unwrap_err();
+    assert_eq!(again.code, "image_output_in_use");
+    let mut revision: DispatchReq = request("revision", "new-cover.png");
+    // A second available resident can take an explicit revision even while the first is wrapping up.
+    revision.to = "editor".into();
+    state
+        .hive
+        .lock()
+        .register_worker("editor", Map::from_iter([("cwd".into(), json!(project))]))
+        .unwrap();
+    revision.follows_up = Some("cover-1".into());
+    assert_eq!(
+        dispatch_sync(&state, "god", revision).unwrap().0["task"]["status"],
+        "doing"
+    );
+    state.delivery.clear_all();
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test]
+async fn supplemental_task_request_cannot_replay_the_assignment() {
+    let (dir, home, state) = hive_test_state("brief-replay");
+    let root = home.join("hive");
+    let outbox = root.join("agents/god/outbox");
+    std::fs::create_dir_all(&outbox).unwrap();
+    state.hive.lock().add_task(json!({"id":"aktuel-ig-post","assignee":"designer","status":"doing","assignmentReceipt":"assignment-first"})).unwrap();
+    let mail = json!({"from":"god","to":"designer","act":"request","subject":"Full brief for task aktuel-ig-post — Aktüel","body":"Replace the previous brief"});
+    let mut other = mail.clone();
+    other["subject"] = json!("Full brief for task aktuel-ig-post-2");
+    let mut info = mail.clone();
+    info["act"] = json!("inform");
+    let mut linked = other.clone();
+    linked["work"] = json!("aktuel-ig-post");
+    for (name, msg) in [
+        ("extra", &mail),
+        ("linked", &linked),
+        ("info", &info),
+        ("other", &other),
+    ] {
+        std::fs::write(outbox.join(format!("{name}.json")), msg.to_string()).unwrap();
+    }
+    crate::hive_poller_wake::process_outboxes_tick(&state);
+    let inbox = state.hive.lock().inbox("designer");
+    assert_eq!(
+        inbox.len(),
+        2,
+        "only unrelated mail and genuine information should arrive"
+    );
+    assert!(inbox.iter().any(|m| m["act"] == "inform"));
+    assert!(inbox.iter().any(|m| m["subject"] == other["subject"]));
+    for status in ["doing", "done", "blocked"] {
+        let tasks = [
+            json!({"id":"aktuel-ig-post","assignee":"designer","status":status,"assignmentReceipt":"assignment-first"}),
+        ];
+        assert!(stale_assignment(&mail, &tasks, "designer"));
+        assert!(stale_assignment(&linked, &tasks, "designer"));
+        assert!(!stale_assignment(&info, &tasks, "designer"));
+        assert!(!stale_assignment(&other, &tasks, "designer"));
+    }
+    state.delivery.clear_all();
+    std::fs::remove_dir_all(dir).ok();
+}

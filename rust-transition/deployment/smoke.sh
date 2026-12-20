@@ -122,6 +122,7 @@ compose exec -T app sh -eu -c '
   test ! -L /usr/local/bin/opencode
   test ! -d /usr/local/lib/node_modules/@opencode
   agy --version
+  file --version
   for unused in codex claude claude-code opencode2 grok corepack pnpm yarn cargo rustc chromium obscura; do
     if command -v "$unused" >/dev/null 2>&1; then
       printf "Unexpected executable in the runtime image: %s\n" "$unused" >&2

@@ -86,7 +86,7 @@ fn switch_facts_for(state: &AppState, provider: &str, mail: &[Value]) -> WakeFac
 
 pub(crate) fn pending_inbox_wake(state: &AppState, agent_id: &str, inbox: &[Value]) -> Vec<Value> {
     let pending = state.wake_filing.lock().pending(agent_id, inbox);
-    let ledger = pending.iter().any(|message| message["from"] == "office")
+    let ledger = pending.iter().any(|message| message["from"] == "office" || message["from"] == "god" && message["act"] == "request")
         .then(|| state.hive.lock().tasks());
     let tasks = ledger.as_ref().and_then(|ledger| ledger["tasks"].as_array())
         .map(Vec::as_slice).unwrap_or_default();
@@ -740,8 +740,13 @@ pub(crate) fn reconcile_human_qa_states(state: &AppState) {
 
 pub fn process_outboxes_tick(state: &AppState) {
     state.sync_hive_home();
-    let routed = state.hive.lock().drain_outboxes();
-    for msg in routed {
+    let routed = {
+        let mut hive = state.hive.lock();
+        let mut routed = hive.drain_outboxes();
+        crate::routes_hive_orchestration::filter_outbox_requests(&mut hive, &mut routed);
+        routed
+    };
+    for msg in routed.into_iter().filter(Value::is_object) {
         state.emit("hive:message", msg.clone());
         escalate_human_ask_from_message(state, &msg);
         let from = msg.get("from").and_then(|v| v.as_str()).unwrap_or("agent");

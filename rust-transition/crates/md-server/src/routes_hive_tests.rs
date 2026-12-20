@@ -316,7 +316,7 @@ async fn opencode_graphic_designer_temp_loads_its_template_and_inherited_model()
     std::fs::create_dir_all(&requests).unwrap();
     std::fs::write(requests.join("model-proof.json"), serde_json::json!({
         "provider": "opencode", "objective": "Capture the interactive configuration",
-        "agentFile": "graphic-designer",
+        "agentFile": "graphic-designer", "expectedArtifacts":["cover.png"],
         "model": "", "command": fixture, "cwd": home.join("hive/projects/model-proof"), "isolate": false,
     }).to_string()).unwrap();
     process_spawn_requests(&state);
@@ -369,6 +369,17 @@ async fn opencode_graphic_designer_temp_loads_its_template_and_inherited_model()
     assert_eq!(job.kind, md_db::QueueItemKind::InboxWake);
     assert_eq!(job.precondition.as_deref(), Some("inbox-nonempty"));
     assert_eq!(job.dedupe_key, Some(format!("inbox:{agent_id}:{objective_id}")));
+
+    // A second request ID must not launch another temp for the same image.
+    std::fs::write(requests.join("duplicate.json"), serde_json::json!({
+        "provider":"opencode", "agentFile":"graphic-designer", "command":fixture,
+        "objective":"Repeat cover", "cwd":home.join("hive/projects/model-proof"),
+        "expectedArtifacts":["./cover.png"], "isolate":false,
+    }).to_string()).unwrap();
+    process_spawn_requests(&state);
+    let failed = std::fs::read_to_string(requests.join(".failed/duplicate.json")).unwrap();
+    assert!(failed.contains("already owns this image path"), "{failed}");
+    assert_eq!(state.workers.lock().len(), 1);
     state.pty.kill_all();
     std::fs::remove_dir_all(tmp).ok();
 }

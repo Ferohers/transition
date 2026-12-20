@@ -5,6 +5,7 @@
 """Generate one AGY image and publish a verified raster export to Hive."""
 
 import argparse
+import http.client
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import re
 import subprocess
 import tempfile
 import time
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from PIL import Image, ImageOps
@@ -20,6 +22,35 @@ from PIL import Image, ImageOps
 FORMATS = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".webp": "WEBP"}
 RATIOS = ("1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9")
 LIMIT_ERROR = re.compile(r"\b(?:quota|resource[_ ]exhausted|rate[ -]limit|too many requests|429|credits?\s+(?:exhausted|depleted))\b", re.I)
+
+
+class TemporaryServiceError(ValueError):
+    """The service refused the request before returning any image."""
+
+
+def office_attempt(action, output, attempt=""):
+    """Use the same authenticated loopback hook as the Office provider bridge."""
+    target = urlsplit(os.environ.get("MD_HOOK_URL", ""))
+    token = os.environ.get("MD_HOOK_TOKEN")
+    if target.scheme != "http" or target.hostname != "127.0.0.1" or not token:
+        raise ValueError("Office image controls are disconnected. Check your assignment.")
+    connection = http.client.HTTPConnection(target.hostname, target.port, timeout=8)
+    try:
+        connection.request("POST", target.path, json.dumps({
+            "hook_event_name": "OfficeImage", "agent_id": os.environ.get("AGENT_ID"),
+            "action": action, "output": str(output), "attempt": attempt,
+        }), {"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+        response = connection.getresponse()
+        if response.status != 200:
+            raise ValueError(f"Office could not verify the assignment (HTTP {response.status}).")
+        result = json.load(response)
+    except http.client.HTTPException as error:
+        raise ValueError("Office could not verify the assignment.") from error
+    finally:
+        connection.close()
+    if result.get("ok") is not True or not result.get("attempt"):
+        raise ValueError(result.get("error") or "Office could not verify the image attempt.")
+    return result["attempt"]
 
 
 def report_image_status(hive_root, outcome):
@@ -112,6 +143,12 @@ def generate(prompt, ratio, hive_root=None):
             break
     if run.returncode or result.get("status") != "SUCCESS":
         reason = result.get("error") or run.stderr.strip()[-500:]
+        # A timeout or missing response leaves generation uncertain. Only
+        # permit a retry on an explicit refusal with no conversation or image.
+        if (reason and not result.get("conversation_id") and not result.get("response")
+                and not LIMIT_ERROR.search(str(reason))
+                and re.search(r"\b(?:503|service unavailable|connection refused)\b", str(reason), re.I)):
+            raise TemporaryServiceError(str(reason))
         raise ValueError(reason or f"AGY did not return a successful result (exit {run.returncode})")
 
     response = (result.get("error") or result.get("response") or "").strip()[-500:]
@@ -138,7 +175,7 @@ def generate(prompt, ratio, hive_root=None):
     return artifacts[0]
 
 
-def export(source, output, image_format, size):
+def export(source, output, image_format, size, attempt):
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=output.parent, prefix=".agy-export-", delete=False) as file:
         staged = Path(file.name)
@@ -158,7 +195,10 @@ def export(source, output, image_format, size):
             if verified.format != image_format or verified.size != image.size:
                 raise ValueError("Export failed format or dimension verification")
             width, height = verified.size
-        staged.replace(output)
+        office_attempt("publish", output, attempt)
+        # Atomic create in the same directory. Preserve any file that arrived
+        # while the service was generating, even after the final Office check.
+        os.link(staged, output)
     finally:
         staged.unlink(missing_ok=True)
     print(f"Verified {image_format} {width}x{height}: {output}")
@@ -180,6 +220,8 @@ def main():
     hive_path = Path(hive_root).resolve()
     projects = (hive_path / "projects").resolve()
     worktrees = (hive_path.parent / "worktrees").resolve()
+    if args.output.is_symlink() or args.output.exists():
+        parser.error("Output already exists. Check the existing artifact. Use a new filename for a requested revision.")
     output = args.output.resolve()
     in_projects = output.is_relative_to(projects) and len(output.relative_to(projects).parts) >= 2
     in_worktrees = output.is_relative_to(worktrees) and len(output.relative_to(worktrees).parts) >= 2
@@ -192,15 +234,26 @@ def main():
         parser.error("--size dimensions must be positive")
 
     try:
+        attempt = office_attempt("start", output)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    try:
         source = generate(args.prompt, args.aspect_ratio, hive_root)
+    except TemporaryServiceError as error:
+        report_image_status(hive_root, "generationFailed")
+        try:
+            office_attempt("retryable", output, attempt)
+        except (OSError, ValueError) as rejected:
+            parser.exit(1, f"AGY image generation failed: {error}. {rejected}\n")
+        parser.exit(1, f"AGY service unavailable: {error}. Office permits one retry.\n")
     except (KeyError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         report_image_status(hive_root, "limited" if LIMIT_ERROR.search(str(error)) else "generationFailed")
         parser.exit(1, f"AGY image generation failed: {error}\n")
     try:
-        export(source, output, image_format, args.size)
+        export(source, output, image_format, args.size, attempt)
     except (OSError, ValueError) as error:
         report_image_status(hive_root, "exportFailed")
-        parser.exit(1, f"AGY generated {source}. Export failed: {error}\n")
+        parser.exit(1, f"AGY generated {source}. Export failed: {error}. Do not regenerate.\n")
     report_image_status(hive_root, "exported")
 
 

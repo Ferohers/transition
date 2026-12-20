@@ -462,7 +462,7 @@ fn claim_delivery(state: &AppState, agent_id: &str, now: i64, expected: &str) ->
     if let Some(id) = inline_message_id(&item) {
         let message = hive.inbox(agent_id).into_iter().find(|message| message["id"] == id);
         if let Some(message) = &message
-            && id.starts_with("assignment-")
+            && (id.starts_with("assignment-") || message["from"] == "god" && message["act"] == "request")
         {
             let ledger = hive.tasks();
             let tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
@@ -884,7 +884,7 @@ async fn submit_native(
     let started = std::time::Instant::now();
     inbox.ensure_session().await?;
     if item.kind == QueueItemKind::Seed {
-        text.push_str("\n\nUse the hive_send tool to send an office request or report a result. Include the task ID in work when there is one.");
+        text.push_str("\n\nUse hive_send for correspondence. Office delivers assignments and reports. Never resend a task brief or completion by mail.");
     }
     let synthetic = item.kind == QueueItemKind::InboxWake
         && item.source != crate::routes_hive_delivery::TEMP_JOB_SOURCE;

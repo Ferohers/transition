@@ -1,5 +1,106 @@
 use super::*;
 
+/// A second work request for a managed assignment can be queued in a busy
+/// provider and run after completion. Match IDs, never a substring of another ID.
+pub(crate) fn extra_brief<'a>(message: &Value, tasks: &'a [Value], agent: &str) -> Option<&'a str> {
+    if message["from"] != "god" || message["act"] != "request" || matches!(agent, "god" | "human") {
+        return None;
+    }
+    let work = message["work"].as_str().unwrap_or_default().trim();
+    let mut mentioned = std::collections::HashSet::new();
+    for text in [message["subject"].as_str(), message["body"].as_str()].into_iter().flatten() {
+        let mut previous = "";
+        for token in text
+            .split(|c: char| !c.is_alphanumeric() && c != '-' && c != '_')
+            .filter(|s| !s.is_empty())
+        {
+            if token.contains(['-', '_'])
+                || previous.eq_ignore_ascii_case("task")
+                || previous.eq_ignore_ascii_case("card")
+            {
+                mentioned.insert(token);
+            }
+            previous = token;
+        }
+    }
+    tasks.iter().find_map(|card| {
+        let id = card["id"].as_str().filter(|id| !id.is_empty())?;
+        if card["assignee"] != agent
+            && !card["assignmentOwners"]
+                .as_array()
+                .is_some_and(|owners| owners.iter().any(|owner| owner == agent))
+        {
+            return None;
+        }
+        (work == id || mentioned.contains(id)).then_some(id)
+    })
+}
+
+pub(crate) fn brief_rejection(task: &str) -> String {
+    format!(
+        "Office already owns delivery of {task}. No second request was sent. Check status and review the result. For a confirmed change, use a new --follow-up {task} after completion."
+    )
+}
+
+pub(crate) fn check_brief_tool(state: &AppState, agent: &str, payload: &Value) -> Option<String> {
+    if agent != "god"
+        || payload["tool_name"] != "hive_send"
+        || payload["tool_input"]["act"] != "request"
+    {
+        return None;
+    }
+    let mut message = payload["tool_input"].clone();
+    message["from"] = json!(agent);
+    let ledger = state.hive.lock().tasks();
+    extra_brief(
+        &message,
+        ledger["tasks"].as_array()?,
+        message["to"].as_str()?,
+    )
+    .map(brief_rejection)
+}
+
+/// File raw outbox copies for audit and tell the sender. The agent must never
+/// receive a second executable turn for the same assignment.
+pub(crate) fn filter_outbox_requests(
+    hive: &mut md_hive::manager::HiveManager,
+    routed: &mut [Value],
+) {
+    let mut ledger = None;
+    for msg in routed {
+        if msg["from"] != "god" || msg["act"] != "request" {
+            continue;
+        }
+        let tasks = ledger.get_or_insert_with(|| hive.tasks());
+        let Some(to) = msg["to"].as_str() else {
+            continue;
+        };
+        let Some(id) = extra_brief(
+            msg,
+            tasks["tasks"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default(),
+            to,
+        ) else {
+            continue;
+        };
+        if let Some(mail) = msg["id"].as_str() {
+            hive.file_inbox_messages(to, &[mail.to_string()]);
+        }
+        *msg = hive
+            .send_message(
+                json!({"to":"god","act":"inform","subject":"Assignment already sent",
+            "work":id,"body":brief_rejection(id)}),
+                "office",
+            )
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, task = id, "Could not notify God about a duplicate brief");
+                Value::Null
+            });
+    }
+}
+
 pub(super) fn deliver_handoff(state: &AppState, card: &Value) -> Result<(), ApiError> {
     let (Some(id), Some(receipt), Some(to)) = (
         card["id"].as_str(),
@@ -314,6 +415,9 @@ pub(super) fn bind_assignment(card: &mut Value, old: Option<&Value>) {
     card["receiptRequired"] = json!(owners.iter().any(|x| card["assignee"] == x.as_str()));
     card["assignmentOwners"] = json!(owners);
     card["assignmentReceipt"] = card["pendingHandoff"].clone();
+    if card.get("imageAttempts").is_some() {
+        card["imageAttempts"] = Value::Null;
+    }
     card["handoffRecovery"] = Value::Null;
     card["waitingForFiles"] = Value::Null;
 }
@@ -326,6 +430,7 @@ pub(crate) fn check_managed_fields(
         "assignmentReceipt",
         "receiptRequired",
         "assignmentOwners",
+        "imageAttempts",
         "staffing",
         "pendingHandoff",
         "pendingReport",

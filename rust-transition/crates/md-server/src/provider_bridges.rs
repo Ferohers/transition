@@ -506,6 +506,7 @@ fn refresh_bundled_graphic_skills(bundled_root: &Path, destination: &Path) -> st
             "agy-image-production",
             "SKILL.md",
             &[
+                "611d641fc90fdd17d795003667d1e4f53f6c6033c1deb1f22d27016ae9f7b367",
                 "8232ae318cdb5ad538d39bf90a5ff9bec625c26917bfbfec2a9615d9af13795b",
                 "29a029617a71a55f7ae7b869bc03d2f279479f138bb0ab668b7ea04b56cefcbb",
                 "470afd750eb59305033ac1e4c64407479972f3a5cebd2c826a7b4f5f221b651a",
@@ -516,6 +517,7 @@ fn refresh_bundled_graphic_skills(bundled_root: &Path, destination: &Path) -> st
             "agy-image-production",
             "scripts/generate-image.py",
             &[
+                "21c4b9cc6849b1bd3430ade54b55bfda5a9f1eb891e0eb87c18934990efd2c06",
                 "33435e2302e6cfbe0ff5ba91949e8b4ba8cb53db7969b2bf2fa176eb085a5a1a",
                 "d75f13f902e8c8f81a6451487d7284be915b5035c99437a7e35af4cce727de60",
                 "55196e1fea269ba513c5144f42bb9abfc76e5af93a8fa546599d754c2aa0c8ed",

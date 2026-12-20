@@ -233,7 +233,7 @@ async function registerHiveSend(ctx, sessionId, agentDir) {
     editor.add({
       name: "hive_send",
       options: { codemode: false },
-      description: "Queue an Office message to an agent ID, god, or human. Use done to report a result and list the artifact paths in body.",
+      description: "Queue correspondence to an agent, god, or human. Office delivers task briefs and completion reports. Never repeat or revise an assignment here.",
       input: {
         type: "object",
         properties: {

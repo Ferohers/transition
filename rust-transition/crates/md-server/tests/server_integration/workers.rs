@@ -235,6 +235,25 @@ async fn durable_hires_accept_both_formats_and_reject_replays_and_duplicate_resi
 }
 
 #[tokio::test]
+async fn dispatch_help_never_submits_a_request() {
+    for command in ["dispatch", "assign-project", "complete", "temp"] {
+        let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_md-server"))
+            .env_clear()
+            .env("MD_SERVER_URL", "http://127.0.0.1:1")
+            .args(["hive", command, "--help"])
+            .output()
+            .await
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(String::from_utf8_lossy(&output.stdout).contains(command));
+    }
+}
+
+#[tokio::test]
 async fn temp_cli_recovers_from_a_resident_brief_and_reports_once_to_the_orchestrator() {
     let office = office_with_god();
     let state = &office.state;

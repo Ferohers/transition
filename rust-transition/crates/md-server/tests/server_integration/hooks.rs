@@ -241,3 +241,240 @@ async fn open_code_approval_releases_only_the_held_call() {
     assert_eq!(mode("block").await["ok"], true);
     assert_eq!(poll(third).await["state"], "reject");
 }
+
+#[tokio::test]
+async fn image_attempt_is_scoped_to_assignment_and_output() {
+    let office = TestOffice::with_home();
+    let state = &office.state;
+    let project = state.harness_home().unwrap().join("hive/projects/art");
+    std::fs::create_dir_all(&project).unwrap();
+    let project = project.canonicalize().unwrap();
+    let token = state
+        .hooks
+        .issue_agent_token("artist", Some(project.clone()));
+    let post = async |file: &str, action: &str, attempt: &str| {
+        let mut req = TestOffice::json_request(
+            "POST",
+            "/hook/artist",
+            json!({
+                "hook_event_name":"OfficeImage","agent_id":"artist","output":project.join(file),
+                "action":action,"attempt":attempt
+            }),
+        );
+        req.headers_mut()
+            .insert(AUTHORIZATION, format!("Bearer {token}").parse().unwrap());
+        office.request(req, StatusCode::OK).await
+    };
+    state
+        .hive
+        .lock()
+        .add_task(
+            json!({"id":"design","status":"doing","assignee":"artist","cwd":project,
+        "assignmentReceipt":"assignment-1","expectedArtifacts":["cover.png","second.png"]}),
+        )
+        .unwrap();
+    let (first, other) = tokio::join!(
+        post("cover.png", "start", ""),
+        post("cover.png", "start", "")
+    );
+    assert_ne!(first["ok"], other["ok"]);
+    let winner = if first["ok"] == true { first } else { other };
+    let id = winner["attempt"].as_str().unwrap();
+    // Reopen the ledger without the previous manager's in-memory state.
+    let reopened = md_hive::manager::HiveManager::new(state.harness_home());
+    *state.hive.lock() = reopened;
+    assert_eq!(post("cover.png", "start", "").await["ok"], false);
+    assert_eq!(post("cover.png", "retryable", "wrong").await["ok"], false);
+    assert_eq!(post("cover.png", "retryable", id).await["ok"], true);
+    let retry = post("cover.png", "start", "").await;
+    let retry_id = retry["attempt"].as_str().unwrap();
+    assert_ne!(retry_id, id);
+    assert_eq!(post("cover.png", "publish", id).await["ok"], false);
+    assert_eq!(post("cover.png", "publish", retry_id).await["ok"], true);
+    assert_eq!(post("cover.png", "retryable", retry_id).await["ok"], false);
+    assert_eq!(post("cover.png", "start", "").await["ok"], false);
+    assert_eq!(post("undeclared.png", "start", "").await["ok"], false);
+    assert_eq!(post("../other/cover.png", "start", "").await["ok"], false);
+    state.control.lock().pause("artist", true);
+    assert_eq!(post("second.png", "start", "").await["ok"], false);
+    state.control.lock().pause("artist", false);
+    let second = post("second.png", "start", "").await;
+    assert_eq!(second["ok"], true);
+    state
+        .hive
+        .lock()
+        .patch_task("design", json!({"assignee":"editor"}).as_object().unwrap())
+        .unwrap();
+    assert_eq!(
+        post("second.png", "publish", second["attempt"].as_str().unwrap()).await["ok"],
+        false
+    );
+    state
+        .hive
+        .lock()
+        .add_task(json!({"id":"unrelated","assignee":"artist","status":"doing","cwd":project}))
+        .unwrap();
+    assert_eq!(post("second.png", "start", "").await["ok"], false);
+    state
+        .hive
+        .lock()
+        .patch_task(
+            "design",
+            json!({"assignee":"artist","status":"done"})
+                .as_object()
+                .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(
+        post("second.png", "publish", second["attempt"].as_str().unwrap()).await["ok"],
+        false
+    );
+    assert_eq!(post("second.png", "start", "").await["ok"], false);
+}
+
+#[tokio::test]
+async fn god_cannot_queue_a_second_brief_by_tool() {
+    let office = TestOffice::with_home();
+    office.state.hive.lock().add_task(json!({"id":"design","assignee":"artist","status":"doing","assignmentReceipt":"assignment-first"})).unwrap();
+    let send = async |to: &str, act: &str| {
+        let req = TestOffice::json_request(
+            "POST",
+            "/hook/god",
+            json!({
+                "hook_event_name":"PreToolUse","agent_id":"god","tool_name":"hive_send",
+                "tool_input":{"to":to,"act":act,"work":"design","subject":"Full brief","body":"Draw again"}
+            }),
+        );
+        office.request(authorized(req), StatusCode::OK).await
+    };
+    for status in ["doing", "done"] {
+        office
+            .state
+            .hive
+            .lock()
+            .patch_task("design", json!({"status":status}).as_object().unwrap())
+            .unwrap();
+        let result = send("artist", "request").await;
+        assert_eq!(
+            result["hookSpecificOutput"]["permissionDecision"], "deny",
+            "{result}"
+        );
+        assert_ne!(
+            send("artist", "inform").await["hookSpecificOutput"]["permissionDecision"],
+            "deny"
+        );
+        assert_ne!(
+            send("other", "request").await["hookSpecificOutput"]["permissionDecision"],
+            "deny"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn image_exporter_retries_only_a_confirmed_refusal_once() {
+    use std::os::unix::fs::PermissionsExt;
+    let office = TestOffice::with_home();
+    let state = &office.state;
+    let home = state.harness_home().unwrap().canonicalize().unwrap();
+    let project = home.join("hive/projects/art");
+    std::fs::create_dir_all(&project).unwrap();
+    let token = state
+        .hooks
+        .issue_agent_token("artist", Some(project.clone()));
+    state.hive.lock().add_task(json!({"id":"design","status":"doing","assignee":"artist","cwd":project,
+        "assignmentReceipt":"assignment-1","expectedArtifacts":["cover.png","second.png","third.png"]})).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/hook/artist", listener.local_addr().unwrap());
+    let app = office.app.clone();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    // No real provider or image library is needed to exercise failure handling.
+    std::fs::write(home.join("PIL.py"), "Image = ImageOps = None\n").unwrap();
+    let fake = home.join("agy");
+    std::fs::write(
+        &fake,
+        r#"#!/bin/sh
+echo call >> "$HOME/calls"
+printf '{"event":"result","result":{"status":"ERROR","error":"%s"}}\n' "$REFUSAL"
+exit 1
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(fake, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let run = async |file: &str, reason: &str| {
+        let result = tokio::process::Command::new("python3")
+            .env_clear()
+            .env(
+                "PATH",
+                format!("{}:{}", home.display(), std::env::var("PATH").unwrap()),
+            )
+            .env("HOME", &home)
+            .env("HIVE_ROOT", home.join("hive"))
+            .env("AGENT_ID", "artist")
+            .env("MD_HOOK_URL", &url)
+            .env("MD_HOOK_TOKEN", &token)
+            .env("MD_AGY_EFFORT", "cli-default")
+            .env("PYTHONPATH", &home)
+            .env("REFUSAL", reason)
+            .args([
+                "-B",
+                concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../resources/skills/agy-image-production/scripts/generate-image.py"
+                ),
+                "--prompt",
+                "synthetic",
+                "--aspect-ratio",
+                "3:4",
+                "--output",
+            ])
+            .arg(project.join(file))
+            .output()
+            .await
+            .unwrap();
+        assert!(!result.status.success());
+        String::from_utf8(result.stderr).unwrap()
+    };
+    let calls = || {
+        std::fs::read_to_string(home.join("calls"))
+            .unwrap()
+            .lines()
+            .count()
+    };
+    let refusal = "503 service unavailable";
+    let first = run("cover.png", refusal).await;
+    assert!(first.contains("permits one retry"), "{first}");
+    assert!(
+        run("cover.png", refusal)
+            .await
+            .contains("already requested")
+    );
+    assert!(
+        run("cover.png", refusal)
+            .await
+            .contains("already requested")
+    );
+    assert_eq!(calls(), 2);
+    assert!(run("second.png", "429 quota").await.contains("429 quota"));
+    assert!(
+        run("second.png", refusal)
+            .await
+            .contains("already requested")
+    );
+    assert_eq!(calls(), 3);
+    let (a, b) = tokio::join!(run("third.png", "unknown"), run("third.png", "unknown"));
+    assert_ne!(
+        a.contains("already requested"),
+        b.contains("already requested")
+    );
+    assert_eq!(calls(), 4);
+    std::fs::write(project.join("cover.png"), b"original").unwrap();
+    assert!(run("cover.png", refusal).await.contains("already exists"));
+    assert_eq!(
+        std::fs::read(project.join("cover.png")).unwrap(),
+        b"original"
+    );
+    assert_eq!(calls(), 4);
+    server.abort();
+}

@@ -479,7 +479,7 @@ fn finish_worker_record_with_failure(
                 continue;
             };
             let mut patch = serde_json::Map::new();
-            let expected = md_hive::dag::extract_string_list(t, &["expectedArtifacts", "artifacts"]);
+            let mut expected = md_hive::dag::extract_string_list(t, &["expectedArtifacts", "artifacts"]);
             let missing = match (w.worktree.as_deref(), project.as_ref()) {
                 (Some("preserved"), Some((_, workspace))) => {
                     crate::routes_hive_orchestration::verify_worktree_artifacts(
@@ -496,6 +496,7 @@ fn finish_worker_record_with_failure(
                 ),
             };
             if result == "done" && md_hive::dag::open_human_qa_count(t) == 0 && missing.is_empty() {
+                crate::routes_hive_orchestration::deduplicate_artifacts(task_home.as_deref(), Some(&w.cwd), &mut expected);
                 let verification = crate::routes_hive_orchestration::verification_record(
                     now, &w.worker_id, expected.len(), false,
                 );

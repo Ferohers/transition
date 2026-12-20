@@ -27,6 +27,7 @@ Pass an absolute `--output` path inside your assigned workspace (`$PWD` or the d
 
 ## Attempts and fallback
 
-- Budget **one** AGY generation per requested asset. Only retry once if a temporary connection or service error stopped generation before an image was produced (two attempts max).
+- Budget **one** AGY generation per requested asset. Retry once only when the helper explicitly confirms that Office permits a retry. A delayed brief, a timeout or a suspected typo cannot authorize another generation. If the image exists, review it and report the result. Never remove it or change the output name to bypass the check.
+- For a confirmed revision wait for a new assignment with a fresh filename. Keep the original file available for review.
 - On a quota, rate-limit, or credit error, stop AGY for the assignment and switch to Canva (or manual design if Canva is unavailable).
 - If a brief requires placing a specific logo or cropped photo that is not already ready on disk, ask the human via Inbox (`md-hive ask`) to supply it (or confirm letting AGY render the design/wordmark cleanly without it) instead of scraping or cropping in Python.

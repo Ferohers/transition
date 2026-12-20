@@ -65,9 +65,11 @@ pub(crate) fn resolve_artifact_path(base_home: Option<&FsPath>, task_cwd: Option
     base_home.or(cwd.as_deref()).map_or_else(|| p.clone(), |root| root.join(&p))
 }
 
+#[path = "image_attempt.rs"]
+pub(crate) mod image_attempt;
 #[path = "deliverables.rs"]
-mod deliverables;
-pub(crate) use deliverables::record as verification_record;
+pub(crate) mod deliverables;
+pub(crate) use deliverables::{record as verification_record, deduplicate as deduplicate_artifacts};
 
 pub(crate) fn verify_artifacts(
     base_home: Option<&FsPath>,
@@ -616,7 +618,7 @@ fn dispatch_task(state: &AppState, req: DispatchReq, mode: DispatchMode<'_>) -> 
         }
         if !req.force && (old["status"] == "doing" || !md_hive::dag::task_accepts_human_qa(old)) {
             return Err(ApiError::conflict("task_already_assigned",
-                format!("Read task `{task_id}` before changing its current assignment.")));
+                format!("Read task `{task_id}` before changing its current assignment. Office handles delivery. Do not resend the brief by mail.")));
         }
     }
     if req.force && let Some(old) = &existing && old["status"] == "done" {
@@ -630,6 +632,10 @@ fn dispatch_task(state: &AppState, req: DispatchReq, mode: DispatchMode<'_>) -> 
         for field in ["completedAt", "completedBy", "summary", "artifacts", "artifactVerification", "projectPreference", "integration", "tempOwner", "approvedAt", "approvalAfter"] {
             if old.get(field).is_some() { candidate[field] = Value::Null; }
         }
+    }
+    let home = state.harness_home();
+    if !direct && !req.force {
+        deliverables::check_image_dispatch(home.as_deref(), &candidate, &all_tasks)?;
     }
     let continuing = !direct && !req.force && plan_id.is_none()
         && existing.as_ref().map(|old| delegation::continuing_deferred(state, caller, old, &candidate, &all_tasks))
@@ -659,6 +665,9 @@ fn dispatch_task(state: &AppState, req: DispatchReq, mode: DispatchMode<'_>) -> 
         let tasks = ledger["tasks"].as_array().map(Vec::as_slice).unwrap_or_default();
         if tasks.iter().any(|task| task["assignee"] == to && task["stopPending"] == true) {
             return Err(ApiError::conflict("stop_pending", "Wait for the assignee's previous task to stop."));
+        }
+        if !direct && !req.force {
+            deliverables::check_image_dispatch(home.as_deref(), &candidate, tasks)?;
         }
         if selection == "resident" && delegation::owner_occupied(tasks, &to, Some(&task_id)) {
             return Err(ApiError::conflict("resident_unavailable", "This resident already has work. Refresh the shortlist."));
@@ -987,19 +996,14 @@ fn complete_with_receipt(state: &AppState, caller: &str, req: CompleteReq, recei
         return Err(ApiError::conflict("task_inactive", "Resolve outstanding questions and dispatch the card before completing it."));
     }
     let mut all_artifacts = md_hive::dag::extract_string_list(&existing, &["expectedArtifacts"]);
-    for art in &req.artifacts {
-        let trimmed = art.trim();
-        if !trimmed.is_empty() && !all_artifacts.iter().any(|x| x == trimmed) {
-            all_artifacts.push(trimmed.to_string());
-        }
-    }
+    all_artifacts.extend(req.artifacts.iter().map(|s|s.trim().to_owned()).filter(|s| !s.is_empty()));
+    let home = state.harness_home();
+    let cwd = existing["cwd"].as_str();
 
     if req.skip_verify && caller != "god" {
         return Err(ApiError::conflict("override_denied", "Only God may override artifact verification."));
     }
     if !req.skip_verify && !all_artifacts.is_empty() {
-        let home = state.harness_home();
-        let cwd = existing.get("cwd").and_then(Value::as_str);
         let missing = verify_artifacts(home.as_deref(), cwd, &all_artifacts);
         if !missing.is_empty() {
             return Err(ApiError::unprocessable(
@@ -1012,6 +1016,7 @@ fn complete_with_receipt(state: &AppState, caller: &str, req: CompleteReq, recei
         }
     }
 
+    deduplicate_artifacts(home.as_deref(), cwd, &mut all_artifacts);
     let summary = req.summary.trim().to_string();
     let mut patch = Map::new();
     patch.insert("status".to_string(), Value::String("done".to_string()));
@@ -1142,6 +1147,7 @@ pub(crate) fn brand_kit_write_guidance(hive_root: &FsPath, files: &[String]) -> 
 }
 
 pub(crate) fn stale_assignment(message: &Value, tasks: &[Value], agent: &str) -> bool {
+    if handoffs::extra_brief(message, tasks, agent).is_some() { return true; }
     if message["from"] != "office" || message["act"] != "request"
         || !message["id"].as_str().is_some_and(|id| id.starts_with("assignment-"))
     {
@@ -1214,7 +1220,7 @@ pub(crate) mod coordination_health;
 #[path = "handoffs.rs"]
 mod handoffs;
 use handoffs::deliver_handoff;
-pub(crate) use handoffs::{reconcile_handoffs, check_managed_fields};
+pub(crate) use handoffs::{reconcile_handoffs, check_managed_fields, check_brief_tool, filter_outbox_requests};
 
 /// A compact observation for the operator and smaller models. Process state is
 /// sampled for this request, independently of the debounced telemetry export.
@@ -1357,7 +1363,10 @@ fn has_flag(args: &[String], flag: &str) -> bool {
 
 /// CLI entrypoint for `md-server hive <dispatch|ask|complete|inbox|orders>`.
 pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
-    let sub = args.first().map(String::as_str).unwrap_or("help");
+    let sub = match args.as_slice() {
+        [_, flag] if matches!(flag.as_str(), "--help" | "-h") => "help",
+        _ => args.first().map(String::as_str).unwrap_or("help"),
+    };
     let rest = if args.len() > 1 { &args[1..] } else { &[] };
     let base = std::env::var("MD_SERVER_URL")
         .ok()
@@ -1525,9 +1534,9 @@ pub async fn cli_command(args: Vec<String>) -> anyhow::Result<()> {
                 "Usage: md-hive <status|assign-project|dispatch|temp|stop|resume|approve|ask|complete|inbox> [options]\n\
                  - temp     --request <id> (--template <role> --cwd <project> | --shortcut <id> [--cwd <project>]) --objective <brief> [--temp-reason <reason>] [--artifact <path>] [--depends-on <id>] [--requires-approved <id>]\n\
                  - temp     --request <id> --status\n\
-                 - assign-project --agent <resident-id> --cwd <existing-office-project> [--when-idle [--task <id> --title <text> --body <text>]]\n\
+                 - assign-project --agent <resident-id> --cwd <existing-office-project> [--when-idle [--task <id> --title <text> --body <full-brief> --artifact <path>]]\n\
                  - dispatch --to <agent> --title <text> [--task <id>] [--cwd <dir>] [--depends-on <id>] [--requires-capability <name>] [--requires-mcp <id>] [--artifact <path>] [--body <text>]\n\
-                 -          [--require-approved-dependencies] [--brand-kit-write <kit-relative-file>] [--selection-reason <reason>]\n\
+                 -          [--require-approved-dependencies] [--follow-up <completed-task-id>] [--brand-kit-write <kit-relative-file>] [--selection-reason <reason>]\n\
                  - stop     --task <id>\n\
                  - resume   --task <id>\n\
                  - approve  --task <completed-task-id> [--after <correction-task-id>]\n\

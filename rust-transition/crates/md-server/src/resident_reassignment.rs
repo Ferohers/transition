@@ -164,6 +164,10 @@ pub(crate) fn request(
     } else {
         None
     };
+    // Take the Hive snapshot before the database lock. Exact retries still
+    // return their original plan, even if its task has since completed.
+    let preflight = handoff.as_ref().map(|task|
+        crate::routes_hive_orchestration::deliverables::check_scheduled_handoff(state, task));
     let db = state.db.lock();
     let mut plans = read(&db, &key)?;
     if let Some(target) = target {
@@ -182,6 +186,9 @@ pub(crate) fn request(
                 ));
             }
         }
+        if let Some(check) = preflight {
+            check?;
+        }
         plans.insert(
             agent_id.to_owned(),
             Reassignment {
@@ -189,7 +196,11 @@ pub(crate) fn request(
                 agent_id: agent_id.to_owned(),
                 cwd: target,
                 phase: Phase::Waiting,
-                detail: "Waiting for the current turn to finish.".into(),
+                detail: if handoff.is_some() {
+                    "Move and task queued. Office will dispatch the full brief once after the move. Wait for verification in md-hive status. Do not cancel, redispatch or resend by mail."
+                } else {
+                    "Waiting for the current turn to finish."
+                }.into(),
                 handoff,
                 interrupted_generation: None,
                 interrupt_deadline: None,
@@ -212,6 +223,12 @@ pub(crate) fn request(
                 plan.detail = "Waiting for the current turn to finish.".into();
                 plan.interrupted_generation = None;
                 plan.interrupt_deadline = None;
+            }
+            Action::Cancel if plan.phase == Phase::Complete => {
+                let mut result = summary(plan);
+                result["cancelled"] = serde_json::json!(false);
+                result["detail"] = serde_json::json!("Move already complete. Check the current task before taking any further action.");
+                return Ok(result);
             }
             Action::Cancel
                 if matches!(
@@ -565,10 +582,11 @@ mod tests {
             "editor",
             Action::Schedule,
             target.to_str(),
-            Some(task),
+            Some(task.clone()),
         )
         .unwrap();
         assert_eq!(first["id"], repeat["id"]);
+        assert!(first["detail"].as_str().unwrap().contains("Office will dispatch"));
         assert!(holds_delivery(&state, "editor"));
         tick(&state).await;
         assert_eq!(snapshot(&state).unwrap()[0]["phase"], "waiting");
@@ -597,6 +615,20 @@ mod tests {
             Some(target.as_path())
         );
         assert_eq!(snapshot(&state).unwrap()[0]["phase"], "complete");
+        let retry = request(&state, "editor", Action::Schedule, target.to_str(), Some(task.clone())).unwrap();
+        assert_eq!(retry["id"], first["id"]);
+        let mut changed = task;
+        changed.title = "Different brief".into();
+        let rejected = request(&state, "editor", Action::Schedule, target.to_str(), Some(changed)).unwrap_err();
+        assert_eq!(rejected.code, "task_already_assigned");
+        state.hive.lock().add_task(json!({"id":"cover","cwd":target,"status":"done","expectedArtifacts":["cover.png"]})).unwrap();
+        let duplicate = serde_json::from_value(json!({"taskId":"cover-fix","to":"editor","title":"Redo","expectedArtifacts":["cover.png"]})).unwrap();
+        let rejected = request(&state, "editor", Action::Schedule, target.to_str(), Some(duplicate)).unwrap_err();
+        assert_eq!(rejected.code, "image_output_in_use");
+        assert_eq!(snapshot(&state).unwrap()[0]["id"], first["id"]);
+        let late_cancel = request(&state, "editor", Action::Cancel, None, None).unwrap();
+        assert_eq!(late_cancel["cancelled"], false);
+        assert_eq!(late_cancel["phase"], "complete");
         assert!(!holds_delivery(&state, "editor"));
         let card = state.hive.lock().tasks()["tasks"][0].clone();
         assert_eq!(card["cwd"], json!(target));

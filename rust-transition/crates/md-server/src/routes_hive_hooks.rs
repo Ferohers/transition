@@ -229,6 +229,9 @@ fn handle_hook_sync(
         return Err(StatusCode::UNAUTHORIZED);
     }
 
+    if payload["hook_event_name"] == "OfficeImage" {
+        return Ok(Json(crate::routes_hive_orchestration::image_attempt::handle(&state, &agent_id, payload)));
+    }
     if payload["hook_event_name"] == "OfficeInboxReceived" {
         let sid = payload["session_id"].as_str().ok_or(StatusCode::BAD_REQUEST)?;
         let queue_id = payload["office_queue_id"].as_str().ok_or(StatusCode::BAD_REQUEST)?;
@@ -310,7 +313,8 @@ fn handle_hook_sync(
         } else if project_write_denied(&state, &eff_agent_id, &payload) {
             Some("Write inside your assigned project, use the documented Hive queues, or ask God to authorize the specific Brand Kit file on your card.".to_string())
         } else {
-            crate::temp_shortcuts::enforce_god_fast_path_guard(&state, &eff_agent_id, &payload)
+            crate::routes_hive_orchestration::check_brief_tool(&state, &eff_agent_id, &payload)
+                .or_else(|| crate::temp_shortcuts::enforce_god_fast_path_guard(&state, &eff_agent_id, &payload))
                 .or_else(|| crate::temp_shortcuts::enforce_tool_call_cap(&state, &eff_agent_id, &payload))
         };
         if let Some(reason) = denial_reason {

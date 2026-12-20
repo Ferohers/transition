@@ -648,6 +648,15 @@ pub fn process_spawn_requests(state: &AppState) {
                 fail_file("The linked task is closed. Use an unfinished card for existing work or omit taskId to create a new task.");
                 continue;
             }
+            let intended_output = serde_json::json!({
+                "id":linked_task_id, "cwd":base_cwd, "expectedArtifacts":req["expectedArtifacts"]
+            });
+            if let Err(error) = crate::routes_hive_orchestration::deliverables::check_image_dispatch(
+                Some(&home), &intended_output, &all_tasks,
+            ) {
+                fail_file(&error.message);
+                continue;
+            }
             if let Some(owner) = replacing
                 && linked_task.as_ref().and_then(|task| task["assignee"].as_str()) != Some(owner)
             {
@@ -1292,6 +1301,9 @@ pub fn process_spawn_requests(state: &AppState) {
                     ("status".into(), Value::String("doing".into())),
                     ("lastError".into(), Value::Null),
                 ]);
+                if original_card.as_ref().is_some_and(|card| card["imageAttempts"].is_object()) {
+                    patch.insert("imageAttempts".into(), Value::Null);
+                }
                 if req["requireApprovedDependencies"] == true {
                     patch.insert("requireApprovedDependencies".into(), Value::Bool(true));
                 }
@@ -1358,6 +1370,9 @@ pub fn process_spawn_requests(state: &AppState) {
                 for (key, value) in &patch {
                     claimed[key] = value.clone();
                 }
+                crate::routes_hive_orchestration::deliverables::check_image_dispatch(
+                    Some(&home), &intended_output, tasks,
+                ).map_err(|error| error.message)?;
                 let saved = if original_card.is_some() {
                     hive.patch_task_if_current(&task_id, original_card.as_ref(), &patch)
                 } else {
@@ -1401,6 +1416,9 @@ pub fn process_spawn_requests(state: &AppState) {
                     if let Some(previous) = previous {
                         patch.insert("assignee".into(), previous["assignee"].clone());
                         patch.insert("tempOwner".into(), previous["tempOwner"].clone());
+                        if previous["imageAttempts"].is_object() {
+                            patch.insert("imageAttempts".into(), previous["imageAttempts"].clone());
+                        }
                         patch.insert("staffing".into(), previous["staffing"].clone());
                     }
                     let _ = state.hive.lock().patch_task_if_current(tid, Some(claimed), &patch);

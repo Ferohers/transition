@@ -34,11 +34,16 @@ export function isStoppedAgent(agent) {
 // Preserve a known crash or exit time. A server stop without a local
 // exit event uses the same undated verdict as other restored terminals.
 export function stoppedRowPatch(agent) {
+  const exit = agent.exit ?? { verdict: 'stopped', at: 0 };
   return {
     stopped: true, sleeping: false, waking: false,
-    status: 'idle', action: 'stopped',
-    exit: agent.exit ?? { verdict: 'stopped', at: 0 },
+    status: 'idle', action: exit.verdict, exit,
   };
+}
+
+// Live events and reconnect snapshots carry the same server timestamp.
+export function newerExit(current, incoming) {
+  return !current || (incoming.at ?? 0) > (current.at ?? 0);
 }
 
 export function isSleepingAgent(agent) {
@@ -53,6 +58,21 @@ export function agentMissingPty(agent, livePtyIds) {
 
 export function rowIsDown(agent) {
   return isStoppedAgent(agent) || isSleepingAgent(agent) || !agent?.ptyId || !!agent?.exit;
+}
+
+// Activity updates may arrive after the terminal has exited.
+export function runningAgent(agent) {
+  return !rowIsDown(agent) && !agent.onHold && !agent.backupPaused &&
+    (isFloorWorking(agent.status) || agent.status === 'typing' || agent.status === 'compacting');
+}
+
+export function exitDetail(exit, now, ageWord, t) {
+  const age = Number.isFinite(exit.at) && exit.at > 0 ? ageWord(exit.at, now) : '';
+  const label = age === 'now' ? t('triggerHistory.justNow') : age;
+  if (exit.verdict !== 'crashed') return label;
+  const code = exit.signal ? 'signal ' + exit.signal : 'exit ' + (exit.exitCode ?? '?');
+  if (!age) return code;
+  return age === 'now' ? code + ' · ' + label : t('pro.rail.crashedWith', { code, age });
 }
 
 export function isFloorWorking(status) {

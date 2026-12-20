@@ -1,0 +1,186 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { bindFloorEvents, floorEvents, floorMotion, previewCrowd } from '../src/office-events.js';
+
+function floor() {
+  const played = [];
+  const events = floorEvents(event => played.push(event));
+  return { played, events };
+}
+
+const request = { id: 'msg-1', from: 'author', targets: ['editor'], act: 'request' };
+const card = { id: 'task-1', assignee: 'editor', status: 'doing' };
+
+test('one saved message reaches each real destination once, without exposing message text', () => {
+  const { events, played } = floor();
+  events.message({ ...request, id: undefined });
+  events.message({ ...request, targets: 'editor' });
+  events.message({ ...request, targets: ['editor', 'editor', null, 'author'], body: 'private' });
+  events.message({ ...request, targets: ['editor', 'human'] });
+  assert.deepEqual(played, [
+    { from: 'author', to: 'editor', act: 'request', needsHuman: false },
+    { from: 'author', to: 'human', act: 'request', needsHuman: false },
+  ]);
+});
+
+test('only confirmed task changes earn a completion, attributed to the recorded finisher', () => {
+  const { events, played } = floor();
+  const done = { ...card, completedBy: 'writer', status: 'done', doneAt: '2026-12-20T13:00:00Z' };
+  events.tasks([{ ...done, id: 'history' }, card]);
+  events.tasks([card, { ...done, id: 'import' }]);
+  events.message({ ...request, act: 'done' });
+  assert.equal(played.length, 1);
+  events.tasks([done]);
+  events.tasks([{ ...done, title: 'renamed' }]);
+  events.tasks([card]);
+  events.tasks([done]);
+  assert.deepEqual(played.slice(1), [{ to: 'writer', complete: true }]);
+  events.tasks([card]);
+  events.tasks([{ ...done, doneAt: '2026-12-20T13:10:00Z' }]);
+  assert.equal(played.length, 3);
+});
+
+test('paused events advance the baseline silently, and reassignment does not credit the last owner', () => {
+  const { events, played } = floor();
+  events.tasks([card]);
+  events.tasks([{ ...card, status: 'done' }], true);
+  events.message(request, true);
+  events.message(request);
+  events.tasks([{ ...card, status: 'done' }]);
+  events.tasks([card]);
+  events.tasks([{ ...card, assignee: 'researcher', status: 'done' }]);
+  assert.deepEqual(played, [{ to: 'researcher', complete: true }]);
+});
+
+test('floor follows moving recipients, honors interruptions, and disconnects cleanly', t => {
+  globalThis.window = new EventTarget();
+  globalThis.document = new EventTarget();
+  globalThis.location = { hostname: 'example.org', search: '?floorDemo=1' };
+  t.after(() => {
+    delete globalThis.window;
+    delete globalThis.document;
+    delete globalThis.location;
+  });
+  const motion = new EventTarget();
+  const shown = [];
+  let message, sync, cards = [card], status = 'idle', x = 10;
+  class Effect {
+    constructor(start, end, act, human, complete) {
+      this.container = this;
+      this.complete = complete;
+    }
+    update(dt, target) { this.target = target; }
+    destroy() { this.destroyed = true; }
+  }
+  const binding = bindFloorEvents({
+    api: { onHiveMessage(fn) { message = fn; return () => { message = null; }; } },
+    layer: { addChild(item) { shown.push(item); } }, Envelope: Effect,
+    anchor: id => id === 'editor' ? { x } : { x: 0 },
+    agent: () => ({ status }), paused: () => false, motion,
+    read: () => cards, board() {},
+    watch(ms, fn) { sync = fn; return () => { sync = null; }; },
+  });
+  const demo = () => window.dispatchEvent(Object.assign(new Event('cth:demo-handoff'), {
+    detail: { sample: 'complete', from: 'author', to: 'editor' },
+  }));
+  demo();
+  assert.equal(shown.length, 0, 'Query string alone cannot enable samples on a deployed Office');
+  message(request);
+  x = 30;
+  binding.update(0.1);
+  assert.deepEqual(shown[0].target, { x });
+  cards = [{ ...card, status: 'done' }];
+  sync();
+  assert.ok(shown[0].destroyed && shown[1].complete);
+  status = 'sleeping';
+  binding.update(0.1);
+  assert.ok(shown[1].destroyed);
+  message({ ...request, id: 'msg-2' });
+  motion.matches = true;
+  motion.dispatchEvent(new Event('change'));
+  assert.ok(shown[2].destroyed);
+  message({ ...request, id: 'msg-3' });
+  motion.matches = false;
+  message({ ...request, id: 'msg-3' });
+  assert.equal(shown.length, 3);
+  location.hostname = '127.0.0.1';
+  demo();
+  assert.ok(shown[3].complete);
+  binding.destroy();
+  assert.ok(shown[3].destroyed);
+  assert.equal(message, null);
+  assert.equal(sync, null);
+  demo();
+  assert.equal(shown.length, 4);
+});
+
+
+test('preview options respect system motion and never add addressable workers to the roster', t => {
+  const media = Object.assign(new EventTarget(), { matches: true });
+  globalThis.window = { matchMedia: () => media };
+  globalThis.location = { hostname: 'example.org', search: '?floorDemo=1' };
+  t.after(() => {
+    delete globalThis.window;
+    delete globalThis.location;
+  });
+  const agents = Object.freeze([{ id: 'god', isGod: true }, { id: 'editor', character: 'preset:1' }]);
+  assert.equal(previewCrowd(agents, true), agents);
+  assert.equal(floorMotion(), media);
+  location.hostname = '127.0.0.1';
+  const extra = previewCrowd(agents, true).slice(agents.length);
+  assert.equal(extra.length, 23);
+  assert.equal(new Set(extra.map(a => a.character)).size, 23);
+  assert.ok(extra.every(a => a.previewGuest && !a.ptyId && a.character !== 'preset:1'));
+  assert.equal(previewCrowd(agents, false), agents);
+  const motion = floorMotion();
+  motion.toggle();
+  assert.equal(floorMotion().matches, true);
+  motion.toggle();
+  assert.equal(motion.matches, true);
+  media.matches = false;
+  assert.equal(motion.matches, false);
+});
+
+test('sample boards stay local and cover every board, including open questions', async t => {
+  const { demoBoardCards } = await import('../src/office-demo-boards.js');
+  const { waitsOnHuman, openQuestion } = await import('../src/inbox-questions.js');
+  globalThis.location = { hostname: 'example.org', search: '?floorDemo=1' };
+  t.after(() => { delete globalThis.location; });
+  assert.equal(demoBoardCards(true), null);
+  location.hostname = '127.0.0.1';
+  location.search = '';
+  assert.equal(demoBoardCards(true), null);
+  location.search = '?floorDemo=1';
+  assert.equal(demoBoardCards(false), null);
+  const cards = demoBoardCards(true);
+  assert.deepEqual(['blocked', 'todo', 'done'].map(status => cards.filter(c => c.status === status).length), [6, 9, 5]);
+  const asks = cards.filter(waitsOnHuman);
+  assert.equal(asks.length, 5);
+  assert.ok(asks.every(c => c.status === 'blocked' && openQuestion(c).q.endsWith('?')));
+  assert.equal(new Set(cards.map(c => c.id)).size, cards.length);
+  assert.ok(cards.every(c => c.title && !c.assignee));
+});
+
+test('board trips follow new assignments, changes of owner and confirmed completions only', () => {
+  const trips = [];
+  const events = floorEvents(() => {}, change => trips.push(change));
+  const waiting = { ...card, status: 'todo' };
+  events.tasks([card]);
+  events.tasks([card]);
+  events.tasks([waiting]);
+  events.tasks([card]);
+  events.tasks([{ ...card, title: 'renamed' }]);
+  events.tasks([{ ...card, assignee: 'writer' }]);
+  const done = { ...card, completedBy: 'writer', status: 'done', completedAt: 42 };
+  events.tasks([done]);
+  events.tasks([done]);
+  events.tasks([{ ...card, id: 'direct' }]);
+  events.tasks([{ ...card, id: 'muted' }], true);
+  events.tasks([{ ...card, id: 'muted' }]);
+  assert.deepEqual(trips, [
+    { id: card.id, actor: 'editor', from: 'todo', done: false },
+    { id: card.id, actor: 'writer', from: 'doing', done: false },
+    { id: card.id, actor: 'writer', from: 'doing', done: true },
+    { id: 'direct', actor: 'editor', from: 'todo', done: false },
+  ]);
+});

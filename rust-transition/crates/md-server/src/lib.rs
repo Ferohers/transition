@@ -239,10 +239,10 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                     switch_clear.lock().forget(&agent_id);
                     asked_compact.lock().forget(&agent_id);
                     submitter.forget_pty(&id);
+                    let exited_at = md_core::time::now_ms();
                     if is_worker {
                         pty.forget_pty(&id);
                     } else {
-                        let now = md_core::time::now_ms();
                         let mut ended = ended_agents.lock();
                         ended.insert(
                             agent_id.clone(),
@@ -251,7 +251,7 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                                 exit_code,
                                 signal: signal.clone(),
                                 print_mode: false,
-                                at: now,
+                                at: exited_at,
                             },
                         );
                         if ended.len() > 200
@@ -286,6 +286,7 @@ fn spawn_pty_event_forwarder(state: &AppState) {
                         payload: serde_json::json!({
                             "agentId": agent_id,
                             "id": id,
+                            "at": exited_at,
                             "exitCode": exit_code,
                             "signal": signal,
                             "printMode": false

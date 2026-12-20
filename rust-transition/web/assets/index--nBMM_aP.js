@@ -1,3 +1,6 @@
+import { demoBoardCards } from "../src/office-demo-boards.js";
+import { floorSpace, indexFloorNotes } from "../src/office-scenes.js";
+import { floorDemoEnabled, floorMotion } from "../src/office-events.js";
 import { VoiceNotes } from "../src/voice-notes.js";
 import { HomeQuota } from "../src/home-quota.js";
 import { createTaskActivity } from "../src/task-activity.js";
@@ -143,7 +146,7 @@ import {
   VM_ENGINES,
   isVmEngine,
   shouldAutoOpenHive, onboardingTransition,
-  rowIsDown, isStoppedAgent, isSleepingAgent, stoppedRowPatch,
+  rowIsDown, runningAgent, exitDetail, isStoppedAgent, isSleepingAgent, stoppedRowPatch, newerExit,
   groupAgentsByProject,
   startedRowPatch,
   createModelSelectionHelpers,
@@ -1502,18 +1505,6 @@ function stepAgent(agent) {
     return;
   }
 }
-const MOCK_ACTS = ["request", "inform", "propose", "query", "agree"];
-function maybeFlyMessage(mockIds) {
-  if (mockIds.length < 2 || Math.random() >= 0.45) return;
-  const from = mockIds[Math.floor(Math.random() * mockIds.length)];
-  let to = from;
-  for (let i8 = 0; i8 < 6 && to === from; i8++) {
-    to = mockIds[Math.floor(Math.random() * mockIds.length)];
-  }
-  if (to === from) return;
-  const act2 = MOCK_ACTS[Math.floor(Math.random() * MOCK_ACTS.length)];
-  window.dispatchEvent(new CustomEvent("cth:demo-handoff", { detail: { from, to, act: act2 } }));
-}
 let interval = null;
 function startMockLoop() {
   if (interval !== null) return;
@@ -1533,7 +1524,6 @@ function startMockLoop() {
         });
       }
     }
-    maybeFlyMessage(a2.filter((a) => !a.ptyId).map((a) => a.id));
   }, TICK_MS$2);
 }
 function stopMockLoop() {
@@ -13868,11 +13858,12 @@ function useHive(config2) {
     };
   }, [config2?.onboardingComplete]);
   reactExports.useEffect(() => {
-    return window.cth.onHiveAgentExited?.(({ agentId, exitCode, signal, printMode }) => {
+    return window.cth.onHiveAgentExited?.(({ agentId, exitCode, signal, printMode, at }) => {
       if (!agentId) return;
       const cur = useStore.getState().agents.find((x) => x.id === agentId);
       if (cur?.backupPaused) return;
-      const exit = agentExitOf(exitCode, signal, Date.now(), printMode === true);
+      const exit = agentExitOf(exitCode, signal, at ?? Date.now(), printMode === true);
+      if (!newerExit(cur?.exit, exit)) return;
       useStore.getState().updateAgent(agentId, { exit, status: "idle", action: exit.verdict, carrying: void 0 });
       openQuestions.forget(agentId);
     });
@@ -14379,7 +14370,7 @@ ${msg.context}` : text2;
         return;
       }
       const castMember = (q) => q ? OFFICE_CAST.find((m) => m.name === q || m.displayName.toLowerCase() === q)?.name : void 0;
-      const character = castMember(rec.character?.trim().toLowerCase()) ?? castMember((rec.name || rec.id).toLowerCase()) ?? DEFAULT_CHARACTER;
+      const character = officeFaceOf(rec.character) ?? castMember(rec.character?.trim().toLowerCase()) ?? castMember((rec.name || rec.id).toLowerCase());
       const askedAccent = SPAWN_ACCENTS.find((a) => a === rec.accent?.trim().toLowerCase());
       let h = 0;
       for (const ch of rec.id) h = (h + ch.charCodeAt(0)) % SPAWN_ACCENTS.length;
@@ -20261,6 +20252,7 @@ function stamps(t2) {
   const updated = typeof t2.updatedAt === "string" ? t2.updatedAt : typeof t2.updated_at === "string" ? t2.updated_at : void 0;
   if (updated) out.updatedAt = updated;
   if (typeof t2.completedAt === "string") out.completedAt = t2.completedAt;
+  if (typeof t2.completedBy === "string") out.completedBy = t2.completedBy;
   if (typeof t2.doneAt === "string") out.doneAt = t2.doneAt;
   if (typeof t2.startedAt === "string") out.startedAt = t2.startedAt;
   if (typeof t2.reopenedAt === "string") out.reopenedAt = t2.reopenedAt;
@@ -28962,7 +28954,7 @@ function EngineLine$1({ provider, model, after, size = 14, style: style2 }) {
   ] });
 }
 function formatAgo(ts, now2 = Date.now()) {
-  if (typeof ts !== "number" || !Number.isFinite(ts)) return "";
+  if (typeof ts !== "number" || !Number.isFinite(ts) || ts <= 0) return "";
   const s = Math.max(0, Math.floor((now2 - ts) / 1e3));
   if (s < 10) return "now";
   if (s < 60) return `${s}s`;
@@ -29262,7 +29254,9 @@ const refreshTaskLedger = createTaskLedgerRefresh(
   take$1
 );
 function take$1(got) {
-  ledger = parseTasks(Array.isArray(got) ? { tasks: got } : got);
+  const snapshot = Array.isArray(got) ? { tasks: got } : got;
+  ledger = parseTasks(snapshot);
+  indexFloorNotes(ledger, snapshot?.tasks ?? []);
   byAssignee = null;
   notify$8();
 }
@@ -39065,7 +39059,7 @@ function agentSliceHook(fields) {
   };
   return () => useStore(useShallow(select));
 }
-const FIELDS = ["name", "isGod", "cwd", "project", "note", "description", "model", "provider", "status"];
+const FIELDS = ["name", "isGod", "cwd", "project", "note", "description", "model", "provider", "status", "ptyId", "sleeping", "stopped", "exit", "onHold", "backupPaused"];
 const useSidebarAgents = agentSliceHook(FIELDS);
 function recencyMs(v2) {
   return typeof v2 === "number" && Number.isFinite(v2) ? v2 : null;
@@ -48643,7 +48637,6 @@ function readShutGroups() {
     return [];
   }
 }
-const LIVE = /* @__PURE__ */ new Set(["working", "thinking", "typing", "compacting"]);
 const NEEDS_YOU = /* @__PURE__ */ new Set(["waiting", "blocked", "looping"]);
 const AgentsAndNotesOnly = reactExports.createContext(false);
 const SandboxSetupOffered = reactExports.createContext(false);
@@ -48776,7 +48769,7 @@ function ProSidebar({
     const row2 = /* @__PURE__ */ jsxRuntimeExports.jsx(AgentRow$1, { id: a.id, residentLabel: labels.get(a.id), active: current2 === `agent:${a.id}`, onSelect: selectAgent, onGo: goTo }, a.id);
     return a.isGod ? row2 : railDrag.wrap(a.id, row2, a.name);
   };
-  const live2 = agents.filter((a) => LIVE.has(a.status)).length;
+  const live2 = agents.filter(runningAgent).length;
   const windowOffice = null;
   const onOffice = typeof windowOffice === "string" ? windowOffice : null;
   const cloudSections = useCloudSections();
@@ -49557,6 +49550,15 @@ function askFor(agent, tasks, fallbackName) {
 }
 const MOVE_LINE = { fontSize: 10.5, lineHeight: 1.35, color: "var(--cth-ink-500)", minWidth: 0, overflowWrap: "anywhere" };
 const MOVE_ACT = { flexShrink: 0, padding: 0, border: "none", background: "transparent", color: "var(--cth-ink-700)", font: "inherit", fontWeight: 600, textDecoration: "underline", cursor: "pointer" };
+function AgentExitStrip({ exit }) {
+  const { t: t2 } = useTranslation();
+  const text = exitDetail(exit, Math.max(useAgoClock(), Date.now()), ageWord, t2);
+  if (!text) return null;
+  return jsxRuntimeExports.jsx(Strip, {
+    kind: exit.verdict === "finished" ? "done" : "crash", word: "", text,
+    color: exitPaint(exit.verdict), tint: exitTint(exit.verdict)
+  });
+}
 function AgentRowBody({ agent, active, onSelect, onGo, residentLabel }) {
   const { t: t2 } = useTranslation();
   const beat = useBeat(agent.id);
@@ -49908,17 +49910,7 @@ function AgentRowBody({ agent, active, onSelect, onGo, residentLabel }) {
             stop2(e);
             openAskMe({ taskId: askCard });
           } : void 0 }),
-          agent.exit?.verdict === "finished" && /* @__PURE__ */ jsxRuntimeExports.jsx(Strip, { kind: "done", word: "", text: ageWord(agent.exit.at, Math.max(Date.now(), agent.exit.at)), color: exitPaint("finished"), tint: exitTint("finished") }),
-          agent.exit && agent.exit.verdict !== "finished" && /* @__PURE__ */ jsxRuntimeExports.jsx(
-            Strip,
-            {
-              kind: "crash",
-              word: "",
-              text: agent.exit.verdict === "crashed" ? t2("pro.rail.crashedWith", { code: agent.exit.signal ? `signal ${agent.exit.signal}` : `exit ${agent.exit.exitCode ?? "?"}`, age: ageWord(agent.exit.at, Math.max(Date.now(), agent.exit.at)) }) : ageWord(agent.exit.at, Math.max(Date.now(), agent.exit.at)),
-              color: exitPaint(agent.exit.verdict),
-              tint: exitTint(agent.exit.verdict)
-            }
-          ),
+          agent.exit && jsxRuntimeExports.jsx(AgentExitStrip, { exit: agent.exit }),
           finished.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(Strip, { kind: "done", word: t2("pro.rail.finished"), text: finished.map((f) => `${f.id} ${f.title}`).join(" · "), color: "var(--cth-status-working)", tint: "var(--cth-status-working-tint)" }),
           editing ? /* @__PURE__ */ jsxRuntimeExports.jsx(
             NoteEditor,
@@ -57296,7 +57288,7 @@ function EngineEditor({ agent, config: config2, office: office2 }) {
     down && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { role: "status", "data-agent-down": down.verdict, style: { fontSize: 12, fontWeight: 500, color: down.verdict === "crashed" ? "var(--cth-status-waiting)" : "var(--cth-ink-700)" }, children: [
       agent.neverStarted && !agent.exit ? t2("pro.agents.neverStarted") : down.verdict === "crashed" ? t2("pro.agents.crashed") : down.verdict === "finished" ? t2("pro.agents.finished") : t2("pro.agents.stopped"),
       " ",
-      down.verdict === "crashed" ? t2("pro.rail.crashedWith", { code: down.signal ? `signal ${down.signal}` : `exit ${down.exitCode ?? "?"}`, age: ageWord(down.at, Math.max(Date.now(), down.at)) }) : null
+      down.verdict === "crashed" ? exitDetail(down, Date.now(), ageWord, t2) : null
     ] }),
     !moving && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "data-agent-restart": true, style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }, children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(Btn, { size: "sm", kind: down || changed2 || draftDirty ? "primary" : "default", disabled: blocked, onClick: () => {
@@ -72327,23 +72319,49 @@ function Page({ mate }) {
     tab === "settings" && /* @__PURE__ */ jsxRuntimeExports.jsx(TeammateSettings, { mate })
   ] });
 }
-const FLIGHT_MS = 850;
 const TAG_LINGER_MS = 250;
-function HomeFloorTags({ agents, read: read2, toId, flyRef }) {
+function FloorDemo({ agents, crowd, setCrowd, office, boards, setBoards, noteStep }) {
+  const motion = reactExports.useMemo(() => floorMotion(), []);
+  const [still, setStill] = reactExports.useState(motion.preview);
+  const [from, to] = agents.filter(a => !a.isGod);
+  const sample = (kind) => window.dispatchEvent(new CustomEvent("cth:demo-handoff", {
+    detail: { from: from?.id, to: to?.id, act: "request", sample: kind }
+  }));
+  return jsxRuntimeExports.jsxs("div", { className: "floor-demo", onDoubleClick: e => e.stopPropagation(), children: [
+    office ? jsxRuntimeExports.jsx("select", {
+      "aria-label": "Preview scene", value: "", disabled: still,
+      onChange: e => sample(e.target.value),
+      children: [["", "Preview"], ["temp", "Temp exit"], ["raise", "Raise"], ["project", "Project"]].map(([value, label]) =>
+        jsxRuntimeExports.jsx("option", { value, disabled: !value, children: label }, value))
+    }) : jsxRuntimeExports.jsx("span", { children: "Preview" }),
+    office && jsxRuntimeExports.jsx("button", { type: "button", className: "boards", "aria-pressed": boards,
+      onClick: () => setBoards(!boards), children: "Demo boards" }),
+    office && boards && jsxRuntimeExports.jsx("button", { type: "button", className: "task-trip",
+      disabled: still || !!noteStep, onClick: () => sample("task"), children: noteStep || "Run task" }),
+    jsxRuntimeExports.jsx("button", { type: "button", disabled: still || !to, onClick: () => sample("handoff"), children: "Handoff" }),
+    jsxRuntimeExports.jsx("button", { type: "button", disabled: still || !to, onClick: () => sample("complete"), children: "Completion" }),
+    jsxRuntimeExports.jsx("button", { type: "button", className: "crowd", "aria-pressed": crowd,
+      onClick: () => setCrowd(!crowd), children: "24 residents" }),
+    jsxRuntimeExports.jsx("button", { type: "button", "aria-pressed": still,
+      onClick: () => { motion.toggle(); setStill(motion.preview); }, children: "Reduce motion" })
+  ] });
+}
+function HomeFloorTags({ agents, read: read2, toId, chooseRef }) {
   const { t: t2 } = useTranslation();
   const nav2 = usePaneNav();
   const [hover, setHover] = reactExports.useState(null);
-  const layer2 = reactExports.useRef(null);
   const spots = reactExports.useRef(/* @__PURE__ */ new Map());
   const linger = reactExports.useRef(void 0);
   reactExports.useEffect(() => () => clearTimeout(linger.current), []);
   reactExports.useEffect(() => {
     if (!read2) return void 0;
-    let frame = 0;
+    const previous = new WeakMap();
     const place = () => {
       for (const [id, el2] of spots.current) {
         const s = read2(id);
-        const at2 = s ? `${s.x},${s.y},${s.w},${s.h},${s.clouded}` : "none";
+        if (previous.get(el2) === s) continue;
+        previous.set(el2, s);
+        const at2 = s ? `${s.x},${s.y},${s.w},${s.h},${s.clouded},${s.seated},${s.place}` : "none";
         if (el2.dataset.at === at2) continue;
         el2.dataset.at = at2;
         el2.style.display = s ? "" : "none";
@@ -72351,39 +72369,21 @@ function HomeFloorTags({ agents, read: read2, toId, flyRef }) {
         el2.style.transform = `translate(${s.x}px,${s.y}px)`;
         el2.style.width = `${s.w}px`;
         el2.style.height = `${s.h}px`;
-        el2.style.setProperty("--fh", `${s.h}px`);
         el2.style.setProperty("--tag-center", `${s.x + s.w / 2}px`);
-        el2.classList.toggle("under", s.clouded || s.y < 22);
+        // Keep pose and placement independent of React's hover/recipient classes.
+        el2.dataset.place = s.place ?? (s.seated ? "desk" : "floor");
+        el2.dataset.plate = s.seated ? "brass" : "paper";
+        el2.toggleAttribute("data-under", s.seated || s.clouded || s.y < 22);
       }
-      frame = requestAnimationFrame(place);
     };
     place();
-    return () => cancelAnimationFrame(frame);
+    return read2.subscribe(place);
   }, [read2]);
-  reactExports.useEffect(() => {
-    flyRef.current = (id) => {
-      const s = read2?.(id);
-      const box2 = layer2.current;
-      if (!s || !box2 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-      const env = document.createElement("div");
-      env.className = "env";
-      env.style.left = `${box2.clientWidth / 2}px`;
-      env.style.top = `${box2.clientHeight - 14}px`;
-      box2.appendChild(env);
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        env.style.left = `${s.x + s.w / 2 - 7}px`;
-        env.style.top = `${s.y + s.h * 0.3}px`;
-      }));
-      setTimeout(() => env.remove(), FLIGHT_MS);
-    };
-    return () => {
-      flyRef.current = null;
-    };
-  }, [read2, flyRef]);
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "fl", ref: layer2, "data-home-tags": true, children: agents.map((a) => {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "fl", "data-home-tags": true, children: agents.map((a) => {
     const on = a.id === toId;
+    const statusKey = a.exit || isStoppedAgent(a) ? exitWordKey(a.exit?.verdict) : `pro.status.${isSleepingAgent(a) ? "sleeping" : a.status}`;
     const over2 = hover === a.id;
-    const pick2 = () => useStore.getState().select(a.id);
+    const pick2 = () => chooseRef.current?.({ kind: "agent", id: a.id });
     return /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "div",
       {
@@ -72394,19 +72394,26 @@ function HomeFloorTags({ agents, read: read2, toId, flyRef }) {
           if (el2) spots.current.set(a.id, el2);
           else spots.current.delete(a.id);
         },
-        onMouseEnter: () => {
+        onPointerEnter: (event) => {
+          if (event.pointerType === "touch") return;
           clearTimeout(linger.current);
           setHover(a.id);
         },
-        onMouseLeave: () => {
+        onPointerLeave: (event) => {
+          if (event.pointerType === "touch") return;
           linger.current = setTimeout(() => setHover((h) => h === a.id ? null : h), TAG_LINGER_MS);
         },
         children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "hit", tabIndex: -1, "aria-label": a.name, title: t2("pro.home.floor.tagHint"), onClick: pick2 }),
-          (on || over2) && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "tag", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "p", dir: "auto", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", tabIndex: -1, title: t2("pro.home.floor.tagHint"), onClick: pick2, children: on ? a.name : `${a.name} · ${t2(`pro.status.${a.status}`)}` }),
-            (over2 || on && matchMedia("(pointer: coarse)").matches) && jsxRuntimeExports.jsx("button", { type: "button", tabIndex: -1, className: "op", onClick: () => nav2.go(`agent:${a.id}`), "data-home-tag-open": true, children: t2("pro.home.floor.open") })
-          ] }) })
+          jsxRuntimeExports.jsx("button", {
+            type: "button", className: "hit", onClick: pick2, "aria-pressed": on,
+            "aria-label": `${a.name} · ${t2(statusKey)} · ${t2("pro.home.floor.tagHint")}`
+          }),
+          jsxRuntimeExports.jsx("button", {
+            type: "button", className: "tag", "data-home-tag-open": true,
+            "aria-label": `${t2("pro.home.floor.open")} ${a.name}`,
+            onClick: () => nav2.go(`agent:${a.id}`),
+            children: jsxRuntimeExports.jsx("span", { dir: "auto", children: a.name })
+          })
         ]
       },
       a.id
@@ -72431,7 +72438,7 @@ const withFiles = (text2, files) => files.length ? (text2.trim() ? `${text2}
 
 Attached files:
 ` : "Attached files:\n") + files.map((f) => `- ${f.path} (${f.name})`).join("\n") : text2;
-function HomeInput({ agents, onTo, onSent, hidden, onReply, chatToggle }) {
+function HomeInput({ agents, chooseRef, onTo, hidden, onReply, chatToggle }) {
   const { t: t2 } = useTranslation();
   const god = agents.find((a) => a.isGod);
   const orchestrator = t2("pro.inbox.office.orchestrator");
@@ -72497,10 +72504,12 @@ function HomeInput({ agents, onTo, onSent, hidden, onReply, chatToggle }) {
     updateDraftScroll(ref.current);
   }, [text2, updateDraftScroll]);
   const sending = reactExports.useRef(false);
-  const busy = canSteer(agent?.status);
+  const busy = canSteer(agent?.status) && !agent.exit && !isStoppedAgent(agent) && !isSleepingAgent(agent);
   const steering = steer && busy;
   const deliveryHint = steering ? t2("pro.home.input.lands") : agent ? t2("pro.home.input.deliversIdle") : "";
-  const choose = (next) => {
+  const choose = (next, explicit = true) => {
+    // Restoring the composer recipient must not pin a nameplate at startup.
+    onTo(explicit && next.kind === "agent" ? next.id : null);
     pickHomeTo(next);
     setPick(next);
     setSteer(false);
@@ -72522,7 +72531,6 @@ function HomeInput({ agents, onTo, onSent, hidden, onReply, chatToggle }) {
     if (next.kind === "agent" && st2.selectedId !== next.id) st2.select(next.id);
     ref.current?.focus();
   };
-  const chooseRef = reactExports.useRef(choose);
   chooseRef.current = choose;
   const holdShown = !!to && (!pick2 || pick2.kind === "agent" && !live2);
   reactExports.useEffect(() => {
@@ -72533,7 +72541,7 @@ function HomeInput({ agents, onTo, onSent, hidden, onReply, chatToggle }) {
   }, [holdShown]);
   const toAgent = agent?.id ?? null;
   reactExports.useEffect(() => {
-    onTo(toAgent);
+    onTo((id) => id === toAgent ? id : null);
   }, [toAgent, onTo]);
   const cloudId = cloud?.officeId;
   reactExports.useEffect(() => {
@@ -72546,7 +72554,7 @@ function HomeInput({ agents, onTo, onSent, hidden, onReply, chatToggle }) {
     }
     if (s.selectedId && s.selectedId !== prev.selectedId && s.agents.some((a) => a.id === s.selectedId)) {
       const cur2 = homePicked();
-      if (!cur2 || cur2.kind !== "agent" || cur2.id !== s.selectedId) chooseRef.current({ kind: "agent", id: s.selectedId });
+      if (!cur2 || cur2.kind !== "agent" || cur2.id !== s.selectedId) chooseRef.current({ kind: "agent", id: s.selectedId }, false);
     }
   }), []);
   reactExports.useEffect(() => {
@@ -72621,7 +72629,6 @@ function HomeInput({ agents, onTo, onSent, hidden, onReply, chatToggle }) {
       void window.cth.trackMessageSent?.("composer");
       setReceipt({ to, state: "queued", text: text2, at: Date.now(), queueId });
     }
-    onSent(agent.id);
     notePersonSent(agent.id);
     setDraft(agent.id, "");
     setFiles([]);
@@ -73665,7 +73672,9 @@ const HOME_CSS = `
 .cth-home button,.cth-home input,.cth-home textarea,.cth-home select{font:inherit;color:inherit}
 .cth-home button{cursor:pointer}
 .cth-home [hidden]{display:none!important}
-.cth-home .stage{position:relative;background:var(--g);overflow:hidden;min-height:0;padding-block-end:12px}
+/* Move 7px of the desktop floor-to-composer gap below the card, keeping the canvas size stable. */
+.cth-home{--composer-lift:7px}
+.cth-home .stage{position:relative;background:var(--g);overflow:hidden;min-height:0;padding-block-end:calc(12px - var(--composer-lift))}
 /* The floor's box and the input's width: homeBox.ts, set by HomeScreen as --fb-* and --in-w (founder, 6 Nov:
    one width for the input, the floor and Minimal's cards; the floor centred with the same space above and below it).
    The fallbacks hold until the first measure. */
@@ -73706,17 +73715,6 @@ ${SIM_BTN_CSS}
 .cth-home .fl{position:absolute;inset:0;overflow:hidden;z-index:20;pointer-events:none}
 .cth-home .fa{position:absolute;left:0;top:0;pointer-events:auto}
 .cth-home .fa .hit{position:absolute;inset:0;padding:0;border:0;background:none;cursor:pointer}
-.cth-home .fa .tag{position:absolute;left:50%;bottom:100%;padding-bottom:2px;transform:translateX(-50%);display:flex}
-.cth-home .fa.under .tag{bottom:auto;top:100%;padding:3px 0 0}
-/* While the pointer is on a figure, the tag's own width reaches down over the figure, so a diagonal to Open stays inside (Pam, F1). */
-.cth-home .fa.over .tag:after{content:"";position:absolute;inset-inline:0;top:100%;height:var(--fh,0px)}
-.cth-home .fa.under.over .tag:after{top:auto;bottom:100%}
-/* The figure itself stays the click target where the two meet. */
-.cth-home .fa.over .hit{z-index:1}
-.cth-home .fa .p{display:inline-flex;align-items:center;gap:6px;background:#1A1320;color:#fff;border-radius:6px;padding:1px 7px;font-size:11px;line-height:16px;white-space:nowrap}
-.cth-home .fa .p button{padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
-.cth-home .fa .p .op{text-decoration:underline}
-.cth-home .fa.to .p{background:var(--a);color:var(--ai);font-weight:600}
 .cth-home .env{position:absolute;width:14px;height:10px;background:#fff;border:1px solid #1A1320;z-index:50;transition:left .8s ease-in,top .8s ease-in;pointer-events:none}
 .cth-home .env:after{content:"";position:absolute;left:0;right:0;top:0;height:5px;border-bottom:1px solid #1A1320}
 .cth-home .overlaymsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;z-index:30;padding:20px}
@@ -73747,7 +73745,7 @@ ${SIM_BTN_CSS}
 }
 .cth-home .chat-body{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr;transition:grid-template-rows var(--chat-motion) var(--chat-ease)}
 .cth-home .chat-clip{min-height:0;overflow:visible;transition:overflow 0s var(--chat-motion) allow-discrete}
-.cth-home .inwrap{background:var(--g);padding:var(--chat-top) var(--inpad) 12px;position:relative;transition:opacity var(--chat-motion) var(--chat-ease)}
+.cth-home .inwrap{background:var(--g);padding:var(--chat-top) var(--inpad) calc(12px + var(--composer-lift));position:relative;transition:opacity var(--chat-motion) var(--chat-ease)}
 .cth-home .chat-dock[data-home-chat="hidden"]{--chat-motion:380ms}
 .cth-home .chat-dock[data-home-chat="hidden"] .card{gap:0}
 .cth-home .chat-dock[data-home-chat="hidden"] .card-body{grid-template-rows:0fr}
@@ -73781,10 +73779,10 @@ ${SIM_BTN_CSS}
 .cth-home .files{display:flex;gap:6px;flex-wrap:wrap}
 .cth-home .file{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 4px;padding-inline-start:8px;border:1px solid var(--bd);border-radius:6px;background:var(--r);font-size:12px}
 .cth-home .file button{width:18px;height:18px;border:0;background:none;display:inline-flex;align-items:center;justify-content:center;color:var(--i5);padding:0}
-.cth-home textarea.msg{display:block;width:100%;box-sizing:border-box;border:0;background:none;resize:none;outline:none;font-size:15px;line-height:var(--chat-line);padding:var(--chat-write-pad) 2px;height:var(--chat-write-height);overflow-y:auto;scrollbar-gutter:stable}
-.cth-home textarea.msg[data-home-draft-expanded]{height:calc(var(--chat-write-height) + var(--chat-recipient-height) + var(--chat-card-gap))}
+.cth-home textarea.msg{display:block;width:100%;box-sizing:border-box;border:0;background:none;resize:none;outline:none;font-size:15px;line-height:var(--chat-line);padding:var(--chat-write-pad) 2px;height:calc(var(--chat-write-height) + var(--floor-chat-extra,0px));overflow-y:auto;scrollbar-gutter:stable}
+.cth-home textarea.msg[data-home-draft-expanded]{height:calc(var(--chat-write-height) + var(--floor-chat-extra,0px) + var(--chat-recipient-height) + var(--chat-card-gap))}
 .cth-home textarea.msg::placeholder{color:var(--i5)}
-.cth-home .rec{display:flex;align-items:center;gap:8px;min-height:var(--chat-write-height);box-sizing:border-box;padding:var(--chat-write-pad) 2px;font-size:15px;line-height:var(--chat-line);color:var(--i7)}
+.cth-home .rec{display:flex;align-items:center;gap:8px;min-height:calc(var(--chat-write-height) + var(--floor-chat-extra,0px));box-sizing:border-box;padding:var(--chat-write-pad) 2px;font-size:15px;line-height:var(--chat-line);color:var(--i7)}
 .cth-home .wave{display:inline-flex;align-items:center;gap:2px;height:18px}
 .cth-home .wave i{width:3px;background:var(--at);border-radius:2px;animation:cth-home-wv 1s infinite ease-in-out}
 .cth-home .wave i:nth-child(2){animation-delay:.12s}.cth-home .wave i:nth-child(3){animation-delay:.24s}.cth-home .wave i:nth-child(4){animation-delay:.36s}.cth-home .wave i:nth-child(5){animation-delay:.48s}
@@ -73867,7 +73865,7 @@ ${SIM_BTN_CSS}
 .cth-home .tohint{display:none}
 /* .cth-home is the container, so the narrow padding is set on what it holds. */
 .cth-home .stage,.cth-home .chat-dock{--inpad:10px}
-.cth-home .inwrap{padding-block-end:10px}
+.cth-home .inwrap{padding-block-end:calc(10px + var(--composer-lift))}
 .cth-home .pickerSlot{left:10px;right:10px}
 .cth-home .banner{flex-wrap:wrap;width:calc(100% - 20px);white-space:normal}
 }
@@ -75033,8 +75031,12 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat, 
     setFallbackNamed(named);
   }, []);
   const [spots, setSpots] = reactExports.useState(null);
+  const [crowd, setCrowd] = reactExports.useState(false);
+  const [boards, setBoards] = reactExports.useState(floorDemoEnabled);
+  const [noteStep, setNoteStep] = reactExports.useState("");
   const onSpots = reactExports.useCallback((read2) => setSpots(() => read2), []);
   const floorTheme = useStore((s) => s.officeTheme);
+  const office = floorTheme === "office" || officeThemeBaseOf(floorTheme) === "office";
   const codeTheme = !OFFICE_WINDOW.inOffice && codeThemeIdOf(floorTheme) ? floorTheme : null;
   const [codeEnd, setCodeEnd] = reactExports.useState(null);
   const [codeTry, setCodeTry] = reactExports.useState(0);
@@ -75072,9 +75074,8 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat, 
     if (active) noteSplashFact("screen");
     onReady?.();
   }, [floorReady, active, onReady]);
+  const chooseRef = reactExports.useRef(null);
   const [toId, setToId] = reactExports.useState(null);
-  const flyRef = reactExports.useRef(null);
-  const onSent = reactExports.useCallback((id) => flyRef.current?.(id), []);
   const setFloor = useStore((s) => s.setOfficeTheme);
   const moving = reactExports.useRef(false);
   reactExports.useEffect(() => {
@@ -75143,10 +75144,11 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat, 
           if (compact && boxKind === "floor" && spots && !listOnly && !e.target.closest(".fa")) setEnlarged((value) => !value);
         },
         children: jsxRuntimeExports.jsxs("div", { className: "floorbox", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: "100%", height: "100%", visibility: spots ? "visible" : "hidden" }, "data-home-floor": spots ? "drawn" : "loading", children: jsxRuntimeExports.jsx(ScreenLoadBoundary, { onFailure: onCannotDraw, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: null, children: /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeFloor$1, { onPage: true, onCannotDraw, onFallback, onSpots }) }) }) }),
-          spots && /* @__PURE__ */ jsxRuntimeExports.jsx(HomeFloorTags, { agents, read: spots, toId, flyRef })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: "100%", height: "100%", visibility: spots ? "visible" : "hidden" }, "data-home-floor": spots ? "drawn" : "loading", children: jsxRuntimeExports.jsx(ScreenLoadBoundary, { onFailure: onCannotDraw, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: null, children: /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeFloor$1, { onPage: true, onCannotDraw, onFallback, onSpots, crowd, onNoteStep: setNoteStep, demoCards: demoBoardCards(office && boards) }) }) }) }),
+          spots && /* @__PURE__ */ jsxRuntimeExports.jsx(HomeFloorTags, { agents, read: spots, toId, chooseRef })
         ] })
       }),
+      spots && !listOnly && floorDemoEnabled() && jsxRuntimeExports.jsx(FloorDemo, { agents, crowd, setCrowd, office, boards, setBoards, noteStep }),
       showQuota && jsxRuntimeExports.jsx(HomeQuotaWidget, { compact }, compact ? "mobile" : "desktop"),
       floorEmpty === "empty" && !listOnly && spots && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overlaymsg", "data-home-empty": true, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "box", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("b", { children: t2("pro.home.floor.emptyTitle") }),
@@ -75195,8 +75197,7 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat, 
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "chat-dock", "data-home-chat": chat.hidden ? "hidden" : "open", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { id: chatId, className: "chat-body", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "chat-clip", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HomeInput, {
       agents,
-      onTo: setToId,
-      onSent,
+      chooseRef, onTo: setToId,
       hidden: chat.hidden,
       onReply: onChatReply,
       chatToggle: /* @__PURE__ */ jsxRuntimeExports.jsxs("button", {
@@ -75237,15 +75238,24 @@ function useHomeBox(homeRef, stageRef, kind, theme2, zoomed) {
     const inner = floorInnerAspect(theme2);
     const px = (n) => `${n}px`;
     const main = home.closest("[data-pro-main]");
+    const chat = home.querySelector("[data-home-chat]");
     const set2 = () => {
       const css = getComputedStyle(stage2);
       const left = parseFloat(css.paddingLeft) || 0, right = parseFloat(css.paddingRight) || 0;
       const top = parseFloat(css.paddingTop) || 0, bottom = parseFloat(css.paddingBottom) || 0;
-      const b = homeBoxOf({
-        homeW: stage2.clientWidth - left - right,
-        stageH: stage2.clientHeight - top - bottom,
-        receipt: false, kind, inner
-      });
+      const homeW = stage2.clientWidth - left - right;
+      const stageH = stage2.clientHeight - top - bottom;
+      // Reconstruct the natural stage before fitting. Measuring just the
+      // shrunken stage would alternately grow and shrink the draft.
+      const previous = parseFloat(home.style.getPropertyValue("--floor-chat-extra")) || 0;
+      const fit = kind === "floor" && !zoomed && chat?.dataset.homeChat === "open" &&
+        getComputedStyle(chat).position !== "absolute" && !document.documentElement.dataset.keyboardOpen;
+      const space = fit ? floorSpace(homeW, stageH + previous, boxAspectFor(inner),
+        !!home.closest("[data-compact-office]")) : null;
+      const extra = space?.extra ?? 0;
+      if (previous !== extra) home.style.setProperty("--floor-chat-extra", px(extra));
+      const b = homeBoxOf({ homeW, stageH: fit ? stageH + previous - extra : stageH, receipt: false, kind, inner });
+      if (extra) b.y = space.top;
       // Zoom the existing canvas and its coordinate system together. Keep the composer fitted.
       if (zoomed) {
         b.w *= 1.8;

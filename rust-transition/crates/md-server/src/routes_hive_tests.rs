@@ -1,6 +1,42 @@
 use super::*;
 use crate::hive_poller::parse_opencode_quota_error_line;
 
+#[tokio::test]
+async fn live_exit_and_reconnected_roster_share_one_timestamp() {
+    let (tmp, home, state) = hive_test_state("exit-time");
+    state.hive.lock().sync_roster(&[
+        serde_json::json!({"id":"editor", "name":"Editor", "cwd":home}),
+    ], &[]).unwrap();
+    let mut events = state.events_tx.subscribe();
+    crate::spawn_pty_event_forwarder(&state);
+    let spawn = state.pty.spawn(md_pty::manager::SpawnOptions {
+        id: "pty-editor".into(),
+        cwd: home.to_string_lossy().into_owned(),
+        command: "/usr/bin/false".into(),
+        args: vec![],
+        cols: None,
+        rows: None,
+        env: Default::default(),
+        shell_script: None,
+        provider: None,
+        resume: None,
+        hive: None,
+    });
+    assert!(spawn.ok, "{:?}", spawn.error);
+    let event = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let event = events.recv().await.unwrap();
+            if event.channel == "hive:agentExited" {
+                break event.payload;
+            }
+        }
+    }).await.unwrap();
+    let at = state.ended_agents.lock()["editor"].at;
+    std::fs::remove_dir_all(tmp).unwrap();
+    assert!(at > 0);
+    assert_eq!(event["at"], at);
+}
+
 #[test]
 fn opencode_quota_log_parser_extracts_session_and_ignores_normal_logs() {
     let quota_line = r#"timestamp=2026-12-01T14:42:59.712Z level=ERROR run=53352009 message="stream error" providerID=opencode modelID=big-pickle session.id=ses_dcdf1737affe9dU1l1qtF88iaK small=false agent=build mode=primary error.error="AI_APICallError: Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go""#;

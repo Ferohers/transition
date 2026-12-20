@@ -1685,6 +1685,46 @@ const office = {
     "harika iş",
     "kayıtlara geçti"
   ],
+  smallTalk: {
+    project: "{{name}} nasıl gidiyor?",
+    latest: "Neyi bitirdik?",
+    finished: "Görev tamam! {{title}}",
+    report: "Görev tamam!",
+    thanks: "Emeğine sağlık, teşekkürler!",
+    raise: [["Biraz zam alabilir miyim?", "Sandalyenin kolunu çek, yüksel."], ["Maaşımı ikiye katlasak?", "Sıfır yine sıfır çıktı."], ["Daha büyük bir çek istiyorum.", "Yatay yazdıralım."]],
+    meeting: [
+      ["Yeni biri mi başladı?", "O benim sandalyedeki ceketim."],
+      ["Burada niye yatak var?", "Üstüne yatıp düşünelim dedik."],
+      ["Zaman makinesi düzeldi mi?", "Yarın da aynısını sordun."],
+      ["Patron neden kedi?", "İlk gün süpürgeyi kovdu."],
+      ["Bu bir e-posta olamaz mıydı?", "Öyleydi. Kimse okumadı."],
+      ["Kısa bir ayaküstü toplantı?", "Daha yeni oturduk."],
+      ["Başka bir konu var mı?", "Bir sonrakini iptal edelim mi?"],
+      ["Planımız ne?", "Öğleden önce çıkmak."],
+      ["Bir karar aldık mı?", "Evet. Daha az kişi çağıralım."],
+      ["Bütçe ne kadar?", "O kalemi geri bırak."],
+      ["Ekranım görünüyor mu?", "Evet. İş ilanlarını kapat."],
+      ["Kim not alıyor?", "Şu at çizen arkadaş."],
+      ["Bu son sürüm mü?", "Hangi “son” klasöründeki?"],
+      ["Bu tablo kimin?", "Artık biz onunkuyuz."],
+      ["Sunum nerede?", "Ben lokum anladım."],
+      ["Beş yıllık planımız?", "HDMI adaptörünü bulmak."],
+      ["Bir dakika alabilir miyim?", "Kırk beş dakika ayırmışsın."],
+      ["Yazıcıyı kim çağırdı?", "Bir sürü sorunu varmış."],
+      ["Hedefi tutturduk mu?", "Hedefi biraz yaklaştırdık."],
+      ["Ekip ruhu nasıl?", "Kamerası kapalı."]
+    ],
+    cafe: [
+      ["Çay mı kahve mi?", "Kahve. Çay beklesin."],
+      ["Üçüncü fincan mı o?", "Aynı fincan. Üçüncü dolum."],
+      ["Kahve sert mi?", "Kendi kendini karıştırdı."],
+      ["Kurabiye kaldı mı?", "Şu kırıntı sayılır mı?"],
+      ["Kahve nasıl?", "Renkleri duyabiliyorum."],
+      ["Bu sandviç kaç yaşında?", "İşe başladığımda o vardı."],
+      ["Pastaya ne oldu?", "Kısa bir toplantı yaptık."],
+      ["Neden iki kupa?", "Biri acil durum kişim."]
+    ]
+  },
   mugs: {
     empty: "temiz kupa kalmadı…",
     brewing: "taze bir tane demliyorum ☕",

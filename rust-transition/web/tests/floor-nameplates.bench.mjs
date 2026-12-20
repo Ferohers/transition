@@ -1,0 +1,228 @@
+// Run against an empty disposable Office. No live terminals are needed.
+import assert from 'node:assert/strict';
+import { chromium, webkit } from 'playwright';
+
+const base = new URL(process.env.OFFICE_SMOKE_URL);
+const workspace = process.env.OFFICE_SMOKE_WORKSPACE;
+const engine = process.env.OFFICE_SMOKE_ENGINE || 'chromium';
+assert.equal(base.hostname, '127.0.0.1');
+assert.ok(workspace && ['chromium', 'webkit'].includes(engine));
+const browser = await (engine === 'webkit' ? webkit : chromium).launch({
+  executablePath: process.env.OFFICE_SMOKE_CHROMIUM || undefined,
+});
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  let client = page;
+  const api = async (method, path, data) => {
+    const response = await client.request.fetch(new URL('/api/v1/' + path, base).href, { method, data });
+    assert.ok(response.ok(), method + ' ' + path);
+    return response.json();
+  };
+  assert.ok(!(await api('GET', 'config')).onboardingComplete);
+  assert.equal(((await api('GET', 'roster'))?.agents ?? []).length, 0);
+  await api('PATCH', 'config', { harnessHome: workspace, onboardingComplete: true });
+  const agents = [{ id: 'god', name: 'Orchestrator', isGod: true, character: 'michael' },
+    { id: 'designer', name: 'Graphic Designer' }, { id: 'editor', name: 'Editor' },
+    { id: 'researcher', name: 'Researcher' }]
+    .map(agent => ({
+      ...agent, cwd: workspace, provider: 'opencode', command: 'opencode', description: agent.name,
+      ptyId: 'pty-' + agent.id, status: 'sleeping', sleeping: true, manualWakeOnly: true,
+    }));
+  assert.ok((await api('PUT', 'roster', { agents, selectedId: 'editor', archived: [], restorable: [] })).ok);
+  await page.addInitScript(() => localStorage.setItem('cth.language', 'en'));
+  await page.goto(base.href, { waitUntil: 'domcontentloaded' });
+  const seated = page.locator('[data-home-tag="god"]');
+  const editor = page.locator('[data-home-tag="editor"]');
+  await seated.locator('.hit').waitFor();
+  await editor.locator('.hit').waitFor();
+  await page.locator('[data-home-to]').filter({ hasText: 'Orchestrator' }).waitFor();
+  assert.equal(await page.locator('[data-home-tag] .tag:visible').count(), 0, 'No automatic name on startup');
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-home-tag]')].every(el => el.dataset.place));
+  assert.equal(await page.locator('.floor-demo').count(), 0);
+  await page.setViewportSize({ width: 862, height: 777 });
+  await page.waitForFunction(() => {
+    const map = document.querySelector('.cth-home .floorbox').getBoundingClientRect();
+    const input = document.querySelector('.inwrap textarea.msg').getBoundingClientRect();
+    const gap = document.querySelector('.inwrap .card').getBoundingClientRect().top - map.bottom;
+    return input.height >= 100 && map.height >= 510 && gap > 0 && gap < 22;
+  }, null, { timeout: 5000 });
+  await page.locator('[data-home-chat-toggle]').click();
+  await page.locator('[data-home-chat="hidden"]').waitFor();
+  await page.locator('[data-home-chat-toggle]').click();
+  await page.waitForFunction(() => document.querySelector('.inwrap textarea.msg').clientHeight >= 100);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForFunction(() => document.querySelector('.inwrap textarea.msg').clientHeight === 82);
+  const places = await page.locator('[data-home-tag]').evaluateAll(rows => rows.map(row => row.dataset.place));
+  assert.deepEqual(places.sort(), ['cafe', 'desk', 'meeting', 'meeting']);
+  await page.waitForFunction(() => {
+    const nodes = [...document.querySelectorAll('[data-agent-card] canvas')];
+    return nodes.length === 4 && nodes.every(c => c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(Boolean));
+  });
+  const portraits = await page.locator('[data-agent-card] canvas').evaluateAll(nodes => nodes.map(c => c.toDataURL()));
+  assert.equal(new Set(portraits).size, 4, 'Each resident has a recognizable portrait');
+  assert.equal(await page.locator('[data-home-tags] [title]').count(), 0, 'No native floor tooltips');
+  await seated.locator('.hit').hover();
+  const plaque = seated.locator('[data-home-tag-open]');
+  assert.equal(await plaque.textContent(), 'Orchestrator');
+  assert.equal(await seated.getAttribute('data-plate'), 'brass');
+  assert.ok((await plaque.boundingBox()).height < 18, 'The plaque stays compact');
+  await editor.locator('.hit').focus();
+  const label = editor.locator('[data-home-tag-open]');
+  await label.waitFor();
+  assert.equal(await label.textContent(), 'Editor');
+  assert.doesNotMatch(await editor.innerText(), /Sleeping|Open/);
+  await page.keyboard.press('Enter');
+  await page.locator('[data-home-tag="editor"].to').waitFor();
+  await page.locator('[data-home-to]').filter({ hasText: 'Editor' }).waitFor();
+  assert.equal(await editor.getAttribute('data-plate'), 'brass');
+  // Simulate a state event in this disposable renderer only, without waking a worker.
+  let editorState = {};
+  await page.route('**/api/v1/hive/registry', async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    Object.assign(json.agents.editor, editorState);
+    await route.fulfill({ response, json });
+  });
+  const change = async patch => {
+    editorState = { ...editorState, ...patch };
+    await page.evaluate(async patch => {
+      const url = performance.getEntriesByType('resource').find(r => r.name.endsWith('/assets/ui-CyUfM8WT.js')).name;
+      const { eb: store } = await import(url);
+      store.setState(s => ({ agents: s.agents.map(a => a.id === 'editor' ? { ...a, ...patch } : a) }));
+    }, patch);
+  };
+  await change({ sleeping: false, status: 'idle', action: 'idle' });
+  await page.locator('[data-home-tag="editor"] .hit[aria-label*="Idle"]').waitFor();
+  assert.equal(await editor.getAttribute('data-place'), 'meeting', 'A wake without work keeps the current seat');
+  await change({ sleeping: false, status: 'working', action: 'Reviewing' });
+  await page.locator('[data-home-tag="editor"].to[data-plate="paper"]').waitFor({ timeout: 4000 });
+  await page.locator('[data-home-tag="editor"].to[data-place="desk"][data-plate="brass"]').waitFor({ timeout: 18000 });
+  await change({ exit: { verdict: 'crashed', at: Date.now(), exitCode: 1 } });
+  await page.locator('[data-home-to] [data-agent-exit="crashed"]').waitFor();
+  assert.match(await editor.locator('.hit').getAttribute('aria-label'), /Crashed/);
+  assert.equal(await page.getByRole('radio', { name: 'Steer' }).count(), 0);
+  await change({ exit: null, status: 'blocked', action: 'Blocked' });
+  await editor.locator('.hit[aria-label*="Needs you"]').waitFor({ timeout: 3000 });
+  assert.equal(await editor.getAttribute('data-plate'), 'brass', 'Waiting for help does not force a resident to stand');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await change({ status: 'sleeping', sleeping: true, action: 'Sleeping' });
+  await page.locator('[data-home-tag="editor"][data-plate="brass"]').waitFor({ timeout: 1500 });
+  await change({ stopped: true, sleeping: false, status: 'idle', action: 'stopped' });
+  await page.locator('[data-home-tag="editor"][data-place="desk"]').waitFor({ timeout: 1500 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  assert.ok((await api('GET', 'pty/list')).every(terminal => terminal.id === 'pty-god'));
+  await seated.locator('.hit').hover();
+  await plaque.click();
+  await page.locator('[data-room-heading] h1').filter({ hasText: /^Orchestrator$/ }).waitFor();
+  // A cancelled pickup must not leave the old HTML click target over the
+  // board until the next low-frequency frame.
+  const launches = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/pty/spawn')
+      launches.push(request.url());
+  });
+  await page.goto(new URL('?floorDemo=1', base).href);
+  await page.waitForFunction(() => document.querySelectorAll('[data-home-tag][data-place]').length === 4);
+  await page.locator('.task-trip').click();
+  await page.waitForFunction(() => document.querySelector('.task-trip').textContent === 'To desk');
+  const settled = await page.getByRole('button', { name: 'Reduce motion', exact: true }).evaluate(button => {
+    const walkers = () => document.querySelectorAll('[data-home-tag][data-plate="paper"]').length;
+    const before = walkers();
+    button.click();
+    return [before, walkers()];
+  });
+  assert.ok(settled[0] > 0, 'The carrier is walking');
+  assert.equal(settled[1], 0, 'All hit targets moved with their residents on the same frame');
+  await page.locator('.task-trip:disabled').filter({ hasText: 'Run task' }).waitFor();
+  assert.deepEqual(launches, [], 'Opening the demo must not relaunch the Orchestrator');
+  await api('PATCH', 'config', { officeTheme: 'starhike' });
+  await page.close();
+
+  const touch = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true });
+  client = touch;
+  const errors = [];
+  touch.on('pageerror', error => errors.push(error.message));
+  await touch.goto(new URL('?floorDemo=1', base).href, { waitUntil: 'domcontentloaded' });
+  const station = touch.locator('[data-home-tag="god"]');
+  await station.locator('.hit').waitFor();
+  assert.equal(await touch.locator('[data-home-tag] .tag:visible').count(), 0);
+  assert.equal(await touch.locator('[data-floor-edge] canvas').count(), 2, 'Starhike renders its space backdrop');
+  assert.equal(await station.getAttribute('data-plate'), 'brass');
+  const replay = touch.locator('.floor-demo');
+  await replay.getByRole('button', { name: 'Handoff' }).tap();
+  await touch.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await replay.getByRole('button', { name: 'Completion' }).tap();
+  await touch.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.deepEqual(errors, []);
+  assert.equal(await touch.locator('[data-home-tag] .tag:visible').count(), 0);
+  const still = replay.getByRole('button', { name: 'Reduce motion' });
+  await still.tap();
+  assert.equal(await replay.getByRole('button', { name: 'Completion' }).isDisabled(), true);
+  await still.tap();
+  const crowd = replay.getByRole('button', { name: '24 residents' });
+  await crowd.tap();
+  await replay.locator('.crowd[aria-pressed="true"]').waitFor();
+  assert.equal(await touch.locator('[data-home-tag]').count(), 4, 'Guests have no message targets');
+  const storedIds = (await api('GET', 'roster')).agents.map(a => a.id);
+  assert.ok(storedIds.every(id => agents.some(a => a.id === id)), 'Guests are never stored');
+  await crowd.tap();
+  await replay.locator('.crowd[aria-pressed="false"]').waitFor();
+  assert.deepEqual(errors, []);
+  await station.locator('.hit').tap();
+  await station.locator('.tag').waitFor();
+  await station.locator('.tag').tap();
+  await touch.locator('[data-room-heading] h1').filter({ hasText: /^Orchestrator$/ }).waitFor();
+  await touch.close();
+
+  // Exercise the actual floor tags with an over-capacity roster as well as
+  // the demo's render-only guests. No demo flags or real workers here.
+  const large = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  client = large;
+  large.on('pageerror', error => errors.push(error.message));
+  const full = [...agents, ...Array.from({ length: 21 }, (_, i) => ({
+    ...agents[1], id: 'guest-' + i, name: 'Guest ' + i, ptyId: 'pty-guest-' + i,
+  }))];
+  await api('PUT', 'roster', { agents: full, selectedId: 'editor', archived: [], restorable: [] });
+  for (const officeTheme of ['starhike', 'office']) {
+    await api('PATCH', 'config', { officeTheme });
+    if (large.url() === base.href) await large.reload();
+    else await large.goto(base.href);
+    await large.waitForFunction(() => document.querySelectorAll('[data-home-tag][data-place]').length === 25);
+    const positions = await large.locator('[data-home-tag]').evaluateAll(tags => tags.map(tag => {
+      const box = tag.getBoundingClientRect();
+      return [Math.round(box.x + box.width / 2), Math.round(box.bottom)].join(',');
+    }));
+    assert.equal(new Set(positions).size, 25, officeTheme + ' distinct positions');
+    if (officeTheme === 'office') {
+      const count = place => large.locator('[data-home-tag][data-place="' + place + '"]').count();
+      assert.equal(await count('meeting'), 9, 'Every painted boardroom chair can be used');
+      assert.equal(await count('cafe'), 4);
+      assert.equal(await count('desk'), 12, 'No one stands while spare desks or chairs remain');
+      // Put the last arrival to work without launching a terminal. They have
+      // no dedicated monitor and must keep a real shared seat.
+      await large.evaluate(async () => {
+        const url = performance.getEntriesByType('resource').find(r => r.name.endsWith('/assets/ui-CyUfM8WT.js')).name;
+        const { eb: store } = await import(url);
+        store.setState(s => ({ agents: s.agents.map(a => a.id === 'guest-20'
+          ? { ...a, sleeping: false, status: 'working', action: 'Reviewing' } : a) }));
+      });
+      const extra = large.locator('[data-home-tag="guest-20"]');
+      await extra.locator('.hit[aria-label*="Working"]').waitFor({ timeout: 4000 });
+      await large.waitForFunction(() => document.querySelector('[data-home-tag="guest-20"]').dataset.at.includes(',true,true,'));
+      assert.equal(await extra.getAttribute('data-plate'), 'brass');
+      await large.emulateMedia({ reducedMotion: 'no-preference' });
+      const speakers = large.locator('[data-home-tag]:not([data-home-tag="guest-20"])[data-place="meeting"][data-at*=",true,true,"]');
+      await speakers.first().waitFor({ timeout: 10000 });
+      const first = await speakers.first().getAttribute('data-home-tag');
+      await large.locator('[data-place="meeting"][data-at*=",true,true,"]:not([data-home-tag="guest-20"]):not([data-home-tag="' + first + '"])').first().waitFor({ timeout: 10000 });
+      await large.locator('[data-home-tag][data-place="floor"][data-at*=",true,false,"]').first().waitFor({ timeout: 25000 });
+      await large.emulateMedia({ reducedMotion: 'reduce' });
+      await large.waitForFunction(() => document.querySelectorAll('[data-home-tag][data-plate="brass"]').length === 25);
+    }
+    assert.equal(await large.locator('.floor-demo').count(), 0);
+    assert.deepEqual(errors, []);
+  }
+  console.log(engine, 'Floor poses, labels, selection, reduced motion and 24 residents passed');
+} finally {
+  await browser.close();
+}

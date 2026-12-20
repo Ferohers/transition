@@ -1676,6 +1676,29 @@ const office$6 = {
     "arrasei",
     "anotado"
   ],
+  smallTalk: {
+    project: "Novidades de {{name}}?",
+    latest: "O que terminamos?",
+    finished: "Pronto! {{title}}",
+    report: "Tarefa concluída!",
+    thanks: "Obrigado pelo trabalho!",
+    raise: [["Pode aumentar meu salário?", "Que tal subir a cadeira?"]],
+    meeting: [
+      ["É o novo colega?", "É meu casaco na cadeira."],
+      ["Não dava pra mandar um e-mail?", "Mandei. Ninguém leu."],
+      ["Reunião em pé?", "A gente acabou de sentar."],
+      ["Mais algum assunto?", "Cancelar a próxima?"],
+      ["Qual é o orçamento?", "Devolve a caneta."],
+      ["Estão vendo minha tela?", "Sim. Fecha as vagas de emprego."],
+      ["De quem é a planilha?", "Agora a gente é dela."],
+      ["Plano para cinco anos?", "Achar o adaptador HDMI."]
+    ],
+    cafe: [
+      ["Terceira xícara?", "Mesma xícara. Terceiro café."],
+      ["Tá forte?", "Ele se mexe sozinho."],
+      ["Sobrou biscoito?", "Farelo conta?"]
+    ]
+  },
   mugs: {
     empty: "acabaram as canecas limpas…",
     brewing: "passando um café fresquinho ☕",

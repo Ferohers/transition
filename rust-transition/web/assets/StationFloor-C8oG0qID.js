@@ -1,10 +1,13 @@
+import { floorSpots, floorTraffic } from "../src/office-traffic.js";
+import { bindFloorEvents, floorMotion, previewCrowd } from "../src/office-events.js";
+import { cafePreference, floorMode, restPace, restSeconds } from "../src/office-life.js";
 import { floorActivityLabel, isFloorWorking } from "../src/office-agent-policy.js";
 // The running Office entry is already imported below. Preloading it refetches it in WebKit.
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./browserAll-CF3ojrs3.js","./webworkerAll-4FnU5m72.js","./canvasUtils-W9i9qDUu.js","./Filter-Dlopbmf-.js","./index-ChdtDDPz.js","./ui-CyUfM8WT.js","./ui-J-tJ2CZk.css",null,"./global-DYy7uepk.js","./global-BTapEx7T.css","./glyph-CD_xZXfA.js",null,null,"./lookArt-BobBg7Xf.js","./themeCatalog-CVKmJPh3.js","./portraitArt-B3eZ2mvW.js","./index-C_3hWzl0.css","./WebGPURenderer-B2d9dxax.js","./GpuStencilModesToPixi-DbGHdb6F.js","./RenderTargetSystem-DTkJjLwV.js","./WebGLRenderer-CcHIyMs8.js","./CanvasRenderer-BvVlc9sC.js"])))=>i.map(i=>d[i]).filter(Boolean);
 import { _ as __vitePreload, g as getDefaultExportFromCjs, n as reactExports, l as jsxRuntimeExports, t as useTranslation } from "./index-ChdtDDPz.js";
-import { a7 as LINE_PLACEHOLDERS, eb as useStore, aq as OWN_CAPS, d2 as presetIdOf, bJ as floorLookOf, dl as resolveLook, bI as floorActionWord } from "./ui-CyUfM8WT.js";
+import { a7 as LINE_PLACEHOLDERS, eb as useStore, aq as OWN_CAPS, d2 as presetIdOf, bJ as floorLookOf, dl as resolveLook, bI as floorActionWord, bE as exitWordKey } from "./ui-CyUfM8WT.js";
 import { g as colors, k as floorEdge, O as OFFICE_EDGE, h as doneStampOf, E as waitsOnHuman, m as floorPowerPreference, w as recordFloorRenderer, x as rectFrame, F as walkFrame, l as floorFrame, G as watchTaskLedger, u as readTaskLedger, H as watchWindowOfficeAsleep } from "./index--nBMM_aP.js";
-import { g as cellCentre, w as route, C as seatRoute, M as wanderTarget, f as byDepth, b as blank, N as worldShape, j as inside, G as shapePoints, c as buildScenePlan, s as ownStopPicker, E as EXCHANGE_HOLD_MS, q as ownPackLines, l as linePicker, K as stationRoles, i as exchangeSays, B as BridgeTalk, v as pickVisit, A as ACTIVITY_LINES, J as spreadSpot, z as seatRole, H as sideFit, y as seatPose, p as ownChairKey, u as personKey, h as chairOf, x as safeAgent, I as slotLines } from "./themeCatalog-CVKmJPh3.js";
+import { g as cellCentre, w as route, C as seatRoute, M as wanderTarget, f as byDepth, b as blank, N as worldShape, j as inside, G as shapePoints, c as buildScenePlan, s as ownStopPicker, E as EXCHANGE_HOLD_MS, q as ownPackLines, l as linePicker, v as pickVisit, J as spreadSpot, H as sideFit, y as seatPose, p as ownChairKey, u as personKey, h as chairOf, x as safeAgent, I as slotLines } from "./themeCatalog-CVKmJPh3.js";
 import { lookColumn } from "./lookArt-BobBg7Xf.js";
 var ExtensionType = /* @__PURE__ */ ((ExtensionType2) => {
   ExtensionType2["Application"] = "application";
@@ -26806,85 +26809,65 @@ const MIN_DURATION = 0.8;
 const MAX_DURATION = 2;
 const FADE_IN = 0.14;
 const FADE_OUT = 0.22;
-const BURST_DURATION = 0.34;
 function easeInOut(t2) {
   return t2 < 0.5 ? 2 * t2 * t2 : 1 - Math.pow(-2 * t2 + 2, 2) / 2;
 }
 class MessageEnvelope {
   container;
   body;
-  burst;
   sx;
   sy;
-  ex;
-  ey;
   duration;
   elapsed = 0;
-  bursting = false;
-  burstElapsed = 0;
-  finished = false;
-  /** start/end are world-pixel feet anchors of sender & recipient. */
-  constructor(start, end, act, needsHuman) {
+  /** A delivered envelope settles in a brass inbox. Only a completed card
+   * earns the mint check. Both follow the actual sprite, including on a walk. */
+  constructor(start, end, act, needsHuman, complete = false) {
     this.sx = start.x;
     this.sy = start.y - FLY_HEIGHT;
-    this.ex = end.x;
-    this.ey = end.y - FLY_HEIGHT;
-    const dist = Math.hypot(this.ex - this.sx, this.ey - this.sy);
-    this.duration = Math.min(MAX_DURATION, Math.max(MIN_DURATION, dist / SPEED));
-    const fill = needsHuman ? HUMAN_COLOR : ACT_COLOR[act] ?? colors.cream[200];
+    this.duration = complete ? 0 : Math.min(MAX_DURATION, Math.max(MIN_DURATION, Math.hypot(end.x - start.x, end.y - start.y) / SPEED));
+    this.hold = complete ? 1.55 : 0.9;
+    const fill = needsHuman ? HUMAN_COLOR : Object.hasOwn(ACT_COLOR, act) ? ACT_COLOR[act] : colors.cream[200];
     this.container = new Container();
     this.container.zIndex = 1e6;
     this.container.eventMode = "none";
     this.container.alpha = 0;
-    this.body = new Graphics();
-    const w2 = 14, h2 = 10;
-    this.body.rect(-w2 / 2, -h2 / 2, w2, h2).fill({ color: fill }).stroke({ color: OUTLINE, width: 1 });
-    this.body.moveTo(-w2 / 2, -h2 / 2).lineTo(0, h2 / 2 - 3).lineTo(w2 / 2, -h2 / 2).stroke({ color: OUTLINE, width: 1 });
-    this.container.addChild(this.body);
-    this.burst = new Graphics();
-    this.burst.visible = false;
-    this.container.addChild(this.burst);
-    this.setPos(this.sx, this.sy);
-  }
-  setPos(x2, y2) {
-    this.container.x = Math.round(x2);
-    this.container.y = Math.round(y2);
-  }
-  /** Advance the animation. Returns true once it has fully played out. */
-  update(dt) {
-    if (this.finished) return true;
-    if (!this.bursting) {
-      this.elapsed += dt;
-      const t2 = Math.min(this.elapsed / this.duration, 1);
-      const e2 = easeInOut(t2);
-      const x2 = this.sx + (this.ex - this.sx) * e2;
-      const lift = -38 * Math.sin(Math.PI * e2);
-      const y2 = this.sy + (this.ey - this.sy) * e2 + lift;
-      this.setPos(x2, y2);
-      const fadeIn = Math.min(this.elapsed / FADE_IN, 1);
-      const fadeOut = t2 > 1 - FADE_OUT / this.duration ? Math.max(0, (1 - t2) / (FADE_OUT / this.duration)) : 1;
-      this.container.alpha = Math.min(fadeIn, fadeOut);
-      this.body.rotation = Math.sin(this.elapsed * 6) * 0.12;
-      if (t2 >= 1) {
-        this.bursting = true;
-        this.body.visible = false;
-        this.burst.visible = true;
-        this.container.alpha = 1;
-        this.setPos(this.ex, this.ey);
+    const g = this.body = new Graphics();
+    this.container.addChild(g);
+    const rect = (x, y, w, h, color) => g.rect(x, y, w, h).fill(color);
+    if (complete) {
+      rect(-6, -7, 12, 14, OUTLINE);
+      rect(-7, -6, 14, 12, OUTLINE);
+      rect(-5, -6, 10, 12, 0x67bb91);
+      rect(-6, -5, 12, 10, 0x67bb91);
+      rect(-5, -6, 10, 1, 0xb2edb2);
+      rect(-5, 5, 10, 1, 0x358167);
+      for (const [x, y] of [[-4, 0], [-3, 1], [-2, 2], [-1, 1], [0, 0], [1, -1], [2, -2], [3, -3]]) rect(x, y, 2, 2, 0x143e35);
+    } else {
+      rect(-7, -5, 14, 10, OUTLINE);
+      rect(-6, -4, 12, 8, fill);
+      for (let i = 0; i < 6; i++) {
+        rect(i - 6, -4 + i, 1, 1, OUTLINE);
+        rect(5 - i, -4 + i, 1, 1, OUTLINE);
       }
-      return false;
+      const tray = this.tray = new Graphics();
+      tray.rect(-8, 2, 16, 5).fill(OUTLINE).rect(-7, 3, 14, 3).fill(0xd9a957).rect(-2, 3, 4, 1).fill(OUTLINE);
+      tray.visible = false;
+      this.container.addChild(tray);
     }
-    this.burstElapsed += dt;
-    const bt = Math.min(this.burstElapsed / BURST_DURATION, 1);
-    const r2 = 3 + bt * 12;
-    this.burst.clear();
-    this.burst.circle(0, 0, r2).stroke({ color: colors.accent.lemon, width: 2, alpha: 1 - bt });
-    this.container.alpha = 1 - bt;
-    if (bt >= 1) {
-      this.finished = true;
-      return true;
-    }
-    return false;
+  }
+  update(dt, target) {
+    this.elapsed += dt;
+    const t2 = this.duration ? easeInOut(Math.min(1, this.elapsed / this.duration)) : 1;
+    const landed = this.elapsed - this.duration;
+    const x = target.x + 14, y = target.y - FLY_HEIGHT;
+    const lift = 30 * Math.sin(Math.PI * t2);
+    this.container.position.set(Math.round(this.sx + (x - this.sx) * t2), Math.round(this.sy + (y - this.sy) * t2 - lift));
+    this.container.alpha = Math.max(0, Math.min(1, this.elapsed / FADE_IN, (this.hold - landed) / FADE_OUT));
+    if (this.tray) {
+      this.tray.visible = landed >= 0;
+      this.body.y = Math.round(3 * Math.max(0, Math.min(1, landed * 8)));
+    } else this.body.y = -Math.round(2 * Math.sin(Math.PI * Math.min(1, landed * 2)));
+    return landed >= this.hold;
   }
   destroy() {
     this.container.destroy({ children: true });
@@ -27215,9 +27198,6 @@ const FLOOR_MAX_FPS = 30;
 function workingBlinks(status) {
   return status === "working" || status === "thinking";
 }
-function agentAlpha(status) {
-  return status === "ghost" ? 0.5 : 1;
-}
 function seatRulesFrom(m2, available) {
   const has = (n2) => !available || available.some((a2) => a2.toLowerCase() === n2.toLowerCase());
   const order = m2.stations.seatOrder.filter(has);
@@ -27382,7 +27362,7 @@ class SeatAllocator {
 const WALK_SPEED = 0.045;
 const SEAT_STEP_MS = 220;
 const COFFEE_GAP = [18e4, 3e5];
-const atDesk = (s2) => s2 === "working" || s2 === "blocked" || s2 === "error" || s2 === "thinking" || s2 === "waiting" || s2 === "compacting" || s2 === "looping";
+const atDesk = (s2) => s2 === "quiet" || s2 === "working" || s2 === "blocked" || s2 === "error" || s2 === "thinking" || s2 === "waiting" || s2 === "compacting" || s2 === "looping";
 const OFFICE_REST = { lingerMs: 3e4, restMs: 3e4 };
 const REST_WATCHDOG_MS = 3e4;
 const ERRAND_WATCHDOG_MS = 2e4;
@@ -27393,6 +27373,7 @@ function sitDraw(p2) {
   return { seat: c2, k: p2.seated ? 1 : s2 ? s2.sit ? f2 : 1 - f2 : 1 };
 }
 class Crew {
+  pace = restPace();
   SM;
   seats;
   byName = /* @__PURE__ */ new Map();
@@ -27413,6 +27394,7 @@ class Crew {
   /** Recent floor events, newest last (at most 50). */
   events = [];
   constructor(SM, rules, rand = Math.random, opts = {}) {
+    this.traffic = floorTraffic(SM.M.tw * 0.8);
     this.SM = SM;
     this.rand = rand;
     this.gap = opts.coffeeGap ?? COFFEE_GAP;
@@ -27439,10 +27421,12 @@ class Crew {
     if (this.events.length > 50) this.events.shift();
   }
   /** Bring the floor in line with the roster: arrivals, departures, status changes. */
-  sync(agents) {
+  sync(agents, still) {
     const changes = [];
+    const initial = this.people.size === 0;
     const ids = new Set(agents.map((a2) => a2.id));
     for (const id of [...this.people.keys()]) if (!ids.has(id)) {
+      this.traffic.forget(this.people.get(id));
       changes.push(...this.seats.leave(id));
       this.people.delete(id);
     }
@@ -27466,6 +27450,7 @@ class Crew {
           arrived: false,
           idle: 0,
           wait: arrivals++ * 400,
+          staged: initial || a2.previewGuest,
           status: a2.status,
           homeSit: false,
           sip: 0,
@@ -27479,6 +27464,7 @@ class Crew {
           chair: null,
           step: null,
           visit: null,
+          lastVisit: null,
           visitUntil: 0,
           resting: false,
           loopT: 0,
@@ -27489,15 +27475,23 @@ class Crew {
         changes.push(...this.seats.join({ id: a2.id, orchestrator: a2.orchestrator, presetId: a2.presetId }));
       } else if (p2.status !== a2.status) {
         const wasDesk = atDesk(p2.status);
+        const sleepChanged = (p2.status === "sleeping") !== (a2.status === "sleeping");
         p2.status = a2.status;
-        if (wasDesk !== atDesk(a2.status)) {
+        if (sleepChanged || wasDesk !== atDesk(a2.status)) {
+          p2.idle = 0;
+          p2.path = [];
+          p2.arrived = false;
           p2.resting = false;
           p2.loopT = 0;
           p2.visit = null;
           p2.visitUntil = 0;
         }
         if (wasDesk && !atDesk(a2.status) && !p2.orchestrator) this.standUp(p2);
-        if (!wasDesk && atDesk(a2.status)) {
+        if (a2.status === "sleeping" || atDesk(a2.status)) {
+          if (a2.status === "sleeping" || a2.status === "quiet" || p2.errand?.tag === "board") {
+            p2.errand = null;
+            p2.holdUntil = 0;
+          }
           p2.coffee = null;
           p2.homeSit = false;
           p2.sip = 0;
@@ -27520,7 +27514,19 @@ class Crew {
       }
     }
     for (const c2 of changes) this.apply(c2);
-    for (const p2 of this.people.values()) if (p2.orchestrator && p2.seat) {
+    for (const p2 of this.people.values()) {
+      if (!p2.seat) {
+        if (still || !p2.parked || atDesk(p2.status)) this.park(p2);
+        continue;
+      }
+      p2.parked = null;
+      const stage = p2.staged;
+      p2.staged = false;
+      if (!still && !stage && !p2.orchestrator && !(p2.status === "quiet" && !p2.errand)) continue;
+      if (stage && this.rest && !atDesk(p2.status) && !p2.orchestrator) {
+        p2.resting = true;
+        p2.loopT = this.rand() * this.rest.restMs;
+      }
       p2.x = p2.seat.x;
       p2.y = p2.seat.y;
       p2.dir = p2.seat.facing;
@@ -27535,8 +27541,44 @@ class Crew {
       p2.homeSit = false;
       p2.sip = 0;
       p2.rise = 0;
+      if (stage && !this.rest && !atDesk(p2.status) && !p2.orchestrator) {
+        p2.homeSit = true;
+        p2.rise = this.t + 3000 + this.rand() * 45000;
+      }
     }
     this.lastChanges = changes;
+  }
+  // Once the pack runs out of chairs, choose a reachable waiting position.
+  // Keep it until a chair opens. Do not stack a second crew at the entrance.
+  park(person) {
+    if (!person.parked) {
+      const G = this.SM.grid, gap = this.SM.M.tw;
+      const occupied = [this.entry(), ...this.SM.approach.values()];
+      for (const other of this.people.values()) if (other.parked) occupied.push(other.parked);
+      let best = -1;
+      const stride = Math.max(1, Math.floor(gap / (2 * G.g)));
+      for (let y = 1; y < G.H - 1; y += stride) for (let x = 1; x < G.W - 1; x += stride) {
+        const i = y * G.W + x;
+        if (!G.open[i] || !this.SM.reach[i]) continue;
+        const pt = cellCentre(G, [x, y]);
+        let nearest = Infinity;
+        for (const [ox, oy] of occupied) {
+          nearest = Math.min(nearest, (ox - pt[0]) ** 2 + (oy - pt[1]) ** 2);
+          if (nearest <= best) break;
+        }
+        if (nearest > best) {
+          best = nearest;
+          person.parked = pt;
+        }
+      }
+    }
+    if (!person.parked) return;
+    [person.x, person.y] = person.parked;
+    person.path = [];
+    person.step = person.chair = person.coffee = person.visit = null;
+    person.seated = person.moving = false;
+    person.wait = 0;
+    person.dir = "down";
   }
   /** A station moved: a seated agent stands up and walks to the new one (an idle sitter gives the seat up; the mug stays). */
   apply(c2) {
@@ -27729,7 +27771,7 @@ class Crew {
     if (this.rand() >= 0.7) return;
     const all = this.walkers(), busy = all.filter((p2) => p2.coffee).map((p2) => p2.coffee.spot);
     const free = brew.filter((s2) => !busy.includes(s2));
-    const idle = all.filter((p2) => !p2.orchestrator && !atDesk(p2.status) && !p2.coffee && !p2.resting && !p2.errand && !(p2.wait > 0) && (!p2.homeSit || p2.seated) && (!p2.seated || p2.homeSit) && this.t >= p2.coffeeNext && !this.mugFull(p2));
+    const idle = all.filter((p2) => !p2.orchestrator && p2.status !== "sleeping" && !p2.visit && !atDesk(p2.status) && !p2.coffee && !p2.resting && !p2.errand && !(p2.wait > 0) && (!p2.homeSit || p2.seated) && (!p2.seated || p2.homeSit) && this.t >= p2.coffeeNext && !this.mugFull(p2));
     if (free.length && idle.length) this.startCoffee(idle[Math.floor(this.rand() * idle.length)], free[0]);
   }
   face(p2, q) {
@@ -27740,25 +27782,24 @@ class Crew {
   nextStop(p2) {
     return this.stopAt ? this.stopAt(p2, this.rand) : wanderTarget(this.SM, this.rand);
   }
-  /**
-   * A wander stop: talk with an idle neighbour standing still, else now and then an errand thought. At a simulation's
-   * stop the activity's line is always said (the floor reads p.visit for it), and at the hangout two nearly always talk.
-   */
+  /** A short, silent greeting at a shared stop. Other stops retain authored theme lines. */
   atStop(p2) {
-    const free = (q2) => !q2.orchestrator && !atDesk(q2.status) && !q2.path.length && !q2.seated && !q2.coffee && !q2.errand && !(q2.wait > 0) && this.t >= q2.talk;
+    if (p2.status === "sleeping" || atDesk(p2.status)) return;
+    const free = (q2) => q2.status !== "sleeping" && !q2.orchestrator && !atDesk(q2.status) && !q2.path.length && !q2.seated && !q2.coffee && !q2.errand && !(q2.wait > 0) && this.t >= q2.talk;
     const q = this.walkers().find((q2) => q2 !== p2 && free(q2) && Math.hypot(q2.x - p2.x, q2.y - p2.y) < 40);
-    if (q && this.chat && this.t >= p2.talk && this.rand() < (p2.visit?.hangout ? 0.9 : 0.6)) {
+    if (q && this.chat && this.t >= p2.talk && this.rand() < (p2.visit?.hangout ? 0.65 : 0.3) && this.pace.greet(this.t / 1e3)) {
       this.face(p2, q);
       this.face(q, p2);
-      p2.talk = q.talk = this.t + this.chatHold;
+      const silent = p2.visit?.hangout || q.visit?.hangout;
+      p2.talk = q.talk = this.t + (silent ? 1500 : this.chatHold);
       p2.idle = Math.max(p2.idle, this.chatHold);
       q.idle = Math.max(q.idle, this.chatHold);
       p2.visitUntil = Math.max(p2.visitUntil, p2.talk);
       q.visitUntil = Math.max(q.visitUntil, q.talk);
-      this.event("chat", p2.id, q.id);
+      if (!silent) this.event("chat", p2.id, q.id);
       return;
     }
-    if (p2.visit || this.rand() < 0.3) this.event("errand", p2.id);
+    if (!p2.visit?.hangout && (p2.visit || this.rand() < 0.3)) this.event("errand", p2.id);
   }
   /** The spots other people are at or walking to: one person a spot. */
   takenSpots(p2) {
@@ -27858,7 +27899,12 @@ class Crew {
     if (p2.orchestrator || atDesk(p2.status) || p2.errand || p2.coffee || !p2.seat || p2.wait > 0) return;
     p2.loopT += dt;
     if (!p2.resting) {
+      if (p2.visit && !p2.visitUntil) return;
       if (p2.loopT >= R.lingerMs && this.t >= p2.visitUntil && this.t >= p2.talk && this.t >= p2.holdUntil) {
+        if (!this.pace.depart(this.t / 1e3)) {
+          p2.idle = dt + 1;
+          return;
+        }
         p2.resting = true;
         p2.loopT = 0;
         p2.visit = null;
@@ -27874,7 +27920,7 @@ class Crew {
         p2.tried = false;
         p2.idle = 0;
       }
-    } else if (p2.loopT >= R.restMs) {
+    } else if (p2.loopT >= R.restMs && this.pace.depart(this.t / 1e3)) {
       p2.resting = false;
       p2.loopT = 0;
       this.standUp(p2);
@@ -27883,7 +27929,9 @@ class Crew {
   tick(dt) {
     dt = Math.max(0, Math.min(80, dt));
     this.t += dt;
+    for (const p2 of this.people.values()) this.traffic.track(p2, p2.x, p2.y);
     for (const p2 of this.people.values()) {
+      if (!p2.seat && atDesk(p2.status) && !p2.errand) continue;
       if (p2.wait > 0) {
         p2.wait -= dt;
         continue;
@@ -27950,6 +27998,7 @@ class Crew {
           if (arrived) {
             if (p2.visit) {
               p2.dir = p2.visit.facing;
+              p2.lastVisit = p2.visit.spot;
               p2.visitUntil = this.t + p2.visit.ms;
               p2.idle = p2.visit.ms;
             }
@@ -27973,6 +28022,13 @@ class Crew {
       }
       p2.seated = false;
       const [tx, ty] = p2.path[0], dx = tx - p2.x, dy = ty - p2.y, d2 = Math.hypot(dx, dy), step = WALK_SPEED * dt;
+      const fraction = d2 > step ? step / d2 : 1;
+      const nextX = p2.x + dx * fraction, nextY = p2.y + dy * fraction;
+      if (this.traffic.hold(p2, nextX, nextY, dt / 1e3)) {
+        p2.moving = false;
+        continue;
+      }
+      this.traffic.track(p2, nextX, nextY);
       p2.moving = true;
       p2.dir = Math.abs(dx) > Math.abs(dy) ? dx > 0 ? "right" : "left" : dy > 0 ? "down" : "up";
       if (d2 <= step) {
@@ -27981,8 +28037,8 @@ class Crew {
         p2.path.shift();
         if (!p2.path.length) p2.arrived = true;
       } else {
-        p2.x += dx / d2 * step;
-        p2.y += dy / d2 * step;
+        p2.x = nextX;
+        p2.y = nextY;
       }
     }
     this.coffeeTick(dt);
@@ -28042,15 +28098,6 @@ function ownTalks(exchanges, language) {
   const exact = Object.keys(exchanges).find((k2) => k2.toLowerCase() === lang.toLowerCase());
   const pick2 = (exact && exchanges[exact]?.length ? exchanges[exact] : null) ?? (exchanges[main]?.length ? exchanges[main] : null) ?? exchanges.en ?? [];
   return pick2.map((lines) => ({ lines: [...lines] }));
-}
-function fillTalk(lines, facts) {
-  const out2 = [];
-  for (const l2 of lines) {
-    const t2 = fillLine(l2, facts);
-    if (t2 === null) return null;
-    out2.push(t2);
-  }
-  return out2;
 }
 const WALK_FPS = 8;
 const WORK_FPS = 3;
@@ -28180,33 +28227,6 @@ function workDots(effect, color, t2) {
   }
   return out2;
 }
-const CHEER_MS = 1600;
-function cheerHop(t2) {
-  if (t2 < 0 || t2 >= CHEER_MS) return 0;
-  const k2 = t2 / 1e3, decay = 1 - t2 / CHEER_MS;
-  return Math.round(Math.abs(Math.sin(k2 * Math.PI * 2.2)) * 5 * decay);
-}
-function burstDots(kind, colors2, t2, seed) {
-  if (t2 < 0 || t2 >= CHEER_MS || !colors2.length) return [];
-  const r2 = rng(seed), k2 = t2 / 1e3, out2 = [], n2 = kind === "sparks" ? 18 : 14;
-  const fade = Math.max(0, Math.min(1, (CHEER_MS / 1e3 - 0.15 - k2) / 0.5));
-  for (let i2 = 0; i2 < n2; i2++) {
-    const vx2 = (r2() - 0.5) * (kind === "sparks" ? 70 : 46), vy2 = -30 - r2() * 40, x0 = (r2() - 0.5) * 8, color = hex(colors2[i2 % colors2.length]);
-    let x2 = x0 + vx2 * k2, y2 = -2 + vy2 * k2 + 55 * k2 * k2;
-    if (kind === "bubbles" || kind === "stars") {
-      x2 = x0 + vx2 * 0.4 * k2;
-      y2 = -2 - (20 + r2() * 20) * k2;
-    }
-    if (kind === "petals") {
-      x2 = x0 + vx2 * 0.5 * k2 + Math.sin(k2 * 6 + i2) * 3;
-      y2 = -14 + 14 * k2;
-    }
-    const s2 = kind === "coins" || kind === "bubbles" ? 2 : kind === "sparks" ? 1 : 2;
-    out2.push({ x: Math.round(x2), y: Math.round(y2), s: s2, color, alpha: kind === "sparks" ? fade * (1 - k2 / 1.6) : fade });
-    if (kind === "stars") out2.push({ x: Math.round(x2) - 1, y: Math.round(y2) + 1, s: 1, color, alpha: fade * 0.7 }, { x: Math.round(x2) + 2, y: Math.round(y2) + 1, s: 1, color, alpha: fade * 0.7 });
-  }
-  return out2;
-}
 function oneOnOneDots(t2) {
   const a2 = 0.85 + 0.15 * Math.sin(t2 / 300), plate = 13481192, ink = 4009546, out2 = [];
   for (let y2 = 0; y2 < 6; y2++) for (let x2 = 0; x2 < 11; x2++) if (!((x2 === 0 || x2 === 10) && (y2 === 0 || y2 === 5))) out2.push({ x: x2 - 5, y: y2 - 9, s: 1, color: plate, alpha: a2 });
@@ -28214,59 +28234,28 @@ function oneOnOneDots(t2) {
   out2.push({ x: -3, y: -8, s: 2, color: ink, alpha: a2 }, { x: 2, y: -8, s: 2, color: ink, alpha: a2 });
   return out2;
 }
-const CHEER_MIN_BUSY_MS = 6e4;
-const REPORT_AFTER_MS = 2e3;
-const BUSY = /* @__PURE__ */ new Set(["working", "thinking", "compacting"]);
+// Moving to a hold or a question follows the current state. A change to idle
+// alone never implies a completed card or a report to the Orchestrator.
 class SimDirector {
+  seen = new Map();
   constructor(spots) {
     this.spots = spots;
   }
-  seen = /* @__PURE__ */ new Map();
-  reports = [];
-  /** The orders for the agents as they are now. The first sight of an agent is no change (a restart is not a finished task). */
-  update(agents, now) {
-    const out2 = [];
-    const ids = new Set(agents.map((a2) => a2.id));
-    for (const id of [...this.seen.keys()]) if (!ids.has(id)) this.drop(id);
-    for (const a2 of agents) {
-      let s2 = this.seen.get(a2.id);
-      if (!s2) {
-        s2 = { status: a2.status, busySince: BUSY.has(a2.status) ? now : null, away: null };
-        this.seen.set(a2.id, s2);
-      } else if (s2.status !== a2.status) {
-        const wasBusy = BUSY.has(s2.status), isBusy = BUSY.has(a2.status);
-        if (isBusy && !wasBusy) s2.busySince = now;
-        const finished = !a2.orchestrator && wasBusy && (a2.status === "idle" || a2.status === "success") && s2.busySince !== null && now - s2.busySince >= CHEER_MIN_BUSY_MS;
-        if (!isBusy) s2.busySince = null;
-        s2.status = a2.status;
-        if (finished) {
-          out2.push({ kind: "cheer", id: a2.id });
-          if (this.spots.report) this.reports.push({ id: a2.id, at: now + REPORT_AFTER_MS });
-        }
+  update(agents) {
+    const orders = [];
+    const present = new Map();
+    for (const agent of agents) {
+      const { id } = agent;
+      const before = this.seen.get(id);
+      const away = agent.isGod ? null : agent.onHold && this.spots.oneOnOne ? "oneOnOne" : agent.status === "blocked" && this.spots.waitAt ? "waitAt" : null;
+      if (before !== away) {
+        if (before) orders.push({ kind: "back", id, where: before });
+        if (away) orders.push({ kind: "away", id, where: away });
       }
-      const want = a2.orchestrator ? null : a2.onHold && this.spots.oneOnOne ? "oneOnOne" : a2.status === "blocked" && this.spots.waitAt ? "waitAt" : null;
-      if (want !== s2.away) {
-        if (s2.away) out2.push({ kind: "back", id: a2.id, where: s2.away });
-        if (want) out2.push({ kind: "away", id: a2.id, where: want });
-        s2.away = want;
-      }
+      present.set(id, away);
     }
-    return out2;
-  }
-  /** Reports due now: each walked by an agent still on the floor, idle, and not waiting somewhere. */
-  due(now) {
-    if (!this.reports.length || this.reports[0].at > now) return [];
-    const ready = this.reports.filter((r2) => r2.at <= now);
-    this.reports = this.reports.filter((r2) => r2.at > now);
-    return ready.filter((r2) => {
-      const s2 = this.seen.get(r2.id);
-      return !!s2 && !s2.away && !BUSY.has(s2.status);
-    }).map((r2) => ({ kind: "report", id: r2.id }));
-  }
-  /** An agent left the floor. */
-  drop(id) {
-    this.seen.delete(id);
-    this.reports = this.reports.filter((r2) => r2.id !== id);
+    this.seen = present;
+    return orders;
   }
 }
 const sameDay = (a2, b2) => {
@@ -28305,18 +28294,6 @@ function boardNotes(rect, askMe, cards, ask, onFloor) {
     ...cards.filter((c2) => c2.status === "doing" && !(c2.assignee && onFloor(c2.assignee))).map(() => "doing")
   ];
   return [...notesIn(rect, kinds), ...askMe ? notesIn(askMe, Array.from({ length: ask }, () => "ask")) : []];
-}
-function boardMoves(prev, next, canAct) {
-  if (!prev) return [];
-  const before = new Map(prev.map((c2) => [c2.id, c2]));
-  const out2 = [];
-  for (const c2 of next) {
-    const old = before.get(c2.id);
-    if (!c2.assignee || !canAct(c2.assignee) || out2.some((m2) => m2.actor === c2.assignee)) continue;
-    if (c2.status === "doing" && old?.status !== "doing") out2.push({ kind: "take", id: c2.id, actor: c2.assignee });
-    else if (!old && (c2.status === "todo" || c2.status === "blocked")) out2.push({ kind: "pin", id: c2.id, actor: c2.assignee });
-  }
-  return out2;
 }
 function teardownFloor(app, frees) {
   try {
@@ -28787,19 +28764,6 @@ class ThoughtBubble {
     this.tailKey = "";
   }
 }
-const MAX_CURSOR_KEYS = 128;
-function createSayCursor() {
-  return { seen: /* @__PURE__ */ new Set(), order: [] };
-}
-function consumeSays(events, cursor, say) {
-  for (const event of events) {
-    if (cursor.seen.has(event.key)) continue;
-    cursor.seen.add(event.key);
-    cursor.order.push(event.key);
-    if (cursor.order.length > MAX_CURSOR_KEYS) cursor.seen.delete(cursor.order.shift());
-    say(event.id, event.text, event.ttl === void 0 && event.delay === void 0 ? void 0 : { ...event.ttl === void 0 ? {} : { ttl: event.ttl }, ...event.delay === void 0 ? {} : { delay: event.delay } });
-  }
-}
 function firstWords(prompt, maxWords = 6, maxChars = 42) {
   if (!prompt) return "";
   const words = prompt.trim().split(/\s+/);
@@ -28848,6 +28812,9 @@ function cloudShows(g2, now, thought, rand) {
   return now < g2.until;
 }
 function activityThought(agent, words, officeAsleep = false) {
+  if (agent.exit && !(agent.isGod && officeAsleep)) {
+    return { status: agent.exit.verdict, text: words.exit(agent.exit.verdict) };
+  }
   const status = agent.status;
   switch (status) {
     case "working":
@@ -28937,7 +28904,6 @@ function spreadLabels(labels) {
   return out2;
 }
 const DEFAULT_SAY_MS = 2600;
-const MAX_ENVELOPES = 20;
 class BubbleLayer {
   constructor(bounds, rand = Math.random) {
     this.bounds = bounds;
@@ -28950,7 +28916,6 @@ class BubbleLayer {
   screen = new Container();
   thoughts = /* @__PURE__ */ new Map();
   anchors = /* @__PURE__ */ new Map();
-  envelopes = [];
   /** Lines due later (an exchange's next beats), in the order given. */
   due = [];
   now = 0;
@@ -28977,10 +28942,6 @@ class BubbleLayer {
     active.say = null;
     this.render(active);
   }
-  /** Public event-feed API for Crew-like bounded arrays. */
-  consumeSays(events, cursor) {
-    consumeSays(events, cursor, (id, text, options) => this.say(id, text, options));
-  }
   remove(id) {
     const active = this.thoughts.get(id);
     for (let i2 = this.due.length - 1; i2 >= 0; i2--) if (this.due[i2].id === id) this.due.splice(i2, 1);
@@ -28988,15 +28949,6 @@ class BubbleLayer {
     active.bubble.destroy();
     this.thoughts.delete(id);
     this.anchors.delete(id);
-  }
-  /** Spawn an envelope using the latest feet anchors; unknown endpoints are ignored. */
-  handoff(fromId, toId, act, needsHuman = false) {
-    if (this.envelopes.length >= MAX_ENVELOPES || fromId === toId) return;
-    const from = this.anchors.get(fromId), to = this.anchors.get(toId);
-    if (!from || !to) return;
-    const envelope = new MessageEnvelope(from, to, act, needsHuman);
-    this.container.addChild(envelope.container);
-    this.envelopes.push(envelope);
   }
   /** Update positions and lifetimes. Must run even when station depth did not change. `view` is the
    *  world's transform on the stage this frame; anchors, the overlap pass and `fixed` (words a cloud
@@ -29039,18 +28991,10 @@ class BubbleLayer {
       item.active.bubble.setPosition(item.anchor.x, item.anchor.y, parted[i2].dx);
     });
     for (const active of this.thoughts.values()) active.bubble.update(dt / 1e3);
-    for (let i2 = this.envelopes.length - 1; i2 >= 0; i2--) {
-      if (this.envelopes[i2].update(dt / 1e3)) {
-        this.envelopes[i2].destroy();
-        this.envelopes.splice(i2, 1);
-      }
-    }
   }
   destroy() {
     for (const active of this.thoughts.values()) active.bubble.destroy();
-    for (const envelope of this.envelopes) envelope.destroy();
     this.thoughts.clear();
-    this.envelopes.length = 0;
     this.container.destroy({ children: true });
     this.screen.destroy({ children: true });
   }
@@ -29314,7 +29258,7 @@ function statusMoments(prev, status, lead, cheer) {
     case "success":
       return cheer ? ["success", "cheer"] : ["success"];
     case "idle":
-      if (AT_WORK.has(prev)) return cheer ? ["success", "cheer"] : ["success"];
+      if (AT_WORK.has(prev)) return null;
       return lead ? ["runningTheFloor", "idle"] : ["idle"];
     default:
       return null;
@@ -29463,13 +29407,6 @@ const STAR_AREA = 1800;
 const STAR_COLOURS = ["#ffffff", "#cfe0ff", "#fff1c9"];
 const METEOR_COLOUR = "#fff6dc";
 const COMET_COLOUR = "#bfe3ff";
-function reducedMotion() {
-  try {
-    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  } catch {
-    return false;
-  }
-}
 function makeSky(cv) {
   const ctx = cv.getContext("2d");
   if (!ctx) return null;
@@ -29571,6 +29508,13 @@ function makeSky(cv) {
   return { resize, draw };
 }
 function SpaceBackdrop({ paused }) {
+  const media = reactExports.useMemo(() => floorMotion(), []);
+  const [still, setStill] = reactExports.useState(media.matches);
+  reactExports.useEffect(() => {
+    const change = () => setStill(media.matches);
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
+  }, [media]);
   const ref = reactExports.useRef(null);
   const sky = reactExports.useRef(null);
   reactExports.useEffect(() => {
@@ -29588,7 +29532,7 @@ function SpaceBackdrop({ paused }) {
   }, []);
   reactExports.useEffect(() => {
     const s2 = sky.current;
-    if (!s2 || paused || reducedMotion()) return;
+    if (!s2 || paused || still) return;
     let raf = 0, last = performance.now();
     const step = (now) => {
       raf = requestAnimationFrame(step);
@@ -29598,71 +29542,19 @@ function SpaceBackdrop({ paused }) {
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [paused]);
+  }, [paused, still]);
   return /* @__PURE__ */ jsxRuntimeExports.jsx("canvas", { ref, "aria-hidden": true, style: { position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" } });
 }
-const COFFEE_LINES = {
-  coffee: ["mmm, fresh one ☕", "the good beans today", "just one more cup"],
-  brewing: ["brewing a fresh one ☕"],
-  refill: ["a quick refill ☕"]
-};
-const SIP_LINE_MS = 3e3;
-const BREW_MS = 2600;
-function pick(lines, key) {
-  let h2 = 0;
-  for (let i2 = 0; i2 < key.length; i2++) h2 = h2 * 31 + key.charCodeAt(i2) | 0;
-  return lines[Math.abs(h2) % lines.length];
-}
-const brewStarts = /* @__PURE__ */ new WeakMap();
-function brewStart(run, now) {
-  let at = brewStarts.get(run);
-  if (at === void 0) brewStarts.set(run, at = Math.round(now - run.t));
-  return at;
-}
-function coffeeProps(crew, line) {
+function coffeeProps(crew) {
   const out2 = [];
-  const sipAt = /* @__PURE__ */ new Map();
-  for (const e2 of crew.events) if (e2.kind === "sip") sipAt.set(e2.id, e2.at);
-  for (const p2 of crew.walkers()) {
+  for (const p2 of crew.people.values()) {
     if (p2.mug) {
       const [x2, y2] = crew.mugAt(p2.mug);
       out2.push({ kind: "mug", owner: p2.id, x: x2, y: y2, full: crew.t < p2.mug.full });
     }
     if (p2.cup && !p2.seated) out2.push({ kind: "cup", id: p2.id, x: p2.x, y: p2.y, dir: p2.dir });
-    if (p2.coffee?.phase === "brewing") {
-      const key = `brew:${p2.id}:${brewStart(p2.coffee, crew.t)}`;
-      out2.push({ kind: "say", id: p2.id, text: line?.([p2.cup ? "refill" : "brewing"], p2.id) ?? pick(p2.cup ? COFFEE_LINES.refill : COFFEE_LINES.brewing, p2.id), key, ttl: Math.max(0, BREW_MS - p2.coffee.t) });
-      continue;
-    }
-    const at = sipAt.get(p2.id);
-    const sipping = p2.coffee?.phase === "sipping" || p2.homeSit && p2.sip > 0;
-    if (at !== void 0 && sipping && crew.t - at < SIP_LINE_MS) {
-      out2.push({ kind: "say", id: p2.id, text: line?.(["coffee"], `${p2.id}@${at}`) ?? pick(COFFEE_LINES.coffee, `${p2.id}@${at}`), key: `sip:${p2.id}:${at}`, ttl: SIP_LINE_MS - (crew.t - at) });
-    }
   }
   return out2;
-}
-function freshSays(props, said) {
-  const out2 = [];
-  for (const p2 of props) if (p2.kind === "say" && said.get(p2.id) !== p2.key) {
-    said.set(p2.id, p2.key);
-    out2.push(p2);
-  }
-  return out2;
-}
-function endedSays(props, said) {
-  const live = /* @__PURE__ */ new Set();
-  for (const p2 of props) if (p2.kind === "say") live.add(p2.key);
-  const out2 = [];
-  for (const [id, key] of said) if (!live.has(key)) {
-    said.delete(id);
-    out2.push([id, key]);
-  }
-  return out2;
-}
-function pruneSaid(said, present) {
-  const here = new Set(present);
-  for (const id of said.keys()) if (!here.has(id)) said.delete(id);
 }
 const MUG_W = 6, MUG_H = 4;
 function mugPixels(left) {
@@ -29762,24 +29654,14 @@ function texture(px) {
   t2.source.scaleMode = "nearest";
   return t2;
 }
-function crewAgents(pack, agents) {
+function crewAgents(pack, agents, hasHangout, reducedMotion) {
   const b2 = pack.manifest.builder, id = pack.manifest.id;
-  return agents.map((a2) => ({ id: a2.id, status: a2.status, orchestrator: !!a2.isGod, presetId: presetIdOf(b2, a2, id) }));
-}
-function crewSays(events, words, line, talk, errandKinds) {
-  const lines = { chat: words.chat, errand: words.errand, gaveUp: words.gaveUp };
-  return events.flatMap((event) => {
-    const key = `${event.kind}:${event.id}:${event.at}`;
-    const played = event.kind === "chat" && event.with ? talk?.(event.id, event.with, key) : null;
-    if (played) return played;
-    const kinds = event.kind === "chat" ? ["gossip", "cheer"] : event.kind === "errand" ? errandKinds?.(event.id) ?? ["water", "window", "dispenser", "fridge", "shelf", "bin", "idle", "idle"] : null;
-    const packed = kinds && line?.(kinds, key);
-    if (packed) return [{ key, id: event.id, text: packed, ttl: 2600 }];
-    const text = lines[event.kind];
-    if (!text) return [];
-    const own = { key, id: event.id, text, ttl: event.kind === "sip" ? 3e3 : 2600 };
-    if (event.kind !== "chat" || !event.with) return [own];
-    return [own, { ...own, key: `${key}:${event.with}`, id: event.with }];
+  return agents.map((a2) => {
+    const mode = floorMode(a2);
+    let status = a2.status;
+    if (mode === "sleeping") status = hasHangout ? "sleeping" : "quiet";
+    if (mode === "quiet" || status === "ghost" || reducedMotion && (mode === "sleeping" || mode === "idle")) status = "quiet";
+    return { id: a2.id, status, previewGuest: a2.previewGuest, orchestrator: !!a2.isGod, presetId: presetIdOf(b2, a2, id) };
   });
 }
 function newerCrewEvents(events, lastAt) {
@@ -29799,31 +29681,10 @@ function removeUnrenderedBubbles(bubbleIds, sprites, ids, bubbles) {
     bubbleIds.delete(id);
   }
 }
-function bindHiveBubbles(app, bubbles) {
-  const offMessage = window.cth.onHiveMessage ? window.cth.onHiveMessage((event) => {
-    for (const target of event.targets) {
-      bubbles.handoff(event.from, target === "human" ? "__human__" : target, event.act, event.needsHuman);
-    }
-  }) : () => {
-  };
-  app.__offMessage = offMessage;
-  app.__bubbleLayer = bubbles;
-  return () => {
-    const a2 = app;
-    try {
-      a2.__offMessage?.();
-    } catch {
-    }
-    try {
-      a2.__bubbleLayer?.destroy?.();
-    } catch {
-    }
-  };
-}
 function bubbleThoughts(agents, words, officeAsleep) {
-  return agents.map((agent) => ({ id: agent.id, thought: activityThought(agent, words, officeAsleep) }));
+  return agents.map((agent) => ({ id: agent.id, thought: floorMode(agent) === "sleeping" ? null : activityThought(agent, words, officeAsleep) }));
 }
-function StationFloor({ pack, onPage, onSpots, dataFeed }) {
+function StationFloor({ crowd = false, pack, onPage, onSpots, dataFeed }) {
   const { t: t2, i18n } = useTranslation();
   const spotsRef = reactExports.useRef(onSpots);
   spotsRef.current = onSpots;
@@ -29832,6 +29693,11 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
   const hostRef = reactExports.useRef(null);
   const insetRef = reactExports.useRef(0);
   const appRef = reactExports.useRef(null);
+  const crowdRef = reactExports.useRef(crowd);
+  reactExports.useEffect(() => {
+    crowdRef.current = crowd;
+    appRef.current?.syncCrowd?.();
+  }, [crowd]);
   const mountIdRef = reactExports.useRef(0);
   const [glGeneration, setGlGeneration] = reactExports.useState(0);
   const initRetriesRef = reactExports.useRef(0);
@@ -29872,6 +29738,7 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
   const pausedRef = reactExports.useRef(paused);
   reactExports.useEffect(() => {
     pausedRef.current = paused;
+    if (paused) appRef.current?.floorEvents?.clear();
     applyFloorPause([appRef.current?.ticker, Ticker.system], paused);
   }, [paused]);
   reactExports.useEffect(() => {
@@ -29891,13 +29758,13 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
       looping: t2("office.activity.looping"),
       runningFloor: t2("office.activity.runningFloor"),
       idle: t2("office.activity.idle"),
+      exit: verdict => t2(exitWordKey(verdict)),
       status: (status) => t2(`pro.status.${status}`),
       live: (action) => {
         const word = floorActionWord(action);
         return word ? t2(word.key, word.vars) : action;
       }
     };
-    const crewWords = { chat: t2("stationFloor.crew.chat"), errand: t2("stationFloor.crew.errand"), gaveUp: t2("stationFloor.crew.back") };
     const init2 = async () => {
       await app.init({
         background: pack.manifest.palette.background,
@@ -30234,7 +30101,6 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
       };
       const cups = /* @__PURE__ */ new Map();
       const mugs = /* @__PURE__ */ new Map();
-      const said = /* @__PURE__ */ new Map();
       const sit = { down: R.rows.sitDown, up: R.rows.sitUp, left: R.rows.sitLeft, right: R.rows.sitRight };
       const camera = new Camera(world, { resolution: () => app.renderer.resolution });
       camera.setMapSize(SM.PW, SM.PH);
@@ -30244,21 +30110,22 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
       if (onPage) camera.snapToTarget();
       const cd = pack.manifest.coffee?.cooldown;
       const exchanges = pack.exchanges ?? ownTalks(pack.ownExchanges, i18n.language);
-      const ownPlan = pack.ownPlan, stopKind = /* @__PURE__ */ new Map();
+      const ownPlan = pack.ownPlan;
       const pickStop = ownPlan ? ownStopPicker(SM, ownPlan.places) : null;
       const stopAt = ownPlan ? (p2, rand) => {
         const stop = pickStop(rand);
-        if (stop) {
-          stopKind.set(p2.id, ACTIVITY_LINES[stop.kind]);
-          return stop.at;
-        }
-        stopKind.delete(p2.id);
+        if (stop) return stop.at;
         return p2.seat ? SM.approach.get(p2.seat) ?? null : null;
       } : void 0;
       const atHangout = (s2) => crew.walkers().some((q) => !q.moving && !q.seated && q.visit?.hangout && Math.hypot(q.x - s2.at[0], q.y - s2.at[1]) < 40);
-      const visitAt = sim ? (_p, rand, taken) => {
-        const v2 = pickVisit(sim.visits, rand, taken, atHangout);
-        return v2 ? { spot: v2.spot.name, at: v2.spot.at, facing: v2.spot.facing, ms: v2.ms, index: sim.visits.indexOf(v2.visit), hangout: v2.visit.hangout } : null;
+      const reducedMotion = floorMotion();
+      const hangouts = sim?.visits.filter(v => v.hangout && v.weight > 0 && v.spots.length) ?? [];
+      const visitAt = sim ? (person, rand, taken) => {
+        const asleep = person.status === "sleeping";
+        if (person.lastVisit) taken.add(person.lastVisit);
+        const preferred = asleep || rand() < 0.8 + cafePreference(person.id) ? pickVisit(hangouts, rand, taken, atHangout) : null;
+        const v2 = preferred ?? (asleep ? null : pickVisit(sim.visits, rand, taken, atHangout));
+        return v2 ? { spot: v2.spot.name, at: v2.spot.at, facing: v2.spot.facing, ms: v2.visit.hangout ? restSeconds(asleep, rand) * 1e3 : v2.ms, index: sim.visits.indexOf(v2.visit), hangout: v2.visit.hangout } : null;
       } : void 0;
       const crew = new Crew(SM, seatRulesFrom(pack.manifest, SM.seatOrder.map((s2) => s2.name)), Math.random, {
         ...cd ? { coffeeGap: [cd[0] * 1e3, cd[1] * 1e3] } : {},
@@ -30266,13 +30133,6 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
         ...ownPlan ? { stopAt, chat: ownPlan.chat || !!sim && (sim.hangout.length > 0 || exchanges.length > 0) } : {},
         ...visitAt ? { visit: visitAt, rest: OFFICE_REST } : {}
       });
-      const written = (m2) => Object.values(pack.ownLines?.[m2] ?? {}).some((l2) => l2.length > 0);
-      const errandKinds = ownPlan ? (id) => {
-        const v2 = crew.get(id)?.visit;
-        if (!sim || !v2) return stopKind.get(id) ?? [];
-        const first = (sim.visits[v2.index]?.moments ?? []).find(written);
-        return first ? [first] : [];
-      } : void 0;
       const sprites = /* @__PURE__ */ new Map();
       const clouded = /* @__PURE__ */ new Set();
       const fits = /* @__PURE__ */ new Map();
@@ -30281,36 +30141,15 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
         if (!chairs.has(seat.name)) chairs.set(seat.name, chairOf(seat, plan.sorted));
         return chairs.get(seat.name);
       };
-      const sayCursor = createSayCursor();
       const facts = {};
       const packLines = pack.ownLines ? simLinePicker(ownPackLines(pack.ownLines, i18n.language), () => facts) : linePicker(pack.lines);
       const statusLines = pack.ownLines ? new StatusLines(!!ownPlan?.cheer) : null;
       const board = new LineBoard();
-      const held = stationRoles(pack.manifest.stations);
-      const speaker = (p2) => ({ id: p2.id, role: seatRole(pack.manifest.stations, (p2.seat ?? p2.lastSeat)?.name) });
-      const speakerOf = (id) => {
-        const p2 = crew.walkers().find((w2) => w2.id === id);
-        return p2 ? speaker(p2) : { id, role: null };
-      };
-      const talk = exchanges.length ? (id, other, key) => {
-        const says = exchangeSays(exchanges, speakerOf(id), speakerOf(other), held, key);
-        if (!says || !pack.ownExchanges) return says;
-        const filled = fillTalk(says.map((s2) => s2.text), facts);
-        return filled ? says.map((s2, i2) => ({ ...s2, text: filled[i2] })) : null;
-      } : void 0;
-      const bridgeTalk = new BridgeTalk(sim ? [] : exchanges, held, Math.random);
-      const bridgeSpeakers = () => crew.walkers().filter((p2) => !p2.coffee).map(speaker);
       const bubbleIds = /* @__PURE__ */ new Set();
       let officeAsleep = false;
       let clock = 0;
-      const captainAt = SM.captain ? SM.approach.get(SM.captain) ?? null : null;
-      const director = sim ? new SimDirector({ waitAt: !!sim.waitAt, oneOnOne: !!sim.oneOnOne, report: !!(sim.reportTo || captainAt) }) : null;
-      const cheers = /* @__PURE__ */ new Map();
-      const onHold = /* @__PURE__ */ new Set();
-      const faceTo = (from, to) => {
-        const dx = to[0] - from[0], dy = to[1] - from[1];
-        return Math.abs(dx) > Math.abs(dy) ? dx > 0 ? "right" : "left" : dy > 0 ? "down" : "up";
-      };
+      const director = sim ? new SimDirector(sim) : null;
+      const onHold = new Set();
       const sayLine = (id, moments, now) => {
         const text = packLines?.(moments, `${id}:${moments[0]}:${Math.round(now)}`);
         if (!text) return;
@@ -30320,16 +30159,9 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
       const actOut = (orders, now) => {
         if (!sim) return;
         for (const o2 of orders) {
-          if (o2.kind === "cheer") {
-            cheers.set(o2.id, { at: clock + 250, seed: Math.floor(Math.random() * 1e9) });
-            crew.hold(o2.id, 250 + CHEER_MS);
-            sayLine(o2.id, ["cheer", "success"], now);
-          } else if (o2.kind === "report") {
-            const to = sim.reportTo ?? captainAt;
-            if (!to) continue;
-            const facing = SM.captain ? faceTo(to, [SM.captain.x, SM.captain.y]) : "up";
-            if (crew.send(o2.id, { tag: "report", to: [to[0], to[1]], facing, ms: 2600, carry: true, stay: false })) sayLine(o2.id, ["report"], now);
-          } else if (o2.kind === "away") {
+          const person = crew.get(o2.id);
+          if (!person || person.status === "sleeping" || person.status === "quiet" && !onHold.has(o2.id)) continue;
+          if (o2.kind === "away") {
             const spot = sim[o2.where];
             if (!spot) continue;
             const k2 = crew.walkers().filter((q) => q.id !== o2.id && q.errand?.tag === o2.where).length;
@@ -30338,10 +30170,7 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
         }
       };
       const arrived = (id, tag, now) => {
-        if (tag === "report") {
-          const lead = crew.walkers().find((q) => q.orchestrator);
-          if (lead) sayLine(lead.id, ["received"], now);
-        } else if (tag === "oneOnOne") sayLine(id, ["oneOnOne", "waiting"], now);
+        if (tag === "oneOnOne") sayLine(id, ["oneOnOne", "waiting"], now);
       };
       let factsAt = -Infinity, lastBusyAt = null, ledger = null;
       const readFacts = (now) => {
@@ -30361,27 +30190,19 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
         if (tokens > 0) facts.tokens = tokens >= 1e6 ? `${(tokens / 1e6).toFixed(1)}M` : tokens >= 1e3 ? `${Math.round(tokens / 1e3)}k` : tokens;
         else delete facts.tokens;
       };
-      let lastCards = null, boardDirty = true;
-      const onLedger = () => {
-        if (mountIdRef.current !== mountId) return;
-        const read = readBoard({ tasks: readTaskLedger() ?? [] }, Date.now());
-        const moves = pausedRef.current ? [] : boardMoves(lastCards, read.cards, (id) => {
-          const p2 = crew.get(id);
-          return !!p2 && !p2.orchestrator && !p2.errand && !!sim?.board?.stand;
-        });
-        for (const m2 of moves) {
-          const stand2 = sim.board.stand;
-          const k2 = crew.walkers().filter((q) => q.id !== m2.actor && q.errand?.tag === "board").length;
-          crew.send(m2.actor, { tag: "board", to: spreadSpot(SM, stand2.at, SM.M.tw, k2), facing: "up", ms: 1400, carry: false, stay: false });
+      let boardDirty = true;
+      const events = app.floorEvents = bindFloorEvents({
+        api: window.cth, layer: bubbles.container, Envelope: MessageEnvelope,
+        agent: id => useStore.getState().agents.find(a => a.id === id),
+        anchor: id => bubbles.anchors.get(id === "human" ? "__human__" : id),
+        paused: () => pausedRef.current || officeAsleep, motion: reducedMotion,
+        read: readTaskLedger, watch: watchTaskLedger,
+        board: cards => {
+          ledger = readBoard({ tasks: cards }, Date.now());
+          boardDirty = true;
         }
-        lastCards = read.cards;
-        ledger = read;
-        boardDirty = true;
-      };
-      if (sim) {
-        app.__free.push(watchTaskLedger(5e3, onLedger));
-        if (readTaskLedger()) onLedger();
-      }
+      });
+      app.__free.push(events.destroy);
       const NOTE_COLOR = { todo: 15920604, blocked: 16751498, doing: 9421823, ask: 13481192 };
       let boardSig = "";
       const drawBoard = (now) => {
@@ -30406,7 +30227,7 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
         }
         if (pulse && b2.askMe) boardLayer.rect(b2.askMe.x - 1, b2.askMe.y - 1, b2.askMe.w + 2, b2.askMe.h + 2).stroke({ color: NOTE_COLOR.ask, width: 1, alpha: pulse / 10 });
       };
-      const OFFICE_CONFETTI = ["#ffd93d", "#ff6b6b", "#6bcb77", "#4d96ff", "#f6a6ff"];
+
       const drawFx = () => {
         fxLayer.clear();
         let any = false;
@@ -30416,7 +30237,7 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
             any = true;
           }
         };
-        for (const p2 of crew.walkers()) {
+        for (const p2 of crew.people.values()) {
           const s2 = sprites.get(p2.id);
           if (!s2) continue;
           const x0 = s2.sprite.x, y0 = s2.sprite.y, cx = x0 + gw / 2, head = y0 + gh * 0.19, hands2 = y0 + gh * 0.58;
@@ -30428,15 +30249,9 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
             put(wx, wy, workDots(sim.work.effect, sim.work.color, clock + phaseOf(p2.id, 7) * 130));
           }
           const visit = p2.visit ? sim.visits[p2.visit.index] : void 0;
-          if (visit?.effect && !p2.moving && !p2.seated && crew.t < p2.visitUntil) {
+          if (p2.status !== "sleeping" && visit?.effect && !p2.moving && !p2.seated && crew.t < p2.visitUntil) {
             const atHead = visit.effect === "zzz" || visit.effect === "notes" || visit.effect === "hearts" || visit.effect === "sparkle";
             put(cx, atHead ? head : hands2, effectDots(visit.effect, clock + phaseOf(p2.id, 7) * 150));
-          }
-          const cheer = cheers.get(p2.id);
-          if (cheer) {
-            const t22 = clock - cheer.at;
-            if (t22 >= CHEER_MS) cheers.delete(p2.id);
-            else if (t22 >= 0) put(cx, head, burstDots(sim.burst?.kind ?? "confetti", sim.burst?.colors ?? OFFICE_CONFETTI, t22, cheer.seed));
           }
           if (onHold.has(p2.id) && sim.oneOnOne) put(cx, head - 3, oneOnOneDots(clock));
         }
@@ -30491,7 +30306,7 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
           }
         }
         hovered = pickAt(pointer, boxes);
-        for (const p2 of crew.walkers()) {
+        for (const p2 of crew.people.values()) {
           const s2 = sprites.get(p2.id), l2 = lines.get(p2.id);
           if (!s2 || !l2) continue;
           tag.push({ id: p2.id, x: s2.sprite.x + gw / 2, y: s2.sprite.y + gh, lines: l2.tag });
@@ -30501,8 +30316,8 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
         dataLayer.update({ tag, desk }, card, { scale: world.scale.x, x: world.x, y: world.y, resolution: app.renderer.resolution });
       };
       const sync = () => {
-        const { agents } = useStore.getState();
-        crew.sync(crewAgents(pack, agents));
+        const agents = previewCrowd(useStore.getState().agents, crowdRef.current);
+        crew.sync(crewAgents(pack, agents, hangouts.length > 0, reducedMotion.matches), reducedMotion.matches);
         const ids = new Set(agents.map((a2) => a2.id));
         const thoughts = new Map(bubbleThoughts(agents, activityWords, officeAsleep).map((item) => [item.id, item.thought]));
         for (const id of bubbleIds) if (!ids.has(id)) {
@@ -30519,6 +30334,10 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
         for (const a2 of agents) {
           const since = statusSince.get(a2.id);
           if (!since || since.status !== a2.status) statusSince.set(a2.id, { status: a2.status, at: now });
+          const mode = floorMode(a2);
+          if (mode === "sleeping" || mode === "quiet") {
+            continue;
+          }
           const moments = statusLines?.change(a2.id, a2.status, !!a2.isGod, now);
           const text = moments && packLines?.(moments, `${a2.id}:${moments[0]}:${Math.round(now)}`);
           if (text) {
@@ -30530,8 +30349,7 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
         if (director) {
           onHold.clear();
           for (const a2 of agents) if (a2.onHold) onHold.add(a2.id);
-          for (const id of cheers.keys()) if (!ids.has(id)) cheers.delete(id);
-          actOut(director.update(agents.map((a2) => ({ id: a2.id, status: a2.status, orchestrator: !!a2.isGod, onHold: !!a2.onHold })), now), now);
+          actOut(director.update(agents), now);
         }
         for (const a2 of agents) {
           const thought = thoughts.get(a2.id) ?? null;
@@ -30543,13 +30361,11 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
           if (have) {
             have.col = l2.col;
             have.look = l2.key;
-            have.sprite.alpha = agentAlpha(a2.status);
             continue;
           }
           const sp = new Sprite(frame(l2.key, R.rows.down));
           sp.scale.set(S2);
-          sp.alpha = agentAlpha(a2.status);
-          sp.eventMode = "static";
+          sp.eventMode = a2.previewGuest ? "none" : "static";
           sp.cursor = "pointer";
           sp.on("pointertap", (ev) => {
             ev.stopPropagation();
@@ -30559,13 +30375,22 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
           sprites.set(a2.id, { sprite: sp, col: l2.col, look: l2.key });
         }
       };
+      app.syncCrowd = sync;
       sync();
+      const changeMotion = () => {
+        app.ticker.maxFPS = reducedMotion.matches ? 12 : FLOOR_MAX_FPS;
+        sync();
+        camera.snapToTarget();
+        drawOnceWhilePaused(app.ticker, pausedRef.current);
+      };
+      reducedMotion.addEventListener("change", changeMotion);
+      app.__free.push(() => reducedMotion.removeEventListener("change", changeMotion));
       const readSpot = (id) => {
         const sp = sprites.get(id)?.sprite;
         if (!sp || sp.destroyed) return null;
         const b2 = sp.getBounds();
         const at = insetRef.current;
-        return { x: b2.x + at, y: b2.y + at, w: b2.width, h: b2.height, clouded: clouded.has(id) };
+        return { x: b2.x + at, y: b2.y + at, w: b2.width, h: b2.height, clouded: clouded.has(id), seated: !!crew.get(id)?.seated };
       };
       let lastTickAt = performance.now();
       let lastDepth = null;
@@ -30585,7 +30410,6 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
         }
         let row, step, hop = 0;
         if (R.poses) {
-          const cheer = cheers.get(p2.id), ct = cheer ? clock - cheer.at : -1, cheering = !seat && ct >= 0 && ct < CHEER_MS;
           const still = !p2.moving && !seat, visit = sim && p2.visit ? sim.visits[p2.visit.index] : void 0;
           const pr = poseRow({
             seated: !!seat,
@@ -30593,13 +30417,12 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
             working: atWork(p2.status),
             moving: p2.moving,
             carry: !!p2.errand?.carry,
-            cheering,
+            cheering: false,
             talking: still && crew.t < p2.talk,
-            pose: still && visit && crew.t < p2.visitUntil ? visit.pose : still && p2.errand?.there && p2.errand.tag === "board" ? "reach" : null
+            pose: p2.status !== "sleeping" && still && visit && crew.t < p2.visitUntil ? visit.pose : still && p2.errand?.there && p2.errand.tag === "board" ? "reach" : null
           }, R);
           row = pr.row;
           step = frameAt(clock, pr.fps, castFrames, phaseOf(p2.id, castFrames));
-          if (cheering) hop = cheerHop(ct);
         } else {
           row = (seat ? sit : stand)[dir];
           step = castFrames > 1 && (p2.moving || p2.seated && atWork(p2.status)) ? Math.floor(clock / (1e3 / CAST_STEPS_PER_S)) % castFrames : 0;
@@ -30612,22 +30435,26 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
         };
         const drawn = seat && sd ? slide(seat, sd.k) : drawnSprite(p2, pose, fw, fh, clock);
         const grown = grownSprite(drawn, fw, fh, S2);
-        s2.sprite.position.set(grown.x, grown.y - hop);
+        const offset = p2.moving ? crew.traffic.offset(p2) : null;
+        s2.sprite.position.set(grown.x + Math.round(offset?.x ?? 0), grown.y - hop + Math.round(offset?.y ?? 0));
         const spot = !seat && p2.seat ? crew.SM.approach.get(p2.seat) : void 0;
         const key = (spot ? ownChairKey(p2, p2.seat.facing, chairFor(p2.seat), spot, OWN_SPOT_STEP) : null) ?? personKey(p2.y, ch, pose);
         return { ...key, anchor: cloudAnchor(drawn, fw, fh, S2) };
       };
       const onTick = (tk) => {
         const dt = Math.min(80, tk.deltaMS);
-        clock += dt;
-        crew.tick(dt);
+        if (!reducedMotion.matches) {
+          clock += dt;
+          crew.tick(dt);
+        }
+        events.update(dt / 1e3);
         panelLayer.update(clock, crew.walkers());
         const now = performance.now();
         camera.update(Math.max(0, now - lastTickAt) / 1e3);
         lastTickAt = now;
         const people = [];
         const anchors = [];
-        for (const p2 of crew.walkers()) {
+        for (const p2 of crew.people.values()) {
           const s2 = sprites.get(p2.id);
           if (s2) {
             const { foot, rank, anchor } = place(p2, s2);
@@ -30638,31 +30465,23 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
         if (SM.entrance) anchors.push({ id: "__human__", x: SM.entrance[0], y: SM.entrance[1] });
         const freshEvents = newerCrewEvents(crew.events, lastCrewEventAt);
         if (freshEvents.length) {
-          bubbles.consumeSays(crewSays(freshEvents, crewWords, packLines, talk, errandKinds), sayCursor);
           lastCrewEventAt = freshEvents[freshEvents.length - 1].at;
           if (sim) {
             for (const e2 of freshEvents) if (e2.kind === "arrive") arrived(e2.id, e2.tag, now);
           }
         }
         if (sim) {
-          actOut(director.due(now), now);
           if (now - factsAt >= 1e3) {
             factsAt = now;
             readFacts(now);
           }
-          drawFx();
-          if (sim.board) drawBoard(now);
+          if (reducedMotion.matches) fxLayer.clear();
+          else drawFx();
+          if (sim.board) drawBoard(reducedMotion.matches ? 0 : now);
         }
         for (const line of board.due(now)) bubbles.unsay(line.id, line.key);
-        const bridgeSays = bridgeTalk.tick(dt, bridgeSpeakers);
-        if (bridgeSays.length) bubbles.consumeSays(bridgeSays, sayCursor);
         const holding = /* @__PURE__ */ new Set(), parked = /* @__PURE__ */ new Set();
-        const coffee = coffeeProps(crew, packLines);
-        pruneSaid(said, crew.walkers().map((p2) => p2.id));
-        for (const item of freshSays(coffee, said)) bubbles.say(item.id, item.text, { ttl: item.ttl, key: item.key });
-        for (const [id, key] of endedSays(coffee, said)) bubbles.unsay(id, key);
-        for (const item of coffee) {
-          if (item.kind === "say") continue;
+        for (const item of coffeeProps(crew)) {
           if (item.kind === "cup") {
             const s2 = sprites.get(item.id), pose = s2 ? handOf(s2.col, item.dir) : null;
             if (!s2 || !pose) continue;
@@ -30718,9 +30537,9 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
       };
       app.ticker.add(onTick);
       app.ticker.add(compose);
-      app.ticker.maxFPS = FLOOR_MAX_FPS;
+      app.ticker.maxFPS = reducedMotion.matches ? 12 : FLOOR_MAX_FPS;
       app.__unannounce = announceWhenWhole(app.ticker, () => true, () => {
-        if (mountIdRef.current === mountId) spotsRef.current?.(readSpot);
+        if (mountIdRef.current === mountId) spotsRef.current?.(floorSpots(readSpot, app.ticker));
       });
       applyFloorPause([app.ticker, Ticker.system], pausedRef.current);
       drawOnceWhilePaused(app.ticker, pausedRef.current);
@@ -30730,10 +30549,10 @@ function StationFloor({ pack, onPage, onSpots, dataFeed }) {
         if (s2.selectedId !== lastSelected) {
           lastSelected = s2.selectedId;
           const p2 = s2.selectedId ? crew.get(s2.selectedId) : void 0;
-          if (p2) camera.nudgeToward(p2.x, p2.y);
+          if (p2 && !reducedMotion.matches) camera.nudgeToward(p2.x, p2.y);
         }
       });
-      app.__disposeHiveBubbles = bindHiveBubbles(app, bubbles);
+      app.__disposeHiveBubbles = () => bubbles.destroy();
       app.__unsubAsleep = watchWindowOfficeAsleep((a2) => {
         officeAsleep = a2;
         sync();

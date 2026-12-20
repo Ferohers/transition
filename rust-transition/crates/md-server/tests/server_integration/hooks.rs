@@ -106,6 +106,116 @@ async fn skill_history_records_only_provider_reports_and_keeps_recent_calls() {
 }
 
 #[tokio::test]
+async fn assigned_task_needs_project_write_scope_for_both_hook_protocols() {
+    for format in ["opencode", "agy"] {
+        let office = TestOffice::with_home();
+        let state = &office.state;
+        let projects = state.harness_home().unwrap().join("hive/projects");
+        for name in ["design", "other"] {
+            std::fs::create_dir_all(projects.join(name)).unwrap();
+        }
+        let projects = projects.canonicalize().unwrap();
+        let project = projects.join("design");
+        let target = project.join("brief.md");
+        state
+            .hive
+            .lock()
+            .add_task(json!({
+                "id":"brief", "status":"doing", "assignee":"designer",
+                "cwd":project, "expectedArtifacts":["brief.md"]
+            }))
+            .unwrap();
+
+        let check_write = async |token: &str, path: &std::path::Path, allowed: bool| {
+            let payload = if format == "agy" {
+                json!({"toolCall":{"name":"write_file","args":{"path":path,"content":"draft"}}})
+            } else {
+                json!({"hook_event_name":"PreToolUse","tool_name":"write",
+                    "tool_input":{"filePath":path,"content":"draft"}})
+            };
+            let mut req = TestOffice::json_request(
+                "POST",
+                &format!("/hook/designer?event=PreToolUse&format={format}"),
+                payload,
+            );
+            req.headers_mut()
+                .insert(AUTHORIZATION, format!("Bearer {token}").parse().unwrap());
+            let reply = office.request(req, StatusCode::OK).await;
+            if allowed {
+                if format == "agy" {
+                    assert_eq!(reply["decision"], "allow");
+                } else {
+                    assert_eq!(reply, json!({}));
+                }
+                return;
+            }
+            let (decision, reason) = if format == "agy" {
+                (&reply["decision"], &reply["reason"])
+            } else {
+                let output = &reply["hookSpecificOutput"];
+                (
+                    &output["permissionDecision"],
+                    &output["permissionDecisionReason"],
+                )
+            };
+            assert_eq!(decision, "deny", "{format} {path:?}");
+            assert!(reason.as_str().unwrap().contains("assigned project"));
+        };
+
+        // The card describes the work. Only the worker's session grants write access.
+        let unscoped = state.hooks.issue_agent_token("designer", None);
+        check_write(&unscoped, &target, false).await;
+        let scoped = state.hooks.issue_agent_token("designer", Some(project));
+        check_write(&scoped, &target, true).await;
+        check_write(&scoped, &projects.join("other/brief.md"), false).await;
+    }
+}
+
+#[tokio::test]
+async fn reported_write_failure_preserves_draft_and_alerts_orchestrator() {
+    let office = TestOffice::with_home();
+    let state = &office.state;
+    let project = state.harness_home().unwrap().join("hive/projects/design");
+    std::fs::create_dir_all(&project).unwrap();
+    let draft = project.join("brief.md");
+    std::fs::write(&draft, "partial draft").unwrap();
+    for (id, agent) in [("brief", "designer"), ("review", "editor")] {
+        state
+            .hive
+            .lock()
+            .add_task(json!({
+                "id":id, "status":"doing", "assignee":agent, "cwd":project
+            }))
+            .unwrap();
+    }
+    let token = state
+        .hooks
+        .issue_agent_token("designer", Some(project.canonicalize().unwrap()));
+    let error = "EACCES: permission denied, open 'brief.md'";
+    let mut req = TestOffice::json_request(
+        "POST",
+        "/hook/designer?format=opencode",
+        json!({"hook_event_name":"StopFailure", "error":error}),
+    );
+    req.headers_mut()
+        .insert(AUTHORIZATION, format!("Bearer {token}").parse().unwrap());
+    office.request(req, StatusCode::OK).await;
+
+    let ledger = state.hive.lock().tasks();
+    let tasks = ledger["tasks"].as_array().unwrap();
+    let card = |id: &str| tasks.iter().find(|t| t["id"] == id).unwrap();
+    assert_eq!(card("brief")["status"], "blocked");
+    assert_eq!(card("brief")["lastProviderError"], error);
+    assert_eq!(card("review")["status"], "doing");
+    assert_eq!(std::fs::read_to_string(draft).unwrap(), "partial draft");
+    assert!(state.hive.lock().inbox("god").iter().any(|message| {
+        message["body"]
+            .as_str()
+            .is_some_and(|body| body.contains(error))
+    }));
+}
+
+#[tokio::test]
 async fn orchestrator_mcp_is_blocked_for_both_hook_protocols() {
     let office = TestOffice::new();
     let state = &office.state;

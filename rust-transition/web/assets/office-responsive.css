@@ -1043,20 +1043,104 @@ body:has([data-compact-office]) {
   touch-action: pan-x pan-y pinch-zoom !important;
 }
 
-[data-compact-office] .cth-home .fa .tag {
-  transform: translateX(clamp(calc(4px - var(--tag-center)), -50%, calc(var(--fb-w) - var(--tag-center) - 100% - 4px)));
+/* Keep the visible label inside the floor even when a walker reaches a wall. */
+.cth-home .fa .tag {
+  --plate: color-mix(in srgb, var(--p) 65%, var(--cth-lemon-light));
+  --edge: var(--i7);
+  --center: clamp(calc(4px - var(--tag-center)), -50%, calc(var(--fb-w) - var(--tag-center) - 100% - 4px));
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 5px);
+  transform: translateX(var(--center));
+  width: max-content;
+  max-width: min(10rem, var(--fb-w) - 8px);
+  box-sizing: border-box;
+  border: 0;
+  padding: 1px 5px;
+  background: var(--plate);
+  color: var(--i9);
+  font: 700 10px/13px var(--mono);
+  letter-spacing: -.2px;
+  /* One-pixel stepped corners and a hard shadow, like the floor sprites. */
+  box-shadow: -1px 0 var(--edge), 1px 0 var(--edge), 0 -1px var(--edge), 0 1px var(--edge),
+    0 2px #35293555, inset 0 -1px #654d311f;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 120ms ease-out;
 }
 
-[data-compact-office] .cth-home .fa .p {
-  max-width: min(70vw, 18rem);
-  font-size: 12px;
-  line-height: 17px;
-  padding: 2px 8px;
+.cth-home .fa:is(.to, .over, :focus-within) .tag {
+  opacity: 1;
+  visibility: visible;
 }
 
-[data-compact-office] .cth-home .fa .p button:first-child {
+.cth-home .fa:is(.over, :focus-within) {
+  z-index: 1;
+}
+
+.cth-home .fa .tag span {
+  display: block;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.cth-home .fa[data-under] .tag {
+  bottom: auto;
+  top: calc(100% + 5px);
+}
+
+/* Point back at the character, including when the paper has shifted sideways. */
+.cth-home .fa[data-plate="paper"] .tag::before {
+  content: "";
+  position: absolute;
+  left: clamp(5px, -1 * var(--center), 100% - 5px);
+  margin-left: -3px;
+  bottom: -4px;
+  width: 6px;
+  height: 5px;
+  background: linear-gradient(var(--plate), var(--plate)) center top / 4px 2px no-repeat, var(--edge);
+  clip-path: polygon(0 0, 100% 0, 100% 60%, 67% 60%, 67% 100%, 33% 100%, 33% 60%, 0 60%);
+}
+
+.cth-home .fa[data-under] .tag::before {
+  top: -4px;
+  transform: scaleY(-1);
+}
+
+.cth-home .fa[data-plate="brass"] .tag {
+  --edge: #382c38;
+  --stud: linear-gradient(#78472d, #78472d);
+  top: calc(100% - 4px);
+  padding-inline: 8px;
+  color: #352025;
+  font: 650 10px/13px var(--cth-font-ui);
+  background: var(--stud) left 3px center / 2px 2px no-repeat,
+    var(--stud) right 3px center / 2px 2px no-repeat,
+    linear-gradient(#ffe4a8 1px, #f4c16d 1px calc(100% - 1px), #c78b4d 0);
+}
+
+.cth-home .fa .tag:hover { filter: brightness(1.06); }
+.cth-home .fa .tag:active { translate: 0 1px; }
+.cth-home .fa button:focus-visible { outline: 2px solid var(--i9); outline-offset: 2px; }
+
+/* Extend the tap target away from the figure so tapping it still selects. */
+.cth-home .fa .tag::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0 -5px;
+}
+
+.cth-home .fa[data-under] .tag::after { inset: -5px 0 -4px; }
+.cth-home .fa[data-plate="brass"] .tag::after { top: 0; }
+
+@media (pointer: coarse) {
+  .cth-home .fa:not([data-under]) .tag::after { top: -24px; }
+  .cth-home .fa[data-under] .tag::after { bottom: -25px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cth-home .fa .tag { transition: none; }
 }
 
 dialog[data-resident-review] {
@@ -1091,3 +1175,87 @@ dialog[data-resident-review] {
 [data-resident-review] footer { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; margin-top: 20px; }
 [data-resident-review] button:last-child { background: var(--cth-accent, #ffca55); color: #201e1b; border-color: transparent; }
 [data-resident-review] button:disabled { opacity: .45; }
+
+/* The explicit loopback preview leaves the normal Office controls untouched. */
+/* Keep the demo controls off the walkable floor and its hit targets. */
+.cth-home .stage:has(> .floor-demo) { padding-block-end: 42px; }
+.cth-home .floor-demo {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  background: #fffaf0;
+  color: #332b29;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  box-shadow: 0 2px #332b2955;
+  font: 600 12px/1 ui-monospace, monospace;
+}
+.cth-home .floor-demo span { padding: 0 10px; }
+.cth-home .floor-demo :is(select, button) {
+  padding: 8px 10px;
+  border: 0;
+  border-left: 1px solid #57483a;
+  font: inherit;
+  color: inherit;
+  white-space: nowrap;
+  background: #f4cb83;
+  cursor: pointer;
+}
+.cth-home .floor-demo select { border: 0; background: #fffaf0; cursor: pointer; }
+.cth-home .floor-demo button:hover { background: #ffe2a9; }
+.cth-home .floor-demo button:disabled { background: #e8e1d3; color: #746c61; cursor: default; }
+.cth-home .floor-demo .task-trip { min-width: 13ch; white-space: nowrap; }
+@container (max-width: 730px) {
+  .cth-home .floor-demo { font-size: 10px; }
+  .cth-home .floor-demo :is(select, button) { padding-inline: 5px; }
+  .cth-home .floor-demo span { display: none; }
+}
+.cth-home .floor-demo button[aria-pressed="true"] { background: #44372c; color: #fff3d5; }
+.cth-home .floor-demo button:active { background: #ddb16a; }
+@media (prefers-reduced-motion: reduce) {
+  .cth-home .floor-demo :is(select,button:not(.crowd, .boards)) { display: none; }
+  .cth-home .floor-demo span { padding: 8px; white-space: nowrap; }
+  .cth-home .floor-demo span::after { content: " · Reduced motion"; }
+}
+
+@container (max-width: 600px) {
+  .cth-home .floor-demo { max-width: calc(100% - 8px); overflow-x: auto; }
+  .cth-home .floor-demo select { flex: none; }
+}
+
+.cth-home dialog[data-demo-board] {
+  --note: #eea2a0;
+  width: min(390px, 90vw);
+  max-height: min(540px, 80dvh);
+  box-sizing: border-box;
+  background: #fffaf0;
+  color: #332b29;
+  padding: 14px 18px;
+  border: 2px solid #382c38;
+  box-shadow: inset 0 5px var(--note), 4px 4px #382c3844;
+  font: 14px/1.35 var(--cth-font-ui);
+}
+.cth-home dialog[data-demo-board="todo"] { --note: #f5d879; }
+.cth-home dialog[data-demo-board="done"] { --note: #9ccea4; }
+.cth-home dialog[data-demo-board="questions"] { --note: #c99ee8; }
+[data-demo-board]::backdrop { background: #251f2c55; }
+[data-demo-board] header { display: flex; align-items: center; justify-content: space-between; }
+[data-demo-board] strong { font: bold 16px/1.4 ui-monospace, monospace; }
+[data-demo-board] button { padding: 4px 10px; border: 1px solid; background: #fff; border-radius: 3px; }
+[data-demo-board] small { color: #675957; }
+[data-demo-board] ul { padding: 0; margin: 12px 0 0; list-style: none; }
+[data-demo-board] li { padding: 8px 0 8px 22px; border-top: 1px solid #e4dbca; }
+[data-demo-board] li::before {
+  content: "";
+  float: left;
+  margin: 4px 0 0 -22px;
+  width: 11px;
+  height: 9px;
+  background: var(--note);
+  border: 1px solid #614c46;
+}
+[data-demo-board] p { color: #675957; margin: 3px 0 0; font-size: 13px; }

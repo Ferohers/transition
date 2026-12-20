@@ -1244,6 +1244,16 @@ function garmentCtx(r) {
 const SHOE = [44, 40, 48];
 function drawSceneLegs(buf, pants, phase) {
   const [, base, sh] = shades(pants);
+  if (phase === "seated") {
+    // Knees project toward the table. The left-facing pose is mirrored by the sprite.
+    rect(buf, 5, 25, 15, 26, base);
+    for (const x of [8, 13]) {
+      rect(buf, x, 26, x + 2, 29, base);
+      rect(buf, x, 27, x, 29, sh);
+      rect(buf, x, 30, x + 3, 30, SHOE);
+    }
+    return;
+  }
   for (const [lx0, lx1] of [[5, 7], [10, 12]]) {
     rect(buf, lx0, 25, lx1, 30, base);
     for (let y = 25; y <= 30; y++) set(buf, lx1, y, sh);
@@ -1580,6 +1590,7 @@ function sceneFrameBufsFor(recipe) {
     if (sceneCache.size >= CACHE_CAP) sceneCache.clear();
     frames = {
       front: [0, 1, 2].map((ph) => composeScene(m, ph, false, costume)),
+      seated: composeScene(m, "seated", false, costume),
       back: [0, 1, 2].map((ph) => composeScene(m, ph, true, costume))
     };
     sceneCache.set(k, frames);

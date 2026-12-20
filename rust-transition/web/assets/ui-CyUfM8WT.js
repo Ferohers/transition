@@ -1,7 +1,9 @@
+import { floorCharacter, PRESET_COUNT } from "../src/office-life.js";
+import { floorDemoEnabled } from "../src/office-events.js";
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./lookArt-BobBg7Xf.js","./index-ChdtDDPz.js","./portraitArt-B3eZ2mvW.js"])))=>i.map(i=>d[i]);
 import { q as shimExports, n as reactExports, g as getDefaultExportFromCjs, W as We, _ as __vitePreload, l as jsxRuntimeExports, t as useTranslation, i as i18nInstance, o as resolveGodName$1 } from "./index-ChdtDDPz.js";
 import { defaultProvider } from "../src/provider-capabilities.js";
-import { phaseLabel, agentMissingPty, isSleepingAgent, isStoppedAgent, stoppedRowPatch } from "../src/office-agent-policy.js";
+import { phaseLabel, agentMissingPty, isSleepingAgent, isStoppedAgent, stoppedRowPatch, newerExit } from "../src/office-agent-policy.js";
 import {
   isAgentProvider,
   normalizeAgentProvider,
@@ -495,7 +497,6 @@ function randomRecipe(seed, group) {
   return migrateRecipe(o);
 }
 const PRESET_SEED_BASE = 1e3;
-const PRESET_COUNT = 24;
 function presetRecipe(n) {
   const i = Math.max(0, Math.min(PRESET_COUNT - 1, Math.floor(n)));
   return randomRecipe(PRESET_SEED_BASE + i, i % 2 === 0 ? "men" : "women");
@@ -1930,14 +1931,16 @@ function tabsWithHandoff(restored, h, make) {
 }
 function officeWindowGuard(office) {
   const main = office === null;
+  // Opening a local animation preview must not launch providers or create a new exit.
+  const startup = main && !floorDemoEnabled();
   return {
     office,
     inOffice: !main,
     readsRoster: main,
     writesRoster: main,
     addsAgents: main,
-    startsOrchestrator: main,
-    restoresTeam: main,
+    startsOrchestrator: startup,
+    restoresTeam: startup,
     voiceTerminalId: main
   };
 }
@@ -3296,7 +3299,7 @@ const STATUS = {
 function characterOf(name, isGod) {
   if (isGod) return "michael";
   const q = name.trim().toLowerCase();
-  return OFFICE_CAST.find((c) => c.displayName.toLowerCase() === q || c.name === q)?.name ?? DEFAULT_CHARACTER;
+  return OFFICE_CAST.find((c) => c.displayName.toLowerCase() === q || c.name === q)?.name;
 }
 function officeFaceOf(word) {
   const w = lookWordOf(word);
@@ -4291,12 +4294,14 @@ const useStore = create((set2, get) => ({
     const live = new Set(livePtyIds);
     const endedBy = new Map((ended ?? []).map((e) => [e.agentId, e]));
     const missingPty = (a) => agentMissingPty(a, live);
-    const endedHere = (a) => missingPty(a) && endedBy.has(a.id);
+    const endedHere = (a) => endedBy.has(a.id) && !a.backupPaused && !a.waking &&
+      !isSleepingAgent(a) && !live.has(a.ptyId || `pty-${a.id}`) &&
+      (missingPty(a) || isStoppedAgent(a) || a.isGod);
     const needsRestore = (a) => missingPty(a) && !endedBy.has(a.id);
     const agents = s.agents.filter((a) => !needsRestore(a)).map((a) => {
       const e = endedHere(a) ? endedBy.get(a.id) : void 0;
       if (e) {
-        if (a.exit) return a;
+        if (!newerExit(a.exit, e)) return a;
         const exit = agentExitOf(e.exitCode, e.signal, e.at, e.printMode === true);
         return { ...a, exit, status: "idle", action: exit.verdict, carrying: void 0 };
       }
@@ -5975,6 +5980,8 @@ function SpritePortrait({
   agent,
   theme
 }) {
+  const fallback = useStore((s) => agent && !character ? floorCharacter(agent, s.agents) : null);
+  character ||= fallback ?? DEFAULT_CHARACTER;
   const canvasRef = reactExports.useRef(null);
   const skin2 = useAppSkin();
   const season2 = useSeason();

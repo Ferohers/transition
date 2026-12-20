@@ -72,6 +72,7 @@ export function pickDemoResident(ready, distance, protectMeeting = false) {
   return ready.reduce((best, rt) => {
     if (!best) return rt;
     const order = Number(!!rt.run) - Number(!!best.run) ||
+      Number(!!rt.review) - Number(!!best.review) ||
       Number(!!rt.conversation) - Number(!!best.conversation) ||
       Number(rt.lastDemo === last) - Number(best.lastDemo === last) ||
       (protectMeeting && Number(rt.brk?.place === 'meeting') - Number(best.brk?.place === 'meeting')) ||

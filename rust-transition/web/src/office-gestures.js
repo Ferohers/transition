@@ -1,3 +1,5 @@
+import { stationForTool } from './hive-policy.js';
+
 // All timing comes from the floor clock. Poses never own an agent's route or job.
 export function idlePose(t, seed) {
   // Stagger posture and blink rhythms independently. Looking at someone is
@@ -10,24 +12,74 @@ export function idlePose(t, seed) {
   return blink < .13 || (blink >= 6 && blink < 6.13) || (blink >= 11 && blink < 11.12) ? 'blink' : '';
 }
 
-// One result per resident. Desk state is evaluated on every floor tick.
-export function deskBeat(t, working, seed, beat = { mode: '', pose: '' }) {
-  if (!working) {
-    beat.mode = (t + seed % 31) % (32 + seed % 17) < 6 ? 'read' : 'idle';
-    beat.pose = idlePose(t, seed);
-    return beat;
-  }
-  const phase = t % 8;
-  if (phase < 1.7 || (phase >= 3.6 && phase < 6.4)) {
-    beat.mode = 'type';
-    beat.pose = Math.floor(t * 6) % 2 ? 'typeRight' : 'typeLeft';
-  } else if (phase >= 2.65 && phase < 3.6) {
-    beat.mode = beat.pose = 'think';
+// Repeated counts are rests. The monitor and the sleeves use the same beat,
+// so the last line holds steady while the typist pauses between phrases.
+const keys = [1, 2, 3, 4, 4, 4, 5, 6, 7, 8, 9, 10, 11, 11, 11, 11, 12, 13, 14, 15, 16, 17, 17, 17, 17, 17];
+export function deskBeat(t, activity, seed, beat = {}) {
+  beat.mode = activity;
+  beat.pose = '';
+  beat.tick = 0;
+  if (activity === 'type') {
+    const step = Math.floor(t * (4.8 + seed % 15 / 10));
+    const i = step % keys.length;
+    beat.tick = Math.floor(step / keys.length) * keys.at(-1) + keys[i];
+    beat.pose = keys[i] === keys[i - 1] ? 'typeRest' : (beat.tick % 2 ? 'typeLeft' : 'typeRight');
+  } else if (activity === 'read') {
+    const interval = 3.8 + seed % 23 / 10;
+    const turn = t + interval * .24;
+    const phase = turn % interval;
+    beat.tick = Math.floor(turn / interval);
+    // Reach for the mouse just before a page moves, then relax the wrist.
+    const untilScroll = interval - phase;
+    if (untilScroll < .5 || (beat.tick && phase < .85)) beat.pose = 'scroll';
+    else if (untilScroll < .66 || (beat.tick && phase < 1.01)) beat.pose = 'mouseReach';
+    else beat.pose = 'read';
+  } else if (activity === 'review') {
+    beat.tick = t < 1.4 ? 0 : t < 2.4 ? 1 : 2;
+    beat.pose = 'read';
+  } else if (activity === 'think') {
+    beat.pose = 'think';
   } else {
-    beat.mode = 'read';
-    beat.pose = phase > 7.4 ? 'shift' : '';
+    beat.mode = 'idle';
+    // A resting deskmate can still return a greeting without an idle stretch.
+    beat.pose = '';
   }
   return beat;
+}
+
+// Use the same untranslated phase/action as the thought bubble. A previous
+// tool can still be in "carrying" after a terminal phase has superseded it.
+export function deskActivity({ status, action, carrying }) {
+  if (status === 'thinking') return 'think';
+  if (status !== 'working') return 'idle';
+  const word = action?.trim().toLowerCase() ?? '';
+  if (word === 'thinking') return 'think';
+  if (word === 'possibly stalled') return 'idle';
+  if (word === 'tool result' || /^review(ing)?\b/.test(word)) return 'review';
+  if (/^(typing|writing|editing)\b/.test(word)) return 'type';
+  if (word === 'executing' && ['Write', 'Edit', 'TodoWrite'].includes(carrying)) return 'type';
+  if (word.startsWith('using ')) {
+    const tool = word.slice(6);
+    if (/\breview\b/.test(tool)) return 'review';
+    const { carry } = stationForTool(action.trim().slice(6));
+    if (carry === 'Write' || carry === 'Edit' || carry === 'TodoWrite') return 'type';
+  }
+  // Watching command output and reading files both keep hands off the keys.
+  return 'read';
+}
+
+function frontDeskPose(activity, t) {
+  const blink = (t + 2.7) % 6.7 < .14;
+  if (activity === 'think') return blink ? 'deskThinkBlink' : 'deskThink';
+  if (activity === 'type') {
+    // Short, uneven phrases with both wrists resting between bursts.
+    const beat = t % 4.3;
+    if (beat >= 3.7 || (beat > 1.35 && beat < 1.8)) return 'deskKeys';
+    return Math.floor(beat * 5) % 2 ? 'deskTypeRight' : 'deskTypeLeft';
+  }
+  if (activity === 'review' && t < 2.4) return 'deskReview';
+  if (activity === 'read' || activity === 'review') return blink ? 'deskReadBlink' : 'deskRead';
+  return blink ? 'blink' : '';
 }
 
 export function chatPose(rt, chat, now) {
@@ -59,9 +111,15 @@ function facing(c, dx, dy) {
   }
 }
 
+// The mug and steam share the same graphics layer. Only reorder on a turn.
+export function layerCup(container, fx, behind) {
+  if ((container.children[0] === fx) !== behind)
+    container.setChildIndex(fx, behind ? 0 : container.children.length - 1);
+}
+
 function freeHands(rt) {
   const c = rt.character;
-  return !rt.paper && (!rt.run || rt.run.phase === 'toTray') && (!rt.err || rt.err.phase === 'walking') &&
+  return !rt.review && !rt.paper && (!rt.run || rt.run.phase === 'toTray') && (!rt.err || rt.err.phase === 'walking') &&
     !rt.report && !rt.conversation &&
     !c.glowOn && !c.isCarryingCup() && !c.hasCupOnDesk();
 }
@@ -99,8 +157,6 @@ function offset(id) {
   return Math.imul(hash, 0x9e3779b1) >>> 0;
 }
 
-const monitorRate = { idle: 0, type: 6, read: 2, think: 3 };
-
 export function updateGestures(people, now, canSee, still = false) {
   // Pair at most five times a second. The renderer supplies a reusable Map.
   if (!still && canSee) greet(people, now, canSee);
@@ -108,7 +164,8 @@ export function updateGestures(people, now, canSee, still = false) {
     const c = rt.character;
     const desk = c.isSittingAtDesk();
     rt.screen?.setOn(desk);
-    const visible = !still && c.isVisible && rt.mode !== 'quiet' && rt.mode !== 'attention';
+    const visible = !still && c.isVisible &&
+      (!!rt.deskPreview || (rt.mode !== 'quiet' && rt.mode !== 'attention' && !(rt.seatIndex === 0 && rt.mode === 'sleeping')));
     const active = visible && !c.chairSteps.length;
     const free = active && freeHands(rt);
     // A hand or chair transition can start during the reply delay. Keep
@@ -122,29 +179,55 @@ export function updateGestures(people, now, canSee, still = false) {
       if (!free) rt.nodUntil = now + .24;
     }
     if (!free && !rt.replyPending) rt.waveAt = undefined;
-    if (!desk || !c.glowOn || !active) rt.workStart = undefined;
-    let pose = '', mode = '', tick = 0;
+    if (!desk || !active) rt.lastDeskActivity = undefined;
+    let pose = '', mode = '', tick = 0, nod = false;
     if (active) {
       rt.poseSeed ??= offset(c.agentId);
-      if (desk) {
-        if (c.glowOn) rt.workStart ??= now;
-        const t = now - (rt.workStart ?? 0);
-        const beat = rt.beat = deskBeat(t, c.glowOn, rt.poseSeed, rt.beat);
-        mode = beat.mode;
-        tick = Math.floor(t * monitorRate[mode]);
-        if (c.glowOn || free) pose = greeting(rt, now) || beat.pose;
+      if (rt.review?.age >= 0) {
+        const { host, side, age } = rt.review;
+        if (host === rt) {
+          mode = 'review';
+          tick = age < 1 ? 0 : age < 4.6 ? 1 : age < 5.4 ? 2 : 3;
+          if (age >= 2.7 && age < 4 || age >= 5.9 && age < 7.1) pose = side < 0 ? 'lookLeft' : 'lookRight';
+          else if (age >= 4 && age < 5.9) pose = side > 0 ? 'pointRight' : 'pointLeft';
+          nod = age >= 2.2 && age < 2.45;
+        } else {
+          if (age >= 1.1 && age < 2.1) pose = side < 0 ? 'pointRight' : 'pointLeft';
+          else if (age >= 2.7 && age < 6.8) pose = side < 0 ? 'lookRight' : 'lookLeft';
+          nod = age >= 7.6 && age < 7.85;
+        }
+      } else if (desk) {
+        const activity = rt.deskPreview || (rt.demoWork ? 'type' : c.glowOn ? rt.deskActivity ?? 'read' : 'idle');
+        if (rt.lastDeskActivity !== activity) {
+          rt.lastDeskActivity = activity;
+          rt.deskSince = now;
+        }
+        const age = now - rt.deskSince;
+        nod = activity === 'review' && age >= 1.4 && age < 1.67;
+        if (c.direction === 'up') {
+          const beat = rt.beat = deskBeat(age, activity, rt.poseSeed, rt.beat);
+          mode = beat.mode;
+          tick = beat.tick;
+          if (c.glowOn || free) pose = greeting(rt, now) || beat.pose;
+        } else pose = frontDeskPose(activity, age);
       } else if (rt.conversation) pose = chatPose(rt, rt.conversation, now);
       else if (free) pose = greeting(rt, now) || (c.isSitting() ? idlePose(now, rt.poseSeed) : '');
     }
     // Closed eyes are invisible from behind.
-    c.sprite.setPose(pose === 'blink' && c.direction === 'up' ? '' : pose, now < rt.nodUntil);
+    c.sprite.setPose(pose === 'blink' && c.direction === 'up' ? '' : pose, nod || now < rt.nodUntil);
     rt.screen?.update(mode, tick);
   }
 }
 
 // Eleven by six native pixels inside the existing powered-on monitor tile.
 export function paintMonitor(draw, mode, tick) {
-  if (mode === 'read') {
+  if (mode === 'review') {
+    draw(3, 11, 11, 6, 0xfff6dc);
+    const focus = tick === 0 ? 0 : tick === 3 ? 2 : 1;
+    draw(3, 11 + 2 * focus, 11, 2, 0x9fe5ef);
+    for (let i = 0; i < 3; i++) draw(4, 11 + i * 2, i === 1 && tick >= 2 ? 8 : 6 - i, 1,
+      i === 1 && tick >= 2 ? 0xa33844 : 0x354557);
+  } else if (mode === 'read') {
     draw(4, 11, 9, 6, 0xfff6dc);
     for (let i = 0; i < 3; i++) {
       const row = (i + tick) % 4;
@@ -157,11 +240,5 @@ export function paintMonitor(draw, mode, tick) {
     draw(6, 14, 6, 1, 0xeeb669);
     draw(4, 16, tick % 7 + 1, 1, 0xa1cbee);
     draw(5 + tick % 7, 16, 1, 1, 0xffffff);
-  } else if (mode === 'think') {
-    draw(3, 11, 11, 6, 0x343452);
-    draw(4, 15, 2, 2, 0xf2b36c);
-    draw(7, 14, 2, 3, 0x83c3e5);
-    const h = 4 + tick % 3;
-    draw(10, 17 - h, 2, h, 0x89dbb7);
   }
 }

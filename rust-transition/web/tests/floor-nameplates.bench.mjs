@@ -237,7 +237,12 @@ try {
   assert.deepEqual(errors, []);
   assert.equal(await touch.locator('[data-home-tag] .tag:visible').count(), 0);
   const still = replay.getByRole('button', { name: 'Reduce motion' });
+  const trip = replay.locator('.task-trip');
+  await trip.tap();
+  await trip.filter({ hasText: 'Picking up' }).waitFor({ timeout: 3000 });
   await still.tap();
+  await trip.filter({ hasText: 'Run task' }).waitFor({ timeout: 3000 });
+  assert.equal(await trip.isDisabled(), true);
   assert.equal(await replay.getByRole('button', { name: 'Completion' }).isDisabled(), true);
   await still.tap();
   const crowd = replay.getByRole('button', { name: '24 residents' });

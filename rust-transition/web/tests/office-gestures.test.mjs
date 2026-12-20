@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { expression, paintPose } from '../src/office-poses.js';
-import { deskBeat, idlePose, greeting, chatPose, updateGestures, paintMonitor } from '../src/office-gestures.js';
+import { deskActivity, deskBeat, idlePose, greeting, chatPose, updateGestures, paintMonitor } from '../src/office-gestures.js';
 
 function resident(id, x, dir = 'down', seated = true) {
   const c = {
@@ -67,10 +67,10 @@ test('desk motion uses hands only for actual work and the monitor stays inside i
   const modes = new Set(), poses = new Set();
   for (let i = 0; i < 300; i++) {
     const t = i / 15;
-    for (const working of [true, false]) {
-      const beat = deskBeat(t, working, 23);
+    for (const activity of ['type', 'read', 'think', 'idle', 'review']) {
+      const beat = deskBeat(t, activity, 23);
       modes.add(beat.mode);
-      if (working) poses.add(beat.pose);
+      if (activity !== 'idle') poses.add(beat.pose);
       else assert.ok(!beat.pose.startsWith('type'));
       paintMonitor((x, y, w, h) => {
         assert.ok([x,y,w,h].every(Number.isInteger));
@@ -91,6 +91,7 @@ test('an idle deskmate returns a wave, but picking up a cup or starting work tak
   updateGestures(people, 11.4, null);
   assert.ok(b.character.sprite.pose.startsWith('wave'));
   a.character.isCarryingCup = () => true;
+  b.deskActivity = 'type';
   b.character.glowOn = true;
   updateGestures(people, 11.5, null);
   assert.equal(a.character.sprite.pose, '');
@@ -106,6 +107,7 @@ test('a desk screen clears its animation on departure, quiet mode and reduced mo
   rt.character.isSittingAtDesk = () => true;
   rt.character.glowOn = true;
   for (const [t, expected] of [[1,'type'],[3,'read'],[4,'think']]) {
+    rt.deskActivity = expected;
     updateGestures([rt], t, null);
     assert.deepEqual([on, mode], [true, expected]);
   }
@@ -127,14 +129,14 @@ test('a receiver whose hands become occupied acknowledges once without displacin
     if (reason === 'cup') c.isCarryingCup = () => true;
     if (reason === 'paper') b.paper = {};
     if (reason === 'chair') c.chairSteps.push({});
-    if (reason === 'work') { c.glowOn = true; c.isSittingAtDesk = () => true; b.mode = 'busy'; }
+    if (reason === 'work') { c.glowOn = true; c.isSittingAtDesk = () => true; b.mode = 'busy'; b.deskActivity = 'type'; }
     if (reason === 'conversation') b.conversation = {first:a,second:b,start:1.1,answer:'ok'};
     let acknowledgments = 0, wasNodding = false;
     for (let i = 1; i <= 60; i++) {
       updateGestures([a,b], 1+i/30, () => true);
       if (c.sprite.nod && !wasNodding) acknowledgments++;
       if (c.sprite.nod) assert.ok(i >= 7 && i <= 16);
-      if (reason === 'work' && i < 48) assert.match(c.sprite.pose, /^type/);
+      if (reason === 'work' && i < 48) assert.match(c.sprite.pose, /^desk(Type|Keys)/);
       assert.ok(!c.sprite.pose.startsWith('wave'));
       wasNodding = c.sprite.nod;
       if (i === 12) { c.chairSteps.length = 0; b.paper = null; c.isCarryingCup = () => false; }
@@ -194,13 +196,118 @@ test('a desk reuses its animation state and resets timing when work resumes', ()
   const beat = rt.beat;
   for (const time of [12, 58]) {
     rt.character.glowOn = true;
+    rt.deskActivity = 'type';
     updateGestures([rt], time, null);
     assert.equal(rt.beat, beat);
     assert.equal(beat.pose, 'typeLeft');
+    rt.deskActivity = 'think';
     updateGestures([rt], time + 3, null);
     assert.equal(beat.mode, 'think');
     rt.character.glowOn = false;
     updateGestures([rt], time + 4, null);
     assert.ok(['idle', 'read'].includes(beat.mode));
+  }
+});
+
+test('the front desk follows the reported activity instead of rotating through work poses', async () => {
+  const { phasePatch } = await import('../src/office-agent-policy.js');
+  const rt = resident('god', 32);
+  const c = rt.character;
+  c.isSittingAtDesk = () => true;
+  c.glowOn = true;
+  rt.mode = 'busy';
+  const pose = (at) => { updateGestures([rt], at, null); return c.sprite.pose; };
+  rt.deskActivity = deskActivity(phasePatch('thinking', true));
+  for (let t = 0; t < 32; t += .1) assert.match(pose(t), /^deskThink/);
+  rt.deskActivity = deskActivity(phasePatch('writingCommand', true));
+  assert.equal(pose(32),'deskTypeLeft');
+  assert.equal(pose(32.21),'deskTypeRight');
+  rt.deskActivity = deskActivity(phasePatch('executing', true));
+  assert.match(pose(32.5), /^deskRead/);
+  rt.deskActivity = deskActivity({status:'working', action:'Reviewing'});
+  assert.equal(pose(33), 'deskReview');
+  pose(34.5);
+  assert.equal(c.sprite.nod,true);
+  assert.equal(pose(42.5), 'deskRead');
+  assert.equal(c.sprite.nod,false);
+  rt.mode = 'idle';
+  c.glowOn = false;
+  rt.deskActivity = deskActivity({status:'idle', action:'Thinking'});
+  for (let t = 43; t < 280; t += .1) assert.ok(['','blink'].includes(pose(t)));
+  rt.mode = 'quiet';
+  rt.deskActivity = 'think';
+  assert.equal(pose(282),'');
+  rt.mode = 'busy';
+  updateGestures([rt],283,null,true);
+  assert.equal(c.sprite.pose,'');
+});
+
+test('tool and phase labels take precedence over a previous carried tool', () => {
+  for (const [carrying, expected] of [['Write', 'type'], ['Edit', 'type'], ['Bash', 'read'], [undefined, 'read']]) {
+    assert.equal(deskActivity({ status: 'working', action: 'Executing', carrying }), expected);
+  }
+  for (const [action, expected] of [
+    ['thinking','think'], ['using Read','read'], ['using WebSearch','read'],
+    ['using Write','type'], ['using Edit','type'], ['using apply_patch','type'],
+    ['reading inbox','read'], ['Tool result','review'], ['Possibly stalled','idle'],
+    ['using Bash','read'], ['writing command','type'], ['working','read'],
+  ]) assert.equal(deskActivity({ status:'working', action, carrying:'Edit' }),expected, action);
+});
+
+test('front desk typing stays below the face, and thinking keeps a hand beneath the chin', () => {
+  const skin = { hi: 1, base: 2, sh: 3 };
+  const paint = pose => {
+    const hands = [];
+    const px = {w:18, clear(){}, set(x,y,c){if (c === skin.base) hands.push([x,y]);}};
+    paintPose(new Uint8ClampedArray(18*32*4),px,{skin,base:5,hi:6,sh:7},pose,false);
+    return hands;
+  };
+  const left = paint('deskTypeLeft'), right = paint('deskTypeRight');
+  assert.notDeepEqual(left,right);
+  assert.ok([...left,...right].every(([x,y])=>y>=20 && y<24 && x>=3 && x<=14));
+  assert.ok(paint('deskThink').some(([x,y])=>x>=8 && x<=12 && y>=16 && y<=18));
+  assert.equal(expression({eyes:'normal'},'deskThinkBlink').eyes,'squint');
+});
+
+test('rear workstations follow activity continuously and let the document settle between scrolls', () => {
+  const rt = resident('editor', 40, 'up');
+  rt.mode = 'busy';
+  rt.character.isSittingAtDesk = () => true;
+  rt.character.glowOn = true;
+  let screen, tick;
+  rt.screen = { setOn() {}, update(m, t) { screen = m; tick = t; } };
+  let frame = 0;
+  for (const activity of ['read', 'think', 'type', 'review']) {
+    rt.deskActivity = activity;
+    let changes = 0, last, pauses = 0;
+    for (let i = 0; i < 600; i++) {
+      updateGestures([rt], frame++ / 30, null);
+      assert.equal(screen, activity);
+      const pose = rt.character.sprite.pose;
+      if (activity !== 'type') assert.doesNotMatch(pose, /^type/);
+      if (pose === 'typeRest') {
+        pauses++;
+        assert.equal(tick, last);
+      }
+      if (last != null && tick !== last) {
+        changes++;
+        if (activity === 'read') assert.equal(pose, 'scroll');
+      }
+      last = tick;
+    }
+    if (activity === 'type') assert.ok(pauses > 50 && changes > 40 && changes <= 105);
+    if (activity === 'read') assert.ok(changes >= 2 && changes <= 6);
+    if (activity === 'think') assert.equal(changes, 0);
+  }
+});
+
+test('viewed from behind, both typing hands stay hidden and strokes move only sleeves', () => {
+  for (const pose of ['typeLeft', 'typeRight', 'typeRest']) {
+    const writes = [];
+    const px = { w: 18, alpha: () => 0, set(x, y, color) { writes.push([x, y, color]); } };
+    const skin = { hi: 1, base: 2, sh: 3 };
+    paintPose(new Uint8ClampedArray(18 * 32 * 4), px, { skin, hi: 4, base: 5, sh: 6 }, pose, true);
+    assert.ok(writes.length > 0);
+    assert.ok(writes.every(([x, y, color]) => (x <= 3 || x >= 14) && y >= 14 && y < 25 && color >= 4));
   }
 });

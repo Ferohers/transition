@@ -1,7 +1,7 @@
 import { centerFloorTag, placeFloorTag } from "../src/office-traffic.js";
 import { demoBoardCards } from "../src/office-demo-boards.js";
 import { floorSpace, indexFloorNotes } from "../src/office-scenes.js";
-import { floorDemoEnabled, floorMotion } from "../src/office-events.js";
+import { deskSamples, demoFloorTheme, floorDemoEnabled, floorMotion } from "../src/office-events.js";
 import { VoiceNotes } from "../src/voice-notes.js";
 import { HomeQuota } from "../src/home-quota.js";
 import { createTaskActivity } from "../src/task-activity.js";
@@ -13452,7 +13452,11 @@ function useHive(config2) {
       if (!patch || !(canShowActivity || agent.status === "compacting" || agent.action === "Waiting for agent" || agent.action === "Waiting for you")) return;
       patch.turnStartedAt = turnStartedAt ?? null;
       record.applied = patch;
-      if (agent.status !== patch.status || agent.action !== patch.action || agent.turnStartedAt !== patch.turnStartedAt) {
+      // An execution snapshot can replace a more specific tool hook. Use only
+      // the tool reported with this phase, never one left by a previous turn.
+      patch.carrying = phase === "executing" && activity.tool ? stationForTool(activity.tool).carry : void 0;
+      if (agent.status !== patch.status || agent.action !== patch.action || agent.turnStartedAt !== patch.turnStartedAt ||
+          agent.carrying !== patch.carrying) {
         updateAgent(agent.id, patch.status === "idle" ? { ...patch, currentStation: "desk", carrying: void 0 } : patch);
       }
       return;
@@ -13773,7 +13777,13 @@ function useHive(config2) {
           delete handoffInBox.current[e.agentId];
           queueSwitchClear(self2, boxed.wake);
         }
-        if (!breakerArmed) updateAgent(e.agentId, { status: "working" });
+        if (!breakerArmed) {
+          const result = e.event === "PostToolUse" && self2.action === `using ${e.tool}`;
+          const reading = e.event === "UserPromptSubmit" && self2.status === "idle";
+          updateAgent(e.agentId, result || reading
+            ? { status: "working", action: result ? "Tool result" : "reading a new message", carrying: void 0 }
+            : { status: "working" });
+        }
       } else if (e.event === "PreInvocation") {
         if (!breakerArmed) updateAgent(e.agentId, { status: "working", action: "thinking" });
       } else if (e.event === "PostInvocation") {
@@ -72321,7 +72331,7 @@ function Page({ mate }) {
   ] });
 }
 const TAG_LINGER_MS = 250;
-function FloorDemo({ agents, crowd, setCrowd, office, boards, setBoards, noteStep }) {
+function FloorDemo({ agents, crowd, setCrowd, office, taskFloor, boards, setBoards, noteStep }) {
   const motion = reactExports.useMemo(() => floorMotion(), []);
   const [still, setStill] = reactExports.useState(motion.preview);
   const [from, to] = agents.filter(a => !a.isGod);
@@ -72332,12 +72342,16 @@ function FloorDemo({ agents, crowd, setCrowd, office, boards, setBoards, noteSte
     office ? jsxRuntimeExports.jsx("select", {
       "aria-label": "Preview scene", value: "", disabled: still,
       onChange: e => sample(e.target.value),
-      children: [["", "Preview"], ["temp", "Temp exit"], ["raise", "Raise"], ["project", "Project"]].map(([value, label]) =>
-        jsxRuntimeExports.jsx("option", { value, disabled: !value, children: label }, value))
+      children: [
+        ...[["", "Preview"], ["temp", "Temp exit"], ["raise", "Raise"], ["project", "Project"], ["review", "Desk review"]].map(([value, label]) =>
+          jsxRuntimeExports.jsx("option", { value, disabled: !value, children: label }, value)),
+        jsxRuntimeExports.jsx("optgroup", { label: "Orchestrator", children: Object.entries(deskSamples).map(([id, label]) =>
+          jsxRuntimeExports.jsx("option", { value: "desk-" + id, children: label }, id)) }, "desk")
+      ]
     }) : jsxRuntimeExports.jsx("span", { children: "Preview" }),
-    office && jsxRuntimeExports.jsx("button", { type: "button", className: "boards", "aria-pressed": boards,
+    taskFloor && jsxRuntimeExports.jsx("button", { type: "button", className: "boards", "aria-pressed": boards,
       onClick: () => setBoards(!boards), children: "Demo boards" }),
-    office && boards && jsxRuntimeExports.jsx("button", { type: "button", className: "task-trip",
+    taskFloor && boards && jsxRuntimeExports.jsx("button", { type: "button", className: "task-trip",
       disabled: still || !!noteStep, onClick: () => sample("task"), children: noteStep || "Run task" }),
     jsxRuntimeExports.jsx("button", { type: "button", disabled: still || !to, onClick: () => sample("handoff"), children: "Handoff" }),
     jsxRuntimeExports.jsx("button", { type: "button", disabled: still || !to, onClick: () => sample("complete"), children: "Completion" }),
@@ -75034,6 +75048,7 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat, 
   const onSpots = reactExports.useCallback((read2) => setSpots(() => read2), []);
   const floorTheme = useStore((s) => s.officeTheme);
   const office = floorTheme === "office" || officeThemeBaseOf(floorTheme) === "office";
+  const taskFloor = office || floorTheme === "starhike" || floorTheme === "brooklyn99";
   const codeTheme = !OFFICE_WINDOW.inOffice && codeThemeIdOf(floorTheme) ? floorTheme : null;
   const [codeEnd, setCodeEnd] = reactExports.useState(null);
   const [codeTry, setCodeTry] = reactExports.useState(0);
@@ -75141,11 +75156,11 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat, 
           if (compact && boxKind === "floor" && spots && !listOnly && !e.target.closest(".fa")) setEnlarged((value) => !value);
         },
         children: jsxRuntimeExports.jsxs("div", { className: "floorbox", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: "100%", height: "100%", visibility: spots ? "visible" : "hidden" }, "data-home-floor": spots ? "drawn" : "loading", children: jsxRuntimeExports.jsx(ScreenLoadBoundary, { onFailure: onCannotDraw, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: null, children: /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeFloor$1, { onPage: true, onCannotDraw, onFallback, onSpots, crowd, onNoteStep: setNoteStep, demoCards: demoBoardCards(office && boards) }) }) }) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: "100%", height: "100%", visibility: spots ? "visible" : "hidden" }, "data-home-floor": spots ? "drawn" : "loading", children: jsxRuntimeExports.jsx(ScreenLoadBoundary, { onFailure: onCannotDraw, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: null, children: /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeFloor$1, { onPage: true, onCannotDraw, onFallback, onSpots, crowd, onNoteStep: setNoteStep, demoCards: demoBoardCards(taskFloor && boards) }) }) }) }),
           spots && /* @__PURE__ */ jsxRuntimeExports.jsx(HomeFloorTags, { agents, read: spots, toId, chooseRef })
         ] })
       }),
-      spots && !listOnly && floorDemoEnabled() && jsxRuntimeExports.jsx(FloorDemo, { agents, crowd, setCrowd, office, boards, setBoards, noteStep }),
+      spots && !listOnly && floorDemoEnabled() && jsxRuntimeExports.jsx(FloorDemo, { agents, crowd, setCrowd, office, taskFloor, boards, setBoards, noteStep }),
       showQuota && jsxRuntimeExports.jsx(HomeQuotaWidget, { compact }, compact ? "mobile" : "desktop"),
       floorEmpty === "empty" && !listOnly && spots && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overlaymsg", "data-home-empty": true, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "box", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("b", { children: t2("pro.home.floor.emptyTitle") }),
@@ -81778,7 +81793,7 @@ function App() {
       }
       useStore.getState().setHasGroqKey(!!c.groqApiKey);
       void refreshCanDictate();
-      if (!applyOfficeFloorTheme()) useStore.getState().setOfficeTheme(floorOfficeTheme(c, c.harnessHome));
+      if (!applyOfficeFloorTheme()) useStore.getState().setOfficeTheme(demoFloorTheme() ?? floorOfficeTheme(c, c.harnessHome));
       useStore.getState().setAvatars(c.avatars ?? []);
       const withTriggers = c;
       useStore.getState().setWebhookTriggers(withTriggers.webhookTriggers ?? []);
@@ -81808,7 +81823,7 @@ function App() {
       }
     }
     useStore.getState().setAvatars(c.avatars ?? []);
-    if (!applyOfficeFloorTheme()) useStore.getState().setOfficeTheme(floorOfficeTheme(c, c.harnessHome));
+    if (!applyOfficeFloorTheme()) useStore.getState().setOfficeTheme(demoFloorTheme() ?? floorOfficeTheme(c, c.harnessHome));
   }), []);
   reactExports.useEffect(() => window.cth.onOpenSettings((arg) => {
     if (arg.section === "Dictation & Meetings") {

@@ -1,5 +1,7 @@
 import { floorSpots, floorTraffic } from "../src/office-traffic.js";
-import { bindFloorEvents, floorMotion, previewCrowd } from "../src/office-events.js";
+import { stationTask } from "../src/office-station-task.js";
+import { inspectDemoBoard } from "../src/office-demo-boards.js";
+import { bindFloorEvents, floorDemoEnabled, floorMotion, previewCrowd } from "../src/office-events.js";
 import { cafePreference, floorMode, restPace, restSeconds } from "../src/office-life.js";
 import { floorActivityLabel, isFloorWorking } from "../src/office-agent-policy.js";
 // The running Office entry is already imported below. Preloading it refetches it in WebKit.
@@ -27524,7 +27526,7 @@ class Crew {
       p2.parked = null;
       const stage = p2.staged;
       p2.staged = false;
-      if (!still && !stage && !p2.orchestrator && !(p2.status === "quiet" && !p2.errand)) continue;
+      if (!still && !stage && !p2.orchestrator && !(p2.status === "quiet" && !p2.errand && !p2.demoTask)) continue;
       if (stage && this.rest && !atDesk(p2.status) && !p2.orchestrator) {
         p2.resting = true;
         p2.loopT = this.rand() * this.rest.restMs;
@@ -29148,7 +29150,7 @@ function panelStates(panels, walkers, out2 = []) {
     const seat = panels[k2].seat;
     let st = "empty";
     for (const p2 of walkers) {
-      if (p2.seat === seat && p2.seated && workingBlinks(p2.status)) {
+      if (p2.seat === seat && p2.seated && (p2.demoWork || workingBlinks(p2.status))) {
         st = "working";
         break;
       }
@@ -29686,7 +29688,7 @@ function removeUnrenderedBubbles(bubbleIds, sprites, ids, bubbles) {
 function bubbleThoughts(agents, words, officeAsleep) {
   return agents.map((agent) => ({ id: agent.id, thought: floorMode(agent) === "sleeping" ? null : activityThought(agent, words, officeAsleep) }));
 }
-function StationFloor({ crowd = false, pack, onPage, onSpots, dataFeed }) {
+function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSpots, dataFeed }) {
   const { t: t2, i18n } = useTranslation();
   const spotsRef = reactExports.useRef(onSpots);
   spotsRef.current = onSpots;
@@ -29695,6 +29697,11 @@ function StationFloor({ crowd = false, pack, onPage, onSpots, dataFeed }) {
   const hostRef = reactExports.useRef(null);
   const insetRef = reactExports.useRef(0);
   const appRef = reactExports.useRef(null);
+  const demoCardsRef = reactExports.useRef(demoCards);
+  reactExports.useEffect(() => {
+    demoCardsRef.current = demoCards;
+    appRef.current?.taskDemo?.setCards(demoCards);
+  }, [demoCards]);
   const crowdRef = reactExports.useRef(crowd);
   reactExports.useEffect(() => {
     crowdRef.current = crowd;
@@ -30192,6 +30199,28 @@ function StationFloor({ crowd = false, pack, onPage, onSpots, dataFeed }) {
         if (tokens > 0) facts.tokens = tokens >= 1e6 ? `${(tokens / 1e6).toFixed(1)}M` : tokens >= 1e3 ? `${Math.round(tokens / 1e3)}k` : tokens;
         else delete facts.tokens;
       };
+      if (pack.manifest.id === "starhike" && floorDemoEnabled() && onNoteStep) {
+        const wall = world.addChildAt(new Graphics(), world.getChildIndex(bubbles.container));
+        const paper = world.addChildAt(new Graphics(), world.getChildIndex(bubbles.container));
+        paper.eventMode = "none";
+        const demo = app.taskDemo = stationTask(crew, wall, paper, onNoteStep);
+        demo.setCards(demoCardsRef.current);
+        wall.eventMode = "static";
+        wall.cursor = "pointer";
+        wall.on("pointertap", ev => {
+          ev.stopPropagation();
+          const { x } = ev.getLocalPosition(wall);
+          inspectDemoBoard(host, x < 550 ? "blocked" : x < 584 ? "todo" : "done", demo.cards());
+        });
+        const preview = ({ detail }) => {
+          if (detail?.sample === "task" && !pausedRef.current && !officeAsleep && !reducedMotion.matches) demo.run();
+        };
+        window.addEventListener("cth:demo-handoff", preview);
+        app.__free.push(() => {
+          window.removeEventListener("cth:demo-handoff", preview);
+          demo.clear();
+        });
+      }
       let boardDirty = true;
       const events = app.floorEvents = bindFloorEvents({
         api: window.cth, layer: bubbles.container, Envelope: MessageEnvelope,
@@ -30319,6 +30348,8 @@ function StationFloor({ crowd = false, pack, onPage, onSpots, dataFeed }) {
       };
       const sync = () => {
         const agents = previewCrowd(useStore.getState().agents, crowdRef.current);
+        if (reducedMotion.matches || officeAsleep) app.taskDemo?.clear();
+        app.taskDemo?.sync(agents);
         crew.sync(crewAgents(pack, agents, hangouts.length > 0, reducedMotion.matches), reducedMotion.matches);
         const ids = new Set(agents.map((a2) => a2.id));
         const thoughts = new Map(bubbleThoughts(agents, activityWords, officeAsleep).map((item) => [item.id, item.thought]));
@@ -30416,7 +30447,7 @@ function StationFloor({ crowd = false, pack, onPage, onSpots, dataFeed }) {
           const pr = poseRow({
             seated: !!seat,
             dir,
-            working: atWork(p2.status),
+            working: p2.demoWork || atWork(p2.status),
             moving: p2.moving,
             carry: !!p2.errand?.carry,
             cheering: false,
@@ -30427,7 +30458,7 @@ function StationFloor({ crowd = false, pack, onPage, onSpots, dataFeed }) {
           step = frameAt(clock, pr.fps, castFrames, phaseOf(p2.id, castFrames));
         } else {
           row = (seat ? sit : stand)[dir];
-          step = castFrames > 1 && (p2.moving || p2.seated && atWork(p2.status)) ? Math.floor(clock / (1e3 / CAST_STEPS_PER_S)) % castFrames : 0;
+          step = castFrames > 1 && (p2.moving || p2.seated && (p2.demoWork || atWork(p2.status))) ? Math.floor(clock / (1e3 / CAST_STEPS_PER_S)) % castFrames : 0;
         }
         s2.sprite.texture = frame(s2.look, row, step);
         const slide = (st, k2) => {
@@ -30448,6 +30479,7 @@ function StationFloor({ crowd = false, pack, onPage, onSpots, dataFeed }) {
         if (!reducedMotion.matches) {
           clock += dt;
           crew.tick(dt);
+          app.taskDemo?.update(dt / 1e3);
         }
         events.update(dt / 1e3);
         panelLayer.update(clock, crew.walkers());

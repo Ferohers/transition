@@ -1,9 +1,10 @@
-import { updateGestures, paintMonitor } from "../src/office-gestures.js";
+import { deskReviews, drawReview } from "../src/office-review.js";
+import { updateGestures, paintMonitor, layerCup, deskActivity } from "../src/office-gestures.js";
 import { taskNoteTrips, paintTaskNote, paintSheet } from "../src/office-task-notes.js";
 import { inspectDemoBoard, pickDemoResident } from "../src/office-demo-boards.js";
 import { deskVisits, floorLabel, meetingAgenda, raiseVisit } from "../src/office-scenes.js";
 import { floorRoutes, floorSpots, floorTraffic } from "../src/office-traffic.js";
-import { bindFloorEvents, floorDemoEnabled, floorMotion, previewCrowd } from "../src/office-events.js";
+import { bindFloorEvents, deskSamples, floorDemoEnabled, floorMotion, previewCrowd } from "../src/office-events.js";
 import { briskWalkRate, holdMeetingPair, inviteGroup, MEETING_LEAD, SEAT_LEG_CROP, chairLegCrop, chairPath, coffeeCapacity, coffeeStation, loneMeetingAction, errandRotation, conversationPair, floorCharacter, floorMode, meetingSeats, nextDeparture, restPace, restSeat, restSeconds, socialSeats } from "../src/office-life.js";
 import { floorActivityLabel } from "../src/office-agent-policy.js";
 import { t as useTranslation, n as reactExports, l as jsxRuntimeExports } from "./index-ChdtDDPz.js";
@@ -1495,6 +1496,7 @@ class Character {
     this.pendingSit = false;
     this.path = [];
     this.sitting = true;
+    this.rearDesk = !resting && dir === "up";
     this.direction = dir;
     this.seatAnim = chair && dir === "left" ? "seated" : "idle";
     this.sprite.setAnimation(this.seatAnim, dir);
@@ -1587,10 +1589,15 @@ class Character {
   hideThought() {
     this.thoughtBubble.startLinger();
   }
+  thoughtAnchorY() {
+    // A rear desk puts the monitor above the head. Keep the bubble and
+    // its overlap bounds above the bezel, even at small camera scales.
+    return this.sprite.container.y - (this.sitting && this.rearDesk ? 13 : 0);
+  }
   /** The thought cloud's current base screen rect (no lift), or null if hidden.
    *  The scene uses this to detect and resolve overlapping bubbles. */
   getThoughtLayout() {
-    return this.thoughtBubble.getLayout(this.sprite.container.x, this.sprite.container.y);
+    return this.thoughtBubble.getLayout(this.sprite.container.x, this.thoughtAnchorY());
   }
   /** Shift this avatar's thought cloud up by `px` so it clears a nearby one. */
   setThoughtLift(px) {
@@ -1777,7 +1784,7 @@ class Character {
     if (this.chairSteps.length) this.stepChair(dt);
     else if (this.state === "walk") this.updateWalk(dt);
     this.sprite.container.zIndex = this.sprite.container.y;
-    this.thoughtBubble.setPosition(this.sprite.container.x, this.sprite.container.y);
+    this.thoughtBubble.setPosition(this.sprite.container.x, this.thoughtAnchorY());
     if (this.nameTag) {
       this.nameTag.x = Math.round(this.sprite.container.x);
       this.nameTag.y = Math.round(this.sprite.container.y + NAME_TAG_OFFSET_Y);
@@ -1790,9 +1797,10 @@ class Character {
       this.workGlow.y = this.sprite.container.y - this.mapRenderer.tileSize / 2;
       this.workGlow.zIndex = this.sprite.container.y - 1;
       this.workGlowElapsed += still ? 0 : dt;
-      const phase = (Math.sin(this.workGlowElapsed * Math.PI / 0.6) + 1) / 2;
-      this.workGlow.alpha = (0.18 + 0.27 * phase) * this.sprite.container.alpha;
-      this.workGlow.scale.set(0.95 + 0.15 * phase);
+      const focused = this.sitting && this.rearDesk;
+      const pulse = Math.sin(this.workGlowElapsed * Math.PI / (focused ? 2.2 : 0.6));
+      this.workGlow.alpha = (0.315 + (focused ? 0.045 : 0.135) * pulse) * this.sprite.container.alpha;
+      this.workGlow.scale.set(1.025 + (focused ? 0.02 : 0.075) * pulse);
     } else if (this.workGlow.visible) {
       this.workGlow.visible = false;
       this.workGlowElapsed = 0;
@@ -1856,11 +1864,14 @@ class Character {
       }
       return;
     }
+    layerCup(this.sprite.container, this.fx, this.carryingCup && this.sprite.currentDirection === "up");
     this.fx.visible = true;
     this.fx.clear();
     this.fxDirty = true;
     if (this.carryingCup) {
       const o = this.carryOffset();
+      // Just the outside of the cup peeks past the sleeve from behind.
+      if (this.sprite.currentDirection === "up") o.x = this.state === "walk" ? -9 : -5;
       if (this.sitting && !this.chairSteps.length) {
         const sip = Math.max(0, Math.sin(this.steamT * 2.6));
         o.y -= 2 + Math.round(5 * sip);
@@ -2055,6 +2066,8 @@ class DeskScreen {
     if (mode === this.mode && tick === this.tick) return;
     this.mode = mode;
     this.tick = tick;
+    // Leave the previous document on screen during a thinking pause.
+    if (mode === "think") return;
     const g = this.anim;
     g.clear();
     paintMonitor((x, y, w, h, color) => g.rect(x, y, w, h).fill(color), mode, tick);
@@ -2806,7 +2819,7 @@ function OfficeFloor({ crowd = false, demoCards = null, onNoteStep, onPage, onCa
     onFallback?.(name, named);
   }, [name, named, onFallback]);
   if (wantsPack && (!state || state.id !== officeTheme)) return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { width: "100%", height: "100%", background: hex(colors.ink[900]) } });
-  if (state?.pack) return /* @__PURE__ */ jsxRuntimeExports.jsx(StationFloor, { crowd, pack: state.pack, onPage, onSpots, dataFeed: openFloorDataFeed });
+  if (state?.pack) return /* @__PURE__ */ jsxRuntimeExports.jsx(StationFloor, { crowd, demoCards, onNoteStep, pack: state.pack, onPage, onSpots, dataFeed: openFloorDataFeed });
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "relative", width: "100%", height: "100%" }, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(OfficeScene, { crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpots, onThemeFailed: setSceneFailed }),
     name && !onFallback && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", style: { position: "absolute", left: 8, bottom: 8, right: 8, padding: "6px 10px", background: "rgba(20,16,24,0.85)", color: "#ffd0b5", fontFamily: "monospace", fontSize: 12, pointerEvents: "none" }, children: t("stationFloor.packFailed", { name }) })
@@ -3026,7 +3039,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       // Approach from the aisle. The two monitors below the board block the middle tiles.
       const approach = dx => ({ x: theme.anchors.boards.x + dx, y: theme.anchors.boards.y + 1 });
       const stops = { blocked: approach(2), todo: approach(3), done: approach(6) };
-      const noteStops = theme.id === "office" && Object.values(stops).every(available) ? stops : null;
+      const noteStops = Object.values(stops).every(available) ? stops : null;
       const reserved = new Set([entrance, ...Object.values(noteStops ?? {}), ...(visitorSpot ? [visitorSpot] : []), ...theme.errandSpots.map(e => e.stand),
         theme.coffee.trayStand, theme.coffee.machineStand, theme.coffee.sinkStand,
         ...theme.cafeSeatNames.map(n => mapRenderer.getSpawnPoint(n)).filter(Boolean)
@@ -3534,6 +3547,34 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
           settle();
         } else c.walkToAndThen(spot.tile, settle, destination === "meeting");
       };
+      const draft = new Graphics();
+      draft.eventMode = "none";
+      draft.visible = false;
+      charLayer.addChild(draft);
+      const reviews = deskReviews({
+        people: runtimes,
+        eligible: rt => rt.seatIndex > 0 && onBreak(rt) && !isTempAgentId(rt.character.agentId) &&
+          !notes.has(rt.character.agentId) && !visits.visiting(rt.character),
+        open(p) {
+          const index = routes.index(p);
+          if (!mapRenderer.isWalkable(p.x, p.y) || !reachable(p) || reserved.has(index) || chairs.has(index)) return false;
+          for (const { character: other } of runtimes.values()) {
+            if (routes.index(other.getTilePosition()) === index || routes.index(other.getDeskTile()) === index ||
+                other.path.length && routes.index(other.path.at(-1)) === index) return false;
+          }
+          return true;
+        },
+        depart: now => pace.depart(now),
+        release: releaseBreak,
+        restore(rt) {
+          const c = rt.character;
+          if (!agentById(c.agentId)) return;
+          if (!c.isSittingAtDesk()) return startBreak(c.agentId, rt);
+          rt.brk = { id: c.agentId, spotIdx: -1, place: "desk" };
+          beginStay(rt);
+        },
+        paint: pair => drawReview(draft, pair)
+      });
       const endBreak = (id, rt) => {
         if (rt.brk.phase === "lingering" && rt.character.standing && rt.brk.spotIdx >= 0 && !cafeTaken.includes(null)) {
           beginStay(rt);
@@ -3965,6 +4006,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
               (!rt.report && (!agent || agent.isGod || ["quiet", "attention"].includes(floorMode(agent)))) ||
               (demo && !onBreak(rt))) return null;
           const c = rt.character;
+          reviews.cancel(rt);
           visits.cancel(c);
           // A resident without a personal desk keeps their shared chair reserved
           // while collecting the note. Coffee and conversation must release it first.
@@ -3990,6 +4032,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         },
         draw(c, trip) {
           const rt = runtimes.get(c.agentId);
+          rt.demoWork = trip?.demo && trip.phase === "working";
           if (!trip) {
             if (rt.noteSeat != null) {
               const spotIdx = rt.noteSeat;
@@ -4078,6 +4121,8 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       const removeCharacter = (id) => {
         const rt = runtimes.get(id);
         if (!rt) return;
+        if (previewDesk === rt) previewDesk = null;
+        reviews.cancel(rt);
         notes.cancel(id, false);
         visits.cancel(rt.character);
         for (const room of conversations) {
@@ -4113,10 +4158,21 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         }
         runtimes.delete(id);
       };
-      let officeAsleep = false;
+      let officeAsleep = false, previewDesk = null;
       const applyState = (agent, rt, force = false, initialRank = null) => {
         if (rt.report || visits.replying(rt.character)) return;
         const mode = floorMode(agent);
+        // A task note can own the route while activity changes at the desk.
+        if (force || notes.has(agent.id) || rt.prevStatus !== agent.status || rt.prevAction !== agent.action || rt.prevCarrying !== agent.carrying) {
+          rt.deskActivity = deskActivity(agent);
+        }
+        if (rt.review) {
+          if (mode === "idle" || mode === "sleeping") {
+            rt.mode = mode;
+            return;
+          }
+          reviews.cancel(rt);
+        }
         if (notes.has(agent.id)) {
           if (mode !== "quiet" && mode !== "attention" && !(mode === "busy" && notes.isDemo(agent.id))) return;
           notes.cancel(agent.id, false);
@@ -4160,6 +4216,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         releaseRun(rt);
         c.setStatusGlyph("none");
         if (agent.isGod) {
+          if (previewDesk === rt) clearDeskPreview();
           c.sitAtDesk(isBusy);
           c.setStatusGlyph(agent.status === "blocked" ? "blocked" : "none");
           if (officeAsleep || mode === "sleeping") c.hideThought();
@@ -4252,8 +4309,10 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         still = reducedMotion.matches;
         app.ticker.maxFPS = still ? 12 : FLOOR_MAX_FPS;
         if (!still) return;
+        if (previewDesk) endDeskPreview();
         stopGreeting();
         sampleRaise = sampleProject = false;
+        reviews.reset(elapsed);
         visits.cancel();
         notes.clear();
         machineBusy = sinkBusy = 0;
@@ -4321,7 +4380,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       app.__unsub = unsubscribe;
       app.__unsubAsleep = watchWindowOfficeAsleep((a) => {
         officeAsleep = a;
-        if (a) notes.clear();
+        if (a) { reviews.reset(elapsed); notes.clear(); }
         for (const agent of useStore.getState().agents) {
           const rt = agent.isGod ? runtimes.get(agent.id) : void 0;
           if (rt) applyState(agent, rt, true);
@@ -4383,6 +4442,17 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         if (detail?.sample === "temp" && !actors.has("worker-demo-visit")) {
           reportDone({ id: "worker-demo-visit", completed: true, taskId: "Demo poster" });
         }
+        if (typeof detail?.sample === "string" && detail.sample.startsWith("desk-")) {
+          const key = detail.sample.slice(5);
+          const host = visitHost();
+          if (!host || !Object.hasOwn(deskSamples, key) || visits.replying(host)) return;
+          previewDesk = runtimes.get(host.agentId);
+          previewDesk.deskPreview = key;
+          previewDesk.previewUntil = elapsed + 8;
+          previewDesk.lastDeskActivity = null;
+          host.showThought("Preview · " + deskSamples[key]);
+        }
+        if (detail?.sample === "review") reviews.request();
         if (detail?.sample === "raise") sampleRaise = true;
         if (detail?.sample === "project") {
           sampleProject = true;
@@ -4483,6 +4553,17 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         dressForSeason();
         redressCast();
       });
+      function clearDeskPreview() {
+        previewDesk.deskPreview = null;
+        previewDesk.lastDeskActivity = null;
+        previewDesk = null;
+      }
+      function endDeskPreview() {
+        const rt = previewDesk;
+        clearDeskPreview();
+        const agent = agentById(rt.character.agentId);
+        if (agent && !visits.replying(rt.character)) applyState(agent, rt, true);
+      }
       const onTick = (ticker) => {
         const dt = Math.min(0.1, ticker.deltaMS / 1e3);
         // Chromium can update matches before delivering the change event.
@@ -4500,11 +4581,13 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
           notes.update(dt);
           updateVisits(dt);
           updateCafeteria(dt);
+          if (!officeAsleep) reviews.update(elapsed);
           updateCoffeeRuns(dt);
           updateErrands(dt);
           askPulse += dt;
           if (askOutline.visible) pulseQuestions();
         }
+        if (previewDesk && (elapsed >= previewDesk.previewUntil || visits.replying(previewDesk.character))) endDeskPreview();
         const check = elapsed >= nextWaveCheck;
         updateGestures(runtimes, elapsed, check ? canGreet : null, still || officeAsleep);
         if (check) nextWaveCheck = elapsed + .2;

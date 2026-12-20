@@ -55,6 +55,13 @@ export function floorDemoEnabled() {
   return location.hostname === '127.0.0.1' && new URLSearchParams(location.search).get('floorDemo') === '1';
 }
 
+// Temporary deep links for the isolated preview. Never save a theme preference.
+export function demoFloorTheme() {
+  if (!floorDemoEnabled()) return;
+  const id = new URLSearchParams(location.search).get('demoFloor');
+  if (['office', 'starhike', 'brooklyn99'].includes(id)) return id;
+}
+
 // Both floor renderers use their existing ticker, world coordinates and ledger.
 // No worker state, tasks or message history are modified by these effects.
 export function bindFloorEvents({ api, layer, Envelope, anchor, agent, paused, motion, read, watch, board, onTask = undefined }) {
@@ -129,6 +136,9 @@ export function bindFloorEvents({ api, layer, Envelope, anchor, agent, paused, m
     },
   };
 }
+
+// Only the loopback scene picker uses these display labels. No roster events.
+export const deskSamples = { think: 'Thinking', type: 'Typing', read: 'Reading', review: 'Reviewing', idle: 'Idle' };
 
 // Local preview extras exist only in the drawing layer. No store records,
 // selection targets, worker IDs or inboxes are created for them.

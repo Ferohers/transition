@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bindFloorEvents, floorEvents, floorMotion, previewCrowd } from '../src/office-events.js';
+import { bindFloorEvents, demoFloorTheme, floorEvents, floorMotion, previewCrowd } from '../src/office-events.js';
 
 function floor() {
   const played = [];
@@ -183,4 +183,19 @@ test('board trips follow new assignments, changes of owner and confirmed complet
     { id: card.id, actor: 'writer', from: 'doing', done: true },
     { id: 'direct', actor: 'editor', from: 'todo', done: false },
   ]);
+});
+
+test('direct preview links only select built-in demo layouts on loopback', t => {
+  globalThis.location = { hostname: 'example.org', search: '?floorDemo=1&demoFloor=starhike' };
+  t.after(() => { delete globalThis.location; });
+  assert.equal(demoFloorTheme(), undefined);
+  location.hostname = '127.0.0.1';
+  for (const id of ['office', 'brooklyn99', 'starhike']) {
+    location.search = '?floorDemo=1&demoFloor=' + id;
+    assert.equal(demoFloorTheme(), id);
+  }
+  location.search = '?demoFloor=starhike';
+  assert.equal(demoFloorTheme(), undefined);
+  location.search = '?floorDemo=1&demoFloor=unknown';
+  assert.equal(demoFloorTheme(), undefined);
 });

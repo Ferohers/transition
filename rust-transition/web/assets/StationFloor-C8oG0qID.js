@@ -5992,8 +5992,9 @@ class InstructionSet {
     this.renderables = [];
     this.gcTick = 0;
   }
-  /** reset the instruction set so it can be reused set size back to 0 */
+  /** Reuse the array without retaining old drawables when the next frame is shorter. */
   reset() {
+    this.instructions.fill(null, 0, this.instructionSize);
     this.instructionSize = 0;
   }
   /**
@@ -15856,7 +15857,11 @@ class GCManagedHash {
   remove(item, ...args) {
     if (!this.items[item.uid]) return;
     const gpuData = item._gpuData[this._renderer.uid];
-    if (!gpuData) return;
+    // Canvas graphics register here too, but have no per-renderer GPU data.
+    if (!gpuData) {
+      this.items[item.uid] = null;
+      return;
+    }
     this._onUnload?.(item, ...args);
     gpuData.destroy();
     item._gpuData[this._renderer.uid] = null;

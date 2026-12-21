@@ -2032,7 +2032,7 @@ const DEFAULT_ON_GIDS = [
 ];
 class DeskScreen {
   container = new Container();
-  anim = new Graphics();
+  anim = null;
   on = false;
   mode = "";
   tick = -1;
@@ -2047,8 +2047,6 @@ class DeskScreen {
       s.y = dy * ts;
       this.container.addChild(s);
     }
-    this.anim.eventMode = "none";
-    this.container.addChild(this.anim);
     this.container.x = topLeft.x * ts;
     this.container.y = topLeft.y * ts;
     this.container.zIndex = (topLeft.y + 2) * ts - 1;
@@ -2068,12 +2066,17 @@ class DeskScreen {
     this.tick = tick;
     // Leave the previous document on screen during a thinking pause.
     if (mode === "think") return;
+    if (!mode || mode === "idle") {
+      this.anim?.clear();
+      return;
+    }
+    if (!this.anim) {
+      this.anim = this.container.addChild(new Graphics());
+      this.anim.eventMode = "none";
+    }
     const g = this.anim;
     g.clear();
     paintMonitor((x, y, w, h, color) => g.rect(x, y, w, h).fill(color), mode, tick);
-  }
-  destroy() {
-    this.container.destroy(FLOOR_DESTROY);
   }
 }
 const frameCache = /* @__PURE__ */ new Map();
@@ -3012,6 +3015,9 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       charLayer.addChild(calG);
       const routes = floorRoutes(mapRenderer);
       const traffic = floorTraffic(mapRenderer.tileSize * 0.83);
+      // Monitors belong to fixed desks, not to the residents passing through.
+      // Their containers live in charLayer and are destroyed with the floor.
+      const deskScreens = new Map();
       const seatTiles = [];
       const seatSeen = /* @__PURE__ */ new Set();
       const addSeat = (t2) => {
@@ -3966,8 +3972,12 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         }
         if (mapRenderer.gidAt("furniture-above", seatTile.x, seatTile.y - 2) === theme.monitor.offTopLeftGid) {
           const top = { x: seatTile.x, y: seatTile.y - 2 };
-          rt.screen = new DeskScreen(mapRenderer, top, theme.monitor);
-          charLayer.addChild(rt.screen.container);
+          if (!deskScreens.has(seatIndex)) {
+            const screen = new DeskScreen(mapRenderer, top, theme.monitor);
+            charLayer.addChild(screen.container);
+            deskScreens.set(seatIndex, screen);
+          }
+          rt.screen = deskScreens.get(seatIndex);
           const ts2 = mapRenderer.tileSize;
           character.setCupSpot({ x: top.x * ts2 + 18, y: top.y * ts2 + 23 });
         }
@@ -4135,6 +4145,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         const replacement = rt.seatIndex > 0 && rt.seatIndex < deskCount &&
           [...runtimes.values()].filter(p => p.character.standing && actors.has(p.character.agentId))
             .sort((a, b) => Number(b.mode === "busy") - Number(a.mode === "busy"))[0];
+        rt.screen?.setOn(false);
         if (replacement) {
           const c = replacement.character;
           seatClaims.delete(replacement.seatIndex);
@@ -4149,7 +4160,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
             releaseBreak(replacement);
             applyState(agentById(c.agentId), replacement, true);
           }
-        } else rt.screen?.destroy();
+        }
         traffic.forget(rt.character);
         if (rt.guest || reducedMotion.matches) rt.character.destroy();
         else {

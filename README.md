@@ -1,6 +1,6 @@
 # Duman Office (`rust-transition`)
 
-> **Copyright © 2026 Altan Duman. All Rights Reserved.**
+> **All Rights Reserved.**
 >
 > **Proprietary & Restricted Software — No License Granted.**
 > Viewing or accessing this repository does not grant permission to copy, modify, redistribute, host, or use any part of this codebase. See [LICENSE](./LICENSE) for full terms.

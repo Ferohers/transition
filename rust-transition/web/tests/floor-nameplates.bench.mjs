@@ -4,9 +4,8 @@ import { chromium, webkit } from 'playwright';
 
 // Compare live Pixi objects on the same small floor after removing the demo
 // guests. Warm the shared cast first. GC and object inspection are test-only.
-async function checkGuestCleanup(page) {
-  const cdp = await page.context().newCDPSession(page);
-  const sizes = async () => {
+function floorSizes(cdp) {
+  return async () => {
     await cdp.send('HeapProfiler.collectGarbage');
     const result = {};
     for (const [name, key] of [['graphics', 'H'], ['text', 'W'], ['texture', 'X']]) {
@@ -37,6 +36,11 @@ async function checkGuestCleanup(page) {
     await cdp.send('Runtime.releaseObjectGroup', { objectGroup: 'floor-check' });
     return result;
   };
+}
+
+async function checkGuestCleanup(page) {
+  const cdp = await page.context().newCDPSession(page);
+  const sizes = floorSizes(cdp);
   const cycle = async () => {
     for (const enabled of [true, false]) {
       await page.locator('.crowd').click();
@@ -50,6 +54,7 @@ async function checkGuestCleanup(page) {
     const baseline = await sizes();
     for (let i = 0; i < 4; i++) await cycle();
     const end = await sizes();
+    assert.equal(end.destroyed, 0, 'Departed guests left destroyed graphics in the mask pool');
     // Allow room for transient props, new poses and speech bubbles. Previously
     // every cycle left 40+ monitor frames and 20 name labels behind.
     for (const k of ['graphics', 'text', 'texture']) {
@@ -73,6 +78,7 @@ async function checkGuestCleanup(page) {
       await page.waitForFunction(() => document.querySelectorAll('[data-home-tag][data-place]').length === 4);
     }
     const remounted = await sizes();
+    assert.equal(remounted.destroyed, 0, 'Switching screens retained old seat masks');
     assert.equal(remounted.images, settled.images, 'Remounting the floor retained its old tilesets');
   } finally {
     await cdp.detach();
@@ -279,6 +285,26 @@ try {
       return [Math.round(box.x + box.width / 2), Math.round(box.bottom)].join(',');
     }));
     assert.equal(new Set(positions).size, 25, officeTheme + ' distinct positions');
+    if (officeTheme === 'starhike' && engine === 'chromium') {
+      // Station artwork is generated on canvases, so counting loaded image
+      // elements alone would miss every texture retained by an old floor.
+      const cdp = await large.context().newCDPSession(large);
+      try {
+        const sizes = floorSizes(cdp);
+        const before = await sizes();
+        for (let i = 0; i < 3; i++) {
+          await large.locator('[data-screen="tasks"]').first().click();
+          await large.locator('[data-floor-edge] canvas').first().waitFor({ state: 'detached' });
+          await large.locator('[data-screen="home"]').first().click();
+          await large.waitForFunction(() => document.querySelectorAll('[data-home-tag][data-place]').length === 25);
+        }
+        const after = await sizes();
+        assert.ok(after.texture <= before.texture + 16,
+          'Starhike textures grew from ' + before.texture + ' to ' + after.texture);
+      } finally {
+        await cdp.detach();
+      }
+    }
     if (officeTheme === 'office') {
       const count = place => large.locator('[data-home-tag][data-place="' + place + '"]').count();
       assert.equal(await count('meeting'), 9, 'Every painted boardroom chair can be used');

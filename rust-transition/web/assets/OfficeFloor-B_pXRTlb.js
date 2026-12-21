@@ -1,3 +1,4 @@
+import { sharedFrames, installCanvasDamage, floorPackLoader } from "../src/office-render.js";
 import { deskReviews, drawReview } from "../src/office-review.js";
 import { updateGestures, paintMonitor, layerCup, deskActivity } from "../src/office-gestures.js";
 import { taskNoteTrips, paintTaskNote, paintSheet } from "../src/office-task-notes.js";
@@ -691,9 +692,9 @@ class TiledMapRenderer {
   }
   buildTileLayers() {
     if (this.mapData.tilesets.length === 0) return;
-    // Keep static tile instructions across cast reordering and camera moves.
-    // A render group shares the atlas and needs no extra bitmap.
+    // Keep the static tiles separate from chairs that overlap the cast.
     const tiles = new Container({ isRenderGroup: true });
+    this.tiles = tiles;
     this.rootContainer.addChild(tiles);
     for (const layerName of TILE_LAYERS) {
       const layer = this.findLayer(layerName, "tilelayer");
@@ -921,6 +922,10 @@ class CharacterSprite {
     this.frameH = this.sprite.texture.frame.height || this.sprite.height || 32;
     this.container.addChild(this.sprite);
     this.container.scale.set(CHAR_SCALE);
+    // A scene teardown destroys the container directly. Return the stencil
+    // before Pixi destroys its mask, including when a seated guest leaves.
+    this.container.once("destroyed", () => { this.sprite.mask = null; });
+    this.sprite.once("destroyed", () => this.frames.release?.());
   }
   /**
    * Crop `cropPx` off the bottom of the sprite (the legs) so a seated agent
@@ -952,8 +957,10 @@ class CharacterSprite {
   /** Swap the whole frame grid (an edited custom avatar). Direction, animation
    *  and the seat crop are kept; the sprite keeps playing on the new textures. */
   replaceFrames(frames) {
+    const previous = this.frames;
     this.frames = frames;
     this.sprite.textures = this.getFrames(this.currentDirection, this.currentAnim);
+    previous.release?.();
     this.sprite.play();
   }
   /** Advance the walk/idle cycle by `dt` seconds.
@@ -994,6 +1001,7 @@ class CharacterSprite {
     this.frames.pose(col === 3 ? "seated" : col, row === 1, pose, this.poseImage.data, nod);
     this.poseCtx.putImageData(this.poseImage, 0, 0);
     this.poseTexture.source.update();
+    if (this.sprite.texture === this.poseTexture) this.sprite.onViewUpdate();
     this.sprite.texture = this.poseTexture;
   }
   setAnimation(anim, direction) {
@@ -2079,7 +2087,6 @@ class DeskScreen {
     paintMonitor((x, y, w, h, color) => g.rect(x, y, w, h).fill(color), mode, tick);
   }
 }
-const frameCache = /* @__PURE__ */ new Map();
 function bufToTexture(buf) {
   const canvas = document.createElement("canvas");
   canvas.width = SCENE_W;
@@ -2095,8 +2102,9 @@ function bufToTexture(buf) {
 async function getCastFrames(name) {
   const recipe = resolveRecipe(name);
   const key = `${name}|${recipeKey(recipe)}|${costumeOf(recipe) ?? ""}`;
-  const cached = frameCache.get(key);
-  if (cached) return cached;
+  return acquireCastFrames(key, name);
+}
+const acquireCastFrames = sharedFrames((name) => {
   const { front, back, seated, pose } = sceneFrameBufs(name);
   const toRow = (bufs) => {
     const [stand, stepL, stepR] = bufs.map(bufToTexture);
@@ -2107,12 +2115,8 @@ async function getCastFrames(name) {
   sideRow[3] = bufToTexture(seated);
   const frames = [frontRow, toRow(back), sideRow];
   frames.pose = pose;
-  // Old custom avatar revisions can drop out of the cache. Sprites still
-  // on screen keep their own references until the next costume change.
-  if (frameCache.size >= 64) frameCache.delete(frameCache.keys().next().value);
-  frameCache.set(key, frames);
   return frames;
-}
+});
 const officeTilesetUrl = "" + new URL("office-tileset-CHQT-uYL.png", import.meta.url).href;
 const a5FloorsWallsUrl = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAIACAYAAABtmrL7AAAAAXNSR0IArs4c6QAADmFJREFUeJzt3c2PHGedB/Bf2x2P7RBAWUI2K0GQ4oNfolXyB5BEEV57j7snJEBIcIhIQFGQwj/BASGUSDmtEBxX4oitQVbs3Ts+rF+EyMGJFhSSzSpvtscZezi0n4mnPD3V1V0vPfP7fC6VaXfVU1Vd+T6/rup6ahQteer40YiIOHnqVERE/PwXvyyvb7TVxhAuXr46ioh49ZWXIyJi9ezZ8vqwK1ZR9n9E7Or9vQuMYgk//3ntG3oFgOGM215gtef/46UrbTfRq6dPHNuIyXaNYmtPu9Rm3e9PnzjW6P17RdPtLu/fa1QAkFjrFcBe6fmLsh2lEijfAWEvUAFAYgIAEhMAkJgAgMQEACTW+lWAWS3bddW9ctWiaLp/l+3z6EvW7S5UAJDYYBVAsXruzKDtn3z+9KDtd2XW/Vq2f+jPoW9Nt3uvHicqAEhMAEBiAgASEwCQmACAxAQAJCYAIDEBAIkJAEhMAEBiAgASEwCQmACAxAQAJCYAIDEBAIkJAEhMAEBiAgASEwCQmACAxAQAJCYAIDEBAIkJAEhMAEBiAgASEwCQmACAxAQAJCYAIDEBAIkJAEhMAEBiAgASEwCQmACAxAQAJCYAIDEBAIkJAEhMAEBiAgASEwCQmACAxAQAJCYAIDEBAIkJAEhs1NaCnjp+tPznRkTEHy9d2fH9T5841lbTrWiwvqOIiIuXry7U3j37q20bXS2YiDb/n7nXosfTvFQAkNh46BXI6oUXX4qIiDdef02Pvbu0+nm98OJLo4iIH/34J20udmYqAEhssAqg7jv3XvfEkSMRA+6H6jmYbJ/Hsmz/6tkzg7RbqAAgMecABnLy1OmhV4ElMPRxoAKAxAQAJCYAILHWzwFcvHx1FJOzrDP9InDZlbPFZbva+gVfOfs79HdAhuUqADCY1iuAV195OSIifv6LX26pBHar0vOX7Vo9e7aV5b715z9HRMTPftrNPRFNK69luzdj2XS1f8ovQoeiAoDEurgbMIVlvxuw6d2NiS3F/nI3INC71s4BDJVgu1Xb+2vRiiLb52d/TagAIDEBAIkJAEhMAEBiAgASEwCQmACAxAQAJCYAIDEBAIkJAEhMAEBiAgASEwCQmACAxFobD6DvEYGWeESeXcn+aKbt/WVEIKB345JkLSZQ16MAtzImWxmN9Y3XX9vVoxZP02AU2z25/U0NuL8GHZNRBQCJdfZ04AajrM71/kU9ceTITO3udWW/Zt8PfVuW5zCoACCxziqAZeeZfKACgNQEACQmACCxtAGwevbM4M9mh6GlDQAg8VWAtZvXI5boeuzQ7IecVACQWOIK4NOIiFg91+55gJPPT35f0NUvIYda37Y13f693v5QVACQ2HivPOe8qWefe2boVYDBqQAgMQEAiQkASEwAQGICABITAJCYAIDEBAAkJgAgMQEAiQkASEwAQGICABITAJCYAIDEBAAkJgAgsfFTx49GRETbIwO9/+61Tt8PbVqWMfr6pgKAxNKOCQj3MiowkI4AgMQEACQmACAxAQCJCQBITABAYmmfDty1ptd5l+W68FCyb/9QVACQmAqgI6vnzuz47yefP73Q+/eauu1v217fn7NSAUBiAgASEwCQmACAxAQAJCYAIDEBAIkJAEhMAEBiAgASEwCQmACAxAQAJCYAIDEBAImlDYDzb16I829eGHo1YFBpAwDocESgpiOuDDVCy24bGWa3rS/LTQUAiXVRAYw6WGZn2h6LrvTQX3n08Ubzzfr+ttf37Jk/jCIiVs9OlnvyVLcVRmnn2PETERFx5fKljU4brHHs+IlBtv+FF1+KiIg3Xn+t0/bqqAAgsdYqgIuXr7a1qF48+9wzQ6/CUjh1+lsREfHIP36j13afOn601/amuXL5UkRE/Mvpfx16VQahAoDEBAAkJgAgMQEAiQkASEwAQGICABITAJCYAIDEBAAkJgAgMQEAiQkASEwAQGICABITAJCYAIDEBAAkJgAgMQEAiQkASEwAQGICABITAJCYAIDEOns68LI7/+aFCE8I2twP5KQCgMTSVgDXrr0dcc/TfHeLttf3e9//bqvLm9du+xz2ChUAJJa2AvjNr39b/nPU8qK7ft59q+t7z34YStv7nwZUAJBY2grg4uWrEfc8p778Pa++n3e/6PoObbev/16hAoDEBAAkJgAgMQEAiQkASEwAQGICABJL+zuArj194lin74c2qAAgMRVAR1bPndnx36t3vzV9P7RBBQCJCQBITABAYgIAEhMAkJgAgMQEACQmACAxAQCJCQBITABAYgIAEhMAkJgAgMQEACQmACAxAQCJCQBITABAYp7N3pLydODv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";
 const interiorsUrl = "" + new URL("interiors-CQGBjffT.png", import.meta.url).href;
@@ -2770,6 +2774,7 @@ function firstWords(prompt, maxWords = 6, maxChars = 42) {
   else if (truncatedWords) out += "…";
   return out;
 }
+const loadFloorPack = floorPackLoader(loadStationPack);
 function OfficeFloor({ crowd = false, demoCards = null, onNoteStep, onPage, onCannotDraw, onFallback, onSpots } = {}) {
   const { t } = useTranslation();
   const officeTheme = useStore((s) => s.officeTheme);
@@ -2782,7 +2787,7 @@ function OfficeFloor({ crowd = false, demoCards = null, onNoteStep, onPage, onCa
     }
     let live = true;
     setState(null);
-    loadStationPack(officeTheme).then(
+    loadFloorPack(officeTheme).then(
       ({ pack, diagnostics }) => {
         if (!live) return;
         if (!pack) console.warn(`[OfficeFloor] theme "${officeTheme}" cannot be used; showing the office:
@@ -2955,7 +2960,14 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       const world = new Container();
       app.stage.addChild(world);
       const mapRenderer = new TiledMapRenderer(resolveThemeMap(theme), tilesetTextures);
+      // Canvas would replay every tile for every frame. Cache just the static
+      // layer at native pixel size. GPU renderers already batch the atlas.
+      if (app.renderer.canvasContext && mapRenderer.tiles &&
+          Math.max(mapRenderer.width, mapRenderer.height) * mapRenderer.tileSize <= 2048) {
+        mapRenderer.tiles.cacheAsTexture({ resolution: 1, scaleMode: "nearest" });
+      }
       world.addChild(mapRenderer.getContainer());
+      installCanvasDamage(app, world, mapRenderer.tiles);
       const charLayer = mapRenderer.getCharacterContainer();
       for (const p of theme.placed ?? []) {
         try {
@@ -3910,6 +3922,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       const repaint = (id, rt, name) => {
         void theme.cast.getFrames(name).then(frames => {
           if (mountIdRef.current === mountId && runtimes.get(id) === rt && rt.charName === name) rt.character.setFrames(frames);
+          else frames.release?.();
         }).catch(err => console.warn("[office] avatar repaint failed", err));
       };
       app.__unsubAvatars = subscribeAvatars(() => {
@@ -3940,10 +3953,10 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
           if (seatIndex != null) seatClaims.delete(seatIndex);
           throw err;
         }
-        if (mountIdRef.current !== mountId) return;
-        if (report && (runtimes.has(agent.id) || reducedMotion.matches || pausedRef.current)) return;
         if (!report) agent = agentById(agent.id);
-        if (!agent) {
+        if (mountIdRef.current !== mountId || !agent ||
+            (report && (runtimes.has(agent.id) || reducedMotion.matches || pausedRef.current))) {
+          frames.release?.();
           if (seatIndex != null) seatClaims.delete(seatIndex);
           return;
         }

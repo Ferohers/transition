@@ -1414,7 +1414,7 @@ async function checkTaskBoardWindow(page) {
     for (let index = 0; index < 32; index += 1) {
       const id = `${prefix}-${index}`;
       await api(page, 'POST', 'hive/tasks', { id, status: 'todo', title: `Board fixture task ${index}`,
-        description: '**Board task details**' });
+        description: index < 5 ? 'Board gutter fixture' : '**Board task details**' });
       ids.push(id);
     }
     await page.locator('nav [data-screen="tasks"]').click();
@@ -1433,6 +1433,33 @@ async function checkTaskBoardWindow(page) {
     assert.ok(await cards.count() < ids.length, 'Scrolling keeps the number of mounted cards bounded');
 
     const search = pane.locator('input[placeholder]').first();
+    await search.fill('Board gutter fixture');
+    await board.locator('[aria-setsize="5"]').first().waitFor();
+    // Fit five measured rows, then resize just enough to invalidate the
+    // estimates. A classic scrollbar used to flip the width every frame.
+    const layout = await board.evaluate(async node => {
+      const scroller = node.parentElement;
+      const original = scroller.style.cssText;
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      try {
+        scroller.style.flex = 'none';
+        scroller.style.height = '800px';
+        for (let i = 0; i < 6; i++) await frame();
+        const list = node.querySelector('[aria-setsize="5"]').parentElement;
+        scroller.style.height = (list.offsetHeight + list.offsetTop + 48) + 'px';
+        scroller.style.width = 'calc(100% - 4px)';
+        const positions = new Set();
+        for (let i = 0; i < 24; i++) {
+          await frame();
+          if (i >= 6) positions.add([node.clientWidth, list.offsetHeight, list.lastElementChild.offsetTop].join(','));
+        }
+        const style = getComputedStyle(scroller);
+        return { states: positions.size, reserved: style.scrollbarGutter === 'stable' || style.overflowY === 'scroll' };
+      } finally {
+        scroller.style.cssText = original;
+      }
+    });
+    assert.deepEqual(layout, { states: 1, reserved: true }, 'Board columns and card positions settle after a resize');
     const title = `Board fixture task ${ids.indexOf(offscreen)}`;
     await search.fill(title);
     await board.locator(`[data-task-card="${offscreen}"]`).click();

@@ -1,3 +1,4 @@
+import { installCanvasDamage } from "../src/office-render.js";
 import { floorSpots, floorTraffic } from "../src/office-traffic.js";
 import { stationTask } from "../src/office-station-task.js";
 import { inspectDemoBoard } from "../src/office-demo-boards.js";
@@ -5076,7 +5077,10 @@ class Pool {
   get(data) {
     let item;
     if (this._index > 0) {
-      item = this._pool[--this._index];
+      // A borrowed object can outlive its owner without being returned.
+      // The free list must never keep that object or its textures alive.
+      this._index--;
+      item = this._pool.pop();
     } else {
       item = new this._classType();
       this._count++;
@@ -29514,7 +29518,7 @@ function makeSky(cv) {
     }
     ctx.globalAlpha = 1;
   };
-  return { resize, draw };
+  return { resize, draw, active: () => streaks.length > 0 };
 }
 function SpaceBackdrop({ paused }) {
   const media = reactExports.useMemo(() => floorMotion(), []);
@@ -29545,8 +29549,10 @@ function SpaceBackdrop({ paused }) {
     let raf = 0, last = performance.now();
     const step = (now) => {
       raf = requestAnimationFrame(step);
-      if (now - last < 1e3 / FLOOR_MAX_FPS) return;
-      s2.draw(Math.min(0.1, (now - last) / 1e3));
+      // Slow twinkles need fewer repaints. Keep streaks at full speed
+      // and advance the sky by elapsed time even between twinkles.
+      if (now - last < 1e3 / (s2.active() ? FLOOR_MAX_FPS : 10)) return;
+      s2.draw(Math.min(0.2, (now - last) / 1e3));
       last = now;
     };
     raf = requestAnimationFrame(step);
@@ -29658,8 +29664,11 @@ function texture(px) {
   cv.width = px.width;
   cv.height = px.height;
   const g2 = cv.getContext("2d");
-  g2.putImageData(new ImageData(new Uint8ClampedArray(px.data), px.width, px.height), 0, 0);
-  const t2 = Texture.from(cv);
+  // ImageData accepts the scene's RGBA array directly. putImageData
+  // copies it to the canvas, so no intermediate full-size copy is needed.
+  const rgba = px.data instanceof Uint8ClampedArray ? px.data : new Uint8ClampedArray(px.data);
+  g2.putImageData(new ImageData(rgba, px.width, px.height), 0, 0);
+  const t2 = Texture.from(cv, true);
   t2.source.scaleMode = "nearest";
   return t2;
 }
@@ -29685,8 +29694,8 @@ function removeDepartedSprites(sprites, ids, bubbles) {
   }
 }
 function removeUnrenderedBubbles(bubbleIds, sprites, ids, bubbles) {
-  for (const id of bubbleIds) if (!ids.has(id) && !sprites.has(id)) {
-    bubbles.remove(id);
+  for (const id of bubbleIds) if (!ids.has(id)) {
+    if (!sprites.has(id)) bubbles.remove(id);
     bubbleIds.delete(id);
   }
 }
@@ -29968,7 +29977,9 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
           if (c2 instanceof Sprite) {
             const t22 = c2.texture, fr = t22.frame, m2 = c2.getGlobalTransform(at);
             now.set(c2, { rect: rectOf(c2), sig: `${t22.uid}|${fr.x},${fr.y},${fr.width},${fr.height}|${m2.a},${m2.b},${m2.c},${m2.d},${m2.tx},${m2.ty}|${look}|${c2.alpha},${c2.tint},${c2.blendMode}|${c2.zIndex}|${c2.renderable}` });
-          } else if (!c2.children.length) now.set(c2, { rect: rectOf(c2), sig: String(painted) });
+          } else if (c2 instanceof Graphics) {
+            now.set(c2, { rect: rectOf(c2), sig: `${c2._didContainerChangeTick}|${c2._didViewChangeTick}|${c2.zIndex}|${look}` });
+          } else if (c2.renderPipeId) now.set(c2, { rect: rectOf(c2), sig: String(painted) });
           for (const k2 of c2.children) visit(k2, `${look}|${c2.alpha},${c2.tint},${c2.blendMode},${c2.renderable}`);
         };
         visit(app.stage, "");
@@ -29995,7 +30006,8 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
           gl.disable(gl.SCISSOR_TEST);
         }
       };
-      app.renderer.render = (o2) => o2 === app.stage || o2?.container === app.stage && !o2.target ? paint() : realRender(o2);
+      if (app.renderer.canvasContext) installCanvasDamage(app, world);
+      else app.renderer.render = (o2) => o2 === app.stage || o2?.container === app.stage && !o2.target ? paint() : realRender(o2);
       if (cached) app.__tesScene = {
         damage,
         get lastPaint() {
@@ -30034,15 +30046,19 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
         },
         () => floorRoot.destroy({ children: true }),
         () => {
-          for (const t22 of owned) t22.destroy(true);
+          // These canvases belong only to this mount. Drop their backing
+          // stores now, even if Chrome delays collecting the JS wrappers.
+          for (const tex of owned) {
+            const canvas = tex.source.resource;
+            tex.destroy(true);
+            canvas.width = 0;
+          }
+          owned.length = 0;
         }
-        // read at unmount: textures made later are in it
       ];
       const sheetPx = pack.store.get(pack.sheet);
       const cols = Math.max(1, Math.floor(sheetPx.width / fw));
       const looks = { themeId: pack.manifest.id, label: pack.manifest.label, builder: pack.manifest.builder, sprite: R, sheet: sheetPx };
-      const lookTex = /* @__PURE__ */ new Map();
-      const frames = /* @__PURE__ */ new Map();
       const castName = /* @__PURE__ */ new Map();
       let hovered = null;
       let pointer = null;
@@ -30069,41 +30085,44 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
         });
       }
       const castFrames = Math.max(1, Math.min(R.frames ?? 1, OWN_CAPS.frames));
-      const lookArt = /* @__PURE__ */ new Map();
-      const frameTex = /* @__PURE__ */ new Map();
-      const lookFrame = (look, k2) => {
-        if (!k2) return lookTex.get(look);
-        const fk = `${look}#${k2}`;
-        let t22 = frameTex.get(fk);
-        if (!t22) {
-          const art = lookArt.get(look);
-          t22 = Texture.from(lookColumn(looks, { ...art.body, column: art.body.column + k2 }, art.colors));
-          t22.source.scaleMode = "nearest";
-          frameTex.set(fk, t22);
+      // Dynamic appearance canvases belong to the current cast. Release
+      // subtextures before their shared sheet, even on a floor switch.
+      const appearances = new Map();
+      function pruneLooks(used) {
+        for (const [key, art] of appearances) {
+          if (used?.has(key)) continue;
+          for (const tex of art.frames.values()) tex.destroy(false);
+          for (const sheet of art.columns.values()) sheet.destroy(true);
+          appearances.delete(key);
         }
-        return t22;
-      };
+      }
+      app.__free.push(() => pruneLooks());
       const lookOf = (a2) => {
         const stored = floorLookOf(looks.builder, looks.themeId, a2, pack.manifest.projectDefaults?.orchestrator?.appearance);
         const r2 = resolveLook(looks.builder, cols, stored, a2.id);
         const key = [r2.body.id, r2.colors.skin, r2.colors.shirt, r2.colors.hair].join("|");
-        if (!lookTex.has(key)) {
-          const t22 = Texture.from(lookColumn(looks, r2.body, r2.colors));
-          t22.source.scaleMode = "nearest";
-          lookTex.set(key, t22);
-          lookArt.set(key, { body: r2.body, colors: r2.colors });
+        if (!appearances.has(key)) {
+          appearances.set(key, { body: r2.body, colors: r2.colors, columns: new Map(), frames: new Map() });
         }
         castName.set(a2.id, pack.castStandIn ? a2.name : r2.body.label);
         return { key, col: r2.body.column };
       };
       const frame = (look, row, step = 0) => {
-        const k2 = `${look}:${row}:${step}`;
-        let f2 = frames.get(k2);
-        if (!f2) {
-          f2 = new Texture({ source: lookFrame(look, step).source, frame: new Rectangle(0, row * fh, fw, fh) });
-          frames.set(k2, f2);
+        const art = appearances.get(look);
+        const key = row * castFrames + step;
+        let tex = art.frames.get(key);
+        if (!tex) {
+          let sheet = art.columns.get(step);
+          if (!sheet) {
+            const body = { ...art.body, column: art.body.column + step };
+            sheet = Texture.from(lookColumn(looks, body, art.colors), true);
+            sheet.source.scaleMode = "nearest";
+            art.columns.set(step, sheet);
+          }
+          tex = new Texture({ source: sheet.source, frame: new Rectangle(0, row * fh, fw, fh) });
+          art.frames.set(key, tex);
         }
-        return f2;
+        return tex;
       };
       const stand = { down: R.rows.down, up: R.rows.up, left: R.rows.left, right: R.rows.right };
       const mugTex = { right: own(mugPixels(false)), left: own(mugPixels(true)) };
@@ -30362,6 +30381,8 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
           statusLines?.drop(id);
           board.drop(id);
           statusSince.delete(id);
+          castName.delete(id);
+          clouded.delete(id);
           feed?.forget(id);
           if (hovered === id) hovered = null;
         }
@@ -30397,6 +30418,7 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
           bubbleIds.add(a2.id);
           const l2 = lookOf(a2), have = sprites.get(a2.id);
           if (have) {
+            if (have.look !== l2.key) have.sprite.texture = frame(l2.key, R.rows.down);
             have.col = l2.col;
             have.look = l2.key;
             continue;
@@ -30412,6 +30434,7 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
           sortLayer.addChild(sp);
           sprites.set(a2.id, { sprite: sp, col: l2.col, look: l2.key });
         }
+        pruneLooks(new Set(Array.from(sprites.values(), s => s.look)));
       };
       app.syncCrowd = sync;
       sync();

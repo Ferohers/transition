@@ -2781,13 +2781,20 @@ async function decodeOnce(url) {
   img.src = url;
   await img.decode();
   const bmp = await createImageBitmap(img, { colorSpaceConversion: "none", premultiplyAlpha: "none" });
-  const cv = new OffscreenCanvas(bmp.width, bmp.height);
-  const g = cv.getContext("2d");
-  if (!g) throw new Error("no 2d context");
-  g.drawImage(bmp, 0, 0);
-  bmp.close();
-  const d = g.getImageData(0, 0, cv.width, cv.height);
-  return { width: d.width, height: d.height, data: d.data };
+  // Decoding only reads pixels back once. Avoid a GPU upload for each
+  // sheet and release the scratch surface on failed decodes as well.
+  let cv;
+  try {
+    cv = new OffscreenCanvas(bmp.width, bmp.height);
+    const g = cv.getContext("2d", { willReadFrequently: true });
+    if (!g) throw new Error("no 2d context");
+    g.drawImage(bmp, 0, 0);
+    const d = g.getImageData(0, 0, cv.width, cv.height);
+    return { width: d.width, height: d.height, data: d.data };
+  } finally {
+    bmp.close();
+    if (cv) cv.width = 0;
+  }
 }
 const DECODE_AT_ONCE = 8;
 let decoding = 0;

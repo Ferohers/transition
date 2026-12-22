@@ -38,7 +38,57 @@ function floorSizes(cdp) {
   };
 }
 
+// Object counts alone miss the keys left behind by changing speech bubbles.
+async function rendererCleanup() {
+  const url = performance.getEntriesByType('resource').find(r => r.name.endsWith('/assets/StationFloor-C8oG0qID.js')).name;
+  const { a: Application, W: Text, G: ManagedHash } = await import(url);
+  const app = new Application();
+  await app.init({ width: 16, height: 16, preference: 'canvas', autoStart: false });
+  const label = new Text({ text: 'shared' });
+  const renderer = app.renderer;
+  const hash = new ManagedHash({ renderer, type: 'resource' });
+  const text = renderer.canvasText;
+  try {
+    const first = text.getManagedTexture(label);
+    const same = first === text.getManagedTexture(label);
+    text.decreaseReferenceCount(label.styleKey);
+    const shared = same && text.getReferenceCount(label.styleKey) === 1;
+    text.decreaseReferenceCount(label.styleKey);
+    let destroyed = 0;
+    for (let uid = 0; uid < 512; uid++) {
+      label.text = 'task ' + uid;
+      text.getManagedTexture(label);
+      text.decreaseReferenceCount(label.styleKey);
+      const item = { uid, once() {}, _gpuData: {} };
+      if (uid % 2) item._gpuData[renderer.uid] = { destroy() { destroyed++; } };
+      hash.add(item);
+      hash.remove(item);
+    }
+    // The periodic idle sweep also owns a removal path. Keep the fresh entry.
+    let unloaded = 0;
+    const item = uid => ({ uid, once() {}, autoGarbageCollect: true, unload() { unloaded++; } });
+    const fresh = item(514);
+    hash.add(item(513));
+    hash.add(fresh);
+    const now = renderer.gc.now + renderer.gc.maxUnusedTime + 1;
+    fresh._gcLastUsed = now;
+    renderer.gc.runOnHash({ context: hash, hash: 'items', type: 'resource' }, now);
+    const keptFresh = hash.items[fresh.uid] === fresh;
+    fresh._gpuData = {};
+    hash.remove(fresh);
+    return { shared, destroyed, unloaded, keptFresh, labels: Object.keys(text._activeTextures).length, resources: Object.keys(hash.items).length };
+  } finally {
+    label.destroy();
+    hash.destroy();
+    app.destroy(true);
+  }
+}
+
 async function checkGuestCleanup(page) {
+  // Closing a second renderer must not clear the live floor's checked-out batches.
+  const errors = [];
+  const recordError = error => errors.push(error.message);
+  page.on('pageerror', recordError);
   const cdp = await page.context().newCDPSession(page);
   const sizes = floorSizes(cdp);
   const cycle = async () => {
@@ -50,7 +100,11 @@ async function checkGuestCleanup(page) {
     }
   };
   try {
+    assert.deepEqual(await page.evaluate(rendererCleanup), {
+      shared: true, destroyed: 256, unloaded: 1, keptFresh: true, labels: 0, resources: 0,
+    });
     await cycle();
+    assert.deepEqual(errors, []);
     const baseline = await sizes();
     for (let i = 0; i < 4; i++) await cycle();
     const end = await sizes();
@@ -79,8 +133,10 @@ async function checkGuestCleanup(page) {
     }
     const remounted = await sizes();
     assert.equal(remounted.destroyed, 0, 'Switching screens retained old seat masks');
+    assert.deepEqual(errors, []);
     assert.equal(remounted.images, settled.images, 'Remounting the floor retained its old tilesets');
   } finally {
+    page.off('pageerror', recordError);
     await cdp.detach();
   }
 }

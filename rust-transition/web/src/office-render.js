@@ -208,3 +208,35 @@ export function floorPackLoader(load, graceMs = 15000) {
     }
   };
 }
+
+// Furniture and panel positions are fixed for the lifetime of a station.
+// Leave a gap between layers for moving sprites and their held cups.
+export function stationDepth(furniture, panels, compare) {
+  const fixed = [...furniture, ...panels].sort(compare);
+  const isPanel = new Set(panels);
+  fixed.forEach(({ sprite }, i) => {
+    if (sprite) sprite.zIndex = i + 1;
+  });
+
+  // The caller supplies a fresh scratch array of people each frame.
+  return (people, mugs, cups) => {
+    for (const mug of mugs.values()) people.push(mug);
+    people.sort(compare);
+    const step = 1 / (people.length + 1);
+    for (let i = 0; i < people.length; i++) {
+      const item = people[i];
+      let lo = 0, hi = fixed.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        const order = compare(fixed[mid], item);
+        // Preserve the original stable tie order: furniture, people, mugs, panels.
+        if (order < 0 || (order === 0 && !isPanel.has(fixed[mid]))) lo = mid + 1;
+        else hi = mid;
+      }
+      const z = lo + (i + 1) * step;
+      item.sprite.zIndex = z;
+      const cup = item.id === undefined ? undefined : cups.get(item.id);
+      if (cup) cup.sprite.zIndex = z + (cup.back ? -step : step) / 4;
+    }
+  };
+}

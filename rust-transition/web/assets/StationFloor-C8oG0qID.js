@@ -1,4 +1,4 @@
-import { installCanvasDamage, nextFrameTime, updatePanelLights } from "../src/office-render.js";
+import { installCanvasDamage, nextFrameTime, stationDepth, updatePanelLights } from "../src/office-render.js";
 import { floorSpots, floorTraffic } from "../src/office-traffic.js";
 import { stationTask } from "../src/office-station-task.js";
 import { inspectDemoBoard } from "../src/office-demo-boards.js";
@@ -12187,6 +12187,10 @@ const defaultRunners = [
   "postrender",
   "prerender"
 ];
+// Overlapping floor mounts can share texture and graphics pools. Release the
+// pools only once the last renderer has finished its own teardown.
+let liveRenderers = 0;
+let releasePools = false;
 const _AbstractRenderer = class _AbstractRenderer2 extends EventEmitter {
   /**
    * Set up a system with a collection of SystemClasses and runners.
@@ -12228,6 +12232,8 @@ const _AbstractRenderer = class _AbstractRenderer2 extends EventEmitter {
       await this.runners.init.items[i2].init(options);
     }
     this._initOptions = options;
+    liveRenderers++;
+    this._usesPools = true;
   }
   render(args, deprecated) {
     this.tick++;
@@ -12406,8 +12412,14 @@ const _AbstractRenderer = class _AbstractRenderer2 extends EventEmitter {
   destroy(options = false) {
     this.runners.destroy.items.reverse();
     this.runners.destroy.emit(options);
-    if (options === true || typeof options === "object" && options.releaseGlobalResources) {
-      GlobalResourceRegistry.release();
+    if (this._usesPools) {
+      this._usesPools = false;
+      liveRenderers--;
+      if (options === true || options?.releaseGlobalResources) releasePools = true;
+      if (!liveRenderers && releasePools) {
+        releasePools = false;
+        GlobalResourceRegistry.release();
+      }
     }
     Object.values(this.runners).forEach((runner) => {
       runner.destroy();
@@ -14416,24 +14428,20 @@ class Batch {
   }
 }
 const batchPool = [];
-let batchPoolIndex = 0;
 GlobalResourceRegistry.register({
   clear: () => {
-    if (batchPool.length > 0) {
-      for (const item of batchPool) {
-        if (item) item.destroy();
-      }
-    }
+    for (const item of batchPool) item.destroy();
     batchPool.length = 0;
-    batchPoolIndex = 0;
   }
 });
 function getBatchFromPool() {
-  return batchPoolIndex > 0 ? batchPool[--batchPoolIndex] : new Batch();
+  // Another renderer can shut down and clear the pool while this batch is live.
+  return batchPool.pop() ?? new Batch();
 }
 function returnBatchToPool(batch) {
   batch.elements = null;
-  batchPool[batchPoolIndex++] = batch;
+  batch.batcher = null;
+  batchPool.push(batch);
 }
 let BATCH_TICK = 0;
 const _Batcher = class _Batcher2 {
@@ -15861,13 +15869,13 @@ class GCManagedHash {
     const gpuData = item._gpuData[this._renderer.uid];
     // Canvas graphics register here too, but have no per-renderer GPU data.
     if (!gpuData) {
-      this.items[item.uid] = null;
+      delete this.items[item.uid];
       return;
     }
     this._onUnload?.(item, ...args);
     gpuData.destroy();
     item._gpuData[this._renderer.uid] = null;
-    this.items[item.uid] = null;
+    delete this.items[item.uid];
   }
   removeAll(...args) {
     Object.values(this.items).forEach((item) => item && this.remove(item, ...args));
@@ -24318,7 +24326,7 @@ CanvasTextPipe.extension = {
 };
 class AbstractTextSystem {
   constructor(renderer, retainCanvasContext) {
-    this._activeTextures = {};
+    this._activeTextures = Object.create(null);
     this._renderer = renderer;
     this._retainCanvasContext = retainCanvasContext;
   }
@@ -24447,7 +24455,8 @@ class AbstractTextSystem {
     activeTexture.usageCount--;
     if (activeTexture.usageCount === 0) {
       this.returnTexture(activeTexture.texture);
-      this._activeTextures[textKey] = null;
+      // The key itself contains the bubble text and style, often unique per task.
+      delete this._activeTextures[textKey];
     }
   }
   /**
@@ -28567,7 +28576,10 @@ class ThoughtBubble {
   /** The tail's two puffs: `tail` hangs from the cloud, `tip` is over the head. */
   tail;
   tip;
-  tailKey = "";
+  tailRoot;
+  tailTip;
+  tailScale;
+  tailResolution;
   label;
   state = "hidden";
   fadeElapsed = 0;
@@ -28693,9 +28705,11 @@ class ThoughtBubble {
     const s2 = this.view.scale;
     const root = this.snap(Math.min(Math.max(headX, TAIL_EDGE), Math.max(TAIL_EDGE, this.bgW - TAIL_EDGE)));
     const tip = this.snap(headX);
-    const key = `${root}|${tip}|${s2}|${this.bgW}|${this.bgH}`;
-    if (key === this.tailKey) return;
-    this.tailKey = key;
+    if (root === this.tailRoot && tip === this.tailTip && s2 === this.tailScale && this.view.resolution === this.tailResolution) return;
+    this.tailRoot = root;
+    this.tailTip = tip;
+    this.tailScale = s2;
+    this.tailResolution = this.view.resolution;
     this.tail.clear();
     this.tail.circle(root, this.snap(this.bgH + TAIL_ROOT_DY * s2), TAIL_ROOT_R * s2).fill({ color: FILL_COLOR }).stroke({ color: OUTLINE_COLOR, width: 1 });
     this.tip.clear();
@@ -28772,7 +28786,7 @@ class ThoughtBubble {
     this.bg.roundRect(0, 0, this.bgW, this.bgH, CORNER_RADIUS);
     this.bg.fill({ color: FILL_COLOR });
     this.bg.stroke({ color: OUTLINE_COLOR, width: 1 });
-    this.tailKey = "";
+    this.tailScale = void 0; // The new label may have different dimensions.
   }
 }
 function firstWords(prompt, maxWords = 6, maxChars = 42) {
@@ -30435,7 +30449,10 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
         return { x: b2.x + at, y: b2.y + at, w: b2.width, h: b2.height, clouded: clouded.has(id), seated: !!crew.get(id)?.seated };
       };
       let lastTickAt = performance.now();
-      let lastDepth = null;
+      const updateDepth = stationDepth(
+        plan.sorted.map((it, i2) => ({ foot: it.foot, rank: it.rank, sprite: statics[i2] })),
+        panelLayer.sorted, byDepth
+      );
       let lastCrewEventAt = -1;
       const place = (p2, s2) => {
         const sd = sitDraw(p2), seat = sd ? sd.seat : null, dir = seat && !p2.seated ? seat.facing : p2.dir;
@@ -30481,7 +30498,7 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
         s2.sprite.position.set(grown.x + Math.round(offset?.x ?? 0), grown.y - hop + Math.round(offset?.y ?? 0));
         const spot = !seat && p2.seat ? crew.SM.approach.get(p2.seat) : void 0;
         const key = (spot ? ownChairKey(p2, p2.seat.facing, chairFor(p2.seat), spot, OWN_SPOT_STEP) : null) ?? personKey(p2.y, ch, pose);
-        return { ...key, anchor: cloudAnchor(drawn, fw, fh, S2) };
+        return { foot: key.foot, rank: key.rank, anchor: cloudAnchor(drawn, fw, fh, S2) };
       };
       const onTick = (tk) => {
         const dt = Math.min(80, tk.deltaMS);
@@ -30502,7 +30519,7 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
           if (s2) {
             const { foot, rank, anchor } = place(p2, s2);
             people.push({ foot, rank, sprite: s2.sprite, id: p2.id });
-            anchors.push({ id: p2.id, ...anchor });
+            anchors.push({ id: p2.id, x: anchor.x, y: anchor.y });
           }
         }
         if (SM.entrance) anchors.push({ id: "__human__", x: SM.entrance[0], y: SM.entrance[1] });
@@ -30563,20 +30580,7 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
         const zoom = world.scale.x;
         const words = dataLayer ? dataLayer.placed().map((b2) => ({ x: (b2.x - world.x) / zoom, y: (b2.y - world.y) / zoom, w: b2.w / zoom, h: b2.h / zoom })) : void 0;
         bubbles.update(dt, anchors, { scale: zoom, x: world.x, y: world.y, resolution: app.renderer.resolution }, words);
-        const depth = people.map((q) => `${q.id}:${q.foot}:${q.rank}:${cups.get(q.id)?.back ?? "-"}`).join("|") + "#" + [...mugs].map(([id, m2]) => `${id}:${m2.foot}:${m2.rank}`).join("|");
-        if (depth === lastDepth) return;
-        lastDepth = depth;
-        const items = plan.sorted.map((it, i2) => ({ foot: it.foot, rank: it.rank, sprite: statics[i2] }));
-        for (const q of people) items.push(q);
-        for (const m2 of mugs.values()) items.push(m2);
-        for (const q of panelLayer.sorted) items.push(q);
-        items.sort(byDepth);
-        items.forEach((it, i2) => {
-          if (!it.sprite) return;
-          it.sprite.zIndex = i2;
-          const c2 = it.id !== void 0 ? cups.get(it.id) : void 0;
-          if (c2) c2.sprite.zIndex = i2 + (c2.back ? -0.5 : 0.5);
-        });
+        updateDepth(people, mugs, cups);
       };
       app.ticker.add(onTick);
       app.ticker.add(compose);

@@ -1840,38 +1840,15 @@ const _GCSystem = class _GCSystem2 {
     }
     return writeIndex;
   }
-  /**
-   * Creates a clone of the hash, copying all non-null entries up to (but not including) the stop key.
-   * @param hashValue - The original hash to clone from
-   * @param stopKey - The key to stop at (exclusive)
-   * @returns A new hash object with copied entries
-   */
-  _createHashClone(hashValue, stopKey) {
-    const hashClone = /* @__PURE__ */ Object.create(null);
-    for (const k in hashValue) {
-      if (k === stopKey) break;
-      if (hashValue[k] !== null) hashClone[k] = hashValue[k];
-    }
-    return hashClone;
-  }
   runOnHash(hashEntry, now) {
     const { context, hash, type } = hashEntry;
     const hashValue = context[hash];
-    let hashClone = null;
-    let nullCount = 0;
     for (const key in hashValue) {
       const resource = hashValue[key];
-      if (resource === null) {
-        nullCount++;
-        if (nullCount === 1e4 && !hashClone) {
-          hashClone = this._createHashClone(hashValue, key);
-        }
-        continue;
-      }
+      if (!resource) continue;
       if (resource._gcLastUsed === -1) {
         resource._gcLastUsed = now;
         resource._onTouch?.(now);
-        if (hashClone) hashClone[key] = resource;
         continue;
       }
       if (type === "renderable") {
@@ -1879,14 +1856,9 @@ const _GCSystem = class _GCSystem2 {
       }
       const isRecentlyUsed = now - resource._gcLastUsed < this.maxUnusedTime;
       if (!isRecentlyUsed && resource.autoGarbageCollect) {
-        if (!hashClone) {
-          if (nullCount + 1 !== 1e4) {
-            hashValue[key] = null;
-            nullCount++;
-          } else {
-            hashClone = this._createHashClone(hashValue, key);
-          }
-        }
+        // Remove before unload callbacks run. Do not accumulate idle IDs until
+        // the next 10,000-entry compaction or copy the entire live table.
+        delete hashValue[key];
         if (type === "renderable") {
           const res = resource;
           const renderGroup = res.renderGroup ?? res.parentRenderGroup;
@@ -1895,12 +1867,7 @@ const _GCSystem = class _GCSystem2 {
         resource.unload();
         resource._gcData = null;
         resource._gcLastUsed = -1;
-      } else if (hashClone) {
-        hashClone[key] = resource;
       }
-    }
-    if (hashClone) {
-      context[hash] = hashClone;
     }
   }
   /** Cleans up the garbage collection system. Disables GC and removes all tracked resources. */

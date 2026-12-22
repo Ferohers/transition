@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { floorPackLoader, installCanvasDamage, nextFrameTime, sharedFrames, updatePanelLights, visibleAvatarFraction } from '../src/office-render.js';
+import { floorPackLoader, installCanvasDamage, nextFrameTime, sharedFrames, stationDepth, updatePanelLights, visibleAvatarFraction } from '../src/office-render.js';
 
 test('seated canvas sprites keep the same chair edge through nods and partial seating', () => {
   for (const crop of [2, 5, 8]) {
@@ -193,4 +193,29 @@ test('returning to Starhike reuses only a successful built-in pack during a shor
   assert.equal(await load('starhike'), first);
   await new Promise(resolve => setTimeout(resolve, 5));
   assert.notEqual(await load('starhike'), first);
+});
+
+test('station layers match a full depth sort through ties, chair crossings and cup changes', () => {
+  const compare = (a, b) => a.foot - b.foot || a.rank - b.rank;
+  const item = (foot, rank = 0) => ({ foot, rank, sprite: {} });
+  const furniture = [item(3), item(1), item(2), { foot: 2, rank: 1, sprite: null }];
+  const panels = [item(2), item(1, 0.25)];
+  const fixed = [...furniture, ...panels].filter(it => it.sprite);
+  const update = stationDepth(furniture, panels, compare);
+  const original = fixed.map(it => it.sprite.zIndex);
+  const mug = item(2);
+  const cup = { sprite: {}, back: true };
+  for (let i = 0; i <= 32; i++) {
+    const people = [{ ...item(i / 8), id: 'a' }, { ...item(4 - i / 8), id: 'b' }];
+    const mugs = new Map(i % 3 ? [['b', mug]] : []);
+    const cups = new Map([['a', cup]]);
+    cup.back = Boolean(i % 2);
+    const expected = [...furniture, ...people, ...mugs.values(), ...panels].sort(compare)
+      .flatMap(it => !it.sprite ? [] : it.id !== 'a' ? [it.sprite]
+        : cup.back ? [cup.sprite, it.sprite] : [it.sprite, cup.sprite]);
+    update(people, mugs, cups);
+    const indices = expected.map(sprite => sprite.zIndex);
+    assert.ok(indices.every((z, j) => Number.isFinite(z) && (!j || z > indices[j - 1])), 'step ' + i);
+    assert.deepEqual(fixed.map(it => it.sprite.zIndex), original);
+  }
 });

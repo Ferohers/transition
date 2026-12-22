@@ -1070,7 +1070,7 @@ pub fn prepare_agent_spawn(
     sync_fleet_json(state);
     let mut seed = build_seed_prompt(&hive_root, agent_id, name, is_god, role, &cwd_disp);
     if browser_enabled {
-        seed.push_str(crate::routes_browser::AGENT_GUIDANCE);
+        seed.push_str(&crate::hive_commands_md::browser_guidance());
     }
     if !is_god && role != Some("temp") && !agent_id.starts_with("worker-") {
         seed.push_str(&agent_skill_guidance(&agent_dir_path, &cwd_expanded, agent_id, provider, &cfg_extra));

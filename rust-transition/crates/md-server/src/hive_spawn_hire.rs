@@ -1201,13 +1201,6 @@ pub fn process_spawn_requests(state: &AppState) {
             } else {
                 requested_effort
             }.map(str::to_owned);
-            let browser_guidance = if spawn_opts.env.contains_key(crate::routes_browser::CLI_ENV)
-                && crate::routes_browser::enabled(&state.config.lock().read(), &worker_id)
-            {
-                crate::routes_browser::AGENT_GUIDANCE
-            } else {
-                ""
-            };
             let hr_str = hive_root.to_string_lossy().into_owned();
             let write_root = state.hooks.agent_project(&worker_id)
                 .unwrap_or_else(|| cwd_path.clone());
@@ -1259,14 +1252,20 @@ pub fn process_spawn_requests(state: &AppState) {
                 std::path::Path::new(&hr_str),
                 brand_kit_writes.as_deref().unwrap_or_default(),
             );
-            let write_guidance = workspace_write_guidance(&cwd_disp);
+            // Direct shortcuts replace the usual seed and skip COMMANDS.md.
+            let mut job_guidance = workspace_write_guidance(&cwd_disp);
+            if spawn_opts.env.contains_key(crate::routes_browser::CLI_ENV)
+                && crate::routes_browser::enabled(&state.config.lock().read(), &worker_id)
+            {
+                job_guidance.push_str(&crate::hive_commands_md::browser_guidance());
+            }
             let mode = crate::temp_completion::Mode::at_launch(&provider, structured_mode);
             let completion = mode.instructions(&hive_root, &worker_id, &requester);
             let design = crate::hive_commands_md::image_guidance(&req);
             let job_prompt = if let Some(ref sc) = active_shortcut {
-                crate::temp_shortcuts::build_shortcut_job_prompt(&write_guidance, &requester, &worker_objective, &worker_id, sc, &completion)
+                crate::temp_shortcuts::build_shortcut_job_prompt(&job_guidance, &requester, &worker_objective, &worker_id, sc, &completion)
             } else {
-                format!("{write_guidance}\n{job_context}[TEMP JOB from {requester}] Work requirements only. Office supplies reporting instructions below.\n{worker_objective}\nYour AGENT_ID is `{worker_id}`.{design}{brand_kit_guidance}{browser_guidance}{skill_guidance}\n{completion}")
+                format!("{job_guidance}\n{job_context}[TEMP JOB from {requester}] Work requirements only. Office supplies reporting instructions below.\n{worker_objective}\nYour AGENT_ID is `{worker_id}`.{design}{brand_kit_guidance}{skill_guidance}\n{completion}")
             };
             let trace_id = format!("tr-{worker_id}-{}", now_ms());
 

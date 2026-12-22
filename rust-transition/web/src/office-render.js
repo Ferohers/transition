@@ -1,3 +1,12 @@
+// Keep the fractional phase of the frame cap. A 60 Hz callback often arrives
+// at 33.3 ms, just shy of the 30 Hz deadline. Allow for timestamp rounding
+// without accumulating drift or replaying missed frames after a long pause.
+export function nextFrameTime(last, now, interval) {
+  const tolerance = Math.min(0.25, interval / 10);
+  const frames = Math.floor((now - last + tolerance) / interval);
+  return frames < 1 ? null : last + frames * interval;
+}
+
 // An avatar can be shared by several sprites, including a departing resident
 // and a replacement. A pending async load also owns a reference until settled.
 export function sharedFrames(build) {
@@ -12,7 +21,12 @@ export function sharedFrames(build) {
         if (--entry.users) return;
         live.delete(key);
         // Idle and seated sequences reuse individual textures.
-        for (const texture of new Set(frames.flat())) texture.destroy(true);
+        const sources = new Set();
+        for (const texture of new Set(frames.flat())) {
+          sources.add(texture.source);
+          texture.destroy(false);
+        }
+        for (const source of sources) source.destroy();
       };
     }
     entry.users++;
@@ -20,21 +34,44 @@ export function sharedFrames(build) {
   };
 }
 
+// The canvas avatars have a bottom anchor. A nod moves the sprite inside
+// a stationary chair, so the source and destination must lose the same fraction.
+export function visibleAvatarFraction(crop, nod, height) {
+  return Math.max(0, Math.min(1, 1 - (crop + nod) / height));
+}
+
+// Each station panel owns a single canvas for its entire lifetime. Repaint
+// just the light pixels and invalidate both the texture and its screen region.
+export function updatePanelLights(light, frame, color, own) {
+  if (frame === light.shown) return;
+  const { group, pixels, sprite } = light;
+  for (const point of group.lights) {
+    const rgb = color(frame, point.h);
+    const at = ((point.y - group.y) * group.w + point.x - group.x) * 4;
+    pixels.data[at] = rgb >> 16;
+    pixels.data[at + 1] = (rgb >> 8) & 255;
+    pixels.data[at + 2] = rgb & 255;
+    pixels.data[at + 3] = 255;
+  }
+  if (light.shown === null) {
+    sprite.texture = own(pixels);
+  } else {
+    const source = sprite.texture.source;
+    source.resource.getContext('2d').putImageData(pixels, 0, 0);
+    source.update();
+    sprite.onViewUpdate();
+  }
+  light.shown = frame;
+}
+
 // Use one integer-aligned clip in backing pixels. A compound path can
 // introduce antialiasing seams across pixel-art tiles in Canvas renderers.
-function paintDamage(context, rects, render) {
+function paintDamage(context, bounds, render) {
   context.save();
   try {
     context.resetTransform();
     context.beginPath();
-    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-    for (const r of rects) {
-      left = Math.min(left, r.x);
-      top = Math.min(top, r.y);
-      right = Math.max(right, r.x + r.w);
-      bottom = Math.max(bottom, r.y + r.h);
-    }
-    context.rect(left, top, right - left, bottom - top);
+    context.rect(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top);
     context.clip();
     context.beginPath();
     render();
@@ -63,7 +100,30 @@ export function installCanvasDamage(app, world, staticLayer = null) {
     renderer.render = original;
     seen.clear();
   });
-  const dirty = [];
+  // Reuse the bounds scratch object. getBounds() otherwise allocates a
+  // Pixi Bounds and a matrix per moving sprite on every tick.
+  let scratch;
+  const damage = {};
+  function include(r) {
+    damage.left = Math.min(damage.left, r.left);
+    damage.top = Math.min(damage.top, r.top);
+    damage.right = Math.max(damage.right, r.right);
+    damage.bottom = Math.max(damage.bottom, r.bottom);
+  }
+  // Clipping alone still submits every path, transform and image to Canvas.
+  // Only cull known drawables in the root pass. Cached layers, offscreen
+  // targets and untracked children still go through Pixi normally.
+  function outside(uid) {
+    if (renderer.canvasContext.activeContext !== context) return false;
+    const rect = seen.get(uid)?.rect;
+    return rect && (rect.right <= damage.left || rect.bottom <= damage.top ||
+      rect.left >= damage.right || rect.top >= damage.bottom);
+  }
+  function forgetMissing(entry, id) {
+    if (entry.seen === generation) return;
+    if (entry.rect) include(entry.rect);
+    seen.delete(id);
+  }
   function visit(node, changed, scale) {
     if (!node.visible || node === staticLayer) return;
     let entry = seen.get(node.uid);
@@ -83,12 +143,17 @@ export function installCanvasDamage(app, world, staticLayer = null) {
       changed = true;
     }
     if (changed && node.renderPipeId) {
-      if (entry.rect) dirty.push(entry.rect);
-      const b = node.getBounds();
-      const x = Math.floor(b.minX * scale) - 3, y = Math.floor(b.minY * scale) - 3;
-      entry.rect = b.maxX > b.minX && b.maxY > b.minY ?
-        { x, y, w: Math.ceil(b.maxX * scale) + 3 - x, h: Math.ceil(b.maxY * scale) + 3 - y } : null;
-      if (entry.rect) dirty.push(entry.rect);
+      if (entry.rect) include(entry.rect);
+      scratch = node.getBounds(false, scratch);
+      const b = scratch;
+      if (b.maxX > b.minX && b.maxY > b.minY) {
+        const r = entry.rect ??= {};
+        r.left = Math.floor(b.minX * scale) - 3;
+        r.top = Math.floor(b.minY * scale) - 3;
+        r.right = Math.ceil(b.maxX * scale) + 3;
+        r.bottom = Math.ceil(b.maxY * scale) + 3;
+        include(r);
+      } else entry.rect = null;
     }
     for (const child of node.children) visit(child, changed, scale);
   }
@@ -97,19 +162,25 @@ export function installCanvasDamage(app, world, staticLayer = null) {
     const scale = renderer.resolution;
     const next = [canvas.width, canvas.height, scale, world.x, world.y, world.scale.x, world.scale.y].join('|');
     generation++;
-    dirty.length = 0;
+    damage.left = damage.top = Infinity;
+    damage.right = damage.bottom = -Infinity;
     visit(stage, false, scale);
-    for (const [id, entry] of seen) {
-      if (entry.seen === generation) continue;
-      if (entry.rect) dirty.push(entry.rect);
-      seen.delete(id);
-    }
-    if (view === next && !dirty.length) return;
-    const full = view !== next || dirty.length > 80;
+    // Avoid allocating a key/value pair for every sprite every frame.
+    seen.forEach(forgetMissing);
+    if (view === next && damage.left === Infinity) return;
+    const full = view !== next || (damage.left <= 0 && damage.top <= 0 &&
+      damage.right >= canvas.width && damage.bottom >= canvas.height);
     // Retry with a full repaint if the graphics context throws mid-frame.
     view = '';
     if (full) paint(options);
-    else paintDamage(context, dirty, () => paint(options));
+    else {
+      renderer.canvasContext.outsideDamage = outside;
+      try {
+        paintDamage(context, damage, () => paint(options));
+      } finally {
+        renderer.canvasContext.outsideDamage = null;
+      }
+    }
     view = next;
   };
 }

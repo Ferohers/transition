@@ -48,11 +48,15 @@ test('the reachability map excludes disconnected rooms and survives repeated rou
 });
 
 test('seated artwork does not block the next aisle, including the desk and café', () => {
-  for (const [col, row, dy] of [[18, 13, 5], [10, 18, 5], [27, 16, 3], [28, 14, -3]]) {
+  for (const [col, row, dy, cafe] of [[18, 13, 5], [10, 18, 5], [27, 15, 8, true], [28, 13, -8, true]]) {
     const traffic = floorTraffic(16 * .83);
     const px = col * 16 + 8, py = (row + 1) * 16;
     const y = py + Math.sign(dy) * 16;
     const sitter = { px, py, isSitting: () => true, sprite: { container: { x: px, y: py + dy } } };
+    if (cafe) {
+      sitter.py = y;
+      sitter.chairRoute = [{ x: px, y }, { x: px, y: py + 8, footY: py }];
+    }
     traffic.trackCharacter(sitter);
     for (let x = px - 16; x < px + 16; x++) {
       traffic.track('walker', x, y);

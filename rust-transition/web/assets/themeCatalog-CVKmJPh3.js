@@ -1,3 +1,4 @@
+import { stationPath, stationReach } from "../src/station-routes.js";
 import { G as EXCHANGES_KEY, a6 as LINE_MOMENTS, a7 as LINE_PLACEHOLDERS, ar as OWN_OFFICE_THEMES, c6 as isOwnBuiltInTheme, cU as parseThemeManifest, c7 as isOwnManifest, dh as refused, as as OWN_THEME_NAMES, M as FACINGS, ee as validateManifest, an as OFFICE_THEME_ID, cq as moveCells, _ as IDLE_KINDS, aF as SAFE_FIELDS, D as DATA_SLOTS, aq as OWN_CAPS, g as CAST_ROWS, cF as officeThemeBaseOf, ao as OFFICE_THEME_NAME, df as recolorPixels } from "./ui-CyUfM8WT.js";
 const __vite_glob_0_0 = {url: new URL("theme-data/executive-wing/lines.json", import.meta.url).href};
 const __vite_glob_0_1 = '{\n  "format": 2,\n  "id": "executive-wing",\n  "label": "Off-white House",\n  "base": "own",\n  "inspiredBy": "The White House and a fictional presidential staff",\n  "detail": "rich",\n  "scene": {\n    "cell": 16,\n    "width": 64,\n    "height": 32\n  },\n  "tiles": [\n    {\n      "file": "art/floor.png",\n      "cell": 16\n    }\n  ],\n  "rooms": [\n    {\n      "name": "Office",\n      "kind": "desks",\n      "x": 1,\n      "y": 2,\n      "w": 62,\n      "h": 29\n    }\n  ],\n  "seats": [\n    {\n      "name": "Lead seat",\n      "x": 32,\n      "y": 9,\n      "facing": "down",\n      "room": "Office"\n    },\n    {\n      "name": "Station 1",\n      "x": 6,\n      "y": 19,\n      "facing": "up",\n      "room": "Office"\n    },\n    {\n      "name": "Station 2",\n      "x": 12,\n      "y": 19,\n      "facing": "up",\n      "room": "Office"\n    },\n    {\n      "name": "Station 3",\n      "x": 6,\n      "y": 24,\n      "facing": "up",\n      "room": "Office"\n    },\n    {\n      "name": "Station 4",\n      "x": 12,\n      "y": 24,\n      "facing": "up",\n      "room": "Office"\n    },\n    {\n      "name": "Station 5",\n      "x": 21,\n      "y": 29,\n      "facing": "up",\n      "room": "Office"\n    },\n    {\n      "name": "Station 6",\n      "x": 27,\n      "y": 29,\n      "facing": "up",\n      "room": "Office"\n    },\n    {\n      "name": "Station 7",\n      "x": 37,\n      "y": 29,\n      "facing": "up",\n      "room": "Office"\n    },\n    {\n      "name": "Station 8",\n      "x": 44,\n      "y": 29,\n      "facing": "up",\n      "room": "Office"\n    },\n    {\n      "name": "Station 9",\n      "x": 50,\n      "y": 29,\n      "facing": "up",\n      "room": "Office"\n    },\n    {\n      "name": "Station 10",\n      "x": 56,\n      "y": 29,\n      "facing": "up",\n      "room": "Office"\n    },\n    {\n      "name": "Station 11",\n      "x": 3,\n      "y": 9,\n      "facing": "right",\n      "room": "Office"\n    },\n    {\n      "name": "Station 12",\n      "x": 12,\n      "y": 9,\n      "facing": "left",\n      "room": "Office"\n    }\n  ],\n  "activities": [\n    {\n      "kind": "work",\n      "at": "Office",\n      "weight": 10\n    },\n    {\n      "kind": "chat",\n      "at": "Sitting area",\n      "weight": 3,\n      "pose": "talk",\n      "secs": 14\n    },\n    {\n      "kind": "chat",\n      "at": "Oval rug",\n      "weight": 2,\n      "pose": "talk",\n      "secs": 14\n    },\n    {\n      "kind": "coffee",\n      "at": "Coffee table west",\n      "weight": 3,\n      "pose": "drink",\n      "effect": "steam",\n      "secs": 12\n    },\n    {\n      "kind": "coffee",\n      "at": "Coffee table east",\n      "weight": 2,\n      "pose": "drink",\n      "effect": "steam",\n      "secs": 12\n    },\n    {\n      "kind": "snack",\n      "at": "Side table west",\n      "weight": 2,\n      "pose": "drink",\n      "effect": "hearts",\n      "secs": 10\n    },\n    {\n      "kind": "snack",\n      "at": "Side table east",\n      "weight": 2,\n      "pose": "drink",\n      "effect": "hearts",\n      "secs": 10\n    },\n    {\n      "kind": "sofa",\n      "at": "Lounge armchair west",\n      "weight": 2,\n      "pose": "nap",\n      "effect": "zzz",\n      "secs": 30\n    },\n    {\n      "kind": "sofa",\n      "at": "Lounge armchair east",\n      "weight": 2,\n      "pose": "nap",\n      "effect": "zzz",\n      "secs": 30\n    },\n    {\n      "kind": "read",\n      "at": "Cabinet bookshelf",\n      "weight": 2,\n      "pose": "read",\n      "effect": "pages",\n      "secs": 16\n    },\n    {\n      "kind": "read",\n      "at": "Corridor shelf",\n      "weight": 2,\n      "pose": "read",\n      "effect": "pages",\n      "secs": 16\n    },\n    {\n      "kind": "plant",\n      "at": "Hall plant",\n      "weight": 1,\n      "pose": "crouch",\n      "effect": "splash",\n      "secs": 8\n    },\n    {\n      "kind": "plant",\n      "at": "Lounge plant",\n      "weight": 1,\n      "pose": "crouch",\n      "effect": "splash",\n      "secs": 8\n    },\n    {\n      "kind": "plant",\n      "at": "Oval plant west",\n      "weight": 1,\n      "pose": "crouch",\n      "effect": "splash",\n      "secs": 8\n    },\n    {\n      "kind": "plant",\n      "at": "Press plant east",\n      "weight": 1,\n      "pose": "crouch",\n      "effect": "splash",\n      "secs": 8\n    },\n    {\n      "kind": "stretch",\n      "at": "Oval west",\n      "weight": 1,\n      "pose": "stretch",\n      "secs": 8\n    },\n    {\n      "kind": "stretch",\n      "at": "Corridor",\n      "weight": 1,\n      "pose": "stretch",\n      "secs": 8\n    },\n    {\n      "kind": "look",\n      "at": "West window",\n      "weight": 2,\n      "pose": "stand",\n      "secs": 14\n    },\n    {\n      "kind": "look",\n      "at": "East window",\n      "weight": 2,\n      "pose": "stand",\n      "secs": 14\n    },\n    {\n      "kind": "pressBriefing",\n      "at": "Podium",\n      "weight": 2,\n      "secs": 14\n    },\n    {\n      "kind": "photoOp",\n      "at": "Flag west",\n      "weight": 1,\n      "secs": 10\n    },\n    {\n      "kind": "photoOp",\n      "at": "Flag east",\n      "weight": 1,\n      "secs": 10\n    },\n    {\n      "kind": "rehearseSpeech",\n      "at": "Press aisle west",\n      "weight": 1,\n      "secs": 14\n    },\n    {\n      "kind": "rehearseSpeech",\n      "at": "Press back row",\n      "weight": 1,\n      "secs": 14\n    },\n    {\n      "kind": "fileMemos",\n      "at": "West filing",\n      "weight": 1,\n      "secs": 10\n    },\n    {\n      "kind": "fileMemos",\n      "at": "Corridor filing",\n      "weight": 1,\n      "secs": 10\n    },\n    {\n      "kind": "fileMemos",\n      "at": "East filing",\n      "weight": 1,\n      "secs": 10\n    },\n    {\n      "kind": "confCall",\n      "at": "Cabinet west",\n      "weight": 1,\n      "secs": 14\n    },\n    {\n      "kind": "confCall",\n      "at": "Cabinet east",\n      "weight": 1,\n      "secs": 14\n    },\n    {\n      "kind": "securitySweep",\n      "at": "Cabinet door",\n      "weight": 1,\n      "secs": 10\n    },\n    {\n      "kind": "securitySweep",\n      "at": "Press door",\n      "weight": 1,\n      "secs": 10\n    },\n    {\n      "kind": "securitySweep",\n      "at": "Front door",\n      "weight": 1,\n      "secs": 10\n    }\n  ],\n  "dataShown": {\n    "tag": [\n      "name",\n      "status"\n    ],\n    "desk": [\n      "tool"\n    ],\n    "card": [\n      "role",\n      "engine",\n      "context",\n      "tokens"\n    ]\n  },\n  "colors": {\n    "background": "#18222D"\n  },\n  "inboxThinking": {\n    "fill": "#F1E9D5",\n    "ink": "#26313B",\n    "outline": "#26313B",\n    "shape": "panel",\n    "motion": "dots"\n  },\n  "cover": "art/cover.png",\n  "cast": {\n    "sheet": "art/cast.png",\n    "frameWidth": 48,\n    "frameHeight": 48,\n    "frames": 4,\n    "rows": [\n      "down",\n      "up",\n      "left",\n      "right",\n      "sitDown",\n      "sitUp",\n      "sitLeft",\n      "sitRight",\n      "workDown",\n      "workUp",\n      "workLeft",\n      "workRight",\n      "carryDown",\n      "carryUp",\n      "carryLeft",\n      "carryRight",\n      "stretch",\n      "drink",\n      "read",\n      "use",\n      "talk",\n      "cheer",\n      "nap",\n      "crouch",\n      "reach"\n    ],\n    "scale": 1.18,\n    "characters": [\n      {\n        "name": "Tonald D",\n        "column": 0,\n        "avatar": "art/avatars/c0.png",\n        "headshot": "art/headshots/c0.png"\n      },\n      {\n        "name": "Nancy Peloadsi",\n        "column": 4,\n        "avatar": "art/avatars/c1.png",\n        "headshot": "art/headshots/c1.png"\n      },\n      {\n        "name": "Hillary Clipton",\n        "column": 8,\n        "avatar": "art/avatars/c2.png",\n        "headshot": "art/headshots/c2.png"\n      },\n      {\n        "name": "Secret Serverice",\n        "column": 12,\n        "avatar": "art/avatars/c3.png",\n        "headshot": "art/headshots/c3.png"\n      },\n      {\n        "name": "Pete Boot-edge-edge",\n        "column": 16,\n        "avatar": "art/avatars/c4.png",\n        "headshot": "art/headshots/c4.png"\n      },\n      {\n        "name": "Kamala Harri-sync",\n        "column": 20,\n        "avatar": "art/avatars/c5.png",\n        "headshot": "art/headshots/c5.png"\n      },\n      {\n        "name": "Bernie Sandboxes",\n        "column": 24,\n        "avatar": "art/avatars/c6.png",\n        "headshot": "art/headshots/c6.png"\n      },\n      {\n        "name": "Alexandria Ocasio-Codez",\n        "column": 28,\n        "avatar": "art/avatars/c7.png",\n        "headshot": "art/headshots/c7.png"\n      },\n      {\n        "name": "Captain Air Force Once",\n        "column": 32,\n        "avatar": "art/avatars/c8.png",\n        "headshot": "art/headshots/c8.png"\n      },\n      {\n        "name": "Michelle ODrama",\n        "column": 36,\n        "avatar": "art/avatars/c9.png",\n        "headshot": "art/headshots/c9.png"\n      }\n    ]\n  },\n  "orchestrator": {\n    "character": 0,\n    "seat": 0\n  },\n  "props": [\n    {\n      "name": "Chair 0",\n      "file": "art/chair-0.png",\n      "x": 490,\n      "y": 126,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Chair 1",\n      "file": "art/chair-1.png",\n      "x": 90,\n      "y": 281,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Chair 2",\n      "file": "art/chair-2.png",\n      "x": 185,\n      "y": 281,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Chair 3",\n      "file": "art/chair-3.png",\n      "x": 90,\n      "y": 375,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Chair 4",\n      "file": "art/chair-4.png",\n      "x": 185,\n      "y": 375,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Chair 5",\n      "file": "art/chair-5.png",\n      "x": 326,\n      "y": 443,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Chair 6",\n      "file": "art/chair-6.png",\n      "x": 423,\n      "y": 443,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Chair 7",\n      "file": "art/chair-7.png",\n      "x": 592,\n      "y": 443,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Chair 8",\n      "file": "art/chair-8.png",\n      "x": 692,\n      "y": 443,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Chair 9",\n      "file": "art/chair-9.png",\n      "x": 795,\n      "y": 443,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Chair 10",\n      "file": "art/chair-10.png",\n      "x": 892,\n      "y": 443,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Chair 11",\n      "file": "art/chair-11.png",\n      "x": 50,\n      "y": 115,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Chair 12",\n      "file": "art/chair-12.png",\n      "x": 187,\n      "y": 115,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Desk 0",\n      "file": "art/desk-0.png",\n      "x": 455,\n      "y": 159,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Desk 1",\n      "file": "art/desk-1.png",\n      "x": 62,\n      "y": 249,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Desk 2",\n      "file": "art/desk-2.png",\n      "x": 157,\n      "y": 249,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Desk 3",\n      "file": "art/desk-3.png",\n      "x": 62,\n      "y": 342,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Desk 4",\n      "file": "art/desk-4.png",\n      "x": 157,\n      "y": 342,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Desk 5",\n      "file": "art/desk-5.png",\n      "x": 307,\n      "y": 408,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Desk 6",\n      "file": "art/desk-6.png",\n      "x": 405,\n      "y": 408,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Desk 7",\n      "file": "art/desk-7.png",\n      "x": 575,\n      "y": 408,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Desk 8",\n      "file": "art/desk-8.png",\n      "x": 675,\n      "y": 408,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Desk 9",\n      "file": "art/desk-9.png",\n      "x": 778,\n      "y": 408,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Desk 10",\n      "file": "art/desk-10.png",\n      "x": 875,\n      "y": 408,\n      "depth": "sort",\n      "solid": false\n    },\n    {\n      "name": "Desk 11",\n      "file": "art/desk-11.png",\n      "x": 68,\n      "y": 111,\n      "depth": "sort",\n      "solid": false\n    }\n  ],\n  "stops": [\n    {\n      "name": "Cabinet west",\n      "x": 2,\n      "y": 6,\n      "facing": "right"\n    },\n    {\n      "name": "Cabinet east",\n      "x": 13,\n      "y": 10,\n      "facing": "left"\n    },\n    {\n      "name": "Cabinet bookshelf",\n      "x": 14,\n      "y": 7,\n      "facing": "up"\n    },\n    {\n      "name": "Cabinet door",\n      "x": 17,\n      "y": 9,\n      "facing": "left"\n    },\n    {\n      "name": "West filing",\n      "x": 4,\n      "y": 19,\n      "facing": "left"\n    },\n    {\n      "name": "Hall plant",\n      "x": 15,\n      "y": 15,\n      "facing": "right"\n    },\n    {\n      "name": "Lounge plant",\n      "x": 16,\n      "y": 25,\n      "facing": "right"\n    },\n    {\n      "name": "Lounge armchair west",\n      "x": 8,\n      "y": 28,\n      "facing": "down"\n    },\n    {\n      "name": "Lounge armchair east",\n      "x": 12,\n      "y": 28,\n      "facing": "down"\n    },\n    {\n      "name": "West window",\n      "x": 24,\n      "y": 7,\n      "facing": "up"\n    },\n    {\n      "name": "East window",\n      "x": 40,\n      "y": 7,\n      "facing": "up"\n    },\n    {\n      "name": "Oval plant west",\n      "x": 20,\n      "y": 7,\n      "facing": "up"\n    },\n    {\n      "name": "Flag west",\n      "x": 28,\n      "y": 9,\n      "facing": "down"\n    },\n    {\n      "name": "Flag east",\n      "x": 36,\n      "y": 9,\n      "facing": "down"\n    },\n    {\n      "name": "Oval west",\n      "x": 21,\n      "y": 12,\n      "facing": "down"\n    },\n    {\n      "name": "Side table west",\n      "x": 22,\n      "y": 15,\n      "facing": "right"\n    },\n    {\n      "name": "Side table east",\n      "x": 42,\n      "y": 15,\n      "facing": "left"\n    },\n    {\n      "name": "Sitting area",\n      "x": 32,\n      "y": 19,\n      "facing": "up"\n    },\n    {\n      "name": "Coffee table west",\n      "x": 30,\n      "y": 19,\n      "facing": "up"\n    },\n    {\n      "name": "Coffee table east",\n      "x": 34,\n      "y": 19,\n      "facing": "up"\n    },\n    {\n      "name": "Oval rug",\n      "x": 32,\n      "y": 21,\n      "facing": "up"\n    },\n    {\n      "name": "Press door",\n      "x": 45,\n      "y": 15,\n      "facing": "right"\n    },\n    {\n      "name": "Front door",\n      "x": 33,\n      "y": 28,\n      "facing": "down"\n    },\n    {\n      "name": "Podium",\n      "x": 57,\n      "y": 9,\n      "facing": "down"\n    },\n    {\n      "name": "Press plant east",\n      "x": 61,\n      "y": 8,\n      "facing": "up"\n    },\n    {\n      "name": "Press aisle west",\n      "x": 49,\n      "y": 13,\n      "facing": "right"\n    },\n    {\n      "name": "Press back row",\n      "x": 55,\n      "y": 18,\n      "facing": "up"\n    },\n    {\n      "name": "Corridor",\n      "x": 50,\n      "y": 22,\n      "facing": "down"\n    },\n    {\n      "name": "Corridor filing",\n      "x": 55,\n      "y": 24,\n      "facing": "up"\n    },\n    {\n      "name": "Corridor shelf",\n      "x": 59,\n      "y": 24,\n      "facing": "up"\n    },\n    {\n      "name": "East filing",\n      "x": 60,\n      "y": 28,\n      "facing": "right"\n    }\n  ],\n  "moves": [\n    {\n      "id": "pressBriefing",\n      "pose": "talk",\n      "effect": "sparkle"\n    },\n    {\n      "id": "photoOp",\n      "pose": "stand",\n      "effect": "sparkle"\n    },\n    {\n      "id": "rehearseSpeech",\n      "pose": "read",\n      "effect": "notes"\n    },\n    {\n      "id": "fileMemos",\n      "pose": "reach",\n      "effect": "pages"\n    },\n    {\n      "id": "confCall",\n      "pose": "use",\n      "effect": "notes"\n    },\n    {\n      "id": "securitySweep",\n      "pose": "use"\n    }\n  ],\n  "hangout": "Sitting area",\n  "board": {\n    "x": 846,\n    "y": 34,\n    "w": 72,\n    "h": 54,\n    "askMe": {\n      "x": 868,\n      "y": 133,\n      "w": 26,\n      "h": 22\n    },\n    "stand": {\n      "x": 52,\n      "y": 8\n    }\n  },\n  "oneOnOne": {\n    "x": 10,\n    "y": 25,\n    "facing": "down"\n  },\n  "waitAt": {\n    "x": 32,\n    "y": 25,\n    "facing": "down"\n  },\n  "reportTo": {\n    "x": 32,\n    "y": 15\n  },\n  "work": {\n    "effect": "glow",\n    "color": "#9FD3FF"\n  },\n  "burst": {\n    "kind": "confetti",\n    "colors": [\n      "#F2C14E",\n      "#FFF6D8",\n      "#2F5DA8",\n      "#9FD3FF"\n    ]\n  }\n}\n';
@@ -1661,22 +1662,7 @@ function analyseStationMap(M, store, opts) {
       }
     }
   }
-  const reach = new Uint8Array(FW * FH);
-  const base = { G };
-  if (start) {
-    const q = [start];
-    reach[start[1] * FW + start[0]] = 1;
-    while (q.length) {
-      const [x, y] = q.shift();
-      for (const [nx, ny] of neighbours(base, x, y)) {
-        const k = ny * FW + nx;
-        if (!reach[k]) {
-          reach[k] = 1;
-          q.push([nx, ny]);
-        }
-      }
-    }
-  }
+  const reach = stationReach(G, start);
   const reachable = /* @__PURE__ */ new Set();
   const approach = /* @__PURE__ */ new Map();
   for (const s of stations) {
@@ -1795,73 +1781,6 @@ function approachSpot(N, s, ex) {
   }
   return null;
 }
-function neighbours(N, x, y, zones) {
-  const G = N.G;
-  const ok = (a, b) => a >= 0 && b >= 0 && a < G.W && b < G.H && (!!G.open[b * G.W + a] || false);
-  const out = [];
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-    if (!ok(x + dx, y + dy)) continue;
-    if (dx && dy && (!ok(x + dx, y) || !ok(x, y + dy))) continue;
-    out.push([x + dx, y + dy]);
-  }
-  return out;
-}
-function astar(N, s, t, zones) {
-  const G = N.G, W = G.W, n = W * G.H, h = (x, y) => Math.hypot(x - t[0], y - t[1]);
-  const gs = new Float64Array(n).fill(Infinity), came = new Int32Array(n).fill(-1), heap = [];
-  const push = (f, k) => {
-    heap.push([f, k]);
-    let i = heap.length - 1;
-    while (i) {
-      const q = i - 1 >> 1;
-      if (heap[q][0] <= heap[i][0]) break;
-      [heap[q], heap[i]] = [heap[i], heap[q]];
-      i = q;
-    }
-  };
-  const pop = () => {
-    const top = heap[0], last = heap.pop();
-    if (heap.length) {
-      heap[0] = last;
-      let i = 0;
-      for (; ; ) {
-        const l = 2 * i + 1, r = l + 1;
-        let m = i;
-        if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
-        if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
-        if (m === i) break;
-        [heap[m], heap[i]] = [heap[i], heap[m]];
-        i = m;
-      }
-    }
-    return top;
-  };
-  const sk = s[1] * W + s[0];
-  gs[sk] = 0;
-  push(h(s[0], s[1]), sk);
-  while (heap.length) {
-    const [f, k] = pop(), x = k % W, y = (k - x) / W;
-    if (f > gs[k] + h(x, y) + 1e-9) continue;
-    if (x === t[0] && y === t[1]) {
-      const path = [[x, y]];
-      let c = k;
-      while (came[c] >= 0) {
-        c = came[c];
-        path.unshift([c % W, (c - c % W) / W]);
-      }
-      return path;
-    }
-    for (const [nx, ny] of neighbours(N, x, y)) {
-      const nk = ny * W + nx, ng = gs[k] + Math.hypot(nx - x, ny - y);
-      if (ng < gs[nk]) {
-        gs[nk] = ng;
-        came[nk] = k;
-        push(ng + h(nx, ny), nk);
-      }
-    }
-  }
-  return null;
-}
 function segClear(S, a, b, zones) {
   const n = Math.ceil(2 * Math.hypot(b[0] - a[0], b[1] - a[1]));
   const at = (t) => [Math.round(a[0] + (b[0] - a[0]) * t / (n || 1)), Math.round(a[1] + (b[1] - a[1]) * t / (n || 1))];
@@ -1876,9 +1795,9 @@ function segClear(S, a, b, zones) {
   return true;
 }
 function route(SM, x, y, tx, ty, zones, exact) {
-  const G = SM.grid, N = { G };
+  const G = SM.grid;
   const from = [Math.floor(x / G.g), Math.floor(y / G.g)], to = [Math.floor(tx / G.g), Math.floor(ty / G.g)];
-  const path = astar(N, from, to);
+  const path = stationPath(G, from, to);
   if (!path) return null;
   let pts = path.slice(1).map((c) => cellCentre(G, c));
   if (pts.length && !footHits(SM, x, y, zones) && !segClear(SM, [x, y], pts[0], zones)) {
@@ -1893,7 +1812,7 @@ function route(SM, x, y, tx, ty, zones, exact) {
     let ok = false;
     for (const [, c, q] of cand) {
       if (!segClear(SM, [x, y], q, zones)) continue;
-      const sub = astar(N, c, to);
+      const sub = stationPath(G, c, to);
       if (!sub) continue;
       pts = [q, ...sub.slice(1).map((k) => cellCentre(G, k))];
       ok = true;

@@ -41,6 +41,42 @@ export function restSeconds(sleeping, random = Math.random) {
   return (sleeping ? 90 : 45) * (1 + random());
 }
 
+export function seatFacing(map, { x, y }) {
+  if (!map.isWalkable(x, y - 1)) return 'up';
+  if (!map.isWalkable(x, y + 1)) return 'down';
+  if (!map.isWalkable(x - 1, y)) return 'left';
+  if (!map.isWalkable(x + 1, y)) return 'right';
+  return 'up';
+}
+
+// The café's painted chair feet extend one tile beyond the seat. Keep
+// walking on the aisle side of the seat until the final sit animation.
+export function cafeSeats(map, names, available) {
+  const seats = [];
+  for (const name of names) {
+    const p = map.getSpawnPoint(name);
+    if (!p) continue;
+    const { x, y } = p;
+    if (!map.isWalkable(x, y)) {
+      const near = map.gidAt('furniture-above', x, y) === 1650;
+      const tile = { x, y: y + (near ? 1 : -1) };
+      if (map.gidAt('furniture-below', x, y + 1) === 305 && available(tile))
+        seats.push({ tile, chair: p, facing: near ? 'up' : 'down', spot: 'table', partner: -1 });
+    } else if (available(p)) {
+      // Other themes have freestanding seats with no separate chair art.
+      seats.push({ tile: p, facing: seatFacing(map, p), spot: 'table', partner: -1 });
+    }
+  }
+  for (const seat of seats) {
+    const a = seat.chair ?? seat.tile;
+    seat.partner = seats.findIndex(other => {
+      const b = other.chair ?? other.tile;
+      return a.x === b.x && Math.abs(a.y - b.y) === 2;
+    });
+  }
+  return seats;
+}
+
 // The far row backs onto the wall. Enter from its ends instead of routing
 // through the table. A shared approach is not a shared chair.
 export function meetingSeats(map, available) {
@@ -226,7 +262,7 @@ const BACK_AISLE = 23; // Native pixels from the seated anchor to the top of the
 // The far row shares an aisle at each end. Walk behind the chair backs so
 // the person in the outside chair stays visible as their neighbour passes.
 export function chairPath(aisle, seat, facing) {
-  if (facing !== 'down') return [aisle, seat];
+  if (facing !== 'down' || aisle.x === seat.x) return [aisle, seat];
   const y = seat.y - BACK_AISLE;
   return [aisle, { x: aisle.x, y }, { x: seat.x, y }, seat];
 }
@@ -234,9 +270,9 @@ export function chairPath(aisle, seat, facing) {
 // Derive the mask from position, so even a mid-step reversal retraces it.
 // In the far row the chair back hides the feet first. In the near row
 // the chair faces away from us and the lap disappears at the table.
-export function chairLegCrop(facing, seat, x, y) {
+export function chairLegCrop(facing, seat, x, y, aisle = null) {
   if (x !== seat.x || facing === 'left') return 0;
-  const depth = facing === 'down' ? y - (seat.y - BACK_AISLE) : seat.y + 10 - y;
+  const depth = facing === 'down' ? y - (seat.y - BACK_AISLE) : Math.min(aisle?.y ?? Infinity, seat.y + 10) - y;
   return Math.min(SEAT_LEG_CROP, Math.max(0, Math.round(depth)));
 }
 

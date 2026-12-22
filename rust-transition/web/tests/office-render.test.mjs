@@ -1,11 +1,74 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { floorPackLoader, installCanvasDamage, sharedFrames } from '../src/office-render.js';
+import { floorPackLoader, installCanvasDamage, nextFrameTime, sharedFrames, updatePanelLights, visibleAvatarFraction } from '../src/office-render.js';
+
+test('seated canvas sprites keep the same chair edge through nods and partial seating', () => {
+  for (const crop of [2, 5, 8]) {
+    for (const nod of [-1, 0, 1]) {
+      assert.equal(-32 + nod + 32 * visibleAvatarFraction(crop, nod, 32), -crop);
+    }
+  }
+  assert.equal(visibleAvatarFraction(0, -1, 32), 1);
+  assert.equal(visibleAvatarFraction(32, 1, 32), 0);
+});
+
+test('station panel animation reuses one texture and only repaints changed light frames', () => {
+  let allocations = 0, writes = 0, updates = 0, redraws = 0;
+  const pixels = { data: new Uint8ClampedArray(16) };
+  const ctx = { putImageData(image) { assert.equal(image, pixels); writes++; } };
+  const source = { resource: { getContext: () => ctx }, update() { updates++; } };
+  const own = image => { assert.equal(image, pixels); allocations++; return { source }; };
+  const group = { x: 4, y: 8, w: 2, lights: [{ x: 5, y: 9, h: 1 }] };
+  const sprite = { onViewUpdate() { redraws++; } };
+  const light = { group, sprite, pixels, shown: null };
+  const color = (frame, offset) => frame === 'empty' ? 0x2a2e38 : 0xa6ffb7 + offset;
+  for (let i = 0; i < 1000; i++) {
+    const frame = i % 2 ? 0 : 'empty';
+    updatePanelLights(light, frame, color, own);
+    updatePanelLights(light, frame, color, own);
+    assert.deepEqual([...pixels.data.slice(12)], i % 2 ? [166, 255, 184, 255] : [42, 46, 56, 255]);
+  }
+  assert.ok(pixels.data.slice(0, 12).every(v => !v));
+  assert.deepEqual([allocations, writes, updates, redraws], [1, 999, 999, 999]);
+});
+
+test('floor pacing preserves fractional intervals at normal and reduced frame rates', () => {
+  for (const hz of [60, 90, 120, 144]) {
+    for (const fps of [30, 12]) {
+      let last = 0, count = 0, previous = 0;
+      for (let i = 1; i <= hz * 60; i++) {
+        const now = Math.round(i * 10000 / hz) / 10;
+        const next = nextFrameTime(last, now, 1000 / fps);
+        if (next === null) continue;
+        assert.ok(i - previous <= Math.ceil(hz / fps));
+        previous = i;
+        last = next;
+        count++;
+      }
+      assert.equal(count, fps * 60);
+    }
+  }
+});
+
+test('a delayed frame drops missed deadlines without a burst or a clock reset', () => {
+  const period = 1000 / 30;
+  const resumed = nextFrameTime(0, 405, period);
+  assert.equal(resumed, 400);
+  assert.equal(nextFrameTime(resumed, 415, period), null);
+  assert.equal(nextFrameTime(resumed, 433.3, period), 400 + period);
+});
 
 test('each costume lives until its last sprite or pending load releases it', () => {
   const freed = [];
   const acquire = sharedFrames(name => {
-    const texture = pose => ({ destroy(source) { freed.push([name, pose, source]); } });
+    const source = { destroy() { freed.push([name, 'atlas']); } };
+    const texture = pose => ({
+      source,
+      destroy(withSource) {
+        assert.equal(withSource, false);
+        freed.push([name, pose]);
+      },
+    });
     const idle = texture('idle');
     return [[idle, idle], [idle, texture('sit')]];
   });
@@ -16,11 +79,11 @@ test('each costume lives until its last sprite or pending load releases it', () 
   a.release();
   assert.deepEqual(freed, []);
   guest.release();
-  assert.deepEqual(freed, [['original', 'idle', true], ['original', 'sit', true]]);
+  assert.deepEqual(freed, [['original', 'idle'], ['original', 'sit'], ['original', 'atlas']]);
   const replacement = acquire('v1', 'original');
   assert.notEqual(replacement, a);
   changed.release();
-  assert.equal(freed.length, 4);
+  assert.equal(freed.length, 6);
   replacement.release();
 });
 
@@ -32,11 +95,12 @@ function scene() {
     beginPath() {}, resetTransform() {}, rect(...args) { clips.push(args); }, clip() {},
   };
   const renderer = {
-    canvasContext: {}, resolution: 2,
+    canvasContext: { activeContext: ctx }, resolution: 2,
     on(name, callback) { events[name] = callback; },
     off(name) { delete events[name]; },
     render(options) {
       paints.push([options, depth]);
+      options.check?.(this.canvasContext);
       if (options.fail) throw new Error('draw failed');
     },
   };
@@ -69,6 +133,29 @@ test('Canvas skips unchanged frames and repaints old and new sprite bounds', () 
   assert.equal(paints.length, 3);
 });
 
+test('partial updates skip distant drawings only on the main canvas', () => {
+  const { renderer, stage, sprite, world } = scene();
+  const neighbour = { ...sprite, uid: 3, x: 14 };
+  const distant = { ...sprite, uid: 4, x: 110 };
+  stage.children.push(neighbour, distant);
+  renderer.render(stage);
+  sprite.x += 2;
+  sprite._didContainerChangeTick++;
+  renderer.render({ container: stage, check(system) {
+    assert.equal(system.outsideDamage(distant.uid), true);
+    assert.ok(!system.outsideDamage(neighbour.uid));
+    assert.ok(!system.outsideDamage(sprite.uid));
+    assert.ok(!system.outsideDamage(404));
+    const main = system.activeContext;
+    system.activeContext = {};
+    assert.ok(!system.outsideDamage(distant.uid));
+    system.activeContext = main;
+  } });
+  assert.equal(renderer.canvasContext.outsideDamage, null);
+  world.x++;
+  renderer.render({ container: stage, check(system) { assert.equal(system.outsideDamage, null); } });
+});
+
 test('Canvas restores the clip on failure and refreshes on camera or canvas reset', () => {
   const { renderer, stage, sprite, paints, world, events } = scene();
   sprite._didContainerChangeTick++;
@@ -82,6 +169,7 @@ test('Canvas restores the clip on failure and refreshes on camera or canvas rese
   events.resize();
   renderer.render(stage);
   events.contextrestored();
+  assert.equal(renderer.canvasContext.outsideDamage, null);
   renderer.render(stage);
   assert.deepEqual(paints.map(([, depth]) => depth), [0, 1, 0, 0, 0, 0, 0]);
   events.destroyed();

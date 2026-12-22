@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { floorRoutes } from '../src/office-traffic.js';
-import { chairLegCrop, chairPath, errandRotation, conversationPair, floorCharacter, floorMode, meetingSeats, nextDeparture, PRESET_COUNT, restPace, restSeat, restSeconds } from '../src/office-life.js';
+import { cafeSeats, chairLegCrop, chairPath, errandRotation, conversationPair, floorCharacter, floorMode, meetingSeats, nextDeparture, PRESET_COUNT, restPace, restSeat, restSeconds } from '../src/office-life.js';
 
 test('default outfits survive roster sorting and reserve manually selected presets', () => {
   const roster = [
@@ -28,6 +28,47 @@ test('only available residents can take an active break', () => {
   }
   assert.equal(floorMode({ status: 'working', stopped: true }), 'quiet');
   assert.equal(floorMode({ status: 'stopped', sleeping: true }), 'quiet');
+});
+
+test('café diners enter from the aisle and crowd detours never cross the table or chairs', () => {
+  const source = readFileSync(new URL('../assets/OfficeFloor-B_pXRTlb.js', import.meta.url), 'utf8');
+  const map = JSON.parse(source.match(/const officeMapRaw = '(.*)'/)[1]);
+  const layer = name => map.layers.find(l => l.name === name);
+  const gidAt = (name, x, y) => layer(name).data[y * map.width + x];
+  const isWalkable = (x, y) => !gidAt('collision', x, y);
+  const getSpawnPoint = name => {
+    const p = layer('spawn-points').objects.find(o => o.name === name);
+    return { x: p.x / map.tilewidth, y: p.y / map.tileheight };
+  };
+  const { index, reachable, path, plan } = floorRoutes({ ...map, isWalkable });
+  const start = getSpawnPoint('entrance');
+  const seats = cafeSeats({ getSpawnPoint, gidAt, isWalkable },
+    [1, 2, 3, 4].map(i => 'cafe-seat-' + i), reachable(start));
+  assert.equal(seats.length, 4);
+  assert.equal(new Set(seats.map(s => index(s.tile))).size, 4);
+  const solid = new Set();
+  for (const { tile, chair, facing, partner } of seats) {
+    assert.deepEqual(tile, { x: chair.x, y: chair.y + (facing === 'up' ? 1 : -1) });
+    assert.equal(seats[partner].chair.x, chair.x);
+    assert.notEqual(seats[partner].facing, facing);
+    const table = { x: chair.x, y: (chair.y + seats[partner].chair.y) / 2 };
+    for (const p of [chair, table]) {
+      solid.add(index(p));
+      assert.equal(path(start, p), null);
+    }
+    const aisle = { x: tile.x * 16 + 8, y: tile.y * 16 + 16 };
+    const end = { x: aisle.x, y: chair.y * 16 + 24 };
+    assert.deepEqual(chairPath(aisle, end, facing), [aisle, end]);
+    assert.equal(chairLegCrop(facing, end, aisle.x, aisle.y, aisle), 0);
+    assert.equal(chairLegCrop(facing, end, end.x, end.y, aisle), 8);
+  }
+  assert.equal(solid.size, 6);
+  const busy = new Set(seats.map(s => index(s.tile)));
+  const stops = [start, ...seats.map(s => s.tile), { x: 31, y: 16 }, { x: 29, y: 14 }, { x: 26, y: 20 }];
+  for (const from of stops) for (const to of stops) {
+    const route = plan(from, to, busy, new Set());
+    assert.ok(route && route.every(p => !solid.has(index(p))));
+  }
 });
 
 test('all nine painted boardroom chairs have reachable approaches, including the end chair', () => {

@@ -654,6 +654,7 @@ scrubWakeSpamQueues();
   let pendingVoiceAction;
   let voiceWait;
   let voiceActionRevision = 0;
+  const agentContextSnapshot = (agentId) => req(`/api/v1/hive/context/${encodeURIComponent(agentId)}`);
   const baseApi = {
     voiceStatus: () => req('/api/v1/hive/status', { cache: 'no-store' }),
     isWeb: true,
@@ -1102,8 +1103,9 @@ scrubWakeSpamQueues();
 
     // Usage, Memory, KG, Catalog
     agentUsage: (cwd, sessionId) => req(`/api/v1/usage/agent?cwd=${encodeURIComponent(cwd)}${sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ''}`),
-    agentContext: (agentId) => req(`/api/v1/hive/context/${encodeURIComponent(agentId)}`).then((r) => r?.context?.tokens ?? null),
-    agentContextLimit: (agentId) => req(`/api/v1/hive/context/${encodeURIComponent(agentId)}`).then((r) => r?.context?.limit ?? null),
+    agentContextSnapshot,
+    agentContext: (agentId) => agentContextSnapshot(agentId).then((r) => r?.context?.tokens ?? null),
+    agentContextLimit: (agentId) => agentContextSnapshot(agentId).then((r) => r?.context?.limit ?? null),
     setTokenLimit: (agentId, limit) => req('/api/v1/config/token-limit', { method: 'POST', body: JSON.stringify({ agentId, limit }) }),
     memoryStatus: () => req('/api/v1/memory/status'),
     hiveMemory: (agentId, { strict = false, includeVoice = false } = {}) => req(`/api/v1/memory/${encodeURIComponent(agentId)}${includeVoice ? '?includeVoice=true' : ''}`, strict ? { cache: 'no-store' } : {}).then(r => {

@@ -60,6 +60,43 @@ export function rowIsDown(agent) {
   return isStoppedAgent(agent) || isSleepingAgent(agent) || !agent?.ptyId || !!agent?.exit;
 }
 
+// Live updates arrive over the event stream. The fallback also restores the
+// last known usage of sleeping residents, once per inactive terminal.
+export function contextPoller(getState, read) {
+  const restored = new Map();
+  let busy = false, disposed = false;
+  async function poll() {
+    if (busy || disposed) return;
+    busy = true;
+    try {
+      const { agents } = getState();
+      const inactive = new Set(agents.filter(rowIsDown).map(a => a.id));
+      for (const id of restored.keys()) if (!inactive.has(id)) restored.delete(id);
+      for (const agent of agents) {
+        if (disposed) break;
+        const { id, ptyId } = agent;
+        if (!ptyId || agent.contextLimit !== undefined || restored.get(id) === ptyId) continue;
+        let snapshot;
+        try { snapshot = await read(id); } catch { continue; }
+        if (disposed || !snapshot) continue; // A failed request can retry.
+        const { agents: current, updateAgent } = getState();
+        const live = current.find(a => a.id === id);
+        if (live?.ptyId !== ptyId || live.contextLimit !== undefined ||
+            rowIsDown(live) !== inactive.has(id)) continue;
+        if (inactive.has(id)) restored.set(id, ptyId);
+        const { tokens, limit } = snapshot.context ?? {};
+        if (!Number.isFinite(tokens)) continue;
+        const capacity = limit > 0 ? limit : /1m/i.test(live.model ?? '') || tokens > 200000 ? 1000000 : 200000;
+        const progress = Math.max(0, Math.min(8, Math.round(tokens / capacity * 8)));
+        updateAgent(id, { contextTokens: tokens, progress, ...(limit > 0 ? { contextLimit: limit } : {}) });
+      }
+    } finally {
+      busy = false;
+    }
+  }
+  return { poll, dispose() { disposed = true; restored.clear(); } };
+}
+
 // Activity updates may arrive after the terminal has exited.
 export function runningAgent(agent) {
   return !rowIsDown(agent) && !agent.onHold && !agent.backupPaused &&

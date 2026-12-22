@@ -61,3 +61,60 @@ test('undated exits have no age and recent crashes do not read "now ago"', async
   assert.equal(detail('crashed', 19999), 'exit 1 · just now');
   assert.equal(detail('crashed', 10000), 'exit 1, 10s ago');
 });
+
+test('context recovery reads each sleeping terminal once, then resumes on wake or replacement', async () => {
+  const { contextPoller } = await import('../src/office-agent-policy.js');
+  const agents = Array.from({ length: 9 }, (_, i) => ({ id: String(i), ptyId: 'p'+i, sleeping: true }));
+  const reads = [];
+  const recovery = contextPoller(() => ({ agents }), async id => {
+    reads.push(id);
+    return { context: null };
+  });
+  for (let i = 0; i < 960; i++) await recovery.poll();
+  assert.equal(reads.length, 9);
+  agents[2].sleeping = false;
+  agents[3].ptyId = 'replacement';
+  await recovery.poll();
+  await recovery.poll();
+  assert.deepEqual(reads.slice(9), ['2', '3', '2']);
+  agents[2].sleeping = true;
+  await recovery.poll();
+  await recovery.poll();
+  assert.equal(reads.length, 13);
+  recovery.dispose();
+});
+
+test('context recovery retries failed reads and uses one response for usage and limit', async () => {
+  const { contextPoller } = await import('../src/office-agent-policy.js');
+  const agent = { id: 'a', ptyId: 'p', stopped: true };
+  let attempts = 0;
+  const recovery = contextPoller(() => ({
+    agents: [agent], updateAgent: (_, patch) => Object.assign(agent, patch),
+  }), async () => ++attempts === 1 ? null : { context: { tokens: 25, limit: 100 } });
+  await recovery.poll();
+  await recovery.poll();
+  await recovery.poll();
+  assert.equal(attempts, 2);
+  assert.equal(agent.contextLimit, 100);
+  assert.equal(agent.contextTokens, 25);
+  assert.equal(agent.progress, 2);
+});
+
+test('pending context fallback never overwrites an event, replacement or unmounted floor', async () => {
+  const { contextPoller } = await import('../src/office-agent-policy.js');
+  for (const change of ['event', 'terminal', 'dispose']) {
+    const agent = { id: 'a', ptyId: 'first' };
+    const result = Promise.withResolvers();
+    let reads = 0;
+    const recovery = contextPoller(() => ({ agents: [agent], updateAgent: () => assert.fail('stale context') }),
+      () => { reads++; return result.promise; });
+    const pending = recovery.poll();
+    await recovery.poll();
+    assert.equal(reads, 1);
+    if (change === 'event') agent.contextLimit = 100;
+    if (change === 'terminal') agent.ptyId = 'second';
+    if (change === 'dispose') recovery.dispose();
+    result.resolve({ context: { tokens: 5, limit: 10 } });
+    await pending;
+  }
+});

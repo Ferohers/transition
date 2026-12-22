@@ -47,7 +47,6 @@ const START_HTML: &str = r#"<!doctype html>
 </html>"#;
 const USER_SESSION: &str = "operator";
 pub(crate) const CLI_ENV: &str = "MD_BROWSER_CLI";
-pub(crate) const AGENT_GUIDANCE: &str = "\n- Browser automation: run `\"$MD_BROWSER_CLI\" browse help` for the managed browser commands. Open a URL, snapshot the page for element refs, and use those refs to click or fill. Use your assigned project folder. A shared browser is reserved while the operator uses it. Open once. If held, report the blocker and keep the same assignment. Take a new snapshot after any handoff and close when finished. Save scratch screenshots to $AGENT_DIR/tmp. For a Download button use `browse download <ref> <filename>` instead of click. Read that file from $AGENT_DIR/tmp. Never inspect Office state, profiles, or shared downloads to resolve a hold.";
 const AGENT_ENV: &str = "MD_BROWSER_AGENT";
 const FLOOR_ENV: &str = "MD_BROWSER_FLOOR";
 const DATA_ENV: &str = "MD_BROWSER_DATA";
@@ -781,7 +780,7 @@ fn validate_args_with_smoke_port(args: &[String], smoke_port: Option<u16>) -> Re
 
 pub async fn agent_command(args: Vec<String>) -> Result<()> {
     if args.is_empty() || args == ["help"] {
-        println!("{HELP}");
+        println!("{HELP}\n{}", crate::hive_commands_md::DOWNLOAD_RULE);
         return Ok(());
     }
     let cwd = env::current_dir()?;

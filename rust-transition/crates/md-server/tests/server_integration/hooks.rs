@@ -273,6 +273,16 @@ async fn worker_tools_redirect_shared_browser_reads_to_managed_downloads() {
         ),
         (
             "run_command",
+            json!({"command":"md-server browse click e96 && ls /data/browser-runtime/operator/operator/downloads/"}),
+            "deny",
+        ),
+        (
+            "run_command",
+            json!({"command":"md-server browse download e96 cover.png"}),
+            "allow",
+        ),
+        (
+            "run_command",
             json!({"command":"$MD_BROWSER_CLI browse download @e3 a.jpg"}),
             "allow",
         ),
@@ -289,6 +299,12 @@ async fn worker_tools_redirect_shared_browser_reads_to_managed_downloads() {
             )
             .await;
         assert_eq!(reply["decision"], expected, "{tool} {reply}");
+        if expected == "deny" {
+            let reason = reply["reason"].as_str().unwrap();
+            assert!(reason.contains("private operator browser directory"));
+            assert!(reason.contains("browse download"));
+            assert!(reason.contains("Save") && reason.contains("$AGENT_DIR/tmp"));
+        }
     }
 }
 

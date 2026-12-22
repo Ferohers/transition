@@ -218,9 +218,11 @@ on one):
   `"$MD_BROWSER_CLI" browse help` for commands (`open <https://url>`,
   `wait <selector>`, `snapshot`, `click <ref>`, `fill <ref> <text>`,
   `press <key>`, `get title|url`, `get text <selector>`, `back`, `reload`,
-  `screenshot <path>`, `close`). Run it from your project folder (`cwd`) and
-  save 1920 × 1080 screenshots as `.jpg` inside your project folder. Login state
-  is saved per agent and project.
+  `screenshot <path>`, `download <ref> <filename>`, `close`). Run it from your
+  project folder. Follow the download guidance in `browse help` and verify
+  the file in `$AGENT_DIR/tmp`. Save 1920 × 1080 deliverable screenshots as
+  `.jpg` inside the project folder.
+  Office settings determine whether the browser session is shared or private.
 - **Keys and secrets (0.5.6).** A key or secret saved in Integrations, Keys
   and secrets works at once, with no restart. Your CAPABILITIES line gives the exact
   command: `list` names what is saved, `run NAME -- <command>` runs the command

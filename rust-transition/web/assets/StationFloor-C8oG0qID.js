@@ -1,4 +1,4 @@
-import { installCanvasDamage } from "../src/office-render.js";
+import { installCanvasDamage, nextFrameTime, updatePanelLights } from "../src/office-render.js";
 import { floorSpots, floorTraffic } from "../src/office-traffic.js";
 import { stationTask } from "../src/office-station-task.js";
 import { inspectDemoBoard } from "../src/office-demo-boards.js";
@@ -10,7 +10,7 @@ const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./browserAll-CF3ojrs3.
 import { _ as __vitePreload, g as getDefaultExportFromCjs, n as reactExports, l as jsxRuntimeExports, t as useTranslation } from "./index-ChdtDDPz.js";
 import { a7 as LINE_PLACEHOLDERS, eb as useStore, aq as OWN_CAPS, d2 as presetIdOf, bJ as floorLookOf, dl as resolveLook, bI as floorActionWord, bE as exitWordKey } from "./ui-CyUfM8WT.js";
 import { g as colors, k as floorEdge, O as OFFICE_EDGE, h as doneStampOf, E as waitsOnHuman, m as floorPowerPreference, w as recordFloorRenderer, x as rectFrame, F as walkFrame, l as floorFrame, G as watchTaskLedger, u as readTaskLedger, H as watchWindowOfficeAsleep } from "./index--nBMM_aP.js";
-import { g as cellCentre, w as route, C as seatRoute, M as wanderTarget, f as byDepth, b as blank, N as worldShape, j as inside, G as shapePoints, c as buildScenePlan, s as ownStopPicker, E as EXCHANGE_HOLD_MS, q as ownPackLines, l as linePicker, v as pickVisit, J as spreadSpot, H as sideFit, y as seatPose, p as ownChairKey, u as personKey, h as chairOf, x as safeAgent, I as slotLines } from "./themeCatalog-CVKmJPh3.js";
+import { g as cellCentre, w as route, C as seatRoute, M as wanderTarget, f as byDepth, N as worldShape, j as inside, G as shapePoints, c as buildScenePlan, s as ownStopPicker, E as EXCHANGE_HOLD_MS, q as ownPackLines, l as linePicker, v as pickVisit, J as spreadSpot, H as sideFit, y as seatPose, p as ownChairKey, u as personKey, h as chairOf, x as safeAgent, I as slotLines } from "./themeCatalog-CVKmJPh3.js";
 import { lookColumn } from "./lookArt-BobBg7Xf.js";
 var ExtensionType = /* @__PURE__ */ ((ExtensionType2) => {
   ExtensionType2["Application"] = "application";
@@ -8443,11 +8443,9 @@ const _Ticker = class _Ticker2 {
       }
       elapsedMS *= this.speed;
       if (this._minElapsedMS) {
-        const delta = currentTime - this._lastFrame | 0;
-        if (delta < this._minElapsedMS) {
-          return;
-        }
-        this._lastFrame = currentTime - delta % this._minElapsedMS;
+        const frame = nextFrameTime(this._lastFrame, currentTime, this._minElapsedMS);
+        if (frame === null) return;
+        this._lastFrame = frame;
       }
       this.deltaMS = elapsedMS;
       this.deltaTime = this.deltaMS * _Ticker2.targetFPMS;
@@ -29038,9 +29036,9 @@ class BubbleLayer {
     else active.bubble.show(next, speech ? void 0 : active.thought?.tool);
   }
 }
-const PANEL_GREEN = ["#a6ffb8", "#5cf07f", "#5cf07f", "#2fbf55", "#17602c"];
-const PANEL_IDLE = "#9a6a1e";
-const PANEL_EMPTY = "#2a2e38";
+const PANEL_GREEN = [0xa6ffb8, 0x5cf07f, 0x5cf07f, 0x2fbf55, 0x17602c];
+const PANEL_IDLE = 0x9a6a1e;
+const PANEL_EMPTY = 0x2a2e38;
 const PANEL_STEP_MS = 240;
 function panelShapes(SM, stationsLayer) {
   const want = stationsLayer.trim().toLowerCase();
@@ -29175,17 +29173,6 @@ function panelFrame(state, clock) {
 function lightColour(frame, h2) {
   return frame === "idle" ? PANEL_IDLE : frame === "empty" ? PANEL_EMPTY : PANEL_GREEN[(frame + h2) % 5];
 }
-function groupPixels(g2, frame) {
-  const p2 = blank(g2.w, g2.h);
-  for (const q of g2.lights) {
-    const c2 = lightColour(frame, q.h), k2 = ((q.y - g2.y) * g2.w + (q.x - g2.x)) * 4;
-    p2.data[k2] = parseInt(c2.slice(1, 3), 16);
-    p2.data[k2 + 1] = parseInt(c2.slice(3, 5), 16);
-    p2.data[k2 + 2] = parseInt(c2.slice(5, 7), 16);
-    p2.data[k2 + 3] = 255;
-  }
-  return p2;
-}
 class PanelLayer {
   /** `own` makes a texture the floor destroys on unmount. Overlays of the layers under everyone go to the bottom
    *  of `sortLayer`; those over everyone into `aboveLayer` (drawn after the map's above sprite). */
@@ -29206,7 +29193,7 @@ class PanelLayer {
           sortLayer.addChild(sprite);
           this.sorted.push({ foot: it.foot, rank: it.rank + 0.25, sprite });
         }
-        this.lights.push({ panel, group, sprite, tex: /* @__PURE__ */ new Map(), shown: null });
+        this.lights.push({ panel, group, sprite, pixels: new ImageData(group.w, group.h), shown: null });
       }
     });
   }
@@ -29220,15 +29207,7 @@ class PanelLayer {
     if (!this.lights.length) return;
     panelStates(this.panels, walkers, this.states);
     for (const L of this.lights) {
-      const f2 = panelFrame(this.states[L.panel], clock);
-      if (f2 === L.shown) continue;
-      let t2 = L.tex.get(f2);
-      if (!t2) {
-        t2 = this.own(groupPixels(L.group, f2));
-        L.tex.set(f2, t2);
-      }
-      L.sprite.texture = t2;
-      L.shown = f2;
+      updatePanelLights(L, panelFrame(this.states[L.panel], clock), lightColour, this.own);
     }
   }
 }
@@ -29976,7 +29955,7 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
           }
           if (c2 instanceof Sprite) {
             const t22 = c2.texture, fr = t22.frame, m2 = c2.getGlobalTransform(at);
-            now.set(c2, { rect: rectOf(c2), sig: `${t22.uid}|${fr.x},${fr.y},${fr.width},${fr.height}|${m2.a},${m2.b},${m2.c},${m2.d},${m2.tx},${m2.ty}|${look}|${c2.alpha},${c2.tint},${c2.blendMode}|${c2.zIndex}|${c2.renderable}` });
+            now.set(c2, { rect: rectOf(c2), sig: `${t22.uid}|${c2._didViewChangeTick}|${fr.x},${fr.y},${fr.width},${fr.height}|${m2.a},${m2.b},${m2.c},${m2.d},${m2.tx},${m2.ty}|${look}|${c2.alpha},${c2.tint},${c2.blendMode}|${c2.zIndex}|${c2.renderable}` });
           } else if (c2 instanceof Graphics) {
             now.set(c2, { rect: rectOf(c2), sig: `${c2._didContainerChangeTick}|${c2._didViewChangeTick}|${c2.zIndex}|${look}` });
           } else if (c2.renderPipeId) now.set(c2, { rect: rectOf(c2), sig: String(painted) });
@@ -30446,10 +30425,12 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
       };
       reducedMotion.addEventListener("change", changeMotion);
       app.__free.push(() => reducedMotion.removeEventListener("change", changeMotion));
+      let spotBounds;
       const readSpot = (id) => {
         const sp = sprites.get(id)?.sprite;
         if (!sp || sp.destroyed) return null;
-        const b2 = sp.getBounds();
+        spotBounds = sp.getBounds(false, spotBounds);
+        const b2 = spotBounds;
         const at = insetRef.current;
         return { x: b2.x + at, y: b2.y + at, w: b2.width, h: b2.height, clouded: clouded.has(id), seated: !!crew.get(id)?.seated };
       };

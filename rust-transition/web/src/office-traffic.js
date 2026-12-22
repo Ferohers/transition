@@ -80,10 +80,10 @@ export function floorTraffic(spacing) {
       foot.y = y;
     },
     // Desk and café poses shift artwork toward the adjacent aisle. Keep the
-    // collision point on the seat. Meeting chairs have a separate entry tile.
+    // collision point on the seat. Shared chairs have a separate entry tile.
     trackCharacter(c) {
       const seat = c.isSitting() && c.chairRoute?.at(-1);
-      this.track(c, seat ? seat.x : c.px, seat ? seat.y : c.py);
+      this.track(c, seat ? seat.x : c.px, seat ? seat.footY ?? seat.y : c.py);
     },
     forget(actor) { people.delete(actor); },
     // On a single-width route, take a small step to the right of an

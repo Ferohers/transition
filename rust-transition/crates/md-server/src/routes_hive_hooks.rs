@@ -305,7 +305,10 @@ fn handle_hook_sync(
         {
             Some(crate::hive_commands_md::MANAGED_WORK_GUIDANCE.to_string())
         } else if crate::routes_browser::targets_operator_session(&payload["tool_input"]) {
-            Some("Leave the operator browser session private. Use browse download <ref> <filename> on the download control and read the result from $AGENT_DIR/tmp.".to_string())
+            Some(format!(
+                "The entire tool call was blocked before execution because it references the private operator browser directory. Remove that file access. {}",
+                crate::hive_commands_md::DOWNLOAD_RULE
+            ))
         } else if project_write_denied(&state, &eff_agent_id, &payload) {
             Some("Write inside your assigned project, use the documented Hive queues, or ask God to authorize the specific Brand Kit file on your card.".to_string())
         } else {

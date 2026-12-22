@@ -147,7 +147,7 @@ import {
   VM_ENGINES,
   isVmEngine,
   shouldAutoOpenHive, onboardingTransition,
-  rowIsDown, runningAgent, exitDetail, isStoppedAgent, isSleepingAgent, stoppedRowPatch, newerExit,
+  contextPoller, rowIsDown, runningAgent, exitDetail, isStoppedAgent, isSleepingAgent, stoppedRowPatch, newerExit,
   groupAgentsByProject,
   startedRowPatch,
   createModelSelectionHelpers,
@@ -13844,26 +13844,20 @@ function useHive(config2) {
   }, []);
   reactExports.useEffect(() => {
     if (!config2?.onboardingComplete) return;
-    const poll = async () => {
-      const { agents, updateAgent } = useStore.getState();
-      for (const a of agents) {
-        if (!a.ptyId) continue;
-        if (a.contextLimit !== void 0) continue;
-        try {
-          const ctx = await window.cth.agentContext(a.id);
-          if (ctx === null) continue;
-          const known2 = await window.cth.agentContextLimit?.(a.id).catch(() => null) ?? null;
-          const hinted = /1m/i.test(a.model ?? "") ? 1e6 : 2e5;
-          const limit = known2 ?? Math.max(hinted, ctx > 2e5 ? 1e6 : 0);
-          const progress2 = Math.max(0, Math.min(8, Math.round(ctx / limit * 8)));
-          updateAgent(a.id, known2 ? { contextTokens: ctx, contextLimit: known2, progress: progress2 } : { contextTokens: ctx, progress: progress2 });
-        } catch {
-        }
-      }
-    };
+    const bridge = window.cth;
+    const contexts = contextPoller(useStore.getState, async id => {
+      if (bridge.agentContextSnapshot) return bridge.agentContextSnapshot(id);
+      const tokens = await bridge.agentContext(id);
+      const limit = tokens == null ? null : await bridge.agentContextLimit?.(id);
+      return { context: { tokens, limit } };
+    });
+    const poll = () => { if (!document.hidden) void contexts.poll(); };
     const t2 = setTimeout(poll, 3e3);
     const iv = setInterval(poll, 15e3);
+    document.addEventListener("visibilitychange", poll);
     return () => {
+      contexts.dispose();
+      document.removeEventListener("visibilitychange", poll);
       clearTimeout(t2);
       clearInterval(iv);
     };

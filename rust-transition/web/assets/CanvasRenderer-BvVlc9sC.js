@@ -1,3 +1,4 @@
+import { visibleAvatarFraction } from "../src/office-render.js";
 import { ax as groupD8, a9 as bgr2rgb, aA as multiplyHexColors, M as Matrix, n as ExtensionType, H as Graphics, aJ as warn, aF as shapeBuilders, aa as buildLine, j as Color, X as Texture, aq as generateTextureMatrix, o as FillGradient, p as FillPattern, i as CanvasSource, l as DOMAdapter, A as AbstractRenderer, N as RendererType, al as extensions } from "./StationFloor-C8oG0qID.js";
 import { b as RenderTargetSystem, c as SharedSystems, a as BlendModePipe, B as BatcherPipe, d as SpritePipe, R as RenderGroupPipe, A as AlphaMaskPipe, C as CustomRenderPipe } from "./RenderTargetSystem-DTkJjLwV.js";
 import { a as canvasUtils, c as canUseNewCanvasBlendModes } from "./canvasUtils-W9i9qDUu.js";
@@ -30,6 +31,7 @@ const _CanvasBatchAdaptor = class _CanvasBatchAdaptor2 {
     for (let i = 0; i < elements.length; i++) {
       const element = elements[i];
       if (!element.packAsQuad) continue;
+      if (contextSystem.outsideDamage?.(element.renderable?.uid)) continue;
       const quad = element;
       const texture = quad.texture;
       const source = texture ? canvasUtils.getCanvasSource(texture) : null;
@@ -140,16 +142,20 @@ const _CanvasBatchAdaptor = class _CanvasBatchAdaptor2 {
         const needsProcessing = tint !== 16777215 || rotate;
         const processedSource = needsProcessing ? canvasUtils.getTintedCanvas({ texture }, tint) : source;
         const isProcessed = processedSource !== source;
+        // Keep the seat edge stationary while the sprite nods inside it.
+        const crop = quad.renderable?.floorCrop;
+        const visible = crop ? visibleAvatarFraction(crop, quad.renderable.y, drawH) : 1;
+        if (visible <= 0) continue;
         context.drawImage(
           processedSource,
           isProcessed ? 0 : sx,
           isProcessed ? 0 : sy,
           isProcessed ? processedSource.width : sw,
-          isProcessed ? processedSource.height : sh,
+          (isProcessed ? processedSource.height : sh) * visible,
           drawX,
           drawY,
           drawW,
-          drawH
+          drawH * visible
         );
       }
     }
@@ -334,6 +340,9 @@ class CanvasStencilMaskPipe {
     instructionSet.add({
       renderPipeId: "stencilMask",
       action: "pushMaskBegin",
+      // A seated avatar uses a stencil on just its sprite. If the sprite
+      // is culled, skip the paired clip too. Never elide a subtree mask.
+      leaf: _container.renderPipeId === "sprite" && !_container.children.length ? _container.uid : null,
       mask,
       inverse: _container._maskOptions.inverse,
       canBundle: false
@@ -369,6 +378,10 @@ class CanvasStencilMaskPipe {
         "inverse",
         "CanvasRenderer: inverse masks are not supported on Canvas2D; ignoring inverse flag."
       );
+    }
+    if (instruction.leaf != null && contextSystem.outsideDamage?.(instruction.leaf)) {
+      this._canvasMaskStack.push(false);
+      return;
     }
     const maskContainer = instruction.mask.mask;
     if (!(maskContainer instanceof Graphics)) {
@@ -789,6 +802,7 @@ class CanvasGraphicsAdaptor {
   execute(graphicsPipe, renderable) {
     const renderer = graphicsPipe.renderer;
     const contextSystem = renderer.canvasContext;
+    if (!renderable.context.instructions.length || contextSystem.outsideDamage?.(renderable.uid)) return;
     const context = contextSystem.activeContext;
     const baseTransform = renderable.groupTransform;
     const globalColor = renderer.globalUniforms.globalUniformData?.worldColor ?? 4294967295;

@@ -219,3 +219,24 @@ test('station layers match a full depth sort through ties, chair crossings and c
     assert.deepEqual(fixed.map(it => it.sprite.zIndex), original);
   }
 });
+
+test('Starhike rechecks only moved footprints and restores layered furniture on removal', async () => {
+  const { stationFront, stationRect } = await import('../src/office-render.js');
+  const seats = [{sprite:{x:1,y:0}}, {sprite:{x:21,y:0}}];
+  let calls = 0;
+  const front = stationFront([0,1,2], [[1],[],[]], (index, rect) => {
+    calls++;
+    return rect.x <= index*10+1 && rect.x+rect.w > index*10+1;
+  });
+  const frame = () => Array.from(front(seats.map(s => stationRect(s,4,4))));
+  assert.deepEqual(frame(),[true,true,true]);
+  assert.equal(calls,6);
+  assert.deepEqual(frame(),[true,true,true]);
+  assert.equal(calls,6);
+  seats[0].sprite.x = 14;
+  assert.deepEqual(frame(),[false,false,true]);
+  assert.equal(calls,9);
+  seats.pop();
+  assert.deepEqual(frame(),[false,false,false]);
+  assert.equal(calls,9);
+});

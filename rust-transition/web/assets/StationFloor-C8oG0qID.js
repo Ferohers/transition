@@ -1,8 +1,12 @@
-import { installCanvasDamage, nextFrameTime, stationDepth, updatePanelLights } from "../src/office-render.js";
+import { socialFloor, reportAnimation, recordPose, socialFrame, drawBridgeDraft } from "../src/office-social.js";
+import { deskSignal, travelPose, seatEase } from "../src/office-motion.js";
+import { crewPose, crewStrip } from "../src/office-crew-poses.js";
+import { deskActivity } from "../src/office-gestures.js";
+import { installCanvasDamage, nextFrameTime, stationDepth, stationFront, stationRect, updatePanelLights } from "../src/office-render.js";
 import { floorSpots, floorTraffic } from "../src/office-traffic.js";
 import { stationTask } from "../src/office-station-task.js";
 import { inspectDemoBoard } from "../src/office-demo-boards.js";
-import { bindFloorEvents, floorDemoEnabled, floorMotion, previewCrowd } from "../src/office-events.js";
+import { bindFloorEvents, deskSamples, floorDemoEnabled, floorMotion, previewCrowd } from "../src/office-events.js";
 import { cafePreference, floorMode, restPace, restSeconds } from "../src/office-life.js";
 import { floorActivityLabel, isFloorWorking } from "../src/office-agent-policy.js";
 // The running Office entry is already imported below. Preloading it refetches it in WebKit.
@@ -27791,7 +27795,7 @@ class Crew {
     if (this.rand() >= 0.7) return;
     const all = this.walkers(), busy = all.filter((p2) => p2.coffee).map((p2) => p2.coffee.spot);
     const free = brew.filter((s2) => !busy.includes(s2));
-    const idle = all.filter((p2) => !p2.orchestrator && p2.status !== "sleeping" && !p2.visit && !atDesk(p2.status) && !p2.coffee && !p2.resting && !p2.errand && !(p2.wait > 0) && (!p2.homeSit || p2.seated) && (!p2.seated || p2.homeSit) && this.t >= p2.coffeeNext && !this.mugFull(p2));
+    const idle = all.filter((p2) => !this.inPreview?.(p2) && !p2.orchestrator && p2.status !== "sleeping" && !p2.visit && !atDesk(p2.status) && !p2.coffee && !p2.resting && !p2.errand && !(p2.wait > 0) && (!p2.homeSit || p2.seated) && (!p2.seated || p2.homeSit) && this.t >= p2.coffeeNext && !this.mugFull(p2));
     if (free.length && idle.length) this.startCoffee(idle[Math.floor(this.rand() * idle.length)], free[0]);
   }
   face(p2, q) {
@@ -27976,6 +27980,8 @@ class Crew {
         }
         continue;
       }
+      // An idle departure can wait for the reply. Real work still takes priority.
+      if (p2.seated && p2.offDuty && !p2.errand && !p2.demoTask && this.inPreview?.(p2)) continue;
       if (this.rest) this.loopTick(p2, dt);
       if (!p2.path.length) {
         p2.moving = false;
@@ -28051,6 +28057,11 @@ class Crew {
       this.traffic.track(p2, nextX, nextY);
       p2.moving = true;
       p2.dir = Math.abs(dx) > Math.abs(dy) ? dx > 0 ? "right" : "left" : dy > 0 ? "down" : "up";
+      if (this.bridge) {
+        const next = p2.path[1];
+        p2.drawFacing = travelPose(p2, p2.dir, Math.min(step, d2), tx - nextX, ty - nextY,
+          next ? next[0] - tx : 0, next ? next[1] - ty : 0, !next);
+      }
       if (d2 <= step) {
         p2.x = tx;
         p2.y = ty;
@@ -28445,14 +28456,7 @@ function exactPicker(statics, order, mapW, mapH) {
     const ax = x0 - b2.x0, ay = y0 - b2.y0, bx = x1 - b2.x0, by = y1 - b2.y0;
     return t2[by * W + bx] - t2[ay * W + bx] - t2[by * W + ax] + t2[ay * W + ax] > 0;
   };
-  return (people) => {
-    const on = statics.map(() => false);
-    for (const i2 of order) {
-      if (!on[i2] && box[i2] && people.some((q) => hit(i2, q))) on[i2] = true;
-      if (on[i2]) for (const j2 of later[i2]) on[j2] = true;
-    }
-    return on;
-  };
+  return stationFront(order, later, (i, rect) => box[i] && hit(i, rect));
 }
 function sceneBounds(plan) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -29171,8 +29175,8 @@ function panelStates(panels, walkers, out2 = []) {
     const seat = panels[k2].seat;
     let st = "empty";
     for (const p2 of walkers) {
-      if (p2.seat === seat && p2.seated && (p2.demoWork || workingBlinks(p2.status))) {
-        st = "working";
+      if (p2.seat === seat && p2.seated && (p2.demoWork || p2.deskPreview && p2.deskPreview !== "idle" || workingBlinks(p2.status))) {
+        st = p2.panel ?? "working";
         break;
       }
       if (p2.seat === seat || !p2.seat && p2.status === "idle" && p2.lastSeat === seat) st = "idle";
@@ -29229,12 +29233,13 @@ const PACK_CAST_SCALE = 1.25;
 function grownSprite(drawn, fw, fh, scale) {
   return { x: Math.round(drawn.x + fw * (1 - scale) / 2), y: Math.round(drawn.y + fh * (1 - scale)) };
 }
-function drawnSprite(p2, pose, fw, fh, clock) {
+function drawnSprite(p2, pose, fw, fh, clock, stride = false) {
   const seated = !!(p2.seated && p2.seat);
   if (seated && pose) return { x: Math.round(pose.x - fw / 2), y: Math.round(pose.y) };
   if (seated && p2.seat) return { x: Math.round(p2.seat.x - fw / 2), y: Math.round(p2.seat.y - fh) };
-  const bob = p2.moving && Math.floor(clock / 180) % 2 ? -1 : 0;
-  return { x: Math.round(p2.x - fw / 2), y: Math.round(p2.y - fh) + bob };
+  const bob = stride ? (p2.foot ? -1 : 0) : p2.moving && Math.floor(clock / 180) % 2 ? -1 : 0;
+  return { x: Math.round(p2.x - fw / 2 + (stride ? p2.leadX : 0)),
+    y: Math.round(p2.y - fh + (stride ? p2.leadY : 0)) + bob };
 }
 function cloudAnchor(drawn, fw, fh, scale = 1) {
   return { x: drawn.x + fw / 2, y: drawn.y + fh - fh * (scale - 1) };
@@ -29560,7 +29565,7 @@ function coffeeProps(crew) {
       const [x2, y2] = crew.mugAt(p2.mug);
       out2.push({ kind: "mug", owner: p2.id, x: x2, y: y2, full: crew.t < p2.mug.full });
     }
-    if (p2.cup && !p2.seated) out2.push({ kind: "cup", id: p2.id, x: p2.x, y: p2.y, dir: p2.dir });
+    if (p2.toast || p2.cup && !p2.seated) out2.push({ kind: "cup", id: p2.id, x: p2.x, y: p2.y, dir: p2.dir });
   }
   return out2;
 }
@@ -29930,6 +29935,7 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
         if (frame0.fit) buildFrontStatics(k2);
         app.__tesStaticCacheBuilds = (app.__tesStaticCacheBuilds ?? 0) + 1;
       };
+      const near = [];
       const compose = () => {
         if (!cached) return;
         const k2 = sceneScale(world.scale.x * app.renderer.resolution, bounds);
@@ -29938,11 +29944,11 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
           const r2 = app.renderer.resolution;
           if (frontAt !== `${world.x * r2},${world.y * r2},${world.scale.x * r2},${floorK},true`) placeFront(true);
         }
-        const near = [];
-        for (const s2 of sprites.values()) near.push({ x: s2.sprite.x, y: s2.sprite.y, w: gw, h: gh });
-        for (const c2 of cups.values()) near.push({ x: c2.sprite.x, y: c2.sprite.y, w: MUG_W * S2, h: MUG_H * S2 });
-        for (const m2 of mugs.values()) near.push({ x: m2.sprite.x, y: m2.sprite.y, w: MUG_W, h: MUG_H });
+        for (const s2 of sprites.values()) near.push(stationRect(s2, gw, gh));
+        for (const c2 of cups.values()) near.push(stationRect(c2, MUG_W * S2, MUG_H * S2));
+        for (const m2 of mugs.values()) near.push(stationRect(m2, MUG_W, MUG_H));
         const front = pickFront(near);
+        near.length = 0;
         statics.forEach((s2, i2) => {
           if (s2) s2.visible = front[i2];
         });
@@ -30117,6 +30123,26 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
         }
         return tex;
       };
+      // Negative keys keep the native pose strips in the existing appearance
+      // cache. pruneLooks releases their subtextures and sources on removal.
+      const motionFrame = (look, row, dir, seated, cell) => {
+        const art = appearances.get(look);
+        const key = -(row * 16 + cell);
+        let tex = art.frames.get(key);
+        if (!tex) {
+          const column = -1 - row;
+          let strip = art.columns.get(column);
+          if (!strip) {
+            const source = frame(look, row).source.resource;
+            strip = Texture.from(crewStrip(source, row, dir, seated), true);
+            strip.source.scaleMode = "nearest";
+            art.columns.set(column, strip);
+          }
+          tex = new Texture({ source: strip.source, frame: new Rectangle((cell - 1) * fw, 0, fw, fh) });
+          art.frames.set(key, tex);
+        }
+        return tex;
+      };
       const stand = { down: R.rows.down, up: R.rows.up, left: R.rows.left, right: R.rows.right };
       const mugTex = { right: own(mugPixels(false)), left: own(mugPixels(true)) };
       const hands = /* @__PURE__ */ new Map();
@@ -30159,6 +30185,15 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
         ...ownPlan ? { stopAt, chat: ownPlan.chat || !!sim && (sim.hangout.length > 0 || exchanges.length > 0) } : {},
         ...visitAt ? { visit: visitAt, rest: OFFICE_REST } : {}
       });
+      const bridge = crew.bridge = pack.manifest.id === "starhike" && fw === 32 && fh === 32 && castFrames === 1;
+      const trace = bridge && floorDemoEnabled() ? reportAnimation : null;
+      const social = bridge ? socialFloor(crew.people, true, SM.grid, trace) : null;
+      if (trace) crew.inPreview = p => social.current?.preview && social.holds(p);
+      const reviewDraft = bridge ? world.addChildAt(new Graphics(), world.getChildIndex(bubbles.container)) : null;
+      if (reviewDraft) {
+        reviewDraft.visible = false;
+        reviewDraft.eventMode = "none";
+      }
       const sprites = /* @__PURE__ */ new Map();
       const clouded = /* @__PURE__ */ new Set();
       const fits = /* @__PURE__ */ new Map();
@@ -30230,7 +30265,19 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
           inspectDemoBoard(host, x < 550 ? "blocked" : x < 584 ? "todo" : "done", demo.cards());
         });
         const preview = ({ detail }) => {
-          if (detail?.sample === "task" && !pausedRef.current && !officeAsleep && !reducedMotion.matches) demo.run();
+          if (pausedRef.current || officeAsleep || reducedMotion.matches) return;
+          if (detail?.sample === "task") demo.run();
+          if (["laugh","toast","review"].includes(detail?.sample)) social?.preview(detail.sample, clock/1e3);
+          if (typeof detail?.sample === "string" && detail.sample.startsWith("desk-")) {
+            const key = detail.sample.slice(5);
+            if (!Object.hasOwn(deskSamples, key)) return;
+            for (const person of crew.people.values()) if (person.orchestrator && person.seated) {
+              person.deskPreview = key;
+              person.previewUntil = clock / 1e3 + 8;
+              person.lastDeskActivity = undefined;
+              break;
+            }
+          }
         };
         window.addEventListener("cth:demo-handoff", preview);
         app.__free.push(() => {
@@ -30241,6 +30288,14 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
       let boardDirty = true;
       const events = app.floorEvents = bindFloorEvents({
         api: window.cth, layer: bubbles.container, Envelope: MessageEnvelope,
+        previewTarget: () => {
+          for (const person of crew.people.values()) if (person.deskPreview) return person.id;
+        },
+        landed: (id, done) => {
+          const person = bridge && crew.get(id);
+          if (person && (person.deskPreview || person.demoWork || person.status === "idle" || atWork(person.status)))
+            deskSignal(person, clock / 1e3, done);
+        },
         agent: id => useStore.getState().agents.find(a => a.id === id),
         anchor: id => bubbles.anchors.get(id === "human" ? "__human__" : id),
         paused: () => pausedRef.current || officeAsleep, motion: reducedMotion,
@@ -30404,6 +30459,14 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
           actOut(director.update(agents), now);
         }
         for (const a2 of agents) {
+          if (bridge) {
+            const person = crew.get(a2.id);
+            person.poseSeed ??= hash(a2.id);
+            const mode = floorMode(a2);
+            person.offDuty = mode === "idle" || mode === "sleeping";
+            if (!person.offDuty) person.reaction = null;
+            person.deskActivity = atWork(person.status) ? deskActivity(a2) : "idle";
+          }
           const thought = thoughts.get(a2.id) ?? null;
           bubbles.setThought(a2.id, thought ? { text: thought.text, tool: thought.tool, status: thought.status } : null);
           if (thought) clouded.add(a2.id);
@@ -30455,7 +30518,9 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
       );
       let lastCrewEventAt = -1;
       const place = (p2, s2) => {
-        const sd = sitDraw(p2), seat = sd ? sd.seat : null, dir = seat && !p2.seated ? seat.facing : p2.dir;
+        const sd = sitDraw(p2), seat = sd ? sd.seat : null;
+        const walking = bridge && p2.moving && !seat && !reducedMotion.matches;
+        const dir = seat && !p2.seated ? seat.facing : walking ? p2.drawFacing || p2.dir : p2.dir;
         const ch = seat ? chairFor(seat) : null;
         let pose = null;
         if (ch && seat) {
@@ -30486,15 +30551,19 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
           row = (seat ? sit : stand)[dir];
           step = castFrames > 1 && (p2.moving || p2.seated && (p2.demoWork || atWork(p2.status))) ? Math.floor(clock / (1e3 / CAST_STEPS_PER_S)) % castFrames : 0;
         }
-        s2.sprite.texture = frame(s2.look, row, step);
+        const offset = p2.moving ? crew.traffic.offset(p2) : null;
+        const cell = bridge ? crewPose(p2, clock / 1e3, reducedMotion.matches || officeAsleep, !!offset) : 0;
+        s2.sprite.texture = cell ? motionFrame(s2.look, row, dir, !!seat, cell) : frame(s2.look, row, step);
         const slide = (st, k2) => {
           const a2 = crew.SM.approach.get(st) ?? [st.x, st.y];
           const [sx, sy] = pose ? [pose.x - fw / 2, pose.y] : [st.x - fw / 2, st.y - fh], [ax, ay] = [a2[0] - fw / 2, a2[1] - fh];
           return { x: Math.round(ax + (sx - ax) * k2), y: Math.round(ay + (sy - ay) * k2) };
         };
-        const drawn = seat && sd ? slide(seat, sd.k) : drawnSprite(p2, pose, fw, fh, clock);
+        const drawn = seat && sd ? slide(seat, bridge ? seatEase(sd.k) : sd.k) : drawnSprite(p2, pose, fw, fh, clock, walking);
+        if (walking && (p2.reaction?.kind === "nod" || p2.reaction?.kind === "toast") &&
+            socialFrame(p2, clock/1e3) === "nod") hop = -1;
+        if (trace && p2.reaction && (cell || hop === -1 || p2.toast)) recordPose(p2, clock/1e3, null, false, trace);
         const grown = grownSprite(drawn, fw, fh, S2);
-        const offset = p2.moving ? crew.traffic.offset(p2) : null;
         s2.sprite.position.set(grown.x + Math.round(offset?.x ?? 0), grown.y - hop + Math.round(offset?.y ?? 0));
         const spot = !seat && p2.seat ? crew.SM.approach.get(p2.seat) : void 0;
         const key = (spot ? ownChairKey(p2, p2.seat.facing, chairFor(p2.seat), spot, OWN_SPOT_STEP) : null) ?? personKey(p2.y, ch, pose);
@@ -30508,7 +30577,7 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
           app.taskDemo?.update(dt / 1e3);
         }
         events.update(dt / 1e3);
-        panelLayer.update(clock, crew.walkers());
+        social?.update(clock / 1e3, reducedMotion.matches || officeAsleep);
         const now = performance.now();
         camera.update(Math.max(0, now - lastTickAt) / 1e3);
         lastTickAt = now;
@@ -30522,6 +30591,8 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
             anchors.push({ id: p2.id, x: anchor.x, y: anchor.y });
           }
         }
+        if (reviewDraft) drawBridgeDraft(reviewDraft, social.current, clock/1e3, sprites);
+        panelLayer.update(clock, crew.walkers());
         if (SM.entrance) anchors.push({ id: "__human__", x: SM.entrance[0], y: SM.entrance[1] });
         const freshEvents = newerCrewEvents(crew.events, lastCrewEventAt);
         if (freshEvents.length) {
@@ -30543,7 +30614,14 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
         const holding = /* @__PURE__ */ new Set(), parked = /* @__PURE__ */ new Set();
         for (const item of coffeeProps(crew)) {
           if (item.kind === "cup") {
-            const s2 = sprites.get(item.id), pose = s2 ? handOf(s2.col, item.dir) : null;
+            const person = bridge && crew.get(item.id);
+            const facing = person?.moving ? person.drawFacing : item.dir;
+            const s2 = sprites.get(item.id);
+            const pose = person?.toast && person.seated ? {
+              x: 14 + person.reaction.side * (facing === "up" ? 10 : 7),
+              y: 29 - Math.round(person.toast*5),
+              left: person.reaction.side < 0, back: facing === "up"
+            } : s2 ? handOf(s2.col, facing) : null;
             if (!s2 || !pose) continue;
             let c2 = cups.get(item.id);
             if (!c2) {
@@ -30552,7 +30630,9 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
             }
             c2.sprite.texture = pose.left ? mugTex.left : mugTex.right;
             c2.sprite.scale.set(S2);
-            c2.sprite.position.set(s2.sprite.x + (pose.x + mugDx(pose.left)) * S2, s2.sprite.y + (pose.y - MUG_H) * S2);
+            const lift = person?.moving && person.toast ? Math.round(person.toast * 4) : 0;
+            c2.sprite.position.set(s2.sprite.x + (pose.x + mugDx(pose.left)) * S2,
+              s2.sprite.y + (pose.y - MUG_H - lift - Number(person?.moving && person.foot === 1)) * S2);
             c2.back = pose.back;
             holding.add(item.id);
           } else {

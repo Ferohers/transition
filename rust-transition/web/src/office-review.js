@@ -2,13 +2,14 @@ import { paintSheet } from './office-task-notes.js';
 
 // A short, visual peer review. Use the floor clock and normal walking routes.
 // No changes to task ownership, work indicators, or the underlying roster.
-export function deskReviews({ people, eligible, open, depart, release, restore, paint }) {
-  let current = null, next = 24, requested = false;
-  function cancel(except) {
+export function deskReviews({ people, eligible, open, depart, release, restore, paint, report = null }) {
+  let current = null, next = 24, requested = false, until = 0;
+  function cancel(except, phase = 'cancelled') {
     const pair = current;
     if (!pair || (except && except.review !== pair)) return;
     current = null;
     paint(null);
+    report?.(phase, 'review', [pair.host.character.agentId, pair.visitor.character.agentId], pair.preview);
     for (const rt of [pair.host, pair.visitor]) {
       rt.review = null;
       rt.character.arrivalCallback = null;
@@ -40,9 +41,10 @@ export function deskReviews({ people, eligible, open, depart, release, restore, 
         if (!open(stand)) continue;
       }
       if (!requested && !depart(now)) return;
+      const preview = requested;
       requested = false;
       next = now + 85 + Math.random() * 25;
-      const pair = current = { host, visitor, side: stand.x - desk.x, since: now, arrived: false, age: -1 };
+      const pair = current = { host, visitor, preview, side: stand.x - desk.x, since: now, arrived: false, age: -1 };
       for (const rt of [host, visitor]) {
         release(rt);
         rt.review = pair;
@@ -59,12 +61,29 @@ export function deskReviews({ people, eligible, open, depart, release, restore, 
   }
 
   return {
-    request() { if (!current) { requested = true; next = 0; } },
-    reset(now) { requested = false; next = now + 24; cancel(); },
+    get waiting() { return requested; },
+    request(now = 0) {
+      if (requested || current?.preview) return;
+      requested = true;
+      next = 0;
+      until = now + 30;
+      report?.('waiting','review');
+    },
+    reset(now) {
+      if (requested) report?.('cancelled','review');
+      requested = false;
+      next = now + 24;
+      cancel();
+    },
     cancel,
     update(now) {
       const pair = current;
       if (!pair) {
+        if (requested && now >= until) {
+          requested = false;
+          next = now + 24;
+          report?.('unavailable','review');
+        }
         if (now < next) return;
         next = now + (requested ? 1 : 4);
         begin(now);
@@ -74,9 +93,10 @@ export function deskReviews({ people, eligible, open, depart, release, restore, 
         if (now - pair.since > 20) return cancel();
         if (!pair.arrived || !pair.host.character.isSittingAtDesk()) return;
         pair.start = now;
+        report?.('started', 'review', [pair.host.character.agentId, pair.visitor.character.agentId], pair.preview);
       }
       const age = pair.age = now - pair.start;
-      if (age >= 8.8) return cancel();
+      if (age >= 8.8) return cancel(null, 'completed');
       paint(pair);
     }
   };

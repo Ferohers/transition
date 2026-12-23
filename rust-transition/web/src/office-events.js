@@ -64,7 +64,7 @@ export function demoFloorTheme() {
 
 // Both floor renderers use their existing ticker, world coordinates and ledger.
 // No worker state, tasks or message history are modified by these effects.
-export function bindFloorEvents({ api, layer, Envelope, anchor, agent, paused, motion, read, watch, board, onTask = undefined }) {
+export function bindFloorEvents({ api, layer, Envelope, anchor, agent, paused, motion, read, watch, board, onTask = undefined, landed = undefined, previewTarget = undefined }) {
   const active = new Map();
   const muted = () => paused() || motion.matches || document.hidden;
   const canFinish = id => {
@@ -87,7 +87,7 @@ export function bindFloorEvents({ api, layer, Envelope, anchor, agent, paused, m
     if (active.has(key) || active.size >= 12) return;
     const effect = new Envelope(start, end, act, needsHuman, complete);
     layer.addChild(effect.container);
-    active.set(key, { to, complete, sample, effect, at: performance.now() });
+    active.set(key, { to, complete, sample, effect, notified: false, at: performance.now() });
   }
   function clear() {
     for (const { effect } of active.values()) effect.destroy();
@@ -107,7 +107,7 @@ export function bindFloorEvents({ api, layer, Envelope, anchor, agent, paused, m
     const detail = event.detail;
     if (!detail?.from || !detail?.to) return;
     if (!floorDemoEnabled() || !['handoff', 'complete'].includes(detail.sample)) return;
-    play({ from: detail.from, to: detail.to, act: detail.act, complete: detail.sample === 'complete' }, true);
+    play({ from: detail.from, to: previewTarget?.() ?? detail.to, act: detail.act, complete: detail.sample === 'complete' }, true);
   };
   window.addEventListener('cth:demo-handoff', demo);
   document.addEventListener('visibilitychange', clear);
@@ -117,11 +117,15 @@ export function bindFloorEvents({ api, layer, Envelope, anchor, agent, paused, m
       if (!active.size) return;
       if (muted()) return clear();
       const now = performance.now();
-      for (const [key, { to, effect, at, complete, sample }] of active) {
+      for (const [key, item] of active) {
+        const { to, effect, at, complete, sample } = item;
         const target = anchor(to);
         if (!target || now - at > 4000 || (complete && !sample && !canFinish(to)) || effect.update(dt, target)) {
           effect.destroy();
           active.delete(key);
+        } else if (!item.notified && effect.elapsed >= effect.duration) {
+          item.notified = true;
+          landed?.(to, complete);
         }
       }
     },

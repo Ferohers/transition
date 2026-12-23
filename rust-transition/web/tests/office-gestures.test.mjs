@@ -39,6 +39,36 @@ test('a passing wave gets a delayed response without interrupting the walk', () 
   assert.equal(greeting(a, 13.1), '');
 });
 
+test('close walkers exchange quick nods without stopping or starting a wave', () => {
+  const a = resident('one', 32, 'right', false), b = resident('two', 50, 'left', false);
+  const pair = [a, b];
+  const nods = now => {
+    updateGestures(pair, now, () => true);
+    return pair.map(rt => rt.character.sprite.nod);
+  };
+  assert.deepEqual(nods(10), [true, false]);
+  assert.deepEqual(nods(10.3), [false, true]);
+  assert.deepEqual(nods(11), [false, false]);
+  assert.ok(pair.every(rt => rt.waveAt == null && rt.character.state === 'walk'));
+});
+
+test('a desk reviewer signals toward the visitor after returning the draft, then gets a nod', () => {
+  for (const side of [-1, 1]) {
+    const host = resident('host', 64, 'up'), visitor = resident('visitor', 64+side*16, 'up', false);
+    host.character.isSittingAtDesk = () => true;
+    const pair = [host, visitor];
+    host.review = visitor.review = { host, visitor, side, age: 7.3 };
+    updateGestures(pair, 10);
+    assert.equal(host.character.sprite.pose, side < 0 ? 'approveLeft' : 'approveRight');
+    assert.equal(visitor.character.sprite.nod, false);
+    host.review.age = 7.7;
+    updateGestures(pair, 10.4);
+    assert.equal(visitor.character.sprite.nod, true);
+    updateGestures(pair, 10.45, null, true);
+    assert.ok(pair.every(rt => !rt.character.sprite.pose && !rt.character.sprite.nod));
+  }
+});
+
 test('walls, occupied hands, chair transitions and reduced motion suppress greetings', () => {
   for (const reason of ['wall', 'cup', 'paper', 'chair', 'pause', 'stopped']) {
     const a = resident('one', 32, 'right', false), b = resident('two', 60, 'left', false);

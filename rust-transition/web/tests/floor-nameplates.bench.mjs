@@ -105,6 +105,14 @@ async function checkGuestCleanup(page) {
     });
     await cycle();
     assert.deepEqual(errors, []);
+    // Guest frames are owned by the floor atlas. The editor cache must
+    // remain cold for a costume that appeared only in the demo crowd.
+    const retained = await page.evaluate(async () => {
+      const asset = performance.getEntriesByType('resource').find(r => r.name.endsWith('/assets/portraitArt-B3eZ2mvW.js'));
+      const {sceneFrameBufs} = await import(asset.name);
+      return sceneFrameBufs('preset:15',false) === sceneFrameBufs('preset:15',false);
+    });
+    assert.equal(retained,false,'Departed guests left raw animation buffers in the portrait cache');
     const baseline = await sizes();
     for (let i = 0; i < 4; i++) await cycle();
     const end = await sizes();
@@ -116,10 +124,11 @@ async function checkGuestCleanup(page) {
     }
 
     const demo = page.locator('.floor-demo');
+    const scenes = demo.getByLabel('Preview scene');
     for (let i = 0; i < 3; i++) {
-      await demo.getByRole('button', { name: 'Handoff', exact: true }).click();
+      await scenes.selectOption({ label: 'Handoff' });
       await page.waitForTimeout(450);
-      await demo.getByRole('button', { name: 'Completion', exact: true }).click();
+      await scenes.selectOption({ label: 'Completion' });
       await page.waitForTimeout(2100);
     }
     const settled = await sizes();
@@ -264,6 +273,9 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('[data-home-tag][data-place]').length === 4);
   await page.locator('.task-trip').click();
   await page.waitForFunction(() => document.querySelector('.task-trip').textContent === 'To desk');
+  const settings = page.getByRole('button', { name: 'Preview settings' });
+  assert.equal(await settings.getAttribute('aria-expanded'), 'false');
+  await settings.click();
   const settled = await page.getByRole('button', { name: 'Reduce motion', exact: true }).evaluate(button => {
     const walkers = () => document.querySelectorAll('[data-home-tag][data-plate="paper"]').length;
     const before = walkers();
@@ -275,6 +287,9 @@ try {
   await page.locator('.task-trip:disabled').filter({ hasText: 'Run task' }).waitFor();
   if (engine === 'chromium') {
     await page.locator('.floor-demo button[aria-pressed="true"]').filter({ hasText: 'Reduce motion' }).click();
+    await page.keyboard.press('Escape');
+    assert.equal(await settings.getAttribute('aria-expanded'), 'false');
+    assert.ok(await settings.evaluate(el => document.activeElement === el));
     await checkGuestCleanup(page);
   }
   assert.deepEqual(launches, [], 'Opening the demo must not relaunch the Orchestrator');
@@ -292,20 +307,32 @@ try {
   assert.equal(await touch.locator('[data-floor-edge] canvas').count(), 2, 'Starhike renders its space backdrop');
   assert.equal(await station.getAttribute('data-plate'), 'brass');
   const replay = touch.locator('.floor-demo');
-  await replay.getByRole('button', { name: 'Handoff' }).tap();
+  const picker = replay.getByLabel('Preview scene');
+  const gear = replay.getByRole('button', { name: 'Preview settings' });
+  assert.ok((await replay.boundingBox()).width < 360);
+  assert.equal(await replay.getByRole('button', { name: 'Demo boards' }).count(), 0);
+  await picker.selectOption({ label: 'Handoff' });
   await touch.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await replay.getByRole('button', { name: 'Completion' }).tap();
+  await picker.selectOption({ label: 'Completion' });
+  assert.equal(await picker.inputValue(), '');
   await touch.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.deepEqual(errors, []);
   assert.equal(await touch.locator('[data-home-tag] .tag:visible').count(), 0);
   const still = replay.getByRole('button', { name: 'Reduce motion' });
   const trip = replay.locator('.task-trip');
+  await gear.tap();
+  const boards = replay.getByRole('button', { name: 'Demo boards' });
+  await boards.tap();
+  await trip.waitFor({ state: 'hidden' });
+  await boards.tap();
   await trip.tap();
+  assert.equal(await gear.getAttribute('aria-expanded'), 'false');
   await trip.filter({ hasText: 'Picking up' }).waitFor({ timeout: 3000 });
+  await gear.tap();
   await still.tap();
   await trip.filter({ hasText: 'Run task' }).waitFor({ timeout: 3000 });
   assert.equal(await trip.isDisabled(), true);
-  assert.equal(await replay.getByRole('button', { name: 'Completion' }).isDisabled(), true);
+  assert.equal(await picker.isDisabled(), true);
   await still.tap();
   const crowd = replay.getByRole('button', { name: '24 residents' });
   await crowd.tap();

@@ -62,19 +62,23 @@ test('floor follows moving recipients, honors interruptions, and disconnects cle
     delete globalThis.location;
   });
   const motion = new EventTarget();
-  const shown = [];
+  const shown = [], reactions = [];
   let message, sync, cards = [card], status = 'idle', x = 10;
   class Effect {
     constructor(start, end, act, human, complete) {
       this.container = this;
       this.complete = complete;
+      this.elapsed = 0;
+      this.duration = complete ? 0 : .25;
     }
-    update(dt, target) { this.target = target; }
+    update(dt, target) { this.target = target; this.elapsed += dt; }
     destroy() { this.destroyed = true; }
   }
   const binding = bindFloorEvents({
     api: { onHiveMessage(fn) { message = fn; return () => { message = null; }; } },
     layer: { addChild(item) { shown.push(item); } }, Envelope: Effect,
+    landed: (id, done) => reactions.push([id,done]),
+    previewTarget: () => 'god',
     anchor: id => id === 'editor' ? { x } : { x: 0 },
     agent: () => ({ status }), paused: () => false, motion,
     read: () => cards, board() {},
@@ -89,6 +93,10 @@ test('floor follows moving recipients, honors interruptions, and disconnects cle
   x = 30;
   binding.update(0.1);
   assert.deepEqual(shown[0].target, { x });
+  assert.deepEqual(reactions, []);
+  binding.update(.16);
+  binding.update(.1);
+  assert.deepEqual(reactions, [['editor',false]]);
   cards = [{ ...card, status: 'done' }];
   sync();
   assert.ok(shown[0].destroyed && shown[1].complete);
@@ -106,6 +114,8 @@ test('floor follows moving recipients, honors interruptions, and disconnects cle
   location.hostname = '127.0.0.1';
   demo();
   assert.ok(shown[3].complete);
+  binding.update(.02);
+  assert.deepEqual(reactions, [['editor',false],['god',true]]);
   binding.destroy();
   assert.ok(shown[3].destroyed);
   assert.equal(message, null);

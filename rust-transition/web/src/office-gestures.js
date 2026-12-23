@@ -1,3 +1,5 @@
+import { cue, recordPose, socialFrame, toastLift, toastPair } from './office-social.js';
+import { deskMotion, leaveDesk } from './office-motion.js';
 import { stationForTool } from './hive-policy.js';
 
 // All timing comes from the floor clock. Poses never own an agent's route or job.
@@ -131,17 +133,35 @@ function available(rt, now) {
     (c.state === 'walk' || c.isSitting());
 }
 
+function carryingCoffee(rt) {
+  return (rt.run?.phase === 'toSip' || rt.run?.phase === 'toDesk') &&
+    rt.character.isCarryingCup() && !rt.character.chairSteps.length;
+}
+
 function greet(people, now, canSee) {
   for (const a of people.values()) {
     const c = a.character;
-    if (c.state !== 'walk' || !available(a, now)) continue;
+    if (c.state !== 'walk') continue;
+    const mugs = carryingCoffee(a) && now >= (a.greetAfter ?? 0);
+    if (!mugs && !available(a, now)) continue;
     for (const b of people.values()) {
-      if (a === b || !available(b, now)) continue;
+      if (a === b || (mugs ? !carryingCoffee(b) || now < b.greetAfter : !available(b, now))) continue;
       const other = b.character;
       const dx = other.sprite.container.x - c.sprite.container.x;
       const dy = other.sprite.container.y - c.sprite.container.y;
       const d2 = dx * dx + dy * dy;
       if (d2 < 144 || d2 > 1296 || !facing(c, dx, dy) || !canSee(c, other)) continue;
+      if (mugs) {
+        toastPair(a,b,now);
+        a.greetAfter = b.greetAfter = now+45;
+        break;
+      }
+      if (other.state === 'walk' && (d2 < 24*24 || a.greetAfter != null || c.passing)) {
+        cue(a,'nod',now,.24);
+        cue(b,'nod',now+.24,.24);
+        a.greetAfter = b.greetAfter = now+45;
+        break;
+      }
       a.waveAt = now;
       b.waveAt = now + .23;
       b.replyPending = true;
@@ -157,7 +177,25 @@ function offset(id) {
   return Math.imul(hash, 0x9e3779b1) >>> 0;
 }
 
-export function updateGestures(people, now, canSee, still = false) {
+// Freeze the monitor and hands on the same beat during a short interruption.
+export function workMotion(rt, now, activity) {
+  if (rt.lastDeskActivity !== activity) {
+    rt.lastDeskActivity = activity;
+    rt.deskSince = now;
+    rt.restSince = undefined;
+  }
+  const motion = deskMotion(rt, now, activity, rt.poseSeed, rt.finishing);
+  if (motion && motion !== 'focus') {
+    rt.restSince ??= now;
+  } else if (rt.restSince != null) {
+    rt.deskSince += now - rt.restSince;
+    rt.restSince = undefined;
+  }
+  rt.workAge = (rt.restSince ?? now) - rt.deskSince;
+  return motion;
+}
+
+export function updateGestures(people, now, canSee, still = false, report = null) {
   // Pair at most five times a second. The renderer supplies a reusable Map.
   if (!still && canSee) greet(people, now, canSee);
   for (const rt of people.values()) {
@@ -179,7 +217,10 @@ export function updateGestures(people, now, canSee, still = false) {
       if (!free) rt.nodUntil = now + .24;
     }
     if (!free && !rt.replyPending) rt.waveAt = undefined;
-    if (!desk || !active) rt.lastDeskActivity = undefined;
+    if (!desk || !active || rt.review) {
+      if (rt.wasSeated !== false) leaveDesk(rt);
+      rt.lastDeskActivity = undefined;
+    }
     let pose = '', mode = '', tick = 0, nod = false;
     if (active) {
       rt.poseSeed ??= offset(c.agentId);
@@ -190,6 +231,7 @@ export function updateGestures(people, now, canSee, still = false) {
           tick = age < 1 ? 0 : age < 4.6 ? 1 : age < 5.4 ? 2 : 3;
           if (age >= 2.7 && age < 4 || age >= 5.9 && age < 7.1) pose = side < 0 ? 'lookLeft' : 'lookRight';
           else if (age >= 4 && age < 5.9) pose = side > 0 ? 'pointRight' : 'pointLeft';
+          else if (age >= 7.2 && age < 8.05) pose = side < 0 ? 'approveLeft' : 'approveRight';
           nod = age >= 2.2 && age < 2.45;
         } else {
           if (age >= 1.1 && age < 2.1) pose = side < 0 ? 'pointRight' : 'pointLeft';
@@ -198,11 +240,9 @@ export function updateGestures(people, now, canSee, still = false) {
         }
       } else if (desk) {
         const activity = rt.deskPreview || (rt.demoWork ? 'type' : c.glowOn ? rt.deskActivity ?? 'read' : 'idle');
-        if (rt.lastDeskActivity !== activity) {
-          rt.lastDeskActivity = activity;
-          rt.deskSince = now;
-        }
-        const age = now - rt.deskSince;
+        const motion = workMotion(rt, now, activity);
+        const hold = motion && motion !== 'focus';
+        const age = rt.workAge;
         nod = activity === 'review' && age >= 1.4 && age < 1.67;
         if (c.direction === 'up') {
           const beat = rt.beat = deskBeat(age, activity, rt.poseSeed, rt.beat);
@@ -210,11 +250,38 @@ export function updateGestures(people, now, canSee, still = false) {
           tick = beat.tick;
           if (c.glowOn || free) pose = greeting(rt, now) || beat.pose;
         } else pose = frontDeskPose(activity, age);
+        if (hold) {
+          const rear = c.direction === 'up';
+          if (motion === 'reach') pose = rear ? 'typeRest' : 'deskKeys';
+          else if (motion === 'mail') pose = rear ? 'read' : 'deskRead';
+          else pose = motion === 'finish' ? 'relax' : rear ? 'shift' : 'deskKeys';
+          nod = rear && motion === 'mail';
+        } else if (motion === 'focus' && (activity === 'type' || activity === 'read')) {
+          nod = true;
+        }
       } else if (rt.conversation) pose = chatPose(rt, rt.conversation, now);
-      else if (free) pose = greeting(rt, now) || (c.isSitting() ? idlePose(now, rt.poseSeed) : '');
+      else if (free) pose = greeting(rt, now) || (c.isSitting() ? idlePose(now, rt.poseSeed) : c.passing ? 'shift' : '');
     }
+    if (rt.reaction) {
+      const drinking = rt.reaction.kind === 'toast' && (rt.conversation || carryingCoffee(rt));
+      if (!active || (!free && !drinking) || desk || rt.mode === 'busy') rt.reaction = null;
+      const reaction = socialFrame(rt, now);
+      if (reaction === 'welcome' || reaction === 'nod') nod = true;
+      else if (reaction === 'bye') pose = 'waveLow';
+      else if (reaction === 'present') pose = 'pointRight';
+      else if (reaction === 'laugh') {
+        const beat = Math.floor((now-rt.reaction.at)*6);
+        pose = beat%2 ? '' : 'relax';
+      } else if (reaction === 'toast') {
+        c.toastSide = rt.reaction.side;
+        if (c.isSitting()) pose = c.toastSide < 0 ? 'toastLeft' : 'toastRight';
+      }
+      else if (reaction) pose = reaction;
+    }
+    if (c.toast || rt.reaction?.kind === 'toast') c.toast = toastLift(rt, now);
     // Closed eyes are invisible from behind.
     c.sprite.setPose(pose === 'blink' && c.direction === 'up' ? '' : pose, nod || now < rt.nodUntil);
+    if (report && active && (rt.reaction || rt.review || rt.waveAt != null)) recordPose(rt, now, pose, nod, report);
     rt.screen?.update(mode, tick);
   }
 }

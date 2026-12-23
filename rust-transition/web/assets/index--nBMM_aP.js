@@ -72325,34 +72325,91 @@ function Page({ mate }) {
   ] });
 }
 const TAG_LINGER_MS = 250;
-function FloorDemo({ agents, crowd, setCrowd, office, taskFloor, boards, setBoards, noteStep }) {
+function FloorDemo({ agents, crowd, setCrowd, office, bridge, taskFloor, boards, setBoards, noteStep }) {
   const motion = reactExports.useMemo(() => floorMotion(), []);
   const [still, setStill] = reactExports.useState(motion.preview);
   const [from, to] = agents.filter(a => !a.isGod);
   const sample = (kind) => window.dispatchEvent(new CustomEvent("cth:demo-handoff", {
     detail: { from: from?.id, to: to?.id, act: "request", sample: kind }
   }));
+  // Keep the picker usable while a guest is on the way. Do not widen
+  // the toolbar or retain completed scene records.
+  const [hint, setHint] = reactExports.useState("");
+  reactExports.useEffect(() => {
+    let timer, waiting;
+    const progress = ({ detail }) => {
+      if (!detail?.preview || detail.phase === "pose") return;
+      if (detail.phase === "waiting") {
+        clearTimeout(timer);
+        waiting = detail.kind;
+        setHint("Waiting");
+      } else if (detail.kind === waiting && detail.phase !== "completed") {
+        waiting = null;
+        const busy = detail.phase === "unavailable";
+        setHint(busy ? "Busy" : "");
+        if (busy) timer = setTimeout(() => setHint(""), 2500);
+      }
+    };
+    window.addEventListener("cth:floor-animation", progress);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("cth:floor-animation", progress);
+    };
+  }, [office, bridge]);
+  const [open, setOpen] = reactExports.useState(false);
+  const settings = reactExports.useRef(null);
+  const trigger = reactExports.useRef(null);
+  const panelId = reactExports.useId();
+  reactExports.useEffect(() => {
+    if (!open) return;
+    const dismiss = e => {
+      if (!settings.current?.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("focusin", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("focusin", dismiss);
+    };
+  }, [open]);
+  const options = entries => entries.map(([value, label]) => jsxRuntimeExports.jsx("option", { value, children: label }, value));
   return jsxRuntimeExports.jsxs("div", { className: "floor-demo", onDoubleClick: e => e.stopPropagation(), children: [
-    office ? jsxRuntimeExports.jsx("select", {
+    jsxRuntimeExports.jsxs("select", {
       "aria-label": "Preview scene", value: "", disabled: still,
       onChange: e => sample(e.target.value),
       children: [
-        ...[["", "Preview"], ["temp", "Temp exit"], ["raise", "Raise"], ["project", "Project"], ["review", "Desk review"]].map(([value, label]) =>
-          jsxRuntimeExports.jsx("option", { value, disabled: !value, children: label }, value)),
-        jsxRuntimeExports.jsx("optgroup", { label: "Orchestrator", children: Object.entries(deskSamples).map(([id, label]) =>
-          jsxRuntimeExports.jsx("option", { value: "desk-" + id, children: label }, id)) }, "desk")
+        jsxRuntimeExports.jsx("option", { value: "", disabled: true, children: hint || "Preview" }),
+        jsxRuntimeExports.jsx("optgroup", { label: "Team", disabled: !to,
+          children: options([["handoff", "Handoff"], ["complete", "Completion"]]) }),
+        (office || bridge) && jsxRuntimeExports.jsx("optgroup", { label: "Scenes", children: options([
+          ["laugh", "Shared laugh"], ["toast", "Coffee toast"], ["review", "Desk review"],
+          ...(office ? [["temp", "Temp exit"], ["raise", "Raise"], ["project", "Project"]] : [])
+        ]) }),
+        (office || bridge) && jsxRuntimeExports.jsx("optgroup", { label: "Orchestrator", children:
+          options(Object.entries(deskSamples).map(([id, label]) => ["desk-" + id, label])) })
       ]
-    }) : jsxRuntimeExports.jsx("span", { children: "Preview" }),
-    taskFloor && jsxRuntimeExports.jsx("button", { type: "button", className: "boards", "aria-pressed": boards,
-      onClick: () => setBoards(!boards), children: "Demo boards" }),
+    }),
     taskFloor && boards && jsxRuntimeExports.jsx("button", { type: "button", className: "task-trip",
       disabled: still || !!noteStep, onClick: () => sample("task"), children: noteStep || "Run task" }),
-    jsxRuntimeExports.jsx("button", { type: "button", disabled: still || !to, onClick: () => sample("handoff"), children: "Handoff" }),
-    jsxRuntimeExports.jsx("button", { type: "button", disabled: still || !to, onClick: () => sample("complete"), children: "Completion" }),
     jsxRuntimeExports.jsx("button", { type: "button", className: "crowd", "aria-pressed": crowd,
       onClick: () => setCrowd(!crowd), children: "24 residents" }),
-    jsxRuntimeExports.jsx("button", { type: "button", "aria-pressed": still,
-      onClick: () => { motion.toggle(); setStill(motion.preview); }, children: "Reduce motion" })
+    jsxRuntimeExports.jsxs("div", { className: "demo-settings", ref: settings, onKeyDown: e => {
+      if (open && e.key === "Escape") {
+        e.stopPropagation();
+        setOpen(false);
+        trigger.current?.focus();
+      }
+    }, children: [
+      jsxRuntimeExports.jsx("button", { type: "button", className: "demo-gear", ref: trigger,
+        "aria-label": "Preview settings", "aria-expanded": open, "aria-controls": panelId,
+        onClick: () => setOpen(!open), children: jsxRuntimeExports.jsx(ProIcon, { name: "settings", size: 16 }) }),
+      jsxRuntimeExports.jsxs("div", { className: "demo-options", id: panelId, hidden: !open, children: [
+        taskFloor && jsxRuntimeExports.jsx("button", { type: "button", className: "boards", "aria-pressed": boards,
+          onClick: () => setBoards(!boards), children: "Demo boards" }),
+        jsxRuntimeExports.jsx("button", { type: "button", className: "demo-motion", "aria-pressed": still,
+          onClick: () => { motion.toggle(); setStill(motion.preview); }, children: "Reduce motion" })
+      ] })
+    ] })
   ] });
 }
 function HomeFloorTags({ agents, read: read2, toId, chooseRef }) {
@@ -75154,7 +75211,7 @@ function HomeScreen({ config: config2, chat, chatId, onChatReply, onToggleChat, 
           spots && /* @__PURE__ */ jsxRuntimeExports.jsx(HomeFloorTags, { agents, read: spots, toId, chooseRef })
         ] })
       }),
-      spots && !listOnly && floorDemoEnabled() && jsxRuntimeExports.jsx(FloorDemo, { agents, crowd, setCrowd, office, taskFloor, boards, setBoards, noteStep }),
+      spots && !listOnly && floorDemoEnabled() && jsxRuntimeExports.jsx(FloorDemo, { agents, crowd, setCrowd, office, bridge: floorTheme === "starhike", taskFloor, boards, setBoards, noteStep }),
       showQuota && jsxRuntimeExports.jsx(HomeQuotaWidget, { compact }, compact ? "mobile" : "desktop"),
       floorEmpty === "empty" && !listOnly && spots && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "overlaymsg", "data-home-empty": true, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "box", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("b", { children: t2("pro.home.floor.emptyTitle") }),

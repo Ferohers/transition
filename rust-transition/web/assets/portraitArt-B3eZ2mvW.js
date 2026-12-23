@@ -1589,25 +1589,25 @@ function portraitBufFor(recipe) {
 function portraitBuf(name) {
   return portraitBufFor(resolveRecipe(name));
 }
-function sceneFrameBufsFor(recipe) {
+function sceneFrameBufsFor(recipe, cache = true) {
   const costume = costumeOf(recipe);
   const m = migrateRecipe(recipe);
   const k = cacheKey(m, costume);
   let frames = sceneCache.get(k);
   if (!frames) {
-    if (sceneCache.size >= CACHE_CAP) sceneCache.clear();
+    if (cache && sceneCache.size >= CACHE_CAP) sceneCache.clear();
     frames = {
       pose: (phase, back, pose, target, nod) => composeScene(m, phase, back, costume, pose, target, nod),
       front: [0, 1, 2].map((ph) => composeScene(m, ph, false, costume)),
       seated: composeScene(m, "seated", false, costume),
       back: [0, 1, 2].map((ph) => composeScene(m, ph, true, costume))
     };
-    sceneCache.set(k, frames);
+    if (cache) sceneCache.set(k, frames);
   }
   return frames;
 }
-function sceneFrameBufs(name) {
-  return sceneFrameBufsFor(resolveRecipe(name));
+function sceneFrameBufs(name, cache = true) {
+  return sceneFrameBufsFor(resolveRecipe(name), cache);
 }
 function blit(ctx, buf, w, h, scale) {
   const stage = document.createElement("canvas");

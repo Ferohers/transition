@@ -20,7 +20,7 @@ test('a back-facing cup and its steam sit behind the body and return to the fron
   assert.equal(moves, 2);
 });
 
-function setup() {
+function setup(report) {
   const make = (id, x) => {
     const c = {
       agentId: id, state: 'idle', chairSteps: [], isVisible: true, seatDirection: 'up',
@@ -36,7 +36,7 @@ function setup() {
   a.screen = { setOn() {}, update(mode) { this.mode = mode; } };
   const restored = [], frames = [];
   const scene = deskReviews({
-    people: [a,b], eligible: () => true, open: p => p.x === 4, depart: () => true,
+    people: [a,b], report, eligible: () => true, open: p => p.x === 4, depart: () => true,
     release: rt => { rt.brk = null; }, restore: rt => restored.push(rt),
     paint: review => frames.push(review?.age ?? null)
   });
@@ -127,4 +127,27 @@ test('reduced motion cancels a requested review before arrival and leaves no pen
   scene.update(4);
   assert.deepEqual(restored,[a,b]);
   assert.equal(b.character.direction, undefined);
+});
+
+test('a requested review waits for a free host and expires without borrowing a working resident', () => {
+  const events = [];
+  const {a,b,scene} = setup(phase => events.push(phase));
+  a.run = {};
+  scene.request(55);
+  scene.update(56);
+  scene.request(57);
+  assert.ok(scene.waiting);
+  scene.update(85);
+  assert.equal(scene.waiting,false);
+  assert.deepEqual(events,['waiting','unavailable']);
+  assert.ok(!a.review && !b.review);
+  a.run = null;
+  scene.request(86);
+  scene.update(86);
+  assert.equal(scene.waiting,false);
+  assert.equal(events.at(-1),'waiting');
+  b.character.arrivalCallback();
+  scene.update(88);
+  scene.update(97);
+  assert.deepEqual(events.slice(-3), ['waiting','started','completed']);
 });

@@ -240,3 +240,39 @@ export function stationDepth(furniture, panels, compare) {
     }
   };
 }
+
+// Starhike's chairs and consoles are fixed in map coordinates. A new pose
+// inside the same box cannot change which furniture must be drawn in front.
+// Keep just the current footprint with its owner, never a history of positions.
+export function stationRect(owner, w, h) {
+  const { x, y } = owner.sprite;
+  const rect = owner.footprint ??= { hits: [] };
+  if (x !== rect.x || y !== rect.y || w !== rect.w || h !== rect.h) {
+    rect.x = x;
+    rect.y = y;
+    rect.w = w;
+    rect.h = h;
+    rect.changed = true;
+  }
+  return rect;
+}
+
+export function stationFront(order, later, hit) {
+  const visible = later.map(() => false);
+  return people => {
+    visible.fill(false);
+    for (const rect of people) {
+      if (rect.changed) {
+        rect.hits.length = 0;
+        for (const i of order) if (hit(i, rect)) rect.hits.push(i);
+        rect.changed = false;
+      }
+      for (const i of rect.hits) visible[i] = true;
+    }
+    // Overlapping decorations still need their original back-to-front order.
+    for (const i of order) if (visible[i]) {
+      for (const j of later[i]) visible[j] = true;
+    }
+    return visible;
+  };
+}

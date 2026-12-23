@@ -51,8 +51,15 @@ export function stationTask(crew, wall, sheet, progress) {
       carrier = {
         p, seat, agentId: id,
         getDeskTile: () => seat,
-        getPixelPosition: () => p,
-        carryOffset: () => ({ x: p.dir === 'left' ? -1 : 1, y: -14 }),
+        getPixelPosition() {
+          if (!p.moving) return p;
+          const offset = crew.traffic.offset(p);
+          this.x = p.x + p.leadX + (offset?.x ?? 0);
+          this.y = p.y + p.leadY + (offset?.y ?? 0) - Number(!!p.foot);
+          return this;
+        },
+        get foot() { return p.moving ? p.foot : 0; },
+        carryOffset: () => ({ x: (p.moving ? p.drawFacing : p.dir) === 'left' ? -1 : 1, y: -14 }),
         faceDirection: dir => { p.dir = dir; },
         sitAtDesk: () => { p.demoWork = true; },
         walkToAndThen(to, arrive) {
@@ -75,6 +82,7 @@ export function stationTask(crew, wall, sheet, progress) {
       carrier = null;
     },
     draw(person, trip) {
+      person.p.finishing = trip?.finishing;
       if (!trip) return sheet.clear();
       if (trip.phase === 'working') {
         const seat = person.seat;

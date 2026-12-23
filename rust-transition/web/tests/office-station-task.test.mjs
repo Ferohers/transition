@@ -34,7 +34,10 @@ test('Starhike carries one sample from the wall to its seat, works and files it'
   step(2);
   assert.equal(labels.at(-1), 'Working');
   assert.ok(p.demoWork);
-  step(80);
+  step(61);
+  assert.ok(p.finishing && p.demoWork, 'relax within the original work interval');
+  step(17);
+  assert.ok(!p.finishing && !p.demoWork);
   assert.notDeepEqual(p.errand.to, pickup);
   p.errand.there = true;
   step(35);

@@ -108,6 +108,8 @@ export function taskNoteTrips({ stops, acquire, release, repaint, progress, draw
       if (trip.demo) filed = trip.id;
       setPhase(trip, 'landed', 'Filed');
     } else if (phase === 'landed' && age >= 0.85) return finish(trip);
+    // Use the end of the existing desk interval. Never hold up filing.
+    trip.finishing = trip.phase === 'working' && (trip.demo ? trip.age >= 3.04 : trip.done);
     draw(person, trip);
   }
   return {
@@ -198,7 +200,7 @@ export function paintTaskNote(g, person, trip, board, counts, colors) {
   const p = person.getPixelPosition();
   const offset = person.carryOffset();
   const handX = p.x + Math.sign(offset.x) * 9;
-  const handY = p.y + offset.y;
+  const handY = p.y + offset.y - Number(person.foot === 1);
   const t = phase === 'take' ? 1 - age / 0.55 : phase === 'file' ? age / 0.7 : 0;
   const x = Math.round(handX + ((filing ? trayX : pinX) - handX) * t);
   const y = Math.round(handY + ((filing ? trayY : pinY) - handY) * t - 7 * Math.sin(Math.PI * t));

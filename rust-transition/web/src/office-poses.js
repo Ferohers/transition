@@ -11,7 +11,10 @@ export function paintPose(buf, px, c, pose, back, nod = false) {
   const { set, w } = px;
   const { base, sh, hi, skin } = c;
   const dip = Number(nod) + Number(pose.startsWith('deskRead') || pose === 'deskReview' || pose === 'think');
-  if (dip) {
+  if (pose === 'relax') {
+    // Lift the shoulders away from the keyboard, keeping the lap fixed.
+    buf.copyWithin(0, w * 4, 21 * w * 4);
+  } else if (dip) {
     // Lower the gaze toward the laptop without moving the chair or jacket.
     buf.copyWithin(w * 4 * dip, 0, (18 - dip) * w * 4);
     buf.fill(0, 0, w * 4 * dip);
@@ -91,6 +94,20 @@ export function paintPose(buf, px, c, pose, back, nod = false) {
   } else if (pose === 'stretch') {
     raised(true, 10);
     raised(false, 10);
+  } else if (pose.startsWith('toast')) {
+    const x = pose === 'toastLeft' ? 3 : 13;
+    for (let y=19; y<=22; y++) {
+      set(x,y,base);
+      set(x+1,y,hi);
+    }
+    palm(x,18);
+  } else if (pose.startsWith('approve')) {
+    const left = pose === 'approveLeft';
+    raised(left, 15);
+    const thumb = left ? 2 : 15;
+    set(thumb, 13, skin.hi);
+    set(thumb, 14, skin.base);
+    set(left ? 0 : 17, 16, skin.sh);
   } else if (pose.startsWith('point')) {
     const left = pose === 'pointLeft';
     raised(left, 12);

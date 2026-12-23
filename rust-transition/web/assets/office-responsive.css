@@ -977,6 +977,11 @@
     pointer-events: none;
   }
 
+  /* In the loopback demo the toolbar needs the bottom edge of the stage. */
+  [data-compact-office] .cth-home .stage:has(> .floor-demo) + .chat-dock[data-home-chat="open"] {
+    position: relative;
+  }
+
   [data-compact-office] .cth-home .chat-dock[data-home-chat="open"] .inwrap {
     background: transparent;
     pointer-events: none;
@@ -1190,6 +1195,8 @@ dialog[data-resident-review] {
 /* The explicit loopback preview leaves the normal Office controls untouched. */
 /* Keep the demo controls off the walkable floor and its hit targets. */
 .cth-home .stage:has(> .floor-demo) { padding-block-end: 42px; }
+[data-compact-office] .cth-home .floor-demo ~ .rotate-hint { bottom: 48px; }
+[data-compact-office] .cth-home .floor-demo:has(.demo-gear[aria-expanded="true"]) ~ .rotate-hint { visibility: hidden; }
 .cth-home .floor-demo {
   position: absolute;
   bottom: 8px;
@@ -1205,9 +1212,10 @@ dialog[data-resident-review] {
   box-shadow: 0 2px #332b2955;
   font: 600 12px/1 ui-monospace, monospace;
 }
-.cth-home .floor-demo span { padding: 0 10px; }
 .cth-home .floor-demo :is(select, button) {
-  padding: 8px 10px;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 9px;
   border: 0;
   border-left: 1px solid #57483a;
   font: inherit;
@@ -1216,26 +1224,49 @@ dialog[data-resident-review] {
   background: #f4cb83;
   cursor: pointer;
 }
-.cth-home .floor-demo select { border: 0; background: #fffaf0; cursor: pointer; }
+/* The closed picker only displays Preview, regardless of the longest scene name. */
+.cth-home .floor-demo select { width: 7.6em; border: 0; background: #fffaf0; cursor: pointer; }
+.cth-home .floor-demo .task-trip { min-width: 13ch; }
+.cth-home .demo-settings { position: relative; }
+.cth-home .floor-demo .demo-gear { display: grid; place-items: center; width: 34px; padding: 0; background: #fffaf0; }
+.cth-home .demo-options {
+  position: absolute;
+  right: -1px;
+  bottom: calc(100% + 6px);
+  padding: 3px;
+  background: #fffaf0;
+  border: 1px solid #332b29;
+  border-radius: 3px;
+  box-shadow: 0 2px #332b2955;
+}
+.cth-home .demo-options button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+}
+.cth-home .demo-options button::before {
+  content: "";
+  width: 11px;
+  height: 11px;
+  border: 1px solid #57483a;
+  box-shadow: inset 0 0 0 2px #fffaf0;
+}
+.cth-home .demo-options button[aria-pressed="true"]::before { background: #57483a; }
 .cth-home .floor-demo button:hover { background: #ffe2a9; }
-.cth-home .floor-demo button:disabled { background: #e8e1d3; color: #746c61; cursor: default; }
-.cth-home .floor-demo .task-trip { min-width: 13ch; white-space: nowrap; }
-@container (max-width: 730px) {
+.cth-home .floor-demo button:active { background: #ddb16a; }
+.cth-home .floor-demo :is(.crowd[aria-pressed="true"], .demo-gear[aria-expanded="true"]) { background: #44372c; color: #fff3d5; }
+.cth-home .floor-demo :is(button,select):disabled { background: #e8e1d3; color: #746c61; cursor: default; }
+.cth-home .floor-demo :focus-visible { outline: 2px solid #987022; outline-offset: -3px; }
+@container (max-width: 370px) {
   .cth-home .floor-demo { font-size: 10px; }
   .cth-home .floor-demo :is(select, button) { padding-inline: 5px; }
-  .cth-home .floor-demo span { display: none; }
 }
-.cth-home .floor-demo button[aria-pressed="true"] { background: #44372c; color: #fff3d5; }
-.cth-home .floor-demo button:active { background: #ddb16a; }
 @media (prefers-reduced-motion: reduce) {
-  .cth-home .floor-demo :is(select,button:not(.crowd, .boards)) { display: none; }
-  .cth-home .floor-demo span { padding: 8px; white-space: nowrap; }
-  .cth-home .floor-demo span::after { content: " · Reduced motion"; }
-}
-
-@container (max-width: 600px) {
-  .cth-home .floor-demo { max-width: calc(100% - 8px); overflow-x: auto; }
-  .cth-home .floor-demo select { flex: none; }
+  .cth-home .floor-demo :is(select, .task-trip, .demo-motion) { display: none; }
+  .cth-home .demo-settings:not(:has(.boards)) { display: none; }
 }
 
 .cth-home dialog[data-demo-board] {

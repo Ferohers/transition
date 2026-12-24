@@ -55,6 +55,47 @@ Compare timings within the same fixture. All suites check the first visible
 Home frame on return from Tasks. The live check keeps its read-only network
 policy and uses the deployed configuration.
 
+For floor changes, build `cargo build --locked -p md-server` and use the
+disposable runner. Each invocation starts a fresh Office and shadows both
+providers. Run [nameplates](web/tests/floor-nameplates.bench.mjs) with
+`python3 scripts/browser_smoke.py --floor nameplates` and again with
+`OFFICE_SMOKE_ENGINE=webkit`. This checks mouse, keyboard and touch selection,
+hidden buttons during a walk, reduced motion and renderer cleanup.
+
+Run `python3 scripts/browser_smoke.py --floor memory` to sample
+[Chromium Canvas2D memory](web/tests/floor-memory.bench.mjs) with eight
+sleeping residents. The fixture suppresses automatic God startup and fails
+if the page attempts a terminal launch. Use `FLOOR_THEME=starhike` for the station. Compare the
+same browser build, viewport and intervals on each revision. The default
+samples at startup, after five minutes of warm-up and five minutes later.
+`FLOOR_INTERVALS=90,90` sets two shorter intervals in seconds.
+Use `FLOOR_COUNT_WRITES=1` separately to count tag style mutations. The
+observer itself allocates memory.
+
+Network tracking is off by default (`FLOOR_NETWORK_TRACKING=0`). The profiler
+disables the Chromium Network domain on Playwright's own sessions. The run
+fails if it sees Playwright request events or retained network records.
+In this mode `requests` and `paths` count resource completions using a
+PerformanceObserver. Set `FLOOR_NETWORK_TRACKING=1` to reproduce the original
+profiler with Playwright request counts. Each sample identifies the mode
+in `networkTracking`. Use the same mode for revision comparisons. After a
+Playwright update, exercise both modes with a short interval to check the
+Chromium session adapter.
+
+For four hours including warm-up, take 48 five-minute intervals.
+
+```sh
+FLOOR_NETWORK_TRACKING=0 FLOOR_INTERVALS="$(node -p "Array(48).fill(300).join(',')")" \
+  python3 scripts/browser_smoke.py --floor memory
+```
+
+Compare changes after warm-up in Blink heap size, live Blink bytes, page
+count (`normal3`), V8, canvas, malloc and renderer private footprint. The
+measurements overlap. Keep Playwright attached for both runs and compare
+request counts with network records and resource timings. The browser can
+retain network records after its timing buffer fills. A short sample or a
+page containing a text node cannot establish a leak.
+
 The full suite reports separate timings for [compact Office](web/tests/compact-office.mjs)
 fit and zoom, then navigation. It resizes one floor
 through five viewports. On both layouts a pointer click enlarges the floor,

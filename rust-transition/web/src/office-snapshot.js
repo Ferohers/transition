@@ -1,5 +1,5 @@
 // One snapshot and one request per data source in a browser tab.
-export function createOfficeSnapshot(read, { maxAge, fallback = maxAge, now = Date.now }) {
+export function createOfficeSnapshot(read, { maxAge, fallback = maxAge, now = Date.now, idle = (_value) => false }) {
   const listeners = new Set();
   let value;
   let updatedAt = -Infinity;
@@ -22,10 +22,19 @@ export function createOfficeSnapshot(read, { maxAge, fallback = maxAge, now = Da
       updatedAt = now();
       for (const notify of listeners) notify(value);
       return value;
+    }).catch(error => {
+      updatedAt = -Infinity;
+      throw error;
     }).finally(() => {
       pending = undefined;
     });
     return pending;
+  }
+
+  // Only periodic readers can reuse a quiet snapshot for up to a minute.
+  // Events invalidate it immediately, including during an outstanding read.
+  function background(maxAgeMs = maxAge) {
+    return get(value !== undefined && idle(value) ? 60000 : maxAgeMs);
   }
 
   function invalidate() {
@@ -44,7 +53,9 @@ export function createOfficeSnapshot(read, { maxAge, fallback = maxAge, now = Da
     if (value !== undefined) notify(value);
     void get().catch(() => {});
     if (listeners.size === 1) {
-      timer = setInterval(() => void get(0).catch(() => {}), fallback);
+      timer = setInterval(() => {
+        if (!globalThis.document?.hidden) void background(0).catch(() => {});
+      }, fallback);
     }
     return () => {
       listeners.delete(notify);
@@ -56,5 +67,5 @@ export function createOfficeSnapshot(read, { maxAge, fallback = maxAge, now = Da
     };
   }
 
-  return { get, invalidate, watch };
+  return { get, background, invalidate, watch };
 }

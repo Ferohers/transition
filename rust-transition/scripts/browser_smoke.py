@@ -1,4 +1,5 @@
 """Run the source browser suite against a disposable loopback Office."""
+import argparse
 import os
 from pathlib import Path
 import socket
@@ -9,6 +10,10 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--floor", choices=("memory", "nameplates"), help="Run just this floor fixture")
+    floor = parser.parse_args().floor
+    fixture = f"floor-{floor}.bench.mjs" if floor else "office.smoke.mjs"
     with tempfile.TemporaryDirectory(prefix="office-smoke-") as scratch:
         home = Path(scratch)
         workspace = home / "workspace"
@@ -32,7 +37,7 @@ def main():
                             "-fsS", base + "/ready"], check=True)
             if server.poll() is not None:
                 raise RuntimeError("The disposable Office exited before the browser checks")
-            subprocess.run(["node", "web/tests/office.smoke.mjs"], cwd=ROOT, check=True,
+            subprocess.run(["node", f"web/tests/{fixture}"], cwd=ROOT, check=True,
                            env=dict(os.environ, OFFICE_SMOKE_URL=base, OFFICE_SMOKE_SUITE="full",
                                     OFFICE_SMOKE_WORKSPACE=str(workspace)))
         finally:

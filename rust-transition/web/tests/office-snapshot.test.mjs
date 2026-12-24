@@ -59,3 +59,42 @@ test('a failed Office refresh keeps the last snapshot and allows retry', async (
     stop();
   }
 });
+
+test('empty connected floors reuse background reads but explicit reads and events stay fresh', async () => {
+  let now = 0, reads = 0, connected = true, live = [], fail = false;
+  const snapshot = createOfficeSnapshot(async () => {
+    reads++;
+    if (fail) throw Error('offline');
+    return live;
+  }, { maxAge: 12000, now: () => now, idle: rows => connected && !rows.length });
+  await snapshot.get();
+  now = 15000;
+  await snapshot.background();
+  assert.equal(reads, 1);
+  await snapshot.get();
+  assert.equal(reads, 2, 'normal cache expiry still applies to explicit reads');
+  now += 60000;
+  await snapshot.background();
+  assert.equal(reads, 3, 'missed events have a bounded fallback');
+  connected = false;
+  now += 4000;
+  await snapshot.background();
+  assert.equal(reads, 3, 'the terminal timer still shares recent reads');
+  now += 8000;
+  await snapshot.background();
+  assert.equal(reads, 4);
+  connected = true;
+  snapshot.invalidate();
+  live = ['worker'];
+  assert.deepEqual(await snapshot.background(), live);
+  now += 15000;
+  await snapshot.background();
+  assert.equal(reads, 6, 'active work keeps the normal cadence');
+  live = [];
+  await snapshot.get(0);
+  fail = true;
+  await assert.rejects(snapshot.get(0), /offline/);
+  fail = false;
+  await snapshot.background();
+  assert.equal(reads, 9, 'a failed refresh retries at the next tick');
+});

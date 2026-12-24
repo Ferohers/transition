@@ -30504,12 +30504,18 @@ function StationFloor({ crowd = false, demoCards, onNoteStep, pack, onPage, onSp
       app.__free.push(() => reducedMotion.removeEventListener("change", changeMotion));
       let spotBounds;
       const readSpot = (id) => {
-        const sp = sprites.get(id)?.sprite;
+        const entry = sprites.get(id);
+        const sp = entry?.sprite;
         if (!sp || sp.destroyed) return null;
         spotBounds = sp.getBounds(false, spotBounds);
         const b2 = spotBounds;
         const at = insetRef.current;
-        return { x: b2.x + at, y: b2.y + at, w: b2.width, h: b2.height, clouded: clouded.has(id), seated: !!crew.get(id)?.seated };
+        const x = b2.x + at, y = b2.y + at, w = b2.width, h = b2.height;
+        const bubble = clouded.has(id), seated = !!crew.get(id)?.seated;
+        const prev = entry.bounds;
+        if (prev && prev.x === x && prev.y === y && prev.w === w && prev.h === h &&
+            prev.clouded === bubble && prev.seated === seated) return prev;
+        return entry.bounds = { x, y, w, h, clouded: bubble, seated };
       };
       let lastTickAt = performance.now();
       const updateDepth = stationDepth(

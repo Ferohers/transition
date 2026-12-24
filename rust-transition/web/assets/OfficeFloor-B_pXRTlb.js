@@ -1,6 +1,6 @@
 import { socialFloor, reportAnimation, toastPair, followSpeaker, laughDelay } from "../src/office-social.js";
 import { deskSignal, travelPose, seatEase } from "../src/office-motion.js";
-import { sharedFrames, installCanvasDamage, floorPackLoader } from "../src/office-render.js";
+import { fitBubbleText, sharedFrames, installCanvasDamage, floorPackLoader } from "../src/office-render.js";
 import { deskReviews, drawReview } from "../src/office-review.js";
 import { updateGestures, paintMonitor, layerCup, deskActivity } from "../src/office-gestures.js";
 import { taskNoteTrips, paintTaskNote, paintSheet } from "../src/office-task-notes.js";
@@ -1143,10 +1143,11 @@ class ThoughtBubble {
     if (this.isThinking) {
       this.dotsElapsed = 0;
       this.dotsPhase = 0;
-      this.label.text = ".";
+      fitBubbleText(this.label, ".", false);
     } else {
       const display = tool ? `${toolIcon(tool)} ${text}` : text;
-      this.label.text = display.length > MAX_CHARS ? display.slice(0, MAX_CHARS - 1).trimEnd() + "…" : display;
+      const caption = display.length > MAX_CHARS ? display.slice(0, MAX_CHARS - 1).trimEnd() + "…" : display;
+      fitBubbleText(this.label, caption, speech);
     }
     this.redraw();
     this.reveal();

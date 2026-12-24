@@ -2,6 +2,19 @@
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
 
+// Reveal a sprite's current bounds via keyboard focus, then remove focus so
+// a real mouse or touchscreen must hit the canvas to select the resident.
+async function spriteCenter(row) {
+  return row.locator('.hit').evaluate(hit => {
+    hit.focus();
+    const { x, y, width, height } = hit.getBoundingClientRect();
+    hit.blur();
+    const point = [x + width / 2, y + height / 2];
+    if (!(document.elementFromPoint(...point) instanceof HTMLCanvasElement)) throw Error('Expected a canvas target');
+    return point;
+  });
+}
+
 // Compare live Pixi objects on the same small floor after removing the demo
 // guests. Warm the shared cast first. GC and object inspection are test-only.
 function floorSizes(cdp) {
@@ -209,11 +222,16 @@ try {
   const portraits = await page.locator('[data-agent-card] canvas').evaluateAll(nodes => nodes.map(c => c.toDataURL()));
   assert.equal(new Set(portraits).size, 4, 'Each resident has a recognizable portrait');
   assert.equal(await page.locator('[data-home-tags] [title]').count(), 0, 'No native floor tooltips');
-  await seated.locator('.hit').hover();
+  await page.mouse.move(...await spriteCenter(seated));
+  await seated.locator('.tag').waitFor({ timeout: 2500 });
   const plaque = seated.locator('[data-home-tag-open]');
   assert.equal(await plaque.textContent(), 'Orchestrator');
   assert.equal(await seated.getAttribute('data-plate'), 'brass');
   assert.ok((await plaque.boundingBox()).height < 18, 'The plaque stays compact');
+  const researcher = page.locator('[data-home-tag="researcher"]');
+  await page.mouse.click(...await spriteCenter(researcher));
+  await page.locator('[data-home-to]').filter({ hasText: 'Researcher' }).waitFor({ timeout: 2500 });
+  await plaque.waitFor({ state: 'hidden', timeout: 1500 });
   await editor.locator('.hit').focus();
   const label = editor.locator('[data-home-tag-open]');
   await label.waitFor();
@@ -259,7 +277,8 @@ try {
   await page.locator('[data-home-tag="editor"][data-place="desk"]').waitFor({ timeout: 1500 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   assert.ok((await api('GET', 'pty/list')).every(terminal => terminal.id === 'pty-god'));
-  await seated.locator('.hit').hover();
+  await page.mouse.move(...await spriteCenter(seated));
+  await seated.locator('.tag').waitFor({ timeout: 2500 });
   await plaque.click();
   await page.locator('[data-room-heading] h1').filter({ hasText: /^Orchestrator$/ }).waitFor();
   // A cancelled pickup must not leave the old HTML click target over the
@@ -271,8 +290,23 @@ try {
   });
   await page.goto(new URL('?floorDemo=1', base).href);
   await page.waitForFunction(() => document.querySelectorAll('[data-home-tag][data-place]').length === 4);
+  const hiddenWrites = await page.evaluateHandle(() => {
+    const writes = [];
+    const observer = new MutationObserver(records => {
+      for (const { target } of records) if (target.matches('[data-home-tag]')) writes.push(target.dataset.homeTag);
+    });
+    observer.observe(document.querySelector('[data-home-tags]'), {
+      subtree: true, attributes: true, attributeFilter: ['style'],
+    });
+    return { observer, writes };
+  });
   await page.locator('.task-trip').click();
   await page.waitForFunction(() => document.querySelector('.task-trip').textContent === 'To desk');
+  assert.deepEqual(await hiddenWrites.evaluate(({ observer, writes }) => {
+    observer.disconnect();
+    return writes;
+  }), [], 'Walking to the board must not reposition hidden buttons');
+  await hiddenWrites.dispose();
   const settings = page.getByRole('button', { name: 'Preview settings' });
   assert.equal(await settings.getAttribute('aria-expanded'), 'false');
   await settings.click();
@@ -343,7 +377,7 @@ try {
   await crowd.tap();
   await replay.locator('.crowd[aria-pressed="false"]').waitFor();
   assert.deepEqual(errors, []);
-  await station.locator('.hit').tap();
+  await touch.touchscreen.tap(...await spriteCenter(station));
   await station.locator('.tag').waitFor();
   await station.locator('.tag').tap();
   await touch.locator('[data-room-heading] h1').filter({ hasText: /^Orchestrator$/ }).waitFor();
@@ -364,7 +398,10 @@ try {
     else await large.goto(base.href);
     await large.waitForFunction(() => document.querySelectorAll('[data-home-tag][data-place]').length === 25);
     const positions = await large.locator('[data-home-tag]').evaluateAll(tags => tags.map(tag => {
-      const box = tag.getBoundingClientRect();
+      const hit = tag.querySelector('.hit');
+      hit.focus();
+      const box = hit.getBoundingClientRect();
+      hit.blur();
       return [Math.round(box.x + box.width / 2), Math.round(box.bottom)].join(',');
     }));
     assert.equal(new Set(positions).size, 25, officeTheme + ' distinct positions');

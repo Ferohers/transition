@@ -144,21 +144,83 @@ export function floorSpots(read, ticker) {
   });
 }
 
-// Both renderers move the HTML target with the sprite. A hidden label only
-// needs its edge clamp when it becomes visible, not at every step.
-export function centerFloorTag(el, spot) {
-  if (spot) el.style.setProperty('--tag-center', (spot.x + spot.w / 2) + 'px');
+// The last matching resident wins, just like overlapping siblings in the
+// tag layer. Do not read layout once per sprite or cache a walker's old box.
+function floorTagAt(ids, read, x, y) {
+  let hit = null;
+  for (const id of ids) {
+    const box = read(id);
+    if (box && x >= box.x && y >= box.y && x < box.x + box.w && y < box.y + box.h) hit = id;
+  }
+  return hit;
+}
+
+const TAG_LINGER_MS = 250;
+
+export function bindFloorPointer(layer, tags, read, setHover, pick) {
+  const floor = layer.parentElement;
+  const hit = event => {
+    if (layer.contains(event.target)) return null;
+    const rect = layer.getBoundingClientRect();
+    return floorTagAt(tags.keys(), read, event.clientX - rect.left, event.clientY - rect.top);
+  };
+  // A nameplate can extend past the sprite. Leave time to cross the gap
+  // between the two and let the browser handle clicks on visible buttons.
+  let hovered = null, linger;
+  const move = event => {
+    if (event.pointerType === 'touch') return;
+    const id = event.type === 'pointerleave' ? null :
+      event.target.closest('[data-home-tag]')?.dataset.homeTag ?? hit(event);
+    if (id === hovered) return;
+    hovered = id;
+    clearTimeout(linger);
+    if (id === null) linger = setTimeout(() => setHover(null), TAG_LINGER_MS);
+    else setHover(id);
+  };
+  // Keep canvas gestures on empty floor and board controls. A resident
+  // press belongs to Home, including Pixi's separate touch listener.
+  let pressed = null;
+  const down = event => {
+    pressed = event.isPrimary && event.button === 0 ? hit(event) : null;
+    if (pressed !== null) event.stopPropagation();
+  };
+  const touch = event => { if (pressed !== null) event.stopPropagation(); };
+  const cancel = () => { pressed = null; };
+  const click = event => {
+    const id = pressed;
+    pressed = null;
+    if (id !== null && hit(event) === id) {
+      event.stopPropagation();
+      pick(id);
+    }
+  };
+  const zoom = event => { if (hit(event) !== null) event.stopPropagation(); };
+  const events = { pointermove: move, pointerover: move, pointerleave: move, pointerdown: down,
+    touchstart: touch, pointercancel: cancel, click, dblclick: zoom };
+  for (const [name, handler] of Object.entries(events)) floor.addEventListener(name, handler, name !== 'pointerleave');
+  return () => {
+    clearTimeout(linger);
+    for (const [name, handler] of Object.entries(events)) floor.removeEventListener(name, handler, name !== 'pointerleave');
+  };
+}
+
+// Focus, hover and selection need an immediate full placement, even when
+// the renderer is paused or the last frame had identical bounds.
+export function positionFloorTag(el, spot, prev = null) {
+  if (!spot) return;
+  const { x, y, w, h } = spot;
+  if (x !== prev?.x || y !== prev?.y) el.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+  if (w !== prev?.w) el.style.width = w + 'px';
+  if (h !== prev?.h) el.style.height = h + 'px';
+  if (x !== prev?.x || w !== prev?.w) el.style.setProperty('--tag-center', (x + w / 2) + 'px');
 }
 
 export function placeFloorTag(el, spot, prev) {
   if (spot === prev) return;
   if (!spot || !prev) el.style.display = spot ? '' : 'none';
   if (!spot) return;
-  const { x, y, w, h, place, seated, clouded } = spot;
-  if (x !== prev?.x || y !== prev?.y) el.style.transform = 'translate(' + x + 'px,' + y + 'px)';
-  if (w !== prev?.w) el.style.width = w + 'px';
-  if (h !== prev?.h) el.style.height = h + 'px';
-  if ((x !== prev?.x || w !== prev?.w) && el.matches('.to, .over, :focus-within')) centerFloorTag(el, spot);
+  const { y, place, seated, clouded } = spot;
+  if (el.matches('.to, .over, :focus-within')) positionFloorTag(el, spot, prev);
   if (!prev || place !== prev.place || seated !== prev.seated)
     el.dataset.place = place ?? (seated ? 'desk' : 'floor');
   if (!prev || seated !== prev.seated) el.dataset.plate = seated ? 'brass' : 'paper';

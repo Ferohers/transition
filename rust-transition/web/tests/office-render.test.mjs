@@ -1,6 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { floorPackLoader, installCanvasDamage, nextFrameTime, sharedFrames, stationDepth, updatePanelLights, visibleAvatarFraction } from '../src/office-render.js';
+import { fitBubbleText, floorPackLoader, installCanvasDamage, nextFrameTime, sharedFrames, stationDepth, updatePanelLights, visibleAvatarFraction } from '../src/office-render.js';
+
+test('short speech measures a whole line and restores normal wrapping for longer or active text', () => {
+  let measured = 0;
+  const label = {
+    style: { wordWrap: true, wordWrapWidth: 120 },
+    text: '',
+    get width() {
+      assert.equal(this.style.wordWrap, false);
+      measured++;
+      return this.text === '你好世界' ? 121 : 120;
+    },
+  };
+  fitBubbleText(label, 'Günaydın!', 'below');
+  assert.equal(label.text, 'Günaydın!');
+  assert.equal(label.style.wordWrap, false);
+  fitBubbleText(label, '你好世界', true);
+  assert.equal(label.style.wordWrap, true, 'use the actual font width, including fallback glyphs');
+  fitBubbleText(label, 'Hello!', true);
+  assert.equal(label.style.wordWrap, false);
+  fitBubbleText(label, 'Working', false);
+  assert.equal(label.style.wordWrap, true, 'a shared bubble may switch back to work');
+  for (const text of ['one\ntwo', 'trailing space ']) {
+    fitBubbleText(label, text, true);
+    assert.equal(label.style.wordWrap, true);
+  }
+  assert.equal(measured, 3);
+});
 
 test('seated canvas sprites keep the same chair edge through nods and partial seating', () => {
   for (const crop of [2, 5, 8]) {

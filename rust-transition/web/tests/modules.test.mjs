@@ -389,7 +389,15 @@ test('ws-client normalizes channels, tracks backoff, and multiplexes PTY streams
   assert.deepEqual(gotData, ['hello']);
   off();
   assert.equal(sockets[0].closed, true);
+  const events = client.connectEventsWs();
+  assert.equal(client.eventsConnected(), false);
+  events.readyState = 1;
+  assert.equal(client.eventsConnected(), true);
+  events.readyState = 2;
+  assert.equal(client.eventsConnected(), false);
+  events.readyState = 1;
   client.close();
+  assert.equal(client.eventsConnected(), false);
 });
 
 test('late PTY data and close after wake cannot rewind or reconnect the replacement', () => {

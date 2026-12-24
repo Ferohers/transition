@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { floorRoutes, floorTraffic, floorSpots } from '../src/office-traffic.js';
+import { bindFloorPointer, floorRoutes, floorTraffic, floorSpots, placeFloorTag, positionFloorTag } from '../src/office-traffic.js';
 
 test('routes prefer an open lane, respect walls and allow a claimed destination', () => {
   const map = { width: 5, height: 3, isWalkable: (x, y) => x >= 0 && x < 5 && y >= 0 && y < 2 };
@@ -106,13 +106,13 @@ test('a busy doorway never sends a resident around the building, but a short byp
   assert.deepEqual(bypass.map(index), [7, 16, 25, 26]);
 });
 
-test('a moving hit target only changes its transform until its pose changes', async () => {
-  const { placeFloorTag } = await import('../src/office-traffic.js');
+test('only a visible nameplate follows each step, hidden buttons retain pose and keyboard access', () => {
+  let visible = false;
   const writes = [];
   const track = obj => new Proxy(obj, { set(o, k, v) { writes.push(k); o[k] = v; return true; } });
   const tag = {
     style: track({ setProperty(k, v) { this[k] = v; } }), dataset: track({}),
-    toggleAttribute(k) { writes.push(k); }, matches: () => false,
+    toggleAttribute(k) { writes.push(k); }, matches: () => visible,
   };
   const a = { x: 8, y: 50, w: 30, h: 40, place: 'floor', seated: false, clouded: false };
   placeFloorTag(tag, a);
@@ -120,6 +120,13 @@ test('a moving hit target only changes its transform until its pose changes', as
   writes.length = 0;
   const b = { ...a, x: 9, y: 49 };
   placeFloorTag(tag, b, a);
+  assert.deepEqual(writes, [], 'a hidden walker should not mutate CSS');
+  visible = true;
+  positionFloorTag(tag, b);
+  assert.equal(tag.style.transform, 'translate(9px,49px)');
+  assert.equal(tag.style['--tag-center'], '24px');
+  writes.length = 0;
+  placeFloorTag(tag, { ...b, y: 48 }, b);
   assert.deepEqual(writes, ['transform']);
   placeFloorTag(tag, { ...b, h: 31, seated: true, place: 'meeting' }, b);
   assert.equal(tag.dataset.plate, 'brass');
@@ -127,4 +134,46 @@ test('a moving hit target only changes its transform until its pose changes', as
   assert.equal(tag.style.height, '31px');
   placeFloorTag(tag, null, b);
   assert.equal(tag.style.display, 'none');
+});
+
+test('floor input follows live bounds, leaves empty floor alone and cancels stale taps', () => {
+  const floor = new EventTarget();
+  floor.closest = () => null;
+  const layer = {
+    parentElement: floor, contains: () => false,
+    getBoundingClientRect: () => ({ left: 40, top: -10 }),
+  };
+  const boxes = new Map([['one', { x: 5, y: 10, w: 20, h: 20 }], ['two', null]]);
+  const hovers = [], picks = [];
+  const detach = bindFloorPointer(layer, boxes, id => boxes.get(id), id => hovers.push(id), id => picks.push(id));
+  function send(type, clientX = 50, pointerType = 'touch') {
+    const event = Object.assign(new Event(type), { clientX, clientY: 8, pointerType, button: 0, isPrimary: true });
+    let stopped = false;
+    event.stopPropagation = () => { stopped = true; };
+    floor.dispatchEvent(event);
+    return stopped;
+  }
+  send('pointermove');
+  assert.deepEqual(hovers, []);
+  assert.equal(send('pointerdown', 65), false);
+  assert.equal(send('pointerdown'), true);
+  assert.equal(send('touchstart'), true);
+  send('pointercancel');
+  send('click');
+  assert.deepEqual(picks, []);
+  send('pointerdown');
+  boxes.set('two', { ...boxes.get('one') });
+  send('click');
+  assert.deepEqual(picks, [], 'a new arrival cannot inherit another resident’s press');
+  send('pointerdown');
+  send('click');
+  assert.deepEqual(picks, ['two']);
+  boxes.get('two').x += 50;
+  send('pointermove', 50, 'mouse');
+  send('pointermove', 100, 'mouse');
+  assert.deepEqual(hovers, ['one', 'two']);
+  detach();
+  assert.equal(send('pointerdown'), false);
+  send('click');
+  assert.deepEqual(picks, ['two']);
 });

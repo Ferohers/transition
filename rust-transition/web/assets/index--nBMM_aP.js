@@ -1,4 +1,4 @@
-import { centerFloorTag, placeFloorTag } from "../src/office-traffic.js";
+import { bindFloorPointer, positionFloorTag, placeFloorTag } from "../src/office-traffic.js";
 import { demoBoardCards } from "../src/office-demo-boards.js";
 import { floorSpace, indexFloorNotes } from "../src/office-scenes.js";
 import { deskSamples, demoFloorTheme, floorDemoEnabled, floorMotion } from "../src/office-events.js";
@@ -13991,8 +13991,10 @@ function useHive(config2) {
     if (!config2?.onboardingComplete) return;
     const iv = setInterval(async () => {
       let listed2 = true;
-      const active = useStore.getState().agents.some((agent) => agent.status === "working");
-      const ptys = await window.cth.listPtys({ maxAgeMs: active ? 1800 : void 0 }).catch(() => {
+      const web = window.cth.isWeb;
+      if (web && document.hidden) return;
+      const active = useStore.getState().agents.some(agent => agent.status === "working" && (!web || !rowIsDown(agent)));
+      const ptys = await window.cth.listPtys({ maxAgeMs: active ? 1800 : void 0, background: web && !active }).catch(() => {
         listed2 = false;
         return [];
       });
@@ -65590,26 +65592,31 @@ function useIntegrationsNeedLook(config2) {
   const [slack, setSlack] = reactExports.useState(null);
   const [server, setServer] = reactExports.useState(null);
   const [records, setRecords] = reactExports.useState([]);
+  const checkSlack = !window.cth.isWeb || config2?.slackEnabled === true;
+  const checkHooks = !window.cth.isWeb || hooks.some(h => h.enabled);
   reactExports.useEffect(() => {
-    if (OFFICE_WINDOW.inOffice) return;
+    if (OFFICE_WINDOW.inOffice || (!checkSlack && !checkHooks)) return;
     let alive = true;
     const tick2 = () => {
-      window.cth.slackStatus?.().then((s) => {
+      if (document.hidden) return;
+      if (checkSlack) window.cth.slackStatus?.().then((s) => {
         if (alive) setSlack(s);
       }).catch(() => {
       });
-      window.cth.webhooksStatus?.().then((s) => {
+      if (checkHooks) window.cth.webhooksStatus?.().then((s) => {
         if (alive) setServer(s);
       }).catch(() => {
       });
     };
     tick2();
     const id = window.setInterval(tick2, 15e3);
+    document.addEventListener("visibilitychange", tick2);
     return () => {
       alive = false;
       window.clearInterval(id);
+      document.removeEventListener("visibilitychange", tick2);
     };
-  }, []);
+  }, [checkSlack, checkHooks]);
   reactExports.useEffect(() => {
     let alive = true;
     integrationsClient.list().then((r6) => {
@@ -72324,7 +72331,6 @@ function Page({ mate }) {
     tab === "settings" && /* @__PURE__ */ jsxRuntimeExports.jsx(TeammateSettings, { mate })
   ] });
 }
-const TAG_LINGER_MS = 250;
 function FloorDemo({ agents, crowd, setCrowd, office, bridge, taskFloor, boards, setBoards, noteStep }) {
   const motion = reactExports.useMemo(() => floorMotion(), []);
   const [still, setStill] = reactExports.useState(motion.preview);
@@ -72417,12 +72423,12 @@ function HomeFloorTags({ agents, read: read2, toId, chooseRef }) {
   const nav2 = usePaneNav();
   const [hover, setHover] = reactExports.useState(null);
   const spots = reactExports.useRef(/* @__PURE__ */ new Map());
-  const linger = reactExports.useRef(void 0);
-  reactExports.useEffect(() => () => clearTimeout(linger.current), []);
+  const layer = reactExports.useRef(null);
+  const pick = (id) => chooseRef.current?.({ kind: "agent", id });
   reactExports.useLayoutEffect(() => {
     for (const id of [hover, toId]) {
       const el = spots.current.get(id);
-      if (el && read2) centerFloorTag(el, read2(id));
+      if (el && read2) positionFloorTag(el, read2(id));
     }
   }, [hover, toId, read2]);
   reactExports.useEffect(() => {
@@ -72438,32 +72444,25 @@ function HomeFloorTags({ agents, read: read2, toId, chooseRef }) {
       }
     };
     place();
-    return read2.subscribe(place);
-  }, [read2]);
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "fl", "data-home-tags": true, children: agents.map((a) => {
+    const unsubscribe = read2.subscribe(place);
+    const unbind = bindFloorPointer(layer.current, spots.current, read2, setHover, pick);
+    return () => { unbind(); unsubscribe(); };
+  }, [read2, chooseRef]);
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "fl", ref: layer, "data-home-tags": true, children: agents.map((a) => {
     const on = a.id === toId;
     const statusKey = a.exit || isStoppedAgent(a) ? exitWordKey(a.exit?.verdict) : `pro.status.${isSleepingAgent(a) ? "sleeping" : a.status}`;
     const over2 = hover === a.id;
-    const pick2 = () => chooseRef.current?.({ kind: "agent", id: a.id });
+    const pick2 = () => pick(a.id);
     return /* @__PURE__ */ jsxRuntimeExports.jsxs(
       "div",
       {
         className: `fa${on ? " to" : ""}${over2 ? " over" : ""}`,
         "data-home-tag": a.id,
-        onFocusCapture: e => centerFloorTag(e.currentTarget, read2?.(a.id)),
+        onFocusCapture: e => positionFloorTag(e.currentTarget, read2?.(a.id)),
         style: { display: "none" },
         ref: (el2) => {
           if (el2) spots.current.set(a.id, el2);
           else spots.current.delete(a.id);
-        },
-        onPointerEnter: (event) => {
-          if (event.pointerType === "touch") return;
-          clearTimeout(linger.current);
-          setHover(a.id);
-        },
-        onPointerLeave: (event) => {
-          if (event.pointerType === "touch") return;
-          linger.current = setTimeout(() => setHover((h) => h === a.id ? null : h), TAG_LINGER_MS);
         },
         children: [
           jsxRuntimeExports.jsx("button", {
@@ -73775,7 +73774,8 @@ ${SIM_BTN_CSS}
 .cth-home .lnk{background:none;border:0;padding:0;color:var(--at);font-weight:500;white-space:nowrap}
 .cth-home .lnk:hover{text-decoration:underline}
 .cth-home .fl{position:absolute;inset:0;overflow:hidden;z-index:20;pointer-events:none}
-.cth-home .fa{position:absolute;left:0;top:0;pointer-events:auto}
+.cth-home .fa{position:absolute;left:0;top:0;width:1px;height:1px;pointer-events:none}
+.cth-home .fa:is(.to,.over,:focus-within){pointer-events:auto}
 .cth-home .fa .hit{position:absolute;inset:0;padding:0;border:0;background:none;cursor:pointer}
 .cth-home .env{position:absolute;width:14px;height:10px;background:#fff;border:1px solid #1A1320;z-index:50;transition:left .8s ease-in,top .8s ease-in;pointer-events:none}
 .cth-home .env:after{content:"";position:absolute;left:0;right:0;top:0;height:5px;border-bottom:1px solid #1A1320}
@@ -78202,11 +78202,20 @@ function ProShell({
     if (OFFICE_WINDOW.inOffice || screen === "workbench") return;
     let live = true;
     let reading = false;
+    let readAgain = false;
+    let lastEmpty = -Infinity;
     const readRequest = async () => {
       if (reading || document.hidden || guard || screenRef.current === "workbench") return;
       reading = true;
       try {
-        const request = await window.cth.simulationPending?.();
+        // A push can overtake an empty response. Recheck before backing off.
+        let request;
+        do {
+          readAgain = false;
+          const started = performance.now();
+          request = await window.cth.simulationPending?.();
+          lastEmpty = request ? -Infinity : started;
+        } while (live && !request && readAgain && !document.hidden);
         if (!live || !request) return;
         const existing = await window.cth.themeWorkbenchState?.();
         if (!live || guard || (existing && runs(existing)) || screenRef.current === "workbench") return;
@@ -78219,11 +78228,17 @@ function ProShell({
         reading = false;
       }
     };
-    const refresh = () => void readRequest();
+    const refresh = () => {
+      if (reading) readAgain = true;
+      else void readRequest();
+    };
     const remove = window.cth.onSimulationPending?.(refresh);
     const removeChanged = window.cth.onThemeWorkbenchChanged?.(refresh);
     const removeResync = window.cth.onOfficeResync?.(refresh);
-    const timer = setInterval(refresh, window.cth.isWeb ? 30000 : 5000);
+    const timer = setInterval(() => {
+      if (window.cth.isWeb && window.cth.officeEventsConnected() && performance.now() - lastEmpty < 60000) return;
+      refresh();
+    }, window.cth.isWeb ? 30000 : 5000);
     document.addEventListener("visibilitychange", refresh);
     refresh();
     return () => {

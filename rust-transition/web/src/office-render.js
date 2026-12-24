@@ -1,3 +1,12 @@
+// Pixi's wrapper measures each word separately. Most speech fits on one
+// line, so let the label measure it once, using the actual font and glyphs.
+export function fitBubbleText(label, text, speech) {
+  label.text = text;
+  const style = label.style;
+  style.wordWrap = !speech || /[\r\n]|\s$/.test(text);
+  if (!style.wordWrap && label.width > style.wordWrapWidth) style.wordWrap = true;
+}
+
 // Keep the fractional phase of the frame cap. A 60 Hz callback often arrives
 // at 33.3 ms, just shy of the 30 Hz deadline. Allow for timestamp rounding
 // without accumulating drift or replaying missed frames after a long pause.

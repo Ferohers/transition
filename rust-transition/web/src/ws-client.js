@@ -305,6 +305,7 @@ export function createWsClient({
   return {
     addListener,
     hasListeners,
+    eventsConnected: () => !closed && eventsSocket?.readyState === 1,
     emitLocal,
     connectEventsWs,
     connectPtySocket,

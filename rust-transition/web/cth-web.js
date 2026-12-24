@@ -295,17 +295,19 @@ scrubWakeSpamQueues();
     const value = await req('/api/v1/pty/list');
     if (!Array.isArray(value)) throw new Error('PTY list unavailable');
     return value;
-  }, { maxAge: 12000 });
+  }, { maxAge: 12000, idle: rows => !rows.length && wsClient.eventsConnected() });
   const workerSnapshot = createOfficeSnapshot(async () => {
     const value = await req('/api/v1/workers');
     if (!Array.isArray(value?.live)) throw new Error('Worker list unavailable');
     return value;
-  }, { maxAge: 20000 });
+  }, { maxAge: 20000, idle: data =>
+    !data.live.length && !data.preserved?.length && wsClient.eventsConnected() });
   const registrySnapshot = createOfficeSnapshot(async () => {
     const value = await req('/api/v1/hive/registry');
     if (!value?.agents) throw new Error('Agent registry unavailable');
     return value;
-  }, { maxAge: 15000 });
+  }, { maxAge: 15000, idle: data => wsClient.eventsConnected() &&
+    Object.values(data.agents).every(row => !row?.waking && (row?.sleeping || row?.stopped)) });
 
   async function writeTask(url, method, body) {
     const result = await req(url, { method, body: JSON.stringify(body) }, true);
@@ -658,6 +660,7 @@ scrubWakeSpamQueues();
   const baseApi = {
     voiceStatus: () => req('/api/v1/hive/status', { cache: 'no-store' }),
     isWeb: true,
+    officeEventsConnected: wsClient.eventsConnected,
     platform: bootInfo?.platform || (/Linux/i.test(navigator.platform || navigator.userAgent) ? 'linux' : /Win/i.test(navigator.platform || '') ? 'win32' : 'darwin'),
     arch: bootInfo?.arch || (/x86_64|Win64|x64|amd64/i.test(navigator.userAgent || navigator.platform || '') ? 'x64' : 'arm64'),
     version: bootInfo?.version || '0.5.10',
@@ -765,7 +768,8 @@ scrubWakeSpamQueues();
       if (result?.ok) ptySnapshot.invalidate();
       return result || { ok: false, error: 'kill failed' };
     },
-    listPtys: ({ maxAgeMs } = {}) => ptySnapshot.get(maxAgeMs),
+    listPtys: ({ maxAgeMs, background } = {}) =>
+      background ? ptySnapshot.background(maxAgeMs) : ptySnapshot.get(maxAgeMs),
     submitToPty: (payload) => {
       if (
         payload

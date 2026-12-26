@@ -1,40 +1,112 @@
 // One reusable search buffer per floor. Ignore transient obstructions only
 // when the alternative is to strand a resident on the wrong side of a door.
+// Penalize 90° turns slightly so routes prefer straight corridors over jagged
+// staircases without allocating per-search buffers or lengthening paths.
+const TURN_PENALTY = 0.2;
+const DIR_DX = [0, 0, -1, 1];
+const DIR_DY = [-1, 1, 0, 0];
+
 export function floorRoutes(map) {
-  const w = map.width, size = w * map.height;
+  const w = map.width, h = map.height, size = w * h;
   const neighbours = Array.from({ length: size }, (_, i) => {
     const x = i % w, y = Math.floor(i / w);
     const cells = [];
-    if (y && map.isWalkable(x, y - 1)) cells.push(i - w);
-    if (i + w < size && map.isWalkable(x, y + 1)) cells.push(i + w);
-    if (x && map.isWalkable(x - 1, y)) cells.push(i - 1);
-    if (x + 1 < w && map.isWalkable(x + 1, y)) cells.push(i + 1);
+    for (let d = 0; d < 4; d++) {
+      const nx = x + DIR_DX[d], ny = y + DIR_DY[d];
+      if (nx >= 0 && nx < w && ny >= 0 && ny < h && map.isWalkable(nx, ny)) {
+        cells.push((ny * w + nx) * 4 + d);
+      }
+    }
     return cells;
   });
-  const queue = new Int32Array(size), parent = new Int32Array(size);
+  const states = size * 4;
+  const queue = new Int32Array(size);
+  const dist = new Float64Array(states);
+  const prev = new Int32Array(states);
+  let heapState = new Int32Array(Math.max(64, states * 2));
+  let heapCost = new Float64Array(Math.max(64, states * 2));
   const index = p => p.y * w + p.x;
   function path(start, goal, avoid = null) {
     if (!map.isWalkable(goal.x, goal.y)) return null;
     const src = index(start), dst = index(goal);
     if (src === dst) return [];
-    parent.fill(-1);
-    parent[src] = src;
-    queue[0] = src;
-    let tail = 1;
-    for (let head = 0; head < tail; head++) {
-      const at = queue[head];
-      for (const next of neighbours[at]) {
-        if (parent[next] !== -1 || next !== dst && avoid?.has(next)) continue;
-        parent[next] = at;
-        if (next === dst) {
-          const out = [];
-          for (let p = dst; p !== src; p = parent[p]) out.push({ x: p % w, y: Math.floor(p / w) });
-          return out.reverse();
+    dist.fill(Infinity);
+    prev.fill(-1);
+    let heapLen = 0;
+    const push = (st, cost) => {
+      if (heapLen >= heapState.length) {
+        const nextState = new Int32Array(heapState.length * 2);
+        const nextCost = new Float64Array(heapCost.length * 2);
+        nextState.set(heapState);
+        nextCost.set(heapCost);
+        heapState = nextState;
+        heapCost = nextCost;
+      }
+      let i = heapLen++;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (heapCost[p] <= cost) break;
+        heapState[i] = heapState[p];
+        heapCost[i] = heapCost[p];
+        i = p;
+      }
+      heapState[i] = st;
+      heapCost[i] = cost;
+    };
+    for (const packed of neighbours[src]) {
+      const nextCell = packed >> 2;
+      if (nextCell !== dst && avoid?.has(nextCell)) continue;
+      dist[packed] = 1;
+      prev[packed] = -2; // sentinel: came directly from src
+      push(packed, 1);
+    }
+    let goalState = -1;
+    while (heapLen > 0) {
+      const top = heapState[0], cost = heapCost[0];
+      // Pop inline without allocating a tuple.
+      const last = --heapLen;
+      if (last > 0) {
+        const s = heapState[last], c = heapCost[last];
+        let i = 0;
+        while (true) {
+          const l = i * 2 + 1, r = l + 1;
+          let best = i;
+          if (l < last && heapCost[l] < c) best = l;
+          if (r < last && heapCost[r] < (best === i ? c : heapCost[best])) best = r;
+          if (best === i) break;
+          heapState[i] = heapState[best];
+          heapCost[i] = heapCost[best];
+          i = best;
         }
-        queue[tail++] = next;
+        heapState[i] = s;
+        heapCost[i] = c;
+      }
+      if (cost > dist[top]) continue;
+      const cell = top >> 2;
+      if (cell === dst) {
+        goalState = top;
+        break;
+      }
+      const dir = top & 3;
+      for (const packed of neighbours[cell]) {
+        const nextCell = packed >> 2;
+        if (nextCell === src || (nextCell !== dst && avoid?.has(nextCell))) continue;
+        const nextDir = packed & 3;
+        const nextCost = cost + 1 + (nextDir === dir ? 0 : TURN_PENALTY);
+        if (nextCost < dist[packed]) {
+          dist[packed] = nextCost;
+          prev[packed] = top;
+          push(packed, nextCost);
+        }
       }
     }
-    return null;
+    if (goalState === -1) return null;
+    const out = [];
+    for (let st = goalState; st >= 0; st = prev[st]) {
+      const cell = st >> 2;
+      out.push({ x: cell % w, y: Math.floor(cell / w) });
+    }
+    return out.reverse();
   }
   // Flood once at mount instead of pathfinding for every candidate seat.
   function reachable(start) {
@@ -43,7 +115,8 @@ export function floorRoutes(map) {
     seen[queue[0]] = 1;
     let tail = 1;
     for (let head = 0; head < tail; head++) {
-      for (const next of neighbours[queue[head]]) {
+      for (const packed of neighbours[queue[head]]) {
+        const next = packed >> 2;
         if (seen[next]) continue;
         seen[next] = 1;
         queue[tail++] = next;
@@ -66,7 +139,7 @@ export function floorRoutes(map) {
 // walker yields to the person already in the lane. Never block a retreat.
 // Give a blocked walker one detour attempt, then allow a narrow passage
 // after a bounded delay so two people cannot wait on one another forever.
-export function floorTraffic(spacing) {
+export function floorTraffic(spacing, canStep = null) {
   const people = new Map();
   const radius = spacing * spacing;
   return {
@@ -90,7 +163,7 @@ export function floorTraffic(spacing) {
     // oncoming walker. Seated neighbours need a wider berth on the aisle side.
     offset(actor) {
       const foot = people.get(actor);
-      if (!foot || foot.passing <= 0) return null;
+      if (!foot || foot.passing <= 0 || (!foot.sideX && !foot.sideY)) return null;
       const elapsed = foot.duration - foot.passing;
       const amount = Math.min(1, (elapsed + 0.04) / 0.12, foot.passing / 0.12);
       return { x: foot.sideX * amount, y: foot.sideY * amount };
@@ -117,9 +190,20 @@ export function floorTraffic(spacing) {
         if (self.wait < (detour ? 0.16 : 0.85)) return true;
         const horizontal = Math.abs(x - self.x) > Math.abs(y - self.y);
         const opposed = other.wait > 0 || other.passing > 0;
+        let sideX = horizontal ? 0 : Math.sign(y - self.y) * spacing * (opposed ? 0.48 : 0.85);
+        let sideY = horizontal ? (opposed ? Math.sign(self.x - x) * spacing * 0.5 : spacing * 1.16) : 0;
+        if (canStep && !canStep(self.x + sideX, self.y + sideY)) {
+          if (canStep(self.x - sideX, self.y - sideY)) {
+            sideX = -sideX;
+            sideY = -sideY;
+          } else {
+            sideX = 0;
+            sideY = 0;
+          }
+        }
         self.passing = self.duration = opposed ? 0.36 : 0.62;
-        self.sideX = horizontal ? 0 : Math.sign(y - self.y) * spacing * (opposed ? 0.48 : 0.85);
-        self.sideY = horizontal ? (opposed ? Math.sign(self.x - x) * spacing * 0.5 : spacing * 1.16) : 0;
+        self.sideX = sideX;
+        self.sideY = sideY;
         self.wait = 0;
         return false;
       }

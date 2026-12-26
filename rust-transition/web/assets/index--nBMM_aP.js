@@ -13502,10 +13502,16 @@ function useHive(config2) {
       const patch = phasePatch(phase, agent.isGod);
       if (!patch || !(canShowActivity || agent.status === "compacting" || agent.action === "Waiting for agent" || agent.action === "Waiting for you")) return;
       patch.turnStartedAt = turnStartedAt ?? null;
+      const freshHook = agent.status === "working" && Date.now() - (lastHookActivity.current.get(agent.id) ?? 0) < 3000;
+      if (freshHook && patch.status === "working" && phase !== "stalled") {
+        patch.action = agent.action;
+        patch.carrying = agent.carrying;
+      } else {
+        // An execution snapshot can replace a more specific tool hook. Use only
+        // the tool reported with this phase, never one left by a previous turn.
+        patch.carrying = phase === "executing" && activity.tool ? stationForTool(activity.tool).carry : void 0;
+      }
       record.applied = patch;
-      // An execution snapshot can replace a more specific tool hook. Use only
-      // the tool reported with this phase, never one left by a previous turn.
-      patch.carrying = phase === "executing" && activity.tool ? stationForTool(activity.tool).carry : void 0;
       if (agent.status !== patch.status || agent.action !== patch.action || agent.turnStartedAt !== patch.turnStartedAt ||
           agent.carrying !== patch.carrying) {
         updateAgent(agent.id, patch.status === "idle" ? { ...patch, currentStation: "desk", carrying: void 0 } : patch);

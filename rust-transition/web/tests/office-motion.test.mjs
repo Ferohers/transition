@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { crewPose, crewCells } from '../src/office-crew-poses.js';
-import { deskMotion, deskSignal, travelPose, seatEase } from '../src/office-motion.js';
+import { deskMotion, deskSignal, travelPose, seatEase, stepSpeed, cornerArc, BUSY_IDLE_HOLD_S, DESK_DWELL_S, BUBBLE_HOLD_S, smoothFloorMode, smoothDeskActivity, smoothThought, clearThoughtHold } from '../src/office-motion.js';
 
 test('arrival reaches the keyboard once, then reacts only to delivered events', () => {
   const desk = { wasSeated: false };
@@ -97,4 +97,64 @@ test('the Starhike sample expires, respecting actual read and idle states', () =
   assert.ok(!poses.includes(crewCells.left) && !poses.includes(crewCells.right));
   p.deskActivity = 'idle';
   assert.equal(crewPose(p,20,false,false),0);
+});
+
+test('stepSpeed ramps smoothly from rest, slows into corners and arrival, and never allocates', () => {
+  const p = {};
+  const s1 = stepSpeed(p, 32, 0.05, 40, 0, false);
+  const s2 = stepSpeed(p, 32, 0.05, 40, 0, false);
+  assert.ok(s1 > 0 && s2 > s1, 'accelerates smoothly from rest');
+  for (let i = 0; i < 10; i++) stepSpeed(p, 32, 0.05, 40, 0, false);
+  assert.equal(p.curSpeed, 32);
+  stepSpeed(p, 32, 0.05, 2, 1, false);
+  assert.ok(p.curSpeed < 32, 'eases down entering a 90-degree corner');
+  const cornerSpeed = p.curSpeed;
+  stepSpeed(p, 32, 0.05, 2, 2, false);
+  assert.ok(p.curSpeed < cornerSpeed, 'slows further on a 180-degree reversal');
+  p.curSpeed = 32;
+  stepSpeed(p, 32, 0.05, 2, 0, true);
+  assert.ok(p.curSpeed < 32, 'decelerates smoothly into arrival');
+});
+
+test('cornerArc produces a symmetric C1 fillet only when the inner diagonal tile is walkable', () => {
+  const p = {};
+  cornerArc(p, 6, 1, 0, 0, 1, true);
+  assert.equal(p.arcX, 0);
+  assert.equal(p.arcY, 0);
+  cornerArc(p, 0, 1, 0, 0, 1, true);
+  assert.equal(p.arcX, -1.5);
+  assert.equal(p.arcY, 1.5);
+  cornerArc(p, 0, 1, 0, 0, 1, false);
+  assert.equal(p.arcX, 0);
+  assert.equal(p.arcY, 0);
+});
+
+test('floor hysteresis absorbs brief busy-to-idle blips and throttles desk pose and bubble churn', () => {
+  const rt = { mode: 'busy' };
+  assert.equal(smoothFloorMode(rt, 'idle', 10), 'busy');
+  assert.equal(smoothFloorMode(rt, 'idle', 10 + BUSY_IDLE_HOLD_S - 0.1), 'busy');
+  assert.equal(smoothFloorMode(rt, 'busy', 11), 'busy');
+  assert.equal(rt.idlePendingAt, 0);
+  assert.equal(smoothFloorMode(rt, 'idle', 20), 'busy');
+  assert.equal(smoothFloorMode(rt, 'idle', 20 + BUSY_IDLE_HOLD_S), 'idle');
+  assert.equal(smoothFloorMode({ mode: 'busy' }, 'attention', 20), 'attention');
+  assert.equal(smoothFloorMode({ mode: 'busy' }, 'idle', 20, true), 'idle');
+
+  const d = {};
+  d.deskActivity = smoothDeskActivity(d, 'type', 1);
+  assert.equal(d.deskActivity, 'type');
+  assert.equal(smoothDeskActivity(d, 'read', 1.5), 'type');
+  assert.equal(d.pendingDeskActivity, 'read');
+  assert.equal(smoothDeskActivity(d, 'read', 1 + DESK_DWELL_S), 'read');
+  assert.equal(d.pendingDeskActivity, undefined);
+
+  const b = {};
+  assert.equal(smoothThought(b, 'Writing command', undefined, false, 5), true);
+  assert.equal(smoothThought(b, 'Writing command', undefined, false, 5.2), false);
+  assert.equal(smoothThought(b, 'Executing', undefined, false, 5.4), false);
+  assert.equal(b.pendingBubbleText, 'Executing');
+  assert.equal(smoothThought(b, 'Needs you', undefined, true, 5.5), true);
+  assert.equal(smoothThought(b, 'Thinking', undefined, false, 5.5 + BUBBLE_HOLD_S), true);
+  clearThoughtHold(b);
+  assert.equal(b.shownBubbleText, undefined);
 });

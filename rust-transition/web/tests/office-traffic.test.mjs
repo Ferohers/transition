@@ -8,10 +8,25 @@ test('routes prefer an open lane, respect walls and allow a claimed destination'
   const start = { x: 0, y: 0 }, end = { x: 4, y: 0 };
   const busy = new Set([1, 2, index(end)]);
   const route = path(start, end, busy);
-  assert.deepEqual(route.map(index), [5, 6, 7, 8, 3, 4]);
+  assert.deepEqual(route.map(index), [5, 6, 7, 8, 9, 4]);
   assert.equal(path(start, { x: 0, y: 2 }), null);
   assert.deepEqual(path(start, end).map(index), [1, 2, 3, 4]);
   assert.deepEqual(path(start, start), []);
+});
+
+test('routes minimize turns on open grids and avoid jagged staircases', () => {
+  const map = { width: 6, height: 6, isWalkable: (x, y) => x >= 0 && x < 6 && y >= 0 && y < 6 };
+  const { path } = floorRoutes(map);
+  const route = path({ x: 0, y: 0 }, { x: 5, y: 5 });
+  assert.equal(route.length, 10);
+  let turns = 0;
+  let prevX = 0, prevY = 0, prevDx = 0, prevDy = 0;
+  for (const step of route) {
+    const dx = step.x - prevX, dy = step.y - prevY;
+    if ((prevDx || prevDy) && (dx !== prevDx || dy !== prevDy)) turns++;
+    prevX = step.x; prevY = step.y; prevDx = dx; prevDy = dy;
+  }
+  assert.equal(turns, 1);
 });
 
 test('walkers without a detour planner yield and cannot deadlock at a narrow door', () => {
@@ -176,4 +191,65 @@ test('floor input follows live bounds, leaves empty floor alone and cancels stal
   assert.equal(send('pointerdown'), false);
   send('click');
   assert.deepEqual(picks, ['two']);
+});
+
+test('corridor sidesteps flip to the open side when a wall blocks the right flank', () => {
+  // Wall blocks y > 0, open floor on y < 0
+  const traffic = floorTraffic(13, (_x, y) => y <= 0);
+  traffic.track('a', 0, 0);
+  traffic.track('b', 13, 0);
+  while (traffic.hold('a', 2, 0, 0.05, () => false)) {}
+  const off = traffic.offset('a');
+  assert.ok(off && off.y < 0, 'flips sidestep to walkable side');
+
+  // True 1-tile doorway: both sides blocked -> sequential pass with zero wall clip
+  const narrow = floorTraffic(13, (_x, y) => y === 0);
+  narrow.track('a', 0, 0);
+  narrow.track('b', 13, 0);
+  while (narrow.hold('a', 2, 0, 0.05, () => false)) {}
+  assert.equal(narrow.offset('a'), null);
+});
+
+test('every office and brooklyn99 spawn and errand point is reachable, unique, and clear of chair approaches', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { meetingSeats, cafeSeats } = await import('../src/office-life.js');
+  const source = readFileSync(new URL('../assets/OfficeFloor-B_pXRTlb.js', import.meta.url), 'utf8');
+  for (const [themeName, mapVar, endMarker] of [
+    ['OFFICE_THEME', 'officeMapRaw', 'const BROOKLYN99_THEME ='],
+    ['BROOKLYN99_THEME', 'brooklyn99MapRaw', 'const THEMES ='],
+  ]) {
+    const map = JSON.parse(source.match(new RegExp(`const ${mapVar} = '(.*)'`))[1]);
+    const layer = name => map.layers.find(l => l.name === name);
+    const gidAt = (name, x, y) => layer(name).data[y * map.width + x];
+    const isWalkable = (x, y) => x >= 0 && y >= 0 && x < map.width && y < map.height && !gidAt('collision', x, y);
+    const getSpawnPoint = name => {
+      const o = layer('spawn-points').objects.find(p => p.name === name);
+      return o ? { x: o.x / map.tilewidth, y: o.y / map.tileheight } : null;
+    };
+    const getZone = name => {
+      const o = layer('zones').objects.find(z => z.name === name);
+      return o ? { x: o.x / map.tilewidth, y: o.y / map.tileheight } : null;
+    };
+    const { reachable, index } = floorRoutes({ ...map, isWalkable });
+    const ent = getSpawnPoint('entrance');
+    assert.ok(ent && isWalkable(ent.x, ent.y), `${themeName} entrance walkable`);
+    const open = reachable(ent);
+    const block = source.slice(source.indexOf(`const ${themeName} =`), source.indexOf(endMarker));
+    const errands = [...block.matchAll(/kind:\s*"([^"]+)",\s*stand:\s*\{\s*x:\s*(\d+),\s*y:\s*(\d+)\s*\}/g)]
+      .map(m => ({ kind: m[1], x: +m[2], y: +m[3] }));
+    assert.ok(errands.length >= 10, `${themeName} errands parsed`);
+    const chairApproaches = new Set([
+      ...meetingSeats({ getZone, gidAt }, open).map(s => index(s.tile)),
+      ...cafeSeats({ getSpawnPoint, gidAt, isWalkable }, [1, 2, 3, 4].map(i => `cafe-seat-${i}`), open).map(s => index(s.tile)),
+    ]);
+    const seenErrands = new Set();
+    for (const e of errands) {
+      const k = index(e);
+      assert.ok(isWalkable(e.x, e.y), `${themeName} errand ${e.kind} (${e.x},${e.y}) walkable`);
+      assert.ok(open(e), `${themeName} errand ${e.kind} (${e.x},${e.y}) reachable`);
+      assert.ok(!seenErrands.has(k), `${themeName} duplicate errand tile (${e.x},${e.y})`);
+      assert.ok(!chairApproaches.has(k), `${themeName} errand ${e.kind} (${e.x},${e.y}) overlaps chair approach`);
+      seenErrands.add(k);
+    }
+  }
 });

@@ -1,5 +1,5 @@
 import { socialFloor, reportAnimation, toastPair, followSpeaker, laughDelay } from "../src/office-social.js";
-import { deskSignal, travelPose, seatEase } from "../src/office-motion.js";
+import { deskSignal, travelPose, seatEase, stepSpeed, cornerArc, WALK_STRIDE_PX, BUSY_IDLE_HOLD_S, DESK_DWELL_S, BUBBLE_HOLD_S, smoothFloorMode, smoothDeskActivity, smoothThought, clearThoughtHold } from "../src/office-motion.js";
 import { fitBubbleText, sharedFrames, installCanvasDamage, floorPackLoader } from "../src/office-render.js";
 import { deskReviews, drawReview } from "../src/office-review.js";
 import { updateGestures, paintMonitor, layerCup, deskActivity } from "../src/office-gestures.js";
@@ -1091,6 +1091,7 @@ class ThoughtBubble {
   isThinking = false;
   dotsElapsed = 0;
   dotsPhase = 0;
+  lastKey = "";
   // Extra upward shift (px) applied on top of OFFSET_Y so two nearby bubbles can
   // stack instead of overlapping. Set each frame by the scene's overlap pass.
   extraLift = 0;
@@ -1138,6 +1139,12 @@ class ThoughtBubble {
   /** Show the current activity. Empty text → an animated "…" (model thinking).
    *  `tool` (an agent's `carrying`) prefixes a small glyph when present. */
   show(text, tool, speech = false) {
+    const key = `${speech ? 1 : 0}|${tool ?? ""}|${text ?? ""}`;
+    if (this.state !== "hidden" && this.lastKey === key) {
+      this.reveal();
+      return;
+    }
+    this.lastKey = key;
     this.speech = speech;
     this.container.scale.set(this.compensation());
     this.isThinking = !text.trim();
@@ -1231,6 +1238,7 @@ class ThoughtBubble {
     // A hidden label otherwise keeps its last full text canvas per resident.
     if (this.state !== "hidden") this.label.unload();
     this.state = "hidden";
+    this.lastKey = "";
     this.isThinking = false;
     this.container.alpha = 0;
     this.container.visible = false;
@@ -1306,7 +1314,8 @@ function paintCup(g, x, y, leftHandle = false) {
   g.rect(x + (leftHandle ? -1 : 5), y - 3, 1, 2).fill(14275268);
   g.rect(x, y - 4, 5, 1).fill(16777215);
 }
-const SPEED = 48;
+const SPEED = 32;
+const CHAIR_SPEED = 26;
 const SIT_OFFSET = 5;
 const SIT_OFFSET_DOWN = 12;
 const SIT_OFFSET_UP = 5;
@@ -1448,23 +1457,42 @@ class Character {
   }
   stepChair(dt) {
     const sprite = this.sprite.container;
-    const step = advanceAlongPath(sprite.x, sprite.y, this.chairSteps, p => p, SPEED * dt);
+    const step = advanceAlongPath(sprite.x, sprite.y, this.chairSteps, p => p, CHAIR_SPEED * dt);
     const dx = step.x - sprite.x, dy = step.y - sprite.y;
+    const moved = Math.abs(dx) + Math.abs(dy);
     this.sprite.setPosition(step.x, step.y);
     if (step.consumed) this.chairSteps.splice(0, step.consumed);
     const seat = this.chairRoute.at(-1);
     const crop = chairLegCrop(this.direction, seat, step.x, step.y, this.chairRoute[0]);
     const atEndChair = this.seatAnim === "seated" && Math.hypot(step.x - seat.x, step.y - seat.y) <= 5;
     if (crop || atEndChair) {
+      this.stride = 0;
+      this.foot = 0;
       this.sprite.setAnimation(this.seatAnim, this.direction);
     } else {
       const dir = Math.abs(dx) > Math.abs(dy) ? dx > 0 ? "right" : "left" : dy > 0 ? "down" : "up";
+      this.stride = ((this.stride || 0) + moved) % WALK_STRIDE_PX;
+      const q = WALK_STRIDE_PX / 4;
+      this.foot = this.stride < q || this.stride >= q * 2 && this.stride < q * 3 ? 0 : this.stride < q * 2 ? 1 : 2;
       this.sprite.setAnimation("walk", dir);
+      this.sprite.sprite.currentFrame = this.foot === 2 ? 3 : this.foot;
     }
     this.sprite.setSeatedCrop(crop);
     if (!this.chairSteps.length && !this.sitting) this.chairRoute = null;
   }
   walkRate = 1;
+  curSpeed = 0;
+  bobY = 0;
+  arcX = 0;
+  arcY = 0;
+  arcCornerX = 0;
+  arcCornerY = 0;
+  arcInX = 0;
+  arcInY = 0;
+  arcOutX = 0;
+  arcOutY = 0;
+  arcActive = false;
+  yieldGrace = 0;
   // The desk offset belongs to the sprite only. Fade it in/out while
   // the path and all arrival callbacks continue at their original speed.
   justArrived = false;
@@ -1477,9 +1505,15 @@ class Character {
     this.traffic.forget(this);
     const path = this.route(this, tile);
     if (path && (path.length > 0 || this.chairSteps.length)) {
+      const wasWalking = this.state === "walk";
       this.sitting = false;
       this.path = path;
       this.walkRate = brisk ? briskWalkRate(path.length * this.mapRenderer.tileSize / SPEED) : 1;
+      if (!wasWalking) this.curSpeed = 0;
+      this.arcActive = false;
+      this.arcX = 0;
+      this.arcY = 0;
+      this.yieldGrace = 0;
       this.state = "walk";
       if (!this.chairSteps.length) {
         this.sprite.setSeatedCrop(0);
@@ -1618,6 +1652,12 @@ class Character {
     this.sitting = false;
     this.path = [];
     this.glowOn = false;
+    this.curSpeed = 0;
+    this.bobY = 0;
+    this.arcX = 0;
+    this.arcY = 0;
+    this.arcActive = false;
+    this.yieldGrace = 0;
     if (!this.chairSteps.length) {
       this.sprite.setSeatedCrop(0);
       this.sprite.setAnimation("idle", this.direction);
@@ -2049,21 +2089,58 @@ class Character {
     const ts = this.mapRenderer.tileSize;
     const fromX = this.px;
     const fromY = this.py;
+    const head = this.path[0], after = this.path[1];
+    const headPx = head.x * ts + ts / 2, headPy = head.y * ts + ts;
+    const distToHead = Math.hypot(headPx - fromX, headPy - fromY);
+    let turnKind = 0;
+    let inX = 0, inY = 0, outX = 0, outY = 0;
+    if (after) {
+      const adx = headPx - fromX, ady = headPy - fromY;
+      if (Math.abs(adx) > 0.01 || Math.abs(ady) > 0.01) {
+        inX = Math.abs(adx) >= Math.abs(ady) ? Math.sign(adx) : 0;
+        inY = Math.abs(ady) > Math.abs(adx) ? Math.sign(ady) : 0;
+      } else {
+        inX = this.direction === "right" ? 1 : this.direction === "left" ? -1 : 0;
+        inY = this.direction === "down" ? 1 : this.direction === "up" ? -1 : 0;
+      }
+      outX = Math.sign(after.x - head.x);
+      outY = Math.sign(after.y - head.y);
+      if (inX === -outX && inY === -outY) turnKind = 2;
+      else if (inX !== outX || inY !== outY) turnKind = 1;
+    }
+    const budget = stepSpeed(this, SPEED * this.walkRate, dt, distToHead, turnKind, !after);
     const step = advanceAlongPath(
       this.px,
       this.py,
       this.path,
       (tile) => ({ x: tile.x * ts + ts / 2, y: tile.y * ts + ts }),
-      SPEED * dt * this.walkRate
+      budget
     );
     if (this.traffic.hold(this, step.x, step.y, dt, () => {
       const alt = this.route(this, this.path.at(-1), true);
       if (!alt?.length || alt[0].x === this.path[0].x && alt[0].y === this.path[0].y) return false;
       this.path = alt;
+      this.arcActive = false;
       return true;
     })) {
-      this.sprite.setAnimation("idle", this.direction);
+      this.curSpeed = Math.max(0, this.curSpeed - 240 * dt);
+      this.yieldGrace += dt;
+      if (this.yieldGrace >= 0.25) {
+        this.bobY = 0;
+        this.sprite.setAnimation("idle", this.direction);
+      }
       return;
+    }
+    this.yieldGrace = 0;
+    if (turnKind === 1 && distToHead < 8) {
+      const canCut = this.mapRenderer.isWalkable(head.x - inX + outX, head.y - inY + outY);
+      this.arcCornerX = headPx;
+      this.arcCornerY = headPy;
+      this.arcInX = inX;
+      this.arcInY = inY;
+      this.arcOutX = outX;
+      this.arcOutY = outY;
+      this.arcActive = canCut;
     }
     this.px = step.x;
     this.py = step.y;
@@ -2078,6 +2155,21 @@ class Character {
     const facing = travelPose(this, this.direction, Math.abs(dx) + Math.abs(dy),
       target ? (target.x + .5) * ts - this.px : 0, target ? (target.y + 1) * ts - this.py : 0,
       next ? next.x - target.x : 0, next ? next.y - target.y : 0, !next);
+    if (this.arcActive) {
+      const distArc = Math.hypot(this.px - this.arcCornerX, this.py - this.arcCornerY);
+      cornerArc(this, distArc, this.arcInX, this.arcInY, this.arcOutX, this.arcOutY, true);
+      if (distArc >= 6 && step.consumed > 0) this.arcActive = false;
+    } else {
+      this.arcX = 0;
+      this.arcY = 0;
+    }
+    if (!this.path.length) {
+      this.curSpeed = 0;
+      this.bobY = 0;
+      this.arcX = 0;
+      this.arcY = 0;
+      this.arcActive = false;
+    }
     this.sprite.setAnimation(this.path.length ? "walk" : "idle", facing);
     if (this.path.length) this.sprite.sprite.currentFrame = this.foot === 2 ? 3 : this.foot;
     let offset = this.traffic.offset(this);
@@ -2085,7 +2177,10 @@ class Character {
     if (offset && !this.mapRenderer.isWalkable(Math.floor((this.px + offset.x) / ts),
       Math.floor((this.py + offset.y - ts / 2) / ts))) offset = null;
     this.passing = !!offset;
-    this.sprite.setPosition(this.px + this.leadX + (offset?.x ?? 0), this.py + this.leadY + (offset?.y ?? 0));
+    this.sprite.setPosition(
+      this.px + this.leadX + this.arcX + (offset?.x ?? 0),
+      this.py + this.leadY + this.arcY + this.bobY + (offset?.y ?? 0)
+    );
   }
   destroy() {
     if (this.hideTimer) {
@@ -2267,17 +2362,13 @@ const OFFICE_THEME = {
     // plants (droplets ride on the character via startWatering)
     { kind: "water", stand: { x: 2, y: 20 }, facing: "left", fx: { x: 1, y: 20 }, duration: 4.5 },
     { kind: "water", stand: { x: 22, y: 20 }, facing: "right", fx: { x: 23, y: 20 }, duration: 4.5 },
-    { kind: "water", stand: { x: 30, y: 20 }, facing: "right", fx: { x: 31, y: 20 }, duration: 4.5 },
     // the CEO office is the god's domain: its plant, window, cigar. Workers
     // never set foot in there for errands.
     { kind: "water", stand: { x: 6, y: 4 }, facing: "up", fx: { x: 6, y: 3 }, duration: 4.5, godOnly: true },
     { kind: "smoke", stand: { x: 2, y: 3 }, facing: "up", fx: { x: 2, y: 1 }, duration: 18, godOnly: true },
-    { kind: "water", stand: { x: 17, y: 4 }, facing: "up", fx: { x: 17, y: 3 }, duration: 4.5 },
-    // the two public wall windows — wind streaks drift into the room
-    { kind: "window", stand: { x: 10, y: 3 }, facing: "up", fx: { x: 10, y: 1 }, duration: 5 },
-    { kind: "window", stand: { x: 15, y: 3 }, facing: "up", fx: { x: 14, y: 1 }, duration: 5 },
-    // water dispensers (hallway + the top-right corner one)
-    { kind: "dispenser", stand: { x: 16, y: 3 }, facing: "down", fx: { x: 16, y: 4 }, duration: 3.5 },
+    // public wall window — kept on (9,3) clear of boardroom far-row chair approach (10,3)
+    { kind: "window", stand: { x: 9, y: 3 }, facing: "up", fx: { x: 10, y: 1 }, duration: 5 },
+    // water dispenser (top-right corner)
     { kind: "dispenser", stand: { x: 32, y: 4 }, facing: "up", fx: { x: 32, y: 3 }, duration: 3.5 },
     // the café fridge (door light spills out) + the shelf beside it
     { kind: "fridge", stand: { x: 29, y: 20 }, facing: "up", fx: { x: 29, y: 19 }, duration: 3.2 },
@@ -3125,7 +3216,13 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       calG.rect(8, 11, 2, 2).fill(13193039);
       charLayer.addChild(calG);
       const routes = floorRoutes(mapRenderer);
-      const traffic = floorTraffic(mapRenderer.tileSize * 0.83);
+      const traffic = floorTraffic(
+        mapRenderer.tileSize * 0.83,
+        (x, y) => mapRenderer.isWalkable(
+          Math.floor(x / mapRenderer.tileSize),
+          Math.floor((y - mapRenderer.tileSize / 2) / mapRenderer.tileSize)
+        )
+      );
       // Monitors belong to fixed desks, not to the residents passing through.
       // Their containers live in charLayer and are destroyed with the floor.
       const deskScreens = new Map();
@@ -3833,6 +3930,19 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         const idx = nextErrand();
         if (idx < 0) return;
         const spot = ERRAND_SPOTS[idx];
+        // Avoid sending an errand walker into the single-tile café kitchen
+        // cul-de-sac while a coffee runner is already using the machine or sink.
+        if (theme.id === "office" && spot.stand.y === 20 && spot.stand.x >= 25) {
+          let kitchenBusy = false;
+          for (const p of runtimes.values()) {
+            const ph = p.run?.phase;
+            if (ph === "toMachine" || ph === "brewing" || ph === "toSink" || ph === "washing") {
+              kitchenBusy = true;
+              break;
+            }
+          }
+          if (kitchenBusy) return;
+        }
         const distance = r => {
           const p = r.character.getTilePosition();
           return Math.abs(p.x - spot.stand.x) + Math.abs(p.y - spot.stand.y);
@@ -4298,10 +4408,12 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       let officeAsleep = false, previewDesk = null;
       const applyState = (agent, rt, force = false, initialRank = null) => {
         if (rt.report || visits.replying(rt.character)) return;
-        const mode = floorMode(agent);
+        const immediate = force || initialRank !== null || still;
+        const rawMode = floorMode(agent);
+        const mode = smoothFloorMode(rt, rawMode, elapsed, immediate);
         // A task note can own the route while activity changes at the desk.
         if (force || notes.has(agent.id) || rt.prevStatus !== agent.status || rt.prevAction !== agent.action || rt.prevCarrying !== agent.carrying) {
-          rt.deskActivity = deskActivity(agent);
+          rt.deskActivity = smoothDeskActivity(rt, deskActivity(agent), elapsed, immediate);
         }
         if (rt.review) {
           if (mode === "idle" || mode === "sleeping") {
@@ -4341,26 +4453,43 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
           c.glowOn = false;
           c.setStatusGlyph("none");
           c.thoughtBubble.hide();
+          clearThoughtHold(rt);
           if (rt.brk.phase === "lingering") beginStay(rt);
           return;
         }
-        if (c.standing && rt.brk?.spotIdx >= 0) {
-          // This chair is the resident's workstation until a desk opens.
-          stopGreeting(rt);
-          c.glowOn = isBusy;
-        } else releaseBreak(rt);
-        releaseErrand(rt);
-        releaseRun(rt);
+        const stayAtDesk = sameMode && isBusy && c.isSittingAtDesk();
+        if (!stayAtDesk) {
+          if (c.standing && rt.brk?.spotIdx >= 0) {
+            // This chair is the resident's workstation until a desk opens.
+            stopGreeting(rt);
+            c.glowOn = isBusy;
+          } else releaseBreak(rt);
+          if (!(agent.isGod && c.isSittingAtDesk())) releaseErrand(rt);
+          releaseRun(rt);
+        }
         c.setStatusGlyph("none");
+        const urgentBubble = agent.status === "blocked" || agent.status === "waiting" || agent.status === "compacting" || agent.status === "looping";
+        const postThought = (text, tool) => {
+          if (smoothThought(rt, text, tool, urgentBubble, elapsed, immediate)) c.showThought(text, tool);
+        };
         if (agent.isGod) {
           if (previewDesk === rt) clearDeskPreview();
-          c.sitAtDesk(isBusy);
+          if (c.isSittingAtDesk()) c.glowOn = isBusy;
+          else c.sitAtDesk(isBusy);
           c.setStatusGlyph(agent.status === "blocked" ? "blocked" : "none");
-          if (officeAsleep || mode === "sleeping") c.hideThought();
-          else c.showThought(activity(agent, isBusy ? t("office.activity.runningFloor") : t("office.activity.idle")));
+          if (officeAsleep || mode === "sleeping") {
+            clearThoughtHold(rt);
+            c.hideThought();
+          } else {
+            const label = isBusy && rawMode === "idle"
+              ? t("office.activity.runningFloor")
+              : activity(agent, isBusy ? t("office.activity.runningFloor") : t("office.activity.idle"));
+            postThought(label, void 0);
+          }
           return;
         }
         if (resting) {
+          clearThoughtHold(rt);
           c.hideThought();
           if (wasBusy && !c.standing && !reducedMotion.matches) {
             // A free desk is not evidence of completion. Only stagger the departure.
@@ -4371,8 +4500,11 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         }
         if (c.standing) {
           if (!rt.brk) startBreak(agent.id, rt, initialRank);
+        } else if (c.isSittingAtDesk()) {
+          c.glowOn = isBusy;
         } else c.sitAtDesk(isBusy);
         if (mode === "quiet") {
+          clearThoughtHold(rt);
           c.hideThought();
           return;
         }
@@ -4380,29 +4512,30 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
           case "working":
           case "thinking":
             c.setStatusGlyph("none");
-            c.showThought(activity(agent), agent.carrying);
+            postThought(activity(agent), agent.carrying);
             break;
           case "waiting":
             c.setStatusGlyph("none");
-            c.showThought(activity(agent, t("office.activity.waiting")), agent.carrying);
+            postThought(activity(agent, t("office.activity.waiting")), agent.carrying);
             break;
           case "blocked":
             c.setStatusGlyph("blocked");
-            c.showThought(activity(agent, t("office.activity.needsYou")));
+            postThought(activity(agent, t("office.activity.needsYou")), void 0);
             break;
           case "compacting":
             c.setStatusGlyph("compacting");
-            c.showThought(activity(agent, t("office.activity.compacting")));
+            postThought(activity(agent, t("office.activity.compacting")), void 0);
             break;
           case "looping":
             c.setStatusGlyph("looping");
-            c.showThought(activity(agent, t("office.activity.looping")));
+            postThought(activity(agent, t("office.activity.looping")), void 0);
             break;
           case "ghost":
+            clearThoughtHold(rt);
             c.hideThought();
             break;
           default:
-            c.showThought(activity(agent));
+            postThought(activity(agent), void 0);
             break;
         }
       };
@@ -4741,6 +4874,28 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         }
         if (previewDesk && (elapsed >= previewDesk.previewUntil || visits.replying(previewDesk.character))) endDeskPreview();
         const check = elapsed >= nextWaveCheck;
+        if (check && !still) {
+          for (const rt of runtimes.values()) {
+            if (rt.idlePendingAt && elapsed - rt.idlePendingAt >= BUSY_IDLE_HOLD_S) {
+              const a = agentById(rt.character.agentId);
+              if (a) applyState(a, rt);
+            }
+            if (rt.pendingDeskActivity && elapsed - (rt.deskActivityAt ?? 0) >= DESK_DWELL_S) {
+              rt.deskActivity = rt.pendingDeskActivity;
+              rt.deskActivityAt = elapsed;
+              rt.pendingDeskActivity = undefined;
+            }
+            if (rt.pendingBubbleText !== undefined && elapsed - (rt.shownBubbleAt ?? 0) >= BUBBLE_HOLD_S) {
+              const text = rt.pendingBubbleText, tool = rt.pendingBubbleTool;
+              rt.shownBubbleText = text;
+              rt.shownBubbleTool = tool;
+              rt.shownBubbleAt = elapsed;
+              rt.pendingBubbleText = undefined;
+              rt.pendingBubbleTool = undefined;
+              rt.character.showThought(text, tool);
+            }
+          }
+        }
         social.update(elapsed, still || officeAsleep);
         updateGestures(runtimes, elapsed, check ? canGreet : null, still || officeAsleep, trace);
         if (check) nextWaveCheck = elapsed + .2;

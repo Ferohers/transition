@@ -1,5 +1,5 @@
 import { socialFloor, reportAnimation, recordPose, socialFrame, drawBridgeDraft } from "../src/office-social.js";
-import { deskSignal, travelPose, seatEase } from "../src/office-motion.js";
+import { deskSignal, travelPose, seatEase, stepSpeed } from "../src/office-motion.js";
 import { crewPose, crewStrip } from "../src/office-crew-poses.js";
 import { deskActivity } from "../src/office-gestures.js";
 import { installCanvasDamage, nextFrameTime, stationDepth, stationFront, stationRect, updatePanelLights } from "../src/office-render.js";
@@ -27410,7 +27410,7 @@ class SeatAllocator {
     }
   }
 }
-const WALK_SPEED = 0.045;
+const WALK_SPEED = 0.032;
 const SEAT_STEP_MS = 220;
 const COFFEE_GAP = [18e4, 3e5];
 const atDesk = (s2) => s2 === "quiet" || s2 === "working" || s2 === "blocked" || s2 === "error" || s2 === "thinking" || s2 === "waiting" || s2 === "compacting" || s2 === "looping";
@@ -27527,6 +27527,12 @@ class Crew {
       } else if (p2.status !== a2.status) {
         const wasDesk = atDesk(p2.status);
         const sleepChanged = (p2.status === "sleeping") !== (a2.status === "sleeping");
+        if (wasDesk && a2.status === "idle" && !p2.orchestrator && !still) {
+          // Hold brief inter-command drops at the console before standing up.
+          if (!p2.idlePendingAt) p2.idlePendingAt = this.t || 1;
+          continue;
+        }
+        p2.idlePendingAt = 0;
         p2.status = a2.status;
         if (sleepChanged || wasDesk !== atDesk(a2.status)) {
           p2.idle = 0;
@@ -27551,6 +27557,8 @@ class Crew {
           p2.tried = false;
           p2.path = [];
         }
+      } else if (p2.idlePendingAt && atDesk(a2.status)) {
+        p2.idlePendingAt = 0;
       }
     }
     for (const a2 of agents) {
@@ -27982,6 +27990,20 @@ class Crew {
     this.t += dt;
     for (const p2 of this.people.values()) this.traffic.track(p2, p2.x, p2.y);
     for (const p2 of this.people.values()) {
+      if (p2.idlePendingAt && this.t - p2.idlePendingAt >= 2200) {
+        p2.idlePendingAt = 0;
+        if (atDesk(p2.status)) {
+          p2.status = "idle";
+          p2.idle = 0;
+          p2.path = [];
+          p2.arrived = false;
+          p2.resting = false;
+          p2.loopT = 0;
+          p2.visit = null;
+          p2.visitUntil = 0;
+          if (!p2.orchestrator) this.standUp(p2);
+        }
+      }
       if (!p2.seat && atDesk(p2.status) && !p2.errand) continue;
       if (p2.wait > 0) {
         p2.wait -= dt;
@@ -28074,26 +28096,39 @@ class Crew {
         continue;
       }
       p2.seated = false;
-      const [tx, ty] = p2.path[0], dx = tx - p2.x, dy = ty - p2.y, d2 = Math.hypot(dx, dy), step = WALK_SPEED * dt;
+      const [tx, ty] = p2.path[0], dx = tx - p2.x, dy = ty - p2.y, d2 = Math.hypot(dx, dy);
+      const nextWp = p2.path[1];
+      let turnKind = 0;
+      if (nextWp && d2 > 0.01) {
+        const dot = (dx * (nextWp[0] - tx) + dy * (nextWp[1] - ty)) / (d2 * Math.max(0.01, Math.hypot(nextWp[0] - tx, nextWp[1] - ty)));
+        if (dot < -0.5) turnKind = 2;
+        else if (dot < 0.5) turnKind = 1;
+      }
+      const step = stepSpeed(p2, WALK_SPEED * 1e3, dt / 1e3, d2, turnKind, !nextWp);
       const fraction = d2 > step ? step / d2 : 1;
       const nextX = p2.x + dx * fraction, nextY = p2.y + dy * fraction;
       if (this.traffic.hold(p2, nextX, nextY, dt / 1e3)) {
-        p2.moving = false;
+        p2.curSpeed = Math.max(0, (p2.curSpeed ?? 0) - 240 * (dt / 1e3));
+        p2.yieldGrace = (p2.yieldGrace ?? 0) + dt / 1e3;
+        if (p2.yieldGrace >= 0.25) p2.moving = false;
         continue;
       }
+      p2.yieldGrace = 0;
       this.traffic.track(p2, nextX, nextY);
       p2.moving = true;
       p2.dir = Math.abs(dx) > Math.abs(dy) ? dx > 0 ? "right" : "left" : dy > 0 ? "down" : "up";
       if (this.bridge) {
-        const next = p2.path[1];
         p2.drawFacing = travelPose(p2, p2.dir, Math.min(step, d2), tx - nextX, ty - nextY,
-          next ? next[0] - tx : 0, next ? next[1] - ty : 0, !next);
+          nextWp ? nextWp[0] - tx : 0, nextWp ? nextWp[1] - ty : 0, !nextWp);
       }
       if (d2 <= step) {
         p2.x = tx;
         p2.y = ty;
         p2.path.shift();
-        if (!p2.path.length) p2.arrived = true;
+        if (!p2.path.length) {
+          p2.arrived = true;
+          p2.curSpeed = 0;
+        }
       } else {
         p2.x = nextX;
         p2.y = nextY;

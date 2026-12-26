@@ -328,6 +328,6 @@ test('a short remaining break cannot strand two meeting guests below the thresho
 test('long demo and invitation walks keep a bounded cadence without speeding up local steps', async () => {
   const { briskWalkRate } = await import('../src/office-life.js');
   assert.equal(briskWalkRate(3), 1);
-  assert.equal(briskWalkRate(9), 1.5);
-  assert.equal(briskWalkRate(40), 2);
+  assert.equal(briskWalkRate(12), 1.25);
+  assert.equal(briskWalkRate(40), 1.35);
 });

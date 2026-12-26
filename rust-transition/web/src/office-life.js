@@ -134,9 +134,10 @@ export function nextDeparture(current, candidate, full) {
 const initialRooms = ['meeting', 'meeting', 'table', 'table', 'desk', 'meeting', 'desk', 'table', 'meeting', 'desk', 'meeting', 'table', 'meeting', 'meeting', 'meeting', 'meeting'];
 
 // A distant demo desk or a meeting invitation can be a full floor away.
-// Keep the walk cycle matched to travel and leave short walks alone.
+// Keep the walk cycle matched to travel and leave short walks alone, capped
+// at a brisk human stride instead of sprinting.
 export function briskWalkRate(seconds) {
-  return Math.min(2, Math.max(1, seconds / 6));
+  return Math.min(1.35, Math.max(1, 1 + (seconds - 6) / 24));
 }
 
 export const MEETING_LEAD = 20;

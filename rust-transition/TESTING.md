@@ -96,6 +96,62 @@ request counts with network records and resource timings. The browser can
 retain network records after its timing buffer fills. A short sample or a
 page containing a text node cannot establish a leak.
 
+### Diagnose idle memory growth over 90 minutes
+
+Run the [growth fixture](web/tests/floor-growth.mjs) from `rust-transition`
+after building the server. Each invocation lasts 90 minutes. Use a new
+output directory for each run, leave `FLOOR_INTERVALS` unset and keep the
+machine awake. Use a process supervisor if the terminal may close.
+
+```sh
+python3 scripts/browser_smoke.py --floor growth --variant home --output /tmp/office-growth-home
+```
+
+All variants use headless Chromium, Canvas2D, a 1200 × 800 Office Home,
+eight sleeping residents, no user input, no mutation observer and no
+DevTools network tracking. Compare one change at a time on the same build.
+
+| Variant | Question |
+|---|---|
+| `home` | How much of the renderer footprint is live Blink or JavaScript data after garbage collection? |
+| `repeat-speech` | Does changing the words matter? A disposable copy repeats one short line while speech bubbles still appear and disappear. |
+| `no-timings` | What does Chrome retain for resource timings? Clear its timeline and set the resource buffer size to zero after the floor loads. Requests and the completion counter continue. |
+| `js-sampling` | Where were surviving JavaScript allocations sampled? V8 collects separate estimates for minutes 0–5, 5–60 and 60–90. Sampling changes the workload, so use this run for source locations. |
+
+Each line in `samples.ndjson` records one five-minute checkpoint including
+startup. Look for `summary.json` and a successful exit before using a result.
+An interrupted run keeps its samples. The fixture rejects missing samples,
+renderer changes and clock drift of 15 seconds or more. Avoid joining runs.
+
+Compare the first hour with minutes 60–90. Check the range and median of
+private memory alongside the endpoint deltas. Inspect the largest increases
+in live Blink types, DOM nodes, listeners, used JS heap, array buffers and
+the individual Blink and V8 spaces. Type sizes are in bytes. Fields ending
+in `KiB` use 1024 bytes per unit. Overlapping totals cannot be added. Confirm
+suspected retention in another run before attributing it to a code path.
+
+### Check interactive and navigation memory leaks
+
+Run the [interactive leak fixture](web/tests/floor-leaks.bench.mjs) through
+`browser_smoke.py` so the disposable loopback Office shadows `agy` and
+`opencode` (preventing any provider OAuth prompt):
+
+```sh
+python3 scripts/browser_smoke.py --floor leaks
+```
+
+The fixture tests both WebGL (default Chromium) and Canvas2D (`--disable-gpu
+--disable-webgl`) at full frame rate across seven real interactive workflows:
+floor clicks and speech bubbles, opening an agent and returning Home, Tasks
+and the New Task dialog, the Add Agent sheet, Settings and all its sections,
+every main navigation screen (`Inbox` through `Advance`), and `Office ↔
+Starhike` theme switching. Each scenario runs a warm-up followed by two equal
+cycle windows (`A → B → C`) after double `HeapProfiler.collectGarbage` and
+asserts zero per-cycle growth in PixiJS `BindGroup`, `GCManagedHash`,
+singleton `Texture.EMPTY`/`Texture.WHITE` listeners and `_gpuData` keys, DOM
+nodes/listeners, canvases, and V8 `old_space`. Set `OFFICE_LEAK_SOAK_SECONDS`
+(e.g. `180`) to append a sustained mixed-activity soak pass.
+
 The full suite reports separate timings for [compact Office](web/tests/compact-office.mjs)
 fit and zoom, then navigation. It resizes one floor
 through five viewports. On both layouts a pointer click enlarges the floor,

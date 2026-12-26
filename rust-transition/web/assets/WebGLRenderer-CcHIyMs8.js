@@ -1003,9 +1003,15 @@ const _GlBackBufferSystem = class _GlBackBufferSystem2 {
   /** destroys the back buffer */
   destroy() {
     if (this._backBufferTexture) {
-      this._backBufferTexture.destroy();
+      this._backBufferTexture.destroy(true);
       this._backBufferTexture = null;
     }
+    if (this._bigTriangleShader) {
+      this._bigTriangleShader.destroy(true);
+      this._bigTriangleShader = null;
+    }
+    this._targetTexture = null;
+    this._renderer = null;
   }
 };
 _GlBackBufferSystem.extension = {

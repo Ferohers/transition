@@ -35,7 +35,14 @@ export function sharedFrames(build) {
           sources.add(texture.source);
           texture.destroy(false);
         }
-        for (const source of sources) source.destroy();
+        for (const source of sources) {
+          const resource = source.resource;
+          source.destroy();
+          if (resource && typeof resource.width === 'number' && typeof resource.getContext === 'function') {
+            resource.width = 0;
+            resource.height = 0;
+          }
+        }
       };
     }
     entry.users++;

@@ -88,7 +88,8 @@ test('a delayed frame drops missed deadlines without a burst or a clock reset', 
 test('each costume lives until its last sprite or pending load releases it', () => {
   const freed = [];
   const acquire = sharedFrames(name => {
-    const source = { destroy() { freed.push([name, 'atlas']); } };
+    const resource = { width: 126, height: 32, getContext() { return null; } };
+    const source = { resource, destroy() { freed.push([name, 'atlas']); } };
     const texture = pose => ({
       source,
       destroy(withSource) {
@@ -97,7 +98,9 @@ test('each costume lives until its last sprite or pending load releases it', () 
       },
     });
     const idle = texture('idle');
-    return [[idle, idle], [idle, texture('sit')]];
+    const grid = [[idle, idle], [idle, texture('sit')]];
+    grid.resource = resource;
+    return grid;
   });
   const a = acquire('v1', 'original');
   const guest = acquire('v1', 'original');
@@ -105,8 +108,11 @@ test('each costume lives until its last sprite or pending load releases it', () 
   assert.equal(guest, a);
   a.release();
   assert.deepEqual(freed, []);
+  assert.equal(a.resource.width, 126);
   guest.release();
   assert.deepEqual(freed, [['original', 'idle'], ['original', 'sit'], ['original', 'atlas']]);
+  assert.equal(a.resource.width, 0);
+  assert.equal(a.resource.height, 0);
   const replacement = acquire('v1', 'original');
   assert.notEqual(replacement, a);
   changed.release();

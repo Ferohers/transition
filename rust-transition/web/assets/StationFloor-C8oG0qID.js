@@ -14188,7 +14188,16 @@ class RoundedRectangle {
     return `[pixi.js/math:RoundedRectangle x=${this.x} y=${this.y}width=${this.width} height=${this.height} radius=${this.radius}]`;
   }
 }
-const cachedGroups = {};
+const MAX_CACHED_GROUPS = 256;
+const cachedGroups = new Map();
+GlobalResourceRegistry.register({
+  clear: () => {
+    for (const group of cachedGroups.values()) {
+      if (group.resources) group.destroy();
+    }
+    cachedGroups.clear();
+  }
+});
 function getTextureBatchBindGroup(textures, size, maxTextures) {
   let uid2 = 2166136261;
   for (let i2 = 0; i2 < size; i2++) {
@@ -14196,7 +14205,9 @@ function getTextureBatchBindGroup(textures, size, maxTextures) {
     uid2 = Math.imul(uid2, 16777619);
     uid2 >>>= 0;
   }
-  return cachedGroups[uid2] || generateTextureBatchBindGroup(textures, size, uid2, maxTextures);
+  const existing = cachedGroups.get(uid2);
+  if (existing && existing.resources) return existing;
+  return generateTextureBatchBindGroup(textures, size, uid2, maxTextures);
 }
 function generateTextureBatchBindGroup(textures, size, key, maxTextures) {
   const bindGroupResources = {};
@@ -14207,7 +14218,13 @@ function generateTextureBatchBindGroup(textures, size, key, maxTextures) {
     bindGroupResources[bindIndex++] = texture2.style;
   }
   const bindGroup = new BindGroup(bindGroupResources);
-  cachedGroups[key] = bindGroup;
+  if (cachedGroups.size >= MAX_CACHED_GROUPS) {
+    const oldestKey = cachedGroups.keys().next().value;
+    const oldest = cachedGroups.get(oldestKey);
+    if (oldest?.resources) oldest.destroy();
+    cachedGroups.delete(oldestKey);
+  }
+  cachedGroups.set(key, bindGroup);
   return bindGroup;
 }
 class ViewableBuffer {
@@ -15870,15 +15887,18 @@ class GCManagedHash {
   }
   remove(item, ...args) {
     if (!this.items[item.uid]) return;
-    const gpuData = item._gpuData[this._renderer.uid];
+    item.off?.("unload", this.remove, this, true);
+    const uid2 = this._renderer?.uid;
+    const gpuData = uid2 !== void 0 ? item._gpuData?.[uid2] : null;
     // Canvas graphics register here too, but have no per-renderer GPU data.
     if (!gpuData) {
+      if (uid2 !== void 0 && item._gpuData) delete item._gpuData[uid2];
       delete this.items[item.uid];
       return;
     }
     this._onUnload?.(item, ...args);
     gpuData.destroy();
-    item._gpuData[this._renderer.uid] = null;
+    delete item._gpuData[uid2];
     delete this.items[item.uid];
   }
   removeAll(...args) {

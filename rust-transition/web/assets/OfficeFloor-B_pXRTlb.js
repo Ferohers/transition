@@ -567,6 +567,7 @@ class TiledMapRenderer {
     this.rootContainer.once("destroyed", () => {
       for (const frame of this.tileFrames.values()) frame.destroy(false);
       this.tileFrames.clear();
+      for (const tex of this.tilesetTextures) tex?.destroy(true);
     });
     this.characterContainer = new Container();
     this.characterContainer.sortableChildren = true;
@@ -3045,6 +3046,7 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
         themeTilesetUrls(theme).map(loadTexture)
       );
       if (mountIdRef.current !== mountId) {
+        for (const tex of tilesetTextures) tex?.destroy(true);
         safeDestroy(app);
         return;
       }
@@ -3062,7 +3064,13 @@ function OfficeScene({ crowd, demoCards, onNoteStep, onPage, onCannotDraw, onSpo
       const charLayer = mapRenderer.getCharacterContainer();
       for (const p of theme.placed ?? []) {
         try {
-          const sprite = new Sprite(await loadTexture(p.url));
+          const placedTex = await loadTexture(p.url);
+          if (mountIdRef.current !== mountId) {
+            placedTex.destroy(true);
+            break;
+          }
+          const sprite = new Sprite(placedTex);
+          sprite.once("destroyed", () => placedTex.destroy(true));
           sprite.position.set(p.x, p.y);
           const root = mapRenderer.getContainer();
           if (p.depth === "below") root.addChildAt(sprite, root.getChildIndex(charLayer));
@@ -4854,6 +4862,7 @@ function hex(n) {
   return "#" + n.toString(16).padStart(6, "0");
 }
 function safeDestroy(app) {
+  const canvas = app?.canvas;
   try {
     app.ticker?.stop();
   } catch {
@@ -4861,6 +4870,13 @@ function safeDestroy(app) {
   try {
     app.destroy(true, FLOOR_DESTROY);
   } catch {
+  }
+  if (canvas) {
+    try {
+      canvas.width = 0;
+      canvas.height = 0;
+    } catch {
+    }
   }
 }
 export {

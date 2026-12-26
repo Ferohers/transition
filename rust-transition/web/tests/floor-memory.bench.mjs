@@ -1,6 +1,8 @@
 // Chromium only. Use an empty disposable loopback Office, as for floor-nameplates.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { appendFileSync, writeFileSync } from 'node:fs';
+import { heapDetails, runGrowth } from './floor-growth.mjs';
 import { dirname, join } from 'node:path';
 import { chromium } from 'playwright';
 
@@ -55,6 +57,13 @@ const base = new URL(process.env.OFFICE_SMOKE_URL);
 const workspace = process.env.OFFICE_SMOKE_WORKSPACE;
 assert.equal(base.hostname, '127.0.0.1');
 assert.ok(workspace);
+const [variant, output] = process.argv.slice(2);
+if (variant) {
+  assert.ok(['home', 'no-timings', 'repeat-speech', 'js-sampling'].includes(variant) && output);
+  assert.ok(!process.env.FLOOR_INTERVALS && process.env.FLOOR_NETWORK_TRACKING !== '1' &&
+    process.env.FLOOR_COUNT_WRITES !== '1' && (process.env.FLOOR_THEME || 'office') === 'office',
+    'Growth uses fixed Office settings and 90 minutes without network tracking or mutation observers');
+}
 const intervals = (process.env.FLOOR_INTERVALS || '300,300').split(',').map(Number);
 assert.ok(intervals.every(n => Number.isFinite(n) && n > 0));
 const tracking = process.env.FLOOR_NETWORK_TRACKING ?? '0';
@@ -64,7 +73,7 @@ const browser = await chromium.launch({
   executablePath: process.env.OFFICE_SMOKE_CHROMIUM,
   args: ['--disable-gpu', '--disable-webgl'],
 });
-let restoreNetwork;
+let restoreNetwork, summary;
 try {
   if (!networkTracking) restoreNetwork = disableNetworkTracking();
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
@@ -164,15 +173,24 @@ try {
     }
     assert.ok(totalsByPath?.requests > 0, 'Expected page traffic counters');
     assert.equal(totalsByPath.paths['/api/v1/pty/spawn'], 0, 'Expected a sleeping floor without provider launches');
-    console.log(JSON.stringify({ officeTheme, pid, networkTracking, networkEvents, ...totalsByPath, ...state, ...pages,
+    return { officeTheme, pid, ...(variant ? heapDetails(dumps.allocators) : {}), networkTracking, networkEvents, ...totalsByPath, ...state, ...pages,
       blinkKiB: size('blink_gc/main/heap'),
       blinkLiveKiB: size('blink_gc/main/heap', 'allocated_objects_size'), v8KiB: size('v8/main/heap'),
-      canvasKiB: size('canvas'), mallocKiB: size('malloc'), privateKiB: kib(totals?.private_footprint_bytes) }));
+      canvasKiB: size('canvas'), mallocKiB: size('malloc'), privateKiB: kib(totals?.private_footprint_bytes) };
   }
-  await sample();
-  for (const seconds of intervals) {
-    await page.waitForTimeout(seconds * 1000);
-    await sample();
+  if (variant) {
+    const metadata = { variant, browser: browser.version() };
+    const save = row => {
+      appendFileSync(join(output, 'samples.ndjson'), JSON.stringify({ ...metadata, ...row }) + '\n');
+      console.log(variant, row.minute, 'min', row.privateKiB, 'KiB private');
+    };
+    summary = { ...metadata, ...await runGrowth({ page, cdp, sample, variant, save }) };
+  } else {
+    console.log(JSON.stringify(await sample()));
+    for (const seconds of intervals) {
+      await page.waitForTimeout(seconds * 1000);
+      console.log(JSON.stringify(await sample()));
+    }
   }
   await trace.detach();
   await cdp.detach();
@@ -182,3 +200,4 @@ try {
   restoreNetwork?.();
   await browser.close();
 }
+if (summary) writeFileSync(join(output, 'summary.json'), JSON.stringify(summary, null, 2) + '\n', { flag: 'wx' });

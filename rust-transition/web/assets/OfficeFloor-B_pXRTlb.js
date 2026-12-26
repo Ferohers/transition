@@ -1,5 +1,5 @@
 import { socialFloor, reportAnimation, toastPair, followSpeaker, laughDelay } from "../src/office-social.js";
-import { deskSignal, travelPose, seatEase, stepSpeed, cornerArc, WALK_STRIDE_PX, BUSY_IDLE_HOLD_S, DESK_DWELL_S, BUBBLE_HOLD_S, smoothFloorMode, smoothDeskActivity, smoothThought, clearThoughtHold } from "../src/office-motion.js";
+import { deskSignal, travelPose, seatEase, stepSpeed, segmentDirection, WALK_STRIDE_PX, BUSY_IDLE_HOLD_S, DESK_DWELL_S, BUBBLE_HOLD_S, smoothFloorMode, smoothDeskActivity, smoothThought, clearThoughtHold } from "../src/office-motion.js";
 import { fitBubbleText, sharedFrames, installCanvasDamage, floorPackLoader } from "../src/office-render.js";
 import { deskReviews, drawReview } from "../src/office-review.js";
 import { updateGestures, paintMonitor, layerCup, deskActivity } from "../src/office-gestures.js";
@@ -1314,8 +1314,8 @@ function paintCup(g, x, y, leftHandle = false) {
   g.rect(x + (leftHandle ? -1 : 5), y - 3, 1, 2).fill(14275268);
   g.rect(x, y - 4, 5, 1).fill(16777215);
 }
-const SPEED = 32;
-const CHAIR_SPEED = 26;
+const SPEED = 36;
+const CHAIR_SPEED = 30;
 const SIT_OFFSET = 5;
 const SIT_OFFSET_DOWN = 12;
 const SIT_OFFSET_UP = 5;
@@ -1482,16 +1482,6 @@ class Character {
   }
   walkRate = 1;
   curSpeed = 0;
-  bobY = 0;
-  arcX = 0;
-  arcY = 0;
-  arcCornerX = 0;
-  arcCornerY = 0;
-  arcInX = 0;
-  arcInY = 0;
-  arcOutX = 0;
-  arcOutY = 0;
-  arcActive = false;
   yieldGrace = 0;
   // The desk offset belongs to the sprite only. Fade it in/out while
   // the path and all arrival callbacks continue at their original speed.
@@ -1510,9 +1500,6 @@ class Character {
       this.path = path;
       this.walkRate = brisk ? briskWalkRate(path.length * this.mapRenderer.tileSize / SPEED) : 1;
       if (!wasWalking) this.curSpeed = 0;
-      this.arcActive = false;
-      this.arcX = 0;
-      this.arcY = 0;
       this.yieldGrace = 0;
       this.state = "walk";
       if (!this.chairSteps.length) {
@@ -1653,10 +1640,6 @@ class Character {
     this.path = [];
     this.glowOn = false;
     this.curSpeed = 0;
-    this.bobY = 0;
-    this.arcX = 0;
-    this.arcY = 0;
-    this.arcActive = false;
     this.yieldGrace = 0;
     if (!this.chairSteps.length) {
       this.sprite.setSeatedCrop(0);
@@ -1872,10 +1855,9 @@ class Character {
     // applied separately after movement.
     this.justArrived = this.state === "walk" && !this.path.length && !this.chairSteps.length;
     this.passing = false;
-    this.foot = 0;
-    if (!still && this.chairSteps.length && this.sprite.currentAnim === "walk") this.sprite.advance(dt);
     if (this.chairSteps.length) this.stepChair(dt);
     else if (this.state === "walk") this.updateWalk(dt);
+    else this.foot = 0;
     if (this.deskSlide > 0) {
       this.deskSlide = still ? 0 : Math.max(0, this.deskSlide - dt);
       const blend = seatEase(this.deskSlide / .18);
@@ -2120,56 +2102,30 @@ class Character {
       const alt = this.route(this, this.path.at(-1), true);
       if (!alt?.length || alt[0].x === this.path[0].x && alt[0].y === this.path[0].y) return false;
       this.path = alt;
-      this.arcActive = false;
       return true;
     })) {
-      this.curSpeed = Math.max(0, this.curSpeed - 240 * dt);
+      this.curSpeed = Math.max(0, this.curSpeed - 180 * dt);
       this.yieldGrace += dt;
       if (this.yieldGrace >= 0.25) {
-        this.bobY = 0;
+        this.foot = 0;
         this.sprite.setAnimation("idle", this.direction);
       }
       return;
     }
     this.yieldGrace = 0;
-    if (turnKind === 1 && distToHead < 8) {
-      const canCut = this.mapRenderer.isWalkable(head.x - inX + outX, head.y - inY + outY);
-      this.arcCornerX = headPx;
-      this.arcCornerY = headPy;
-      this.arcInX = inX;
-      this.arcInY = inY;
-      this.arcOutX = outX;
-      this.arcOutY = outY;
-      this.arcActive = canCut;
-    }
     this.px = step.x;
     this.py = step.y;
     this.traffic.track(this, step.x, step.y);
     if (step.consumed > 0) this.path.splice(0, step.consumed);
     const dx = this.px - fromX;
     const dy = this.py - fromY;
-    if (dx !== 0 || dy !== 0) {
-      this.direction = Math.abs(dx) > Math.abs(dy) ? dx > 0 ? "right" : "left" : dy > 0 ? "down" : "up";
-    }
     const target = this.path[0], next = this.path[1];
+    const remX = target ? (target.x + .5) * ts - this.px : 0;
+    const remY = target ? (target.y + 1) * ts - this.py : 0;
+    this.direction = segmentDirection(this.direction, remX, remY, dx, dy);
     const facing = travelPose(this, this.direction, Math.abs(dx) + Math.abs(dy),
-      target ? (target.x + .5) * ts - this.px : 0, target ? (target.y + 1) * ts - this.py : 0,
-      next ? next.x - target.x : 0, next ? next.y - target.y : 0, !next);
-    if (this.arcActive) {
-      const distArc = Math.hypot(this.px - this.arcCornerX, this.py - this.arcCornerY);
-      cornerArc(this, distArc, this.arcInX, this.arcInY, this.arcOutX, this.arcOutY, true);
-      if (distArc >= 6 && step.consumed > 0) this.arcActive = false;
-    } else {
-      this.arcX = 0;
-      this.arcY = 0;
-    }
-    if (!this.path.length) {
-      this.curSpeed = 0;
-      this.bobY = 0;
-      this.arcX = 0;
-      this.arcY = 0;
-      this.arcActive = false;
-    }
+      remX, remY, next ? next.x - target.x : 0, next ? next.y - target.y : 0, !next);
+    if (!this.path.length) this.curSpeed = 0;
     this.sprite.setAnimation(this.path.length ? "walk" : "idle", facing);
     if (this.path.length) this.sprite.sprite.currentFrame = this.foot === 2 ? 3 : this.foot;
     let offset = this.traffic.offset(this);
@@ -2178,8 +2134,8 @@ class Character {
       Math.floor((this.py + offset.y - ts / 2) / ts))) offset = null;
     this.passing = !!offset;
     this.sprite.setPosition(
-      this.px + this.leadX + this.arcX + (offset?.x ?? 0),
-      this.py + this.leadY + this.arcY + this.bobY + (offset?.y ?? 0)
+      this.px + this.leadX + (offset?.x ?? 0),
+      this.py + this.leadY + (offset?.y ?? 0)
     );
   }
   destroy() {

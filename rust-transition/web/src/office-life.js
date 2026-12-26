@@ -137,7 +137,7 @@ const initialRooms = ['meeting', 'meeting', 'table', 'table', 'desk', 'meeting',
 // Keep the walk cycle matched to travel and leave short walks alone, capped
 // at a brisk human stride instead of sprinting.
 export function briskWalkRate(seconds) {
-  return Math.min(1.35, Math.max(1, 1 + (seconds - 6) / 24));
+  return Math.min(1.25, Math.max(1, 1 + (seconds - 6) / 24));
 }
 
 export const MEETING_LEAD = 20;

@@ -32,13 +32,13 @@ export function seatEase(k) {
 
 // Native pixels. Only the drawn figure eases ahead (at most 1.19 px).
 // Derive the feet from distance travelled so a yield can't run in place.
-export const WALK_STRIDE_PX = 28;
+export const WALK_STRIDE_PX = 22;
 export const BUSY_IDLE_HOLD_S = 2.2;
 export const DESK_DWELL_S = 1.8;
 export const BUBBLE_HOLD_S = 1.3;
-const WALK_ACCEL = 180;
-const WALK_DECEL = 240;
-const CORNER_FILLET_PX = 6;
+const WALK_ACCEL = 150;
+const WALK_DECEL = 180;
+const START_SPEED_FRACTION = 0.55;
 
 export function travelPose(p, dir, distance, dx, dy, nextX, nextY, last) {
   const left = Math.max(Math.abs(dx), Math.abs(dy));
@@ -48,7 +48,6 @@ export function travelPose(p, dir, distance, dx, dy, nextX, nextY, last) {
   p.stride = last && left < 2 ? 0 : ((p.stride || 0) + distance) % WALK_STRIDE_PX;
   const q = WALK_STRIDE_PX / 4;
   p.foot = p.stride < q || p.stride >= q * 2 && p.stride < q * 3 ? 0 : p.stride < q * 2 ? 1 : 2;
-  p.bobY = last && left < 2 ? 0 : (p.foot ? -0.6 : 0);
   if (!last && left <= 2) {
     if ((dir === 'up' || dir === 'down') && nextX && !nextY) return nextX > 0 ? 'right' : 'left';
     if ((dir === 'left' || dir === 'right') && nextY && !nextX) return nextY > 0 ? 'down' : 'up';
@@ -56,20 +55,20 @@ export function travelPose(p, dir, distance, dx, dy, nextX, nextY, last) {
   return dir;
 }
 
-// Smooth scalar speed envelope: gentle start ramp, subtle corner slowdown,
-// and soft deceleration into stops. Zero allocations.
+// Smooth scalar speed envelope: brisk start-up from rest, gentle corner ease
+// (never freezing a mid-stride frame), and soft arrival deceleration. Zero allocations.
 export function stepSpeed(p, baseSpeed, dt, distToTarget, turnKind, isFinal) {
   let desired = baseSpeed;
-  if (isFinal && distToTarget < 12) {
-    desired *= 0.45 + 0.55 * (distToTarget / 12);
-  } else if (turnKind === 1 && distToTarget < 10) {
-    // 90-degree corner ease
-    desired *= 0.58 + 0.42 * (distToTarget / 10);
-  } else if (turnKind === 2 && distToTarget < 10) {
+  if (isFinal && distToTarget < 8) {
+    desired *= 0.72 + 0.28 * (distToTarget / 8);
+  } else if (turnKind === 1 && distToTarget < 6) {
+    // Subtle 90-degree corner ease without sluggish leg holds
+    desired *= 0.82 + 0.18 * (distToTarget / 6);
+  } else if (turnKind === 2 && distToTarget < 8) {
     // 180-degree reversal ease
-    desired *= 0.35 + 0.65 * (distToTarget / 10);
+    desired *= 0.65 + 0.35 * (distToTarget / 8);
   }
-  const cur = p.curSpeed ?? 0;
+  const cur = p.curSpeed > 0 ? p.curSpeed : baseSpeed * START_SPEED_FRACTION;
   const rate = desired >= cur ? WALK_ACCEL : WALK_DECEL;
   const delta = rate * dt;
   const next = desired >= cur ? Math.min(desired, cur + delta) : Math.max(desired, cur - delta);
@@ -77,19 +76,13 @@ export function stepSpeed(p, baseSpeed, dt, distToTarget, turnKind, isFinal) {
   return next * dt;
 }
 
-// C1-continuous quadratic Bezier corner fillet offset around a 90-degree bend.
-// Only applied when the inner diagonal tile is open so characters never clip walls.
-export function cornerArc(p, distToCorner, inX, inY, outX, outY, canCut) {
-  if (!canCut || !(distToCorner >= 0 && distToCorner < CORNER_FILLET_PX) ||
-      (inX === outX && inY === outY) || (inX === -outX && inY === -outY)) {
-    p.arcX = 0;
-    p.arcY = 0;
-    return;
-  }
-  const s = (CORNER_FILLET_PX - distToCorner) / (2 * CORNER_FILLET_PX);
-  const k = s * s * CORNER_FILLET_PX;
-  p.arcX = k * (outX - inX);
-  p.arcY = k * (outY - inY);
+// Derive cardinal facing from the active remaining segment (when walking) so
+// crossing a corner vertex never flickers back to the previous axis for 1 frame.
+export function segmentDirection(fallback, segDx, segDy, moveDx, moveDy) {
+  const dx = Math.abs(segDx) > 0.01 || Math.abs(segDy) > 0.01 ? segDx : moveDx;
+  const dy = Math.abs(segDx) > 0.01 || Math.abs(segDy) > 0.01 ? segDy : moveDy;
+  if (dx === 0 && dy === 0) return fallback;
+  return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
 }
 
 // Presentation-only floor hysteresis driven by the renderer clock (seconds).

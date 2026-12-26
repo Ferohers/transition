@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { crewPose, crewCells } from '../src/office-crew-poses.js';
-import { deskMotion, deskSignal, travelPose, seatEase, stepSpeed, cornerArc, BUSY_IDLE_HOLD_S, DESK_DWELL_S, BUBBLE_HOLD_S, smoothFloorMode, smoothDeskActivity, smoothThought, clearThoughtHold } from '../src/office-motion.js';
+import { deskMotion, deskSignal, travelPose, seatEase, stepSpeed, segmentDirection, BUSY_IDLE_HOLD_S, DESK_DWELL_S, BUBBLE_HOLD_S, smoothFloorMode, smoothDeskActivity, smoothThought, clearThoughtHold } from '../src/office-motion.js';
 
 test('arrival reaches the keyboard once, then reacts only to delivered events', () => {
   const desk = { wasSeated: false };
@@ -99,34 +99,47 @@ test('the Starhike sample expires, respecting actual read and idle states', () =
   assert.equal(crewPose(p,20,false,false),0);
 });
 
-test('stepSpeed ramps smoothly from rest, slows into corners and arrival, and never allocates', () => {
+test('stepSpeed ramps smoothly from rest, slows gently into corners and arrival, and never stalls', () => {
   const p = {};
-  const s1 = stepSpeed(p, 32, 0.05, 40, 0, false);
-  const s2 = stepSpeed(p, 32, 0.05, 40, 0, false);
-  assert.ok(s1 > 0 && s2 > s1, 'accelerates smoothly from rest');
-  for (let i = 0; i < 10; i++) stepSpeed(p, 32, 0.05, 40, 0, false);
-  assert.equal(p.curSpeed, 32);
-  stepSpeed(p, 32, 0.05, 2, 1, false);
-  assert.ok(p.curSpeed < 32, 'eases down entering a 90-degree corner');
+  const s1 = stepSpeed(p, 36, 0.05, 40, 0, false);
+  const s2 = stepSpeed(p, 36, 0.05, 40, 0, false);
+  assert.ok(s1 > 0 && s2 > s1, 'accelerates smoothly from brisk start');
+  for (let i = 0; i < 10; i++) stepSpeed(p, 36, 0.05, 40, 0, false);
+  assert.equal(p.curSpeed, 36);
+  stepSpeed(p, 36, 0.05, 2, 1, false);
+  assert.ok(p.curSpeed < 36 && p.curSpeed >= 36 * 0.8, 'gentle 90-degree corner ease');
   const cornerSpeed = p.curSpeed;
-  stepSpeed(p, 32, 0.05, 2, 2, false);
-  assert.ok(p.curSpeed < cornerSpeed, 'slows further on a 180-degree reversal');
-  p.curSpeed = 32;
-  stepSpeed(p, 32, 0.05, 2, 0, true);
-  assert.ok(p.curSpeed < 32, 'decelerates smoothly into arrival');
+  stepSpeed(p, 36, 0.05, 2, 2, false);
+  assert.ok(p.curSpeed < cornerSpeed && p.curSpeed >= 36 * 0.65, 'gentle 180-degree reversal ease');
+  p.curSpeed = 36;
+  stepSpeed(p, 36, 0.05, 2, 0, true);
+  assert.ok(p.curSpeed < 36 && p.curSpeed >= 36 * 0.72, 'gentle arrival ease');
 });
 
-test('cornerArc produces a symmetric C1 fillet only when the inner diagonal tile is walkable', () => {
+test('segmentDirection + travelPose never double-flip facing across a 90-degree corner', () => {
+  const ts = 16;
+  const path = [{ x: 2, y: 1 }, { x: 2, y: 2 }, { x: 2, y: 3 }];
+  let px = 1.5 * ts, py = 2 * ts, dir = 'right';
   const p = {};
-  cornerArc(p, 6, 1, 0, 0, 1, true);
-  assert.equal(p.arcX, 0);
-  assert.equal(p.arcY, 0);
-  cornerArc(p, 0, 1, 0, 0, 1, true);
-  assert.equal(p.arcX, -1.5);
-  assert.equal(p.arcY, 1.5);
-  cornerArc(p, 0, 1, 0, 0, 1, false);
-  assert.equal(p.arcX, 0);
-  assert.equal(p.arcY, 0);
+  const facings = [];
+  for (let frame = 0; frame < 60 && path.length; frame++) {
+    const fromX = px, fromY = py;
+    let rem = stepSpeed(p, 36, 1 / 30, Math.hypot((path[0].x + .5) * ts - px, (path[0].y + 1) * ts - py), path[1] ? 1 : 0, !path[1]);
+    while (path.length && rem > 0) {
+      const tx = (path[0].x + .5) * ts, ty = (path[0].y + 1) * ts;
+      const d = Math.hypot(tx - px, ty - py);
+      if (d <= rem) { px = tx; py = ty; rem -= d; path.shift(); }
+      else { px += (tx - px) / d * rem; py += (ty - py) / d * rem; rem = 0; }
+    }
+    const target = path[0], next = path[1];
+    const remX = target ? (target.x + .5) * ts - px : 0;
+    const remY = target ? (target.y + 1) * ts - py : 0;
+    dir = segmentDirection(dir, remX, remY, px - fromX, py - fromY);
+    const facing = travelPose(p, dir, Math.abs(px - fromX) + Math.abs(py - fromY),
+      remX, remY, next ? next.x - target.x : 0, next ? next.y - target.y : 0, !next);
+    if (!facings.length || facings.at(-1) !== facing) facings.push(facing);
+  }
+  assert.deepEqual(facings, ['right', 'down']);
 });
 
 test('floor hysteresis absorbs brief busy-to-idle blips and throttles desk pose and bubble churn', () => {

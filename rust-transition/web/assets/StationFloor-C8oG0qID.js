@@ -27410,7 +27410,7 @@ class SeatAllocator {
     }
   }
 }
-const WALK_SPEED = 0.032;
+const WALK_SPEED = 0.036;
 const SEAT_STEP_MS = 220;
 const COFFEE_GAP = [18e4, 3e5];
 const atDesk = (s2) => s2 === "quiet" || s2 === "working" || s2 === "blocked" || s2 === "error" || s2 === "thinking" || s2 === "waiting" || s2 === "compacting" || s2 === "looping";
@@ -28108,7 +28108,7 @@ class Crew {
       const fraction = d2 > step ? step / d2 : 1;
       const nextX = p2.x + dx * fraction, nextY = p2.y + dy * fraction;
       if (this.traffic.hold(p2, nextX, nextY, dt / 1e3)) {
-        p2.curSpeed = Math.max(0, (p2.curSpeed ?? 0) - 240 * (dt / 1e3));
+        p2.curSpeed = Math.max(0, (p2.curSpeed ?? 0) - 180 * (dt / 1e3));
         p2.yieldGrace = (p2.yieldGrace ?? 0) + dt / 1e3;
         if (p2.yieldGrace >= 0.25) p2.moving = false;
         continue;

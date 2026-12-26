@@ -233,30 +233,6 @@ pub fn apply_isolation_plan(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn opencode_isolation_keeps_logs_in_office_while_preserving_db() {
-        let home = PathBuf::from("/tmp/office-a");
-        let agent = home.join("hive/agents/god");
-        let user = PathBuf::from("/Users/tester");
-        let plan = plan_opencode_isolation(&home, &agent, Some(&user));
-
-        assert!(plan.env_vars.iter().any(|(k, v)| {
-            k == "XDG_DATA_HOME" && v == "/tmp/office-a/.runtime/opencode/data"
-        }));
-        assert!(plan.env_vars.iter().any(|(k, v)| {
-            k == "OPENCODE_DB" && v == "/Users/tester/.local/share/opencode/opencode.db"
-        }));
-        assert_eq!(
-            opencode_log_path_for(Some(&home), Some(&user)),
-            PathBuf::from("/tmp/office-a/.runtime/opencode/data/opencode/log/opencode.log")
-        );
-    }
-}
-
 /// Inherit runtime settings individually. Provider credentials supplied in the
 /// launch configuration are applied separately by the caller.
 pub fn agent_parent_environment() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
@@ -281,6 +257,30 @@ fn agent_inherits(name: &str, extra: &str) -> bool {
         "OLLAMA_HOST" | "OLLAMA_BASE_URL" | "OPENAI_BASE_URL" | "LM_STUDIO_BASE_URL")
         || name.starts_with("LC_")
         || extra.split(',').any(|key| key.trim() == name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opencode_isolation_keeps_logs_in_office_while_preserving_db() {
+        let home = PathBuf::from("/tmp/office-a");
+        let agent = home.join("hive/agents/god");
+        let user = PathBuf::from("/Users/tester");
+        let plan = plan_opencode_isolation(&home, &agent, Some(&user));
+
+        assert!(plan.env_vars.iter().any(|(k, v)| {
+            k == "XDG_DATA_HOME" && v == "/tmp/office-a/.runtime/opencode/data"
+        }));
+        assert!(plan.env_vars.iter().any(|(k, v)| {
+            k == "OPENCODE_DB" && v == "/Users/tester/.local/share/opencode/opencode.db"
+        }));
+        assert_eq!(
+            opencode_log_path_for(Some(&home), Some(&user)),
+            PathBuf::from("/tmp/office-a/.runtime/opencode/data/opencode/log/opencode.log")
+        );
+    }
 }
 
 #[cfg(test)]

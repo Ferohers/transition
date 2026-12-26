@@ -104,63 +104,6 @@ fn annotate_live_mcps(overview: &mut Value, floor: &Value) {
     }
 }
 
-#[cfg(test)]
-mod live_mcp_tests {
-    #[test]
-    fn worker_keeps_registered_public_client_when_a_profile_uses_an_alias() {
-        let url = "https://mcp.leonardo.ai/v2/mcp";
-        let cfg = serde_json::json!({
-            "type": "remote", "url": url,
-            "oauth": {"client_id":"office-test","callback_port":8787,
-                "redirect_uri":"http://localhost:8787/callback","scope":"mcp.generate"}
-        });
-        let global = std::collections::BTreeMap::from([("leonardo".into(), cfg.clone())]);
-        let profile = crate::provider_bridges::ResolvedMcpServer {
-            id: "leonardo-ai".into(),
-            url: Some(format!("{url}/")),
-            command: String::new(),
-            args: Vec::new(),
-            env: std::collections::BTreeMap::new(),
-        };
-        let merged = crate::provider_bridges_opencode::merge_opencode_mcp_servers_with_auth(
-            global, &[profile], &Default::default(),
-        );
-        assert_eq!(merged.len(), 1);
-        assert_eq!(merged["leonardo"], cfg);
-    }
-
-    #[test]
-    fn remote_status_distinguishes_live_connection_from_saved_auth() {
-        let mut overview = serde_json::json!({"mcps":[
-            {"name":"parallel-search","type":"remote","connected":false},
-            {"name":"disabled","type":"remote","disabled":true}
-        ]});
-        let floor = serde_json::json!({"agents":{"designer":{
-            "name":"Design Chick","provider":"opencode","connected":["Parallel-Search","disabled"]
-        }}});
-        super::annotate_live_mcps(&mut overview, &floor);
-        assert_eq!(overview["mcps"][0]["liveAgents"], serde_json::json!(["Design Chick"]));
-        assert_eq!(overview["mcps"][0]["connected"], false);
-        assert!(overview["mcps"][1]["liveAgents"].is_null());
-    }
-
-    #[test]
-    fn live_needs_auth_overrides_stale_saved_oauth_token() {
-        let mut overview = serde_json::json!({"mcps":[
-            {"name":"canva","type":"remote","connected":true}
-        ]});
-        let floor = serde_json::json!({"agents":{"designer":{
-            "name":"Design Chick",
-            "provider":"opencode",
-            "connected":[],
-            "observations":{"canva":{"status":"needs_auth"}}
-        }}});
-        super::annotate_live_mcps(&mut overview, &floor);
-        assert_eq!(overview["mcps"][0]["connected"], false);
-        assert!(overview["mcps"][0]["liveAgents"].is_null());
-    }
-}
-
 async fn upsert_provider(Json(req): Json<UpsertProviderReq>) -> Json<Value> {
     run_opencode_dir("Could not save provider.", move |dir| {
         opencode_settings::upsert_provider_in_dir(dir, req)
@@ -338,4 +281,61 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/opencode/backups/{name}", delete(delete_backup))
         .route("/api/v1/opencode/restore", post(restore_backup))
         .layer(Extension(McpAuthStore::default()))
+}
+
+#[cfg(test)]
+mod live_mcp_tests {
+    #[test]
+    fn worker_keeps_registered_public_client_when_a_profile_uses_an_alias() {
+        let url = "https://mcp.leonardo.ai/v2/mcp";
+        let cfg = serde_json::json!({
+            "type": "remote", "url": url,
+            "oauth": {"client_id":"office-test","callback_port":8787,
+                "redirect_uri":"http://localhost:8787/callback","scope":"mcp.generate"}
+        });
+        let global = std::collections::BTreeMap::from([("leonardo".into(), cfg.clone())]);
+        let profile = crate::provider_bridges::ResolvedMcpServer {
+            id: "leonardo-ai".into(),
+            url: Some(format!("{url}/")),
+            command: String::new(),
+            args: Vec::new(),
+            env: std::collections::BTreeMap::new(),
+        };
+        let merged = crate::provider_bridges_opencode::merge_opencode_mcp_servers_with_auth(
+            global, &[profile], &Default::default(),
+        );
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged["leonardo"], cfg);
+    }
+
+    #[test]
+    fn remote_status_distinguishes_live_connection_from_saved_auth() {
+        let mut overview = serde_json::json!({"mcps":[
+            {"name":"parallel-search","type":"remote","connected":false},
+            {"name":"disabled","type":"remote","disabled":true}
+        ]});
+        let floor = serde_json::json!({"agents":{"designer":{
+            "name":"Design Chick","provider":"opencode","connected":["Parallel-Search","disabled"]
+        }}});
+        super::annotate_live_mcps(&mut overview, &floor);
+        assert_eq!(overview["mcps"][0]["liveAgents"], serde_json::json!(["Design Chick"]));
+        assert_eq!(overview["mcps"][0]["connected"], false);
+        assert!(overview["mcps"][1]["liveAgents"].is_null());
+    }
+
+    #[test]
+    fn live_needs_auth_overrides_stale_saved_oauth_token() {
+        let mut overview = serde_json::json!({"mcps":[
+            {"name":"canva","type":"remote","connected":true}
+        ]});
+        let floor = serde_json::json!({"agents":{"designer":{
+            "name":"Design Chick",
+            "provider":"opencode",
+            "connected":[],
+            "observations":{"canva":{"status":"needs_auth"}}
+        }}});
+        super::annotate_live_mcps(&mut overview, &floor);
+        assert_eq!(overview["mcps"][0]["connected"], false);
+        assert!(overview["mcps"][0]["liveAgents"].is_null());
+    }
 }

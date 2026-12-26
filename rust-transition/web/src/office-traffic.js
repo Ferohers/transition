@@ -197,10 +197,13 @@ export function bindFloorPointer(layer, tags, read, setHover, pick) {
   const zoom = event => { if (hit(event) !== null) event.stopPropagation(); };
   const events = { pointermove: move, pointerover: move, pointerleave: move, pointerdown: down,
     touchstart: touch, pointercancel: cancel, click, dblclick: zoom };
-  for (const [name, handler] of Object.entries(events)) floor.addEventListener(name, handler, name !== 'pointerleave');
+  const ac = new AbortController();
+  for (const [name, handler] of Object.entries(events)) {
+    floor.addEventListener(name, handler, { capture: name !== 'pointerleave', signal: ac.signal });
+  }
   return () => {
     clearTimeout(linger);
-    for (const [name, handler] of Object.entries(events)) floor.removeEventListener(name, handler, name !== 'pointerleave');
+    ac.abort();
   };
 }
 

@@ -10683,8 +10683,14 @@ function insertVersion(src, isES300) {
   return `#version 300 es
 ${src}`;
 }
-const fragmentNameCache = {};
-const VertexNameCache = {};
+const fragmentNameCache = /* @__PURE__ */ Object.create(null);
+const VertexNameCache = /* @__PURE__ */ Object.create(null);
+GlobalResourceRegistry.register({
+  clear: () => {
+    for (const k in fragmentNameCache) delete fragmentNameCache[k];
+    for (const k in VertexNameCache) delete VertexNameCache[k];
+  }
+});
 function setProgramName(src, { name = `pixi-program` }, isFragment = true) {
   name = name.replace(/\s+/g, "-");
   name += isFragment ? "-fragment" : "-vertex";
@@ -10759,7 +10765,7 @@ const _GlProgram = class _GlProgram2 {
     this._uniformData = null;
     this._uniformBlockData = null;
     this.transformFeedbackVaryings = null;
-    programCache$1[this._cacheKey] = null;
+    if (this._cacheKey) delete programCache$1[this._cacheKey];
   }
   /**
    * Helper function that creates a program for a given source.
@@ -11074,7 +11080,7 @@ class GpuProgram {
     this.structsAndGroups = null;
     this.fragment = null;
     this.vertex = null;
-    programCache[this._cacheKey] = null;
+    if (this._cacheKey) delete programCache[this._cacheKey];
   }
   /**
    * Helper function that creates a program for a given source.
@@ -21586,8 +21592,9 @@ class AbstractText extends ViewContainer {
     this.owner = null;
     this._bounds = null;
     this._anchor = null;
+    this._style?.off("update", this.onViewUpdate, this);
     if (typeof options === "boolean" ? options : options?.style) {
-      this._style.destroy(options);
+      this._style?.destroy(options);
     }
     this._style = null;
     this._text = null;
@@ -28347,6 +28354,7 @@ function boardNotes(rect, askMe, cards, ask, onFloor) {
   return [...notesIn(rect, kinds), ...askMe ? notesIn(askMe, Array.from({ length: ask }, () => "ask")) : []];
 }
 function teardownFloor(app, frees) {
+  const canvas = app?.canvas;
   try {
     app.ticker?.stop();
   } catch {
@@ -28360,6 +28368,13 @@ function teardownFloor(app, frees) {
   try {
     app.destroy(true, { children: true });
   } catch {
+  }
+  if (canvas) {
+    try {
+      canvas.width = 0;
+      canvas.height = 0;
+    } catch {
+    }
   }
 }
 function binaryAlpha(px) {
@@ -30803,6 +30818,7 @@ function floorNote(text) {
   return note;
 }
 function safeDestroy(app) {
+  const canvas = app?.canvas;
   try {
     app.ticker?.stop();
   } catch {
@@ -30810,6 +30826,13 @@ function safeDestroy(app) {
   try {
     app.destroy(true, { children: true });
   } catch {
+  }
+  if (canvas) {
+    try {
+      canvas.width = 0;
+      canvas.height = 0;
+    } catch {
+    }
   }
 }
 export {

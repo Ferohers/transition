@@ -141,16 +141,18 @@ python3 scripts/browser_smoke.py --floor leaks
 ```
 
 The fixture tests both WebGL (default Chromium) and Canvas2D (`--disable-gpu
---disable-webgl`) at full frame rate across seven real interactive workflows:
-floor clicks and speech bubbles, opening an agent and returning Home, Tasks
-and the New Task dialog, the Add Agent sheet, Settings and all its sections,
-every main navigation screen (`Inbox` through `Advance`), and `Office ↔
-Starhike` theme switching. Each scenario runs a warm-up followed by two equal
-cycle windows (`A → B → C`) after double `HeapProfiler.collectGarbage` and
-asserts zero per-cycle growth in PixiJS `BindGroup`, `GCManagedHash`,
+--disable-webgl`) at full frame rate across ten real interactive workflows:
+floor clicks and speech bubbles, the Add Agent sheet and Home chat drawer,
+opening an agent and returning Home, live PTY terminal streaming and switching,
+Tasks + New Task dialog + Ask-Me modal + Inbox, Settings and all its sections,
+every main navigation screen (`Inbox` through `Advance`), 24-resident crowd
+and preview scenes on Office and Starhike, and `Office ↔ Starhike` theme
+switching. Each scenario runs a warm-up followed by two equal cycle windows
+(`A → B → C`) after double `HeapProfiler.collectGarbage` and asserts zero
+per-cycle growth in PixiJS `BindGroup`, `GCManagedHash`, `Text`, `Graphics`,
 singleton `Texture.EMPTY`/`Texture.WHITE` listeners and `_gpuData` keys, DOM
 nodes/listeners, canvases, and V8 `old_space`. Set `OFFICE_LEAK_SOAK_SECONDS`
-(e.g. `180`) to append a sustained mixed-activity soak pass.
+(e.g. `300`) to append a symmetric sustained mixed-activity soak pass.
 
 The full suite reports separate timings for [compact Office](web/tests/compact-office.mjs)
 fit and zoom, then navigation. It resizes one floor

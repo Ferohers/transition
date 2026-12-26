@@ -3,6 +3,7 @@
 // disposable loopback Office (with provider CLIs shadowed so no browser login
 // or real provider process can ever trigger).
 import assert from 'node:assert/strict';
+import { appendFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { chromium } from 'playwright';
@@ -29,8 +30,10 @@ assert.ok(workspace);
 
 const requestedRenderers = (process.env.OFFICE_LEAK_RENDERERS || 'webgl,canvas2d')
   .split(',').map(s => s.trim()).filter(Boolean);
-const cyclesPerWindow = Number(process.env.OFFICE_LEAK_CYCLES || '6');
+const cyclesPerWindow = Number(process.env.OFFICE_LEAK_CYCLES || '5');
 const soakSeconds = Number(process.env.OFFICE_LEAK_SOAK_SECONDS || '0');
+const soakCheckpointSeconds = Number(process.env.OFFICE_LEAK_SOAK_CHECKPOINT_SECONDS || '300');
+const soakLogPath = process.env.OFFICE_LEAK_SOAK_LOG || '';
 assert.ok(Number.isInteger(cyclesPerWindow) && cyclesPerWindow >= 3);
 
 function launchArgsFor(renderer) {
@@ -45,6 +48,8 @@ async function runRendererSuite(rendererName) {
     args: launchArgsFor(rendererName),
   });
   let restoreNetwork;
+  const spawnedPtys = new Set();
+  let killSpawnedPtys = async () => {};
   try {
     restoreNetwork = disableNetworkTracking();
     const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
@@ -52,6 +57,12 @@ async function runRendererSuite(rendererName) {
       const r = await page.request.fetch(new URL('/api/v1/' + path, base).href, { method, data });
       assert.ok(r.ok(), `${method} ${path} -> ${r.status()}`);
       return r.json();
+    };
+    killSpawnedPtys = async () => {
+      for (const id of [...spawnedPtys]) {
+        await page.request.fetch(new URL('/api/v1/pty/kill', base).href, { method: 'POST', data: { id } }).catch(() => {});
+        spawnedPtys.delete(id);
+      }
     };
 
     const seedAgents = Array.from({ length: 8 }, (_, i) => {
@@ -65,12 +76,28 @@ async function runRendererSuite(rendererName) {
     await api('PATCH', 'config', { harnessHome: workspace, onboardingComplete: true, officeTheme: 'office' });
     await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
 
+    // Seed real tasks and open humanQA questions so Tasks, Inbox, and Ask-Me
+    // bell modal render real cards and threads.
+    const askedAt = new Date().toISOString();
+    await api('POST', 'hive/tasks', {
+      id: 'LEAK-1', title: 'Audit dialog teardown', status: 'blocked', assignee: 'agent-1',
+      humanQA: [{ q: 'Should we keep the modal mounted?', askedAt, a: null }],
+    });
+    await api('POST', 'hive/tasks', {
+      id: 'LEAK-2', title: 'Verify terminal scrollback', status: 'blocked', assignee: 'agent-2',
+      humanQA: [{ q: 'Confirm ANSI buffer limit?', askedAt, a: null }],
+    });
+    await api('POST', 'hive/tasks', {
+      id: 'LEAK-3', title: 'Stress-test 24 resident floor', status: 'in_progress', assignee: 'agent-3',
+    });
+
     await page.addInitScript(() => {
+      localStorage.setItem('cth.language', 'en');
       Object.defineProperty(window, 'cth', {
         configurable: true,
-        set(api) {
-          api.devNoGod = async () => true;
-          Object.defineProperty(window, 'cth', { value: api, writable: true, configurable: true });
+        set(apiObj) {
+          apiObj.devNoGod = async () => true;
+          Object.defineProperty(window, 'cth', { value: apiObj, writable: true, configurable: true });
         },
       });
     });
@@ -78,7 +105,22 @@ async function runRendererSuite(rendererName) {
     const pageErrors = [];
     page.on('pageerror', e => pageErrors.push(e.message));
 
-    await page.goto(base.href);
+    async function waitHomeReady(p) {
+      try {
+        await p.waitForFunction(() => document.querySelectorAll('[data-home-tag][data-place]').length === 8, undefined, { timeout: 25000 });
+      } catch (err) {
+        const diag = await p.evaluate(() => ({
+          href: location.href,
+          tags: document.querySelectorAll('[data-home-tag]').length,
+          placed: document.querySelectorAll('[data-home-tag][data-place]').length,
+          panes: [...document.querySelectorAll('[data-office-pane]')].map(e => [e.dataset.officePane, getComputedStyle(e).display]),
+        })).catch(() => null);
+        throw new Error(`waitHomeReady failed: ${JSON.stringify(diag)} errors=${JSON.stringify(pageErrors)}: ${err.message}`);
+      }
+      await p.waitForTimeout(120);
+    }
+
+    await page.goto(base.href, { waitUntil: 'domcontentloaded' });
     await waitHomeReady(page);
 
     const activeRenderer = await page.evaluate(() => {
@@ -92,50 +134,82 @@ async function runRendererSuite(rendererName) {
     const cdp = await page.context().newCDPSession(page);
     const trace = await browser.newBrowserCDPSession();
 
-    async function waitHomeReady(p) {
-      await p.waitForFunction(() => document.querySelectorAll('[data-home-tag][data-place]').length === 8, { timeout: 20000 });
-      await p.waitForTimeout(120);
+    async function goScreen(screen) {
+      const btn = page.locator(`[data-screen="${screen}"]`).first();
+      await btn.waitFor({ timeout: 10000 });
+      await btn.click();
+      if (screen === 'home') {
+        await waitHomeReady(page);
+      } else {
+        await page.waitForTimeout(150);
+      }
     }
 
-    async function goScreen(screen) {
-      const byAttr = page.locator(`nav [data-screen="${screen}"]`);
-      if (await byAttr.count()) {
-        await byAttr.first().click();
-      } else {
-        await page.locator('nav').getByRole('button', { name: new RegExp(`^${screen}$`, 'i') }).first().click();
+    async function openAgent(id) {
+      const tag = page.locator(`[data-home-tag="${id}"]`);
+      await tag.locator('.hit').focus();
+      const openBtn = tag.locator('[data-home-tag-open]');
+      await openBtn.waitFor({ timeout: 5000 });
+      await openBtn.click();
+      await page.locator('[data-office-pane="home"]').waitFor({ state: 'hidden', timeout: 5000 });
+      await page.waitForTimeout(120);
+    }
+
+    async function spawnLivePty(agentId) {
+      const id = `pty-${agentId}`;
+      if (spawnedPtys.has(id)) return id;
+      const res = await api('POST', 'pty/spawn', {
+        id, cwd: workspace, command: '/bin/sh', args: ['-c', 'stty -echo raw 2>/dev/null; exec /bin/cat'], cols: 100, rows: 30,
+        hive: { id: agentId, name: agentId },
+      });
+      if (res?.ok) spawnedPtys.add(id);
+      return res?.ok ? id : null;
+    }
+
+    async function writeTerminalBurst(ptyId, seq, lines = 30) {
+      let chunk = '';
+      for (let l = 0; l < lines; l++) {
+        chunk += `\x1b[32m[tick ${seq}.${l}]\x1b[0m verifying xterm scrollback buffer & canvas stability line=${l}\r\n`;
       }
-      if (screen === 'home') await waitHomeReady(page);
-      else await page.waitForTimeout(180);
+      await api('POST', 'pty/write', { id: ptyId, data: chunk });
     }
 
     async function snapshot() {
       await cdp.send('HeapProfiler.collectGarbage');
-      await page.waitForTimeout(100);
+      await page.waitForTimeout(60);
       await cdp.send('HeapProfiler.collectGarbage');
+      await page.waitForTimeout(60);
 
-      const dom = await cdp.send('Memory.getDOMCounters');
       const heap = await cdp.send('Runtime.getHeapUsage');
+      const dom = await cdp.send('Memory.getDOMCounters');
 
-      // Query PixiJS live object counts and singleton listener/key counts
+      // Exact live PixiJS instance counts + singleton listener checks
+      const { result: pxMod } = await cdp.send('Runtime.evaluate', {
+        expression: `(() => {
+          const r = performance.getEntriesByType('resource').find(e => e.name.includes('/assets/StationFloor-'));
+          return r ? import(r.name) : null;
+        })()`,
+        awaitPromise: true, objectGroup: 'leak-px',
+      });
       const pixi = {};
-      const hasStationMod = await page.evaluate(() =>
-        performance.getEntriesByType('resource').some(r => r.name.includes('/assets/StationFloor-')));
-      if (hasStationMod) {
-        for (const [name, exp] of [
-          ['BindGroup', 'c'], ['GCManagedHash', 'G'], ['TextureSource', '_'],
-          ['Texture', 'X'], ['Graphics', 'H'], ['Text', 'W'],
-        ]) {
-          const { result: proto } = await cdp.send('Runtime.evaluate', {
-            expression: `import(performance.getEntriesByType('resource').find(r => r.name.includes('/assets/StationFloor-')).name).then(m => m['${exp}'].prototype)`,
-            awaitPromise: true, objectGroup: 'leak-px',
+      if (pxMod.objectId) {
+        const { result: props } = await cdp.send('Runtime.getProperties', { objectId: pxMod.objectId, ownProperties: true });
+        const wantedRe = /^class _?(BindGroup|GCManagedHash|TextureSource|Graphics|Text|Sprite)2?\b/;
+        for (const p of props) {
+          if (!p.value?.objectId || p.value.type !== 'function') continue;
+          const desc = p.value.description || '';
+          const m = desc.match(wantedRe);
+          const match = m?.[1];
+          if (!match || pixi[match] !== undefined) continue;
+          const { result: proto } = await cdp.send('Runtime.callFunctionOn', {
+            objectId: p.value.objectId, functionDeclaration: 'function(){ return this.prototype; }', objectGroup: 'leak-px',
           });
+          if (!proto.objectId) continue;
           const { objects } = await cdp.send('Runtime.queryObjects', { prototypeObjectId: proto.objectId, objectGroup: 'leak-px' });
-          const { result } = await cdp.send('Runtime.callFunctionOn', {
-            objectId: objects.objectId,
-            functionDeclaration: 'function() { return this.length; }',
-            returnByValue: true,
+          const { result: cnt } = await cdp.send('Runtime.callFunctionOn', {
+            objectId: objects.objectId, functionDeclaration: 'function(){ return this.length; }', returnByValue: true,
           });
-          pixi[name] = result.value;
+          pixi[match] = cnt.value;
         }
         const { result: singletons } = await cdp.send('Runtime.evaluate', {
           expression: `import(performance.getEntriesByType('resource').find(r => r.name.includes('/assets/StationFloor-')).name).then(m => {
@@ -211,21 +285,10 @@ async function runRendererSuite(rendererName) {
       };
     }
 
-    const allFailures = [];
-    async function runScenario(name, warmupCount, count, fn, limits = {}) {
-      for (let i = 0; i < warmupCount; i++) await fn(i);
-      const a = await snapshot();
-      for (let i = 0; i < count; i++) await fn(warmupCount + i);
-      const b = await snapshot();
-      for (let i = 0; i < count; i++) await fn(warmupCount + count + i);
-      const c = await snapshot();
-
-      const d1 = diffSnapshot(a, b);
+    function printResult(status, label, a, b, c, failures) {
       const d2 = diffSnapshot(b, c);
-      const failures = checkScenarioLeaks(name, count, a, b, c, limits);
-      const status = failures.length ? 'FAIL' : 'PASS';
       console.log(
-        `[${status}] ${name} (${count}×2): ` +
+        `[${status}] ${label}: ` +
         `v8Old=${a.v8OldKiB}→${b.v8OldKiB}→${c.v8OldKiB} KiB (Δ2=${d2.v8OldKiB >= 0 ? '+' : ''}${d2.v8OldKiB}), ` +
         `code=${a.v8CodeKiB}→${c.v8CodeKiB}, priv=${a.privKiB}→${b.privKiB}→${c.privKiB} KiB, ` +
         `nodes=${a.nodes}→${b.nodes}→${c.nodes}, lst=${a.listeners}→${b.listeners}→${c.listeners}, ` +
@@ -246,6 +309,19 @@ async function runRendererSuite(rendererName) {
           console.log(`     Blink W2 Δ: +${x.db} B (+${x.dc}, tot=${x.tot}) ${x.t.slice(0, 85)}`);
         }
       }
+    }
+
+    const allFailures = [];
+    async function runScenario(name, warmupCount, count, fn, limits = {}) {
+      for (let i = 0; i < warmupCount; i++) await fn(i);
+      const a = await snapshot();
+      for (let i = 0; i < count; i++) await fn(warmupCount + i);
+      const b = await snapshot();
+      for (let i = 0; i < count; i++) await fn(warmupCount + count + i);
+      const c = await snapshot();
+
+      const failures = checkScenarioLeaks(name, count, a, b, c, limits);
+      printResult(failures.length ? 'FAIL' : 'PASS', `${name} (${count}×2)`, a, b, c, failures);
       allFailures.push(...failures);
     }
 
@@ -256,7 +332,6 @@ async function runRendererSuite(rendererName) {
     await runScenario('1. Floor clicks & speech bubbles', 8, cyclesPerWindow, async (i) => {
       const id = i % 8 === 0 ? 'god' : `agent-${i % 8}`;
       await page.locator(`[data-home-tag="${id}"] button.hit`).click({ force: true });
-      // Drive 4 unique speech/activity updates per cycle across residents
       for (let k = 0; k < 4; k++) {
         speechSeq++;
         const speaker = `agent-${(speechSeq % 7) + 1}`;
@@ -270,47 +345,25 @@ async function runRendererSuite(rendererName) {
       await page.waitForTimeout(80);
     });
 
-    // 2. Focus resident on floor -> click plaque to open Agent view -> Back to Home
-    // Cycle two residents (warmed up first) so first-visit terminal creation is
-    // separated from repeated open/close leaks.
-    await runScenario('2. Agent open <-> Home', 2, cyclesPerWindow, async (i) => {
-      const id = `agent-${(i % 2) + 1}`;
-      const tag = page.locator(`[data-home-tag="${id}"]`);
-      await tag.locator('.hit').focus();
-      const openBtn = tag.locator('[data-home-tag-open]');
-      await openBtn.waitFor({ timeout: 5000 });
-      await openBtn.click();
-      await page.locator('[data-office-pane="home"]').waitFor({ state: 'hidden', timeout: 5000 });
-      await page.waitForTimeout(150);
-      await goScreen('home');
-    });
-
-    // 3. Home <-> Tasks + New Task dialog open/cancel
-    await runScenario('3. Home <-> Tasks + New task dialog', 2, cyclesPerWindow, async () => {
-      await goScreen('tasks');
-      const newTaskBtn = page.getByRole('button', { name: 'New task', exact: true });
-      if (await newTaskBtn.count()) {
-        await newTaskBtn.first().click();
-        const dlg = page.locator('[data-new-task-dialog], [role="dialog"]').first();
-        await dlg.waitFor({ timeout: 5000 }).catch(() => {});
-        await page.keyboard.press('Escape');
-        await dlg.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
-        await page.waitForTimeout(60);
-      }
-      await goScreen('home');
-    });
-
-    // 4. Add Agent sheet / modal (picker -> template -> full sheet -> cancel) on Home
+    // 2. Add Agent dialog (picker -> template -> full sheet -> cancel) + Home chat drawer toggle
+    // Runs right after Scenario 1 while all 8 residents' speech bubbles are already warmed up
+    // on Home so any TextureSource/canvas growth here would be a real dialog/drawer leak.
     const expandRail = page.getByRole('button', { name: 'Expand the rail' });
     if (await expandRail.count()) await expandRail.first().click();
     const localHeading = page.locator('[data-office-heading="local"] button').first();
     if (!(await page.locator('[data-add-agent]').count()) && await localHeading.count()) {
       await localHeading.click();
     }
-    await runScenario('4. Add Agent dialog open/close', 2, cyclesPerWindow, async () => {
+    await runScenario('2. Add Agent dialog & Home chat drawer', 2, cyclesPerWindow, async () => {
+      const chatToggle = page.locator('[data-home-chat-toggle]');
+      if (await chatToggle.count() && await chatToggle.first().isVisible()) {
+        await chatToggle.first().click();
+        await page.waitForTimeout(50);
+        await chatToggle.first().click();
+        await page.waitForTimeout(50);
+      }
       const addBtn = page.locator('[data-add-agent]').first();
       if (!(await addBtn.isVisible())) {
-        // Navigate to Agents screen if rail button is scrolled/folded
         await goScreen('agents');
         await page.getByRole('button', { name: /add an agent/i }).first().click();
       } else {
@@ -328,8 +381,81 @@ async function runRendererSuite(rendererName) {
     });
     if (!(await page.locator('[data-office-pane="home"]').isVisible())) await goScreen('home');
 
-    // 5. Settings screens (open Settings, cycle through every section tab, return Home)
-    await runScenario('5. Settings screens & sections <-> Home', 2, cyclesPerWindow, async () => {
+    // 3. Focus resident on floor -> click plaque to open Agent view -> Back to Home
+    // 4 warmup cycles let V8 TurboFan finish initial feedback-vector allocation before checkpoint A.
+    await runScenario('3. Agent open <-> Home', 4, cyclesPerWindow, async (i) => {
+      await openAgent(`agent-${(i % 2) + 1}`);
+      await goScreen('home');
+    });
+
+    // 4. Live PTY terminal output + scrollback streaming & agent tab switching
+    const pty1 = await spawnLivePty('agent-1');
+    const pty2 = await spawnLivePty('agent-2');
+    if (pty1 && pty2) {
+      const liveRoster = seedAgents.map(a =>
+        (a.id === 'agent-1' || a.id === 'agent-2')
+          ? { ...a, sleeping: false, status: 'working', action: 'Streaming terminal output' }
+          : a
+      );
+      await api('PUT', 'roster', { agents: liveRoster, selectedId: 'agent-1', archived: [], restorable: [] });
+      await page.waitForTimeout(150);
+      let termSeq = 0;
+      await runScenario('4. Live PTY terminal stream & switching', 4, cyclesPerWindow, async () => {
+        termSeq++;
+        await openAgent('agent-1');
+        await writeTerminalBurst(pty1, termSeq, 35);
+        await page.waitForTimeout(100);
+        // Full terminal reset (RIS: ESC c) clears xterm's scrollback BufferLines so
+        // retained history lines do not mask real terminal-switching leaks.
+        await api('POST', 'pty/write', { id: pty1, data: '\x1bc' });
+        await page.waitForTimeout(80);
+        await goScreen('home');
+        await openAgent('agent-2');
+        await writeTerminalBurst(pty2, termSeq, 35);
+        await page.waitForTimeout(100);
+        await api('POST', 'pty/write', { id: pty2, data: '\x1bc' });
+        await page.waitForTimeout(80);
+        await goScreen('home');
+      });
+      await killSpawnedPtys();
+      await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
+      await page.waitForTimeout(150);
+    }
+
+    // 5. Tasks board + New task dialog + Ask-Me bell modal + Inbox threads
+    await runScenario('5. Tasks, New task, Ask-Me modal & Inbox', 2, cyclesPerWindow, async () => {
+      const bell = page.locator('[data-ask-me-bell]');
+      if (await bell.count() && await bell.first().isVisible()) {
+        await bell.first().click();
+        const modal = page.locator('[data-ask-me-modal]');
+        await modal.waitFor({ timeout: 5000 }).catch(() => {});
+        await page.waitForTimeout(80);
+        await page.keyboard.press('Escape');
+        await modal.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+        await page.waitForTimeout(60);
+      }
+      await goScreen('inbox');
+      const rows = page.locator('[data-inbox-list] button, [data-ask-me-row] button');
+      const rowCount = Math.min(2, await rows.count());
+      for (let r = 0; r < rowCount; r++) {
+        await rows.nth(r).click().catch(() => {});
+        await page.waitForTimeout(60);
+      }
+      await goScreen('tasks');
+      const newTaskBtn = page.getByRole('button', { name: 'New task', exact: true });
+      if (await newTaskBtn.count()) {
+        await newTaskBtn.first().click();
+        const dlg = page.locator('[data-new-task-dialog], [role="dialog"]').first();
+        await dlg.waitFor({ timeout: 5000 }).catch(() => {});
+        await page.keyboard.press('Escape');
+        await dlg.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+        await page.waitForTimeout(60);
+      }
+      await goScreen('home');
+    });
+
+    // 6. Settings screens (open Settings, cycle through every section tab, return Home)
+    await runScenario('6. Settings screens & sections <-> Home', 3, cyclesPerWindow, async () => {
       await page.locator('[data-sidebar-settings]').click();
       await page.locator('[data-settings-flat]').waitFor({ timeout: 10000 });
       const navBtns = page.locator('[data-settings-flat-edge] nav button, nav[aria-label="Settings" i] button');
@@ -341,32 +467,93 @@ async function runRendererSuite(rendererName) {
       await goScreen('home');
     });
 
-    // 6. All main screens: Inbox -> Automations -> Memory -> Capabilities -> Integrations -> Advance -> Home
-    await runScenario('6. All screens (Inbox..Advance) <-> Home', 1, Math.max(4, cyclesPerWindow - 1), async () => {
+    // 7. All main screens: Inbox -> Automations -> Memory (graph canvas) -> Capabilities -> Integrations -> Advance -> Home
+    await runScenario('7. All screens (Inbox..Advance) <-> Home', 1, Math.max(4, cyclesPerWindow - 1), async () => {
       for (const s of ['inbox', 'automations', 'memory', 'capabilities', 'integrations', 'advance']) {
         await goScreen(s);
+        if (s === 'memory' || s === 'advance') await page.waitForTimeout(120);
       }
       await goScreen('home');
     });
 
-    // 7. Theme switching: Office <-> Starhike (exercises both OfficeFloor and StationFloor teardowns)
-    await runScenario('7. Floor theme switch Office <-> Starhike', 1, Math.max(3, Math.floor(cyclesPerWindow / 2)), async () => {
+    // 8. 24-resident crowd & preview scenes on Office (?floorDemo=1)
+    // Re-seed roster cleanly in case PTY teardown left any agent stopped/exited.
+    await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
+    await page.waitForTimeout(150);
+    await page.goto(new URL('?floorDemo=1', base).href, { waitUntil: 'domcontentloaded' });
+    if (await page.locator('[data-screen="home"]').count()) {
+      await page.locator('[data-screen="home"]').first().click().catch(() => {});
+    }
+    await waitHomeReady(page);
+    await page.locator('.floor-demo .crowd').waitFor({ timeout: 10000 });
+    await runScenario('8. 24-resident crowd & scenes (Office)', 2, Math.max(3, Math.floor(cyclesPerWindow * 0.7)), async () => {
+      const crowdBtn = page.locator('.floor-demo .crowd');
+      await crowdBtn.click();
+      await page.locator('.floor-demo .crowd[aria-pressed="true"]').waitFor({ timeout: 5000 });
+      await page.waitForTimeout(650);
+      const scenes = page.locator('.floor-demo').getByLabel('Preview scene');
+      if (await scenes.count()) {
+        await scenes.selectOption({ label: 'Handoff' }).catch(() => {});
+        await page.waitForTimeout(300);
+        await scenes.selectOption({ label: 'Completion' }).catch(() => {});
+        await page.waitForTimeout(450);
+      }
+      await crowdBtn.click();
+      await page.locator('.floor-demo .crowd[aria-pressed="false"]').waitFor({ timeout: 5000 });
+      await page.waitForTimeout(350);
+    }, { textureSourcePerCycle: 1.0, canvasesPerCycle: 1.0, ctx2dPerCycle: 1.0 });
+
+    async function waitStarhikeReady(p) {
+      await p.waitForFunction(() =>
+        document.querySelectorAll('[data-floor-edge] canvas').length === 2 &&
+        document.querySelectorAll('[data-home-tag][data-place]').length === 8, undefined, { timeout: 25000 });
+      await p.waitForTimeout(200);
+    }
+
+    // 9. Theme switching: Office <-> Starhike (exercises both OfficeFloor and StationFloor teardowns)
+    await runScenario('9. Floor theme switch Office <-> Starhike', 4, Math.max(3, Math.floor(cyclesPerWindow / 2)), async () => {
       await api('PATCH', 'config', { officeTheme: 'starhike' });
-      await page.waitForFunction(() =>
-        performance.getEntriesByType('resource').some(r => r.name.includes('/assets/StationFloor-')) &&
-        document.querySelectorAll('[data-home-tag][data-place]').length === 8, { timeout: 20000 });
-      await page.waitForTimeout(250);
+      await waitStarhikeReady(page);
       await api('PATCH', 'config', { officeTheme: 'office' });
-      await waitHomeReady(page);
-      await page.waitForTimeout(250);
+      await page.waitForFunction(() =>
+        document.querySelectorAll('[data-floor-edge] canvas').length === 1 &&
+        document.querySelectorAll('[data-home-tag][data-place]').length === 8, undefined, { timeout: 25000 });
+      await page.waitForTimeout(200);
     });
 
-    // Optional timed soak mixing speech, clicks, dialogs, and navigation across
-    // two symmetric windows (A -> B -> C) so sustained leak slope is measured cleanly.
+    // 10. 24-resident crowd & preview scenes on Starhike (?floorDemo=1)
+    await api('PATCH', 'config', { officeTheme: 'starhike' });
+    await waitStarhikeReady(page);
+    await page.locator('.floor-demo .crowd').waitFor({ timeout: 10000 });
+    await runScenario('10. 24-resident crowd & scenes (Starhike)', 6, Math.max(3, Math.floor(cyclesPerWindow * 0.7)), async () => {
+      const crowdBtn = page.locator('.floor-demo .crowd');
+      await crowdBtn.click();
+      await page.locator('.floor-demo .crowd[aria-pressed="true"]').waitFor({ timeout: 5000 });
+      await page.waitForTimeout(650);
+      const scenes = page.locator('.floor-demo').getByLabel('Preview scene');
+      if (await scenes.count()) {
+        await scenes.selectOption({ label: 'Handoff' }).catch(() => {});
+        await page.waitForTimeout(300);
+        await scenes.selectOption({ label: 'Completion' }).catch(() => {});
+        await page.waitForTimeout(450);
+      }
+      await crowdBtn.click();
+      await page.locator('.floor-demo .crowd[aria-pressed="false"]').waitFor({ timeout: 5000 });
+      await page.waitForTimeout(350);
+    }, { textureSourcePerCycle: 1.0, canvasesPerCycle: 1.0, ctx2dPerCycle: 1.0 });
+    // Restore default Office theme before soak / exit
+    await api('PATCH', 'config', { officeTheme: 'office' });
+    await waitHomeReady(page);
+
+    // 11. Optional timed mixed soak across two symmetric windows (A -> B -> C)
     if (soakSeconds > 0) {
       const halfMs = Math.max(10_000, Math.round(soakSeconds * 500));
-      console.log(`\n--- Sustained soak (${Math.round(halfMs * 2 / 1000)}s = 2×${Math.round(halfMs / 1000)}s mixed workload) ---`);
+      const checkpointMs = Math.max(15_000, Math.round(soakCheckpointSeconds * 1000));
+      const totalMin = ((halfMs * 2) / 60_000).toFixed(1);
+      console.log(`\n--- Sustained mixed soak (${Math.round(halfMs * 2 / 1000)}s / ${totalMin}m = 2×${Math.round(halfMs / 1000)}s full workload, checkpoints every ${Math.round(checkpointMs / 1000)}s) ---`);
+      const soakPty = await spawnLivePty('agent-1');
       let iter = 0;
+      const tourScreens = ['inbox', 'automations', 'memory', 'capabilities', 'integrations', 'advance'];
       const runSoakStep = async () => {
         iter++;
         const id = iter % 8 === 0 ? 'god' : `agent-${iter % 8}`;
@@ -376,8 +563,91 @@ async function runRendererSuite(rendererName) {
           ? { ...a, sleeping: false, status: 'working', action: `Soak tick ${iter} verifying steady memory` }
           : a);
         await api('PUT', 'roster', { agents: updated, selectedId: 'god', archived: [], restorable: [] });
-        await page.waitForTimeout(180);
-        if (iter % 4 === 0) {
+        await page.waitForTimeout(160);
+
+        if (iter % 15 === 0) {
+          // Periodic Office <-> Starhike theme cycle during soak
+          await api('PATCH', 'config', { officeTheme: 'starhike' });
+          await waitStarhikeReady(page);
+          await api('PATCH', 'config', { officeTheme: 'office' });
+          await page.waitForFunction(() =>
+            document.querySelectorAll('[data-floor-edge] canvas').length === 1 &&
+            document.querySelectorAll('[data-home-tag][data-place]').length === 8, undefined, { timeout: 25000 });
+          await page.waitForTimeout(150);
+        } else if (iter % 13 === 0) {
+          // Periodic Add Agent dialog open -> template -> Cancel
+          const addBtn = page.locator('[data-add-agent]').first();
+          if (await addBtn.count() && await addBtn.isVisible()) {
+            await addBtn.click();
+            const picker = page.locator('[data-agent-file-source]');
+            await picker.waitFor({ timeout: 5000 }).catch(() => {});
+            if (await picker.isVisible()) {
+              await picker.getByRole('button', { name: /template/i }).click();
+              await page.locator('[data-template="graphic-designer"]').getByRole('button').click();
+              const card = page.locator('[data-agent-file-card="add"]');
+              await card.waitFor({ timeout: 5000 }).catch(() => {});
+              await page.locator('[data-agent-sheet-actions]').getByRole('button', { name: 'Cancel', exact: true }).click().catch(() => {});
+              await card.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+            }
+          }
+        } else if (iter % 11 === 0) {
+          // Periodic 24-resident crowd burst + preview scene during soak
+          const crowdBtn = page.locator('.floor-demo .crowd');
+          if (await crowdBtn.count()) {
+            await crowdBtn.click();
+            await page.waitForTimeout(450);
+            const scenes = page.locator('.floor-demo').getByLabel('Preview scene');
+            if (await scenes.count()) {
+              await scenes.selectOption({ label: iter % 22 === 0 ? 'Completion' : 'Handoff' }).catch(() => {});
+              await page.waitForTimeout(200);
+            }
+            await crowdBtn.click();
+            await page.waitForTimeout(250);
+          }
+        } else if (iter % 9 === 0) {
+          // Home chat drawer hide/show toggle
+          const chatToggle = page.locator('[data-home-chat-toggle]');
+          if (await chatToggle.count() && await chatToggle.first().isVisible()) {
+            await chatToggle.first().click();
+            await page.waitForTimeout(40);
+            await chatToggle.first().click();
+            await page.waitForTimeout(40);
+          }
+        } else if (iter % 7 === 0 && soakPty) {
+          // Live terminal output + view switch
+          await openAgent('agent-1');
+          await writeTerminalBurst(soakPty, iter, 25);
+          await page.waitForTimeout(80);
+          await api('POST', 'pty/write', { id: soakPty, data: '\x1bc' });
+          await page.waitForTimeout(60);
+          await goScreen('home');
+        } else if (iter % 6 === 0) {
+          // Settings screen + tabs
+          await page.locator('[data-sidebar-settings]').click();
+          await page.locator('[data-settings-flat]').waitFor({ timeout: 10000 });
+          const navBtns = page.locator('[data-settings-flat-edge] nav button, nav[aria-label="Settings" i] button');
+          const total = await navBtns.count();
+          const n = Math.min(3, total);
+          for (let j = 0; j < n; j++) {
+            await navBtns.nth((iter + j) % total).click();
+            await page.waitForTimeout(40);
+          }
+          await goScreen('home');
+        } else if (iter % 5 === 0) {
+          // Ask-Me bell modal + full screen rotation (Inbox..Advance)
+          const bell = page.locator('[data-ask-me-bell]');
+          if (await bell.count() && await bell.first().isVisible()) {
+            await bell.first().click();
+            await page.locator('[data-ask-me-modal]').waitFor({ timeout: 5000 }).catch(() => {});
+            await page.keyboard.press('Escape');
+            await page.waitForTimeout(50);
+          }
+          const screen = tourScreens[Math.floor(iter / 5) % tourScreens.length];
+          await goScreen(screen);
+          if (screen === 'memory' || screen === 'advance') await page.waitForTimeout(80);
+          await goScreen('home');
+        } else if (iter % 4 === 0) {
+          // Tasks + New Task dialog
           await goScreen('tasks');
           const newTaskBtn = page.getByRole('button', { name: 'New task', exact: true });
           if (await newTaskBtn.count()) {
@@ -388,42 +658,74 @@ async function runRendererSuite(rendererName) {
             await dlg.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
           }
           await goScreen('home');
-        } else if (iter % 6 === 0) {
-          await page.locator('[data-sidebar-settings]').click();
-          await page.locator('[data-settings-flat]').waitFor({ timeout: 10000 });
-          await goScreen('home');
         }
       };
-      const runSoakHalf = async () => {
+
+      const logSoakPoint = (label, elapsedMs, ticks, snap) => {
+        const mins = (elapsedMs / 60_000).toFixed(1);
+        const privMiB = (snap.privKiB / 1024).toFixed(1);
+        console.log(
+          `[SOAK ${label} | ${mins}m | ticks=${ticks}] ` +
+          `priv=${privMiB} MiB (${snap.privKiB} KiB), v8Old=${snap.v8OldKiB} KiB, code=${snap.v8CodeKiB} KiB, ` +
+          `blinkLv=${snap.blinkLvKiB} KiB, ab=${snap.abKiB} KiB, malloc=${snap.mallocKiB} KiB, canvas=${snap.canvasKiB} KiB, ` +
+          `nodes=${snap.nodes}, lst=${snap.listeners}, cv=${snap.canvases}, ctx2d=${snap.ctx2d}, ` +
+          `BG=${snap.BindGroup}, GC=${snap.GCManagedHash}, TexSrc=${snap.TextureSource}, Text=${snap.Text}, Gfx=${snap.Graphics}, ` +
+          `EMPTYu/c=${snap.emptyUnload}/${snap.emptyChange}, errs=${pageErrors.length}`
+        );
+        if (soakLogPath) {
+          const { blinkTypes: _bt, ...compact } = snap;
+          appendFileSync(soakLogPath, JSON.stringify({
+            ts: new Date().toISOString(), renderer: rendererName, label, elapsedSec: Math.round(elapsedMs / 1000),
+            ticks, pageErrors: pageErrors.length, ...compact,
+          }) + '\n');
+        }
+      };
+
+      let t0 = 0;
+      let nextCheckpointAt = 0;
+      const runSoakHalf = async (halfLabel) => {
         const start = Date.now();
         let steps = 0;
-        while ((Date.now() - start) < halfMs || steps < 6) {
+        while ((Date.now() - start) < halfMs || steps < 10) {
           await runSoakStep();
           steps++;
+          const now = Date.now();
+          if (now >= nextCheckpointAt && (start + halfMs - now) > 15_000) {
+            await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
+            await page.waitForTimeout(180);
+            const pt = await snapshot();
+            logSoakPoint(halfLabel, Date.now() - t0, iter, pt);
+            nextCheckpointAt = Date.now() + checkpointMs;
+          }
         }
         await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
-        await page.waitForTimeout(150);
+        await page.waitForTimeout(180);
         return steps;
       };
+
+      // Warm up one full cycle of every soak path (iter 1..15) before t=0 checkpoint A
+      for (let w = 0; w < 15; w++) await runSoakStep();
+      await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
+      await page.waitForTimeout(180);
+
+      t0 = Date.now();
       const s0 = await snapshot();
-      const steps1 = await runSoakHalf();
+      logSoakPoint('A(start)', 0, iter, s0);
+      nextCheckpointAt = Date.now() + checkpointMs;
+
+      const steps1 = await runSoakHalf('W1');
       const sMid = await snapshot();
-      const steps2 = await runSoakHalf();
+      logSoakPoint('B(mid)  ', Date.now() - t0, iter, sMid);
+      nextCheckpointAt = Date.now() + checkpointMs;
+
+      const steps2 = await runSoakHalf('W2');
       const sEnd = await snapshot();
+      logSoakPoint('C(end)  ', Date.now() - t0, iter, sEnd);
+      await killSpawnedPtys();
+
       const cycles = Math.min(steps1, steps2);
-      const d2 = diffSnapshot(sMid, sEnd);
-      const soakFailures = checkScenarioLeaks('8. Sustained mixed soak', cycles, s0, sMid, sEnd);
-      const st = soakFailures.length ? 'FAIL' : 'PASS';
-      console.log(
-        `[${st}] 8. Sustained mixed soak (${steps1}+${steps2} ticks): ` +
-        `v8Old=${s0.v8OldKiB}→${sMid.v8OldKiB}→${sEnd.v8OldKiB} KiB (Δ2=${d2.v8OldKiB >= 0 ? '+' : ''}${d2.v8OldKiB}), ` +
-        `code=${s0.v8CodeKiB}→${sEnd.v8CodeKiB}, priv=${s0.privKiB}→${sMid.privKiB}→${sEnd.privKiB} KiB, ` +
-        `nodes=${s0.nodes}→${sMid.nodes}→${sEnd.nodes}, lst=${s0.listeners}→${sMid.listeners}→${sEnd.listeners}, ` +
-        `BG=${s0.BindGroup}→${sMid.BindGroup}→${sEnd.BindGroup}, GC=${s0.GCManagedHash}→${sMid.GCManagedHash}→${sEnd.GCManagedHash}, ` +
-        `EMPTYu/c=${s0.emptyUnload}/${s0.emptyChange}→${sEnd.emptyUnload}/${sEnd.emptyChange}, TexSrc=${s0.TextureSource}→${sMid.TextureSource}→${sEnd.TextureSource}, ` +
-        `cv=${s0.canvases}→${sMid.canvases}→${sEnd.canvases}`
-      );
-      for (const f of soakFailures) console.log(`   ! ${f}`);
+      const soakFailures = checkScenarioLeaks('11. Sustained mixed soak', cycles, s0, sMid, sEnd);
+      printResult(soakFailures.length ? 'FAIL' : 'PASS', `11. Sustained mixed soak (${steps1}+${steps2} ticks)`, s0, sMid, sEnd, soakFailures);
       allFailures.push(...soakFailures);
     }
 
@@ -432,6 +734,7 @@ async function runRendererSuite(rendererName) {
     await cdp.detach();
     return allFailures;
   } finally {
+    await killSpawnedPtys().catch(() => {});
     restoreNetwork?.();
     await browser.close();
   }

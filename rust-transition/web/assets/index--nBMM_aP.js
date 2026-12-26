@@ -7030,7 +7030,13 @@ WARNING: This link could potentially be dangerous`)) {
             break;
           }
           if (-1 === t4) throw new Error("Could not dispose an addon that has not been loaded");
-          e3.isDisposed = true, e3.dispose.apply(e3.instance), this._addons.splice(t4, 1);
+          e3.isDisposed = true;
+          try {
+            e3.dispose.apply(e3.instance);
+          } finally {
+            const idx = this._addons.indexOf(e3);
+            if (idx !== -1) this._addons.splice(idx, 1);
+          }
         }
       };
     }, 8771: (e2, t3, i9) => {
@@ -9311,16 +9317,31 @@ var st$2, ae = class i6 {
     return this._pages;
   }
   dispose() {
+    this._disposed = true;
+    this._warmUpQueue?.clear();
+    this._warmUpQueue = void 0;
     this._tmpCanvas.remove();
-    for (let e of this.pages) e.canvas.remove();
+    this._tmpCanvas.width = 0;
+    this._tmpCanvas.height = 0;
+    for (let e of this.pages) {
+      e.canvas.remove();
+      e.canvas.width = 0;
+      e.canvas.height = 0;
+    }
+    this._pages.length = 0;
+    this._activePages.length = 0;
+    this._cacheMap.clear();
+    this._cacheMapCombined.clear();
     this._onAddTextureAtlasCanvas.dispose();
+    this._onRemoveTextureAtlasCanvas.dispose();
   }
   warmUp() {
     this._didWarmUp || (this._doWarmUp(), this._didWarmUp = true);
   }
   _doWarmUp() {
-    let e = new wn();
+    let e = this._warmUpQueue = new wn();
     for (let t2 = 33; t2 < 126; t2++) e.enqueue(() => {
+      if (this._disposed) return;
       if (!this._cacheMap.get(t2, 0, 0, 0)) {
         let n = this._drawToCache(t2, 0, 0, 0, false, void 0);
         this._cacheMap.set(t2, 0, 0, 0, n);
@@ -10124,6 +10145,9 @@ var jt$1 = class jt extends B$1 {
       this._refreshCharAtlas(t2, c), this.reset(t2);
     })), this._register(O$1(() => {
       this._canvas.remove();
+      this._canvas.width = 0;
+      this._canvas.height = 0;
+      this._charAtlas = void 0;
     }));
   }
   _initCanvas() {
@@ -10565,7 +10589,7 @@ var ui = class extends B$1 {
     this._decorationService = a;
     this._optionsService = l;
     this._themeService = u;
-    this._cursorBlinkStateManager = new be$1();
+    this._cursorBlinkStateManager = this._register(new be$1());
     this._charAtlasDisposable = this._register(new be$1());
     this._observerDisposable = this._register(new be$1());
     this._model = new Vt();
@@ -10595,8 +10619,15 @@ var ui = class extends B$1 {
     })), this._observerDisposable.value = Si(this._canvas, this._coreBrowserService.window, (h, f) => this._setCanvasDevicePixelDimensions(h, f)), this._register(this._coreBrowserService.onWindowChange((h) => {
       this._observerDisposable.value = Si(this._canvas, h, (f, I2) => this._setCanvasDevicePixelDimensions(f, I2));
     })), this._core.screenElement.appendChild(this._canvas), [this._rectangleRenderer.value, this._glyphRenderer.value] = this._initializeWebGLState(), this._isAttached = this._core.screenElement.isConnected, this._register(O$1(() => {
+      if (this._contextRestorationTimeout !== void 0) {
+        clearTimeout(this._contextRestorationTimeout);
+        this._contextRestorationTimeout = void 0;
+      }
       for (let h of this._renderLayers) h.dispose();
-      this._canvas.parentElement?.removeChild(this._canvas), Ai(this._terminal);
+      this._renderLayers.length = 0;
+      this._canvas.parentElement?.removeChild(this._canvas);
+      Ai(this._terminal);
+      this._charAtlas = void 0;
     }));
   }
   get textureAtlas() {
@@ -10816,9 +10847,11 @@ var xr = class extends B$1 {
     r6._logService;
     let f = r6._themeService;
     this._renderer = this._register(new ui(t2, l, u, c, s, d, o, f, this._preserveDrawingBuffer)), this._register(ee.forward(this._renderer.onContextLoss, this._onContextLoss)), this._register(ee.forward(this._renderer.onChangeTextureAtlas, this._onChangeTextureAtlas)), this._register(ee.forward(this._renderer.onAddTextureAtlasCanvas, this._onAddTextureAtlasCanvas)), this._register(ee.forward(this._renderer.onRemoveTextureAtlasCanvas, this._onRemoveTextureAtlasCanvas)), a.setRenderer(this._renderer), this._register(O$1(() => {
-      if (this._terminal._core._store._isDisposed) return;
-      let I2 = this._terminal._core._renderService;
-      I2.setRenderer(this._terminal._core._createRenderer()), I2.handleResize(t2.cols, t2.rows);
+      const core = this._terminal?._core;
+      this._renderer = void 0;
+      if (!core || (core._store ? core._store._isDisposed : core._isDisposed)) return;
+      let I2 = core._renderService;
+      I2.setRenderer(core._createRenderer()), I2.handleResize(t2.cols, t2.rows);
     }));
   }
   get textureAtlas() {
@@ -12918,6 +12951,7 @@ function releaseWebglRenderer(entry) {
   if (!webgl) return;
   entry.webgl = void 0;
   const gl = webglContextOf(entry.term);
+  const canvas = gl?.canvas;
   try {
     webgl.dispose();
   } catch {
@@ -12925,6 +12959,13 @@ function releaseWebglRenderer(entry) {
   try {
     gl?.getExtension("WEBGL_lose_context")?.loseContext();
   } catch {
+  }
+  if (canvas) {
+    try {
+      canvas.width = 0;
+      canvas.height = 0;
+    } catch {
+    }
   }
   entry.needsRendererRepaint = true;
 }

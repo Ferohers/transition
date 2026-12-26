@@ -75,6 +75,11 @@ async function runRendererSuite(rendererName) {
     });
     await api('PATCH', 'config', { harnessHome: workspace, onboardingComplete: true, officeTheme: 'office' });
     await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
+    // Clear any leftover queue items from a previous renderer pass in the same server process
+    const prevQ = await page.request.fetch(new URL('/api/v1/queues', base).href).then(r => r.json()).catch(() => null);
+    for (const item of prevQ?.items ?? []) {
+      await page.request.fetch(new URL(`/api/v1/queues/${encodeURIComponent(item.id)}`, base).href, { method: 'DELETE' }).catch(() => {});
+    }
 
     // Seed real tasks and open humanQA questions so Tasks, Inbox, and Ask-Me
     // bell modal render real cards and threads.
@@ -100,6 +105,39 @@ async function runRendererSuite(rendererName) {
           Object.defineProperty(window, 'cth', { value: apiObj, writable: true, configurable: true });
         },
       });
+      // Non-retaining active WebSocket tracker + synthetic tab sleep/wake helper
+      const OrigWS = window.WebSocket;
+      const active = new Set();
+      class TrackedWS extends OrigWS {
+        constructor(...args) {
+          super(...args);
+          active.add(this);
+          this.addEventListener('close', () => active.delete(this), { once: true });
+        }
+      }
+      window.WebSocket = TrackedWS;
+      let fakeHidden = false;
+      const origHidden = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden');
+      Object.defineProperty(document, 'hidden', {
+        configurable: true,
+        get() { return fakeHidden || (origHidden?.get?.call(this) ?? false); },
+      });
+      window.__wsProbe = {
+        openCount: () => active.size,
+        dropAll: () => {
+          const list = [...active];
+          for (const ws of list) { try { ws.close(4000, 'leak-test-drop'); } catch {} }
+          return list.length;
+        },
+        setHidden: (v) => {
+          fakeHidden = !!v;
+          document.dispatchEvent(new Event('visibilitychange'));
+          if (!v) {
+            window.dispatchEvent(new Event('pageshow'));
+            window.dispatchEvent(new Event('online'));
+          }
+        },
+      };
     });
 
     const pageErrors = [];
@@ -541,11 +579,108 @@ async function runRendererSuite(rendererName) {
       await page.locator('.floor-demo .crowd[aria-pressed="false"]').waitFor({ timeout: 5000 });
       await page.waitForTimeout(350);
     }, { textureSourcePerCycle: 1.0, canvasesPerCycle: 1.0, ctx2dPerCycle: 1.0 });
-    // Restore default Office theme before soak / exit
+    // Restore default Office theme before WS/archive/soak tests
     await api('PATCH', 'config', { officeTheme: 'office' });
     await waitHomeReady(page);
 
-    // 11. Optional timed mixed soak across two symmetric windows (A -> B -> C)
+    // 11. WebSocket disconnect/reconnect & tab sleep/wake churn (exercises ws-client.js + triggerStateResync)
+    const wsPty = await spawnLivePty('agent-1');
+    if (wsPty) {
+      await runScenario('11. WebSocket reconnect & tab wake', 2, cyclesPerWindow, async (idx) => {
+        await openAgent('agent-1');
+        await api('POST', 'pty/write', { id: wsPty, data: `\x1b[36m[ws ${idx}]\x1b[0m before drop\r\n` });
+        await page.waitForTimeout(60);
+        await page.evaluate(() => window.__wsProbe.dropAll());
+        await page.waitForTimeout(60);
+        await page.evaluate(() => window.__wsProbe.setHidden(true));
+        await page.waitForTimeout(30);
+        await page.evaluate(() => window.__wsProbe.setHidden(false));
+        await page.waitForFunction(() => window.__wsProbe.openCount() >= 2, undefined, { timeout: 10000 });
+        await api('POST', 'pty/write', { id: wsPty, data: `\x1b[32m[ws ${idx}]\x1b[0m after reconnect\r\n\x1bc` });
+        await page.waitForTimeout(80);
+        await goScreen('home');
+        await page.evaluate(() => window.__wsProbe.dropAll());
+        await page.waitForTimeout(50);
+        await page.evaluate(() => window.__wsProbe.setHidden(false));
+        await page.waitForFunction(() => window.__wsProbe.openCount() >= 1, undefined, { timeout: 10000 });
+        await page.waitForTimeout(100);
+      });
+      await killSpawnedPtys();
+    }
+
+    // 12. Agent heavy scrollback (no clear) -> UI Archive disposal (exercises disposeTerminal & CoreBrowserService)
+    const seedIds = new Set(seedAgents.map(a => a.id));
+    await runScenario('12. Agent heavy scrollback -> UI Archive', 2, Math.max(3, Math.floor(cyclesPerWindow * 0.75)), async (idx) => {
+      const addBtn = page.locator('[data-add-agent]').first();
+      await addBtn.waitFor({ timeout: 10000 });
+      await addBtn.click();
+      const picker = page.locator('[data-agent-file-source]');
+      await picker.waitFor({ timeout: 5000 });
+      await picker.getByRole('button', { name: /template/i }).click();
+      await page.locator('[data-template="graphic-designer"]').getByRole('button').click();
+      const card = page.locator('[data-agent-file-card="add"]');
+      await card.waitFor({ timeout: 5000 });
+      await page.waitForTimeout(200);
+      await page.locator('[data-agent-sheet-actions] button').last().click();
+      await card.waitFor({ state: 'hidden', timeout: 25000 });
+      await page.waitForTimeout(150);
+
+      const id = await page.evaluate((known) => {
+        const set = new Set(known);
+        return [...document.querySelectorAll('[data-agent-nav]')].map(e => e.getAttribute('data-agent-nav')).find(r => r && !set.has(r)) || null;
+      }, [...seedIds]);
+      assert.ok(id, `newly added agent id found on archive cycle ${idx}`);
+
+      const rosterNow = await api('GET', 'roster');
+      const ptyId = rosterNow?.agents?.find(a => a.id === id)?.ptyId || `pty-${id}`;
+      await page.request.fetch(new URL('/api/v1/pty/kill', base).href, { method: 'POST', data: { id: ptyId } }).catch(() => {});
+      const sp = await api('POST', 'pty/spawn', {
+        id: ptyId, cwd: workspace, command: '/bin/sh',
+        args: ['-c', 'stty -echo raw 2>/dev/null; exec /bin/cat'], cols: 100, rows: 30,
+        hive: { id, name: id },
+      });
+      assert.ok(sp?.ok, `spawn ${ptyId}`);
+      spawnedPtys.add(ptyId);
+
+      const navRow = page.locator(`[data-agent-nav="${id}"]`).first();
+      await navRow.waitFor({ timeout: 10000 });
+      await navRow.click();
+      await page.locator('[data-office-pane="home"]').waitFor({ state: 'hidden', timeout: 10000 });
+      await page.waitForTimeout(100);
+
+      // Stream 6,000 real ANSI lines (~22 MiB scrollback) WITHOUT clearing
+      for (let off = 0; off < 6000; off += 1000) {
+        let buf = '';
+        for (let l = 0; l < 1000; l++) {
+          buf += `\x1b[35m[arch ${idx}:${off + l}]\x1b[0m verifying disposeTerminal and CoreBrowserService cleanup without clear\r\n`;
+        }
+        await api('POST', 'pty/write', { id: ptyId, data: buf });
+      }
+      await page.waitForTimeout(250);
+
+      // Archive via real UI sidebar right-click menu -> Archive -> Confirm
+      await navRow.click({ button: 'right' });
+      const archItem = page.getByRole('menuitem', { name: /archive/i }).first();
+      await archItem.waitFor({ timeout: 5000 });
+      await archItem.click();
+      const confirmDlg = page.locator('[role="dialog"], [role="alertdialog"]').last();
+      await confirmDlg.waitFor({ timeout: 5000 });
+      await confirmDlg.getByRole('button', { name: /archive/i }).last().click();
+      await navRow.waitFor({ state: 'hidden', timeout: 10000 });
+      spawnedPtys.delete(ptyId);
+
+      // Cancel unconsumed /usr/bin/false bootstrap queue items for the archived test agent
+      const qRes = await page.request.fetch(new URL(`/api/v1/agents/${encodeURIComponent(id)}/queue`, base).href).then(r => r.json()).catch(() => null);
+      for (const item of qRes?.items ?? []) {
+        await page.request.fetch(new URL(`/api/v1/queues/${encodeURIComponent(item.id)}`, base).href, { method: 'DELETE' }).catch(() => {});
+      }
+      await goScreen('home');
+      await page.waitForTimeout(150);
+    }, { v8OldKiBPerCycle: 50, blinkLvKiBPerCycle: 70 });
+    await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
+    await waitHomeReady(page);
+
+    // 13. Optional timed mixed soak across two symmetric windows (A -> B -> C)
     if (soakSeconds > 0) {
       const halfMs = Math.max(10_000, Math.round(soakSeconds * 500));
       const checkpointMs = Math.max(15_000, Math.round(soakCheckpointSeconds * 1000));
@@ -565,7 +700,20 @@ async function runRendererSuite(rendererName) {
         await api('PUT', 'roster', { agents: updated, selectedId: 'god', archived: [], restorable: [] });
         await page.waitForTimeout(160);
 
-        if (iter % 15 === 0) {
+        if (iter % 17 === 0 && soakPty) {
+          // Periodic WebSocket drop/reconnect + tab sleep/wake resync
+          await openAgent('agent-1');
+          await page.evaluate(() => window.__wsProbe.dropAll());
+          await page.waitForTimeout(50);
+          await page.evaluate(() => window.__wsProbe.setHidden(true));
+          await page.waitForTimeout(30);
+          await page.evaluate(() => window.__wsProbe.setHidden(false));
+          await page.waitForFunction(() => window.__wsProbe.openCount() >= 2, undefined, { timeout: 10000 });
+          await writeTerminalBurst(soakPty, iter, 15);
+          await api('POST', 'pty/write', { id: soakPty, data: '\x1bc' });
+          await page.waitForTimeout(60);
+          await goScreen('home');
+        } else if (iter % 15 === 0) {
           // Periodic Office <-> Starhike theme cycle during soak
           await api('PATCH', 'config', { officeTheme: 'starhike' });
           await waitStarhikeReady(page);
@@ -703,8 +851,8 @@ async function runRendererSuite(rendererName) {
         return steps;
       };
 
-      // Warm up one full cycle of every soak path (iter 1..15) before t=0 checkpoint A
-      for (let w = 0; w < 15; w++) await runSoakStep();
+      // Warm up one full cycle of every soak path (iter 1..17) before t=0 checkpoint A
+      for (let w = 0; w < 17; w++) await runSoakStep();
       await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
       await page.waitForTimeout(180);
 
@@ -724,8 +872,8 @@ async function runRendererSuite(rendererName) {
       await killSpawnedPtys();
 
       const cycles = Math.min(steps1, steps2);
-      const soakFailures = checkScenarioLeaks('11. Sustained mixed soak', cycles, s0, sMid, sEnd);
-      printResult(soakFailures.length ? 'FAIL' : 'PASS', `11. Sustained mixed soak (${steps1}+${steps2} ticks)`, s0, sMid, sEnd, soakFailures);
+      const soakFailures = checkScenarioLeaks('13. Sustained mixed soak', cycles, s0, sMid, sEnd);
+      printResult(soakFailures.length ? 'FAIL' : 'PASS', `13. Sustained mixed soak (${steps1}+${steps2} ticks)`, s0, sMid, sEnd, soakFailures);
       allFailures.push(...soakFailures);
     }
 

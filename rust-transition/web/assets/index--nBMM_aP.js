@@ -3620,7 +3620,7 @@ WARNING: This link could potentially be dangerous`)) {
       const s2 = i9(844), r6 = i9(8460), n = i9(3656);
       class o extends s2.Disposable {
         constructor(e3, t4, i10) {
-          super(), this._textarea = e3, this._window = t4, this.mainDocument = i10, this._isFocused = false, this._cachedIsFocused = void 0, this._screenDprMonitor = new a(this._window), this._onDprChange = this.register(new r6.EventEmitter()), this.onDprChange = this._onDprChange.event, this._onWindowChange = this.register(new r6.EventEmitter()), this.onWindowChange = this._onWindowChange.event, this.register(this.onWindowChange((e4) => this._screenDprMonitor.setWindow(e4))), this.register((0, r6.forwardEvent)(this._screenDprMonitor.onDprChange, this._onDprChange)), this._textarea.addEventListener("focus", () => this._isFocused = true), this._textarea.addEventListener("blur", () => this._isFocused = false);
+          super(), this._textarea = e3, this._window = t4, this.mainDocument = i10, this._isFocused = false, this._cachedIsFocused = void 0, this._screenDprMonitor = this.register(new a(this._window)), this._onDprChange = this.register(new r6.EventEmitter()), this.onDprChange = this._onDprChange.event, this._onWindowChange = this.register(new r6.EventEmitter()), this.onWindowChange = this._onWindowChange.event, this.register(this.onWindowChange((e4) => this._screenDprMonitor.setWindow(e4))), this.register((0, r6.forwardEvent)(this._screenDprMonitor.onDprChange, this._onDprChange)), this.register((0, n.addDisposableDomListener)(this._textarea, "focus", () => this._isFocused = true)), this.register((0, n.addDisposableDomListener)(this._textarea, "blur", () => this._isFocused = false));
         }
         get window() {
           return this._window;
@@ -13126,14 +13126,24 @@ function disposeTerminal(ptyId) {
     } catch {
     }
   });
+  disableArabicRendering(entry);
   const gl = webglContextOf(entry.term);
+  const canvas = gl?.canvas;
   try {
     entry.webgl?.dispose();
   } catch {
   }
+  entry.webgl = void 0;
   try {
     gl?.getExtension("WEBGL_lose_context")?.loseContext();
   } catch {
+  }
+  if (canvas) {
+    try {
+      canvas.width = 0;
+      canvas.height = 0;
+    } catch {
+    }
   }
   try {
     entry.term.dispose();

@@ -225,6 +225,10 @@ test('legs tuck on the approach and uncover along the same path when a meeting i
     }
     if (dir === 'down') assert.equal(frames[8], 8, 'no feet over the chair back');
   }
+  const cafeSeat = { x: 440, y: 232 }, cafeAisle = { x: 440, y: 208 };
+  assert.equal(chairLegCrop('down', cafeSeat, 440, 212, cafeAisle), 0, 'open aisle above cafe chair keeps full legs');
+  assert.equal(chairLegCrop('down', cafeSeat, 440, 220, cafeAisle), 4, 'tucks halfway into cafe chair');
+  assert.equal(chairLegCrop('down', cafeSeat, 440, 224, cafeAisle), 8, 'fully tucked at cafe table rim');
 });
 
 test('plant and trash visits rotate among reachable public fixtures', () => {

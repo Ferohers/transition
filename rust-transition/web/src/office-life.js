@@ -273,7 +273,10 @@ export function chairPath(aisle, seat, facing) {
 // the chair faces away from us and the lap disappears at the table.
 export function chairLegCrop(facing, seat, x, y, aisle = null) {
   if (x !== seat.x || facing === 'left') return 0;
-  const depth = facing === 'down' ? y - (seat.y - BACK_AISLE) : Math.min(aisle?.y ?? Infinity, seat.y + 10) - y;
+  // Direct top-row entry (café) steps straight down into the chair; wait until
+  // feet reach the chair backrest instead of cropping across the open aisle.
+  const downStart = aisle?.x === seat.x ? seat.y - 16 : seat.y - BACK_AISLE;
+  const depth = facing === 'down' ? y - downStart : Math.min(aisle?.y ?? Infinity, seat.y + 10) - y;
   return Math.min(SEAT_LEG_CROP, Math.max(0, Math.round(depth)));
 }
 

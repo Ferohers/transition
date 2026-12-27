@@ -34,6 +34,10 @@ const cyclesPerWindow = Number(process.env.OFFICE_LEAK_CYCLES || '5');
 const soakSeconds = Number(process.env.OFFICE_LEAK_SOAK_SECONDS || '0');
 const soakCheckpointSeconds = Number(process.env.OFFICE_LEAK_SOAK_CHECKPOINT_SECONDS || '300');
 const soakLogPath = process.env.OFFICE_LEAK_SOAK_LOG || '';
+const focus = process.env.OFFICE_LEAK_FOCUS || 'all';
+assert.ok(['all', 'archive', 'soak'].includes(focus));
+if (focus === 'soak') assert.ok(soakSeconds > 0);
+if (focus === 'archive') assert.equal(soakSeconds, 0);
 assert.ok(requestedRenderers.length, 'Choose a renderer');
 assert.ok(Number.isInteger(cyclesPerWindow) && cyclesPerWindow >= 3);
 
@@ -162,7 +166,7 @@ async function runRendererSuite(rendererName) {
       await p.waitForTimeout(120);
     }
 
-    await page.goto(base.href, { waitUntil: 'domcontentloaded' });
+    await page.goto(focus === 'soak' ? new URL('?floorDemo=1', base).href : base.href, { waitUntil: 'domcontentloaded' });
     await waitHomeReady(page);
 
     const activeRenderer = await page.locator('[data-floor-edge] canvas').first().evaluate(canvas => {
@@ -376,177 +380,24 @@ async function runRendererSuite(rendererName) {
     async function runScenario(name, warmupCount, count, fn, limits = {}) {
       for (let i = 0; i < warmupCount; i++) await fn(i);
       const a = await snapshot();
-      for (let i = 0; i < count; i++) await fn(warmupCount + i);
+      async function runWindow(start) {
+        for (let i = 0; i < count; i++) {
+          await fn(warmupCount + start + i);
+          if (focus === 'archive' && (i + 1) % 50 === 0) {
+            const {v8OldKiB, nodes, listeners, canvases} = await snapshot();
+            console.log('Archive progress', {cycles: start + i + 1, v8OldKiB, nodes, listeners, canvases});
+          }
+        }
+      }
+      await runWindow(0);
       const b = await snapshot();
-      for (let i = 0; i < count; i++) await fn(warmupCount + count + i);
+      await runWindow(count);
       const c = await snapshot();
 
       const failures = checkScenarioLeaks(name, count, a, b, c, limits);
       printResult(failures.length ? 'FAIL' : 'PASS', `${name} (${count}×2)`, a, b, c, failures);
       allFailures.push(...failures);
     }
-
-    // 1. Floor clicks + active speech/thought bubble churn
-    // Warm up all 8 residents once so lazy per-resident first-touch DOM/canvas
-    // setup happens before checkpoint A; W1 and W2 test repeated churn.
-    let speechSeq = 0;
-    await runScenario('1. Floor clicks & speech bubbles', 8, cyclesPerWindow, async (i) => {
-      const id = i % 8 === 0 ? 'god' : `agent-${i % 8}`;
-      await page.locator(`[data-home-tag="${id}"] button.hit`).click({ force: true });
-      for (let k = 0; k < 4; k++) {
-        speechSeq++;
-        const speaker = `agent-${(speechSeq % 7) + 1}`;
-        const updated = seedAgents.map(a => a.id === speaker
-          ? { ...a, sleeping: false, status: 'working', action: `Reviewing step ${speechSeq} in module ${k}` }
-          : a);
-        await api('PUT', 'roster', { agents: updated, selectedId: 'god', archived: [], restorable: [] });
-        await page.waitForTimeout(80);
-      }
-      await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
-      await page.waitForTimeout(80);
-    });
-
-    // 2. Add Agent dialog (picker -> template -> full sheet -> cancel) + Home chat drawer toggle
-    // Runs right after Scenario 1 while all 8 residents' speech bubbles are already warmed up
-    // on Home so any TextureSource/canvas growth here would be a real dialog/drawer leak.
-    const expandRail = page.getByRole('button', { name: 'Expand the rail' });
-    if (await expandRail.count()) await expandRail.first().click();
-    const localHeading = page.locator('[data-office-heading="local"] button').first();
-    if (!(await page.locator('[data-add-agent]').count()) && await localHeading.count()) {
-      await localHeading.click();
-    }
-    await runScenario('2. Add Agent dialog & Home chat drawer', 2, cyclesPerWindow, async () => {
-      const chatToggle = page.locator('[data-home-chat-toggle]');
-      await chatToggle.first().click();
-      await page.waitForTimeout(50);
-      await chatToggle.first().click();
-      await page.waitForTimeout(50);
-      const addBtn = page.locator('[data-add-agent]').first();
-      if (!(await addBtn.isVisible())) {
-        await goScreen('agents');
-        await page.getByRole('button', { name: /add an agent/i }).first().click();
-      } else {
-        await addBtn.click();
-      }
-      const picker = page.locator('[data-agent-file-source]');
-      await picker.waitFor({ timeout: 5000 });
-      await picker.getByRole('button', { name: /template/i }).click();
-      await page.locator('[data-template="graphic-designer"]').getByRole('button').click();
-      const card = page.locator('[data-agent-file-card="add"]');
-      await card.waitFor({ timeout: 5000 });
-      await page.locator('[data-agent-sheet-actions]').getByRole('button', { name: 'Cancel', exact: true }).click();
-      await card.waitFor({ state: 'hidden', timeout: 5000 });
-      await page.waitForTimeout(60);
-    });
-    if (!(await page.locator('[data-office-pane="home"]').isVisible())) await goScreen('home');
-
-    // 3. Focus resident on floor -> click plaque to open Agent view -> Back to Home
-    // 4 warmup cycles let V8 TurboFan finish initial feedback-vector allocation before checkpoint A.
-    await runScenario('3. Agent open <-> Home', 4, cyclesPerWindow, async (i) => {
-      await openAgent(`agent-${(i % 2) + 1}`);
-      await goScreen('home');
-    });
-
-    // 4. Live PTY terminal output + scrollback streaming & agent tab switching
-    const pty1 = await spawnLivePty('agent-1');
-    const pty2 = await spawnLivePty('agent-2');
-    const liveRoster = seedAgents.map(a =>
-      (a.id === 'agent-1' || a.id === 'agent-2')
-        ? { ...a, sleeping: false, status: 'working', action: 'Streaming terminal output' }
-        : a
-    );
-    await api('PUT', 'roster', { agents: liveRoster, selectedId: 'agent-1', archived: [], restorable: [] });
-    await page.waitForTimeout(150);
-    let termSeq = 0;
-    await runScenario('4. Live PTY terminal stream & switching', 4, cyclesPerWindow, async () => {
-      termSeq++;
-      await openAgent('agent-1', pty1);
-      await writeTerminalBurst(pty1, termSeq, 35);
-      await page.waitForTimeout(100);
-      // Full terminal reset (RIS: ESC c) clears xterm's scrollback BufferLines so
-      // retained history lines do not mask real terminal-switching leaks.
-      await api('POST', 'pty/write', { id: pty1, data: '\x1bc' });
-      await page.waitForTimeout(80);
-      await goScreen('home');
-      await openAgent('agent-2', pty2);
-      await writeTerminalBurst(pty2, termSeq, 35);
-      await page.waitForTimeout(100);
-      await api('POST', 'pty/write', { id: pty2, data: '\x1bc' });
-      await page.waitForTimeout(80);
-      await goScreen('home');
-    });
-    await killSpawnedPtys();
-    await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
-    await page.waitForTimeout(150);
-
-    // 5. Tasks board + New task dialog + Ask-Me bell modal + Inbox threads
-    await runScenario('5. Tasks, New task, Ask-Me modal & Inbox', 2, cyclesPerWindow, async () => {
-      await visitAskMe();
-      await goScreen('inbox');
-      const rows = page.locator('[data-inbox-list] button:not([data-section-fold])');
-      await rows.nth(1).waitFor({ timeout: 5000 });
-      for (let r = 0; r < 2; r++) {
-        await rows.nth(r).click();
-        await page.waitForTimeout(60);
-      }
-      await goScreen('tasks');
-      const newTaskBtn = page.getByRole('button', { name: 'New task', exact: true });
-      await newTaskBtn.first().click();
-      const dlg = page.locator('[data-new-task-dialog]').first();
-      await dlg.waitFor({ timeout: 5000 });
-      await page.keyboard.press('Escape');
-      await dlg.waitFor({ state: 'hidden', timeout: 5000 });
-      await page.waitForTimeout(60);
-      await goScreen('home');
-    });
-
-    // 6. Settings screens (open Settings, cycle through every section tab, return Home)
-    await runScenario('6. Settings screens & sections <-> Home', 3, cyclesPerWindow, async () => {
-      await page.locator('[data-sidebar-settings]').click();
-      await page.locator('[data-settings-flat]').waitFor({ timeout: 10000 });
-      const navBtns = page.locator('[data-settings-flat-edge] nav button, nav[aria-label="Settings" i] button');
-      const count = await navBtns.count();
-      assert.ok(count, 'expected settings sections');
-      for (let j = 0; j < count; j++) {
-        await navBtns.nth(j).click();
-        await page.waitForTimeout(60);
-      }
-      await goScreen('home');
-    });
-
-    // 7. All main screens: Inbox -> Automations -> Memory (graph canvas) -> Capabilities -> Integrations -> Advance -> Home
-    await runScenario('7. All screens (Inbox..Advance) <-> Home', 1, Math.max(4, cyclesPerWindow - 1), async () => {
-      for (const s of ['inbox', 'automations', 'memory', 'capabilities', 'integrations', 'advance']) {
-        await goScreen(s);
-        if (s === 'memory' || s === 'advance') await page.waitForTimeout(120);
-      }
-      await goScreen('home');
-    });
-
-    // 8. 24-resident crowd & preview scenes on Office (?floorDemo=1)
-    // Re-seed roster cleanly in case PTY teardown left any agent stopped/exited.
-    await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
-    await page.waitForTimeout(150);
-    await page.goto(new URL('?floorDemo=1', base).href, { waitUntil: 'domcontentloaded' });
-    if (await page.locator('[data-screen="home"]').count()) {
-      await page.locator('[data-screen="home"]').first().click();
-    }
-    await waitHomeReady(page);
-    await page.locator('.floor-demo .crowd').waitFor({ timeout: 10000 });
-    await runScenario('8. 24-resident crowd & scenes (Office)', 2, Math.max(3, Math.floor(cyclesPerWindow * 0.7)), async () => {
-      const crowdBtn = page.locator('.floor-demo .crowd');
-      await crowdBtn.click();
-      await page.locator('.floor-demo .crowd[aria-pressed="true"]').waitFor({ timeout: 5000 });
-      await page.waitForTimeout(650);
-      const scenes = page.locator('.floor-demo').getByLabel('Preview scene');
-      await scenes.selectOption({ label: 'Handoff' });
-      await page.waitForTimeout(300);
-      await scenes.selectOption({ label: 'Completion' });
-      await page.waitForTimeout(450);
-      await crowdBtn.click();
-      await page.locator('.floor-demo .crowd[aria-pressed="false"]').waitFor({ timeout: 5000 });
-      await page.waitForTimeout(350);
-    }, { textureSourcePerCycle: 1.0, canvasesPerCycle: 1.0, ctx2dPerCycle: 1.0 });
 
     async function waitStarhikeReady(p) {
       await p.waitForFunction(() =>
@@ -555,133 +406,305 @@ async function runRendererSuite(rendererName) {
       await p.waitForTimeout(200);
     }
 
-    // 9. Theme switching: Office <-> Starhike (exercises both OfficeFloor and StationFloor teardowns)
-    await runScenario('9. Floor theme switch Office <-> Starhike', 4, Math.max(3, Math.floor(cyclesPerWindow / 2)), async () => {
+    async function expandAgentRail() {
+      const expandRail = page.getByRole('button', { name: 'Expand the rail' });
+      if (await expandRail.count()) await expandRail.first().click();
+      const localHeading = page.locator('[data-office-heading="local"] button').first();
+      if (!(await page.locator('[data-add-agent]').count()) && await localHeading.count()) {
+        await localHeading.click();
+      }
+    }
+
+    // Hosted long runs use independent disposable servers for each workload.
+    if (focus !== 'all') await expandAgentRail();
+    if (focus === 'all') {
+      // 1. Floor clicks + active speech/thought bubble churn
+      // Warm up all 8 residents once so lazy per-resident first-touch DOM/canvas
+      // setup happens before checkpoint A; W1 and W2 test repeated churn.
+      let speechSeq = 0;
+      await runScenario('1. Floor clicks & speech bubbles', 8, cyclesPerWindow, async (i) => {
+        const id = i % 8 === 0 ? 'god' : `agent-${i % 8}`;
+        await page.locator(`[data-home-tag="${id}"] button.hit`).click({ force: true });
+        for (let k = 0; k < 4; k++) {
+          speechSeq++;
+          const speaker = `agent-${(speechSeq % 7) + 1}`;
+          const updated = seedAgents.map(a => a.id === speaker
+            ? { ...a, sleeping: false, status: 'working', action: `Reviewing step ${speechSeq} in module ${k}` }
+            : a);
+          await api('PUT', 'roster', { agents: updated, selectedId: 'god', archived: [], restorable: [] });
+          await page.waitForTimeout(80);
+        }
+        await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
+        await page.waitForTimeout(80);
+      });
+
+      // 2. Add Agent dialog (picker -> template -> full sheet -> cancel) + Home chat drawer toggle
+      // Runs right after Scenario 1 while all 8 residents' speech bubbles are already warmed up
+      // on Home so any TextureSource/canvas growth here would be a real dialog/drawer leak.
+      await expandAgentRail();
+      await runScenario('2. Add Agent dialog & Home chat drawer', 2, cyclesPerWindow, async () => {
+        const chatToggle = page.locator('[data-home-chat-toggle]');
+        await chatToggle.first().click();
+        await page.waitForTimeout(50);
+        await chatToggle.first().click();
+        await page.waitForTimeout(50);
+        const addBtn = page.locator('[data-add-agent]').first();
+        if (!(await addBtn.isVisible())) {
+          await goScreen('agents');
+          await page.getByRole('button', { name: /add an agent/i }).first().click();
+        } else {
+          await addBtn.click();
+        }
+        const picker = page.locator('[data-agent-file-source]');
+        await picker.waitFor({ timeout: 5000 });
+        await picker.getByRole('button', { name: /template/i }).click();
+        await page.locator('[data-template="graphic-designer"]').getByRole('button').click();
+        const card = page.locator('[data-agent-file-card="add"]');
+        await card.waitFor({ timeout: 5000 });
+        await page.locator('[data-agent-sheet-actions]').getByRole('button', { name: 'Cancel', exact: true }).click();
+        await card.waitFor({ state: 'hidden', timeout: 5000 });
+        await page.waitForTimeout(60);
+      });
+      if (!(await page.locator('[data-office-pane="home"]').isVisible())) await goScreen('home');
+
+      // 3. Focus resident on floor -> click plaque to open Agent view -> Back to Home
+      // 4 warmup cycles let V8 TurboFan finish initial feedback-vector allocation before checkpoint A.
+      await runScenario('3. Agent open <-> Home', 4, cyclesPerWindow, async (i) => {
+        await openAgent(`agent-${(i % 2) + 1}`);
+        await goScreen('home');
+      });
+
+      // 4. Live PTY terminal output + scrollback streaming & agent tab switching
+      const pty1 = await spawnLivePty('agent-1');
+      const pty2 = await spawnLivePty('agent-2');
+      const liveRoster = seedAgents.map(a =>
+        (a.id === 'agent-1' || a.id === 'agent-2')
+          ? { ...a, sleeping: false, status: 'working', action: 'Streaming terminal output' }
+          : a
+      );
+      await api('PUT', 'roster', { agents: liveRoster, selectedId: 'agent-1', archived: [], restorable: [] });
+      await page.waitForTimeout(150);
+      let termSeq = 0;
+      await runScenario('4. Live PTY terminal stream & switching', 4, cyclesPerWindow, async () => {
+        termSeq++;
+        await openAgent('agent-1', pty1);
+        await writeTerminalBurst(pty1, termSeq, 35);
+        await page.waitForTimeout(100);
+        // Full terminal reset (RIS: ESC c) clears xterm's scrollback BufferLines so
+        // retained history lines do not mask real terminal-switching leaks.
+        await api('POST', 'pty/write', { id: pty1, data: '\x1bc' });
+        await page.waitForTimeout(80);
+        await goScreen('home');
+        await openAgent('agent-2', pty2);
+        await writeTerminalBurst(pty2, termSeq, 35);
+        await page.waitForTimeout(100);
+        await api('POST', 'pty/write', { id: pty2, data: '\x1bc' });
+        await page.waitForTimeout(80);
+        await goScreen('home');
+      });
+      await killSpawnedPtys();
+      await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
+      await page.waitForTimeout(150);
+
+      // 5. Tasks board + New task dialog + Ask-Me bell modal + Inbox threads
+      await runScenario('5. Tasks, New task, Ask-Me modal & Inbox', 2, cyclesPerWindow, async () => {
+        await visitAskMe();
+        await goScreen('inbox');
+        const rows = page.locator('[data-inbox-list] button:not([data-section-fold])');
+        await rows.nth(1).waitFor({ timeout: 5000 });
+        for (let r = 0; r < 2; r++) {
+          await rows.nth(r).click();
+          await page.waitForTimeout(60);
+        }
+        await goScreen('tasks');
+        const newTaskBtn = page.getByRole('button', { name: 'New task', exact: true });
+        await newTaskBtn.first().click();
+        const dlg = page.locator('[data-new-task-dialog]').first();
+        await dlg.waitFor({ timeout: 5000 });
+        await page.keyboard.press('Escape');
+        await dlg.waitFor({ state: 'hidden', timeout: 5000 });
+        await page.waitForTimeout(60);
+        await goScreen('home');
+      });
+
+      // 6. Settings screens (open Settings, cycle through every section tab, return Home)
+      await runScenario('6. Settings screens & sections <-> Home', 3, cyclesPerWindow, async () => {
+        await page.locator('[data-sidebar-settings]').click();
+        await page.locator('[data-settings-flat]').waitFor({ timeout: 10000 });
+        const navBtns = page.locator('[data-settings-flat-edge] nav button, nav[aria-label="Settings" i] button');
+        const count = await navBtns.count();
+        assert.ok(count, 'expected settings sections');
+        for (let j = 0; j < count; j++) {
+          await navBtns.nth(j).click();
+          await page.waitForTimeout(60);
+        }
+        await goScreen('home');
+      });
+
+      // 7. All main screens: Inbox -> Automations -> Memory (graph canvas) -> Capabilities -> Integrations -> Advance -> Home
+      await runScenario('7. All screens (Inbox..Advance) <-> Home', 1, Math.max(4, cyclesPerWindow - 1), async () => {
+        for (const s of ['inbox', 'automations', 'memory', 'capabilities', 'integrations', 'advance']) {
+          await goScreen(s);
+          if (s === 'memory' || s === 'advance') await page.waitForTimeout(120);
+        }
+        await goScreen('home');
+      });
+
+      // 8. 24-resident crowd & preview scenes on Office (?floorDemo=1)
+      // Re-seed roster cleanly in case PTY teardown left any agent stopped/exited.
+      await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
+      await page.waitForTimeout(150);
+      await page.goto(new URL('?floorDemo=1', base).href, { waitUntil: 'domcontentloaded' });
+      if (await page.locator('[data-screen="home"]').count()) {
+        await page.locator('[data-screen="home"]').first().click();
+      }
+      await waitHomeReady(page);
+      await page.locator('.floor-demo .crowd').waitFor({ timeout: 10000 });
+      await runScenario('8. 24-resident crowd & scenes (Office)', 2, Math.max(3, Math.floor(cyclesPerWindow * 0.7)), async () => {
+        const crowdBtn = page.locator('.floor-demo .crowd');
+        await crowdBtn.click();
+        await page.locator('.floor-demo .crowd[aria-pressed="true"]').waitFor({ timeout: 5000 });
+        await page.waitForTimeout(650);
+        const scenes = page.locator('.floor-demo').getByLabel('Preview scene');
+        await scenes.selectOption({ label: 'Handoff' });
+        await page.waitForTimeout(300);
+        await scenes.selectOption({ label: 'Completion' });
+        await page.waitForTimeout(450);
+        await crowdBtn.click();
+        await page.locator('.floor-demo .crowd[aria-pressed="false"]').waitFor({ timeout: 5000 });
+        await page.waitForTimeout(350);
+      }, { textureSourcePerCycle: 1.0, canvasesPerCycle: 1.0, ctx2dPerCycle: 1.0 });
+
+      // 9. Theme switching: Office <-> Starhike (exercises both OfficeFloor and StationFloor teardowns)
+      await runScenario('9. Floor theme switch Office <-> Starhike', 4, Math.max(3, Math.floor(cyclesPerWindow / 2)), async () => {
+        await api('PATCH', 'config', { officeTheme: 'starhike' });
+        await waitStarhikeReady(page);
+        await api('PATCH', 'config', { officeTheme: 'office' });
+        await page.waitForFunction(() =>
+          document.querySelectorAll('[data-floor-edge] canvas').length === 1 &&
+          document.querySelectorAll('[data-home-tag][data-place]').length === 8, undefined, { timeout: 25000 });
+        await page.waitForTimeout(200);
+      });
+
+      // 10. 24-resident crowd & preview scenes on Starhike (?floorDemo=1)
       await api('PATCH', 'config', { officeTheme: 'starhike' });
       await waitStarhikeReady(page);
+      await page.locator('.floor-demo .crowd').waitFor({ timeout: 10000 });
+      await runScenario('10. 24-resident crowd & scenes (Starhike)', 6, Math.max(3, Math.floor(cyclesPerWindow * 0.7)), async () => {
+        const crowdBtn = page.locator('.floor-demo .crowd');
+        await crowdBtn.click();
+        await page.locator('.floor-demo .crowd[aria-pressed="true"]').waitFor({ timeout: 5000 });
+        await page.waitForTimeout(650);
+        const scenes = page.locator('.floor-demo').getByLabel('Preview scene');
+        await scenes.selectOption({ label: 'Handoff' });
+        await page.waitForTimeout(300);
+        await scenes.selectOption({ label: 'Completion' });
+        await page.waitForTimeout(450);
+        await crowdBtn.click();
+        await page.locator('.floor-demo .crowd[aria-pressed="false"]').waitFor({ timeout: 5000 });
+        await page.waitForTimeout(350);
+      }, { textureSourcePerCycle: 1.0, canvasesPerCycle: 1.0, ctx2dPerCycle: 1.0 });
+      // Restore default Office theme before WS/archive/soak tests
       await api('PATCH', 'config', { officeTheme: 'office' });
-      await page.waitForFunction(() =>
-        document.querySelectorAll('[data-floor-edge] canvas').length === 1 &&
-        document.querySelectorAll('[data-home-tag][data-place]').length === 8, undefined, { timeout: 25000 });
-      await page.waitForTimeout(200);
-    });
+      await waitHomeReady(page);
 
-    // 10. 24-resident crowd & preview scenes on Starhike (?floorDemo=1)
-    await api('PATCH', 'config', { officeTheme: 'starhike' });
-    await waitStarhikeReady(page);
-    await page.locator('.floor-demo .crowd').waitFor({ timeout: 10000 });
-    await runScenario('10. 24-resident crowd & scenes (Starhike)', 6, Math.max(3, Math.floor(cyclesPerWindow * 0.7)), async () => {
-      const crowdBtn = page.locator('.floor-demo .crowd');
-      await crowdBtn.click();
-      await page.locator('.floor-demo .crowd[aria-pressed="true"]').waitFor({ timeout: 5000 });
-      await page.waitForTimeout(650);
-      const scenes = page.locator('.floor-demo').getByLabel('Preview scene');
-      await scenes.selectOption({ label: 'Handoff' });
-      await page.waitForTimeout(300);
-      await scenes.selectOption({ label: 'Completion' });
-      await page.waitForTimeout(450);
-      await crowdBtn.click();
-      await page.locator('.floor-demo .crowd[aria-pressed="false"]').waitFor({ timeout: 5000 });
-      await page.waitForTimeout(350);
-    }, { textureSourcePerCycle: 1.0, canvasesPerCycle: 1.0, ctx2dPerCycle: 1.0 });
-    // Restore default Office theme before WS/archive/soak tests
-    await api('PATCH', 'config', { officeTheme: 'office' });
-    await waitHomeReady(page);
-
-    // 11. WebSocket disconnect/reconnect & tab sleep/wake churn (exercises ws-client.js + triggerStateResync)
-    const wsPty = await spawnLivePty('agent-1');
-    await runScenario('11. WebSocket reconnect & tab wake', 2, cyclesPerWindow, async (idx) => {
-      await openAgent('agent-1', wsPty);
-      await api('POST', 'pty/write', { id: wsPty, data: `\x1b[36m[ws ${idx}]\x1b[0m before drop\r\n` });
-      await page.waitForTimeout(60);
-      await page.evaluate(() => window.__wsProbe.dropAll());
-      await page.waitForTimeout(60);
-      await page.evaluate(() => window.__wsProbe.setHidden(true));
-      await page.waitForTimeout(30);
-      await page.evaluate(() => window.__wsProbe.setHidden(false));
-      await page.waitForFunction(() => window.__wsProbe.openCount() >= 2, undefined, { timeout: 10000 });
-      await api('POST', 'pty/write', { id: wsPty, data: `\x1b[32m[ws ${idx}]\x1b[0m after reconnect\r\n\x1bc` });
-      await page.waitForTimeout(80);
-      await goScreen('home');
-      await page.evaluate(() => window.__wsProbe.dropAll());
-      await page.waitForTimeout(50);
-      await page.evaluate(() => window.__wsProbe.setHidden(false));
-      await page.waitForFunction(() => window.__wsProbe.openCount() >= 1, undefined, { timeout: 10000 });
-      await page.waitForTimeout(100);
-    });
-    await killSpawnedPtys();
-
-    // 12. Agent heavy scrollback (no clear) -> UI Archive disposal (exercises disposeTerminal & CoreBrowserService)
-    const seedIds = new Set(seedAgents.map(a => a.id));
-    await runScenario('12. Agent heavy scrollback -> UI Archive', 2, Math.max(3, Math.floor(cyclesPerWindow * 0.75)), async (idx) => {
-      const addBtn = page.locator('[data-add-agent]').first();
-      await addBtn.waitFor({ timeout: 10000 });
-      await addBtn.click();
-      const picker = page.locator('[data-agent-file-source]');
-      await picker.waitFor({ timeout: 5000 });
-      await picker.getByRole('button', { name: /template/i }).click();
-      await page.locator('[data-template="graphic-designer"]').getByRole('button').click();
-      const card = page.locator('[data-agent-file-card="add"]');
-      await card.waitFor({ timeout: 5000 });
-      await page.waitForTimeout(200);
-      await page.locator('[data-agent-sheet-actions] button').last().click();
-      await card.waitFor({ state: 'hidden', timeout: 25000 });
-      await page.waitForTimeout(150);
-
-      const id = await page.evaluate((known) => {
-        const set = new Set(known);
-        return [...document.querySelectorAll('[data-agent-nav]')].map(e => e.getAttribute('data-agent-nav')).find(r => r && !set.has(r)) || null;
-      }, [...seedIds]);
-      assert.ok(id, `newly added agent id found on archive cycle ${idx}`);
-
-      const rosterNow = await api('GET', 'roster');
-      const ptyId = rosterNow?.agents?.find(a => a.id === id)?.ptyId || `pty-${id}`;
-      await page.request.fetch(new URL('/api/v1/pty/kill', base).href, { method: 'POST', data: { id: ptyId } }).catch(() => {});
-      const sp = await api('POST', 'pty/spawn', {
-        id: ptyId, cwd: workspace, command: '/bin/sh',
-        args: ['-c', 'stty -echo raw 2>/dev/null; exec /bin/cat'], cols: 100, rows: 30,
-        hive: { id, name: id },
+      // 11. WebSocket disconnect/reconnect & tab sleep/wake churn (exercises ws-client.js + triggerStateResync)
+      const wsPty = await spawnLivePty('agent-1');
+      await runScenario('11. WebSocket reconnect & tab wake', 2, cyclesPerWindow, async (idx) => {
+        await openAgent('agent-1', wsPty);
+        await api('POST', 'pty/write', { id: wsPty, data: `\x1b[36m[ws ${idx}]\x1b[0m before drop\r\n` });
+        await page.waitForTimeout(60);
+        await page.evaluate(() => window.__wsProbe.dropAll());
+        await page.waitForTimeout(60);
+        await page.evaluate(() => window.__wsProbe.setHidden(true));
+        await page.waitForTimeout(30);
+        await page.evaluate(() => window.__wsProbe.setHidden(false));
+        await page.waitForFunction(() => window.__wsProbe.openCount() >= 2, undefined, { timeout: 10000 });
+        await api('POST', 'pty/write', { id: wsPty, data: `\x1b[32m[ws ${idx}]\x1b[0m after reconnect\r\n\x1bc` });
+        await page.waitForTimeout(80);
+        await goScreen('home');
+        await page.evaluate(() => window.__wsProbe.dropAll());
+        await page.waitForTimeout(50);
+        await page.evaluate(() => window.__wsProbe.setHidden(false));
+        await page.waitForFunction(() => window.__wsProbe.openCount() >= 1, undefined, { timeout: 10000 });
+        await page.waitForTimeout(100);
       });
-      assert.ok(sp?.ok, `spawn ${ptyId}`);
-      spawnedPtys.add(ptyId);
+      await killSpawnedPtys();
+    }
+    if (focus !== 'soak') {
+      const archiveCycles = focus === 'archive' ? cyclesPerWindow : Math.max(3, Math.floor(cyclesPerWindow * 0.75));
+      // 12. Agent heavy scrollback (no clear) -> UI Archive disposal (exercises disposeTerminal & CoreBrowserService)
+      const seedIds = new Set(seedAgents.map(a => a.id));
+      await runScenario('12. Agent heavy scrollback -> UI Archive', focus === 'archive' ? 6 : 2, archiveCycles, async (idx) => {
+        const addBtn = page.locator('[data-add-agent]').first();
+        await addBtn.waitFor({ timeout: 10000 });
+        await addBtn.click();
+        const picker = page.locator('[data-agent-file-source]');
+        await picker.waitFor({ timeout: 5000 });
+        await picker.getByRole('button', { name: /template/i }).click();
+        await page.locator('[data-template="graphic-designer"]').getByRole('button').click();
+        const card = page.locator('[data-agent-file-card="add"]');
+        await card.waitFor({ timeout: 5000 });
+        await page.waitForTimeout(200);
+        await page.locator('[data-agent-sheet-actions] button').last().click();
+        await card.waitFor({ state: 'hidden', timeout: 25000 });
+        await page.waitForTimeout(150);
 
-      const navRow = page.locator(`[data-agent-nav="${id}"]`).first();
-      await navRow.waitFor({ timeout: 10000 });
-      await navRow.click();
-      await page.locator('[data-office-pane="home"]').waitFor({ state: 'hidden', timeout: 10000 });
-      await page.waitForTimeout(100);
+        const id = await page.evaluate((known) => {
+          const set = new Set(known);
+          return [...document.querySelectorAll('[data-agent-nav]')].map(e => e.getAttribute('data-agent-nav')).find(r => r && !set.has(r)) || null;
+        }, [...seedIds]);
+        assert.ok(id, `newly added agent id found on archive cycle ${idx}`);
 
-      // Stream 6,000 real ANSI lines (~22 MiB scrollback) WITHOUT clearing
-      for (let off = 0; off < 6000; off += 1000) {
-        let buf = '';
-        for (let l = 0; l < 1000; l++) {
-          buf += `\x1b[35m[arch ${idx}:${off + l}]\x1b[0m verifying disposeTerminal and CoreBrowserService cleanup without clear\r\n`;
+        const rosterNow = await api('GET', 'roster');
+        const ptyId = rosterNow?.agents?.find(a => a.id === id)?.ptyId || `pty-${id}`;
+        await page.request.fetch(new URL('/api/v1/pty/kill', base).href, { method: 'POST', data: { id: ptyId } }).catch(() => {});
+        const sp = await api('POST', 'pty/spawn', {
+          id: ptyId, cwd: workspace, command: '/bin/sh',
+          args: ['-c', 'stty -echo raw 2>/dev/null; exec /bin/cat'], cols: 100, rows: 30,
+          hive: { id, name: id },
+        });
+        assert.ok(sp?.ok, `spawn ${ptyId}`);
+        spawnedPtys.add(ptyId);
+
+        const navRow = page.locator(`[data-agent-nav="${id}"]`).first();
+        await navRow.waitFor({ timeout: 10000 });
+        await navRow.click();
+        await page.locator('[data-office-pane="home"]').waitFor({ state: 'hidden', timeout: 10000 });
+        await page.waitForTimeout(100);
+
+        // Stream 6,000 real ANSI lines (~22 MiB scrollback) WITHOUT clearing
+        for (let off = 0; off < 6000; off += 1000) {
+          let buf = '';
+          for (let l = 0; l < 1000; l++) {
+            buf += `\x1b[35m[arch ${idx}:${off + l}]\x1b[0m verifying disposeTerminal and CoreBrowserService cleanup without clear\r\n`;
+          }
+          await api('POST', 'pty/write', { id: ptyId, data: buf });
         }
-        await api('POST', 'pty/write', { id: ptyId, data: buf });
-      }
-      await page.waitForTimeout(250);
+        await page.waitForTimeout(250);
 
-      // Archive via real UI sidebar right-click menu -> Archive -> Confirm
-      await navRow.click({ button: 'right' });
-      const archItem = page.getByRole('menuitem', { name: /archive/i }).first();
-      await archItem.waitFor({ timeout: 5000 });
-      await archItem.click();
-      const confirmDlg = page.locator('[role="dialog"], [role="alertdialog"]').last();
-      await confirmDlg.waitFor({ timeout: 5000 });
-      await confirmDlg.getByRole('button', { name: /archive/i }).last().click();
-      await navRow.waitFor({ state: 'hidden', timeout: 10000 });
-      spawnedPtys.delete(ptyId);
+        // Archive via real UI sidebar right-click menu -> Archive -> Confirm
+        await navRow.click({ button: 'right' });
+        const archItem = page.getByRole('menuitem', { name: /archive/i }).first();
+        await archItem.waitFor({ timeout: 5000 });
+        await archItem.click();
+        const confirmDlg = page.locator('[role="dialog"], [role="alertdialog"]').last();
+        await confirmDlg.waitFor({ timeout: 5000 });
+        await confirmDlg.getByRole('button', { name: /archive/i }).last().click();
+        await navRow.waitFor({ state: 'hidden', timeout: 10000 });
+        spawnedPtys.delete(ptyId);
 
-      // Cancel unconsumed /usr/bin/false bootstrap queue items for the archived test agent
-      const qRes = await page.request.fetch(new URL(`/api/v1/agents/${encodeURIComponent(id)}/queue`, base).href).then(r => r.json()).catch(() => null);
-      for (const item of qRes?.items ?? []) {
-        await page.request.fetch(new URL(`/api/v1/queues/${encodeURIComponent(item.id)}`, base).href, { method: 'DELETE' }).catch(() => {});
-      }
-      await goScreen('home');
-      await page.waitForTimeout(150);
-    }, { v8OldKiBPerCycle: 50, blinkLvKiBPerCycle: 70 });
-    await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
-    await waitHomeReady(page);
+        // Cancel unconsumed /usr/bin/false bootstrap queue items for the archived test agent
+        const qRes = await page.request.fetch(new URL(`/api/v1/agents/${encodeURIComponent(id)}/queue`, base).href).then(r => r.json()).catch(() => null);
+        for (const item of qRes?.items ?? []) {
+          await page.request.fetch(new URL(`/api/v1/queues/${encodeURIComponent(item.id)}`, base).href, { method: 'DELETE' }).catch(() => {});
+        }
+        await goScreen('home');
+        await page.waitForTimeout(150);
+      }, { v8OldKiBPerCycle: 50, blinkLvKiBPerCycle: 70 });
+      await api('PUT', 'roster', { agents: seedAgents, selectedId: 'god', archived: [], restorable: [] });
+      await waitHomeReady(page);
+    }
 
     // 13. Optional timed mixed soak across two symmetric windows (A -> B -> C)
     if (soakSeconds > 0) {

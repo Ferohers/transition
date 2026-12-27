@@ -3,7 +3,12 @@ import { paintSheet } from './office-task-notes.js';
 
 // Reactions borrow the floor clock (seconds). They never move a resident,
 // reserve a seat, start a conversation or publish a completion.
-export const laughDelay = i => .15 + (i * 3 % 8) * .062;
+export const laughDelay = i => .15 + (i * 17 % 53) * .01;
+// A short shoulder lift, sometimes followed by a quieter second chuckle.
+export function laughLift(age, seed = 0) {
+  const second = .32 + (seed % 4) * .065;
+  return age >= 0 && (age < .21 || (seed % 3 !== 0 && age >= second && age < second + .14));
+}
 const xOf = p => p.character?.sprite.container.x ?? p.x;
 const free = p => p.character
   ? !p.conversation && !p.review && !p.run && !p.err && !p.paper && !p.report &&
@@ -145,7 +150,7 @@ export function socialFloor(people, bridge, grid = null, report = null, invite =
       toastPair(first, second, now);
     } else {
       cue(first,'present',now,1.35);
-      for (const p of group) if (p !== first) followSpeaker(p,xOf(first),now);
+      followSpeaker(second, xOf(first), now);
     }
     nextMeeting = now + 27 + (turn * 7 % 11);
     return true;
@@ -178,8 +183,7 @@ export function socialFloor(people, bridge, grid = null, report = null, invite =
     } else if (age >= 1.65 && scene.stage < 1) {
       scene.stage = 1;
       cue(second,'present',scene.start+1.65,1.25);
-      for (const p of scene.group) if (p !== second && free(p) && roomOf(p) === scene.room)
-        followSpeaker(p,xOf(second),scene.start+1.65);
+      followSpeaker(first, xOf(second), scene.start + 1.65);
     }
   }
   // Keep a single intent, never a reference to someone who might have left.

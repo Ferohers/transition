@@ -284,7 +284,17 @@ impl AppState {
             let mut store = self.config.lock();
             store.read().extra
         };
-        md_providers::resolve_provider_chain(explicit_hint, agent_id, reg_agents, Some(&cfg_extra))
+        self.provider_from_snapshot(explicit_hint, agent_id, reg_agents, &cfg_extra)
+    }
+
+    pub(crate) fn provider_from_snapshot(
+        &self,
+        explicit_hint: Option<&str>,
+        agent_id: &str,
+        reg_agents: Option<&serde_json::Map<String, serde_json::Value>>,
+        cfg_extra: &serde_json::Map<String, serde_json::Value>,
+    ) -> Option<String> {
+        md_providers::resolve_provider_chain(explicit_hint, agent_id, reg_agents, Some(cfg_extra))
             .or_else(|| self.provider_registry.first_installed().map(ToString::to_string))
     }
 

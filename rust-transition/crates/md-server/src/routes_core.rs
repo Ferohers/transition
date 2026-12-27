@@ -540,7 +540,7 @@ fn preserve_unchanged_fields(
         } else {
             true
         };
-        if !edited {
+        if !edited && row.get(field) != previous.get(field) {
             if let Some(value) = previous.get(field) {
                 row.insert(field.to_string(), value.clone());
             } else {
@@ -696,34 +696,38 @@ async fn roster_put(
         {
             return Json(store.write(home.as_deref(), &snap)).into_response();
         }
-        if (removed_agent_ids.is_some() || agent_changes.is_some() || look_changes.is_some())
-            && let Some(existing) = &existing
-        {
+        let browser_write = removed_agent_ids.is_some() || agent_changes.is_some() || look_changes.is_some();
+        if browser_write && let Some(existing) = &existing {
             // A browser can boot or reload with a partial snapshot. Omission
             // from that snapshot is not an instruction to delete an agent.
             retain_omitted_agents(&mut snap, existing, removed_agent_ids.as_ref());
         }
-        archive_finished_temps(&mut snap, &reg_val);
-        let previous_agents: HashMap<String, serde_json::Value> = existing
+        let previous_agents: HashMap<_, _> = existing
             .as_ref()
             .map(|ex| {
                 ex.agents
                     .iter()
                     .chain(&ex.archived)
                     .chain(&ex.restorable)
-                    .filter_map(|agent| {
-                        Some((agent.get("id")?.as_str()?.to_string(), agent.clone()))
-                    })
+                    .filter_map(|agent| Some((agent.get("id")?.as_str()?, agent)))
                     .collect()
             })
             .unwrap_or_default();
 
+        // Forget removes the roster row but keeps the archived registry history.
+        // A late browser mirror must not copy that history back into the archive.
+        if browser_write && existing.is_some() {
+            snap.archived.retain(|row| row["id"].as_str().is_none_or(|id| {
+                previous_agents.contains_key(id) || reg_val["agents"][id]["archived"] != true
+            }));
+        }
+        archive_finished_temps(&mut snap, &reg_val);
         for agent in snap.agents.iter_mut().chain(&mut snap.archived).chain(&mut snap.restorable) {
             let Some(row) = agent.as_object_mut() else { continue };
             let Some(id) = row.get("id").and_then(serde_json::Value::as_str).map(str::to_string) else {
                 continue;
             };
-            let prev = previous_agents.get(&id);
+            let prev = previous_agents.get(id.as_str()).copied();
             let reg_entry = reg_agents.and_then(|m| m.get(&id)).and_then(serde_json::Value::as_object);
             if let Some(previous) = prev {
                 preserve_unchanged_fields(

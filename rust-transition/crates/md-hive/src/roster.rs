@@ -200,10 +200,9 @@ impl RosterStore {
             };
         }
 
-        let existing = self.read(Some(home));
         if !explicit_removal
-            && existing.as_ref().is_some_and(|e| e.entry_count() > 0)
             && snap.entry_count() == 0
+            && self.read(Some(home)).is_some_and(|e| e.entry_count() > 0)
         {
             self.backup(home, &path, "declined");
             return RosterWriteResult {

@@ -86,3 +86,10 @@ test('a meeting can invite people before the next joke or undisclosed project wi
   assert.equal(agenda.next(62).kind, 'joke');
   assert.equal(agenda.nextAt(), 122);
 });
+
+test('completion captions use the visible title and skip empty task placeholders', () => {
+  for (const title of ['(untitled)', '✅', '👩🏽‍💻']) {
+    assert.deepEqual(projectNotes([{ ...card, title }]), []);
+  }
+  assert.equal(projectNotes([{ ...card, title:'✅ Launch poster' }])[0].title, 'Launch poster');
+});

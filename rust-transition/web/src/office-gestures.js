@@ -1,4 +1,4 @@
-import { cue, recordPose, socialFrame, toastLift, toastPair } from './office-social.js';
+import { cue, recordPose, laughLift, socialFrame, toastLift, toastPair } from './office-social.js';
 import { deskMotion, leaveDesk } from './office-motion.js';
 import { stationForTool } from './hive-policy.js';
 
@@ -264,6 +264,9 @@ export function updateGestures(people, now, canSee, still = false, report = null
         } else if (motion === 'focus' && (activity === 'type' || activity === 'read')) {
           nod = true;
         }
+      } else if (rt.run?.grip) {
+        pose = rt.run.grip;
+        nod = pose === 'washDip';
       } else if (rt.conversation) pose = chatPose(rt, rt.conversation, now);
       else if (free) pose = greeting(rt, now) || (c.isSitting() ? idlePose(now, rt.poseSeed) : c.passing ? 'shift' : '');
     }
@@ -275,8 +278,7 @@ export function updateGestures(people, now, canSee, still = false, report = null
       else if (reaction === 'bye') pose = 'waveLow';
       else if (reaction === 'present') pose = 'pointRight';
       else if (reaction === 'laugh') {
-        const beat = Math.floor((now-rt.reaction.at)*6);
-        pose = beat%2 ? '' : 'relax';
+        pose = laughLift(now - rt.reaction.at, rt.poseSeed) ? 'relax' : '';
       } else if (reaction === 'toast') {
         c.toastSide = rt.reaction.side;
         if (c.isSitting()) pose = c.toastSide < 0 ? 'toastLeft' : 'toastRight';

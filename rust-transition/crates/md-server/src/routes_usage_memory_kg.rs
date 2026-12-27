@@ -618,7 +618,7 @@ fn usage_agent_inner(state: &AppState, q: &UsageQuery) -> Json<Value> {
 pub(crate) fn collect_agent_usage_rows(
     state: &AppState,
 ) -> Vec<(String, md_hive::usage::AgentUsage)> {
-    collect_agent_usage_and_context_rows(state)
+    collect_agent_usage_and_context_rows(state, None)
         .into_iter()
         .map(|(id, usage, _)| (id, usage))
         .collect()
@@ -626,19 +626,22 @@ pub(crate) fn collect_agent_usage_rows(
 
 pub(crate) fn collect_agent_usage_and_context_rows(
     state: &AppState,
+    fleet_registry: Option<&Value>,
 ) -> Vec<(String, md_hive::usage::AgentUsage, Option<u64>)> {
     let oc_db = resolve_office_opencode_db_path(state.harness_home().as_deref());
-    collect_agent_usage_and_context_rows_with_opencode_db(state, oc_db.as_deref())
+    collect_agent_usage_and_context_rows_with_opencode_db(state, oc_db.as_deref(), fleet_registry)
 }
 
-pub(crate) fn collect_agent_usage_and_context_rows_with_opencode_db(
+fn collect_agent_usage_and_context_rows_with_opencode_db(
     state: &AppState,
     opencode_db: Option<&std::path::Path>,
+    fleet_registry: Option<&Value>,
 ) -> Vec<(String, md_hive::usage::AgentUsage, Option<u64>)> {
     let home = state.harness_home();
     let root = default_projects_root();
     let snap = state.roster.lock().read(home.as_deref());
-    let reg = state.hive.lock().registry();
+    let reg = fleet_registry.map(std::borrow::Cow::Borrowed)
+        .unwrap_or_else(|| std::borrow::Cow::Owned(state.hive.lock().registry()));
     let hook_sessions = state.hooks.session_by_id.lock().clone();
     let mut rows = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -659,6 +662,10 @@ pub(crate) fn collect_agent_usage_and_context_rows_with_opencode_db(
             let Some(id) = a.get("id").and_then(|v| v.as_str()) else {
                 continue;
             };
+            // Keep archived session IDs reserved above, but only read their usage for history.
+            if fleet_registry.is_some() && reg["agents"][id]["archived"] == true {
+                continue;
+            }
             if !seen.insert(id.to_string()) {
                 continue;
             }

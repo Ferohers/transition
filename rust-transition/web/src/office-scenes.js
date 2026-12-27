@@ -1,3 +1,5 @@
+import { bubbleText } from './office-render.js';
+
 // Keep the original map scale. Return surplus height to the draft, leaving
 // space above for the compact zoom control and a narrow gap below the map.
 export function floorSpace(width, height, aspect, compact) {
@@ -9,7 +11,9 @@ export function floorSpace(width, height, aspect, compact) {
 
 export function floorLabel(value, max = 34) {
   if (typeof value !== 'string' || /[\\/\r\n]|https?:|@|[\u202a-\u202e\u2066-\u2069]/iu.test(value)) return '';
-  const chars = Array.from(value.trim().replace(/\s+/g, ' '));
+  const label = bubbleText(value).replace(/\s+/g, ' ');
+  if (label === '(untitled)') return '';
+  const chars = Array.from(label);
   return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : chars.join('');
 }
 

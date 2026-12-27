@@ -1687,10 +1687,10 @@ const office$3 = {
   ],
   smallTalk: {
     project: "Novità su {{name}}?",
-    latest: "Cos’abbiamo finito?",
-    finished: "Fatto! {{title}}",
-    report: "Compito finito!",
-    thanks: "Grazie per il tuo lavoro!",
+    latest: "Che cosa abbiamo finito?",
+    finished: "Il lavoro su «{{title}}» è finito.",
+    report: "Ho finito la mia parte.",
+    thanks: "Grazie per avermi avvisato.",
     raise: [["Il mio aumento è in bilancio!", "Presto, fai uno screenshot!"]],
     meeting: [
       ["Ho annullato la riunione.", "Una puntata o tutta la serie?"],

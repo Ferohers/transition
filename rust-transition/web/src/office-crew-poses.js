@@ -1,4 +1,4 @@
-import { socialFrame, toastLift } from './office-social.js';
+import { laughLift, socialFrame, toastLift } from './office-social.js';
 import { deskBeat, idlePose, workMotion } from './office-gestures.js';
 import { leaveDesk, settleDeskActivity } from './office-motion.js';
 
@@ -95,7 +95,7 @@ export function crewPose(p, now, still, passing) {
       case 'mark': return crewCells.left;
       case 'lookLeft': return crewCells.lookLeft;
       case 'lookRight': return crewCells.lookRight;
-      case 'laugh': return Math.floor((now-p.reaction.at)*6)%2 ? 0 : crewCells.relax;
+      case 'laugh': return laughLift(now - p.reaction.at, p.poseSeed) ? crewCells.relax : 0;
       case 'toast':
         p.toast = toastLift(p,now);
         return crewCells.keys;

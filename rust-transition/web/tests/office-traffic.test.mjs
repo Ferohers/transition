@@ -235,6 +235,15 @@ test('every office and brooklyn99 spawn and errand point is reachable, unique, a
     assert.ok(ent && isWalkable(ent.x, ent.y), `${themeName} entrance walkable`);
     const open = reachable(ent);
     const block = source.slice(source.indexOf(`const ${themeName} =`), source.indexOf(endMarker));
+    const coffee = Object.fromEntries([...block.matchAll(/(sinkTile|sinkStand|machineStand|trayStand): \{ x: (\d+), y: (\d+) \}/g)]
+      .map(([, key, x, y]) => [key, { x: +x, y: +y }]));
+    const { sinkTile, sinkStand, machineStand, trayStand } = coffee;
+    assert.deepEqual(sinkStand, { x: sinkTile.x, y: sinkTile.y + 2 }, 'leave the sink visible over the shoulders');
+    for (const stand of [sinkStand, machineStand, trayStand]) assert.ok(open(stand), themeName);
+    for (const {x, y} of [sinkStand, machineStand]) {
+      assert.ok(!isWalkable(x, y - 1) && !isWalkable(x, y - 2), 'solid counter');
+    }
+    assert.equal(gidAt('furniture-above', machineStand.x, machineStand.y - 2), 329);
     const fixtures = [...block.matchAll(/kind: "(water|bin)".*?fx: \{ x: (\d+), y: (\d+)/g)];
     assert.equal(fixtures.length, themeName === 'OFFICE_THEME' ? 5 : 6);
     for (const [, kind, x, y] of fixtures) {
@@ -245,6 +254,10 @@ test('every office and brooklyn99 spawn and errand point is reachable, unique, a
     for (const [i, tile] of layer('furniture-below').data.entries()) {
       if (![297, 468, 470, 471, 472].includes(tile)) continue;
       const x = i % map.width, y = Math.floor(i / map.width);
+      if (tile === 297) {
+        assert.ok(['furniture-above', 'furniture-below'].some(layer => gidAt(layer, x, y - 1) === 281),
+          `${themeName} missing bin rim at ${x},${y - 1}`);
+      }
       assert.ok(!isWalkable(x, y) && !open({x, y}), `${themeName} walkable fixture at ${x},${y}`);
       assert.ok(!layer('spawn-points').objects.some(p => p.x === x * map.tilewidth && p.y === y * map.tileheight));
     }

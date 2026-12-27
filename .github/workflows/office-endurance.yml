@@ -1,0 +1,95 @@
+name: Office image endurance
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_run:
+        description: Successful Duman Office image run for this commit
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+  actions: read
+
+jobs:
+  endurance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        workload: [idle-office, idle-starhike, webgl, canvas2d, archive]
+    defaults:
+      run:
+        working-directory: rust-transition/web
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify published image against the release report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ inputs.image_run }}
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" |
+            jq -e --arg sha "$GITHUB_SHA" '.head_sha == $sha and .conclusion == "success"
+              and .path == ".github/workflows/remote-ai-image.yml"'
+          gh run download "$BUILD_RUN" -n office-release -D "$RUNNER_TEMP/release"
+          id=$(jq -er --arg sha "$GITHUB_SHA" '
+            select(.candidate.revision == $sha and
+              .totals == {cycles:3, handoffs:9, restarts:1, lost:0, duplicates:0})
+            | .candidate.image_id | select(test("^sha256:[a-f0-9]{64}$"))
+          ' "$RUNNER_TEMP/release/office-release.json")
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/duman-office:sha-$GITHUB_SHA"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "$image"
+          docker logout ghcr.io
+          test "$(docker image inspect -f '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$id $GITHUB_SHA"
+          echo "TESTED_IMAGE=$id" >> "$GITHUB_ENV"
+          echo "Verified $image as $id" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: rust-transition/web/.node-version
+      - name: Install test browser
+        run: |
+          npm ci
+          npx playwright install --with-deps --only-shell chromium
+      - name: Exercise a disposable Office with inert providers
+        env:
+          WORKLOAD: ${{ matrix.workload }}
+          OFFICE_SMOKE_URL: http://127.0.0.1:13110
+          OFFICE_SMOKE_WORKSPACE: /home/office/workspace
+        run: |
+          set -euo pipefail
+          docker run -d --init --name office-test -p 127.0.0.1:13110:3110 -e MD_BIND_ADDR=0.0.0.0 \
+            -v /usr/bin/false:/usr/local/bin/opencode:ro -v /usr/bin/false:/usr/local/bin/agy:ro \
+            --entrypoint /bin/sh "$TESTED_IMAGE" -ec 'mkdir -p /home/office/workspace && exec /usr/local/bin/md-server'
+          trap 'docker stop -t 15 office-test >/dev/null' EXIT
+          curl --retry 30 --retry-delay 1 --retry-connrefused -fsS "$OFFICE_SMOKE_URL/ready"
+          case "$WORKLOAD" in
+            idle-*)
+              export FLOOR_THEME="${WORKLOAD#idle-}"
+              FLOOR_INTERVALS=$(node -p "Array(48).fill(300).join(',')")
+              export FLOOR_INTERVALS
+              test_file=tests/floor-memory.bench.mjs ;;
+            webgl|canvas2d)
+              export OFFICE_LEAK_FOCUS=soak OFFICE_LEAK_RENDERERS="$WORKLOAD" OFFICE_LEAK_SOAK_SECONDS=14400
+              export OFFICE_LEAK_SOAK_LOG="$RUNNER_TEMP/samples.ndjson"
+              test_file=tests/floor-leaks.bench.mjs ;;
+            archive)
+              export OFFICE_LEAK_FOCUS=archive OFFICE_LEAK_RENDERERS=webgl OFFICE_LEAK_CYCLES=500
+              test_file=tests/floor-leaks.bench.mjs ;;
+          esac
+          node "$test_file" 2>&1 | tee "$RUNNER_TEMP/measurements.log"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: endurance-${{ matrix.workload }}
+          path: |
+            ${{ runner.temp }}/measurements.log
+            ${{ runner.temp }}/samples.ndjson
+          if-no-files-found: warn

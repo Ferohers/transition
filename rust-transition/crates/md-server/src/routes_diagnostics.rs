@@ -398,13 +398,11 @@ pub fn build_flow_health_snapshot_for(
         let mut connected_set = std::collections::BTreeSet::new();
         if let Some(agents_obj) = reg_agents {
             for (aid, info) in agents_obj {
-                if aid == "god"
-                    || info.get("isGod").and_then(Value::as_bool) == Some(true)
-                    || info.get("archived").and_then(Value::as_bool) == Some(true)
-                {
+                if aid == "god" || info["isGod"] == true || info["archived"] == true {
                     continue;
                 }
-                let (observations, _) = collect_opencode_observations_map(state, aid);
+                let provider = state.provider_from_snapshot(None, aid, reg_agents, &cfg.extra);
+                let (observations, _) = collect_opencode_observations_map(state, aid, provider.as_deref());
                 for (srv_id, obs) in observations {
                     if obs.get("status").and_then(Value::as_str) == Some("connected") {
                         connected_set.insert(srv_id);
@@ -902,10 +900,10 @@ async fn post_recover_agent(
 fn collect_opencode_observations_map(
     state: &AppState,
     agent_id: &str,
+    provider: Option<&str>,
 ) -> (serde_json::Map<String, Value>, Option<&'static str>) {
     use std::io::{Read, Seek, SeekFrom};
-    let provider = state.resolve_agent_provider(None, agent_id);
-    if provider.as_deref() != Some("opencode") {
+    if provider != Some("opencode") {
         let Some(prov) = provider.filter(|p| state.provider_registry.version(p).is_some()) else {
             return (serde_json::Map::new(), Some("provider_unavailable"));
         };
@@ -982,6 +980,11 @@ fn agent_configured_mcp_ids(state: &AppState, agent_id: &str, provider: Option<&
 
 /// Builds a read-only floor-wide inventory of configured and live-observed MCP servers per non-god agent.
 pub(crate) fn collect_floor_mcp_summary(state: &AppState) -> Value {
+    let reg = state.hive.lock().registry();
+    floor_mcp_from_registry(state, &reg)
+}
+
+pub(crate) fn floor_mcp_from_registry(state: &AppState, reg: &Value) -> Value {
     let extra = state.config.lock().read().extra;
     let defaults = collect_configured_mcp_ids(&extra);
     let broker_enabled: Vec<String> = {
@@ -995,21 +998,19 @@ pub(crate) fn collect_floor_mcp_summary(state: &AppState) -> Value {
         ids.sort();
         ids
     };
-    let reg = state.hive.lock().registry();
     let mut agents = serde_json::Map::new();
     if let Some(reg_agents) = reg.get("agents").and_then(Value::as_object) {
         let mut keys: Vec<&String> = reg_agents.keys().collect();
         keys.sort();
         for id in keys {
-            if id == "god" || reg_agents[id].get("isGod").and_then(Value::as_bool) == Some(true) {
+            let info = &reg_agents[id];
+            if id == "god" || info["isGod"] == true || info["archived"] == true {
                 continue;
             }
-            if reg_agents[id].get("archived").and_then(Value::as_bool) == Some(true) {
-                continue;
-            }
-            let provider = reg_agents[id].get("provider").and_then(Value::as_str);
+            let provider = info["provider"].as_str();
             let configured = agent_configured_mcp_ids(state, id, provider);
-            let (observations, reason) = collect_opencode_observations_map(state, id);
+            let resolved = state.provider_from_snapshot(None, id, Some(reg_agents), &extra);
+            let (observations, reason) = collect_opencode_observations_map(state, id, resolved.as_deref());
             let mut connected: Vec<String> = observations
                 .iter()
                 .filter(|(_, v)| v.get("status").and_then(Value::as_str) == Some("connected"))
@@ -1017,17 +1018,15 @@ pub(crate) fn collect_floor_mcp_summary(state: &AppState) -> Value {
                 .collect();
             connected.sort();
             let mut row = json!({
-                "name": reg_agents[id].get("name").and_then(Value::as_str).unwrap_or(id),
-                "status": reg_agents[id].get("status").and_then(Value::as_str).unwrap_or("idle"),
-                "provider": reg_agents[id].get("provider").and_then(Value::as_str).unwrap_or("unknown"),
+                "name": info["name"].as_str().unwrap_or(id),
+                "status": info["status"].as_str().unwrap_or("idle"),
+                "provider": provider.unwrap_or("unknown"),
                 "configured": configured,
                 "connected": connected,
                 "observations": Value::Object(observations),
             });
-            if let Some(r) = reason
-                && let Some(obj) = row.as_object_mut()
-            {
-                obj.insert("reason".to_string(), Value::String(r.to_string()));
+            if let Some(reason) = reason {
+                row["reason"] = json!(reason);
             }
             agents.insert(id.clone(), row);
         }
@@ -1097,7 +1096,7 @@ async fn get_mcp_evidence(
         }
         let provider = state.resolve_agent_provider(None, &agent_id);
         let configured = agent_configured_mcp_ids(&state, &agent_id, provider.as_deref());
-        let (observations, reason) = collect_opencode_observations_map(&state, &agent_id);
+        let (observations, reason) = collect_opencode_observations_map(&state, &agent_id, provider.as_deref());
         Json(json!({ "configured": configured, "observations": observations, "reason": reason }))
     })
     .await

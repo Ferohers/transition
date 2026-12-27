@@ -14,6 +14,24 @@ function resident(id, x, dir = 'down', seated = true) {
   return { character: c, mode: 'idle', brk: { phase: seated ? 'lingering' : 'walking', place: 'meeting' } };
 }
 
+test('washing moves the resident’s own hand with the rim and releases the pose', () => {
+  const rt = resident('rinse', 0, 'up', false);
+  rt.character.state = 'idle';
+  const skin = { hi: 1, base: 2, sh: 3 };
+  for (const [grip, row] of [['washLift', 13], ['wash', 15], ['washDip', 16]]) {
+    rt.run = {phase: 'washing', grip};
+    updateGestures([rt], 1);
+    const pixels = new Map();
+    const px = {w: 18, set(x, y, c) { pixels.set(x + ',' + y, c); }};
+    paintPose(new Uint8ClampedArray(18*32*4), px, {skin, base: 5, hi: 6, sh: 7}, rt.character.sprite.pose, true);
+    assert.equal(pixels.get('16,' + row), skin.base, grip);
+    for (let y = row; y <= 19; y++) assert.ok(pixels.has('16,' + y), 'disconnected cuff');
+  }
+  rt.run = {phase: 'toTrayBack'};
+  updateGestures([rt], 2);
+  assert.equal(rt.character.sprite.pose, '');
+});
+
 test('idle residents mostly rest, without unsolicited talking, yawning or head turns', () => {
   const track = seed => Array.from({ length: 12000 }, (_, i) => idlePose(i / 20, seed));
   const a = track(23);

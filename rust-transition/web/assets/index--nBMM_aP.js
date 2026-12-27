@@ -72405,7 +72405,7 @@ function FloorDemo({ agents, crowd, setCrowd, office, bridge, taskFloor, boards,
       if (detail.phase === "waiting") {
         clearTimeout(timer);
         waiting = detail.kind;
-        setHint("Waiting");
+        setHint(waiting === "wash" ? "To sink" : "Waiting");
       } else if (detail.kind === waiting && detail.phase !== "completed") {
         waiting = null;
         const busy = detail.phase === "unavailable";
@@ -72444,8 +72444,9 @@ function FloorDemo({ agents, crowd, setCrowd, office, bridge, taskFloor, boards,
         jsxRuntimeExports.jsx("option", { value: "", disabled: true, children: hint || "Preview" }),
         jsxRuntimeExports.jsx("optgroup", { label: "Team", disabled: !to,
           children: options([["handoff", "Handoff"], ["complete", "Completion"]]) }),
-        (office || bridge) && jsxRuntimeExports.jsx("optgroup", { label: "Scenes", children: options([
-          ["laugh", "Shared laugh"], ["toast", "Coffee toast"], ["review", "Desk review"],
+        (taskFloor || bridge) && jsxRuntimeExports.jsx("optgroup", { label: "Scenes", children: options([
+          ...(office || bridge ? [["laugh", "Shared laugh"], ["toast", "Coffee toast"], ["review", "Desk review"]] : []),
+          ...(taskFloor && !bridge ? [["wash", "Wash cup"]] : []),
           ...(office ? [["temp", "Temp exit"], ["raise", "Raise"], ["project", "Project"]] : [])
         ]) }),
         (office || bridge) && jsxRuntimeExports.jsx("optgroup", { label: "Orchestrator", children:

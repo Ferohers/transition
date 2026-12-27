@@ -1678,9 +1678,9 @@ const office$5 = {
   smallTalk: {
     project: "Was gibt’s bei {{name}}?",
     latest: "Was ist fertig?",
-    finished: "Erledigt! {{title}}",
-    report: "Aufgabe erledigt!",
-    thanks: "Danke für deinen Einsatz!",
+    finished: "„{{title}}“ ist fertig.",
+    report: "Mein Teil ist erledigt.",
+    thanks: "Danke für die Rückmeldung.",
     raise: [["Ist meine Gehaltserhöhung drin?", "Schnell, mach einen Screenshot!"]],
     meeting: [
       ["Das Meeting ist abgesagt.", "Eine Folge oder die ganze Serie?"],

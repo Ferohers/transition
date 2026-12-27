@@ -294,7 +294,7 @@ fn collect_agent_usage_and_context_rows_returns_single_pass_usage_and_context() 
     };
     state.roster.lock().write(Some(&dir), &snap);
 
-    let rows = collect_agent_usage_and_context_rows_with_opencode_db(&state, Some(&db_path));
+    let rows = collect_agent_usage_and_context_rows_with_opencode_db(&state, Some(&db_path), None);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].0, "writer");
     assert_eq!(rows[0].1.input_tokens, 800);
@@ -319,10 +319,24 @@ fn collect_agent_usage_and_context_rows_returns_single_pass_usage_and_context() 
         .unwrap();
     drop(conn2);
 
-    let rows2 = collect_agent_usage_and_context_rows_with_opencode_db(&state, Some(&db_path));
+    let rows2 = collect_agent_usage_and_context_rows_with_opencode_db(&state, Some(&db_path), None);
     assert_eq!(rows2[0].1.input_tokens, 1200);
     assert_eq!(rows2[0].1.output_tokens, 200);
     assert_eq!(rows2[0].2, Some(1_450));
+
+    // A new resident sharing the directory must never inherit the archived session.
+    let mut moved = snap;
+    moved.archived.push(moved.agents.pop().unwrap());
+    moved.agents.push(json!({"id":"new", "provider":"opencode", "cwd":ws}));
+    assert!(state.roster.lock().write(Some(&dir), &moved).ok);
+    let reg = json!({"agents":{"writer":{"archived":true},"new":{}}});
+    let fleet = collect_agent_usage_and_context_rows_with_opencode_db(&state, Some(&db_path), Some(&reg));
+    assert_eq!(fleet.len(), 1);
+    assert_eq!(fleet[0].0, "new");
+    assert_eq!(fleet[0].1.input_tokens, 0);
+    let history = collect_agent_usage_and_context_rows_with_opencode_db(&state, Some(&db_path), None);
+    assert_eq!(history.len(), 2);
+    assert_eq!(history[1].1.input_tokens, 1200);
 
     std::fs::remove_dir_all(&dir).ok();
 }

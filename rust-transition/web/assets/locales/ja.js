@@ -1677,10 +1677,10 @@ const office$2 = {
   ],
   smallTalk: {
     project: "{{name}}の進捗は？",
-    latest: "何が終わった？",
-    finished: "完了！ {{title}}",
-    report: "作業完了です！",
-    thanks: "ありがとう、お疲れさま！",
+    latest: "何が終わりましたか？",
+    finished: "「{{title}}」が完了しました。",
+    report: "担当分が終わりました。",
+    thanks: "報告ありがとうございます。",
     raise: [["予算に昇給分がある！", "今のうちにスクショ！"]],
     meeting: [
       ["会議、中止にしたよ。", "今回だけ？ シリーズ打ち切り？"],

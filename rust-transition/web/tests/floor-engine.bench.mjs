@@ -30,7 +30,7 @@ try {
     const body = (await response.text())
       .replace('const deskNoteG =', 'const deskNoteG = window.sheets =')
       .replace('const sinkG =', `window.floorProbe = () => ({
-        ThoughtBubble, sinkG, runtimes, startRunLeg, updateCoffeeRuns, releaseRun, cups: () => cleanCups
+        ThoughtBubble, sinkG, mapRenderer, runtimes, startRunLeg, updateCoffeeRuns, releaseRun, cups: () => cleanCups
       }); const sinkG =`)
       .replace('drawTaskBoard([]);', 'drawTaskBoard([]); window.drawCards = drawTaskBoard; window.board = boardG;')
       .replace('inspectLiveBoard(host, kind, readTaskLedger()', 'inspectLiveBoard(host, kind, window.testLedger ?? readTaskLedger()')
@@ -155,7 +155,14 @@ try {
       });
       assert.deepEqual(result, {reused:true, label:'A · İstanbul · مرحبا', released:true});
       const checks = await page.evaluate(() => {
-        const {ThoughtBubble, sinkG, runtimes, startRunLeg, updateCoffeeRuns, releaseRun, cups} = floorProbe();
+        const {ThoughtBubble, sinkG, mapRenderer, runtimes, startRunLeg, updateCoffeeRuns, releaseRun, cups} = floorProbe();
+        // The lower aisle stays open behind the bin. Both halves must hide passing shoes.
+        const ts = mapRenderer.tileSize;
+        if (mapRenderer.isWalkable(17, 20) || !mapRenderer.isWalkable(17, 19)) return 'bin route';
+        for (const row of [19, 20]) {
+          if (!mapRenderer.characterContainer.children.some(s => s.x === 17 * ts && s.y === row * ts + 7 &&
+            s.zIndex > 20 * ts && s.zIndex < 21 * ts)) return 'bin behind passing feet';
+        }
         const bubble = new ThoughtBubble();
         bubble.setBounds(544, 352);
         for (const zoom of [0.65, 1, 2]) for (const text of ['Thinking', 'Tool result', '...']) {
@@ -168,6 +175,8 @@ try {
         }
         const idle = sinkG.context.instructions.length;
         const rt = {character: {
+          px: sinkG.x + 8, py: sinkG.y + 48,
+          sprite: {sprite: {}, setPosition(x, y) { this.x = x; this.y = y; }, setAnimation(anim) { this.anim = anim; }},
           thoughtBubble: bubble, faceDirection() {}, getDeskTile() {}, hasCupOnDesk: () => false,
           walkToAndThen(_, arrive) { this.arrive = arrive; }, setCupOnDesk() {},
           setCarryingCup(v) { this.held = v; }, isCarryingCup() { return this.held; }
@@ -181,15 +190,30 @@ try {
           rt.character.arrive();
           const wash = bubble.getLayout(456, 336, false);
           if (wash.x + wash.w > 447) return 'caption hides sink';
+          const {sprite, px, py} = rt.character;
           updateCoffeeRuns(.2);
-          if (rt.character.held || cups() !== before - 1 || sinkG.context.instructions.length <= idle) return 'rinse';
+          if (rt.character.held || cups() !== before - 1 || sinkG.context.instructions.length !== idle ||
+            sprite.anim !== 'walk' || sprite.y >= py || sprite.y <= sinkG.y + 30) return 'approach';
+          updateCoffeeRuns(.65);
+          if (sprite.x !== sinkG.x - 3 || sprite.y !== sinkG.y + 30 || rt.run.grip !== 'wash') return 'out of reach';
+          const first = sinkG.context.instructions[0];
+          const rinse = sinkG.context.instructions.length;
+          updateCoffeeRuns(.02);
+          if (sinkG.context.instructions[0] !== first) return 'repainted same sink frame';
+          updateCoffeeRuns(.25);
+          if (rt.run.grip !== 'washDip') return 'missing dip';
+          updateCoffeeRuns(1.6);
+          if (rinse <= sinkG.context.instructions.length || rt.run.grip !== 'washLift' || rt.character.held) return 'lift';
           if (!cancel) {
-            updateCoffeeRuns(2.3);
+            updateCoffeeRuns(.5);
+            if (sprite.anim !== 'walk' || sprite.y >= py || sprite.y <= sinkG.y + 30 || rt.run.grip) return 'step back';
+            updateCoffeeRuns(.4);
             if (!rt.character.held || rt.run.phase !== 'toTrayBack') return 'pickup';
             rt.character.arrive();
           }
           releaseRun(rt);
           releaseRun(rt);
+          if (sprite.x !== px || sprite.y !== py || sprite.anim !== 'idle') return 'resident stranded at sink';
           if (cups() !== before || rt.character.held || sinkG.context.instructions.length !== idle) return 'cleanup';
         }
         runtimes.delete('probe');

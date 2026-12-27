@@ -106,6 +106,9 @@ export function paintPose(buf, px, c, pose, back, nod = false) {
       set(x+1,y,hi);
     }
     palm(x,18);
+  } else if (pose.startsWith('wash')) {
+    raised(false, pose === 'washLift' ? 13 : pose === 'washDip' ? 16 : 15);
+    if (pose === 'washDip') set(17, 16, skin.hi);
   } else if (pose.startsWith('approve')) {
     const left = pose === 'approveLeft';
     raised(left, 15);

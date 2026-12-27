@@ -11355,10 +11355,10 @@ const office$a = {
   ],
   smallTalk: {
     project: "Any news on {{name}}?",
-    latest: "What did we finish?",
-    finished: "Task complete! {{title}}",
-    report: "Task complete!",
-    thanks: "Thank you for your work!",
+    latest: "What’s finished?",
+    finished: "“{{title}}” is complete.",
+    report: "I’ve finished my part.",
+    thanks: "Thanks for the update.",
     raise: [["Can we raise the salary cap?", "Only if we move the ceiling."], ["Any news on the raise?", "It cleared the first 12 forms."], ["My raise is in the budget!", "Quick, save a copy."], ["Did payroll get my request?", "Yes. Even the printer cheered."]],
     meeting: [
       ["I cancelled the meeting.", "One episode or the whole series?"],

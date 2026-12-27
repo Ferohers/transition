@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { socialFloor, socialFrame, laughDelay, toastLift, recordPose, followSpeaker, bridgeRoom } from '../src/office-social.js';
+import { socialFloor, socialFrame, laughDelay, laughLift, toastLift, recordPose, followSpeaker, bridgeRoom } from '../src/office-social.js';
 
 function fixture(names = ['Helm', 'Nav']) {
   const people = new Map(names.map((name, i) => [name, {
@@ -65,7 +65,7 @@ test('the draft comes back before approval and a delayed acknowledgement', () =>
   assert.ok(!scene.current);
 });
 
-test('listeners turn to the speaker once and laughter is staggered without a loop', () => {
+test('only the speakers exchange glances and laughter is staggered without a loop', () => {
   const {scene,cast:[a,b,c],update} = fixture(['Mess1','Mess2','Mess3']);
   assert.ok(scene.request('laugh',1));
   update(1.7);
@@ -86,8 +86,10 @@ test('side consoles can listen but a draft never crosses the whole bridge', () =
   const {scene,cast:[a,b,c,d],update} = fixture(['Chair4','Helm','Nav','Chair6']);
   scene.request('laugh',1);
   update(1.8);
-  assert.equal(socialFrame(a,1.8),'lookRight');
-  assert.equal(socialFrame(d,1.8),'lookLeft');
+  assert.equal(socialFrame(a,1.8),'');
+  assert.equal(socialFrame(d,1.8),'');
+  update(5.5);
+  for (const p of [a,b,c,d]) assert.equal(p.reaction.kind, 'laugh');
   scene.request('review',2);
   assert.equal(scene.current.first,b);
   assert.equal(scene.current.second,c);
@@ -200,14 +202,23 @@ test('cups leave and return to the hand gently and stay still during the toast',
   assert.equal(toastLift(p, 3), 0);
 });
 
-test('listeners at different distances turn in sequence even with identical seeds', () => {
-  const { scene, cast:[first, near, far], update } = fixture(['Mess1','Mess2','Mess3']);
+test('a shared laugh leaves bystanders facing forward during both lines', () => {
+  const { scene, cast:[first, near, far, second], update } = fixture(['Mess1','Mess2','Mess3','Mess4']);
   assert.ok(scene.request('laugh', 1));
-  assert.ok(near.reaction.at < far.reaction.at);
-  assert.equal(socialFrame(near, near.reaction.at), 'lookLeft');
-  assert.equal(socialFrame(far, near.reaction.at), '');
+  assert.equal(socialFrame(second, 1.8), 'lookLeft');
+  for (const p of [near, far]) assert.equal(p.reaction, null);
   update(2.7);
   assert.equal(socialFrame(first, 3.2), 'lookRight');
+  for (const p of [near, far]) assert.equal(p.reaction, null);
   update(3.3, true);
   assert.equal(socialFrame(far, 5), '');
+});
+
+test('a chuckle has one or two short lifts and settles even after a skipped frame', () => {
+  assert.equal(laughLift(-.1, 1), false);
+  assert.equal(laughLift(.1, 0), true);
+  assert.equal(laughLift(.4, 0), false);
+  assert.equal(laughLift(.4, 1), true);
+  assert.equal(laughLift(.4, 2), false);
+  assert.equal(laughLift(2, 1), false);
 });

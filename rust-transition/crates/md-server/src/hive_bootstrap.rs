@@ -348,18 +348,12 @@ pub fn sync_fleet_json(state: &AppState) {
     write_commands_md(&hive_root);
     crate::hive_commands_md::ensure_shared_dirs(&hive_root);
 
-    let floor_mcp = crate::routes_diagnostics::collect_floor_mcp_summary(state);
-    let floor_mcp_agents = floor_mcp.get("agents").and_then(|v| v.as_object());
     let (reg, reader, ledger) = {
         let mut hive = state.hive.lock();
         (hive.registry(), hive.mail_reader(), hive.task_snapshot())
     };
-    let mut inbox_backlogs = std::collections::HashMap::new();
-    if let Some(agents) = reg.get("agents").and_then(|v| v.as_object()) {
-        for id in agents.keys() {
-            inbox_backlogs.insert(id.clone(), reader.inbox(id).len());
-        }
-    }
+    let floor_mcp = crate::routes_diagnostics::floor_mcp_from_registry(state, &reg);
+    let floor_mcp_agents = floor_mcp.get("agents").and_then(|v| v.as_object());
     let contexts = state.hooks.context_by_id.lock().clone();
     let models = state.hooks.model_by_id.lock().clone();
     let last_active_map = state.hooks.last_active_ts_by_id.lock().clone();
@@ -372,7 +366,7 @@ pub fn sync_fleet_json(state: &AppState) {
     let usage_and_ctx_by_id: std::collections::HashMap<
         String,
         (md_hive::usage::AgentUsage, Option<u64>),
-    > = crate::routes_usage_memory_kg::collect_agent_usage_and_context_rows(state)
+    > = crate::routes_usage_memory_kg::collect_agent_usage_and_context_rows(state, Some(&reg))
         .into_iter()
         .map(|(id, u, ctx)| (id, (u, ctx)))
         .collect();
@@ -395,18 +389,15 @@ pub fn sync_fleet_json(state: &AppState) {
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false)
                 || id.starts_with("worker-");
-            let archived = info
-                .get("archived")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            let name = info.get("name").and_then(|v| v.as_str()).unwrap_or(id);
-            if !archived {
-                crate::hive_commands_md::ensure_agent_dirs(&hive_root, id, name);
+            if info["archived"] == true {
+                continue;
             }
+            let name = info.get("name").and_then(|v| v.as_str()).unwrap_or(id);
+            crate::hive_commands_md::ensure_agent_dirs(&hive_root, id, name);
             let running = structured_workers.contains(id) || ptys.iter().any(|p| p.id == format!("pty-{id}"));
             let sleeping = !running && md_hive::roster::is_sleeping(info);
             let stopped = !running && !sleeping;
-            if archived || stopped {
+            if stopped {
                 continue;
             }
             let provider = info
@@ -460,7 +451,7 @@ pub fn sync_fleet_json(state: &AppState) {
                     None
                 }
             });
-            let inbox_backlog = inbox_backlogs.get(id).copied().unwrap_or(0);
+            let inbox_backlog = reader.inbox(id).len();
             let last_ts = match (
                 u.as_ref().map(|x| x.as_of).filter(|&t| t > 0),
                 last_active_map.get(id).copied(),
@@ -508,7 +499,7 @@ pub fn sync_fleet_json(state: &AppState) {
                 "status": status,
                 "sleeping": sleeping,
                 "stopped": stopped,
-                "archived": archived,
+                "archived": false,
                 "onHold": info.get("onHold").and_then(|v| v.as_bool()).unwrap_or(false),
                 "isGod": is_god,
                 "isTemp": is_temp,

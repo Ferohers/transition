@@ -502,6 +502,42 @@ async fn browser_roster_writes_only_remove_explicitly_named_agents() {
 }
 
 #[tokio::test]
+async fn late_browser_save_cannot_restore_a_forgotten_archive() {
+    let office = TestOffice::with_home();
+    let mut stale = serde_json::json!({
+        "agents": [{"id":"first"}], "archived": [{"id":"old"}], "restorable": [],
+        "agentChanges": {}, "removedAgentIds": []
+    });
+    assert!(office.put_roster(&stale).await);
+    let mut forget = stale.clone();
+    forget["archived"] = serde_json::json!([]);
+    forget["removedAgentIds"] = serde_json::json!(["old"]);
+    assert!(office.put_roster(&forget).await);
+    assert!(office.roster().archived.is_empty());
+
+    // An older tab archives a different resident after the first tab used Forget.
+    stale["agents"] = serde_json::json!([{"id":"new"}]);
+    stale["archived"] = serde_json::json!([{"id":"old"},{"id":"first"}]);
+    assert!(office.put_roster(&stale).await);
+    let saved = office.roster();
+    assert_eq!(saved.archived.len(), 1);
+    assert_eq!(saved.archived[0]["id"], "first");
+    assert_eq!(saved.agents[0]["id"], "new");
+    assert_eq!(office.state.hive.lock().registry()["agents"]["old"]["archived"], true);
+
+    stale.as_object_mut().unwrap().remove("removedAgentIds");
+    assert!(office.put_roster(&stale).await);
+    assert_eq!(office.roster().archived.len(), 1);
+
+    let reopen = serde_json::json!({
+        "agents": [{"id":"first"},{"id":"new"}], "archived": [], "restorable": [], "agentChanges": {}
+    });
+    assert!(office.put_roster(&reopen).await);
+    assert!(office.roster().archived.is_empty());
+    assert_eq!(office.roster().agents.len(), 2);
+}
+
+#[tokio::test]
 async fn stale_browser_roster_cannot_revive_an_archived_temp() {
     let office = TestOffice::with_home();
     let state = &office.state;

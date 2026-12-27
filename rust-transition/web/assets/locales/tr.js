@@ -1687,10 +1687,10 @@ const office = {
   ],
   smallTalk: {
     project: "{{name}} nasıl gidiyor?",
-    latest: "Neyi bitirdik?",
-    finished: "Görev tamam! {{title}}",
-    report: "Görev tamam!",
-    thanks: "Emeğine sağlık, teşekkürler!",
+    latest: "Hangi iş bitti?",
+    finished: "“{{title}}” tamamlandı.",
+    report: "Üzerime düşeni tamamladım.",
+    thanks: "Haber verdiğin için teşekkürler.",
     raise: [["Zam talebim ne oldu?", "İlk on iki imzayı aldık."], ["Bütçede zammı gördüm!", "Çabuk, ekran görüntüsü al."], ["Zam yazısı çıktı mı?", "Yazıcı bile alkışladı."]],
     meeting: [
       ["Toplantıyı iptal ettim.", "Tek bölümü mü, tüm sezonu mu?"],

@@ -30,6 +30,24 @@ async function testFloor(theme) {
     const picker = page.getByLabel('Preview scene');
     await picker.waitFor();
     await page.waitForFunction(() => document.querySelectorAll('[data-home-tag][data-place]').length >= 8);
+    assert.equal(await picker.locator('option[value="wash"]').count(), theme === 'starhike' ? 0 : 1);
+    if (theme === 'brooklyn99') {
+      await picker.selectOption('wash');
+      await picker.selectOption('wash');
+      await page.waitForFunction(() => playback.some(e => e.kind === 'wash' && e.phase === 'started'));
+      await picker.selectOption('wash');
+      await page.waitForFunction(() => playback.some(e => e.kind === 'wash' && e.phase === 'completed'));
+      const events = await page.evaluate(() => playback.filter(e => e.kind === 'wash'));
+      assert.deepEqual(events.map(e => e.phase), ['waiting', 'started', 'completed']);
+      assert.deepEqual(events[1].actors, events[2].actors);
+      await picker.selectOption('wash');
+      await page.getByRole('button', {name:'Preview settings'}).click();
+      await page.getByRole('button', {name:'Reduce motion'}).click();
+      await page.waitForFunction(() => playback.some(e => e.kind === 'wash' && e.phase === 'cancelled'));
+      assert.deepEqual(errors, []);
+      console.log(theme, 'wash replay and interruption passed');
+      return;
+    }
     const crowd = page.locator('.floor-demo .crowd');
     for (const large of [false, true]) {
       if (large) {
@@ -95,7 +113,7 @@ try {
   });
   await api('PUT','roster', { agents, selectedId:'god', archived:[], restorable:[] });
   await setup.close();
-  const results = await Promise.allSettled(['office','starhike'].map(testFloor));
+  const results = await Promise.allSettled(['office','starhike','brooklyn99'].map(testFloor));
   for (const r of results) if (r.status === 'rejected') throw r.reason;
 } finally {
   await browser.close();
